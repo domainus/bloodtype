@@ -1,14 +1,14 @@
 # Rycast (`rycast`)
 
-`ryanmiville/rycast` is **Rycast**, a fast keyboard launcher (a Raycast alternative) written in Rust on the [Rune](https://github.com/anomalyco/rune) GUI library, extended with Luau plugins. The repository's shape follows [`anomalyco/opencode-rune`](https://github.com/anomalyco/opencode-rune).
+`ryanmiville/rycast` is **Rycast**, a fast keyboard launcher (a Raycast alternative) written in Rust on the [Rune](https://github.com/anomalyco/rune) GUI library, extended with JavaScript plugins that run on [Psychoscript](https://github.com/anomalyco/psychoscript). The repository's shape follows [`anomalyco/opencode-rune`](https://github.com/anomalyco/opencode-rune).
 
 ## Layout (Progressive Disclosure)
 
 Start at the top and go deeper only when a feature needs lower-level control. [`ARCHITECTURE.md`](ARCHITECTURE.md) has the crate inventory, dependency graph and the "Which file do I touch?" guide.
 
-- **`plugins/`** (Tier 1, the default): `--!strict` Luau plugins targeting the plugin contract (`crates/rycast-plugin-spec/contract.json`). Debug builds load them from this folder, so a plugin change needs no Rust build. Scaffold one with `scripts/new-feature.sh plugin <id>`.
+- **`plugins/`** (Tier 1, the default): Psychoscript JS plugins (`plugins/<id>/*.js`, CommonJS, typed via `plugins/rycast.d.ts`) targeting the plugin contract (`crates/rycast-plugin-spec/contract.json`). Debug builds load them from this folder, so a plugin change needs no Rust build. Scaffold one with `scripts/new-feature.sh plugin <id>`.
 - **`features/`** (Tier 2): decoupled Rust feature crates (`rycast-feature-*`) with zero cross-feature dependencies and object-safe `&mut dyn *Host` boundaries. Scaffold one with `scripts/new-feature.sh feature <id>`.
-- **`crates/`** (Tier 3): the shell kernel (`rycast-kernel`), the UI foundation (`rycast-ui`), headless search (`rycast-search`), platform paths and time (`rycast-platform`), and the Luau plugin contract and runtime (`rycast-plugin-spec`, `rycast-plugin-runtime`).
+- **`crates/`** (Tier 3): the shell kernel (`rycast-kernel`), the UI foundation (`rycast-ui`), headless search (`rycast-search`), platform paths and time (`rycast-platform`), and the plugin contract and Psychoscript runtime (`rycast-plugin-spec`, `rycast-plugin-runtime`).
 - **`apps/`** (Tier 4): `apps/desktop` (`rycast-desktop`): the shared desktop library (`rycast_desktop`) plus the thin `rycast` binary, organized into root wiring files (`app.rs`, `kernel.rs`, `lib.rs`, `main.rs`) and domain folders (`launcher/`, `plugin_host/`, `shell/`, and `surfaces/` for feature adapters, which the first `new-feature.sh feature` creates). New feature state goes in `rycast_kernel::StateSlots` through a `Feature` registered in `kernel.rs`, never in new fields on `App`.
 
 Rune comes from `anomalyco/rune` as a git dependency pinned in the root `Cargo.toml`, with Rune's `[patch.crates-io]` mirrored there. Keep every `anomalyco/rune` dependency and patch on the same rev (enforced by `scripts/arch-check.sh`); pin only revs on Rune's `dev` branch.
@@ -24,12 +24,12 @@ Application code only. This repo has no automated tests of any kind (adopted fro
 ## Working here
 
 - **Before pushing (cheap guardrails):** run `scripts/guardrails.sh`. Needs Bun or Node.js 18+ and exits non-zero on any failure. Full rule list in [`ARCHITECTURE.md`](ARCHITECTURE.md) §4:
-  - `arch-check`: resolved downward crate layers (`cargo metadata`), zero cross-feature deps, headless-crate isolation (`rycast-search`, `rycast-platform`, `rycast-plugin-spec` and `rycast-plugin-runtime` never reach Rune), `#![forbid(unsafe_code)]` in every crate root, `<= 10` root `.rs` files in `apps/desktop/src/`, `struct App` `<= 6` fields, zero tests, `<= 800` lines per `.rs` file, zero `use crate::*;`, `rycast-feature-*` naming, workspace completeness and a single Rune rev.
-  - `plugin-check`: every `plugins/<id>/plugin.toml` has `id` equal to its folder and a `contract`; every `.luau` file starts with `--!strict`; `require` names only `@rycast/<module>` or `@self/<path>`.
-  - `tables-check`: `cargo run -p rycast-plugin-spec -- --check` (the generated Luau types, `plugin.toml` schema and API docs match `contract.json`).
-- **Slow / compile checks (run separately):** `scripts/clippy.sh` (zero clippy diagnostics, `-D warnings`).
+  - `arch-check`: resolved downward crate layers (`cargo metadata`), zero cross-feature deps, headless-crate isolation (`rycast-search`, `rycast-platform` and `rycast-plugin-spec` never reach Rune or Psychoscript; `rycast-plugin-runtime` never reaches the app's kernel or UI), `#![forbid(unsafe_code)]` in every crate root, `<= 10` root `.rs` files in `apps/desktop/src/`, `struct App` `<= 6` fields, zero tests, `<= 800` lines per `.rs` file, zero `use crate::*;`, `rycast-feature-*` naming, workspace completeness and a single Rune rev.
+  - `plugin-check`: every `plugins/<id>/plugin.toml` has `id` equal to its folder and a `contract`; every `.js` module is CommonJS (no ESM `import`/`export`); `require` names only `@rycast/*`, `@rune/*`, `@self/*` or `./*`.
+  - `tables-check`: `cargo run -p rycast-plugin-spec -- --check` (the generated TypeScript declarations, `plugin.toml` schema and API docs match `contract.json`).
+- **Slow / compile checks (run separately):** `scripts/clippy.sh` (zero clippy diagnostics, `-D warnings`); `npx -p typescript tsc --noEmit -p plugins/tsconfig.json` type-checks every plugin against the contract.
 - **Fast local loop:** `scripts/dev-fast.sh` (see [`docs/fast-builds.md`](docs/fast-builds.md)).
-- **Changing the plugin contract:** edit `crates/rycast-plugin-spec/contract.json`, run `cargo run -p rycast-plugin-spec -- --write`, then implement the new service or contribution in `crates/rycast-plugin-runtime`. Never hand-edit `plugins/types/`, `plugins/plugin.schema.json` or `crates/rycast-plugin-spec/docs/api.md`.
+- **Changing the plugin contract:** edit `crates/rycast-plugin-spec/contract.json`, run `cargo run -p rycast-plugin-spec -- --write`, then implement the new service or contribution in `crates/rycast-plugin-runtime`. Never hand-edit `plugins/rycast.d.ts`, `plugins/types/`, `plugins/plugin.schema.json` or `crates/rycast-plugin-spec/docs/api.md`.
 - Convention: keep personal paths, hostnames and credentials out of code, scripts and commits.
 
 ## Reference apps

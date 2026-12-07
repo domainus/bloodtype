@@ -26,13 +26,16 @@ pub fn all(s: &App) -> Vec<Item> {
         detail: "Rycast".to_owned(),
         haystack: std::iter::once(c.title).chain(c.keywords.iter().copied()).collect::<Vec<_>>().join(" "),
     });
-    let plugins = s.plugins.commands().map(|c| Item {
-        source: Source::Plugin(c.id.clone()),
-        title: c.title.clone(),
-        detail: c.subtitle.clone().unwrap_or_default(),
-        haystack: std::iter::once(c.title.as_str()).chain(c.keywords.iter().map(String::as_str)).collect::<Vec<_>>().join(" "),
+    let mut items: Vec<Item> = builtins.collect();
+    s.plugins.for_each_command(|c| {
+        items.push(Item {
+            source: Source::Plugin(c.id.clone()),
+            title: c.title.clone(),
+            detail: c.subtitle.clone().unwrap_or_default(),
+            haystack: std::iter::once(c.title.as_str()).chain(c.keywords.iter().map(String::as_str)).collect::<Vec<_>>().join(" "),
+        });
     });
-    builtins.chain(plugins).collect()
+    items
 }
 
 /// The items matching the current query, best first.

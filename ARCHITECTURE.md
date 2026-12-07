@@ -8,16 +8,17 @@ Start at the top and go deeper only when a feature needs lower-level control. Ev
 
 ### Tier 1: `plugins/`
 
-Built-in Luau plugins (`plugins/<id>/plugin.toml` plus `--!strict` `.luau` modules) targeting the plugin contract in `crates/rycast-plugin-spec/contract.json`. Debug builds load the repository's `plugins/` folder from disk; release builds embed every plugin folder (`apps/desktop/build.rs`). User plugins load afterwards from `<config dir>/rycast/plugins/<id>/`. See [`crates/rycast-plugin-spec/docs/writing-a-plugin.md`](crates/rycast-plugin-spec/docs/writing-a-plugin.md); the smallest example is `plugins/hello/`.
+Built-in Psychoscript JS plugins (`plugins/<id>/plugin.toml` plus CommonJS `.js` modules, typed via `plugins/rycast.d.ts`) targeting the plugin contract in `crates/rycast-plugin-spec/contract.json`, as opencode-rune's are. [Psychoscript](https://github.com/anomalyco/psychoscript) is Anomaly's sandboxed pure-Rust JavaScript interpreter; Rune's `rune-psychoscript` crate bridges it to the app. Debug builds load the repository's `plugins/` folder from disk; release builds embed every plugin with its modules precompiled to `.psbc` bytecode (`apps/desktop/build.rs`). User plugins load afterwards from `<config dir>/rycast/plugins/<id>/`. See [`crates/rycast-plugin-spec/docs/writing-a-plugin.md`](crates/rycast-plugin-spec/docs/writing-a-plugin.md); the smallest example is `plugins/hello/`.
 
 | Path | Scope |
 | --- | --- |
 | `plugins/hello` | The smallest plugin: one command that logs a greeting, and a local module. The template for new plugins. |
-| `plugins/types/plugin.luau` | Generated: the `@rycast/plugin` module and every contract type. The runtime serves this exact file. |
+| `plugins/rycast.d.ts` | Generated: every contract type as TypeScript ambient declarations, plus `require` overloads for host modules. |
+| `plugins/types/plugin.d.ts` | Generated: the `@rycast/plugin` module's types for editors that resolve it by path. |
 | `plugins/plugin.schema.json` | Generated: the `plugin.toml` JSON schema (`#:schema` line gives editors completion). |
-| `plugins/.luaurc` | `strict` mode and the `@rycast` alias for luau-lsp. |
+| `plugins/tsconfig.json` | `tsc --noEmit -p plugins/tsconfig.json` type-checks every plugin (`checkJs`). |
 
-- **Contract surface rule:** contract additions are reusable services and contribution kinds (commands, list views, forms, preferences), never a thin Luau wrapper around one Rust feature. If a feature needs a Rust engine, keep its UI in Lane B (`features/<id>/`).
+- **Contract surface rule:** contract additions are reusable services and contribution kinds (commands, list views, forms, preferences), never a thin JS wrapper around one Rust feature. If a feature needs a Rust engine, keep its UI in Lane B (`features/<id>/`).
 
 ### Tier 2: `features/`
 
@@ -35,8 +36,8 @@ Decoupled Rust feature crates in a flat, parallel layer with zero cross-feature 
 | `crates/rycast-ui` | `rycast-ui` | Design-system foundation on Rune: semantic `Palette`, launcher `metrics`, shared `widgets` (`result_row`). The only place colors and sizes are chosen. |
 | `crates/rycast-search` | `rycast-search` | Headless fuzzy `score` / `rank` for the search field. No Rune, no I/O; `opt-level = 3` in dev. |
 | `crates/rycast-platform` | `rycast-platform` | The one place that reads the environment and the wall clock: `Paths` (config, data, cache; `RYCAST_HOME` override) and `wall_ms`. |
-| `crates/rycast-plugin-spec` | `rycast-plugin-spec` | The plugin contract (`contract.json`), the `Manifest` type, and the generator for `plugins/types/plugin.luau`, `plugins/plugin.schema.json` and `docs/api.md` (`--write` / `--check`). |
-| `crates/rycast-plugin-runtime` | `rycast-plugin-runtime` | App-independent Luau runtime (mlua, vendored Luau): discovers plugins, runs each in its own sandboxed VM with a host `require` (`@rycast/*`, `@self/*`), and collects contributions. |
+| `crates/rycast-plugin-spec` | `rycast-plugin-spec` | The plugin contract (`contract.json`), the `Manifest` type, and the generator for `plugins/rycast.d.ts`, `plugins/types/plugin.d.ts`, `plugins/plugin.schema.json` and `docs/api.md` (`--write` / `--check`). |
+| `crates/rycast-plugin-runtime` | `rycast-plugin-runtime` | App-independent plugin runtime on `rune-psychoscript`: discovers plugins, runs each as its own sandboxed `Script` (VM), registers the `@rycast/plugin` host module, calls the plugin's setup with `ctx`, collects contributions, and polls timers and Promises on the frame clock. |
 
 ### Tier 4: `apps/`
 
@@ -46,18 +47,18 @@ Decoupled Rust feature crates in a flat, parallel layer with zero cross-feature 
 
 ## 2. The Three-Lane Feature Rule
 
-Pick the first lane that fits. Don't add fields to `struct App` or edit central dispatch when a feature can register through `rycast-kernel` or run as a Luau plugin.
+Pick the first lane that fits. Don't add fields to `struct App` or edit central dispatch when a feature can register through `rycast-kernel` or run as a JS plugin.
 
 | Lane | Location | When to use | Compile cost |
 | --- | --- | --- | --- |
-| **Lane A (default)** | `plugins/<id>/` | Commands, quicklinks, snippets, list and detail views, integrations with web APIs | 0 ms Rust (Luau, loaded from disk in debug) |
+| **Lane A (default)** | `plugins/<id>/` | Commands, quicklinks, snippets, list and detail views, integrations with web APIs | 0 ms Rust (JS, loaded from disk in debug) |
 | **Lane B** | `features/<id>/` | OS engines (app index, clipboard watcher, window management, global hotkeys), heavy local indexing, sub-ms hot paths | Leaf crate only |
 | **Lane C** | `crates/<id>/` | Reusable libraries shared across features and apps | Leaf crate only |
 
 ### Scaffolding
 
 ```sh
-scripts/new-feature.sh plugin <id> [Title]    # Lane A: plugins/<id>/{plugin.toml,init.luau}
+scripts/new-feature.sh plugin <id> [Title]    # Lane A: plugins/<id>/{plugin.toml,init.js}
 scripts/new-feature.sh feature <id> [Title]   # Lane B: features/<id>/ + apps/desktop/src/surfaces/<snake>.rs, wired in
 ```
 
@@ -66,10 +67,10 @@ scripts/new-feature.sh feature <id> [Title]   # Lane B: features/<id>/ + apps/de
 
 ## 3. Where New Code Goes ("Which file do I touch?")
 
-| Adding… | Lane A (Luau) | Lane B (Rust feature) |
+| Adding… | Lane A (Psychoscript JS) | Lane B (Rust feature) |
 | --- | --- | --- |
-| **Launcher command** | `ctx:AddCommand({ id, title, run })` in `plugins/<id>/init.luau` | `b.add_command(CommandEntry::new("<feature>.<name>", "Title", run))` in the adapter's `Feature::register`; shell-wide commands live in `apps/desktop/src/shell/commands.rs` |
-| **Per-window state** | Locals in `init.luau` | `static X: Slot<State> = Slot::new();` in the adapter, `b.register_slot(&X)` in `Feature::register`, read with `app.kernel.slots.get(&X)` / `get_mut(&X)`. Never a new `App` field. |
+| **Launcher command** | `ctx.AddCommand({ id, title, run })` in `plugins/<id>/init.js` | `b.add_command(CommandEntry::new("<feature>.<name>", "Title", run))` in the adapter's `Feature::register`; shell-wide commands live in `apps/desktop/src/shell/commands.rs` |
+| **Per-window state** | Closure state in `init.js` | `static X: Slot<State> = Slot::new();` in the adapter, `b.register_slot(&X)` in `Feature::register`, read with `app.kernel.slots.get(&X)` / `get_mut(&X)`. Never a new `App` field. |
 | **A new plugin capability** (service, contribution kind, field) | Edit `contract.json`, run `cargo run -p rycast-plugin-spec -- --write`, implement it in `crates/rycast-plugin-runtime/src/host.rs`, adapt it in `apps/desktop/src/plugin_host/` | n/a |
 | **Colors, type, sizes** | Contract tokens (to come) | `rycast_ui::{Palette, metrics, type_}` and `rycast_ui::widgets` |
 | **Ranking or matching** | n/a | `crates/rycast-search` |
@@ -98,13 +99,14 @@ flowchart TB
     PLAT["rycast-platform"]
   end
   RUNE["anomalyco/rune"]
-  MLUA["mlua (Luau)"]
+  PSY["rune-psychoscript<br/>(anomalyco/psychoscript)"]
 
   DESKTOP --> FEATS
   DESKTOP --> KERNEL & UI & RT & SEARCH & PLAT
   FEATS --> KERNEL & UI
   RT --> SPEC
-  RT --> MLUA
+  RT --> PSY
+  PSY --> RUNE
   KERNEL --> RUNE
   UI --> RUNE
 ```
@@ -120,7 +122,7 @@ scripts/clippy.sh       # slow: zero clippy diagnostics, -D warnings
 
 1. **Strict downward layers:** from the resolved graph (`cargo metadata`, normal and build deps, transitive). `crates/*` never reach `features/*` or `apps/*`; `features/*` never reach `apps/*`.
 2. **Zero cross-feature dependencies:** `features/*` never reach a sibling feature. Features talk through `rycast-kernel` or plugins.
-   - **2b. Core-crate isolation (`CORE_ISOLATION`):** `rycast-search`, `rycast-platform`, `rycast-plugin-spec` and `rycast-plugin-runtime` never reach any `rune*` crate; `rycast-kernel` and `rycast-ui` never reach each other or the plugin runtime.
+   - **2b. Core-crate isolation (`CORE_ISOLATION`):** `rycast-search`, `rycast-platform` and `rycast-plugin-spec` never reach any `rune*` crate or Psychoscript; `rycast-plugin-runtime` stays app-independent (never reaches `rycast-kernel` or `rycast-ui`); `rycast-kernel` and `rycast-ui` never reach each other, the plugin runtime or `rune-psychoscript`.
 3. **`#![forbid(unsafe_code)]`** in every workspace crate's `src/lib.rs` (or `src/main.rs` for binary-only crates). OS FFI crates go in `UNSAFE_ALLOW` with a reason.
 4. **`apps/desktop/src/` root breadth:** at most 10 `.rs` files; domains live in folders.
 5. **`struct App` field ceiling:** at most `APP_FIELD_CEILING` (6) fields. Ceilings only go down. Feature state goes in `StateSlots`.
@@ -131,7 +133,7 @@ scripts/clippy.sh       # slow: zero clippy diagnostics, -D warnings
 
 ### Other guardrails
 
-- **`scripts/guardrails/plugin-check.mjs`:** plugin `id` equals its folder; `contract = "MAJOR.MINOR"`; every `.luau` starts with `--!strict`; `require` names only `@rycast/<module>` or `@self/<path>`.
+- **`scripts/guardrails/plugin-check.mjs`:** plugin `id` equals its folder; `contract = "MAJOR.MINOR"`; the entry exists; every `.js` module is CommonJS (no ESM `import`/`export`); `require` names only `@rycast/*`, `@rune/*`, `@self/*` or `./*`.
 - **`scripts/guardrails/tables-check.mjs`:** `cargo run -q -p rycast-plugin-spec -- --check`. `RYCAST_GUARDRAILS_NO_CARGO=1` skips it and says so; CI never sets it.
 - **`clippy.toml`:** `std::env::var`, `std::env::var_os` and `SystemTime::now` are disallowed outside `rycast-platform` (and `build.rs`).
 

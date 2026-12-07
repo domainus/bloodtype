@@ -1,4 +1,5 @@
-//! Generates the Luau module, the manifest JSON schema and the API docs from `contract.json`.
+//! Generates the TypeScript declarations, the manifest JSON schema and the API docs from
+//! `contract.json`.
 
 use serde::Deserialize;
 
@@ -35,6 +36,8 @@ struct Field {
     name: String,
     #[serde(rename = "type")]
     ty: String,
+    #[serde(default)]
+    optional: bool,
     doc: String,
 }
 
@@ -74,45 +77,67 @@ const HEADER: &str = "Generated from crates/rycast-plugin-spec/contract.json by 
 pub fn generate(contract_json: &str) -> Result<Vec<(&'static str, String)>, serde_json::Error> {
     let c: Contract = serde_json::from_str(contract_json)?;
     Ok(vec![
-        ("plugins/types/plugin.luau", luau(&c)),
+        ("plugins/rycast.d.ts", ambient(&c)),
+        ("plugins/types/plugin.d.ts", stub(&c)),
         ("plugins/plugin.schema.json", schema(&c)),
         ("crates/rycast-plugin-spec/docs/api.md", docs(&c)),
     ])
 }
 
-fn luau(c: &Contract) -> String {
+/// `plugins/rycast.d.ts`: every contract type as an ambient declaration, plus the host modules.
+fn ambient(c: &Contract) -> String {
     let mut s = String::new();
-    ln!(s, "--!strict\n-- {HEADER}\n-- Contract {}. Plugins load it as `require(\"@rycast/plugin\")`.\n", c.contract);
+    ln!(s, "// Rycast plugin contract {}: TypeScript ambient declarations for Psychoscript JS plugins.", c.contract);
+    ln!(s, "// {HEADER}");
+    ln!(s, "// Type-check plugins with `tsc --noEmit -p plugins/tsconfig.json`.\n");
     for t in &c.types {
-        ln!(s, "-- {}\nexport type {} = {{", t.doc, t.name);
+        ln!(s, "/** {} */\ninterface {} {{", t.doc, t.name);
         for f in &t.fields {
-            ln!(s, "    -- {}\n    {}: {},", f.doc, f.name, f.ty);
+            let q = if f.optional { "?" } else { "" };
+            ln!(s, "    /** {} */\n    {}{q}: {};", f.doc, f.name, f.ty);
         }
         s.push_str("}\n\n");
     }
     for svc in &c.services {
-        ln!(s, "-- {}\nexport type {} = {{", svc.doc, svc.name);
+        ln!(s, "/** {} `ctx.GetService(\"{}\")`. */\ninterface {}Service {{", svc.doc, svc.name, svc.name);
         for m in &svc.methods {
-            let params = if m.params.is_empty() { String::new() } else { format!(", {}", m.params) };
-            ln!(s, "    -- {}\n    {}: (self: {}{params}) -> {},", m.doc, m.name, svc.name, m.returns);
+            ln!(s, "    /** {} */\n    {}({}): {};", m.doc, m.name, m.params, m.returns);
         }
         s.push_str("}\n\n");
     }
-    s.push_str("-- What a plugin's setup function receives.\nexport type Context = {\n");
-    let overloads: Vec<String> =
-        c.services.iter().map(|svc| format!("((self: Context, name: \"{0}\") -> {0})", svc.name)).collect();
-    if !overloads.is_empty() {
-        ln!(s, "    -- Returns a host service by name. A typo in the name is a type error.\n    GetService: {},", overloads.join(" & "));
+    s.push_str("/** Every service, by the name `ctx.GetService` takes. */\ninterface Services {\n");
+    for svc in &c.services {
+        ln!(s, "    {0}: {0}Service;", svc.name);
     }
+    s.push_str("}\n\n/** What a plugin's setup function receives. */\ninterface LauncherContext {\n");
+    s.push_str("    /** The plugin's id. */\n    readonly id: string;\n");
+    s.push_str("    /** The contract version the host implements, such as `\"0.1\"`. */\n    readonly contract: string;\n");
+    s.push_str("    /** Returns a host service by name. A typo in the name is a type error. */\n    GetService<K extends keyof Services>(name: K): Services[K];\n");
     for k in &c.contributions {
-        ln!(s, "    -- {}\n    {}: (self: Context, spec: {}) -> (),", k.doc, k.name, k.spec);
+        ln!(s, "    /** {} */\n    {}(spec: {}): void;", k.doc, k.name, k.spec);
     }
     s.push_str("}\n\n");
-    s.push_str("-- A plugin definition, as `defineLauncher` returns it. Return it from the entry module.\n");
-    s.push_str("export type Definition = {\n    kind: \"launcher\",\n    setup: (ctx: Context) -> (),\n}\n\n");
-    ln!(s, "local plugin = {{}}\n\nplugin.contract = \"{}\"\n", c.contract);
-    s.push_str("-- Defines a plugin. `setup` runs once when the plugin loads; everything it adds through `ctx`\n-- is withdrawn when the plugin unloads or reloads.\n");
-    s.push_str("function plugin.defineLauncher(setup: (ctx: Context) -> ()): Definition\n    return { kind = \"launcher\", setup = setup }\nend\n\nreturn plugin\n");
+    s.push_str("/** What `defineLauncher` returns. Export it from the entry module. */\ninterface PluginDefinition {\n    readonly __kind: \"launcher\";\n}\n\n");
+    s.push_str("/** `require(\"@rycast/plugin\")`. */\ninterface PluginLibrary {\n");
+    s.push_str("    /** The contract version the host implements, such as `\"0.1\"`. */\n    readonly contract: string;\n");
+    s.push_str("    /** Defines the plugin: `setup` runs once when it loads. Export the result from `init.js` (`module.exports = plugin.defineLauncher(...)`). */\n");
+    s.push_str("    defineLauncher(setup: (ctx: LauncherContext) => void): PluginDefinition;\n}\n\n");
+    s.push_str("/** Loads a host module (`@rycast/*`) or a local plugin module (`@self/*`, `./...`). */\n");
+    s.push_str("declare function require(id: \"@rycast/plugin\"): PluginLibrary;\ndeclare function require(id: string): any;\n\n");
+    s.push_str("declare var module: { exports: any };\ndeclare var exports: any;\n\n");
+    s.push_str("declare module \"@rycast/plugin\" {\n    const plugin: PluginLibrary;\n    export = plugin;\n}\n\n");
+    s.push_str("declare module \"@self/*\" {\n    const mod: any;\n    export = mod;\n}\n");
+    s
+}
+
+/// `plugins/types/plugin.d.ts`: the `@rycast/plugin` module on its own, for editors that resolve
+/// it by path.
+fn stub(_: &Contract) -> String {
+    let mut s = String::new();
+    ln!(s, "// {HEADER}");
+    s.push_str("// The host provides `@rycast/plugin`; this file gives TypeScript and VS Code its types.\n");
+    s.push_str("// Contract types are ambient globals (see ../rycast.d.ts).\n\n");
+    s.push_str("declare const plugin: PluginLibrary;\nexport = plugin;\n");
     s
 }
 
@@ -158,20 +183,21 @@ fn docs(c: &Contract) -> String {
     }
     s.push_str("\n## Contributions\n\n| Method | Spec | Description |\n|---|---|---|\n");
     for k in &c.contributions {
-        ln!(s, "| `ctx:{}(spec)` | [`{}`](#{}) | {} |", k.name, k.spec, k.spec.to_lowercase(), k.doc);
+        ln!(s, "| `ctx.{}(spec)` | [`{}`](#{}) | {} |", k.name, k.spec, k.spec.to_lowercase(), k.doc);
     }
-    s.push_str("\n## Services\n\nGet one with `ctx:GetService(\"Name\")`.\n");
+    s.push_str("\n## Services\n\nGet one with `ctx.GetService(\"Name\")`.\n");
     for svc in &c.services {
         ln!(s, "\n### {}\n\n{}\n\n| Method | Returns | Description |\n|---|---|---|", svc.name, svc.doc);
         for m in &svc.methods {
-            ln!(s, "| `{}:{}({})` | `{}` | {} |", svc.name, m.name, m.params, m.returns, m.doc);
+            ln!(s, "| `{}.{}({})` | `{}` | {} |", svc.name, m.name, m.params, m.returns, m.doc);
         }
     }
     s.push_str("\n## Types\n");
     for t in &c.types {
         ln!(s, "\n### {}\n\n{}\n\n| Field | Type | Description |\n|---|---|---|", t.name, t.doc);
         for f in &t.fields {
-            ln!(s, "| `{}` | `{}` | {} |", f.name, f.ty.replace('|', "\\|"), f.doc);
+            let q = if f.optional { "?" } else { "" };
+            ln!(s, "| `{}{q}` | `{}` | {} |", f.name, f.ty.replace('|', "\\|"), f.doc);
         }
     }
     s

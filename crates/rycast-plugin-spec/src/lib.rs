@@ -1,6 +1,7 @@
 //! The Rycast plugin contract. [`contract.json`](../contract.json) is the single source of
 //! truth; `cargo run -p rycast-plugin-spec -- --write` regenerates from it:
-//! - `plugins/types/plugin.luau`: the `@rycast/plugin` module and every type a plugin sees.
+//! - `plugins/rycast.d.ts`: every contract type, as TypeScript ambient declarations.
+//! - `plugins/types/plugin.d.ts`: the `@rycast/plugin` module's types.
 //! - `plugins/plugin.schema.json`: the `plugin.toml` schema (editor completion and checks).
 //! - `crates/rycast-plugin-spec/docs/api.md`: the API reference.
 //!
@@ -17,10 +18,6 @@ pub const CONTRACT: &str = "0.1";
 
 /// The contract source, embedded.
 pub const CONTRACT_JSON: &str = include_str!("../contract.json");
-
-/// The generated `@rycast/plugin` module, embedded so the runtime serves the very file
-/// plugins are type-checked against.
-pub const PLUGIN_MODULE: &str = include_str!("../../../plugins/types/plugin.luau");
 
 /// A plugin's `plugin.toml`.
 #[derive(Clone, Debug, Deserialize)]
@@ -39,7 +36,7 @@ pub struct Manifest {
 impl Manifest {
     /// The entry module's path, relative to the plugin folder.
     pub fn entry(&self) -> &str {
-        self.entry.as_deref().unwrap_or("init.luau")
+        self.entry.as_deref().unwrap_or("init.js")
     }
 
     /// Whether this host runs a plugin targeting [`Self::contract`]: same major version, and

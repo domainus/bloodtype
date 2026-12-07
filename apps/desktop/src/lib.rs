@@ -1,7 +1,7 @@
 //! Rycast's desktop shell. Root files are entry and wiring only (`scripts/arch-check.sh` caps
 //! them at 10); domains live in folders:
 //! - `launcher/`: the search panel: its state machine, items and view.
-//! - `plugin_host/`: loads Luau plugins and adapts their contributions into launcher items.
+//! - `plugin_host/`: loads Psychoscript JS plugins and adapts their contributions into launcher items.
 //! - `shell/`: app-wide commands and the window.
 //!
 //! New feature state goes in `rycast_kernel::StateSlots` through a `Feature` registered in

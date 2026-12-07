@@ -1,6 +1,6 @@
 # Rycast
 
-A fast keyboard launcher, in the spirit of Raycast, written in Rust on [Rune](https://github.com/anomalyco/rune) and extended with [Luau](https://luau.org) plugins.
+A fast keyboard launcher, in the spirit of Raycast, written in Rust on [Rune](https://github.com/anomalyco/rune) and extended with JavaScript plugins that run on [Psychoscript](https://github.com/anomalyco/psychoscript), a sandboxed JavaScript interpreter written in Rust.
 
 Press **Alt+Space** to summon the panel, type to search, **Enter** to run, **Esc** to dismiss.
 
@@ -20,7 +20,7 @@ Linux needs `clang cmake pkg-config libfontconfig1-dev libxkbcommon-dev libwayla
 scripts/new-feature.sh plugin my-plugin "My Plugin"
 ```
 
-That creates `plugins/my-plugin/`. Debug builds load plugins from the repository, so edit the Luau and run **Reload Plugins** from the launcher. Your own plugins go in `<config dir>/rycast/plugins/<id>/`. Start with [writing a plugin](crates/rycast-plugin-spec/docs/writing-a-plugin.md) and the [API reference](crates/rycast-plugin-spec/docs/api.md).
+That creates `plugins/my-plugin/`. Debug builds load plugins from the repository, so edit the JavaScript and run **Reload Plugins** from the launcher. Your own plugins go in `<config dir>/rycast/plugins/<id>/`. Start with [writing a plugin](crates/rycast-plugin-spec/docs/writing-a-plugin.md) and the [API reference](crates/rycast-plugin-spec/docs/api.md).
 
 ## Contributing
 

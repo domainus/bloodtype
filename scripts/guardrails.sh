@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Single entry point for every cheap guardrail. Run before pushing:
 #   - arch-check   (crate layers, isolation, forbid unsafe, App field ceiling, no tests, 800-line cap, workspace structure)
-#   - plugin-check (Luau plugin manifests, --!strict, require paths)
+#   - plugin-check (JS plugin manifests, CommonJS only, require paths)
 #   - tables-check (generated plugin contract files are up to date)
 #
 # Slow compile/lint checks stay separate: scripts/clippy.sh.

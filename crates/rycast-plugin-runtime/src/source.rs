@@ -1,11 +1,16 @@
 //! Where a plugin's files come from: a folder on disk (debug builds and user plugins) or files
-//! embedded in the binary (built-in plugins in release builds, see `apps/desktop/build.rs`).
+//! embedded in the binary with their precompiled `.psbc` bytecode (built-in plugins in release
+//! builds, see `apps/desktop/build.rs`).
 
 use std::path::{Path, PathBuf};
 
+use rune_psychoscript::Sources;
 use rycast_plugin_spec::Manifest;
 
-/// A plugin's manifest and a way to read its modules.
+/// One embedded module: its path in the plugin folder, its source, and its `.psbc` bytecode.
+pub type EmbeddedFile = (&'static str, &'static str, &'static [u8]);
+
+/// A plugin's manifest and its modules.
 #[derive(Clone, Debug)]
 pub struct PluginSource {
     pub manifest: Manifest,
@@ -15,19 +20,21 @@ pub struct PluginSource {
 #[derive(Clone, Debug)]
 enum Files {
     Dir(PathBuf),
-    Embedded(&'static [(&'static str, &'static str)]),
+    Embedded(&'static [EmbeddedFile]),
 }
 
 impl PluginSource {
-    /// Reads `rel` (a path inside the plugin folder, `/`-separated).
-    pub fn read(&self, rel: &str) -> Option<String> {
-        if rel.split('/').any(|part| part == ".." || part.is_empty()) {
-            return None;
-        }
-        match &self.files {
-            Files::Dir(dir) => std::fs::read_to_string(dir.join(rel)).ok(),
-            Files::Embedded(files) => files.iter().find(|(p, _)| *p == rel).map(|(_, s)| (*s).to_owned()),
-        }
+    /// The plugin's modules, ready for a [`rune_psychoscript::Script`].
+    pub fn sources(&self) -> std::io::Result<Sources> {
+        let sources = match &self.files {
+            Files::Dir(dir) => Sources::from_dir(dir)?,
+            Files::Embedded(files) => files.iter().fold(Sources::new(), |s, (path, text, psbc)| {
+                // Source first: `with` clears bytecode, and the source is the fallback when the
+                // bytecode's version doesn't match.
+                s.with(*path, *text).with_psbc(*path, *psbc)
+            }),
+        };
+        Ok(sources.folder(self.manifest.id.clone()).entry(self.manifest.entry()))
     }
 
     /// The folder on disk, for plugins loaded from one.
@@ -63,8 +70,8 @@ pub fn discover(dir: &Path) -> (Vec<PluginSource>, Vec<crate::PluginError>) {
     (found, errors)
 }
 
-/// A built-in plugin embedded in the binary: its `plugin.toml` and its files by relative path.
-pub fn embedded(manifest_toml: &str, files: &'static [(&'static str, &'static str)]) -> Result<PluginSource, String> {
+/// A built-in plugin embedded in the binary: its `plugin.toml` and its modules.
+pub fn embedded(manifest_toml: &str, files: &'static [EmbeddedFile]) -> Result<PluginSource, String> {
     let manifest: Manifest = toml::from_str(manifest_toml).map_err(|e| e.to_string())?;
     Ok(PluginSource { manifest, files: Files::Embedded(files) })
 }

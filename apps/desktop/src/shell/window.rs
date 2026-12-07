@@ -16,6 +16,9 @@ pub fn run() {
         let spec = AppSpec::<App> {
             // `--snap out.png --scene open` renders the open panel headless (debug builds).
             scenes: &[("open", |s| s.launcher.phase = Phase::Open { picked: 0 })],
+            // Plugins' timers and Promises run on the frame clock.
+            setup: Some(|s, waker| s.plugins.set_waker(waker)),
+            poll: Some(|s, now, tx| s.plugins.poll(now, tx)),
             ..AppSpec::new("Rycast", (metrics::PANEL.0, metrics::PANEL_OPEN_H), || App::new(None), view::view)
         };
         let app = RuneApp::new(spec).windowless();

@@ -19,17 +19,17 @@ Contract **0.1**. For a walkthrough, read [writing-a-plugin.md](writing-a-plugin
 | `version` | `string` | yes | The plugin's own semver version. |
 | `contract` | `string` | yes | The contract version the plugin targets (MAJOR.MINOR). |
 | `description` | `string` | no | One line on what the plugin does. |
-| `entry` | `string` | no | The entry module, relative to the plugin folder. Defaults to `init.luau`. |
+| `entry` | `string` | no | The entry module, relative to the plugin folder. Defaults to `init.js`. |
 
 ## Contributions
 
 | Method | Spec | Description |
 |---|---|---|
-| `ctx:AddCommand(spec)` | [`CommandSpec`](#commandspec) | Adds a command to the launcher. The host withdraws it when the plugin unloads. |
+| `ctx.AddCommand(spec)` | [`CommandSpec`](#commandspec) | Adds a command to the launcher. The host withdraws it when the plugin unloads. |
 
 ## Services
 
-Get one with `ctx:GetService("Name")`.
+Get one with `ctx.GetService("Name")`.
 
 ### Log
 
@@ -37,8 +37,8 @@ Writes to the host's log, prefixed with the plugin's id.
 
 | Method | Returns | Description |
 |---|---|---|
-| `Log:Info(message: string)` | `()` | An informational line. |
-| `Log:Warn(message: string)` | `()` | A warning. |
+| `Log.Info(message: string)` | `void` | An informational line. |
+| `Log.Warn(message: string)` | `void` | A warning. |
 
 ## Types
 
@@ -50,6 +50,6 @@ A command the launcher lists and runs.
 |---|---|---|
 | `id` | `string` | Unique within the plugin. The launcher's id for it is `<plugin id>.<id>`. |
 | `title` | `string` | What the launcher lists. |
-| `subtitle` | `string?` | A quiet detail beside the title. |
-| `keywords` | `{ string }?` | Extra words the search field matches. |
-| `run` | `() -> ()` | Runs when the command is picked. |
+| `subtitle?` | `string` | A quiet detail beside the title. |
+| `keywords?` | `string[]` | Extra words the search field matches. |
+| `run` | `() => void \| Promise<void>` | Runs when the command is picked. |

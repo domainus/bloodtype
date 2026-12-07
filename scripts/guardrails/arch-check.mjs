@@ -21,12 +21,13 @@ const ROOT_RS_MAX = 10;
 const UNSAFE_ALLOW = new Set([]);
 // Crate -> crates it must never reach, directly or transitively. "rune*" matches any rune crate.
 const CORE_ISOLATION = {
-  "rycast-search": ["rune*", "rycast-ui", "rycast-kernel", "rycast-plugin-runtime", "mlua"],
-  "rycast-platform": ["rune*", "rycast-ui", "rycast-kernel", "rycast-plugin-runtime"],
-  "rycast-plugin-spec": ["rune*", "mlua"],
-  "rycast-plugin-runtime": ["rune*", "rycast-ui", "rycast-kernel"],
-  "rycast-ui": ["rycast-kernel", "rycast-plugin-runtime", "mlua"],
-  "rycast-kernel": ["rycast-ui", "rycast-plugin-runtime", "mlua"],
+  "rycast-search": ["rune*", "psychoscript", "rycast-ui", "rycast-kernel", "rycast-plugin-runtime"],
+  "rycast-platform": ["rune*", "psychoscript", "rycast-ui", "rycast-kernel", "rycast-plugin-runtime"],
+  "rycast-plugin-spec": ["rune*", "psychoscript"],
+  // App-independent: Rune and Psychoscript yes, the app's own UI and kernel no.
+  "rycast-plugin-runtime": ["rycast-ui", "rycast-kernel"],
+  "rycast-ui": ["rycast-kernel", "rycast-plugin-runtime", "rune-psychoscript"],
+  "rycast-kernel": ["rycast-ui", "rycast-plugin-runtime", "rune-psychoscript"],
 };
 
 const tier = (manifestPath) => {

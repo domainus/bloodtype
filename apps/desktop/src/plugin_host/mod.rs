@@ -1,4 +1,4 @@
-//! Loads Luau plugins: the built-in ones (from the repository's `plugins/` in debug builds,
+//! Loads Psychoscript JS plugins: the built-in ones (from the repository's `plugins/` in debug builds,
 //! embedded by `build.rs` in release builds), then the user's own from
 //! `<config>/plugins/<id>/`.
 

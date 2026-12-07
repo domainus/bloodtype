@@ -36,23 +36,23 @@ name = "${title}"
 version = "0.1.0"
 contract = "0.1"
 description = "${title}"
+entry = "init.js"
 `);
-  write(`plugins/${id}/init.luau`, `--!strict
--- ${title}.
+  write(`plugins/${id}/init.js`, `// ${title}.
 
-local plugin = require("@rycast/plugin")
+const plugin = require("@rycast/plugin");
 
-return plugin.defineLauncher(function(ctx)
-    local Log = ctx:GetService("Log")
+module.exports = plugin.defineLauncher((ctx) => {
+    const Log = ctx.GetService("Log");
 
-    ctx:AddCommand({
-        id = "open",
-        title = "${title}",
-        run = function()
-            Log:Info("${title} ran")
-        end,
-    })
-end)
+    ctx.AddCommand({
+        id: "open",
+        title: "${title}",
+        run() {
+            Log.Info("${title} ran");
+        },
+    });
+});
 `);
   console.log(`\nRun it: scripts/dev-fast.sh (debug builds load plugins/ from disk; "Reload Plugins" picks up edits).`);
 } else {

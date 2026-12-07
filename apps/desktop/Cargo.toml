@@ -23,5 +23,9 @@ rycast-plugin-runtime = { path = "../../crates/rycast-plugin-runtime" }
 rycast-search = { path = "../../crates/rycast-search" }
 rycast-ui = { path = "../../crates/rycast-ui" }
 
+[build-dependencies]
+# Precompiles built-in plugins to `.psbc` bytecode without pulling Rune into the build script.
+rune-psychoscript = { workspace = true, default-features = false }
+
 [lints]
 workspace = true

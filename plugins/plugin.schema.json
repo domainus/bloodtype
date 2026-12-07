@@ -13,7 +13,7 @@
       "type": "string"
     },
     "entry": {
-      "description": "The entry module, relative to the plugin folder. Defaults to `init.luau`.",
+      "description": "The entry module, relative to the plugin folder. Defaults to `init.js`.",
       "type": "string"
     },
     "id": {

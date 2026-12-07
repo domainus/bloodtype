@@ -28,6 +28,8 @@ jobs:
           node-version: 22
       - name: Guardrails
         run: scripts/guardrails.sh
+      - name: Type-check plugins
+        run: npx -y -p typescript tsc --noEmit -p plugins/tsconfig.json
       - name: Clippy
         run: scripts/clippy.sh
 

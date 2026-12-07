@@ -1,5 +1,5 @@
 {
-  "$comment": "The Rycast plugin contract: the single source of truth for plugin types (plugins/types/plugin.luau), the plugin.toml schema (plugins/plugin.schema.json) and the API reference (crates/rycast-plugin-spec/docs/api.md). Edit this file, then run `cargo run -p rycast-plugin-spec -- --write`. Type strings use Luau syntax.",
+  "$comment": "The Rycast plugin contract: the single source of truth for plugin types (plugins/rycast.d.ts, plugins/types/plugin.d.ts), the plugin.toml schema (plugins/plugin.schema.json) and the API reference (crates/rycast-plugin-spec/docs/api.md). Edit this file, then run `cargo run -p rycast-plugin-spec -- --write`. Type strings use TypeScript syntax.",
   "contract": "0.1",
   "versioning": [
     "A plugin names the contract it targets in plugin.toml: `contract = \"0.1\"`.",
@@ -7,23 +7,77 @@
     "A host runs a plugin whose contract has the same major version (for 0.x, the same minor version). When the plugin targets a newer minor version than the host, the host still loads it and logs one warning."
   ],
   "manifest": [
-    { "name": "id", "type": "string", "required": true, "pattern": "^[a-z][a-z0-9-]*$", "doc": "Unique id, lowercase kebab-case. Matches the plugin's folder name." },
-    { "name": "name", "type": "string", "required": true, "doc": "What the launcher shows as the plugin's name." },
-    { "name": "version", "type": "string", "required": true, "doc": "The plugin's own semver version." },
-    { "name": "contract", "type": "string", "required": true, "pattern": "^[0-9]+\\.[0-9]+$", "doc": "The contract version the plugin targets (MAJOR.MINOR)." },
-    { "name": "description", "type": "string", "required": false, "doc": "One line on what the plugin does." },
-    { "name": "entry", "type": "string", "required": false, "doc": "The entry module, relative to the plugin folder. Defaults to `init.luau`." }
+    {
+      "name": "id",
+      "type": "string",
+      "required": true,
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "doc": "Unique id, lowercase kebab-case. Matches the plugin's folder name."
+    },
+    {
+      "name": "name",
+      "type": "string",
+      "required": true,
+      "doc": "What the launcher shows as the plugin's name."
+    },
+    {
+      "name": "version",
+      "type": "string",
+      "required": true,
+      "doc": "The plugin's own semver version."
+    },
+    {
+      "name": "contract",
+      "type": "string",
+      "required": true,
+      "pattern": "^[0-9]+\\.[0-9]+$",
+      "doc": "The contract version the plugin targets (MAJOR.MINOR)."
+    },
+    {
+      "name": "description",
+      "type": "string",
+      "required": false,
+      "doc": "One line on what the plugin does."
+    },
+    {
+      "name": "entry",
+      "type": "string",
+      "required": false,
+      "doc": "The entry module, relative to the plugin folder. Defaults to `init.js`."
+    }
   ],
   "types": [
     {
       "name": "CommandSpec",
       "doc": "A command the launcher lists and runs.",
       "fields": [
-        { "name": "id", "type": "string", "doc": "Unique within the plugin. The launcher's id for it is `<plugin id>.<id>`." },
-        { "name": "title", "type": "string", "doc": "What the launcher lists." },
-        { "name": "subtitle", "type": "string?", "doc": "A quiet detail beside the title." },
-        { "name": "keywords", "type": "{ string }?", "doc": "Extra words the search field matches." },
-        { "name": "run", "type": "() -> ()", "doc": "Runs when the command is picked." }
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Unique within the plugin. The launcher's id for it is `<plugin id>.<id>`."
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "What the launcher lists."
+        },
+        {
+          "name": "subtitle",
+          "type": "string",
+          "optional": true,
+          "doc": "A quiet detail beside the title."
+        },
+        {
+          "name": "keywords",
+          "type": "string[]",
+          "optional": true,
+          "doc": "Extra words the search field matches."
+        },
+        {
+          "name": "run",
+          "type": "() => void | Promise<void>",
+          "doc": "Runs when the command is picked."
+        }
       ]
     }
   ],
@@ -32,12 +86,26 @@
       "name": "Log",
       "doc": "Writes to the host's log, prefixed with the plugin's id.",
       "methods": [
-        { "name": "Info", "params": "message: string", "returns": "()", "doc": "An informational line." },
-        { "name": "Warn", "params": "message: string", "returns": "()", "doc": "A warning." }
+        {
+          "name": "Info",
+          "params": "message: string",
+          "returns": "void",
+          "doc": "An informational line."
+        },
+        {
+          "name": "Warn",
+          "params": "message: string",
+          "returns": "void",
+          "doc": "A warning."
+        }
       ]
     }
   ],
   "contributions": [
-    { "name": "AddCommand", "spec": "CommandSpec", "doc": "Adds a command to the launcher. The host withdraws it when the plugin unloads." }
+    {
+      "name": "AddCommand",
+      "spec": "CommandSpec",
+      "doc": "Adds a command to the launcher. The host withdraws it when the plugin unloads."
+    }
   ]
 }

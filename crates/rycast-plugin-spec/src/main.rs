@@ -21,6 +21,9 @@ fn main() -> ExitCode {
         match mode.as_str() {
             "--write" => {
                 if current != content {
+                    if let Some(dir) = path.parent() {
+                        std::fs::create_dir_all(dir).ok();
+                    }
                     if let Err(e) = std::fs::write(&path, content) {
                         eprintln!("rycast-plugin-spec: write {rel}: {e}");
                         return ExitCode::FAILURE;
