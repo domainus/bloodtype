@@ -1,5 +1,7 @@
 //! What the launcher searches: the kernel's built-in commands and every plugin's commands,
-//! ranked by `rycast-search`.
+//! ranked by `rycast-search` (Tinycast's matcher and rule-by-rule order).
+
+use rycast_search::{Entry, Naming, Profile, Query, Sensitivity, Signals, Usage};
 
 use crate::App;
 
@@ -14,8 +16,20 @@ pub struct Item {
     pub source: Source,
     pub title: String,
     pub detail: String,
-    /// Title and keywords, the text the query matches.
-    haystack: String,
+    /// The title and keywords, folded for matching.
+    profile: Profile,
+}
+
+impl Item {
+    fn signals(&self) -> Signals<'_> {
+        // Frecency and aliases arrive with the app index; until then every entry is unused.
+        Signals { alias: None, usage: Usage::UNUSED, priority: 0, title: &self.title, boosted_terms: &[] }
+    }
+}
+
+fn profile(title: &str, keywords: impl IntoIterator<Item = impl AsRef<str>>) -> Profile {
+    let keywords: Vec<_> = keywords.into_iter().collect();
+    Naming { keywords: keywords.iter().map(AsRef::as_ref).collect(), ..Naming::new(title) }.profile()
 }
 
 /// Every item, unranked, in a stable order (built-ins first, then plugins in load order).
@@ -24,7 +38,7 @@ pub fn all(s: &App) -> Vec<Item> {
         source: Source::Builtin(c.id),
         title: c.title.to_owned(),
         detail: "Rycast".to_owned(),
-        haystack: std::iter::once(c.title).chain(c.keywords.iter().copied()).collect::<Vec<_>>().join(" "),
+        profile: profile(c.title, c.keywords),
     });
     let mut items: Vec<Item> = builtins.collect();
     s.plugins.for_each_command(|c| {
@@ -32,17 +46,26 @@ pub fn all(s: &App) -> Vec<Item> {
             source: Source::Plugin(c.id.clone()),
             title: c.title.clone(),
             detail: c.subtitle.clone().unwrap_or_default(),
-            haystack: std::iter::once(c.title.as_str()).chain(c.keywords.iter().map(String::as_str)).collect::<Vec<_>>().join(" "),
+            profile: profile(&c.title, &c.keywords),
         });
     });
     items
 }
 
-/// The items matching the current query, best first.
+/// The most results one query ranks; the view shows fewer.
+const RANK_LIMIT: usize = 200;
+
+/// The items matching the current query, best first; every item, by usage, for an empty query.
 pub fn ranked(s: &App) -> Vec<Item> {
-    let mut items: Vec<Option<Item>> = all(s).into_iter().map(Some).collect();
-    let hits = rycast_search::rank(&s.launcher.query.text, items.iter().map(|i| i.as_ref().map_or("", |i| i.haystack.as_str())));
-    hits.into_iter().filter_map(|h| items.get_mut(h.index).and_then(Option::take)).collect()
+    let items = all(s);
+    let query = Query::new(&s.launcher.query.text);
+    let order = if query.is_empty() {
+        rycast_search::by_usage(&items, Item::signals)
+    } else {
+        rycast_search::rank(&items, &query, Sensitivity::default(), RANK_LIMIT, |i| Entry { profile: &i.profile, signals: i.signals() })
+    };
+    let mut items: Vec<Option<Item>> = items.into_iter().map(Some).collect();
+    order.into_iter().filter_map(|i| items.get_mut(i).and_then(Option::take)).collect()
 }
 
 /// Runs an item. Plugin failures are logged, not fatal.

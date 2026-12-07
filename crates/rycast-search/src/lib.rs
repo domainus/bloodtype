@@ -1,58 +1,31 @@
-//! Headless fuzzy matching for the launcher. Strictly no Rune, no I/O, no allocation per
-//! candidate beyond the result list: this runs on every keystroke against every item the
-//! launcher knows about, so it stays a leaf crate built at `opt-level = 3` even in dev.
+//! Headless launcher search: an idiomatic Rust port of Tinycast's matcher and ranking
+//! (`Tinycast/Features/Launcher/Model/`, github.com/abue-ammar/tinycast). No Rune, no I/O,
+//! no clock: this runs on every keystroke against every entry the launcher knows about, so it
+//! stays a leaf crate built at `opt-level = 3` even in dev.
 //!
-//! The scorer is deliberately simple to start: a case-insensitive subsequence match that
-//! rewards consecutive runs and word starts. Swap it for something better here without
-//! touching callers; they only see [`score`] and [`rank`].
+//! Prepare once, match cheaply:
+//!
+//! 1. When the index changes, fold each entry's names into a [`Profile`] with
+//!    [`Naming::profile`]: case, diacritic and width folding, other scripts romanized
+//!    (`微信` as `wei xin`), camel-case word starts found.
+//! 2. On each keystroke, fold the query once ([`Query::new`]) and call [`rank`]. Each field is
+//!    scored by the best alignment of the query over it, where a word start outscores any other
+//!    letter, behind a cheap letter-presence check; [`Sensitivity`] decides how loose a hit may
+//!    be. Entries are then ordered rule by rule (see [`order`]).
+//! 3. With an empty query, list [`by_usage`].
+//! 4. On open, [`Visits::visit`] records frecency and the query, which steer later ranks.
 
 #![forbid(unsafe_code)]
 
-/// One ranked hit: the candidate's index in the slice given to [`rank`] and its score.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Hit {
-    pub index: usize,
-    pub score: u32,
-}
+mod align;
+mod frecency;
+pub mod order;
+mod profile;
+mod romanize;
+mod text;
 
-/// Scores `candidate` against `query`, or `None` when the query is not a subsequence of it.
-/// An empty query matches everything with score 0.
-pub fn score(query: &str, candidate: &str) -> Option<u32> {
-    if query.is_empty() {
-        return Some(0);
-    }
-    let mut q = query.chars().flat_map(char::to_lowercase).peekable();
-    let mut total: u32 = 0;
-    let mut run: u32 = 0;
-    let mut prev: Option<char> = None;
-    for c in candidate.chars() {
-        let Some(&want) = q.peek() else { break };
-        let lower = c.to_lowercase().next().unwrap_or(c);
-        let word_start = prev.is_none_or(|p| !p.is_alphanumeric()) || (c.is_uppercase() && prev.is_some_and(char::is_lowercase));
-        if lower == want {
-            q.next();
-            run += 1;
-            total += 1 + run * 2 + if word_start { 8 } else { 0 };
-        } else {
-            run = 0;
-        }
-        prev = Some(c);
-    }
-    if q.peek().is_some() {
-        return None;
-    }
-    // Shorter candidates win ties: "Notes" beats "Notes Archive" for "no".
-    Some(total * 16 / (candidate.chars().count() as u32 + 16).max(1) + total)
-}
-
-/// Ranks `candidates` against `query`, best first. Ties keep the candidates' original order so
-/// the host's own ordering (recent first, say) breaks them.
-pub fn rank<'a>(query: &str, candidates: impl IntoIterator<Item = &'a str>) -> Vec<Hit> {
-    let mut hits: Vec<Hit> = candidates
-        .into_iter()
-        .enumerate()
-        .filter_map(|(index, c)| score(query, c).map(|score| Hit { index, score }))
-        .collect();
-    hits.sort_by(|a, b| b.score.cmp(&a.score).then(a.index.cmp(&b.index)));
-    hits
-}
+pub use align::{Matcher, Outcome, Sensitivity};
+pub use frecency::{Usage, Visit, Visits, normalize as normalize_term};
+pub use order::{Entry, Query, Signals, by_usage, collate, rank};
+pub use profile::{Naming, Profile, strip_app_extension};
+pub use text::{SearchText, fold};

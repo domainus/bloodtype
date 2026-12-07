@@ -1,10 +1,18 @@
 [package]
 name = "rycast-search"
 version = "0.0.1"
-description = "Headless fuzzy matching and ranking for the launcher's search field (no Rune, no I/O)"
+description = "Headless fuzzy matching and ranking for the launcher's search field (no Rune, no I/O), ported from Tinycast"
 edition.workspace = true
-license.workspace = true
+# A port of Tinycast's launcher matcher (github.com/abue-ammar/tinycast, AGPL-3.0-or-later).
+license = "AGPL-3.0-or-later"
 publish = false
+
+[dependencies]
+# Transliterates Han, Hangul, kana and other scripts to Latin, as Tinycast does with ICU.
+any_ascii = "0.3"
+serde.workspace = true
+# Canonical decomposition, so diacritics fold away the way Foundation's folding drops them.
+unicode-normalization = "0.1"
 
 [lints]
 workspace = true

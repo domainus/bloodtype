@@ -34,7 +34,7 @@ Decoupled Rust feature crates in a flat, parallel layer with zero cross-feature 
 | --- | --- | --- |
 | `crates/rycast-kernel` | `rycast-kernel` | Shell kernel: `Feature` / `KernelBuilder`, typed per-window `StateSlots` (`Slot<T>`), and the built-in `CommandRegistry`. No launcher concepts. |
 | `crates/rycast-ui` | `rycast-ui` | Design-system foundation on Rune: semantic `Palette`, launcher `metrics`, shared `widgets` (`result_row`). The only place colors and sizes are chosen. |
-| `crates/rycast-search` | `rycast-search` | Headless fuzzy `score` / `rank` for the search field. No Rune, no I/O; `opt-level = 3` in dev. |
+| `crates/rycast-search` | `rycast-search` | Headless launcher search, ported from Tinycast's matcher: folding and romanization into a `Profile` once per index change, a word-start-weighted alignment per keystroke, rule-by-rule `rank` / `by_usage`, and `Visits` frecency. No Rune, no I/O, no clock; `opt-level = 3` in dev. **AGPL-3.0-or-later** (its own `LICENSE`), unlike the rest of the repo. |
 | `crates/rycast-platform` | `rycast-platform` | The one place that reads the environment and the wall clock: `Paths` (config, data, cache; `RYCAST_HOME` override) and `wall_ms`. |
 | `crates/rycast-plugin-spec` | `rycast-plugin-spec` | The plugin contract (`contract.json`), the `Manifest` type, and the generator for `plugins/rycast.d.ts`, `plugins/types/plugin.d.ts`, `plugins/plugin.schema.json` and `docs/api.md` (`--write` / `--check`). |
 | `crates/rycast-plugin-runtime` | `rycast-plugin-runtime` | App-independent plugin runtime on `rune-psychoscript`: discovers plugins, runs each as its own sandboxed `Script` (VM), registers the `@rycast/plugin` host module, calls the plugin's setup with `ctx`, collects contributions, and polls timers and Promises on the frame clock. |
@@ -76,7 +76,7 @@ scripts/new-feature.sh feature <id> [Title]   # Lane B: features/<id>/ + apps/de
 | **Ranking or matching** | n/a | `crates/rycast-search` |
 | **Launcher behaviour** (summon, dismiss, keys, selection) | n/a | `apps/desktop/src/launcher/mod.rs`: add an `Event` / `Effect` and a `step` arm; run effects in `launcher/view.rs::dispatch` |
 
-How the shell dispatches: `shell/window.rs` registers the `alt+space` global shortcut, which sends `Event::Summon` through `launcher::view::dispatch`; the view ranks `launcher::items::all` (kernel commands, then plugin commands) with `rycast-search` on each frame; Enter sends `Event::Submit`, whose `Effect::Run` calls the command (`CommandEntry::run` or `PluginHost::run`).
+How the shell dispatches: `shell/window.rs` registers the `alt+space` global shortcut, which sends `Event::Summon` through `launcher::view::dispatch`; the view ranks `launcher::items::all` (kernel commands, then plugin commands) with `rycast_search::rank` on each frame (`by_usage` for an empty query); Enter sends `Event::Submit`, whose `Effect::Run` calls the command (`CommandEntry::run` or `PluginHost::run`).
 
 ## 4. Dependency Layers & Guardrails
 
