@@ -15,7 +15,16 @@ pub fn run() {
     rune::run_windows(|_displays| {
         let spec = AppSpec::<App> {
             // `--snap out.png --scene open` renders the open panel headless (debug builds).
-            scenes: &[("open", |s| s.launcher.phase = Phase::Open { picked: 0 })],
+            scenes: &[
+                ("open", |s| s.launcher.phase = Phase::Open { picked: 0 }),
+                // The open panel after typing "hel": the hello plugin's command ranks first.
+                ("search", |s| {
+                    s.launcher.phase = Phase::Open { picked: 0 };
+                    s.launcher.query.insert("hel");
+                }),
+                // The open panel with the second result picked (one Down arrow).
+                ("pick", |s| s.launcher.phase = Phase::Open { picked: 1 }),
+            ],
             // Plugins' timers and Promises run on the frame clock.
             setup: Some(|s, waker| s.plugins.set_waker(waker)),
             poll: Some(|s, now, tx| s.plugins.poll(now, tx)),
