@@ -1,0 +1,60 @@
+# Rycast (`rycast`)
+
+`ryanmiville/rycast` is **Rycast**, a fast keyboard launcher (a Raycast alternative) written in Rust on the [Rune](https://github.com/anomalyco/rune) GUI library, extended with Luau plugins. The repository's shape follows [`anomalyco/opencode-rune`](https://github.com/anomalyco/opencode-rune).
+
+## Layout (Progressive Disclosure)
+
+Start at the top and go deeper only when a feature needs lower-level control. [`ARCHITECTURE.md`](ARCHITECTURE.md) has the crate inventory, dependency graph and the "Which file do I touch?" guide.
+
+- **`plugins/`** (Tier 1, the default): `--!strict` Luau plugins targeting the plugin contract (`crates/rycast-plugin-spec/contract.json`). Debug builds load them from this folder, so a plugin change needs no Rust build. Scaffold one with `scripts/new-feature.sh plugin <id>`.
+- **`features/`** (Tier 2): decoupled Rust feature crates (`rycast-feature-*`) with zero cross-feature dependencies and object-safe `&mut dyn *Host` boundaries. Scaffold one with `scripts/new-feature.sh feature <id>`.
+- **`crates/`** (Tier 3): the shell kernel (`rycast-kernel`), the UI foundation (`rycast-ui`), headless search (`rycast-search`), platform paths and time (`rycast-platform`), and the Luau plugin contract and runtime (`rycast-plugin-spec`, `rycast-plugin-runtime`).
+- **`apps/`** (Tier 4): `apps/desktop` (`rycast-desktop`): the shared desktop library (`rycast_desktop`) plus the thin `rycast` binary, organized into root wiring files (`app.rs`, `kernel.rs`, `lib.rs`, `main.rs`) and domain folders (`launcher/`, `plugin_host/`, `shell/`, and `surfaces/` for feature adapters, which the first `new-feature.sh feature` creates). New feature state goes in `rycast_kernel::StateSlots` through a `Feature` registered in `kernel.rs`, never in new fields on `App`.
+
+Rune comes from `anomalyco/rune` as a git dependency pinned in the root `Cargo.toml`, with Rune's `[patch.crates-io]` mirrored there. Keep every `anomalyco/rune` dependency and patch on the same rev (enforced by `scripts/arch-check.sh`); pin only revs on Rune's `dev` branch.
+
+## No tests
+
+Application code only. This repo has no automated tests of any kind (adopted from opencode-rune: "Application code is truth, tests are a poor replica"):
+
+- No unit tests, `#[test]` or `#[cfg(test)]` code, `tests.rs` / `*_tests.rs` files, `tests/` folders, mocks, golden or snapshot files, or CI test steps.
+- Don't spend time writing, fixing or running tests. Verify a change by building and running the app: live, or headless with Rune's agent tooling (`scripts/dev-fast.sh --snap out.png --scene open`).
+- Scenes (`AppSpec::scenes` in `apps/desktop/src/shell/window.rs`) are app features for looking at the app, not tests: don't turn them into assertions.
+
+## Working here
+
+- **Before pushing (cheap guardrails):** run `scripts/guardrails.sh`. Needs Bun or Node.js 18+ and exits non-zero on any failure. Full rule list in [`ARCHITECTURE.md`](ARCHITECTURE.md) §4:
+  - `arch-check`: resolved downward crate layers (`cargo metadata`), zero cross-feature deps, headless-crate isolation (`rycast-search`, `rycast-platform`, `rycast-plugin-spec` and `rycast-plugin-runtime` never reach Rune), `#![forbid(unsafe_code)]` in every crate root, `<= 10` root `.rs` files in `apps/desktop/src/`, `struct App` `<= 6` fields, zero tests, `<= 800` lines per `.rs` file, zero `use crate::*;`, `rycast-feature-*` naming, workspace completeness and a single Rune rev.
+  - `plugin-check`: every `plugins/<id>/plugin.toml` has `id` equal to its folder and a `contract`; every `.luau` file starts with `--!strict`; `require` names only `@rycast/<module>` or `@self/<path>`.
+  - `tables-check`: `cargo run -p rycast-plugin-spec -- --check` (the generated Luau types, `plugin.toml` schema and API docs match `contract.json`).
+- **Slow / compile checks (run separately):** `scripts/clippy.sh` (zero clippy diagnostics, `-D warnings`).
+- **Fast local loop:** `scripts/dev-fast.sh` (see [`docs/fast-builds.md`](docs/fast-builds.md)).
+- **Changing the plugin contract:** edit `crates/rycast-plugin-spec/contract.json`, run `cargo run -p rycast-plugin-spec -- --write`, then implement the new service or contribution in `crates/rycast-plugin-runtime`. Never hand-edit `plugins/types/`, `plugins/plugin.schema.json` or `crates/rycast-plugin-spec/docs/api.md`.
+- Convention: keep personal paths, hostnames and credentials out of code, scripts and commits.
+
+## Reference apps
+
+Rycast is not chasing Raycast feature parity. For how a launcher feature should behave and stay fast, read [Tinycast](https://github.com/abue-ammar/tinycast) (`Tinycast/Features/<Feature>/`, Swift) and [`docs/roadmap.md`](docs/roadmap.md).
+
+- **Cite it:** when behaviour follows Tinycast or Raycast, cite the file or doc in a comment at the site (e.g. `Tinycast/Features/Launcher/...`).
+- **Don't copy bugs or platform limits:** keep a difference where theirs is plainly a bug or macOS-only, and say so in a comment.
+
+## Speed
+
+A launcher is judged in milliseconds. The summon-to-first-frame path and every keystroke's search are budgets, not afterthoughts:
+
+- Nothing blocks the UI thread: indexing, icon loading and plugin I/O run off-thread and arrive as events.
+- `rycast-search` stays headless, allocation-light and built at `opt-level = 3` even in dev.
+- Measure before and after a change that touches these paths (Rune prints frame timings for `--snap` runs) and put the numbers in the commit message.
+
+## Explicit state machines
+
+No implicit state machines. Any behaviour with modes or phases is an explicit state machine: summon and dismiss, search and selection, plugin load and reload, indexing, permissions, popovers and dialogs, request and retry.
+
+- **No encoded state:** don't encode state in combinations of `bool`s, `Option`s, timestamps, counters or `pending`/`loading` flags.
+- **Shape:**
+  - One `enum` whose variants carry only the data valid in that state, so illegal states can't be represented.
+  - One transition function, `step(&mut State, Event) -> Effects`. Effects (I/O, timers, window moves, focus) are returned for the caller to run, not performed inside the transition.
+  - Timers and async completions arrive as events.
+- **Example:** `apps/desktop/src/launcher/mod.rs` (`Phase`, `Event`, `Effect`, `step`).
+- **Touched code:** if you touch code that contains an implicit state machine, convert it in the same change.

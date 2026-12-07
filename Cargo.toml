@@ -1,0 +1,88 @@
+[workspace]
+resolver = "3"
+# Every apps/*, crates/* and features/* crate is listed here (enforced by scripts/arch-check.sh).
+# scripts/new-feature.sh adds new feature crates to this list.
+members = [
+    "apps/desktop",
+    "crates/rycast-kernel",
+    "crates/rycast-platform",
+    "crates/rycast-plugin-runtime",
+    "crates/rycast-plugin-spec",
+    "crates/rycast-search",
+    "crates/rycast-ui",
+]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+# Rune comes from anomalyco/rune's `dev` branch. Every anomalyco/rune dependency and patch stays on
+# the same rev (scripts/arch-check.sh). Bump them together.
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
+# Luau (Roblox's typed Lua) for plugins, built from source by mlua's vendored luau0-src.
+mlua = { version = "0.11", features = ["luau", "serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
+
+# Rune's patched copies of these crates (anomalyco/rune `vendor/`), which Rune needs to build.
+# Mirror Rune's own `[patch.crates-io]` and keep every rev equal to the `rune` rev above.
+[patch.crates-io]
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
+
+# Keep dependencies lean in dev (opt-level 1 cuts cold build time and target/ size) while keeping
+# full -O3 on the crates that draw glyphs or score search results every keystroke.
+[profile.dev.package."*"]
+debug = false
+opt-level = 1
+
+[profile.dev.package.rune]
+opt-level = 3
+[profile.dev.package.rune-text]
+opt-level = 3
+[profile.dev.package.rycast-search]
+opt-level = 3
+
+# What ships: the whole program optimised as one (fat LTO, one codegen unit).
+[profile.release]
+lto = "fat"
+codegen-units = 1
+incremental = false
+
+# A release build in minutes, for iterating on something you then time with `release`.
+[profile.release-quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+
+# Fastest edit-compile-run loop (scripts/dev-fast.sh): no debug info, maximum parallel codegen.
+[profile.dev-fast]
+inherits = "dev"
+debug = 0
+codegen-units = 64
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+unsafe_code = "warn"
+
+[workspace.lints.clippy]
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+dbg_macro = "deny"
+expect_used = "warn"
+todo = "warn"
+unwrap_used = "warn"
+let_underscore_must_use = "warn"
+disallowed_methods = "warn"
+undocumented_unsafe_blocks = "warn"

@@ -1,0 +1,13 @@
+[package]
+name = "rycast-ui"
+version = "0.0.1"
+description = "Rycast's design-system foundation on Rune: semantic tokens, launcher metrics and shared widgets"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+rune.workspace = true
+
+[lints]
+workspace = true

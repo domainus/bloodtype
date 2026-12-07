@@ -1,0 +1,10 @@
+[package]
+name = "rycast-search"
+version = "0.0.1"
+description = "Headless fuzzy matching and ranking for the launcher's search field (no Rune, no I/O)"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true

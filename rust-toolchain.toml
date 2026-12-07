@@ -1,0 +1,4 @@
+[toolchain]
+# Match Rune's pin (anomalyco/rune `rust-toolchain.toml`).
+channel = "1.99.1"
+components = ["clippy", "rustfmt"]

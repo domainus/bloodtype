@@ -1,0 +1,12 @@
+//! Builds the kernel: every feature registers here, once. `scripts/new-feature.sh feature <id>`
+//! adds its line.
+
+use rycast_kernel::{Kernel, KernelBuilder};
+
+use crate::App;
+
+pub fn build() -> Kernel<App> {
+    let mut b = KernelBuilder::<App>::new();
+    b.with_feature(&crate::shell::commands::ShellFeature);
+    b.build()
+}

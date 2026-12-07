@@ -1,0 +1,16 @@
+[package]
+name = "rycast-plugin-runtime"
+version = "0.0.1"
+description = "App-independent Luau plugin runtime: finds plugins, runs each in its own sandboxed Luau VM, and collects what they contribute"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+mlua.workspace = true
+rycast-plugin-spec = { path = "../rycast-plugin-spec" }
+serde.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

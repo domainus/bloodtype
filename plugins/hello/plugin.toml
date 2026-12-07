@@ -1,0 +1,6 @@
+#:schema ../plugin.schema.json
+id = "hello"
+name = "Hello"
+version = "0.1.0"
+contract = "0.1"
+description = "The smallest plugin: one command that logs a greeting. Copy it to start a new one."

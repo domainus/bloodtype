@@ -1,0 +1,54 @@
+//! Rycast's design-system foundation: the only place colors, type and launcher metrics are
+//! chosen. Features and the shell draw with [`Palette`], [`metrics`] and [`widgets`], never with
+//! literal colors or sizes. Bottom layer: depends on Rune alone.
+
+#![forbid(unsafe_code)]
+
+pub mod widgets;
+
+use rune::Color;
+use rune::tok;
+
+pub use rune::tok::type_;
+
+/// Semantic colors, named for what they are for. Plugin `ui.*` tokens map onto these
+/// (`crates/rycast-plugin-spec/contract.json`).
+#[derive(Clone, Copy, Debug)]
+pub struct Palette {
+    pub panel: Color,
+    pub panel_border: Color,
+    pub text_strong: Color,
+    pub text_weak: Color,
+    pub separator: Color,
+    pub row_selected: Color,
+    pub text_on_selected: Color,
+}
+
+impl Palette {
+    pub fn new(dark: bool) -> Self {
+        let t = tok::theme(dark);
+        Self {
+            panel: t.card,
+            panel_border: t.card_border,
+            text_strong: t.text,
+            text_weak: t.text_secondary,
+            separator: t.separator,
+            row_selected: tok::accent(0, dark).alpha(0.85),
+            text_on_selected: Color::WHITE,
+        }
+    }
+}
+
+/// Launcher geometry, in points.
+pub mod metrics {
+    /// The launcher panel's width and its height with no results.
+    pub const PANEL: (f32, f32) = (680.0, 64.0);
+    /// The launcher panel's height with results showing.
+    pub const PANEL_OPEN_H: f32 = 420.0;
+    pub const PANEL_RADIUS: f32 = 14.0;
+    pub const SEARCH_H: f32 = 56.0;
+    pub const ROW_H: f32 = 40.0;
+    pub const ROW_RADIUS: f32 = 8.0;
+    /// The most rows the results list draws at once.
+    pub const MAX_ROWS: usize = 8;
+}

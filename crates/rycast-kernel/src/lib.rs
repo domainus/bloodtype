@@ -1,0 +1,34 @@
+//! Lightweight shell kernel for Rycast, modelled on `opencode-kernel` in anomalyco/opencode-rune.
+//!
+//! It unites the registries that let a feature plug in without adding fields to the host's state
+//! struct or editing a central switchboard:
+//! - [`StateSlots`]: per-window feature state, indexed by static [`Slot`] handles.
+//! - [`CommandRegistry`]: launcher commands (what the search field lists and runs).
+//!
+//! A feature implements [`Feature`] and registers itself once in `apps/desktop/src/kernel.rs`.
+//! Add registries here (overlays, per-frame systems, lifecycle hooks) as the app needs them;
+//! keep this crate free of launcher-specific concepts.
+
+#![forbid(unsafe_code)]
+
+pub mod commands;
+pub mod feature;
+pub mod slots;
+
+pub use commands::{CommandEntry, CommandRegistry, RunFn};
+pub use feature::{Feature, KernelBuilder};
+pub use slots::{Slot, StateSlots};
+
+/// The registries for host state `S`, built once by [`KernelBuilder::build`].
+pub struct Kernel<S> {
+    pub slots: StateSlots,
+    pub commands: CommandRegistry<S>,
+    features: Vec<&'static str>,
+}
+
+impl<S> Kernel<S> {
+    /// The ids of every registered feature, in registration order.
+    pub fn features(&self) -> &[&'static str] {
+        &self.features
+    }
+}

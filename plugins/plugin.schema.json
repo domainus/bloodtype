@@ -1,0 +1,41 @@
+{
+  "$comment": "Generated from crates/rycast-plugin-spec/contract.json by `cargo run -p rycast-plugin-spec -- --write`. Do not edit.",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "description": "The contract version the plugin targets (MAJOR.MINOR).",
+      "pattern": "^[0-9]+\\.[0-9]+$",
+      "type": "string"
+    },
+    "description": {
+      "description": "One line on what the plugin does.",
+      "type": "string"
+    },
+    "entry": {
+      "description": "The entry module, relative to the plugin folder. Defaults to `init.luau`.",
+      "type": "string"
+    },
+    "id": {
+      "description": "Unique id, lowercase kebab-case. Matches the plugin's folder name.",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "type": "string"
+    },
+    "name": {
+      "description": "What the launcher shows as the plugin's name.",
+      "type": "string"
+    },
+    "version": {
+      "description": "The plugin's own semver version.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "version",
+    "contract"
+  ],
+  "title": "Rycast plugin manifest (plugin.toml)",
+  "type": "object"
+}

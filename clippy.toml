@@ -1,0 +1,5 @@
+disallowed-methods = [
+  { path = "std::env::var", reason = "read host paths and flags through rycast_platform::Paths / rycast_platform::Env instead of reading process env ad hoc (or allow locally at the single startup/platform boundary)" },
+  { path = "std::env::var_os", reason = "read host paths and flags through rycast_platform::Paths / rycast_platform::Env (or allow locally at the single startup/platform boundary)" },
+  { path = "std::time::SystemTime::now", reason = "use rycast_platform::wall_ms() so time stays in one place (and is fakeable for scenes)" },
+]

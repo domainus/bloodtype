@@ -1,0 +1,27 @@
+[package]
+name = "rycast-desktop"
+version = "0.0.1"
+description = "Rycast: the desktop launcher (shared library plus a thin native binary)"
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[lib]
+name = "rycast_desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rycast"
+path = "src/main.rs"
+
+[dependencies]
+rune.workspace = true
+rycast-kernel = { path = "../../crates/rycast-kernel" }
+rycast-platform = { path = "../../crates/rycast-platform" }
+rycast-plugin-runtime = { path = "../../crates/rycast-plugin-runtime" }
+rycast-search = { path = "../../crates/rycast-search" }
+rycast-ui = { path = "../../crates/rycast-ui" }
+
+[lints]
+workspace = true

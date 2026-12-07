@@ -1,0 +1,13 @@
+[package]
+name = "rycast-platform"
+version = "0.0.1"
+description = "Host paths, process environment and wall-clock time: the one place Rycast reads the OS's environment"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+dirs = "6"
+
+[lints]
+workspace = true

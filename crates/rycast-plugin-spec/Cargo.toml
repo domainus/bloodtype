@@ -1,0 +1,14 @@
+[package]
+name = "rycast-plugin-spec"
+version = "0.0.1"
+description = "The Rycast plugin contract (contract.json), its plugin.toml manifest type, and the generator for its Luau types, JSON schema and API docs"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
