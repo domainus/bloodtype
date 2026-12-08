@@ -1,25 +1,91 @@
 //! Widgets shared by the shell, features and the plugin host.
 
-use rune::{Color, El, row, spacer, text};
+use rune::{Color, El, Image, SurfaceFit, col, el, row, spacer, text};
 
 use crate::{Palette, metrics, type_};
 
-/// One row of the launcher's results: a title, a quiet trailing detail, selected or not.
-pub fn result_row(key: impl Into<String>, title: &str, detail: &str, selected: bool, p: &Palette) -> El {
+/// What sits at the start of a row.
+#[derive(Clone, Copy)]
+pub enum RowIcon<'a> {
+    None,
+    /// A decoded app icon.
+    Image(&'a Image),
+    /// A glyph or emoji drawn on a quiet tile (commands, plugin items).
+    Glyph(&'a str),
+}
+
+/// The leading icon slot, always the same size so titles line up.
+pub fn icon(icon: RowIcon<'_>, selected: bool, p: &Palette) -> El {
+    let slot = el().size(metrics::ICON, metrics::ICON).center().radius(5.0);
+    match icon {
+        RowIcon::None => slot,
+        RowIcon::Image(img) => slot.pixels_fit(img.pixels(), SurfaceFit::Fit),
+        RowIcon::Glyph(g) => {
+            let ink = if selected { p.text_on_selected } else { p.text_strong };
+            slot.fill(p.tile).child(text(g).font(type_::LABEL).color(ink))
+        }
+    }
+}
+
+/// One row of results: icon, title, a quiet detail, and an optional badge (an alias or hotkey).
+pub fn result_row(key: impl Into<String>, lead: RowIcon<'_>, title: &str, detail: &str, badge: Option<&str>, selected: bool, p: &Palette) -> El {
     let (fill, ink, quiet) = if selected {
         (p.row_selected, p.text_on_selected, p.text_on_selected.alpha(0.75))
     } else {
         (Color::TRANSPARENT, p.text_strong, p.text_weak)
     };
-    row()
+    let mut r = row()
         .key(key.into())
         .h(metrics::ROW_H)
-        .px(12.0)
+        .px(10.0)
         .gap(10.0)
         .radius(metrics::ROW_RADIUS)
         .center_y()
         .fill(fill)
+        .child(icon(lead, selected, p))
         .child(text(title).font(type_::BODY).color(ink))
-        .child(spacer())
         .child(text(detail).font(type_::LABEL).color(quiet))
+        .child(spacer());
+    if let Some(b) = badge {
+        r = r.child(keycap(b, selected, p));
+    }
+    r
+}
+
+/// A small rounded label: a shortcut (`⌥ Space`), an alias, a kind.
+pub fn keycap(label: &str, selected: bool, p: &Palette) -> El {
+    let (fill, ink) = if selected { (p.text_on_selected.alpha(0.2), p.text_on_selected) } else { (p.tile, p.text_weak) };
+    row().px(7.0).h(22.0).center_y().radius(5.0).fill(fill).child(text(label).font(type_::LABEL).color(ink))
+}
+
+/// The bar along the panel's foot: a status on the left, key hints on the right.
+pub fn footer(status: &str, hints: &[(&str, &str)], p: &Palette) -> El {
+    let mut bar = row()
+        .key("footer")
+        .h(metrics::FOOTER_H)
+        .px(14.0)
+        .gap(14.0)
+        .center_y()
+        .child(text(status).font(type_::LABEL).color(p.text_weak))
+        .child(spacer());
+    for (label, keys) in hints {
+        bar = bar.child(row().gap(6.0).center_y().child(text(*label).font(type_::LABEL).color(p.text_weak)).child(keycap(keys, false, p)));
+    }
+    bar
+}
+
+/// A push button. `primary` takes the accent color.
+pub fn button(key: impl Into<String>, label: &str, primary: bool, p: &Palette) -> El {
+    let (fill, ink) = if primary { (p.row_selected, p.text_on_selected) } else { (p.tile, p.text_strong) };
+    row().key(key.into()).h(30.0).px(14.0).center_y().radius(7.0).fill(fill).child(text(label).font(type_::LABEL).color(ink))
+}
+
+/// A section heading over a group of rows.
+pub fn heading(label: &str, p: &Palette) -> El {
+    row().h(26.0).px(10.0).center_y().child(text(label).font(type_::LABEL).color(p.text_weak))
+}
+
+/// A card that groups settings or a question: rounded, bordered, padded.
+pub fn card(p: &Palette) -> El {
+    col().w_full().min_w(0.0).padding(14.0).gap(10.0).radius(10.0).fill(p.tile.alpha(0.3)).border(1.0, p.panel_border)
 }

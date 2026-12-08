@@ -1,18 +1,100 @@
-//! Loads Psychoscript JS plugins: the built-in ones (from the repository's `plugins/` in debug builds,
-//! embedded by `build.rs` in release builds), then the user's own from
-//! `<config>/plugins/<id>/`.
+//! The desktop's plugin host: loads Psychoscript JS plugins (built-in ones from the repository's
+//! `plugins/` in debug builds, embedded by `build.rs` in release builds, then the user's own from
+//! `<config>/plugins/<id>/`), publishes what they contribute into the catalog, calls their
+//! functions and acts on the results (navigation, view data), runs their background tasks, and
+//! answers their service calls (`services`, `gate`, `engines`).
 
+pub mod engines;
+mod exec;
+pub mod gate;
+mod scheduler;
+pub mod services;
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use rune::Tx;
+use rycast_catalog::{Icon, Item, Kind};
+use rycast_kernel::Slot;
 use rycast_platform::Paths;
-use rycast_plugin_runtime::PluginHost;
+use rycast_plugin_runtime::{CallId, Data, PluginHost, Snapshot, Target, ViewHook};
+use serde_json::Value as Json;
+
+use crate::App;
+use crate::launcher::views::{Frame, Nav, Source, ViewData};
+use crate::shell::core::{core, core_mut};
+use services::{HostServices, PluginShared};
 
 #[cfg_attr(debug_assertions, allow(dead_code))] // Debug builds read plugins/ from disk.
 mod builtin {
     include!(concat!(env!("OUT_DIR"), "/builtin_plugins.rs"));
 }
 
-pub fn load(paths: &Paths) -> PluginHost {
-    let mut host = PluginHost::new();
-    load_builtin(&mut host);
+/// Why a plugin function was called, so its result lands in the right place.
+#[derive(Clone, Debug)]
+pub enum Purpose {
+    /// A command, item, fallback or action: the result may be a [`Nav`].
+    Nav { plugin: String },
+    /// A view's `render` (or `onSearch`) for the frame at `depth`, generation `generation`.
+    Render { depth: usize, generation: u64 },
+    /// A background task's run.
+    Task { plugin: String, id: String },
+    /// A text trigger's `expand()`: delete `chars` typed characters, then paste the result.
+    Expand { chars: usize },
+}
+
+pub struct PluginState {
+    pub shared: Option<Rc<RefCell<PluginShared>>>,
+    pub calls: HashMap<CallId, Purpose>,
+    /// The plugin host revision last published into the catalog.
+    pub seen: Option<u64>,
+    pub snapshots: Vec<Snapshot>,
+    /// Plugins loaded from the built-in set: pre-granted what they list.
+    pub builtin: HashSet<String>,
+    pub grants: gate::Grants,
+    pub prompt: gate::Prompt,
+    pub scheduler: scheduler::Scheduler,
+    pub engines: engines::Engines,
+}
+
+impl Default for PluginState {
+    fn default() -> Self {
+        Self {
+            shared: None,
+            calls: HashMap::new(),
+            seen: None,
+            snapshots: Vec::new(),
+            builtin: HashSet::new(),
+            grants: gate::Grants::default(),
+            prompt: gate::Prompt::Idle,
+            scheduler: scheduler::Scheduler::default(),
+            engines: engines::Engines::default(),
+        }
+    }
+}
+
+pub static PLUGINS: Slot<PluginState> = Slot::new();
+
+pub fn state(s: &App) -> &PluginState {
+    s.kernel.slots.get(&PLUGINS)
+}
+
+pub fn state_mut(s: &mut App) -> &mut PluginState {
+    s.kernel.slots.get_mut(&PLUGINS)
+}
+
+/// Builds the host (with its services object) and loads every plugin.
+pub fn load(kernel: &mut rycast_kernel::Kernel<App>, paths: &Paths) -> PluginHost {
+    let (store, inbox) = {
+        let c = kernel.slots.get(&crate::shell::core::CORE);
+        (c.store.clone(), c.inbox.clone())
+    };
+    let st = kernel.slots.get_mut(&PLUGINS);
+    let shared = st.shared.get_or_insert_with(|| Rc::new(RefCell::new(PluginShared::new(store.clone(), inbox)))).clone();
+    st.grants = store.read("grants");
+    let mut host = PluginHost::new(Rc::new(HostServices(shared)));
+    let builtin = load_builtin(&mut host);
     let (user, errors) = rycast_plugin_runtime::discover(&paths.user_plugins());
     host.record_errors(errors);
     for source in user {
@@ -21,26 +103,322 @@ pub fn load(paths: &Paths) -> PluginHost {
     for e in host.errors() {
         eprintln!("rycast: {e}");
     }
+    let st = kernel.slots.get_mut(&PLUGINS);
+    st.builtin = builtin;
+    st.seen = None;
+    st.calls.clear();
     host
 }
 
 /// Debug builds read the repository's `plugins/` so a plugin edit needs no Rust build.
 #[cfg(debug_assertions)]
-fn load_builtin(host: &mut PluginHost) {
+fn load_builtin(host: &mut PluginHost) -> HashSet<String> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
     let (found, errors) = rycast_plugin_runtime::discover(&dir);
     host.record_errors(errors);
+    let ids = found.iter().map(|s| s.manifest.id.clone()).collect();
     for source in found {
         host.load(source);
     }
+    ids
 }
 
 #[cfg(not(debug_assertions))]
-fn load_builtin(host: &mut PluginHost) {
+fn load_builtin(host: &mut PluginHost) -> HashSet<String> {
+    let mut ids = HashSet::new();
     for (manifest, files) in builtin::BUILTIN {
         match rycast_plugin_runtime::embedded(manifest, files) {
-            Ok(source) => host.load(source),
+            Ok(source) => {
+                ids.insert(source.manifest.id.clone());
+                host.load(source);
+            }
             Err(message) => host.record_errors([rycast_plugin_runtime::PluginError { plugin: "<embedded>".into(), message }]),
         }
     }
+    ids
+}
+
+/// Reloads every plugin (the "Reload Plugins" command).
+pub fn reload(s: &mut App) {
+    let paths = core(s).paths.clone();
+    s.launcher.stack.clear();
+    s.plugins = load(&mut s.kernel, &paths);
+}
+
+/// The frame-clock poll: publishes changed contributions, lands finished calls, runs due
+/// background tasks, then lets the VMs run their timers. Returns whether to redraw.
+pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
+    let mut redraw = sync(s);
+    for (id, result) in s.plugins.take_results() {
+        redraw = true;
+        let Some(purpose) = state_mut(s).calls.remove(&id) else { continue };
+        landed(s, purpose, result, tx);
+    }
+    redraw |= scheduler::tick(s, now, tx);
+    redraw | s.plugins.poll(now, tx)
+}
+
+/// Republishes plugin commands and items into the catalog when the host's revision moved, and
+/// restarts the engines the plugins need.
+fn sync(s: &mut App) -> bool {
+    let rev = s.plugins.revision();
+    if state(s).seen == Some(rev) {
+        return false;
+    }
+    let snaps = s.plugins.snapshots();
+    {
+        let c = core_mut(s);
+        c.catalog.remove_prefix("plugin:");
+        for snap in &snaps {
+            let mut items: Vec<Item> = snap
+                .commands
+                .iter()
+                .map(|cmd| {
+                    let mut item = Item::new(format!("plugin:{}", cmd.id), cmd.title.clone(), Kind::PluginCommand);
+                    item.subtitle = Some(cmd.subtitle.clone().unwrap_or_else(|| snap.name.clone()));
+                    item.keywords = cmd.keywords.clone();
+                    item.icon = cmd.icon.clone().map_or(Icon::None, Icon::Glyph);
+                    item
+                })
+                .collect();
+            for g in &snap.groups {
+                items.extend(g.items.iter().map(|it| {
+                    let mut item = Item::new(format!("item:{}/{}/{}", snap.plugin, g.id, it.id), it.title.clone(), Kind::PluginItem);
+                    item.subtitle = Some(it.subtitle.clone().unwrap_or_else(|| snap.name.clone()));
+                    item.keywords = it.keywords.clone();
+                    item.icon = it.icon.clone().map_or(Icon::None, Icon::Glyph);
+                    item
+                }));
+            }
+            c.catalog.set(&format!("plugin:{}", snap.plugin), items);
+        }
+    }
+    let st = state_mut(s);
+    if let Some(shared) = &st.shared {
+        let mut sh = shared.borrow_mut();
+        sh.defaults = snaps
+            .iter()
+            .map(|snap| {
+                let d = snap.prefs.iter().filter(|p| p.default != Data::Nil).map(|p| (p.id.clone(), p.default.to_json())).collect();
+                (snap.plugin.clone(), d)
+            })
+            .collect();
+    }
+    st.snapshots = snaps;
+    st.seen = Some(rev);
+    st.scheduler.sync(&st.snapshots);
+    engines::sync(s);
+    true
+}
+
+/// Hands the installed apps to `Apps.List` (after every scan that changed them).
+pub fn publish_apps(s: &mut App) {
+    let apps = core(s)
+        .catalog
+        .items()
+        .filter(|i| i.kind == Kind::App)
+        .map(|i| (i.key.clone(), i.title.clone(), i.target.as_ref().map(|p| p.display().to_string()).unwrap_or_default()))
+        .collect();
+    if let Some(sh) = &state(s).shared {
+        sh.borrow_mut().apps = apps;
+    }
+}
+
+/// A plugin's display name.
+pub fn name(s: &App, plugin: &str) -> String {
+    state(s).snapshots.iter().find(|p| p.plugin == plugin).map_or_else(|| plugin.to_owned(), |p| p.name.clone())
+}
+
+fn invoke(s: &mut App, plugin: &str, target: Target, args: Vec<Data>, purpose: Purpose) {
+    match s.plugins.invoke(plugin, &target, args) {
+        Ok(id) => {
+            state_mut(s).calls.insert(id, purpose);
+        }
+        Err(e) => toast(s, format!("{e}")),
+    }
+}
+
+/// Shows a message at the foot of the launcher.
+pub fn toast(s: &mut App, message: String) {
+    eprintln!("rycast: {message}");
+    if let Some(shared) = &state(s).shared {
+        shared.borrow_mut().toast = Some(message);
+    }
+}
+
+/// The toast showing now, if any.
+pub fn toast_text(s: &App) -> Option<String> {
+    state(s).shared.as_ref().and_then(|sh| sh.borrow().toast.clone())
+}
+
+/// Clears the toast (the panel opened or closed).
+pub fn clear_toast(s: &App) {
+    if let Some(sh) = &state(s).shared {
+        sh.borrow_mut().toast = None;
+    }
+}
+
+/// Runs a plugin command (`plugin.local`); a command added by `AddView` opens its view.
+pub fn run_command(s: &mut App, id: &str, tx: &mut Tx) {
+    let plugin = id.split_once('.').map_or(id, |(p, _)| p).to_owned();
+    let opens = state(s).snapshots.iter().flat_map(|p| &p.commands).find(|c| c.id == id).and_then(|c| c.opens_view.clone());
+    match opens {
+        Some(view) => push(s, &plugin, &view, Json::Null, tx),
+        None => invoke(s, &plugin, Target::Command(id.to_owned()), Vec::new(), Purpose::Nav { plugin: plugin.clone() }),
+    }
+    close_unless_pushed(s, tx);
+}
+
+/// Runs an `AddItems` row (`plugin/group/item`).
+pub fn run_item(s: &mut App, path: &str, tx: &mut Tx) {
+    let mut parts = path.splitn(3, '/');
+    let (Some(plugin), Some(group), Some(item)) = (parts.next(), parts.next(), parts.next()) else { return };
+    let plugin = plugin.to_owned();
+    invoke(s, &plugin, Target::Group(group.to_owned()), vec![Data::String(item.to_owned())], Purpose::Nav { plugin: plugin.clone() });
+    close_unless_pushed(s, tx);
+}
+
+/// Runs a fallback (`plugin.id`) with the query.
+pub fn run_fallback(s: &mut App, key: &str, query: &str, tx: &mut Tx) {
+    let Some((plugin, id)) = key.split_once('.') else { return };
+    let plugin = plugin.to_owned();
+    invoke(s, &plugin, Target::Fallback(id.to_owned()), vec![Data::String(query.trim().to_owned())], Purpose::Nav { plugin: plugin.clone() });
+    close_unless_pushed(s, tx);
+}
+
+/// Root commands close the launcher unless they opened a view: a command's own `Nav` can
+/// still push one when its Promise settles, which re-shows the panel.
+fn close_unless_pushed(s: &mut App, tx: &mut Tx) {
+    if s.launcher.stack.is_empty() {
+        crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
+    }
+}
+
+pub struct FallbackRow {
+    pub key: String,
+    pub title: String,
+    pub icon: Option<String>,
+    pub plugin_name: String,
+}
+
+pub fn fallbacks(s: &App) -> Vec<FallbackRow> {
+    state(s)
+        .snapshots
+        .iter()
+        .flat_map(|p| {
+            p.fallbacks.iter().map(|f| FallbackRow {
+                key: format!("fallback:{}.{}", p.plugin, f.id),
+                title: f.title.clone(),
+                icon: f.icon.clone(),
+                plugin_name: p.name.clone(),
+            })
+        })
+        .collect()
+}
+
+/// Pushes a plugin view and asks it to render.
+pub fn push(s: &mut App, plugin: &str, view: &str, props: Json, tx: &mut Tx) {
+    let title = state(s)
+        .snapshots
+        .iter()
+        .find(|p| p.plugin == plugin)
+        .and_then(|p| p.views.iter().find(|v| v.id == view))
+        .map_or_else(|| view.to_owned(), |v| v.title.clone());
+    let picked = match s.launcher.phase {
+        crate::launcher::Phase::Open { picked } => picked,
+        _ => 0,
+    };
+    clear_toast(s);
+    let saved = s.launcher.query.text.clone();
+    s.launcher.query.clear();
+    s.launcher.stack.push(Frame::plugin(plugin, view, title, props, saved, picked));
+    if matches!(s.launcher.phase, crate::launcher::Phase::Hidden) {
+        crate::launcher::view::dispatch(s, crate::launcher::Event::Summon, tx);
+    }
+    crate::launcher::view::dispatch(s, crate::launcher::Event::Pushed, tx);
+    render(s, None);
+}
+
+/// Asks the top frame to render again (`query` set: a searchable view's `onSearch`).
+pub fn render(s: &mut App, query: Option<String>) {
+    let depth = s.launcher.stack.len();
+    let Some(frame) = s.launcher.stack.last_mut() else { return };
+    let Source::Plugin { plugin, view } = frame.source.clone() else { return };
+    frame.generation += 1;
+    let generation = frame.generation;
+    let props = Data::from_json(&frame.props);
+    let (hook, args) = match query {
+        Some(q) => (ViewHook::Search, vec![Data::String(q), props]),
+        None => (ViewHook::Render, vec![props, Data::String(s.launcher.query.text.clone())]),
+    };
+    invoke(s, &plugin, Target::View(view, hook), args, Purpose::Render { depth, generation });
+}
+
+/// Runs an action of the top view: `onAction(actionId, itemId, props)`, or `onSubmit(values)`.
+pub fn view_action(s: &mut App, action: &str, item: Option<String>) {
+    let Some(frame) = s.launcher.stack.last() else { return };
+    let Source::Plugin { plugin, view } = frame.source.clone() else { return };
+    let props = Data::from_json(&frame.props);
+    let is_submit = frame.data().is_some_and(|d| d.kind == "form") && item.is_none();
+    let (hook, args) = if is_submit {
+        (ViewHook::Submit, vec![Data::from_json(&Json::Object(frame.values())), props])
+    } else {
+        (ViewHook::Action, vec![Data::String(action.to_owned()), item.map_or(Data::Nil, Data::String), props])
+    };
+    invoke(s, &plugin.clone(), Target::View(view, hook), args, Purpose::Nav { plugin });
+}
+
+fn landed(s: &mut App, purpose: Purpose, result: Result<Data, String>, tx: &mut Tx) {
+    match (purpose, result) {
+        (Purpose::Render { depth, generation }, result) => {
+            let Some(frame) = s.launcher.stack.get_mut(depth.wrapping_sub(1)) else { return };
+            if frame.generation != generation {
+                return;
+            }
+            match result.and_then(|d| d.decode::<ViewData>().map_err(|e| format!("render returned bad data: {e}"))) {
+                Ok(data) => {
+                    let form = data.kind == "form";
+                    frame.land(data);
+                    if form {
+                        s.launcher.query.focused = false;
+                    }
+                }
+                Err(e) => frame.content = crate::launcher::views::Content::Failed(e),
+            }
+        }
+        (Purpose::Nav { plugin }, Ok(data)) => {
+            let nav: Nav = data.decode().unwrap_or_default();
+            navigate(s, &plugin, nav, tx);
+        }
+        (Purpose::Task { plugin, id }, result) => {
+            if let Err(e) = &result {
+                eprintln!("rycast: {plugin} background task {id}: {e}");
+            }
+            state_mut(s).scheduler.finished(&plugin, &id);
+        }
+        (Purpose::Expand { chars }, Ok(data)) => {
+            if let Some(text) = data.as_str() {
+                engines::expand(s, chars, text.to_owned());
+            }
+        }
+        (_, Err(e)) => toast(s, e),
+    }
+}
+
+/// Acts on a [`Nav`] a plugin returned.
+pub fn navigate(s: &mut App, plugin: &str, nav: Nav, tx: &mut Tx) {
+    if let Some(view) = nav.push {
+        push(s, plugin, &view, nav.props.unwrap_or(Json::Null), tx);
+    } else if nav.pop {
+        crate::launcher::view::pop(s, tx);
+    } else if nav.close {
+        crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
+    } else if nav.reload {
+        render(s, None);
+    }
+}
+
+/// Every preference a plugin declared, for Settings.
+pub fn prefs(s: &App) -> Vec<(String, String, rycast_plugin_runtime::PreferenceInfo)> {
+    state(s).snapshots.iter().flat_map(|p| p.prefs.iter().map(|pr| (p.plugin.clone(), p.name.clone(), pr.clone()))).collect()
 }

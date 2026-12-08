@@ -1,0 +1,357 @@
+//! Settings' view: a sidebar of tabs and the tab's page.
+
+use rune::{Color, Cx, El, TextEdit, Tx, col, el, row, spacer, text, text_input};
+use rycast_ui::widgets::{button, card, heading, keycap};
+use rycast_ui::{Palette, type_};
+
+use super::{Display, RecEvent, Recorder, Tab, state, state_mut};
+use crate::App;
+use crate::plugin_host::gate::Grant;
+use crate::shell::core::{core, core_mut};
+use crate::shell::keycaps;
+
+pub fn view(s: &App, _: &mut Cx<App>) -> El {
+    let p = Palette::new(true);
+    let st = state(s);
+    let mut side = col().w(170.0).h_full().padding(10.0).gap(2.0).fill(p.tile.alpha(0.4));
+    side = side.child(row().h(40.0).px(8.0).center_y().child(text("Rycast").font(type_::TITLE).color(p.text_strong)));
+    for tab in Tab::ALL {
+        let selected = st.tab == tab;
+        let (fill, ink) = if selected { (p.row_selected, p.text_on_selected) } else { (Color::TRANSPARENT, p.text_strong) };
+        side = side.child(
+            row()
+                .key(format!("tab-{}", tab.title()))
+                .h(32.0)
+                .px(10.0)
+                .radius(7.0)
+                .center_y()
+                .fill(fill)
+                .child(text(tab.title()).font(type_::BODY).color(ink))
+                .on_press(move |s: &mut App| {
+                    state_mut(s).tab = tab;
+                    state_mut(s).notice = None;
+                }),
+        );
+    }
+    let mut page = col().grow(1.0).min_w(0.0).h_full().padding(22.0).gap(14.0).child(text(st.tab.title()).font(type_::TITLE).color(p.text_strong));
+    if let Some(n) = &st.notice {
+        page = page.child(text(n.as_str()).font(type_::LABEL).color(p.danger));
+    }
+    page = match st.tab {
+        Tab::General => general(s, &p, page),
+        Tab::Hotkeys => hotkeys(s, &p, page),
+        Tab::Extensions => extensions(s, &p, page),
+        Tab::Aliases => aliases(s, &p, page),
+    };
+    let mut root = row().w_full().h_full().fill(p.panel).child(side).child(page);
+    if st.display == Display::InLauncher {
+        root = root.radius(rycast_ui::metrics::PANEL_RADIUS).clip_rounded(rycast_ui::metrics::PANEL_RADIUS).border(1.0, p.panel_border);
+    }
+    root
+}
+
+fn line(label: &str, value: El, p: &Palette) -> El {
+    row().w_full().gap(12.0).center_y().child(text(label).font(type_::LABEL).color(p.text_weak).w(150.0)).child(value)
+}
+
+fn general(s: &App, p: &Palette, page: El) -> El {
+    let c = core(s);
+    let summon = s.kernel.hotkeys.chord(crate::shell::actions::SUMMON).map_or_else(|| "Not set".to_owned(), keycaps);
+    page.child(
+        card(p)
+            .child(line("Open Rycast", keycap(&summon, false, p), p))
+            .child(line("Items indexed", text(c.catalog.len().to_string()).font(type_::BODY).color(p.text_strong), p))
+            .child(line("Data folder", text(c.paths.data.display().to_string()).font(type_::LABEL).color(p.text_strong), p))
+            .child(line("Plugins folder", text(c.paths.user_plugins().display().to_string()).font(type_::LABEL).color(p.text_strong), p)),
+    )
+    .child(
+        row()
+            .gap(8.0)
+            .child(button("rescan", "Rescan Apps", false, p).on_press(|s: &mut App| crate::catalog::apps::request(s)))
+            .child(button("reload", "Reload Plugins", false, p).on_press(crate::plugin_host::reload))
+            .child(button("reset-all", "Reset All Rankings", false, p).on_press(|s: &mut App| {
+                let c = core_mut(s);
+                c.catalog.reset_all_usage();
+                crate::shell::core::save_catalog(c);
+                state_mut(s).notice = Some("Every ranking was reset".into());
+            })),
+    )
+}
+
+/// One editable hotkey row.
+struct Entry {
+    action: String,
+    title: String,
+    chord: Option<String>,
+    /// A chord the plugin suggests (never bound until accepted).
+    suggested: Option<String>,
+    has_default: bool,
+}
+
+fn entries(s: &App) -> Vec<Entry> {
+    let reg = &s.kernel.hotkeys;
+    let title_of = |action: &str| core(s).catalog.get(action).map_or_else(|| action.to_owned(), |i| i.title.clone());
+    let mut out: Vec<Entry> = reg
+        .defaults()
+        .iter()
+        .map(|d| Entry { action: d.action.into(), title: d.title.into(), chord: reg.chord(d.action).map(str::to_owned), suggested: None, has_default: true })
+        .collect();
+    for (action, chord) in reg.overrides() {
+        if !out.iter().any(|e| &e.action == action) {
+            out.push(Entry { action: action.clone(), title: title_of(action), chord: chord.clone(), suggested: None, has_default: false });
+        }
+    }
+    for p in &crate::plugin_host::state(s).snapshots {
+        for c in p.commands.iter().filter(|c| c.hotkey.is_some()) {
+            let action = format!("plugin:{}", c.id);
+            if let Some(e) = out.iter_mut().find(|e| e.action == action) {
+                e.suggested = c.hotkey.clone();
+            } else {
+                out.push(Entry { action, title: c.title.clone(), chord: None, suggested: c.hotkey.clone(), has_default: false });
+            }
+        }
+    }
+    out
+}
+
+fn hotkeys(s: &App, p: &Palette, mut page: El) -> El {
+    let st = state(s);
+    let refused = &s.kernel.slots.get(&crate::shell::hotkeys::HOTKEYS).refused;
+    page = page.child(
+        text("Work from any app. Bind any item with “Set Hotkey…” (⌘K).")
+            .font(type_::LABEL)
+            .color(p.text_weak)
+            .w_full(),
+    );
+    let mut list = card(p);
+    for (i, e) in entries(s).into_iter().enumerate() {
+        let recording = matches!(&st.recorder, Recorder::Recording { action } if *action == e.action);
+        let chip = if recording {
+            keycap("Press a shortcut… (esc cancels)", true, p)
+        } else {
+            keycap(&e.chord.as_deref().map_or_else(|| "Not set".to_owned(), keycaps), false, p)
+        };
+        let action = e.action.clone();
+        let mut r = row()
+            .key(format!("hotkey-{i}"))
+            .w_full()
+            .h(34.0)
+            .gap(8.0)
+            .center_y()
+            .child(text(e.title.as_str()).font(type_::BODY).color(p.text_strong))
+            .child(spacer())
+            .child(chip)
+            .child(button(format!("record-{i}"), "Record", recording, p).on_press(move |s: &mut App| super::record(s, RecEvent::Start(action.clone()))));
+        if let Some(sug) = e.suggested.clone().filter(|_| e.chord.is_none()) {
+            let action = e.action.clone();
+            r = r.child(button(format!("suggest-{i}"), &format!("Use {}", keycaps(&sug)), false, p).on_press(move |s: &mut App| {
+                let owner = s.kernel.hotkeys.owner(&sug, &action);
+                super::record(s, RecEvent::Start(action.clone()));
+                super::record(s, RecEvent::Pressed { chord: sug.clone(), owner });
+            }));
+        }
+        if e.chord.is_some() {
+            let action = e.action.clone();
+            r = r.child(button(format!("clear-{i}"), "Clear", false, p).on_press(move |s: &mut App| {
+                state_mut(s).notice = crate::shell::hotkeys::bind(s, &action, None).err().map(|e| e.to_string());
+            }));
+        }
+        if e.has_default && s.kernel.hotkeys.overrides().contains_key(&e.action) {
+            let action = e.action.clone();
+            r = r.child(button(format!("reset-{i}"), "Reset", false, p).on_press(move |s: &mut App| crate::shell::hotkeys::reset(s, &action)));
+        }
+        list = list.child(r);
+        if let Some((_, why)) = refused.iter().find(|(a, _)| *a == e.action) {
+            list = list.child(text(format!("The system refused it: {why}")).font(type_::LABEL).color(p.danger));
+        }
+    }
+    page = page.child(list);
+    if let Recorder::Conflict { chord, owner, .. } = &st.recorder {
+        let title = core(s).catalog.get(owner).map_or_else(|| owner.clone(), |i| i.title.clone());
+        page = page.child(
+            card(p)
+                .child(text(format!("{} is already used by {title}.", keycaps(chord))).font(type_::BODY).color(p.text_strong))
+                .child(
+                    row()
+                        .gap(8.0)
+                        .child(spacer())
+                        .child(button("conflict-cancel", "Keep It There", false, p).on_press(|s: &mut App| super::record(s, RecEvent::Cancel)))
+                        .child(button("conflict-replace", "Move It Here", true, p).on_press(|s: &mut App| super::record(s, RecEvent::Replace))),
+                ),
+        );
+    }
+    page
+}
+
+/// The text editor for preference `key`, or scratch if it vanished mid-edit.
+fn pref_edit<'a>(s: &'a mut App, key: &(String, String)) -> &'a mut TextEdit {
+    let st = state_mut(s);
+    if st.edits.contains_key(key) {
+        return st.edits.get_mut(key).unwrap_or_else(|| unreachable!());
+    }
+    &mut st.scratch
+}
+
+fn extensions(s: &App, p: &Palette, mut page: El) -> El {
+    let ps = crate::plugin_host::state(s);
+    if ps.snapshots.is_empty() {
+        return page.child(heading("No plugins are loaded", p));
+    }
+    let engines = [("Clipboard watcher", ps.engines.clipboard.status()), ("Text expansion", ps.engines.keys.status())];
+    for (name, status) in engines {
+        if let Some(st) = status {
+            page = page.child(line(name, text(st).font(type_::LABEL).color(p.text_strong), p));
+        }
+    }
+    for err in s.plugins.errors() {
+        page = page.child(text(err.to_string()).font(type_::LABEL).color(p.danger).w_full());
+    }
+    for (n, snap) in ps.snapshots.iter().enumerate() {
+        let builtin = ps.builtin.contains(&snap.plugin);
+        let mut c = card(p).child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(text(snap.name.as_str()).font(type_::BODY).color(p.text_strong))
+                .child(keycap(if builtin { "built-in" } else { "user" }, false, p))
+                .child(spacer())
+                .child(text(format!("{} commands", snap.commands.len() + snap.views.len())).font(type_::LABEL).color(p.text_weak)),
+        );
+        for (k, perm) in snap.permissions.iter().enumerate() {
+            let state = if builtin {
+                "Allowed (built-in)"
+            } else if !rycast_plugin_spec::permission(perm).is_none_or(|x| x.prompt) {
+                "Allowed"
+            } else {
+                match ps.grants.get(&snap.plugin, perm) {
+                    Some(Grant::Granted) => "Allowed",
+                    Some(Grant::Denied) => "Denied",
+                    None => "Asks first",
+                }
+            };
+            let mut r = line(perm, text(state).font(type_::LABEL).color(p.text_strong), p);
+            if ps.grants.get(&snap.plugin, perm).is_some() {
+                let (plugin, perm) = (snap.plugin.clone(), perm.clone());
+                r = r.child(spacer()).child(button(format!("grant-{n}-{k}"), "Reset", false, p).on_press(move |s: &mut App| {
+                    let ps = crate::plugin_host::state_mut(s);
+                    ps.grants.set(&plugin, &perm, None);
+                    let grants = ps.grants.clone();
+                    core(s).store.write("grants", &grants);
+                }));
+            }
+            c = c.child(r);
+        }
+        for (k, pref) in snap.prefs.iter().enumerate() {
+            let key = (snap.plugin.clone(), pref.id.clone());
+            let control = match pref.kind.as_str() {
+                "checkbox" | "dropdown" => {
+                    let current = ps.shared.as_ref().and_then(|sh| sh.borrow().pref(&snap.plugin, &pref.id)).unwrap_or(serde_json::Value::Null);
+                    let label = match (&current, pref.kind.as_str()) {
+                        (serde_json::Value::Bool(b), _) => (if *b { "☑ On" } else { "☐ Off" }).to_owned(),
+                        (serde_json::Value::String(v), _) => format!("{v} ▾"),
+                        (_, "checkbox") => "☐ Off".into(),
+                        _ => "Choose ▾".into(),
+                    };
+                    let (plugin, id, options, kind) = (snap.plugin.clone(), pref.id.clone(), pref.options.clone(), pref.kind.clone());
+                    button(format!("pref-{n}-{k}"), &label, false, p).on_press(move |s: &mut App| {
+                        let Some(sh) = crate::plugin_host::state(s).shared.clone() else { return };
+                        let mut sh = sh.borrow_mut();
+                        let now = sh.pref(&plugin, &id);
+                        let next = if kind == "checkbox" {
+                            serde_json::Value::Bool(!now.and_then(|v| v.as_bool()).unwrap_or(false))
+                        } else {
+                            let i = now.and_then(|v| v.as_str().and_then(|v| options.iter().position(|o| o == v))).map_or(0, |i| (i + 1) % options.len().max(1));
+                            serde_json::Value::String(options.get(i).cloned().unwrap_or_default())
+                        };
+                        sh.set_pref(&plugin, &id, next);
+                    })
+                }
+                kind => {
+                    let edit = state(s).edits.get(&key).cloned().unwrap_or_default();
+                    let secret = kind == "secret";
+                    let k2 = key.clone();
+                    let mut input = text_input(&edit, type_::BODY.lh(22.0))
+                        .key(format!("pref-{n}-{k}"))
+                        .label(pref.title.as_str())
+                        .single_line()
+                        .grow(1.0)
+                        .px(10.0)
+                        .py(5.0)
+                        .radius(7.0)
+                        .fill(p.tile)
+                        .color(p.text_strong)
+                        .placeholder(if secret { "Stored in the system keychain" } else { "" }, p.text_weak)
+                        .on_edit(move |s: &mut App| pref_edit(s, &k2));
+                    let k3 = key.clone();
+                    input = if secret {
+                        input.secure().on_submit(move |s: &mut App, _tx: &mut Tx| save_secret(s, &k3))
+                    } else {
+                        input.on_input_change(move |s: &mut App, _tx: &mut Tx| {
+                            let value = state(s).edits.get(&k3).map(|e| e.text.clone()).unwrap_or_default();
+                            if let Some(sh) = crate::plugin_host::state(s).shared.clone() {
+                                sh.borrow_mut().set_pref(&k3.0, &k3.1, serde_json::Value::String(value));
+                            }
+                        })
+                    };
+                    input
+                }
+            };
+            c = c.child(line(&pref.title, control, p));
+            if let Some(d) = &pref.description {
+                c = c.child(row().child(el().w(162.0)).child(text(d.as_str()).font(type_::LABEL).color(p.text_weak)));
+            }
+        }
+        page = page.child(c);
+    }
+    page
+}
+
+/// Writes a secret preference to the keychain (off the UI thread) and empties the field.
+fn save_secret(s: &mut App, key: &(String, String)) {
+    let value = state_mut(s).edits.get_mut(key).map(|e| std::mem::take(&mut e.text)).unwrap_or_default();
+    if let Some(e) = state_mut(s).edits.get_mut(key) {
+        e.clear();
+    }
+    let service = format!("rycast/{}/pref/{}", key.0, key.1);
+    let account = key.1.clone();
+    rune::task::spawn("rycast-secret", move || {
+        if let Err(e) = rune::credentials::Credentials::system().write(&service, &account, value.as_bytes()) {
+            eprintln!("rycast: can't save the secret: {e}");
+        }
+    })
+    .ok();
+    state_mut(s).notice = Some("Saved to the keychain".into());
+}
+
+fn aliases(s: &App, p: &Palette, mut page: El) -> El {
+    let c = core(s);
+    page = page.child(text("Typing an alias puts its item first. Add one with “Set Alias…” (⌘K).").font(type_::LABEL).color(p.text_weak));
+    let mut list = card(p);
+    let mut any = false;
+    for (i, (key, alias)) in c.catalog.aliases().iter().enumerate() {
+        any = true;
+        let title = c.catalog.get(key).map_or_else(|| key.to_owned(), |it| it.title.clone());
+        let key = key.to_owned();
+        list = list.child(
+            row()
+                .key(format!("alias-{i}"))
+                .w_full()
+                .h(32.0)
+                .gap(10.0)
+                .center_y()
+                .child(keycap(alias, false, p))
+                .child(text(title).font(type_::BODY).color(p.text_strong))
+                .child(spacer())
+                .child(button(format!("alias-remove-{i}"), "Remove", false, p).on_press(move |s: &mut App| {
+                    let c = core_mut(s);
+                    if c.catalog.set_alias(&key, "") {
+                        crate::shell::core::save_catalog(c);
+                    }
+                })),
+        );
+    }
+    if !any {
+        list = list.child(heading("No aliases yet", p));
+    }
+    page.child(list)
+}

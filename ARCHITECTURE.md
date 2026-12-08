@@ -32,8 +32,11 @@ Decoupled Rust feature crates in a flat, parallel layer with zero cross-feature 
 
 | Path | Crate | Scope |
 | --- | --- | --- |
-| `crates/rycast-kernel` | `rycast-kernel` | Shell kernel: `Feature` / `KernelBuilder`, typed per-window `StateSlots` (`Slot<T>`), and the built-in `CommandRegistry`. No launcher concepts. |
-| `crates/rycast-ui` | `rycast-ui` | Design-system foundation on Rune: semantic `Palette`, launcher `metrics`, shared `widgets` (`result_row`). The only place colors and sizes are chosen. |
+| `crates/rycast-kernel` | `rycast-kernel` | Shell kernel: `Feature` / `KernelBuilder`, typed per-window `StateSlots` (`Slot<T>`), the built-in `CommandRegistry`, and the `HotkeyRegistry` (many global chords → action ids; features add defaults, the user's overrides win, plugin chords are only suggestions). No launcher concepts. |
+| `crates/rycast-ui` | `rycast-ui` | Design-system foundation on Rune: semantic `Palette`, launcher `metrics`, shared `widgets` (`result_row`, `keycap`, `footer`, `button`, `card`). The only place colors and sizes are chosen. |
+| `crates/rycast-catalog` | `rycast-catalog` | Headless: the merged item list root search ranks (apps, built-in and plugin commands, plugin items) in named slices, each item keyed by its action id (`app:…`, `cmd:…`, `plugin:…`, `item:…`), plus usage history and aliases. Wraps `rycast-search`. |
+| `crates/rycast-store` | `rycast-store` | Headless: small JSON files in the data folder (usage, aliases, hotkeys, grants, preferences, each plugin's `Store`, the app snapshot), written atomically by one writer thread. No database. |
+| `crates/rycast-os` | `rycast-os` | Every OS engine behind small traits, with `macos/` and `linux/` backends: app discovery and launch, clipboard (and its watcher), key monitor for text expansion, accessibility (windows, menus, selected text), synthetic input, file search, system actions, processes, HTTP (system `curl`) and the OAuth loopback (PKCE). The only crate allowed `unsafe`. Every call may block: callers run it off the UI thread. |
 | `crates/rycast-search` | `rycast-search` | Headless launcher search, ported from Tinycast's matcher: folding and romanization into a `Profile` once per index change, a word-start-weighted alignment per keystroke, rule-by-rule `rank` / `by_usage`, and `Visits` frecency. No Rune, no I/O, no clock; `opt-level = 3` in dev. **AGPL-3.0-or-later** (its own `LICENSE`), unlike the rest of the repo. |
 | `crates/rycast-platform` | `rycast-platform` | The one place that reads the environment and the wall clock: `Paths` (config, data, cache; `RYCAST_HOME` override) and `wall_ms`. |
 | `crates/rycast-plugin-spec` | `rycast-plugin-spec` | The plugin contract (`contract.json`), the `Manifest` type, and the generator for `plugins/rycast.d.ts`, `plugins/types/plugin.d.ts`, `plugins/plugin.schema.json` and `docs/api.md` (`--write` / `--check`). |
@@ -43,7 +46,7 @@ Decoupled Rust feature crates in a flat, parallel layer with zero cross-feature 
 
 | Path | Crate | Scope |
 | --- | --- | --- |
-| `apps/desktop` | `rycast-desktop` | The `rycast_desktop` library plus the thin `rycast` binary. Root files are wiring only: `main.rs`, `lib.rs`, `app.rs` (`struct App`), `kernel.rs` (every `Feature` registers here). Domains: `launcher/` (state machine, items, view), `plugin_host/` (loads plugins, embeds built-ins), `shell/` (window, global shortcut, shell commands), `surfaces/` (feature adapters, created on first use). |
+| `apps/desktop` | `rycast-desktop` | The `rycast_desktop` library plus the thin `rycast` binary. Root files are wiring only: `main.rs`, `lib.rs`, `app.rs` (`struct App`), `kernel.rs` (every `Feature` registers here). Domains: `catalog/` (app scan on every open, icons cached to disk, built-in commands), `launcher/` (state machine, rows, plugin views on a back stack, ⌘K actions, scenes), `plugin_host/` (loads plugins, publishes their contributions, permission gate, service engines, background tasks), `settings/` (the Settings window and shortcut editor), `shell/` (shared `core`, actions by id, hotkey registration, window), `surfaces/` (feature adapters, created on first use). |
 
 ## 2. The Three-Lane Feature Rule
 
@@ -76,7 +79,9 @@ scripts/new-feature.sh feature <id> [Title]   # Lane B: features/<id>/ + apps/de
 | **Ranking or matching** | n/a | `crates/rycast-search` |
 | **Launcher behaviour** (summon, dismiss, keys, selection) | n/a | `apps/desktop/src/launcher/mod.rs`: add an `Event` / `Effect` and a `step` arm; run effects in `launcher/view.rs::dispatch` |
 
-How the shell dispatches: `shell/window.rs` registers the `alt+space` global shortcut, which sends `Event::Summon` through `launcher::view::dispatch`; the view ranks `launcher::items::all` (kernel commands, then plugin commands) with `rycast_search::rank` on each frame (`by_usage` for an empty query); Enter sends `Event::Submit`, whose `Effect::Run` calls the command (`CommandEntry::run` or `PluginHost::run`).
+How the shell dispatches: `shell/hotkeys.rs` registers every `HotkeyRegistry` binding with the OS once the window exists; a chord runs its action id through `shell::actions::run` (`launcher.summon` sends `Event::Summon` through `launcher::view::dispatch`). The view ranks the catalog (`launcher::items::rows`, then plugin fallbacks) on each frame; Enter sends `Event::Submit`, whose `Effect::Run` runs the row's action id (`shell::actions::run`: built-in command, app launch, plugin command or item). Background work (app scans, icons, service calls, clipboard and key engines) reports through `shell::core::Inbox`, drained on the frame clock.
+
+How a plugin service call flows: the runtime builds each service object from `contract.json`; a synchronous method (`Store`, `Preferences.Get`, `Toast`) is answered from `plugin_host::services`; an asynchronous one goes through the inbox to `plugin_host::engines`, where the permission gate (`gate.rs`: declared in `plugin.toml`? granted? else ask) runs it in `exec.rs` on a worker thread, which settles the plugin's Promise.
 
 ## 4. Dependency Layers & Guardrails
 
@@ -95,6 +100,9 @@ flowchart TB
     UI["rycast-ui"]
     RT["rycast-plugin-runtime"]
     SPEC["rycast-plugin-spec"]
+    CAT["rycast-catalog"]
+    STORE["rycast-store"]
+    OS["rycast-os"]
     SEARCH["rycast-search"]
     PLAT["rycast-platform"]
   end
@@ -102,7 +110,9 @@ flowchart TB
   PSY["rune-psychoscript<br/>(anomalyco/psychoscript)"]
 
   DESKTOP --> FEATS
-  DESKTOP --> KERNEL & UI & RT & SEARCH & PLAT
+  DESKTOP --> KERNEL & UI & RT & CAT & STORE & OS & SEARCH & PLAT
+  CAT --> SEARCH
+  OS --> PLAT
   FEATS --> KERNEL & UI
   RT --> SPEC
   RT --> PSY
@@ -122,8 +132,8 @@ scripts/clippy.sh       # slow: zero clippy diagnostics, -D warnings
 
 1. **Strict downward layers:** from the resolved graph (`cargo metadata`, normal and build deps, transitive). `crates/*` never reach `features/*` or `apps/*`; `features/*` never reach `apps/*`.
 2. **Zero cross-feature dependencies:** `features/*` never reach a sibling feature. Features talk through `rycast-kernel` or plugins.
-   - **2b. Core-crate isolation (`CORE_ISOLATION`):** `rycast-search`, `rycast-platform` and `rycast-plugin-spec` never reach any `rune*` crate or Psychoscript; `rycast-plugin-runtime` stays app-independent (never reaches `rycast-kernel` or `rycast-ui`); `rycast-kernel` and `rycast-ui` never reach each other, the plugin runtime or `rune-psychoscript`.
-3. **`#![forbid(unsafe_code)]`** in every workspace crate's `src/lib.rs` (or `src/main.rs` for binary-only crates). OS FFI crates go in `UNSAFE_ALLOW` with a reason.
+   - **2b. Core-crate isolation (`CORE_ISOLATION`):** `rycast-search`, `rycast-platform`, `rycast-catalog`, `rycast-store`, `rycast-os` and `rycast-plugin-spec` never reach any `rune*` crate or Psychoscript; `rycast-plugin-runtime` stays app-independent (never reaches `rycast-kernel` or `rycast-ui`); `rycast-kernel` and `rycast-ui` never reach each other, the plugin runtime or `rune-psychoscript`.
+3. **`#![forbid(unsafe_code)]`** in every workspace crate's `src/lib.rs` (or `src/main.rs` for binary-only crates). OS FFI crates go in `UNSAFE_ALLOW` with a reason: today only `rycast-os`.
 4. **`apps/desktop/src/` root breadth:** at most 10 `.rs` files; domains live in folders.
 5. **`struct App` field ceiling:** at most `APP_FIELD_CEILING` (6) fields. Ceilings only go down. Feature state goes in `StateSlots`.
 6. **Zero automated tests** (see `AGENTS.md`).

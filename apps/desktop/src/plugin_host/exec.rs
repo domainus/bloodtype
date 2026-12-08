@@ -1,0 +1,299 @@
+//! Runs an asynchronous service call the gate allowed. Anything that can block (a process, an
+//! HTTP request, an accessibility round trip, the keychain) runs on a worker thread and settles
+//! the plugin's Promise from there; the UI thread only reads what the call needs.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use rune::Tx;
+use rune::credentials::Credentials;
+use rycast_os::OsError;
+use rycast_os::ax::{Rect, WindowInfo};
+use rycast_os::net::{OAuthRequest, Request};
+use rycast_plugin_runtime::{Call, Completer, Data};
+
+use crate::App;
+use crate::shell::core::core;
+
+type Job = Box<dyn FnOnce() -> Result<Data, String> + Send>;
+
+/// Settles `done` with `job`'s result, on a worker thread.
+fn work(done: Completer, job: Job) {
+    let spawned = rune::task::spawn("rycast-service", move || match job() {
+        Ok(d) => done.complete(d),
+        Err(e) => done.reject(e),
+    });
+    if let Err(e) = spawned {
+        eprintln!("rycast: can't start a service worker: {e}");
+    }
+}
+
+fn os_err(e: OsError) -> String {
+    e.to_string()
+}
+
+fn map(fields: impl IntoIterator<Item = (&'static str, Data)>) -> Data {
+    Data::Map(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+}
+
+fn arg_str(call: &Call, i: usize) -> String {
+    call.args.get(i).and_then(Data::as_str).unwrap_or_default().to_owned()
+}
+
+fn arg_num(call: &Call, i: usize) -> f64 {
+    call.args.get(i).and_then(Data::as_f64).unwrap_or_default()
+}
+
+fn rect(d: &Data) -> Rect {
+    let f = |k: &str| d.get(k).as_f64().unwrap_or_default();
+    Rect { x: f("x"), y: f("y"), w: f("w"), h: f("h") }
+}
+
+fn frame(r: Rect) -> Data {
+    map([("x", Data::Number(r.x)), ("y", Data::Number(r.y)), ("w", Data::Number(r.w)), ("h", Data::Number(r.h))])
+}
+
+fn window(w: WindowInfo) -> Data {
+    map([
+        ("pid", Data::Integer(w.pid.into())),
+        ("index", Data::Integer(w.index as i64)),
+        ("app", Data::String(w.app)),
+        ("title", Data::String(w.title)),
+        ("frame", frame(w.frame)),
+        ("minimized", Data::Bool(w.minimized)),
+    ])
+}
+
+/// The keychain entry for a plugin's secret: `rycast/<plugin>/<kind>/<name>`. Each plugin sees
+/// only its own entries.
+fn secret_key(plugin: &str, kind: &str, name: &str) -> String {
+    format!("rycast/{plugin}/{kind}/{name}")
+}
+
+fn read_secret(key: &str) -> Result<Data, String> {
+    match Credentials::system().read(key).map_err(|e| e.to_string())? {
+        Some(c) => Ok(Data::String(String::from_utf8_lossy(c.secret()).into_owned())),
+        None => Ok(Data::Nil),
+    }
+}
+
+/// Runs one allowed call.
+pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
+    let c = core(s);
+    let os = c.os.clone();
+    let previous = c.previous_app.clone().map(|(pid, _)| pid);
+    let plugin = call.plugin.clone();
+    let job: Job = match (call.service.as_str(), call.method.as_str()) {
+        ("Preferences", "GetSecret") => {
+            let key = secret_key(&plugin, "pref", &arg_str(&call, 0));
+            Box::new(move || read_secret(&key))
+        }
+        ("Open", "Url") => {
+            let url = arg_str(&call, 0);
+            match tx.open_url(&url) {
+                Ok(()) => return done.complete(Data::Nil),
+                Err(e) => return done.reject(format!("can't open {url}: {e:?}")),
+            }
+        }
+        ("Open", "Path") => {
+            let path = arg_str(&call, 0);
+            match tx.open_path(&path) {
+                Ok(()) => return done.complete(Data::Nil),
+                Err(e) => return done.reject(format!("can't open {path}: {e:?}")),
+            }
+        }
+        ("Clipboard", "WriteText") => {
+            let text = arg_str(&call, 0);
+            Box::new(move || os.clipboard.write_text(&text).map(|()| Data::Nil).map_err(os_err))
+        }
+        ("Clipboard", "ReadText") => Box::new(move || {
+            let c = os.clipboard.read().map_err(os_err)?;
+            Ok(Data::String(if c.concealed { String::new() } else { c.text.unwrap_or_default() }))
+        }),
+        ("Paste", "Text") => {
+            // Close the panel and hand focus back first, so ⌘V lands in the user's app.
+            crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
+            let text = arg_str(&call, 0);
+            Box::new(move || {
+                if let Some(pid) = previous {
+                    os.input.activate(pid).ok();
+                    std::thread::sleep(Duration::from_millis(120));
+                }
+                os.clipboard.write_text(&text).map_err(os_err)?;
+                os.input.paste().map(|()| Data::Nil).map_err(os_err)
+            })
+        }
+        ("Http", "Fetch") => {
+            let init = call.args.get(1).cloned().unwrap_or_default();
+            let req = Request {
+                method: init.get("method").as_str().unwrap_or("GET").to_owned(),
+                url: arg_str(&call, 0),
+                headers: match init.get("headers") {
+                    Data::Map(m) => m.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_owned())).collect(),
+                    _ => Vec::new(),
+                },
+                body: init.get("body").as_str().map(|b| b.as_bytes().to_vec()),
+                timeout: None,
+            };
+            Box::new(move || {
+                let res = rycast_os::net::fetch(&req).map_err(os_err)?;
+                let headers = res.headers.into_iter().map(|(k, v)| (k, Data::String(v))).collect::<BTreeMap<_, _>>();
+                Ok(map([
+                    ("status", Data::Integer(res.status.into())),
+                    ("headers", Data::Map(headers)),
+                    ("body", Data::String(String::from_utf8_lossy(&res.body).into_owned())),
+                ]))
+            })
+        }
+        ("OAuth", "SignIn") => {
+            let spec = call.args.first().cloned().unwrap_or_default();
+            let text = |k: &str| spec.get(k).as_str().unwrap_or_default().to_owned();
+            let provider = text("provider");
+            let req = OAuthRequest {
+                authorize_url: text("authorizeUrl"),
+                token_url: text("tokenUrl"),
+                client_id: text("clientId"),
+                scopes: match spec.get("scopes") {
+                    Data::List(l) => l.iter().filter_map(|d| d.as_str().map(str::to_owned)).collect(),
+                    _ => Vec::new(),
+                },
+                extra: Vec::new(),
+            };
+            let key = secret_key(&plugin, "oauth", &provider);
+            Box::new(move || {
+                // A stored token is reused; the plugin signs out to force a new sign-in.
+                if let Data::String(saved) = read_secret(&key)?
+                    && let Ok(json) = serde_json::from_str::<serde_json::Value>(&saved)
+                {
+                    return Ok(Data::from_json(&json));
+                }
+                let body = rycast_os::net::sign_in(&req, rycast_os::process::open).map_err(os_err)?;
+                Credentials::system().write(&key, &provider, body.as_bytes()).map_err(|e| e.to_string())?;
+                let json: serde_json::Value = serde_json::from_str(&body).map_err(|e| format!("token response: {e}"))?;
+                Ok(Data::from_json(&json))
+            })
+        }
+        ("OAuth", "SignOut") => {
+            let key = secret_key(&plugin, "oauth", &arg_str(&call, 0));
+            Box::new(move || Credentials::system().delete(&key).map(|()| Data::Nil).map_err(|e| e.to_string()))
+        }
+        ("Secrets", "Get") => {
+            let key = secret_key(&plugin, "secret", &arg_str(&call, 0));
+            Box::new(move || read_secret(&key))
+        }
+        ("Secrets", "Set") => {
+            let (name, value) = (arg_str(&call, 0), arg_str(&call, 1));
+            let key = secret_key(&plugin, "secret", &name);
+            Box::new(move || Credentials::system().write(&key, &name, value.as_bytes()).map(|()| Data::Nil).map_err(|e| e.to_string()))
+        }
+        ("Secrets", "Delete") => {
+            let key = secret_key(&plugin, "secret", &arg_str(&call, 0));
+            Box::new(move || Credentials::system().delete(&key).map(|()| Data::Nil).map_err(|e| e.to_string()))
+        }
+        ("Windows", "List") => {
+            let all = call.args.first().and_then(Data::as_bool).unwrap_or(false);
+            let pid = if all { None } else { previous };
+            Box::new(move || Ok(Data::List(os.ax.windows(pid).map_err(os_err)?.into_iter().map(window).collect())))
+        }
+        ("Windows", "Focus") => {
+            let (pid, index) = (arg_num(&call, 0) as i32, arg_num(&call, 1) as usize);
+            Box::new(move || os.ax.focus(pid, index).map(|()| Data::Nil).map_err(os_err))
+        }
+        ("Windows", "Move") => {
+            let (pid, index) = (arg_num(&call, 0) as i32, arg_num(&call, 1) as usize);
+            let r = rect(call.args.get(2).unwrap_or(&Data::Nil));
+            Box::new(move || os.ax.set_frame(pid, index, r).map(|()| Data::Nil).map_err(os_err))
+        }
+        ("Windows", "Screens") => Box::new(move || Ok(Data::List(os.ax.screens().map_err(os_err)?.into_iter().map(frame).collect()))),
+        ("Menus", "List") => {
+            let Some(pid) = previous else { return done.reject("no app was frontmost when Rycast opened") };
+            Box::new(move || {
+                let items = os.ax.menus(pid).map_err(os_err)?;
+                Ok(Data::List(
+                    items
+                        .into_iter()
+                        .map(|m| {
+                            map([
+                                ("path", Data::List(m.path.into_iter().map(Data::String).collect())),
+                                ("enabled", Data::Bool(m.enabled)),
+                                ("shortcut", m.shortcut.map_or(Data::Nil, Data::String)),
+                            ])
+                        })
+                        .collect(),
+                ))
+            })
+        }
+        ("Menus", "Press") => {
+            let Some(pid) = previous else { return done.reject("no app was frontmost when Rycast opened") };
+            let path: Vec<String> = match call.args.first() {
+                Some(Data::List(l)) => l.iter().filter_map(|d| d.as_str().map(str::to_owned)).collect(),
+                _ => Vec::new(),
+            };
+            crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
+            Box::new(move || os.ax.press_menu(pid, &path).map(|()| Data::Nil).map_err(os_err))
+        }
+        ("Apps", "Running") => Box::new(move || {
+            Ok(Data::List(
+                os.input
+                    .running()
+                    .into_iter()
+                    .map(|(pid, name, path)| {
+                        map([
+                            ("pid", Data::Integer(pid.into())),
+                            ("name", Data::String(name)),
+                            ("path", path.map_or(Data::Nil, |p| Data::String(p.display().to_string()))),
+                        ])
+                    })
+                    .collect(),
+            ))
+        }),
+        ("Apps", "Launch") => {
+            let id = arg_str(&call, 0);
+            let Some(path) = core(s).catalog.get(&id).and_then(|i| i.target.clone()) else {
+                return done.reject(format!("no app `{id}`"));
+            };
+            Box::new(move || os.apps.launch(&path).map(|()| Data::Nil).map_err(os_err))
+        }
+        ("Apps", "Quit") => {
+            let pid = arg_num(&call, 0) as i32;
+            let force = call.args.get(1).and_then(Data::as_bool).unwrap_or(false);
+            Box::new(move || os.input.quit(pid, force).map(|()| Data::Nil).map_err(os_err))
+        }
+        ("Files", "Search") => {
+            let query = arg_str(&call, 0);
+            let limit = call.args.get(1).and_then(Data::as_f64).map_or(50, |n| n.clamp(1.0, 500.0) as usize);
+            Box::new(move || {
+                let found = rycast_os::files::search(&query, limit).map_err(os_err)?;
+                Ok(Data::List(found.into_iter().map(|p| Data::String(p.display().to_string())).collect()))
+            })
+        }
+        ("Files", "Reveal") => {
+            let path = PathBuf::from(arg_str(&call, 0));
+            Box::new(move || os.apps.reveal(&path).map(|()| Data::Nil).map_err(os_err))
+        }
+        ("Selection", "Get") => Box::new(move || os.ax.selected_text().map(Data::String).map_err(os_err)),
+        ("System", "Run") => {
+            let name = arg_str(&call, 0);
+            Box::new(move || rycast_os::system::run(&name).map(|()| Data::Nil).map_err(os_err))
+        }
+        ("Process", "Run") => {
+            let program = arg_str(&call, 0);
+            let args: Vec<String> = match call.args.get(1) {
+                Some(Data::List(l)) => l.iter().filter_map(|d| d.as_str().map(str::to_owned)).collect(),
+                _ => Vec::new(),
+            };
+            let stdin = call.args.get(2).and_then(Data::as_str).map(|t| t.as_bytes().to_vec());
+            Box::new(move || {
+                let out = rycast_os::process::run(&program, &args, stdin.as_deref(), rycast_os::process::DEFAULT_TIMEOUT).map_err(os_err)?;
+                Ok(map([
+                    ("status", Data::Integer(out.status.into())),
+                    ("stdout", Data::String(String::from_utf8_lossy(&out.stdout).into_owned())),
+                    ("stderr", Data::String(out.stderr)),
+                ]))
+            })
+        }
+        (service, method) => return done.reject(format!("{service}.{method} has no host implementation")),
+    };
+    work(done, job);
+}

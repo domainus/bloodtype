@@ -4,13 +4,13 @@ Rycast is not aiming for Raycast parity. This is the order we expect to build th
 
 | Piece | Lane | Notes | Tinycast reference |
 | --- | --- | --- | --- |
-| App index and launch | B `features/apps` | Off-thread index of installed apps, cached snapshot for an instant first frame, icons loaded lazily | `Features/Launcher` |
-| Ranking with frecency | C `crates/rycast-search` | Score boost for recent and frequent picks, persisted | `Palette/` |
-| Plugin list and detail views | contract + runtime | `ctx:AddList` and views as reusable contract primitives, not per-feature nodes | `Features/Extensions` |
+| App index and launch | done: `rycast-catalog`, `rycast-os`, `apps/desktop/src/catalog` | Rescanned off-thread on every open, snapshot on disk for an instant first frame, icons cached to disk | `Features/Launcher` |
+| Ranking with frecency and aliases | done: `rycast-search`, `rycast-catalog`, `rycast-store` | Usage and aliases persisted; ⌘K → Set Alias / Reset Ranking | `Palette/` |
+| Plugin views | done: contract 0.2 | `AddView` list, grid, detail and form on a back stack; `AddItems`, `AddFallback`, `AddBackgroundTask`, `AddTextTrigger`, `AddPreference`; permissions from `plugin.toml` | `Features/Extensions` |
 | Calculator | A or B | Inline result row as you type | `Features/Calculator` |
-| Clipboard history | B `features/clipboard-history` | OS clipboard watcher, local store | `Features/Clipboard` |
-| Quicklinks and snippets | A `plugins/` | Pure JS over a plugin store | `Features/Quicklinks`, `Features/Snippets` |
-| Window management | B `features/windows` | OS FFI; goes in the arch-check unsafe allowlist with a reason | `Features/WindowManagement` |
-| Hotkeys per command | kernel | Bind any command to a global chord | `Features/HotKeys` |
+| Clipboard history | A `plugins/` | The engine is done (clipboard watcher, `clipboard.read` permission); the plugin is next | `Features/Clipboard` |
+| Quicklinks and snippets | A `plugins/` | Pure JS over `Store`; snippets use `AddTextTrigger` (key monitor engine done) | `Features/Quicklinks`, `Features/Snippets` |
+| Window management | A `plugins/` | The engine is done (`Windows` service over Accessibility, in `rycast-os`); the plugin is next | `Features/WindowManagement` |
+| Hotkeys per command | done: kernel `HotkeyRegistry` | Bind any item to a global chord (⌘K → Set Hotkey, Settings → Hotkeys) | `Features/HotKeys` |
 | Plugin hot reload | runtime | `rune-psychoscript`'s `watch` feature (`Script::watch`, hot state carried across) replaces the manual Reload Plugins command | n/a |
-| Settings | B `features/settings` | Preferences, plugin preferences, shortcut editor | `Features/Settings` |
+| Settings | done: `apps/desktop/src/settings` | General, Hotkeys (shortcut editor), Extensions (permissions, preferences), Aliases | `Features/Settings` |

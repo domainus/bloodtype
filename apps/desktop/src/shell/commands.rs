@@ -1,8 +1,9 @@
-//! The shell's own launcher commands.
+//! The shell's own launcher commands and its default hotkey.
 
 use rycast_kernel::{CommandEntry, Feature, KernelBuilder};
 
 use crate::App;
+use crate::shell::actions::SUMMON;
 
 pub struct ShellFeature;
 
@@ -12,9 +13,22 @@ impl Feature<App> for ShellFeature {
     }
 
     fn register(&self, b: &mut KernelBuilder<App>) {
-        b.add_command(CommandEntry::new("shell.reload-plugins", "Reload Plugins", |s: &mut App, _| {
-            s.plugins = crate::plugin_host::load(&rycast_platform::Paths::resolve());
-        }).keywords(&["javascript", "refresh"]));
-        b.add_command(CommandEntry::new("shell.quit", "Quit Rycast", |_, tx| tx.quit()).keywords(&["exit"]));
+        b.register_slot(&crate::shell::core::CORE);
+        b.register_slot(&crate::shell::hotkeys::HOTKEYS);
+        b.register_slot(&crate::catalog::apps::SCAN);
+        b.register_slot(&crate::plugin_host::PLUGINS);
+        // Raycast's default too; `cmd+space` belongs to Spotlight.
+        b.add_hotkey(SUMMON, "Open Rycast", "alt+space");
+        b.add_command(
+            CommandEntry::new("shell.reload-plugins", "Reload Plugins", |s: &mut App, _| crate::plugin_host::reload(s))
+                .keywords(&["javascript", "refresh", "extensions"])
+                .glyph("↻"),
+        );
+        b.add_command(
+            CommandEntry::new("shell.rescan-apps", "Rescan Applications", |s: &mut App, _| crate::catalog::apps::request(s))
+                .keywords(&["refresh", "index", "apps"])
+                .glyph("⟳"),
+        );
+        b.add_command(CommandEntry::new("shell.quit", "Quit Rycast", |_, tx| tx.quit()).keywords(&["exit"]).glyph("✕"));
     }
 }

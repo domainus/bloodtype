@@ -22,6 +22,10 @@ pub struct Palette {
     pub separator: Color,
     pub row_selected: Color,
     pub text_on_selected: Color,
+    /// The quiet fill behind glyph icons, keycaps and secondary buttons.
+    pub tile: Color,
+    /// Errors and refusals.
+    pub danger: Color,
 }
 
 impl Palette {
@@ -35,6 +39,8 @@ impl Palette {
             separator: t.separator,
             row_selected: tok::accent(0, dark).alpha(0.85),
             text_on_selected: Color::WHITE,
+            tile: t.text_secondary.alpha(0.16),
+            danger: tok::accent(2, dark),
         }
     }
 }
@@ -44,11 +50,17 @@ pub mod metrics {
     /// The launcher panel's width and its height with no results.
     pub const PANEL: (f32, f32) = (680.0, 64.0);
     /// The launcher panel's height with results showing.
-    pub const PANEL_OPEN_H: f32 = 420.0;
+    pub const PANEL_OPEN_H: f32 = 470.0;
     pub const PANEL_RADIUS: f32 = 14.0;
     pub const SEARCH_H: f32 = 56.0;
     pub const ROW_H: f32 = 40.0;
     pub const ROW_RADIUS: f32 = 8.0;
     /// The most rows the results list draws at once.
     pub const MAX_ROWS: usize = 8;
+    /// The leading icon's side.
+    pub const ICON: f32 = 22.0;
+    /// The bar along the panel's foot.
+    pub const FOOTER_H: f32 = 38.0;
+    /// The settings window.
+    pub const SETTINGS: (f32, f32) = (780.0, 540.0);
 }

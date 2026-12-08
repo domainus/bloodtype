@@ -8,5 +8,6 @@ use crate::App;
 pub fn build() -> Kernel<App> {
     let mut b = KernelBuilder::<App>::new();
     b.with_feature(&crate::shell::commands::ShellFeature);
+    b.with_feature(&crate::settings::SettingsFeature);
     b.build()
 }

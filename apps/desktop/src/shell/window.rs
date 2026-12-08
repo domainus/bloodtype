@@ -1,45 +1,63 @@
-//! The launcher window: a borderless panel, hidden until the global shortcut summons it.
+//! The launcher window: a borderless panel, hidden until a hotkey summons it. Global hotkeys
+//! come from the kernel's registry (`shell::hotkeys`), registered once the window exists.
 
 use rune::{
-    Align, App as RuneApp, AppSpec, DisplayTarget, OverlayPlacement, ScreenEdge, WindowOptions, WindowSpec,
+    Align, App as RuneApp, AppSpec, Cx, DisplayTarget, El, OverlayPlacement, ScreenEdge, WindowOptions, WindowSpec,
 };
 use rycast_ui::metrics;
 
 use crate::App;
 use crate::launcher::{Event, Phase, view};
 
-/// The default summon chord. Raycast's default too; `cmd+space` belongs to Spotlight.
-const SUMMON: &str = "alt+space";
+/// Headless scenes (`--snap out.png --scene <name>`, debug builds): ways to look at the app.
+type Scene = (&'static str, fn(&mut App));
+
+const SCENES: &[Scene] = &[
+    ("open", |s| s.launcher.phase = Phase::Open { picked: 0 }),
+    // Typing "term": apps and commands ranked together, with icons.
+    ("search", |s| {
+        s.launcher.phase = Phase::Open { picked: 0 };
+        s.launcher.query.insert("term");
+    }),
+    // The second result picked (one Down arrow).
+    ("pick", |s| s.launcher.phase = Phase::Open { picked: 1 }),
+    // The action panel (⌘K) over the first result.
+    ("actions", |s| {
+        s.launcher.query.insert("term");
+        s.launcher.phase = Phase::Actions { row: 0, picked: 0 };
+    }),
+    // The host's alias form for the first app.
+    ("alias", crate::launcher::scenes::alias),
+    // The hello plugin's list view.
+    ("view", crate::launcher::scenes::plugin_view),
+    // A plugin asking for a permission.
+    ("permission", crate::launcher::scenes::permission),
+    // Settings → Hotkeys, drawn inside the launcher's window.
+    ("settings", |s| crate::launcher::scenes::settings(s, crate::settings::Tab::Hotkeys)),
+    ("extensions", |s| crate::launcher::scenes::settings(s, crate::settings::Tab::Extensions)),
+];
+
+fn draw(s: &App, cx: &mut Cx<App>) -> El {
+    if crate::settings::previewing(s) { crate::settings::view::view(s, cx) } else { view::view(s, cx) }
+}
 
 pub fn run() {
     rune::run_windows(|_displays| {
         let spec = AppSpec::<App> {
-            // `--snap out.png --scene open` renders the open panel headless (debug builds).
-            scenes: &[
-                ("open", |s| s.launcher.phase = Phase::Open { picked: 0 }),
-                // The open panel after typing "hel": the hello plugin's command ranks first.
-                ("search", |s| {
-                    s.launcher.phase = Phase::Open { picked: 0 };
-                    s.launcher.query.insert("hel");
-                }),
-                // The open panel with the second result picked (one Down arrow).
-                ("pick", |s| s.launcher.phase = Phase::Open { picked: 1 }),
-            ],
-            // Plugins' timers and Promises run on the frame clock.
-            setup: Some(|s, waker| s.plugins.set_waker(waker)),
-            poll: Some(|s, now, tx| s.plugins.poll(now, tx)),
-            ..AppSpec::new("Rycast", (metrics::PANEL.0, metrics::PANEL_OPEN_H), || App::new(None), view::view)
+            scenes: SCENES,
+            setup: Some(crate::shell::core::setup),
+            // Inbox messages, plugin timers and Promises, background tasks and hotkey
+            // registration all run on the frame clock.
+            poll: Some(crate::shell::core::poll),
+            ..AppSpec::new("Rycast", (metrics::PANEL.0, metrics::PANEL_OPEN_H), || App::new(None), draw)
         };
         let app = RuneApp::new(spec).windowless();
         let me = app.handle();
-        let app = app
-            .init(move || App::new(Some(me)))
-            .global_shortcut(SUMMON, |s, tx| view::dispatch(s, Event::Summon, tx))
-            .on_focus(|s, focused, tx| {
-                if !focused && matches!(s.launcher.phase, Phase::Open { .. }) {
-                    view::dispatch(s, Event::Dismiss, tx);
-                }
-            });
+        let app = app.init(move || App::new(Some(me))).on_focus(|s, focused, tx| {
+            if !focused && matches!(s.launcher.phase, Phase::Open { .. } | Phase::Actions { .. }) {
+                view::dispatch(s, Event::Dismiss, tx);
+            }
+        });
         let options = if cfg!(target_os = "macos") {
             WindowOptions::launcher_panel()
         } else {

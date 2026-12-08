@@ -1,85 +1,86 @@
-//! What the launcher searches: the kernel's built-in commands and every plugin's commands,
-//! ranked by `rycast-search` (Tinycast's matcher and rule-by-rule order).
+//! The rows the launcher shows: root search (the catalog ranked by `rycast-search`, then
+//! plugin fallbacks), or the top view's filtered rows.
 
-use rycast_search::{Entry, Naming, Profile, Query, Sensitivity, Signals, Usage};
+use rycast_catalog::{Icon, RANK_LIMIT};
 
 use crate::App;
+use crate::shell::core::core;
 
-/// Where an item comes from, and so how it runs.
+/// What a row does when picked.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Source {
-    Builtin(&'static str),
-    Plugin(String),
+pub enum Target {
+    /// A catalog item: its key is its action id.
+    Action(String),
+    /// A plugin fallback, run with the query.
+    Fallback(String),
+    /// Row `index` of the top view's items.
+    ViewItem(usize),
 }
 
-pub struct Item {
-    pub source: Source,
+#[derive(Clone, Debug)]
+pub struct Row {
+    pub target: Target,
     pub title: String,
     pub detail: String,
-    /// The title and keywords, folded for matching.
-    profile: Profile,
+    pub icon: Icon,
+    /// A quiet badge: the alias or hotkey the user gave it.
+    pub badge: Option<String>,
 }
 
-impl Item {
-    fn signals(&self) -> Signals<'_> {
-        // Frecency and aliases arrive with the app index; until then every entry is unused.
-        Signals { alias: None, usage: Usage::UNUSED, priority: 0, title: &self.title, boosted_terms: &[] }
+/// The rows showing now.
+pub fn rows(s: &App) -> Vec<Row> {
+    let query = s.launcher.query.text.as_str();
+    match s.launcher.stack.last() {
+        Some(frame) => {
+            let Some(data) = frame.data() else { return Vec::new() };
+            frame
+                .rows(query)
+                .into_iter()
+                .map(|i| {
+                    let it = &data.items[i];
+                    Row {
+                        target: Target::ViewItem(i),
+                        title: it.title.clone(),
+                        detail: it.subtitle.clone().unwrap_or_default(),
+                        icon: it.icon.clone().map_or(Icon::None, Icon::Glyph),
+                        badge: it.accessory.clone(),
+                    }
+                })
+                .collect()
+        }
+        None => root(s, query),
     }
 }
 
-fn profile(title: &str, keywords: impl IntoIterator<Item = impl AsRef<str>>) -> Profile {
-    let keywords: Vec<_> = keywords.into_iter().collect();
-    Naming { keywords: keywords.iter().map(AsRef::as_ref).collect(), ..Naming::new(title) }.profile()
-}
-
-/// Every item, unranked, in a stable order (built-ins first, then plugins in load order).
-pub fn all(s: &App) -> Vec<Item> {
-    let builtins = s.kernel.commands.iter().map(|c| Item {
-        source: Source::Builtin(c.id),
-        title: c.title.to_owned(),
-        detail: "Rycast".to_owned(),
-        profile: profile(c.title, c.keywords),
-    });
-    let mut items: Vec<Item> = builtins.collect();
-    s.plugins.for_each_command(|c| {
-        items.push(Item {
-            source: Source::Plugin(c.id.clone()),
-            title: c.title.clone(),
-            detail: c.subtitle.clone().unwrap_or_default(),
-            profile: profile(&c.title, &c.keywords),
-        });
-    });
-    items
-}
-
-/// The most results one query ranks; the view shows fewer.
-const RANK_LIMIT: usize = 200;
-
-/// The items matching the current query, best first; every item, by usage, for an empty query.
-pub fn ranked(s: &App) -> Vec<Item> {
-    let items = all(s);
-    let query = Query::new(&s.launcher.query.text);
-    let order = if query.is_empty() {
-        rycast_search::by_usage(&items, Item::signals)
-    } else {
-        rycast_search::rank(&items, &query, Sensitivity::default(), RANK_LIMIT, |i| Entry { profile: &i.profile, signals: i.signals() })
-    };
-    let mut items: Vec<Option<Item>> = items.into_iter().map(Some).collect();
-    order.into_iter().filter_map(|i| items.get_mut(i).and_then(Option::take)).collect()
-}
-
-/// Runs an item. Plugin failures are logged, not fatal.
-pub fn run(s: &mut App, source: &Source, tx: &mut rune::Tx) {
-    match source {
-        Source::Builtin(id) => {
-            if let Some(run) = s.kernel.commands.get(id).map(|c| c.run) {
-                run(s, tx);
+fn root(s: &App, query: &str) -> Vec<Row> {
+    let c = core(s);
+    let now = rycast_platform::wall_ms();
+    let mut rows: Vec<Row> = c
+        .catalog
+        .rank(query, now, RANK_LIMIT)
+        .into_iter()
+        .map(|item| {
+            let alias = c.catalog.aliases().get(&item.key).map(str::to_owned);
+            let hotkey = s.kernel.hotkeys.chord(&item.key).map(crate::shell::keycaps);
+            Row {
+                target: Target::Action(item.key.clone()),
+                title: item.title.clone(),
+                detail: item.detail().to_owned(),
+                icon: item.icon.clone(),
+                badge: hotkey.or(alias),
             }
-        }
-        Source::Plugin(id) => {
-            if let Err(e) = s.plugins.run(id) {
-                eprintln!("rycast: {e}");
-            }
+        })
+        .collect();
+    if !query.trim().is_empty() {
+        for f in crate::plugin_host::fallbacks(s) {
+            rows.push(Row {
+                target: Target::Fallback(f.key),
+                title: f.title.replace("{query}", query.trim()),
+                detail: f.plugin_name,
+                icon: f.icon.map_or(Icon::None, Icon::Glyph),
+                badge: None,
+            });
         }
     }
+    rows
 }

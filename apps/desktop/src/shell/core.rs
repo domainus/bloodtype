@@ -1,0 +1,136 @@
+//! [`Core`]: what every domain of the shell shares (paths, the store, the OS engines, the
+//! catalog) and the [`Inbox`] that background work reports through. It lives in a kernel slot
+//! ([`CORE`]), not on `App`.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use rune::{ImageCache, Tx, Waker};
+use rycast_catalog::{Aliases, Catalog};
+use rycast_kernel::Slot;
+use rycast_os::Os;
+use rycast_platform::{Env, Paths};
+use rycast_search::Visits;
+use rycast_store::Store;
+
+use crate::App;
+use crate::catalog::apps::ScanResult;
+use crate::catalog::icons::Icons;
+
+pub static CORE: Slot<Core> = Slot::new();
+
+/// What background threads send the UI thread. Drained in [`poll`].
+pub enum Msg {
+    /// An app scan finished.
+    Scanned(ScanResult),
+    /// An icon finished loading: (icon file, RGBA width, height, bytes), or `None` when it has none.
+    Icon(std::path::PathBuf, Option<(u32, u32, Vec<u8>)>),
+    /// The app that was frontmost when the launcher opened.
+    Frontmost(Option<(i32, String)>),
+    /// A plugin-facing engine event (clipboard change, a text trigger fired, a service result
+    /// that needs the UI thread).
+    Engine(crate::plugin_host::engines::EngineEvent),
+}
+
+/// A mailbox the UI thread drains on its frame clock; senders wake the window.
+#[derive(Clone, Default)]
+pub struct Inbox {
+    queue: Arc<Mutex<Vec<Msg>>>,
+    waker: Arc<Mutex<Option<Waker>>>,
+}
+
+impl Inbox {
+    pub fn send(&self, msg: Msg) {
+        self.queue.lock().unwrap_or_else(PoisonError::into_inner).push(msg);
+        if let Some(w) = self.waker.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+            w();
+        }
+    }
+
+    fn take(&self) -> Vec<Msg> {
+        std::mem::take(&mut *self.queue.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn set_waker(&self, waker: Waker) {
+        *self.waker.lock().unwrap_or_else(PoisonError::into_inner) = Some(waker);
+    }
+}
+
+pub struct Core {
+    pub paths: Paths,
+    pub store: Store,
+    pub os: Os,
+    pub catalog: Catalog,
+    pub inbox: Inbox,
+    pub icons: Icons,
+    pub images: Option<ImageCache>,
+    /// The app that was frontmost when the launcher opened: paste and window commands act on it.
+    pub previous_app: Option<(i32, String)>,
+}
+
+impl Default for Core {
+    fn default() -> Self {
+        let paths = Paths::resolve();
+        let store = Store::open(paths.data.clone());
+        let mut visits: Visits = store.read("usage");
+        visits.prune(rycast_platform::wall_ms());
+        let aliases: Aliases = store.read::<Aliases>("aliases").clean();
+        Self {
+            os: Os::native(Env::resolve()),
+            catalog: Catalog::new(visits, aliases),
+            icons: Icons::new(paths.cache.join("icons")),
+            paths,
+            store,
+            inbox: Inbox::default(),
+            images: None,
+            previous_app: None,
+        }
+    }
+}
+
+pub fn core(s: &App) -> &Core {
+    s.kernel.slots.get(&CORE)
+}
+
+pub fn core_mut(s: &mut App) -> &mut Core {
+    s.kernel.slots.get_mut(&CORE)
+}
+
+/// Runs once per window, with the frame clock's waker.
+pub fn setup(s: &mut App, waker: Waker) {
+    let c = core_mut(s);
+    c.inbox.set_waker(waker.clone());
+    c.images = Some(ImageCache::new(waker.clone()));
+    s.plugins.set_waker(waker);
+    // The first scan runs at startup too: on a first launch there is no snapshot yet.
+    crate::catalog::apps::request(s);
+}
+
+/// The frame-clock poll: drains the inbox, then the plugins. Returns whether to redraw.
+pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
+    let mut redraw = false;
+    for msg in core(s).inbox.take() {
+        redraw = true;
+        match msg {
+            Msg::Scanned(result) => crate::catalog::apps::finished(s, result),
+            Msg::Icon(path, rgba) => {
+                let c = core_mut(s);
+                let image = match (rgba, &c.images) {
+                    (Some((w, h, bytes)), Some(cache)) => Some(cache.rgba(w, h, bytes)),
+                    _ => None,
+                };
+                c.icons.landed(path, image);
+            }
+            Msg::Frontmost(app) => core_mut(s).previous_app = app,
+            Msg::Engine(ev) => crate::plugin_host::engines::handle(s, ev, tx),
+        }
+    }
+    redraw |= crate::plugin_host::poll(s, now, tx);
+    redraw |= crate::shell::hotkeys::poll(s);
+    redraw
+}
+
+/// Saves usage and aliases (off the UI thread).
+pub fn save_catalog(c: &Core) {
+    c.store.write("usage", c.catalog.visits());
+    c.store.write("aliases", c.catalog.aliases());
+}

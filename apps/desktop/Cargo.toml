@@ -17,11 +17,17 @@ path = "src/main.rs"
 
 [dependencies]
 rune.workspace = true
+rycast-catalog = { path = "../../crates/rycast-catalog" }
 rycast-kernel = { path = "../../crates/rycast-kernel" }
+rycast-os = { path = "../../crates/rycast-os" }
 rycast-platform = { path = "../../crates/rycast-platform" }
 rycast-plugin-runtime = { path = "../../crates/rycast-plugin-runtime" }
+rycast-plugin-spec = { path = "../../crates/rycast-plugin-spec" }
 rycast-search = { path = "../../crates/rycast-search" }
+rycast-store = { path = "../../crates/rycast-store" }
 rycast-ui = { path = "../../crates/rycast-ui" }
+serde.workspace = true
+serde_json.workspace = true
 
 [build-dependencies]
 # Precompiles built-in plugins to `.psbc` bytecode without pulling Rune into the build script.

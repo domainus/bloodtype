@@ -1,0 +1,92 @@
+//! Registers the kernel's [`HotkeyRegistry`](rycast_kernel::HotkeyRegistry) bindings with the OS,
+//! and re-registers them after every change. The user's overrides persist as `hotkeys.json`.
+
+use std::collections::BTreeMap;
+
+use rune::{Shortcut, ShortcutId};
+use rycast_kernel::{HotkeyError, Slot};
+
+use crate::App;
+use crate::shell::core::core;
+
+/// Whether the OS holds the registry's current bindings.
+#[derive(Debug)]
+pub enum Registration {
+    /// Needs registering (first run, or after a change); `stale` are the old ids to drop first.
+    Pending { stale: Vec<ShortcutId> },
+    Live(Vec<ShortcutId>),
+}
+
+impl Default for Registration {
+    fn default() -> Self {
+        Registration::Pending { stale: Vec::new() }
+    }
+}
+
+#[derive(Default)]
+pub struct HotkeyState {
+    pub registration: Registration,
+    /// Chords the OS refused at the last registration, for the shortcut editor to show.
+    pub refused: Vec<(String, String)>,
+}
+
+pub static HOTKEYS: Slot<HotkeyState> = Slot::new();
+
+/// Reads the user's overrides into the registry (startup).
+pub fn load(s: &mut App) {
+    let overrides: BTreeMap<String, Option<String>> = core(s).store.read("hotkeys");
+    s.kernel.hotkeys.set_overrides(overrides);
+}
+
+/// Binds (or with `None` clears) `action`'s chord, saves, and schedules re-registration.
+pub fn bind(s: &mut App, action: &str, chord: Option<&str>) -> Result<(), HotkeyError> {
+    s.kernel.hotkeys.bind(action, chord)?;
+    changed(s);
+    Ok(())
+}
+
+/// Puts `action` back to its default.
+pub fn reset(s: &mut App, action: &str) {
+    s.kernel.hotkeys.reset(action);
+    changed(s);
+}
+
+fn changed(s: &mut App) {
+    core(s).store.write("hotkeys", s.kernel.hotkeys.overrides());
+    let st = s.kernel.slots.get_mut(&HOTKEYS);
+    let stale = match std::mem::take(&mut st.registration) {
+        Registration::Live(ids) => ids,
+        Registration::Pending { stale } => stale,
+    };
+    st.registration = Registration::Pending { stale };
+}
+
+/// Registers pending bindings once the window's handle exists. Returns whether anything changed.
+pub fn poll(s: &mut App) -> bool {
+    let Some(me) = s.me.clone() else { return false };
+    let bindings = s.kernel.hotkeys.bindings();
+    let st = s.kernel.slots.get_mut(&HOTKEYS);
+    let Registration::Pending { stale } = &mut st.registration else { return false };
+    for id in stale.drain(..) {
+        me.unregister_shortcut(id).ok();
+    }
+    let mut ids = Vec::new();
+    st.refused.clear();
+    for (action, chord) in bindings {
+        let result = chord.parse::<Shortcut>().and_then(|sc| {
+            let a = action.clone();
+            me.register_shortcut_named(sc, action.clone(), format!("Rycast: {action}"), move |s: &mut App, tx| {
+                crate::shell::actions::run(s, &a, None, tx);
+            })
+        });
+        match result {
+            Ok(id) => ids.push(id),
+            Err(e) => {
+                eprintln!("rycast: can't bind {chord} to {action}: {e}");
+                st.refused.push((action, format!("{chord}: {e}")));
+            }
+        }
+    }
+    st.registration = Registration::Live(ids);
+    true
+}

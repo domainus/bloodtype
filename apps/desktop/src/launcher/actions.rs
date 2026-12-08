@@ -1,0 +1,184 @@
+//! The action panel (⌘K): what can be done with the picked row. Root rows get the host's own
+//! actions (open, show in folder, alias, hotkey, reset ranking); a plugin view's rows get the
+//! actions the plugin listed, then the view's own.
+
+use rune::Tx;
+
+use super::items::{Row, Target};
+use super::views::{Frame, Source};
+use crate::App;
+use crate::shell::core::{core, core_mut};
+
+/// What an action does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// The row's own primary action (what Enter does).
+    Primary,
+    /// Show an app in Finder (or the file manager).
+    Reveal(String),
+    /// Open the host's alias form for a catalog item.
+    SetAlias(String),
+    /// Open Settings → Hotkeys, recording a chord for this action id.
+    SetHotkey(String),
+    /// Forget the item's usage history.
+    ResetRanking(String),
+    /// A plugin action: `onAction(id, itemId)`.
+    Plugin { id: String, item: Option<String> },
+}
+
+#[derive(Clone, Debug)]
+pub struct Action {
+    pub title: String,
+    pub shortcut: Option<String>,
+    pub kind: Kind,
+}
+
+fn action(title: &str, shortcut: Option<&str>, kind: Kind) -> Action {
+    Action { title: title.to_owned(), shortcut: shortcut.map(str::to_owned), kind }
+}
+
+/// The actions for `row`.
+pub fn for_row(s: &App, row: &Row) -> Vec<Action> {
+    match &row.target {
+        Target::Action(key) => {
+            let mut list = vec![action(if key.starts_with("app:") { "Open Application" } else { "Run" }, Some("↵"), Kind::Primary)];
+            if key.starts_with("app:") {
+                let label = if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in Folder" };
+                list.push(action(label, None, Kind::Reveal(key.clone())));
+            }
+            list.push(action("Set Alias…", None, Kind::SetAlias(key.clone())));
+            list.push(action("Set Hotkey…", None, Kind::SetHotkey(key.clone())));
+            if core(s).catalog.visits().has(key) {
+                list.push(action("Reset Ranking", None, Kind::ResetRanking(key.clone())));
+            }
+            list
+        }
+        Target::Fallback(_) => vec![action("Run", Some("↵"), Kind::Primary)],
+        Target::ViewItem(i) => {
+            let Some(data) = s.launcher.stack.last().and_then(Frame::data) else { return Vec::new() };
+            let item = data.items.get(*i);
+            let mut list: Vec<Action> = item
+                .into_iter()
+                .flat_map(|it| &it.actions)
+                .map(|a| Action {
+                    title: a.title.clone(),
+                    shortcut: a.shortcut.clone(),
+                    kind: Kind::Plugin { id: a.id.clone(), item: item.map(|it| it.id.clone()) },
+                })
+                .collect();
+            list.extend(data.actions.iter().map(|a| Action {
+                title: a.title.clone(),
+                shortcut: a.shortcut.clone(),
+                kind: Kind::Plugin { id: a.id.clone(), item: item.map(|it| it.id.clone()) },
+            }));
+            if let Some(first) = list.first_mut() {
+                first.shortcut = Some("↵".into());
+            }
+            list
+        }
+    }
+}
+
+/// The actions of the picked row, or of the view itself when it has no rows (a detail or form).
+pub fn for_picked(s: &App, row: usize) -> Vec<Action> {
+    let rows = super::items::rows(s);
+    match rows.get(row) {
+        Some(r) => for_row(s, r),
+        None => s
+            .launcher
+            .stack
+            .last()
+            .and_then(Frame::data)
+            .map(|d| {
+                d.actions
+                    .iter()
+                    .map(|a| Action { title: a.title.clone(), shortcut: a.shortcut.clone(), kind: Kind::Plugin { id: a.id.clone(), item: None } })
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
+/// Runs a row's primary action.
+pub fn run_row(s: &mut App, row: &Row, tx: &mut Tx) {
+    let query = s.launcher.query.text.clone();
+    match &row.target {
+        Target::Action(key) => {
+            crate::shell::actions::run(s, key, Some(&query), tx);
+            if key.starts_with("app:") || key.starts_with("cmd:") {
+                super::view::dispatch(s, super::Event::Dismiss, tx);
+            }
+        }
+        Target::Fallback(key) => crate::shell::actions::run(s, key, Some(&query), tx),
+        Target::ViewItem(_) => match for_row(s, row).into_iter().next() {
+            Some(a) => run(s, a, tx),
+            None => crate::plugin_host::toast(s, "This item has no actions".into()),
+        },
+    }
+}
+
+/// Runs action `index` of row `row`.
+pub fn run_at(s: &mut App, row: usize, index: usize, tx: &mut Tx) {
+    if let Some(a) = for_picked(s, row).into_iter().nth(index) {
+        match a.kind {
+            Kind::Primary => {
+                if let Some(r) = super::items::rows(s).into_iter().nth(row) {
+                    run_row(s, &r, tx);
+                }
+            }
+            _ => run(s, a, tx),
+        }
+    }
+}
+
+fn run(s: &mut App, a: Action, tx: &mut Tx) {
+    match a.kind {
+        Kind::Primary => {}
+        Kind::Reveal(key) => {
+            crate::shell::actions::reveal(s, &key);
+            super::view::dispatch(s, super::Event::Dismiss, tx);
+        }
+        Kind::SetAlias(key) => {
+            let c = core(s);
+            let title = c.catalog.get(&key).map_or_else(|| key.clone(), |i| i.title.clone());
+            let current = c.catalog.aliases().get(&key).map(str::to_owned);
+            let picked = match s.launcher.phase {
+                super::Phase::Open { picked } | super::Phase::Actions { row: picked, .. } => picked,
+                _ => 0,
+            };
+            let saved = s.launcher.query.text.clone();
+            s.launcher.query.clear();
+            s.launcher.query.focused = false;
+            s.launcher.stack.push(Frame::alias(&key, &title, current.as_deref(), saved, picked));
+            super::view::dispatch(s, super::Event::Pushed, tx);
+        }
+        Kind::SetHotkey(key) => {
+            crate::settings::open_hotkey(s, &key, tx);
+        }
+        Kind::ResetRanking(key) => {
+            let c = core_mut(s);
+            c.catalog.reset_usage(&key);
+            crate::shell::core::save_catalog(c);
+            crate::plugin_host::toast(s, "Ranking reset".into());
+        }
+        Kind::Plugin { id, item } => crate::plugin_host::view_action(s, &id, item),
+    }
+}
+
+/// Submits the top form: the host's alias form saves the alias; a plugin form calls `onSubmit`.
+pub fn submit_form(s: &mut App, tx: &mut Tx) {
+    let Some(frame) = s.launcher.stack.last() else { return };
+    match frame.source.clone() {
+        Source::Alias { key, title } => {
+            let alias = frame.values().get("alias").and_then(|v| v.as_str()).unwrap_or_default().trim().to_owned();
+            let c = core_mut(s);
+            if c.catalog.set_alias(&key, &alias) {
+                crate::shell::core::save_catalog(c);
+            }
+            let message = if alias.is_empty() { format!("Removed the alias for {title}") } else { format!("“{alias}” now opens {title}") };
+            super::view::pop(s, tx);
+            crate::plugin_host::toast(s, message);
+        }
+        Source::Plugin { .. } => crate::plugin_host::view_action(s, "submit", None),
+    }
+}

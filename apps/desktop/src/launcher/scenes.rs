@@ -1,0 +1,43 @@
+//! Scene setups for headless looks at the launcher (`--snap out.png --scene <name>`). They put
+//! the app into a state a user would reach by hand; they assert nothing.
+
+use serde_json::Value as Json;
+
+use super::Phase;
+use super::views::Frame;
+use crate::App;
+use crate::plugin_host::gate::{Ask, Prompt};
+use crate::shell::core::core;
+
+/// The alias form for the first app in the catalog.
+pub fn alias(s: &mut App) {
+    let first = core(s).catalog.items().find(|i| i.key.starts_with("app:")).map(|i| (i.key.clone(), i.title.clone()));
+    if let Some((key, title)) = first {
+        s.launcher.query.focused = false;
+        s.launcher.stack.push(Frame::alias(&key, &title, Some("term"), String::new(), 0));
+    }
+    s.launcher.phase = Phase::Open { picked: 0 };
+}
+
+/// The hello plugin's list view, rendered by the plugin.
+pub fn plugin_view(s: &mut App) {
+    s.launcher.stack.push(Frame::plugin("hello", "greetings", "Greetings".into(), Json::Null, String::new(), 0));
+    s.launcher.phase = Phase::Open { picked: 0 };
+    crate::plugin_host::render(s, None);
+}
+
+/// A user plugin asking for the clipboard.
+pub fn permission(s: &mut App) {
+    crate::plugin_host::state_mut(s).prompt = Prompt::Asking {
+        current: Ask { plugin: "clipboard-tools".into(), name: "Clipboard Tools".into(), permission: "clipboard.read".into(), waiting: Vec::new() },
+        queued: Default::default(),
+    };
+    s.launcher.phase = Phase::Asking { picked: 0 };
+}
+
+/// Settings on `tab`, drawn in the launcher's window.
+pub fn settings(s: &mut App, tab: crate::settings::Tab) {
+    let st = crate::settings::state_mut(s);
+    st.display = crate::settings::Display::InLauncher;
+    st.tab = tab;
+}
