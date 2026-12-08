@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "clipboard-history"
+name = "Clipboard History"
+version = "0.1.0"
+contract = "0.2"
+description = "Keeps the text you copy (never password managers' copies) to search, pin and paste again."
+permissions = ["clipboard.read", "clipboard.write"]
