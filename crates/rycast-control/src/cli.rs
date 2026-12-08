@@ -1,0 +1,338 @@
+//! The `rycast` command line: parses arguments into a [`Command`], sends it to the running app
+//! and prints the reply, as text or `--json`. Hand-parsed (as Spaceman's `ctl` is) to keep the
+//! binary lean. [`COMMANDS`] is the one list of spellings: `rycast help` and `docs/cli.md` are
+//! generated from it.
+
+use std::fmt::Write as _;
+use std::io::Write as _;
+
+use crate::proto::{Command, ErrorCode, GrantChoice, Reply};
+
+/// One CLI spelling.
+pub struct Spec {
+    /// The command's [`Command::name`].
+    pub name: &'static str,
+    pub usage: &'static str,
+    pub about: &'static str,
+    /// Arguments that must parse to `name` (checked by `--check`).
+    pub example: &'static [&'static str],
+}
+
+const fn spec(name: &'static str, usage: &'static str, about: &'static str, example: &'static [&'static str]) -> Spec {
+    Spec { name, usage, about, example }
+}
+
+pub const COMMANDS: &[Spec] = &[
+    spec("status", "status", "what the running Rycast is doing", &["status"]),
+    spec("open", "open [QUERY...]", "summon the launcher, with QUERY typed in", &["open", "term"]),
+    spec("hide", "hide", "close the launcher", &["hide"]),
+    spec("toggle", "toggle", "summon or close the launcher, as its hotkey does", &["toggle"]),
+    spec("type", "type TEXT...", "replace the search field's text (launcher open)", &["type", "emoji"]),
+    spec("pick", "pick ROW", "pick row ROW (from 0) of what's showing", &["pick", "1"]),
+    spec("submit", "submit", "press Enter on the picked row, or submit the form showing", &["submit"]),
+    spec("back", "back", "press Escape: leave the view, or close the launcher", &["back"]),
+    spec("launcher", "launcher", "the launcher's phase, query, view and rows", &["launcher"]),
+    spec("search", "search QUERY... [--limit N]", "rank QUERY as one keystroke does, without opening the launcher", &["search", "term", "--limit", "5"]),
+    spec("actions", "actions [PREFIX]", "every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX", &["actions", "cmd:"]),
+    spec("run", "run ACTION [--query TEXT]", "run an action id, as its hotkey or row does", &["run", "cmd:shell.rescan-apps"]),
+    spec("hotkeys-list", "hotkeys [list]", "every bound hotkey and default", &["hotkeys"]),
+    spec("hotkeys-bind", "hotkeys bind ACTION CHORD", "bind CHORD (alt+space, cmd+shift+v) to ACTION", &["hotkeys", "bind", "cmd:settings.open", "cmd+comma"]),
+    spec("hotkeys-unbind", "hotkeys unbind ACTION", "clear ACTION's hotkey", &["hotkeys", "unbind", "cmd:settings.open"]),
+    spec("hotkeys-reset", "hotkeys reset ACTION", "restore ACTION's default hotkey", &["hotkeys", "reset", "launcher.summon"]),
+    spec("aliases-list", "aliases [list]", "every alias", &["aliases"]),
+    spec("aliases-set", "aliases set ACTION ALIAS | aliases remove ACTION", "give ACTION an alias, or remove it", &["aliases", "set", "cmd:settings.open", "se"]),
+    spec("usage-reset", "usage reset [ACTION]", "forget ACTION's usage history, or everything's", &["usage", "reset"]),
+    spec("plugins-list", "plugins [list]", "loaded plugins, their commands and permissions", &["plugins"]),
+    spec("plugins-reload", "plugins reload", "reload every plugin", &["plugins", "reload"]),
+    spec("prefs-list", "prefs [list]", "every plugin preference and its value (never a secret's)", &["prefs"]),
+    spec("prefs-set", "prefs set PLUGIN ID VALUE", "set a preference; VALUE is JSON, else text", &["prefs", "set", "clipboard-history", "limit", "200"]),
+    spec("permissions-list", "permissions [list]", "every plugin permission and its answer", &["permissions"]),
+    spec("permissions-set", "permissions allow|deny|reset PLUGIN PERMISSION", "answer a plugin permission, or forget the answer", &["permissions", "reset", "hello", "clipboard"]),
+    spec("settings-open", "settings [TAB]", "open Settings (general, hotkeys, extensions, aliases)", &["settings", "hotkeys"]),
+    spec("apps-rescan", "apps rescan", "rescan installed applications", &["apps", "rescan"]),
+    spec("quit", "quit", "quit Rycast", &["quit"]),
+];
+
+/// Exit codes, as Hex's: scripts branch on them.
+pub mod exit {
+    pub const OK: i32 = 0;
+    /// Rycast refused or failed the command.
+    pub const REFUSED: i32 = 1;
+    pub const USAGE: i32 = 2;
+    pub const NOT_RUNNING: i32 = 3;
+}
+
+/// What the arguments ask for.
+#[derive(Debug, PartialEq)]
+pub enum Parsed {
+    Help,
+    Send { command: Command, json: bool },
+}
+
+/// Whether these arguments are a CLI command (otherwise the app runs, with Rune's own flags).
+/// Any first word that isn't a flag is a command, so a typo is a usage error rather than a
+/// second app. `--json` and `-h` are ours too; every other flag (`--snap`, `--help`) is Rune's.
+pub fn is_command(args: &[String]) -> bool {
+    match args.first().map(String::as_str) {
+        None => false,
+        Some("-h" | "--json") => true,
+        Some(first) => !first.starts_with('-'),
+    }
+}
+
+/// Parses `rycast <args>` (without the program name).
+pub fn parse(args: &[String]) -> Result<Parsed, String> {
+    let json = args.iter().any(|a| a == "--json");
+    let mut words: Vec<&str> = args.iter().map(String::as_str).filter(|a| *a != "--json").collect();
+    if matches!(words.first(), Some(&("help" | "-h"))) {
+        return Ok(Parsed::Help);
+    }
+    let limit = take_flag(&mut words, "--limit")?.map(|n| n.parse::<usize>().map_err(|_| format!("--limit wants a number, not `{n}`"))).transpose()?;
+    let query = take_flag(&mut words, "--query")?;
+    let (has_limit, has_query) = (limit.is_some(), query.is_some());
+    let rest = |from: usize| words[from..].join(" ");
+    let command = match words.as_slice() {
+        ["status"] => Command::Status,
+        ["open"] => Command::Open { query: None },
+        ["open", ..] => Command::Open { query: Some(rest(1)) },
+        ["hide"] => Command::Hide,
+        ["toggle"] => Command::Toggle,
+        ["type", ..] => Command::Type { text: rest(1) },
+        ["pick", row] => Command::Pick { row: row.parse().map_err(|_| format!("pick wants a row number, not `{row}`"))? },
+        ["submit"] => Command::Submit,
+        ["back"] => Command::Back,
+        ["launcher"] => Command::Launcher,
+        ["search", _, ..] => Command::Search { query: rest(1), limit },
+        ["actions"] => Command::Actions { prefix: None },
+        ["actions", prefix] => Command::Actions { prefix: Some((*prefix).to_owned()) },
+        ["run", action] => Command::Run { action: (*action).to_owned(), query },
+        ["hotkeys"] | ["hotkeys", "list"] => Command::HotkeysList,
+        ["hotkeys", "bind", action, chord] => Command::HotkeysBind { action: (*action).to_owned(), chord: (*chord).to_owned() },
+        ["hotkeys", "unbind", action] => Command::HotkeysUnbind { action: (*action).to_owned() },
+        ["hotkeys", "reset", action] => Command::HotkeysReset { action: (*action).to_owned() },
+        ["aliases"] | ["aliases", "list"] => Command::AliasesList,
+        ["aliases", "set", action, alias @ ..] if !alias.is_empty() => {
+            Command::AliasesSet { action: (*action).to_owned(), alias: alias.join(" ") }
+        }
+        ["aliases", "remove", action] => Command::AliasesSet { action: (*action).to_owned(), alias: String::new() },
+        ["usage", "reset"] => Command::UsageReset { action: None },
+        ["usage", "reset", action] => Command::UsageReset { action: Some((*action).to_owned()) },
+        ["plugins"] | ["plugins", "list"] => Command::PluginsList,
+        ["plugins", "reload"] => Command::PluginsReload,
+        ["prefs"] | ["prefs", "list"] => Command::PrefsList,
+        ["prefs", "set", plugin, id, value @ ..] if !value.is_empty() => {
+            let text = value.join(" ");
+            let value = serde_json::from_str(&text).unwrap_or(serde_json::Value::String(text));
+            Command::PrefsSet { plugin: (*plugin).to_owned(), id: (*id).to_owned(), value }
+        }
+        ["permissions"] | ["permissions", "list"] => Command::PermissionsList,
+        ["permissions", verb @ ("allow" | "deny" | "reset"), plugin, permission] => {
+            let grant = match *verb {
+                "allow" => GrantChoice::Allow,
+                "deny" => GrantChoice::Deny,
+                _ => GrantChoice::Reset,
+            };
+            Command::PermissionsSet { plugin: (*plugin).to_owned(), permission: (*permission).to_owned(), grant }
+        }
+        ["settings"] => Command::SettingsOpen { tab: None },
+        ["settings", tab] => Command::SettingsOpen { tab: Some((*tab).to_owned()) },
+        ["apps", "rescan"] => Command::AppsRescan,
+        ["quit"] => Command::Quit,
+        _ => return Err(format!("unknown command `{}`", words.join(" "))),
+    };
+    if has_limit && !matches!(command, Command::Search { .. }) {
+        return Err("--limit only goes with search".into());
+    }
+    if has_query && !matches!(command, Command::Run { .. }) {
+        return Err("--query only goes with run".into());
+    }
+    Ok(Parsed::Send { command, json })
+}
+
+/// Removes `--flag VALUE` from `words`, returning VALUE.
+fn take_flag(words: &mut Vec<&str>, flag: &str) -> Result<Option<String>, String> {
+    let Some(i) = words.iter().position(|w| *w == flag) else { return Ok(None) };
+    let Some(value) = words.get(i + 1).map(|v| (*v).to_owned()) else { return Err(format!("{flag} wants a value")) };
+    words.drain(i..=i + 1);
+    Ok(Some(value))
+}
+
+/// `rycast help`.
+pub fn usage() -> String {
+    let mut out = String::from(
+        "Usage: rycast [COMMAND] [--json]\n\nWith no command, starts Rycast (or summons the one running). `rycast --help` lists Rune's\ndeveloper flags (--snap, --script).\n\nCommands:\n",
+    );
+    let width = COMMANDS.iter().map(|c| c.usage.len()).max().unwrap_or(0);
+    for c in COMMANDS {
+        writeln!(out, "  {:width$}  {}", c.usage, c.about).ok();
+    }
+    out.push_str("\n--json prints the reply as one JSON object.\nExit codes: 0 done, 1 refused or failed, 2 usage, 3 Rycast isn't running.\n");
+    out
+}
+
+/// The exit code a reply maps to.
+pub fn exit_code(reply: &Reply) -> i32 {
+    match reply {
+        Reply::Error { code: ErrorCode::NotRunning, .. } => exit::NOT_RUNNING,
+        Reply::Error { .. } => exit::REFUSED,
+        _ => exit::OK,
+    }
+}
+
+/// A reply as text for a person.
+pub fn render(reply: &Reply) -> String {
+    let mut out = String::new();
+    match reply {
+        Reply::Done { message, .. } => out.push_str(message),
+        Reply::Error { code, message } => {
+            write!(out, "error ({}): {message}", code.as_str()).ok();
+        }
+        Reply::Status(st) => {
+            writeln!(out, "Rycast {} (pid {}, protocol {}), up {:.1} s", st.version, st.pid, st.protocol, st.uptime_ms as f64 / 1000.0).ok();
+            writeln!(out, "launcher: {}", st.launcher).ok();
+            writeln!(out, "items indexed: {}", st.items).ok();
+            write!(out, "plugins: {}", st.plugins).ok();
+            for e in &st.plugin_errors {
+                write!(out, "\nplugin error: {e}").ok();
+            }
+            for h in &st.refused_hotkeys {
+                write!(out, "\nhotkey refused: {h}").ok();
+            }
+        }
+        Reply::Launcher(l) => {
+            writeln!(out, "phase: {} (picked {})", l.phase, l.picked).ok();
+            writeln!(out, "query: {:?}", l.query).ok();
+            if let Some(v) = &l.view {
+                writeln!(out, "view: {v} (depth {})", l.depth).ok();
+            }
+            for (i, r) in l.rows.iter().enumerate() {
+                let mark = if i == l.picked { '>' } else { ' ' };
+                let badge = r.badge.as_deref().map(|b| format!("  [{b}]")).unwrap_or_default();
+                writeln!(out, "{mark}{i:>3}  {}  ({}){badge}  {}", r.title, r.detail, r.target).ok();
+            }
+        }
+        Reply::Items { items, micros } => {
+            let width = items.iter().map(|i| i.title.chars().count()).max().unwrap_or(0).min(40);
+            for i in items {
+                let extra = [i.alias.as_ref().map(|a| format!("alias {a}")), i.hotkey.as_ref().map(|h| format!("hotkey {h}"))]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let extra = if extra.is_empty() { extra } else { format!("  [{extra}]") };
+                writeln!(out, "{:width$}  {:<12}  {}{extra}", i.title, i.kind, i.action).ok();
+            }
+            write!(out, "{} items, ranked in {:.2} ms", items.len(), *micros as f64 / 1000.0).ok();
+        }
+        Reply::Hotkeys { hotkeys } => {
+            for h in hotkeys {
+                let chord = h.chord.as_deref().unwrap_or("(none)");
+                let default = match (&h.default, &h.chord) {
+                    (Some(d), Some(c)) if d == c => String::new(),
+                    (Some(d), _) => format!("  (default {d})"),
+                    _ => String::new(),
+                };
+                let refused = h.refused.as_deref().map(|r| format!("  REFUSED: {r}")).unwrap_or_default();
+                writeln!(out, "{chord:<18}  {}  {}{default}{refused}", h.title, h.action).ok();
+            }
+        }
+        Reply::Aliases { aliases } => {
+            for a in aliases {
+                writeln!(out, "{:<12}  {}", a.alias, a.action).ok();
+            }
+        }
+        Reply::Plugins { plugins } => {
+            for p in plugins {
+                writeln!(out, "{} ({}){}", p.name, p.id, if p.builtin { ", built in" } else { "" }).ok();
+                for c in &p.commands {
+                    writeln!(out, "  command    {c}").ok();
+                }
+                for perm in &p.permissions {
+                    writeln!(out, "  permission {perm}").ok();
+                }
+            }
+        }
+        Reply::Prefs { prefs } => {
+            for p in prefs {
+                let value = match &p.value {
+                    Some(v) => v.to_string(),
+                    None if p.kind == "secret" => "(secret)".into(),
+                    None => "(unset)".into(),
+                };
+                writeln!(out, "{}.{} = {value}  ({}, {})", p.plugin, p.id, p.title, p.kind).ok();
+            }
+        }
+        Reply::Permissions { permissions } => {
+            for p in permissions {
+                writeln!(out, "{:<8}  {}  {}", p.state, p.plugin, p.permission).ok();
+            }
+        }
+    }
+    out.trim_end().to_owned()
+}
+
+/// Checks [`COMMANDS`] against [`Command`]: every example parses to its own command, and every
+/// command has a spelling. Returns the problems.
+pub fn check() -> Vec<String> {
+    let mut problems = Vec::new();
+    for c in COMMANDS {
+        let args: Vec<String> = c.example.iter().map(|s| (*s).to_owned()).collect();
+        match parse(&args) {
+            Ok(Parsed::Send { command, .. }) if command.name() == c.name => {}
+            Ok(other) => problems.push(format!("`{}` parses to {other:?}, not {}", c.example.join(" "), c.name)),
+            Err(e) => problems.push(format!("`{}`: {e}", c.example.join(" "))),
+        }
+        if !is_command(&args) {
+            problems.push(format!("`{}` isn't recognized as a command", c.example.join(" ")));
+        }
+    }
+    for name in crate::proto::COMMAND_NAMES {
+        if !COMMANDS.iter().any(|c| c.name == *name) {
+            problems.push(format!("command `{name}` has no CLI spelling in COMMANDS"));
+        }
+    }
+    problems
+}
+
+/// `docs/cli.md`, generated.
+pub fn docs() -> String {
+    let mut out = String::from(
+        "<!-- Generated by `cargo run -p rycast-control -- --write` from crates/rycast-control/src/cli.rs. Don't edit. -->\n\n# `rycast` command line\n\n\
+Every launcher action is a command the running Rycast answers over an owner-only Unix socket \
+(`<data dir>/control.sock`), one JSON line each way (`crates/rycast-control`). The CLI never starts \
+Rycast; `rycast` with no command does (or summons the one already running).\n\n\
+Add `--json` to any command for its reply as one JSON object.\n\n## Commands\n\n| Command | What it does |\n| --- | --- |\n",
+    );
+    for c in COMMANDS {
+        writeln!(out, "| `rycast {}` | {} |", c.usage.replace('|', "\\|"), c.about).ok();
+    }
+    out.push_str(
+        "\n## Exit codes\n\n| Code | Meaning |\n| --- | --- |\n| 0 | done, or nothing to change |\n| 1 | Rycast refused or failed it (the reply's `code` says why) |\n| 2 | usage error |\n| 3 | Rycast isn't running |\n\n\
+## Error codes\n\n`not-found`, `invalid`, `busy`, `conflict`, `outdated`, `timeout`, `not-running`, `failed`.\n",
+    );
+    out
+}
+
+/// The CLI's whole run: parse, send, print. Returns the exit code.
+pub fn run(args: &[String], data_dir: &std::path::Path) -> i32 {
+    let (command, json) = match parse(args) {
+        Ok(Parsed::Help) => {
+            write!(std::io::stdout(), "{}", usage()).ok();
+            return exit::OK;
+        }
+        Ok(Parsed::Send { command, json }) => (command, json),
+        Err(e) => {
+            eprintln!("rycast: {e}\n\n{}", usage());
+            return exit::USAGE;
+        }
+    };
+    let reply = crate::transport::send(&crate::transport::socket_path(data_dir), command);
+    let code = exit_code(&reply);
+    let text = if json { serde_json::to_string(&reply).unwrap_or_default() } else { render(&reply) };
+    // A closed pipe (`rycast actions | head`) is not an error worth a panic.
+    let mut out: Box<dyn std::io::Write> = if code == exit::OK { Box::new(std::io::stdout()) } else { Box::new(std::io::stderr()) };
+    if !text.is_empty() {
+        writeln!(out, "{text}").ok();
+    }
+    code
+}

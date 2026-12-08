@@ -50,13 +50,7 @@ fn search_bar(s: &App, p: &Palette) -> El {
         .color(p.text_strong)
         .placeholder(placeholder, p.text_weak)
         .on_edit(|s: &mut App| &mut s.launcher.query)
-        .on_input_change(|s: &mut App, tx| {
-            dispatch(s, Event::QueryEdited, tx);
-            if s.launcher.stack.last().and_then(Frame::data).is_some_and(|d| d.searchable) {
-                let q = s.launcher.query.text.clone();
-                crate::plugin_host::render(s, Some(q));
-            }
-        })
+        .on_input_change(query_changed)
         .on_input_key(on_key)
         .on_submit(on_enter);
     let bar = row().h(metrics::SEARCH_H).px(16.0).gap(10.0).center_y().window_drag();
@@ -371,7 +365,27 @@ fn foot(s: &App, p: &Palette) -> El {
 }
 
 /// How many rows (or actions) the arrows move among now.
-fn count(s: &App) -> usize {
+/// The search field's text changed (typed, or set by `rycast type`).
+pub fn query_changed(s: &mut App, tx: &mut Tx) {
+    dispatch(s, Event::QueryEdited, tx);
+    if s.launcher.stack.last().and_then(Frame::data).is_some_and(|d| d.searchable) {
+        let q = s.launcher.query.text.clone();
+        crate::plugin_host::render(s, Some(q));
+    }
+}
+
+/// Escape, as the keyboard sends it: answers a permission question with no, else backs out.
+pub fn escape(s: &mut App, tx: &mut Tx) {
+    if let Phase::Asking { .. } = s.launcher.phase {
+        engines::answer(s, false, tx);
+        return;
+    }
+    let depth = s.launcher.stack.len();
+    dispatch(s, Event::Escape { depth }, tx);
+}
+
+/// How many rows (or actions, with ⌘K open) are showing.
+pub fn count(s: &App) -> usize {
     match s.launcher.phase {
         Phase::Actions { row, .. } => actions::for_picked(s, row).len(),
         _ => items::rows(s).len(),
@@ -492,7 +506,8 @@ fn form_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-fn on_enter(s: &mut App, tx: &mut Tx) {
+/// Enter, as the keyboard sends it.
+pub fn on_enter(s: &mut App, tx: &mut Tx) {
     match s.launcher.phase {
         Phase::Asking { .. } => engines::answer(s, true, tx),
         Phase::Actions { .. } => {

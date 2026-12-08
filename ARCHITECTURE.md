@@ -38,6 +38,7 @@ Decoupled Rust feature crates in a flat, parallel layer with zero cross-feature 
 | `crates/rycast-store` | `rycast-store` | Headless: small JSON files in the data folder (usage, aliases, hotkeys, grants, preferences, each plugin's `Store`, the app snapshot), written atomically by one writer thread. No database. |
 | `crates/rycast-os` | `rycast-os` | Every OS engine behind small traits, with `macos/` and `linux/` backends: app discovery and launch, clipboard (and its watcher), key monitor for text expansion, accessibility (windows, menus, selected text), synthetic input, file search, system actions, processes, HTTP (system `curl`) and the OAuth loopback (PKCE). The only crate allowed `unsafe`. Every call may block: callers run it off the UI thread. |
 | `crates/rycast-search` | `rycast-search` | Headless launcher search, ported from Tinycast's matcher: folding and romanization into a `Profile` once per index change, a word-start-weighted alignment per keystroke, rule-by-rule `rank` / `by_usage`, and `Visits` frecency. No Rune, no I/O, no clock; `opt-level = 3` in dev. **AGPL-3.0-or-later** (its own `LICENSE`), unlike the rest of the repo. |
+| `crates/rycast-control` | `rycast-control` | Headless: the control protocol (`Command` / `Reply`, `CONTROL_VERSION`), the owner-only Unix socket in the data folder (`control.sock` plus a `control.lock` that makes the app single-instance) and the `rycast <command>` CLI. Its `COMMANDS` table generates `rycast help` and [`docs/cli.md`](docs/cli.md) (`--write` / `--check`). |
 | `crates/rycast-platform` | `rycast-platform` | The one place that reads the environment and the wall clock: `Paths` (config, data, cache; `RYCAST_HOME` override) and `wall_ms`. |
 | `crates/rycast-plugin-spec` | `rycast-plugin-spec` | The plugin contract (`contract.json`), the `Manifest` type, and the generator for `plugins/rycast.d.ts`, `plugins/types/plugin.d.ts`, `plugins/plugin.schema.json` and `docs/api.md` (`--write` / `--check`). |
 | `crates/rycast-plugin-runtime` | `rycast-plugin-runtime` | App-independent plugin runtime on `rune-psychoscript`: discovers plugins, runs each as its own sandboxed `Script` (VM), registers the `@rycast/plugin` host module, calls the plugin's setup with `ctx`, collects contributions, and polls timers and Promises on the frame clock. |
@@ -46,7 +47,7 @@ Decoupled Rust feature crates in a flat, parallel layer with zero cross-feature 
 
 | Path | Crate | Scope |
 | --- | --- | --- |
-| `apps/desktop` | `rycast-desktop` | The `rycast_desktop` library plus the thin `rycast` binary. Root files are wiring only: `main.rs`, `lib.rs`, `app.rs` (`struct App`), `kernel.rs` (every `Feature` registers here). Domains: `catalog/` (app scan on every open, icons cached to disk, built-in commands), `launcher/` (state machine, rows, plugin views on a back stack, ⌘K actions, scenes), `plugin_host/` (loads plugins, publishes their contributions, permission gate, service engines, background tasks), `settings/` (the Settings window and shortcut editor), `shell/` (shared `core`, actions by id, hotkey registration, window), `surfaces/` (feature adapters, created on first use). |
+| `apps/desktop` | `rycast-desktop` | The `rycast_desktop` library plus the thin `rycast` binary. Root files are wiring only: `main.rs`, `lib.rs`, `app.rs` (`struct App`), `kernel.rs` (every `Feature` registers here). Domains: `catalog/` (app scan on every open, icons cached to disk, built-in commands), `control/` (the control socket's lifecycle; answers each `rycast <command>` on the UI thread with the same functions keys and hotkeys call), `launcher/` (state machine, rows, plugin views on a back stack, ⌘K actions, scenes), `plugin_host/` (loads plugins, publishes their contributions, permission gate, service engines, background tasks), `settings/` (the Settings window and shortcut editor), `shell/` (shared `core`, actions by id, hotkey registration, window), `surfaces/` (feature adapters, created on first use). |
 
 ## 2. The Three-Lane Feature Rule
 
@@ -81,6 +82,8 @@ scripts/new-feature.sh feature <id> [Title]   # Lane B: features/<id>/ + apps/de
 
 How the shell dispatches: `shell/hotkeys.rs` registers every `HotkeyRegistry` binding with the OS once the window exists; a chord runs its action id through `shell::actions::run` (`launcher.summon` sends `Event::Summon` through `launcher::view::dispatch`). The view ranks the catalog (`launcher::items::rows`, then plugin fallbacks) on each frame; Enter sends `Event::Submit`, whose `Effect::Run` runs the row's action id (`shell::actions::run`: built-in command, app launch, plugin command or item). Background work (app scans, icons, service calls, clipboard and key engines) reports through `shell::core::Inbox`, drained on the frame clock.
 
+How the CLI drives it: `rycast <command>` (`main.rs` → `rycast_control::main`) sends one JSON `Request` over `<data>/control.sock`. The app's socket thread (`rycast_control::transport::serve`, started by `control::window_ready`) hands it to the UI thread as `Msg::Control` through the same `Inbox`; `control::answer` runs it with the launcher's own functions (`launcher::view::dispatch`, `on_enter`, `escape`, `shell::actions::run`, `shell::hotkeys::bind`, …) and replies. `rycast` with no command takes the lock first; if another Rycast holds it, it asks that one to open and exits. Runs with Rune's flags (`--snap`, `--script`) start no socket.
+
 How a plugin service call flows: the runtime builds each service object from `contract.json`; a synchronous method (`Store`, `Preferences.Get`, `Toast`) is answered from `plugin_host::services`; an asynchronous one goes through the inbox to `plugin_host::engines`, where the permission gate (`gate.rs`: declared in `plugin.toml`? granted? else ask) runs it in `exec.rs` on a worker thread, which settles the plugin's Promise.
 
 ## 4. Dependency Layers & Guardrails
@@ -105,12 +108,14 @@ flowchart TB
     OS["rycast-os"]
     SEARCH["rycast-search"]
     PLAT["rycast-platform"]
+    CTL["rycast-control"]
   end
   RUNE["anomalyco/rune"]
   PSY["rune-psychoscript<br/>(anomalyco/psychoscript)"]
 
   DESKTOP --> FEATS
-  DESKTOP --> KERNEL & UI & RT & CAT & STORE & OS & SEARCH & PLAT
+  DESKTOP --> KERNEL & UI & RT & CAT & STORE & OS & SEARCH & PLAT & CTL
+  CTL --> PLAT
   CAT --> SEARCH
   OS --> PLAT
   FEATS --> KERNEL & UI
@@ -132,7 +137,7 @@ scripts/clippy.sh       # slow: zero clippy diagnostics, -D warnings
 
 1. **Strict downward layers:** from the resolved graph (`cargo metadata`, normal and build deps, transitive). `crates/*` never reach `features/*` or `apps/*`; `features/*` never reach `apps/*`.
 2. **Zero cross-feature dependencies:** `features/*` never reach a sibling feature. Features talk through `rycast-kernel` or plugins.
-   - **2b. Core-crate isolation (`CORE_ISOLATION`):** `rycast-search`, `rycast-platform`, `rycast-catalog`, `rycast-store`, `rycast-os` and `rycast-plugin-spec` never reach any `rune*` crate or Psychoscript; `rycast-plugin-runtime` stays app-independent (never reaches `rycast-kernel` or `rycast-ui`); `rycast-kernel` and `rycast-ui` never reach each other, the plugin runtime or `rune-psychoscript`.
+   - **2b. Core-crate isolation (`CORE_ISOLATION`):** `rycast-search`, `rycast-platform`, `rycast-catalog`, `rycast-store`, `rycast-os`, `rycast-control` and `rycast-plugin-spec` never reach any `rune*` crate or Psychoscript; `rycast-plugin-runtime` stays app-independent (never reaches `rycast-kernel` or `rycast-ui`); `rycast-kernel` and `rycast-ui` never reach each other, the plugin runtime or `rune-psychoscript`.
 3. **`#![forbid(unsafe_code)]`** in every workspace crate's `src/lib.rs` (or `src/main.rs` for binary-only crates). OS FFI crates go in `UNSAFE_ALLOW` with a reason: today only `rycast-os`.
 4. **`apps/desktop/src/` root breadth:** at most 10 `.rs` files; domains live in folders.
 5. **`struct App` field ceiling:** at most `APP_FIELD_CEILING` (6) fields. Ceilings only go down. Feature state goes in `StateSlots`.
@@ -144,7 +149,7 @@ scripts/clippy.sh       # slow: zero clippy diagnostics, -D warnings
 ### Other guardrails
 
 - **`scripts/guardrails/plugin-check.mjs`:** plugin `id` equals its folder; `contract = "MAJOR.MINOR"`; the entry exists; every `.js` module is CommonJS (no ESM `import`/`export`); `require` names only `@rycast/*`, `@rune/*`, `@self/*` or `./*`.
-- **`scripts/guardrails/tables-check.mjs`:** `cargo run -q -p rycast-plugin-spec -- --check`. `RYCAST_GUARDRAILS_NO_CARGO=1` skips it and says so; CI never sets it.
+- **`scripts/guardrails/tables-check.mjs`:** `cargo run -q -p rycast-plugin-spec -- --check` and `cargo run -q -p rycast-control -- --check` (every control `Command` has a CLI spelling whose example parses back to it, and `docs/cli.md` is current). `RYCAST_GUARDRAILS_NO_CARGO=1` skips it and says so; CI never sets it.
 - **`clippy.toml`:** `std::env::var`, `std::env::var_os` and `SystemTime::now` are disallowed outside `rycast-platform` (and `build.rs`).
 
 ### Conventions (enforced by review, not scripts)

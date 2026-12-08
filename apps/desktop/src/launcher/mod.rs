@@ -34,6 +34,8 @@ pub enum Event {
     QueryEdited,
     /// Arrow keys: move the pick by `delta` among `count` rows (or actions), wrapping.
     Move { delta: i32, count: usize },
+    /// Pick row (or action) `index` of `count` directly (`rycast pick`).
+    Pick { index: usize, count: usize },
     /// Enter, with `count` rows (or actions) showing.
     Submit { count: usize },
     /// ⌘K with `count` actions for the picked row.
@@ -120,6 +122,14 @@ pub fn step(l: &mut Launcher, ev: Event) -> Vec<Effect> {
         }
         (Open { picked }, Event::Move { delta, count }) if count > 0 => {
             l.phase = Open { picked: wrap(picked, delta, count) };
+            vec![]
+        }
+        (Open { .. }, Event::Pick { index, count }) if index < count => {
+            l.phase = Open { picked: index };
+            vec![]
+        }
+        (Actions { row, .. }, Event::Pick { index, count }) if index < count => {
+            l.phase = Actions { row, picked: index };
             vec![]
         }
         (Open { picked }, Event::Submit { count }) if picked < count => vec![Effect::Run(picked)],

@@ -30,6 +30,8 @@ const CORE_ISOLATION = {
   // Headless data crates: no GUI, no JS, no app layers.
   "rycast-store": ["rune*", "psychoscript", "rycast-ui", "rycast-kernel", "rycast-plugin-runtime"],
   "rycast-catalog": ["rune*", "psychoscript", "rycast-ui", "rycast-kernel", "rycast-plugin-runtime"],
+  // The control protocol and CLI: the `rycast` binary links it before any window exists.
+  "rycast-control": ["rune*", "psychoscript", "rycast-ui", "rycast-kernel", "rycast-plugin-runtime", "rycast-catalog", "rycast-os", "rycast-store"],
   // OS engines: below the app, independent of Rune (the desktop adapts them).
   "rycast-os": ["rune*", "psychoscript", "rycast-ui", "rycast-kernel", "rycast-plugin-runtime"],
   // App-independent: Rune and Psychoscript yes, the app's own UI and kernel no.

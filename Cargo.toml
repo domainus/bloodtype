@@ -5,6 +5,7 @@ resolver = "3"
 members = [
     "apps/desktop",
     "crates/rycast-catalog",
+    "crates/rycast-control",
     "crates/rycast-kernel",
     "crates/rycast-os",
     "crates/rycast-platform",

@@ -29,6 +29,8 @@ pub enum Msg {
     /// A plugin-facing engine event (clipboard change, a text trigger fired, a service result
     /// that needs the UI thread).
     Engine(crate::plugin_host::engines::EngineEvent),
+    /// A `rycast <command>` from the control socket, answered on this thread.
+    Control(rycast_control::Command, rycast_control::transport::Responder),
 }
 
 /// A mailbox the UI thread drains on its frame clock; senders wake the window.
@@ -103,6 +105,8 @@ pub fn setup(s: &mut App, waker: Waker) {
     s.plugins.set_waker(waker);
     // The first scan runs at startup too: on a first launch there is no snapshot yet.
     crate::catalog::apps::request(s);
+    // Commands can reach the UI thread now.
+    crate::control::window_ready(&core(s).inbox);
 }
 
 /// The frame-clock poll: drains the inbox, then the plugins. Returns whether to redraw.
@@ -122,6 +126,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             }
             Msg::Frontmost(app) => core_mut(s).previous_app = app,
             Msg::Engine(ev) => crate::plugin_host::engines::handle(s, ev, tx),
+            Msg::Control(command, responder) => crate::control::handle(s, command, responder, tx),
         }
     }
     redraw |= crate::plugin_host::poll(s, now, tx);

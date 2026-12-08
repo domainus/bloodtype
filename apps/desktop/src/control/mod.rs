@@ -1,0 +1,172 @@
+//! Drives the running Rycast from outside (`rycast <command>`, `crates/rycast-control`): the
+//! control socket's lifecycle, and the answers. A command arrives on a socket thread, crosses
+//! to the UI thread through the shell's [`Inbox`](crate::shell::core::Inbox) and is answered
+//! there in [`answer`], with the same functions a key press or a hotkey calls, so the CLI and
+//! the UI can't drift apart. Nothing blocks the UI thread: the socket thread does the waiting.
+
+mod launcher;
+mod prefs;
+
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Instant;
+
+use rune::Tx;
+use rycast_control::transport::{self, Bind, Listener, Responder, Serving};
+use rycast_control::{Command, Reply};
+
+use crate::App;
+use crate::shell::core::{Inbox, Msg};
+
+/// The control server's lifecycle. Lives outside `App` because it starts before Rune does:
+/// a second `rycast` must find the first before opening a window of its own.
+enum Server {
+    /// Not started (headless runs such as `--snap` never start it).
+    Off,
+    /// The lock is held and the socket bound; waiting for the window's inbox.
+    Bound(Listener),
+    /// Holds the lock (and removes the socket if the app shuts down cleanly).
+    Serving { _guard: Serving },
+    /// It couldn't start; the app runs without a CLI (the reason was printed).
+    Failed,
+}
+
+enum Event {
+    /// What binding the socket found.
+    Bound(Bind),
+    /// The window exists, so commands can reach the UI thread.
+    WindowReady,
+    Served(Result<Serving, String>),
+}
+
+enum Effect {
+    /// Another Rycast is running: hand it our summon and exit.
+    Forward,
+    Serve(Listener),
+    Warn(String),
+}
+
+/// The one transition function.
+fn step(server: &mut Server, ev: Event) -> Vec<Effect> {
+    match (std::mem::replace(server, Server::Off), ev) {
+        (Server::Off, Event::Bound(Bind::Bound(l))) => {
+            *server = Server::Bound(l);
+            vec![]
+        }
+        (Server::Off, Event::Bound(Bind::Running)) => vec![Effect::Forward],
+        (Server::Off, Event::Bound(Bind::Failed(e))) => {
+            *server = Server::Failed;
+            vec![Effect::Warn(e)]
+        }
+        (Server::Bound(l), Event::WindowReady) => vec![Effect::Serve(l)],
+        (Server::Off, Event::Served(Ok(serving))) => {
+            *server = Server::Serving { _guard: serving };
+            vec![]
+        }
+        (Server::Off, Event::Served(Err(e))) => {
+            *server = Server::Failed;
+            vec![Effect::Warn(e)]
+        }
+        (other, _) => {
+            *server = other;
+            vec![]
+        }
+    }
+}
+
+static SERVER: Mutex<Server> = Mutex::new(Server::Off);
+static STARTED: OnceLock<Instant> = OnceLock::new();
+
+fn feed(ev: Event, inbox: Option<&Inbox>) -> bool {
+    let effects = step(&mut SERVER.lock().unwrap_or_else(PoisonError::into_inner), ev);
+    let mut keep_running = true;
+    for effect in effects {
+        match effect {
+            Effect::Forward => {
+                let data = rycast_platform::Paths::resolve().data;
+                let reply = transport::send(&transport::socket_path(&data), Command::Open { query: None });
+                if let Reply::Error { message, .. } = reply {
+                    eprintln!("rycast: another Rycast is running but didn't answer: {message}");
+                }
+                keep_running = false;
+            }
+            Effect::Serve(l) => {
+                let Some(inbox) = inbox.cloned() else { continue };
+                let submit: transport::Submit = Arc::new(move |command, responder| inbox.send(Msg::Control(command, responder)));
+                let served = transport::serve(l, submit);
+                feed(Event::Served(served), None);
+            }
+            Effect::Warn(e) => eprintln!("rycast: no command line this run: {e}"),
+        }
+    }
+    keep_running
+}
+
+/// Before Rune starts: takes the single-instance lock and binds the socket. Returns false when
+/// another Rycast is already running (it has been told to summon its launcher instead).
+pub fn start() -> bool {
+    let began = *STARTED.get_or_init(Instant::now);
+    let data = rycast_platform::Paths::resolve().data;
+    let running = feed(Event::Bound(transport::bind(transport::socket_path(&data))), None);
+    // Runs before the first frame: keep its cost visible, as plugin loading does.
+    if running {
+        eprintln!("rycast: control socket bound in {:.2} ms", began.elapsed().as_secs_f64() * 1000.0);
+    }
+    running
+}
+
+/// Once the window's inbox can wake it: starts serving.
+pub fn window_ready(inbox: &Inbox) {
+    feed(Event::WindowReady, Some(inbox));
+}
+
+/// Milliseconds since [`start`].
+fn uptime_ms() -> u64 {
+    STARTED.get().map_or(0, |t| t.elapsed().as_millis() as u64)
+}
+
+/// Answers one command on the UI thread.
+pub fn handle(s: &mut App, command: Command, responder: Responder, tx: &mut Tx) {
+    responder.respond(answer(s, command, tx));
+}
+
+fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
+    match command {
+        Command::Status => launcher::status(s, uptime_ms()),
+        Command::Open { query } => launcher::open(s, query, tx),
+        Command::Hide => launcher::hide(s, tx),
+        Command::Toggle => launcher::toggle(s, tx),
+        Command::Type { text } => launcher::type_text(s, text, tx),
+        Command::Pick { row } => launcher::pick(s, row, tx),
+        Command::Submit => launcher::submit(s, tx),
+        Command::Back => launcher::back(s, tx),
+        Command::Launcher => launcher::report(s),
+        Command::Search { query, limit } => launcher::search(s, &query, limit),
+        Command::Actions { prefix } => launcher::actions(s, prefix.as_deref()),
+        Command::Run { action, query } => launcher::run(s, &action, query.as_deref(), tx),
+        Command::HotkeysList => prefs::hotkeys(s),
+        Command::HotkeysBind { action, chord } => prefs::bind(s, &action, &chord),
+        Command::HotkeysUnbind { action } => prefs::unbind(s, &action),
+        Command::HotkeysReset { action } => prefs::reset(s, &action),
+        Command::AliasesList => prefs::aliases(s),
+        Command::AliasesSet { action, alias } => prefs::set_alias(s, &action, &alias),
+        Command::UsageReset { action } => prefs::reset_usage(s, action.as_deref()),
+        Command::PluginsList => prefs::plugins(s),
+        Command::PluginsReload => {
+            crate::plugin_host::reload(s);
+            Reply::done(format!("reloaded {} plugins", s.plugins.snapshots().len()))
+        }
+        Command::PrefsList => prefs::prefs(s),
+        Command::PrefsSet { plugin, id, value } => prefs::set_pref(s, &plugin, &id, value),
+        Command::PermissionsList => prefs::permissions(s),
+        Command::PermissionsSet { plugin, permission, grant } => prefs::set_permission(s, &plugin, &permission, grant),
+        Command::SettingsOpen { tab } => prefs::open_settings(s, tab.as_deref(), tx),
+        Command::AppsRescan => {
+            crate::catalog::apps::request(s);
+            Reply::done("rescanning applications")
+        }
+        Command::Quit => {
+            tx.quit();
+            Reply::done("quitting")
+        }
+    }
+}

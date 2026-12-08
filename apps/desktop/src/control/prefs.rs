@@ -1,0 +1,230 @@
+//! Answers for what Settings edits: hotkeys, aliases, usage, plugins, their preferences and
+//! permissions. Each saves exactly as the Settings window does.
+
+use rune::{Shortcut, Tx};
+use rycast_control::proto::{AliasInfo, GrantChoice, HotkeyInfo, PermissionInfo, PluginInfo, PrefInfo};
+use rycast_control::{ErrorCode, Reply};
+use rycast_kernel::HotkeyError;
+use serde_json::Value as Json;
+
+use crate::App;
+use crate::plugin_host::gate::Grant;
+use crate::shell::core::{core, core_mut};
+
+fn title(s: &App, action: &str) -> String {
+    if let Some(d) = s.kernel.hotkeys.defaults().iter().find(|d| d.action == action) {
+        return d.title.to_owned();
+    }
+    core(s).catalog.get(action).map_or_else(|| action.to_owned(), |i| i.title.clone())
+}
+
+pub fn hotkeys(s: &App) -> Reply {
+    let refused = &s.kernel.slots.get(&crate::shell::hotkeys::HOTKEYS).refused;
+    let mut actions: Vec<String> = s.kernel.hotkeys.defaults().iter().map(|d| d.action.to_owned()).collect();
+    for action in s.kernel.hotkeys.overrides().keys() {
+        if !actions.contains(action) {
+            actions.push(action.clone());
+        }
+    }
+    let hotkeys = actions
+        .into_iter()
+        .map(|action| HotkeyInfo {
+            title: title(s, &action),
+            chord: s.kernel.hotkeys.chord(&action).map(str::to_owned),
+            default: s.kernel.hotkeys.defaults().iter().find(|d| d.action == action).map(|d| d.chord.to_owned()),
+            refused: refused.iter().find(|(a, _)| *a == action).map(|(_, r)| r.clone()),
+            action,
+        })
+        .collect();
+    Reply::Hotkeys { hotkeys }
+}
+
+fn known(s: &App, action: &str) -> Result<(), Reply> {
+    if crate::shell::actions::exists(s, action) || s.kernel.hotkeys.defaults().iter().any(|d| d.action == action) {
+        Ok(())
+    } else {
+        Err(Reply::error(ErrorCode::NotFound, format!("no action `{action}` (rycast actions lists them)")))
+    }
+}
+
+pub fn bind(s: &mut App, action: &str, chord: &str) -> Reply {
+    if let Err(r) = known(s, action) {
+        return r;
+    }
+    let chord = rycast_kernel::normalize(chord);
+    if let Err(e) = chord.parse::<Shortcut>() {
+        return Reply::error(ErrorCode::Invalid, format!("`{chord}` isn't a chord: {e}"));
+    }
+    if s.kernel.hotkeys.chord(action).is_some_and(|c| rycast_kernel::normalize(c) == chord) {
+        return Reply::unchanged(format!("{action} is already {chord}"));
+    }
+    match crate::shell::hotkeys::bind(s, action, Some(&chord)) {
+        Ok(()) => Reply::done(format!("bound {chord} to {action}")),
+        Err(e @ HotkeyError::Conflict { .. }) => Reply::error(ErrorCode::Conflict, e.to_string()),
+    }
+}
+
+pub fn unbind(s: &mut App, action: &str) -> Reply {
+    if s.kernel.hotkeys.chord(action).is_none() {
+        return Reply::unchanged(format!("{action} has no hotkey"));
+    }
+    match crate::shell::hotkeys::bind(s, action, None) {
+        Ok(()) => Reply::done(format!("cleared {action}'s hotkey")),
+        Err(e) => Reply::error(ErrorCode::Failed, e.to_string()),
+    }
+}
+
+pub fn reset(s: &mut App, action: &str) -> Reply {
+    if !s.kernel.hotkeys.overrides().contains_key(action) {
+        return Reply::unchanged(format!("{action} already has its default"));
+    }
+    crate::shell::hotkeys::reset(s, action);
+    Reply::done(format!("{action} is back to its default"))
+}
+
+pub fn aliases(s: &App) -> Reply {
+    let aliases = core(s).catalog.aliases().iter().map(|(action, alias)| AliasInfo { action: action.to_owned(), alias: alias.to_owned() }).collect();
+    Reply::Aliases { aliases }
+}
+
+pub fn set_alias(s: &mut App, action: &str, alias: &str) -> Reply {
+    if core(s).catalog.get(action).is_none() {
+        return Reply::error(ErrorCode::NotFound, format!("no item `{action}` (rycast actions lists them)"));
+    }
+    let c = core_mut(s);
+    if !c.catalog.set_alias(action, alias.trim()) {
+        return Reply::unchanged("no change");
+    }
+    crate::shell::core::save_catalog(c);
+    if alias.trim().is_empty() { Reply::done(format!("removed {action}'s alias")) } else { Reply::done(format!("{action} is now `{}`", alias.trim())) }
+}
+
+pub fn reset_usage(s: &mut App, action: Option<&str>) -> Reply {
+    let c = core_mut(s);
+    match action {
+        Some(a) if c.catalog.get(a).is_none() => return Reply::error(ErrorCode::NotFound, format!("no item `{a}`")),
+        Some(a) => c.catalog.reset_usage(a),
+        None => c.catalog.reset_all_usage(),
+    }
+    crate::shell::core::save_catalog(c);
+    Reply::done(action.map_or_else(|| "forgot all usage".to_owned(), |a| format!("forgot {a}'s usage")))
+}
+
+pub fn plugins(s: &App) -> Reply {
+    let st = crate::plugin_host::state(s);
+    let plugins = st
+        .snapshots
+        .iter()
+        .map(|p| PluginInfo {
+            id: p.plugin.clone(),
+            name: p.name.clone(),
+            builtin: st.builtin.contains(&p.plugin),
+            commands: p.commands.iter().map(|c| format!("plugin:{}", c.id)).collect(),
+            permissions: p.permissions.clone(),
+        })
+        .collect();
+    Reply::Plugins { plugins }
+}
+
+pub fn prefs(s: &App) -> Reply {
+    let shared = crate::plugin_host::state(s).shared.clone();
+    let prefs = crate::plugin_host::prefs(s)
+        .into_iter()
+        .map(|(plugin, _, p)| {
+            let value = match (&shared, p.kind.as_str()) {
+                (_, "secret") | (None, _) => None,
+                (Some(sh), _) => sh.borrow().pref(&plugin, &p.id),
+            };
+            PrefInfo { plugin, id: p.id, title: p.title, kind: p.kind, value }
+        })
+        .collect();
+    Reply::Prefs { prefs }
+}
+
+pub fn set_pref(s: &mut App, plugin: &str, id: &str, value: Json) -> Reply {
+    let Some((_, _, info)) = crate::plugin_host::prefs(s).into_iter().find(|(p, _, i)| p == plugin && i.id == id) else {
+        return Reply::error(ErrorCode::NotFound, format!("no preference `{plugin}.{id}` (rycast prefs lists them)"));
+    };
+    let value = match (info.kind.as_str(), value) {
+        ("secret", _) => return Reply::error(ErrorCode::Invalid, "secrets go to the system keychain from Settings, never through the command line"),
+        ("checkbox", Json::Bool(b)) => Json::Bool(b),
+        ("checkbox", v) => return Reply::error(ErrorCode::Invalid, format!("{plugin}.{id} is a checkbox: true or false, not {v}")),
+        ("dropdown", v) => {
+            // The CLI reads `50` as a number; options are text.
+            let v = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+            if !info.options.contains(&v) {
+                return Reply::error(ErrorCode::Invalid, format!("{plugin}.{id} is one of {}, not {v}", info.options.join(", ")));
+            }
+            Json::String(v)
+        }
+        (_, Json::String(v)) => Json::String(v),
+        (_, v) => Json::String(v.to_string()),
+    };
+    let Some(shared) = crate::plugin_host::state(s).shared.clone() else {
+        return Reply::error(ErrorCode::Failed, "plugins aren't loaded");
+    };
+    if shared.borrow().pref(plugin, id).as_ref() == Some(&value) {
+        return Reply::unchanged(format!("{plugin}.{id} is already {value}"));
+    }
+    shared.borrow_mut().set_pref(plugin, id, value.clone());
+    Reply::done(format!("{plugin}.{id} = {value}"))
+}
+
+pub fn permissions(s: &App) -> Reply {
+    let st = crate::plugin_host::state(s);
+    let permissions = st
+        .snapshots
+        .iter()
+        .flat_map(|p| {
+            p.permissions.iter().map(|perm| PermissionInfo {
+                plugin: p.plugin.clone(),
+                permission: perm.clone(),
+                state: match st.grants.get(&p.plugin, perm) {
+                    Some(Grant::Granted) => "allowed",
+                    Some(Grant::Denied) => "denied",
+                    None if st.builtin.contains(&p.plugin) => "built-in",
+                    None => "ask",
+                }
+                .to_owned(),
+            })
+        })
+        .collect();
+    Reply::Permissions { permissions }
+}
+
+pub fn set_permission(s: &mut App, plugin: &str, permission: &str, choice: GrantChoice) -> Reply {
+    let declared = crate::plugin_host::state(s).snapshots.iter().any(|p| p.plugin == plugin && p.permissions.iter().any(|x| x == permission));
+    if !declared {
+        return Reply::error(ErrorCode::NotFound, format!("`{plugin}` doesn't declare `{permission}` (rycast permissions lists them)"));
+    }
+    let grant = match choice {
+        GrantChoice::Allow => Some(Grant::Granted),
+        GrantChoice::Deny => Some(Grant::Denied),
+        GrantChoice::Reset => None,
+    };
+    let st = crate::plugin_host::state_mut(s);
+    if st.grants.get(plugin, permission) == grant {
+        return Reply::unchanged("no change");
+    }
+    st.grants.set(plugin, permission, grant);
+    let grants = st.grants.clone();
+    core(s).store.write("grants", &grants);
+    Reply::done(format!("{plugin} {permission}: {}", match choice {
+        GrantChoice::Allow => "allowed",
+        GrantChoice::Deny => "denied",
+        GrantChoice::Reset => "will ask again",
+    }))
+}
+
+pub fn open_settings(s: &mut App, tab: Option<&str>, tx: &mut Tx) -> Reply {
+    use crate::settings::Tab;
+    let tab = match tab.map(str::to_lowercase).as_deref() {
+        None | Some("general") => Tab::General,
+        Some("hotkeys") => Tab::Hotkeys,
+        Some("extensions") => Tab::Extensions,
+        Some("aliases") => Tab::Aliases,
+        Some(other) => return Reply::error(ErrorCode::Invalid, format!("no Settings tab `{other}` (general, hotkeys, extensions, aliases)")),
+    };
+    crate::settings::open(s, tab, tx);
+    Reply::done(format!("opened Settings → {}", tab.title()))
+}

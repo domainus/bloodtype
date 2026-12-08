@@ -142,12 +142,18 @@ pub fn run_row(s: &mut App, row: &Row, tx: &mut Tx) {
     let query = s.launcher.query.text.clone();
     match &row.target {
         Target::Action(key) => {
-            crate::shell::actions::run(s, key, Some(&query), tx);
+            if let Err(e) = crate::shell::actions::run(s, key, Some(&query), tx) {
+                crate::plugin_host::toast(s, e);
+            }
             if key.starts_with("app:") || key.starts_with("cmd:") {
                 super::view::dispatch(s, super::Event::Dismiss, tx);
             }
         }
-        Target::Fallback(key) => crate::shell::actions::run(s, key, Some(&query), tx),
+        Target::Fallback(key) => {
+            if let Err(e) = crate::shell::actions::run(s, key, Some(&query), tx) {
+                crate::plugin_host::toast(s, e);
+            }
+        }
         Target::ViewItem(_) => match for_row(s, row).into_iter().next() {
             Some(a) => run(s, a, tx),
             None => crate::plugin_host::toast(s, "This item has no actions".into()),

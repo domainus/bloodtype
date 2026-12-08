@@ -3642,12 +3642,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rycast-control"
+version = "0.0.1"
+dependencies = [
+ "rycast-platform",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rycast-desktop"
 version = "0.0.1"
 dependencies = [
  "rune",
  "rune-psychoscript",
  "rycast-catalog",
+ "rycast-control",
  "rycast-kernel",
  "rycast-os",
  "rycast-platform",

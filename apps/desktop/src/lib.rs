@@ -1,5 +1,7 @@
 //! Rycast's desktop shell. Root files are entry and wiring only (`scripts/arch-check.sh` caps
 //! them at 10); domains live in folders:
+//! - `control/`: answers `rycast <command>` (the control socket, `crates/rycast-control`) with
+//!   the same functions keys and hotkeys call.
 //! - `catalog/`: the launcher's item sources: installed apps (rescanned on every open), their
 //!   icons, and the built-in commands.
 //! - `launcher/`: the search panel: its state machine, rows, plugin views and action panel.
@@ -15,6 +17,7 @@
 
 mod app;
 mod catalog;
+mod control;
 mod kernel;
 mod launcher;
 mod plugin_host;
@@ -23,7 +26,13 @@ mod shell;
 
 pub use app::App;
 
-/// Starts Rycast and runs until it quits.
+/// Starts Rycast and runs until it quits. With no arguments it also serves the command line
+/// (`control`), unless another Rycast already does: then that one summons its launcher and this
+/// one exits. Runs with Rune's own flags (`--snap`, `--script`) are headless tools: no socket.
 pub fn run() {
+    let tooling = std::env::args().skip(1).any(|a| a.starts_with("--"));
+    if !tooling && !control::start() {
+        return;
+    }
     shell::window::run();
 }

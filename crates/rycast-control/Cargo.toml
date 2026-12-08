@@ -1,0 +1,15 @@
+[package]
+name = "rycast-control"
+version = "0.0.1"
+description = "Headless control protocol, local socket transport and command line for driving a running Rycast"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+rycast-platform = { path = "../rycast-platform" }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

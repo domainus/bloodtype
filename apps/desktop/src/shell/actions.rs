@@ -10,12 +10,23 @@ use crate::shell::core::{core, core_mut};
 /// Summons the launcher.
 pub const SUMMON: &str = "launcher.summon";
 
+/// Whether `action` names something that can run now.
+pub fn exists(s: &App, action: &str) -> bool {
+    action == SUMMON
+        || core(s).catalog.get(action).is_some()
+        || action.strip_prefix("cmd:").is_some_and(|id| s.kernel.commands.get(id).is_some())
+        || (action.starts_with("fallback:") && crate::plugin_host::fallbacks(s).iter().any(|f| f.key == action))
+}
+
 /// Runs `action`. `query` is what the search field held when a launcher row was picked (it
-/// steers frecency), `None` from a hotkey.
-pub fn run(s: &mut App, action: &str, query: Option<&str>, tx: &mut Tx) {
+/// steers frecency), `None` from a hotkey or the CLI. Refuses an id nothing answers to.
+pub fn run(s: &mut App, action: &str, query: Option<&str>, tx: &mut Tx) -> Result<(), String> {
+    if !exists(s, action) {
+        return Err(format!("no action `{action}`"));
+    }
     if action == SUMMON {
         crate::launcher::view::dispatch(s, crate::launcher::Event::Summon, tx);
-        return;
+        return Ok(());
     }
     if core(s).catalog.get(action).is_some() {
         let c = core_mut(s);
@@ -35,8 +46,9 @@ pub fn run(s: &mut App, action: &str, query: Option<&str>, tx: &mut Tx) {
     } else if let Some(rest) = action.strip_prefix("fallback:") {
         crate::plugin_host::run_fallback(s, rest, query.unwrap_or_default(), tx);
     } else {
-        eprintln!("rycast: no action `{action}`");
+        return Err(format!("no action `{action}`"));
     }
+    Ok(())
 }
 
 /// Launches an app off the UI thread (`open` or the `.desktop` Exec line).
