@@ -1,6 +1,7 @@
 //! The plugin runtime, after `opencode-plugin-runtime` in anomalyco/opencode-rune. App-independent:
-//! no desktop types. The desktop's `plugin_host/` adapts what this crate collects (commands, for
-//! now) into the launcher.
+//! no desktop types. The desktop's `plugin_host/` implements [`Services`] (the engines behind
+//! every service) and adapts what this crate collects (commands, items, views, fallbacks,
+//! background tasks, text triggers, preferences) into the launcher.
 //!
 //! Each plugin is one [`rune_psychoscript::Script`]: a sandboxed Psychoscript (JavaScript) VM
 //! with no file, network, process or timer access beyond what the host hands it. Plugins are
@@ -8,14 +9,26 @@
 //! - `@rycast/plugin`: the host module (`module.rs`), typed by `plugins/rycast.d.ts`.
 //! - `@rune/ui`, `@rune/signal`: Rune's own modules.
 //! - `@self/<path>` or `./<path>`: a module in the plugin's own folder.
+//!
+//! Services are built from the contract (`services.rs`): a service none of whose permissions the
+//! manifest lists is never handed out; a method whose permission isn't listed rejects at once;
+//! the rest go to the host, which decides (and may ask the user) whether it is granted.
 
 #![forbid(unsafe_code)]
 
+mod context;
+mod contribs;
 mod host;
 mod module;
+mod services;
 mod source;
 
-pub use host::{PluginCommand, PluginHost};
+pub use contribs::{
+    CommandInfo, FallbackInfo, GroupInfo, ItemInfo, MIN_TASK_INTERVAL, PreferenceInfo, Snapshot, Target, TaskInfo, TriggerInfo, ViewHook, ViewInfo,
+};
+pub use host::{CallId, PluginHost};
+pub use rune_psychoscript::{Completer, Data};
+pub use services::{Call, Services};
 pub use source::{EmbeddedFile, PluginSource, discover, embedded};
 
 /// Something that went wrong loading or running a plugin, with the plugin's id.

@@ -10,7 +10,16 @@ struct Contract {
     manifest: Vec<ManifestField>,
     types: Vec<TypeDef>,
     services: Vec<Service>,
+    #[serde(default)]
+    permissions: Vec<Permission>,
     contributions: Vec<Contribution>,
+}
+
+#[derive(Deserialize)]
+struct Permission {
+    name: String,
+    doc: String,
+    prompt: bool,
 }
 
 #[derive(Deserialize)]
@@ -21,6 +30,9 @@ struct ManifestField {
     required: bool,
     #[serde(default)]
     pattern: Option<String>,
+    /// An array's item type.
+    #[serde(default)]
+    items: Option<String>,
     doc: String,
 }
 
@@ -54,6 +66,8 @@ struct Method {
     params: String,
     returns: String,
     doc: String,
+    #[serde(default)]
+    permission: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -101,7 +115,8 @@ fn ambient(c: &Contract) -> String {
     for svc in &c.services {
         ln!(s, "/** {} `ctx.GetService(\"{}\")`. */\ninterface {}Service {{", svc.doc, svc.name, svc.name);
         for m in &svc.methods {
-            ln!(s, "    /** {} */\n    {}({}): {};", m.doc, m.name, m.params, m.returns);
+            let perm = m.permission.as_ref().map(|p| format!(" Needs `{p}` in `permissions`.")).unwrap_or_default();
+            ln!(s, "    /** {}{perm} */\n    {}({}): {};", m.doc, m.name, m.params, m.returns);
         }
         s.push_str("}\n\n");
     }
@@ -151,6 +166,9 @@ fn schema(c: &Contract) -> String {
         if let Some(pat) = &f.pattern {
             p.insert("pattern".into(), pat.clone().into());
         }
+        if let Some(items) = &f.items {
+            p.insert("items".into(), serde_json::json!({ "type": items }));
+        }
         props.insert(f.name.clone(), p.into());
         if f.required {
             required.push(serde_json::Value::from(f.name.clone()));
@@ -185,11 +203,16 @@ fn docs(c: &Contract) -> String {
     for k in &c.contributions {
         ln!(s, "| `ctx.{}(spec)` | [`{}`](#{}) | {} |", k.name, k.spec, k.spec.to_lowercase(), k.doc);
     }
+    s.push_str("\n## Permissions\n\nList them in `plugin.toml` as `permissions = [\"clipboard.read\", \"net:api.github.com\"]`. A service whose permissions the plugin doesn't list is never handed to it (`GetService` returns `undefined`). Built-in plugins are granted what they list; for a user plugin, the first call that needs a prompting permission asks the user, and Settings can revoke it.\n\n| Permission | Grants | Asks the user |\n|---|---|---|\n");
+    for p in &c.permissions {
+        ln!(s, "| `{}` | {} | {} |", p.name, p.doc, if p.prompt { "yes" } else { "no" });
+    }
     s.push_str("\n## Services\n\nGet one with `ctx.GetService(\"Name\")`.\n");
     for svc in &c.services {
-        ln!(s, "\n### {}\n\n{}\n\n| Method | Returns | Description |\n|---|---|---|", svc.name, svc.doc);
+        ln!(s, "\n### {}\n\n{}\n\n| Method | Returns | Permission | Description |\n|---|---|---|---|", svc.name, svc.doc);
         for m in &svc.methods {
-            ln!(s, "| `{}.{}({})` | `{}` | {} |", svc.name, m.name, m.params, m.returns, m.doc);
+            let perm = m.permission.as_deref().map(|p| format!("`{p}`")).unwrap_or_else(|| "none".into());
+            ln!(s, "| `{}.{}({})` | `{}` | {perm} | {} |", svc.name, m.name, m.params, m.returns.replace('|', "\\|"), m.doc);
         }
     }
     s.push_str("\n## Types\n");

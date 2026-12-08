@@ -2,7 +2,7 @@
 
 <!-- Generated from crates/rycast-plugin-spec/contract.json by `cargo run -p rycast-plugin-spec -- --write`. Do not edit. -->
 
-Contract **0.1**. For a walkthrough, read [writing-a-plugin.md](writing-a-plugin.md).
+Contract **0.2**. For a walkthrough, read [writing-a-plugin.md](writing-a-plugin.md).
 
 ## Versioning
 
@@ -20,12 +20,37 @@ Contract **0.1**. For a walkthrough, read [writing-a-plugin.md](writing-a-plugin
 | `contract` | `string` | yes | The contract version the plugin targets (MAJOR.MINOR). |
 | `description` | `string` | no | One line on what the plugin does. |
 | `entry` | `string` | no | The entry module, relative to the plugin folder. Defaults to `init.js`. |
+| `permissions` | `array` | no | Services the plugin may ask for (see the Permissions table). A service none of whose permissions is listed is never handed to the plugin. Built-in plugins are granted what they list; a user plugin's first use of each one asks the user. |
 
 ## Contributions
 
 | Method | Spec | Description |
 |---|---|---|
-| `ctx.AddCommand(spec)` | [`CommandSpec`](#commandspec) | Adds a command to the launcher. The host withdraws it when the plugin unloads. |
+| `ctx.AddCommand(spec)` | [`CommandSpec`](#commandspec) | Adds a command to root search. The host withdraws it when the plugin unloads. |
+| `ctx.AddItems(spec)` | [`ItemsSpec`](#itemsspec) | Adds (or replaces) a group of rows the host ranks in root search. Callable any time, not only in setup. |
+| `ctx.AddView(spec)` | [`ViewSpec`](#viewspec) | Adds a List, Grid, Detail or Form screen, and a root-search command that opens it. |
+| `ctx.AddFallback(spec)` | [`FallbackSpec`](#fallbackspec) | Adds a row offered for any query (shown alone when nothing matches). |
+| `ctx.AddBackgroundTask(spec)` | [`BackgroundTaskSpec`](#backgroundtaskspec) | Runs JavaScript on an interval or on each clipboard change. |
+| `ctx.AddTextTrigger(spec)` | [`TextTriggerSpec`](#texttriggerspec) | Expands a keyword wherever the user types. Callable any time; a keyword added twice replaces the first. |
+| `ctx.AddPreference(spec)` | [`PreferenceSpec`](#preferencespec) | Adds a setting to Settings → Extensions. |
+
+## Permissions
+
+List them in `plugin.toml` as `permissions = ["clipboard.read", "net:api.github.com"]`. A service whose permissions the plugin doesn't list is never handed to it (`GetService` returns `undefined`). Built-in plugins are granted what they list; for a user plugin, the first call that needs a prompting permission asks the user, and Settings can revoke it.
+
+| Permission | Grants | Asks the user |
+|---|---|---|
+| `clipboard.write` | Copy text and paste it into the previous app. | no |
+| `clipboard.read` | Read the clipboard and see every new copy (password managers' entries excluded). | yes |
+| `selection` | Read the text selected in the app you came from. | yes |
+| `net:<host>` | Send HTTP requests to that host. | yes |
+| `oauth` | Sign in to a web service in the browser and keep its tokens. | yes |
+| `accessibility` | See, move and focus other apps' windows and press their menu items. | yes |
+| `apps` | Quit running apps. | yes |
+| `files.search` | Search file names in the OS index. | yes |
+| `system` | Run named system actions (lock, sleep, dark mode, volume…). | yes |
+| `text.expand` | Expand keywords wherever you type. | yes |
+| `process` | Run programs on this computer. | yes |
 
 ## Services
 
@@ -35,10 +60,155 @@ Get one with `ctx.GetService("Name")`.
 
 Writes to the host's log, prefixed with the plugin's id.
 
-| Method | Returns | Description |
-|---|---|---|
-| `Log.Info(message: string)` | `void` | An informational line. |
-| `Log.Warn(message: string)` | `void` | A warning. |
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Log.Info(message: string)` | `void` | none | An informational line. |
+| `Log.Warn(message: string)` | `void` | none | A warning. |
+
+### Store
+
+The plugin's own key-value data, saved to disk off the UI thread. Values are JSON-like.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Store.Get(key: string)` | `any` | none | The value, or `undefined`. |
+| `Store.Set(key: string, value: any)` | `void` | none | Saves a value. |
+| `Store.Delete(key: string)` | `void` | none | Removes a value. |
+| `Store.Keys()` | `string[]` | none | Every key. |
+
+### Preferences
+
+The values of the plugin's `AddPreference` settings.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Preferences.Get(id: string)` | `string \| boolean \| undefined` | none | A text, checkbox or dropdown preference. |
+| `Preferences.GetSecret(id: string)` | `Promise<string \| undefined>` | none | A secret preference, from the system keychain. |
+
+### Toast
+
+Short feedback at the foot of the launcher.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Toast.Show(message: string)` | `void` | none | Shows a message for a few seconds. |
+
+### Open
+
+Opens things with the system's default handler.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Open.Url(url: string)` | `Promise<void>` | none | Opens a URL in the default browser (or its app). |
+| `Open.Path(path: string)` | `Promise<void>` | none | Opens a file or folder. |
+
+### Clipboard
+
+The system clipboard.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Clipboard.WriteText(text: string)` | `Promise<void>` | `clipboard.write` | Copies text. |
+| `Clipboard.ReadText()` | `Promise<string>` | `clipboard.read` | The clipboard's text. |
+
+### Paste
+
+Types into the app the user came from.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Paste.Text(text: string)` | `Promise<void>` | `clipboard.write` | Hides the launcher and pastes `text` into the previous app (the clipboard keeps it). |
+
+### Http
+
+HTTP requests, only to hosts the manifest lists as `net:<host>`.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Http.Fetch(url: string, init?: HttpInit)` | `Promise<HttpResponse>` | `net` | Sends a request. |
+
+### OAuth
+
+Browser sign-in; tokens are kept in the system keychain under the plugin.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `OAuth.SignIn(spec: OAuthSpec)` | `Promise<any>` | `oauth` | Signs in (or returns the stored tokens) and resolves with the token response. |
+| `OAuth.SignOut(provider: string)` | `Promise<void>` | `oauth` | Forgets the stored tokens. |
+
+### Secrets
+
+The plugin's own secrets in the system keychain.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Secrets.Get(name: string)` | `Promise<string \| undefined>` | none | Reads a secret. |
+| `Secrets.Set(name: string, value: string)` | `Promise<void>` | none | Stores a secret. |
+| `Secrets.Delete(name: string)` | `Promise<void>` | none | Removes a secret. |
+
+### Windows
+
+Other apps' windows (OS accessibility; macOS asks once for Accessibility access).
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Windows.List(all?: boolean)` | `Promise<WindowInfo[]>` | `accessibility` | The previous app's windows, or every app's with `all`. |
+| `Windows.Focus(pid: number, index: number)` | `Promise<void>` | `accessibility` | Brings a window forward. |
+| `Windows.Move(pid: number, index: number, frame: Frame)` | `Promise<void>` | `accessibility` | Moves and resizes a window. |
+| `Windows.Screens()` | `Promise<Frame[]>` | `accessibility` | Each display's frame. |
+
+### Menus
+
+The menu bar of the app the user came from.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Menus.List()` | `Promise<MenuItemInfo[]>` | `accessibility` | Every menu item. |
+| `Menus.Press(path: string[])` | `Promise<void>` | `accessibility` | Presses a menu item. |
+
+### Apps
+
+Installed and running apps.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Apps.List()` | `AppInfo[]` | none | Every installed app the launcher knows. |
+| `Apps.Running()` | `Promise<RunningApp[]>` | none | Running apps with a user interface. |
+| `Apps.Launch(id: string)` | `Promise<void>` | none | Opens an app by its action id. |
+| `Apps.Quit(pid: number, force?: boolean)` | `Promise<void>` | `apps` | Quits a running app. |
+
+### Files
+
+The OS's own file index (Spotlight, plocate).
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Files.Search(query: string, limit?: number)` | `Promise<string[]>` | `files.search` | Paths whose name matches. |
+| `Files.Reveal(path: string)` | `Promise<void>` | `files.search` | Shows a file in the file manager. |
+
+### Selection
+
+Selected text in the app the user came from.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Selection.Get()` | `Promise<string>` | `selection` | The selected text. |
+
+### System
+
+Named system actions only: lock, sleep, sleep-displays, restart, shut-down, log-out, empty-trash, eject-all, toggle-dark-mode, volume-up, volume-down, mute, unmute.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `System.Run(name: string)` | `Promise<void>` | `system` | Runs one. |
+
+### Process
+
+Runs a program. The strongest permission: the user is warned.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Process.Run(program: string, args?: string[], stdin?: string)` | `Promise<ProcessResult>` | `process` | Runs and waits (30 s at most). |
 
 ## Types
 
@@ -48,8 +218,258 @@ A command the launcher lists and runs.
 
 | Field | Type | Description |
 |---|---|---|
-| `id` | `string` | Unique within the plugin. The launcher's id for it is `<plugin id>.<id>`. |
+| `id` | `string` | Unique within the plugin. Its action id is `plugin:<plugin id>.<id>` (hotkeys bind to it). |
 | `title` | `string` | What the launcher lists. |
 | `subtitle?` | `string` | A quiet detail beside the title. |
 | `keywords?` | `string[]` | Extra words the search field matches. |
-| `run` | `() => void \| Promise<void>` | Runs when the command is picked. |
+| `icon?` | `string` | A short glyph (an emoji or symbol) drawn as the row's icon. |
+| `hotkey?` | `string` | A suggested global chord (`cmd+shift+e`). Never bound until the user accepts it in Settings. |
+| `run` | `() => void \| Nav \| Promise<void \| Nav>` | Runs when the command is picked. Return a `Nav` to open a view. |
+
+### Nav
+
+What a command or action asks the launcher to do next.
+
+| Field | Type | Description |
+|---|---|---|
+| `push?` | `string` | Opens the plugin's view with this id on top of the back stack. |
+| `props?` | `any` | Passed to the pushed view's `render`. |
+| `pop?` | `boolean` | Goes back one view. |
+| `close?` | `boolean` | Hides the launcher. |
+| `reload?` | `boolean` | Calls the current view's `render` again. |
+
+### ItemSpec
+
+One row of data the host ranks with the launcher's own search.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Unique within its group. |
+| `title` | `string` | What the row shows. |
+| `subtitle?` | `string` | A quiet detail. |
+| `keywords?` | `string[]` | Words that find it without ranking it. |
+| `icon?` | `string` | A short glyph drawn as the row's icon. |
+
+### ItemsSpec
+
+A group of rows for root search: every emoji, every quicklink. Adding a group with an id already used replaces it.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | The group's id. |
+| `items` | `ItemSpec[]` | The rows. No JavaScript runs while the user types: the host ranks these. |
+| `run` | `(itemId: string) => void \| Nav \| Promise<void \| Nav>` | Runs when one of the rows is picked. |
+
+### ActionSpec
+
+An action in a view's action panel (⌘K). The first one runs on Enter.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Passed to the view's `onAction`. |
+| `title` | `string` | What the panel lists. |
+| `shortcut?` | `string` | A chord shown beside it and handled while the view is open (`cmd+c`). |
+| `style?` | `"default" \| "destructive"` | Destructive actions draw in red. |
+
+### ViewItem
+
+A row (or grid cell) in a list or grid view.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Unique within the view. |
+| `title` | `string` | The row's title. |
+| `subtitle?` | `string` | A quiet detail. |
+| `keywords?` | `string[]` | Words the view's search field also matches. |
+| `icon?` | `string` | A glyph: drawn large in a grid, beside the title in a list. |
+| `accessory?` | `string` | Right-aligned text (a date, a count). |
+| `detail?` | `string` | Markdown shown in a side panel while the row is selected (list views). |
+| `actions?` | `ActionSpec[]` | This row's actions; the view's own follow them. |
+
+### FormField
+
+A field in a form view.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | The key in the values `onSubmit` receives. |
+| `title` | `string` | The field's label. |
+| `type` | `"text" \| "textarea" \| "password" \| "checkbox" \| "dropdown"` | The kind of control. |
+| `placeholder?` | `string` | Shown while empty. |
+| `value?` | `string \| boolean` | The starting value. |
+| `options?` | `string[]` | A dropdown's choices. |
+
+### ViewData
+
+What a view's `render` returns: data the host draws. The host filters list and grid rows as the user types.
+
+| Field | Type | Description |
+|---|---|---|
+| `kind` | `"list" \| "grid" \| "detail" \| "form"` | How to draw it. |
+| `title?` | `string` | Shown in the search bar's place for detail and form views. |
+| `placeholder?` | `string` | The search field's placeholder (list, grid). |
+| `items?` | `ViewItem[]` | Rows (list) or cells (grid). |
+| `columns?` | `number` | Grid columns (default 6). |
+| `markdown?` | `string` | A detail view's body. |
+| `metadata?` | `[string, string][]` | A detail view's label and value pairs. |
+| `fields?` | `FormField[]` | A form's fields. |
+| `actions?` | `ActionSpec[]` | The view's own actions. |
+| `searchable?` | `boolean` | When true, the host calls `onSearch` (debounced) instead of filtering rows itself: for remote search. |
+
+### ViewSpec
+
+A screen the host draws from data, with an action panel and a back stack.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Unique within the plugin. |
+| `title` | `string` | Also the root-search command that opens it, unless `hidden`. |
+| `subtitle?` | `string` | The command's detail. |
+| `keywords?` | `string[]` | The command's keywords. |
+| `icon?` | `string` | The command's glyph. |
+| `hidden?` | `boolean` | Reachable only by `{ push: id }`, not from root search. |
+| `render` | `(props: any, query: string) => ViewData \| Promise<ViewData>` | Builds the view's data. |
+| `onAction?` | `(actionId: string, itemId: string \| null, props: any) => void \| Nav \| Promise<void \| Nav>` | Runs a picked action. |
+| `onSubmit?` | `(values: Record<string, string \| boolean>, props: any) => void \| Nav \| Promise<void \| Nav>` | A form's submit. |
+| `onSearch?` | `(query: string, props: any) => ViewData \| Promise<ViewData>` | For `searchable` views: called 200 ms after typing pauses. |
+
+### FallbackSpec
+
+A row shown under the results (and alone when nothing matches): "Search the web for …".
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Unique within the plugin. |
+| `title` | `string` | `{query}` is replaced with what was typed. |
+| `icon?` | `string` | A glyph. |
+| `run` | `(query: string) => void \| Nav \| Promise<void \| Nav>` | Runs with the typed text. |
+
+### BackgroundTaskSpec
+
+JavaScript the host runs on a schedule or on a host event. The host enforces a minimum interval of 10 seconds.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Unique within the plugin. |
+| `interval?` | `number` | Seconds between runs. |
+| `on?` | `"clipboard"` | Runs on each clipboard change instead (needs `clipboard.read`), with the copied text. Password managers' entries never arrive. |
+| `run` | `(event?: string) => void \| Promise<void>` | The work. |
+
+### TextTriggerSpec
+
+A keyword the host's key monitor expands wherever the user types (needs `text.expand`). The plugin never sees keystrokes.
+
+| Field | Type | Description |
+|---|---|---|
+| `keyword` | `string` | Typed anywhere, it is replaced (at most 64 characters). |
+| `text?` | `string` | The replacement. |
+| `expand?` | `() => string \| Promise<string>` | Computes the replacement instead (a date, say). |
+
+### PreferenceSpec
+
+A setting the host shows in Settings → Extensions. Secret ones go to the system keychain.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Read with `Preferences.Get(id)`. |
+| `title` | `string` | The label. |
+| `type` | `"text" \| "secret" \| "checkbox" \| "dropdown"` | The kind of control. |
+| `description?` | `string` | One line under the label. |
+| `default?` | `string \| boolean` | The value before the user sets one. |
+| `options?` | `string[]` | A dropdown's choices. |
+
+### HttpInit
+
+An HTTP request's options.
+
+| Field | Type | Description |
+|---|---|---|
+| `method?` | `string` | GET by default. |
+| `headers?` | `Record<string, string>` | Request headers. |
+| `body?` | `string` | The request body. |
+
+### HttpResponse
+
+An HTTP response (any status).
+
+| Field | Type | Description |
+|---|---|---|
+| `status` | `number` | The status code. |
+| `headers` | `Record<string, string>` | Response headers, lowercased. |
+| `body` | `string` | The body as text. |
+
+### Frame
+
+A rectangle in screen points, origin at the top left of the main display.
+
+| Field | Type | Description |
+|---|---|---|
+| `x` | `number` | Left. |
+| `y` | `number` | Top. |
+| `w` | `number` | Width. |
+| `h` | `number` | Height. |
+
+### WindowInfo
+
+A window of a running app.
+
+| Field | Type | Description |
+|---|---|---|
+| `pid` | `number` | Its app's process id. |
+| `index` | `number` | Its position in that app's window list. |
+| `app` | `string` | The app's name. |
+| `title` | `string` | The window's title. |
+| `frame` | `Frame` | Where it is. |
+| `minimized` | `boolean` | Whether it is minimized. |
+
+### MenuItemInfo
+
+A menu item of the app the user came from.
+
+| Field | Type | Description |
+|---|---|---|
+| `path` | `string[]` | Titles from the menu bar down (`["File", "Export…"]`). |
+| `enabled` | `boolean` | Whether it can be pressed now. |
+| `shortcut?` | `string` | Its key equivalent, if any. |
+
+### AppInfo
+
+An installed app.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Its action id (`app:…`). |
+| `name` | `string` | Its name. |
+| `path` | `string` | Its bundle or `.desktop` file. |
+
+### RunningApp
+
+A running app with a user interface.
+
+| Field | Type | Description |
+|---|---|---|
+| `pid` | `number` | Its process id. |
+| `name` | `string` | Its name. |
+| `path?` | `string` | Its bundle, when known. |
+
+### OAuthSpec
+
+An OAuth 2.0 authorization-code sign-in with PKCE, through a loopback redirect (`http://127.0.0.1:<port>/callback`).
+
+| Field | Type | Description |
+|---|---|---|
+| `provider` | `string` | A name for the stored tokens (`github`). |
+| `authorizeUrl` | `string` | The provider's authorization endpoint. |
+| `tokenUrl` | `string` | The provider's token endpoint. |
+| `clientId` | `string` | The app's client id. |
+| `scopes?` | `string[]` | Scopes to ask for. |
+
+### ProcessResult
+
+A finished program.
+
+| Field | Type | Description |
+|---|---|---|
+| `status` | `number` | Its exit code. |
+| `stdout` | `string` | Its output. |
+| `stderr` | `string` | Its error output. |

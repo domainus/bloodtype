@@ -1,0 +1,173 @@
+//! What a plugin contributes, as the host reads it. Functions stay inside the plugin's VM (as
+//! pinned [`JsFn`]s); everything else is plain data the desktop can copy.
+
+use rune_psychoscript::{Data, JsFn};
+
+/// A root-search command (`AddCommand`, and the command each visible `AddView` adds).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CommandInfo {
+    /// `<plugin id>.<local id>`.
+    pub id: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub keywords: Vec<String>,
+    pub icon: Option<String>,
+    /// A chord the plugin suggests; never bound until the user accepts it.
+    pub hotkey: Option<String>,
+    /// Opens this view instead of running JS (commands added by `AddView`).
+    pub opens_view: Option<String>,
+}
+
+/// One row of an `AddItems` group.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ItemInfo {
+    pub id: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub keywords: Vec<String>,
+    pub icon: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GroupInfo {
+    pub id: String,
+    pub items: Vec<ItemInfo>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ViewInfo {
+    pub id: String,
+    pub title: String,
+    pub has_search: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FallbackInfo {
+    pub id: String,
+    /// With `{query}` where the typed text goes.
+    pub title: String,
+    pub icon: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TaskInfo {
+    pub id: String,
+    /// Seconds between runs (at least [`MIN_TASK_INTERVAL`]), when it runs on a schedule.
+    pub interval: Option<f64>,
+    /// The host event it runs on (`clipboard`), when it runs on one.
+    pub on: Option<String>,
+}
+
+/// The shortest interval a background task may ask for, in seconds.
+pub const MIN_TASK_INTERVAL: f64 = 10.0;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TriggerInfo {
+    pub keyword: String,
+    /// A static replacement; `None` means the plugin computes it (`expand`).
+    pub text: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PreferenceInfo {
+    pub id: String,
+    pub title: String,
+    /// `text`, `secret`, `checkbox` or `dropdown`.
+    pub kind: String,
+    pub description: Option<String>,
+    pub default: Data,
+    pub options: Vec<String>,
+}
+
+/// Everything one plugin contributed, plus the functions behind it.
+#[derive(Default)]
+pub(crate) struct Contribs {
+    pub commands: Vec<(CommandInfo, Option<JsFn>)>,
+    pub groups: Vec<(GroupInfo, JsFn)>,
+    pub views: Vec<(ViewInfo, ViewFns)>,
+    pub fallbacks: Vec<(FallbackInfo, JsFn)>,
+    pub tasks: Vec<(TaskInfo, JsFn)>,
+    pub triggers: Vec<(TriggerInfo, Option<JsFn>)>,
+    pub prefs: Vec<PreferenceInfo>,
+}
+
+pub(crate) struct ViewFns {
+    pub render: JsFn,
+    pub on_action: Option<JsFn>,
+    pub on_submit: Option<JsFn>,
+    pub on_search: Option<JsFn>,
+}
+
+/// A copy of one plugin's contributions, without its functions.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Snapshot {
+    pub plugin: String,
+    pub name: String,
+    pub permissions: Vec<String>,
+    pub commands: Vec<CommandInfo>,
+    pub groups: Vec<GroupInfo>,
+    pub views: Vec<ViewInfo>,
+    pub fallbacks: Vec<FallbackInfo>,
+    pub tasks: Vec<TaskInfo>,
+    pub triggers: Vec<TriggerInfo>,
+    pub prefs: Vec<PreferenceInfo>,
+}
+
+impl Contribs {
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            commands: self.commands.iter().map(|(c, _)| c.clone()).collect(),
+            groups: self.groups.iter().map(|(g, _)| g.clone()).collect(),
+            views: self.views.iter().map(|(v, _)| v.clone()).collect(),
+            fallbacks: self.fallbacks.iter().map(|(f, _)| f.clone()).collect(),
+            tasks: self.tasks.iter().map(|(t, _)| t.clone()).collect(),
+            triggers: self.triggers.iter().map(|(t, _)| t.clone()).collect(),
+            prefs: self.prefs.clone(),
+            ..Snapshot::default()
+        }
+    }
+}
+
+/// Which plugin function to call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// A command's `run` (full id `plugin.local`).
+    Command(String),
+    /// An item group's `run(itemId)`.
+    Group(String),
+    View(String, ViewHook),
+    Fallback(String),
+    Task(String),
+    /// A trigger's `expand()`, by keyword.
+    Trigger(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewHook {
+    Render,
+    Action,
+    Submit,
+    Search,
+}
+
+impl Contribs {
+    pub fn find(&self, target: &Target) -> Option<JsFn> {
+        match target {
+            Target::Command(id) => self.commands.iter().find(|(c, _)| &c.id == id).and_then(|(_, f)| f.clone()),
+            Target::Group(id) => self.groups.iter().find(|(g, _)| &g.id == id).map(|(_, f)| f.clone()),
+            Target::View(id, hook) => self.views.iter().find(|(v, _)| &v.id == id).and_then(|(_, f)| match hook {
+                ViewHook::Render => Some(f.render.clone()),
+                ViewHook::Action => f.on_action.clone(),
+                ViewHook::Submit => f.on_submit.clone(),
+                ViewHook::Search => f.on_search.clone(),
+            }),
+            Target::Fallback(id) => self.fallbacks.iter().find(|(x, _)| &x.id == id).map(|(_, f)| f.clone()),
+            Target::Task(id) => self.tasks.iter().find(|(t, _)| &t.id == id).map(|(_, f)| f.clone()),
+            Target::Trigger(k) => self.triggers.iter().find(|(t, _)| &t.keyword == k).and_then(|(_, f)| f.clone()),
+        }
+    }
+}

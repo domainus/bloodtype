@@ -25,6 +25,13 @@
       "description": "What the launcher shows as the plugin's name.",
       "type": "string"
     },
+    "permissions": {
+      "description": "Services the plugin may ask for (see the Permissions table). A service none of whose permissions is listed is never handed to the plugin. Built-in plugins are granted what they list; a user plugin's first use of each one asks the user.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "version": {
       "description": "The plugin's own semver version.",
       "type": "string"

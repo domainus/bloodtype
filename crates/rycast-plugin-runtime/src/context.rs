@@ -1,0 +1,240 @@
+//! The `ctx` a plugin's setup receives: `id`, `contract`, `GetService` and every `Add*`
+//! contribution. `Add*` functions stay callable after setup (a clipboard plugin re-adds its
+//! items as entries arrive); each change bumps the host's revision so the launcher re-reads.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use rune_psychoscript::bridge::{DirectArgs, HostCtx, Val};
+use rune_psychoscript::{Data, JsError, JsFn, JsResult};
+use rycast_plugin_spec::Manifest;
+
+use crate::contribs::{
+    CommandInfo, Contribs, FallbackInfo, GroupInfo, ItemInfo, MIN_TASK_INTERVAL, PreferenceInfo, TaskInfo, TriggerInfo, ViewFns, ViewInfo,
+};
+use crate::services::Services;
+
+/// What every `ctx` closure of one plugin shares.
+#[derive(Clone)]
+pub(crate) struct Shared {
+    pub manifest: Rc<Manifest>,
+    pub contribs: Rc<RefCell<Contribs>>,
+    pub revision: Rc<Cell<u64>>,
+    pub services: Rc<dyn Services>,
+}
+
+impl Shared {
+    fn bump(&self) {
+        self.revision.set(self.revision.get().wrapping_add(1));
+    }
+}
+
+fn text(ctx: &HostCtx<'_>, spec: Val, key: &str) -> Option<String> {
+    ctx.obj_get_str(spec, key).and_then(|v| ctx.as_str(v))
+}
+
+fn need(ctx: &HostCtx<'_>, spec: Val, kind: &str, key: &str) -> JsResult<String> {
+    text(ctx, spec, key).ok_or_else(|| JsError::runtime(format!("{kind}: `{key}` must be a string")))
+}
+
+fn list(ctx: &HostCtx<'_>, spec: Val, key: &str) -> Vec<String> {
+    let Some(arr) = ctx.obj_get_str(spec, key) else { return Vec::new() };
+    (0..ctx.array_len(arr).unwrap_or(0)).filter_map(|i| ctx.array_get(arr, i).and_then(|v| ctx.as_str(v))).collect()
+}
+
+fn func(ctx: &mut HostCtx<'_>, spec: Val, key: &str) -> Option<JsFn> {
+    let v = ctx.obj_get_str(spec, key)?;
+    JsFn::pin(ctx, v)
+}
+
+fn need_fn(ctx: &mut HostCtx<'_>, spec: Val, kind: &str, key: &str) -> JsResult<JsFn> {
+    func(ctx, spec, key).ok_or_else(|| JsError::runtime(format!("{kind}: `{key}` must be a function")))
+}
+
+fn flag(ctx: &HostCtx<'_>, spec: Val, key: &str) -> bool {
+    ctx.obj_get_str(spec, key).and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+pub(crate) fn build(ctx: &mut HostCtx<'_>, sh: &Shared) -> Val {
+    let obj = ctx.new_object(12);
+    let id_val = ctx.new_str(&sh.manifest.id);
+    ctx.obj_set_str(obj, "id", id_val);
+    let contract = ctx.new_str(rycast_plugin_spec::CONTRACT);
+    ctx.obj_set_str(obj, "contract", contract);
+
+    let s = sh.clone();
+    let get_service = ctx.new_local_fn("GetService", move |ctx, args: DirectArgs<'_>| {
+        let name = ctx.as_str(args.get(0)).unwrap_or_default();
+        let spec = rycast_plugin_spec::services().iter().find(|svc| svc.name == name).ok_or_else(|| ctx.error(&format!("no service `{name}`")))?;
+        Ok(crate::services::object(ctx, &s.manifest, spec, &s.services))
+    });
+    ctx.obj_set_str(obj, "GetService", get_service);
+
+    add(ctx, obj, sh, "AddCommand", add_command);
+    add(ctx, obj, sh, "AddItems", add_items);
+    add(ctx, obj, sh, "AddView", add_view);
+    add(ctx, obj, sh, "AddFallback", add_fallback);
+    add(ctx, obj, sh, "AddBackgroundTask", add_task);
+    add(ctx, obj, sh, "AddTextTrigger", add_trigger);
+    add(ctx, obj, sh, "AddPreference", add_preference);
+    obj
+}
+
+type AddFn = fn(&mut HostCtx<'_>, Val, &Shared) -> JsResult<()>;
+
+fn add(ctx: &mut HostCtx<'_>, obj: Val, sh: &Shared, name: &'static str, f: AddFn) {
+    let sh = sh.clone();
+    let js = ctx.new_local_fn(name, move |ctx, args: DirectArgs<'_>| {
+        let spec = args.get(0);
+        if !ctx.is_object(spec) {
+            return Err(JsError::runtime(format!("{name} needs a spec object")).to_val(ctx));
+        }
+        f(ctx, spec, &sh).map_err(|e| e.to_val(ctx))?;
+        sh.bump();
+        Ok(Val::Undefined)
+    });
+    ctx.obj_set_str(obj, name, js);
+}
+
+fn add_command(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
+    let local = need(ctx, spec, "AddCommand", "id")?;
+    let info = CommandInfo {
+        id: format!("{}.{local}", sh.manifest.id),
+        title: need(ctx, spec, "AddCommand", "title")?,
+        subtitle: text(ctx, spec, "subtitle"),
+        keywords: list(ctx, spec, "keywords"),
+        icon: text(ctx, spec, "icon"),
+        hotkey: text(ctx, spec, "hotkey"),
+        opens_view: None,
+    };
+    let run = need_fn(ctx, spec, "AddCommand", "run")?;
+    let mut c = sh.contribs.borrow_mut();
+    if c.commands.iter().any(|(o, _)| o.id == info.id) {
+        return Err(JsError::runtime(format!("AddCommand: `{local}` added twice")));
+    }
+    c.commands.push((info, Some(run)));
+    Ok(())
+}
+
+fn add_items(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
+    let id = need(ctx, spec, "AddItems", "id")?;
+    let run = need_fn(ctx, spec, "AddItems", "run")?;
+    let arr = ctx.obj_get_str(spec, "items").ok_or_else(|| JsError::runtime("AddItems: `items` must be an array"))?;
+    let mut items = Vec::new();
+    for i in 0..ctx.array_len(arr).unwrap_or(0) {
+        let Some(it) = ctx.array_get(arr, i) else { continue };
+        let (Some(item_id), Some(title)) = (text(ctx, it, "id"), text(ctx, it, "title")) else {
+            return Err(JsError::runtime(format!("AddItems: item {i} needs an `id` and a `title`")));
+        };
+        items.push(ItemInfo { id: item_id, title, subtitle: text(ctx, it, "subtitle"), keywords: list(ctx, it, "keywords"), icon: text(ctx, it, "icon") });
+    }
+    let mut c = sh.contribs.borrow_mut();
+    c.groups.retain(|(g, _)| g.id != id);
+    c.groups.push((GroupInfo { id, items }, run));
+    Ok(())
+}
+
+fn add_view(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
+    let id = need(ctx, spec, "AddView", "id")?;
+    let title = need(ctx, spec, "AddView", "title")?;
+    let fns = ViewFns {
+        render: need_fn(ctx, spec, "AddView", "render")?,
+        on_action: func(ctx, spec, "onAction"),
+        on_submit: func(ctx, spec, "onSubmit"),
+        on_search: func(ctx, spec, "onSearch"),
+    };
+    let has_search = fns.on_search.is_some();
+    let mut c = sh.contribs.borrow_mut();
+    if c.views.iter().any(|(v, _)| v.id == id) {
+        return Err(JsError::runtime(format!("AddView: `{id}` added twice")));
+    }
+    if !flag(ctx, spec, "hidden") {
+        c.commands.push((
+            CommandInfo {
+                id: format!("{}.{id}", sh.manifest.id),
+                title: title.clone(),
+                subtitle: text(ctx, spec, "subtitle"),
+                keywords: list(ctx, spec, "keywords"),
+                icon: text(ctx, spec, "icon"),
+                hotkey: text(ctx, spec, "hotkey"),
+                opens_view: Some(id.clone()),
+            },
+            None,
+        ));
+    }
+    c.views.push((ViewInfo { id, title, has_search }, fns));
+    Ok(())
+}
+
+fn add_fallback(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
+    let info = FallbackInfo { id: need(ctx, spec, "AddFallback", "id")?, title: need(ctx, spec, "AddFallback", "title")?, icon: text(ctx, spec, "icon") };
+    let run = need_fn(ctx, spec, "AddFallback", "run")?;
+    let mut c = sh.contribs.borrow_mut();
+    c.fallbacks.retain(|(f, _)| f.id != info.id);
+    c.fallbacks.push((info, run));
+    Ok(())
+}
+
+fn add_task(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
+    let id = need(ctx, spec, "AddBackgroundTask", "id")?;
+    let on = text(ctx, spec, "on");
+    let interval = ctx.obj_get_str(spec, "interval").and_then(|v| v.as_f64());
+    match (&on, interval) {
+        (Some(ev), _) if ev != "clipboard" => return Err(JsError::runtime(format!("AddBackgroundTask: unknown event `{ev}`"))),
+        (Some(_), _) if !sh.manifest.declares("clipboard.read") => {
+            return Err(JsError::runtime("AddBackgroundTask: `on: \"clipboard\"` needs `clipboard.read` in plugin.toml's permissions"));
+        }
+        (None, None) => return Err(JsError::runtime("AddBackgroundTask: give an `interval` (seconds) or `on`")),
+        _ => {}
+    }
+    let run = need_fn(ctx, spec, "AddBackgroundTask", "run")?;
+    let info = TaskInfo { id, interval: interval.map(|i| i.max(MIN_TASK_INTERVAL)), on };
+    let mut c = sh.contribs.borrow_mut();
+    c.tasks.retain(|(t, _)| t.id != info.id);
+    c.tasks.push((info, run));
+    Ok(())
+}
+
+fn add_trigger(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
+    if !sh.manifest.declares("text.expand") {
+        return Err(JsError::runtime("AddTextTrigger needs `text.expand` in plugin.toml's permissions"));
+    }
+    let keyword = need(ctx, spec, "AddTextTrigger", "keyword")?;
+    if keyword.is_empty() || keyword.chars().count() > rycast_os_keyword_limit() {
+        return Err(JsError::runtime("AddTextTrigger: `keyword` must be 1 to 64 characters"));
+    }
+    let text_value = text(ctx, spec, "text");
+    let expand = func(ctx, spec, "expand");
+    if text_value.is_none() && expand.is_none() {
+        return Err(JsError::runtime("AddTextTrigger: give `text` or `expand`"));
+    }
+    let mut c = sh.contribs.borrow_mut();
+    c.triggers.retain(|(t, _)| t.keyword != keyword);
+    c.triggers.push((TriggerInfo { keyword, text: text_value }, expand));
+    Ok(())
+}
+
+/// Mirrors `rycast_os::keys::MAX_KEYWORD` without the runtime depending on the OS crate.
+const fn rycast_os_keyword_limit() -> usize {
+    64
+}
+
+fn add_preference(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
+    let kind = need(ctx, spec, "AddPreference", "type")?;
+    if !["text", "secret", "checkbox", "dropdown"].contains(&kind.as_str()) {
+        return Err(JsError::runtime(format!("AddPreference: unknown type `{kind}`")));
+    }
+    let default = ctx.obj_get_str(spec, "default").map(|v| Data::from_val(ctx, v)).unwrap_or_default();
+    let info = PreferenceInfo {
+        id: need(ctx, spec, "AddPreference", "id")?,
+        title: need(ctx, spec, "AddPreference", "title")?,
+        kind,
+        description: text(ctx, spec, "description"),
+        default,
+        options: list(ctx, spec, "options"),
+    };
+    let mut c = sh.contribs.borrow_mut();
+    c.prefs.retain(|p| p.id != info.id);
+    c.prefs.push(info);
+    Ok(())
+}

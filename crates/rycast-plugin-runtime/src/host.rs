@@ -1,42 +1,69 @@
-//! [`PluginHost`]: loads plugins into sandboxed Psychoscript VMs and keeps what they contribute.
+//! [`PluginHost`]: loads plugins into sandboxed Psychoscript VMs, keeps what they contribute, and
+//! calls their functions with results that arrive later ([`PluginHost::invoke`] and
+//! [`PluginHost::take_results`]), since any of them may return a Promise.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rune_psychoscript::bridge::{DirectArgs, HostCtx, Val};
-use rune_psychoscript::{JsError, JsFn, JsResult, Script, ScriptOptions};
+use rune_psychoscript::{Data, JsError, JsFn, JsResult, Script, ScriptOptions};
 
+use crate::context::Shared;
+use crate::contribs::{Contribs, Snapshot, Target};
+use crate::services::Services;
 use crate::{PluginError, PluginSource};
 
-/// A command a plugin added with `ctx.AddCommand`.
-pub struct PluginCommand {
-    /// `<plugin id>.<command id>`.
-    pub id: String,
-    pub title: String,
-    pub subtitle: Option<String>,
-    pub keywords: Vec<String>,
-    run: JsFn,
-}
+/// Identifies one [`PluginHost::invoke`]; its result comes back with the same id.
+pub type CallId = u64;
 
-type Commands = Rc<RefCell<Vec<PluginCommand>>>;
+/// Finished calls: (call, its value or the error text).
+type Results = Rc<RefCell<Vec<(CallId, Result<Data, String>)>>>;
+
+/// Wraps a call's return value: a Promise settles later, anything else at once.
+const SETTLE: &str = r#"
+return function(value, id, done) {
+  if (value && typeof value.then === "function") {
+    value.then(function(v) { done(id, true, v); }, function(e) { done(id, false, String(e && e.stack ? e.stack : e)); });
+  } else {
+    done(id, true, value);
+  }
+};
+"#;
 
 struct Loaded {
     source: PluginSource,
     script: Script,
-    commands: Commands,
+    contribs: Rc<RefCell<Contribs>>,
+    settle: Rc<RefCell<Option<JsFn>>>,
 }
 
 /// Every loaded plugin, in load order. A later plugin with an id already loaded replaces it.
-#[derive(Default)]
 pub struct PluginHost {
     plugins: Vec<Loaded>,
     errors: Vec<PluginError>,
     waker: Option<rune::Waker>,
+    services: Rc<dyn Services>,
+    revision: Rc<Cell<u64>>,
+    results: Results,
+    next_call: Cell<CallId>,
 }
 
 impl PluginHost {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(services: Rc<dyn Services>) -> Self {
+        Self {
+            plugins: Vec::new(),
+            errors: Vec::new(),
+            waker: None,
+            services,
+            revision: Rc::default(),
+            results: Rc::default(),
+            next_call: Cell::new(1),
+        }
+    }
+
+    /// Moves whenever any plugin's contributions change (load, reload, a later `Add*`).
+    pub fn revision(&self) -> u64 {
+        self.revision.get()
     }
 
     /// Loads `source`, replacing a plugin already loaded with the same id (a reload).
@@ -44,21 +71,25 @@ impl PluginHost {
         let id = source.manifest.id.clone();
         self.plugins.retain(|p| p.source.manifest.id != id);
         self.errors.retain(|e| e.plugin != id);
+        self.revision.set(self.revision.get().wrapping_add(1));
         if !source.manifest.compatible() {
-            let message = format!(
-                "targets contract {}, this host implements {}",
-                source.manifest.contract,
-                rycast_plugin_spec::CONTRACT
-            );
+            let message = format!("targets contract {}, this host implements {}", source.manifest.contract, rycast_plugin_spec::CONTRACT);
             self.errors.push(PluginError { plugin: id, message });
             return;
         }
-        match start(&source) {
-            Ok((script, commands)) => {
+        let shared = Shared {
+            manifest: Rc::new(source.manifest.clone()),
+            contribs: Rc::default(),
+            revision: self.revision.clone(),
+            services: self.services.clone(),
+        };
+        let settle: Rc<RefCell<Option<JsFn>>> = Rc::default();
+        match start(&source, &shared, &settle, &self.results) {
+            Ok(script) => {
                 if let Some(w) = &self.waker {
                     script.set_waker(w.clone());
                 }
-                self.plugins.push(Loaded { source, script, commands });
+                self.plugins.push(Loaded { source, script, contribs: shared.contribs, settle });
             }
             Err(message) => self.errors.push(PluginError { plugin: id, message }),
         }
@@ -77,37 +108,66 @@ impl PluginHost {
         self.waker = Some(waker);
     }
 
-    /// Runs every plugin's due tasks and timers. Call it from the app's per-frame poll; returns
-    /// whether anything wants a redraw.
+    /// Runs every plugin's due tasks, timers and settled host calls. Call it from the app's
+    /// per-frame poll; returns whether anything wants a redraw.
     pub fn poll(&self, now: f64, tx: &mut rune::Tx) -> bool {
         self.plugins.iter().fold(false, |redraw, p| p.script.poll(now, tx) | redraw)
     }
 
-    /// Calls `f` with every command of every loaded plugin.
-    pub fn for_each_command(&self, mut f: impl FnMut(&PluginCommand)) {
-        for p in &self.plugins {
-            for c in p.commands.borrow().iter() {
-                f(c);
-            }
-        }
+    /// A copy of every loaded plugin's contributions, in load order.
+    pub fn snapshots(&self) -> Vec<Snapshot> {
+        self.plugins
+            .iter()
+            .map(|p| Snapshot {
+                plugin: p.source.manifest.id.clone(),
+                name: p.source.manifest.name.clone(),
+                permissions: p.source.manifest.permissions.clone(),
+                ..p.contribs.borrow().snapshot()
+            })
+            .collect()
     }
 
-    /// Runs the command with the given full id. A command that returns a Promise settles in
-    /// later [`Self::poll`]s.
-    pub fn run(&self, id: &str) -> Result<(), PluginError> {
-        let plugin_id = id.split_once('.').map_or(id, |(p, _)| p);
-        let err = |message: String| PluginError { plugin: plugin_id.to_owned(), message };
-        let plugin = self.plugins.iter().find(|p| p.source.manifest.id == plugin_id).ok_or_else(|| err("not loaded".into()))?;
-        let commands = plugin.commands.borrow();
-        let cmd = commands.iter().find(|c| c.id == id).ok_or_else(|| err(format!("no command `{id}`")))?;
-        plugin
-            .script
+    /// Whether the plugin `id` was loaded from the built-in set (pre-granted its permissions).
+    pub fn manifest(&self, id: &str) -> Option<&rycast_plugin_spec::Manifest> {
+        self.plugins.iter().find(|p| p.source.manifest.id == id).map(|p| &p.source.manifest)
+    }
+
+    /// Calls a plugin function with `args`. The result (a Promise's settled value, or the return
+    /// value) arrives in a later [`Self::take_results`] under the returned id.
+    pub fn invoke(&self, plugin: &str, target: &Target, args: Vec<Data>) -> Result<CallId, PluginError> {
+        let err = |message: String| PluginError { plugin: plugin.to_owned(), message };
+        let p = self.plugins.iter().find(|p| p.source.manifest.id == plugin).ok_or_else(|| err("not loaded".into()))?;
+        let f = p.contribs.borrow().find(target).ok_or_else(|| err(format!("nothing to call for {target:?}")))?;
+        let settle = p.settle.borrow().clone().ok_or_else(|| err("the plugin is not running".into()))?;
+        let id = self.next_call.get();
+        self.next_call.set(id + 1);
+        let results = self.results.clone();
+        p.script
             .with_ctx(|ctx| {
-                let f = cmd.run.val(ctx);
-                ctx.call_fn_val(f, Val::Undefined, &[]).map(|_| ()).map_err(|e| ctx.format_val(e))
+                let f = f.val(ctx);
+                let argv: Vec<Val> = args.iter().map(|a| a.to_val(ctx)).collect();
+                match ctx.call_fn_val(f, Val::Undefined, &argv) {
+                    Ok(value) => {
+                        let settle = settle.val(ctx);
+                        let done = done_fn(ctx, &results);
+                        let id_val = Val::num(id as f64);
+                        ctx.call_fn_val(settle, Val::Undefined, &[value, id_val, done]).map(drop).map_err(|e| ctx.format_val(e))
+                    }
+                    Err(e) => {
+                        let text = ctx.format_val(e);
+                        results.borrow_mut().push((id, Err(text)));
+                        Ok(())
+                    }
+                }
             })
-            .unwrap_or_else(|| Err("the plugin is not running".into()))
-            .map_err(err)
+            .unwrap_or_else(|| Err("the plugin is busy or stopped".into()))
+            .map_err(err)?;
+        Ok(id)
+    }
+
+    /// Every call that finished since the last time.
+    pub fn take_results(&self) -> Vec<(CallId, Result<Data, String>)> {
+        std::mem::take(&mut *self.results.borrow_mut())
     }
 
     /// Errors from loading plugins, for the shell to show.
@@ -116,14 +176,26 @@ impl PluginHost {
     }
 }
 
+/// The `done(id, ok, value)` the settle helper calls.
+fn done_fn(ctx: &mut HostCtx<'_>, results: &Results) -> Val {
+    let results = results.clone();
+    ctx.new_local_fn("done", move |ctx, args: DirectArgs<'_>| {
+        let id = args.get(0).as_f64().unwrap_or(0.0) as CallId;
+        let ok = args.get(1).as_bool().unwrap_or(false);
+        let v = args.get(2);
+        let outcome = if ok { Ok(Data::from_val(ctx, v)) } else { Err(ctx.as_str(v).unwrap_or_else(|| ctx.format_val(v))) };
+        results.borrow_mut().push((id, outcome));
+        Ok(Val::Undefined)
+    })
+}
+
 /// Creates the plugin's VM. Its entry module runs, then `start` calls the plugin's setup.
-fn start(source: &PluginSource) -> Result<(Script, Commands), String> {
+fn start(source: &PluginSource, shared: &Shared, settle: &Rc<RefCell<Option<JsFn>>>, _results: &Results) -> Result<Script, String> {
     let id = source.manifest.id.clone();
-    let commands: Commands = Rc::default();
     let sources = source.sources().map_err(|e| e.to_string())?;
     let on_start = {
-        let (id, commands) = (id.clone(), commands.clone());
-        move |ctx: &mut HostCtx<'_>, module: Val, _vm: u64| setup(ctx, module, &id, &commands)
+        let (shared, settle) = (shared.clone(), settle.clone());
+        move |ctx: &mut HostCtx<'_>, module: Val, _vm: u64| setup(ctx, module, &shared, &settle)
     };
     let log_id = id.clone();
     let options = ScriptOptions::new()
@@ -133,82 +205,23 @@ fn start(source: &PluginSource) -> Result<(Script, Commands), String> {
     let script = Script::with_options(&id, sources, options);
     match script.error() {
         Some(e) => Err(e.to_string()),
-        None => Ok((script, commands)),
+        None => Ok(script),
     }
 }
 
 /// Checks the entry's export and calls its setup with a fresh `ctx`. Runs again on a hot reload,
-/// so it starts from an empty command list.
-fn setup(ctx: &mut HostCtx<'_>, module: Val, id: &str, commands: &Commands) -> JsResult<()> {
-    commands.borrow_mut().clear();
+/// so it starts from no contributions.
+fn setup(ctx: &mut HostCtx<'_>, module: Val, shared: &Shared, settle: &Rc<RefCell<Option<JsFn>>>) -> JsResult<()> {
+    shared.contribs.borrow_mut().clear();
+    let helper = ctx.eval_module(SETTLE, "=@rycast/settle").map_err(|e| JsError::runtime(ctx.format_val(e)))?;
+    *settle.borrow_mut() = JsFn::pin(ctx, helper);
     let kind = ctx.obj_get_str(module, "__kind").and_then(|v| ctx.as_str(v));
     if kind.as_deref() != Some("launcher") {
         return Err(JsError::runtime("the entry module must export plugin.defineLauncher(function(ctx) { ... })"));
     }
     let setup_fn = ctx.obj_get_str(module, "__setup").ok_or_else(|| JsError::runtime("defineLauncher lost its setup"))?;
-    let plugin_ctx = context(ctx, id, commands);
-    ctx.call_fn_val(setup_fn, Val::Undefined, &[plugin_ctx]).map(|_| ()).map_err(|e| JsError::runtime(ctx.format_val(e)))
-}
-
-/// The `ctx` a plugin's setup receives: `id`, `contract`, `GetService` and every `Add*`.
-fn context(ctx: &mut HostCtx<'_>, id: &str, commands: &Commands) -> Val {
-    let obj = ctx.new_object(4);
-    let id_val = ctx.new_str(id);
-    ctx.obj_set_str(obj, "id", id_val);
-    let contract = ctx.new_str(rycast_plugin_spec::CONTRACT);
-    ctx.obj_set_str(obj, "contract", contract);
-
-    let services = ctx.new_object(1);
-    let log = ctx.new_object(2);
-    for (name, prefix) in [("Info", ""), ("Warn", "warning: ")] {
-        let tag = id.to_owned();
-        let f = ctx.new_local_fn(name, move |ctx, args: DirectArgs<'_>| {
-            let v = args.get(0);
-            let msg = ctx.as_str(v).unwrap_or_else(|| ctx.format_val(v));
-            eprintln!("[plugin {tag}] {prefix}{msg}");
-            Ok(Val::Undefined)
-        });
-        ctx.obj_set_str(log, name, f);
-    }
-    ctx.obj_set_str(services, "Log", log);
-    let services = ctx.pin_val(services);
-    let get_service = ctx.new_local_fn("GetService", move |ctx, args: DirectArgs<'_>| {
-        let name = ctx.as_str(args.get(0)).unwrap_or_default();
-        let all = ctx.get_val(services);
-        ctx.obj_get_str(all, &name).ok_or_else(|| ctx.error(&format!("no service `{name}`")))
-    });
-    ctx.obj_set_str(obj, "GetService", get_service);
-
-    let (plugin, commands) = (id.to_owned(), commands.clone());
-    let add_command = ctx.new_local_fn("AddCommand", move |ctx, args: DirectArgs<'_>| {
-        add_command(ctx, args.get(0), &plugin, &commands).map(|()| Val::Undefined).map_err(|e| e.to_val(ctx))
-    });
-    ctx.obj_set_str(obj, "AddCommand", add_command);
-    obj
-}
-
-fn add_command(ctx: &mut HostCtx<'_>, spec: Val, plugin: &str, commands: &Commands) -> JsResult<()> {
-    let text = |ctx: &mut HostCtx<'_>, key: &str| ctx.obj_get_str(spec, key).and_then(|v| ctx.as_str(v));
-    let local = text(ctx, "id").ok_or_else(|| JsError::runtime("AddCommand: `id` must be a string"))?;
-    let title = text(ctx, "title").ok_or_else(|| JsError::runtime("AddCommand: `title` must be a string"))?;
-    let subtitle = text(ctx, "subtitle");
-    let mut keywords = Vec::new();
-    if let Some(list) = ctx.obj_get_str(spec, "keywords") {
-        for i in 0..ctx.array_len(list).unwrap_or(0) {
-            if let Some(word) = ctx.array_get(list, i).and_then(|v| ctx.as_str(v)) {
-                keywords.push(word);
-            }
-        }
-    }
-    let run = ctx
-        .obj_get_str(spec, "run")
-        .and_then(|v| JsFn::pin(ctx, v))
-        .ok_or_else(|| JsError::runtime("AddCommand: `run` must be a function"))?;
-    let full = format!("{plugin}.{local}");
-    let mut list = commands.borrow_mut();
-    if list.iter().any(|c| c.id == full) {
-        return Err(JsError::runtime(format!("AddCommand: `{local}` added twice")));
-    }
-    list.push(PluginCommand { id: full, title, subtitle, keywords, run });
-    Ok(())
+    let plugin_ctx = crate::context::build(ctx, shared);
+    let r = ctx.call_fn_val(setup_fn, Val::Undefined, &[plugin_ctx]).map(|_| ()).map_err(|e| JsError::runtime(ctx.format_val(e)));
+    shared.revision.set(shared.revision.get().wrapping_add(1));
+    r
 }

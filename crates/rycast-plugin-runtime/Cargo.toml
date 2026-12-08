@@ -12,7 +12,7 @@ watch = ["rune-psychoscript/watch"]
 
 [dependencies]
 rune.workspace = true
-rune-psychoscript.workspace = true
+rune-psychoscript = { workspace = true, features = ["serde"] }
 rycast-plugin-spec = { path = "../rycast-plugin-spec" }
 serde.workspace = true
 toml.workspace = true

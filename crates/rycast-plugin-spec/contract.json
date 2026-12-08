@@ -1,6 +1,6 @@
 {
   "$comment": "The Rycast plugin contract: the single source of truth for plugin types (plugins/rycast.d.ts, plugins/types/plugin.d.ts), the plugin.toml schema (plugins/plugin.schema.json) and the API reference (crates/rycast-plugin-spec/docs/api.md). Edit this file, then run `cargo run -p rycast-plugin-spec -- --write`. Type strings use TypeScript syntax.",
-  "contract": "0.1",
+  "contract": "0.2",
   "versioning": [
     "A plugin names the contract it targets in plugin.toml: `contract = \"0.1\"`.",
     "While the major version is 0, any minor version may change anything. From 1.0, minor versions only add: new optional fields, services, methods and contribution kinds. A plugin that targets 1.0 runs unchanged on every 1.x host.",
@@ -44,6 +44,13 @@
       "type": "string",
       "required": false,
       "doc": "The entry module, relative to the plugin folder. Defaults to `init.js`."
+    },
+    {
+      "name": "permissions",
+      "type": "array",
+      "items": "string",
+      "required": false,
+      "doc": "Services the plugin may ask for (see the Permissions table). A service none of whose permissions is listed is never handed to the plugin. Built-in plugins are granted what they list; a user plugin's first use of each one asks the user."
     }
   ],
   "types": [
@@ -54,29 +61,776 @@
         {
           "name": "id",
           "type": "string",
-          "doc": "Unique within the plugin. The launcher's id for it is `<plugin id>.<id>`."
+          "doc": "Unique within the plugin. Its action id is `plugin:<plugin id>.<id>` (hotkeys bind to it).",
+          "optional": false
         },
         {
           "name": "title",
           "type": "string",
-          "doc": "What the launcher lists."
+          "doc": "What the launcher lists.",
+          "optional": false
         },
         {
           "name": "subtitle",
           "type": "string",
-          "optional": true,
-          "doc": "A quiet detail beside the title."
+          "doc": "A quiet detail beside the title.",
+          "optional": true
         },
         {
           "name": "keywords",
           "type": "string[]",
-          "optional": true,
-          "doc": "Extra words the search field matches."
+          "doc": "Extra words the search field matches.",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "string",
+          "doc": "A short glyph (an emoji or symbol) drawn as the row's icon.",
+          "optional": true
+        },
+        {
+          "name": "hotkey",
+          "type": "string",
+          "doc": "A suggested global chord (`cmd+shift+e`). Never bound until the user accepts it in Settings.",
+          "optional": true
         },
         {
           "name": "run",
-          "type": "() => void | Promise<void>",
-          "doc": "Runs when the command is picked."
+          "type": "() => void | Nav | Promise<void | Nav>",
+          "doc": "Runs when the command is picked. Return a `Nav` to open a view.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "Nav",
+      "doc": "What a command or action asks the launcher to do next.",
+      "fields": [
+        {
+          "name": "push",
+          "type": "string",
+          "doc": "Opens the plugin's view with this id on top of the back stack.",
+          "optional": true
+        },
+        {
+          "name": "props",
+          "type": "any",
+          "doc": "Passed to the pushed view's `render`.",
+          "optional": true
+        },
+        {
+          "name": "pop",
+          "type": "boolean",
+          "doc": "Goes back one view.",
+          "optional": true
+        },
+        {
+          "name": "close",
+          "type": "boolean",
+          "doc": "Hides the launcher.",
+          "optional": true
+        },
+        {
+          "name": "reload",
+          "type": "boolean",
+          "doc": "Calls the current view's `render` again.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ItemSpec",
+      "doc": "One row of data the host ranks with the launcher's own search.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Unique within its group.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "What the row shows.",
+          "optional": false
+        },
+        {
+          "name": "subtitle",
+          "type": "string",
+          "doc": "A quiet detail.",
+          "optional": true
+        },
+        {
+          "name": "keywords",
+          "type": "string[]",
+          "doc": "Words that find it without ranking it.",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "string",
+          "doc": "A short glyph drawn as the row's icon.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ItemsSpec",
+      "doc": "A group of rows for root search: every emoji, every quicklink. Adding a group with an id already used replaces it.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The group's id.",
+          "optional": false
+        },
+        {
+          "name": "items",
+          "type": "ItemSpec[]",
+          "doc": "The rows. No JavaScript runs while the user types: the host ranks these.",
+          "optional": false
+        },
+        {
+          "name": "run",
+          "type": "(itemId: string) => void | Nav | Promise<void | Nav>",
+          "doc": "Runs when one of the rows is picked.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "ActionSpec",
+      "doc": "An action in a view's action panel (⌘K). The first one runs on Enter.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Passed to the view's `onAction`.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "What the panel lists.",
+          "optional": false
+        },
+        {
+          "name": "shortcut",
+          "type": "string",
+          "doc": "A chord shown beside it and handled while the view is open (`cmd+c`).",
+          "optional": true
+        },
+        {
+          "name": "style",
+          "type": "\"default\" | \"destructive\"",
+          "doc": "Destructive actions draw in red.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ViewItem",
+      "doc": "A row (or grid cell) in a list or grid view.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Unique within the view.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The row's title.",
+          "optional": false
+        },
+        {
+          "name": "subtitle",
+          "type": "string",
+          "doc": "A quiet detail.",
+          "optional": true
+        },
+        {
+          "name": "keywords",
+          "type": "string[]",
+          "doc": "Words the view's search field also matches.",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "string",
+          "doc": "A glyph: drawn large in a grid, beside the title in a list.",
+          "optional": true
+        },
+        {
+          "name": "accessory",
+          "type": "string",
+          "doc": "Right-aligned text (a date, a count).",
+          "optional": true
+        },
+        {
+          "name": "detail",
+          "type": "string",
+          "doc": "Markdown shown in a side panel while the row is selected (list views).",
+          "optional": true
+        },
+        {
+          "name": "actions",
+          "type": "ActionSpec[]",
+          "doc": "This row's actions; the view's own follow them.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "FormField",
+      "doc": "A field in a form view.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The key in the values `onSubmit` receives.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The field's label.",
+          "optional": false
+        },
+        {
+          "name": "type",
+          "type": "\"text\" | \"textarea\" | \"password\" | \"checkbox\" | \"dropdown\"",
+          "doc": "The kind of control.",
+          "optional": false
+        },
+        {
+          "name": "placeholder",
+          "type": "string",
+          "doc": "Shown while empty.",
+          "optional": true
+        },
+        {
+          "name": "value",
+          "type": "string | boolean",
+          "doc": "The starting value.",
+          "optional": true
+        },
+        {
+          "name": "options",
+          "type": "string[]",
+          "doc": "A dropdown's choices.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ViewData",
+      "doc": "What a view's `render` returns: data the host draws. The host filters list and grid rows as the user types.",
+      "fields": [
+        {
+          "name": "kind",
+          "type": "\"list\" | \"grid\" | \"detail\" | \"form\"",
+          "doc": "How to draw it.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Shown in the search bar's place for detail and form views.",
+          "optional": true
+        },
+        {
+          "name": "placeholder",
+          "type": "string",
+          "doc": "The search field's placeholder (list, grid).",
+          "optional": true
+        },
+        {
+          "name": "items",
+          "type": "ViewItem[]",
+          "doc": "Rows (list) or cells (grid).",
+          "optional": true
+        },
+        {
+          "name": "columns",
+          "type": "number",
+          "doc": "Grid columns (default 6).",
+          "optional": true
+        },
+        {
+          "name": "markdown",
+          "type": "string",
+          "doc": "A detail view's body.",
+          "optional": true
+        },
+        {
+          "name": "metadata",
+          "type": "[string, string][]",
+          "doc": "A detail view's label and value pairs.",
+          "optional": true
+        },
+        {
+          "name": "fields",
+          "type": "FormField[]",
+          "doc": "A form's fields.",
+          "optional": true
+        },
+        {
+          "name": "actions",
+          "type": "ActionSpec[]",
+          "doc": "The view's own actions.",
+          "optional": true
+        },
+        {
+          "name": "searchable",
+          "type": "boolean",
+          "doc": "When true, the host calls `onSearch` (debounced) instead of filtering rows itself: for remote search.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ViewSpec",
+      "doc": "A screen the host draws from data, with an action panel and a back stack.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Unique within the plugin.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Also the root-search command that opens it, unless `hidden`.",
+          "optional": false
+        },
+        {
+          "name": "subtitle",
+          "type": "string",
+          "doc": "The command's detail.",
+          "optional": true
+        },
+        {
+          "name": "keywords",
+          "type": "string[]",
+          "doc": "The command's keywords.",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "string",
+          "doc": "The command's glyph.",
+          "optional": true
+        },
+        {
+          "name": "hidden",
+          "type": "boolean",
+          "doc": "Reachable only by `{ push: id }`, not from root search.",
+          "optional": true
+        },
+        {
+          "name": "render",
+          "type": "(props: any, query: string) => ViewData | Promise<ViewData>",
+          "doc": "Builds the view's data.",
+          "optional": false
+        },
+        {
+          "name": "onAction",
+          "type": "(actionId: string, itemId: string | null, props: any) => void | Nav | Promise<void | Nav>",
+          "doc": "Runs a picked action.",
+          "optional": true
+        },
+        {
+          "name": "onSubmit",
+          "type": "(values: Record<string, string | boolean>, props: any) => void | Nav | Promise<void | Nav>",
+          "doc": "A form's submit.",
+          "optional": true
+        },
+        {
+          "name": "onSearch",
+          "type": "(query: string, props: any) => ViewData | Promise<ViewData>",
+          "doc": "For `searchable` views: called 200 ms after typing pauses.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "FallbackSpec",
+      "doc": "A row shown under the results (and alone when nothing matches): \"Search the web for …\".",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Unique within the plugin.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "`{query}` is replaced with what was typed.",
+          "optional": false
+        },
+        {
+          "name": "icon",
+          "type": "string",
+          "doc": "A glyph.",
+          "optional": true
+        },
+        {
+          "name": "run",
+          "type": "(query: string) => void | Nav | Promise<void | Nav>",
+          "doc": "Runs with the typed text.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "BackgroundTaskSpec",
+      "doc": "JavaScript the host runs on a schedule or on a host event. The host enforces a minimum interval of 10 seconds.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Unique within the plugin.",
+          "optional": false
+        },
+        {
+          "name": "interval",
+          "type": "number",
+          "doc": "Seconds between runs.",
+          "optional": true
+        },
+        {
+          "name": "on",
+          "type": "\"clipboard\"",
+          "doc": "Runs on each clipboard change instead (needs `clipboard.read`), with the copied text. Password managers' entries never arrive.",
+          "optional": true
+        },
+        {
+          "name": "run",
+          "type": "(event?: string) => void | Promise<void>",
+          "doc": "The work.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "TextTriggerSpec",
+      "doc": "A keyword the host's key monitor expands wherever the user types (needs `text.expand`). The plugin never sees keystrokes.",
+      "fields": [
+        {
+          "name": "keyword",
+          "type": "string",
+          "doc": "Typed anywhere, it is replaced (at most 64 characters).",
+          "optional": false
+        },
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "The replacement.",
+          "optional": true
+        },
+        {
+          "name": "expand",
+          "type": "() => string | Promise<string>",
+          "doc": "Computes the replacement instead (a date, say).",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "PreferenceSpec",
+      "doc": "A setting the host shows in Settings → Extensions. Secret ones go to the system keychain.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Read with `Preferences.Get(id)`.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The label.",
+          "optional": false
+        },
+        {
+          "name": "type",
+          "type": "\"text\" | \"secret\" | \"checkbox\" | \"dropdown\"",
+          "doc": "The kind of control.",
+          "optional": false
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "doc": "One line under the label.",
+          "optional": true
+        },
+        {
+          "name": "default",
+          "type": "string | boolean",
+          "doc": "The value before the user sets one.",
+          "optional": true
+        },
+        {
+          "name": "options",
+          "type": "string[]",
+          "doc": "A dropdown's choices.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "HttpInit",
+      "doc": "An HTTP request's options.",
+      "fields": [
+        {
+          "name": "method",
+          "type": "string",
+          "doc": "GET by default.",
+          "optional": true
+        },
+        {
+          "name": "headers",
+          "type": "Record<string, string>",
+          "doc": "Request headers.",
+          "optional": true
+        },
+        {
+          "name": "body",
+          "type": "string",
+          "doc": "The request body.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "HttpResponse",
+      "doc": "An HTTP response (any status).",
+      "fields": [
+        {
+          "name": "status",
+          "type": "number",
+          "doc": "The status code.",
+          "optional": false
+        },
+        {
+          "name": "headers",
+          "type": "Record<string, string>",
+          "doc": "Response headers, lowercased.",
+          "optional": false
+        },
+        {
+          "name": "body",
+          "type": "string",
+          "doc": "The body as text.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "Frame",
+      "doc": "A rectangle in screen points, origin at the top left of the main display.",
+      "fields": [
+        {
+          "name": "x",
+          "type": "number",
+          "doc": "Left.",
+          "optional": false
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "doc": "Top.",
+          "optional": false
+        },
+        {
+          "name": "w",
+          "type": "number",
+          "doc": "Width.",
+          "optional": false
+        },
+        {
+          "name": "h",
+          "type": "number",
+          "doc": "Height.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "WindowInfo",
+      "doc": "A window of a running app.",
+      "fields": [
+        {
+          "name": "pid",
+          "type": "number",
+          "doc": "Its app's process id.",
+          "optional": false
+        },
+        {
+          "name": "index",
+          "type": "number",
+          "doc": "Its position in that app's window list.",
+          "optional": false
+        },
+        {
+          "name": "app",
+          "type": "string",
+          "doc": "The app's name.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The window's title.",
+          "optional": false
+        },
+        {
+          "name": "frame",
+          "type": "Frame",
+          "doc": "Where it is.",
+          "optional": false
+        },
+        {
+          "name": "minimized",
+          "type": "boolean",
+          "doc": "Whether it is minimized.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "MenuItemInfo",
+      "doc": "A menu item of the app the user came from.",
+      "fields": [
+        {
+          "name": "path",
+          "type": "string[]",
+          "doc": "Titles from the menu bar down (`[\"File\", \"Export…\"]`).",
+          "optional": false
+        },
+        {
+          "name": "enabled",
+          "type": "boolean",
+          "doc": "Whether it can be pressed now.",
+          "optional": false
+        },
+        {
+          "name": "shortcut",
+          "type": "string",
+          "doc": "Its key equivalent, if any.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "AppInfo",
+      "doc": "An installed app.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Its action id (`app:…`).",
+          "optional": false
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "Its name.",
+          "optional": false
+        },
+        {
+          "name": "path",
+          "type": "string",
+          "doc": "Its bundle or `.desktop` file.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "RunningApp",
+      "doc": "A running app with a user interface.",
+      "fields": [
+        {
+          "name": "pid",
+          "type": "number",
+          "doc": "Its process id.",
+          "optional": false
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "Its name.",
+          "optional": false
+        },
+        {
+          "name": "path",
+          "type": "string",
+          "doc": "Its bundle, when known.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "OAuthSpec",
+      "doc": "An OAuth 2.0 authorization-code sign-in with PKCE, through a loopback redirect (`http://127.0.0.1:<port>/callback`).",
+      "fields": [
+        {
+          "name": "provider",
+          "type": "string",
+          "doc": "A name for the stored tokens (`github`).",
+          "optional": false
+        },
+        {
+          "name": "authorizeUrl",
+          "type": "string",
+          "doc": "The provider's authorization endpoint.",
+          "optional": false
+        },
+        {
+          "name": "tokenUrl",
+          "type": "string",
+          "doc": "The provider's token endpoint.",
+          "optional": false
+        },
+        {
+          "name": "clientId",
+          "type": "string",
+          "doc": "The app's client id.",
+          "optional": false
+        },
+        {
+          "name": "scopes",
+          "type": "string[]",
+          "doc": "Scopes to ask for.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ProcessResult",
+      "doc": "A finished program.",
+      "fields": [
+        {
+          "name": "status",
+          "type": "number",
+          "doc": "Its exit code.",
+          "optional": false
+        },
+        {
+          "name": "stdout",
+          "type": "string",
+          "doc": "Its output.",
+          "optional": false
+        },
+        {
+          "name": "stderr",
+          "type": "string",
+          "doc": "Its error output.",
+          "optional": false
         }
       ]
     }
@@ -90,13 +844,334 @@
           "name": "Info",
           "params": "message: string",
           "returns": "void",
-          "doc": "An informational line."
+          "doc": "An informational line.",
+          "sync": true
         },
         {
           "name": "Warn",
           "params": "message: string",
           "returns": "void",
-          "doc": "A warning."
+          "doc": "A warning.",
+          "sync": true
+        }
+      ]
+    },
+    {
+      "name": "Store",
+      "doc": "The plugin's own key-value data, saved to disk off the UI thread. Values are JSON-like.",
+      "methods": [
+        {
+          "name": "Get",
+          "params": "key: string",
+          "returns": "any",
+          "doc": "The value, or `undefined`.",
+          "sync": true
+        },
+        {
+          "name": "Set",
+          "params": "key: string, value: any",
+          "returns": "void",
+          "doc": "Saves a value.",
+          "sync": true
+        },
+        {
+          "name": "Delete",
+          "params": "key: string",
+          "returns": "void",
+          "doc": "Removes a value.",
+          "sync": true
+        },
+        {
+          "name": "Keys",
+          "params": "",
+          "returns": "string[]",
+          "doc": "Every key.",
+          "sync": true
+        }
+      ]
+    },
+    {
+      "name": "Preferences",
+      "doc": "The values of the plugin's `AddPreference` settings.",
+      "methods": [
+        {
+          "name": "Get",
+          "params": "id: string",
+          "returns": "string | boolean | undefined",
+          "doc": "A text, checkbox or dropdown preference.",
+          "sync": true
+        },
+        {
+          "name": "GetSecret",
+          "params": "id: string",
+          "returns": "Promise<string | undefined>",
+          "doc": "A secret preference, from the system keychain."
+        }
+      ]
+    },
+    {
+      "name": "Toast",
+      "doc": "Short feedback at the foot of the launcher.",
+      "methods": [
+        {
+          "name": "Show",
+          "params": "message: string",
+          "returns": "void",
+          "doc": "Shows a message for a few seconds.",
+          "sync": true
+        }
+      ]
+    },
+    {
+      "name": "Open",
+      "doc": "Opens things with the system's default handler.",
+      "methods": [
+        {
+          "name": "Url",
+          "params": "url: string",
+          "returns": "Promise<void>",
+          "doc": "Opens a URL in the default browser (or its app)."
+        },
+        {
+          "name": "Path",
+          "params": "path: string",
+          "returns": "Promise<void>",
+          "doc": "Opens a file or folder."
+        }
+      ]
+    },
+    {
+      "name": "Clipboard",
+      "doc": "The system clipboard.",
+      "methods": [
+        {
+          "name": "WriteText",
+          "params": "text: string",
+          "returns": "Promise<void>",
+          "doc": "Copies text.",
+          "permission": "clipboard.write"
+        },
+        {
+          "name": "ReadText",
+          "params": "",
+          "returns": "Promise<string>",
+          "doc": "The clipboard's text.",
+          "permission": "clipboard.read"
+        }
+      ]
+    },
+    {
+      "name": "Paste",
+      "doc": "Types into the app the user came from.",
+      "methods": [
+        {
+          "name": "Text",
+          "params": "text: string",
+          "returns": "Promise<void>",
+          "doc": "Hides the launcher and pastes `text` into the previous app (the clipboard keeps it).",
+          "permission": "clipboard.write"
+        }
+      ]
+    },
+    {
+      "name": "Http",
+      "doc": "HTTP requests, only to hosts the manifest lists as `net:<host>`.",
+      "methods": [
+        {
+          "name": "Fetch",
+          "params": "url: string, init?: HttpInit",
+          "returns": "Promise<HttpResponse>",
+          "doc": "Sends a request.",
+          "permission": "net"
+        }
+      ]
+    },
+    {
+      "name": "OAuth",
+      "doc": "Browser sign-in; tokens are kept in the system keychain under the plugin.",
+      "methods": [
+        {
+          "name": "SignIn",
+          "params": "spec: OAuthSpec",
+          "returns": "Promise<any>",
+          "doc": "Signs in (or returns the stored tokens) and resolves with the token response.",
+          "permission": "oauth"
+        },
+        {
+          "name": "SignOut",
+          "params": "provider: string",
+          "returns": "Promise<void>",
+          "doc": "Forgets the stored tokens.",
+          "permission": "oauth"
+        }
+      ]
+    },
+    {
+      "name": "Secrets",
+      "doc": "The plugin's own secrets in the system keychain.",
+      "methods": [
+        {
+          "name": "Get",
+          "params": "name: string",
+          "returns": "Promise<string | undefined>",
+          "doc": "Reads a secret."
+        },
+        {
+          "name": "Set",
+          "params": "name: string, value: string",
+          "returns": "Promise<void>",
+          "doc": "Stores a secret."
+        },
+        {
+          "name": "Delete",
+          "params": "name: string",
+          "returns": "Promise<void>",
+          "doc": "Removes a secret."
+        }
+      ]
+    },
+    {
+      "name": "Windows",
+      "doc": "Other apps' windows (OS accessibility; macOS asks once for Accessibility access).",
+      "methods": [
+        {
+          "name": "List",
+          "params": "all?: boolean",
+          "returns": "Promise<WindowInfo[]>",
+          "doc": "The previous app's windows, or every app's with `all`.",
+          "permission": "accessibility"
+        },
+        {
+          "name": "Focus",
+          "params": "pid: number, index: number",
+          "returns": "Promise<void>",
+          "doc": "Brings a window forward.",
+          "permission": "accessibility"
+        },
+        {
+          "name": "Move",
+          "params": "pid: number, index: number, frame: Frame",
+          "returns": "Promise<void>",
+          "doc": "Moves and resizes a window.",
+          "permission": "accessibility"
+        },
+        {
+          "name": "Screens",
+          "params": "",
+          "returns": "Promise<Frame[]>",
+          "doc": "Each display's frame.",
+          "permission": "accessibility"
+        }
+      ]
+    },
+    {
+      "name": "Menus",
+      "doc": "The menu bar of the app the user came from.",
+      "methods": [
+        {
+          "name": "List",
+          "params": "",
+          "returns": "Promise<MenuItemInfo[]>",
+          "doc": "Every menu item.",
+          "permission": "accessibility"
+        },
+        {
+          "name": "Press",
+          "params": "path: string[]",
+          "returns": "Promise<void>",
+          "doc": "Presses a menu item.",
+          "permission": "accessibility"
+        }
+      ]
+    },
+    {
+      "name": "Apps",
+      "doc": "Installed and running apps.",
+      "methods": [
+        {
+          "name": "List",
+          "params": "",
+          "returns": "AppInfo[]",
+          "doc": "Every installed app the launcher knows.",
+          "sync": true
+        },
+        {
+          "name": "Running",
+          "params": "",
+          "returns": "Promise<RunningApp[]>",
+          "doc": "Running apps with a user interface."
+        },
+        {
+          "name": "Launch",
+          "params": "id: string",
+          "returns": "Promise<void>",
+          "doc": "Opens an app by its action id."
+        },
+        {
+          "name": "Quit",
+          "params": "pid: number, force?: boolean",
+          "returns": "Promise<void>",
+          "doc": "Quits a running app.",
+          "permission": "apps"
+        }
+      ]
+    },
+    {
+      "name": "Files",
+      "doc": "The OS's own file index (Spotlight, plocate).",
+      "methods": [
+        {
+          "name": "Search",
+          "params": "query: string, limit?: number",
+          "returns": "Promise<string[]>",
+          "doc": "Paths whose name matches.",
+          "permission": "files.search"
+        },
+        {
+          "name": "Reveal",
+          "params": "path: string",
+          "returns": "Promise<void>",
+          "doc": "Shows a file in the file manager.",
+          "permission": "files.search"
+        }
+      ]
+    },
+    {
+      "name": "Selection",
+      "doc": "Selected text in the app the user came from.",
+      "methods": [
+        {
+          "name": "Get",
+          "params": "",
+          "returns": "Promise<string>",
+          "doc": "The selected text.",
+          "permission": "selection"
+        }
+      ]
+    },
+    {
+      "name": "System",
+      "doc": "Named system actions only: lock, sleep, sleep-displays, restart, shut-down, log-out, empty-trash, eject-all, toggle-dark-mode, volume-up, volume-down, mute, unmute.",
+      "methods": [
+        {
+          "name": "Run",
+          "params": "name: string",
+          "returns": "Promise<void>",
+          "doc": "Runs one.",
+          "permission": "system"
+        }
+      ]
+    },
+    {
+      "name": "Process",
+      "doc": "Runs a program. The strongest permission: the user is warned.",
+      "methods": [
+        {
+          "name": "Run",
+          "params": "program: string, args?: string[], stdin?: string",
+          "returns": "Promise<ProcessResult>",
+          "doc": "Runs and waits (30 s at most).",
+          "permission": "process"
         }
       ]
     }
@@ -105,7 +1180,94 @@
     {
       "name": "AddCommand",
       "spec": "CommandSpec",
-      "doc": "Adds a command to the launcher. The host withdraws it when the plugin unloads."
+      "doc": "Adds a command to root search. The host withdraws it when the plugin unloads."
+    },
+    {
+      "name": "AddItems",
+      "spec": "ItemsSpec",
+      "doc": "Adds (or replaces) a group of rows the host ranks in root search. Callable any time, not only in setup."
+    },
+    {
+      "name": "AddView",
+      "spec": "ViewSpec",
+      "doc": "Adds a List, Grid, Detail or Form screen, and a root-search command that opens it."
+    },
+    {
+      "name": "AddFallback",
+      "spec": "FallbackSpec",
+      "doc": "Adds a row offered for any query (shown alone when nothing matches)."
+    },
+    {
+      "name": "AddBackgroundTask",
+      "spec": "BackgroundTaskSpec",
+      "doc": "Runs JavaScript on an interval or on each clipboard change."
+    },
+    {
+      "name": "AddTextTrigger",
+      "spec": "TextTriggerSpec",
+      "doc": "Expands a keyword wherever the user types. Callable any time; a keyword added twice replaces the first."
+    },
+    {
+      "name": "AddPreference",
+      "spec": "PreferenceSpec",
+      "doc": "Adds a setting to Settings → Extensions."
+    }
+  ],
+  "permissions": [
+    {
+      "name": "clipboard.write",
+      "doc": "Copy text and paste it into the previous app.",
+      "prompt": false
+    },
+    {
+      "name": "clipboard.read",
+      "doc": "Read the clipboard and see every new copy (password managers' entries excluded).",
+      "prompt": true
+    },
+    {
+      "name": "selection",
+      "doc": "Read the text selected in the app you came from.",
+      "prompt": true
+    },
+    {
+      "name": "net:<host>",
+      "doc": "Send HTTP requests to that host.",
+      "prompt": true
+    },
+    {
+      "name": "oauth",
+      "doc": "Sign in to a web service in the browser and keep its tokens.",
+      "prompt": true
+    },
+    {
+      "name": "accessibility",
+      "doc": "See, move and focus other apps' windows and press their menu items.",
+      "prompt": true
+    },
+    {
+      "name": "apps",
+      "doc": "Quit running apps.",
+      "prompt": true
+    },
+    {
+      "name": "files.search",
+      "doc": "Search file names in the OS index.",
+      "prompt": true
+    },
+    {
+      "name": "system",
+      "doc": "Run named system actions (lock, sleep, dark mode, volume…).",
+      "prompt": true
+    },
+    {
+      "name": "text.expand",
+      "doc": "Expand keywords wherever you type.",
+      "prompt": true
+    },
+    {
+      "name": "process",
+      "doc": "Run programs on this computer.",
+      "prompt": true
     }
   ]
 }
