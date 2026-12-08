@@ -76,6 +76,7 @@ pub(crate) fn build(ctx: &mut HostCtx<'_>, sh: &Shared) -> Val {
     add(ctx, obj, sh, "AddFallback", add_fallback);
     add(ctx, obj, sh, "AddBackgroundTask", add_task);
     add(ctx, obj, sh, "AddTextTrigger", add_trigger);
+    add(ctx, obj, sh, "RemoveTextTrigger", remove_trigger);
     add(ctx, obj, sh, "AddPreference", add_preference);
     obj
 }
@@ -211,6 +212,12 @@ fn add_trigger(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
     let mut c = sh.contribs.borrow_mut();
     c.triggers.retain(|(t, _)| t.keyword != keyword);
     c.triggers.push((TriggerInfo { keyword, text: text_value }, expand));
+    Ok(())
+}
+
+fn remove_trigger(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
+    let keyword = need(ctx, spec, "RemoveTextTrigger", "keyword")?;
+    sh.contribs.borrow_mut().triggers.retain(|(t, _)| t.keyword != keyword);
     Ok(())
 }
 

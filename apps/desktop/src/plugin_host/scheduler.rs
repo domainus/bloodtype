@@ -104,7 +104,7 @@ pub fn tick(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     started
 }
 
-/// Runs each clipboard task with `{ text }`.
+/// Runs each clipboard task with the copied text (`run(event?: string)` in the contract).
 pub fn clipboard(s: &mut App, text: &str) {
     let tasks: Vec<(String, String)> = state(s)
         .snapshots
@@ -112,8 +112,7 @@ pub fn clipboard(s: &mut App, text: &str) {
         .flat_map(|p| p.tasks.iter().filter(|t| t.on.as_deref() == Some("clipboard")).map(|t| (p.plugin.clone(), t.id.clone())))
         .collect();
     for (plugin, id) in tasks {
-        let event = Data::Map([("text".to_owned(), Data::String(text.to_owned()))].into_iter().collect());
-        run(s, &plugin, &id, vec![event]);
+        run(s, &plugin, &id, vec![Data::String(text.to_owned())]);
     }
 }
 

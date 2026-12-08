@@ -28,8 +28,10 @@ pub fn os(env: Arc<Env>) -> Os {
 /// The general pasteboard. `NSPasteboard` may be used from any thread.
 struct Pasteboard;
 
-/// nspasteboard.org markers: a password manager's copy, or one meant not to be kept.
-const CONCEALED: [&str; 2] = ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"];
+/// nspasteboard.org markers: a password manager's copy, and one meant only for a moment (an
+/// expander's paste, which other clipboard managers skip too).
+const CONCEALED: &str = "org.nspasteboard.ConcealedType";
+const TRANSIENT: &str = "org.nspasteboard.TransientType";
 
 impl Clipboard for Pasteboard {
     fn change_count(&self) -> Option<i64> {
@@ -38,26 +40,37 @@ impl Clipboard for Pasteboard {
 
     fn read(&self) -> OsResult<ClipContent> {
         let board = NSPasteboard::generalPasteboard();
-        let concealed = board
-            .types()
-            .is_some_and(|types| types.iter().any(|t| CONCEALED.iter().any(|c| t.to_string() == *c)));
+        let types: Vec<String> = board.types().map(|types| types.iter().map(|t| t.to_string()).collect()).unwrap_or_default();
+        let concealed = types.iter().any(|t| t == CONCEALED);
+        let transient = types.iter().any(|t| t == TRANSIENT);
         // SAFETY: a static AppKit constant, valid for the process's lifetime.
         let string_type = unsafe { NSPasteboardTypeString };
         let text = board.stringForType(string_type).map(|s| s.to_string());
-        Ok(ClipContent { text, concealed })
+        Ok(ClipContent { text, concealed, transient })
     }
 
     fn write_text(&self, text: &str) -> OsResult<()> {
-        let board = NSPasteboard::generalPasteboard();
-        board.clearContents();
-        // SAFETY: as above.
-        let string_type = unsafe { NSPasteboardTypeString };
-        if board.setString_forType(&NSString::from_str(text), string_type) {
-            Ok(())
-        } else {
-            Err(OsError::Failed("the pasteboard refused the text".into()))
-        }
+        write(text, false)
     }
+
+    fn write_transient(&self, text: &str) -> OsResult<()> {
+        write(text, true)
+    }
+}
+
+/// Replaces the pasteboard's contents with `text`, marked `TransientType` when `transient`.
+fn write(text: &str, transient: bool) -> OsResult<()> {
+    let board = NSPasteboard::generalPasteboard();
+    board.clearContents();
+    // SAFETY: a static AppKit constant, valid for the process's lifetime.
+    let string_type = unsafe { NSPasteboardTypeString };
+    if !board.setString_forType(&NSString::from_str(text), string_type) {
+        return Err(OsError::Failed("the pasteboard refused the text".into()));
+    }
+    if transient {
+        board.setString_forType(&NSString::from_str(""), &NSString::from_str(TRANSIENT));
+    }
+    Ok(())
 }
 
 struct Synth;

@@ -25,16 +25,56 @@ pub struct PluginShared {
     pub prefs: HashMap<String, BTreeMap<String, Json>>,
     /// Each plugin's preference defaults, from `AddPreference`.
     pub defaults: HashMap<String, BTreeMap<String, Json>>,
-    /// The newest `Toast.Show` text.
-    pub toast: Option<String>,
+    /// The newest `Toast.Show` (or host) message.
+    pub toast: Toast,
     /// (action id, name, path) of every installed app, for `Apps.List`.
     pub apps: Vec<(String, String, String)>,
+}
+
+/// The message at the launcher's foot: an explicit state, timed on the frame clock.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Toast {
+    #[default]
+    Hidden,
+    /// Set, and not yet seen by the frame clock (which starts its timer).
+    New(String),
+    /// Showing until the clock reaches `until` (seconds).
+    Showing { text: String, until: f64 },
+}
+
+impl Toast {
+    /// How long a message shows.
+    pub const SECONDS: f64 = 3.0;
+
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            Toast::Hidden => None,
+            Toast::New(t) | Toast::Showing { text: t, .. } => Some(t),
+        }
+    }
+
+    /// Advances the timer; returns the time to wake at, if any, and whether anything changed.
+    pub fn tick(&mut self, now: f64) -> (Option<f64>, bool) {
+        match self {
+            Toast::Hidden => (None, false),
+            Toast::New(text) => {
+                let until = now + Self::SECONDS;
+                *self = Toast::Showing { text: std::mem::take(text), until };
+                (Some(until), true)
+            }
+            Toast::Showing { until, .. } if now >= *until => {
+                *self = Toast::Hidden;
+                (None, true)
+            }
+            Toast::Showing { until, .. } => (Some(*until), false),
+        }
+    }
 }
 
 impl PluginShared {
     pub fn new(store: Store, inbox: Inbox) -> Self {
         let prefs = store.read("preferences");
-        Self { store, inbox, data: HashMap::new(), prefs, defaults: HashMap::new(), toast: None, apps: Vec::new() }
+        Self { store, inbox, data: HashMap::new(), prefs, defaults: HashMap::new(), toast: Toast::Hidden, apps: Vec::new() }
     }
 
     fn data(&mut self, plugin: &str) -> &mut BTreeMap<String, Json> {
@@ -89,7 +129,7 @@ impl Services for HostServices {
             ("Store", "Keys") => Ok(Data::List(sh.data(p).keys().map(|k| Data::String(k.clone())).collect())),
             ("Preferences", "Get") => Ok(sh.pref(p, &arg_str(&call, 0)).as_ref().map(Data::from_json).unwrap_or_default()),
             ("Toast", "Show") => {
-                sh.toast = Some(arg_str(&call, 0));
+                sh.toast = Toast::New(arg_str(&call, 0));
                 let inbox = sh.inbox.clone();
                 drop(sh);
                 inbox.send(Msg::Engine(EngineEvent::Redraw));

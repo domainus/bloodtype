@@ -142,6 +142,8 @@ interface ViewSpec {
     keywords?: string[];
     /** The command's glyph. */
     icon?: string;
+    /** A suggested global chord for the command that opens it. Never bound until the user accepts it in Settings. */
+    hotkey?: string;
     /** Reachable only by `{ push: id }`, not from root search. */
     hidden?: boolean;
     /** Builds the view's data. */
@@ -186,6 +188,12 @@ interface TextTriggerSpec {
     text?: string;
     /** Computes the replacement instead (a date, say). */
     expand?: () => string | Promise<string>;
+}
+
+/** Names a text trigger to withdraw. */
+interface TextTriggerRef {
+    /** The keyword `AddTextTrigger` added. */
+    keyword: string;
 }
 
 /** A setting the host shows in Settings → Extensions. Secret ones go to the system keychain. */
@@ -485,6 +493,8 @@ interface LauncherContext {
     AddBackgroundTask(spec: BackgroundTaskSpec): void;
     /** Expands a keyword wherever the user types. Callable any time; a keyword added twice replaces the first. */
     AddTextTrigger(spec: TextTriggerSpec): void;
+    /** Withdraws a keyword this plugin added (a snippet was deleted or its keyword changed). Callable any time; an unknown keyword is ignored. */
+    RemoveTextTrigger(spec: TextTriggerRef): void;
     /** Adds a setting to Settings → Extensions. */
     AddPreference(spec: PreferenceSpec): void;
 }

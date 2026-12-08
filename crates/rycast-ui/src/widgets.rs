@@ -43,8 +43,8 @@ pub fn result_row(key: impl Into<String>, lead: RowIcon<'_>, title: &str, detail
         .center_y()
         .fill(fill)
         .child(icon(lead, selected, p))
-        .child(text(title).font(type_::BODY).color(ink))
-        .child(text(detail).font(type_::LABEL).color(quiet))
+        .child(text(title).font(type_::BODY).color(ink).truncate())
+        .child(text(detail).font(type_::LABEL).color(quiet).truncate())
         .child(spacer());
     if let Some(b) = badge {
         r = r.child(keycap(b, selected, p));

@@ -17,7 +17,7 @@ pub fn os(env: Arc<Env>) -> Os {
     let wayland = env.wayland;
     Os {
         apps: Arc::new(apps::DesktopApps { env: env.clone() }),
-        clipboard: Arc::new(Board(Mutex::new(None))),
+        clipboard: Arc::new(Board { board: Mutex::new(None), transient: Mutex::new(None) }),
         ax: Arc::new(NoAx),
         input: Arc::new(Synth { wayland }),
         keys: Arc::new(NoKeys),
@@ -26,12 +26,17 @@ pub fn os(env: Arc<Env>) -> Os {
 }
 
 /// The clipboard through arboard (X11 and Wayland's data-control protocol). Linux has no change
-/// counter, so the watcher compares contents.
-struct Board(Mutex<Option<arboard::Clipboard>>);
+/// counter, so the watcher compares contents, and no transient marker other apps honour, so
+/// the board remembers its own last transient write and reports that text as transient until
+/// something else is copied.
+struct Board {
+    board: Mutex<Option<arboard::Clipboard>>,
+    transient: Mutex<Option<String>>,
+}
 
 impl Board {
     fn with<T>(&self, f: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard::Error>) -> OsResult<T> {
-        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut slot = self.board.lock().unwrap_or_else(PoisonError::into_inner);
         if slot.is_none() {
             *slot = Some(arboard::Clipboard::new().map_err(|e| OsError::Unsupported(format!("clipboard: {e}")))?);
         }
@@ -46,14 +51,26 @@ impl Clipboard for Board {
     }
 
     fn read(&self) -> OsResult<ClipContent> {
-        match self.with(|b| b.get_text()) {
-            Ok(text) => Ok(ClipContent { text: Some(text), concealed: false }),
-            Err(OsError::Failed(_)) => Ok(ClipContent::default()),
-            Err(e) => Err(e),
+        let text = match self.with(|b| b.get_text()) {
+            Ok(text) => Some(text),
+            Err(OsError::Failed(_)) => None,
+            Err(e) => return Err(e),
+        };
+        let mut mine = self.transient.lock().unwrap_or_else(PoisonError::into_inner);
+        let transient = mine.is_some() && *mine == text;
+        if !transient {
+            *mine = None;
         }
+        Ok(ClipContent { text, concealed: false, transient })
     }
 
     fn write_text(&self, text: &str) -> OsResult<()> {
+        *self.transient.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.with(|b| b.set_text(text.to_owned()))
+    }
+
+    fn write_transient(&self, text: &str) -> OsResult<()> {
+        *self.transient.lock().unwrap_or_else(PoisonError::into_inner) = Some(text.to_owned());
         self.with(|b| b.set_text(text.to_owned()))
     }
 }

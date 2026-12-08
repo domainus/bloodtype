@@ -2,7 +2,10 @@
 //!
 //! Password managers mark what they copy as concealed (macOS: the `org.nspasteboard.ConcealedType`
 //! and `TransientType` conventions from nspasteboard.org). The watcher drops those entries itself,
-//! so neither a plugin nor the store ever sees them.
+//! so neither a plugin nor the store ever sees them. Writes the host makes only for a moment
+//! (text expansion pastes through the clipboard, then puts the old text back) are
+//! [`Clipboard::write_transient`]: the watcher skips them and keeps remembering what was there
+//! before, so they never reach clipboard history either.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,6 +19,9 @@ pub struct ClipContent {
     pub text: Option<String>,
     /// A password manager (or another app) asked that this not be recorded.
     pub concealed: bool,
+    /// A momentary write (Rycast's own text expansion, or an app's nspasteboard.org
+    /// `TransientType`): not recorded, and not a change from what was there before.
+    pub transient: bool,
 }
 
 /// A platform's clipboard.
@@ -25,6 +31,9 @@ pub trait Clipboard: Send + Sync {
     fn change_count(&self) -> Option<i64>;
     fn read(&self) -> OsResult<ClipContent>;
     fn write_text(&self, text: &str) -> OsResult<()>;
+    /// Writes text that is only there for a moment; [`read`](Self::read) reports it as
+    /// `transient` until something else is copied.
+    fn write_transient(&self, text: &str) -> OsResult<()>;
 }
 
 /// How often the watcher looks. Raycast and Tinycast both poll; nothing pushes clipboard
@@ -61,13 +70,22 @@ pub fn watch(clipboard: Arc<dyn Clipboard>, mut on_change: impl FnMut(String) + 
             let unchanged = matches!(&seen, Seen::Primed { count: Some(c), .. } if count == Some(*c));
             if !unchanged {
                 let content = clipboard.read().unwrap_or_default();
-                let report = match &seen {
+                let before = match std::mem::replace(&mut seen, Seen::Unprimed) {
                     Seen::Unprimed => None,
-                    Seen::Primed { text, .. } => content.text.clone().filter(|t| !content.concealed && Some(t) != text.as_ref()),
+                    Seen::Primed { text, .. } => Some(text),
+                };
+                let report = match &before {
+                    None => None,
+                    Some(text) => content.text.clone().filter(|t| !content.concealed && !content.transient && Some(t) != text.as_ref()),
                 };
                 // A concealed entry is remembered as nothing, so copying the same text again later
-                // (unconcealed) still reports.
-                let text = if content.concealed { None } else { content.text };
+                // (unconcealed) still reports. A transient one leaves the memory as it was, so the
+                // text put back after it isn't reported as new.
+                let text = match (content.concealed, content.transient) {
+                    (true, _) => None,
+                    (false, true) => before.flatten(),
+                    (false, false) => content.text,
+                };
                 seen = Seen::Primed { count, text };
                 if let Some(t) = report.filter(|t| !t.trim().is_empty()) {
                     on_change(t);

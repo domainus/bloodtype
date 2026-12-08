@@ -247,7 +247,15 @@ impl Catalog {
                 signals: signals(i),
             })
         };
-        order.into_iter().take(limit).map(|i| &self.at(i).item).collect()
+        let mut ranked: Vec<&Item> = order.into_iter().take(limit).map(|i| &self.at(i).item).collect();
+        // Data rows a plugin hands over in bulk (two thousand emoji) would otherwise bury the
+        // command the user meant: "clipboard" names both 📋 and Clipboard History. A plugin item
+        // the user has never opened goes after every other match; once opened, its usage lets it
+        // compete like anything else. Stable, so the matcher's order holds within each part.
+        if !query.is_empty() {
+            ranked.sort_by_key(|item| item.kind == Kind::PluginItem && !self.visits.has(&item.key));
+        }
+        ranked
     }
 
     /// Records that `key` was opened, by `query` (None when the field was empty).

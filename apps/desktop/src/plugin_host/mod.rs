@@ -94,11 +94,17 @@ pub fn load(kernel: &mut rycast_kernel::Kernel<App>, paths: &Paths) -> PluginHos
     let shared = st.shared.get_or_insert_with(|| Rc::new(RefCell::new(PluginShared::new(store.clone(), inbox)))).clone();
     st.grants = store.read("grants");
     let mut host = PluginHost::new(Rc::new(HostServices(shared)));
-    let builtin = load_builtin(&mut host);
+    let mut times = Vec::new();
+    let builtin = load_builtin(&mut host, &mut times);
     let (user, errors) = rycast_plugin_runtime::discover(&paths.user_plugins());
     host.record_errors(errors);
     for source in user {
-        host.load(source);
+        timed(&mut host, source, &mut times);
+    }
+    // Plugins load on the UI thread before the first frame: keep their cost visible.
+    let total: f64 = times.iter().map(|(_, ms)| ms).sum();
+    if let Some((slowest, ms)) = times.iter().max_by(|a, b| a.1.total_cmp(&b.1)) {
+        eprintln!("rycast: loaded {} plugins in {total:.1} ms (slowest: {slowest}, {ms:.1} ms)", times.len());
     }
     for e in host.errors() {
         eprintln!("rycast: {e}");
@@ -110,27 +116,35 @@ pub fn load(kernel: &mut rycast_kernel::Kernel<App>, paths: &Paths) -> PluginHos
     host
 }
 
+/// Loads one plugin (runs its setup), noting how long it took.
+fn timed(host: &mut PluginHost, source: rycast_plugin_runtime::PluginSource, times: &mut Vec<(String, f64)>) {
+    let id = source.manifest.id.clone();
+    let start = std::time::Instant::now();
+    host.load(source);
+    times.push((id, start.elapsed().as_secs_f64() * 1000.0));
+}
+
 /// Debug builds read the repository's `plugins/` so a plugin edit needs no Rust build.
 #[cfg(debug_assertions)]
-fn load_builtin(host: &mut PluginHost) -> HashSet<String> {
+fn load_builtin(host: &mut PluginHost, times: &mut Vec<(String, f64)>) -> HashSet<String> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
     let (found, errors) = rycast_plugin_runtime::discover(&dir);
     host.record_errors(errors);
     let ids = found.iter().map(|s| s.manifest.id.clone()).collect();
     for source in found {
-        host.load(source);
+        timed(host, source, times);
     }
     ids
 }
 
 #[cfg(not(debug_assertions))]
-fn load_builtin(host: &mut PluginHost) -> HashSet<String> {
+fn load_builtin(host: &mut PluginHost, times: &mut Vec<(String, f64)>) -> HashSet<String> {
     let mut ids = HashSet::new();
     for (manifest, files) in builtin::BUILTIN {
         match rycast_plugin_runtime::embedded(manifest, files) {
             Ok(source) => {
                 ids.insert(source.manifest.id.clone());
-                host.load(source);
+                timed(host, source, times);
             }
             Err(message) => host.record_errors([rycast_plugin_runtime::PluginError { plugin: "<embedded>".into(), message }]),
         }
@@ -155,8 +169,17 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         landed(s, purpose, result, tx);
     }
     redraw |= scheduler::tick(s, now, tx);
+    if let Some(shared) = &state(s).shared {
+        let (wake, changed) = shared.borrow_mut().toast.tick(now);
+        if let Some(at) = wake {
+            tx.wake_at_key(TOAST_WAKE, at);
+        }
+        redraw |= changed;
+    }
     redraw | s.plugins.poll(now, tx)
 }
+
+const TOAST_WAKE: rune::WakeKey = rune::WakeKey::new(0x0074_6f61_7374); // "toast"
 
 /// Republishes plugin commands and items into the catalog when the host's revision moved, and
 /// restarts the engines the plugins need.
@@ -167,8 +190,14 @@ fn sync(s: &mut App) -> bool {
     }
     let snaps = s.plugins.snapshots();
     {
+        // Drop only the slices of plugins that went away: `Catalog::set` skips a slice whose
+        // items didn't change, so one plugin re-adding its items (a snippet saved) doesn't refold
+        // every other plugin's (two thousand emoji).
+        let gone: Vec<String> = state(s).snapshots.iter().filter(|o| !snaps.iter().any(|n| n.plugin == o.plugin)).map(|o| o.plugin.clone()).collect();
         let c = core_mut(s);
-        c.catalog.remove_prefix("plugin:");
+        for plugin in gone {
+            c.catalog.remove(&format!("plugin:{plugin}"));
+        }
         for snap in &snaps {
             let mut items: Vec<Item> = snap
                 .commands
@@ -242,19 +271,19 @@ fn invoke(s: &mut App, plugin: &str, target: Target, args: Vec<Data>, purpose: P
 pub fn toast(s: &mut App, message: String) {
     eprintln!("rycast: {message}");
     if let Some(shared) = &state(s).shared {
-        shared.borrow_mut().toast = Some(message);
+        shared.borrow_mut().toast = services::Toast::New(message);
     }
 }
 
 /// The toast showing now, if any.
 pub fn toast_text(s: &App) -> Option<String> {
-    state(s).shared.as_ref().and_then(|sh| sh.borrow().toast.clone())
+    state(s).shared.as_ref().and_then(|sh| sh.borrow().toast.text().map(str::to_owned))
 }
 
 /// Clears the toast (the panel opened or closed).
 pub fn clear_toast(s: &App) {
     if let Some(sh) = &state(s).shared {
-        sh.borrow_mut().toast = None;
+        sh.borrow_mut().toast = services::Toast::Hidden;
     }
 }
 
@@ -328,7 +357,6 @@ pub fn push(s: &mut App, plugin: &str, view: &str, props: Json, tx: &mut Tx) {
         crate::launcher::Phase::Open { picked } => picked,
         _ => 0,
     };
-    clear_toast(s);
     let saved = s.launcher.query.text.clone();
     s.launcher.query.clear();
     s.launcher.stack.push(Frame::plugin(plugin, view, title, props, saved, picked));
@@ -377,10 +405,12 @@ fn landed(s: &mut App, purpose: Purpose, result: Result<Data, String>, tx: &mut 
             }
             match result.and_then(|d| d.decode::<ViewData>().map_err(|e| format!("render returned bad data: {e}"))) {
                 Ok(data) => {
+                    // A form's fields take the typing; anything else gives it back to the search
+                    // field (a list pushed by a form's submit, say).
                     let form = data.kind == "form";
                     frame.land(data);
-                    if form {
-                        s.launcher.query.focused = false;
+                    if depth == s.launcher.stack.len() {
+                        s.launcher.query.focused = !form;
                     }
                 }
                 Err(e) => frame.content = crate::launcher::views::Content::Failed(e),

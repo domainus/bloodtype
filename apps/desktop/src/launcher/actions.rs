@@ -33,6 +33,44 @@ pub struct Action {
     pub kind: Kind,
 }
 
+impl Action {
+    /// The plugin's shortcut as a chord. Plugins write `cmd+c`, `ctrl+x`, `cmd+shift+p` (or a
+    /// label such as `⌘C`); `cmd` means the platform's primary modifier, so `cmd+c` is ⌘C on
+    /// macOS and Ctrl+C on Linux. The host's own `↵` isn't a chord.
+    pub fn chord(&self) -> Option<rune::Chord> {
+        let sc = self.shortcut.as_deref()?.trim();
+        let spec = if sc.contains('+') && sc.len() > 1 {
+            sc.split('+')
+                .map(|t| match t.trim().to_ascii_lowercase().as_str() {
+                    "cmd" | "command" | "⌘" => "mod".to_owned(),
+                    other => other.to_owned(),
+                })
+                .collect::<Vec<_>>()
+                .join("+")
+        } else {
+            let mut parts = Vec::new();
+            for c in sc.chars() {
+                parts.push(match c {
+                    '⌘' => "mod".to_owned(),
+                    '⇧' => "shift".to_owned(),
+                    '⌥' => "alt".to_owned(),
+                    '⌃' => "ctrl".to_owned(),
+                    '⌫' => "backspace".to_owned(),
+                    c => c.to_lowercase().to_string(),
+                });
+            }
+            parts.join("+")
+        };
+        // A bare key would fire while the user types in the search field.
+        spec.contains('+').then(|| rune::Chord::parse(&spec).ok()).flatten()
+    }
+
+    /// How the shortcut reads here: "⌘C" on macOS, "Ctrl+C" elsewhere.
+    pub fn label(&self) -> Option<String> {
+        self.chord().map(|c| c.label()).or_else(|| self.shortcut.clone())
+    }
+}
+
 fn action(title: &str, shortcut: Option<&str>, kind: Kind) -> Action {
     Action { title: title.to_owned(), shortcut: shortcut.map(str::to_owned), kind }
 }

@@ -92,6 +92,7 @@ fn body(s: &App, p: &Palette) -> El {
             "grid" => grid(s, data, picked, p, area),
             "detail" => detail(data, p, area),
             "form" => form(data, fields, p, area),
+            _ if data.items.iter().any(|it| it.detail.is_some()) => split(s, data, picked, p, area),
             _ => list(s, &items::rows(s), picked, p, area),
         },
     }
@@ -146,11 +147,38 @@ fn list(s: &App, rows: &[Row], picked: usize, p: &Palette, mut area: El) -> El {
     area
 }
 
+/// A list whose rows carry `detail`: the rows on the left, the picked row's detail on the right
+/// (clipboard history, snippets).
+fn split(s: &App, data: &ViewData, picked: usize, p: &Palette, area: El) -> El {
+    let rows = items::rows(s);
+    let left = list(s, &rows, picked, p, col().key("rows").w(300.0).h_full().padding(6.0).gap(2.0));
+    let shown = match rows.get(picked).map(|r| &r.target) {
+        Some(items::Target::ViewItem(i)) => data.items.get(*i).and_then(|it| it.detail.as_deref()),
+        _ => None,
+    };
+    let right = markdown(shown.unwrap_or_default(), p, col().key("detail").w(metrics::PANEL.0 - 301.0).h_full().padding(14.0).gap(8.0).clip_rounded(0.0));
+    area.padding(0.0).gap(0.0).child(row().w_full().grow(1.0).child(left).child(el().w(1.0).h_full().fill(p.separator)).child(right))
+}
+
+/// The rows of a grid shown at once.
+const GRID_ROWS: usize = 4;
+
 fn grid(s: &App, data: &ViewData, picked: usize, p: &Palette, mut area: El) -> El {
     let rows = items::rows(s);
+    if rows.is_empty() {
+        return area.child(heading(if s.launcher.query.text.trim().is_empty() { "Nothing here yet" } else { "No results" }, p));
+    }
     let cols = data.columns.unwrap_or(5).clamp(2, 8);
-    for (r, chunk) in rows.chunks(cols).enumerate().take(4) {
-        let mut line = row().w_full().gap(6.0);
+    // Scroll by whole rows so the pick stays in view.
+    let lines = rows.len().div_ceil(cols);
+    let first = (picked / cols).saturating_sub(GRID_ROWS - 1).min(lines.saturating_sub(GRID_ROWS));
+    // Equal cells across the panel; narrow ones show only the glyph (the footer names the pick).
+    let gap = 6.0;
+    let cell_w = (metrics::PANEL.0 - 12.0 - gap * (cols - 1) as f32) / cols as f32;
+    let titled = cols <= 5;
+    let glyph_style = rune::tok::TextStyle { size: if titled { 30.0 } else { 34.0 }, ..type_::BODY }.lh(42.0);
+    for (r, chunk) in rows.chunks(cols).enumerate().skip(first).take(GRID_ROWS) {
+        let mut line = row().w_full().gap(gap);
         for (c, item) in chunk.iter().enumerate() {
             let i = r * cols + c;
             let selected = i == picked;
@@ -159,41 +187,57 @@ fn grid(s: &App, data: &ViewData, picked: usize, p: &Palette, mut area: El) -> E
                 Icon::Glyph(g) => g.as_str(),
                 _ => "",
             };
-            line = line.child(
-                col()
-                    .key(format!("cell-{i}"))
-                    .grow(1.0)
-                    .h(84.0)
-                    .radius(10.0)
-                    .fill(fill)
-                    .center()
-                    .gap(4.0)
-                    .child(text(glyph).font(type_::TITLE.lh(32.0)).color(ink))
-                    .child(text(item.title.as_str()).font(type_::LABEL).color(ink))
-                    .on_press_tx(move |s: &mut App, tx: &mut Tx| {
-                        if let Some(r) = items::rows(s).into_iter().nth(i) {
-                            actions::run_row(s, &r, tx);
-                        }
-                    }),
-            );
-        }
-        for _ in chunk.len()..cols {
-            line = line.child(el().grow(1.0));
+            let mut cell = col()
+                .key(format!("cell-{i}"))
+                .w(cell_w)
+                .h(if titled { 84.0 } else { 76.0 })
+                .radius(10.0)
+                .fill(fill)
+                .center()
+                .gap(4.0)
+                .clip_rounded(10.0)
+                .child(text(glyph).font(glyph_style).color(ink));
+            if titled {
+                cell = cell.child(text(item.title.as_str()).font(type_::LABEL).color(ink).truncate().px(6.0));
+            }
+            line = line.child(cell.on_press_tx(move |s: &mut App, tx: &mut Tx| {
+                if let Some(r) = items::rows(s).into_iter().nth(i) {
+                    actions::run_row(s, &r, tx);
+                }
+            }));
         }
         area = area.child(line);
     }
     area
 }
 
-fn detail(data: &ViewData, p: &Palette, mut area: El) -> El {
-    area = area.padding(16.0).gap(10.0);
-    for para in data.markdown.as_deref().unwrap_or_default().split("\n\n") {
-        let (font, ink) = match para.strip_prefix("# ") {
-            Some(_) => (type_::TITLE, p.text_strong),
-            None => (type_::BODY, p.text_strong),
-        };
-        area = area.child(text(para.trim_start_matches("# ")).font(font).color(ink).w_full());
+/// Draws the small Markdown subset plugins use: `# ` headings, paragraphs, and fenced code
+/// blocks shown verbatim (clipboard text, snippet bodies).
+fn markdown(md: &str, p: &Palette, mut area: El) -> El {
+    let mut rest = md;
+    while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix("```") {
+            let body = after.split_once('\n').map_or("", |(_, b)| b);
+            let (code, tail) = body.split_once("\n```").unwrap_or((body, ""));
+            area = area.child(card(p).w_full().child(text(code).font(type_::LABEL.lh(18.0)).color(p.text_strong).w_full().wrap()));
+            rest = tail.trim_start_matches(|c: char| c != '\n').trim_start_matches('\n');
+            continue;
+        }
+        let end = [rest.find("\n\n"), rest.find("\n```").map(|i| i + 1)].into_iter().flatten().min().unwrap_or(rest.len());
+        let para = rest[..end].trim();
+        if !para.is_empty() {
+            area = match para.strip_prefix("# ") {
+                Some(h) => area.child(text(h).font(type_::TITLE).color(p.text_strong).w_full().wrap()),
+                None => area.child(text(para).font(type_::BODY).color(p.text_strong).w_full().wrap()),
+            };
+        }
+        rest = rest[end..].trim_start_matches('\n');
     }
+    area
+}
+
+fn detail(data: &ViewData, p: &Palette, area: El) -> El {
+    let mut area = markdown(data.markdown.as_deref().unwrap_or_default(), p, area.padding(16.0).gap(10.0));
     if !data.metadata.is_empty() {
         let mut meta = card(p);
         for (k, v) in &data.metadata {
@@ -229,11 +273,11 @@ fn form(data: &ViewData, fields: &[FieldValue], p: &Palette, mut area: El) -> El
                     .color(p.text_strong)
                     .placeholder(f.placeholder.clone().unwrap_or_default(), p.text_weak)
                     .on_edit(move |s: &mut App| field_text(s, i))
-                    .on_input_key(form_key)
+                    .on_input_key(form_key);
+                // Enter submits from a one-line field; in a text area it starts a new line and
+                // ⌘↵ submits (`form_key`).
+                input = if f.kind == "textarea" { input.return_inserts_newline(true) } else { input.single_line() }
                     .on_submit(|s: &mut App, tx: &mut Tx| actions::submit_form(s, tx));
-                if f.kind != "textarea" {
-                    input = input.single_line();
-                }
                 if f.kind == "password" {
                     input = input.secure();
                 }
@@ -273,7 +317,7 @@ fn action_panel(s: &App, row_index: usize, picked: usize, p: &Palette, mut area:
     area = area.child(heading(&format!("Actions for {title}"), p));
     for (i, a) in actions::for_picked(s, row_index).iter().enumerate() {
         area = area.child(
-            result_row(format!("action-{i}"), RowIcon::None, &a.title, "", a.shortcut.as_deref(), i == picked, p).on_press_tx(
+            result_row(format!("action-{i}"), RowIcon::None, &a.title, "", a.label().as_deref(), i == picked, p).on_press_tx(
                 move |s: &mut App, tx: &mut Tx| {
                     dispatch(s, Event::ToggleActions { count: 0 }, tx);
                     actions::run_at(s, row_index, i, tx);
@@ -306,12 +350,19 @@ fn foot(s: &App, p: &Palette) -> El {
     let toast = crate::plugin_host::toast_text(s);
     let frame = s.launcher.stack.last();
     let status = toast.unwrap_or_else(|| match frame {
+        // A grid's cells may be glyphs only: name the picked one.
+        Some(f) if f.data().is_some_and(|d| d.kind == "grid") => {
+            items::rows(s).get(picked_row(s)).map_or_else(|| f.title.clone(), |r| r.title.clone())
+        }
         Some(f) => f.title.clone(),
         None => format!("Rycast · {} items", core(s).catalog.len()),
     });
     let hints: &[(&str, &str)] = match (s.launcher.phase, frame.and_then(Frame::data).map(|d| d.kind.as_str())) {
         (Phase::Asking { .. }, _) => &[("Allow", "↵"), ("Don't Allow", "esc")],
         (Phase::Actions { .. }, _) => &[("Run", "↵"), ("Close", "⌘K")],
+        (_, Some("form")) if frame.and_then(Frame::data).is_some_and(|d| d.fields.iter().any(|f| f.kind == "textarea")) => {
+            &[("Submit", "⌘↵"), ("Back", "esc")]
+        }
         (_, Some("form")) => &[("Submit", "↵"), ("Back", "esc")],
         (_, Some(_)) => &[("Open", "↵"), ("Actions", "⌘K"), ("Back", "esc")],
         _ => &[("Open", "↵"), ("Actions", "⌘K")],
@@ -352,6 +403,14 @@ fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let count = actions::for_picked(s, picked_row(s)).len();
         dispatch(s, Event::ToggleActions { count }, tx);
         return true;
+    }
+    // A plugin action's own shortcut (`cmd+c`), for the picked row or the view.
+    if depth > 0 && matches!(s.launcher.phase, Phase::Open { .. }) {
+        let row = picked_row(s);
+        if let Some(i) = actions::for_picked(s, row).iter().position(|a| a.chord().is_some_and(|c| c.matches(ev))) {
+            actions::run_at(s, row, i, tx);
+            return true;
+        }
     }
     let step = match (is_grid(s), s.launcher.phase) {
         (Some(cols), Phase::Open { .. }) => cols as i32,
@@ -409,6 +468,11 @@ pub fn pop(s: &mut App, tx: &mut Tx) {
     query.focused = true;
     s.launcher.query = query;
     dispatch(s, Event::Popped { picked: frame.saved_picked }, tx);
+    // The view underneath may be stale (a form above it saved something): render it again.
+    // Its rows stay showing until the new ones land.
+    if s.launcher.stack.last().is_some_and(|f| matches!(f.source, super::views::Source::Plugin { .. })) {
+        crate::plugin_host::render(s, None);
+    }
 }
 
 /// Steps the launcher's state machine and runs the effects it returns.

@@ -150,8 +150,11 @@ impl Frame {
         let items: Vec<Item> = data
             .items
             .iter()
-            .map(|it| {
-                let mut item = Item::new(it.id.clone(), it.title.clone(), Kind::PluginItem);
+            .enumerate()
+            .map(|(i, it)| {
+                // Keyed by position, so a ranked row maps back to its item in O(1) (an emoji grid
+                // holds thousands of rows).
+                let mut item = Item::new(i.to_string(), it.title.clone(), Kind::PluginItem);
                 item.subtitle = it.subtitle.clone();
                 item.keywords = it.keywords.clone();
                 item.icon = it.icon.clone().map_or(Icon::None, Icon::Glyph);
@@ -203,7 +206,7 @@ impl Frame {
         if data.searchable || query.trim().is_empty() {
             return (0..data.items.len()).collect();
         }
-        index.rank(query, 0, data.items.len()).into_iter().filter_map(|it| data.items.iter().position(|x| x.id == it.key)).collect()
+        index.rank(query, 0, data.items.len()).into_iter().filter_map(|it| it.key.parse().ok()).collect()
     }
 
     /// The form's values as `onSubmit` receives them.

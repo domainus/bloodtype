@@ -32,6 +32,7 @@ Contract **0.2**. For a walkthrough, read [writing-a-plugin.md](writing-a-plugin
 | `ctx.AddFallback(spec)` | [`FallbackSpec`](#fallbackspec) | Adds a row offered for any query (shown alone when nothing matches). |
 | `ctx.AddBackgroundTask(spec)` | [`BackgroundTaskSpec`](#backgroundtaskspec) | Runs JavaScript on an interval or on each clipboard change. |
 | `ctx.AddTextTrigger(spec)` | [`TextTriggerSpec`](#texttriggerspec) | Expands a keyword wherever the user types. Callable any time; a keyword added twice replaces the first. |
+| `ctx.RemoveTextTrigger(spec)` | [`TextTriggerRef`](#texttriggerref) | Withdraws a keyword this plugin added (a snippet was deleted or its keyword changed). Callable any time; an unknown keyword is ignored. |
 | `ctx.AddPreference(spec)` | [`PreferenceSpec`](#preferencespec) | Adds a setting to Settings → Extensions. |
 
 ## Permissions
@@ -327,6 +328,7 @@ A screen the host draws from data, with an action panel and a back stack.
 | `subtitle?` | `string` | The command's detail. |
 | `keywords?` | `string[]` | The command's keywords. |
 | `icon?` | `string` | The command's glyph. |
+| `hotkey?` | `string` | A suggested global chord for the command that opens it. Never bound until the user accepts it in Settings. |
 | `hidden?` | `boolean` | Reachable only by `{ push: id }`, not from root search. |
 | `render` | `(props: any, query: string) => ViewData \| Promise<ViewData>` | Builds the view's data. |
 | `onAction?` | `(actionId: string, itemId: string \| null, props: any) => void \| Nav \| Promise<void \| Nav>` | Runs a picked action. |
@@ -364,6 +366,14 @@ A keyword the host's key monitor expands wherever the user types (needs `text.ex
 | `keyword` | `string` | Typed anywhere, it is replaced (at most 64 characters). |
 | `text?` | `string` | The replacement. |
 | `expand?` | `() => string \| Promise<string>` | Computes the replacement instead (a date, say). |
+
+### TextTriggerRef
+
+Names a text trigger to withdraw.
+
+| Field | Type | Description |
+|---|---|---|
+| `keyword` | `string` | The keyword `AddTextTrigger` added. |
 
 ### PreferenceSpec
 

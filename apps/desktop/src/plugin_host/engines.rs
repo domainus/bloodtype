@@ -140,7 +140,8 @@ pub fn handle(s: &mut App, ev: EngineEvent, tx: &mut Tx) {
 }
 
 /// Replaces the `chars` just typed with `text`: delete them, paste the text through the
-/// clipboard, then put the clipboard back. Off the UI thread.
+/// clipboard, then put the clipboard back. Off the UI thread. Both writes are transient, so the
+/// clipboard watcher (and clipboard history) never records them.
 pub fn expand(s: &App, chars: usize, text: String) {
     let os = core(s).os.clone();
     let spawned = rune::task::spawn("rycast-expand", move || {
@@ -148,7 +149,7 @@ pub fn expand(s: &App, chars: usize, text: String) {
         let result = os
             .input
             .backspace(chars)
-            .and_then(|()| os.clipboard.write_text(&text))
+            .and_then(|()| os.clipboard.write_transient(&text))
             .and_then(|()| os.input.paste());
         if let Err(e) = result {
             eprintln!("rycast: text expansion failed: {e}");
@@ -156,7 +157,7 @@ pub fn expand(s: &App, chars: usize, text: String) {
         // Give the target app time to read the clipboard before restoring it.
         std::thread::sleep(std::time::Duration::from_millis(250));
         if let Some(prev) = before {
-            os.clipboard.write_text(&prev).ok();
+            os.clipboard.write_transient(&prev).ok();
         }
     });
     if let Err(e) = spawned {

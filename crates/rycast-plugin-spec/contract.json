@@ -425,6 +425,12 @@
           "optional": true
         },
         {
+          "name": "hotkey",
+          "type": "string",
+          "doc": "A suggested global chord for the command that opens it. Never bound until the user accepts it in Settings.",
+          "optional": true
+        },
+        {
           "name": "hidden",
           "type": "boolean",
           "doc": "Reachable only by `{ push: id }`, not from root search.",
@@ -537,6 +543,18 @@
           "type": "() => string | Promise<string>",
           "doc": "Computes the replacement instead (a date, say).",
           "optional": true
+        }
+      ]
+    },
+    {
+      "name": "TextTriggerRef",
+      "doc": "Names a text trigger to withdraw.",
+      "fields": [
+        {
+          "name": "keyword",
+          "type": "string",
+          "doc": "The keyword `AddTextTrigger` added.",
+          "optional": false
         }
       ]
     },
@@ -1206,6 +1224,11 @@
       "name": "AddTextTrigger",
       "spec": "TextTriggerSpec",
       "doc": "Expands a keyword wherever the user types. Callable any time; a keyword added twice replaces the first."
+    },
+    {
+      "name": "RemoveTextTrigger",
+      "spec": "TextTriggerRef",
+      "doc": "Withdraws a keyword this plugin added (a snippet was deleted or its keyword changed). Callable any time; an unknown keyword is ignored."
     },
     {
       "name": "AddPreference",
