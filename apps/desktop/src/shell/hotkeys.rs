@@ -34,8 +34,24 @@ pub static HOTKEYS: Slot<HotkeyState> = Slot::new();
 
 /// Reads the user's overrides into the registry (startup).
 pub fn load(s: &mut App) {
-    let overrides: BTreeMap<String, Option<String>> = core(s).store.read("hotkeys");
+    let mut overrides: BTreeMap<String, Option<String>> = core(s).store.read("hotkeys");
+    for chord in overrides.values_mut().flatten() {
+        *chord = repair(chord);
+    }
     s.kernel.hotkeys.set_overrides(overrides);
+}
+
+/// Older builds saved the character Shift typed ("cmd+shift+!" for ⌘⇧1), which no OS accepts.
+/// Maps it back to the key that types it on a US layout, so those bindings work again.
+fn repair(chord: &str) -> String {
+    let Some((mods, key)) = chord.rsplit_once('+') else { return chord.to_owned() };
+    let fixed = match key {
+        "!" => "1", "@" => "2", "#" => "3", "$" => "4", "%" => "5", "^" => "6", "&" => "7", "*" => "8", "(" => "9", ")" => "0",
+        "_" => "minus", "+" => "equal", "{" => "bracketleft", "}" => "bracketright", "|" => "backslash", ":" => "semicolon",
+        "\"" => "quote", "<" => "comma", ">" => "period", "?" => "slash", "~" => "backquote",
+        _ => return chord.to_owned(),
+    };
+    rycast_kernel::normalize(&format!("{mods}+{fixed}"))
 }
 
 /// Binds (or with `None` clears) `action`'s chord, saves, and schedules re-registration.

@@ -8,7 +8,7 @@ pub mod view;
 
 use std::collections::BTreeMap;
 
-use rune::{Key, KeyEvent, SharedWindowSpec, TextEdit, Tx};
+use rune::{Key, KeyEvent, PhysicalKeyCode, SharedWindowSpec, Shortcut, TextEdit, Tx};
 use rycast_kernel::{CommandEntry, Feature, KernelBuilder, Slot};
 
 use crate::App;
@@ -213,8 +213,21 @@ pub fn record(s: &mut App, ev: RecEvent) {
     }
 }
 
-/// The chord a key press spells in Rune's accelerator syntax, if it can be a global hotkey.
-pub fn chord_of(ev: &KeyEvent) -> Option<String> {
+/// The chord a key press spells, if it can be a global hotkey. Built from the physical key
+/// (where the key sits), never the character it typed: Shift changes the character, so ⌘⇧1
+/// arrives as `Key::Command('!')`, and "cmd+shift+!" is no accelerator the OS can register.
+/// `physical` is `None` only for synthetic keys (a script's key without a code); those fall
+/// back to the logical key.
+pub fn chord_from(ev: &KeyEvent, physical: Option<PhysicalKeyCode>) -> Option<String> {
+    let Some(code) = physical else { return chord_of(ev) };
+    let shortcut = Shortcut::from_physical_key(code, ev.mods).ok()?;
+    // A global hotkey needs ⌘, ⌃ or ⌥ (Shift alone would steal typing), or a function key.
+    shortcut.require_modifier().ok()?;
+    Some(rycast_kernel::normalize(&shortcut.to_string()))
+}
+
+/// The chord a logical key press spells in Rune's accelerator syntax (synthetic keys only).
+fn chord_of(ev: &KeyEvent) -> Option<String> {
     let key = match &ev.key {
         Key::Text(t) if t == " " => "space".to_owned(),
         Key::Text(t) => t.to_lowercase(),
@@ -258,7 +271,7 @@ pub fn chord_of(ev: &KeyEvent) -> Option<String> {
 }
 
 /// While recording, the next chord goes to the recorder, never to a control.
-fn on_key(s: &mut App, ev: &KeyEvent, _tx: &mut Tx) -> bool {
+fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !matches!(state(s).recorder, Recorder::Recording { .. }) {
         return false;
     }
@@ -266,7 +279,7 @@ fn on_key(s: &mut App, ev: &KeyEvent, _tx: &mut Tx) -> bool {
         record(s, RecEvent::Cancel);
         return true;
     }
-    let Some(chord) = chord_of(ev) else { return true };
+    let Some(chord) = chord_from(ev, tx.physical_key()) else { return true };
     let Recorder::Recording { action } = &state(s).recorder else { return true };
     let owner = s.kernel.hotkeys.owner(&chord, action);
     record(s, RecEvent::Pressed { chord, owner });
