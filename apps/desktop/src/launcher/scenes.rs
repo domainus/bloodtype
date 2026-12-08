@@ -41,3 +41,16 @@ pub fn settings(s: &mut App, tab: crate::settings::Tab) {
     st.display = crate::settings::Display::InLauncher;
     st.tab = tab;
 }
+
+/// Settings → Hotkeys searching for "term": apps and commands, each with Record.
+pub fn hotkey_search(s: &mut App) {
+    settings(s, crate::settings::Tab::Hotkeys);
+    crate::settings::state_mut(s).filter.insert("term");
+}
+
+/// Settings → Hotkeys right after “Set Hotkey…” on an app: waiting for its chord.
+pub fn hotkey_record(s: &mut App) {
+    settings(s, crate::settings::Tab::Hotkeys);
+    let app = crate::shell::core::core(s).catalog.items().find(|i| i.key.starts_with("app:")).map(|i| i.key.clone());
+    crate::settings::state_mut(s).recorder = crate::settings::Recorder::Recording { action: app.unwrap_or_else(|| "cmd:settings.open".into()) };
+}
