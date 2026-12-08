@@ -4,6 +4,8 @@
 //! struct or editing a central switchboard:
 //! - [`StateSlots`]: per-window feature state, indexed by static [`Slot`] handles.
 //! - [`CommandRegistry`]: launcher commands (what the search field lists and runs).
+//! - [`HotkeyRegistry`]: global chords bound to action ids (summon, commands, apps, plugin
+//!   commands), defaults from features plus the user's overrides.
 //!
 //! A feature implements [`Feature`] and registers itself once in `apps/desktop/src/kernel.rs`.
 //! Add registries here (overlays, per-frame systems, lifecycle hooks) as the app needs them;
@@ -13,16 +15,19 @@
 
 pub mod commands;
 pub mod feature;
+pub mod hotkeys;
 pub mod slots;
 
 pub use commands::{CommandEntry, CommandRegistry, RunFn};
 pub use feature::{Feature, KernelBuilder};
+pub use hotkeys::{HotkeyDefault, HotkeyError, HotkeyRegistry, normalize};
 pub use slots::{Slot, StateSlots};
 
 /// The registries for host state `S`, built once by [`KernelBuilder::build`].
 pub struct Kernel<S> {
     pub slots: StateSlots,
     pub commands: CommandRegistry<S>,
+    pub hotkeys: HotkeyRegistry,
     features: Vec<&'static str>,
 }
 

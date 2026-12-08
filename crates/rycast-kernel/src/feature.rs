@@ -1,6 +1,7 @@
 //! [`Feature`]: the one trait a feature implements to plug into the shell.
 
 use crate::commands::{CommandEntry, CommandRegistry};
+use crate::hotkeys::{HotkeyDefault, HotkeyRegistry};
 use crate::slots::{Slot, StateSlots};
 use crate::Kernel;
 
@@ -18,12 +19,13 @@ pub trait Feature<S>: Sync {
 pub struct KernelBuilder<S> {
     slots: StateSlots,
     commands: CommandRegistry<S>,
+    hotkeys: HotkeyRegistry,
     features: Vec<&'static str>,
 }
 
 impl<S> Default for KernelBuilder<S> {
     fn default() -> Self {
-        Self { slots: StateSlots::new(), commands: CommandRegistry::new(), features: Vec::new() }
+        Self { slots: StateSlots::new(), commands: CommandRegistry::new(), hotkeys: HotkeyRegistry::default(), features: Vec::new() }
     }
 }
 
@@ -53,9 +55,15 @@ impl<S> KernelBuilder<S> {
         self
     }
 
+    /// Binds a global chord to an action by default (the user can rebind or clear it).
+    pub fn add_hotkey(&mut self, action: &'static str, title: &'static str, chord: &'static str) -> &mut Self {
+        self.hotkeys.add_default(HotkeyDefault { action, title, chord });
+        self
+    }
+
     /// Validates every registration and returns the kernel. Panics on a duplicate command id.
     pub fn build(self) -> Kernel<S> {
         self.commands.validate();
-        Kernel { slots: self.slots, commands: self.commands, features: self.features }
+        Kernel { slots: self.slots, commands: self.commands, hotkeys: self.hotkeys, features: self.features }
     }
 }

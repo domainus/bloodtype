@@ -14,16 +14,23 @@ pub struct CommandEntry<S> {
     pub title: &'static str,
     /// Extra words the search field matches (aliases, keywords).
     pub keywords: &'static [&'static str],
+    /// A short glyph the row draws as its icon.
+    pub glyph: &'static str,
     pub run: RunFn<S>,
 }
 
 impl<S> CommandEntry<S> {
     pub fn new(id: &'static str, title: &'static str, run: RunFn<S>) -> Self {
-        Self { id, title, keywords: &[], run }
+        Self { id, title, keywords: &[], glyph: "›", run }
     }
 
     pub fn keywords(mut self, keywords: &'static [&'static str]) -> Self {
         self.keywords = keywords;
+        self
+    }
+
+    pub fn glyph(mut self, glyph: &'static str) -> Self {
+        self.glyph = glyph;
         self
     }
 }
