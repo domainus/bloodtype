@@ -95,15 +95,8 @@ module.exports = plugin.defineLauncher((ctx) => {
         });
     }
 
-    // Every emoji and symbol in root search: typing "thumbs" offers 👍 beside apps.
-    ctx.AddItems({
-        id: "all",
-        items: entries.map((e) => ({ id: e.id, title: e.name, subtitle: e.group, icon: e.glyph, keywords: e.keywords })),
-        run(id) {
-            const e = byId[id];
-            return e ? paste(e) : undefined;
-        },
-    });
+    // Emoji stay out of root search: they are found only inside "Search Emoji & Symbols",
+    // so two thousand rows never crowd apps and commands.
 
     const ACTIONS = [
         { id: "paste", title: "Paste" },

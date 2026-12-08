@@ -1,6 +1,6 @@
 //! Settings' view: a sidebar of tabs and the tab's page.
 
-use rune::{Color, Cx, El, TextEdit, Tx, col, el, row, spacer, text, text_input};
+use rune::{Color, Cx, El, ScrollSpec, TextEdit, Tx, col, el, row, spacer, text, text_input};
 use rycast_ui::widgets::{button, card, heading, keycap};
 use rycast_ui::{Palette, type_};
 
@@ -33,7 +33,7 @@ pub fn view(s: &App, _: &mut Cx<App>) -> El {
                 }),
         );
     }
-    let mut page = col().grow(1.0).min_w(0.0).h_full().padding(22.0).gap(14.0).child(text(st.tab.title()).font(type_::TITLE).color(p.text_strong));
+    let mut page = col().w_full().min_w(0.0).padding(22.0).gap(14.0).child(text(st.tab.title()).font(type_::TITLE).color(p.text_strong));
     if let Some(n) = &st.notice {
         page = page.child(text(n.as_str()).font(type_::LABEL).color(p.danger));
     }
@@ -43,6 +43,9 @@ pub fn view(s: &App, _: &mut Cx<App>) -> El {
         Tab::Extensions => extensions(s, &p, page),
         Tab::Aliases => aliases(s, &p, page),
     };
+    // The page scrolls (Extensions and Hotkeys outgrow the window); keyed by tab, so each tab
+    // opens at its top.
+    let page = col().key(format!("page-{}", st.tab.title())).grow(1.0).min_w(0.0).h_full().scroll(ScrollSpec::default()).child(page);
     let mut root = row().w_full().h_full().fill(p.panel).child(side).child(page);
     if st.display == Display::InLauncher {
         root = root.radius(rycast_ui::metrics::PANEL_RADIUS).clip_rounded(rycast_ui::metrics::PANEL_RADIUS).border(1.0, p.panel_border);
@@ -82,63 +85,170 @@ fn general(s: &App, p: &Palette, page: El) -> El {
 struct Entry {
     action: String,
     title: String,
+    /// The quiet kind beside the title (Command, Application, the plugin's name).
+    detail: String,
     chord: Option<String>,
     /// A chord the plugin suggests (never bound until accepted).
     suggested: Option<String>,
     has_default: bool,
 }
 
-fn entries(s: &App) -> Vec<Entry> {
+/// How many search matches the Hotkeys tab lists.
+const FOUND_LIMIT: usize = 30;
+
+/// The Hotkeys tab's rows. With an empty search: the built-in bindings, everything the user
+/// bound, and every command (so a command can be bound without knowing its name). With a
+/// search: whatever root search would find for it, apps and plugin items included (Raycast's
+/// Extensions settings likewise lists every command, each with its own hotkey).
+fn entries(s: &App, query: &str) -> Vec<Entry> {
     let reg = &s.kernel.hotkeys;
-    let title_of = |action: &str| core(s).catalog.get(action).map_or_else(|| action.to_owned(), |i| i.title.clone());
-    let mut out: Vec<Entry> = reg
-        .defaults()
-        .iter()
-        .map(|d| Entry { action: d.action.into(), title: d.title.into(), chord: reg.chord(d.action).map(str::to_owned), suggested: None, has_default: true })
-        .collect();
-    for (action, chord) in reg.overrides() {
-        if !out.iter().any(|e| &e.action == action) {
-            out.push(Entry { action: action.clone(), title: title_of(action), chord: chord.clone(), suggested: None, has_default: false });
-        }
-    }
+    let catalog = &core(s).catalog;
+    let mut suggested = std::collections::BTreeMap::new();
     for p in &crate::plugin_host::state(s).snapshots {
-        for c in p.commands.iter().filter(|c| c.hotkey.is_some()) {
-            let action = format!("plugin:{}", c.id);
-            if let Some(e) = out.iter_mut().find(|e| e.action == action) {
-                e.suggested = c.hotkey.clone();
-            } else {
-                out.push(Entry { action, title: c.title.clone(), chord: None, suggested: c.hotkey.clone(), has_default: false });
+        for c in &p.commands {
+            if let Some(h) = &c.hotkey {
+                suggested.insert(format!("plugin:{}", c.id), h.clone());
             }
         }
     }
+    let make = |action: &str, title: &str, detail: &str| Entry {
+        action: action.to_owned(),
+        title: title.to_owned(),
+        detail: detail.to_owned(),
+        chord: reg.chord(action).map(str::to_owned),
+        suggested: suggested.get(action).cloned(),
+        has_default: reg.defaults().iter().any(|d| d.action == action),
+    };
+    let of_key = |action: &str| match catalog.get(action) {
+        Some(i) => make(action, &i.title, i.detail()),
+        None => make(action, reg.defaults().iter().find(|d| d.action == action).map_or(action, |d| d.title), "Rycast"),
+    };
+    let mut out: Vec<Entry> = Vec::new();
+    let push = |out: &mut Vec<Entry>, e: Entry| {
+        if !out.iter().any(|o| o.action == e.action) {
+            out.push(e);
+        }
+    };
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        for d in reg.defaults() {
+            push(&mut out, of_key(d.action));
+        }
+        for action in reg.overrides().keys() {
+            push(&mut out, of_key(action));
+        }
+        for action in suggested.keys() {
+            push(&mut out, of_key(action));
+        }
+        let mut commands: Vec<_> = catalog
+            .items()
+            .filter(|i| matches!(i.kind, rycast_catalog::Kind::Command | rycast_catalog::Kind::PluginCommand))
+            .collect();
+        commands.sort_by_key(|i| i.title.to_lowercase());
+        for i in commands {
+            push(&mut out, make(&i.key, &i.title, i.detail()));
+        }
+    } else {
+        // Built-in actions that aren't catalog items ("Open Rycast").
+        for d in reg.defaults().iter().filter(|d| catalog.get(d.action).is_none() && d.title.to_lowercase().contains(&q)) {
+            push(&mut out, of_key(d.action));
+        }
+        for i in catalog.rank(query, rycast_platform::wall_ms(), FOUND_LIMIT) {
+            push(&mut out, make(&i.key, &i.title, i.detail()));
+        }
+    }
     out
+}
+
+/// The title of `action` for messages: its catalog title, its built-in title, or the id.
+fn title_of(s: &App, action: &str) -> String {
+    if let Some(i) = core(s).catalog.get(action) {
+        return i.title.clone();
+    }
+    s.kernel.hotkeys.defaults().iter().find(|d| d.action == action).map_or_else(|| action.to_owned(), |d| d.title.to_owned())
 }
 
 fn hotkeys(s: &App, p: &Palette, mut page: El) -> El {
     let st = state(s);
     let refused = &s.kernel.slots.get(&crate::shell::hotkeys::HOTKEYS).refused;
     page = page.child(
-        text("Work from any app. Bind any item with “Set Hotkey…” (⌘K).")
+        text("Work from any app. Search for any app, command or item and press Record, or use “Set Hotkey…” (⌘K) in the launcher.")
             .font(type_::LABEL)
             .color(p.text_weak)
+            .wrap()
             .w_full(),
     );
+    // What's being recorded leads the page, so “Set Hotkey…” on any item has something to show
+    // even when that item isn't in the list below.
+    match &st.recorder {
+        Recorder::Idle => {}
+        Recorder::Recording { action } => {
+            page = page.child(
+                card(p)
+                    .key("recording")
+                    .child(
+                        row()
+                            .w_full()
+                            .gap(8.0)
+                            .center_y()
+                            .child(text(format!("Press a shortcut for {}", title_of(s, action))).font(type_::BODY).color(p.text_strong))
+                            .child(spacer())
+                            .child(keycap("Listening…", true, p))
+                            .child(button("recording-cancel", "Cancel", false, p).on_press(|s: &mut App| super::record(s, RecEvent::Cancel))),
+                    )
+                    .child(text("Use at least one modifier (⌘ ⌥ ⌃ ⇧), or a function key. Esc cancels.").font(type_::LABEL).color(p.text_weak).wrap().w_full()),
+            );
+        }
+        Recorder::Conflict { chord, owner, .. } => {
+            page = page.child(
+                card(p)
+                    .key("conflict")
+                    .child(text(format!("{} is already used by {}.", keycaps(chord), title_of(s, owner))).font(type_::BODY).color(p.text_strong))
+                    .child(
+                        row()
+                            .gap(8.0)
+                            .child(spacer())
+                            .child(button("conflict-cancel", "Keep It There", false, p).on_press(|s: &mut App| super::record(s, RecEvent::Cancel)))
+                            .child(button("conflict-replace", "Move It Here", true, p).on_press(|s: &mut App| super::record(s, RecEvent::Replace))),
+                    ),
+            );
+        }
+    }
+    page = page.child(
+        text_input(&st.filter, type_::BODY.lh(22.0))
+            .key("hotkey-search")
+            .label("Search apps, commands and items")
+            .single_line()
+            .w_full()
+            .px(10.0)
+            .py(6.0)
+            .radius(7.0)
+            .fill(p.tile)
+            .color(p.text_strong)
+            .placeholder("Search apps, commands and items to bind…", p.text_weak)
+            .on_edit(|s: &mut App| &mut state_mut(s).filter),
+    );
+    let found = entries(s, &st.filter.text);
     let mut list = card(p);
-    for (i, e) in entries(s).into_iter().enumerate() {
+    if found.is_empty() {
+        list = list.child(heading("Nothing matches", p));
+    }
+    for (i, e) in found.into_iter().enumerate() {
         let recording = matches!(&st.recorder, Recorder::Recording { action } if *action == e.action);
         let chip = if recording {
-            keycap("Press a shortcut… (esc cancels)", true, p)
+            keycap("Press a shortcut…", true, p)
         } else {
             keycap(&e.chord.as_deref().map_or_else(|| "Not set".to_owned(), keycaps), false, p)
         };
         let action = e.action.clone();
         let mut r = row()
-            .key(format!("hotkey-{i}"))
+            .key(format!("hotkey-{}", e.action))
             .w_full()
             .h(34.0)
             .gap(8.0)
             .center_y()
             .child(text(e.title.as_str()).font(type_::BODY).color(p.text_strong))
+            .child(text(e.detail.as_str()).font(type_::LABEL).color(p.text_weak))
             .child(spacer())
             .child(chip)
             .child(button(format!("record-{i}"), "Record", recording, p).on_press(move |s: &mut App| super::record(s, RecEvent::Start(action.clone()))));
@@ -165,22 +275,7 @@ fn hotkeys(s: &App, p: &Palette, mut page: El) -> El {
             list = list.child(text(format!("The system refused it: {why}")).font(type_::LABEL).color(p.danger));
         }
     }
-    page = page.child(list);
-    if let Recorder::Conflict { chord, owner, .. } = &st.recorder {
-        let title = core(s).catalog.get(owner).map_or_else(|| owner.clone(), |i| i.title.clone());
-        page = page.child(
-            card(p)
-                .child(text(format!("{} is already used by {title}.", keycaps(chord))).font(type_::BODY).color(p.text_strong))
-                .child(
-                    row()
-                        .gap(8.0)
-                        .child(spacer())
-                        .child(button("conflict-cancel", "Keep It There", false, p).on_press(|s: &mut App| super::record(s, RecEvent::Cancel)))
-                        .child(button("conflict-replace", "Move It Here", true, p).on_press(|s: &mut App| super::record(s, RecEvent::Replace))),
-                ),
-        );
-    }
-    page
+    page.child(list)
 }
 
 /// The text editor for preference `key`, or scratch if it vanished mid-edit.
@@ -298,7 +393,7 @@ fn extensions(s: &App, p: &Palette, mut page: El) -> El {
             };
             c = c.child(line(&pref.title, control, p));
             if let Some(d) = &pref.description {
-                c = c.child(row().child(el().w(162.0)).child(text(d.as_str()).font(type_::LABEL).color(p.text_weak)));
+                c = c.child(row().w_full().child(el().w(162.0)).child(text(d.as_str()).font(type_::LABEL).color(p.text_weak).wrap().grow(1.0).min_w(0.0)));
             }
         }
         page = page.child(c);
@@ -325,7 +420,7 @@ fn save_secret(s: &mut App, key: &(String, String)) {
 
 fn aliases(s: &App, p: &Palette, mut page: El) -> El {
     let c = core(s);
-    page = page.child(text("Typing an alias puts its item first. Add one with “Set Alias…” (⌘K).").font(type_::LABEL).color(p.text_weak));
+    page = page.child(text("Typing an alias puts its item first. Add one with “Set Alias…” (⌘K).").font(type_::LABEL).color(p.text_weak).wrap().w_full());
     let mut list = card(p);
     let mut any = false;
     for (i, (key, alias)) in c.catalog.aliases().iter().enumerate() {

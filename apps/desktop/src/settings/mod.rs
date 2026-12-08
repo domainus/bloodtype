@@ -84,10 +84,13 @@ pub fn step(r: &mut Recorder, ev: RecEvent) -> Vec<RecEffect> {
     }
 }
 
-/// Where Settings draws: its own window, or (for `--snap --scene settings`) inside the launcher's.
+/// Where Settings draws: nowhere yet, its own window, or (for `--snap --scene settings`)
+/// inside the launcher's. Explicit, so opening twice focuses the window instead of asking Rune
+/// for a second window under the same key (which Rune refuses, leaving it behind other apps).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Display {
     #[default]
+    Closed,
     Window,
     InLauncher,
 }
@@ -101,6 +104,8 @@ pub struct SettingsState {
     pub edits: BTreeMap<(String, String), TextEdit>,
     /// What an editor points at for a moment when its preference disappears mid-edit.
     pub scratch: TextEdit,
+    /// The Hotkeys tab's search: finds any app, command or item to bind.
+    pub filter: TextEdit,
     /// The newest message (a refused chord, a saved secret).
     pub notice: Option<String>,
 }
@@ -143,20 +148,37 @@ pub fn open(s: &mut App, tab: Tab, tx: &mut Tx) {
     let st = state_mut(s);
     st.tab = tab;
     st.notice = None;
-    if st.display == Display::InLauncher {
-        return;
+    match st.display {
+        Display::InLauncher => {}
+        Display::Window => tx.focus_window("settings"),
+        Display::Closed => {
+            st.display = Display::Window;
+            let spec = SharedWindowSpec::new("settings", "Rycast Settings", rycast_ui::metrics::SETTINGS, view::view)
+                .min_size((640.0, 420.0))
+                .centered()
+                .on_key_capture(on_key)
+                .on_close(|s: &mut App, _tx: &mut Tx| {
+                    let st = state_mut(s);
+                    st.display = Display::Closed;
+                    st.recorder = Recorder::Idle;
+                })
+                // Rycast runs as a menu-bar (accessory) app whose launcher is a non-activating
+                // panel, so a new window opens on top of whatever app was frontmost without
+                // the app ever becoming active: on macOS it stayed blank and deaf to keys and
+                // the scroll wheel until clicked. Focusing it once it exists activates the app
+                // (winit's `focus_window` calls `activateIgnoringOtherApps`), so it paints and
+                // takes the keyboard at once, as Raycast's and Tinycast's settings windows do.
+                .on_created(|handle| handle.focus());
+            tx.open_shared_window(spec);
+        }
     }
-    let spec = SharedWindowSpec::new("settings", "Rycast Settings", rycast_ui::metrics::SETTINGS, view::view)
-        .min_size((640.0, 420.0))
-        .centered()
-        .on_key_capture(on_key);
-    tx.open_shared_window(spec);
 }
 
 /// Opens Settings → Hotkeys, recording a chord for `action` (the launcher's "Set Hotkey…").
 pub fn open_hotkey(s: &mut App, action: &str, tx: &mut Tx) {
     crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
     open(s, Tab::Hotkeys, tx);
+    state_mut(s).filter.clear();
     record(s, RecEvent::Start(action.to_owned()));
 }
 

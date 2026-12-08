@@ -3,5 +3,5 @@ id = "emoji"
 name = "Emoji & Symbols"
 version = "0.1.0"
 contract = "0.2"
-description = "Search every emoji and common symbols, from root search or a grid, and paste or copy them."
+description = "Search every emoji and common symbols in a grid, and paste or copy them."
 permissions = ["clipboard.write"]
