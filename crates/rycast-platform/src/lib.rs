@@ -42,6 +42,38 @@ impl Paths {
     }
 }
 
+/// What the OS tells a process about where things live, read once at startup. App discovery
+/// (`rycast-os`) takes this instead of reading the environment itself.
+#[derive(Clone, Debug, Default)]
+pub struct Env {
+    /// The user's home folder.
+    pub home: Option<PathBuf>,
+    /// `$XDG_DATA_HOME` (or `~/.local/share`) then each `$XDG_DATA_DIRS` entry (or
+    /// `/usr/local/share:/usr/share`): where Linux `.desktop` files live under `applications/`.
+    pub data_dirs: Vec<PathBuf>,
+    /// `$XDG_CURRENT_DESKTOP`, split on `:`, for `.desktop` `OnlyShowIn` / `NotShowIn`.
+    pub desktops: Vec<String>,
+    /// Whether the session is Wayland (`$WAYLAND_DISPLAY` set).
+    pub wayland: bool,
+}
+
+impl Env {
+    #[allow(clippy::disallowed_methods)] // The one startup boundary that reads the environment.
+    pub fn resolve() -> Self {
+        let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+        let home = dirs::home_dir();
+        let mut data_dirs = Vec::new();
+        match var("XDG_DATA_HOME") {
+            Some(d) => data_dirs.push(PathBuf::from(d)),
+            None => data_dirs.extend(home.as_ref().map(|h| h.join(".local/share"))),
+        }
+        let system = var("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".to_owned());
+        data_dirs.extend(system.split(':').filter(|d| !d.is_empty()).map(PathBuf::from));
+        let desktops = var("XDG_CURRENT_DESKTOP").map(|d| d.split(':').map(str::to_owned).collect()).unwrap_or_default();
+        Self { home, data_dirs, desktops, wayland: var("WAYLAND_DISPLAY").is_some() }
+    }
+}
+
 /// Milliseconds since the Unix epoch.
 #[allow(clippy::disallowed_methods)] // The one place that reads the wall clock.
 pub fn wall_ms() -> u64 {

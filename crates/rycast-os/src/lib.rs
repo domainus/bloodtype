@@ -1,0 +1,104 @@
+//! Every OS engine Rycast needs, and the only crate allowed `unsafe` (OS FFI; listed in
+//! `scripts/guardrails/arch-check.mjs`'s `UNSAFE_ALLOW`).
+//!
+//! Each engine is a small trait (or a plain function where one implementation fits every
+//! platform), with one backend folder per platform: `macos/` (the first target) and `linux/`
+//! (the fast follow). [`Os::native`] picks the backend for the platform this binary was built for.
+//! An engine a backend can't offer yet returns [`OsError::Unsupported`] with a reason, never a
+//! silent no-op, so a plugin service can tell the user.
+//!
+//! Engines:
+//! - [`apps`]: installed-app discovery (a Tinycast-style folder walk) and launching.
+//! - [`clipboard`]: read and write text, plus a watcher thread that reports each change and drops
+//!   password-manager ("concealed") entries before anything sees them.
+//! - [`keys`]: the key monitor behind text expansion. Plugins never see keystrokes; the
+//!   [`keys::Expander`] matches keywords here and only says which one fired.
+//! - [`ax`]: accessibility: windows (list, focus, move, resize), menus (list, press) and the
+//!   selected text.
+//! - [`input`]: synthetic keys: paste into the frontmost app, delete typed characters.
+//! - [`files`], [`system`], [`process`], [`net`]: the OS file index, named system actions,
+//!   running programs, HTTP and the OAuth loopback.
+//!
+//! Every call here may block (a process, an accessibility round trip): callers run them off the
+//! UI thread.
+
+#![allow(unsafe_code)] // OS FFI; this crate is in arch-check's UNSAFE_ALLOW.
+#![deny(unsafe_op_in_unsafe_fn)]
+
+pub mod apps;
+pub mod ax;
+pub mod clipboard;
+pub mod files;
+pub mod input;
+pub mod keys;
+pub mod net;
+pub mod process;
+pub mod system;
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+mod unsupported;
+
+use std::sync::Arc;
+
+pub use rycast_platform::Env;
+
+/// Why an engine call failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OsError {
+    /// This platform's backend doesn't offer it yet; the text says what's missing.
+    Unsupported(String),
+    /// The OS refused: Rycast lacks a permission (macOS Accessibility, say). The text says
+    /// which and where the user grants it.
+    Denied(String),
+    /// Anything else, as the OS or tool reported it.
+    Failed(String),
+}
+
+impl std::fmt::Display for OsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            OsError::Unsupported(s) => write!(f, "not supported here yet: {s}"),
+            OsError::Denied(s) => write!(f, "permission needed: {s}"),
+            OsError::Failed(s) => f.write_str(s),
+        }
+    }
+}
+
+impl std::error::Error for OsError {}
+
+impl From<std::io::Error> for OsError {
+    fn from(e: std::io::Error) -> Self {
+        OsError::Failed(e.to_string())
+    }
+}
+
+pub type OsResult<T> = Result<T, OsError>;
+
+/// The platform's engines, behind the traits above. Cheap to clone; every engine is
+/// `Send + Sync` so worker threads share it.
+#[derive(Clone)]
+pub struct Os {
+    pub apps: Arc<dyn apps::AppSource>,
+    pub clipboard: Arc<dyn clipboard::Clipboard>,
+    pub ax: Arc<dyn ax::Accessibility>,
+    pub input: Arc<dyn input::Input>,
+    pub keys: Arc<dyn keys::KeyMonitor>,
+    pub env: Arc<Env>,
+}
+
+impl Os {
+    /// The engines for the platform this binary was built for.
+    pub fn native(env: Env) -> Self {
+        let env = Arc::new(env);
+        #[cfg(target_os = "macos")]
+        return macos::os(env);
+        #[cfg(target_os = "linux")]
+        return linux::os(env);
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        return unsupported::os(env);
+    }
+}

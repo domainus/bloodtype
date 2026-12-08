@@ -1,0 +1,14 @@
+[package]
+name = "rycast-store"
+version = "0.0.1"
+description = "Small on-disk documents (usage history, aliases, hotkeys, grants, plugin data, icon blobs), read once and written off the UI thread"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -17,13 +17,21 @@ import { ROOT, Report, files, read, stripRust } from "./lib.mjs";
 const APP_FIELD_CEILING = 6;
 const MAX_LINES = 800;
 const ROOT_RS_MAX = 10;
-// Feature crates allowed to use unsafe (OS FFI). Each entry needs a reason.
-const UNSAFE_ALLOW = new Set([]);
+// Crates allowed to use unsafe (OS FFI). Each entry needs a reason.
+const UNSAFE_ALLOW = new Set([
+  // Every OS engine (AppKit, Accessibility, CGEvent taps) lives here, so nothing else needs unsafe.
+  "rycast-os",
+]);
 // Crate -> crates it must never reach, directly or transitively. "rune*" matches any rune crate.
 const CORE_ISOLATION = {
   "rycast-search": ["rune*", "psychoscript", "rycast-ui", "rycast-kernel", "rycast-plugin-runtime"],
   "rycast-platform": ["rune*", "psychoscript", "rycast-ui", "rycast-kernel", "rycast-plugin-runtime"],
   "rycast-plugin-spec": ["rune*", "psychoscript"],
+  // Headless data crates: no GUI, no JS, no app layers.
+  "rycast-store": ["rune*", "psychoscript", "rycast-ui", "rycast-kernel", "rycast-plugin-runtime"],
+  "rycast-catalog": ["rune*", "psychoscript", "rycast-ui", "rycast-kernel", "rycast-plugin-runtime"],
+  // OS engines: below the app, independent of Rune (the desktop adapts them).
+  "rycast-os": ["rune*", "psychoscript", "rycast-ui", "rycast-kernel", "rycast-plugin-runtime"],
   // App-independent: Rune and Psychoscript yes, the app's own UI and kernel no.
   "rycast-plugin-runtime": ["rycast-ui", "rycast-kernel"],
   "rycast-ui": ["rycast-kernel", "rycast-plugin-runtime", "rune-psychoscript"],

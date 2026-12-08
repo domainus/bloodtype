@@ -4,11 +4,14 @@ resolver = "3"
 # scripts/new-feature.sh adds new feature crates to this list.
 members = [
     "apps/desktop",
+    "crates/rycast-catalog",
     "crates/rycast-kernel",
+    "crates/rycast-os",
     "crates/rycast-platform",
     "crates/rycast-plugin-runtime",
     "crates/rycast-plugin-spec",
     "crates/rycast-search",
+    "crates/rycast-store",
     "crates/rycast-ui",
 ]
 

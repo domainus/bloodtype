@@ -1,0 +1,291 @@
+//! The launcher's merged item list: every app, built-in command, plugin command and plugin item
+//! in one place, each with a stable key, ranked by `rycast-search` with the user's aliases and
+//! frecency.
+//!
+//! Follows Tinycast's `AppIndex` (`Tinycast/Features/Launcher/Service/AppIndex.swift`): each
+//! source publishes a whole slice; a slice equal to the one it replaces changes nothing; names
+//! are folded into search profiles once per slice (off the UI thread with [`prepare`]), never per
+//! keystroke.
+//!
+//! Headless: no Rune, no I/O, no clock. The shell persists [`Catalog::visits`] and
+//! [`Catalog::aliases`] through `rycast-store`.
+
+#![forbid(unsafe_code)]
+
+mod aliases;
+
+use std::path::PathBuf;
+
+pub use aliases::Aliases;
+use rycast_search::{Entry, Naming, Profile, Query, SearchText, Sensitivity, Signals, Usage, Visits};
+
+/// What kind of thing an item is. Breaks a full ranking tie (apps first, as in Tinycast's
+/// `rankPriority`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kind {
+    App,
+    Command,
+    PluginCommand,
+    PluginItem,
+}
+
+impl Kind {
+    fn priority(self) -> i32 {
+        match self {
+            Kind::App => 4,
+            Kind::Command | Kind::PluginCommand => 3,
+            Kind::PluginItem => 2,
+        }
+    }
+
+    /// The quiet label a row shows when the item has no subtitle of its own.
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::App => "Application",
+            Kind::Command => "Command",
+            Kind::PluginCommand => "Command",
+            Kind::PluginItem => "Item",
+        }
+    }
+}
+
+/// What a row draws beside its title.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Icon {
+    None,
+    /// The OS icon of a file: an app bundle on macOS, a `.desktop` entry on Linux.
+    File(PathBuf),
+    /// A short text glyph (an emoji, a symbol).
+    Glyph(String),
+}
+
+/// One launcher item.
+///
+/// `key` is the item's stable identity and also its action id: `app:<bundle id or path>`,
+/// `cmd:<command id>`, `plugin:<plugin>.<command>`, `item:<plugin>/<group>/<item>`. Frecency,
+/// aliases and hotkeys are keyed by it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    pub key: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    /// Ranked like the title (another language's name, the file name).
+    pub alternate_titles: Vec<String>,
+    /// Found by, never ranked by.
+    pub keywords: Vec<String>,
+    pub kind: Kind,
+    pub icon: Icon,
+    /// The file it opens, for apps.
+    pub target: Option<PathBuf>,
+}
+
+impl Item {
+    pub fn new(key: impl Into<String>, title: impl Into<String>, kind: Kind) -> Self {
+        Self {
+            key: key.into(),
+            title: title.into(),
+            subtitle: None,
+            alternate_titles: Vec::new(),
+            keywords: Vec::new(),
+            kind,
+            icon: Icon::None,
+            target: None,
+        }
+    }
+
+    /// The row's quiet detail: its subtitle, else its kind.
+    pub fn detail(&self) -> &str {
+        self.subtitle.as_deref().unwrap_or(self.kind.label())
+    }
+}
+
+/// An item with its names folded for matching.
+#[derive(Clone, Debug)]
+pub struct Prepared {
+    pub item: Item,
+    profile: Profile,
+}
+
+/// Folds every item's names. Costly for large or non-Latin lists: call it off the UI thread
+/// when a source is big (the app scan does), then hand the result to [`Catalog::set_prepared`].
+pub fn prepare(items: Vec<Item>) -> Vec<Prepared> {
+    items
+        .into_iter()
+        .map(|item| {
+            let naming = Naming {
+                name: &item.title,
+                alternate_titles: item.alternate_titles.iter().map(String::as_str).collect(),
+                subtitle: item.subtitle.as_deref(),
+                keywords: item.keywords.iter().map(String::as_str).collect(),
+            };
+            let profile = naming.profile();
+            Prepared { item, profile }
+        })
+        .collect()
+}
+
+/// Every source's slice, flattened in source order, with the user's aliases and usage.
+#[derive(Default)]
+pub struct Catalog {
+    /// (source id, its items), in the order sources first published.
+    sources: Vec<(String, Vec<Prepared>)>,
+    /// Indices into `sources`, flattened: (source, item).
+    flat: Vec<(usize, usize)>,
+    aliases: Aliases,
+    /// `aliases`, folded, per flat index.
+    folded_aliases: Vec<Option<SearchText>>,
+    visits: Visits,
+    revision: u64,
+}
+
+/// The most results one query ranks.
+pub const RANK_LIMIT: usize = 200;
+
+impl Catalog {
+    pub fn new(visits: Visits, aliases: Aliases) -> Self {
+        let mut c = Self { visits, aliases, ..Self::default() };
+        c.reflatten();
+        c
+    }
+
+    /// Moves on every change that can change a ranking.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Replaces `source`'s slice. Returns false (and changes nothing) when it is unchanged.
+    pub fn set(&mut self, source: &str, items: Vec<Item>) -> bool {
+        if self.sources.iter().any(|(id, old)| id == source && old.iter().map(|p| &p.item).eq(items.iter())) {
+            return false;
+        }
+        self.set_prepared(source, prepare(items))
+    }
+
+    /// Replaces `source`'s slice with items already folded by [`prepare`].
+    pub fn set_prepared(&mut self, source: &str, items: Vec<Prepared>) -> bool {
+        match self.sources.iter_mut().find(|(id, _)| id == source) {
+            Some((_, old)) if old.iter().map(|p| &p.item).eq(items.iter().map(|p| &p.item)) => return false,
+            Some((_, old)) => *old = items,
+            None => self.sources.push((source.to_owned(), items)),
+        }
+        self.reflatten();
+        true
+    }
+
+    /// Drops `source` (a plugin unloaded).
+    pub fn remove(&mut self, source: &str) {
+        let before = self.sources.len();
+        self.sources.retain(|(id, _)| id != source);
+        if self.sources.len() != before {
+            self.reflatten();
+        }
+    }
+
+    /// Drops every source whose id starts with `prefix` (every slice of one plugin).
+    pub fn remove_prefix(&mut self, prefix: &str) {
+        let before = self.sources.len();
+        self.sources.retain(|(id, _)| !id.starts_with(prefix));
+        if self.sources.len() != before {
+            self.reflatten();
+        }
+    }
+
+    fn reflatten(&mut self) {
+        self.flat = self
+            .sources
+            .iter()
+            .enumerate()
+            .flat_map(|(s, (_, items))| (0..items.len()).map(move |i| (s, i)))
+            .collect();
+        self.folded_aliases = self.flat.iter().map(|&(s, i)| self.aliases.folded(&self.sources[s].1[i].item.key)).collect();
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    fn at(&self, flat: usize) -> &Prepared {
+        let (s, i) = self.flat[flat];
+        &self.sources[s].1[i]
+    }
+
+    pub fn len(&self) -> usize {
+        self.flat.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.flat.is_empty()
+    }
+
+    /// The item with this key.
+    pub fn get(&self, key: &str) -> Option<&Item> {
+        self.sources.iter().flat_map(|(_, items)| items.iter()).map(|p| &p.item).find(|i| i.key == key)
+    }
+
+    /// Every item, in source order.
+    pub fn items(&self) -> impl Iterator<Item = &Item> {
+        self.flat.iter().map(|&(s, i)| &self.sources[s].1[i].item)
+    }
+
+    /// The items matching `query`, best first (every item by usage for an empty query).
+    /// `now_ms` is read once per pass by the caller.
+    pub fn rank(&self, query: &str, now_ms: u64, limit: usize) -> Vec<&Item> {
+        let query = Query::new(query);
+        let idx: Vec<usize> = (0..self.flat.len()).collect();
+        let signals = |&i: &usize| {
+            let p = self.at(i);
+            Signals {
+                alias: self.folded_aliases[i].as_ref(),
+                usage: self.visits.usage(&p.item.key, now_ms),
+                priority: p.item.kind.priority(),
+                title: &p.item.title,
+                boosted_terms: &[],
+            }
+        };
+        let order = if query.is_empty() {
+            rycast_search::by_usage(&idx, signals)
+        } else {
+            rycast_search::rank(&idx, &query, Sensitivity::default(), limit, |i| Entry {
+                profile: &self.at(*i).profile,
+                signals: signals(i),
+            })
+        };
+        order.into_iter().take(limit).map(|i| &self.at(i).item).collect()
+    }
+
+    /// Records that `key` was opened, by `query` (None when the field was empty).
+    pub fn visit(&mut self, key: &str, query: Option<&str>, now_ms: u64) {
+        self.visits.visit(key, query, now_ms);
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    pub fn visits(&self) -> &Visits {
+        &self.visits
+    }
+
+    pub fn usage(&self, key: &str, now_ms: u64) -> Usage<'_> {
+        self.visits.usage(key, now_ms)
+    }
+
+    /// Forgets `key`'s usage (the "Reset Ranking" action).
+    pub fn reset_usage(&mut self, key: &str) {
+        self.visits.reset(key);
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    /// Forgets every item's usage.
+    pub fn reset_all_usage(&mut self) {
+        self.visits.reset_all();
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    pub fn aliases(&self) -> &Aliases {
+        &self.aliases
+    }
+
+    /// Sets (or with a blank `alias`, clears) the alias of `key`. Returns whether it changed.
+    pub fn set_alias(&mut self, key: &str, alias: &str) -> bool {
+        if !self.aliases.set(key, alias) {
+            return false;
+        }
+        self.reflatten();
+        true
+    }
+}

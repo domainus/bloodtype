@@ -1,0 +1,163 @@
+//! The Linux backend. App discovery, launching, the clipboard and file search work on any
+//! desktop; synthetic input uses `xdotool` (X11) or `wtype` (Wayland) when installed. Global key
+//! monitoring and accessibility (windows, menus) aren't built yet: they answer
+//! [`OsError::Unsupported`].
+
+mod apps;
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use crate::ax::{Accessibility, MenuItem, Rect, WindowInfo};
+use crate::clipboard::{ClipContent, Clipboard};
+use crate::input::Input;
+use crate::keys::{KeyMonitor, MonitorHandle, Stroke};
+use crate::{Env, Os, OsError, OsResult, process};
+
+pub fn os(env: Arc<Env>) -> Os {
+    let wayland = env.wayland;
+    Os {
+        apps: Arc::new(apps::DesktopApps { env: env.clone() }),
+        clipboard: Arc::new(Board(Mutex::new(None))),
+        ax: Arc::new(NoAx),
+        input: Arc::new(Synth { wayland }),
+        keys: Arc::new(NoKeys),
+        env,
+    }
+}
+
+/// The clipboard through arboard (X11 and Wayland's data-control protocol). Linux has no change
+/// counter, so the watcher compares contents.
+struct Board(Mutex<Option<arboard::Clipboard>>);
+
+impl Board {
+    fn with<T>(&self, f: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard::Error>) -> OsResult<T> {
+        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if slot.is_none() {
+            *slot = Some(arboard::Clipboard::new().map_err(|e| OsError::Unsupported(format!("clipboard: {e}")))?);
+        }
+        let board = slot.as_mut().ok_or_else(|| OsError::Failed("clipboard unavailable".into()))?;
+        f(board).map_err(|e| OsError::Failed(e.to_string()))
+    }
+}
+
+impl Clipboard for Board {
+    fn change_count(&self) -> Option<i64> {
+        None
+    }
+
+    fn read(&self) -> OsResult<ClipContent> {
+        match self.with(|b| b.get_text()) {
+            Ok(text) => Ok(ClipContent { text: Some(text), concealed: false }),
+            Err(OsError::Failed(_)) => Ok(ClipContent::default()),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn write_text(&self, text: &str) -> OsResult<()> {
+        self.with(|b| b.set_text(text.to_owned()))
+    }
+}
+
+struct Synth {
+    wayland: bool,
+}
+
+impl Synth {
+    fn keys(&self, xdotool: &[&str], wtype: &[&str]) -> OsResult<()> {
+        let r = if self.wayland { process::run_ok("wtype", wtype) } else { process::run_ok("xdotool", xdotool) };
+        r.map(drop).map_err(|e| match e {
+            OsError::Unsupported(_) => {
+                OsError::Unsupported(format!("synthetic keys need `{}`", if self.wayland { "wtype" } else { "xdotool" }))
+            }
+            e => e,
+        })
+    }
+}
+
+impl Input for Synth {
+    fn paste(&self) -> OsResult<()> {
+        self.keys(&["key", "--clearmodifiers", "ctrl+v"], &["-M", "ctrl", "v", "-m", "ctrl"])
+    }
+
+    fn backspace(&self, count: usize) -> OsResult<()> {
+        let n = count.to_string();
+        let mut wtype: Vec<&str> = Vec::new();
+        for _ in 0..count {
+            wtype.extend(["-k", "BackSpace"]);
+        }
+        self.keys(&["key", "--repeat", &n, "BackSpace"], &wtype)
+    }
+
+    fn frontmost(&self) -> Option<(i32, String)> {
+        if self.wayland {
+            return None;
+        }
+        let pid = process::run_ok("xdotool", &["getactivewindow", "getwindowpid"]).ok()?.text().trim().parse().ok()?;
+        let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default().trim().to_owned();
+        Some((pid, name))
+    }
+
+    fn activate(&self, pid: i32) -> OsResult<()> {
+        if self.wayland {
+            return Err(OsError::Unsupported("activating another app on Wayland".into()));
+        }
+        let ids = process::run_ok("xdotool", &["search", "--pid", &pid.to_string()])?.text();
+        let id = ids.lines().last().ok_or_else(|| OsError::Failed(format!("no window for process {pid}")))?.to_owned();
+        process::run_ok("xdotool", &["windowactivate", &id]).map(drop)
+    }
+
+    fn quit(&self, pid: i32, force: bool) -> OsResult<()> {
+        process::run_ok("kill", &[if force { "-KILL" } else { "-TERM" }, &pid.to_string()]).map(drop)
+    }
+
+    fn running(&self) -> Vec<(i32, String, Option<std::path::PathBuf>)> {
+        Vec::new()
+    }
+}
+
+struct NoAx;
+
+impl Accessibility for NoAx {
+    fn trusted(&self, _prompt: bool) -> bool {
+        false
+    }
+
+    fn windows(&self, _pid: Option<i32>) -> OsResult<Vec<WindowInfo>> {
+        Err(OsError::Unsupported("window management on Linux".into()))
+    }
+
+    fn focus(&self, _pid: i32, _index: usize) -> OsResult<()> {
+        Err(OsError::Unsupported("window management on Linux".into()))
+    }
+
+    fn set_frame(&self, _pid: i32, _index: usize, _frame: Rect) -> OsResult<()> {
+        Err(OsError::Unsupported("window management on Linux".into()))
+    }
+
+    fn screens(&self) -> OsResult<Vec<Rect>> {
+        Err(OsError::Unsupported("screen list on Linux".into()))
+    }
+
+    fn menus(&self, _pid: i32) -> OsResult<Vec<MenuItem>> {
+        Err(OsError::Unsupported("menu search on Linux".into()))
+    }
+
+    fn press_menu(&self, _pid: i32, _path: &[String]) -> OsResult<()> {
+        Err(OsError::Unsupported("menu search on Linux".into()))
+    }
+
+    /// The primary selection: on Linux, selecting text is what puts it there.
+    fn selected_text(&self) -> OsResult<String> {
+        use arboard::{GetExtLinux, LinuxClipboardKind};
+        let mut board = arboard::Clipboard::new().map_err(|e| OsError::Unsupported(format!("clipboard: {e}")))?;
+        board.get().clipboard(LinuxClipboardKind::Primary).text().map_err(|e| OsError::Failed(e.to_string()))
+    }
+}
+
+struct NoKeys;
+
+impl KeyMonitor for NoKeys {
+    fn start(&self, _sink: Box<dyn FnMut(Stroke) + Send>) -> OsResult<Box<dyn MonitorHandle>> {
+        Err(OsError::Unsupported("text expansion's key monitor on Linux".into()))
+    }
+}
