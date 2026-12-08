@@ -98,7 +98,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             };
         },
         onAction(action, id) {
-            if (action === "new") return { push: "edit", props: { from: "search" } };
+            if (action === "new") return { push: "edit" };
             const all = load();
             const s = all.find((x) => x.id === id);
             if (!s) return undefined;
@@ -111,7 +111,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                         return { close: true };
                     });
             }
-            if (action === "edit") return { push: "edit", props: { id: s.id, from: "search" } };
+            if (action === "edit") return { push: "edit", props: { id: s.id } };
             if (action === "delete") {
                 save(all.filter((x) => x !== s));
                 Toast.Show(`Deleted “${s.name}”`);
@@ -167,7 +167,8 @@ module.exports = plugin.defineLauncher((ctx) => {
             }
             save(all);
             Toast.Show(editing ? `Saved “${name}”` : `Created “${name}”${keyword ? ` · type ${keyword} anywhere` : ""}`);
-            return props && props.from === "search" ? { pop: true } : { push: "search" };
+            // Back to where the form was opened from (the snippet list re-renders with it).
+            return { pop: true };
         },
     });
 });
