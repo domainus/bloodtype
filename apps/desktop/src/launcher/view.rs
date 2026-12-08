@@ -412,21 +412,68 @@ fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
     }
-    let step = match (is_grid(s), s.launcher.phase) {
-        (Some(cols), Phase::Open { .. }) => cols as i32,
-        _ => 1,
+    // A grid owns all four directions while it shows: the caret stays put, as in Raycast's
+    // emoji grid. A list (and the action panel) moves only up and down, so ←/→ and ⌃F/⌃B
+    // still move the caret there, as in any macOS field.
+    let grid = match (is_grid(s), s.launcher.phase) {
+        (Some(cols), Phase::Open { .. }) => Some(cols as i32),
+        _ => None,
     };
-    let event = match &ev.key {
-        Key::Down => Event::Move { delta: step, count: count(s) },
-        Key::Up => Event::Move { delta: -step, count: count(s) },
-        Key::Right if step > 1 && s.launcher.query.text.is_empty() => Event::Move { delta: 1, count: count(s) },
-        Key::Left if step > 1 && s.launcher.query.text.is_empty() => Event::Move { delta: -1, count: count(s) },
-        Key::Escape => Event::Escape { depth },
-        Key::Backspace if depth > 0 && s.launcher.query.text.is_empty() => Event::Escape { depth },
-        _ => return false,
+    let event = match (nav(ev), grid) {
+        (Some(Nav::Down), cols) => Event::Move { delta: cols.unwrap_or(1), count: count(s) },
+        (Some(Nav::Up), cols) => Event::Move { delta: -cols.unwrap_or(1), count: count(s) },
+        (Some(Nav::Right), Some(_)) => Event::Move { delta: 1, count: count(s) },
+        (Some(Nav::Left), Some(_)) => Event::Move { delta: -1, count: count(s) },
+        (Some(_), None) => return false,
+        (None, _) => match &ev.key {
+            Key::Escape => Event::Escape { depth },
+            Key::Backspace if depth > 0 && s.launcher.query.text.is_empty() => Event::Escape { depth },
+            _ => return false,
+        },
     };
     dispatch(s, event, tx);
     true
+}
+
+/// A direction the pick can move.
+#[derive(Clone, Copy)]
+enum Nav {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+/// The arrow keys, and the Emacs keys every macOS field and Raycast know: ⌃N/⌃P down and up,
+/// ⌃F/⌃B right and left. ↑/↓ move with any modifier (as before); ←/→ only bare, so ⌥← and ⌘←
+/// still reach the caret.
+fn nav(ev: &KeyEvent) -> Option<Nav> {
+    let m = ev.mods;
+    let bare = !m.cmd && !m.ctrl && !m.alt && !m.shift && !m.logo;
+    match &ev.key {
+        Key::Down => return Some(Nav::Down),
+        Key::Up => return Some(Nav::Up),
+        Key::Right if bare => return Some(Nav::Right),
+        Key::Left if bare => return Some(Nav::Left),
+        _ => {}
+    }
+    if !m.ctrl || m.alt || m.shift || m.logo {
+        return None;
+    }
+    // ⌃N arrives as `Text("n")` with `ctrl` on macOS and as `Command('n')` (with `cmd` set
+    // too) elsewhere; see `rune_headless::list_nav`, which reads Ctrl+N/P the same way.
+    let letter = match &ev.key {
+        Key::Text(t) if !m.cmd && t.chars().count() == 1 => t.chars().next()?.to_ascii_lowercase(),
+        Key::Command(c) if !cfg!(target_os = "macos") => *c,
+        _ => return None,
+    };
+    match letter {
+        'n' => Some(Nav::Down),
+        'p' => Some(Nav::Up),
+        'f' => Some(Nav::Right),
+        'b' => Some(Nav::Left),
+        _ => None,
+    }
 }
 
 /// Keys inside a form field: Escape goes back, ⌘↵ submits.

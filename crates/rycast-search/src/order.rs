@@ -178,7 +178,8 @@ impl Facts {
             || passes(title_match, latin_len)
             || alternates.iter().any(|&o| passes(o, typed_len))
             || passes(subtitle_match, latin_len)
-            || profile.keywords.iter().any(|k| passes(m.matches(&query.latin, k), latin_len));
+            || profile.keywords.iter().any(|k| starts_a_word(k, &query.latin))
+            || profile.phrases.iter().any(|k| passes(m.matches(&query.latin, k), latin_len));
         if !is_matching {
             return None;
         }
@@ -195,6 +196,13 @@ impl Facts {
             term: term_hit(signals.usage.search_terms, query.latin.units()),
         })
     }
+}
+
+/// Whether `query` is the beginning of one of `text`'s words (or the whole of it).
+fn starts_a_word(text: &SearchText, query: &SearchText) -> bool {
+    let (t, q) = (text.units(), query.units());
+    let starts = text.word_starts();
+    !q.is_empty() && (0..=t.len().saturating_sub(q.len())).any(|i| (i == 0 || starts[i]) && t[i..].starts_with(q))
 }
 
 /// A miss sorts below every alignment.

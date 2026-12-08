@@ -35,12 +35,19 @@ impl<'a> Naming<'a> {
             .map(|s| SearchText::new(s, true))
             .filter(|s| !s.is_empty() && s.units() != title.units());
         let rejecting: Vec<&str> = std::iter::once(self.name).chain(self.alternate_titles.iter().copied()).collect();
-        let mut keywords: Vec<SearchText> = usable(&self.keywords, &rejecting).map(|k| SearchText::new(k, true)).collect();
-        if let Some(subtitle) = &subtitle {
-            keywords.push(title.joined(subtitle));
-            keywords.push(subtitle.joined(&title));
+        let keywords: Vec<SearchText> = usable(&self.keywords, &rejecting).map(|k| SearchText::new(k, true)).collect();
+        let mut phrases = Vec::new();
+        // Title and subtitle joined find "spotify music" for Spotify under "Music". Skipped when
+        // the subtitle is already a run of the title ("Search Emoji & Symbols" under "Emoji &
+        // Symbols"): joining then only repeats words, and the repeat lets a scattered query
+        // ("smile": s·m·i·l from the title, e from the repeat) match. Tinycast joins always
+        // (`Tinycast/Features/Launcher/Model/EntryNaming.swift`); its subtitles rarely repeat.
+        let repeats = |s: &SearchText| s.units().is_empty() || title.units().windows(s.len()).any(|w| w == s.units());
+        if let Some(subtitle) = subtitle.as_ref().filter(|s| !repeats(s)) {
+            phrases.push(title.joined(subtitle));
+            phrases.push(subtitle.joined(&title));
         }
-        Profile { title, alternate_titles, subtitle, keywords }
+        Profile { title, alternate_titles, subtitle, keywords, phrases }
     }
 }
 
@@ -50,8 +57,13 @@ pub struct Profile {
     pub title: SearchText,
     pub alternate_titles: Vec<SearchText>,
     pub subtitle: Option<SearchText>,
-    /// Match to appear, never to rank.
+    /// Match to appear, never to rank, and only from the start of one of their words: "cat"
+    /// must not find a command through its keyword "characters". Tinycast matches keywords as
+    /// loosely as titles (`EntryNaming.swift`); a keyword is a word, not a name, so a scattered
+    /// hit inside one is noise.
     pub keywords: Vec<SearchText>,
+    /// Title and subtitle joined both ways: matched as loosely as a title, never ranked by.
+    pub phrases: Vec<SearchText>,
 }
 
 /// macOS bundle names end in `.app`; the name a user types doesn't.
