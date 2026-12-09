@@ -9,7 +9,12 @@ use std::rc::Rc;
 
 use rycast_plugin_runtime::{Call, Completer, Data, Services};
 use rycast_plugin_spec::Method;
-use rycast_store::Store;
+use rycast_store::{Doc, Store};
+
+/// The users' preference values: plugin → preference id → value.
+const PREFS: Doc<HashMap<String, BTreeMap<String, Json>>> = Doc::new("preferences");
+/// One plugin's `Store` data, in its own folder.
+const DATA: Doc<BTreeMap<String, Json>> = Doc::new("store");
 use serde_json::Value as Json;
 
 use super::engines::EngineEvent;
@@ -74,18 +79,18 @@ impl Toast {
 
 impl PluginShared {
     pub fn new(store: Store, inbox: Inbox) -> Self {
-        let prefs = store.read("preferences");
+        let prefs = store.read(&PREFS);
         Self { store, inbox, data: HashMap::new(), prefs, defaults: HashMap::new(), toast: Toast::Hidden, apps: Vec::new() }
     }
 
     fn data(&mut self, plugin: &str) -> &mut BTreeMap<String, Json> {
         let store = &self.store;
-        self.data.entry(plugin.to_owned()).or_insert_with(|| store.scope("plugins").scope(plugin).read("store"))
+        self.data.entry(plugin.to_owned()).or_insert_with(|| store.scope("plugins").scope(plugin).read(&DATA))
     }
 
     fn save_data(&mut self, plugin: &str) {
         let data = self.data(plugin).clone();
-        self.store.scope("plugins").scope(plugin).write("store", &data);
+        self.store.scope("plugins").scope(plugin).write(&DATA, &data);
     }
 
     /// A preference's value: the user's, else the plugin's default.
@@ -95,7 +100,7 @@ impl PluginShared {
 
     pub fn set_pref(&mut self, plugin: &str, id: &str, value: Json) {
         self.prefs.entry(plugin.to_owned()).or_default().insert(id.to_owned(), value);
-        self.store.write("preferences", &self.prefs);
+        self.store.write(&PREFS, &self.prefs);
     }
 }
 

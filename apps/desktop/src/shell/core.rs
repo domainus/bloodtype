@@ -10,7 +10,12 @@ use rycast_kernel::Slot;
 use rycast_os::Os;
 use rycast_platform::{Env, Paths};
 use rycast_search::Visits;
-use rycast_store::Store;
+use rycast_store::{Doc, Store};
+
+/// How often and by what query each catalog item was opened (frecency).
+const USAGE: Doc<Visits> = Doc::new("usage");
+/// The user's aliases.
+const ALIASES: Doc<Aliases> = Doc::new("aliases");
 
 use crate::App;
 use crate::catalog::apps::ScanResult;
@@ -75,9 +80,9 @@ impl Default for Core {
     fn default() -> Self {
         let paths = Paths::resolve();
         let store = Store::open(paths.data.clone());
-        let mut visits: Visits = store.read("usage");
+        let mut visits = store.read(&USAGE);
         visits.prune(rycast_platform::wall_ms());
-        let aliases: Aliases = store.read::<Aliases>("aliases").clean();
+        let aliases = store.read(&ALIASES).clean();
         Self {
             os: Os::native(Env::resolve()),
             catalog: Catalog::new(visits, aliases),
@@ -139,6 +144,6 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
 
 /// Saves usage and aliases (off the UI thread).
 pub fn save_catalog(c: &Core) {
-    c.store.write("usage", c.catalog.visits());
-    c.store.write("aliases", c.catalog.aliases());
+    c.store.write(&USAGE, c.catalog.visits());
+    c.store.write(&ALIASES, c.catalog.aliases());
 }

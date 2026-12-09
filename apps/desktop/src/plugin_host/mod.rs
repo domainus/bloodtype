@@ -98,7 +98,7 @@ pub fn load(kernel: &mut rycast_kernel::Kernel<App>, paths: &Paths) -> PluginHos
     };
     let st = kernel.slots.get_mut(&PLUGINS);
     let shared = st.shared.get_or_insert_with(|| Rc::new(RefCell::new(PluginShared::new(store.clone(), inbox)))).clone();
-    st.grants = store.read("grants");
+    st.grants = store.read(&crate::plugin_host::gate::GRANTS);
     let mut host = PluginHost::new(Rc::new(HostServices(shared)));
     let mut times = Vec::new();
     let builtin = load_builtin(&mut host, &mut times);

@@ -201,7 +201,7 @@ fn prompt(s: &mut App, ev: PromptEvent, tx: &mut Tx) {
             PromptEffect::Decided { plugin, permission, grant, waiting } => {
                 let st = state_mut(s);
                 st.grants.set(&plugin, &permission, Some(grant));
-                core(s).store.write("grants", &state(s).grants);
+                core(s).store.write(&crate::plugin_host::gate::GRANTS, &state(s).grants);
                 for (call, done) in waiting {
                     match grant {
                         gate::Grant::Granted => super::exec::run(s, call, done, tx),

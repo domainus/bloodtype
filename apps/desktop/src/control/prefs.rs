@@ -221,7 +221,7 @@ pub fn set_permission(s: &mut App, plugin: &str, permission: &str, choice: Grant
     }
     st.grants.set(plugin, permission, grant);
     let grants = st.grants.clone();
-    core(s).store.write("grants", &grants);
+    core(s).store.write(&crate::plugin_host::gate::GRANTS, &grants);
     Reply::done(format!("{plugin} {permission}: {}", match choice {
         GrantChoice::Allow => "allowed",
         GrantChoice::Deny => "denied",

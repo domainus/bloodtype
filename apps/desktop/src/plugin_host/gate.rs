@@ -15,6 +15,9 @@ pub enum Grant {
     Denied,
 }
 
+/// Where [`Grants`] are saved.
+pub const GRANTS: rycast_store::Doc<Grants> = rycast_store::Doc::new("grants");
+
 /// The user's answers: plugin → permission → grant. Saved as `grants.json`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(transparent)]

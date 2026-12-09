@@ -354,7 +354,7 @@ fn extensions(s: &App, p: &Palette, mut page: El) -> El {
                     let ps = crate::plugin_host::state_mut(s);
                     ps.grants.set(&plugin, &perm, None);
                     let grants = ps.grants.clone();
-                    core(s).store.write("grants", &grants);
+                    core(s).store.write(&crate::plugin_host::gate::GRANTS, &grants);
                 }));
             }
             c = c.child(r);

@@ -5,6 +5,7 @@
 
 use rycast_catalog::{Icon, Item, Kind, Prepared};
 use rycast_os::apps::AppRecord;
+use rycast_store::Doc;
 use serde::{Deserialize, Serialize};
 
 use crate::App;
@@ -56,6 +57,9 @@ pub fn step(scan: &mut Scan, ev: ScanEvent) -> Vec<ScanEffect> {
         (Scan::Idle, ScanEvent::Finished) => vec![],
     }
 }
+
+/// The last scan, shown at startup before the next scan lands.
+const APPS: Doc<Vec<Saved>> = Doc::new("apps");
 
 /// One app as the snapshot on disk keeps it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -126,7 +130,7 @@ fn items(apps: &[AppRecord]) -> Vec<Item> {
 /// Publishes the snapshot from the last run, before any scan (the instant first frame).
 pub fn load_snapshot(s: &mut App) {
     let c = core_mut(s);
-    let saved: Vec<Saved> = c.store.read("apps");
+    let saved: Vec<Saved> = c.store.read(&APPS);
     let apps: Vec<AppRecord> = saved.into_iter().map(AppRecord::from).collect();
     c.catalog.set("apps", items(&apps));
     crate::plugin_host::publish_apps(s);
@@ -150,7 +154,7 @@ fn dispatch(s: &mut App, ev: ScanEvent, mut result: Option<ScanResult>) {
                 if let Some(r) = result.take() {
                     let c = s.kernel.slots.get_mut(&CORE);
                     if c.catalog.set_prepared("apps", r.prepared) {
-                        c.store.write("apps", &r.saved);
+                        c.store.write(&APPS, &r.saved);
                         crate::plugin_host::publish_apps(s);
                     }
                 }

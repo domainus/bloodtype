@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use rune::{Shortcut, ShortcutId};
 use rycast_kernel::{HotkeyError, Slot};
+use rycast_store::Doc;
 
 use crate::App;
 use crate::shell::core::core;
@@ -32,9 +33,12 @@ pub struct HotkeyState {
 
 pub static HOTKEYS: Slot<HotkeyState> = Slot::new();
 
+/// The user's hotkey changes: action id → chord, or `None` for a default they cleared.
+const OVERRIDES: Doc<BTreeMap<String, Option<String>>> = Doc::new("hotkeys");
+
 /// Reads the user's overrides into the registry (startup).
 pub fn load(s: &mut App) {
-    let mut overrides: BTreeMap<String, Option<String>> = core(s).store.read("hotkeys");
+    let mut overrides = core(s).store.read(&OVERRIDES);
     for chord in overrides.values_mut().flatten() {
         *chord = repair(chord);
     }
@@ -68,7 +72,7 @@ pub fn reset(s: &mut App, action: &str) {
 }
 
 fn changed(s: &mut App) {
-    core(s).store.write("hotkeys", s.kernel.hotkeys.overrides());
+    core(s).store.write(&OVERRIDES, s.kernel.hotkeys.overrides());
     let st = s.kernel.slots.get_mut(&HOTKEYS);
     let stale = match std::mem::take(&mut st.registration) {
         Registration::Live(ids) => ids,

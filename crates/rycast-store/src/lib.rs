@@ -1,5 +1,7 @@
 //! Rycast's on-disk state: small documents (JSON) and blobs in one folder, not a database.
 //!
+//! - A document is named by a [`Doc`], which ties its name to its type, so a document is
+//!   never read as the wrong type and a misspelt name can't quietly read as empty.
 //! - [`Store::read`] loads a document once, at startup or when a feature first needs it. A
 //!   missing or unreadable document reads as its `Default`, so a corrupt file never stops the
 //!   launcher (the bad copy is kept beside it as `<name>.bad`).
@@ -14,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -26,6 +29,23 @@ enum Job {
     Remove(PathBuf),
     /// Answers once every job queued before it is on disk.
     Flush(Sender<()>),
+}
+
+/// One JSON document: its file name (without `.json`) and the type it holds. Declare each
+/// document once, as a constant beside its type.
+pub struct Doc<T> {
+    name: &'static str,
+    kind: PhantomData<fn() -> T>,
+}
+
+impl<T> Doc<T> {
+    pub const fn new(name: &'static str) -> Self {
+        Self { name, kind: PhantomData }
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
 }
 
 /// A folder of documents and blobs. Clones share one writer thread.
@@ -60,10 +80,10 @@ impl Store {
         self.dir.join(format!("{name}.json"))
     }
 
-    /// Reads document `name`, or its default when it is missing or doesn't parse. Blocking:
-    /// call it at startup or off the UI thread.
-    pub fn read<T: DeserializeOwned + Default>(&self, name: &str) -> T {
-        let path = self.path(name);
+    /// Reads `doc`, or its default when it is missing or doesn't parse. Blocking: call it at
+    /// startup or off the UI thread.
+    pub fn read<T: DeserializeOwned + Default>(&self, doc: &Doc<T>) -> T {
+        let path = self.path(doc.name);
         let Ok(bytes) = std::fs::read(&path) else { return T::default() };
         match serde_json::from_slice(&bytes) {
             Ok(v) => v,
@@ -75,17 +95,17 @@ impl Store {
         }
     }
 
-    /// Saves document `name`. Returns at once; the writer thread puts it on disk.
-    pub fn write<T: Serialize + ?Sized>(&self, name: &str, value: &T) {
+    /// Saves `doc`. Returns at once; the writer thread puts it on disk.
+    pub fn write<T: Serialize>(&self, doc: &Doc<T>, value: &T) {
         match serde_json::to_vec_pretty(value) {
-            Ok(bytes) => self.send(Job::Write(self.path(name), bytes)),
-            Err(e) => eprintln!("rycast-store: can't serialize {name}: {e}"),
+            Ok(bytes) => self.send(Job::Write(self.path(doc.name), bytes)),
+            Err(e) => eprintln!("rycast-store: can't serialize {}: {e}", doc.name),
         }
     }
 
-    /// Deletes document `name` (off the UI thread).
-    pub fn remove(&self, name: &str) {
-        self.send(Job::Remove(self.path(name)));
+    /// Deletes `doc` (off the UI thread).
+    pub fn remove<T>(&self, doc: &Doc<T>) {
+        self.send(Job::Remove(self.path(doc.name)));
     }
 
     /// Reads a blob (an icon, a clipboard image). Blocking.
