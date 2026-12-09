@@ -2,6 +2,7 @@
 
 use rune::{Color, Cx, El, ScrollSpec, TextEdit, Tx, col, el, row, spacer, text, text_input};
 use rycast_ui::widgets::{ButtonStyle, button, card, heading, keycap, keycap_highlighted};
+use rycast_control::proto::PluginOrigin;
 use rycast_plugin_runtime::PrefKind;
 use rycast_ui::{Appearance, Palette, type_};
 
@@ -329,18 +330,18 @@ fn extensions(s: &App, p: &Palette, mut page: El) -> El {
         page = page.child(text(err.to_string()).font(type_::LABEL).color(p.danger).w_full());
     }
     for (n, snap) in ps.snapshots.iter().enumerate() {
-        let builtin = ps.builtin.contains(&snap.plugin);
+        let origin = crate::plugin_host::origin(s, &snap.plugin);
         let mut c = card(p).child(
             row()
                 .gap(8.0)
                 .center_y()
                 .child(text(snap.name.as_str()).font(type_::BODY).color(p.text_strong))
-                .child(keycap(if builtin { "built-in" } else { "user" }, p))
+                .child(keycap(origin.name(), p))
                 .child(spacer())
                 .child(text(format!("{} commands", snap.commands.len() + snap.views.len())).font(type_::LABEL).color(p.text_weak)),
         );
         for (k, perm) in snap.permissions.iter().enumerate() {
-            let state = if builtin {
+            let state = if origin == PluginOrigin::BuiltIn {
                 "Allowed (built-in)"
             } else if !perm.prompt() {
                 "Allowed"

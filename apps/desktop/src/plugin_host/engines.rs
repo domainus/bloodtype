@@ -169,8 +169,7 @@ pub fn expand(s: &App, chars: usize, text: String) {
 fn gate_call(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
     let decision = match s.plugins.manifest(&call.plugin) {
         Some(m) => {
-            let st = state(s);
-            gate::decide(&st.grants, m, st.builtin.contains(&call.plugin), &call)
+            gate::decide(&state(s).grants, m, super::origin(s, &call.plugin), &call)
         }
         None => Decision::Refuse(format!("no plugin `{}`", call.plugin)),
     };

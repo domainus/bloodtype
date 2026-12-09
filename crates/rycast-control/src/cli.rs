@@ -248,7 +248,7 @@ pub fn render(reply: &Reply) -> String {
         }
         Reply::Plugins { plugins } => {
             for p in plugins {
-                writeln!(out, "{} ({}){}", p.name, p.id, if p.builtin { ", built in" } else { "" }).ok();
+                writeln!(out, "{} ({}, {})", p.name, p.id, p.origin.name()).ok();
                 for c in &p.commands {
                     writeln!(out, "  command    {c}").ok();
                 }

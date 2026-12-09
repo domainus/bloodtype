@@ -2,7 +2,7 @@
 //! permissions. Each saves exactly as the Settings window does.
 
 use rune::{Shortcut, Tx};
-use rycast_control::proto::{AliasInfo, GrantChoice, HotkeyInfo, PermissionInfo, PermissionState, PluginInfo, PrefInfo, PrefType};
+use rycast_control::proto::{AliasInfo, GrantChoice, HotkeyInfo, PermissionInfo, PermissionState, PluginInfo, PluginOrigin, PrefInfo, PrefType};
 use rycast_plugin_runtime::PrefKind;
 use rycast_plugin_spec::Permission;
 use rycast_control::{ErrorCode, Reply};
@@ -121,7 +121,7 @@ pub fn plugins(s: &App) -> Reply {
         .map(|p| PluginInfo {
             id: p.plugin.clone(),
             name: p.name.clone(),
-            builtin: st.builtin.contains(&p.plugin),
+            origin: crate::plugin_host::origin(s, &p.plugin),
             commands: p.commands.iter().map(|c| crate::shell::actions::ActionId::plugin_command(&c.id).to_string()).collect(),
             permissions: p.permissions.iter().map(ToString::to_string).collect(),
         })
@@ -191,7 +191,7 @@ pub fn permissions(s: &App) -> Reply {
                 state: match st.grants.get(&p.plugin, perm) {
                     Some(Grant::Granted) => PermissionState::Allowed,
                     Some(Grant::Denied) => PermissionState::Denied,
-                    None if st.builtin.contains(&p.plugin) => PermissionState::BuiltIn,
+                    None if crate::plugin_host::origin(s, &p.plugin) == PluginOrigin::BuiltIn => PermissionState::BuiltIn,
                     None => PermissionState::Ask,
                 },
             })

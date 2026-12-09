@@ -16,6 +16,7 @@ use std::rc::Rc;
 
 use rune::Tx;
 use rycast_catalog::{Icon, Item, Kind};
+use rycast_control::proto::PluginOrigin;
 use rycast_kernel::Slot;
 use rycast_platform::Paths;
 use rycast_plugin_runtime::{CallId, Data, PluginHost, Snapshot, Target, ViewHook};
@@ -81,6 +82,11 @@ impl Default for PluginState {
 }
 
 pub static PLUGINS: Slot<PluginState> = Slot::new();
+
+/// Where plugin `id` came from.
+pub fn origin(s: &App, id: &str) -> PluginOrigin {
+    if state(s).builtin.contains(id) { PluginOrigin::BuiltIn } else { PluginOrigin::User }
+}
 
 pub fn state(s: &App) -> &PluginState {
     s.kernel.slots.get(&PLUGINS)

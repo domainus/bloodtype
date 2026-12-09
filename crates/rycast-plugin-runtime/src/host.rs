@@ -127,7 +127,7 @@ impl PluginHost {
             .collect()
     }
 
-    /// Whether the plugin `id` was loaded from the built-in set (pre-granted its permissions).
+    /// The manifest of plugin `id`.
     pub fn manifest(&self, id: &str) -> Option<&rycast_plugin_spec::Manifest> {
         self.plugins.iter().find(|p| p.source.manifest.id == id).map(|p| &p.source.manifest)
     }

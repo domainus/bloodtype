@@ -273,11 +273,30 @@ pub struct AliasInfo {
     pub alias: String,
 }
 
+/// Where a plugin came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PluginOrigin {
+    /// Ships with Rycast: its permissions are pre-granted.
+    BuiltIn,
+    /// The user's own plugins folder.
+    User,
+}
+
+impl PluginOrigin {
+    pub fn name(self) -> &'static str {
+        match self {
+            PluginOrigin::BuiltIn => "built-in",
+            PluginOrigin::User => "user",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PluginInfo {
     pub id: String,
     pub name: String,
-    pub builtin: bool,
+    pub origin: PluginOrigin,
     pub commands: Vec<String>,
     pub permissions: Vec<String>,
 }

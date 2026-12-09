@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use rycast_control::proto::PluginOrigin;
 use rycast_plugin_runtime::{Call, Completer};
 use rycast_plugin_spec::{Manifest, Need, Permission};
 use serde::{Deserialize, Serialize};
@@ -63,7 +64,7 @@ pub fn needed(call: &Call) -> Result<Option<Permission>, String> {
     }
 }
 
-pub fn decide(grants: &Grants, manifest: &Manifest, builtin: bool, call: &Call) -> Decision {
+pub fn decide(grants: &Grants, manifest: &Manifest, origin: PluginOrigin, call: &Call) -> Decision {
     let permission = match needed(call) {
         Ok(None) => return Decision::Allow,
         Ok(Some(p)) => p,
@@ -72,7 +73,7 @@ pub fn decide(grants: &Grants, manifest: &Manifest, builtin: bool, call: &Call) 
     if !manifest.permissions.contains(&permission) {
         return Decision::Refuse(format!("`{permission}` is not in {}'s plugin.toml permissions", manifest.id));
     }
-    if builtin || !permission.prompt() {
+    if origin == PluginOrigin::BuiltIn || !permission.prompt() {
         return Decision::Allow;
     }
     match grants.get(&manifest.id, &permission) {
