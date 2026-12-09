@@ -14,11 +14,11 @@ fn base(name: &str, dimension: &str, prefixes: Prefixes, aliases: &[&str]) -> Na
 }
 
 fn unit(name: &str, value: &str, prefixes: Prefixes, aliases: &[&str]) -> NameSpec {
-    NameSpec { name: name.into(), aliases: aliases.iter().map(|a| (*a).into()).collect(), def: Def::Unit { value: value.into(), prefixes, zero: None } }
+    NameSpec { name: name.into(), aliases: aliases.iter().map(|a| (*a).into()).collect(), def: Def::Unit { value: value.into(), prefixes, zero: None, decimals: None } }
 }
 
 fn offset(name: &str, value: &str, zero: &str, aliases: &[&str]) -> NameSpec {
-    NameSpec { name: name.into(), aliases: aliases.iter().map(|a| (*a).into()).collect(), def: Def::Unit { value: value.into(), prefixes: Prefixes::None, zero: Some(zero.into()) } }
+    NameSpec { name: name.into(), aliases: aliases.iter().map(|a| (*a).into()).collect(), def: Def::Unit { value: value.into(), prefixes: Prefixes::None, zero: Some(zero.into()), decimals: None } }
 }
 
 fn value(name: &str, value: &str) -> NameSpec {

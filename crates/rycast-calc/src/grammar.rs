@@ -34,7 +34,7 @@ pub struct Phrase {
 #[derive(Clone, Debug)]
 pub enum Entry {
     Base { dim: Arc<str> },
-    Unit { value: Vec<Arc<Expr>>, zero: Option<Vec<Arc<Expr>>> },
+    Unit { value: Vec<Arc<Expr>>, zero: Option<Vec<Arc<Expr>>>, decimals: Option<u32> },
     /// A made prefixed name (`km`): `factor` times `of`.
     Prefixed { factor: Num, of: Arc<str> },
     Value { value: Vec<Arc<Expr>> },
@@ -238,7 +238,7 @@ impl Grammar {
                 }
                 Entry::Base { dim: dimension.trim().into() }
             }
-            Def::Unit { value, zero, .. } => Entry::Unit { value: self.body(value)?, zero: zero.as_deref().map(|z| self.body(z)).transpose()? },
+            Def::Unit { value, zero, decimals, .. } => Entry::Unit { value: self.body(value)?, zero: zero.as_deref().map(|z| self.body(z)).transpose()?, decimals: *decimals },
             Def::Value { value } => Entry::Value { value: self.body(value)? },
             Def::Function { params, body } => {
                 let mut ps = Vec::new();

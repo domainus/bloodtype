@@ -282,12 +282,12 @@ A word bound to one definition. `kind` says which other fields it takes; a field
 |---|---|---|
 | `name` | `string` | The word as typed (`ft`, `usd`, `tip`). Matched exactly first, then ignoring case when only one name fits. |
 | `aliases?` | `string[]` | Other spellings of the same name (`feet`, `foot`). |
-| `kind` | `"BaseUnit" \| "Unit" \| "Value" \| "Function"` | BaseUnit starts a new dimension (takes `dimension`, `prefixes`, `decimals`). Unit is defined by an expression and can follow a number and `to` (takes `value`, `prefixes`, `zero`). Value is anything else, like a constant or zone, and can't follow `to` (takes `value`). Function is written in the calculator language (takes `params`, `body`). |
+| `kind` | `"BaseUnit" \| "Unit" \| "Value" \| "Function"` | BaseUnit starts a new dimension (takes `dimension`, `prefixes`, `decimals`). Unit is defined by an expression and can follow a number and `to` (takes `value`, `prefixes`, `zero`, `decimals`). Value is anything else, like a constant or zone, and can't follow `to` (takes `value`). Function is written in the calculator language (takes `params`, `body`). |
 | `dimension?` | `string` | BaseUnit: the new dimension's name (`money`). Two base units of one dimension reject the set. |
 | `value?` | `string` | Unit or Value: an expression in the calculator language (`"12 in"`, `"1.0842 usd"`). A Unit's value must be a nonzero quantity or period. |
 | `zero?` | `string` | Unit: where zero of this unit sits, for offset scales (`"273.15 K"` for °C). `n <unit>` is then absolute, and `to <unit>` subtracts it. |
 | `prefixes?` | `"None" \| "Si" \| "Binary"` | BaseUnit or Unit: makes prefixed names (`Si`: km, mg…; `Binary`: KiB, MiB… plus Si). A name written out by any set wins over a made one. Default `None`. |
-| `decimals?` | `number` | BaseUnit: decimals shown for an answer in exactly this dimension (2 for money). |
+| `decimals?` | `number` | BaseUnit: decimals shown for an answer in exactly this dimension (2 for money). Unit: decimals shown for an answer in exactly this unit, over its dimension's (8 for `btc`). |
 | `params?` | `CalcParam[]` | Function: its parameters, in call order. |
 | `body?` | `string` | Function: an expression in the calculator language; the params are names in it. |
 

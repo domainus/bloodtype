@@ -1,0 +1,8 @@
+#:schema ../plugin.schema.json
+id = "currency"
+name = "Currency"
+version = "0.1.0"
+contract = "0.2"
+description = "Currency and crypto rates for the calculator (`100 usd to eur`, `1 btc to usd`), refreshed hourly in the background."
+entry = "init.js"
+permissions = ["net:api.frankfurter.dev", "net:api.coinbase.com"]

@@ -50,7 +50,7 @@ field that doesn't go with the kind rejects the set.
 | kind | takes | means | example |
 |---|---|---|---|
 | `BaseUnit` | `dimension`, `prefixes?`, `decimals?` | starts a new dimension; its value is 1 of it | `{name: "eur", kind: "BaseUnit", dimension: "money", decimals: 2}` |
-| `Unit` | `value`, `prefixes?`, `zero?` | a unit defined by an expression; can follow a number and `to` | `{name: "ft", aliases: ["feet", "foot"], kind: "Unit", value: "12 in"}` |
+| `Unit` | `value`, `prefixes?`, `zero?`, `decimals?` | a unit defined by an expression; can follow a number and `to` | `{name: "ft", aliases: ["feet", "foot"], kind: "Unit", value: "12 in"}` |
 | `Value` | `value` | a constant, zone, list, anything that isn't a unit; can't follow `to` | `{name: "ldn", kind: "Value", value: "zone(\"Europe/London\")"}` |
 | `Function` | `params`, `body` | a function in the calculator language | `{name: "half", kind: "Function", params: [{name: "x"}], body: "x / 2"}` |
 
@@ -62,8 +62,9 @@ Rules:
 - **`prefixes`** makes prefixed names for a unit: `Si` adds `T G M k h da d c m µ u n p f`
   (`km`, `mg`), `Binary` adds `Ki Mi Gi Ti Pi` plus the SI ones. A name written out by any set
   wins over a made one.
-- **`decimals`** (BaseUnit only) fixes the decimals shown for an answer in exactly that dimension
-  (2 for money: `92.00 usd`).
+- **`decimals`** on a BaseUnit fixes the decimals shown for an answer in exactly that dimension
+  (2 for money: `92.00 usd`). On a Unit it fixes them for an answer shown in that unit, over the
+  dimension's (`btc` takes 8: `0.00107527 btc`, while `usd` keeps money's 2).
 - **`zero`** (Unit only) is for offset scales. `°C` is `value: "K", zero: "273.15 K"`: `23 °C` is
   an absolute temperature and `to °C` subtracts the zero again.
 - A Unit's `value` must evaluate to a nonzero quantity or period.
@@ -118,7 +119,7 @@ non-square, trig, logs), and an answer shows at most 6 decimals.
 | | syntax |
 |---|---|
 | numbers | `12`, `1.5`, `1_000`, `1e6`, `0x1f`, `0b101`, `0o17` |
-| units | `5 m`, `100 km / 2 h` (a number and its unit bind tighter than `/`: write `5 K / 9`, not `5 / 9 K`) |
+| units | `5 m`, `100 km / 2 h` (a number and its unit bind tighter than `/`: write `5 K / 9`, not `5 / 9 K`); a currency sign before its amount reads after it: `$5` is `5 $` |
 | conversion | `x to unit` (only units after `to`; a Function after `to` is called: `255 to hex`) |
 | arithmetic | `+ - * / mod ^` (`^` is right to left; `-3 ^ 2` is -9) |
 | spoken | `plus`, `minus`, `times`, `multiplied by`, `divided by`, `mod`, `to the power of`, `squared`, `cubed`, `percent` |

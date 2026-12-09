@@ -108,6 +108,21 @@ pub fn tokenize(text: &str) -> Result<Vec<Token>, String> {
             mark(&mut out, &mut spaced);
             continue;
         }
+        // A currency sign written before its amount (`$5`, `€2.50`) reads as the amount then the
+        // sign (`5 $`), so a plugin that names `$` gets `$5 + $5` with no phrase.
+        if matches!(c, '$' | '€' | '£' | '¥') && cs.get(i + 1).is_some_and(char::is_ascii_digit) {
+            let (tok, len) = number(&cs[i + 1..]);
+            if matches!(tok, Tok::Num(_)) {
+                let text: String = cs[i + 1..i + 1 + len].iter().collect();
+                out.push(Token::new(tok, text));
+                mark(&mut out, &mut spaced);
+                let mut sign = Token::new(Tok::Word, c.to_string());
+                sign.spaced = true;
+                out.push(sign);
+                i += 1 + len;
+                continue;
+            }
+        }
         if starts_word(c) {
             let start = i;
             i += 1;

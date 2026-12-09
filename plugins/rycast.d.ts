@@ -78,7 +78,7 @@ interface CalcName {
     name: string;
     /** Other spellings of the same name (`feet`, `foot`). */
     aliases?: string[];
-    /** BaseUnit starts a new dimension (takes `dimension`, `prefixes`, `decimals`). Unit is defined by an expression and can follow a number and `to` (takes `value`, `prefixes`, `zero`). Value is anything else, like a constant or zone, and can't follow `to` (takes `value`). Function is written in the calculator language (takes `params`, `body`). */
+    /** BaseUnit starts a new dimension (takes `dimension`, `prefixes`, `decimals`). Unit is defined by an expression and can follow a number and `to` (takes `value`, `prefixes`, `zero`, `decimals`). Value is anything else, like a constant or zone, and can't follow `to` (takes `value`). Function is written in the calculator language (takes `params`, `body`). */
     kind: "BaseUnit" | "Unit" | "Value" | "Function";
     /** BaseUnit: the new dimension's name (`money`). Two base units of one dimension reject the set. */
     dimension?: string;
@@ -88,7 +88,7 @@ interface CalcName {
     zero?: string;
     /** BaseUnit or Unit: makes prefixed names (`Si`: km, mg…; `Binary`: KiB, MiB… plus Si). A name written out by any set wins over a made one. Default `None`. */
     prefixes?: "None" | "Si" | "Binary";
-    /** BaseUnit: decimals shown for an answer in exactly this dimension (2 for money). */
+    /** BaseUnit: decimals shown for an answer in exactly this dimension (2 for money). Unit: decimals shown for an answer in exactly this unit, over its dimension's (8 for `btc`). */
     decimals?: number;
     /** Function: its parameters, in call order. */
     params?: CalcParam[];

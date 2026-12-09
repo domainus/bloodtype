@@ -112,10 +112,12 @@ pub struct Shown {
 }
 
 /// A number with up to `places` decimals (exactly `places` when `fixed`), or scientific when
-/// it is too big or too small to read that way.
+/// it is too big or too small to read that way (below 0.0001, or below the last fixed decimal
+/// when more than 4 are fixed: `0.00001075 btc`).
 fn number(n: &Num, places: u32, fixed: bool, group: bool) -> String {
     let a = n.abs().to_f64();
-    if a >= 1e15 || (a != 0.0 && a < 1e-4) {
+    let tiny = if fixed { 1e-4_f64.min(10f64.powi(-(places as i32))) } else { 1e-4 };
+    if a >= 1e15 || (a != 0.0 && a < tiny) {
         return n.scientific(6);
     }
     let s = n.fixed(places, group);
@@ -194,14 +196,20 @@ fn display_unit(g: &Grammar, reading: &Expr, dims: &Dims) -> Option<(String, Num
     Some((label, factor))
 }
 
-fn decimals_for(g: &Grammar, dims: &Dims) -> Option<u32> {
-    dims.single().and_then(|d| g.decimals.get(d)).copied()
+/// Fixed decimals for an answer shown in `label`: the unit's own (`btc`), else its dimension's
+/// (money), else none.
+fn decimals_for(g: &Grammar, dims: &Dims, label: Option<&str>) -> Option<u32> {
+    let own = label.and_then(|l| g.lookup(l)).and_then(|n| match &n.entry {
+        crate::grammar::Entry::Unit { decimals, .. } => *decimals,
+        _ => None,
+    });
+    own.or_else(|| dims.single().and_then(|d| g.decimals.get(d)).copied())
 }
 
 fn quantity(g: &Grammar, q: &Quantity, reading: Option<&Expr>, group: bool) -> String {
-    let fixed = decimals_for(g, &q.dims);
-    let places = fixed.unwrap_or(DECIMALS);
     if let Some(s) = &q.shown {
+        let fixed = decimals_for(g, &q.dims, Some(&s.label));
+        let places = fixed.unwrap_or(DECIMALS);
         let v = match &s.zero {
             Some(z) => q.num.sub(z).and_then(|x| x.div(&s.factor)),
             None => q.num.div(&s.factor),
@@ -212,14 +220,17 @@ fn quantity(g: &Grammar, q: &Quantity, reading: Option<&Expr>, group: bool) -> S
         };
     }
     if q.dims.is_none() {
-        return number(&q.num, places, false, group);
+        return number(&q.num, DECIMALS, false, group);
     }
     if let Some((label, factor)) = reading.and_then(|r| display_unit(g, r, &q.dims))
         && let Ok(v) = q.num.div(&factor)
     {
+        let fixed = decimals_for(g, &q.dims, Some(&label));
+        let places = fixed.unwrap_or(DECIMALS);
         return join(number(&v, places, fixed.is_some(), group), &label);
     }
-    format!("{} {}", number(&q.num, places, fixed.is_some(), group), base_units(g, &q.dims))
+    let fixed = decimals_for(g, &q.dims, None);
+    format!("{} {}", number(&q.num, fixed.unwrap_or(DECIMALS), fixed.is_some(), group), base_units(g, &q.dims))
 }
 
 /// A number and its unit: `12.5%`, `73.4 °F`.

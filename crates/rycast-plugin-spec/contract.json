@@ -253,7 +253,7 @@
         {
           "name": "kind",
           "type": "\"BaseUnit\" | \"Unit\" | \"Value\" | \"Function\"",
-          "doc": "BaseUnit starts a new dimension (takes `dimension`, `prefixes`, `decimals`). Unit is defined by an expression and can follow a number and `to` (takes `value`, `prefixes`, `zero`). Value is anything else, like a constant or zone, and can't follow `to` (takes `value`). Function is written in the calculator language (takes `params`, `body`).",
+          "doc": "BaseUnit starts a new dimension (takes `dimension`, `prefixes`, `decimals`). Unit is defined by an expression and can follow a number and `to` (takes `value`, `prefixes`, `zero`, `decimals`). Value is anything else, like a constant or zone, and can't follow `to` (takes `value`). Function is written in the calculator language (takes `params`, `body`).",
           "optional": false
         },
         {
@@ -283,7 +283,7 @@
         {
           "name": "decimals",
           "type": "number",
-          "doc": "BaseUnit: decimals shown for an answer in exactly this dimension (2 for money).",
+          "doc": "BaseUnit: decimals shown for an answer in exactly this dimension (2 for money). Unit: decimals shown for an answer in exactly this unit, over its dimension's (8 for `btc`).",
           "optional": true
         },
         {

@@ -68,9 +68,8 @@ impl TryFrom<RawName> for NameSpec {
             }
             Kind::Unit => {
                 unused(r.dimension.is_some(), "dimension", "Unit")?;
-                unused(r.decimals.is_some(), "decimals", "Unit (put it on the BaseUnit)")?;
                 unused(r.params.is_some() || r.body.is_some(), "params/body", "Unit")?;
-                Def::Unit { value: need(r.value, "value")?, prefixes: r.prefixes.unwrap_or_default(), zero: r.zero }
+                Def::Unit { value: need(r.value, "value")?, prefixes: r.prefixes.unwrap_or_default(), zero: r.zero, decimals: r.decimals }
             }
             Kind::Value => {
                 unused(r.dimension.is_some() || r.zero.is_some() || r.prefixes.is_some() || r.decimals.is_some(), "dimension/zero/prefixes/decimals", "Value")?;
@@ -103,6 +102,9 @@ pub enum Def {
         /// Where zero of this unit sits (`"273.15 K"` for °C): `n <unit>` then means an
         /// absolute amount, and `to <unit>` subtracts it.
         zero: Option<String>,
+        /// Decimals shown for an answer in exactly this unit, over its dimension's (8 for `btc`
+        /// in money's 2).
+        decimals: Option<u32>,
     },
     /// A constant, a zone, a list: anything that is not a unit. It can't follow `to`.
     Value { value: String },
