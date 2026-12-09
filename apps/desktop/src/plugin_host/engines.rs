@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use rune::Tx;
 use rycast_os::clipboard::{ClipContent, Watch};
 use rycast_os::keys::{Expander, MonitorHandle};
-use rycast_plugin_runtime::{Call, Completer, Target};
+use rycast_plugin_runtime::{Call, Completer, HostEvent, Target, TaskTrigger};
 
 use super::gate::{self, Decision, PromptEffect, PromptEvent};
 use super::{Purpose, state, state_mut};
@@ -73,7 +73,7 @@ pub fn sync(s: &mut App) {
         (c.os.clone(), c.inbox.clone())
     };
     let st = state_mut(s);
-    let wants_clipboard = st.snapshots.iter().flat_map(|p| &p.tasks).any(|t| t.on.as_deref() == Some("clipboard"));
+    let wants_clipboard = st.snapshots.iter().flat_map(|p| &p.tasks).any(|t| t.trigger == TaskTrigger::On(HostEvent::Clipboard));
     match (&st.engines.clipboard, wants_clipboard) {
         (Engine::Running(_), false) => st.engines.clipboard = Engine::Off,
         (Engine::Off, true) => {

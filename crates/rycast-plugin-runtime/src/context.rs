@@ -10,7 +10,7 @@ use rune_psychoscript::{Data, JsError, JsFn, JsResult};
 use rycast_plugin_spec::{Manifest, Method, Need, Permission};
 
 use crate::contribs::{
-    CommandInfo, Contribs, FallbackInfo, GroupInfo, ItemInfo, MIN_TASK_INTERVAL, PrefKind, PreferenceInfo, TaskInfo, TriggerInfo, ViewFns, ViewInfo,
+    CommandInfo, Contribs, FallbackInfo, GroupInfo, ItemInfo, HostEvent, MIN_TASK_INTERVAL, PrefKind, PreferenceInfo, TaskInfo, TaskTrigger, TriggerInfo, ViewFns, ViewInfo,
 };
 use crate::services::Services;
 
@@ -183,16 +183,18 @@ fn add_task(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
     let id = need(ctx, spec, "AddBackgroundTask", "id")?;
     let on = text(ctx, spec, "on");
     let interval = ctx.obj_get_str(spec, "interval").and_then(|v| v.as_f64());
-    match (&on, interval) {
-        (Some(ev), _) if ev != "clipboard" => return Err(JsError::runtime(format!("AddBackgroundTask: unknown event `{ev}`"))),
-        (Some(_), _) if !sh.manifest.declares(&Need::Permission(Permission::ClipboardRead)) => {
+    // An event wins over an interval given with it.
+    let trigger = match (on.as_deref(), interval) {
+        (Some("clipboard"), _) if !sh.manifest.declares(&Need::Permission(Permission::ClipboardRead)) => {
             return Err(JsError::runtime("AddBackgroundTask: `on: \"clipboard\"` needs `clipboard.read` in plugin.toml's permissions"));
         }
+        (Some("clipboard"), _) => TaskTrigger::On(HostEvent::Clipboard),
+        (Some(ev), _) => return Err(JsError::runtime(format!("AddBackgroundTask: unknown event `{ev}`"))),
+        (None, Some(secs)) => TaskTrigger::Every(secs.max(MIN_TASK_INTERVAL)),
         (None, None) => return Err(JsError::runtime("AddBackgroundTask: give an `interval` (seconds) or `on`")),
-        _ => {}
-    }
+    };
     let run = need_fn(ctx, spec, "AddBackgroundTask", "run")?;
-    let info = TaskInfo { id, interval: interval.map(|i| i.max(MIN_TASK_INTERVAL)), on };
+    let info = TaskInfo { id, trigger };
     let mut c = sh.contribs.borrow_mut();
     c.tasks.retain(|(t, _)| t.id != info.id);
     c.tasks.push((info, run));

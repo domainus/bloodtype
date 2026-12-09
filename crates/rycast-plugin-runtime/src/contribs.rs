@@ -54,10 +54,29 @@ pub struct FallbackInfo {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TaskInfo {
     pub id: String,
-    /// Seconds between runs (at least [`MIN_TASK_INTERVAL`]), when it runs on a schedule.
-    pub interval: Option<f64>,
-    /// The host event it runs on (`clipboard`), when it runs on one.
-    pub on: Option<String>,
+    pub trigger: TaskTrigger,
+}
+
+/// When a background task runs.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TaskTrigger {
+    /// Every this many seconds (at least [`MIN_TASK_INTERVAL`]).
+    Every(f64),
+    /// Whenever the host event happens.
+    On(HostEvent),
+}
+
+impl Default for TaskTrigger {
+    fn default() -> Self {
+        TaskTrigger::Every(MIN_TASK_INTERVAL)
+    }
+}
+
+/// A host event a background task can run on (`AddBackgroundTask`'s `on`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostEvent {
+    /// The clipboard changed.
+    Clipboard,
 }
 
 /// The shortest interval a background task may ask for, in seconds.

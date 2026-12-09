@@ -3,7 +3,7 @@
 //! twice at once: the next interval starts when its run settles.
 
 use rune::{Tx, WakeKey};
-use rycast_plugin_runtime::{Data, MIN_TASK_INTERVAL, Snapshot, Target};
+use rycast_plugin_runtime::{Data, HostEvent, Snapshot, Target, TaskTrigger};
 
 use super::{Purpose, state, state_mut};
 use crate::App;
@@ -62,12 +62,12 @@ impl Scheduler {
     pub fn sync(&mut self, snapshots: &[Snapshot]) {
         let old = std::mem::take(&mut self.tasks);
         for p in snapshots {
-            for t in p.tasks.iter().filter(|t| t.on.is_none()) {
+            for t in &p.tasks {
+                let TaskTrigger::Every(interval) = t.trigger else { continue };
                 let phase = old
                     .iter()
                     .find(|o| o.plugin == p.plugin && o.id == t.id)
                     .map_or(TaskPhase::Waiting { due: 0.0 }, |o| o.phase);
-                let interval = t.interval.unwrap_or(MIN_TASK_INTERVAL).max(MIN_TASK_INTERVAL);
                 self.tasks.push(Task { plugin: p.plugin.clone(), id: t.id.clone(), interval, phase });
             }
         }
@@ -109,7 +109,7 @@ pub fn clipboard(s: &mut App, text: &str) {
     let tasks: Vec<(String, String)> = state(s)
         .snapshots
         .iter()
-        .flat_map(|p| p.tasks.iter().filter(|t| t.on.as_deref() == Some("clipboard")).map(|t| (p.plugin.clone(), t.id.clone())))
+        .flat_map(|p| p.tasks.iter().filter(|t| t.trigger == TaskTrigger::On(HostEvent::Clipboard)).map(|t| (p.plugin.clone(), t.id.clone())))
         .collect();
     for (plugin, id) in tasks {
         run(s, &plugin, &id, vec![Data::String(text.to_owned())]);
