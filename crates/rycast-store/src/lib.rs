@@ -143,27 +143,34 @@ impl Store {
     }
 }
 
+/// What a burst of jobs leaves one file as.
+enum Change {
+    Write(Vec<u8>),
+    Remove,
+}
+
 /// The writer thread: waits for a job, then takes everything queued behind it so a burst of
 /// writes to one document lands once.
 fn drain(rx: Receiver<Job>) {
     while let Ok(first) = rx.recv() {
-        let mut pending: BTreeMap<PathBuf, Option<Vec<u8>>> = BTreeMap::new();
+        // The last write or removal of each file wins.
+        let mut pending: BTreeMap<PathBuf, Change> = BTreeMap::new();
         let mut flushes = Vec::new();
         for job in std::iter::once(first).chain(rx.try_iter()) {
             match job {
                 Job::Write(path, bytes) => {
-                    pending.insert(path, Some(bytes));
+                    pending.insert(path, Change::Write(bytes));
                 }
                 Job::Remove(path) => {
-                    pending.insert(path, None);
+                    pending.insert(path, Change::Remove);
                 }
                 Job::Flush(done) => flushes.push(done),
             }
         }
-        for (path, bytes) in pending {
-            run(match bytes {
-                Some(bytes) => Job::Write(path, bytes),
-                None => Job::Remove(path),
+        for (path, change) in pending {
+            run(match change {
+                Change::Write(bytes) => Job::Write(path, bytes),
+                Change::Remove => Job::Remove(path),
             });
         }
         for done in flushes {
