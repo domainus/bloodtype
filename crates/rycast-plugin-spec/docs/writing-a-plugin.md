@@ -174,6 +174,63 @@ Detail markdown (and a row's `detail`) draws an image that sits alone on its lin
 `![alt](https://…)`, `![alt](asset:logo.png)` or `![alt](file:~/Pictures/a.png)`, fitted into
 320×180 points unless the address ends `?w=120&h=80`.
 
+### Forms
+
+A form's `fields` are [FormField](api.md#formfield)s: `text`, `textarea`, `password`, `checkbox`,
+`dropdown` (`options`), `date` and `datetime`, `tags` (any of `options`), `file` and `folder` (the
+system's open panel, `multiple` for several files), and two that only show something: `separator`
+and `description` (`text`). `onSubmit(values, props)` gets one value per field id: text for text,
+password and dropdown fields, a boolean for a checkbox, a string array for tags and paths, and ISO
+8601 text for dates (`2026-12-24`; `2026-12-24T09:00:00-05:00` for `datetime`), or `null` for an
+empty date. The user types a date (`2026-12-24`, `dec 24`, `tomorrow`, `next fri`, `in 3 days`)
+and ↑ ↓ step it a day.
+
+Validate by setting a field's `error` and returning `{reload: true}`: a re-render keeps everything
+the user typed, unless you change that field's `value`. The error shows until the user changes the
+field. `onChange(fieldId, values, props)` runs on every change (each keystroke in a text field), so
+it can check as the user types; return `{reload: true}` from it only when something it shows
+changed. `info` is a quiet hint under a field, `autoFocus` picks the field that starts with focus,
+and `storeValue: true` starts a field from the value it was last submitted with. A view with
+`drafts: true` keeps what was typed when the user leaves without submitting. `link: {title, url}`
+puts a link at the right of the search bar.
+
+```js
+let errors = {};
+ctx.AddView({ id: "new", title: "New Task", render() {
+    return { kind: "form", drafts: true, fields: [
+        { id: "title", type: "text", title: "Title", error: errors.title },
+        { id: "due", type: "date", title: "Due", info: "Leave empty for no due date." },
+        { id: "labels", type: "tags", title: "Labels", options: ["home", "work"], storeValue: true },
+    ], actions: [{ id: "add", title: "Add Task" }] };
+}, onSubmit(values) {
+    if (!values.title.trim()) { errors = { title: "A task needs a title" }; return { reload: true }; }
+    errors = {};
+    addTask(values);   // values.due is "2026-12-24" or null; values.labels is ["home"]
+    return { pop: true };
+} });
+```
+
+Fill a form from the CLI as the user would: `rycast form set title Buy milk`, `rycast form set due
+tomorrow`, `rycast form set labels home,work`, then `rycast submit`. `rycast launcher` lists the
+form's values and errors.
+
+### Detail metadata
+
+A `detail` view's `metadata` is a column of [MetadataItem](api.md#metadataitem)s beside its
+markdown: a `label` (`title`, `text`, an `icon` and a `color`), a `link` (`url`, opened in the
+browser), `tags` (each a `TagItem` with its own `color` and `icon`) and `separator`. A list row's
+`metadata` shows under its side panel's markdown.
+
+```js
+return { kind: "detail", markdown: `# ${repo.name}\n\n${repo.description}`, metadata: [
+    { title: "Language", text: repo.language },
+    { title: "Status", text: "Passing", icon: "✅", color: "green" },
+    { type: "separator" },
+    { type: "tags", title: "Topics", tags: repo.topics.map((t) => ({ text: t, color: "blue" })) },
+    { type: "link", title: "Repository", text: repo.name, url: repo.url },
+] };
+```
+
 ## 5. State
 
 `Store.Get(key)` / `Store.Set(key, value)` keep JSON-like values per plugin, on disk. Read them in

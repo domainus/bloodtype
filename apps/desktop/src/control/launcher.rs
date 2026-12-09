@@ -155,8 +155,7 @@ fn screen(f: &crate::launcher::views::Frame) -> Option<String> {
         Content::Failed(e) => Some(format!("failed: {e}")),
         Content::Ready { data, fields, .. } => match &data.kind {
             ViewKind::Detail { markdown, metadata } => {
-                let meta: String = metadata.iter().map(|(k, v)| format!("\n  {k}: {v}")).collect();
-                Some(format!("{markdown}{meta}"))
+                Some(format!("{markdown}{}", crate::launcher::metadata::describe(metadata)))
             }
             ViewKind::Form { .. } => Some(format!("form:{}", crate::launcher::form::describe(data, fields))),
             _ => None,

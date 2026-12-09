@@ -174,6 +174,34 @@ interface ActionSpec {
     style?: "default" | "destructive";
 }
 
+/** A line of a detail's metadata (Raycast's `Detail.Metadata`): a label and its value, a link, a list of tags, or a separator. */
+interface MetadataItem {
+    /** What the line is (default `label`). */
+    type?: "label" | "link" | "tags" | "separator";
+    /** The quiet name on the left (`Status`, `Homepage`). */
+    title?: string;
+    /** A label's value, or a link's text (default: its `url`). */
+    text?: string;
+    /** A label's icon, before its text. */
+    icon?: Image;
+    /** A label's text colour. */
+    color?: Color;
+    /** A link's target, opened in the default browser. */
+    url?: string;
+    /** A `tags` line's tags. */
+    tags?: TagItem[];
+}
+
+/** A tag in a `tags` metadata line. */
+interface TagItem {
+    /** The tag's text. */
+    text: string;
+    /** Tints the tag and colours its text. */
+    color?: Color;
+    /** Before the text. */
+    icon?: Image;
+}
+
 /** A row (or grid cell) in a list or grid view. */
 interface ViewItem {
     /** Unique within the view. */
@@ -190,6 +218,8 @@ interface ViewItem {
     accessory?: string;
     /** Markdown shown in a side panel while the row is selected (list views); images draw as in `ViewData.markdown`. */
     detail?: string;
+    /** Metadata under the side panel's markdown (list views). */
+    metadata?: MetadataItem[];
     /** This row's actions; the view's own follow them. */
     actions?: ActionSpec[];
 }
@@ -250,8 +280,8 @@ interface ViewData {
     inset?: "none" | "small" | "medium" | "large";
     /** A detail view's body. Images draw inline: `![alt](https://…)`, `![alt](asset:logo.png)` (a plugin asset) or `![alt](file:~/Pictures/a.png)`; add `?w=120&h=80` to the address to size one. */
     markdown?: string;
-    /** A detail view's label and value pairs. */
-    metadata?: [string, string][];
+    /** A detail view's metadata, beside its markdown. */
+    metadata?: MetadataItem[];
     /** A form's fields. */
     fields?: FormField[];
     /** A link at the right of the search bar (forms): the user's way to a web page that helps fill the form, say. */

@@ -447,6 +447,30 @@ An action in a view's action panel (⌘K). The first one runs on Enter.
 | `shortcut?` | `string` | A chord shown beside it and handled while the view is open (`cmd+c`). |
 | `style?` | `"default" \| "destructive"` | Destructive actions draw in red. |
 
+### MetadataItem
+
+A line of a detail's metadata (Raycast's `Detail.Metadata`): a label and its value, a link, a list of tags, or a separator.
+
+| Field | Type | Description |
+|---|---|---|
+| `type?` | `"label" \| "link" \| "tags" \| "separator"` | What the line is (default `label`). |
+| `title?` | `string` | The quiet name on the left (`Status`, `Homepage`). |
+| `text?` | `string` | A label's value, or a link's text (default: its `url`). |
+| `icon?` | `Image` | A label's icon, before its text. |
+| `color?` | `Color` | A label's text colour. |
+| `url?` | `string` | A link's target, opened in the default browser. |
+| `tags?` | `TagItem[]` | A `tags` line's tags. |
+
+### TagItem
+
+A tag in a `tags` metadata line.
+
+| Field | Type | Description |
+|---|---|---|
+| `text` | `string` | The tag's text. |
+| `color?` | `Color` | Tints the tag and colours its text. |
+| `icon?` | `Image` | Before the text. |
+
 ### ViewItem
 
 A row (or grid cell) in a list or grid view.
@@ -460,6 +484,7 @@ A row (or grid cell) in a list or grid view.
 | `icon?` | `Image` | Beside the title in a list; the cell's picture in a grid. |
 | `accessory?` | `string` | Right-aligned text (a date, a count). |
 | `detail?` | `string` | Markdown shown in a side panel while the row is selected (list views); images draw as in `ViewData.markdown`. |
+| `metadata?` | `MetadataItem[]` | Metadata under the side panel's markdown (list views). |
 | `actions?` | `ActionSpec[]` | This row's actions; the view's own follow them. |
 
 ### FormField
@@ -505,7 +530,7 @@ What a view's `render` returns: data the host draws. The host filters list and g
 | `fit?` | `"contain" \| "fill"` | How a grid cell's picture fills it: `contain` shows all of it (default), `fill` crops to cover. |
 | `inset?` | `"none" \| "small" \| "medium" \| "large"` | Space between a grid cell's edge and its picture (default `small`; `none` for photos and swatches). |
 | `markdown?` | `string` | A detail view's body. Images draw inline: `![alt](https://…)`, `![alt](asset:logo.png)` (a plugin asset) or `![alt](file:~/Pictures/a.png)`; add `?w=120&h=80` to the address to size one. |
-| `metadata?` | `[string, string][]` | A detail view's label and value pairs. |
+| `metadata?` | `MetadataItem[]` | A detail view's metadata, beside its markdown. |
 | `fields?` | `FormField[]` | A form's fields. |
 | `link?` | `LinkSpec` | A link at the right of the search bar (forms): the user's way to a web page that helps fill the form, say. |
 | `drafts?` | `boolean` | Forms: keep what was typed when the form is left without submitting, and bring it back next time. Submitting clears the draft. |

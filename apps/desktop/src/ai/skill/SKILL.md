@@ -29,7 +29,8 @@ commands. Use whichever you have.
 | Search like the launcher, run an action | `search`, `run` | `rycast search QUERY`, `rycast run ACTION` |
 | What a plugin logged, toasted or threw | `plugins_log` | `rycast plugins log ID` |
 | Set a plugin preference | `prefs_set` (`plugin`, `id`, `value`) | `rycast prefs set PLUGIN ID VALUE` |
-| What the launcher shows (a view's rows, a detail view's text, a permission question) | (CLI only) | `rycast launcher` |
+| What the launcher shows (a view's rows, a detail view's text, a form's values and errors, a permission question) | (CLI only) | `rycast launcher` |
+| Fill in the form showing, as the user would | (CLI only) | `rycast form set FIELD VALUE`, then `rycast submit` |
 
 `rycast search` lists what root search can open (commands, apps, items). It never shows the
 calculator's answer row: check calculator plugins with `calc`.

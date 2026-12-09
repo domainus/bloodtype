@@ -144,6 +144,10 @@ module.exports = plugin.defineLauncher((ctx) => {
         return `\`\`\`\n${q.link}\n\`\`\`\n\n${facts.join("\n\n")}`;
     }
 
+    /** What's wrong with the form's last submit, by field id; shown under each field until it changes. */
+    /** @type {Record<string, string>} */
+    let errors = {};
+
     ctx.AddView({
         id: "edit",
         title: "Create Quicklink",
@@ -151,13 +155,15 @@ module.exports = plugin.defineLauncher((ctx) => {
         keywords: ["new quicklink", "add quicklink", "bookmark"],
         render(props) {
             const q = props && props.id ? load().find((x) => x.id === props.id) : undefined;
+            const shown = errors;
+            errors = {};
             return {
                 kind: "form",
                 title: q ? `Edit “${q.name}”` : "Create Quicklink",
                 fields: [
-                    { id: "name", title: "Name", type: "text", placeholder: "GitHub Search", value: q ? q.name : "" },
-                    { id: "link", title: "Link", type: "text", placeholder: "https://github.com/search?q={query}, ~/Projects", value: q ? q.link : "" },
-                    { id: "keyword", title: "Keyword", type: "text", placeholder: "Optional, like gh", value: q ? q.keyword : "" },
+                    { id: "name", title: "Name", type: "text", placeholder: "GitHub Search", value: q ? q.name : "", error: shown.name },
+                    { id: "link", title: "Link", type: "text", placeholder: "https://github.com/search?q={query}, ~/Projects", value: q ? q.link : "", error: shown.link, info: "{query} takes the text typed after the keyword." },
+                    { id: "keyword", title: "Keyword", type: "text", placeholder: "Optional, like gh", value: q ? q.keyword : "", error: shown.keyword },
                 ],
                 actions: [{ id: "save", title: q ? "Save Quicklink" : "Create Quicklink" }],
             };
@@ -166,25 +172,15 @@ module.exports = plugin.defineLauncher((ctx) => {
             const name = String(values.name || "").trim();
             const link = String(values.link || "").trim();
             const keyword = String(values.keyword || "").trim();
-            if (!name || !link) {
-                Toast.Show("A quicklink needs a name and a link");
-                return undefined;
-            }
-            if (!links.resolve(links.fill(link, "x"))) {
-                Toast.Show("The link isn't a URL, a website or a path (/… or ~/…)");
-                return undefined;
-            }
-            if (/\s/.test(keyword) || keyword.length > 32) {
-                Toast.Show("A keyword is one word of at most 32 characters");
-                return undefined;
-            }
             const all = load();
             const editing = props && props.id ? all.find((x) => x.id === props.id) : undefined;
             const clash = keyword && all.find((x) => x.keyword.toLowerCase() === keyword.toLowerCase() && x !== editing);
-            if (clash) {
-                Toast.Show(`“${clash.name}” already uses ${keyword}`);
-                return undefined;
-            }
+            if (!name) errors.name = "A quicklink needs a name";
+            if (!link) errors.link = "A quicklink needs a link";
+            else if (!links.resolve(links.fill(link, "x"))) errors.link = "Not a URL, a website or a path (/… or ~/…)";
+            if (/\s/.test(keyword) || keyword.length > 32) errors.keyword = "One word of at most 32 characters";
+            else if (clash) errors.keyword = `“${clash.name}” already uses ${keyword}`;
+            if (Object.keys(errors).length) return { reload: true };
             if (editing) {
                 editing.name = name;
                 editing.link = link;

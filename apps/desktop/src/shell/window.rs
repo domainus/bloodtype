@@ -38,6 +38,8 @@ const SCENES: &[Scene] = &[
     ("view", crate::launcher::scenes::plugin_view),
     // A plugin form with every kind of field.
     ("form", crate::launcher::scenes::form),
+    // A detail view with metadata.
+    ("detail", crate::launcher::scenes::detail),
     // A plugin asking for a permission.
     ("permission", crate::launcher::scenes::permission),
     // Settings → Hotkeys, drawn inside the launcher's window.

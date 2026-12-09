@@ -121,6 +121,10 @@ module.exports = plugin.defineLauncher((ctx) => {
         },
     });
 
+    /** What's wrong with the form's last submit, by field id; shown under each field until it changes. */
+    /** @type {Record<string, string>} */
+    let errors = {};
+
     ctx.AddView({
         id: "edit",
         title: "Create Snippet",
@@ -128,13 +132,15 @@ module.exports = plugin.defineLauncher((ctx) => {
         keywords: ["new snippet", "add snippet", "text expansion"],
         render(props) {
             const s = props && props.id ? load().find((x) => x.id === props.id) : undefined;
+            const shown = errors;
+            errors = {};
             return {
                 kind: "form",
                 title: s ? `Edit “${s.name}”` : "Create Snippet",
                 fields: [
-                    { id: "name", title: "Name", type: "text", placeholder: "Email sign-off", value: s ? s.name : "" },
-                    { id: "keyword", title: "Keyword", type: "text", placeholder: "Optional, like ;sig", value: s ? s.keyword : "" },
-                    { id: "text", title: "Snippet", type: "textarea", placeholder: "Text to paste. {date}, {time} and {clipboard} are filled in.", value: s ? s.text : "" },
+                    { id: "name", title: "Name", type: "text", placeholder: "Email sign-off", value: s ? s.name : "", error: shown.name },
+                    { id: "keyword", title: "Keyword", type: "text", placeholder: "Optional, like ;sig", value: s ? s.keyword : "", error: shown.keyword },
+                    { id: "text", title: "Snippet", type: "textarea", placeholder: "Text to paste. {date}, {time} and {clipboard} are filled in.", value: s ? s.text : "", error: shown.text },
                 ],
                 actions: [{ id: "save", title: s ? "Save Snippet" : "Create Snippet" }],
             };
@@ -143,21 +149,14 @@ module.exports = plugin.defineLauncher((ctx) => {
             const name = String(values.name || "").trim();
             const keyword = String(values.keyword || "").trim();
             const text = String(values.text || "");
-            if (!name || !text.trim()) {
-                Toast.Show("A snippet needs a name and some text");
-                return undefined;
-            }
-            if (/\s/.test(keyword) || keyword.length > 64) {
-                Toast.Show("A keyword is one word of at most 64 characters");
-                return undefined;
-            }
             const all = load();
             const editing = props && props.id ? all.find((x) => x.id === props.id) : undefined;
             const clash = keyword && all.find((x) => x.keyword === keyword && x !== editing);
-            if (clash) {
-                Toast.Show(`“${clash.name}” already uses ${keyword}`);
-                return undefined;
-            }
+            if (!name) errors.name = "A snippet needs a name";
+            if (!text.trim()) errors.text = "A snippet needs some text";
+            if (/\s/.test(keyword) || keyword.length > 64) errors.keyword = "One word of at most 64 characters";
+            else if (clash) errors.keyword = `“${clash.name}” already uses ${keyword}`;
+            if (Object.keys(errors).length) return { reload: true };
             if (editing) {
                 editing.name = name;
                 editing.keyword = keyword;

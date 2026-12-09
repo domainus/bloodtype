@@ -50,7 +50,37 @@ pub fn form(s: &mut App) {
     frame.land(data);
     s.launcher.stack.push(frame);
     // "tomorrow" read by the calculator, as typing it would be.
-    let _ = super::form::set(s, "due", &Json::String("tomorrow".into()));
+    super::form::set(s, "due", &Json::String("tomorrow".into())).ok();
+    s.launcher.phase = Phase::Open { picked: 0 };
+}
+
+/// A detail view with metadata beside its markdown: labels with icons and colours, a link,
+/// tags and a separator.
+pub fn detail(s: &mut App) {
+    let data: super::views::ViewData = serde_json::from_value(serde_json::json!({
+        "kind": "detail",
+        "title": "rycast",
+        "markdown": "# rycast\n\nA fast keyboard launcher, written in Rust on Rune and extended with JavaScript plugins.\n\nPlugins hand the host data; the host ranks, draws and remembers.",
+        "metadata": [
+            { "title": "Status", "text": "Passing", "icon": "✅", "color": "green" },
+            { "title": "Language", "text": "Rust", "icon": "🦀" },
+            { "title": "Stars", "text": "1,204", "color": "yellow" },
+            { "type": "separator" },
+            { "type": "tags", "title": "Topics", "tags": [
+                { "text": "launcher", "color": "blue" },
+                { "text": "rust", "color": "orange" },
+                { "text": "plugins", "color": "purple" },
+                { "text": "macOS" },
+            ] },
+            { "type": "separator" },
+            { "type": "link", "title": "Repository", "text": "ryanmiville/rycast", "url": "https://github.com/ryanmiville/rycast" },
+        ],
+    }))
+    .unwrap_or_default();
+    s.launcher.query.focused = false;
+    let mut frame = Frame::plugin("scene", "detail", "rycast".into(), Json::Null, String::new(), 0);
+    frame.land(data);
+    s.launcher.stack.push(frame);
     s.launcher.phase = Phase::Open { picked: 0 };
 }
 

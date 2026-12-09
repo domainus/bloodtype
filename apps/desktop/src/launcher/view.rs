@@ -10,6 +10,7 @@ use rycast_ui::{Appearance, Palette, metrics, type_};
 
 use super::items::{self, Row};
 use super::form::{self, FieldKind};
+use super::metadata::Meta;
 use super::views::{Content, Frame, ViewData, ViewKind};
 use super::{Effect, Event, Phase, actions, step};
 use crate::App;
@@ -105,7 +106,7 @@ fn body(s: &App, p: &Palette) -> El {
             ViewKind::Form { .. } => form::form(data, fields, p, area),
             ViewKind::Camera => crate::camera::view::stage(s, p, area),
             ViewKind::Ai => crate::ai::view::transcript(s, p, area),
-            ViewKind::List if data.items.iter().any(|it| it.detail.is_some()) => split(s, data, picked, p, area),
+            ViewKind::List if data.items.iter().any(|it| it.detail.is_some() || !it.metadata.is_empty()) => split(s, data, picked, p, area),
             ViewKind::List => list(s, &items::rows(s), picked, p, area),
         },
     }
@@ -166,11 +167,15 @@ fn list(s: &App, rows: &[Row], picked: usize, p: &Palette, mut area: El) -> El {
 fn split(s: &App, data: &ViewData, picked: usize, p: &Palette, area: El) -> El {
     let rows = items::rows(s);
     let left = list(s, &rows, picked, p, col().key("rows").w(300.0).h_full().padding(6.0).gap(2.0));
-    let shown = match rows.get(picked).map(|r| &r.target) {
-        Some(items::Target::ViewItem(i)) => data.items.get(*i).and_then(|it| it.detail.as_deref()),
+    let item = match rows.get(picked).map(|r| &r.target) {
+        Some(items::Target::ViewItem(i)) => data.items.get(*i),
         _ => None,
     };
-    let right = markdown(s, shown.unwrap_or_default(), p, col().key("detail").w(metrics::PANEL.0 - 301.0).h_full().padding(14.0).gap(8.0).clip_rounded(0.0));
+    let mut right = markdown(s, item.and_then(|it| it.detail.as_deref()).unwrap_or_default(), p, col().key("detail").w(metrics::PANEL.0 - 301.0).h_full().padding(14.0).gap(8.0).clip_rounded(0.0));
+    // The row's metadata under its markdown, as Raycast's `List.Item.Detail.Metadata`.
+    if let Some(it) = item.filter(|it| !it.metadata.is_empty()) {
+        right = super::metadata::panel(s, &it.metadata, p, right.child(el().h(1.0).w_full().fill(p.separator)));
+    }
     area.padding(0.0).gap(0.0).child(row().w_full().grow(1.0).child(left).child(el().w(1.0).h_full().fill(p.separator)).child(right))
 }
 
@@ -252,17 +257,19 @@ pub fn markdown(s: &App, md: &str, p: &Palette, mut area: El) -> El {
     area
 }
 
-fn detail(s: &App, md: &str, metadata: &[(String, String)], p: &Palette, area: El) -> El {
-    let mut area = markdown(s, md, p, area.padding(16.0).gap(10.0));
-    if !metadata.is_empty() {
-        let mut meta = card(p);
-        for (k, v) in metadata {
-            meta = meta.child(row().gap(10.0).child(text(k.as_str()).font(type_::LABEL).color(p.text_weak).w(140.0)).child(text(v.as_str()).font(type_::LABEL).color(p.text_strong)));
-        }
-        area = area.child(meta);
+/// A detail view: its markdown, and its metadata in a column at the right (as Raycast's
+/// `Detail.Metadata`).
+fn detail(s: &App, md: &str, metadata: &[Meta], p: &Palette, area: El) -> El {
+    if metadata.is_empty() {
+        return markdown(s, md, p, area.padding(16.0).gap(10.0));
     }
-    area
+    let body = markdown(s, md, p, col().key("markdown").grow(1.0).min_w(0.0).h_full().padding(16.0).gap(10.0).clip_rounded(0.0));
+    let side = super::metadata::panel(s, metadata, p, col().key("metadata").w(META_W).h_full().padding(16.0).gap(12.0));
+    area.padding(0.0).gap(0.0).child(row().w_full().grow(1.0).child(body).child(el().w(1.0).h_full().fill(p.separator)).child(side))
 }
+
+/// The metadata column's width in a detail view.
+const META_W: f32 = 240.0;
 
 fn action_panel(s: &App, row_index: usize, picked: usize, p: &Palette, mut area: El) -> El {
     let rows = items::rows(s);

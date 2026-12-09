@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value as Json};
 
 use super::form::{self, Field, FormField};
+use super::metadata::Meta;
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -29,6 +30,8 @@ pub struct ViewItem {
     pub icon: Icon,
     pub accessory: Option<String>,
     pub detail: Option<String>,
+    /// Under the side panel's markdown.
+    pub metadata: Vec<Meta>,
     pub actions: Vec<ActionSpec>,
 }
 
@@ -64,7 +67,7 @@ pub enum ViewKind {
     List,
     /// `columns` already clamped to what the panel fits.
     Grid { columns: usize, cells: Cells },
-    Detail { markdown: String, metadata: Vec<(String, String)> },
+    Detail { markdown: String, metadata: Vec<Meta> },
     Form { fields: Vec<FormField> },
     /// The camera's live preview (the host's own; plugins can't ask for it).
     Camera,
@@ -163,7 +166,7 @@ struct ViewSpec {
     fit: Fit,
     inset: Inset,
     markdown: Option<String>,
-    metadata: Vec<(String, String)>,
+    metadata: Vec<Meta>,
     fields: Vec<FormField>,
     actions: Vec<ActionSpec>,
     searchable: bool,

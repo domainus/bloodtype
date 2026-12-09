@@ -489,6 +489,78 @@
       ]
     },
     {
+      "name": "MetadataItem",
+      "doc": "A line of a detail's metadata (Raycast's `Detail.Metadata`): a label and its value, a link, a list of tags, or a separator.",
+      "fields": [
+        {
+          "name": "type",
+          "type": "\"label\" | \"link\" | \"tags\" | \"separator\"",
+          "doc": "What the line is (default `label`).",
+          "optional": true
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The quiet name on the left (`Status`, `Homepage`).",
+          "optional": true
+        },
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "A label's value, or a link's text (default: its `url`).",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "A label's icon, before its text.",
+          "optional": true
+        },
+        {
+          "name": "color",
+          "type": "Color",
+          "doc": "A label's text colour.",
+          "optional": true
+        },
+        {
+          "name": "url",
+          "type": "string",
+          "doc": "A link's target, opened in the default browser.",
+          "optional": true
+        },
+        {
+          "name": "tags",
+          "type": "TagItem[]",
+          "doc": "A `tags` line's tags.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "TagItem",
+      "doc": "A tag in a `tags` metadata line.",
+      "fields": [
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "The tag's text.",
+          "optional": false
+        },
+        {
+          "name": "color",
+          "type": "Color",
+          "doc": "Tints the tag and colours its text.",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "Before the text.",
+          "optional": true
+        }
+      ]
+    },
+    {
       "name": "ViewItem",
       "doc": "A row (or grid cell) in a list or grid view.",
       "fields": [
@@ -532,6 +604,12 @@
           "name": "detail",
           "type": "string",
           "doc": "Markdown shown in a side panel while the row is selected (list views); images draw as in `ViewData.markdown`.",
+          "optional": true
+        },
+        {
+          "name": "metadata",
+          "type": "MetadataItem[]",
+          "doc": "Metadata under the side panel's markdown (list views).",
           "optional": true
         },
         {
@@ -698,8 +776,8 @@
         },
         {
           "name": "metadata",
-          "type": "[string, string][]",
-          "doc": "A detail view's label and value pairs.",
+          "type": "MetadataItem[]",
+          "doc": "A detail view's metadata, beside its markdown.",
           "optional": true
         },
         {
