@@ -29,13 +29,13 @@ impl<'a> Naming<'a> {
         let title = SearchText::romanized(self.name);
         // Folded, never transliterated: these compare against the query as typed.
         let alternate_titles =
-            usable(&self.alternate_titles, &[self.name]).map(|t| SearchText::as_typed(t)).collect();
+            usable(&self.alternate_titles, &[self.name]).map(SearchText::as_typed).collect();
         let subtitle = self
             .subtitle
-            .map(|s| SearchText::romanized(s))
+            .map(SearchText::romanized)
             .filter(|s| !s.is_empty() && s.units() != title.units());
         let rejecting: Vec<&str> = std::iter::once(self.name).chain(self.alternate_titles.iter().copied()).collect();
-        let keywords: Vec<SearchText> = usable(&self.keywords, &rejecting).map(|k| SearchText::romanized(k)).collect();
+        let keywords: Vec<SearchText> = usable(&self.keywords, &rejecting).map(SearchText::romanized).collect();
         let mut phrases = Vec::new();
         // Title and subtitle joined find "spotify music" for Spotify under "Music". Skipped when
         // the subtitle is already a run of the title ("Search Emoji & Symbols" under "Emoji &
