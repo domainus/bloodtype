@@ -17,7 +17,8 @@ pub fn stage(s: &App, p: &Palette, area: El) -> El {
     let message = match &c.phase {
         Phase::Unavailable(e) => Some(why(e)),
         Phase::Starting { .. } | Phase::Off if !has_frame => Some("Starting the camera…".to_owned()),
-        Phase::Live { .. } if !has_frame => Some("Waiting for the camera…".to_owned()),
+        // Live always draws the surface, frame or not: frames wake the window as they land, and
+        // the view isn't built again for each one.
         Phase::Starting { .. } | Phase::Off | Phase::Live { .. } => None,
     };
     let area = area.padding(0.0).gap(0.0);

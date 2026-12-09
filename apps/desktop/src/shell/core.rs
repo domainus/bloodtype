@@ -113,6 +113,8 @@ pub fn setup(s: &mut App, waker: Waker) {
     let c = core_mut(s);
     c.inbox.set_waker(waker.clone());
     c.images = Some(ImageCache::new(waker.clone()));
+    // Camera frames arrive on the camera's thread: each one wakes the window to draw it.
+    crate::camera::state(s).surface.set_waker(waker.clone());
     s.plugins.set_waker(waker);
     // The first scan runs at startup too: on a first launch there is no snapshot yet.
     crate::catalog::apps::request(s);
