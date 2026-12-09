@@ -131,6 +131,12 @@
           "optional": true
         },
         {
+          "name": "popToRoot",
+          "type": "boolean",
+          "doc": "Drops every pushed view and goes back to root search.",
+          "optional": true
+        },
+        {
           "name": "close",
           "type": "boolean",
           "doc": "Hides the launcher.",
@@ -140,6 +146,12 @@
           "name": "reload",
           "type": "boolean",
           "doc": "Calls the current view's `render` again.",
+          "optional": true
+        },
+        {
+          "name": "clearSearchBar",
+          "type": "boolean",
+          "doc": "Also empties the search field (with any of the above, or alone).",
           "optional": true
         }
       ]
@@ -561,6 +573,48 @@
       ]
     },
     {
+      "name": "Accessory",
+      "doc": "Something drawn at the right of a list row, in order: text, a date, a tag, an icon. Give one of `text`, `date` or `tag`; `icon` may go with `text` or stand alone.",
+      "fields": [
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "Quiet text (a count, a size).",
+          "optional": true
+        },
+        {
+          "name": "date",
+          "type": "number",
+          "doc": "A time in milliseconds since 1970 (`Date.now()`), shown relative to now: \"now\", \"5m\", \"3h\", \"2d\", then a short date.",
+          "optional": true
+        },
+        {
+          "name": "tag",
+          "type": "string",
+          "doc": "Text on a tinted pill (a status, a label).",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "An icon, before the text when both are given.",
+          "optional": true
+        },
+        {
+          "name": "color",
+          "type": "Color",
+          "doc": "Tints the text, date or tag (a tag draws on a pale fill of it).",
+          "optional": true
+        },
+        {
+          "name": "tooltip",
+          "type": "string",
+          "doc": "Shown while the pointer rests on it.",
+          "optional": true
+        }
+      ]
+    },
+    {
       "name": "ViewItem",
       "doc": "A row (or grid cell) in a list or grid view.",
       "fields": [
@@ -595,9 +649,15 @@
           "optional": true
         },
         {
-          "name": "accessory",
+          "name": "accessories",
+          "type": "Accessory[]",
+          "doc": "Drawn at the right of the row (list views), in order.",
+          "optional": true
+        },
+        {
+          "name": "tooltip",
           "type": "string",
-          "doc": "Right-aligned text (a date, a count).",
+          "doc": "Shown while the pointer rests on the row or cell.",
           "optional": true
         },
         {
@@ -717,6 +777,156 @@
       ]
     },
     {
+      "name": "Section",
+      "doc": "A titled group of rows (or cells). Filtering keeps the groups, ranks within each, and hides a group with no match.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The heading above the group.",
+          "optional": true
+        },
+        {
+          "name": "subtitle",
+          "type": "string",
+          "doc": "Quiet text beside the heading (a count).",
+          "optional": true
+        },
+        {
+          "name": "items",
+          "type": "ViewItem[]",
+          "doc": "The group's rows.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "DropdownItem",
+      "doc": "A choice in the search bar's dropdown.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "What the dropdown lists.",
+          "optional": false
+        },
+        {
+          "name": "value",
+          "type": "string",
+          "doc": "Passed to `render`, `onSearch` and `onDropdownChange`.",
+          "optional": false
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "Drawn before the title.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "DropdownSection",
+      "doc": "A titled group of dropdown choices.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The heading above the group.",
+          "optional": true
+        },
+        {
+          "name": "items",
+          "type": "DropdownItem[]",
+          "doc": "The group's choices.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "Dropdown",
+      "doc": "A filter at the right of a list or grid's search bar (⌘P opens it; arrows and ↵ pick). The picked value reaches `render` and `onSearch` as their `filter`.",
+      "fields": [
+        {
+          "name": "tooltip",
+          "type": "string",
+          "doc": "Names the filter (\"Category\"); shown on hover and as the open dropdown's heading.",
+          "optional": true
+        },
+        {
+          "name": "items",
+          "type": "DropdownItem[]",
+          "doc": "The choices.",
+          "optional": true
+        },
+        {
+          "name": "sections",
+          "type": "DropdownSection[]",
+          "doc": "The choices in titled groups (instead of `items`).",
+          "optional": true
+        },
+        {
+          "name": "value",
+          "type": "string",
+          "doc": "The picked value; the host keeps the user's pick after that. Default: the first choice, or the remembered one.",
+          "optional": true
+        },
+        {
+          "name": "storeValue",
+          "type": "boolean",
+          "doc": "Remembers the user's pick across launches.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "EmptyView",
+      "doc": "What a list or grid shows when it has no rows: nothing loaded yet, or no match for the search.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The line in the middle (default \"No Results\").",
+          "optional": true
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "doc": "A quiet line under it.",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "Drawn above the title.",
+          "optional": true
+        },
+        {
+          "name": "actions",
+          "type": "ActionSpec[]",
+          "doc": "Actions offered while it shows (↵ runs the first; ⌘K lists them).",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "Pagination",
+      "doc": "More rows can be loaded: the host calls the view's `onLoadMore` as the pick nears the last row.",
+      "fields": [
+        {
+          "name": "hasMore",
+          "type": "boolean",
+          "doc": "Whether there is another page.",
+          "optional": false
+        },
+        {
+          "name": "pageSize",
+          "type": "number",
+          "doc": "Rows in a page (default 20): the next page loads once the pick is within half a page (at most 10 rows) of the end.",
+          "optional": true
+        }
+      ]
+    },
+    {
       "name": "ViewData",
       "doc": "What a view's `render` returns: data the host draws. The host filters list and grid rows as the user types.",
       "fields": [
@@ -741,7 +951,13 @@
         {
           "name": "items",
           "type": "ViewItem[]",
-          "doc": "Rows (list) or cells (grid).",
+          "doc": "Rows (list) or cells (grid), with no section heading.",
+          "optional": true
+        },
+        {
+          "name": "sections",
+          "type": "Section[]",
+          "doc": "Rows (or cells) in titled groups, after any `items`.",
           "optional": true
         },
         {
@@ -807,7 +1023,49 @@
         {
           "name": "searchable",
           "type": "boolean",
-          "doc": "When true, the host calls `onSearch` (debounced) instead of filtering rows itself: for remote search.",
+          "doc": "When true, the host calls `onSearch` instead of filtering rows itself: for remote search.",
+          "optional": true
+        },
+        {
+          "name": "throttle",
+          "type": "boolean",
+          "doc": "For `searchable` views: call `onSearch` 200 ms after typing pauses instead of on every keystroke.",
+          "optional": true
+        },
+        {
+          "name": "searchText",
+          "type": "string",
+          "doc": "Sets the search field's text (controlled search). It applies when it differs from the text the render was asked for, so it never undoes typing.",
+          "optional": true
+        },
+        {
+          "name": "dropdown",
+          "type": "Dropdown",
+          "doc": "A filter at the right of the search bar (list, grid).",
+          "optional": true
+        },
+        {
+          "name": "emptyView",
+          "type": "EmptyView",
+          "doc": "What shows when there are no rows (list, grid).",
+          "optional": true
+        },
+        {
+          "name": "isLoading",
+          "type": "boolean",
+          "doc": "Shows a loading bar under the search bar, and holds back the empty view (list, grid).",
+          "optional": true
+        },
+        {
+          "name": "pagination",
+          "type": "Pagination",
+          "doc": "More rows can be loaded with `onLoadMore` (list, grid).",
+          "optional": true
+        },
+        {
+          "name": "selectedItemId",
+          "type": "string",
+          "doc": "Picks the row (or cell) with this id when the data lands.",
           "optional": true
         }
       ]
@@ -860,8 +1118,8 @@
         },
         {
           "name": "render",
-          "type": "(props: any, query: string) => ViewData | Promise<ViewData>",
-          "doc": "Builds the view's data.",
+          "type": "(props: any, query: string, filter: string | null) => ViewData | Promise<ViewData>",
+          "doc": "Builds the view's data. `filter` is the dropdown's picked value (null without a dropdown).",
           "optional": false
         },
         {
@@ -884,8 +1142,26 @@
         },
         {
           "name": "onSearch",
-          "type": "(query: string, props: any) => ViewData | Promise<ViewData>",
-          "doc": "For `searchable` views: called 200 ms after typing pauses.",
+          "type": "(query: string, props: any, filter: string | null) => ViewData | Promise<ViewData>",
+          "doc": "For `searchable` views: called as the search text changes (on every keystroke, or 200 ms after typing pauses with `throttle`).",
+          "optional": true
+        },
+        {
+          "name": "onSelectionChange",
+          "type": "(itemId: string | null, props: any) => void | Nav | Promise<void | Nav>",
+          "doc": "Runs when the picked row changes (null: no row is picked).",
+          "optional": true
+        },
+        {
+          "name": "onDropdownChange",
+          "type": "(value: string, props: any) => void | Nav | Promise<void | Nav>",
+          "doc": "Runs when the user picks in the search bar's dropdown, before the view renders again with the new `filter`.",
+          "optional": true
+        },
+        {
+          "name": "onLoadMore",
+          "type": "(props: any, query: string, filter: string | null) => ViewData | Promise<ViewData>",
+          "doc": "For views with `pagination`: returns the view's data again with the next page added.",
           "optional": true
         }
       ]

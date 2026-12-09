@@ -18,6 +18,7 @@ fn phase_name(p: Phase) -> &'static str {
         Phase::Open { .. } => "open",
         Phase::Actions { .. } => "actions",
         Phase::Asking { .. } => "asking",
+        Phase::Dropdown { .. } => "dropdown",
     }
 }
 
@@ -80,7 +81,7 @@ pub fn type_text(s: &mut App, text: String, tx: &mut Tx) -> Reply {
     if let Err(r) = open_or_busy(s) {
         return r;
     }
-    if !matches!(s.launcher.phase, Phase::Open { .. } | Phase::Actions { .. }) {
+    if !matches!(s.launcher.phase, Phase::Open { .. } | Phase::Actions { .. } | Phase::Dropdown { .. }) {
         return Reply::error(ErrorCode::Busy, "a permission question is showing (submit or back)");
     }
     set_query(s, &text, tx);
@@ -97,6 +98,27 @@ pub fn pick(s: &mut App, row: usize, tx: &mut Tx) -> Reply {
     }
     view::dispatch(s, Event::Pick { index: row, count }, tx);
     Reply::done(format!("picked row {row}"))
+}
+
+/// Picks a choice in the top view's search bar dropdown, as ⌘P, the arrows and ↵ do.
+pub fn filter(s: &mut App, value: &str, tx: &mut Tx) -> Reply {
+    if let Err(r) = open_or_busy(s) {
+        return r;
+    }
+    let Some(d) = s.launcher.stack.last().and_then(|f| f.data()).and_then(|d| d.dropdown.as_ref()) else {
+        return Reply::error(ErrorCode::NotFound, "the view showing has no dropdown");
+    };
+    let count = d.options.len();
+    let Some(index) = crate::plugin_host::live::find_filter(s, value) else {
+        let choices = d.options.iter().map(|o| o.value.as_str()).collect::<Vec<_>>().join(", ");
+        return Reply::error(ErrorCode::NotFound, format!("no choice `{value}` (choices: {choices})"));
+    };
+    if !matches!(s.launcher.phase, Phase::Dropdown { .. }) {
+        crate::launcher::list::toggle_dropdown(s, tx);
+    }
+    view::dispatch(s, Event::Pick { index, count }, tx);
+    view::dispatch(s, Event::Submit { count }, tx);
+    Reply::done(format!("filtering by {value}"))
 }
 
 pub fn submit(s: &mut App, tx: &mut Tx) -> Reply {
@@ -129,7 +151,7 @@ pub fn report(s: &App) -> Reply {
     let rows = if s.launcher.phase == Phase::Hidden { Vec::new() } else { items::rows(s) };
     let picked = match s.launcher.phase {
         Phase::Open { picked } | Phase::Asking { picked } => picked,
-        Phase::Actions { picked, .. } => picked,
+        Phase::Actions { picked, .. } | Phase::Dropdown { picked, .. } => picked,
         Phase::Hidden => 0,
     };
     Reply::Launcher(Box::new(LauncherReport {
@@ -138,7 +160,7 @@ pub fn report(s: &App) -> Reply {
         query: s.launcher.query.text.clone(),
         view: s.launcher.stack.last().map(|f| f.title.clone()),
         depth: s.launcher.stack.len(),
-        screen: s.launcher.stack.last().and_then(screen),
+        screen: s.launcher.stack.last().and_then(|f| screen(f, &s.launcher.query.text)),
         asking: crate::plugin_host::engines::question(s).map(|(name, perm, doc)| format!("{name} wants `{perm}`: {doc}")),
         rows: rows
             .iter()
@@ -148,7 +170,7 @@ pub fn report(s: &App) -> Reply {
 }
 
 /// What the top view shows besides rows, for agents that can't see the panel.
-fn screen(f: &crate::launcher::views::Frame) -> Option<String> {
+fn screen(f: &crate::launcher::views::Frame, query: &str) -> Option<String> {
     use crate::launcher::views::{Content, ViewKind};
     match &f.content {
         Content::Loading => Some("loading (the plugin's render hasn't answered yet)".to_owned()),
@@ -158,6 +180,25 @@ fn screen(f: &crate::launcher::views::Frame) -> Option<String> {
                 Some(format!("{markdown}{}", crate::launcher::metadata::describe(metadata)))
             }
             ViewKind::Form { .. } => Some(format!("form:{}", crate::launcher::form::describe(data, fields))),
+            ViewKind::List | ViewKind::Grid { .. } => {
+                // What the rows alone don't say: the filter, loading, the empty view, more pages.
+                let mut notes = Vec::new();
+                if let Some(d) = &data.dropdown {
+                    let choices = d.options.iter().map(|o| o.value.as_str()).collect::<Vec<_>>().join(", ");
+                    let name = d.tooltip.as_deref().unwrap_or("filter");
+                    notes.push(format!("{name}: {} (choices: {choices}; `rycast filter VALUE`)", f.live.filter.as_deref().unwrap_or("-")));
+                }
+                if data.loading {
+                    notes.push("loading".to_owned());
+                }
+                if let (Some(e), true) = (&data.empty, f.rows(query).is_empty()) {
+                    notes.push(format!("empty view: {}{}", e.title.as_deref().unwrap_or("No Results"), e.description.as_deref().map(|d| format!(" ({d})")).unwrap_or_default()));
+                }
+                if data.pagination != crate::launcher::views::Pagination::Done {
+                    notes.push("more rows load as the pick nears the end".to_owned());
+                }
+                (!notes.is_empty()).then(|| notes.join("\n"))
+            }
             _ => None,
         },
     }

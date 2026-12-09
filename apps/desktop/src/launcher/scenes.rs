@@ -23,7 +23,7 @@ pub fn alias(s: &mut App) {
 pub fn plugin_view(s: &mut App) {
     s.launcher.stack.push(Frame::plugin("quicklinks", "search", "Quicklinks".into(), Json::Null, String::new(), 0));
     s.launcher.phase = Phase::Open { picked: 0 };
-    crate::plugin_host::render(s, None);
+    crate::plugin_host::render(s, crate::plugin_host::Ask::Render);
 }
 
 /// A plugin form with every kind of field: typed dates, tags, a file, a separator and a

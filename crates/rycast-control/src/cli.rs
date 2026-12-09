@@ -76,6 +76,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["toggle"] => Command::Toggle,
         ["type", ..] => Command::Type { text: rest(1) },
         ["pick", row] => Command::Pick { row: row.parse().map_err(|_| format!("pick wants a row number, not `{row}`"))? },
+        ["filter", _, ..] => Command::Filter { value: rest(1) },
         ["submit"] => Command::Submit,
         ["back"] => Command::Back,
         ["form", "set", field, value @ ..] => {

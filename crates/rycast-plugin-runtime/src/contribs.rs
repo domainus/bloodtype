@@ -43,9 +43,8 @@ pub struct GroupInfo {
 pub struct ViewInfo {
     pub id: String,
     pub title: String,
-    pub has_search: bool,
-    /// It has an `onChange` (forms): the host calls it as fields change.
-    pub has_change: bool,
+    /// The optional hooks the view defines, so the host calls only those.
+    pub hooks: Vec<ViewHook>,
 }
 
 /// One `AddCalc` set, kept as the plugin wrote it: the calculator parses it (`rycast_calc::SetSpec`).
@@ -152,6 +151,29 @@ pub(crate) struct ViewFns {
     pub on_submit: Option<JsFn>,
     pub on_change: Option<JsFn>,
     pub on_search: Option<JsFn>,
+    pub on_selection_change: Option<JsFn>,
+    pub on_dropdown_change: Option<JsFn>,
+    pub on_load_more: Option<JsFn>,
+}
+
+impl ViewFns {
+    /// The hooks this view defines.
+    pub fn hooks(&self) -> Vec<ViewHook> {
+        ViewHook::ALL.into_iter().filter(|h| self.get(*h).is_some()).collect()
+    }
+
+    fn get(&self, hook: ViewHook) -> Option<JsFn> {
+        match hook {
+            ViewHook::Render => Some(self.render.clone()),
+            ViewHook::Action => self.on_action.clone(),
+            ViewHook::Submit => self.on_submit.clone(),
+            ViewHook::Change => self.on_change.clone(),
+            ViewHook::Search => self.on_search.clone(),
+            ViewHook::SelectionChange => self.on_selection_change.clone(),
+            ViewHook::DropdownChange => self.on_dropdown_change.clone(),
+            ViewHook::LoadMore => self.on_load_more.clone(),
+        }
+    }
 }
 
 /// A copy of one plugin's contributions, without its functions.
@@ -212,6 +234,13 @@ pub enum ViewHook {
     /// A form field changed: `onChange(fieldId, values, props)`.
     Change,
     Search,
+    SelectionChange,
+    DropdownChange,
+    LoadMore,
+}
+
+impl ViewHook {
+    pub const ALL: [ViewHook; 8] = [Self::Render, Self::Action, Self::Submit, Self::Change, Self::Search, Self::SelectionChange, Self::DropdownChange, Self::LoadMore];
 }
 
 impl Contribs {
@@ -219,13 +248,7 @@ impl Contribs {
         match target {
             Target::Command(id) => self.commands.iter().find(|(c, _)| &c.id == id).and_then(|(_, f)| f.clone()),
             Target::Group(id) => self.groups.iter().find(|(g, _)| &g.id == id).map(|(_, f)| f.clone()),
-            Target::View(id, hook) => self.views.iter().find(|(v, _)| &v.id == id).and_then(|(_, f)| match hook {
-                ViewHook::Render => Some(f.render.clone()),
-                ViewHook::Action => f.on_action.clone(),
-                ViewHook::Submit => f.on_submit.clone(),
-                ViewHook::Change => f.on_change.clone(),
-                ViewHook::Search => f.on_search.clone(),
-            }),
+            Target::View(id, hook) => self.views.iter().find(|(v, _)| &v.id == id).and_then(|(_, f)| f.get(*hook)),
             Target::Fallback(id) => self.fallbacks.iter().find(|(x, _)| &x.id == id).map(|(_, f)| f.clone()),
             Target::Task(id) => self.tasks.iter().find(|(t, _)| &t.id == id).map(|(_, f)| f.clone()),
             Target::Trigger(k) => self.triggers.iter().find(|(t, _)| &t.keyword == k).and_then(|(_, f)| f.clone()),

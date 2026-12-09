@@ -231,6 +231,31 @@ return { kind: "detail", markdown: `# ${repo.name}\n\n${repo.description}`, meta
 ] };
 ```
 
+### Lists and grids
+
+- **Sections:** return `sections: [{ title, subtitle, items }]` instead of (or after) `items`.
+  Filtering keeps the groups, ranks within each, and hides a group with no match.
+- **Accessories:** a row's `accessories` draw at its right, in order: `{ text }`, `{ date }` (ms
+  since 1970, drawn as "5m", "3h", "2d", "Mar 4"), `{ tag }` (a tinted pill), each with an
+  optional `icon`, `color` (`"red"`, `"#ff8800"`, `{ light, dark }`) and `tooltip`. A row (or grid
+  cell) also takes a `tooltip`.
+- **Dropdown filter:** `dropdown: { tooltip, items: [{ title, value, icon }], sections, value,
+  storeValue }` puts a filter at the right of the search bar (⌘P opens it; `rycast filter VALUE`).
+  The pick reaches `render(props, query, filter)` and `onSearch(query, props, filter)`;
+  `onDropdownChange(value, props)` runs first. `storeValue: true` remembers it across launches.
+- **Empty view:** `emptyView: { icon, title, description, actions }` shows when there are no rows;
+  ↵ runs its first action. `isLoading: true` draws a loading bar and holds the empty view back
+  (return it while a slow fetch runs, then `{reload: true}` when it lands).
+- **Remote search:** `searchable: true` calls `onSearch` on every keystroke; add `throttle: true`
+  to call it once typing pauses for 200 ms. `searchText` sets the search field (it never undoes
+  typing: it applies only when it differs from the text `onSearch` was called with).
+- **Pagination:** `pagination: { hasMore, pageSize }` calls `onLoadMore(props, query, filter)` as
+  the pick nears the end; return the whole list again with the next page added.
+- **Selection:** `selectedItemId` picks a row when the data lands; `onSelectionChange(itemId,
+  props)` runs whenever the picked row changes.
+- **Navigation:** a `Nav` may also be `{ popToRoot: true }` (back to root search), and any Nav
+  may add `clearSearchBar: true`.
+
 ## 5. State
 
 `Store.Get(key)` / `Store.Set(key, value)` keep JSON-like values per plugin, on disk. Read them in

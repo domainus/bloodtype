@@ -80,7 +80,7 @@ pub fn run() {
         let app = app.init(move || App::new(Some(me))).on_key_capture(|s, ev, tx| crate::ai::view::tab(s, ev, tx) || crate::camera::view::keys(s, ev, tx)).on_focus(|s, focused, tx| {
             // macOS's camera prompt takes focus while the camera starts, and a form's open panel
             // while it shows: the panel waits for them.
-            if !focused && matches!(s.launcher.phase, Phase::Open { .. } | Phase::Actions { .. }) && !crate::camera::starting(s) && !crate::launcher::form::picking(s) {
+            if !focused && matches!(s.launcher.phase, Phase::Open { .. } | Phase::Actions { .. } | Phase::Dropdown { .. }) && !crate::camera::starting(s) && !crate::launcher::form::picking(s) {
                 view::dispatch(s, Event::Dismiss, tx);
             }
         });

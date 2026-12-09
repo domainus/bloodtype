@@ -6,6 +6,7 @@ pub mod actions;
 mod cells;
 pub mod form;
 pub mod items;
+pub mod list;
 pub mod metadata;
 pub mod scenes;
 pub mod view;
@@ -23,6 +24,8 @@ pub enum Phase {
     Actions { row: usize, picked: usize },
     /// A plugin is asking for a permission; the question covers the panel.
     Asking { picked: usize },
+    /// The search bar's dropdown (⌘P) is open over row `row`; `picked` indexes its choices.
+    Dropdown { row: usize, picked: usize },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -43,6 +46,8 @@ pub enum Event {
     Submit { count: usize },
     /// ⌘K with `count` actions for the picked row.
     ToggleActions { count: usize },
+    /// ⌘P with `count` dropdown choices, `current` the one picked now.
+    ToggleDropdown { count: usize, current: usize },
     /// A plugin view was pushed (or the stack changed under the pick).
     Pushed,
     /// A view was popped; `picked` is the pick saved when it was pushed.
@@ -67,6 +72,8 @@ pub enum Effect {
     Run(usize),
     /// Run action `action` of row `row`.
     RunAction { row: usize, action: usize },
+    /// Pick dropdown choice `index` as the view's filter.
+    PickFilter(usize),
     PopView,
     /// Drop every pushed view (the panel closed).
     ClearStack,
@@ -110,7 +117,7 @@ pub fn step(l: &mut Launcher, ev: Event) -> Vec<Effect> {
             l.phase = Asking { picked: 0 };
             vec![Effect::RecordFrontmost, Effect::ShowWindow]
         }
-        (Open { .. } | Actions { .. }, Event::Summon | Event::Dismiss) => {
+        (Open { .. } | Actions { .. } | Dropdown { .. }, Event::Summon | Event::Dismiss) => {
             l.phase = Hidden;
             hide()
         }
@@ -119,7 +126,7 @@ pub fn step(l: &mut Launcher, ev: Event) -> Vec<Effect> {
             hide()
         }
         (Open { .. }, Event::Escape { .. }) => vec![Effect::PopView],
-        (Open { .. } | Actions { .. }, Event::QueryEdited) => {
+        (Open { .. } | Actions { .. } | Dropdown { .. }, Event::QueryEdited) => {
             l.phase = Open { picked: 0 };
             vec![]
         }
@@ -144,6 +151,27 @@ pub fn step(l: &mut Launcher, ev: Event) -> Vec<Effect> {
             l.phase = Open { picked: row };
             vec![]
         }
+        (Open { picked }, Event::ToggleDropdown { count, current }) if count > 0 => {
+            l.phase = Dropdown { row: picked, picked: current.min(count - 1) };
+            vec![]
+        }
+        (Dropdown { row, .. }, Event::ToggleDropdown { .. } | Event::Escape { .. }) => {
+            l.phase = Open { picked: row };
+            vec![]
+        }
+        (Dropdown { row, picked }, Event::Move { delta, count }) if count > 0 => {
+            l.phase = Dropdown { row, picked: wrap(picked, delta, count) };
+            vec![]
+        }
+        (Dropdown { row, .. }, Event::Pick { index, count }) if index < count => {
+            l.phase = Dropdown { row, picked: index };
+            vec![]
+        }
+        // The rows change under the new filter: start from the top.
+        (Dropdown { picked, .. }, Event::Submit { count }) if picked < count => {
+            l.phase = Open { picked: 0 };
+            vec![Effect::PickFilter(picked)]
+        }
         (Actions { row, picked }, Event::Move { delta, count }) if count > 0 => {
             l.phase = Actions { row, picked: wrap(picked, delta, count) };
             vec![]
@@ -152,18 +180,18 @@ pub fn step(l: &mut Launcher, ev: Event) -> Vec<Effect> {
             l.phase = Open { picked: row };
             vec![Effect::RunAction { row, action: picked }]
         }
-        (Open { .. } | Actions { .. } | Asking { .. }, Event::Pushed) => {
+        (Open { .. } | Actions { .. } | Asking { .. } | Dropdown { .. }, Event::Pushed) => {
             if let Asking { .. } = l.phase {
                 return vec![];
             }
             l.phase = Open { picked: 0 };
             vec![]
         }
-        (Open { .. } | Actions { .. }, Event::Popped { picked }) => {
+        (Open { .. } | Actions { .. } | Dropdown { .. }, Event::Popped { picked }) => {
             l.phase = Open { picked };
             vec![]
         }
-        (Open { picked } | Actions { row: picked, .. }, Event::Ask) => {
+        (Open { picked } | Actions { row: picked, .. } | Dropdown { row: picked, .. }, Event::Ask) => {
             l.phase = Asking { picked };
             vec![]
         }

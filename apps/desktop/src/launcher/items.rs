@@ -52,7 +52,8 @@ pub fn rows(s: &App) -> Vec<Row> {
                         title: it.title.clone(),
                         detail: it.subtitle.clone().unwrap_or_default(),
                         icon: it.icon.clone(),
-                        badge: it.accessory.clone(),
+                        // For the CLI's report; the panel draws the accessories themselves.
+                        badge: it.accessories.iter().map(|a| a.summary()).reduce(|a, b| format!("{a} · {b}")),
                     }
                 })
                 .collect()

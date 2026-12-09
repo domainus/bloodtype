@@ -304,8 +304,10 @@ What a command or action asks the launcher to do next.
 | `push?` | `string` | Opens the plugin's view with this id on top of the back stack. |
 | `props?` | `any` | Passed to the pushed view's `render`. |
 | `pop?` | `boolean` | Goes back one view. |
+| `popToRoot?` | `boolean` | Drops every pushed view and goes back to root search. |
 | `close?` | `boolean` | Hides the launcher. |
 | `reload?` | `boolean` | Calls the current view's `render` again. |
+| `clearSearchBar?` | `boolean` | Also empties the search field (with any of the above, or alone). |
 
 ### ColorName
 
@@ -471,6 +473,19 @@ A tag in a `tags` metadata line.
 | `color?` | `Color` | Tints the tag and colours its text. |
 | `icon?` | `Image` | Before the text. |
 
+### Accessory
+
+Something drawn at the right of a list row, in order: text, a date, a tag, an icon. Give one of `text`, `date` or `tag`; `icon` may go with `text` or stand alone.
+
+| Field | Type | Description |
+|---|---|---|
+| `text?` | `string` | Quiet text (a count, a size). |
+| `date?` | `number` | A time in milliseconds since 1970 (`Date.now()`), shown relative to now: "now", "5m", "3h", "2d", then a short date. |
+| `tag?` | `string` | Text on a tinted pill (a status, a label). |
+| `icon?` | `Image` | An icon, before the text when both are given. |
+| `color?` | `Color` | Tints the text, date or tag (a tag draws on a pale fill of it). |
+| `tooltip?` | `string` | Shown while the pointer rests on it. |
+
 ### ViewItem
 
 A row (or grid cell) in a list or grid view.
@@ -482,7 +497,8 @@ A row (or grid cell) in a list or grid view.
 | `subtitle?` | `string` | A quiet detail. |
 | `keywords?` | `string[]` | Words the view's search field also matches. |
 | `icon?` | `Image` | Beside the title in a list; the cell's picture in a grid. |
-| `accessory?` | `string` | Right-aligned text (a date, a count). |
+| `accessories?` | `Accessory[]` | Drawn at the right of the row (list views), in order. |
+| `tooltip?` | `string` | Shown while the pointer rests on the row or cell. |
 | `detail?` | `string` | Markdown shown in a side panel while the row is selected (list views); images draw as in `ViewData.markdown`. |
 | `metadata?` | `MetadataItem[]` | Metadata under the side panel's markdown (list views). |
 | `actions?` | `ActionSpec[]` | This row's actions; the view's own follow them. |
@@ -515,6 +531,67 @@ A link the host draws; clicking it opens `url` in the default browser.
 | `title` | `string` | The link's text. |
 | `url` | `string` | What it opens. |
 
+### Section
+
+A titled group of rows (or cells). Filtering keeps the groups, ranks within each, and hides a group with no match.
+
+| Field | Type | Description |
+|---|---|---|
+| `title?` | `string` | The heading above the group. |
+| `subtitle?` | `string` | Quiet text beside the heading (a count). |
+| `items` | `ViewItem[]` | The group's rows. |
+
+### DropdownItem
+
+A choice in the search bar's dropdown.
+
+| Field | Type | Description |
+|---|---|---|
+| `title` | `string` | What the dropdown lists. |
+| `value` | `string` | Passed to `render`, `onSearch` and `onDropdownChange`. |
+| `icon?` | `Image` | Drawn before the title. |
+
+### DropdownSection
+
+A titled group of dropdown choices.
+
+| Field | Type | Description |
+|---|---|---|
+| `title?` | `string` | The heading above the group. |
+| `items` | `DropdownItem[]` | The group's choices. |
+
+### Dropdown
+
+A filter at the right of a list or grid's search bar (⌘P opens it; arrows and ↵ pick). The picked value reaches `render` and `onSearch` as their `filter`.
+
+| Field | Type | Description |
+|---|---|---|
+| `tooltip?` | `string` | Names the filter ("Category"); shown on hover and as the open dropdown's heading. |
+| `items?` | `DropdownItem[]` | The choices. |
+| `sections?` | `DropdownSection[]` | The choices in titled groups (instead of `items`). |
+| `value?` | `string` | The picked value; the host keeps the user's pick after that. Default: the first choice, or the remembered one. |
+| `storeValue?` | `boolean` | Remembers the user's pick across launches. |
+
+### EmptyView
+
+What a list or grid shows when it has no rows: nothing loaded yet, or no match for the search.
+
+| Field | Type | Description |
+|---|---|---|
+| `title?` | `string` | The line in the middle (default "No Results"). |
+| `description?` | `string` | A quiet line under it. |
+| `icon?` | `Image` | Drawn above the title. |
+| `actions?` | `ActionSpec[]` | Actions offered while it shows (↵ runs the first; ⌘K lists them). |
+
+### Pagination
+
+More rows can be loaded: the host calls the view's `onLoadMore` as the pick nears the last row.
+
+| Field | Type | Description |
+|---|---|---|
+| `hasMore` | `boolean` | Whether there is another page. |
+| `pageSize?` | `number` | Rows in a page (default 20): the next page loads once the pick is within half a page (at most 10 rows) of the end. |
+
 ### ViewData
 
 What a view's `render` returns: data the host draws. The host filters list and grid rows as the user types.
@@ -524,7 +601,8 @@ What a view's `render` returns: data the host draws. The host filters list and g
 | `kind` | `"list" \| "grid" \| "detail" \| "form"` | How to draw it. |
 | `title?` | `string` | Shown in the search bar's place for detail and form views. |
 | `placeholder?` | `string` | The search field's placeholder (list, grid). |
-| `items?` | `ViewItem[]` | Rows (list) or cells (grid). |
+| `items?` | `ViewItem[]` | Rows (list) or cells (grid), with no section heading. |
+| `sections?` | `Section[]` | Rows (or cells) in titled groups, after any `items`. |
 | `columns?` | `number` | Grid columns (default 6). |
 | `aspectRatio?` | `"1" \| "3/2" \| "2/3" \| "4/3" \| "3/4" \| "16/9" \| "9/16"` | Grid cells' width to height (default `"1"`). |
 | `fit?` | `"contain" \| "fill"` | How a grid cell's picture fills it: `contain` shows all of it (default), `fill` crops to cover. |
@@ -535,7 +613,14 @@ What a view's `render` returns: data the host draws. The host filters list and g
 | `link?` | `LinkSpec` | A link at the right of the search bar (forms): the user's way to a web page that helps fill the form, say. |
 | `drafts?` | `boolean` | Forms: keep what was typed when the form is left without submitting, and bring it back next time. Submitting clears the draft. |
 | `actions?` | `ActionSpec[]` | The view's own actions. |
-| `searchable?` | `boolean` | When true, the host calls `onSearch` (debounced) instead of filtering rows itself: for remote search. |
+| `searchable?` | `boolean` | When true, the host calls `onSearch` instead of filtering rows itself: for remote search. |
+| `throttle?` | `boolean` | For `searchable` views: call `onSearch` 200 ms after typing pauses instead of on every keystroke. |
+| `searchText?` | `string` | Sets the search field's text (controlled search). It applies when it differs from the text the render was asked for, so it never undoes typing. |
+| `dropdown?` | `Dropdown` | A filter at the right of the search bar (list, grid). |
+| `emptyView?` | `EmptyView` | What shows when there are no rows (list, grid). |
+| `isLoading?` | `boolean` | Shows a loading bar under the search bar, and holds back the empty view (list, grid). |
+| `pagination?` | `Pagination` | More rows can be loaded with `onLoadMore` (list, grid). |
+| `selectedItemId?` | `string` | Picks the row (or cell) with this id when the data lands. |
 
 ### ViewSpec
 
@@ -550,11 +635,14 @@ A screen the host draws from data, with an action panel and a back stack.
 | `icon?` | `Image` | The command's icon. |
 | `hotkey?` | `string` | A suggested global chord for the command that opens it. Never bound until the user accepts it in Settings. |
 | `hidden?` | `boolean` | Reachable only by `{ push: id }`, not from root search. |
-| `render` | `(props: any, query: string) => ViewData \| Promise<ViewData>` | Builds the view's data. |
+| `render` | `(props: any, query: string, filter: string \| null) => ViewData \| Promise<ViewData>` | Builds the view's data. `filter` is the dropdown's picked value (null without a dropdown). |
 | `onAction?` | `(actionId: string, itemId: string \| null, props: any) => void \| Nav \| Promise<void \| Nav>` | Runs a picked action. |
 | `onSubmit?` | `(values: Record<string, string \| boolean \| string[] \| null>, props: any) => void \| Nav \| Promise<void \| Nav>` | A form's submit. To refuse it, set fields' `error` and return `{ reload: true }`. |
 | `onChange?` | `(fieldId: string, values: Record<string, string \| boolean \| string[] \| null>, props: any) => void \| Nav \| Promise<void \| Nav>` | A form field changed (each keystroke in a text field). Return `{ reload: true }` to render again: what the user typed is kept. |
-| `onSearch?` | `(query: string, props: any) => ViewData \| Promise<ViewData>` | For `searchable` views: called 200 ms after typing pauses. |
+| `onSearch?` | `(query: string, props: any, filter: string \| null) => ViewData \| Promise<ViewData>` | For `searchable` views: called as the search text changes (on every keystroke, or 200 ms after typing pauses with `throttle`). |
+| `onSelectionChange?` | `(itemId: string \| null, props: any) => void \| Nav \| Promise<void \| Nav>` | Runs when the picked row changes (null: no row is picked). |
+| `onDropdownChange?` | `(value: string, props: any) => void \| Nav \| Promise<void \| Nav>` | Runs when the user picks in the search bar's dropdown, before the view renders again with the new `filter`. |
+| `onLoadMore?` | `(props: any, query: string, filter: string \| null) => ViewData \| Promise<ViewData>` | For views with `pagination`: returns the view's data again with the next page added. |
 
 ### FallbackSpec
 

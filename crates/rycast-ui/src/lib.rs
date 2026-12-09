@@ -96,6 +96,8 @@ pub mod metrics {
     pub const SEARCH_H: f32 = 56.0;
     pub const ROW_H: f32 = 40.0;
     pub const ROW_RADIUS: f32 = 8.0;
+    /// A section heading over a group of rows.
+    pub const SECTION_H: f32 = 26.0;
     /// The most rows the results list draws at once.
     pub const MAX_ROWS: usize = 8;
     /// The leading icon's side.

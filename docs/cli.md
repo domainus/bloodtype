@@ -16,6 +16,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast toggle` | summon or close the launcher, as its hotkey does |
 | `rycast type TEXT...` | replace the search field's text (launcher open) |
 | `rycast pick ROW` | pick row ROW (from 0) of what's showing |
+| `rycast filter VALUE...` | pick VALUE (a value or title) in the view's search bar dropdown, as ⌘P and ↵ do |
 | `rycast submit` | press Enter on the picked row, or submit the form showing |
 | `rycast back` | press Escape: leave the view, or close the launcher |
 | `rycast form set FIELD [VALUE...]` | set a field of the form showing, as the user would; VALUE is JSON, else text (tags and files: comma-separated; dates: `tomorrow` too) |

@@ -110,3 +110,49 @@ pub fn heading(label: &str, p: &Palette) -> El {
 pub fn card(p: &Palette) -> El {
     col().w_full().min_w(0.0).padding(14.0).gap(10.0).radius(10.0).fill(p.tile.alpha(0.3)).border(1.0, p.panel_border)
 }
+
+/// A list or grid section's heading: its title, and a quieter subtitle beside it (a count).
+pub fn section_heading(title: &str, subtitle: Option<&str>, p: &Palette) -> El {
+    let mut r = row().h(metrics::SECTION_H).px(10.0).gap(8.0).center_y().child(text(title).font(type_::LABEL).color(p.text_weak));
+    if let Some(s) = subtitle {
+        r = r.child(text(s).font(type_::LABEL).color(p.text_weak.alpha(0.6)));
+    }
+    r
+}
+
+/// Quiet text at a row's right end (a count, a date). `tint` colours it; on a picked row it
+/// follows the row's ink.
+pub fn accessory_text(label: &str, tint: Option<Color>, selected: bool, p: &Palette) -> El {
+    let ink = match (selected, tint) {
+        (true, _) => p.text_on_selected.alpha(0.75),
+        (false, Some(c)) => c,
+        (false, None) => p.text_weak,
+    };
+    text(label).font(type_::LABEL).color(ink)
+}
+
+/// A tag at a row's right end: its text on a pale fill of its colour.
+pub fn tag(label: &str, tint: Option<Color>, selected: bool, p: &Palette) -> El {
+    let base = tint.unwrap_or(p.text_weak);
+    let (fill, ink) = if selected { (p.text_on_selected.alpha(0.2), p.text_on_selected) } else { (base.alpha(0.16), base) };
+    row().px(7.0).h(20.0).center_y().radius(5.0).fill(fill).child(text(label).font(type_::LABEL).color(ink))
+}
+
+/// A thin bar under the search field that pulses while a view is still loading.
+pub fn loading_bar(p: &Palette) -> El {
+    static PULSE: &[(f32, f32)] = &[(0.0, 0.2), (0.5, 1.0), (1.0, 0.2)];
+    el().key("loading").h(2.0).w_full().fill(p.row_selected).cycle(rune::Cycle { period: 1.2, phase: 0.0, stops: PULSE, still: 0.7, fps: rune::Cycle::DISPLAY_RATE })
+}
+
+/// What a list or grid shows with no rows: an icon, a title and a quiet description, centred.
+pub fn empty_state(icon: Option<El>, title: &str, description: Option<&str>, p: &Palette) -> El {
+    let mut c = col().key("empty").w_full().grow(1.0).center().gap(8.0);
+    if let Some(i) = icon {
+        c = c.child(i);
+    }
+    c = c.child(text(title).font(type_::TITLE).color(p.text_strong));
+    if let Some(d) = description {
+        c = c.child(text(d).font(type_::LABEL).color(p.text_weak).wrap().max_w(420.0));
+    }
+    c
+}

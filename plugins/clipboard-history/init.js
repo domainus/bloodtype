@@ -49,10 +49,6 @@ module.exports = plugin.defineLauncher((ctx) => {
     }
 
     /** Pinned first, then newest first. @param {Entry[]} entries */
-    function ordered(entries) {
-        return entries.filter((e) => e.pinned).concat(entries.filter((e) => !e.pinned));
-    }
-
     ctx.AddBackgroundTask({
         id: "capture",
         on: "clipboard",
@@ -83,18 +79,26 @@ module.exports = plugin.defineLauncher((ctx) => {
         hotkey: "cmd+shift+v",
         render() {
             const now = Date.now();
+            const row = (e) => ({
+                id: e.id,
+                title: fmt.title(e.text),
+                icon: e.pinned ? "📌" : fmt.icon(e.text),
+                keywords: fmt.words(e.text),
+                accessories: [{ date: e.at }],
+                detail: fmt.detail(e.text, e.at, now, e.pinned),
+                actions: ACTIONS,
+            });
+            const entries = load();
+            const pinned = entries.filter((e) => e.pinned);
+            const recent = entries.filter((e) => !e.pinned);
             return {
                 kind: "list",
                 placeholder: "Search your clipboard",
-                items: ordered(load()).map((e) => ({
-                    id: e.id,
-                    title: fmt.title(e.text),
-                    icon: e.pinned ? "📌" : fmt.icon(e.text),
-                    keywords: fmt.words(e.text),
-                    accessory: fmt.ago(e.at, now),
-                    detail: fmt.detail(e.text, e.at, now, e.pinned),
-                    actions: ACTIONS,
-                })),
+                sections: [
+                    { title: "Pinned", subtitle: String(pinned.length), items: pinned.map(row) },
+                    { title: "Recent", subtitle: String(recent.length), items: recent.map(row) },
+                ].filter((s) => s.items.length > 0),
+                emptyView: { icon: "📋", title: "Nothing copied yet", description: "Text you copy shows up here." },
                 actions: [{ id: "clear", title: "Clear Unpinned Entries", shortcut: "cmd+shift+backspace", style: "destructive" }],
             };
         },

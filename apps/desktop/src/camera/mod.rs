@@ -268,7 +268,7 @@ pub fn open(s: &mut App, tx: &mut Tx) {
         return;
     }
     let picked = match s.launcher.phase {
-        LauncherPhase::Open { picked } | LauncherPhase::Actions { row: picked, .. } => picked,
+        LauncherPhase::Open { picked } | LauncherPhase::Actions { row: picked, .. } | LauncherPhase::Dropdown { row: picked, .. } => picked,
         _ => 0,
     };
     let saved = s.launcher.query.text.clone();

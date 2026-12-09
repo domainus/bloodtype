@@ -97,18 +97,24 @@ module.exports = plugin.defineLauncher((ctx) => {
             const all = load().slice().sort((a, b) => a.name.localeCompare(b.name));
             return {
                 kind: "list",
-                placeholder: all.length ? "Search quicklinks" : "No quicklinks yet: ⌘N creates one",
+                placeholder: "Search quicklinks",
                 items: all.map((q) => ({
                     id: q.id,
                     title: q.name,
                     icon: links.icon(q.link),
                     keywords: [q.keyword, q.link].filter((k) => !!k),
                     subtitle: links.host(q.link),
-                    accessory: q.keyword || undefined,
+                    accessories: q.keyword ? [{ tag: q.keyword, color: "blue", tooltip: `Type “${q.keyword}” in root search` }] : [],
                     detail: preview(q),
                     actions: ACTIONS,
                 })),
                 actions: [{ id: "new", title: "Create Quicklink", shortcut: "cmd+n" }],
+                emptyView: {
+                    icon: "🔗",
+                    title: "No quicklinks yet",
+                    description: "A quicklink opens a URL with what you type: ↵ makes one.",
+                    actions: [{ id: "new", title: "Create Quicklink", shortcut: "cmd+n" }],
+                },
             };
         },
         onAction(action, id) {

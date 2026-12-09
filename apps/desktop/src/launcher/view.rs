@@ -3,13 +3,14 @@
 //! the status and key hints. Also [`dispatch`], which steps the launcher's state machine and runs
 //! the effects it returns.
 
-use rune::{Color, Cx, El, Image, Key, KeyEvent, TextEdit, Tx, col, el, row, spacer, text, text_input};
+use rune::{Color, Cx, El, Key, KeyEvent, TextEdit, Tx, col, el, row, spacer, text, text_input};
 use rycast_catalog::Icon;
-use rycast_ui::widgets::{ButtonStyle, RowIcon, button, card, footer, heading, keycap, result_row};
+use rycast_ui::widgets::{ButtonStyle, RowIcon, button, card, footer, heading, keycap, loading_bar, result_row};
 use rycast_ui::{Appearance, Palette, metrics, type_};
 
-use super::items::{self, Row};
 use super::form::{self, FieldKind};
+use super::items;
+use super::list::{grid, list, split};
 use super::metadata::Meta;
 use super::views::{Content, Frame, ViewData, ViewKind};
 use super::{Effect, Event, Phase, actions, step};
@@ -29,7 +30,10 @@ pub fn view(s: &App, _: &mut Cx<App>) -> El {
         .fill(p.panel)
         .border(1.0, p.panel_border)
         .child(search_bar(s, &p))
-        .child(el().h(1.0).w_full().fill(p.separator))
+        .child(match s.launcher.stack.last().and_then(Frame::data) {
+            Some(d) if d.loading => loading_bar(&p),
+            _ => el().h(1.0).w_full().fill(p.separator),
+        })
         .child(body(s, &p).grow(1.0))
         .child(el().h(1.0).w_full().fill(p.separator));
     panel = panel.child(foot(s, &p));
@@ -64,7 +68,13 @@ fn search_bar(s: &App, p: &Palette) -> El {
         Some(f) if f.data().is_some_and(|d| d.is_form() || d.kind == ViewKind::Camera) => {
             bar.child(back).child(text(f.title.as_str()).font(type_::BODY.lh(26.0)).color(p.text_strong)).child(spacer())
         }
-        Some(f) => bar.child(back).child(keycap(&f.title, p)).child(field),
+        Some(f) => {
+            let bar = bar.child(back).child(keycap(&f.title, p)).child(field);
+            match f.data().and_then(|d| d.dropdown.as_ref()) {
+                Some(d) => bar.child(super::list::dropdown_button(d, f.live.filter.as_deref(), matches!(s.launcher.phase, Phase::Dropdown { .. }), p)),
+                None => bar,
+            }
+        }
         None => bar.child(text("⌕").font(type_::TITLE.lh(26.0)).color(p.text_weak)).child(field),
     };
     // A view's link (Raycast's `Form.LinkAccessory`) at the bar's right.
@@ -85,6 +95,7 @@ fn body(s: &App, p: &Palette) -> El {
     match s.launcher.phase {
         Phase::Asking { .. } => return question(s, p, area),
         Phase::Actions { row, picked } => return action_panel(s, row, picked, p, area),
+        Phase::Dropdown { picked, .. } => return super::list::dropdown_panel(s, picked, p, area),
         _ => {}
     }
     let picked = match s.launcher.phase {
@@ -110,123 +121,6 @@ fn body(s: &App, p: &Palette) -> El {
             ViewKind::List => list(s, &items::rows(s), picked, p, area),
         },
     }
-}
-
-/// The icon for a row: app icons load off-thread and appear when they land.
-fn row_image(s: &App, icon: &Icon) -> Option<Image> {
-    match icon {
-        Icon::File(path) => {
-            let c = core(s);
-            c.icons.get(path, &c.inbox)
-        }
-        _ => None,
-    }
-}
-
-fn lead<'a>(s: &App, icon: &'a Icon, image: Option<&'a Image>, selected: bool, p: &Palette) -> RowIcon<'a> {
-    match (icon, image) {
-        (_, Some(img)) => RowIcon::Image(img),
-        (Icon::Glyph(g), None) => RowIcon::Glyph(g),
-        (Icon::Image(_), None) => RowIcon::Drawn(crate::images::icon(s, icon, metrics::ICON, selected, p)),
-        _ => RowIcon::None,
-    }
-}
-
-/// The first row drawn, so the pick stays in view.
-fn window_start(picked: usize, count: usize) -> usize {
-    picked.saturating_sub(metrics::MAX_ROWS - 1).min(count.saturating_sub(metrics::MAX_ROWS))
-}
-
-fn list(s: &App, rows: &[Row], picked: usize, p: &Palette, mut area: El) -> El {
-    if rows.is_empty() {
-        let message = if s.launcher.query.text.trim().is_empty() { "Nothing here yet" } else { "No results" };
-        return area.child(heading(message, p));
-    }
-    let start = window_start(picked, rows.len());
-    for (i, r) in rows.iter().enumerate().skip(start).take(metrics::MAX_ROWS) {
-        let image = row_image(s, &r.icon);
-        // An app whose icon hasn't landed (or has none) shows its initial.
-        let initial = r.title.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
-        let icon = match (&r.icon, image.as_ref()) {
-            (Icon::File(_), None) => RowIcon::Glyph(&initial),
-            (icon, image) => lead(s, icon, image, i == picked, p),
-        };
-        let row = result_row(format!("result-{i}"), icon, &r.title, &r.detail, r.badge.as_deref(), i == picked, p)
-            .on_press_tx(move |s: &mut App, tx: &mut Tx| {
-                if let Some(r) = items::rows(s).into_iter().nth(i) {
-                    actions::run_row(s, &r, tx);
-                }
-            });
-        area = area.child(row);
-    }
-    area
-}
-
-/// A list whose rows carry `detail`: the rows on the left, the picked row's detail on the right
-/// (clipboard history, snippets).
-fn split(s: &App, data: &ViewData, picked: usize, p: &Palette, area: El) -> El {
-    let rows = items::rows(s);
-    let left = list(s, &rows, picked, p, col().key("rows").w(300.0).h_full().padding(6.0).gap(2.0));
-    let item = match rows.get(picked).map(|r| &r.target) {
-        Some(items::Target::ViewItem(i)) => data.items.get(*i),
-        _ => None,
-    };
-    let mut right = markdown(s, item.and_then(|it| it.detail.as_deref()).unwrap_or_default(), p, col().key("detail").w(metrics::PANEL.0 - 301.0).h_full().padding(14.0).gap(8.0).clip_rounded(0.0));
-    // The row's metadata under its markdown, as Raycast's `List.Item.Detail.Metadata`.
-    if let Some(it) = item.filter(|it| !it.metadata.is_empty()) {
-        right = super::metadata::panel(s, &it.metadata, p, right.child(el().h(1.0).w_full().fill(p.separator)));
-    }
-    area.padding(0.0).gap(0.0).child(row().w_full().grow(1.0).child(left).child(el().w(1.0).h_full().fill(p.separator)).child(right))
-}
-
-/// The rows of a grid shown at once.
-const GRID_ROWS: usize = 4;
-
-fn grid(s: &App, cols: usize, picked: usize, p: &Palette, mut area: El) -> El {
-    let rows = items::rows(s);
-    if rows.is_empty() {
-        return area.child(heading(if s.launcher.query.text.trim().is_empty() { "Nothing here yet" } else { "No results" }, p));
-    }
-    // Scroll by whole rows so the pick stays in view.
-    let lines = rows.len().div_ceil(cols);
-    let first = (picked / cols).saturating_sub(GRID_ROWS - 1).min(lines.saturating_sub(GRID_ROWS));
-    // Equal cells across the panel; narrow ones show only the glyph (the footer names the pick).
-    let gap = 6.0;
-    let cell_w = (metrics::PANEL.0 - 12.0 - gap * (cols - 1) as f32) / cols as f32;
-    let titled = cols <= 5;
-    let glyph_style = rune::tok::TextStyle { size: if titled { 30.0 } else { 34.0 }, ..type_::BODY }.lh(42.0);
-    for (r, chunk) in rows.chunks(cols).enumerate().skip(first).take(GRID_ROWS) {
-        let mut line = row().w_full().gap(gap);
-        for (c, item) in chunk.iter().enumerate() {
-            let i = r * cols + c;
-            let selected = i == picked;
-            let (fill, ink) = if selected { (p.row_selected, p.text_on_selected) } else { (p.tile, p.text_strong) };
-            let glyph = match &item.icon {
-                Icon::Glyph(g) => g.as_str(),
-                _ => "",
-            };
-            let mut cell = col()
-                .key(format!("cell-{i}"))
-                .w(cell_w)
-                .h(if titled { 84.0 } else { 76.0 })
-                .radius(10.0)
-                .fill(fill)
-                .center()
-                .gap(4.0)
-                .clip_rounded(10.0)
-                .child(text(glyph).font(glyph_style).color(ink));
-            if titled {
-                cell = cell.child(text(item.title.as_str()).font(type_::LABEL).color(ink).truncate().px(6.0));
-            }
-            line = line.child(cell.on_press_tx(move |s: &mut App, tx: &mut Tx| {
-                if let Some(r) = items::rows(s).into_iter().nth(i) {
-                    actions::run_row(s, &r, tx);
-                }
-            }));
-        }
-        area = area.child(line);
-    }
-    area
 }
 
 /// Draws the small Markdown subset plugins and Quick AI's answers use: `#`, `##` and `###`
@@ -320,10 +214,12 @@ fn foot(s: &App, p: &Palette) -> El {
     let hints: &[(&str, &str)] = match (s.launcher.phase, frame.and_then(Frame::data).map(|d| &d.kind)) {
         (Phase::Asking { .. }, _) => &[("Allow", "↵"), ("Don't Allow", "esc")],
         (Phase::Actions { .. }, _) => &[("Run", "↵"), ("Close", "⌘K")],
+        (Phase::Dropdown { .. }, _) => &[("Pick", "↵"), ("Close", "⌘P")],
         (_, Some(ViewKind::Form { fields })) if fields.iter().any(|f| f.kind == FieldKind::TextArea) => &[("Submit", "⌘↵"), ("Back", "esc")],
         (_, Some(ViewKind::Form { .. })) => &[("Submit", "↵"), ("Back", "esc")],
         (_, Some(ViewKind::Camera)) => &[("Take Photo", "↵"), ("Actions", "⌘K"), ("Back", "esc")],
         (_, Some(ViewKind::Ai)) => crate::ai::view::hints(s),
+        (_, Some(_)) if frame.and_then(Frame::data).is_some_and(|d| d.dropdown.is_some()) => &[("Open", "↵"), ("Actions", "⌘K"), ("Filter", "⌘P"), ("Back", "esc")],
         (_, Some(_)) => &[("Open", "↵"), ("Actions", "⌘K"), ("Back", "esc")],
         _ if matches!(items::rows(s).get(picked_row(s)).map(|r| &r.target), Some(items::Target::Answer(_))) => &[("Copy", "↵"), ("Paste", "⌘↵"), ("Actions", "⌘K")],
         _ => &[("Open", "↵"), ("Actions", "⌘K")],
@@ -340,10 +236,7 @@ pub fn query_changed(s: &mut App, tx: &mut Tx) {
         crate::calc::typed(s, &q);
         crate::files::typed(s, &q);
     }
-    if s.launcher.stack.last().and_then(Frame::data).is_some_and(|d| d.searchable) {
-        let q = s.launcher.query.text.clone();
-        crate::plugin_host::render(s, Some(q));
-    }
+    crate::plugin_host::live::typed(s);
 }
 
 /// Escape, as the keyboard sends it: answers a permission question with no, else backs out.
@@ -360,13 +253,14 @@ pub fn escape(s: &mut App, tx: &mut Tx) {
 pub fn count(s: &App) -> usize {
     match s.launcher.phase {
         Phase::Actions { row, .. } => actions::for_picked(s, row).len(),
+        Phase::Dropdown { .. } => s.launcher.stack.last().and_then(Frame::data).and_then(|d| d.dropdown.as_ref()).map_or(0, |d| d.options.len()),
         _ => items::rows(s).len(),
     }
 }
 
 fn picked_row(s: &App) -> usize {
     match s.launcher.phase {
-        Phase::Open { picked } | Phase::Actions { row: picked, .. } | Phase::Asking { picked } => picked,
+        Phase::Open { picked } | Phase::Actions { row: picked, .. } | Phase::Asking { picked } | Phase::Dropdown { row: picked, .. } => picked,
         Phase::Hidden => 0,
     }
 }
@@ -392,6 +286,14 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     let depth = s.launcher.stack.len();
+    // ⌘P opens a view's dropdown, as in Raycast. Where ⌘ is Ctrl (Linux), this takes ⌃P from
+    // moving up, but only in a view that has a dropdown.
+    if ev.is_command('p') && matches!(s.launcher.phase, Phase::Open { .. } | Phase::Dropdown { .. }) && super::list::toggle_dropdown(s, tx) {
+        return true;
+    }
+    if matches!(s.launcher.phase, Phase::Dropdown { .. }) && ev.is_command('k') {
+        return true;
+    }
     if ev.is_command('k') {
         let count = actions::for_picked(s, picked_row(s)).len();
         dispatch(s, Event::ToggleActions { count }, tx);
@@ -474,9 +376,13 @@ fn nav(ev: &KeyEvent) -> Option<Nav> {
 pub fn on_enter(s: &mut App, tx: &mut Tx) {
     match s.launcher.phase {
         Phase::Asking { .. } => engines::answer(s, Grant::Granted, tx),
-        Phase::Actions { .. } => {
+        Phase::Actions { .. } | Phase::Dropdown { .. } => {
             let count = count(s);
             dispatch(s, Event::Submit { count }, tx);
+        }
+        // An empty list's empty view: ↵ runs its first action.
+        Phase::Open { .. } if items::rows(s).is_empty() && s.launcher.stack.last().and_then(Frame::data).is_some_and(|d| d.empty.as_ref().is_some_and(|e| !e.actions.is_empty())) => {
+            actions::run_at(s, 0, 0, tx);
         }
         _ if s.launcher.stack.last().and_then(Frame::data).is_some_and(ViewData::is_form) => actions::submit_form(s, tx),
         _ if crate::ai::showing(s) => crate::ai::submit(s),
@@ -499,8 +405,26 @@ pub fn pop(s: &mut App, tx: &mut Tx) {
     // The view underneath may be stale (a form above it saved something): render it again.
     // Its rows stay showing until the new ones land.
     if s.launcher.stack.last().is_some_and(|f| matches!(f.source, super::views::Source::Plugin { .. })) {
-        crate::plugin_host::render(s, None);
+        crate::plugin_host::render(s, crate::plugin_host::Ask::Render);
     }
+}
+
+/// Drops every pushed view: back to root search, with its query and pick as they were.
+pub fn pop_to_root(s: &mut App, tx: &mut Tx) {
+    if s.launcher.stack.is_empty() {
+        return;
+    }
+    s.launcher.stack.truncate(1);
+    pop(s, tx);
+}
+
+/// Empties the search field (`clearSearchBar`), as typing it away would.
+pub fn clear_search(s: &mut App, tx: &mut Tx) {
+    if s.launcher.query.text.is_empty() {
+        return;
+    }
+    s.launcher.query.clear();
+    query_changed(s, tx);
 }
 
 /// Steps the launcher's state machine and runs the effects it returns.
@@ -531,6 +455,7 @@ pub fn dispatch(s: &mut App, ev: Event, tx: &mut Tx) {
                 }
             }
             Effect::RunAction { row, action } => actions::run_at(s, row, action, tx),
+            Effect::PickFilter(i) => crate::plugin_host::live::pick_filter(s, i),
             Effect::PopView => pop(s, tx),
             Effect::ClearStack => {
                 s.launcher.stack.clear();
@@ -544,4 +469,5 @@ pub fn dispatch(s: &mut App, ev: Event, tx: &mut Tx) {
     }
     // The camera runs only while its preview shows.
     crate::camera::follow(s);
+    crate::plugin_host::live::follow(s);
 }

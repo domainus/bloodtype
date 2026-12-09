@@ -30,10 +30,14 @@ interface Nav {
     props?: any;
     /** Goes back one view. */
     pop?: boolean;
+    /** Drops every pushed view and goes back to root search. */
+    popToRoot?: boolean;
     /** Hides the launcher. */
     close?: boolean;
     /** Calls the current view's `render` again. */
     reload?: boolean;
+    /** Also empties the search field (with any of the above, or alone). */
+    clearSearchBar?: boolean;
 }
 
 /** A colour that follows the appearance: Rycast picks its light or dark shade. */
@@ -202,6 +206,22 @@ interface TagItem {
     icon?: Image;
 }
 
+/** Something drawn at the right of a list row, in order: text, a date, a tag, an icon. Give one of `text`, `date` or `tag`; `icon` may go with `text` or stand alone. */
+interface Accessory {
+    /** Quiet text (a count, a size). */
+    text?: string;
+    /** A time in milliseconds since 1970 (`Date.now()`), shown relative to now: "now", "5m", "3h", "2d", then a short date. */
+    date?: number;
+    /** Text on a tinted pill (a status, a label). */
+    tag?: string;
+    /** An icon, before the text when both are given. */
+    icon?: Image;
+    /** Tints the text, date or tag (a tag draws on a pale fill of it). */
+    color?: Color;
+    /** Shown while the pointer rests on it. */
+    tooltip?: string;
+}
+
 /** A row (or grid cell) in a list or grid view. */
 interface ViewItem {
     /** Unique within the view. */
@@ -214,8 +234,10 @@ interface ViewItem {
     keywords?: string[];
     /** Beside the title in a list; the cell's picture in a grid. */
     icon?: Image;
-    /** Right-aligned text (a date, a count). */
-    accessory?: string;
+    /** Drawn at the right of the row (list views), in order. */
+    accessories?: Accessory[];
+    /** Shown while the pointer rests on the row or cell. */
+    tooltip?: string;
     /** Markdown shown in a side panel while the row is selected (list views); images draw as in `ViewData.markdown`. */
     detail?: string;
     /** Metadata under the side panel's markdown (list views). */
@@ -260,6 +282,68 @@ interface LinkSpec {
     url: string;
 }
 
+/** A titled group of rows (or cells). Filtering keeps the groups, ranks within each, and hides a group with no match. */
+interface Section {
+    /** The heading above the group. */
+    title?: string;
+    /** Quiet text beside the heading (a count). */
+    subtitle?: string;
+    /** The group's rows. */
+    items: ViewItem[];
+}
+
+/** A choice in the search bar's dropdown. */
+interface DropdownItem {
+    /** What the dropdown lists. */
+    title: string;
+    /** Passed to `render`, `onSearch` and `onDropdownChange`. */
+    value: string;
+    /** Drawn before the title. */
+    icon?: Image;
+}
+
+/** A titled group of dropdown choices. */
+interface DropdownSection {
+    /** The heading above the group. */
+    title?: string;
+    /** The group's choices. */
+    items: DropdownItem[];
+}
+
+/** A filter at the right of a list or grid's search bar (⌘P opens it; arrows and ↵ pick). The picked value reaches `render` and `onSearch` as their `filter`. */
+interface Dropdown {
+    /** Names the filter ("Category"); shown on hover and as the open dropdown's heading. */
+    tooltip?: string;
+    /** The choices. */
+    items?: DropdownItem[];
+    /** The choices in titled groups (instead of `items`). */
+    sections?: DropdownSection[];
+    /** The picked value; the host keeps the user's pick after that. Default: the first choice, or the remembered one. */
+    value?: string;
+    /** Remembers the user's pick across launches. */
+    storeValue?: boolean;
+}
+
+/** What a list or grid shows when it has no rows: nothing loaded yet, or no match for the search. */
+interface EmptyView {
+    /** The line in the middle (default "No Results"). */
+    title?: string;
+    /** A quiet line under it. */
+    description?: string;
+    /** Drawn above the title. */
+    icon?: Image;
+    /** Actions offered while it shows (↵ runs the first; ⌘K lists them). */
+    actions?: ActionSpec[];
+}
+
+/** More rows can be loaded: the host calls the view's `onLoadMore` as the pick nears the last row. */
+interface Pagination {
+    /** Whether there is another page. */
+    hasMore: boolean;
+    /** Rows in a page (default 20): the next page loads once the pick is within half a page (at most 10 rows) of the end. */
+    pageSize?: number;
+}
+
 /** What a view's `render` returns: data the host draws. The host filters list and grid rows as the user types. */
 interface ViewData {
     /** How to draw it. */
@@ -268,8 +352,10 @@ interface ViewData {
     title?: string;
     /** The search field's placeholder (list, grid). */
     placeholder?: string;
-    /** Rows (list) or cells (grid). */
+    /** Rows (list) or cells (grid), with no section heading. */
     items?: ViewItem[];
+    /** Rows (or cells) in titled groups, after any `items`. */
+    sections?: Section[];
     /** Grid columns (default 6). */
     columns?: number;
     /** Grid cells' width to height (default `"1"`). */
@@ -290,8 +376,22 @@ interface ViewData {
     drafts?: boolean;
     /** The view's own actions. */
     actions?: ActionSpec[];
-    /** When true, the host calls `onSearch` (debounced) instead of filtering rows itself: for remote search. */
+    /** When true, the host calls `onSearch` instead of filtering rows itself: for remote search. */
     searchable?: boolean;
+    /** For `searchable` views: call `onSearch` 200 ms after typing pauses instead of on every keystroke. */
+    throttle?: boolean;
+    /** Sets the search field's text (controlled search). It applies when it differs from the text the render was asked for, so it never undoes typing. */
+    searchText?: string;
+    /** A filter at the right of the search bar (list, grid). */
+    dropdown?: Dropdown;
+    /** What shows when there are no rows (list, grid). */
+    emptyView?: EmptyView;
+    /** Shows a loading bar under the search bar, and holds back the empty view (list, grid). */
+    isLoading?: boolean;
+    /** More rows can be loaded with `onLoadMore` (list, grid). */
+    pagination?: Pagination;
+    /** Picks the row (or cell) with this id when the data lands. */
+    selectedItemId?: string;
 }
 
 /** A screen the host draws from data, with an action panel and a back stack. */
@@ -310,16 +410,22 @@ interface ViewSpec {
     hotkey?: string;
     /** Reachable only by `{ push: id }`, not from root search. */
     hidden?: boolean;
-    /** Builds the view's data. */
-    render: (props: any, query: string) => ViewData | Promise<ViewData>;
+    /** Builds the view's data. `filter` is the dropdown's picked value (null without a dropdown). */
+    render: (props: any, query: string, filter: string | null) => ViewData | Promise<ViewData>;
     /** Runs a picked action. */
     onAction?: (actionId: string, itemId: string | null, props: any) => void | Nav | Promise<void | Nav>;
     /** A form's submit. To refuse it, set fields' `error` and return `{ reload: true }`. */
     onSubmit?: (values: Record<string, string | boolean | string[] | null>, props: any) => void | Nav | Promise<void | Nav>;
     /** A form field changed (each keystroke in a text field). Return `{ reload: true }` to render again: what the user typed is kept. */
     onChange?: (fieldId: string, values: Record<string, string | boolean | string[] | null>, props: any) => void | Nav | Promise<void | Nav>;
-    /** For `searchable` views: called 200 ms after typing pauses. */
-    onSearch?: (query: string, props: any) => ViewData | Promise<ViewData>;
+    /** For `searchable` views: called as the search text changes (on every keystroke, or 200 ms after typing pauses with `throttle`). */
+    onSearch?: (query: string, props: any, filter: string | null) => ViewData | Promise<ViewData>;
+    /** Runs when the picked row changes (null: no row is picked). */
+    onSelectionChange?: (itemId: string | null, props: any) => void | Nav | Promise<void | Nav>;
+    /** Runs when the user picks in the search bar's dropdown, before the view renders again with the new `filter`. */
+    onDropdownChange?: (value: string, props: any) => void | Nav | Promise<void | Nav>;
+    /** For views with `pagination`: returns the view's data again with the next page added. */
+    onLoadMore?: (props: any, query: string, filter: string | null) => ViewData | Promise<ViewData>;
 }
 
 /** A row shown under the results (and alone when nothing matches): "Search the web for …". */
@@ -678,7 +784,7 @@ declare namespace Rycast {
      */
     micros: number, };
     type ChatInfo = { id: string, title: string, updated_ms: number, turns: number, };
-    type Command = { "command": "status" } | { "command": "open", query?: string, } | { "command": "hide" } | { "command": "toggle" } | { "command": "type", text: string, } | { "command": "pick", row: number, } | { "command": "submit" } | { "command": "back" } | { "command": "form.set", field: string, value: JsonValue, } | { "command": "launcher" } | { "command": "search", query: string, limit?: number, } | { "command": "calc", query: string, explain?: boolean, } | { "command": "actions", prefix?: string, } | { "command": "run", action: string, query?: string, argument?: string, } | { "command": "hotkeys.list" } | { "command": "hotkeys.bind", action: string, chord: string, } | { "command": "hotkeys.unbind", action: string, } | { "command": "hotkeys.reset", action: string, } | { "command": "aliases.list" } | { "command": "aliases.set", action: string, alias: string, } | { "command": "usage.reset", action?: string, } | { "command": "plugins.list" } | { "command": "plugins.reload" } | { "command": "plugins.save", id: string, files: { [key in string]?: string }, } | { "command": "plugins.files", id: string, } | { "command": "plugins.delete", id: string, } | { "command": "plugins.log", id: string, } | { "command": "prefs.list" } | { "command": "prefs.set", plugin: string, id: string, value: JsonValue, } | { "command": "permissions.list" } | { "command": "permissions.set", plugin: string, permission: string, grant: GrantChoice, } | { "command": "settings.open", tab?: string, } | { "command": "apps.rescan" } | { "command": "login", set?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch" } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, } | { "command": "ai.stop" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.copy" } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "quit" };
+    type Command = { "command": "status" } | { "command": "open", query?: string, } | { "command": "hide" } | { "command": "toggle" } | { "command": "type", text: string, } | { "command": "pick", row: number, } | { "command": "filter", value: string, } | { "command": "submit" } | { "command": "back" } | { "command": "form.set", field: string, value: JsonValue, } | { "command": "launcher" } | { "command": "search", query: string, limit?: number, } | { "command": "calc", query: string, explain?: boolean, } | { "command": "actions", prefix?: string, } | { "command": "run", action: string, query?: string, argument?: string, } | { "command": "hotkeys.list" } | { "command": "hotkeys.bind", action: string, chord: string, } | { "command": "hotkeys.unbind", action: string, } | { "command": "hotkeys.reset", action: string, } | { "command": "aliases.list" } | { "command": "aliases.set", action: string, alias: string, } | { "command": "usage.reset", action?: string, } | { "command": "plugins.list" } | { "command": "plugins.reload" } | { "command": "plugins.save", id: string, files: { [key in string]?: string }, } | { "command": "plugins.files", id: string, } | { "command": "plugins.delete", id: string, } | { "command": "plugins.log", id: string, } | { "command": "prefs.list" } | { "command": "prefs.set", plugin: string, id: string, value: JsonValue, } | { "command": "permissions.list" } | { "command": "permissions.set", plugin: string, permission: string, grant: GrantChoice, } | { "command": "settings.open", tab?: string, } | { "command": "apps.rescan" } | { "command": "login", set?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch" } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, } | { "command": "ai.stop" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.copy" } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "quit" };
     type ErrorCode = "not-found" | "invalid" | "busy" | "conflict" | "outdated" | "timeout" | "not-running" | "failed";
     type GrantChoice = "allow" | "deny" | "reset";
     type HotkeyInfo = { action: string, title: string, chord: string | null, default: string | null, 

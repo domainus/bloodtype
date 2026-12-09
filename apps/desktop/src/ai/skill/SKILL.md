@@ -44,7 +44,7 @@ calculator's answer row: check calculator plugins with `calc`.
    `references/api.md` (or `references/rycast.d.ts`).
 2. Read a built-in plugin that does something similar with `plugins_files`: `quicklinks` (items that
    take typed text, Store, forms), `clipboard-history` (a background task, a list view with
-   detail, a dropdown preference), `files` (checkbox and text preferences, file icons as row images), `units` and `percent` (calculator units and phrases), `dates` (calculator time zones
+   sections, date accessories, detail and an empty view, a dropdown preference), `files` (checkbox and text preferences, file icons as row images), `units` and `percent` (calculator units and phrases), `dates` (calculator time zones
    and dates), `currency` (a calculator table refreshed over HTTP).
 3. Built-in plugins are read-only. Never try to change one or reuse its id or names. Make a new
    plugin with its own id; calculator sets may use names other plugins define.
@@ -56,7 +56,7 @@ calculator's answer row: check calculator plugins with `calc`.
    answer looks wrong). For commands and views, `run` them (`plugin:<id>.<command or view>`), then
    read `plugins_log` (a command's toasts and errors only show there) and, from the CLI, `rycast
    launcher` (what a view shows; `screen: loading` means `render` hasn't answered yet, so wait a
-   moment). `search` for the titles. Fix and save again until it works, then tell the user what
+   moment; a view's dropdown shows there too, and `rycast filter VALUE` picks in it). `search` for the titles. Fix and save again until it works, then tell the user what
    to type and which permissions Rycast will ask them for.
 
 ## Chains: several steps behind one command or hotkey

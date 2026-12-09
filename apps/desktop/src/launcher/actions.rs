@@ -156,13 +156,15 @@ pub fn for_picked(s: &App, row: usize) -> Vec<Action> {
     let rows = super::items::rows(s);
     match rows.get(row) {
         Some(r) => for_row(s, r),
+        // No rows: an empty list's empty view offers its own actions, else the view's.
         None => s
             .launcher
             .stack
             .last()
             .and_then(Frame::data)
             .map(|d| {
-                d.actions
+                let empty = d.empty.as_ref().filter(|e| rows.is_empty() && !e.actions.is_empty());
+                empty.map_or(&d.actions, |e| &e.actions)
                     .iter()
                     .map(|a| Action { title: a.title.clone(), shortcut: a.shortcut.clone(), kind: Kind::Plugin { id: a.id.clone(), item: None } })
                     .collect()
@@ -251,7 +253,7 @@ fn run(s: &mut App, a: Action, tx: &mut Tx) {
             let title = c.catalog.get(&key).map_or_else(|| key.clone(), |i| i.title.clone());
             let current = c.catalog.aliases().get(&key).map(str::to_owned);
             let picked = match s.launcher.phase {
-                super::Phase::Open { picked } | super::Phase::Actions { row: picked, .. } => picked,
+                super::Phase::Open { picked } | super::Phase::Actions { row: picked, .. } | super::Phase::Dropdown { row: picked, .. } => picked,
                 _ => 0,
             };
             let saved = s.launcher.query.text.clone();

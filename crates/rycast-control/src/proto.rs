@@ -133,6 +133,9 @@ pub enum Command {
     /// Pick row `row` of what's showing.
     #[serde(rename = "pick")]
     Pick { row: usize },
+    /// Pick a choice (by value or title) in the top view's search bar dropdown.
+    #[serde(rename = "filter")]
+    Filter { value: String },
     /// Press Enter on the picked row (or submit the form showing).
     #[serde(rename = "submit")]
     Submit,
@@ -319,6 +322,7 @@ impl Command {
             Command::Type { .. } => "type",
             Command::FormSet { .. } => "form.set",
             Command::Pick { .. } => "pick",
+            Command::Filter { .. } => "filter",
             Command::Submit => "submit",
             Command::Back => "back",
             Command::Launcher => "launcher",
@@ -421,6 +425,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "toggle",
     "type",
     "pick",
+    "filter",
     "submit",
     "back",
     "form.set",

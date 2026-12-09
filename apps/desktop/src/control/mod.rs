@@ -154,6 +154,7 @@ fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
         Command::Toggle => launcher::toggle(s, tx),
         Command::Type { text } => launcher::type_text(s, text, tx),
         Command::Pick { row } => launcher::pick(s, row, tx),
+        Command::Filter { value } => launcher::filter(s, &value, tx),
         Command::Submit => launcher::submit(s, tx),
         Command::Back => launcher::back(s, tx),
         Command::FormSet { field, value } => match crate::launcher::form::set(s, &field, &value) {

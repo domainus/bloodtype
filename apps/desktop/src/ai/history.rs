@@ -15,7 +15,7 @@ use super::machine::Event;
 use super::{dispatch, state, state_mut};
 use crate::App;
 use crate::launcher::actions::{Action, Kind};
-use crate::launcher::views::{ActionSpec, Frame, Source, ViewData, ViewItem, ViewKind};
+use crate::launcher::views::{Accessory, ActionSpec, Frame, Source, ViewData, ViewItem, ViewKind};
 use crate::shell::core::{Msg, core};
 
 pub fn store(s: &App) -> Store {
@@ -100,7 +100,7 @@ pub fn open(s: &mut App, tx: &mut Tx) {
         return;
     }
     let picked = match s.launcher.phase {
-        LauncherPhase::Open { picked } | LauncherPhase::Actions { row: picked, .. } => picked,
+        LauncherPhase::Open { picked } | LauncherPhase::Actions { row: picked, .. } | LauncherPhase::Dropdown { row: picked, .. } => picked,
         _ => 0,
     };
     let saved = s.launcher.query.text.clone();
@@ -134,7 +134,7 @@ fn data(s: &App) -> ViewData {
             title: if e.title.is_empty() { "Untitled chat".into() } else { e.title.clone() },
             subtitle: Some(ago(now, e.updated_ms)),
             icon: rycast_catalog::Icon::Glyph("✦".into()),
-            accessory: (&e.id == current).then(|| "Current".into()),
+            accessories: (&e.id == current).then(|| Accessory::text("Current")).into_iter().collect(),
             actions: vec![ActionSpec { id: "open".into(), title: "Open Chat".into(), ..ActionSpec::default() }],
             ..ViewItem::default()
         })

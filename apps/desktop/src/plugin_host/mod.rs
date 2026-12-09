@@ -9,6 +9,7 @@ pub mod engines;
 mod exec;
 mod rycast;
 pub mod gate;
+pub mod live;
 mod scheduler;
 pub mod services;
 
@@ -25,7 +26,7 @@ use rycast_plugin_runtime::{CallId, Data, PluginHost, Snapshot, Target, ViewHook
 use serde_json::Value as Json;
 
 use crate::App;
-use crate::launcher::views::{Frame, Nav, Source, ViewData};
+use crate::launcher::views::{Frame, Go, Nav, Source, ViewData};
 use crate::shell::actions::ActionId;
 use crate::shell::core::{core, core_mut};
 use services::{HostServices, PluginShared};
@@ -45,8 +46,9 @@ pub enum Purpose {
     /// lands in the open panel (hiding and re-showing lost the view to the old window's late
     /// focus-out), and a failure's toast can be read.
     Root { plugin: String },
-    /// A view's `render` (or `onSearch`) for the frame at `depth`, generation `generation`.
-    Render { depth: usize, generation: u64 },
+    /// A view's `render` (or `onSearch`, `onLoadMore`) for the frame at `depth`, generation
+    /// `generation`, asked with the search text `query`.
+    Render { depth: usize, generation: u64, query: String },
     /// A background task's run.
     Task { plugin: String, id: String },
     /// A text trigger's `expand()`: delete `chars` typed characters, then paste the result.
@@ -192,6 +194,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         landed(s, purpose, result, tx);
     }
     redraw |= scheduler::tick(s, now, tx);
+    live::tick(s, now, tx);
     if let Some(shared) = &state(s).shared {
         let (wake, changed) = shared.borrow_mut().toast.tick(now);
         if let Some(at) = wake {
@@ -390,22 +393,37 @@ pub fn push(s: &mut App, plugin: &str, view: &str, props: Json, tx: &mut Tx) {
         crate::launcher::view::dispatch(s, crate::launcher::Event::Summon, tx);
     }
     crate::launcher::view::dispatch(s, crate::launcher::Event::Pushed, tx);
-    render(s, None);
+    render(s, Ask::Render);
 }
 
-/// Asks the top frame to render again (`query` set: a searchable view's `onSearch`).
-pub fn render(s: &mut App, query: Option<String>) {
+/// What a render of the top frame asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// `render(props, query, filter)`.
+    Render,
+    /// A searchable view's `onSearch(query, props, filter)`.
+    Search,
+    /// `onLoadMore(props, query, filter)`.
+    LoadMore,
+}
+
+/// Asks the top frame for its data again, with the search text showing now.
+pub fn render(s: &mut App, ask: Ask) {
     let depth = s.launcher.stack.len();
+    let query = s.launcher.query.text.clone();
     let Some(frame) = s.launcher.stack.last_mut() else { return };
     let Source::Plugin { plugin, view } = frame.source.clone() else { return };
     frame.generation += 1;
     let generation = frame.generation;
     let props = Data::from_json(&frame.props);
-    let (hook, args) = match query {
-        Some(q) => (ViewHook::Search, vec![Data::String(q), props]),
-        None => (ViewHook::Render, vec![props, Data::String(s.launcher.query.text.clone())]),
+    let filter = frame.live.filter.clone().map_or(Data::Nil, Data::String);
+    let q = Data::String(query.clone());
+    let (hook, args) = match ask {
+        Ask::Render => (ViewHook::Render, vec![props, q, filter]),
+        Ask::Search => (ViewHook::Search, vec![q, props, filter]),
+        Ask::LoadMore => (ViewHook::LoadMore, vec![props, q, filter]),
     };
-    invoke(s, &plugin, Target::View(view, hook), args, Purpose::Render { depth, generation });
+    invoke(s, &plugin, Target::View(view, hook), args, Purpose::Render { depth, generation, query });
 }
 
 /// Runs an action of the top view: `onAction(actionId, itemId, props)`, or `onSubmit(values)`.
@@ -428,7 +446,7 @@ pub fn view_action(s: &mut App, action: &str, item: Option<String>) {
 pub fn view_change(s: &mut App, field: &str) {
     let Some(frame) = s.launcher.stack.last() else { return };
     let Source::Plugin { plugin, view } = frame.source.clone() else { return };
-    let listens = state(s).snapshots.iter().find(|p| p.plugin == plugin).and_then(|p| p.views.iter().find(|v| v.id == view)).is_some_and(|v| v.has_change);
+    let listens = state(s).snapshots.iter().find(|p| p.plugin == plugin).and_then(|p| p.views.iter().find(|v| v.id == view)).is_some_and(|v| v.hooks.contains(&ViewHook::Change));
     if !listens {
         return;
     }
@@ -454,7 +472,7 @@ fn landed(s: &mut App, purpose: Purpose, result: Result<Data, String>, tx: &mut 
         }
     }
     match (purpose, result) {
-        (Purpose::Render { depth, generation }, result) => {
+        (Purpose::Render { depth, generation, query }, result) => {
             let Some(frame) = s.launcher.stack.get(depth.wrapping_sub(1)) else { return };
             if frame.generation != generation {
                 return;
@@ -493,6 +511,7 @@ fn landed(s: &mut App, purpose: Purpose, result: Result<Data, String>, tx: &mut 
                         if let Some(key) = focus {
                             tx.focus(key, false);
                         }
+                        live::landed(s, &query, tx);
                     }
                 }
                 Err(e) => {
@@ -508,7 +527,7 @@ fn landed(s: &mut App, purpose: Purpose, result: Result<Data, String>, tx: &mut 
         }
         (Purpose::Root { plugin }, Ok(data)) => {
             let nav: Nav = data.decode().unwrap_or_default();
-            let opens = matches!(nav, Nav::Push { .. });
+            let opens = matches!(nav.go, Go::Push { .. });
             navigate(s, &plugin, nav, tx);
             if !opens && s.launcher.stack.is_empty() {
                 crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
@@ -531,12 +550,17 @@ fn landed(s: &mut App, purpose: Purpose, result: Result<Data, String>, tx: &mut 
 
 /// Acts on a [`Nav`] a plugin returned.
 pub fn navigate(s: &mut App, plugin: &str, nav: Nav, tx: &mut Tx) {
-    match nav {
-        Nav::Push { view, props } => push(s, plugin, &view, props, tx),
-        Nav::Pop => crate::launcher::view::pop(s, tx),
-        Nav::Close => crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx),
-        Nav::Reload => render(s, None),
-        Nav::Stay => {}
+    // Where to go first: popping restores the query below, which `clearSearchBar` then empties.
+    match nav.go {
+        Go::Push { view, props } => push(s, plugin, &view, props, tx),
+        Go::Pop => crate::launcher::view::pop(s, tx),
+        Go::PopToRoot => crate::launcher::view::pop_to_root(s, tx),
+        Go::Close => crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx),
+        Go::Reload => render(s, Ask::Render),
+        Go::Stay => {}
+    }
+    if nav.clear_search {
+        crate::launcher::view::clear_search(s, tx);
     }
 }
 

@@ -90,11 +90,17 @@ module.exports = plugin.defineLauncher((ctx) => {
                     title: s.name,
                     icon: "✂️",
                     keywords: [s.keyword].filter(Boolean).concat(s.text.slice(0, 500).split(/\s+/).slice(0, 30)),
-                    accessory: s.keyword || undefined,
+                    accessories: s.keyword ? [{ tag: s.keyword, color: "purple", tooltip: `Type “${s.keyword}” anywhere to expand` }] : [],
                     detail: place.preview(s),
                     actions: ACTIONS,
                 })),
                 actions: [{ id: "new", title: "Create Snippet", shortcut: "cmd+n" }],
+                emptyView: {
+                    icon: "✂️",
+                    title: "No snippets yet",
+                    description: "Save text you type often, and expand it with a keyword.",
+                    actions: [{ id: "new", title: "Create Snippet", shortcut: "cmd+n" }],
+                },
             };
         },
         onAction(action, id) {
