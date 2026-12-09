@@ -9,7 +9,7 @@ use rycast_ui::widgets::{RowIcon, button, card, footer, heading, keycap, result_
 use rycast_ui::{Palette, metrics, type_};
 
 use super::items::{self, Row};
-use super::views::{Content, FieldValue, Frame, ViewData};
+use super::views::{Content, FieldKind, FieldValue, FormField, Frame, ViewData, ViewKind};
 use super::{Effect, Event, Phase, actions, step};
 use crate::App;
 use crate::plugin_host::engines;
@@ -36,8 +36,8 @@ pub fn view(s: &App, _: &mut Cx<App>) -> El {
 fn search_bar(s: &App, p: &Palette) -> El {
     let frame = s.launcher.stack.last();
     let placeholder = match frame {
-        Some(f) => f.data().and_then(|d| d.placeholder.clone()).unwrap_or_else(|| match f.data().map(|d| d.kind.as_str()) {
-            Some("list" | "grid") => format!("Search {}", f.title),
+        Some(f) => f.data().and_then(|d| d.placeholder.clone()).unwrap_or_else(|| match f.data().map(|d| &d.kind) {
+            Some(ViewKind::List | ViewKind::Grid { .. }) => format!("Search {}", f.title),
             _ => String::new(),
         }),
         None => "Search for apps and commands".to_owned(),
@@ -57,7 +57,7 @@ fn search_bar(s: &App, p: &Palette) -> El {
     let back = button("back", "‹", false, p).on_press_tx(|s: &mut App, tx: &mut Tx| pop(s, tx));
     match frame {
         // A form's own fields take the typing: the bar shows its title.
-        Some(f) if f.data().is_some_and(|d| d.kind == "form") => {
+        Some(f) if f.data().is_some_and(ViewData::is_form) => {
             bar.child(back).child(text(f.title.as_str()).font(type_::BODY.lh(26.0)).color(p.text_strong))
         }
         Some(f) => bar.child(back).child(keycap(&f.title, false, p)).child(field),
@@ -82,12 +82,12 @@ fn body(s: &App, p: &Palette) -> El {
         Content::Failed(e) => area.child(card(p).child(text("The extension failed").font(type_::BODY).color(p.danger)).child(
             text(e.as_str()).font(type_::LABEL).color(p.text_weak).w_full(),
         )),
-        Content::Ready { data, fields, .. } => match data.kind.as_str() {
-            "grid" => grid(s, data, picked, p, area),
-            "detail" => detail(data, p, area),
-            "form" => form(data, fields, p, area),
-            _ if data.items.iter().any(|it| it.detail.is_some()) => split(s, data, picked, p, area),
-            _ => list(s, &items::rows(s), picked, p, area),
+        Content::Ready { data, fields, .. } => match &data.kind {
+            ViewKind::Grid { columns } => grid(s, *columns, picked, p, area),
+            ViewKind::Detail { markdown, metadata } => detail(markdown, metadata, p, area),
+            ViewKind::Form { fields: specs } => form(specs, data, fields, p, area),
+            ViewKind::List if data.items.iter().any(|it| it.detail.is_some()) => split(s, data, picked, p, area),
+            ViewKind::List => list(s, &items::rows(s), picked, p, area),
         },
     }
 }
@@ -157,12 +157,11 @@ fn split(s: &App, data: &ViewData, picked: usize, p: &Palette, area: El) -> El {
 /// The rows of a grid shown at once.
 const GRID_ROWS: usize = 4;
 
-fn grid(s: &App, data: &ViewData, picked: usize, p: &Palette, mut area: El) -> El {
+fn grid(s: &App, cols: usize, picked: usize, p: &Palette, mut area: El) -> El {
     let rows = items::rows(s);
     if rows.is_empty() {
         return area.child(heading(if s.launcher.query.text.trim().is_empty() { "Nothing here yet" } else { "No results" }, p));
     }
-    let cols = data.columns.unwrap_or(5).clamp(2, 8);
     // Scroll by whole rows so the pick stays in view.
     let lines = rows.len().div_ceil(cols);
     let first = (picked / cols).saturating_sub(GRID_ROWS - 1).min(lines.saturating_sub(GRID_ROWS));
@@ -230,11 +229,11 @@ fn markdown(md: &str, p: &Palette, mut area: El) -> El {
     area
 }
 
-fn detail(data: &ViewData, p: &Palette, area: El) -> El {
-    let mut area = markdown(data.markdown.as_deref().unwrap_or_default(), p, area.padding(16.0).gap(10.0));
-    if !data.metadata.is_empty() {
+fn detail(md: &str, metadata: &[(String, String)], p: &Palette, area: El) -> El {
+    let mut area = markdown(md, p, area.padding(16.0).gap(10.0));
+    if !metadata.is_empty() {
         let mut meta = card(p);
-        for (k, v) in &data.metadata {
+        for (k, v) in metadata {
             meta = meta.child(row().gap(10.0).child(text(k.as_str()).font(type_::LABEL).color(p.text_weak).w(140.0)).child(text(v.as_str()).font(type_::LABEL).color(p.text_strong)));
         }
         area = area.child(meta);
@@ -251,9 +250,9 @@ fn field_text(s: &mut App, i: usize) -> &mut TextEdit {
     &mut s.launcher.scratch
 }
 
-fn form(data: &ViewData, fields: &[FieldValue], p: &Palette, mut area: El) -> El {
+fn form(specs: &[FormField], data: &ViewData, fields: &[FieldValue], p: &Palette, mut area: El) -> El {
     area = area.padding(16.0).gap(12.0);
-    for (i, (f, v)) in data.fields.iter().zip(fields).enumerate() {
+    for (i, (f, v)) in specs.iter().zip(fields).enumerate() {
         let control = match v {
             FieldValue::Text(t) => {
                 let mut input = text_input(t, type_::BODY.lh(22.0))
@@ -270,9 +269,9 @@ fn form(data: &ViewData, fields: &[FieldValue], p: &Palette, mut area: El) -> El
                     .on_input_key(form_key);
                 // Enter submits from a one-line field; in a text area it starts a new line and
                 // ⌘↵ submits (`form_key`).
-                input = if f.kind == "textarea" { input.return_inserts_newline(true) } else { input.single_line() }
+                input = if f.kind == FieldKind::TextArea { input.return_inserts_newline(true) } else { input.single_line() }
                     .on_submit(|s: &mut App, tx: &mut Tx| actions::submit_form(s, tx));
-                if f.kind == "password" {
+                if f.kind == FieldKind::Password {
                     input = input.secure();
                 }
                 input
@@ -289,8 +288,12 @@ fn form(data: &ViewData, fields: &[FieldValue], p: &Palette, mut area: El) -> El
                     }
                 }),
             FieldValue::Choice(k) => {
-                let n = f.options.len().max(1);
-                button(format!("field-{i}"), &format!("{} ▾", f.options.get(*k).map_or("", String::as_str)), false, p).on_press(
+                let options: &[String] = match &f.kind {
+                    FieldKind::Dropdown { options } => options,
+                    _ => &[],
+                };
+                let n = options.len().max(1);
+                button(format!("field-{i}"), &format!("{} ▾", options.get(*k).map_or("", String::as_str)), false, p).on_press(
                     move |s: &mut App| {
                         if let Some(FieldValue::Choice(c)) = s.launcher.stack.last_mut().and_then(|f| f.field_mut(i)) {
                             *c = (*c + 1) % n;
@@ -345,19 +348,17 @@ fn foot(s: &App, p: &Palette) -> El {
     let frame = s.launcher.stack.last();
     let status = toast.unwrap_or_else(|| match frame {
         // A grid's cells may be glyphs only: name the picked one.
-        Some(f) if f.data().is_some_and(|d| d.kind == "grid") => {
+        Some(f) if f.data().is_some_and(|d| matches!(d.kind, ViewKind::Grid { .. })) => {
             items::rows(s).get(picked_row(s)).map_or_else(|| f.title.clone(), |r| r.title.clone())
         }
         Some(f) => f.title.clone(),
         None => format!("Rycast · {} items", core(s).catalog.len()),
     });
-    let hints: &[(&str, &str)] = match (s.launcher.phase, frame.and_then(Frame::data).map(|d| d.kind.as_str())) {
+    let hints: &[(&str, &str)] = match (s.launcher.phase, frame.and_then(Frame::data).map(|d| &d.kind)) {
         (Phase::Asking { .. }, _) => &[("Allow", "↵"), ("Don't Allow", "esc")],
         (Phase::Actions { .. }, _) => &[("Run", "↵"), ("Close", "⌘K")],
-        (_, Some("form")) if frame.and_then(Frame::data).is_some_and(|d| d.fields.iter().any(|f| f.kind == "textarea")) => {
-            &[("Submit", "⌘↵"), ("Back", "esc")]
-        }
-        (_, Some("form")) => &[("Submit", "↵"), ("Back", "esc")],
+        (_, Some(ViewKind::Form { fields })) if fields.iter().any(|f| f.kind == FieldKind::TextArea) => &[("Submit", "⌘↵"), ("Back", "esc")],
+        (_, Some(ViewKind::Form { .. })) => &[("Submit", "↵"), ("Back", "esc")],
         (_, Some(_)) => &[("Open", "↵"), ("Actions", "⌘K"), ("Back", "esc")],
         _ => &[("Open", "↵"), ("Actions", "⌘K")],
     };
@@ -401,7 +402,10 @@ fn picked_row(s: &App) -> usize {
 
 fn is_grid(s: &App) -> Option<usize> {
     let d = s.launcher.stack.last().and_then(Frame::data)?;
-    (d.kind == "grid").then(|| d.columns.unwrap_or(5).clamp(2, 8))
+    match d.kind {
+        ViewKind::Grid { columns } => Some(columns),
+        _ => None,
+    }
 }
 
 fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -514,7 +518,7 @@ pub fn on_enter(s: &mut App, tx: &mut Tx) {
             let count = count(s);
             dispatch(s, Event::Submit { count }, tx);
         }
-        _ if s.launcher.stack.last().and_then(Frame::data).is_some_and(|d| d.kind == "form") => actions::submit_form(s, tx),
+        _ if s.launcher.stack.last().and_then(Frame::data).is_some_and(ViewData::is_form) => actions::submit_form(s, tx),
         _ => {
             let count = count(s);
             dispatch(s, Event::Submit { count }, tx);

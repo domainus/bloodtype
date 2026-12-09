@@ -30,31 +30,120 @@ pub struct ViewItem {
     pub actions: Vec<ActionSpec>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
+/// A form control, as the contract's `FormField` describes it.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(from = "FieldSpec")]
 pub struct FormField {
     pub id: String,
     pub title: String,
-    #[serde(rename = "type")]
-    pub kind: String,
+    pub kind: FieldKind,
     pub placeholder: Option<String>,
     pub value: Option<Json>,
-    pub options: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+/// What kind of control a form field is, parsed from its `type`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum FieldKind {
+    #[default]
+    Text,
+    /// Several lines: Enter starts a new line, ⌘↵ submits.
+    TextArea,
+    Password,
+    Checkbox,
+    Dropdown { options: Vec<String> },
+}
+
+/// A form field as plugins write it.
+#[derive(Default, Deserialize)]
 #[serde(default)]
+struct FieldSpec {
+    id: String,
+    title: String,
+    #[serde(rename = "type")]
+    kind: String,
+    placeholder: Option<String>,
+    value: Option<Json>,
+    options: Vec<String>,
+}
+
+impl From<FieldSpec> for FormField {
+    fn from(f: FieldSpec) -> Self {
+        let kind = match f.kind.as_str() {
+            "textarea" => FieldKind::TextArea,
+            "password" => FieldKind::Password,
+            "checkbox" => FieldKind::Checkbox,
+            "dropdown" => FieldKind::Dropdown { options: f.options },
+            _ => FieldKind::Text,
+        };
+        FormField { id: f.id, title: f.title, kind, placeholder: f.placeholder, value: f.value }
+    }
+}
+
+/// What a plugin's `render` returns.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(from = "ViewSpec")]
 pub struct ViewData {
-    pub kind: String,
+    pub kind: ViewKind,
     pub title: Option<String>,
     pub placeholder: Option<String>,
+    /// The rows of a list or grid.
     pub items: Vec<ViewItem>,
-    pub columns: Option<usize>,
-    pub markdown: Option<String>,
-    pub metadata: Vec<(String, String)>,
-    pub fields: Vec<FormField>,
     pub actions: Vec<ActionSpec>,
+    /// The plugin filters the rows itself (`onSearch`).
     pub searchable: bool,
+}
+
+/// What a view shows, parsed from its `kind`; each carries only what that kind uses.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum ViewKind {
+    #[default]
+    List,
+    /// `columns` already clamped to what the panel fits.
+    Grid { columns: usize },
+    Detail { markdown: String, metadata: Vec<(String, String)> },
+    Form { fields: Vec<FormField> },
+}
+
+/// A view as plugins write it.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct ViewSpec {
+    kind: String,
+    title: Option<String>,
+    placeholder: Option<String>,
+    items: Vec<ViewItem>,
+    columns: Option<usize>,
+    markdown: Option<String>,
+    metadata: Vec<(String, String)>,
+    fields: Vec<FormField>,
+    actions: Vec<ActionSpec>,
+    searchable: bool,
+}
+
+impl From<ViewSpec> for ViewData {
+    fn from(v: ViewSpec) -> Self {
+        let kind = match v.kind.as_str() {
+            "grid" => ViewKind::Grid { columns: v.columns.unwrap_or(5).clamp(2, 8) },
+            "detail" => ViewKind::Detail { markdown: v.markdown.unwrap_or_default(), metadata: v.metadata },
+            "form" => ViewKind::Form { fields: v.fields },
+            _ => ViewKind::List,
+        };
+        ViewData { kind, title: v.title, placeholder: v.placeholder, items: v.items, actions: v.actions, searchable: v.searchable }
+    }
+}
+
+impl ViewData {
+    /// A form's fields; none for any other kind.
+    pub fn fields(&self) -> &[FormField] {
+        match &self.kind {
+            ViewKind::Form { fields } => fields,
+            _ => &[],
+        }
+    }
+
+    pub fn is_form(&self) -> bool {
+        matches!(self.kind, ViewKind::Form { .. })
+    }
 }
 
 /// What a command, item, fallback or action asks for next. Plugins write the contract's `Nav`
@@ -146,16 +235,16 @@ impl Frame {
     /// The host's alias form for `key`.
     pub fn alias(key: &str, title: &str, current: Option<&str>, saved_query: String, saved_picked: usize) -> Self {
         let data = ViewData {
-            kind: "form".into(),
+            kind: ViewKind::Form {
+                fields: vec![FormField {
+                    id: "alias".into(),
+                    title: "Alias".into(),
+                    kind: FieldKind::Text,
+                    placeholder: Some("A short name, like `vs`".into()),
+                    value: current.map(|c| Json::String(c.to_owned())),
+                }],
+            },
             title: Some(format!("Alias for {title}")),
-            fields: vec![FormField {
-                id: "alias".into(),
-                title: "Alias".into(),
-                kind: "text".into(),
-                placeholder: Some("A short name, like `vs`".into()),
-                value: current.map(|c| Json::String(c.to_owned())),
-                options: Vec::new(),
-            }],
             actions: vec![ActionSpec { id: "save".into(), title: "Save Alias".into(), ..ActionSpec::default() }],
             ..ViewData::default()
         };
@@ -191,15 +280,15 @@ impl Frame {
         let mut index = Catalog::new(Visits::new(), Aliases::default());
         index.set("view", items);
         let fields: Vec<FieldValue> = data
-            .fields
+            .fields()
             .iter()
-            .map(|f| match f.kind.as_str() {
-                "checkbox" => FieldValue::Check(f.value.as_ref().and_then(Json::as_bool).unwrap_or(false)),
-                "dropdown" => {
+            .map(|f| match &f.kind {
+                FieldKind::Checkbox => FieldValue::Check(f.value.as_ref().and_then(Json::as_bool).unwrap_or(false)),
+                FieldKind::Dropdown { options } => {
                     let v = f.value.as_ref().and_then(Json::as_str).unwrap_or_default();
-                    FieldValue::Choice(f.options.iter().position(|o| o == v).unwrap_or(0))
+                    FieldValue::Choice(options.iter().position(|o| o == v).unwrap_or(0))
                 }
-                _ => {
+                FieldKind::Text | FieldKind::TextArea | FieldKind::Password => {
                     let mut t = TextEdit::new(f.value.as_ref().and_then(Json::as_str).unwrap_or_default());
                     t.focused = false;
                     FieldValue::Text(Box::new(t))
@@ -227,7 +316,7 @@ impl Frame {
     /// searchable view's rows come from the plugin already filtered.
     pub fn rows(&self, query: &str) -> Vec<usize> {
         let Content::Ready { data, index, .. } = &self.content else { return Vec::new() };
-        if !matches!(data.kind.as_str(), "list" | "grid") {
+        if !matches!(data.kind, ViewKind::List | ViewKind::Grid { .. }) {
             return Vec::new();
         }
         if data.searchable || query.trim().is_empty() {
@@ -239,14 +328,15 @@ impl Frame {
     /// The form's values as `onSubmit` receives them.
     pub fn values(&self) -> serde_json::Map<String, Json> {
         let Content::Ready { data, fields, .. } = &self.content else { return Default::default() };
-        data.fields
+        data.fields()
             .iter()
             .zip(fields)
             .map(|(f, v)| {
-                let value = match v {
-                    FieldValue::Text(t) => Json::String(t.text.clone()),
-                    FieldValue::Check(b) => Json::Bool(*b),
-                    FieldValue::Choice(i) => Json::String(f.options.get(*i).cloned().unwrap_or_default()),
+                let value = match (v, &f.kind) {
+                    (FieldValue::Text(t), _) => Json::String(t.text.clone()),
+                    (FieldValue::Check(b), _) => Json::Bool(*b),
+                    (FieldValue::Choice(i), FieldKind::Dropdown { options }) => Json::String(options.get(*i).cloned().unwrap_or_default()),
+                    (FieldValue::Choice(_), _) => Json::Null,
                 };
                 (f.id.clone(), value)
             })

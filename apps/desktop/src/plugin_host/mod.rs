@@ -390,7 +390,7 @@ pub fn view_action(s: &mut App, action: &str, item: Option<String>) {
     let Some(frame) = s.launcher.stack.last() else { return };
     let Source::Plugin { plugin, view } = frame.source.clone() else { return };
     let props = Data::from_json(&frame.props);
-    let is_submit = frame.data().is_some_and(|d| d.kind == "form") && item.is_none();
+    let is_submit = frame.data().is_some_and(ViewData::is_form) && item.is_none();
     let (hook, args) = if is_submit {
         (ViewHook::Submit, vec![Data::from_json(&Json::Object(frame.values())), props])
     } else {
@@ -410,7 +410,7 @@ fn landed(s: &mut App, purpose: Purpose, result: Result<Data, String>, tx: &mut 
                 Ok(data) => {
                     // A form's fields take the typing; anything else gives it back to the search
                     // field (a list pushed by a form's submit, say).
-                    let form = data.kind == "form";
+                    let form = data.is_form();
                     frame.land(data);
                     if depth == s.launcher.stack.len() {
                         s.launcher.query.focused = !form;
