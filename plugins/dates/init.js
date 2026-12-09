@@ -171,9 +171,8 @@ module.exports = plugin.defineLauncher((ctx) => {
             { pattern: "{t:Moment} to {z:Zone}", body: "at(t, z)" },
             { pattern: "{t:Moment} {z:Zone} in {y:Zone}", body: "at(wall(t, z), y)" },
             { pattern: "{t:Moment} {z:Zone} to {y:Zone}", body: "at(wall(t, z), y)" },
-            // `5pm tokyo time`: that clock time in Tokyo, shown at home (a moment plus a duration
-            // keeps the left moment's zone, and `now` is in the home zone).
-            { pattern: "{t:Moment} {z:Zone} time", body: "now + (wall(t, z) - now)" },
+            // `5pm tokyo time`: that clock time in Tokyo, shown at home.
+            { pattern: "{t:Moment} {z:Zone} time", body: "at(wall(t, z), local_zone)" },
 
             // Unix timestamps, in seconds.
             { pattern: "unix time", body: "floor((now - unix_epoch) / s)" },

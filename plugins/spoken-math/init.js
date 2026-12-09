@@ -9,12 +9,6 @@ module.exports = plugin.defineLauncher((ctx) => {
         id: "spoken-math",
         names: [
             {
-                name: "is_prime",
-                kind: "Function",
-                params: [{ name: "n", type: "Number" }],
-                body: "n > 1 and floor(n) == n and all(range(2, floor(sqrt(n)) + 1), d => n mod d != 0)",
-            },
-            {
                 name: "choose",
                 kind: "Function",
                 params: [{ name: "n", type: "Number" }, { name: "k", type: "Number" }],
@@ -24,9 +18,9 @@ module.exports = plugin.defineLauncher((ctx) => {
                 name: "factorial",
                 kind: "Function",
                 params: [{ name: "n", type: "Number" }],
-                // A Function can't raise its own error, so a negative n divides by zero rather than
-                // answer 1 (range(1, n + 1) is empty for it). A fraction already fails in range.
-                body: "if n < 0 then 0 / 0 else reduce(range(1, n + 1), (acc, i) => acc * i, 1)",
+                // range(1, n + 1) is empty for a negative n, so it would answer 1. A fraction
+                // already fails in range.
+                body: "if n < 0 then fail(\"no factorial below 0\") else reduce(range(1, n + 1), (acc, i) => acc * i, 1)",
             },
             {
                 name: "average",
@@ -51,6 +45,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             { pattern: "triple {x:Any}", body: "x * 3" },
 
             // Whole-number questions.
+            // is_prime is core (Miller-Rabin): trial division in the language was slow for big n.
             { pattern: "is {n:Number} prime", body: "is_prime(n)" },
             { pattern: "{n:Number} choose {k:Number}", body: "choose(n, k)" },
             { pattern: "{n:Number} factorial", body: "factorial(n)" },

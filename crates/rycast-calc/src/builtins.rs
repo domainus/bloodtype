@@ -3,7 +3,7 @@
 
 use num_bigint::BigInt;
 use num_rational::BigRational;
-use num_traits::{Signed, ToPrimitive};
+use num_traits::{Signed, ToPrimitive, Zero};
 
 use crate::eval::Ctx;
 use crate::num::Num;
@@ -29,6 +29,7 @@ pub enum Builtin {
     Min,
     Max,
     Gcd,
+    IsPrime,
     Len,
     Sum,
     Map,
@@ -60,15 +61,16 @@ pub enum Builtin {
     Mixed,
     Sci,
     Timespan,
+    Fail,
 }
 
 impl Builtin {
-    pub const ALL: [Builtin; 49] = [
+    pub const ALL: [Builtin; 51] = [
         Builtin::Sqrt, Builtin::Cbrt, Builtin::Abs, Builtin::Floor, Builtin::Ceil, Builtin::Round, Builtin::Ln, Builtin::Log, Builtin::Exp, Builtin::Sin, Builtin::Cos, Builtin::Tan,
-        Builtin::Asin, Builtin::Acos, Builtin::Atan, Builtin::Min, Builtin::Max, Builtin::Gcd, Builtin::Len, Builtin::Sum, Builtin::Map, Builtin::Filter, Builtin::Reduce, Builtin::Range,
+        Builtin::Asin, Builtin::Acos, Builtin::Atan, Builtin::Min, Builtin::Max, Builtin::Gcd, Builtin::IsPrime, Builtin::Len, Builtin::Sum, Builtin::Map, Builtin::Filter, Builtin::Reduce, Builtin::Range,
         Builtin::Sort, Builtin::All, Builtin::Any, Builtin::Item, Builtin::Upper, Builtin::Lower, Builtin::Slice, Builtin::Text, Builtin::Date, Builtin::Weekday, Builtin::Year,
         Builtin::Month, Builtin::Day, Builtin::Period, Builtin::At, Builtin::Wall, Builtin::Zone, Builtin::Hex, Builtin::Bin, Builtin::Oct, Builtin::Base, Builtin::Fraction, Builtin::Mixed, Builtin::Sci,
-        Builtin::Timespan,
+        Builtin::Timespan, Builtin::Fail,
     ];
 
     pub fn name(self) -> &'static str {
@@ -91,6 +93,7 @@ impl Builtin {
             Builtin::Min => "min_of",
             Builtin::Max => "max_of",
             Builtin::Gcd => "gcd",
+            Builtin::IsPrime => "is_prime",
             Builtin::Len => "len",
             Builtin::Sum => "sum",
             Builtin::Map => "map",
@@ -122,21 +125,24 @@ impl Builtin {
             Builtin::Mixed => "mixed",
             Builtin::Sci => "sci",
             Builtin::Timespan => "timespan",
+            Builtin::Fail => "fail",
         }
     }
 }
 
-/// Names for the clock, read from the caller's [`crate::Env`].
+/// Names read from the caller's [`crate::Env`]: the clock, and the home zone it ticks in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Clock {
     Now,
     Today,
     Tomorrow,
     Yesterday,
+    /// The home time zone (`at(m, local_zone)` shows a moment at home).
+    LocalZone,
 }
 
 impl Clock {
-    pub const ALL: [Clock; 4] = [Clock::Now, Clock::Today, Clock::Tomorrow, Clock::Yesterday];
+    pub const ALL: [Clock; 5] = [Clock::Now, Clock::Today, Clock::Tomorrow, Clock::Yesterday, Clock::LocalZone];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -144,6 +150,7 @@ impl Clock {
             Clock::Today => "today",
             Clock::Tomorrow => "tomorrow",
             Clock::Yesterday => "yesterday",
+            Clock::LocalZone => "local_zone",
         }
     }
 }
@@ -191,6 +198,43 @@ fn root(args: &[Value], k: u32, name: &str) -> Result<Value, String> {
         }
     };
     Ok(Value::Quantity(Quantity::new(num, dims)))
+}
+
+/// Miller-Rabin with the first 13 primes as witnesses: exact below 3.3e24, and wrong above
+/// that only for numbers built to fool these witnesses. Microseconds where trial division by
+/// `range` took seconds (or hit range's length cap) for 12-digit numbers.
+fn is_prime(n: &BigInt) -> bool {
+    const SMALL: [u32; 13] = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41];
+    if *n < BigInt::from(2) {
+        return false;
+    }
+    for p in SMALL {
+        let p = BigInt::from(p);
+        if *n == p {
+            return true;
+        }
+        if (n % &p).is_zero() {
+            return false;
+        }
+    }
+    let one = BigInt::from(1);
+    let less = n - &one;
+    let twos = less.trailing_zeros().unwrap_or(0);
+    let d = &less >> twos;
+    'witness: for a in SMALL {
+        let mut x = BigInt::from(a).modpow(&d, n);
+        if x == one || x == less {
+            continue;
+        }
+        for _ in 1..twos {
+            x = x.modpow(&BigInt::from(2), n);
+            if x == less {
+                continue 'witness;
+            }
+        }
+        return false;
+    }
+    true
 }
 
 /// A list given as one list value or as several values.
@@ -268,7 +312,7 @@ pub fn call(ctx: &Ctx<'_>, b: Builtin, args: Vec<Value>) -> Result<Value, String
     let n = b.name();
     match b {
         B::Sqrt | B::Cbrt | B::Abs | B::Floor | B::Ceil | B::Ln | B::Exp | B::Sin | B::Cos | B::Tan | B::Asin | B::Acos | B::Atan | B::Upper | B::Lower | B::Text | B::Weekday | B::Year
-        | B::Month | B::Day | B::Zone | B::Hex | B::Bin | B::Oct | B::Fraction | B::Mixed | B::Sci | B::Timespan | B::Len | B::Sort => arity(b, &args, &[1])?,
+        | B::Month | B::Day | B::Zone | B::Hex | B::Bin | B::Oct | B::Fraction | B::Mixed | B::Sci | B::Timespan | B::Len | B::Sort | B::IsPrime | B::Fail => arity(b, &args, &[1])?,
         B::Round | B::Log => arity(b, &args, &[1, 2])?,
         B::Base => arity(b, &args, &[1, 2])?,
         B::Range => arity(b, &args, &[1, 2])?,
@@ -340,6 +384,12 @@ pub fn call(ctx: &Ctx<'_>, b: Builtin, args: Vec<Value>) -> Result<Value, String
             best.map(Value::Quantity).ok_or_else(|| format!("{n} of nothing"))
         }
         B::Gcd => Ok(Value::num(args[0].as_number(n)?.gcd(&args[1].as_number(n)?)?)),
+        B::IsPrime => {
+            let x = args[0].as_number(n)?;
+            Ok(Value::Bool(x.rational().filter(|r| r.is_integer()).is_some_and(|r| is_prime(r.numer()))))
+        }
+        // A Function's own error: `if n < 0 then fail("no factorial below 0") else …`.
+        B::Fail => Err(text_of(&args[0], n)?),
         B::Len => match &args[0] {
             Value::List(xs) => Ok(Value::num(Num::int(xs.len() as i64))),
             Value::Text(t) => Ok(Value::num(Num::int(t.chars().count() as i64))),

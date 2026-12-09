@@ -151,8 +151,10 @@ impl<'g> Ctx<'g> {
     fn clock(&self, c: crate::builtins::Clock) -> Result<Value, String> {
         use crate::builtins::Clock;
         let now = &self.env.now;
-        if c == Clock::Now {
-            return Ok(Value::Moment(Moment { at: now.clone(), precision: Precision::Minute }));
+        match c {
+            Clock::Now => return Ok(Value::Moment(Moment { at: now.clone(), precision: Precision::Minute })),
+            Clock::LocalZone => return Ok(Value::Zone(now.time_zone().clone())),
+            _ => {}
         }
         let today = now.date();
         let day = match c {
@@ -235,6 +237,16 @@ impl<'g> Ctx<'g> {
             Expr::Not(x) => match self.eval(x, scope)? {
                 Value::Bool(b) => Ok(Value::Bool(!b)),
                 v => Err(format!("not wants true or false, got {}", v.kind())),
+            },
+            // `and`/`or` stop at the left side when it decides, so `n > 1 and f(n)` never calls
+            // `f` for n <= 1.
+            Expr::Binary(op @ (BinOp::And | BinOp::Or), a, b) => match self.eval(a, scope)? {
+                Value::Bool(x) if x == (*op == BinOp::Or) => Ok(Value::Bool(x)),
+                Value::Bool(_) => match self.eval(b, scope)? {
+                    Value::Bool(y) => Ok(Value::Bool(y)),
+                    v => Err(format!("{} wants true or false, got {}", op.symbol(), v.kind())),
+                },
+                v => Err(format!("{} wants true or false, got {}", op.symbol(), v.kind())),
             },
             Expr::Binary(op, a, b) => {
                 let (va, vb) = (self.eval(a, scope)?, self.eval(b, scope)?);

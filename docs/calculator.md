@@ -126,7 +126,7 @@ non-square, trig, logs), and an answer shows at most 6 decimals.
 | comparison | `== != < <= > >=`, `and`, `or`, `not`, `true`, `false` |
 | text, lists | `"text"`, `[1, 2, 3]` |
 | local name | `let i = r / 100 / 12; p * i / (1 - (1 + i) ^ -k)` |
-| choice | `if c then a else b` |
+| choice | `if c then a else b`; `and`/`or` skip the right side when the left decides |
 | function | `x => x * 2`, `(a, b) => a + b`, called as `f(1, 2)` |
 | dates | `2026-12-25`, `dec 25`, `25 dec 2026`, `5pm`, `17:30`, `now`, `today`, `tomorrow`, `yesterday` |
 
@@ -138,20 +138,34 @@ duration. `1 month` converts to time as 30.436875 days.
 
 | group | functions |
 |---|---|
-| math | `sqrt cbrt abs floor ceil ln exp sin cos tan asin acos atan`, `round(x[, step])`, `log(x[, base])`, `min_of(…)`, `max_of(…)`, `gcd(a, b)` |
+| math | `sqrt cbrt abs floor ceil ln exp sin cos tan asin acos atan`, `round(x[, step])`, `log(x[, base])`, `min_of(…)`, `max_of(…)`, `gcd(a, b)`, `is_prime(n)` (false for a fraction) |
 | lists | `len`, `sum(…)`, `map(xs, f)`, `filter(xs, f)`, `all(xs, f)`, `any(xs, f)`, `reduce(xs, f, start)`, `range([a,] z)`, `sort`, `item(xs, i)` (negative counts from the end) |
 | text | `upper`, `lower`, `slice(t, a[, z])`, `text(v)` |
 | dates | `date(y, m, d)`, `weekday` (Monday is 1), `year_of`, `month_of`, `day_of`, `period(months, days)`, `at(moment, zone)` (the same instant elsewhere), `wall(moment, zone)` (the same wall-clock time, read in that zone), `zone("Area/City")` |
 | formats | `hex`, `bin`, `oct`, `base(x, b)`, `fraction`, `mixed`, `sci`, `timespan` |
+| errors | `fail(text)`: the reading fails with `text` as its error |
 
-Constants: `pi`, `e`. Core units: `m g s A K mol cd B bit min h day week month year l N J W Pa
+Constants: `pi`, `e`. From the clock: `now`, `today`, `tomorrow`, `yesterday`, and `local_zone`,
+the home time zone (`at(m, local_zone)` shows a moment at home). Core units: `m g s A K mol cd B bit min h day week month year l N J W Pa
 Hz V % rad deg °C °F`. Every IANA zone city is a name (`tokyo`, `new_york`, `UTC`).
 
 ## What gets a row
 
-No row for a query that does nothing: a lone number, name, date or `5 m`, an error, or a
-function. The answer shows in the first unit you typed for its dimension (`19 m + 47 cm` shows
+No row for a query that does nothing: a lone number, name, date or `5 m`, an error, a
+function, or a zone (`new york` alone). The answer shows in the first unit you typed for its dimension (`19 m + 47 cm` shows
 `m`); `to` picks another. Answers that used a set with `asOf` note it under the row.
+
+## Errors in a Function
+
+A Function says a value is out of its range with `fail`, so the reading fails with that message
+instead of answering something wrong:
+
+```js
+{ name: "factorial", kind: "Function", params: [{ name: "n", type: "Number" }],
+  body: "if n < 0 then fail(\"no factorial below 0\") else reduce(range(1, n + 1), (acc, i) => acc * i, 1)" }
+```
+
+`if` evaluates only the branch it takes, so `fail` in the other branch never runs.
 
 ## Example: a kitchen plugin
 

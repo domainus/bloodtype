@@ -39,7 +39,7 @@ pub enum Silence {
     NothingToDo,
     /// Every reading failed; the first one's error.
     Failed(String),
-    /// The answer is a function, which has nothing to show.
+    /// The answer is a function or a bare zone (`new york` alone), which have nothing to show.
     NotShowable(&'static str),
 }
 
@@ -97,6 +97,7 @@ pub fn analyze(g: &Grammar, env: &Env, query: &str) -> Analysis {
         None => Outcome::Silent(Silence::Failed(readings.first().and_then(|r| r.result.clone().err()).unwrap_or_default())),
         Some((r, _)) if !r.does_something() => Outcome::Silent(Silence::NothingToDo),
         Some((_, Value::Func(_))) => Outcome::Silent(Silence::NotShowable("Function")),
+        Some((_, Value::Zone(_))) => Outcome::Silent(Silence::NotShowable("Zone")),
         Some((r, v)) => {
             let shown = show(g, &v, Some(&r));
             let as_of = ctx.used.borrow().iter().filter_map(|&s| g.sets()[s].as_of.as_ref().map(|d| format!("{} as of {d}", g.sets()[s].id))).collect();
