@@ -1,10 +1,23 @@
-// Turns fetched rate tables into calculator sets (docs/calculator.md). Pure: no services.
+// Turns the fetched rate table into calculator sets (docs/calculator.md). Pure: no services.
 //
-// Both tables are quoted per euro (1 eur = <rate> of the other), so every name is `eur / <rate>`:
+// The table is quoted per euro (1 eur = <rate> of the other), so every name is `eur / <rate>`:
 // the rate's decimal text is read as an exact fraction, so `100 usd to eur` loses nothing.
 
-/** ISO codes that collide with names other sets own: `cup` (Cuban peso) is the units plugin's cup, `all` (Albanian lek) is the core's `all(xs, f)`. */
-const SKIP = ["cup", "all"];
+/**
+ * Active ISO 4217 currencies. The dataset mixes fiat with thousands of tokens and metals, many
+ * of them 3-letter words (`cal`, `bar`) that would collide with other plugins' units, so `fx`
+ * takes only these. `cup` (Cuban peso) is the units plugin's cup and `all` (Albanian lek) the
+ * core's `all(xs, f)`, so both are left out.
+ */
+const ISO = (
+    "aed afn amd ang aoa ars aud awg azn bam bbd bdt bgn bhd bif bmd bnd bob brl bsd btn bwp byn bzd " +
+    "cad cdf chf clp cny cop crc cve czk djf dkk dop dzd egp ern etb eur fjd fkp gbp gel ghs gip gmd " +
+    "gnf gtq gyd hkd hnl htg huf idr ils inr iqd irr isk jmd jod jpy kes kgs khr kmf kpw krw kwd kyd " +
+    "kzt lak lbp lkr lrd lsl lyd mad mdl mga mkd mmk mnt mop mru mur mvr mwk mxn myr mzn nad ngn nio " +
+    "nok npr nzd omr pab pen pgk php pkr pln pyg qar ron rsd rub rwf sar sbd scr sdg sek sgd shp sle " +
+    "sos srd ssp stn svc syp szl thb tjs tmt tnd top try ttd twd tzs uah ugx usd uyu uzs ves vnd vuv " +
+    "wst xaf xcd xcg xof xpf yer zar zmw zwg"
+).split(" ");
 
 /** Spellings beyond the lowercase ISO code. Symbols only where one currency is the usual reading; the calculator reads `$5` as `5 $`. */
 const FIAT_ALIASES = {
@@ -14,23 +27,22 @@ const FIAT_ALIASES = {
     jpy: ["¥", "yen"],
 };
 
-/** The coins the crypto set names: Coinbase code -> extra spellings. Coins show 8 decimals (a satoshi), not money's 2. */
+/** The coins the crypto set names, with extra spellings. */
 const COINS = {
-    BTC: ["bitcoin", "bitcoins"],
-    ETH: ["ether", "ethereum"],
-    SOL: ["solana"],
-    XRP: [],
-    DOGE: ["dogecoin"],
-    ADA: ["cardano"],
-    LTC: ["litecoin"],
-    BNB: [],
-    USDT: ["tether"],
-    USDC: [],
+    btc: ["bitcoin", "bitcoins"],
+    eth: ["ether", "ethereum"],
+    sol: ["solana"],
+    xrp: [],
+    doge: ["dogecoin"],
+    ada: ["cardano"],
+    ltc: ["litecoin"],
+    bnb: [],
+    usdt: ["tether"],
+    usdc: [],
 };
 
-/** Dollar-pegged coins keep money's 2 decimals. */
-const STABLE = ["USDT", "USDC"];
-
+/** Dollar-pegged coins keep money's 2 decimals; the rest show 8 (a satoshi). */
+const STABLE = ["usdt", "usdc"];
 const COIN_DECIMALS = 8;
 
 /** A rate as calculator text, or null when it isn't a positive decimal. @param {unknown} r */
@@ -41,16 +53,15 @@ function rateText(r) {
 
 /**
  * The `fx` set: `eur` is the money base, every other currency a Unit of it.
- * @param {{ asOf: string, rates: Record<string, unknown> }} table per-euro rates keyed by ISO code (`USD`)
+ * @param {{ asOf: string, rates: Record<string, unknown> }} table per-euro rates keyed by lowercase code
  * @returns {CalcSetSpec}
  */
 function fxSet(table) {
     /** @type {CalcName[]} */
     const names = [{ name: "eur", aliases: FIAT_ALIASES.eur, kind: "BaseUnit", dimension: "money", decimals: 2 }];
-    for (const code of Object.keys(table.rates).sort()) {
-        const name = code.toLowerCase();
-        const rate = rateText(table.rates[code]);
-        if (!/^[a-z]{3}$/.test(name) || name === "eur" || SKIP.includes(name) || !rate) continue;
+    for (const name of ISO) {
+        const rate = rateText(table.rates[name]);
+        if (name === "eur" || !rate) continue;
         /** @type {CalcName} */
         const n = { name, kind: "Unit", value: `eur / ${rate}` };
         if (FIAT_ALIASES[name]) n.aliases = FIAT_ALIASES[name];
@@ -61,30 +72,30 @@ function fxSet(table) {
 
 /**
  * The `crypto` set: each coin a Unit of the `fx` set's `eur`.
- * @param {{ asOf: string, rates: Record<string, unknown> }} table per-euro rates keyed by coin code (`BTC`)
+ * @param {{ asOf: string, rates: Record<string, unknown> }} table per-euro rates keyed by lowercase code
  * @returns {CalcSetSpec}
  */
 function cryptoSet(table) {
     /** @type {CalcName[]} */
     const names = [];
-    for (const code of Object.keys(COINS)) {
-        const rate = rateText(table.rates[code]);
+    for (const name of Object.keys(COINS)) {
+        const rate = rateText(table.rates[name]);
         if (!rate) continue;
         /** @type {CalcName} */
-        const n = { name: code.toLowerCase(), kind: "Unit", value: `eur / ${rate}` };
-        if (!STABLE.includes(code)) n.decimals = COIN_DECIMALS;
-        if (COINS[code].length) n.aliases = COINS[code];
+        const n = { name, kind: "Unit", value: `eur / ${rate}` };
+        if (COINS[name].length) n.aliases = COINS[name];
+        if (!STABLE.includes(name)) n.decimals = COIN_DECIMALS;
         names.push(n);
     }
     return { id: "crypto", asOf: table.asOf, names };
 }
 
-/** Keeps only the coins the set names, so the stored table stays small. @param {Record<string, unknown>} rates */
-function coinRates(rates) {
+/** Keeps only the rates the sets use, so the stored table stays small. @param {Record<string, unknown>} all */
+function used(all) {
     /** @type {Record<string, unknown>} */
     const out = {};
-    for (const code of Object.keys(COINS)) if (code in rates) out[code] = rates[code];
+    for (const code of ISO.concat(Object.keys(COINS))) if (code in all) out[code] = all[code];
     return out;
 }
 
-module.exports = { fxSet, cryptoSet, coinRates };
+module.exports = { fxSet, cryptoSet, used };

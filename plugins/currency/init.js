@@ -1,22 +1,25 @@
 // Currency: exchange and crypto rates as calculator names (docs/calculator.md), so `100 usd to eur`
 // and `1 btc to usd` answer in root search. No JavaScript runs per keystroke: a background task
-// fetches the tables, and each fetch hands the calculator a whole new set under the same id.
+// fetches the table, and each fetch hands the calculator whole new sets under the same ids.
 //
-// Fiat: the ECB's daily reference rates, served as JSON by Frankfurter (keyless). Crypto: Coinbase's
-// public exchange rates (keyless). Both are kept in the Store, so a launch offline answers with the
-// last table and its date; before the first fetch there are no currency names at all, never a
-// made-up rate. Background-refreshed rates follow Raycast's calculator currency conversion; the ECB
-// publishes once a working day, so the hourly check mostly finds nothing new.
+// Rates come from fawazahmed0/exchange-api (github.com/fawazahmed0/exchange-api): a free, keyless
+// daily snapshot of fiat and crypto rates, served from jsDelivr with a Cloudflare Pages mirror as
+// its documented fallback. Tinycast reads the same dataset (through a cache of its own, which we
+// skip). The last table is kept in the Store, so a launch offline answers with it and its date;
+// before the first fetch there are no currency names at all, never a made-up rate.
 
 const plugin = require("@rycast/plugin");
 const rates = require("./rates");
 
-const FX_URL = "https://api.frankfurter.dev/v1/latest";
-const CRYPTO_URL = "https://api.coinbase.com/v2/exchange-rates?currency=EUR";
+/** The euro table, then the fallback the dataset documents for when jsDelivr fails. */
+const URLS = [
+    "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/eur.json",
+    "https://latest.currency-api.pages.dev/v1/currencies/eur.json",
+];
 /** Seconds between checks. */
 const INTERVAL = 3600;
-/** A stored table younger than this isn't fetched again (each launch runs the task once). */
-const FRESH_MS = 50 * 60 * 1000;
+/** The snapshot changes daily: a stored table younger than this isn't fetched again. */
+const FRESH_MS = 6 * 3600 * 1000;
 
 /**
  * @typedef {{ asOf: string, rates: Record<string, unknown>, fetchedAt: number }} Table
@@ -27,51 +30,53 @@ module.exports = plugin.defineLauncher((ctx) => {
     const Http = ctx.GetService("Http");
     const Log = ctx.GetService("Log");
 
-    const SOURCES = [
-        { key: "fx", url: FX_URL, toSet: rates.fxSet, read: readFx },
-        { key: "crypto", url: CRYPTO_URL, toSet: rates.cryptoSet, read: readCrypto },
-    ];
-
-    /** Frankfurter: `{ base: "EUR", date: "2026-12-09", rates: { USD: 1.0842, … } }`. @param {any} j */
-    function readFx(j) {
-        if (!j || j.base !== "EUR" || typeof j.date !== "string" || !j.rates) throw new Error("unexpected reply");
-        return { asOf: j.date, rates: j.rates };
+    /** @param {Table} t */
+    function apply(t) {
+        ctx.AddCalc(rates.fxSet(t));
+        ctx.AddCalc(rates.cryptoSet(t));
     }
 
-    /** Coinbase: `{ data: { currency: "EUR", rates: { BTC: "0.0000125", … } } }`, no date: stamp the fetch time. @param {any} j */
-    function readCrypto(j) {
-        const d = j && j.data;
-        if (!d || d.currency !== "EUR" || !d.rates) throw new Error("unexpected reply");
-        const now = new Date().toISOString();
-        return { asOf: `${now.slice(0, 10)} ${now.slice(11, 16)} UTC`, rates: rates.coinRates(d.rates) };
+    /** The dataset's reply: `{ date: "2026-12-09", eur: { usd: 1.0842, btc: 0.0000125, … } }`. @param {any} j */
+    function read(j) {
+        if (!j || typeof j.date !== "string" || !j.eur || typeof j.eur !== "object") throw new Error("unexpected reply");
+        return { asOf: j.date, rates: rates.used(j.eur) };
     }
 
-    // The last tables, so the first answer needs no network.
-    for (const s of SOURCES) {
-        /** @type {Table | undefined} */
-        const t = Store.Get(s.key);
-        if (t && t.rates) ctx.AddCalc(s.toSet(t));
+    /** The first URL that answers with a table. */
+    async function fetchTable() {
+        const errors = [];
+        for (const url of URLS) {
+            try {
+                const res = await Http.Fetch(url, { headers: { accept: "application/json" } });
+                if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+                return read(JSON.parse(res.body));
+            } catch (e) {
+                errors.push(`${url}: ${e}`);
+            }
+        }
+        throw new Error(errors.join("; "));
     }
+
+    // The last table, so the first answer needs no network.
+    /** @type {Table | undefined} */
+    const last = Store.Get("rates");
+    if (last && last.rates) apply(last);
 
     ctx.AddBackgroundTask({
         id: "refresh",
         interval: INTERVAL,
         async run() {
-            for (const s of SOURCES) {
-                /** @type {Table | undefined} */
-                const old = Store.Get(s.key);
-                if (old && Date.now() - old.fetchedAt < FRESH_MS) continue;
-                try {
-                    const res = await Http.Fetch(s.url, { headers: { accept: "application/json" } });
-                    if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
-                    const t = s.read(JSON.parse(res.body));
-                    /** @type {Table} */
-                    const table = { asOf: t.asOf, rates: t.rates, fetchedAt: Date.now() };
-                    Store.Set(s.key, table);
-                    ctx.AddCalc(s.toSet(table));
-                } catch (e) {
-                    Log.Warn(`${s.key} rates not refreshed from ${s.url}: ${e}`);
-                }
+            /** @type {Table | undefined} */
+            const old = Store.Get("rates");
+            if (old && Date.now() - old.fetchedAt < FRESH_MS) return;
+            try {
+                const t = await fetchTable();
+                /** @type {Table} */
+                const table = { asOf: t.asOf, rates: t.rates, fetchedAt: Date.now() };
+                Store.Set("rates", table);
+                apply(table);
+            } catch (e) {
+                Log.Warn(`currency rates not refreshed: ${e}`);
             }
         },
     });
