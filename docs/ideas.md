@@ -21,6 +21,11 @@ Loose ideas for down the road, written down so they don't get lost. None of this
 - Still vague; no concrete example yet.
 - Related: the `rycast <command>` CLI over the local socket already covers every user-facing action ([`cli.md`](cli.md)), and an MCP adapter over it was considered and deferred.
 
+### Chain actions into one command or hotkey
+
+- Script several things together so they run as one command or one shortcut.
+- Example: if you use Hex for dictation, make a Hex plugin for Rycast, then bind a hotkey that starts Hex listening right away and sends what you said to Quick AI.
+
 ### OpenCode integration (least sure)
 
 - Pain point: AI work is split between OpenCode and whatever the launcher does, with no connection between them.
