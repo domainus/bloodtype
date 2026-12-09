@@ -11,6 +11,13 @@ use rune::tok;
 
 pub use rune::tok::type_;
 
+/// Light or dark appearance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Appearance {
+    Light,
+    Dark,
+}
+
 /// Semantic colors, named for what they are for. Plugin `ui.*` tokens map onto these
 /// (`crates/rycast-plugin-spec/contract.json`).
 #[derive(Clone, Copy, Debug)]
@@ -29,7 +36,9 @@ pub struct Palette {
 }
 
 impl Palette {
-    pub fn new(dark: bool) -> Self {
+    pub fn new(appearance: Appearance) -> Self {
+        // Rune's tokens take the appearance as a flag.
+        let dark = appearance == Appearance::Dark;
         let t = tok::theme(dark);
         Self {
             panel: t.card,

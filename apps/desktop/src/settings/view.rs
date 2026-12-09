@@ -3,7 +3,7 @@
 use rune::{Color, Cx, El, ScrollSpec, TextEdit, Tx, col, el, row, spacer, text, text_input};
 use rycast_ui::widgets::{ButtonStyle, button, card, heading, keycap, keycap_highlighted};
 use rycast_plugin_runtime::PrefKind;
-use rycast_ui::{Palette, type_};
+use rycast_ui::{Appearance, Palette, type_};
 
 use super::{Display, RecEvent, Recorder, Tab, state, state_mut};
 use crate::App;
@@ -12,7 +12,7 @@ use crate::shell::core::{core, core_mut};
 use crate::shell::keycaps;
 
 pub fn view(s: &App, _: &mut Cx<App>) -> El {
-    let p = Palette::new(true);
+    let p = Palette::new(Appearance::Dark);
     let st = state(s);
     let mut side = col().w(170.0).h_full().padding(10.0).gap(2.0).fill(p.tile.alpha(0.4));
     side = side.child(row().h(40.0).px(8.0).center_y().child(text("Rycast").font(type_::TITLE).color(p.text_strong)));

@@ -6,7 +6,7 @@
 use rune::{Color, Cx, El, Image, Key, KeyEvent, TextEdit, Tx, col, el, row, spacer, text, text_input};
 use rycast_catalog::Icon;
 use rycast_ui::widgets::{ButtonStyle, RowIcon, button, card, footer, heading, keycap, result_row};
-use rycast_ui::{Palette, metrics, type_};
+use rycast_ui::{Appearance, Palette, metrics, type_};
 
 use super::items::{self, Row};
 use super::views::{Content, FieldKind, FieldValue, FormField, Frame, ViewData, ViewKind};
@@ -17,7 +17,7 @@ use crate::plugin_host::gate::Grant;
 use crate::shell::core::{Msg, core};
 
 pub fn view(s: &App, _: &mut Cx<App>) -> El {
-    let p = Palette::new(true);
+    let p = Palette::new(Appearance::Dark);
     let mut panel = col()
         .key("panel")
         .w_full()
