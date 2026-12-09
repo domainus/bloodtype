@@ -8,7 +8,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rune::Tx;
-use rycast_os::clipboard::Watch;
+use rycast_os::clipboard::{ClipContent, Watch};
 use rycast_os::keys::{Expander, MonitorHandle};
 use rycast_plugin_runtime::{Call, Completer, Target};
 
@@ -145,7 +145,7 @@ pub fn handle(s: &mut App, ev: EngineEvent, tx: &mut Tx) {
 pub fn expand(s: &App, chars: usize, text: String) {
     let os = core(s).os.clone();
     let spawned = rune::task::spawn("rycast-expand", move || {
-        let before = os.clipboard.read().ok().filter(|c| !c.concealed).and_then(|c| c.text);
+        let before = os.clipboard.read().ok().and_then(ClipContent::readable_text);
         let result = os
             .input
             .backspace(chars)

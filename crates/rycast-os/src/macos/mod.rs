@@ -10,7 +10,7 @@ use std::sync::Arc;
 use objc2_app_kit::{NSApplicationActivationOptions, NSApplicationActivationPolicy, NSPasteboard, NSPasteboardTypeString, NSRunningApplication, NSWorkspace};
 use objc2_foundation::NSString;
 
-use crate::clipboard::{ClipContent, Clipboard};
+use crate::clipboard::{ClipContent, ClipOrigin, Clipboard};
 use crate::input::Input;
 use crate::{Env, Os, OsError, OsResult};
 
@@ -41,12 +41,17 @@ impl Clipboard for Pasteboard {
     fn read(&self) -> OsResult<ClipContent> {
         let board = NSPasteboard::generalPasteboard();
         let types: Vec<String> = board.types().map(|types| types.iter().map(|t| t.to_string()).collect()).unwrap_or_default();
-        let concealed = types.iter().any(|t| t == CONCEALED);
-        let transient = types.iter().any(|t| t == TRANSIENT);
+        let origin = if types.iter().any(|t| t == CONCEALED) {
+            ClipOrigin::Concealed
+        } else if types.iter().any(|t| t == TRANSIENT) {
+            ClipOrigin::Transient
+        } else {
+            ClipOrigin::Normal
+        };
         // SAFETY: a static AppKit constant, valid for the process's lifetime.
         let string_type = unsafe { NSPasteboardTypeString };
         let text = board.stringForType(string_type).map(|s| s.to_string());
-        Ok(ClipContent { text, concealed, transient })
+        Ok(ClipContent { text, origin })
     }
 
     fn write_text(&self, text: &str) -> OsResult<()> {

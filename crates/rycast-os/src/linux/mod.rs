@@ -8,7 +8,7 @@ mod apps;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::ax::{Accessibility, MenuItem, Rect, WindowInfo};
-use crate::clipboard::{ClipContent, Clipboard};
+use crate::clipboard::{ClipContent, ClipOrigin, Clipboard};
 use crate::input::Input;
 use crate::keys::{KeyMonitor, MonitorHandle, Stroke};
 use crate::{Env, Os, OsError, OsResult, process};
@@ -61,7 +61,7 @@ impl Clipboard for Board {
         if !transient {
             *mine = None;
         }
-        Ok(ClipContent { text, concealed: false, transient })
+        Ok(ClipContent { text, origin: if transient { ClipOrigin::Transient } else { ClipOrigin::Normal } })
     }
 
     fn write_text(&self, text: &str) -> OsResult<()> {

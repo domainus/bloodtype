@@ -17,11 +17,31 @@ use crate::OsResult;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClipContent {
     pub text: Option<String>,
+    pub origin: ClipOrigin,
+}
+
+/// How what's on the clipboard got there, as far as recording it goes (nspasteboard.org's
+/// markers). Concealed wins when an app sets both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ClipOrigin {
+    /// An ordinary copy.
+    #[default]
+    Normal,
     /// A password manager (or another app) asked that this not be recorded.
-    pub concealed: bool,
-    /// A momentary write (Rycast's own text expansion, or an app's nspasteboard.org
-    /// `TransientType`): not recorded, and not a change from what was there before.
-    pub transient: bool,
+    Concealed,
+    /// A momentary write (Rycast's own text expansion, or an app's `TransientType`): not
+    /// recorded, and not a change from what was there before.
+    Transient,
+}
+
+impl ClipContent {
+    /// The text, unless the app that copied it asked for it to stay unread.
+    pub fn readable_text(self) -> Option<String> {
+        match self.origin {
+            ClipOrigin::Concealed => None,
+            ClipOrigin::Normal | ClipOrigin::Transient => self.text,
+        }
+    }
 }
 
 /// A platform's clipboard.
@@ -76,15 +96,15 @@ pub fn watch(clipboard: Arc<dyn Clipboard>, mut on_change: impl FnMut(String) + 
                 };
                 let report = match &before {
                     None => None,
-                    Some(text) => content.text.clone().filter(|t| !content.concealed && !content.transient && Some(t) != text.as_ref()),
+                    Some(text) => content.text.clone().filter(|t| content.origin == ClipOrigin::Normal && Some(t) != text.as_ref()),
                 };
                 // A concealed entry is remembered as nothing, so copying the same text again later
                 // (unconcealed) still reports. A transient one leaves the memory as it was, so the
                 // text put back after it isn't reported as new.
-                let text = match (content.concealed, content.transient) {
-                    (true, _) => None,
-                    (false, true) => before.flatten(),
-                    (false, false) => content.text,
+                let text = match content.origin {
+                    ClipOrigin::Concealed => None,
+                    ClipOrigin::Transient => before.flatten(),
+                    ClipOrigin::Normal => content.text,
                 };
                 seen = Seen::Primed { count, text };
                 if let Some(t) = report.filter(|t| !t.trim().is_empty()) {

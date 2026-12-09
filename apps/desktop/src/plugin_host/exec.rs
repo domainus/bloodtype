@@ -115,7 +115,7 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
         }
         Method::ClipboardReadText => Box::new(move || {
             let c = os.clipboard.read().map_err(os_err)?;
-            Ok(Data::String(if c.concealed { String::new() } else { c.text.unwrap_or_default() }))
+            Ok(Data::String(c.readable_text().unwrap_or_default()))
         }),
         Method::PasteText => {
             // Close the panel and hand focus back first, so ⌘V lands in the user's app.
