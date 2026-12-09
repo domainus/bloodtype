@@ -4,6 +4,8 @@
 //! - `plugins/types/plugin.d.ts`: the `@rycast/plugin` module's types.
 //! - `plugins/plugin.schema.json`: the `plugin.toml` schema (editor completion and checks).
 //! - `crates/rycast-plugin-spec/docs/api.md`: the API reference.
+//! - `crates/rycast-plugin-spec/src/generated.rs`: [`Method`] and [`Permission`], the contract's
+//!   service methods and permissions as enums for the runtime and the host.
 //!
 //! `-- --check` (run by `scripts/guardrails.sh`) fails when any of them is stale.
 
@@ -31,71 +33,81 @@ pub struct Manifest {
     pub description: Option<String>,
     #[serde(default)]
     pub entry: Option<String>,
-    /// What the plugin may ask for (`clipboard.read`, `net:api.github.com`).
+    /// What the plugin may ask for (`clipboard.read`, `net:api.github.com`), parsed: an unknown
+    /// permission fails the manifest.
     #[serde(default)]
-    pub permissions: Vec<String>,
+    pub permissions: Vec<Permission>,
 }
 
-/// One service method as the runtime needs it: whether it answers synchronously and which
-/// permission it needs. Parsed from the embedded contract.
-#[derive(Clone, Debug, Deserialize)]
-pub struct MethodSpec {
-    pub name: String,
-    #[serde(default)]
-    pub permission: Option<String>,
-    #[serde(default)]
-    pub sync: bool,
+mod generated;
+
+pub use generated::{HostPermission, Method, Permission};
+
+/// What a service method needs before it runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Need {
+    Permission(Permission),
+    /// A permission for whichever host the call names (`Http.Fetch` needs `net:` the URL's host).
+    AnyHost(HostPermission),
 }
 
-#[derive(Clone, Debug, Deserialize)]
-pub struct ServiceSpec {
-    pub name: String,
-    pub methods: Vec<MethodSpec>,
+impl std::fmt::Display for Need {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Need::Permission(p) => p.fmt(f),
+            Need::AnyHost(h) => write!(f, "{}:<host>", h.prefix()),
+        }
+    }
 }
 
-#[derive(Clone, Debug, Deserialize)]
-pub struct PermissionSpec {
-    pub name: String,
-    pub doc: String,
-    pub prompt: bool,
+impl Method {
+    /// The methods of the service `name`, in contract order; none when there is no such service.
+    pub fn of(service: &str) -> impl Iterator<Item = Method> + '_ {
+        Method::ALL.iter().copied().filter(move |m| m.service() == service)
+    }
 }
 
-#[derive(Deserialize)]
-struct Runtime {
-    services: Vec<ServiceSpec>,
-    permissions: Vec<PermissionSpec>,
+impl std::fmt::Display for Method {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}", self.service(), self.name())
+    }
 }
 
-fn runtime() -> &'static Runtime {
-    static PARSED: std::sync::OnceLock<Runtime> = std::sync::OnceLock::new();
-    PARSED.get_or_init(|| {
-        serde_json::from_str(CONTRACT_JSON).unwrap_or(Runtime { services: Vec::new(), permissions: Vec::new() })
-    })
+impl std::fmt::Display for Permission {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.write(f)
+    }
 }
 
-/// Every service in the contract, in order.
-pub fn services() -> &'static [ServiceSpec] {
-    &runtime().services
+impl std::str::FromStr for Permission {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        Permission::parse(text).ok_or_else(|| format!("unknown permission `{text}`"))
+    }
 }
 
-/// Every permission in the contract (`net:<host>` stands for any host).
-pub fn permissions() -> &'static [PermissionSpec] {
-    &runtime().permissions
+/// Written as its text (`clipboard.read`), in `plugin.toml` and `grants.json`.
+impl serde::Serialize for Permission {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
 }
 
-/// The contract's entry for a permission a manifest lists (`net:api.github.com` → `net:<host>`).
-pub fn permission(name: &str) -> Option<&'static PermissionSpec> {
-    let key = if name.starts_with("net:") { "net:<host>" } else { name };
-    permissions().iter().find(|p| p.name == key)
+impl<'de> Deserialize<'de> for Permission {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(d)?;
+        text.parse().map_err(serde::de::Error::custom)
+    }
 }
 
 impl Manifest {
-    /// Whether the manifest lists `permission` (`net` matches any `net:<host>`).
-    pub fn declares(&self, permission: &str) -> bool {
-        if permission == "net" {
-            return self.permissions.iter().any(|p| p.starts_with("net:"));
+    /// Whether the manifest lists what `need` asks for (any host, for [`Need::AnyHost`]).
+    pub fn declares(&self, need: &Need) -> bool {
+        match need {
+            Need::Permission(p) => self.permissions.contains(p),
+            Need::AnyHost(h) => self.permissions.iter().any(|p| p.host_kind() == Some(*h)),
         }
-        self.permissions.iter().any(|p| p == permission)
     }
 
     /// The entry module's path, relative to the plugin folder.

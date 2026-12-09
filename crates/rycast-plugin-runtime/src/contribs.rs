@@ -126,7 +126,7 @@ pub(crate) struct ViewFns {
 pub struct Snapshot {
     pub plugin: String,
     pub name: String,
-    pub permissions: Vec<String>,
+    pub permissions: Vec<rycast_plugin_spec::Permission>,
     pub commands: Vec<CommandInfo>,
     pub groups: Vec<GroupInfo>,
     pub views: Vec<ViewInfo>,

@@ -13,6 +13,7 @@ use super::views::{Content, FieldKind, FieldValue, FormField, Frame, ViewData, V
 use super::{Effect, Event, Phase, actions, step};
 use crate::App;
 use crate::plugin_host::engines;
+use crate::plugin_host::gate::Grant;
 use crate::shell::core::{Msg, core};
 
 pub fn view(s: &App, _: &mut Cx<App>) -> El {
@@ -337,8 +338,8 @@ fn question(s: &App, p: &Palette, area: El) -> El {
                     .w_full()
                     .gap(8.0)
                     .child(spacer())
-                    .child(button("deny", "Don't Allow", false, p).on_press_tx(|s: &mut App, tx: &mut Tx| engines::answer(s, false, tx)))
-                    .child(button("allow", "Allow", true, p).on_press_tx(|s: &mut App, tx: &mut Tx| engines::answer(s, true, tx))),
+                    .child(button("deny", "Don't Allow", false, p).on_press_tx(|s: &mut App, tx: &mut Tx| engines::answer(s, Grant::Denied, tx)))
+                    .child(button("allow", "Allow", true, p).on_press_tx(|s: &mut App, tx: &mut Tx| engines::answer(s, Grant::Granted, tx))),
             ),
     )
 }
@@ -378,7 +379,7 @@ pub fn query_changed(s: &mut App, tx: &mut Tx) {
 /// Escape, as the keyboard sends it: answers a permission question with no, else backs out.
 pub fn escape(s: &mut App, tx: &mut Tx) {
     if let Phase::Asking { .. } = s.launcher.phase {
-        engines::answer(s, false, tx);
+        engines::answer(s, Grant::Denied, tx);
         return;
     }
     let depth = s.launcher.stack.len();
@@ -411,7 +412,7 @@ fn is_grid(s: &App) -> Option<usize> {
 fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if let Phase::Asking { .. } = s.launcher.phase {
         if ev.key == Key::Escape {
-            engines::answer(s, false, tx);
+            engines::answer(s, Grant::Denied, tx);
             return true;
         }
         return false;
@@ -513,7 +514,7 @@ fn form_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// Enter, as the keyboard sends it.
 pub fn on_enter(s: &mut App, tx: &mut Tx) {
     match s.launcher.phase {
-        Phase::Asking { .. } => engines::answer(s, true, tx),
+        Phase::Asking { .. } => engines::answer(s, Grant::Granted, tx),
         Phase::Actions { .. } => {
             let count = count(s);
             dispatch(s, Event::Submit { count }, tx);

@@ -12,6 +12,7 @@ use rycast_os::OsError;
 use rycast_os::ax::{Rect, WindowInfo};
 use rycast_os::net::{OAuthRequest, Request};
 use rycast_plugin_runtime::{Call, Completer, Data};
+use rycast_plugin_spec::Method;
 
 use crate::App;
 use crate::shell::core::core;
@@ -84,19 +85,19 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
     let os = c.os.clone();
     let previous = c.previous_app.clone().map(|(pid, _)| pid);
     let plugin = call.plugin.clone();
-    let job: Job = match (call.service.as_str(), call.method.as_str()) {
-        ("Preferences", "GetSecret") => {
+    let job: Job = match call.method {
+        Method::PreferencesGetSecret => {
             let key = secret_key(&plugin, "pref", &arg_str(&call, 0));
             Box::new(move || read_secret(&key))
         }
-        ("Open", "Url") => {
+        Method::OpenUrl => {
             let url = arg_str(&call, 0);
             match tx.open_url(&url) {
                 Ok(()) => return done.complete(Data::Nil),
                 Err(e) => return done.reject(format!("can't open {url}: {e:?}")),
             }
         }
-        ("Open", "Path") => {
+        Method::OpenPath => {
             let path = expand_home(&arg_str(&call, 0));
             // Checked first, so a moved file names itself instead of opening nothing (Tinycast's
             // `QuicklinkLauncher.open` does the same).
@@ -108,15 +109,15 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
                 Err(e) => return done.reject(format!("can't open {path}: {e:?}")),
             }
         }
-        ("Clipboard", "WriteText") => {
+        Method::ClipboardWriteText => {
             let text = arg_str(&call, 0);
             Box::new(move || os.clipboard.write_text(&text).map(|()| Data::Nil).map_err(os_err))
         }
-        ("Clipboard", "ReadText") => Box::new(move || {
+        Method::ClipboardReadText => Box::new(move || {
             let c = os.clipboard.read().map_err(os_err)?;
             Ok(Data::String(if c.concealed { String::new() } else { c.text.unwrap_or_default() }))
         }),
-        ("Paste", "Text") => {
+        Method::PasteText => {
             // Close the panel and hand focus back first, so ⌘V lands in the user's app.
             crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
             let text = arg_str(&call, 0);
@@ -129,7 +130,7 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
                 os.input.paste().map(|()| Data::Nil).map_err(os_err)
             })
         }
-        ("Http", "Fetch") => {
+        Method::HttpFetch => {
             let init = call.args.get(1).cloned().unwrap_or_default();
             let req = Request {
                 method: init.get("method").as_str().unwrap_or("GET").to_owned(),
@@ -151,7 +152,7 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
                 ]))
             })
         }
-        ("OAuth", "SignIn") => {
+        Method::OAuthSignIn => {
             let spec = call.args.first().cloned().unwrap_or_default();
             let text = |k: &str| spec.get(k).as_str().unwrap_or_default().to_owned();
             let provider = text("provider");
@@ -179,39 +180,39 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
                 Ok(Data::from_json(&json))
             })
         }
-        ("OAuth", "SignOut") => {
+        Method::OAuthSignOut => {
             let key = secret_key(&plugin, "oauth", &arg_str(&call, 0));
             Box::new(move || Credentials::system().delete(&key).map(|()| Data::Nil).map_err(|e| e.to_string()))
         }
-        ("Secrets", "Get") => {
+        Method::SecretsGet => {
             let key = secret_key(&plugin, "secret", &arg_str(&call, 0));
             Box::new(move || read_secret(&key))
         }
-        ("Secrets", "Set") => {
+        Method::SecretsSet => {
             let (name, value) = (arg_str(&call, 0), arg_str(&call, 1));
             let key = secret_key(&plugin, "secret", &name);
             Box::new(move || Credentials::system().write(&key, &name, value.as_bytes()).map(|()| Data::Nil).map_err(|e| e.to_string()))
         }
-        ("Secrets", "Delete") => {
+        Method::SecretsDelete => {
             let key = secret_key(&plugin, "secret", &arg_str(&call, 0));
             Box::new(move || Credentials::system().delete(&key).map(|()| Data::Nil).map_err(|e| e.to_string()))
         }
-        ("Windows", "List") => {
+        Method::WindowsList => {
             let all = call.args.first().and_then(Data::as_bool).unwrap_or(false);
             let pid = if all { None } else { previous };
             Box::new(move || Ok(Data::List(os.ax.windows(pid).map_err(os_err)?.into_iter().map(window).collect())))
         }
-        ("Windows", "Focus") => {
+        Method::WindowsFocus => {
             let (pid, index) = (arg_num(&call, 0) as i32, arg_num(&call, 1) as usize);
             Box::new(move || os.ax.focus(pid, index).map(|()| Data::Nil).map_err(os_err))
         }
-        ("Windows", "Move") => {
+        Method::WindowsMove => {
             let (pid, index) = (arg_num(&call, 0) as i32, arg_num(&call, 1) as usize);
             let r = rect(call.args.get(2).unwrap_or(&Data::Nil));
             Box::new(move || os.ax.set_frame(pid, index, r).map(|()| Data::Nil).map_err(os_err))
         }
-        ("Windows", "Screens") => Box::new(move || Ok(Data::List(os.ax.screens().map_err(os_err)?.into_iter().map(frame).collect()))),
-        ("Menus", "List") => {
+        Method::WindowsScreens => Box::new(move || Ok(Data::List(os.ax.screens().map_err(os_err)?.into_iter().map(frame).collect()))),
+        Method::MenusList => {
             let Some(pid) = previous else { return done.reject("no app was frontmost when Rycast opened") };
             Box::new(move || {
                 let items = os.ax.menus(pid).map_err(os_err)?;
@@ -229,7 +230,7 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
                 ))
             })
         }
-        ("Menus", "Press") => {
+        Method::MenusPress => {
             let Some(pid) = previous else { return done.reject("no app was frontmost when Rycast opened") };
             let path: Vec<String> = match call.args.first() {
                 Some(Data::List(l)) => l.iter().filter_map(|d| d.as_str().map(str::to_owned)).collect(),
@@ -238,7 +239,7 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
             crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
             Box::new(move || os.ax.press_menu(pid, &path).map(|()| Data::Nil).map_err(os_err))
         }
-        ("Apps", "Running") => Box::new(move || {
+        Method::AppsRunning => Box::new(move || {
             Ok(Data::List(
                 os.input
                     .running()
@@ -253,19 +254,19 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
                     .collect(),
             ))
         }),
-        ("Apps", "Launch") => {
+        Method::AppsLaunch => {
             let id = arg_str(&call, 0);
             let Some(path) = core(s).catalog.get(&id).and_then(|i| i.target.clone()) else {
                 return done.reject(format!("no app `{id}`"));
             };
             Box::new(move || os.apps.launch(&path).map(|()| Data::Nil).map_err(os_err))
         }
-        ("Apps", "Quit") => {
+        Method::AppsQuit => {
             let pid = arg_num(&call, 0) as i32;
             let force = call.args.get(1).and_then(Data::as_bool).unwrap_or(false);
             Box::new(move || os.input.quit(pid, force).map(|()| Data::Nil).map_err(os_err))
         }
-        ("Files", "Search") => {
+        Method::FilesSearch => {
             let query = arg_str(&call, 0);
             let limit = call.args.get(1).and_then(Data::as_f64).map_or(50, |n| n.clamp(1.0, 500.0) as usize);
             Box::new(move || {
@@ -273,19 +274,19 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
                 Ok(Data::List(found.into_iter().map(|p| Data::String(p.display().to_string())).collect()))
             })
         }
-        ("Files", "Reveal") => {
+        Method::FilesReveal => {
             let path = PathBuf::from(arg_str(&call, 0));
             Box::new(move || os.apps.reveal(&path).map(|()| Data::Nil).map_err(os_err))
         }
-        ("Selection", "Get") => Box::new(move || os.ax.selected_text().map(Data::String).map_err(os_err)),
-        ("System", "Run") => {
+        Method::SelectionGet => Box::new(move || os.ax.selected_text().map(Data::String).map_err(os_err)),
+        Method::SystemRun => {
             let action = match rycast_os::system::SystemAction::parse(&arg_str(&call, 0)) {
                 Ok(a) => a,
                 Err(e) => return done.reject(os_err(e)),
             };
             Box::new(move || rycast_os::system::run(action).map(Data::String).map_err(os_err))
         }
-        ("Process", "Run") => {
+        Method::ProcessRun => {
             let program = arg_str(&call, 0);
             let args: Vec<String> = match call.args.get(1) {
                 Some(Data::List(l)) => l.iter().filter_map(|d| d.as_str().map(str::to_owned)).collect(),
@@ -301,7 +302,15 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
                 ]))
             })
         }
-        (service, method) => return done.reject(format!("{service}.{method} has no host implementation")),
+        Method::LogInfo
+        | Method::LogWarn
+        | Method::StoreGet
+        | Method::StoreSet
+        | Method::StoreDelete
+        | Method::StoreKeys
+        | Method::PreferencesGet
+        | Method::ToastShow
+        | Method::AppsList => return done.reject(format!("{} is synchronous", call.method)),
     };
     work(done, job);
 }

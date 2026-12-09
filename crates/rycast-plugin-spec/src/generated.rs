@@ -1,0 +1,379 @@
+//! Generated from crates/rycast-plugin-spec/contract.json by `cargo run -p rycast-plugin-spec -- --write`. Do not edit.
+
+use crate::Need;
+
+/// Every service method in the contract, named service then method (`Store.Get` is `StoreGet`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Method {
+    /// `Log.Info`: An informational line.
+    LogInfo,
+    /// `Log.Warn`: A warning.
+    LogWarn,
+    /// `Store.Get`: The value, or `undefined`.
+    StoreGet,
+    /// `Store.Set`: Saves a value.
+    StoreSet,
+    /// `Store.Delete`: Removes a value.
+    StoreDelete,
+    /// `Store.Keys`: Every key.
+    StoreKeys,
+    /// `Preferences.Get`: A text, checkbox or dropdown preference.
+    PreferencesGet,
+    /// `Preferences.GetSecret`: A secret preference, from the system keychain.
+    PreferencesGetSecret,
+    /// `Toast.Show`: Shows a message for a few seconds.
+    ToastShow,
+    /// `Open.Url`: Opens a URL in the default browser (or its app).
+    OpenUrl,
+    /// `Open.Path`: Opens a file or folder (`~` is the home folder). Rejects when nothing exists there.
+    OpenPath,
+    /// `Clipboard.WriteText`: Copies text.
+    ClipboardWriteText,
+    /// `Clipboard.ReadText`: The clipboard's text.
+    ClipboardReadText,
+    /// `Paste.Text`: Hides the launcher and pastes `text` into the previous app (the clipboard keeps it).
+    PasteText,
+    /// `Http.Fetch`: Sends a request.
+    HttpFetch,
+    /// `OAuth.SignIn`: Signs in (or returns the stored tokens) and resolves with the token response.
+    OAuthSignIn,
+    /// `OAuth.SignOut`: Forgets the stored tokens.
+    OAuthSignOut,
+    /// `Secrets.Get`: Reads a secret.
+    SecretsGet,
+    /// `Secrets.Set`: Stores a secret.
+    SecretsSet,
+    /// `Secrets.Delete`: Removes a secret.
+    SecretsDelete,
+    /// `Windows.List`: The previous app's windows, or every app's with `all`.
+    WindowsList,
+    /// `Windows.Focus`: Brings a window forward.
+    WindowsFocus,
+    /// `Windows.Move`: Moves and resizes a window.
+    WindowsMove,
+    /// `Windows.Screens`: Each display's frame.
+    WindowsScreens,
+    /// `Menus.List`: Every menu item.
+    MenusList,
+    /// `Menus.Press`: Presses a menu item.
+    MenusPress,
+    /// `Apps.List`: Every installed app the launcher knows.
+    AppsList,
+    /// `Apps.Running`: Running apps with a user interface.
+    AppsRunning,
+    /// `Apps.Launch`: Opens an app by its action id.
+    AppsLaunch,
+    /// `Apps.Quit`: Quits a running app.
+    AppsQuit,
+    /// `Files.Search`: Paths whose name matches.
+    FilesSearch,
+    /// `Files.Reveal`: Shows a file in the file manager.
+    FilesReveal,
+    /// `Selection.Get`: The selected text.
+    SelectionGet,
+    /// `System.Run`: Runs one. Resolves with a short note on where it landed (`Dark appearance`, `Trash is already empty`), or an empty string.
+    SystemRun,
+    /// `Process.Run`: Runs and waits (30 s at most).
+    ProcessRun,
+}
+
+impl Method {
+    /// Every method, in contract order.
+    pub const ALL: &'static [Method] = &[
+        Method::LogInfo,
+        Method::LogWarn,
+        Method::StoreGet,
+        Method::StoreSet,
+        Method::StoreDelete,
+        Method::StoreKeys,
+        Method::PreferencesGet,
+        Method::PreferencesGetSecret,
+        Method::ToastShow,
+        Method::OpenUrl,
+        Method::OpenPath,
+        Method::ClipboardWriteText,
+        Method::ClipboardReadText,
+        Method::PasteText,
+        Method::HttpFetch,
+        Method::OAuthSignIn,
+        Method::OAuthSignOut,
+        Method::SecretsGet,
+        Method::SecretsSet,
+        Method::SecretsDelete,
+        Method::WindowsList,
+        Method::WindowsFocus,
+        Method::WindowsMove,
+        Method::WindowsScreens,
+        Method::MenusList,
+        Method::MenusPress,
+        Method::AppsList,
+        Method::AppsRunning,
+        Method::AppsLaunch,
+        Method::AppsQuit,
+        Method::FilesSearch,
+        Method::FilesReveal,
+        Method::SelectionGet,
+        Method::SystemRun,
+        Method::ProcessRun,
+    ];
+
+    /// The service it belongs to (`ctx.GetService(name)`).
+    pub fn service(self) -> &'static str {
+        match self {
+            Method::LogInfo => "Log",
+            Method::LogWarn => "Log",
+            Method::StoreGet => "Store",
+            Method::StoreSet => "Store",
+            Method::StoreDelete => "Store",
+            Method::StoreKeys => "Store",
+            Method::PreferencesGet => "Preferences",
+            Method::PreferencesGetSecret => "Preferences",
+            Method::ToastShow => "Toast",
+            Method::OpenUrl => "Open",
+            Method::OpenPath => "Open",
+            Method::ClipboardWriteText => "Clipboard",
+            Method::ClipboardReadText => "Clipboard",
+            Method::PasteText => "Paste",
+            Method::HttpFetch => "Http",
+            Method::OAuthSignIn => "OAuth",
+            Method::OAuthSignOut => "OAuth",
+            Method::SecretsGet => "Secrets",
+            Method::SecretsSet => "Secrets",
+            Method::SecretsDelete => "Secrets",
+            Method::WindowsList => "Windows",
+            Method::WindowsFocus => "Windows",
+            Method::WindowsMove => "Windows",
+            Method::WindowsScreens => "Windows",
+            Method::MenusList => "Menus",
+            Method::MenusPress => "Menus",
+            Method::AppsList => "Apps",
+            Method::AppsRunning => "Apps",
+            Method::AppsLaunch => "Apps",
+            Method::AppsQuit => "Apps",
+            Method::FilesSearch => "Files",
+            Method::FilesReveal => "Files",
+            Method::SelectionGet => "Selection",
+            Method::SystemRun => "System",
+            Method::ProcessRun => "Process",
+        }
+    }
+
+    /// Its name on the service object.
+    pub fn name(self) -> &'static str {
+        match self {
+            Method::LogInfo => "Info",
+            Method::LogWarn => "Warn",
+            Method::StoreGet => "Get",
+            Method::StoreSet => "Set",
+            Method::StoreDelete => "Delete",
+            Method::StoreKeys => "Keys",
+            Method::PreferencesGet => "Get",
+            Method::PreferencesGetSecret => "GetSecret",
+            Method::ToastShow => "Show",
+            Method::OpenUrl => "Url",
+            Method::OpenPath => "Path",
+            Method::ClipboardWriteText => "WriteText",
+            Method::ClipboardReadText => "ReadText",
+            Method::PasteText => "Text",
+            Method::HttpFetch => "Fetch",
+            Method::OAuthSignIn => "SignIn",
+            Method::OAuthSignOut => "SignOut",
+            Method::SecretsGet => "Get",
+            Method::SecretsSet => "Set",
+            Method::SecretsDelete => "Delete",
+            Method::WindowsList => "List",
+            Method::WindowsFocus => "Focus",
+            Method::WindowsMove => "Move",
+            Method::WindowsScreens => "Screens",
+            Method::MenusList => "List",
+            Method::MenusPress => "Press",
+            Method::AppsList => "List",
+            Method::AppsRunning => "Running",
+            Method::AppsLaunch => "Launch",
+            Method::AppsQuit => "Quit",
+            Method::FilesSearch => "Search",
+            Method::FilesReveal => "Reveal",
+            Method::SelectionGet => "Get",
+            Method::SystemRun => "Run",
+            Method::ProcessRun => "Run",
+        }
+    }
+
+    /// Whether it answers at once (`Store.Get`) rather than with a promise.
+    pub fn sync(self) -> bool {
+        matches!(self, Method::LogInfo | Method::LogWarn | Method::StoreGet | Method::StoreSet | Method::StoreDelete | Method::StoreKeys | Method::PreferencesGet | Method::ToastShow | Method::AppsList)
+    }
+
+    /// The permission it needs, if any.
+    pub fn need(self) -> Option<Need> {
+        match self {
+            Method::LogInfo => None,
+            Method::LogWarn => None,
+            Method::StoreGet => None,
+            Method::StoreSet => None,
+            Method::StoreDelete => None,
+            Method::StoreKeys => None,
+            Method::PreferencesGet => None,
+            Method::PreferencesGetSecret => None,
+            Method::ToastShow => None,
+            Method::OpenUrl => None,
+            Method::OpenPath => None,
+            Method::ClipboardWriteText => Some(Need::Permission(Permission::ClipboardWrite)),
+            Method::ClipboardReadText => Some(Need::Permission(Permission::ClipboardRead)),
+            Method::PasteText => Some(Need::Permission(Permission::ClipboardWrite)),
+            Method::HttpFetch => Some(Need::AnyHost(HostPermission::Net)),
+            Method::OAuthSignIn => Some(Need::Permission(Permission::Oauth)),
+            Method::OAuthSignOut => Some(Need::Permission(Permission::Oauth)),
+            Method::SecretsGet => None,
+            Method::SecretsSet => None,
+            Method::SecretsDelete => None,
+            Method::WindowsList => Some(Need::Permission(Permission::Accessibility)),
+            Method::WindowsFocus => Some(Need::Permission(Permission::Accessibility)),
+            Method::WindowsMove => Some(Need::Permission(Permission::Accessibility)),
+            Method::WindowsScreens => Some(Need::Permission(Permission::Accessibility)),
+            Method::MenusList => Some(Need::Permission(Permission::Accessibility)),
+            Method::MenusPress => Some(Need::Permission(Permission::Accessibility)),
+            Method::AppsList => None,
+            Method::AppsRunning => None,
+            Method::AppsLaunch => None,
+            Method::AppsQuit => Some(Need::Permission(Permission::Apps)),
+            Method::FilesSearch => Some(Need::Permission(Permission::FilesSearch)),
+            Method::FilesReveal => Some(Need::Permission(Permission::FilesSearch)),
+            Method::SelectionGet => Some(Need::Permission(Permission::Selection)),
+            Method::SystemRun => Some(Need::Permission(Permission::System)),
+            Method::ProcessRun => Some(Need::Permission(Permission::Process)),
+        }
+    }
+}
+
+/// Every permission in the contract. One written `<name>:<host>` carries the host.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Permission {
+    /// `clipboard.write`: Copy text and paste it into the previous app.
+    ClipboardWrite,
+    /// `clipboard.read`: Read the clipboard and see every new copy (password managers' entries excluded).
+    ClipboardRead,
+    /// `selection`: Read the text selected in the app you came from.
+    Selection,
+    /// `net:<host>`: Send HTTP requests to that host.
+    Net(String),
+    /// `oauth`: Sign in to a web service in the browser and keep its tokens.
+    Oauth,
+    /// `accessibility`: See, move and focus other apps' windows and press their menu items.
+    Accessibility,
+    /// `apps`: Quit running apps.
+    Apps,
+    /// `files.search`: Search file names in the OS index.
+    FilesSearch,
+    /// `system`: Run named system actions (lock, sleep, dark mode, volume…).
+    System,
+    /// `text.expand`: Expand keywords wherever you type.
+    TextExpand,
+    /// `process`: Run programs on this computer.
+    Process,
+}
+
+/// The permissions that carry a host, without one: what a method like `Http.Fetch` needs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum HostPermission {
+    Net,
+}
+
+impl HostPermission {
+    /// Its prefix (`net`).
+    pub fn prefix(self) -> &'static str {
+        match self {
+            HostPermission::Net => "net",
+        }
+    }
+
+    /// The permission for `host`.
+    pub fn with(self, host: String) -> Permission {
+        match self {
+            HostPermission::Net => Permission::Net(host),
+        }
+    }
+}
+
+impl Permission {
+    /// What it allows, for the question the user is asked.
+    pub fn doc(&self) -> &'static str {
+        match self {
+            Permission::ClipboardWrite => "Copy text and paste it into the previous app.",
+            Permission::ClipboardRead => "Read the clipboard and see every new copy (password managers' entries excluded).",
+            Permission::Selection => "Read the text selected in the app you came from.",
+            Permission::Net(_) => "Send HTTP requests to that host.",
+            Permission::Oauth => "Sign in to a web service in the browser and keep its tokens.",
+            Permission::Accessibility => "See, move and focus other apps' windows and press their menu items.",
+            Permission::Apps => "Quit running apps.",
+            Permission::FilesSearch => "Search file names in the OS index.",
+            Permission::System => "Run named system actions (lock, sleep, dark mode, volume…).",
+            Permission::TextExpand => "Expand keywords wherever you type.",
+            Permission::Process => "Run programs on this computer.",
+        }
+    }
+
+    /// Whether a user plugin must ask before using it.
+    pub fn prompt(&self) -> bool {
+        match self {
+            Permission::ClipboardWrite => false,
+            Permission::ClipboardRead => true,
+            Permission::Selection => true,
+            Permission::Net(_) => true,
+            Permission::Oauth => true,
+            Permission::Accessibility => true,
+            Permission::Apps => true,
+            Permission::FilesSearch => true,
+            Permission::System => true,
+            Permission::TextExpand => true,
+            Permission::Process => true,
+        }
+    }
+
+    /// The host-carrying kind it is, if it carries a host.
+    pub fn host_kind(&self) -> Option<HostPermission> {
+        match self {
+            Permission::Net(_) => Some(HostPermission::Net),
+            _ => None,
+        }
+    }
+
+    /// The one written `text` (`clipboard.read`, `net:api.github.com`).
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "clipboard.write" => Some(Permission::ClipboardWrite),
+            "clipboard.read" => Some(Permission::ClipboardRead),
+            "selection" => Some(Permission::Selection),
+            "oauth" => Some(Permission::Oauth),
+            "accessibility" => Some(Permission::Accessibility),
+            "apps" => Some(Permission::Apps),
+            "files.search" => Some(Permission::FilesSearch),
+            "system" => Some(Permission::System),
+            "text.expand" => Some(Permission::TextExpand),
+            "process" => Some(Permission::Process),
+            _ => {
+                let (prefix, host) = text.split_once(':').filter(|(_, h)| !h.is_empty())?;
+                match prefix {
+                    "net" => Some(Permission::Net(host.to_owned())),
+                    _ => None,
+                }
+            }
+        }
+    }
+
+    pub(crate) fn write(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Permission::ClipboardWrite => f.write_str("clipboard.write"),
+            Permission::ClipboardRead => f.write_str("clipboard.read"),
+            Permission::Selection => f.write_str("selection"),
+            Permission::Net(host) => write!(f, "net:{host}"),
+            Permission::Oauth => f.write_str("oauth"),
+            Permission::Accessibility => f.write_str("accessibility"),
+            Permission::Apps => f.write_str("apps"),
+            Permission::FilesSearch => f.write_str("files.search"),
+            Permission::System => f.write_str("system"),
+            Permission::TextExpand => f.write_str("text.expand"),
+            Permission::Process => f.write_str("process"),
+        }
+    }
+}

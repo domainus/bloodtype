@@ -68,6 +68,8 @@ struct Method {
     doc: String,
     #[serde(default)]
     permission: Option<String>,
+    #[serde(default)]
+    sync: bool,
 }
 
 #[derive(Deserialize)]
@@ -95,7 +97,152 @@ pub fn generate(contract_json: &str) -> Result<Vec<(&'static str, String)>, serd
         ("plugins/types/plugin.d.ts", stub(&c)),
         ("plugins/plugin.schema.json", schema(&c)),
         ("crates/rycast-plugin-spec/docs/api.md", docs(&c)),
+        ("crates/rycast-plugin-spec/src/generated.rs", rust(&c)),
     ])
+}
+
+/// `foo.bar-baz` → `FooBarBaz`.
+fn camel(name: &str) -> String {
+    name.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut cs = w.chars();
+            cs.next().map(|c| c.to_ascii_uppercase().to_string() + cs.as_str()).unwrap_or_default()
+        })
+        .collect()
+}
+
+/// A permission that carries a host (`net:<host>`): its prefix (`net`).
+fn host_prefix(name: &str) -> Option<&str> {
+    name.strip_suffix(":<host>")
+}
+
+/// The Rust variant for a permission name.
+fn perm_variant(name: &str) -> String {
+    camel(host_prefix(name).unwrap_or(name))
+}
+
+/// `crates/rycast-plugin-spec/src/generated.rs`: the contract's service methods and permissions
+/// as enums, so the runtime and host match on them instead of on strings.
+fn rust(c: &Contract) -> String {
+    let mut s = String::new();
+    ln!(s, "//! {HEADER}\n");
+    ln!(s, "use crate::Need;\n");
+    let methods: Vec<(&Service, &Method, String)> =
+        c.services.iter().flat_map(|svc| svc.methods.iter().map(move |m| (svc, m, format!("{}{}", svc.name, m.name)))).collect();
+    ln!(s, "/// Every service method in the contract, named service then method (`Store.Get` is `StoreGet`).");
+    ln!(s, "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\npub enum Method {{");
+    for (svc, m, v) in &methods {
+        ln!(s, "    /// `{}.{}`: {}", svc.name, m.name, m.doc);
+        ln!(s, "    {v},");
+    }
+    ln!(s, "}}\n");
+    ln!(s, "impl Method {{");
+    ln!(s, "    /// Every method, in contract order.");
+    ln!(s, "    pub const ALL: &'static [Method] = &[");
+    for (_, _, v) in &methods {
+        ln!(s, "        Method::{v},");
+    }
+    ln!(s, "    ];\n");
+    ln!(s, "    /// The service it belongs to (`ctx.GetService(name)`).");
+    ln!(s, "    pub fn service(self) -> &'static str {{\n        match self {{");
+    for (svc, _, v) in &methods {
+        ln!(s, "            Method::{v} => \"{}\",", svc.name);
+    }
+    ln!(s, "        }}\n    }}\n");
+    ln!(s, "    /// Its name on the service object.");
+    ln!(s, "    pub fn name(self) -> &'static str {{\n        match self {{");
+    for (_, m, v) in &methods {
+        ln!(s, "            Method::{v} => \"{}\",", m.name);
+    }
+    ln!(s, "        }}\n    }}\n");
+    let sync: Vec<String> = methods.iter().filter(|(_, m, _)| m.sync).map(|(_, _, v)| format!("Method::{v}")).collect();
+    ln!(s, "    /// Whether it answers at once (`Store.Get`) rather than with a promise.");
+    ln!(s, "    pub fn sync(self) -> bool {{\n        matches!(self, {})\n    }}\n", sync.join(" | "));
+    ln!(s, "    /// The permission it needs, if any.");
+    ln!(s, "    pub fn need(self) -> Option<Need> {{\n        match self {{");
+    for (_, m, v) in &methods {
+        let need = match m.permission.as_deref() {
+            None => "None".to_owned(),
+            Some(p) => match c.permissions.iter().find(|x| x.name == p || host_prefix(&x.name) == Some(p)) {
+                Some(x) if host_prefix(&x.name).is_some() => format!("Some(Need::AnyHost(HostPermission::{}))", perm_variant(&x.name)),
+                Some(x) => format!("Some(Need::Permission(Permission::{}))", perm_variant(&x.name)),
+                None => format!("compile_error!(\"unknown permission `{p}`\")"),
+            },
+        };
+        ln!(s, "            Method::{v} => {need},");
+    }
+    ln!(s, "        }}\n    }}\n}}\n");
+    ln!(s, "/// Every permission in the contract. One written `<name>:<host>` carries the host.");
+    ln!(s, "#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\npub enum Permission {{");
+    for p in &c.permissions {
+        ln!(s, "    /// `{}`: {}", p.name, p.doc);
+        match host_prefix(&p.name) {
+            Some(_) => ln!(s, "    {}(String),", perm_variant(&p.name)),
+            None => ln!(s, "    {},", perm_variant(&p.name)),
+        }
+    }
+    ln!(s, "}}\n");
+    let hosted: Vec<&Permission> = c.permissions.iter().filter(|p| host_prefix(&p.name).is_some()).collect();
+    ln!(s, "/// The permissions that carry a host, without one: what a method like `Http.Fetch` needs.");
+    ln!(s, "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\npub enum HostPermission {{");
+    for p in &hosted {
+        ln!(s, "    {},", perm_variant(&p.name));
+    }
+    ln!(s, "}}\n");
+    ln!(s, "impl HostPermission {{");
+    ln!(s, "    /// Its prefix (`net`).\n    pub fn prefix(self) -> &'static str {{\n        match self {{");
+    for p in &hosted {
+        ln!(s, "            HostPermission::{} => {:?},", perm_variant(&p.name), host_prefix(&p.name).unwrap_or_default());
+    }
+    ln!(s, "        }}\n    }}\n\n    /// The permission for `host`.\n    pub fn with(self, host: String) -> Permission {{\n        match self {{");
+    for p in &hosted {
+        let v = perm_variant(&p.name);
+        ln!(s, "            HostPermission::{v} => Permission::{v}(host),");
+    }
+    ln!(s, "        }}\n    }}\n}}\n");
+    ln!(s, "impl Permission {{");
+    ln!(s, "    /// What it allows, for the question the user is asked.");
+    ln!(s, "    pub fn doc(&self) -> &'static str {{\n        match self {{");
+    for p in &c.permissions {
+        let pat = if host_prefix(&p.name).is_some() { "(_)" } else { "" };
+        ln!(s, "            Permission::{}{pat} => {:?},", perm_variant(&p.name), p.doc);
+    }
+    ln!(s, "        }}\n    }}\n");
+    ln!(s, "    /// Whether a user plugin must ask before using it.");
+    ln!(s, "    pub fn prompt(&self) -> bool {{\n        match self {{");
+    for p in &c.permissions {
+        let pat = if host_prefix(&p.name).is_some() { "(_)" } else { "" };
+        ln!(s, "            Permission::{}{pat} => {},", perm_variant(&p.name), p.prompt);
+    }
+    ln!(s, "        }}\n    }}\n");
+    ln!(s, "    /// The host-carrying kind it is, if it carries a host.");
+    ln!(s, "    pub fn host_kind(&self) -> Option<HostPermission> {{\n        match self {{");
+    for p in &hosted {
+        let v = perm_variant(&p.name);
+        ln!(s, "            Permission::{v}(_) => Some(HostPermission::{v}),");
+    }
+    ln!(s, "            _ => None,\n        }}\n    }}\n");
+    ln!(s, "    /// The one written `text` (`clipboard.read`, `net:api.github.com`).");
+    ln!(s, "    pub fn parse(text: &str) -> Option<Self> {{\n        match text {{");
+    for p in c.permissions.iter().filter(|p| host_prefix(&p.name).is_none()) {
+        ln!(s, "            {:?} => Some(Permission::{}),", p.name, perm_variant(&p.name));
+    }
+    ln!(s, "            _ => {{");
+    ln!(s, "                let (prefix, host) = text.split_once(':').filter(|(_, h)| !h.is_empty())?;\n                match prefix {{");
+    for p in &hosted {
+        ln!(s, "                    {:?} => Some(Permission::{}(host.to_owned())),", host_prefix(&p.name).unwrap_or_default(), perm_variant(&p.name));
+    }
+    ln!(s, "                    _ => None,\n                }}\n            }}\n        }}\n    }}\n");
+    ln!(s, "    pub(crate) fn write(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n        match self {{");
+    for p in &c.permissions {
+        match host_prefix(&p.name) {
+            Some(prefix) => ln!(s, "            Permission::{}(host) => write!(f, \"{prefix}:{{host}}\"),", perm_variant(&p.name)),
+            None => ln!(s, "            Permission::{} => f.write_str({:?}),", perm_variant(&p.name), p.name),
+        }
+    }
+    ln!(s, "        }}\n    }}\n}}");
+    s
 }
 
 /// `plugins/rycast.d.ts`: every contract type as an ambient declaration, plus the host modules.

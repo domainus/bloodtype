@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use rune_psychoscript::bridge::{DirectArgs, HostCtx, Val};
 use rune_psychoscript::{Data, JsError, JsFn, JsResult};
-use rycast_plugin_spec::Manifest;
+use rycast_plugin_spec::{Manifest, Method, Need, Permission};
 
 use crate::contribs::{
     CommandInfo, Contribs, FallbackInfo, GroupInfo, ItemInfo, MIN_TASK_INTERVAL, PrefKind, PreferenceInfo, TaskInfo, TriggerInfo, ViewFns, ViewInfo,
@@ -65,8 +65,11 @@ pub(crate) fn build(ctx: &mut HostCtx<'_>, sh: &Shared) -> Val {
     let s = sh.clone();
     let get_service = ctx.new_local_fn("GetService", move |ctx, args: DirectArgs<'_>| {
         let name = ctx.as_str(args.get(0)).unwrap_or_default();
-        let spec = rycast_plugin_spec::services().iter().find(|svc| svc.name == name).ok_or_else(|| ctx.error(&format!("no service `{name}`")))?;
-        Ok(crate::services::object(ctx, &s.manifest, spec, &s.services))
+        let methods: Vec<Method> = Method::of(&name).collect();
+        if methods.is_empty() {
+            return Err(ctx.error(&format!("no service `{name}`")));
+        }
+        Ok(crate::services::object(ctx, &s.manifest, &methods, &s.services))
     });
     ctx.obj_set_str(obj, "GetService", get_service);
 
@@ -182,7 +185,7 @@ fn add_task(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
     let interval = ctx.obj_get_str(spec, "interval").and_then(|v| v.as_f64());
     match (&on, interval) {
         (Some(ev), _) if ev != "clipboard" => return Err(JsError::runtime(format!("AddBackgroundTask: unknown event `{ev}`"))),
-        (Some(_), _) if !sh.manifest.declares("clipboard.read") => {
+        (Some(_), _) if !sh.manifest.declares(&Need::Permission(Permission::ClipboardRead)) => {
             return Err(JsError::runtime("AddBackgroundTask: `on: \"clipboard\"` needs `clipboard.read` in plugin.toml's permissions"));
         }
         (None, None) => return Err(JsError::runtime("AddBackgroundTask: give an `interval` (seconds) or `on`")),
@@ -197,7 +200,7 @@ fn add_task(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
 }
 
 fn add_trigger(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
-    if !sh.manifest.declares("text.expand") {
+    if !sh.manifest.declares(&Need::Permission(Permission::TextExpand)) {
         return Err(JsError::runtime("AddTextTrigger needs `text.expand` in plugin.toml's permissions"));
     }
     let keyword = need(ctx, spec, "AddTextTrigger", "keyword")?;

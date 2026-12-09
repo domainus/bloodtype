@@ -29,7 +29,7 @@ pub fn plugin_view(s: &mut App) {
 /// A user plugin asking for the clipboard.
 pub fn permission(s: &mut App) {
     crate::plugin_host::state_mut(s).prompt = Prompt::Asking {
-        current: Ask { plugin: "clipboard-tools".into(), name: "Clipboard Tools".into(), permission: "clipboard.read".into(), waiting: Vec::new() },
+        current: Ask { plugin: "clipboard-tools".into(), name: "Clipboard Tools".into(), permission: rycast_plugin_spec::Permission::ClipboardRead, waiting: Vec::new() },
         queued: Default::default(),
     };
     s.launcher.phase = Phase::Asking { picked: 0 };

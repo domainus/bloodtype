@@ -29,7 +29,7 @@ Application code only. This repo has no automated tests of any kind (adopted fro
   - `tables-check`: `cargo run -p rycast-plugin-spec -- --check` (the generated TypeScript declarations, `plugin.toml` schema and API docs match `contract.json`) and `cargo run -p rycast-control -- --check` (every control command has a CLI spelling; `docs/cli.md` is current).
 - **Slow / compile checks (run separately):** `scripts/clippy.sh` (zero clippy diagnostics, `-D warnings`); `npx -p typescript tsc --noEmit -p plugins/tsconfig.json` type-checks every plugin against the contract.
 - **Fast local loop:** `scripts/dev-fast.sh` (see [`docs/fast-builds.md`](docs/fast-builds.md)).
-- **Changing the plugin contract:** edit `crates/rycast-plugin-spec/contract.json`, run `cargo run -p rycast-plugin-spec -- --write`, then implement the new service or contribution in `crates/rycast-plugin-runtime`. Never hand-edit `plugins/rycast.d.ts`, `plugins/types/`, `plugins/plugin.schema.json` or `crates/rycast-plugin-spec/docs/api.md`.
+- **Changing the plugin contract:** edit `crates/rycast-plugin-spec/contract.json`, run `cargo run -p rycast-plugin-spec -- --write`, then implement the new service or contribution in `crates/rycast-plugin-runtime`. Never hand-edit `plugins/rycast.d.ts`, `plugins/types/`, `plugins/plugin.schema.json`, `crates/rycast-plugin-spec/docs/api.md` or `crates/rycast-plugin-spec/src/generated.rs`.
 - Convention: keep personal paths, hostnames and credentials out of code, scripts and commits.
 
 ## Reference apps

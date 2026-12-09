@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use rycast_plugin_runtime::{Call, Completer, Data, Services};
+use rycast_plugin_spec::Method;
 use rycast_store::Store;
 use serde_json::Value as Json;
 
@@ -108,34 +109,34 @@ impl Services for HostServices {
     fn call_sync(&self, call: Call) -> Result<Data, String> {
         let mut sh = self.0.borrow_mut();
         let p = call.plugin.as_str();
-        match (call.service.as_str(), call.method.as_str()) {
-            ("Log", m) => {
+        match call.method {
+            Method::LogInfo | Method::LogWarn => {
                 let msg = call.args.first().map(|d| d.as_str().map_or_else(|| d.to_json().to_string(), str::to_owned)).unwrap_or_default();
-                eprintln!("[plugin {p}] {}{msg}", if m == "Warn" { "warning: " } else { "" });
+                eprintln!("[plugin {p}] {}{msg}", if call.method == Method::LogWarn { "warning: " } else { "" });
                 Ok(Data::Nil)
             }
-            ("Store", "Get") => Ok(sh.data(p).get(&arg_str(&call, 0)).map(Data::from_json).unwrap_or_default()),
-            ("Store", "Set") => {
+            Method::StoreGet => Ok(sh.data(p).get(&arg_str(&call, 0)).map(Data::from_json).unwrap_or_default()),
+            Method::StoreSet => {
                 let value = call.args.get(1).map(Data::to_json).unwrap_or(Json::Null);
                 sh.data(p).insert(arg_str(&call, 0), value);
                 sh.save_data(p);
                 Ok(Data::Nil)
             }
-            ("Store", "Delete") => {
+            Method::StoreDelete => {
                 sh.data(p).remove(&arg_str(&call, 0));
                 sh.save_data(p);
                 Ok(Data::Nil)
             }
-            ("Store", "Keys") => Ok(Data::List(sh.data(p).keys().map(|k| Data::String(k.clone())).collect())),
-            ("Preferences", "Get") => Ok(sh.pref(p, &arg_str(&call, 0)).as_ref().map(Data::from_json).unwrap_or_default()),
-            ("Toast", "Show") => {
+            Method::StoreKeys => Ok(Data::List(sh.data(p).keys().map(|k| Data::String(k.clone())).collect())),
+            Method::PreferencesGet => Ok(sh.pref(p, &arg_str(&call, 0)).as_ref().map(Data::from_json).unwrap_or_default()),
+            Method::ToastShow => {
                 sh.toast = Toast::New(arg_str(&call, 0));
                 let inbox = sh.inbox.clone();
                 drop(sh);
                 inbox.send(Msg::Engine(EngineEvent::Redraw));
                 Ok(Data::Nil)
             }
-            ("Apps", "List") => Ok(Data::List(
+            Method::AppsList => Ok(Data::List(
                 sh.apps
                     .iter()
                     .map(|(id, name, path)| {
@@ -147,7 +148,7 @@ impl Services for HostServices {
                     })
                     .collect(),
             )),
-            (s, m) => Err(format!("{s}.{m} is not a synchronous method")),
+            m => Err(format!("{m} is not a synchronous method")),
         }
     }
 

@@ -186,8 +186,8 @@ fn gate_call(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
 }
 
 /// The user answered the permission question.
-pub fn answer(s: &mut App, allow: bool, tx: &mut Tx) {
-    prompt(s, PromptEvent::Answer(allow), tx);
+pub fn answer(s: &mut App, grant: gate::Grant, tx: &mut Tx) {
+    prompt(s, PromptEvent::Answer(grant), tx);
     if matches!(state(s).prompt, gate::Prompt::Idle) {
         crate::launcher::view::dispatch(s, crate::launcher::Event::Answered, tx);
     }
@@ -198,16 +198,14 @@ fn prompt(s: &mut App, ev: PromptEvent, tx: &mut Tx) {
     for effect in effects {
         match effect {
             PromptEffect::Show => crate::launcher::view::dispatch(s, crate::launcher::Event::Ask, tx),
-            PromptEffect::Decided { plugin, permission, allow, waiting } => {
-                let grant = if allow { gate::Grant::Granted } else { gate::Grant::Denied };
+            PromptEffect::Decided { plugin, permission, grant, waiting } => {
                 let st = state_mut(s);
                 st.grants.set(&plugin, &permission, Some(grant));
                 core(s).store.write("grants", &state(s).grants);
                 for (call, done) in waiting {
-                    if allow {
-                        super::exec::run(s, call, done, tx);
-                    } else {
-                        done.reject(format!("the user denied `{permission}`"));
+                    match grant {
+                        gate::Grant::Granted => super::exec::run(s, call, done, tx),
+                        gate::Grant::Denied => done.reject(format!("the user denied `{permission}`")),
                     }
                 }
             }
@@ -219,8 +217,7 @@ fn prompt(s: &mut App, ev: PromptEvent, tx: &mut Tx) {
 pub fn question(s: &App) -> Option<(String, String, String)> {
     match &state(s).prompt {
         gate::Prompt::Asking { current, .. } => {
-            let doc = rycast_plugin_spec::permission(&current.permission).map(|p| p.doc.clone()).unwrap_or_default();
-            Some((current.name.clone(), current.permission.clone(), doc))
+            Some((current.name.clone(), current.permission.to_string(), current.permission.doc().to_owned()))
         }
         gate::Prompt::Idle => None,
     }

@@ -305,12 +305,34 @@ pub struct PrefInfo {
     pub value: Option<serde_json::Value>,
 }
 
+/// Where one plugin permission stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PermissionState {
+    Allowed,
+    Denied,
+    /// Pre-granted: the plugin ships with Rycast.
+    BuiltIn,
+    /// No answer yet: the plugin asks on first use.
+    Ask,
+}
+
+impl PermissionState {
+    pub fn name(self) -> &'static str {
+        match self {
+            PermissionState::Allowed => "allowed",
+            PermissionState::Denied => "denied",
+            PermissionState::BuiltIn => "built-in",
+            PermissionState::Ask => "ask",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PermissionInfo {
     pub plugin: String,
     pub permission: String,
-    /// `allowed`, `denied`, or `ask` (no answer yet; built-ins are pre-granted).
-    pub state: String,
+    pub state: PermissionState,
 }
 
 /// What the app answers.

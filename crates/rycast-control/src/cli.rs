@@ -269,7 +269,7 @@ pub fn render(reply: &Reply) -> String {
         }
         Reply::Permissions { permissions } => {
             for p in permissions {
-                writeln!(out, "{:<8}  {}  {}", p.state, p.plugin, p.permission).ok();
+                writeln!(out, "{:<8}  {}  {}", p.state.name(), p.plugin, p.permission).ok();
             }
         }
     }

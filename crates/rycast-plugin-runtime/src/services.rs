@@ -7,17 +7,14 @@ use std::rc::Rc;
 
 use rune_psychoscript::bridge::{DirectArgs, HostCtx, Val};
 use rune_psychoscript::{Completer, Data};
-use rycast_plugin_spec::{Manifest, ServiceSpec};
+use rycast_plugin_spec::{Manifest, Method};
 
-/// One service call from a plugin.
+/// One service call from a plugin. What it needs comes from [`Method::need`].
 #[derive(Clone, Debug)]
 pub struct Call {
     pub plugin: String,
-    pub service: String,
-    pub method: String,
+    pub method: Method,
     pub args: Vec<Data>,
-    /// The permission the contract says this method needs, if any.
-    pub permission: Option<String>,
 }
 
 /// What the host implements: the engines behind every service.
@@ -28,26 +25,20 @@ pub trait Services {
     fn call(&self, call: Call, done: Completer);
 }
 
-/// The service object for `spec`, or `undefined` when the manifest lists none of the
-/// permissions its methods need.
-pub(crate) fn object(ctx: &mut HostCtx<'_>, manifest: &Manifest, spec: &ServiceSpec, host: &Rc<dyn Services>) -> Val {
-    let needs: Vec<&str> = spec.methods.iter().filter_map(|m| m.permission.as_deref()).collect();
-    if !needs.is_empty() && spec.methods.iter().all(|m| m.permission.is_some()) && !needs.iter().any(|p| manifest.declares(p)) {
+/// The service object for one service's `methods`, or `undefined` when every method needs a
+/// permission and the manifest lists none of them.
+pub(crate) fn object(ctx: &mut HostCtx<'_>, manifest: &Manifest, methods: &[Method], host: &Rc<dyn Services>) -> Val {
+    let needs: Vec<_> = methods.iter().filter_map(|m| m.need()).collect();
+    if !needs.is_empty() && needs.len() == methods.len() && !needs.iter().any(|n| manifest.declares(n)) {
         return Val::Undefined;
     }
-    let obj = ctx.new_object(spec.methods.len());
-    for m in &spec.methods {
-        let declared = m.permission.as_deref().is_none_or(|p| manifest.declares(p));
-        let base = Call {
-            plugin: manifest.id.clone(),
-            service: spec.name.clone(),
-            method: m.name.clone(),
-            args: Vec::new(),
-            permission: m.permission.clone(),
-        };
+    let obj = ctx.new_object(methods.len());
+    for &m in methods {
+        let undeclared = m.need().filter(|n| !manifest.declares(n));
+        let base = Call { plugin: manifest.id.clone(), method: m, args: Vec::new() };
         let host = host.clone();
-        let f = if m.sync {
-            ctx.new_local_fn(&m.name, move |ctx, args: DirectArgs<'_>| {
+        let f = if m.sync() {
+            ctx.new_local_fn(m.name(), move |ctx, args: DirectArgs<'_>| {
                 let call = Call { args: data_args(ctx, &args), ..base.clone() };
                 match host.call_sync(call) {
                     Ok(d) => Ok(d.to_val(ctx)),
@@ -55,18 +46,16 @@ pub(crate) fn object(ctx: &mut HostCtx<'_>, manifest: &Manifest, spec: &ServiceS
                 }
             })
         } else {
-            ctx.async_fn(&m.name, move |ctx, args: DirectArgs<'_>, done| {
-                if !declared {
-                    let p = base.permission.as_deref().unwrap_or_default();
-                    let p = if p == "net" { "net:<host>" } else { p };
-                    done.reject(format!("{}.{} needs `{p}` in plugin.toml's permissions", base.service, base.method));
+            ctx.async_fn(m.name(), move |ctx, args: DirectArgs<'_>, done| {
+                if let Some(need) = &undeclared {
+                    done.reject(format!("{} needs `{need}` in plugin.toml's permissions", base.method));
                     return Ok(());
                 }
                 host.call(Call { args: data_args(ctx, &args), ..base.clone() }, done);
                 Ok(())
             })
         };
-        ctx.obj_set_str(obj, &m.name, f);
+        ctx.obj_set_str(obj, m.name(), f);
     }
     obj
 }

@@ -2,8 +2,9 @@
 //! permissions. Each saves exactly as the Settings window does.
 
 use rune::{Shortcut, Tx};
-use rycast_control::proto::{AliasInfo, GrantChoice, HotkeyInfo, PermissionInfo, PluginInfo, PrefInfo, PrefType};
+use rycast_control::proto::{AliasInfo, GrantChoice, HotkeyInfo, PermissionInfo, PermissionState, PluginInfo, PrefInfo, PrefType};
 use rycast_plugin_runtime::PrefKind;
+use rycast_plugin_spec::Permission;
 use rycast_control::{ErrorCode, Reply};
 use rycast_kernel::HotkeyError;
 use serde_json::Value as Json;
@@ -122,7 +123,7 @@ pub fn plugins(s: &App) -> Reply {
             name: p.name.clone(),
             builtin: st.builtin.contains(&p.plugin),
             commands: p.commands.iter().map(|c| crate::shell::actions::ActionId::plugin_command(&c.id).to_string()).collect(),
-            permissions: p.permissions.clone(),
+            permissions: p.permissions.iter().map(ToString::to_string).collect(),
         })
         .collect();
     Reply::Plugins { plugins }
@@ -186,14 +187,13 @@ pub fn permissions(s: &App) -> Reply {
         .flat_map(|p| {
             p.permissions.iter().map(|perm| PermissionInfo {
                 plugin: p.plugin.clone(),
-                permission: perm.clone(),
+                permission: perm.to_string(),
                 state: match st.grants.get(&p.plugin, perm) {
-                    Some(Grant::Granted) => "allowed",
-                    Some(Grant::Denied) => "denied",
-                    None if st.builtin.contains(&p.plugin) => "built-in",
-                    None => "ask",
-                }
-                .to_owned(),
+                    Some(Grant::Granted) => PermissionState::Allowed,
+                    Some(Grant::Denied) => PermissionState::Denied,
+                    None if st.builtin.contains(&p.plugin) => PermissionState::BuiltIn,
+                    None => PermissionState::Ask,
+                },
             })
         })
         .collect();
@@ -201,7 +201,12 @@ pub fn permissions(s: &App) -> Reply {
 }
 
 pub fn set_permission(s: &mut App, plugin: &str, permission: &str, choice: GrantChoice) -> Reply {
-    let declared = crate::plugin_host::state(s).snapshots.iter().any(|p| p.plugin == plugin && p.permissions.iter().any(|x| x == permission));
+    let permission = match permission.parse::<Permission>() {
+        Ok(p) => p,
+        Err(e) => return Reply::error(ErrorCode::Invalid, e),
+    };
+    let permission = &permission;
+    let declared = crate::plugin_host::state(s).snapshots.iter().any(|p| p.plugin == plugin && p.permissions.contains(permission));
     if !declared {
         return Reply::error(ErrorCode::NotFound, format!("`{plugin}` doesn't declare `{permission}` (rycast permissions lists them)"));
     }

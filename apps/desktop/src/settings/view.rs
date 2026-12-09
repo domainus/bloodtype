@@ -338,7 +338,7 @@ fn extensions(s: &App, p: &Palette, mut page: El) -> El {
         for (k, perm) in snap.permissions.iter().enumerate() {
             let state = if builtin {
                 "Allowed (built-in)"
-            } else if !rycast_plugin_spec::permission(perm).is_none_or(|x| x.prompt) {
+            } else if !perm.prompt() {
                 "Allowed"
             } else {
                 match ps.grants.get(&snap.plugin, perm) {
@@ -347,7 +347,7 @@ fn extensions(s: &App, p: &Palette, mut page: El) -> El {
                     None => "Asks first",
                 }
             };
-            let mut r = line(perm, text(state).font(type_::LABEL).color(p.text_strong), p);
+            let mut r = line(&perm.to_string(), text(state).font(type_::LABEL).color(p.text_strong), p);
             if ps.grants.get(&snap.plugin, perm).is_some() {
                 let (plugin, perm) = (snap.plugin.clone(), perm.clone());
                 r = r.child(spacer()).child(button(format!("grant-{n}-{k}"), "Reset", false, p).on_press(move |s: &mut App| {
