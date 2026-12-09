@@ -99,7 +99,7 @@ pub struct ScanResult {
 
 /// The catalog item for an app.
 fn item(a: &AppRecord) -> Item {
-    let mut item = Item::new(a.key(), a.name.clone(), Kind::App);
+    let mut item = Item::new(crate::shell::actions::ActionId::App(a.ident()).to_string(), a.name.clone(), Kind::App);
     item.alternate_titles = a.alternate_names.clone();
     item.keywords = a.keywords.clone();
     item.icon = Icon::File(a.path.clone());

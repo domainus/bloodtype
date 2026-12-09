@@ -9,6 +9,7 @@ use rycast_control::{CONTROL_VERSION, ErrorCode, Reply};
 use crate::App;
 use crate::launcher::items::{self, Target};
 use crate::launcher::{Event, Phase, view};
+use crate::shell::actions::ActionId;
 use crate::shell::core::core;
 
 fn phase_name(p: Phase) -> &'static str {
@@ -116,7 +117,7 @@ pub fn back(s: &mut App, tx: &mut Tx) -> Reply {
 
 fn target(t: &Target) -> String {
     match t {
-        Target::Action(key) | Target::Fallback(key) => key.clone(),
+        Target::Action(id) | Target::Fallback(id) => id.to_string(),
         Target::Argument { key, text, .. } => format!("{key} {text}").trim_end().to_owned(),
         Target::ViewItem(i) => format!("view-item:{i}"),
     }
@@ -172,7 +173,8 @@ pub fn actions(s: &App, prefix: Option<&str>) -> Reply {
 }
 
 pub fn run(s: &mut App, action: &str, query: Option<&str>, argument: Option<&str>, tx: &mut Tx) -> Reply {
-    match crate::shell::actions::run(s, action, query, argument, tx) {
+    let result = action.parse::<ActionId>().and_then(|id| crate::shell::actions::run(s, &id, query, argument, tx));
+    match result {
         Ok(()) => Reply::done(format!("ran {action}")),
         Err(e) => Reply::error(ErrorCode::NotFound, e),
     }

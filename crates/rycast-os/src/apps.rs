@@ -28,11 +28,11 @@ pub struct AppRecord {
 }
 
 impl AppRecord {
-    /// The launcher key: `app:<id>`, or `app:<path>` when the app has no id.
-    pub fn key(&self) -> String {
+    /// What tells this app apart from every other: its id, or its path when it has none.
+    pub fn ident(&self) -> String {
         match &self.id {
-            Some(id) => format!("app:{id}"),
-            None => format!("app:{}", self.path.display()),
+            Some(id) => id.clone(),
+            None => self.path.display().to_string(),
         }
     }
 }

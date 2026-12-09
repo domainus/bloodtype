@@ -89,10 +89,17 @@ pub fn poll(s: &mut App) -> bool {
     let mut ids = Vec::new();
     st.refused.clear();
     for (action, chord) in bindings {
+        // Saved bindings hold the id as text: parsed once here, not on every press.
+        let id = match action.parse::<crate::shell::actions::ActionId>() {
+            Ok(id) => id,
+            Err(e) => {
+                st.refused.push((action, e));
+                continue;
+            }
+        };
         let result = chord.parse::<Shortcut>().and_then(|sc| {
-            let a = action.clone();
             me.register_shortcut_named(sc, action.clone(), format!("Rycast: {action}"), move |s: &mut App, tx| {
-                if let Err(e) = crate::shell::actions::run(s, &a, None, None, tx) {
+                if let Err(e) = crate::shell::actions::run(s, &id, None, None, tx) {
                     eprintln!("rycast: {e}");
                 }
             })

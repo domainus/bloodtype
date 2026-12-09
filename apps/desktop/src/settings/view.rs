@@ -129,7 +129,7 @@ fn entries(s: &App, query: &str) -> Vec<Entry> {
     for p in &crate::plugin_host::state(s).snapshots {
         for c in &p.commands {
             if let Some(h) = &c.hotkey {
-                suggested.insert(format!("plugin:{}", c.id), h.clone());
+                suggested.insert(crate::shell::actions::ActionId::plugin_command(&c.id).to_string(), h.clone());
             }
         }
     }

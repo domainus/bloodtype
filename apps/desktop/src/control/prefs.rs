@@ -40,7 +40,8 @@ pub fn hotkeys(s: &App) -> Reply {
 }
 
 fn known(s: &App, action: &str) -> Result<(), Reply> {
-    if crate::shell::actions::exists(s, action) || s.kernel.hotkeys.defaults().iter().any(|d| d.action == action) {
+    let exists = action.parse::<crate::shell::actions::ActionId>().is_ok_and(|id| crate::shell::actions::exists(s, &id));
+    if exists || s.kernel.hotkeys.defaults().iter().any(|d| d.action == action) {
         Ok(())
     } else {
         Err(Reply::error(ErrorCode::NotFound, format!("no action `{action}` (rycast actions lists them)")))
@@ -119,7 +120,7 @@ pub fn plugins(s: &App) -> Reply {
             id: p.plugin.clone(),
             name: p.name.clone(),
             builtin: st.builtin.contains(&p.plugin),
-            commands: p.commands.iter().map(|c| format!("plugin:{}", c.id)).collect(),
+            commands: p.commands.iter().map(|c| crate::shell::actions::ActionId::plugin_command(&c.id).to_string()).collect(),
             permissions: p.permissions.clone(),
         })
         .collect();

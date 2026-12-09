@@ -7,6 +7,7 @@ use rune::Tx;
 use super::items::{Row, Target};
 use super::views::{Frame, Source};
 use crate::App;
+use crate::shell::actions::ActionId;
 use crate::shell::core::{core, core_mut};
 
 /// What an action does.
@@ -78,16 +79,18 @@ fn action(title: &str, shortcut: Option<&str>, kind: Kind) -> Action {
 /// The actions for `row`.
 pub fn for_row(s: &App, row: &Row) -> Vec<Action> {
     match &row.target {
-        Target::Action(key) => {
-            let mut list = vec![action(if key.starts_with("app:") { "Open Application" } else { "Run" }, Some("↵"), Kind::Primary)];
-            if key.starts_with("app:") {
+        Target::Action(id) => {
+            let key = id.to_string();
+            let is_app = matches!(id, ActionId::App(_));
+            let mut list = vec![action(if is_app { "Open Application" } else { "Run" }, Some("↵"), Kind::Primary)];
+            if is_app {
                 let label = if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in Folder" };
                 list.push(action(label, None, Kind::Reveal(key.clone())));
             }
             list.push(action("Set Alias…", None, Kind::SetAlias(key.clone())));
             list.push(action("Set Hotkey…", None, Kind::SetHotkey(key.clone())));
-            if core(s).catalog.visits().has(key) {
-                list.push(action("Reset Ranking", None, Kind::ResetRanking(key.clone())));
+            if core(s).catalog.visits().has(&key) {
+                list.push(action("Reset Ranking", None, Kind::ResetRanking(key)));
             }
             list
         }
@@ -141,11 +144,11 @@ pub fn for_picked(s: &App, row: usize) -> Vec<Action> {
 pub fn run_row(s: &mut App, row: &Row, tx: &mut Tx) {
     let query = s.launcher.query.text.clone();
     match &row.target {
-        Target::Action(key) => {
-            if let Err(e) = crate::shell::actions::run(s, key, Some(&query), None, tx) {
+        Target::Action(id) => {
+            if let Err(e) = crate::shell::actions::run(s, id, Some(&query), None, tx) {
                 crate::plugin_host::toast(s, e);
             }
-            if key.starts_with("app:") || key.starts_with("cmd:") {
+            if id.dismisses() {
                 super::view::dispatch(s, super::Event::Dismiss, tx);
             }
         }

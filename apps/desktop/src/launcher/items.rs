@@ -4,18 +4,19 @@
 use rycast_catalog::{Icon, RANK_LIMIT};
 
 use crate::App;
+use crate::shell::actions::ActionId;
 use crate::shell::core::core;
 
 /// What a row does when picked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
-    /// A catalog item: its key is its action id.
-    Action(String),
+    /// A catalog item, by its action id (parsed from the catalog key).
+    Action(ActionId),
     /// A plugin fallback, run with the query.
-    Fallback(String),
+    Fallback(ActionId),
     /// An item that takes text, typed after its keyword ("gh rycast"): its key, the keyword and
     /// the text.
-    Argument { key: String, word: String, text: String },
+    Argument { key: ActionId, word: String, text: String },
     /// Row `index` of the top view's items.
     ViewItem(usize),
 }
@@ -61,32 +62,34 @@ fn root(s: &App, query: &str) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     if let Some((items, text)) = c.catalog.with_argument(query, now) {
         let word = query.split_whitespace().next().unwrap_or_default();
-        rows.extend(items.into_iter().map(|item| {
+        rows.extend(items.into_iter().filter_map(|item| {
+            let key = item.key.parse::<ActionId>().ok()?;
             let name = item.argument.as_deref().unwrap_or("Text");
-            Row {
-                target: Target::Argument { key: item.key.clone(), word: word.to_owned(), text: text.to_owned() },
+            Some(Row {
+                target: Target::Argument { key, word: word.to_owned(), text: text.to_owned() },
                 title: item.title.clone(),
                 detail: if text.is_empty() { format!("Type a {} after “{word}”", name.to_lowercase()) } else { format!("{name}: {text}") },
                 icon: item.icon.clone(),
                 badge: Some(word.to_owned()),
-            }
+            })
         }));
     }
-    rows.extend(c.catalog.rank(query, now, RANK_LIMIT).into_iter().map(|item| {
+    rows.extend(c.catalog.rank(query, now, RANK_LIMIT).into_iter().filter_map(|item| {
+            let id = item.key.parse::<ActionId>().ok()?;
             let alias = c.catalog.aliases().get(&item.key).map(str::to_owned);
             let hotkey = s.kernel.hotkeys.chord(&item.key).map(crate::shell::keycaps);
-            Row {
-                target: Target::Action(item.key.clone()),
+            Some(Row {
+                target: Target::Action(id),
                 title: item.title.clone(),
                 detail: item.detail().to_owned(),
                 icon: item.icon.clone(),
                 badge: hotkey.or(alias),
-            }
+            })
     }));
     if !query.trim().is_empty() {
         for f in crate::plugin_host::fallbacks(s) {
             rows.push(Row {
-                target: Target::Fallback(f.key),
+                target: Target::Fallback(f.action),
                 title: f.title.replace("{query}", query.trim()),
                 detail: f.plugin_name,
                 icon: f.icon.map_or(Icon::None, Icon::Glyph),

@@ -23,6 +23,7 @@ use serde_json::Value as Json;
 
 use crate::App;
 use crate::launcher::views::{Frame, Nav, Source, ViewData};
+use crate::shell::actions::ActionId;
 use crate::shell::core::{core, core_mut};
 use services::{HostServices, PluginShared};
 
@@ -201,14 +202,14 @@ fn sync(s: &mut App) -> bool {
         let gone: Vec<String> = state(s).snapshots.iter().filter(|o| !snaps.iter().any(|n| n.plugin == o.plugin)).map(|o| o.plugin.clone()).collect();
         let c = core_mut(s);
         for plugin in gone {
-            c.catalog.remove(&format!("plugin:{plugin}"));
+            c.catalog.remove(&slice(&plugin));
         }
         for snap in &snaps {
             let mut items: Vec<Item> = snap
                 .commands
                 .iter()
                 .map(|cmd| {
-                    let mut item = Item::new(format!("plugin:{}", cmd.id), cmd.title.clone(), Kind::PluginCommand);
+                    let mut item = Item::new(ActionId::plugin_command(&cmd.id).to_string(), cmd.title.clone(), Kind::PluginCommand);
                     item.subtitle = Some(cmd.subtitle.clone().unwrap_or_else(|| snap.name.clone()));
                     item.keywords = cmd.keywords.clone();
                     item.icon = cmd.icon.clone().map_or(Icon::None, Icon::Glyph);
@@ -217,7 +218,8 @@ fn sync(s: &mut App) -> bool {
                 .collect();
             for g in &snap.groups {
                 items.extend(g.items.iter().map(|it| {
-                    let mut item = Item::new(format!("item:{}/{}/{}", snap.plugin, g.id, it.id), it.title.clone(), Kind::PluginItem);
+                    let id = ActionId::PluginItem { plugin: snap.plugin.clone(), group: g.id.clone(), item: it.id.clone() };
+                    let mut item = Item::new(id.to_string(), it.title.clone(), Kind::PluginItem);
                     item.subtitle = Some(it.subtitle.clone().unwrap_or_else(|| snap.name.clone()));
                     item.keywords = it.keywords.clone();
                     item.icon = it.icon.clone().map_or(Icon::None, Icon::Glyph);
@@ -225,7 +227,7 @@ fn sync(s: &mut App) -> bool {
                     item
                 }));
             }
-            c.catalog.set(&format!("plugin:{}", snap.plugin), items);
+            c.catalog.set(&slice(&snap.plugin), items);
         }
     }
     let st = state_mut(s);
@@ -293,9 +295,9 @@ pub fn clear_toast(s: &App) {
     }
 }
 
-/// Runs a plugin command (`plugin.local`); a command added by `AddView` opens its view.
-pub fn run_command(s: &mut App, id: &str, tx: &mut Tx) {
-    let plugin = id.split_once('.').map_or(id, |(p, _)| p).to_owned();
+/// Runs a plugin command (`id` is `plugin.local`); a command added by `AddView` opens its view.
+pub fn run_command(s: &mut App, plugin: &str, id: &str, tx: &mut Tx) {
+    let plugin = plugin.to_owned();
     let opens = state(s).snapshots.iter().flat_map(|p| &p.commands).find(|c| c.id == id).and_then(|c| c.opens_view.clone());
     match opens {
         Some(view) => push(s, &plugin, &view, Json::Null, tx),
@@ -303,10 +305,8 @@ pub fn run_command(s: &mut App, id: &str, tx: &mut Tx) {
     }
 }
 
-/// Runs an `AddItems` row (`plugin/group/item`): `run(itemId, argument)`.
-pub fn run_item(s: &mut App, path: &str, argument: Option<&str>) {
-    let mut parts = path.splitn(3, '/');
-    let (Some(plugin), Some(group), Some(item)) = (parts.next(), parts.next(), parts.next()) else { return };
+/// Runs an `AddItems` row: `run(itemId, argument)`.
+pub fn run_item(s: &mut App, plugin: &str, group: &str, item: &str, argument: Option<&str>) {
     let plugin = plugin.to_owned();
     let mut args = vec![Data::String(item.to_owned())];
     if let Some(text) = argument {
@@ -315,15 +315,19 @@ pub fn run_item(s: &mut App, path: &str, argument: Option<&str>) {
     invoke(s, &plugin, Target::Group(group.to_owned()), args, Purpose::Root { plugin: plugin.clone() });
 }
 
-/// Runs a fallback (`plugin.id`) with the query.
-pub fn run_fallback(s: &mut App, key: &str, query: &str) {
-    let Some((plugin, id)) = key.split_once('.') else { return };
+/// Runs a fallback with the query.
+pub fn run_fallback(s: &mut App, plugin: &str, id: &str, query: &str) {
     let plugin = plugin.to_owned();
     invoke(s, &plugin, Target::Fallback(id.to_owned()), vec![Data::String(query.trim().to_owned())], Purpose::Root { plugin: plugin.clone() });
 }
 
+/// The catalog slice holding one plugin's commands and items.
+fn slice(plugin: &str) -> String {
+    format!("plugin {plugin}")
+}
+
 pub struct FallbackRow {
-    pub key: String,
+    pub action: ActionId,
     pub title: String,
     pub icon: Option<String>,
     pub plugin_name: String,
@@ -335,7 +339,7 @@ pub fn fallbacks(s: &App) -> Vec<FallbackRow> {
         .iter()
         .flat_map(|p| {
             p.fallbacks.iter().map(|f| FallbackRow {
-                key: format!("fallback:{}.{}", p.plugin, f.id),
+                action: ActionId::Fallback { plugin: p.plugin.clone(), fallback: f.id.clone() },
                 title: f.title.clone(),
                 icon: f.icon.clone(),
                 plugin_name: p.name.clone(),

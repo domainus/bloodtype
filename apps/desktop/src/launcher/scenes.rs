@@ -11,7 +11,7 @@ use crate::shell::core::core;
 
 /// The alias form for the first app in the catalog.
 pub fn alias(s: &mut App) {
-    let first = core(s).catalog.items().find(|i| i.key.starts_with("app:")).map(|i| (i.key.clone(), i.title.clone()));
+    let first = core(s).catalog.items().find(|i| i.kind == rycast_catalog::Kind::App).map(|i| (i.key.clone(), i.title.clone()));
     if let Some((key, title)) = first {
         s.launcher.query.focused = false;
         s.launcher.stack.push(Frame::alias(&key, &title, Some("term"), String::new(), 0));
@@ -57,6 +57,6 @@ pub fn hotkey_search(s: &mut App) {
 /// Settings → Hotkeys right after “Set Hotkey…” on an app: waiting for its chord.
 pub fn hotkey_record(s: &mut App) {
     settings(s, crate::settings::Tab::Hotkeys);
-    let app = crate::shell::core::core(s).catalog.items().find(|i| i.key.starts_with("app:")).map(|i| i.key.clone());
-    crate::settings::state_mut(s).recorder = crate::settings::Recorder::Recording { action: app.unwrap_or_else(|| "cmd:settings.open".into()) };
+    let app = crate::shell::core::core(s).catalog.items().find(|i| i.kind == rycast_catalog::Kind::App).map(|i| i.key.clone());
+    crate::settings::state_mut(s).recorder = crate::settings::Recorder::Recording { action: app.unwrap_or_else(|| crate::shell::actions::ActionId::Command("settings.open".into()).to_string()) };
 }
