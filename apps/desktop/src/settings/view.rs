@@ -2,6 +2,7 @@
 
 use rune::{Color, Cx, El, ScrollSpec, TextEdit, Tx, col, el, row, spacer, text, text_input};
 use rycast_ui::widgets::{button, card, heading, keycap};
+use rycast_plugin_runtime::PrefKind;
 use rycast_ui::{Palette, type_};
 
 use super::{Display, RecEvent, Recorder, Tab, state, state_mut};
@@ -360,32 +361,33 @@ fn extensions(s: &App, p: &Palette, mut page: El) -> El {
         }
         for (k, pref) in snap.prefs.iter().enumerate() {
             let key = (snap.plugin.clone(), pref.id.clone());
-            let control = match pref.kind.as_str() {
-                "checkbox" | "dropdown" => {
+            let control = match &pref.kind {
+                PrefKind::Checkbox | PrefKind::Dropdown { .. } => {
                     let current = ps.shared.as_ref().and_then(|sh| sh.borrow().pref(&snap.plugin, &pref.id)).unwrap_or(serde_json::Value::Null);
-                    let label = match (&current, pref.kind.as_str()) {
+                    let label = match (&current, &pref.kind) {
                         (serde_json::Value::Bool(b), _) => (if *b { "☑ On" } else { "☐ Off" }).to_owned(),
                         (serde_json::Value::String(v), _) => format!("{v} ▾"),
-                        (_, "checkbox") => "☐ Off".into(),
+                        (_, PrefKind::Checkbox) => "☐ Off".into(),
                         _ => "Choose ▾".into(),
                     };
-                    let (plugin, id, options, kind) = (snap.plugin.clone(), pref.id.clone(), pref.options.clone(), pref.kind.clone());
+                    let (plugin, id, kind) = (snap.plugin.clone(), pref.id.clone(), pref.kind.clone());
                     button(format!("pref-{n}-{k}"), &label, false, p).on_press(move |s: &mut App| {
                         let Some(sh) = crate::plugin_host::state(s).shared.clone() else { return };
                         let mut sh = sh.borrow_mut();
                         let now = sh.pref(&plugin, &id);
-                        let next = if kind == "checkbox" {
-                            serde_json::Value::Bool(!now.and_then(|v| v.as_bool()).unwrap_or(false))
-                        } else {
-                            let i = now.and_then(|v| v.as_str().and_then(|v| options.iter().position(|o| o == v))).map_or(0, |i| (i + 1) % options.len().max(1));
-                            serde_json::Value::String(options.get(i).cloned().unwrap_or_default())
+                        let next = match &kind {
+                            PrefKind::Dropdown { options } => {
+                                let i = now.and_then(|v| v.as_str().and_then(|v| options.iter().position(|o| o == v))).map_or(0, |i| (i + 1) % options.len().max(1));
+                                serde_json::Value::String(options.get(i).cloned().unwrap_or_default())
+                            }
+                            _ => serde_json::Value::Bool(!now.and_then(|v| v.as_bool()).unwrap_or(false)),
                         };
                         sh.set_pref(&plugin, &id, next);
                     })
                 }
-                kind => {
+                kind @ (PrefKind::Text | PrefKind::Secret) => {
                     let edit = state(s).edits.get(&key).cloned().unwrap_or_default();
-                    let secret = kind == "secret";
+                    let secret = *kind == PrefKind::Secret;
                     let k2 = key.clone();
                     let mut input = text_input(&edit, type_::BODY.lh(22.0))
                         .key(format!("pref-{n}-{k}"))

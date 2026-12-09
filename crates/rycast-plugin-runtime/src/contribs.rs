@@ -70,15 +70,36 @@ pub struct TriggerInfo {
     pub text: Option<String>,
 }
 
+/// What kind of value a preference holds, parsed from `AddPreference`'s `type`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum PrefKind {
+    #[default]
+    Text,
+    /// Kept in the system keychain, never in `preferences.json` or on the command line.
+    Secret,
+    Checkbox,
+    Dropdown { options: Vec<String> },
+}
+
+impl PrefKind {
+    /// The `type` a plugin writes for it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            PrefKind::Text => "text",
+            PrefKind::Secret => "secret",
+            PrefKind::Checkbox => "checkbox",
+            PrefKind::Dropdown { .. } => "dropdown",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PreferenceInfo {
     pub id: String,
     pub title: String,
-    /// `text`, `secret`, `checkbox` or `dropdown`.
-    pub kind: String,
+    pub kind: PrefKind,
     pub description: Option<String>,
     pub default: Data,
-    pub options: Vec<String>,
 }
 
 /// Everything one plugin contributed, plus the functions behind it.

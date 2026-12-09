@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 use std::io::Write as _;
 
-use crate::proto::{Command, ErrorCode, GrantChoice, Reply};
+use crate::proto::{Command, ErrorCode, GrantChoice, PrefType, Reply};
 
 /// One CLI spelling.
 pub struct Spec {
@@ -261,10 +261,10 @@ pub fn render(reply: &Reply) -> String {
             for p in prefs {
                 let value = match &p.value {
                     Some(v) => v.to_string(),
-                    None if p.kind == "secret" => "(secret)".into(),
+                    None if p.kind == PrefType::Secret => "(secret)".into(),
                     None => "(unset)".into(),
                 };
-                writeln!(out, "{}.{} = {value}  ({}, {})", p.plugin, p.id, p.title, p.kind).ok();
+                writeln!(out, "{}.{} = {value}  ({}, {})", p.plugin, p.id, p.title, p.kind.name()).ok();
             }
         }
         Reply::Permissions { permissions } => {

@@ -10,7 +10,7 @@ use rune_psychoscript::{Data, JsError, JsFn, JsResult};
 use rycast_plugin_spec::Manifest;
 
 use crate::contribs::{
-    CommandInfo, Contribs, FallbackInfo, GroupInfo, ItemInfo, MIN_TASK_INTERVAL, PreferenceInfo, TaskInfo, TriggerInfo, ViewFns, ViewInfo,
+    CommandInfo, Contribs, FallbackInfo, GroupInfo, ItemInfo, MIN_TASK_INTERVAL, PrefKind, PreferenceInfo, TaskInfo, TriggerInfo, ViewFns, ViewInfo,
 };
 use crate::services::Services;
 
@@ -227,10 +227,13 @@ const fn rycast_os_keyword_limit() -> usize {
 }
 
 fn add_preference(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
-    let kind = need(ctx, spec, "AddPreference", "type")?;
-    if !["text", "secret", "checkbox", "dropdown"].contains(&kind.as_str()) {
-        return Err(JsError::runtime(format!("AddPreference: unknown type `{kind}`")));
-    }
+    let kind = match need(ctx, spec, "AddPreference", "type")?.as_str() {
+        "text" => PrefKind::Text,
+        "secret" => PrefKind::Secret,
+        "checkbox" => PrefKind::Checkbox,
+        "dropdown" => PrefKind::Dropdown { options: list(ctx, spec, "options") },
+        other => return Err(JsError::runtime(format!("AddPreference: unknown type `{other}`"))),
+    };
     let default = ctx.obj_get_str(spec, "default").map(|v| Data::from_val(ctx, v)).unwrap_or_default();
     let info = PreferenceInfo {
         id: need(ctx, spec, "AddPreference", "id")?,
@@ -238,7 +241,6 @@ fn add_preference(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()>
         kind,
         description: text(ctx, spec, "description"),
         default,
-        options: list(ctx, spec, "options"),
     };
     let mut c = sh.contribs.borrow_mut();
     c.prefs.retain(|p| p.id != info.id);

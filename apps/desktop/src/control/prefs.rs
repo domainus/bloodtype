@@ -2,7 +2,8 @@
 //! permissions. Each saves exactly as the Settings window does.
 
 use rune::{Shortcut, Tx};
-use rycast_control::proto::{AliasInfo, GrantChoice, HotkeyInfo, PermissionInfo, PluginInfo, PrefInfo};
+use rycast_control::proto::{AliasInfo, GrantChoice, HotkeyInfo, PermissionInfo, PluginInfo, PrefInfo, PrefType};
+use rycast_plugin_runtime::PrefKind;
 use rycast_control::{ErrorCode, Reply};
 use rycast_kernel::HotkeyError;
 use serde_json::Value as Json;
@@ -132,11 +133,17 @@ pub fn prefs(s: &App) -> Reply {
     let prefs = crate::plugin_host::prefs(s)
         .into_iter()
         .map(|(plugin, _, p)| {
-            let value = match (&shared, p.kind.as_str()) {
-                (_, "secret") | (None, _) => None,
+            let value = match (&shared, &p.kind) {
+                (_, PrefKind::Secret) | (None, _) => None,
                 (Some(sh), _) => sh.borrow().pref(&plugin, &p.id),
             };
-            PrefInfo { plugin, id: p.id, title: p.title, kind: p.kind, value }
+            let kind = match p.kind {
+                PrefKind::Text => PrefType::Text,
+                PrefKind::Secret => PrefType::Secret,
+                PrefKind::Checkbox => PrefType::Checkbox,
+                PrefKind::Dropdown { .. } => PrefType::Dropdown,
+            };
+            PrefInfo { plugin, id: p.id, title: p.title, kind, value }
         })
         .collect();
     Reply::Prefs { prefs }
@@ -146,15 +153,15 @@ pub fn set_pref(s: &mut App, plugin: &str, id: &str, value: Json) -> Reply {
     let Some((_, _, info)) = crate::plugin_host::prefs(s).into_iter().find(|(p, _, i)| p == plugin && i.id == id) else {
         return Reply::error(ErrorCode::NotFound, format!("no preference `{plugin}.{id}` (rycast prefs lists them)"));
     };
-    let value = match (info.kind.as_str(), value) {
-        ("secret", _) => return Reply::error(ErrorCode::Invalid, "secrets go to the system keychain from Settings, never through the command line"),
-        ("checkbox", Json::Bool(b)) => Json::Bool(b),
-        ("checkbox", v) => return Reply::error(ErrorCode::Invalid, format!("{plugin}.{id} is a checkbox: true or false, not {v}")),
-        ("dropdown", v) => {
+    let value = match (&info.kind, value) {
+        (PrefKind::Secret, _) => return Reply::error(ErrorCode::Invalid, "secrets go to the system keychain from Settings, never through the command line"),
+        (PrefKind::Checkbox, Json::Bool(b)) => Json::Bool(b),
+        (PrefKind::Checkbox, v) => return Reply::error(ErrorCode::Invalid, format!("{plugin}.{id} is a checkbox: true or false, not {v}")),
+        (PrefKind::Dropdown { options }, v) => {
             // The CLI reads `50` as a number; options are text.
             let v = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
-            if !info.options.contains(&v) {
-                return Reply::error(ErrorCode::Invalid, format!("{plugin}.{id} is one of {}, not {v}", info.options.join(", ")));
+            if !options.contains(&v) {
+                return Reply::error(ErrorCode::Invalid, format!("{plugin}.{id} is one of {}, not {v}", options.join(", ")));
             }
             Json::String(v)
         }

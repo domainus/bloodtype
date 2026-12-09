@@ -274,12 +274,33 @@ pub struct PluginInfo {
     pub permissions: Vec<String>,
 }
 
+/// What kind of value a plugin preference holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PrefType {
+    Text,
+    Secret,
+    Checkbox,
+    Dropdown,
+}
+
+impl PrefType {
+    pub fn name(self) -> &'static str {
+        match self {
+            PrefType::Text => "text",
+            PrefType::Secret => "secret",
+            PrefType::Checkbox => "checkbox",
+            PrefType::Dropdown => "dropdown",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PrefInfo {
     pub plugin: String,
     pub id: String,
     pub title: String,
-    pub kind: String,
+    pub kind: PrefType,
     /// The current value; never a secret's.
     pub value: Option<serde_json::Value>,
 }

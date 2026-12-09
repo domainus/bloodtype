@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 
 use rune::{Key, KeyEvent, PhysicalKeyCode, SharedWindowSpec, Shortcut, TextEdit, Tx};
 use rycast_kernel::{CommandEntry, Feature, KernelBuilder, Slot};
+use rycast_plugin_runtime::PrefKind;
 
 use crate::App;
 
@@ -193,9 +194,9 @@ fn load_edits(s: &mut App) {
     let shared = crate::plugin_host::state(s).shared.clone();
     let mut edits = BTreeMap::new();
     for (plugin, _, p) in prefs {
-        if p.kind == "text" || p.kind == "secret" {
-            let value = match (&shared, p.kind.as_str()) {
-                (Some(sh), "text") => sh.borrow().pref(&plugin, &p.id).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default(),
+        if matches!(p.kind, PrefKind::Text | PrefKind::Secret) {
+            let value = match (&shared, &p.kind) {
+                (Some(sh), PrefKind::Text) => sh.borrow().pref(&plugin, &p.id).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default(),
                 _ => String::new(),
             };
             edits.insert((plugin, p.id), TextEdit::new(value));
