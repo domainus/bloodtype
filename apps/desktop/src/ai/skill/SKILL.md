@@ -1,6 +1,6 @@
 ---
 name: Rycast
-description: Use this skill for any question about Rycast itself, the user's keyboard launcher, and before making or changing a Rycast plugin. That covers plugins that add launcher commands, list/grid/detail/form views, searchable items, fallbacks, background tasks, notifications, settings, text expansion, and calculator units, functions, phrases and conversions. Also use it for Rycast's hotkeys, aliases, preferences, permissions and the rycast CLI. A "plugin" here means a Rycast plugin, not a Claude Code, OpenCode or editor plugin.
+description: Use this skill for any question about Rycast itself, the user's keyboard launcher, and before making or changing a Rycast plugin. That covers plugins that add launcher commands, chains of commands behind one hotkey (selected text to Quick AI, fix grammar in place), list/grid/detail/form views, searchable items, fallbacks, background tasks, notifications, settings, text expansion, and calculator units, functions, phrases and conversions. Also use it for Rycast's hotkeys, aliases, preferences, permissions and the rycast CLI. A "plugin" here means a Rycast plugin, not a Claude Code, OpenCode or editor plugin.
 ---
 
 # Rycast
@@ -22,12 +22,12 @@ commands. Use whichever you have.
 | Job | Tool | CLI |
 |---|---|---|
 | What's loaded, and plugin errors | `status`, `plugins_list` | `rycast status`, `rycast plugins` |
-| Read a plugin's files | `plugin_files` | `rycast plugins files ID` |
-| Create or replace one of the user's plugins | `plugin_save` | `rycast plugins save ID DIR` |
-| Delete one of the user's plugins | `plugin_delete` | `rycast plugins delete ID` |
+| Read a plugin's files | `plugins_files` | `rycast plugins files ID` |
+| Create or replace one of the user's plugins | `plugins_save` | `rycast plugins save ID DIR` |
+| Delete one of the user's plugins | `plugins_delete` | `rycast plugins delete ID` |
 | Ask the calculator (with every reading) | `calc` (`explain: true`) | `rycast calc QUERY --explain` |
 | Search like the launcher, run an action | `search`, `run` | `rycast search QUERY`, `rycast run ACTION` |
-| What a plugin logged, toasted or threw | `plugin_log` | `rycast plugins log ID` |
+| What a plugin logged, toasted or threw | `plugins_log` | `rycast plugins log ID` |
 | Set a plugin preference | `prefs_set` (`plugin`, `id`, `value`) | `rycast prefs set PLUGIN ID VALUE` |
 | What the launcher shows (a view's rows, a detail view's text, a permission question) | (CLI only) | `rycast launcher` |
 
@@ -41,21 +41,37 @@ calculator's answer row: check calculator plugins with `calc`.
 1. Read `references/writing-a-plugin.md` completely. For calculator plugins also read
    `references/calculator.md` completely. Look up every service and spec you use in
    `references/api.md` (or `references/rycast.d.ts`).
-2. Read a built-in plugin that does something similar with `plugin_files`: `quicklinks` (items that
+2. Read a built-in plugin that does something similar with `plugins_files`: `quicklinks` (items that
    take typed text, Store, forms), `clipboard-history` (a background task, a list view with
    detail, a dropdown preference), `files` (checkbox and text preferences), `units` and `percent` (calculator units and phrases), `dates` (calculator time zones
    and dates), `currency` (a calculator table refreshed over HTTP).
 3. Built-in plugins are read-only. Never try to change one or reuse its id or names. Make a new
    plugin with its own id; calculator sets may use names other plugins define.
-4. Save the whole plugin with `plugin_save` (every file, every time) and read its answer:
+4. Save the whole plugin with `plugins_save` (every file, every time) and read its answer:
    `loaded`, `errors` and `calc_errors` must be clean, and it lists the commands, calculator
    sets, background tasks and preferences Rycast found.
 5. Try it. For calculator plugins, `calc` the queries the user would type (with `explain` when an
    answer looks wrong). For commands and views, `run` them (`plugin:<id>.<command or view>`), then
-   read `plugin_log` (a command's toasts and errors only show there) and, from the CLI, `rycast
+   read `plugins_log` (a command's toasts and errors only show there) and, from the CLI, `rycast
    launcher` (what a view shows; `screen: loading` means `render` hasn't answered yet, so wait a
    moment). `search` for the titles. Fix and save again until it works, then tell the user what
    to type and which permissions Rycast will ask them for.
+
+## Chains: several steps behind one command or hotkey
+
+A chain is an ordinary plugin command whose `run` does a few things in order. Read
+`references/writing-a-plugin.md`'s "Chains" section first. Two layers, one home for each thing:
+
+- **Services** (`ctx.GetService`) are what the computer can do: `Selection`, `Clipboard`,
+  `Paste`, `Http`, `Notify`, `Files`, `Process`…
+- **`Rycast.Run(command, args)`** is everything Rycast itself can do: the same commands as the
+  tools above and the CLI (`ai.open`, `ai.ask`, `calc`, `run`, `search`, `hotkeys.bind`…).
+  `references/api.md` lists the ones plugins may send; `references/rycast.d.ts` types each
+  (`Rycast.Commands`). Commands that change something need `rycast` in `permissions`.
+
+Give the command `argument` so it also takes typed text, fall back to `Selection.Get()` when run
+from a hotkey, then bind the hotkey the user asked for with `hotkeys_bind`
+(`plugin:<id>.<command>`).
 
 Rules that agents get wrong:
 
@@ -64,7 +80,7 @@ Rules that agents get wrong:
   launcher is open.
 - CommonJS only (`require`, `module.exports`); `require` only `@rycast/plugin`, `@rune/*` and the
   plugin's own `./files`. No Node modules, no `fetch` (use the `Http` service).
-- `plugin.toml`: `id` equals the plugin id, `contract = "0.2"`, and every permission the
+- `plugin.toml`: `id` equals the plugin id, `contract = "0.3"`, and every permission the
   services need (`net:<exact host>` for each host).
 - The calculator is data (`ctx.AddCalc`), not JavaScript: names and phrases in the calculator
   language. Check that a name is free (`calc NAME --explain`; a free name answers `unknown name`)

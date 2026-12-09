@@ -7,6 +7,7 @@
 pub mod authoring;
 pub mod engines;
 mod exec;
+mod rycast;
 pub mod gate;
 mod scheduler;
 pub mod services;
@@ -64,6 +65,7 @@ pub struct PluginState {
     pub prompt: gate::Prompt,
     pub scheduler: scheduler::Scheduler,
     pub engines: engines::Engines,
+    pub runs: rycast::RunBudget,
 }
 
 impl Default for PluginState {
@@ -78,6 +80,7 @@ impl Default for PluginState {
             prompt: gate::Prompt::Idle,
             scheduler: scheduler::Scheduler::default(),
             engines: engines::Engines::default(),
+            runs: rycast::RunBudget::default(),
         }
     }
 }
@@ -233,6 +236,7 @@ fn sync(s: &mut App) -> bool {
                     item.subtitle = Some(cmd.subtitle.clone().unwrap_or_else(|| snap.name.clone()));
                     item.keywords = cmd.keywords.clone();
                     item.icon = cmd.icon.clone().map_or(Icon::None, Icon::Glyph);
+                    item.argument = cmd.argument.clone();
                     item
                 })
                 .collect();
@@ -269,19 +273,6 @@ fn sync(s: &mut App) -> bool {
     crate::calc::sync(s, &snaps);
     state_mut(s).snapshots = snaps;
     true
-}
-
-/// Hands the installed apps to `Apps.List` (after every scan that changed them).
-pub fn publish_apps(s: &mut App) {
-    let apps = core(s)
-        .catalog
-        .items()
-        .filter(|i| i.kind == Kind::App)
-        .map(|i| (i.key.clone(), i.title.clone(), i.target.as_ref().map(|p| p.display().to_string()).unwrap_or_default()))
-        .collect();
-    if let Some(sh) = &state(s).shared {
-        sh.borrow_mut().apps = apps;
-    }
 }
 
 /// A plugin's display name.
@@ -323,13 +314,17 @@ pub fn clear_toast(s: &App) {
     }
 }
 
-/// Runs a plugin command (`id` is `plugin.local`); a command added by `AddView` opens its view.
-pub fn run_command(s: &mut App, plugin: &str, id: &str, tx: &mut Tx) {
+/// Runs a plugin command (`id` is `plugin.local`), with the text typed after its keyword when it
+/// takes some; a command added by `AddView` opens its view.
+pub fn run_command(s: &mut App, plugin: &str, id: &str, argument: Option<&str>, tx: &mut Tx) {
     let plugin = plugin.to_owned();
     let opens = state(s).snapshots.iter().flat_map(|p| &p.commands).find(|c| c.id == id).and_then(|c| c.opens_view.clone());
     match opens {
         Some(view) => push(s, &plugin, &view, Json::Null, tx),
-        None => invoke(s, &plugin, Target::Command(id.to_owned()), Vec::new(), Purpose::Root { plugin: plugin.clone() }),
+        None => {
+            let args = argument.map(|text| vec![Data::String(text.to_owned())]).unwrap_or_default();
+            invoke(s, &plugin, Target::Command(id.to_owned()), args, Purpose::Root { plugin: plugin.clone() })
+        }
     }
 }
 

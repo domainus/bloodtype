@@ -14,11 +14,11 @@ use rycast_ai::http::Server;
 use rycast_ai::mcp::{self, Handled, Tool};
 use rycast_ai::opencode::{Client, Decision, decode};
 use rycast_ai::ws::{self, Frame};
-use rycast_control::proto::{AiBridge, ToolPolicy};
+use rycast_control::proto::{AiBridge, Policy};
 use rycast_control::transport::Responder;
 use rycast_control::{ErrorCode, Reply};
 
-use super::machine::Event;
+use super::machine::{AskId, Event};
 use super::state_mut;
 use crate::App;
 use crate::shell::core::{Inbox, Msg, core};
@@ -112,11 +112,11 @@ fn events(inbox: &Inbox, server: &Arc<Mutex<Server>>) {
 /// The tools Rycast offers: every control command that isn't hidden (`rycast_control::tools`).
 fn tools() -> Vec<Tool> {
     rycast_control::tools::offered()
-        .map(|t| Tool {
-            name: rycast_control::tools::tool_name(t.command),
-            description: t.about.to_owned(),
-            input_schema: rycast_control::tools::schema(t),
-            read_only: t.policy == ToolPolicy::Read,
+        .map(|d| Tool {
+            name: rycast_control::tools::tool_name(d.name),
+            description: rycast_control::tools::description(d).to_owned(),
+            input_schema: rycast_control::tools::schema(d),
+            read_only: d.ai == Policy::Read,
         })
         .collect()
 }
@@ -221,3 +221,25 @@ pub fn reply(s: &App, server: Server, session: String, request: String, decision
     });
 }
 
+
+/// The folder headless questions run in: apart from Quick AI's chats, and without Rycast's
+/// tools (they're offered for the chats' folder only), so a question is only answered.
+fn asks_folder(s: &App) -> std::path::PathBuf {
+    core(s).paths.data.join("ai").join("asks")
+}
+
+/// Creates a headless question's session, then posts the question.
+pub fn send_headless(s: &App, server: Server, id: AskId, prompt: String) {
+    let (inbox, directory) = (core(s).inbox.clone(), asks_folder(s));
+    spawn(s, "rycast-ai-ask", move || {
+        let client = Client::new(server);
+        let made = std::fs::create_dir_all(&directory).map_err(|e| e.to_string()).and_then(|()| client.create_session(&directory.to_string_lossy()).map_err(|e| e.to_string()));
+        let session = match made {
+            Ok(session) => session,
+            Err(e) => return post(&inbox, Event::HeadlessSent { id, result: Err(format!("OpenCode couldn't start a session: {e}")) }),
+        };
+        post(&inbox, Event::HeadlessCreated { id, session: session.clone() });
+        let result = client.prompt(&session, &prompt).map_err(|e| format!("OpenCode didn't take the question: {e}"));
+        post(&inbox, Event::HeadlessSent { id, result });
+    });
+}

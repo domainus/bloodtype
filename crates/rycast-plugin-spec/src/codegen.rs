@@ -63,6 +63,9 @@ struct Service {
 #[derive(Deserialize)]
 struct Method {
     name: String,
+    /// Type parameters, for a method typed per argument (`Rycast.Run`).
+    #[serde(default)]
+    generics: Option<String>,
     params: String,
     returns: String,
     doc: String,
@@ -263,10 +266,13 @@ fn ambient(c: &Contract) -> String {
         ln!(s, "/** {} `ctx.GetService(\"{}\")`. */\ninterface {}Service {{", svc.doc, svc.name, svc.name);
         for m in &svc.methods {
             let perm = m.permission.as_ref().map(|p| format!(" Needs `{p}` in `permissions`.")).unwrap_or_default();
-            ln!(s, "    /** {}{perm} */\n    {}({}): {};", m.doc, m.name, m.params, m.returns);
+            let generics = m.generics.as_ref().map(|g| format!("<{g}>")).unwrap_or_default();
+            ln!(s, "    /** {}{perm} */\n    {}{generics}({}): {};", m.doc, m.name, m.params, m.returns);
         }
         s.push_str("}\n\n");
     }
+    s.push_str(&rycast_control::plugins::declarations());
+    s.push('\n');
     s.push_str("/** Every service, by the name `ctx.GetService` takes. */\ninterface Services {\n");
     for svc in &c.services {
         ln!(s, "    {0}: {0}Service;", svc.name);
@@ -362,6 +368,8 @@ fn docs(c: &Contract) -> String {
             ln!(s, "| `{}.{}({})` | `{}` | {perm} | {} |", svc.name, m.name, m.params, m.returns.replace('|', "\\|"), m.doc);
         }
     }
+    s.push_str("\n## Rycast commands\n\nWhat `Rycast.Run(command, args)` may send: Rycast's own commands, the same ones `rycast <command>` and Quick AI's tools send (generated from `crates/rycast-control/src/table.rs`). Arguments and replies are typed in `plugins/rycast.d.ts` (`Rycast.Commands`); `docs/cli.md` spells each on the command line. A refused or failed command rejects with the reason.\n\n");
+    s.push_str(&rycast_control::plugins::markdown());
     s.push_str("\n## Types\n");
     for t in &c.types {
         ln!(s, "\n### {}\n\n{}\n\n| Field | Type | Description |\n|---|---|---|", t.name, t.doc);

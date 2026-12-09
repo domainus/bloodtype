@@ -1,0 +1,288 @@
+//! The one table of commands: for each [`Command`], its CLI spelling, what it does, and who else
+//! may send it. The CLI ([`crate::cli`]), Quick AI's tools ([`crate::tools`]) and plugins'
+//! `Rycast.Run` ([`crate::plugins`]) are three spellings of this table, so a new command reaches
+//! all three by adding its row. `cargo run -p rycast-control -- --check` keeps it whole.
+
+use serde_json::{Map, Value};
+
+use crate::proto::{COMMAND_NAMES, Command, Policy};
+
+/// One argument, as Quick AI's tool schema describes it.
+pub struct Param {
+    pub name: &'static str,
+    pub kind: ParamKind,
+    pub required: bool,
+    pub about: &'static str,
+}
+
+#[derive(Clone, Copy)]
+pub enum ParamKind {
+    Text,
+    Number,
+    Bool,
+    /// Any JSON value (a preference's value, a plugin's files).
+    Json,
+}
+
+/// One row.
+pub struct Def {
+    /// The wire name ([`Command::name`]).
+    pub name: &'static str,
+    /// The CLI spelling, for `rycast help` and `docs/cli.md`.
+    pub usage: &'static str,
+    /// One line on what it does: the CLI's help, and the plugin API docs.
+    pub about: &'static str,
+    /// Whether Quick AI is offered it as a tool.
+    pub ai: Policy,
+    /// Whether plugins may send it with `Rycast.Run` (act needs the `rycast` permission).
+    pub plugin: Policy,
+    /// What Quick AI's tool description says (`about` when empty).
+    pub tool: &'static str,
+    /// The tool's arguments.
+    pub params: &'static [Param],
+    /// CLI arguments that must parse to it (checked by `--check`).
+    pub example: &'static [&'static str],
+    /// JSON arguments that must deserialize to it (checked by `--check`).
+    pub args: &'static str,
+    /// The [`crate::proto::Reply`] variants (their `reply` tags) it answers with, besides an error.
+    pub reply: &'static [&'static str],
+}
+
+const DONE: &[&str] = &["done", "unchanged"];
+
+const fn def(name: &'static str, usage: &'static str, about: &'static str, example: &'static [&'static str]) -> Def {
+    Def { name, usage, about, ai: Policy::Hidden, plugin: Policy::Hidden, tool: "", params: &[], example, args: "{}", reply: DONE }
+}
+
+impl Def {
+    const fn ai(self, ai: Policy) -> Self {
+        Def { ai, ..self }
+    }
+    const fn plugin(self, plugin: Policy) -> Self {
+        Def { plugin, ..self }
+    }
+    /// Offered to Quick AI and plugins alike.
+    const fn both(self, policy: Policy) -> Self {
+        Def { ai: policy, plugin: policy, ..self }
+    }
+    const fn tool(self, tool: &'static str) -> Self {
+        Def { tool, ..self }
+    }
+    const fn params(self, params: &'static [Param]) -> Self {
+        Def { params, ..self }
+    }
+    const fn args(self, args: &'static str) -> Self {
+        Def { args, ..self }
+    }
+    const fn reply(self, reply: &'static [&'static str]) -> Self {
+        Def { reply, ..self }
+    }
+}
+
+const fn p(name: &'static str, kind: ParamKind, required: bool, about: &'static str) -> Param {
+    Param { name, kind, required, about }
+}
+
+use ParamKind::{Bool, Json, Number, Text};
+use Policy::{Act, Hidden, Read};
+
+pub const COMMANDS: &[Def] = &[
+    def("status", "status", "what the running Rycast is doing", &["status"])
+        .both(Read)
+        .tool("What the running Rycast is doing: version, launcher phase, how many items are indexed, plugins and their errors.")
+        .reply(&["status"]),
+    // The panel's own controls drive what the user is looking at, and Quick AI is in it; a plugin
+    // drives its own views with `Nav`, but may summon or close the launcher.
+    def("open", "open [QUERY...]", "summon the launcher, with QUERY typed in", &["open", "term"]).plugin(Act).args(r#"{"query":"term"}"#),
+    def("hide", "hide", "close the launcher", &["hide"]).plugin(Act),
+    def("toggle", "toggle", "summon or close the launcher, as its hotkey does", &["toggle"]).plugin(Act),
+    def("type", "type TEXT...", "replace the search field's text (launcher open)", &["type", "emoji"]).args(r#"{"text":"emoji"}"#),
+    def("pick", "pick ROW", "pick row ROW (from 0) of what's showing", &["pick", "1"]).args(r#"{"row":1}"#),
+    def("submit", "submit", "press Enter on the picked row, or submit the form showing", &["submit"]),
+    def("back", "back", "press Escape: leave the view, or close the launcher", &["back"]),
+    def("launcher", "launcher", "the launcher's phase, query, view and rows", &["launcher"]).plugin(Read).reply(&["launcher"]),
+    def("search", "search QUERY... [--limit N]", "rank QUERY as one keystroke does, without opening the launcher", &["search", "term", "--limit", "5"])
+        .both(Read)
+        .tool("Search everything the launcher can open (apps, commands, plugin items, quicklinks, files), ranked as the launcher ranks a typed query. Each result has an `action` id to pass to `run`.")
+        .params(&[p("query", Text, true, "What to search for, as a person would type it."), p("limit", Number, false, "At most this many results (default: all).")])
+        .args(r#"{"query":"term","limit":5}"#)
+        .reply(&["items"]),
+    def("calc", "calc QUERY... [--explain]", "the calculator's answer to QUERY (root search's first row); --explain lists every reading, ranked", &["calc", "2", "+", "2", "--explain"])
+        .both(Read)
+        .tool("Ask Rycast's calculator, as typing in the launcher does: arithmetic, units, currency, dates and time zones, and the phrases plugins add (`20% tip on 85 usd`). `explain` lists every reading it found, best first, to see why an answer came out as it did.")
+        .params(&[p("query", Text, true, "What to calculate, as a person would type it."), p("explain", Bool, false, "true to list every reading.")])
+        .args(r#"{"query":"1 m to ft","explain":true}"#)
+        .reply(&["calc"]),
+    def("actions", "actions [PREFIX]", "every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX", &["actions", "cmd:"])
+        .both(Read)
+        .tool("Every action id Rycast knows (`app:` apps, `cmd:` built-in commands, `plugin:` plugin commands, `item:` plugin items), with its title and the app or file it opens, optionally only those starting with `prefix`.")
+        .params(&[p("prefix", Text, false, "Only ids starting with this, such as `cmd:` or `app:`.")])
+        .args(r#"{"prefix":"cmd:"}"#)
+        .reply(&["items"]),
+    def("run", "run ACTION [TEXT...] [--query TEXT]", "run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with", &["run", "cmd:shell.rescan-apps"])
+        .both(Act)
+        .tool("Run an action id, exactly as picking its row in the launcher does: open an app, run a command or plugin action, open a quicklink or file. Get ids from `search` or `actions`.")
+        .params(&[
+            p("action", Text, true, "The action id, such as `app:Safari` or `cmd:settings.open`."),
+            p("argument", Text, false, "Text for an item or command that takes some (a quicklink's {query})."),
+            p("query", Text, false, "The search text the item was found with, for plugins that read it."),
+        ])
+        .args(r#"{"action":"cmd:shell.rescan-apps"}"#),
+    def("hotkeys.list", "hotkeys [list]", "every bound hotkey and default", &["hotkeys"]).both(Read).tool("Every hotkey: its chord, the action it runs, and its default.").reply(&["hotkeys"]),
+    def("hotkeys.bind", "hotkeys bind ACTION CHORD", "bind CHORD (alt+space, cmd+shift+v) to ACTION", &["hotkeys", "bind", "cmd:settings.open", "cmd+comma"])
+        .both(Act)
+        .tool("Bind a global hotkey to an action id.")
+        .params(&[p("action", Text, true, "The action id."), p("chord", Text, true, "Such as `alt+space` or `cmd+shift+v`.")])
+        .args(r#"{"action":"cmd:settings.open","chord":"cmd+comma"}"#),
+    def("hotkeys.unbind", "hotkeys unbind ACTION", "clear ACTION's hotkey", &["hotkeys", "unbind", "cmd:settings.open"])
+        .both(Act)
+        .tool("Clear an action's hotkey.")
+        .params(&[p("action", Text, true, "The action id.")])
+        .args(r#"{"action":"cmd:settings.open"}"#),
+    def("hotkeys.reset", "hotkeys reset ACTION", "restore ACTION's default hotkey", &["hotkeys", "reset", "launcher.summon"])
+        .both(Act)
+        .tool("Restore an action's default hotkey.")
+        .params(&[p("action", Text, true, "The action id.")])
+        .args(r#"{"action":"launcher.summon"}"#),
+    def("aliases.list", "aliases [list]", "every alias", &["aliases"]).both(Read).tool("Every alias (a short word that finds an action in the launcher).").reply(&["aliases"]),
+    def("aliases.set", "aliases set ACTION ALIAS | aliases remove ACTION", "give ACTION an alias, or remove it", &["aliases", "set", "cmd:settings.open", "se"])
+        .both(Act)
+        .tool("Give an action an alias; an empty alias removes it.")
+        .params(&[p("action", Text, true, "The action id."), p("alias", Text, true, "The alias, or empty to remove it.")])
+        .args(r#"{"action":"cmd:settings.open","alias":"se"}"#),
+    def("usage.reset", "usage reset [ACTION]", "forget ACTION's usage history, or everything's", &["usage", "reset"])
+        .both(Act)
+        .tool("Forget how often an action was used (its ranking boost), or every action's.")
+        .params(&[p("action", Text, false, "The action id; leave out for all.")]),
+    def("plugins.list", "plugins [list]", "loaded plugins, their commands and permissions", &["plugins"])
+        .both(Read)
+        .tool("Loaded plugins, their commands and the permissions they hold.")
+        .reply(&["plugins"]),
+    def("plugins.reload", "plugins reload", "reload every plugin", &["plugins", "reload"]).both(Act).tool("Reload every plugin."),
+    // Plugins never write plugins, or reach each other's settings.
+    def("plugins.save", "plugins save ID DIR", "write the files under DIR as your plugin ID (replacing its folder), reload, and report what loaded; built-in ids are refused", &["plugins", "save", "my-links", "plugins/quicklinks"])
+        .ai(Act)
+        .tool("Create or replace one of the user's plugins: writes `files` as the whole plugin folder, reloads plugins, and reports whether it loaded, its errors (load and calculator), and the commands, calculator sets and fallbacks it added. Built-in plugin ids are refused: make a new plugin instead. Load the `rycast` skill first.")
+        .params(&[
+            p("id", Text, true, "The plugin id: lowercase kebab-case, equal to `id` in plugin.toml."),
+            p("files", Json, true, "Every file of the plugin, as an object from path in the folder (`plugin.toml`, `init.js`, `lib/table.js`) to its text. Replaces the folder: include unchanged files too."),
+        ])
+        .args(r#"{"id":"kitchen","files":{"plugin.toml":"id = \"kitchen\"","init.js":""}}"#)
+        .reply(&["plugin"]),
+    def("plugins.files", "plugins files ID", "a plugin's source files, built-in or yours", &["plugins", "files", "units"])
+        .both(Read)
+        .tool("A plugin's source files (built-in or the user's), to read before changing a user plugin or as examples.")
+        .params(&[p("id", Text, true, "The plugin id.")])
+        .args(r#"{"id":"units"}"#)
+        .reply(&["plugin-files"]),
+    def("plugins.delete", "plugins delete ID", "delete your plugin ID and reload; built-in plugins can't be deleted", &["plugins", "delete", "my-plugin"])
+        .ai(Act)
+        .tool("Delete one of the user's plugins and reload. Built-in plugins can't be deleted.")
+        .params(&[p("id", Text, true, "The plugin id.")])
+        .args(r#"{"id":"kitchen"}"#)
+        .reply(&["plugin"]),
+    def("plugins.log", "plugins log ID", "what plugin ID logged, toasted and threw lately (each save clears it)", &["plugins", "log", "my-plugin"])
+        .both(Read)
+        .tool("What a plugin logged (Log.Info/Warn), toasted and threw lately, oldest first; each plugins_save clears it. Read it after `run` to see what a command did or why it failed.")
+        .params(&[p("id", Text, true, "The plugin id.")])
+        .args(r#"{"id":"my-plugin"}"#)
+        .reply(&["plugin-log"]),
+    def("prefs.list", "prefs [list]", "every plugin preference and its value (never a secret's)", &["prefs"])
+        .ai(Read)
+        .tool("Every plugin preference and its value (secrets are never shown).")
+        .reply(&["prefs"]),
+    def("prefs.set", "prefs set PLUGIN ID VALUE", "set a preference; VALUE is JSON, else text", &["prefs", "set", "clipboard-history", "limit", "200"])
+        .ai(Act)
+        .tool("Set a plugin preference. Secrets can't be set this way.")
+        .params(&[p("plugin", Text, true, "The plugin id."), p("id", Text, true, "The preference id."), p("value", Json, true, "The new value (text, number, true/false).")])
+        .args(r#"{"plugin":"clipboard-history","id":"limit","value":200}"#),
+    def("permissions.list", "permissions [list]", "every plugin permission and its answer", &["permissions"])
+        .both(Read)
+        .tool("Every plugin permission and whether the user allowed it.")
+        .reply(&["permissions"]),
+    // Answering plugin permissions is the user's call, in Settings.
+    def("permissions.set", "permissions allow|deny|reset PLUGIN PERMISSION", "answer a plugin permission, or forget the answer", &["permissions", "reset", "my-plugin", "clipboard"])
+        .args(r#"{"plugin":"my-plugin","permission":"clipboard.read","grant":"reset"}"#),
+    def("settings.open", "settings [TAB]", "open Settings (general, hotkeys, extensions, aliases)", &["settings", "hotkeys"])
+        .both(Act)
+        .tool("Open Rycast's Settings window, optionally on a tab.")
+        .params(&[p("tab", Text, false, "`general`, `hotkeys`, `extensions` or `aliases`.")])
+        .args(r#"{"tab":"hotkeys"}"#),
+    def("apps.rescan", "apps rescan", "rescan installed applications", &["apps", "rescan"]).both(Act).tool("Rescan installed applications."),
+    def("login", "login [on|off]", "whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off", &["login", "on"]).plugin(Act).args(r#"{"set":"on"}"#),
+    def("camera.open", "camera [open]", "show the camera's live preview", &["camera"]).plugin(Act),
+    def("camera.photo", "camera photo", "take a photo into Pictures", &["camera", "photo"]).plugin(Act),
+    def("camera.copy", "camera copy", "take a photo onto the clipboard", &["camera", "copy"]).plugin(Act),
+    def("camera.switch", "camera switch", "switch to the next camera", &["camera", "switch"]).plugin(Act),
+    def("camera.mirror", "camera mirror", "flip the preview and photos left to right", &["camera", "mirror"]).plugin(Act),
+    def("camera.close", "camera close", "leave the camera preview", &["camera", "close"]).plugin(Act),
+    // Quick AI is the one asking for tools: its own controls aren't tools.
+    def("ai.open", "ai [open [TEXT...] [--ask]]", "show Quick AI; with TEXT, ask it in a new chat (--ask), or leave it typed in", &["ai", "open", "what", "is", "rycast", "--ask"])
+        .plugin(Act)
+        .args(r#"{"prompt":"Explain this","ask":true}"#),
+    def("ai.ask", "ai ask TEXT...", "ask TEXT in a session of its own that never shows, and print the whole answer once it's done", &["ai", "ask", "what", "time", "is", "it"])
+        .plugin(Act)
+        .args(r#"{"prompt":"Fix the grammar: me and him goes"}"#)
+        .reply(&["answer"]),
+    def("ai.stop", "ai stop", "stop the answer coming in", &["ai", "stop"]).plugin(Act),
+    def("ai.new", "ai new", "start a new, empty chat", &["ai", "new"]).plugin(Act),
+    def("ai.regenerate", "ai regenerate", "ask the last question again", &["ai", "regenerate"]).plugin(Act),
+    // OpenCode's permission requests are the user's to answer.
+    def("ai.allow", "ai allow once|always|deny", "answer OpenCode's permission request", &["ai", "allow", "once"]).args(r#"{"decision":"once"}"#),
+    def("ai.copy", "ai copy", "copy the last answer", &["ai", "copy"]).plugin(Act),
+    def("ai.paste", "ai paste", "paste the last answer into the app in front", &["ai", "paste"]).plugin(Act),
+    def("ai.history", "ai history", "every chat, newest first", &["ai", "history"]).plugin(Read).reply(&["chats"]),
+    def("ai.show", "ai show [CHAT]", "a chat's transcript (the current one without CHAT)", &["ai", "show"]).plugin(Read).reply(&["ai"]),
+    def("ai.resume", "ai resume CHAT", "make CHAT the current chat, and show it", &["ai", "resume", "c1"]).plugin(Act).args(r#"{"chat":"c1"}"#),
+    def("ai.delete", "ai delete CHAT|all", "delete a chat, or every chat", &["ai", "delete", "all"]).plugin(Act),
+    def("ai.status", "ai status", "the OpenCode service, the tool bridge and the current chat", &["ai", "status"]).plugin(Read).reply(&["ai"]),
+    def("ai.tools", "ai tools", "the tools Quick AI offers OpenCode", &["ai", "tools"]).plugin(Read).reply(&["tools"]),
+    def("quit", "quit", "quit Rycast", &["quit"]),
+];
+
+/// The row for `name`.
+pub fn def_of(name: &str) -> Option<&'static Def> {
+    COMMANDS.iter().find(|d| d.name == name)
+}
+
+/// The command `name` with JSON `args` (an object, or nothing).
+pub fn command(name: &str, args: &Value) -> Result<Command, String> {
+    let mut object = match args {
+        Value::Object(map) => map.clone(),
+        Value::Null => Map::new(),
+        _ => return Err("arguments must be an object".into()),
+    };
+    object.insert("command".into(), Value::String(name.to_owned()));
+    serde_json::from_value(Value::Object(object)).map_err(|e| format!("bad arguments for {name}: {e}"))
+}
+
+/// Checks [`COMMANDS`] against the protocol: every command has exactly one row, and every row's
+/// JSON example deserializes to its own command. Returns the problems.
+pub fn check() -> Vec<String> {
+    let mut problems = Vec::new();
+    for name in COMMAND_NAMES {
+        match COMMANDS.iter().filter(|d| d.name == *name).count() {
+            1 => {}
+            0 => problems.push(format!("command `{name}` has no row in table::COMMANDS")),
+            _ => problems.push(format!("command `{name}` has more than one row in table::COMMANDS")),
+        }
+    }
+    for d in COMMANDS {
+        if !COMMAND_NAMES.contains(&d.name) {
+            problems.push(format!("table::COMMANDS has a row for `{}`, which isn't a command", d.name));
+        }
+        let args: Value = serde_json::from_str(d.args).unwrap_or(Value::Null);
+        match command(d.name, &args) {
+            Ok(c) if c.name() == d.name => {}
+            Ok(c) => problems.push(format!("`{}`'s JSON example is `{}`", d.name, c.name())),
+            Err(e) => problems.push(format!("`{}`'s JSON example: {e}", d.name)),
+        }
+        if d.ai == Hidden && !(d.params.is_empty() && d.tool.is_empty()) {
+            problems.push(format!("`{}` describes a tool but isn't one", d.name));
+        }
+        if d.ai != Hidden && d.tool.is_empty() {
+            problems.push(format!("`{}` is a tool without a description for Quick AI (`.tool(…)`)", d.name));
+        }
+    }
+    problems
+}

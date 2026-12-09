@@ -133,7 +133,6 @@ pub fn load_snapshot(s: &mut App) {
     let saved: Vec<Saved> = c.store.read(&APPS);
     let apps: Vec<AppRecord> = saved.into_iter().map(AppRecord::from).collect();
     c.catalog.set("apps", items(&apps));
-    crate::plugin_host::publish_apps(s);
 }
 
 /// Feeds the scan machine and runs its effects.
@@ -155,7 +154,6 @@ fn dispatch(s: &mut App, ev: ScanEvent, mut result: Option<ScanResult>) {
                     let c = s.kernel.slots.get_mut(&CORE);
                     if c.catalog.set_prepared("apps", r.prepared) {
                         c.store.write(&APPS, &r.saved);
-                        crate::plugin_host::publish_apps(s);
                     }
                 }
             }

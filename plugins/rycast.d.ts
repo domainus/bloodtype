@@ -1,4 +1,4 @@
-// Rycast plugin contract 0.2: TypeScript ambient declarations for Psychoscript JS plugins.
+// Rycast plugin contract 0.3: TypeScript ambient declarations for Psychoscript JS plugins.
 // Generated from crates/rycast-plugin-spec/contract.json by `cargo run -p rycast-plugin-spec -- --write`. Do not edit.
 // Type-check plugins with `tsc --noEmit -p plugins/tsconfig.json`.
 
@@ -16,8 +16,10 @@ interface CommandSpec {
     icon?: string;
     /** A suggested global chord (`cmd+shift+e`). Never bound until the user accepts it in Settings. */
     hotkey?: string;
-    /** Runs when the command is picked. Return a `Nav` to open a view. */
-    run: () => void | Nav | Promise<void | Nav>;
+    /** The command takes typed text, and this names it (`Text`). Typing one of its keywords (or its alias), a space and the text offers it first, and picking it passes the text to `run`. From a hotkey (or picked without text) `run` gets none. */
+    argument?: string;
+    /** Runs when the command is picked, with the typed text when it takes some. Return a `Nav` to open a view. */
+    run: (argument?: string) => void | Nav | Promise<void | Nav>;
 }
 
 /** What a command or action asks the launcher to do next. */
@@ -324,16 +326,6 @@ interface MenuItemInfo {
     shortcut?: string;
 }
 
-/** An installed app. */
-interface AppInfo {
-    /** Its action id (`app:…`). */
-    id: string;
-    /** Its name. */
-    name: string;
-    /** Its bundle or `.desktop` file. */
-    path: string;
-}
-
 /** A file or folder that file search found. */
 interface FileHit {
     /** Its absolute path. */
@@ -486,14 +478,10 @@ interface MenusService {
     Press(path: string[]): Promise<void>;
 }
 
-/** Installed and running apps. `ctx.GetService("Apps")`. */
+/** Running apps. To find or open an installed app, use `Rycast.Run("actions", { prefix: "app:" })` and `Rycast.Run("run", { action })`. `ctx.GetService("Apps")`. */
 interface AppsService {
-    /** Every installed app the launcher knows. */
-    List(): AppInfo[];
     /** Running apps with a user interface. */
     Running(): Promise<RunningApp[]>;
-    /** Opens an app by its action id. */
-    Launch(id: string): Promise<void>;
     /** Quits a running app. Needs `apps` in `permissions`. */
     Quit(pid: number, force?: boolean): Promise<void>;
 }
@@ -524,6 +512,266 @@ interface ProcessService {
     Run(program: string, args?: string[], stdin?: string): Promise<ProcessResult>;
 }
 
+/** Rycast's own commands: everything `rycast <command>` and Quick AI's tools can do (run an action, ask Quick AI, the calculator, search, hotkeys, aliases…), as plugins may send them. Each is typed in `Rycast.Commands`; the API reference lists them. Commands that only read need nothing; commands that change something need `rycast`. OS capabilities (clipboard, selection, HTTP, files) are the other services, never commands. `ctx.GetService("Rycast")`. */
+interface RycastService {
+    /** Runs a command as the CLI does, with the same answer, and resolves with its reply (`reply` names its kind). Rejects with the reason when Rycast refuses or fails it, when the command isn't one plugins may send, or when it changes something and `rycast` isn't granted. */
+    Run<C extends Rycast.Name>(command: C, ...args: {} extends Rycast.Commands[C]["args"] ? [args?: Rycast.Commands[C]["args"]] : [args: Rycast.Commands[C]["args"]]): Promise<Rycast.Commands[C]["reply"]>;
+}
+
+/** Rycast's own commands, as `Rycast.Run` takes them (generated from crates/rycast-control's command table). */
+declare namespace Rycast {
+    type Command = { "command": "status" } | { "command": "open", query?: string, } | { "command": "hide" } | { "command": "toggle" } | { "command": "type", text: string, } | { "command": "pick", row: number, } | { "command": "submit" } | { "command": "back" } | { "command": "launcher" } | { "command": "search", query: string, limit?: number, } | { "command": "calc", query: string, explain?: boolean, } | { "command": "actions", prefix?: string, } | { "command": "run", action: string, query?: string, argument?: string, } | { "command": "hotkeys.list" } | { "command": "hotkeys.bind", action: string, chord: string, } | { "command": "hotkeys.unbind", action: string, } | { "command": "hotkeys.reset", action: string, } | { "command": "aliases.list" } | { "command": "aliases.set", action: string, alias: string, } | { "command": "usage.reset", action?: string, } | { "command": "plugins.list" } | { "command": "plugins.reload" } | { "command": "plugins.save", id: string, files: { [key in string]?: string }, } | { "command": "plugins.files", id: string, } | { "command": "plugins.delete", id: string, } | { "command": "plugins.log", id: string, } | { "command": "prefs.list" } | { "command": "prefs.set", plugin: string, id: string, value: JsonValue, } | { "command": "permissions.list" } | { "command": "permissions.set", plugin: string, permission: string, grant: GrantChoice, } | { "command": "settings.open", tab?: string, } | { "command": "apps.rescan" } | { "command": "login", set?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch" } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, } | { "command": "ai.stop" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.copy" } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "quit" };
+    type Switch = "on" | "off";
+    type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]?: JsonValue } | null;
+    type AiDecision = "once" | "always" | "deny";
+    type GrantChoice = "allow" | "deny" | "reset";
+    type Reply = { "reply": "done", message: string, } | { "reply": "unchanged", message: string, } | { "reply": "status" } & StatusReport | { "reply": "launcher" } & LauncherReport | { "reply": "items", items: Array<ItemInfo>, micros: number, } | { "reply": "calc" } & CalcReport | { "reply": "hotkeys", hotkeys: Array<HotkeyInfo>, } | { "reply": "aliases", aliases: Array<AliasInfo>, } | { "reply": "plugins", plugins: Array<PluginInfo>, } | { "reply": "plugin" } & PluginReport | { "reply": "plugin-files", id: string, origin: PluginOrigin, files: { [key in string]?: string }, } | { "reply": "plugin-log", id: string, entries: Array<LogEntry>, } | { "reply": "prefs", prefs: Array<PrefInfo>, } | { "reply": "permissions", permissions: Array<PermissionInfo>, } | { "reply": "ai" } & AiReport | { "reply": "chats", chats: Array<ChatInfo>, } | { "reply": "tools", tools: Array<ToolInfo>, } | { "reply": "answer", text: string, } | { "reply": "error", code: ErrorCode, message: string, };
+    type LogEntry = { 
+    /**
+     * Unix time in milliseconds.
+     */
+    at_ms: number, kind: LogKind, text: string, };
+    type LogKind = "info" | "warning" | "toast" | "notification" | "error";
+    type AliasInfo = { action: string, alias: string, };
+    type PrefInfo = { plugin: string, id: string, title: string, kind: PrefType, 
+    /**
+     * The current value; never a secret's.
+     */
+    value: JsonValue | null, };
+    type PrefType = "text" | "secret" | "checkbox" | "dropdown";
+    type LauncherReport = { phase: string, picked: number, query: string, 
+    /**
+     * The top plugin view's title, if one is pushed.
+     */
+    view: string | null, depth: number, 
+    /**
+     * The top view's state when it isn't a plain list: `loading`, `failed: …`, or a detail
+     * view's markdown and metadata.
+     */
+    screen: string | null, 
+    /**
+     * The permission question showing now: "Plugin wants `net:host`: what it allows".
+     */
+    asking: string | null, rows: Array<Row>, };
+    type Row = { 
+    /**
+     * What picking it runs: an action id, `fallback:<plugin>.<id>`, or `view-item:<n>`.
+     */
+    target: string, title: string, detail: string, 
+    /**
+     * The alias or hotkey it shows.
+     */
+    badge: string | null, };
+    type ToolInfo = { name: string, policy: Policy, description: string, };
+    type Policy = "read" | "act" | "hidden";
+    type StatusReport = { version: string, protocol: number, pid: number, 
+    /**
+     * `hidden`, `open`, `actions` or `asking`.
+     */
+    launcher: string, items: number, plugins: number, plugin_errors: Array<string>, 
+    /**
+     * Hotkeys the OS refused, as `action: reason`.
+     */
+    refused_hotkeys: Array<string>, 
+    /**
+     * Milliseconds since the app started.
+     */
+    uptime_ms: number, };
+    type PermissionInfo = { plugin: string, permission: string, state: PermissionState, };
+    type PermissionState = "allowed" | "denied" | "built-in" | "ask" | "no-prompt";
+    type HotkeyInfo = { action: string, title: string, chord: string | null, default: string | null, 
+    /**
+     * Why the OS refused it, if it did.
+     */
+    refused: string | null, };
+    type PluginOrigin = "built-in" | "user";
+    type ErrorCode = "not-found" | "invalid" | "busy" | "conflict" | "outdated" | "timeout" | "not-running" | "failed";
+    type AiReport = { state: AiState, message: string | null, 
+    /**
+     * The service's address, once found.
+     */
+    service: string | null, bridge: AiBridge, chat: ChatInfo | null, turns: Array<TurnInfo>, 
+    /**
+     * What OpenCode is asking to do, while [`AiState::Approving`].
+     */
+    permission: string | null, };
+    type TurnInfo = { prompt: string, answer: string, 
+    /**
+     * Tool calls, as `name (state)`.
+     */
+    tools: Array<string>, end: TurnEnd, };
+    type TurnEnd = "open" | "done" | "stopped" | "failed";
+    type AiState = "connecting" | "unavailable" | "idle" | "sending" | "answering" | "approving" | "failed";
+    type AiBridge = "detached" | "attached";
+    type ChatInfo = { id: string, title: string, updated_ms: number, turns: number, };
+    type ItemInfo = { action: string, title: string, kind: string, detail: string, 
+    /**
+     * The app's bundle or the file it opens, for items that open one.
+     */
+    path: string | null, alias: string | null, hotkey: string | null, };
+    type CalcReport = { query: string, 
+    /**
+     * The answer row's text (`1,628.89 usd`), or `None` when the query gets no row.
+     */
+    answer: string | null, 
+    /**
+     * What ↵ copies.
+     */
+    copy: string | null, 
+    /**
+     * "fx as of 2026-12-09" for each dated table the answer used.
+     */
+    as_of: Array<string>, 
+    /**
+     * Why there is no row (`nothing to do`, the first reading's error, …).
+     */
+    silence: string | null, 
+    /**
+     * With `explain`: the words it read, and every reading, best first.
+     */
+    tokens: Array<string>, readings: Array<CalcReading>, 
+    /**
+     * How long the answer took inside the app.
+     */
+    micros: number, };
+    type CalcReading = { 
+    /**
+     * The reading, fully bracketed, phrases written `id(…)`.
+     */
+    text: string, phrase_words: number, phrases: number, 
+    /**
+     * Its value, or why it failed.
+     */
+    result: { Ok : string } | { Err : string }, };
+    type PluginReport = { id: string, 
+    /**
+     * Whether the plugin is loaded now (its setup ran without throwing).
+     */
+    loaded: boolean, 
+    /**
+     * Why it isn't loaded, or what went wrong while loading.
+     */
+    errors: Array<string>, 
+    /**
+     * Calculator sets that were rejected, as `set: reason`.
+     */
+    calc_errors: Array<string>, 
+    /**
+     * Action ids of its commands and views (`plugin:<id>.<command>`).
+     */
+    commands: Array<string>, calc_sets: Array<string>, fallbacks: Array<string>, 
+    /**
+     * Background tasks, as `id: every 10s` or `id: on clipboard`.
+     */
+    tasks: Array<string>, 
+    /**
+     * Preferences, as `id (kind): title` (`rycast prefs set PLUGIN ID VALUE` sets one).
+     */
+    prefs: Array<string>, 
+    /**
+     * Text triggers' keywords.
+     */
+    triggers: Array<string>, permissions: Array<string>, 
+    /**
+     * The files written.
+     */
+    files: Array<string>, };
+    type PluginInfo = { id: string, name: string, origin: PluginOrigin, commands: Array<string>, permissions: Array<string>, };
+    /** A command's arguments. */
+    type Args<C extends string> = Omit<Extract<Command, { command: C }>, "command">;
+    /** Every command a plugin may send. Those that change something need `rycast` in `permissions`. */
+    interface Commands {
+        /** What the running Rycast is doing. Only reads: needs no permission. */
+        "status": { args: Args<"status">; reply: Extract<Reply, { reply: "status" }> };
+        /** Summon the launcher, with QUERY typed in. Needs `rycast` in `permissions`. */
+        "open": { args: Args<"open">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Close the launcher. Needs `rycast` in `permissions`. */
+        "hide": { args: Args<"hide">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Summon or close the launcher, as its hotkey does. Needs `rycast` in `permissions`. */
+        "toggle": { args: Args<"toggle">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** The launcher's phase, query, view and rows. Only reads: needs no permission. */
+        "launcher": { args: Args<"launcher">; reply: Extract<Reply, { reply: "launcher" }> };
+        /** Rank QUERY as one keystroke does, without opening the launcher. Only reads: needs no permission. */
+        "search": { args: Args<"search">; reply: Extract<Reply, { reply: "items" }> };
+        /** The calculator's answer to QUERY (root search's first row); --explain lists every reading, ranked. Only reads: needs no permission. */
+        "calc": { args: Args<"calc">; reply: Extract<Reply, { reply: "calc" }> };
+        /** Every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX. Only reads: needs no permission. */
+        "actions": { args: Args<"actions">; reply: Extract<Reply, { reply: "items" }> };
+        /** Run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with. Needs `rycast` in `permissions`. */
+        "run": { args: Args<"run">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Every bound hotkey and default. Only reads: needs no permission. */
+        "hotkeys.list": { args: Args<"hotkeys.list">; reply: Extract<Reply, { reply: "hotkeys" }> };
+        /** Bind CHORD (alt+space, cmd+shift+v) to ACTION. Needs `rycast` in `permissions`. */
+        "hotkeys.bind": { args: Args<"hotkeys.bind">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Clear ACTION's hotkey. Needs `rycast` in `permissions`. */
+        "hotkeys.unbind": { args: Args<"hotkeys.unbind">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Restore ACTION's default hotkey. Needs `rycast` in `permissions`. */
+        "hotkeys.reset": { args: Args<"hotkeys.reset">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Every alias. Only reads: needs no permission. */
+        "aliases.list": { args: Args<"aliases.list">; reply: Extract<Reply, { reply: "aliases" }> };
+        /** Give ACTION an alias, or remove it. Needs `rycast` in `permissions`. */
+        "aliases.set": { args: Args<"aliases.set">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Forget ACTION's usage history, or everything's. Needs `rycast` in `permissions`. */
+        "usage.reset": { args: Args<"usage.reset">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Loaded plugins, their commands and permissions. Only reads: needs no permission. */
+        "plugins.list": { args: Args<"plugins.list">; reply: Extract<Reply, { reply: "plugins" }> };
+        /** Reload every plugin. Needs `rycast` in `permissions`. */
+        "plugins.reload": { args: Args<"plugins.reload">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** A plugin's source files, built-in or yours. Only reads: needs no permission. */
+        "plugins.files": { args: Args<"plugins.files">; reply: Extract<Reply, { reply: "plugin-files" }> };
+        /** What plugin ID logged, toasted and threw lately (each save clears it). Only reads: needs no permission. */
+        "plugins.log": { args: Args<"plugins.log">; reply: Extract<Reply, { reply: "plugin-log" }> };
+        /** Every plugin permission and its answer. Only reads: needs no permission. */
+        "permissions.list": { args: Args<"permissions.list">; reply: Extract<Reply, { reply: "permissions" }> };
+        /** Open Settings (general, hotkeys, extensions, aliases). Needs `rycast` in `permissions`. */
+        "settings.open": { args: Args<"settings.open">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Rescan installed applications. Needs `rycast` in `permissions`. */
+        "apps.rescan": { args: Args<"apps.rescan">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off. Needs `rycast` in `permissions`. */
+        "login": { args: Args<"login">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Show the camera's live preview. Needs `rycast` in `permissions`. */
+        "camera.open": { args: Args<"camera.open">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Take a photo into Pictures. Needs `rycast` in `permissions`. */
+        "camera.photo": { args: Args<"camera.photo">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Take a photo onto the clipboard. Needs `rycast` in `permissions`. */
+        "camera.copy": { args: Args<"camera.copy">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Switch to the next camera. Needs `rycast` in `permissions`. */
+        "camera.switch": { args: Args<"camera.switch">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Flip the preview and photos left to right. Needs `rycast` in `permissions`. */
+        "camera.mirror": { args: Args<"camera.mirror">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Leave the camera preview. Needs `rycast` in `permissions`. */
+        "camera.close": { args: Args<"camera.close">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Show Quick AI; with TEXT, ask it in a new chat (--ask), or leave it typed in. Needs `rycast` in `permissions`. */
+        "ai.open": { args: Args<"ai.open">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Ask TEXT in a session of its own that never shows, and print the whole answer once it's done. Needs `rycast` in `permissions`. */
+        "ai.ask": { args: Args<"ai.ask">; reply: Extract<Reply, { reply: "answer" }> };
+        /** Stop the answer coming in. Needs `rycast` in `permissions`. */
+        "ai.stop": { args: Args<"ai.stop">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Start a new, empty chat. Needs `rycast` in `permissions`. */
+        "ai.new": { args: Args<"ai.new">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Ask the last question again. Needs `rycast` in `permissions`. */
+        "ai.regenerate": { args: Args<"ai.regenerate">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Copy the last answer. Needs `rycast` in `permissions`. */
+        "ai.copy": { args: Args<"ai.copy">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Paste the last answer into the app in front. Needs `rycast` in `permissions`. */
+        "ai.paste": { args: Args<"ai.paste">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Every chat, newest first. Only reads: needs no permission. */
+        "ai.history": { args: Args<"ai.history">; reply: Extract<Reply, { reply: "chats" }> };
+        /** A chat's transcript (the current one without CHAT). Only reads: needs no permission. */
+        "ai.show": { args: Args<"ai.show">; reply: Extract<Reply, { reply: "ai" }> };
+        /** Make CHAT the current chat, and show it. Needs `rycast` in `permissions`. */
+        "ai.resume": { args: Args<"ai.resume">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Delete a chat, or every chat. Needs `rycast` in `permissions`. */
+        "ai.delete": { args: Args<"ai.delete">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** The OpenCode service, the tool bridge and the current chat. Only reads: needs no permission. */
+        "ai.status": { args: Args<"ai.status">; reply: Extract<Reply, { reply: "ai" }> };
+        /** The tools Quick AI offers OpenCode. Only reads: needs no permission. */
+        "ai.tools": { args: Args<"ai.tools">; reply: Extract<Reply, { reply: "tools" }> };
+    }
+    /** A command a plugin may send. */
+    type Name = keyof Commands;
+}
+
 /** Every service, by the name `ctx.GetService` takes. */
 interface Services {
     Log: LogService;
@@ -544,6 +792,7 @@ interface Services {
     Selection: SelectionService;
     System: SystemService;
     Process: ProcessService;
+    Rycast: RycastService;
 }
 
 /** What a plugin's setup function receives. */

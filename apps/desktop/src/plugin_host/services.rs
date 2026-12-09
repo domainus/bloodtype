@@ -1,5 +1,5 @@
 //! The host side of every plugin service. Synchronous methods (`Store`, `Preferences.Get`,
-//! `Toast`, `Log`, `Apps.List`) answer at once from [`PluginShared`]; every asynchronous one goes
+//! `Toast`, `Log`) answer at once from [`PluginShared`]; every asynchronous one goes
 //! to the UI thread through the inbox, where the permission gate checks it (and may ask the
 //! user) and `engines::exec` runs it, off the UI thread where it blocks.
 
@@ -33,8 +33,6 @@ pub struct PluginShared {
     pub defaults: HashMap<String, BTreeMap<String, Json>>,
     /// The newest `Toast.Show` (or host) message.
     pub toast: Toast,
-    /// (action id, name, path) of every installed app, for `Apps.List`.
-    pub apps: Vec<(String, String, String)>,
     /// What plugins logged, toasted and threw lately, oldest first (`rycast plugins log`).
     pub journal: std::collections::VecDeque<(String, rycast_control::proto::LogEntry)>,
 }
@@ -85,7 +83,7 @@ impl Toast {
 impl PluginShared {
     pub fn new(store: Store, inbox: Inbox) -> Self {
         let prefs = store.read(&PREFS);
-        Self { store, inbox, data: HashMap::new(), prefs, defaults: HashMap::new(), toast: Toast::Hidden, apps: Vec::new(), journal: std::collections::VecDeque::new() }
+        Self { store, inbox, data: HashMap::new(), prefs, defaults: HashMap::new(), toast: Toast::Hidden, journal: std::collections::VecDeque::new() }
     }
 
     /// Notes a plugin's log line, toast or error for `rycast plugins log`.
@@ -158,18 +156,6 @@ impl Services for HostServices {
                 inbox.send(Msg::Engine(EngineEvent::Redraw));
                 Ok(Data::Nil)
             }
-            Method::AppsList => Ok(Data::List(
-                sh.apps
-                    .iter()
-                    .map(|(id, name, path)| {
-                        Data::Map(BTreeMap::from([
-                            ("id".to_owned(), Data::String(id.clone())),
-                            ("name".to_owned(), Data::String(name.clone())),
-                            ("path".to_owned(), Data::String(path.clone())),
-                        ]))
-                    })
-                    .collect(),
-            )),
             m => Err(format!("{m} is not a synchronous method")),
         }
     }

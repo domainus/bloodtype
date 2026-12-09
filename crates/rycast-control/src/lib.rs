@@ -1,11 +1,15 @@
-//! Drives a running Rycast from outside: the [`proto`]col (every launcher action as a
-//! [`Command`], every answer a [`Reply`]), the owner-only Unix-socket [`transport`], and the
-//! [`cli`] that `rycast <command>` runs. Headless: no Rune, no Psychoscript.
+//! Drives a running Rycast from outside: the [`proto`]col (every action as a [`Command`], every
+//! answer a [`Reply`]), the one [`table`] of commands, the owner-only Unix-socket [`transport`],
+//! the [`cli`] that `rycast <command>` runs, Quick AI's [`tools`], and the TypeScript that types
+//! plugins' `Rycast.Run` ([`plugins`]). Headless: no Rune, no Psychoscript.
 
 #![forbid(unsafe_code)]
 
 pub mod cli;
+pub mod plugins;
 pub mod proto;
+mod reply;
+pub mod table;
 pub mod tools;
 pub mod transport;
 

@@ -22,8 +22,8 @@ Loose ideas for down the road, written down so they don't get lost. None of this
 
 ### Chain actions into one command or hotkey
 
-- Script several things together so they run as one command or one shortcut.
-- Example: if you use Hex for dictation, make a Hex plugin for Rycast, then bind a hotkey that starts Hex listening right away and sends what you said to Quick AI.
+- Built (Dec 9) as plain plugin commands: services for what the computer does, `Rycast.Run` for everything Rycast does (see [`roadmap.md`](roadmap.md)). Quick AI writes them with the rycast skill.
+- Still open: the Hex version (a Hex plugin as the text source, then `ai.open` as in Explain Selection), and maybe a no-code chain builder on top of `Rycast.Run` someday.
 
 ### OpenCode integration
 

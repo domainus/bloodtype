@@ -265,13 +265,6 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
                     .collect(),
             ))
         }),
-        Method::AppsLaunch => {
-            let id = arg_str(&call, 0);
-            let Some(path) = core(s).catalog.get(&id).and_then(|i| i.target.clone()) else {
-                return done.reject(format!("no app `{id}`"));
-            };
-            Box::new(move || os.apps.launch(&path).map(|()| Data::Nil).map_err(os_err))
-        }
         Method::AppsQuit => {
             let pid = arg_num(&call, 0) as i32;
             // The contract's `force` flag, read once.
@@ -335,8 +328,8 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
         | Method::StoreDelete
         | Method::StoreKeys
         | Method::PreferencesGet
-        | Method::ToastShow
-        | Method::AppsList => return done.reject(format!("{} is synchronous", call.method)),
+        | Method::ToastShow => return done.reject(format!("{} is synchronous", call.method)),
+        Method::RycastRun => return super::rycast::run(s, call, done, tx),
     };
     work(done, job);
 }

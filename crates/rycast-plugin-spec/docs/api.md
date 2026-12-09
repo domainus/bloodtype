@@ -2,7 +2,7 @@
 
 <!-- Generated from crates/rycast-plugin-spec/contract.json by `cargo run -p rycast-plugin-spec -- --write`. Do not edit. -->
 
-Contract **0.2**. For a walkthrough, read [writing-a-plugin.md](writing-a-plugin.md).
+Contract **0.3**. For a walkthrough, read [writing-a-plugin.md](writing-a-plugin.md).
 
 ## Versioning
 
@@ -54,6 +54,7 @@ List them in `plugin.toml` as `permissions = ["clipboard.read", "net:api.github.
 | `system` | Run named system actions (lock, sleep, dark mode, volume…). | yes |
 | `text.expand` | Expand keywords wherever you type. | yes |
 | `process` | Run programs on this computer. | yes |
+| `rycast` | Run Rycast's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings. | yes |
 
 ## Services
 
@@ -179,13 +180,11 @@ The menu bar of the app the user came from.
 
 ### Apps
 
-Installed and running apps.
+Running apps. To find or open an installed app, use `Rycast.Run("actions", { prefix: "app:" })` and `Rycast.Run("run", { action })`.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
-| `Apps.List()` | `AppInfo[]` | none | Every installed app the launcher knows. |
 | `Apps.Running()` | `Promise<RunningApp[]>` | none | Running apps with a user interface. |
-| `Apps.Launch(id: string)` | `Promise<void>` | none | Opens an app by its action id. |
 | `Apps.Quit(pid: number, force?: boolean)` | `Promise<void>` | `apps` | Quits a running app. |
 
 ### Files
@@ -221,6 +220,64 @@ Runs a program. The strongest permission: the user is warned.
 |---|---|---|---|
 | `Process.Run(program: string, args?: string[], stdin?: string)` | `Promise<ProcessResult>` | `process` | Runs and waits (30 s at most). |
 
+### Rycast
+
+Rycast's own commands: everything `rycast <command>` and Quick AI's tools can do (run an action, ask Quick AI, the calculator, search, hotkeys, aliases…), as plugins may send them. Each is typed in `Rycast.Commands`; the API reference lists them. Commands that only read need nothing; commands that change something need `rycast`. OS capabilities (clipboard, selection, HTTP, files) are the other services, never commands.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Rycast.Run(command: C, ...args: {} extends Rycast.Commands[C]["args"] ? [args?: Rycast.Commands[C]["args"]] : [args: Rycast.Commands[C]["args"]])` | `Promise<Rycast.Commands[C]["reply"]>` | none | Runs a command as the CLI does, with the same answer, and resolves with its reply (`reply` names its kind). Rejects with the reason when Rycast refuses or fails it, when the command isn't one plugins may send, or when it changes something and `rycast` isn't granted. |
+
+## Rycast commands
+
+What `Rycast.Run(command, args)` may send: Rycast's own commands, the same ones `rycast <command>` and Quick AI's tools send (generated from `crates/rycast-control/src/table.rs`). Arguments and replies are typed in `plugins/rycast.d.ts` (`Rycast.Commands`); `docs/cli.md` spells each on the command line. A refused or failed command rejects with the reason.
+
+| Command | Needs | Replies | What it does |
+|---|---|---|---|
+| `status` | nothing | `status` | What the running Rycast is doing. |
+| `open` | `rycast` | `done`, `unchanged` | Summon the launcher, with QUERY typed in. |
+| `hide` | `rycast` | `done`, `unchanged` | Close the launcher. |
+| `toggle` | `rycast` | `done`, `unchanged` | Summon or close the launcher, as its hotkey does. |
+| `launcher` | nothing | `launcher` | The launcher's phase, query, view and rows. |
+| `search` | nothing | `items` | Rank QUERY as one keystroke does, without opening the launcher. |
+| `calc` | nothing | `calc` | The calculator's answer to QUERY (root search's first row); --explain lists every reading, ranked. |
+| `actions` | nothing | `items` | Every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX. |
+| `run` | `rycast` | `done`, `unchanged` | Run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with. |
+| `hotkeys.list` | nothing | `hotkeys` | Every bound hotkey and default. |
+| `hotkeys.bind` | `rycast` | `done`, `unchanged` | Bind CHORD (alt+space, cmd+shift+v) to ACTION. |
+| `hotkeys.unbind` | `rycast` | `done`, `unchanged` | Clear ACTION's hotkey. |
+| `hotkeys.reset` | `rycast` | `done`, `unchanged` | Restore ACTION's default hotkey. |
+| `aliases.list` | nothing | `aliases` | Every alias. |
+| `aliases.set` | `rycast` | `done`, `unchanged` | Give ACTION an alias, or remove it. |
+| `usage.reset` | `rycast` | `done`, `unchanged` | Forget ACTION's usage history, or everything's. |
+| `plugins.list` | nothing | `plugins` | Loaded plugins, their commands and permissions. |
+| `plugins.reload` | `rycast` | `done`, `unchanged` | Reload every plugin. |
+| `plugins.files` | nothing | `plugin-files` | A plugin's source files, built-in or yours. |
+| `plugins.log` | nothing | `plugin-log` | What plugin ID logged, toasted and threw lately (each save clears it). |
+| `permissions.list` | nothing | `permissions` | Every plugin permission and its answer. |
+| `settings.open` | `rycast` | `done`, `unchanged` | Open Settings (general, hotkeys, extensions, aliases). |
+| `apps.rescan` | `rycast` | `done`, `unchanged` | Rescan installed applications. |
+| `login` | `rycast` | `done`, `unchanged` | Whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off. |
+| `camera.open` | `rycast` | `done`, `unchanged` | Show the camera's live preview. |
+| `camera.photo` | `rycast` | `done`, `unchanged` | Take a photo into Pictures. |
+| `camera.copy` | `rycast` | `done`, `unchanged` | Take a photo onto the clipboard. |
+| `camera.switch` | `rycast` | `done`, `unchanged` | Switch to the next camera. |
+| `camera.mirror` | `rycast` | `done`, `unchanged` | Flip the preview and photos left to right. |
+| `camera.close` | `rycast` | `done`, `unchanged` | Leave the camera preview. |
+| `ai.open` | `rycast` | `done`, `unchanged` | Show Quick AI; with TEXT, ask it in a new chat (--ask), or leave it typed in. |
+| `ai.ask` | `rycast` | `answer` | Ask TEXT in a session of its own that never shows, and print the whole answer once it's done. |
+| `ai.stop` | `rycast` | `done`, `unchanged` | Stop the answer coming in. |
+| `ai.new` | `rycast` | `done`, `unchanged` | Start a new, empty chat. |
+| `ai.regenerate` | `rycast` | `done`, `unchanged` | Ask the last question again. |
+| `ai.copy` | `rycast` | `done`, `unchanged` | Copy the last answer. |
+| `ai.paste` | `rycast` | `done`, `unchanged` | Paste the last answer into the app in front. |
+| `ai.history` | nothing | `chats` | Every chat, newest first. |
+| `ai.show` | nothing | `ai` | A chat's transcript (the current one without CHAT). |
+| `ai.resume` | `rycast` | `done`, `unchanged` | Make CHAT the current chat, and show it. |
+| `ai.delete` | `rycast` | `done`, `unchanged` | Delete a chat, or every chat. |
+| `ai.status` | nothing | `ai` | The OpenCode service, the tool bridge and the current chat. |
+| `ai.tools` | nothing | `tools` | The tools Quick AI offers OpenCode. |
+
 ## Types
 
 ### CommandSpec
@@ -235,7 +292,8 @@ A command the launcher lists and runs.
 | `keywords?` | `string[]` | Extra words the search field matches. |
 | `icon?` | `string` | A short glyph (an emoji or symbol) drawn as the row's icon. |
 | `hotkey?` | `string` | A suggested global chord (`cmd+shift+e`). Never bound until the user accepts it in Settings. |
-| `run` | `() => void \| Nav \| Promise<void \| Nav>` | Runs when the command is picked. Return a `Nav` to open a view. |
+| `argument?` | `string` | The command takes typed text, and this names it (`Text`). Typing one of its keywords (or its alias), a space and the text offers it first, and picking it passes the text to `run`. From a hotkey (or picked without text) `run` gets none. |
+| `run` | `(argument?: string) => void \| Nav \| Promise<void \| Nav>` | Runs when the command is picked, with the typed text when it takes some. Return a `Nav` to open a view. |
 
 ### Nav
 
@@ -498,16 +556,6 @@ A menu item of the app the user came from.
 | `path` | `string[]` | Titles from the menu bar down (`["File", "Export…"]`). |
 | `enabled` | `boolean` | Whether it can be pressed now. |
 | `shortcut?` | `string` | Its key equivalent, if any. |
-
-### AppInfo
-
-An installed app.
-
-| Field | Type | Description |
-|---|---|---|
-| `id` | `string` | Its action id (`app:…`). |
-| `name` | `string` | Its name. |
-| `path` | `string` | Its bundle or `.desktop` file. |
 
 ### FileHit
 

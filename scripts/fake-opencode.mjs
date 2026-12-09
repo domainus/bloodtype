@@ -14,6 +14,8 @@
 //   - "give <app> the alias <word>"  searches, asks permission for rycast_aliases_set, sets it.
 //   - "hotkeys"      lists hotkeys with tools.rycast.hotkeys_list and summarizes them.
 //   - "fail"         ends the run with an error.
+//   - "Fix … grammar…: <text>"  answers with <text> tidied (a headless `ai.ask` chain).
+//   - "Explain this: <text>"    explains <text> in a few lines (the Explain Selection demo).
 //   - anything else  streams a short Markdown answer, word by word.
 
 import { createServer } from "node:http";
@@ -225,6 +227,29 @@ async function play(session, run, text) {
     const lines = (listed.json?.hotkeys ?? []).map((h) => `${h.chord ?? "(none)"}  ${h.title}`).join("\n");
     await stream(session, run, "```\n" + (lines || "(none)") + "\n```\n\nAsk me to bind one if you'd like.");
     return done();
+  }
+  const fix = text.match(/^Fix [^:]*grammar[^:]*:\s*([\s\S]*)$/i);
+  if (fix) {
+    const fixed = fix[1]
+      .trim()
+      .replace(/\bteh\b/g, "the")
+      .replace(/\bi\b/g, "I")
+      .replace(/\bme and him goes\b/gi, "he and I go")
+      .replace(/^./, (c) => c.toUpperCase())
+      .replace(/([^.!?])$/, "$1.");
+    if (await stream(session, run, fixed)) done();
+    return;
+  }
+  const explain = text.match(/^Explain this:\s*([\s\S]*)$/i);
+  if (explain) {
+    const quoted = explain[1].trim().split(/\s+/).slice(0, 8).join(" ");
+    const answer =
+      `**“${quoted}…”** in plain words:\n\n` +
+      "- It says what the selected text is about, one idea at a time.\n" +
+      "- Any jargon is spelled out.\n\n" +
+      "Ask a follow-up below, or press ⌘↵ to paste this.";
+    if (await stream(session, run, answer)) done();
+    return;
   }
   const answer =
     "## Short answer\n\nRycast's Quick AI hands your question to **OpenCode**, which answers with your default model.\n\n" +

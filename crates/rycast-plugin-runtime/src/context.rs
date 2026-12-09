@@ -110,6 +110,7 @@ fn add_command(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
         keywords: list(ctx, spec, "keywords"),
         icon: text(ctx, spec, "icon"),
         hotkey: text(ctx, spec, "hotkey"),
+        argument: text(ctx, spec, "argument"),
         opens_view: None,
     };
     let run = need_fn(ctx, spec, "AddCommand", "run")?;
@@ -172,6 +173,7 @@ fn add_view(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
                 keywords: list(ctx, spec, "keywords"),
                 icon: text(ctx, spec, "icon"),
                 hotkey: text(ctx, spec, "hotkey"),
+                argument: None,
                 opens_view: Some(id.clone()),
             },
             None,

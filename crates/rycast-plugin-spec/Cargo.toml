@@ -7,6 +7,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
+# The command table and protocol types behind `Rycast.Run`'s TypeScript and docs.
+rycast-control = { path = "../rycast-control" }
 serde.workspace = true
 serde_json.workspace = true
 

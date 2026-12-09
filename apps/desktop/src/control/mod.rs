@@ -136,9 +136,13 @@ pub fn handle(s: &mut App, command: Command, responder: Responder, tx: &mut Tx) 
             };
             dispatch(s, ev);
         }
-        // A photo is answered once it is saved or copied (`camera`).
-        Command::Camera { action } => crate::camera::act(s, action, Some(responder), tx),
-        command => responder.respond(answer(s, command, tx)),
+        // A headless question is answered once its whole answer is in (`ai`).
+        Command::AiAsk { prompt } => crate::ai::ask_headless(s, prompt, responder),
+        command => match command.camera() {
+            // A photo is answered once it is saved or copied (`camera`).
+            Some(action) => crate::camera::act(s, action, Some(responder), tx),
+            None => responder.respond(answer(s, command, tx)),
+        },
     }
 }
 
@@ -169,10 +173,10 @@ fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
             crate::plugin_host::reload(s);
             Reply::done(format!("reloaded {} plugins", s.plugins.snapshots().len()))
         }
-        Command::PluginSave { id, files } => crate::plugin_host::authoring::save(s, &id, files),
-        Command::PluginFiles { id } => crate::plugin_host::authoring::files(s, &id),
-        Command::PluginDelete { id } => crate::plugin_host::authoring::delete(s, &id),
-        Command::PluginLog { id } => crate::plugin_host::authoring::log(s, &id),
+        Command::PluginsSave { id, files } => crate::plugin_host::authoring::save(s, &id, files),
+        Command::PluginsFiles { id } => crate::plugin_host::authoring::files(s, &id),
+        Command::PluginsDelete { id } => crate::plugin_host::authoring::delete(s, &id),
+        Command::PluginsLog { id } => crate::plugin_host::authoring::log(s, &id),
         Command::PrefsList => prefs::prefs(s),
         Command::PrefsSet { plugin, id, value } => prefs::set_pref(s, &plugin, &id, value),
         Command::PermissionsList => prefs::permissions(s),
@@ -182,12 +186,22 @@ fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
             crate::catalog::apps::request(s);
             Reply::done("rescanning applications")
         }
-        Command::Login { .. } => Reply::error(rycast_control::ErrorCode::Failed, "launch at login is answered in `handle`"),
-        Command::Camera { .. } => Reply::error(rycast_control::ErrorCode::Failed, "the camera is answered in `handle`"),
-        Command::Ai { ai } => crate::ai::act(s, ai, crate::ai::Via::Cli, tx),
         Command::Quit => {
             tx.quit();
             Reply::done("quitting")
         }
+        // Launch at login, the camera and headless questions are answered in `handle`.
+        Command::Login { .. }
+        | Command::AiAsk { .. }
+        | Command::CameraOpen
+        | Command::CameraPhoto
+        | Command::CameraCopy
+        | Command::CameraSwitch
+        | Command::CameraMirror
+        | Command::CameraClose => Reply::error(rycast_control::ErrorCode::Failed, format!("`{}` is answered in `handle`", command.name())),
+        command => match command.ai() {
+            Ok(action) => crate::ai::act(s, action, crate::ai::Via::Cli, tx),
+            Err(other) => Reply::error(rycast_control::ErrorCode::Failed, format!("`{}` has no answer", other.name())),
+        },
     }
 }

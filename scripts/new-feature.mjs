@@ -34,7 +34,7 @@ if (kind === "plugin") {
 id = "${id}"
 name = "${title}"
 version = "0.1.0"
-contract = "0.2"
+contract = "0.3"
 description = "${title}"
 entry = "init.js"
 `);

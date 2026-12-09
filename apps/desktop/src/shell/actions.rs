@@ -113,8 +113,8 @@ pub fn exists(s: &App, action: &ActionId) -> bool {
 
 /// Runs `action`. `query` is what the search field held when a launcher row was picked (it
 /// steers frecency), `None` from a hotkey or the CLI. Refuses an id nothing answers to.
-/// `argument` is the text typed after an item's keyword ("gh rycast"), for an `item:` that takes
-/// one; any other action refuses it.
+/// `argument` is the text typed after an item's or command's keyword ("gh rycast"), for one that
+/// takes text; any other action refuses it.
 pub fn run(s: &mut App, action: &ActionId, query: Option<&str>, argument: Option<&str>, tx: &mut Tx) -> Result<(), String> {
     if !exists(s, action) {
         return Err(format!("no action `{action}`"));
@@ -136,7 +136,7 @@ pub fn run(s: &mut App, action: &ActionId, query: Option<&str>, argument: Option
             }
         }
         ActionId::App(_) => launch_app(s, &key),
-        ActionId::PluginCommand { plugin, id } => crate::plugin_host::run_command(s, plugin, id, tx),
+        ActionId::PluginCommand { plugin, id } => crate::plugin_host::run_command(s, plugin, id, argument, tx),
         ActionId::PluginItem { plugin, group, item } => crate::plugin_host::run_item(s, plugin, group, item, argument),
         ActionId::Fallback { plugin, fallback } => crate::plugin_host::run_fallback(s, plugin, fallback, query.unwrap_or_default()),
         ActionId::File(path) => tx.open_path(path).map_err(|e| format!("can't open {}: {e:?}", path.display()))?,

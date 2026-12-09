@@ -59,12 +59,8 @@ pub enum Method {
     MenusList,
     /// `Menus.Press`: Presses a menu item.
     MenusPress,
-    /// `Apps.List`: Every installed app the launcher knows.
-    AppsList,
     /// `Apps.Running`: Running apps with a user interface.
     AppsRunning,
-    /// `Apps.Launch`: Opens an app by its action id.
-    AppsLaunch,
     /// `Apps.Quit`: Quits a running app.
     AppsQuit,
     /// `Files.Search`: Files and folders whose name matches, best first (at most `limit`, default 50). A query starting with `/` or `~` lists that path and its folder's matching children. A newer call ends an older one early, which then resolves with no hits.
@@ -77,6 +73,8 @@ pub enum Method {
     SystemRun,
     /// `Process.Run`: Runs and waits (30 s at most).
     ProcessRun,
+    /// `Rycast.Run`: Runs a command as the CLI does, with the same answer, and resolves with its reply (`reply` names its kind). Rejects with the reason when Rycast refuses or fails it, when the command isn't one plugins may send, or when it changes something and `rycast` isn't granted.
+    RycastRun,
 }
 
 impl Method {
@@ -109,15 +107,14 @@ impl Method {
         Method::WindowsScreens,
         Method::MenusList,
         Method::MenusPress,
-        Method::AppsList,
         Method::AppsRunning,
-        Method::AppsLaunch,
         Method::AppsQuit,
         Method::FilesSearch,
         Method::FilesReveal,
         Method::SelectionGet,
         Method::SystemRun,
         Method::ProcessRun,
+        Method::RycastRun,
     ];
 
     /// The service it belongs to (`ctx.GetService(name)`).
@@ -150,15 +147,14 @@ impl Method {
             Method::WindowsScreens => "Windows",
             Method::MenusList => "Menus",
             Method::MenusPress => "Menus",
-            Method::AppsList => "Apps",
             Method::AppsRunning => "Apps",
-            Method::AppsLaunch => "Apps",
             Method::AppsQuit => "Apps",
             Method::FilesSearch => "Files",
             Method::FilesReveal => "Files",
             Method::SelectionGet => "Selection",
             Method::SystemRun => "System",
             Method::ProcessRun => "Process",
+            Method::RycastRun => "Rycast",
         }
     }
 
@@ -192,21 +188,20 @@ impl Method {
             Method::WindowsScreens => "Screens",
             Method::MenusList => "List",
             Method::MenusPress => "Press",
-            Method::AppsList => "List",
             Method::AppsRunning => "Running",
-            Method::AppsLaunch => "Launch",
             Method::AppsQuit => "Quit",
             Method::FilesSearch => "Search",
             Method::FilesReveal => "Reveal",
             Method::SelectionGet => "Get",
             Method::SystemRun => "Run",
             Method::ProcessRun => "Run",
+            Method::RycastRun => "Run",
         }
     }
 
     /// Whether it answers at once (`Store.Get`) rather than with a promise.
     pub fn sync(self) -> bool {
-        matches!(self, Method::LogInfo | Method::LogWarn | Method::StoreGet | Method::StoreSet | Method::StoreDelete | Method::StoreKeys | Method::PreferencesGet | Method::ToastShow | Method::AppsList)
+        matches!(self, Method::LogInfo | Method::LogWarn | Method::StoreGet | Method::StoreSet | Method::StoreDelete | Method::StoreKeys | Method::PreferencesGet | Method::ToastShow)
     }
 
     /// The permission it needs, if any.
@@ -239,15 +234,14 @@ impl Method {
             Method::WindowsScreens => Some(Need::Permission(Permission::Accessibility)),
             Method::MenusList => Some(Need::Permission(Permission::Accessibility)),
             Method::MenusPress => Some(Need::Permission(Permission::Accessibility)),
-            Method::AppsList => None,
             Method::AppsRunning => None,
-            Method::AppsLaunch => None,
             Method::AppsQuit => Some(Need::Permission(Permission::Apps)),
             Method::FilesSearch => Some(Need::Permission(Permission::FilesSearch)),
             Method::FilesReveal => Some(Need::Permission(Permission::FilesSearch)),
             Method::SelectionGet => Some(Need::Permission(Permission::Selection)),
             Method::SystemRun => Some(Need::Permission(Permission::System)),
             Method::ProcessRun => Some(Need::Permission(Permission::Process)),
+            Method::RycastRun => None,
         }
     }
 }
@@ -279,6 +273,8 @@ pub enum Permission {
     TextExpand,
     /// `process`: Run programs on this computer.
     Process,
+    /// `rycast`: Run Rycast's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.
+    Rycast,
 }
 
 /// The permissions that carry a host, without one: what a method like `Http.Fetch` needs.
@@ -319,6 +315,7 @@ impl Permission {
             Permission::System => "Run named system actions (lock, sleep, dark mode, volume…).",
             Permission::TextExpand => "Expand keywords wherever you type.",
             Permission::Process => "Run programs on this computer.",
+            Permission::Rycast => "Run Rycast's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.",
         }
     }
 
@@ -337,6 +334,7 @@ impl Permission {
             Permission::System => true,
             Permission::TextExpand => true,
             Permission::Process => true,
+            Permission::Rycast => true,
         }
     }
 
@@ -362,6 +360,7 @@ impl Permission {
             "system" => Some(Permission::System),
             "text.expand" => Some(Permission::TextExpand),
             "process" => Some(Permission::Process),
+            "rycast" => Some(Permission::Rycast),
             _ => {
                 let (prefix, host) = text.split_once(':').filter(|(_, h)| !h.is_empty())?;
                 match prefix {
@@ -386,6 +385,7 @@ impl Permission {
             Permission::System => f.write_str("system"),
             Permission::TextExpand => f.write_str("text.expand"),
             Permission::Process => f.write_str("process"),
+            Permission::Rycast => f.write_str("rycast"),
         }
     }
 }

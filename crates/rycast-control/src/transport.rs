@@ -17,9 +17,11 @@ use crate::proto::{CONTROL_VERSION, Command, ErrorCode, Reply, Request};
 
 const MAX_REQUEST_BYTES: u64 = 64 * 1024;
 const REQUEST_READ_TIMEOUT: Duration = Duration::from_millis(500);
-/// How long the app may take to answer (it answers on its next frame-clock tick).
+/// How long the app may take to answer most commands (it answers on its next frame-clock tick);
+/// [`Command::timeout`] gives a headless question longer.
 pub const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
-const CLIENT_TIMEOUT: Duration = Duration::from_secs(6);
+/// How much longer than the app's own wait the client waits.
+const CLIENT_GRACE: Duration = Duration::from_secs(1);
 const MAX_CLIENTS: usize = 4;
 
 /// The socket's path inside the data folder.
@@ -27,21 +29,31 @@ pub fn socket_path(data: &Path) -> PathBuf {
     data.join("control.sock")
 }
 
-/// Hands a reply back to the connection waiting for it. Dropping it unanswered reads as a
-/// failure on the client's side.
-pub struct Responder(Sender<Reply>);
+/// Hands a reply back to whoever sent the command: the socket's connection, Quick AI's tool
+/// call, or a plugin's `Rycast.Run` promise. Dropping it unanswered reads as a failure there.
+pub struct Responder(Box<dyn FnOnce(Reply) + Send>);
 
 impl Responder {
+    /// A responder that hands the reply to `f` (on the UI thread, or later from wherever the
+    /// answer lands).
+    pub fn new(f: impl FnOnce(Reply) + Send + 'static) -> Self {
+        Self(Box::new(f))
+    }
+
+    fn channel_of(tx: Sender<Reply>) -> Self {
+        // The client may have timed out and gone.
+        Self::new(move |reply| drop(tx.send(reply)))
+    }
+
     /// A responder whose reply arrives on the returned receiver (Quick AI's tool calls run
     /// through the same answer as the socket's).
     pub fn channel() -> (Self, std::sync::mpsc::Receiver<Reply>) {
         let (tx, rx) = std::sync::mpsc::channel();
-        (Self(tx), rx)
+        (Self::channel_of(tx), rx)
     }
 
     pub fn respond(self, reply: Reply) {
-        // The client may have timed out and gone.
-        self.0.send(reply).ok();
+        (self.0)(reply);
     }
 }
 
@@ -159,8 +171,9 @@ fn handle(mut stream: UnixStream, submit: &Submit) {
         ),
         Ok(req) => {
             let (tx, rx) = channel();
-            submit(req.command, Responder(tx));
-            rx.recv_timeout(REPLY_TIMEOUT)
+            let timeout = req.command.timeout();
+            submit(req.command, Responder::channel_of(tx));
+            rx.recv_timeout(timeout)
                 .unwrap_or_else(|_| Reply::error(ErrorCode::Timeout, "Rycast didn't answer in time"))
         }
     };
@@ -188,8 +201,9 @@ pub fn send(socket: &Path, command: Command) -> Reply {
         Ok(s) => s,
         Err(_) => return Reply::error(ErrorCode::NotRunning, "Rycast isn't running"),
     };
-    stream.set_read_timeout(Some(CLIENT_TIMEOUT)).ok();
-    stream.set_write_timeout(Some(CLIENT_TIMEOUT)).ok();
+    let timeout = command.timeout() + CLIENT_GRACE;
+    stream.set_read_timeout(Some(timeout)).ok();
+    stream.set_write_timeout(Some(timeout)).ok();
     let mut line = match serde_json::to_vec(&Request::new(command)) {
         Ok(l) => l,
         Err(e) => return Reply::error(ErrorCode::Failed, e.to_string()),

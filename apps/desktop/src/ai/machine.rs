@@ -1,12 +1,16 @@
-//! Quick AI's state machine: the OpenCode service ([`Service`]) and the question being answered
-//! ([`Run`]), changed only by [`step`]. Effects (requests, threads, saving) are returned for
-//! `ai::dispatch` to run; nothing here touches the network or the disk.
+//! Quick AI's state machine: the OpenCode service ([`Service`]), the question being answered
+//! ([`Run`]) and the headless questions plugins and the CLI ask ([`Asking`]), changed only by
+//! [`step`]. Effects (requests, threads, saving, replies) are returned for `ai::dispatch` to run;
+//! nothing here touches the network or the disk.
+
+use std::collections::BTreeMap;
 
 use rycast_ai::chat::{Chat, End};
 use rycast_ai::http::Server;
 use rycast_ai::opencode::{AiEvent, Decision, Outcome, PermissionAsk, SessionEvent};
 use rycast_ai::service::Unavailable;
 use rycast_control::proto::AiBridge;
+use rycast_control::transport::Responder;
 
 /// The OpenCode service, as far as Quick AI knows.
 pub enum Service {
@@ -32,6 +36,27 @@ pub enum Run {
     Approving { ask: PermissionAsk },
 }
 
+/// A headless question (`ai.ask`): asked in an OpenCode session of its own that never shows and
+/// isn't a chat. It ends by answering whoever asked, with the whole answer or why there is none.
+pub enum Asking {
+    /// Asked before the service was found: sent once it is.
+    Queued { prompt: String },
+    /// Creating its session.
+    Creating,
+    /// Its session exists; the question is posted and the answer comes in.
+    Answering { session: String, text: String },
+}
+
+/// One headless question and who waits for its answer.
+pub struct Headless {
+    pub asking: Asking,
+    pub reply: Responder,
+}
+
+/// Names a headless question while it's in flight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct AskId(pub u64);
+
 pub struct Machine {
     pub service: Service,
     pub run: Run,
@@ -39,11 +64,23 @@ pub struct Machine {
     pub bridge: AiBridge,
     /// When the last question was asked (for the 5-minute new-chat rule).
     pub last_ms: u64,
+    /// Headless questions in flight.
+    pub asks: BTreeMap<AskId, Headless>,
+    /// The id the next headless question gets.
+    next_ask: u64,
 }
 
 impl Machine {
     pub fn new(now_ms: u64) -> Self {
-        Self { service: Service::Unknown, run: Run::Idle, chat: Chat::new(now_ms), bridge: AiBridge::Detached, last_ms: 0 }
+        Self {
+            service: Service::Unknown,
+            run: Run::Idle,
+            chat: Chat::new(now_ms),
+            bridge: AiBridge::Detached,
+            last_ms: 0,
+            asks: BTreeMap::new(),
+            next_ask: 0,
+        }
     }
 
     pub fn busy(&self) -> bool {
@@ -75,6 +112,12 @@ pub enum Event {
     /// Make this chat the current one (Chat History).
     Resume(Box<Chat>),
     Bridge(AiBridge),
+    /// Ask `prompt` headless; `reply` gets the whole answer.
+    AskHeadless { prompt: String, reply: Responder },
+    /// A headless question's session exists (sent before its question is posted).
+    HeadlessCreated { id: AskId, session: String },
+    /// A headless question was posted, or wasn't (or its session couldn't be made).
+    HeadlessSent { id: AskId, result: Result<(), String> },
 }
 
 pub enum Effect {
@@ -89,6 +132,10 @@ pub enum Effect {
     /// Save the current chat and the index.
     Save,
     Toast(String),
+    /// Create a headless question's session, then post it.
+    SendHeadless { server: Server, id: AskId, prompt: String },
+    /// Answer whoever asked a headless question.
+    Settle { reply: Responder, result: Result<String, String> },
 }
 
 /// Quick AI's one transition function.
@@ -111,6 +158,11 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
         Event::Connected(Ok(server)) => {
             m.service = Service::Ready(server.clone());
             let mut effects = vec![Effect::Attach(server.clone())];
+            for (id, h) in m.asks.iter_mut() {
+                if let Asking::Queued { prompt } = std::mem::replace(&mut h.asking, Asking::Creating) {
+                    effects.push(Effect::SendHeadless { server: server.clone(), id: *id, prompt });
+                }
+            }
             if let Run::Queued { prompt } = std::mem::replace(&mut m.run, Run::Idle) {
                 m.run = Run::Sending;
                 effects.push(Effect::Send { server, chat: m.chat.id.clone(), session: m.chat.session.clone(), text: prompt });
@@ -120,11 +172,13 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
         Event::Connected(Err(why)) => {
             let message = why.message();
             m.service = Service::Unavailable(why);
+            let queued: Vec<AskId> = m.asks.iter().filter(|(_, h)| matches!(h.asking, Asking::Queued { .. })).map(|(id, _)| *id).collect();
+            let mut effects: Vec<Effect> = queued.into_iter().filter_map(|id| settle(m, id, Err(message.clone()))).collect();
             if let Run::Queued { .. } = m.run {
                 m.run = Run::Idle;
-                return end(m, End::Failed(message));
+                effects.extend(end(m, End::Failed(message)));
             }
-            vec![]
+            effects
         }
         Event::Ask { text, now_ms } => ask(m, text, now_ms),
         Event::AskFresh { text, now_ms } => {
@@ -153,6 +207,7 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
             }
             _ => vec![],
         },
+        Event::Stream(se) if headless_of(m, &se.session).is_some() => headless_event(m, se),
         Event::Stream(se) if m.chat.session.as_deref() == Some(se.session.as_str()) && m.busy() => session_event(m, se.event),
         Event::Stream(_) => vec![],
         Event::Stop => stop(m),
@@ -190,7 +245,82 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
             m.bridge = bridge;
             vec![]
         }
+        Event::AskHeadless { prompt, reply } => {
+            let id = AskId(m.next_ask);
+            m.next_ask += 1;
+            let prompt = prompt.trim().to_owned();
+            if prompt.is_empty() {
+                return vec![Effect::Settle { reply, result: Err("nothing to ask".into()) }];
+            }
+            match &m.service {
+                Service::Ready(server) => {
+                    let server = server.clone();
+                    m.asks.insert(id, Headless { asking: Asking::Creating, reply });
+                    vec![Effect::SendHeadless { server, id, prompt }]
+                }
+                Service::Connecting => {
+                    m.asks.insert(id, Headless { asking: Asking::Queued { prompt }, reply });
+                    vec![]
+                }
+                Service::Unknown | Service::Unavailable(_) => {
+                    m.service = Service::Connecting;
+                    m.asks.insert(id, Headless { asking: Asking::Queued { prompt }, reply });
+                    vec![Effect::Connect]
+                }
+            }
+        }
+        Event::HeadlessCreated { id, session } => {
+            if let Some(h) = m.asks.get_mut(&id)
+                && let Asking::Creating = h.asking
+            {
+                h.asking = Asking::Answering { session, text: String::new() };
+            }
+            vec![]
+        }
+        Event::HeadlessSent { result: Ok(()), .. } => vec![],
+        Event::HeadlessSent { id, result: Err(e) } => settle(m, id, Err(e)).into_iter().collect(),
     }
+}
+
+/// The headless question whose session is `session`.
+fn headless_of(m: &Machine, session: &str) -> Option<AskId> {
+    m.asks.iter().find(|(_, h)| matches!(&h.asking, Asking::Answering { session: s, .. } if s == session)).map(|(id, _)| *id)
+}
+
+/// Something happened in a headless question's session. Nobody is there to answer OpenCode's
+/// permission requests, so they're refused (the answer goes on without whatever it wanted).
+fn headless_event(m: &mut Machine, se: SessionEvent) -> Vec<Effect> {
+    let Some(id) = headless_of(m, &se.session) else { return vec![] };
+    match se.event {
+        AiEvent::Text(delta) => {
+            if let Some(Headless { asking: Asking::Answering { text, .. }, .. }) = m.asks.get_mut(&id) {
+                text.push_str(&delta);
+            }
+            vec![]
+        }
+        AiEvent::Permission(ask) => match &m.service {
+            Service::Ready(server) => vec![Effect::Reply { server: server.clone(), session: se.session, request: ask.request, decision: Decision::Reject }],
+            _ => vec![],
+        },
+        AiEvent::Finished(outcome) => {
+            let answer = match m.asks.get(&id) {
+                Some(Headless { asking: Asking::Answering { text, .. }, .. }) => text.trim().to_owned(),
+                _ => String::new(),
+            };
+            let result = match outcome {
+                Outcome::Succeeded => Ok(answer),
+                Outcome::Failed(e) => Err(e),
+                Outcome::Interrupted => Err("the answer was stopped".into()),
+            };
+            settle(m, id, result).into_iter().collect()
+        }
+        AiEvent::Started | AiEvent::Thinking | AiEvent::ToolStarted { .. } | AiEvent::ToolEnded { .. } | AiEvent::PermissionSettled { .. } => vec![],
+    }
+}
+
+/// Ends headless question `id`, answering whoever asked.
+fn settle(m: &mut Machine, id: AskId, result: Result<String, String>) -> Option<Effect> {
+    m.asks.remove(&id).map(|h| Effect::Settle { reply: h.reply, result })
 }
 
 fn ask(m: &mut Machine, text: String, now_ms: u64) -> Vec<Effect> {

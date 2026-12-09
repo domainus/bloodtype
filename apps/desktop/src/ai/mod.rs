@@ -158,19 +158,13 @@ pub fn submit(s: &mut App) {
 pub fn act(s: &mut App, action: AiAction, via: Via, tx: &mut Tx) -> Reply {
     let now_ms = rycast_platform::wall_ms();
     match action {
-        AiAction::Open { draft } => {
-            open(s, draft, tx);
-            Reply::done("quick ai open")
+        AiAction::Open { prompt: Some(text), ask: true } => {
+            from_root(s, &text, tx);
+            Reply::done("asked in a new chat")
         }
-        AiAction::Ask { text } => {
-            if via == Via::Cli && !showing(s) {
-                open(s, None, tx);
-            }
-            if state(s).m.busy() {
-                return Reply::error(ErrorCode::Busy, "still answering (`rycast ai stop`)");
-            }
-            dispatch(s, Event::Ask { text, now_ms });
-            Reply::done("asked")
+        AiAction::Open { prompt, .. } => {
+            open(s, prompt, tx);
+            Reply::done("quick ai open")
         }
         AiAction::Stop => {
             if !state(s).m.busy() {
@@ -238,9 +232,9 @@ pub fn act(s: &mut App, action: AiAction, via: Via, tx: &mut Tx) -> Reply {
         AiAction::Delete { chat } => history::delete(s, chat.as_deref()),
         AiAction::Status => Reply::Ai(Box::new(AiReport { chat: Some(info(&state(s).m.chat)), ..base_report(s) })),
         AiAction::Tools => Reply::Tools {
-            tools: rycast_control::tools::TOOLS
+            tools: rycast_control::table::COMMANDS
                 .iter()
-                .map(|t| ToolInfo { name: rycast_control::tools::tool_name(t.command), policy: t.policy, description: t.about.to_owned() })
+                .map(|d| ToolInfo { name: rycast_control::tools::tool_name(d.name), policy: d.ai, description: rycast_control::tools::description(d).to_owned() })
                 .collect(),
         },
     }
@@ -251,6 +245,12 @@ fn nothing(s: &mut App, via: Via, message: &str) -> Reply {
         crate::plugin_host::toast(s, message.into());
     }
     Reply::error(ErrorCode::NotFound, message.to_lowercase())
+}
+
+/// `ai.ask`: asks `prompt` in a session of its own that never shows, and answers `reply` with
+/// the whole answer once it's done (plugins' `Rycast.Run("ai.ask")`, `rycast ai ask`).
+pub fn ask_headless(s: &mut App, prompt: String, reply: rycast_control::transport::Responder) {
+    dispatch(s, Event::AskHeadless { prompt, reply });
 }
 
 /// Where Quick AI is, as `rycast ai status` and `rycast ai show` report it.
@@ -363,6 +363,11 @@ pub fn dispatch(s: &mut App, ev: Event) {
             Effect::Reply { server, session, request, decision } => workers::reply(s, server, session, request, decision),
             Effect::Save => history::save(s),
             Effect::Toast(message) => crate::plugin_host::toast(s, message),
+            Effect::SendHeadless { server, id, prompt } => workers::send_headless(s, server, id, prompt),
+            Effect::Settle { reply, result } => reply.respond(match result {
+                Ok(text) => Reply::Answer { text },
+                Err(e) => Reply::error(ErrorCode::Failed, e),
+            }),
         }
     }
 }

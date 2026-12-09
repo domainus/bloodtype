@@ -1,6 +1,6 @@
 {
   "$comment": "The Rycast plugin contract: the single source of truth for plugin types (plugins/rycast.d.ts, plugins/types/plugin.d.ts), the plugin.toml schema (plugins/plugin.schema.json) and the API reference (crates/rycast-plugin-spec/docs/api.md). Edit this file, then run `cargo run -p rycast-plugin-spec -- --write`. Type strings use TypeScript syntax.",
-  "contract": "0.2",
+  "contract": "0.3",
   "versioning": [
     "A plugin names the contract it targets in plugin.toml: `contract = \"0.1\"`.",
     "While the major version is 0, any minor version may change anything. From 1.0, minor versions only add: new optional fields, services, methods and contribution kinds. A plugin that targets 1.0 runs unchanged on every 1.x host.",
@@ -95,9 +95,15 @@
           "optional": true
         },
         {
+          "name": "argument",
+          "type": "string",
+          "doc": "The command takes typed text, and this names it (`Text`). Typing one of its keywords (or its alias), a space and the text offers it first, and picking it passes the text to `run`. From a hotkey (or picked without text) `run` gets none.",
+          "optional": true
+        },
+        {
           "name": "run",
-          "type": "() => void | Nav | Promise<void | Nav>",
-          "doc": "Runs when the command is picked. Return a `Nav` to open a view.",
+          "type": "(argument?: string) => void | Nav | Promise<void | Nav>",
+          "doc": "Runs when the command is picked, with the typed text when it takes some. Return a `Nav` to open a view.",
           "optional": false
         }
       ]
@@ -883,30 +889,6 @@
       ]
     },
     {
-      "name": "AppInfo",
-      "doc": "An installed app.",
-      "fields": [
-        {
-          "name": "id",
-          "type": "string",
-          "doc": "Its action id (`app:…`).",
-          "optional": false
-        },
-        {
-          "name": "name",
-          "type": "string",
-          "doc": "Its name.",
-          "optional": false
-        },
-        {
-          "name": "path",
-          "type": "string",
-          "doc": "Its bundle or `.desktop` file.",
-          "optional": false
-        }
-      ]
-    },
-    {
       "name": "FileHit",
       "doc": "A file or folder that file search found.",
       "fields": [
@@ -1285,26 +1267,13 @@
     },
     {
       "name": "Apps",
-      "doc": "Installed and running apps.",
+      "doc": "Running apps. To find or open an installed app, use `Rycast.Run(\"actions\", { prefix: \"app:\" })` and `Rycast.Run(\"run\", { action })`.",
       "methods": [
-        {
-          "name": "List",
-          "params": "",
-          "returns": "AppInfo[]",
-          "doc": "Every installed app the launcher knows.",
-          "sync": true
-        },
         {
           "name": "Running",
           "params": "",
           "returns": "Promise<RunningApp[]>",
           "doc": "Running apps with a user interface."
-        },
-        {
-          "name": "Launch",
-          "params": "id: string",
-          "returns": "Promise<void>",
-          "doc": "Opens an app by its action id."
         },
         {
           "name": "Quit",
@@ -1371,6 +1340,19 @@
           "returns": "Promise<ProcessResult>",
           "doc": "Runs and waits (30 s at most).",
           "permission": "process"
+        }
+      ]
+    },
+    {
+      "name": "Rycast",
+      "doc": "Rycast's own commands: everything `rycast <command>` and Quick AI's tools can do (run an action, ask Quick AI, the calculator, search, hotkeys, aliases…), as plugins may send them. Each is typed in `Rycast.Commands`; the API reference lists them. Commands that only read need nothing; commands that change something need `rycast`. OS capabilities (clipboard, selection, HTTP, files) are the other services, never commands.",
+      "methods": [
+        {
+          "name": "Run",
+          "generics": "C extends Rycast.Name",
+          "params": "command: C, ...args: {} extends Rycast.Commands[C][\"args\"] ? [args?: Rycast.Commands[C][\"args\"]] : [args: Rycast.Commands[C][\"args\"]]",
+          "returns": "Promise<Rycast.Commands[C][\"reply\"]>",
+          "doc": "Runs a command as the CLI does, with the same answer, and resolves with its reply (`reply` names its kind). Rejects with the reason when Rycast refuses or fails it, when the command isn't one plugins may send, or when it changes something and `rycast` isn't granted."
         }
       ]
     }
@@ -1481,6 +1463,11 @@
     {
       "name": "process",
       "doc": "Run programs on this computer.",
+      "prompt": true
+    },
+    {
+      "name": "rycast",
+      "doc": "Run Rycast's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.",
       "prompt": true
     }
   ]

@@ -2,6 +2,6 @@
 id = "spoken-math"
 name = "Spoken Math"
 version = "0.1.0"
-contract = "0.2"
+contract = "0.3"
 description = "Calculator phrases you'd say out loud: square root of 625, is 97 prime, 5 choose 3, half of 80, average of [1, 2, 3]."
 entry = "init.js"

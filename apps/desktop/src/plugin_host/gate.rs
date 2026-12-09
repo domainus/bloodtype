@@ -51,8 +51,17 @@ pub enum Decision {
     Ask(Permission),
 }
 
-/// The permission a call needs, resolved (a host permission gets the URL's host).
+/// The permission a call needs, resolved (a host permission gets the URL's host; `Rycast.Run`
+/// needs `rycast` for a command that changes something, nothing for one that only reads).
 pub fn needed(call: &Call) -> Result<Option<Permission>, String> {
+    if call.method == rycast_plugin_spec::Method::RycastRun {
+        let name = call.args.first().and_then(|d| d.as_str()).unwrap_or_default();
+        return match rycast_control::plugins::allowed(name) {
+            Some(def) if def.plugin == rycast_control::proto::Policy::Act => Ok(Some(Permission::Rycast)),
+            Some(_) => Ok(None),
+            None => Err(format!("`{name}` isn't a command plugins may run")),
+        };
+    }
     match call.method.need() {
         None => Ok(None),
         Some(Need::AnyHost(kind)) => {

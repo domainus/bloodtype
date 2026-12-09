@@ -2,6 +2,6 @@
 id = "snippets"
 name = "Snippets"
 version = "0.1.0"
-contract = "0.2"
+contract = "0.3"
 description = "Save text to paste by name, or expand anywhere by typing its keyword."
 permissions = ["clipboard.write", "clipboard.read", "text.expand"]

@@ -1,70 +1,13 @@
 //! The `rycast` command line: parses arguments into a [`Command`], sends it to the running app
 //! and prints the reply, as text or `--json`. Hand-parsed (as Spaceman's `ctl` is) to keep the
-//! binary lean. [`COMMANDS`] is the one list of spellings: `rycast help` and `docs/cli.md` are
-//! generated from it.
+//! binary lean. Each command's spelling is its row in [`crate::table::COMMANDS`]: `rycast help`
+//! and `docs/cli.md` are generated from it.
 
 use std::fmt::Write as _;
 use std::io::Write as _;
 
-use crate::proto::{AiAction, AiDecision, CameraAction, Command, ErrorCode, GrantChoice, PrefType, Reply, Switch};
-
-/// One CLI spelling.
-pub struct Spec {
-    /// The command's [`Command::name`].
-    pub name: &'static str,
-    pub usage: &'static str,
-    pub about: &'static str,
-    /// Arguments that must parse to `name` (checked by `--check`).
-    pub example: &'static [&'static str],
-}
-
-const fn spec(name: &'static str, usage: &'static str, about: &'static str, example: &'static [&'static str]) -> Spec {
-    Spec { name, usage, about, example }
-}
-
-pub const COMMANDS: &[Spec] = &[
-    spec("status", "status", "what the running Rycast is doing", &["status"]),
-    spec("open", "open [QUERY...]", "summon the launcher, with QUERY typed in", &["open", "term"]),
-    spec("hide", "hide", "close the launcher", &["hide"]),
-    spec("toggle", "toggle", "summon or close the launcher, as its hotkey does", &["toggle"]),
-    spec("type", "type TEXT...", "replace the search field's text (launcher open)", &["type", "emoji"]),
-    spec("pick", "pick ROW", "pick row ROW (from 0) of what's showing", &["pick", "1"]),
-    spec("submit", "submit", "press Enter on the picked row, or submit the form showing", &["submit"]),
-    spec("back", "back", "press Escape: leave the view, or close the launcher", &["back"]),
-    spec("launcher", "launcher", "the launcher's phase, query, view and rows", &["launcher"]),
-    spec("search", "search QUERY... [--limit N]", "rank QUERY as one keystroke does, without opening the launcher", &["search", "term", "--limit", "5"]),
-    spec("calc", "calc QUERY... [--explain]", "the calculator's answer to QUERY (root search's first row); --explain lists every reading, ranked", &["calc", "2", "+", "2", "--explain"]),
-    spec("actions", "actions [PREFIX]", "every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX", &["actions", "cmd:"]),
-    spec("run", "run ACTION [TEXT...] [--query TEXT]", "run an action id, as its hotkey or row does; TEXT is what an item that takes text (a quicklink with {query}) runs with", &["run", "cmd:shell.rescan-apps"]),
-    spec("hotkeys-list", "hotkeys [list]", "every bound hotkey and default", &["hotkeys"]),
-    spec("hotkeys-bind", "hotkeys bind ACTION CHORD", "bind CHORD (alt+space, cmd+shift+v) to ACTION", &["hotkeys", "bind", "cmd:settings.open", "cmd+comma"]),
-    spec("hotkeys-unbind", "hotkeys unbind ACTION", "clear ACTION's hotkey", &["hotkeys", "unbind", "cmd:settings.open"]),
-    spec("hotkeys-reset", "hotkeys reset ACTION", "restore ACTION's default hotkey", &["hotkeys", "reset", "launcher.summon"]),
-    spec("aliases-list", "aliases [list]", "every alias", &["aliases"]),
-    spec("aliases-set", "aliases set ACTION ALIAS | aliases remove ACTION", "give ACTION an alias, or remove it", &["aliases", "set", "cmd:settings.open", "se"]),
-    spec("usage-reset", "usage reset [ACTION]", "forget ACTION's usage history, or everything's", &["usage", "reset"]),
-    spec("plugins-list", "plugins [list]", "loaded plugins, their commands and permissions", &["plugins"]),
-    spec("plugins-reload", "plugins reload", "reload every plugin", &["plugins", "reload"]),
-    spec("plugin-save", "plugins save ID DIR", "write the files under DIR as your plugin ID (replacing its folder), reload, and report what loaded; built-in ids are refused", &["plugins", "save", "my-links", "plugins/quicklinks"]),
-    spec("plugin-files", "plugins files ID", "a plugin's source files, built-in or yours", &["plugins", "files", "units"]),
-    spec("plugin-delete", "plugins delete ID", "delete your plugin ID and reload; built-in plugins can't be deleted", &["plugins", "delete", "my-plugin"]),
-    spec("plugin-log", "plugins log ID", "what plugin ID logged, toasted and threw lately (each save clears it)", &["plugins", "log", "my-plugin"]),
-    spec("prefs-list", "prefs [list]", "every plugin preference and its value (never a secret's)", &["prefs"]),
-    spec("prefs-set", "prefs set PLUGIN ID VALUE", "set a preference; VALUE is JSON, else text", &["prefs", "set", "clipboard-history", "limit", "200"]),
-    spec("permissions-list", "permissions [list]", "every plugin permission and its answer", &["permissions"]),
-    spec("permissions-set", "permissions allow|deny|reset PLUGIN PERMISSION", "answer a plugin permission, or forget the answer", &["permissions", "reset", "my-plugin", "clipboard"]),
-    spec("settings-open", "settings [TAB]", "open Settings (general, hotkeys, extensions, aliases)", &["settings", "hotkeys"]),
-    spec("apps-rescan", "apps rescan", "rescan installed applications", &["apps", "rescan"]),
-    spec("login", "login [on|off]", "whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off", &["login", "on"]),
-    spec("camera", "camera [open|photo|copy|switch|mirror|close]", "show the camera's live preview, or take a photo to Pictures (photo) or the clipboard (copy), switch cameras, mirror, or close it", &["camera", "photo"]),
-    spec(
-        "ai",
-        "ai [open [DRAFT...]] | ai ask TEXT... | ai stop|new|regenerate|copy|paste | ai allow once|always|deny | ai history | ai show [CHAT] | ai resume CHAT | ai delete CHAT|all | ai status | ai tools",
-        "Quick AI (OpenCode): show it, ask, stop, start a new chat, ask again, answer OpenCode's permission request, copy or paste the last answer, list, show, resume or delete chats, the service's state, the tools it offers OpenCode",
-        &["ai", "ask", "what", "time", "is", "it"],
-    ),
-    spec("quit", "quit", "quit Rycast", &["quit"]),
-];
+use crate::proto::{AiDecision, Command, ErrorCode, GrantChoice, PrefType, Reply, Switch};
+use crate::table::COMMANDS;
 
 /// Exit codes, as Hex's: scripts branch on them.
 pub mod exit {
@@ -122,6 +65,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     let limit = take_flag(&mut words, "--limit")?.map(|n| n.parse::<usize>().map_err(|_| format!("--limit wants a number, not `{n}`"))).transpose()?;
     let query = take_flag(&mut words, "--query")?;
     let explain = take_switch(&mut words, "--explain");
+    let ask = take_switch(&mut words, "--ask");
     let (has_limit, has_query) = (limit.is_some(), query.is_some());
     let rest = |from: usize| words[from..].join(" ");
     let command = match words.as_slice() {
@@ -156,11 +100,11 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["plugins", "reload"] => Command::PluginsReload,
         ["plugins", "save", id, dir] => {
             let files = rycast_files(dir)?;
-            Command::PluginSave { id: (*id).to_owned(), files }
+            Command::PluginsSave { id: (*id).to_owned(), files }
         }
-        ["plugins", "files", id] => Command::PluginFiles { id: (*id).to_owned() },
-        ["plugins", "delete", id] => Command::PluginDelete { id: (*id).to_owned() },
-        ["plugins", "log", id] => Command::PluginLog { id: (*id).to_owned() },
+        ["plugins", "files", id] => Command::PluginsFiles { id: (*id).to_owned() },
+        ["plugins", "delete", id] => Command::PluginsDelete { id: (*id).to_owned() },
+        ["plugins", "log", id] => Command::PluginsLog { id: (*id).to_owned() },
         ["prefs"] | ["prefs", "list"] => Command::PrefsList,
         ["prefs", "set", plugin, id, value @ ..] if !value.is_empty() => {
             let text = value.join(" ");
@@ -182,31 +126,31 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["login"] => Command::Login { set: None },
         ["login", "on"] => Command::Login { set: Some(Switch::On) },
         ["login", "off"] => Command::Login { set: Some(Switch::Off) },
-        ["camera"] | ["camera", "open"] => Command::Camera { action: CameraAction::Open },
-        ["camera", "photo"] => Command::Camera { action: CameraAction::Photo },
-        ["camera", "copy"] => Command::Camera { action: CameraAction::Copy },
-        ["camera", "switch"] => Command::Camera { action: CameraAction::Switch },
-        ["camera", "mirror"] => Command::Camera { action: CameraAction::Mirror },
-        ["camera", "close"] => Command::Camera { action: CameraAction::Close },
-        ["ai"] | ["ai", "open"] => Command::Ai { ai: AiAction::Open { draft: None } },
-        ["ai", "open", ..] => Command::Ai { ai: AiAction::Open { draft: Some(rest(2)) } },
-        ["ai", "ask", _, ..] => Command::Ai { ai: AiAction::Ask { text: rest(2) } },
-        ["ai", "stop"] => Command::Ai { ai: AiAction::Stop },
-        ["ai", "new"] => Command::Ai { ai: AiAction::New },
-        ["ai", "regenerate"] => Command::Ai { ai: AiAction::Regenerate },
-        ["ai", "copy"] => Command::Ai { ai: AiAction::Copy },
-        ["ai", "paste"] => Command::Ai { ai: AiAction::Paste },
-        ["ai", "allow", "once"] => Command::Ai { ai: AiAction::Allow { decision: AiDecision::Once } },
-        ["ai", "allow", "always"] => Command::Ai { ai: AiAction::Allow { decision: AiDecision::Always } },
-        ["ai", "allow", "deny"] => Command::Ai { ai: AiAction::Allow { decision: AiDecision::Deny } },
-        ["ai", "history"] => Command::Ai { ai: AiAction::History },
-        ["ai", "show"] => Command::Ai { ai: AiAction::Show { chat: None } },
-        ["ai", "show", chat] => Command::Ai { ai: AiAction::Show { chat: Some((*chat).to_owned()) } },
-        ["ai", "resume", chat] => Command::Ai { ai: AiAction::Resume { chat: (*chat).to_owned() } },
-        ["ai", "delete", "all"] => Command::Ai { ai: AiAction::Delete { chat: None } },
-        ["ai", "delete", chat] => Command::Ai { ai: AiAction::Delete { chat: Some((*chat).to_owned()) } },
-        ["ai", "status"] => Command::Ai { ai: AiAction::Status },
-        ["ai", "tools"] => Command::Ai { ai: AiAction::Tools },
+        ["camera"] | ["camera", "open"] => Command::CameraOpen,
+        ["camera", "photo"] => Command::CameraPhoto,
+        ["camera", "copy"] => Command::CameraCopy,
+        ["camera", "switch"] => Command::CameraSwitch,
+        ["camera", "mirror"] => Command::CameraMirror,
+        ["camera", "close"] => Command::CameraClose,
+        ["ai"] | ["ai", "open"] => Command::AiOpen { prompt: None, ask },
+        ["ai", "open", ..] => Command::AiOpen { prompt: Some(rest(2)), ask },
+        ["ai", "ask", _, ..] => Command::AiAsk { prompt: rest(2) },
+        ["ai", "stop"] => Command::AiStop,
+        ["ai", "new"] => Command::AiNew,
+        ["ai", "regenerate"] => Command::AiRegenerate,
+        ["ai", "copy"] => Command::AiCopy,
+        ["ai", "paste"] => Command::AiPaste,
+        ["ai", "allow", "once"] => Command::AiAllow { decision: AiDecision::Once },
+        ["ai", "allow", "always"] => Command::AiAllow { decision: AiDecision::Always },
+        ["ai", "allow", "deny"] => Command::AiAllow { decision: AiDecision::Deny },
+        ["ai", "history"] => Command::AiHistory,
+        ["ai", "show"] => Command::AiShow { chat: None },
+        ["ai", "show", chat] => Command::AiShow { chat: Some((*chat).to_owned()) },
+        ["ai", "resume", chat] => Command::AiResume { chat: (*chat).to_owned() },
+        ["ai", "delete", "all"] => Command::AiDelete { chat: None },
+        ["ai", "delete", chat] => Command::AiDelete { chat: Some((*chat).to_owned()) },
+        ["ai", "status"] => Command::AiStatus,
+        ["ai", "tools"] => Command::AiTools,
         ["quit"] => Command::Quit,
         _ => return Err(format!("unknown command `{}`", words.join(" "))),
     };
@@ -218,6 +162,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     }
     if has_query && !matches!(command, Command::Run { .. }) {
         return Err("--query only goes with run".into());
+    }
+    if ask && !matches!(command, Command::AiOpen { prompt: Some(_), .. }) {
+        return Err("--ask only goes with ai open TEXT".into());
     }
     Ok(Parsed::Send { command, json })
 }
@@ -438,12 +385,13 @@ pub fn render(reply: &Reply) -> String {
             }
             write!(out, "\n({:.2} ms)", r.micros as f64 / 1000.0).ok();
         }
+        Reply::Answer { text } => out.push_str(text),
         Reply::Tools { tools } => {
             for t in tools {
                 let policy = match t.policy {
-                    crate::proto::ToolPolicy::Read => "read",
-                    crate::proto::ToolPolicy::Act => "act",
-                    crate::proto::ToolPolicy::Hidden => "hidden",
+                    crate::proto::Policy::Read => "read",
+                    crate::proto::Policy::Act => "act",
+                    crate::proto::Policy::Hidden => "hidden",
                 };
                 writeln!(out, "{:<16} {policy:<5} {}", t.name, t.description).ok();
             }
@@ -457,8 +405,7 @@ pub fn render(reply: &Reply) -> String {
     out.trim_end().to_owned()
 }
 
-/// Checks [`COMMANDS`] against [`Command`]: every example parses to its own command, and every
-/// command has a spelling. Returns the problems.
+/// Checks each row's CLI example: it parses to the row's own command. Returns the problems.
 pub fn check() -> Vec<String> {
     let mut problems = Vec::new();
     for c in COMMANDS {
@@ -470,11 +417,6 @@ pub fn check() -> Vec<String> {
         }
         if !is_command(&args) {
             problems.push(format!("`{}` isn't recognized as a command", c.example.join(" ")));
-        }
-    }
-    for name in crate::proto::COMMAND_NAMES {
-        if !COMMANDS.iter().any(|c| c.name == *name) {
-            problems.push(format!("command `{name}` has no CLI spelling in COMMANDS"));
         }
     }
     problems

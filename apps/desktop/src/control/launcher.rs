@@ -170,6 +170,7 @@ fn info(s: &App, item: &rycast_catalog::Item) -> ItemInfo {
         title: item.title.clone(),
         kind: item.kind.label().to_owned(),
         detail: item.detail().to_owned(),
+        path: item.target.as_ref().map(|p| p.display().to_string()),
         alias: c.catalog.aliases().get(&item.key).map(str::to_owned),
         hotkey: s.kernel.hotkeys.chord(&item.key).map(str::to_owned),
     }

@@ -41,9 +41,10 @@ Rycast is not chasing Raycast feature parity. For how a launcher feature should 
 
 ## Drivable from the CLI
 
-Every user-facing action is also a `rycast <command>` (after Anomaly's Spaceman `ctl` and Hex control CLIs). See [`docs/cli.md`](docs/cli.md).
+Every user-facing action is also a `rycast <command>` (after Anomaly's Spaceman `ctl` and Hex control CLIs). See [`docs/cli.md`](docs/cli.md). The same commands are Quick AI's tools and plugins' `Rycast.Run(command, args)`: one table, three spellings.
 
-- **New action, new command:** add a `Command` variant (and its `name`) in `crates/rycast-control/src/proto.rs`, a `COMMANDS` row in `cli.rs` and a parse arm, and answer it in `apps/desktop/src/control/` by calling the same function the UI calls. Never a second implementation for the CLI. Then `cargo run -p rycast-control -- --write`.
+- **New action, new command:** add a `Command` variant (its wire name is the CLI's words dotted, `hotkeys.bind`) and its `name` in `crates/rycast-control/src/proto.rs`, a row in `table.rs` (CLI usage, and whether Quick AI and plugins may send it: read, act or hidden) and a parse arm in `cli.rs`, and answer it in `apps/desktop/src/control/` by calling the same function the UI calls. Never a second implementation for the CLI, a tool or a plugin. Then `cargo run -p rycast-control -- --write` and `cargo run -p rycast-plugin-spec -- --write` (the command's TypeScript for plugins).
+- **Two layers for plugins:** an OS capability (clipboard, selection, HTTP, files, processes) is a plugin service with its own permission; anything Rycast itself does is a command plugins reach through `Rycast.Run`. Never both: a service that repeats a command (or the reverse) goes.
 - Anything reachable by an action id (`app:`, `cmd:`, `plugin:`, `item:`, `file:<path>`) already runs through `rycast run <id>`, so a new built-in or plugin command needs no new control command.
 - Breaking a `Command` or `Reply` bumps `CONTROL_VERSION`. Secrets never cross the socket.
 - Drive the live app instead of screenshots where you can: `rycast open term`, `rycast launcher`, `rycast pick 1`, `rycast submit`, `rycast --json status`.

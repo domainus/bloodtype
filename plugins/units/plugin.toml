@@ -2,6 +2,6 @@
 id = "units"
 name = "Units"
 version = "0.1.0"
-contract = "0.2"
+contract = "0.3"
 description = "Calculator units the core leaves out: US customary length, mass and volume, area, speed, data rates, energy, pressure, and phrases like `5 ft in m` and `transfer 1 TB at 100 Mbps`."
 entry = "init.js"

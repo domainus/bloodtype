@@ -24,7 +24,7 @@ flowchart LR
 | | Where | Who changes it |
 |---|---|---|
 | Built-in plugins (`units`, `dates`, `quicklinks`, `snippets`, …) | inside Rycast | nobody: they are read-only. Read them as examples. |
-| Your plugins | `<config>/rycast/plugins/<id>/` (macOS: `~/Library/Application Support/rycast/plugins`, Linux: `~/.config/rycast/plugins`) | you, through `plugin_save` |
+| Your plugins | `<config>/rycast/plugins/<id>/` (macOS: `~/Library/Application Support/rycast/plugins`, Linux: `~/.config/rycast/plugins`) | you, through `plugins_save` |
 
 A user plugin can't take a built-in plugin's id, and can't redefine a calculator name a built-in
 plugin owns. To extend a built-in plugin, make a new plugin that builds on its names (a calculator
@@ -34,24 +34,24 @@ set may use names from any other set).
 
 | Step | Quick AI tool | CLI |
 |---|---|---|
-| Read an existing plugin (yours to change it, a built-in one as an example) | `plugin_files({id})` | `rycast plugins files ID` |
-| Save the whole plugin; it reloads and reports | `plugin_save({id, files})` | `rycast plugins save ID DIR` |
+| Read an existing plugin (yours to change it, a built-in one as an example) | `plugins_files({id})` | `rycast plugins files ID` |
+| Save the whole plugin; it reloads and reports | `plugins_save({id, files})` | `rycast plugins save ID DIR` |
 | Try a calculator query | `calc({query, explain})` | `rycast calc QUERY [--explain]` |
 | Find what root search can open for a query (never the calculator row) | `search({query})` | `rycast search QUERY` |
 | Run a command, view or item | `run({action})` | `rycast run ACTION` |
-| See what it logged, toasted or threw | `plugin_log({id})` | `rycast plugins log ID` |
+| See what it logged, toasted or threw | `plugins_log({id})` | `rycast plugins log ID` |
 | See what the launcher shows: a view's rows, a detail view's text, a permission question | (CLI only) | `rycast launcher` |
 | Set a preference to try it | `prefs_set({plugin, id, value})` | `rycast prefs set PLUGIN ID VALUE` |
-| Delete one of your plugins | `plugin_delete({id})` | `rycast plugins delete ID` |
+| Delete one of your plugins | `plugins_delete({id})` | `rycast plugins delete ID` |
 
 `rycast help` lists every CLI command (`--help` is something else). `run` starts a command and
-returns at once: wait a moment, then read `plugin_log` to see its toasts, `Log` lines and any error
+returns at once: wait a moment, then read `plugins_log` to see its toasts, `Log` lines and any error
 it threw. Errors never show up anywhere else you can see. The log keeps entries until the next save,
 so an old warning may be one you have already fixed: check its age. A view's id is its action id
 too (`plugin:<id>.<view>`). In `rycast launcher`, `screen: loading` means `render` hasn't answered
 yet (an `async` one may be fetching), and list rows show as `view-item:N`, by position.
 
-`plugin_save` replaces the plugin's whole folder with the files you pass, so always pass every file.
+`plugins_save` replaces the plugin's whole folder with the files you pass, so always pass every file.
 Its answer says whether the plugin loaded, its load errors, its rejected calculator sets with the
 reason, and the commands and views (`plugin:<id>.<command>`), calculator sets, fallbacks,
 background tasks, preferences and text triggers it added. Read it after every save: a plugin that
@@ -63,13 +63,13 @@ saved is not a plugin that works.
 id = "kitchen"
 name = "Kitchen"
 version = "0.1.0"
-contract = "0.2"
+contract = "0.3"
 description = "Cooking units and a timer."
 permissions = ["clipboard.write"]
 ```
 
 - `id`: lowercase kebab-case, the same as the folder name and the id you save under.
-- `contract`: `"0.2"`, exactly.
+- `contract`: `"0.3"`, exactly.
 - `entry` (optional) defaults to `init.js`.
 - `permissions`: every permission the services you use need (the [Permissions table](api.md#permissions)).
   A call that needs a permission you didn't list fails with
@@ -118,7 +118,7 @@ module.exports = plugin.defineLauncher((ctx) => {
 
 | You want | Use | Notes |
 |---|---|---|
-| Something to do from root search | `AddCommand` | `run` may return a [Nav](api.md#nav) (`{close: true}`, `{push: "view-id"}`) |
+| Something to do from root search | `AddCommand` | `run` may return a [Nav](api.md#nav) (`{close: true}`, `{push: "view-id"}`); with `argument`, it also takes the text typed after its keyword (`run(text)`) |
 | A screen: list, grid, detail or form | `AddView` | also adds a root-search command unless `hidden: true`; open a hidden view with `{push: id, props}` |
 | Many searchable rows in root search (bookmarks, emoji) | `AddItems` | data only, ranked by Rycast; `run(itemId, argument)` when picked |
 | A row for any typed text ("Search X for …") | `AddFallback` | `{query}` in the title |
@@ -176,19 +176,67 @@ ctx.AddBackgroundTask({ id: "watch", interval: 10, run: async () => {
 } });
 ```
 
-## 7. Mistakes agents make
+## 7. Chains: several steps behind one command or hotkey
+
+A chain is an `AddCommand` whose `run` does a few things in order: read some text, transform it,
+send it somewhere. Each step is one of two kinds, and each thing lives in exactly one:
+
+- **A service** for what the computer can do: `Selection.Get`, `Clipboard.ReadText`, `Paste.Text`,
+  `Http.Fetch`, `Notify.Show`, `Files.Search`, `Process.Run`, each with its own permission.
+- **`Rycast.Run(command, args)`** for what Rycast itself can do: the same commands as the CLI and
+  Quick AI's tools (`ai.open`, `ai.ask`, `calc`, `run`, `search`, `actions`, `hotkeys.bind`,
+  `camera.photo`…). The [Rycast commands](api.md#rycast-commands) table lists every one a plugin
+  may send; `rycast.d.ts` types its arguments and reply (`Rycast.Commands`). Commands that only
+  read need nothing; commands that change something need `rycast` in `permissions`. It resolves
+  with the command's reply (`reply` names its kind) and rejects with the reason when Rycast
+  refuses.
+
+Useful commands: `ai.open` (`{prompt, ask: true}` asks in a new Quick AI chat the user sees),
+`ai.ask` (`{prompt}` answers headless: resolves with `{text}`, the whole answer, for a step that
+transforms text), `calc` (`{query}` resolves with `answer`), `run` (`{action, argument}` runs any
+action id, including another plugin's command), `actions` (`{prefix: "app:"}` lists installed
+apps with their paths).
+
+Give the command an `argument` so it takes typed text from the launcher, and fall back to the
+selection when it's run from a hotkey (it gets no text then). Bind the hotkey the user wants with
+`hotkeys_bind` (`plugin:<id>.<command>`); a `hotkey` in the spec is only a suggestion.
+
+```js
+// permissions = ["selection", "rycast"]
+const Selection = ctx.GetService("Selection"), Rycast = ctx.GetService("Rycast"), Toast = ctx.GetService("Toast");
+ctx.AddCommand({
+    id: "explain", title: "Explain Selection", argument: "Text",
+    run: async (typed) => {
+        const text = typed || (await Selection.Get()).trim();
+        if (!text) return Toast.Show("Select some text first");
+        await Rycast.Run("ai.open", { prompt: `Explain this:\n\n${text}`, ask: true });
+    },
+});
+```
+
+A headless step, as in a Fix Grammar command (`selection`, `rycast`, `clipboard.write`):
+
+```js
+const { text: fixed } = await Rycast.Run("ai.ask", { prompt: `Fix the spelling and grammar. Answer with the fixed text only:\n\n${text}` });
+await Paste.Text(fixed);
+```
+
+A command that runs itself (or two that run each other) is stopped after 20 runs in a second.
+
+## 8. Mistakes agents make
 
 - Writing a Claude Code, OpenCode or VS Code plugin. A Rycast plugin is only the folder above.
 - Editing a built-in plugin, or reusing its id. Make your own plugin.
-- Forgetting a permission in `plugin.toml` (the call fails; `plugin_log` shows which). Check every
+- Forgetting a permission in `plugin.toml` (the call fails; `plugins_log` shows which). Check every
   service the code calls, including ones only an action uses (`Clipboard` for Copy Link): a save
   can't tell, only the call does.
 - ESM `import`/`export`, Node modules, or `fetch`.
-- Saving only the changed file: `plugin_save` replaces the folder.
+- Saving only the changed file: `plugins_save` replaces the folder.
 - Calculator: redefining a name another set owns (check every new name with `calc NAME
   --explain` first: `unknown name` means it's free), using a `Unit` where the conversion isn't proportional (use a `Function` and a phrase),
   writing `5 / 9 K` instead of `5 K / 9`.
 - Asking for `process` (the strongest permission) to work around a missing service, such as
-  running `osascript` or `notify-send` instead of `Notify.Show`.
+  running `osascript` or `notify-send` instead of `Notify.Show`, or the `rycast` CLI instead of
+  `Rycast.Run`.
 - Reporting success without trying it: run the command or the calculator queries after saving,
-  and read `plugin_log`.
+  and read `plugins_log`.

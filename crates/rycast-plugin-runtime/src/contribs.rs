@@ -14,6 +14,8 @@ pub struct CommandInfo {
     pub icon: Option<String>,
     /// A chord the plugin suggests; never bound until the user accepts it.
     pub hotkey: Option<String>,
+    /// Names the typed text the command takes (`Text`), when it takes one.
+    pub argument: Option<String>,
     /// Opens this view instead of running JS (commands added by `AddView`).
     pub opens_view: Option<String>,
 }

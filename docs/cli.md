@@ -22,7 +22,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast search QUERY... [--limit N]` | rank QUERY as one keystroke does, without opening the launcher |
 | `rycast calc QUERY... [--explain]` | the calculator's answer to QUERY (root search's first row); --explain lists every reading, ranked |
 | `rycast actions [PREFIX]` | every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX |
-| `rycast run ACTION [TEXT...] [--query TEXT]` | run an action id, as its hotkey or row does; TEXT is what an item that takes text (a quicklink with {query}) runs with |
+| `rycast run ACTION [TEXT...] [--query TEXT]` | run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with |
 | `rycast hotkeys [list]` | every bound hotkey and default |
 | `rycast hotkeys bind ACTION CHORD` | bind CHORD (alt+space, cmd+shift+v) to ACTION |
 | `rycast hotkeys unbind ACTION` | clear ACTION's hotkey |
@@ -43,8 +43,26 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast settings [TAB]` | open Settings (general, hotkeys, extensions, aliases) |
 | `rycast apps rescan` | rescan installed applications |
 | `rycast login [on\|off]` | whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off |
-| `rycast camera [open\|photo\|copy\|switch\|mirror\|close]` | show the camera's live preview, or take a photo to Pictures (photo) or the clipboard (copy), switch cameras, mirror, or close it |
-| `rycast ai [open [DRAFT...]] \| ai ask TEXT... \| ai stop\|new\|regenerate\|copy\|paste \| ai allow once\|always\|deny \| ai history \| ai show [CHAT] \| ai resume CHAT \| ai delete CHAT\|all \| ai status \| ai tools` | Quick AI (OpenCode): show it, ask, stop, start a new chat, ask again, answer OpenCode's permission request, copy or paste the last answer, list, show, resume or delete chats, the service's state, the tools it offers OpenCode |
+| `rycast camera [open]` | show the camera's live preview |
+| `rycast camera photo` | take a photo into Pictures |
+| `rycast camera copy` | take a photo onto the clipboard |
+| `rycast camera switch` | switch to the next camera |
+| `rycast camera mirror` | flip the preview and photos left to right |
+| `rycast camera close` | leave the camera preview |
+| `rycast ai [open [TEXT...] [--ask]]` | show Quick AI; with TEXT, ask it in a new chat (--ask), or leave it typed in |
+| `rycast ai ask TEXT...` | ask TEXT in a session of its own that never shows, and print the whole answer once it's done |
+| `rycast ai stop` | stop the answer coming in |
+| `rycast ai new` | start a new, empty chat |
+| `rycast ai regenerate` | ask the last question again |
+| `rycast ai allow once\|always\|deny` | answer OpenCode's permission request |
+| `rycast ai copy` | copy the last answer |
+| `rycast ai paste` | paste the last answer into the app in front |
+| `rycast ai history` | every chat, newest first |
+| `rycast ai show [CHAT]` | a chat's transcript (the current one without CHAT) |
+| `rycast ai resume CHAT` | make CHAT the current chat, and show it |
+| `rycast ai delete CHAT\|all` | delete a chat, or every chat |
+| `rycast ai status` | the OpenCode service, the tool bridge and the current chat |
+| `rycast ai tools` | the tools Quick AI offers OpenCode |
 | `rycast quit` | quit Rycast |
 
 ## Exit codes
