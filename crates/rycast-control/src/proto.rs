@@ -31,6 +31,14 @@ pub enum GrantChoice {
     Reset,
 }
 
+/// On or off, for a setting the command line turns on or off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Switch {
+    On,
+    Off,
+}
+
 /// Everything the running app can be asked to do. Hand-written per action; the CLI table in
 /// [`crate::cli::COMMANDS`] lists each one's spelling.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -90,7 +98,7 @@ pub enum Command {
     SettingsOpen { tab: Option<String> },
     AppsRescan,
     /// Whether Rycast launches at login; `Some` turns it on or off (Settings → General).
-    Login { enabled: Option<bool> },
+    Login { set: Option<Switch> },
     Quit,
 }
 
@@ -339,8 +347,10 @@ pub struct PermissionInfo {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "reply", rename_all = "kebab-case")]
 pub enum Reply {
-    /// It ran. `changed` is false when it was already so.
-    Done { message: String, changed: bool },
+    /// It ran and changed something.
+    Done { message: String },
+    /// Nothing to do: it was already so.
+    Unchanged { message: String },
     Status(Box<StatusReport>),
     Launcher(Box<LauncherReport>),
     /// `micros`: how long ranking took inside the app (one keystroke's work).
@@ -355,11 +365,11 @@ pub enum Reply {
 
 impl Reply {
     pub fn done(message: impl Into<String>) -> Self {
-        Reply::Done { message: message.into(), changed: true }
+        Reply::Done { message: message.into() }
     }
 
     pub fn unchanged(message: impl Into<String>) -> Self {
-        Reply::Done { message: message.into(), changed: false }
+        Reply::Unchanged { message: message.into() }
     }
 
     pub fn error(code: ErrorCode, message: impl Into<String>) -> Self {

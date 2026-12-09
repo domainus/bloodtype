@@ -7,19 +7,21 @@ mod apps;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use rycast_platform::DisplayServer;
+
 use crate::ax::{Accessibility, MenuItem, Rect, WindowInfo};
 use crate::clipboard::{ClipContent, ClipOrigin, Clipboard};
-use crate::input::Input;
+use crate::input::{Input, Quit};
 use crate::keys::{KeyMonitor, MonitorHandle, Stroke};
 use crate::{Env, Os, OsError, OsResult, process};
 
 pub fn os(env: Arc<Env>) -> Os {
-    let wayland = env.wayland;
+    let display = env.display;
     Os {
         apps: Arc::new(apps::DesktopApps { env: env.clone() }),
         clipboard: Arc::new(Board { board: Mutex::new(None), transient: Mutex::new(None) }),
         ax: Arc::new(NoAx),
-        input: Arc::new(Synth { wayland }),
+        input: Arc::new(Synth { display }),
         keys: Arc::new(NoKeys),
         env,
     }
@@ -76,16 +78,17 @@ impl Clipboard for Board {
 }
 
 struct Synth {
-    wayland: bool,
+    display: DisplayServer,
 }
 
 impl Synth {
     fn keys(&self, xdotool: &[&str], wtype: &[&str]) -> OsResult<()> {
-        let r = if self.wayland { process::run_ok("wtype", wtype) } else { process::run_ok("xdotool", xdotool) };
-        r.map(drop).map_err(|e| match e {
-            OsError::Unsupported(_) => {
-                OsError::Unsupported(format!("synthetic keys need `{}`", if self.wayland { "wtype" } else { "xdotool" }))
-            }
+        let (tool, args) = match self.display {
+            DisplayServer::X11 => ("xdotool", xdotool),
+            DisplayServer::Wayland => ("wtype", wtype),
+        };
+        process::run_ok(tool, args).map(drop).map_err(|e| match e {
+            OsError::Unsupported(_) => OsError::Unsupported(format!("synthetic keys need `{tool}`")),
             e => e,
         })
     }
@@ -106,7 +109,7 @@ impl Input for Synth {
     }
 
     fn frontmost(&self) -> Option<(i32, String)> {
-        if self.wayland {
+        if self.display == DisplayServer::Wayland {
             return None;
         }
         let pid = process::run_ok("xdotool", &["getactivewindow", "getwindowpid"]).ok()?.text().trim().parse().ok()?;
@@ -115,7 +118,7 @@ impl Input for Synth {
     }
 
     fn activate(&self, pid: i32) -> OsResult<()> {
-        if self.wayland {
+        if self.display == DisplayServer::Wayland {
             return Err(OsError::Unsupported("activating another app on Wayland".into()));
         }
         let ids = process::run_ok("xdotool", &["search", "--pid", &pid.to_string()])?.text();
@@ -123,8 +126,12 @@ impl Input for Synth {
         process::run_ok("xdotool", &["windowactivate", &id]).map(drop)
     }
 
-    fn quit(&self, pid: i32, force: bool) -> OsResult<()> {
-        process::run_ok("kill", &[if force { "-KILL" } else { "-TERM" }, &pid.to_string()]).map(drop)
+    fn quit(&self, pid: i32, how: Quit) -> OsResult<()> {
+        let signal = match how {
+            Quit::Ask => "-TERM",
+            Quit::Force => "-KILL",
+        };
+        process::run_ok("kill", &[signal, &pid.to_string()]).map(drop)
     }
 
     fn running(&self) -> Vec<(i32, String, Option<std::path::PathBuf>)> {

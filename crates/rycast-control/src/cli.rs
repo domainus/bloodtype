@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 use std::io::Write as _;
 
-use crate::proto::{Command, ErrorCode, GrantChoice, PrefType, Reply};
+use crate::proto::{Command, ErrorCode, GrantChoice, PrefType, Reply, Switch};
 
 /// One CLI spelling.
 pub struct Spec {
@@ -139,9 +139,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["settings"] => Command::SettingsOpen { tab: None },
         ["settings", tab] => Command::SettingsOpen { tab: Some((*tab).to_owned()) },
         ["apps", "rescan"] => Command::AppsRescan,
-        ["login"] => Command::Login { enabled: None },
-        ["login", "on"] => Command::Login { enabled: Some(true) },
-        ["login", "off"] => Command::Login { enabled: Some(false) },
+        ["login"] => Command::Login { set: None },
+        ["login", "on"] => Command::Login { set: Some(Switch::On) },
+        ["login", "off"] => Command::Login { set: Some(Switch::Off) },
         ["quit"] => Command::Quit,
         _ => return Err(format!("unknown command `{}`", words.join(" "))),
     };
@@ -188,7 +188,7 @@ pub fn exit_code(reply: &Reply) -> i32 {
 pub fn render(reply: &Reply) -> String {
     let mut out = String::new();
     match reply {
-        Reply::Done { message, .. } => out.push_str(message),
+        Reply::Done { message } | Reply::Unchanged { message } => out.push_str(message),
         Reply::Error { code, message } => {
             write!(out, "error ({}): {message}", code.as_str()).ok();
         }

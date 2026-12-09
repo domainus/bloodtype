@@ -128,11 +128,11 @@ fn uptime_ms() -> u64 {
 pub fn handle(s: &mut App, command: Command, responder: Responder, tx: &mut Tx) {
     match command {
         // Answered once the OS call lands off the UI thread (`settings::login`).
-        Command::Login { enabled } => {
+        Command::Login { set } => {
             use crate::settings::login::{Event, dispatch};
-            let ev = match enabled {
+            let ev = match set {
                 None => Event::Query(Some(responder)),
-                Some(on) => Event::Set { on, reply: Some(responder) },
+                Some(want) => Event::Set { want, reply: Some(responder) },
             };
             dispatch(s, ev);
         }

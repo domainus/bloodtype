@@ -86,20 +86,24 @@ fn general(s: &App, p: &Palette, page: El) -> El {
 /// The launch-at-login switch: what the OS says, and a button to flip it (`settings::login`).
 fn login_toggle(s: &App, p: &Palette) -> El {
     use super::login::{Event, Login, describe, dispatch};
+    use rycast_control::proto::Switch;
     use rune::login_item::LoginItemStatus;
     let (label, flip) = match &state(s).login {
         Login::Unknown | Login::Reading { .. } => ("Checking…".to_owned(), None),
-        Login::Writing { want: true, .. } => ("Turning on…".to_owned(), None),
-        Login::Writing { want: false, .. } => ("Turning off…".to_owned(), None),
-        Login::Known(LoginItemStatus::Enabled) => ("On".to_owned(), Some(false)),
-        Login::Known(st @ LoginItemStatus::RequiresApproval) => (describe(*st).to_owned(), Some(false)),
-        Login::Known(LoginItemStatus::Disabled) => ("Off".to_owned(), Some(true)),
+        Login::Writing { want: Switch::On, .. } => ("Turning on…".to_owned(), None),
+        Login::Writing { want: Switch::Off, .. } => ("Turning off…".to_owned(), None),
+        Login::Known(LoginItemStatus::Enabled) => ("On".to_owned(), Some(Switch::Off)),
+        Login::Known(st @ LoginItemStatus::RequiresApproval) => (describe(*st).to_owned(), Some(Switch::Off)),
+        Login::Known(LoginItemStatus::Disabled) => ("Off".to_owned(), Some(Switch::On)),
         Login::Known(st) => (describe(*st).to_owned(), None),
     };
     let mut r = row().gap(10.0).center_y().min_w(0.0).child(text(label).font(type_::BODY).color(p.text_strong));
-    if let Some(on) = flip {
-        let caption = if on { "Turn On" } else { "Turn Off" };
-        r = r.child(button("login-toggle", caption, false, p).on_press(move |s: &mut App| dispatch(s, Event::Set { on, reply: None })));
+    if let Some(want) = flip {
+        let caption = match want {
+            Switch::On => "Turn On",
+            Switch::Off => "Turn Off",
+        };
+        r = r.child(button("login-toggle", caption, false, p).on_press(move |s: &mut App| dispatch(s, Event::Set { want, reply: None })));
     }
     r
 }

@@ -11,7 +11,7 @@ use objc2_app_kit::{NSApplicationActivationOptions, NSApplicationActivationPolic
 use objc2_foundation::NSString;
 
 use crate::clipboard::{ClipContent, ClipOrigin, Clipboard};
-use crate::input::Input;
+use crate::input::{Input, Quit};
 use crate::{Env, Os, OsError, OsResult};
 
 pub fn os(env: Arc<Env>) -> Os {
@@ -109,9 +109,12 @@ impl Input for Synth {
         }
     }
 
-    fn quit(&self, pid: i32, force: bool) -> OsResult<()> {
+    fn quit(&self, pid: i32, how: Quit) -> OsResult<()> {
         let app = app(pid)?;
-        let done = if force { app.forceTerminate() } else { app.terminate() };
+        let done = match how {
+            Quit::Ask => app.terminate(),
+            Quit::Force => app.forceTerminate(),
+        };
         if done { Ok(()) } else { Err(OsError::Failed(format!("process {pid} refused to quit"))) }
     }
 

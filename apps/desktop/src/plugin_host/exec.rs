@@ -9,6 +9,7 @@ use std::time::Duration;
 use rune::Tx;
 use rune::credentials::Credentials;
 use rycast_os::OsError;
+use rycast_os::input::Quit;
 use rycast_os::ax::{Rect, WindowInfo};
 use rycast_os::net::{OAuthRequest, Request};
 use rycast_plugin_runtime::{Call, Completer, Data};
@@ -263,8 +264,9 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
         }
         Method::AppsQuit => {
             let pid = arg_num(&call, 0) as i32;
-            let force = call.args.get(1).and_then(Data::as_bool).unwrap_or(false);
-            Box::new(move || os.input.quit(pid, force).map(|()| Data::Nil).map_err(os_err))
+            // The contract's `force` flag, read once.
+            let how = if call.args.get(1).and_then(Data::as_bool).unwrap_or(false) { Quit::Force } else { Quit::Ask };
+            Box::new(move || os.input.quit(pid, how).map(|()| Data::Nil).map_err(os_err))
         }
         Method::FilesSearch => {
             let query = arg_str(&call, 0);

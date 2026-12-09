@@ -8,6 +8,7 @@
 //! thread and lands as an [`Event`]; [`step`] is the one transition function.
 
 use rune::login_item::{self, LoginItemOptions, LoginItemStatus};
+use rycast_control::proto::Switch;
 use rycast_control::transport::Responder;
 use rycast_control::{ErrorCode, Reply};
 
@@ -24,21 +25,21 @@ pub enum Login {
     Reading { waiting: Vec<Responder> },
     Known(LoginItemStatus),
     /// Turning it on or off; `waiting` CLI calls get the result.
-    Writing { want: bool, waiting: Vec<Responder> },
+    Writing { want: Switch, waiting: Vec<Responder> },
 }
 
 pub enum Event {
     /// Settings opened, or `rycast login` asked.
     Query(Option<Responder>),
     /// The toggle, or `rycast login on|off`.
-    Set { on: bool, reply: Option<Responder> },
+    Set { want: Switch, reply: Option<Responder> },
     Read(LoginItemStatus),
     Wrote(Result<LoginItemStatus, String>),
 }
 
 pub enum Effect {
     Read,
-    Write(bool),
+    Write(Switch),
     Reply(Responder, Reply),
     /// Shown at the top of Settings.
     Notice(String),
@@ -55,9 +56,9 @@ pub fn describe(st: LoginItemStatus) -> &'static str {
     }
 }
 
-fn answer(st: LoginItemStatus, changed: bool) -> Reply {
-    let message = format!("launch at login: {}", describe(st));
-    if changed { Reply::done(message) } else { Reply::unchanged(message) }
+/// How a status reads as a reply: `Reply::done` after a write, `Reply::unchanged` after a read.
+fn answer(st: LoginItemStatus, reply: fn(String) -> Reply) -> Reply {
+    reply(format!("launch at login: {}", describe(st)))
 }
 
 fn replies(waiting: Vec<Responder>, reply: &Reply) -> Vec<Effect> {
@@ -81,14 +82,14 @@ pub fn step(login: &mut Login, ev: Event) -> Vec<Effect> {
             vec![]
         }
         // A read still running lands in `Writing` and is dropped: the write's answer is newer.
-        (Login::Unknown | Login::Known(_), Event::Set { on, reply }) => {
-            *login = Login::Writing { want: on, waiting: reply.into_iter().collect() };
-            vec![Effect::Write(on)]
+        (Login::Unknown | Login::Known(_), Event::Set { want, reply }) => {
+            *login = Login::Writing { want, waiting: reply.into_iter().collect() };
+            vec![Effect::Write(want)]
         }
-        (Login::Reading { mut waiting }, Event::Set { on, reply }) => {
+        (Login::Reading { mut waiting }, Event::Set { want, reply }) => {
             waiting.extend(reply);
-            *login = Login::Writing { want: on, waiting };
-            vec![Effect::Write(on)]
+            *login = Login::Writing { want, waiting };
+            vec![Effect::Write(want)]
         }
         (state @ Login::Writing { .. }, Event::Set { reply, .. }) => {
             *login = state;
@@ -96,11 +97,11 @@ pub fn step(login: &mut Login, ev: Event) -> Vec<Effect> {
         }
         (Login::Reading { waiting }, Event::Read(st)) => {
             *login = Login::Known(st);
-            replies(waiting, &answer(st, false))
+            replies(waiting, &answer(st, Reply::unchanged))
         }
         (Login::Writing { waiting, .. }, Event::Wrote(Ok(st))) => {
             *login = Login::Known(st);
-            replies(waiting, &answer(st, true))
+            replies(waiting, &answer(st, Reply::done))
         }
         // It failed: say why, and read what the OS has now.
         (Login::Writing { waiting, .. }, Event::Wrote(Err(e))) => {
@@ -123,9 +124,9 @@ pub fn dispatch(s: &mut App, ev: Event) {
     for effect in effects {
         match effect {
             Effect::Read => spawn(s, || Event::Read(login_item::status_with(&options())), Event::Read(LoginItemStatus::Unsupported)),
-            Effect::Write(on) => spawn(
+            Effect::Write(want) => spawn(
                 s,
-                move || Event::Wrote(login_item::set_enabled_with(on, &options()).map_err(|e| e.to_string())),
+                move || Event::Wrote(login_item::set_enabled_with(want == Switch::On, &options()).map_err(|e| e.to_string())),
                 Event::Wrote(Err("couldn't start a thread to change the login item".into())),
             ),
             Effect::Reply(r, reply) => r.respond(reply),

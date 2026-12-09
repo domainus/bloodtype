@@ -53,8 +53,16 @@ pub struct Env {
     pub data_dirs: Vec<PathBuf>,
     /// `$XDG_CURRENT_DESKTOP`, split on `:`, for `.desktop` `OnlyShowIn` / `NotShowIn`.
     pub desktops: Vec<String>,
-    /// Whether the session is Wayland (`$WAYLAND_DISPLAY` set).
-    pub wayland: bool,
+    /// The Linux display server (Wayland when `$WAYLAND_DISPLAY` is set).
+    pub display: DisplayServer,
+}
+
+/// Which display server a Linux session runs on: it decides the tools that type and focus.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DisplayServer {
+    #[default]
+    X11,
+    Wayland,
 }
 
 impl Env {
@@ -70,7 +78,7 @@ impl Env {
         let system = var("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".to_owned());
         data_dirs.extend(system.split(':').filter(|d| !d.is_empty()).map(PathBuf::from));
         let desktops = var("XDG_CURRENT_DESKTOP").map(|d| d.split(':').map(str::to_owned).collect()).unwrap_or_default();
-        Self { home, data_dirs, desktops, wayland: var("WAYLAND_DISPLAY").is_some() }
+        Self { home, data_dirs, desktops, display: if var("WAYLAND_DISPLAY").is_some() { DisplayServer::Wayland } else { DisplayServer::X11 } }
     }
 }
 
