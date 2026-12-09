@@ -294,7 +294,12 @@ fn invoke(s: &mut App, plugin: &str, target: Target, args: Vec<Data>, purpose: P
         Ok(id) => {
             state_mut(s).calls.insert(id, purpose);
         }
-        Err(e) => toast(s, format!("{e}")),
+        Err(e) => {
+            if let Some(shared) = &state(s).shared {
+                shared.borrow_mut().note(plugin, rycast_control::proto::LogKind::Error, e.to_string());
+            }
+            toast(s, format!("{e}"));
+        }
     }
 }
 
@@ -423,6 +428,22 @@ pub fn view_action(s: &mut App, action: &str, item: Option<String>) {
 }
 
 fn landed(s: &mut App, purpose: Purpose, result: Result<Data, String>, tx: &mut Tx) {
+    if let Err(e) = &result {
+        // Who failed, and where, for `rycast plugins log`.
+        let who: Option<(String, Option<String>)> = match &purpose {
+            Purpose::Nav { plugin } | Purpose::Root { plugin } => Some((plugin.clone(), None)),
+            Purpose::Task { plugin, id } => Some((plugin.clone(), Some(format!("background task {id}")))),
+            Purpose::Render { depth, .. } => s.launcher.stack.get(depth.wrapping_sub(1)).and_then(|f| match &f.source {
+                Source::Plugin { plugin, view } => Some((plugin.clone(), Some(format!("view {view}")))),
+                _ => None,
+            }),
+            Purpose::Expand { .. } => None,
+        };
+        if let (Some((plugin, place)), Some(shared)) = (who, &state(s).shared) {
+            let text = place.map_or_else(|| e.clone(), |w| format!("{w}: {e}"));
+            shared.borrow_mut().note(&plugin, rycast_control::proto::LogKind::Error, text);
+        }
+    }
     match (purpose, result) {
         (Purpose::Render { depth, generation }, result) => {
             let Some(frame) = s.launcher.stack.get_mut(depth.wrapping_sub(1)) else { return };

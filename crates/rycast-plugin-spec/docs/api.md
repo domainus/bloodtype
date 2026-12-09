@@ -20,7 +20,7 @@ Contract **0.2**. For a walkthrough, read [writing-a-plugin.md](writing-a-plugin
 | `contract` | `string` | yes | The contract version the plugin targets (MAJOR.MINOR). |
 | `description` | `string` | no | One line on what the plugin does. |
 | `entry` | `string` | no | The entry module, relative to the plugin folder. Defaults to `init.js`. |
-| `permissions` | `array` | no | Services the plugin may ask for (see the Permissions table). A service none of whose permissions is listed is never handed to the plugin. Built-in plugins are granted what they list; a user plugin's first use of each one asks the user. |
+| `permissions` | `array` | no | Services the plugin may ask for (see the Permissions table). A call that needs a permission the plugin doesn't list fails, naming it. Built-in plugins are granted what they list; a user plugin's first use of each one asks the user. |
 
 ## Contributions
 
@@ -38,7 +38,7 @@ Contract **0.2**. For a walkthrough, read [writing-a-plugin.md](writing-a-plugin
 
 ## Permissions
 
-List them in `plugin.toml` as `permissions = ["clipboard.read", "net:api.github.com"]`. A service whose permissions the plugin doesn't list is never handed to it (`GetService` returns `undefined`). Built-in plugins are granted what they list; for a user plugin, the first call that needs a prompting permission asks the user, and Settings can revoke it.
+List them in `plugin.toml` as `permissions = ["clipboard.read", "net:api.github.com"]`. A call to a service method whose permission the plugin doesn't list fails with `<Method> needs `<permission>` in plugin.toml's permissions`. Built-in plugins are granted what they list; for a user plugin, the first call that needs a prompting permission asks the user, and Settings can revoke it.
 
 | Permission | Grants | Asks the user |
 |---|---|---|

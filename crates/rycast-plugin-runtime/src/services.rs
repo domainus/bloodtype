@@ -25,20 +25,23 @@ pub trait Services {
     fn call(&self, call: Call, done: Completer);
 }
 
-/// The service object for one service's `methods`, or `undefined` when every method needs a
-/// permission and the manifest lists none of them.
+/// The service object for one service's `methods`. A call to a method that needs a
+/// permission the manifest doesn't list fails, naming it.
 pub(crate) fn object(ctx: &mut HostCtx<'_>, manifest: &Manifest, methods: &[Method], host: &Rc<dyn Services>) -> Val {
-    let needs: Vec<_> = methods.iter().filter_map(|m| m.need()).collect();
-    if !needs.is_empty() && needs.len() == methods.len() && !needs.iter().any(|n| manifest.declares(n)) {
-        return Val::Undefined;
-    }
+    // A service whose permission the manifest doesn't list is still handed over, and each of
+    // its calls fails naming the missing permission: clearer to whoever wrote the plugin (often
+    // an agent) than an `undefined` service.
     let obj = ctx.new_object(methods.len());
     for &m in methods {
         let undeclared = m.need().filter(|n| !manifest.declares(n));
         let base = Call { plugin: manifest.id.clone(), method: m, args: Vec::new() };
         let host = host.clone();
         let f = if m.sync() {
+            let undeclared = undeclared.clone();
             ctx.new_local_fn(m.name(), move |ctx, args: DirectArgs<'_>| {
+                if let Some(need) = &undeclared {
+                    return Err(ctx.error(&format!("{} needs `{need}` in plugin.toml's permissions", base.method)));
+                }
                 let call = Call { args: data_args(ctx, &args), ..base.clone() };
                 match host.call_sync(call) {
                     Ok(d) => Ok(d.to_val(ctx)),

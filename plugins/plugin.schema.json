@@ -26,7 +26,7 @@
       "type": "string"
     },
     "permissions": {
-      "description": "Services the plugin may ask for (see the Permissions table). A service none of whose permissions is listed is never handed to the plugin. Built-in plugins are granted what they list; a user plugin's first use of each one asks the user.",
+      "description": "Services the plugin may ask for (see the Permissions table). A call that needs a permission the plugin doesn't list fails, naming it. Built-in plugins are granted what they list; a user plugin's first use of each one asks the user.",
       "items": {
         "type": "string"
       },

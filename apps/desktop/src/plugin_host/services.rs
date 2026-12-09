@@ -35,7 +35,12 @@ pub struct PluginShared {
     pub toast: Toast,
     /// (action id, name, path) of every installed app, for `Apps.List`.
     pub apps: Vec<(String, String, String)>,
+    /// What plugins logged, toasted and threw lately, oldest first (`rycast plugins log`).
+    pub journal: std::collections::VecDeque<(String, rycast_control::proto::LogEntry)>,
 }
+
+/// How many journal lines are kept, across all plugins.
+const JOURNAL: usize = 500;
 
 /// The message at the launcher's foot: an explicit state, timed on the frame clock.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -80,7 +85,16 @@ impl Toast {
 impl PluginShared {
     pub fn new(store: Store, inbox: Inbox) -> Self {
         let prefs = store.read(&PREFS);
-        Self { store, inbox, data: HashMap::new(), prefs, defaults: HashMap::new(), toast: Toast::Hidden, apps: Vec::new() }
+        Self { store, inbox, data: HashMap::new(), prefs, defaults: HashMap::new(), toast: Toast::Hidden, apps: Vec::new(), journal: std::collections::VecDeque::new() }
+    }
+
+    /// Notes a plugin's log line, toast or error for `rycast plugins log`.
+    pub fn note(&mut self, plugin: &str, kind: rycast_control::proto::LogKind, text: String) {
+        let at_ms = rycast_platform::wall_ms();
+        if self.journal.len() == JOURNAL {
+            self.journal.pop_front();
+        }
+        self.journal.push_back((plugin.to_owned(), rycast_control::proto::LogEntry { at_ms, kind, text }));
     }
 
     fn data(&mut self, plugin: &str) -> &mut BTreeMap<String, Json> {
@@ -118,6 +132,8 @@ impl Services for HostServices {
             Method::LogInfo | Method::LogWarn => {
                 let msg = call.args.first().map(|d| d.as_str().map_or_else(|| d.to_json().to_string(), str::to_owned)).unwrap_or_default();
                 eprintln!("[plugin {p}] {}{msg}", if call.method == Method::LogWarn { "warning: " } else { "" });
+                let kind = if call.method == Method::LogWarn { rycast_control::proto::LogKind::Warning } else { rycast_control::proto::LogKind::Info };
+                sh.note(p, kind, msg);
                 Ok(Data::Nil)
             }
             Method::StoreGet => Ok(sh.data(p).get(&arg_str(&call, 0)).map(Data::from_json).unwrap_or_default()),
@@ -135,6 +151,7 @@ impl Services for HostServices {
             Method::StoreKeys => Ok(Data::List(sh.data(p).keys().map(|k| Data::String(k.clone())).collect())),
             Method::PreferencesGet => Ok(sh.pref(p, &arg_str(&call, 0)).as_ref().map(Data::from_json).unwrap_or_default()),
             Method::ToastShow => {
+                sh.note(p, rycast_control::proto::LogKind::Toast, arg_str(&call, 0));
                 sh.toast = Toast::New(arg_str(&call, 0));
                 let inbox = sh.inbox.clone();
                 drop(sh);

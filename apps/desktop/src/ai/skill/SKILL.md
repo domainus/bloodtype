@@ -27,6 +27,9 @@ commands. Use whichever you have.
 | Delete one of the user's plugins | `plugin_delete` | `rycast plugins delete ID` |
 | Ask the calculator (with every reading) | `calc` (`explain: true`) | `rycast calc QUERY --explain` |
 | Search like the launcher, run an action | `search`, `run` | `rycast search QUERY`, `rycast run ACTION` |
+| What a plugin logged, toasted or threw | `plugin_log` | `rycast plugins log ID` |
+
+`rycast help` lists every CLI command.
 
 ## Making or changing a plugin
 
@@ -42,8 +45,10 @@ commands. Use whichever you have.
    plugin with its own id; calculator sets may use names other plugins define.
 4. Save the whole plugin with `plugin_save` (every file, every time) and read its answer:
    `loaded`, `errors` and `calc_errors` must be clean.
-5. Try it: `calc` the queries the user would type, `run` the commands (`plugin:<id>.<command>`),
-   `search` for the titles. Fix and save again until it works, then tell the user what to type.
+5. Try it: `calc` the queries the user would type, `run` the commands (`plugin:<id>.<command>`)
+   and then read `plugin_log` (a command's toasts and errors only show there), `search` for the
+   titles. Fix and save again until it works, then tell the user what to type and which
+   permissions Rycast will ask them for.
 
 Rules that agents get wrong:
 

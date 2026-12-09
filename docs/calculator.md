@@ -82,6 +82,13 @@ A phrase is a word pattern with typed holes, rewritten to an expression.
 - The pattern is words and symbols separated by spaces, with holes written `{name:Type}`. It needs
   at least one word. Hole names are unique within the pattern and are names in the body.
 - Words match ignoring case. Symbols match exactly.
+- The pattern is matched against the query as the calculator reads it, token by token, and
+  numbers can be pattern words. `l/100km` reads as `l / 100 km`, so the pattern is
+  `{x:Number} l / 100 km to mpg`. `rycast calc QUERY --explain` prints the words it read.
+- A phrase word may be a name that's taken (`us` is microseconds, `uk` a zone), so short words
+  that clash as names still work as phrase words.
+- A shortcut typed alone (`standup`) must be a phrase with no holes: a lone name, even a `Value`,
+  gets no row.
 - A hole takes any expression, including another phrase, so phrases nest
   (`20% off 15% tip on 80 usd`).
 - A hole's type filters readings: a reading whose hole value has another type is dropped.
@@ -129,6 +136,11 @@ non-square, trig, logs), and an answer shows at most 6 decimals.
 | choice | `if c then a else b`; `and`/`or` skip the right side when the left decides |
 | function | `x => x * 2`, `(a, b) => a + b`, called as `f(1, 2)` |
 | dates | `2026-12-25`, `dec 25`, `25 dec 2026`, `5pm`, `17:30`, `now`, `today`, `tomorrow`, `yesterday` |
+
+Plain numbers: dividing by a unit removes it. `(w / kg) / (h / m) ^ 2` is a BMI as a plain number,
+where `w / (h ^ 2)` would show in a unit made of what was typed (`kg/cm^2`). `round(x, 0.1)` rounds
+to one decimal. A body may also answer text (`text(x) + " l/100km"`) for a result that isn't a
+unit, but text can't be used in further math.
 
 Dates: a date without a year is the nearest one. `moment ± period` is calendar math
 (`jan 31 + 1 month` is Feb 28). `moment ± time` adds exact seconds. `moment - moment` is a

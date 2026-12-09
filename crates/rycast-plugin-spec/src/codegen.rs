@@ -350,7 +350,7 @@ fn docs(c: &Contract) -> String {
     for k in &c.contributions {
         ln!(s, "| `ctx.{}(spec)` | [`{}`](#{}) | {} |", k.name, k.spec, k.spec.to_lowercase(), k.doc);
     }
-    s.push_str("\n## Permissions\n\nList them in `plugin.toml` as `permissions = [\"clipboard.read\", \"net:api.github.com\"]`. A service whose permissions the plugin doesn't list is never handed to it (`GetService` returns `undefined`). Built-in plugins are granted what they list; for a user plugin, the first call that needs a prompting permission asks the user, and Settings can revoke it.\n\n| Permission | Grants | Asks the user |\n|---|---|---|\n");
+    s.push_str("\n## Permissions\n\nList them in `plugin.toml` as `permissions = [\"clipboard.read\", \"net:api.github.com\"]`. A call to a service method whose permission the plugin doesn't list fails with `<Method> needs `<permission>` in plugin.toml's permissions`. Built-in plugins are granted what they list; for a user plugin, the first call that needs a prompting permission asks the user, and Settings can revoke it.\n\n| Permission | Grants | Asks the user |\n|---|---|---|\n");
     for p in &c.permissions {
         ln!(s, "| `{}` | {} | {} |", p.name, p.doc, if p.prompt { "yes" } else { "no" });
     }

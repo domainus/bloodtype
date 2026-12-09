@@ -39,7 +39,12 @@ set may use names from any other set).
 | Try a calculator query | `calc({query, explain})` | `rycast calc QUERY [--explain]` |
 | Find what root search shows for a query | `search({query})` | `rycast search QUERY` |
 | Run a command or item | `run({action})` | `rycast run ACTION` |
+| See what it logged, toasted or threw | `plugin_log({id})` | `rycast plugins log ID` |
 | Delete one of your plugins | `plugin_delete({id})` | `rycast plugins delete ID` |
+
+`rycast help` lists every CLI command (`--help` is something else). `run` starts a command and
+returns at once: wait a moment, then read `plugin_log` to see its toasts, `Log` lines and any error
+it threw. Errors never show up anywhere else you can see.
 
 `plugin_save` replaces the plugin's whole folder with the files you pass, so always pass every file.
 Its answer says whether the plugin loaded, its load errors, its rejected calculator sets with the
@@ -61,7 +66,8 @@ permissions = ["clipboard.write"]
 - `contract`: `"0.2"`, exactly.
 - `entry` (optional) defaults to `init.js`.
 - `permissions`: every permission the services you use need (the [Permissions table](api.md#permissions)).
-  A service whose permission isn't listed is `undefined` from `GetService`. `net:<host>` names each
+  A call that needs a permission you didn't list fails with
+  `Clipboard.WriteText needs `clipboard.write` in plugin.toml's permissions`. `net:<host>` names each
   host exactly (`net:hacker-news.firebaseio.com`). Prompting permissions ask the user the first
   time they're used; you can't answer for the user.
 
@@ -125,19 +131,36 @@ Return `{reload: true}` to call `render` again after changing data, `{pop: true}
 `render` may be `async` (fetch, then return the rows). Return an error row rather than throwing when
 a fetch fails.
 
+A row carries only the fields in [ViewItem](api.md#viewitem). To act on more than its id (a URL,
+say), keep a module-level `Map` from item id to your data, fill it in `render`, and read it in
+`onAction`.
+
 ## 5. State
 
 `Store.Get(key)` / `Store.Set(key, value)` keep JSON-like values per plugin, on disk. Read them in
 `render` and `run`, not once at setup, so two commands of one plugin see each other's changes.
 
-## 6. Mistakes agents make
+## 6. Telling the user something
+
+`Toast.Show` writes at the foot of the launcher, so it is seen only while the launcher is open. A
+command whose `run` returns nothing closes the launcher as soon as it finishes, so its toast flashes
+by. To show the user a result (time left, a status), return `{push: "<view id>", props}` and show it
+in a `detail` view; to hand them a value, copy or paste it.
+
+Rycast has no system notifications yet: something that finishes while the launcher is closed (a
+timer) can't alert the user. Say so to the user rather than working around a missing service with
+`Process`.
+
+## 7. Mistakes agents make
 
 - Writing a Claude Code, OpenCode or VS Code plugin. A Rycast plugin is only the folder above.
 - Editing a built-in plugin, or reusing its id. Make your own plugin.
-- Forgetting a permission in `plugin.toml` (the service is then `undefined` and the call throws).
+- Forgetting a permission in `plugin.toml` (the call fails; `plugin_log` shows which).
 - ESM `import`/`export`, Node modules, or `fetch`.
 - Saving only the changed file: `plugin_save` replaces the folder.
 - Calculator: redefining a name another set owns (`mph`, `kph`? check with `calc --explain`
   first), using a `Unit` where the conversion isn't proportional (use a `Function` and a phrase),
   writing `5 / 9 K` instead of `5 K / 9`.
-- Reporting success without trying it: run the command or the calculator queries after saving.
+- Asking for `process` (the strongest permission) to work around a missing service.
+- Reporting success without trying it: run the command or the calculator queries after saving,
+  and read `plugin_log`.

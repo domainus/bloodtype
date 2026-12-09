@@ -172,6 +172,7 @@ fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
         Command::PluginSave { id, files } => crate::plugin_host::authoring::save(s, &id, files),
         Command::PluginFiles { id } => crate::plugin_host::authoring::files(s, &id),
         Command::PluginDelete { id } => crate::plugin_host::authoring::delete(s, &id),
+        Command::PluginLog { id } => crate::plugin_host::authoring::log(s, &id),
         Command::PrefsList => prefs::prefs(s),
         Command::PrefsSet { plugin, id, value } => prefs::set_pref(s, &plugin, &id, value),
         Command::PermissionsList => prefs::permissions(s),

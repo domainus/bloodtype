@@ -24,9 +24,18 @@ pub fn save(s: &mut App, id: &str, files: BTreeMap<String, String>) -> Reply {
     if let Err(e) = write(&root, id, &files) {
         return Reply::error(ErrorCode::Failed, format!("writing {id}: {e}"));
     }
+    if let Some(shared) = &super::state(s).shared {
+        shared.borrow_mut().journal.retain(|(p, _)| p != id);
+    }
     super::reload(s);
     super::sync_now(s);
     Reply::Plugin(Box::new(report(s, id, files.into_keys().collect())))
+}
+
+/// What `id` logged, toasted and threw since it was last saved.
+pub fn log(s: &App, id: &str) -> Reply {
+    let entries = super::state(s).shared.as_ref().map(|sh| sh.borrow().journal.iter().filter(|(p, _)| p == id).map(|(_, e)| e.clone()).collect()).unwrap_or_default();
+    Reply::PluginLog { id: id.to_owned(), entries }
 }
 
 /// A plugin's text files: a built-in one's as it loaded, a user one's from its folder (loaded

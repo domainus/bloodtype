@@ -166,6 +166,8 @@ pub enum Command {
     PluginFiles { id: String },
     /// Delete a user plugin's folder and reload. Refused for a built-in plugin.
     PluginDelete { id: String },
+    /// What a plugin logged, toasted and threw lately (cleared by each save).
+    PluginLog { id: String },
     PrefsList,
     /// Set a plugin preference (secrets are refused: they go to the keychain from Settings).
     PrefsSet { plugin: String, id: String, value: serde_json::Value },
@@ -214,6 +216,7 @@ impl Command {
             Command::PluginSave { .. } => "plugin-save",
             Command::PluginFiles { .. } => "plugin-files",
             Command::PluginDelete { .. } => "plugin-delete",
+            Command::PluginLog { .. } => "plugin-log",
             Command::PrefsList => "prefs-list",
             Command::PrefsSet { .. } => "prefs-set",
             Command::PermissionsList => "permissions-list",
@@ -255,6 +258,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "plugin-save",
     "plugin-files",
     "plugin-delete",
+    "plugin-log",
     "prefs-list",
     "prefs-set",
     "permissions-list",
@@ -442,6 +446,39 @@ pub struct PluginReport {
     pub files: Vec<String>,
 }
 
+/// One line of a plugin's journal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LogKind {
+    /// `Log.Info`.
+    Info,
+    /// `Log.Warn`.
+    Warning,
+    /// `Toast.Show`.
+    Toast,
+    /// A command, action, view or background task threw (or rejected).
+    Error,
+}
+
+impl LogKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            LogKind::Info => "info",
+            LogKind::Warning => "warning",
+            LogKind::Toast => "toast",
+            LogKind::Error => "error",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LogEntry {
+    /// Unix time in milliseconds.
+    pub at_ms: u64,
+    pub kind: LogKind,
+    pub text: String,
+}
+
 /// What kind of value a plugin preference holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -622,6 +659,7 @@ pub enum Reply {
     Plugins { plugins: Vec<PluginInfo> },
     Plugin(Box<PluginReport>),
     PluginFiles { id: String, origin: PluginOrigin, files: std::collections::BTreeMap<String, String> },
+    PluginLog { id: String, entries: Vec<LogEntry> },
     Prefs { prefs: Vec<PrefInfo> },
     Permissions { permissions: Vec<PermissionInfo> },
     Ai(Box<AiReport>),

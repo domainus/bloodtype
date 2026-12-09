@@ -48,6 +48,7 @@ pub const COMMANDS: &[Spec] = &[
     spec("plugin-save", "plugins save ID DIR", "write the files under DIR as your plugin ID (replacing its folder), reload, and report what loaded; built-in ids are refused", &["plugins", "save", "hello", "plugins/hello"]),
     spec("plugin-files", "plugins files ID", "a plugin's source files, built-in or yours", &["plugins", "files", "units"]),
     spec("plugin-delete", "plugins delete ID", "delete your plugin ID and reload; built-in plugins can't be deleted", &["plugins", "delete", "my-plugin"]),
+    spec("plugin-log", "plugins log ID", "what plugin ID logged, toasted and threw lately (each save clears it)", &["plugins", "log", "hello"]),
     spec("prefs-list", "prefs [list]", "every plugin preference and its value (never a secret's)", &["prefs"]),
     spec("prefs-set", "prefs set PLUGIN ID VALUE", "set a preference; VALUE is JSON, else text", &["prefs", "set", "clipboard-history", "limit", "200"]),
     spec("permissions-list", "permissions [list]", "every plugin permission and its answer", &["permissions"]),
@@ -159,6 +160,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         }
         ["plugins", "files", id] => Command::PluginFiles { id: (*id).to_owned() },
         ["plugins", "delete", id] => Command::PluginDelete { id: (*id).to_owned() },
+        ["plugins", "log", id] => Command::PluginLog { id: (*id).to_owned() },
         ["prefs"] | ["prefs", "list"] => Command::PrefsList,
         ["prefs", "set", plugin, id, value @ ..] if !value.is_empty() => {
             let text = value.join(" ");
@@ -331,7 +333,8 @@ pub fn render(reply: &Reply) -> String {
             }
         }
         Reply::Plugin(p) => {
-            writeln!(out, "{}: {}", p.id, if p.loaded { "loaded" } else { "NOT LOADED" }).ok();
+            let clean = p.errors.is_empty() && p.calc_errors.is_empty();
+            writeln!(out, "{}: {}", p.id, match (p.loaded, clean) { (true, true) => "loaded, no errors", (true, false) => "loaded, with errors", (false, _) => "NOT LOADED" }).ok();
             for e in &p.errors {
                 writeln!(out, "  error      {e}").ok();
             }
@@ -349,6 +352,16 @@ pub fn render(reply: &Reply) -> String {
             writeln!(out, "{id} ({})", origin.name()).ok();
             for (path, text) in files {
                 writeln!(out, "\n=== {path}\n{}", text.trim_end()).ok();
+            }
+        }
+        Reply::PluginLog { id, entries } => {
+            if entries.is_empty() {
+                writeln!(out, "{id}: nothing logged since it was last saved or loaded").ok();
+            }
+            let newest = entries.last().map_or(0, |e| e.at_ms);
+            for e in entries {
+                let ago = newest.saturating_sub(e.at_ms) as f64 / 1000.0;
+                writeln!(out, "{:<7}  -{ago:.1}s  {}", e.kind.name(), e.text).ok();
             }
         }
         Reply::Prefs { prefs } => {
