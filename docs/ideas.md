@@ -36,3 +36,4 @@ Loose ideas for down the road, written down so they don't get lost. None of this
 - **Open camera:** like Raycast's and Tinycast's camera command.
 - **File search.**
 - **Calculator:** deferred for now; see [`roadmap.md`](roadmap.md).
+  - Idea: make the calculator pluggable, so people can extend it with their own plugins.
