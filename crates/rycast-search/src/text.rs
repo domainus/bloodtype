@@ -68,13 +68,18 @@ pub struct SearchText {
 }
 
 impl SearchText {
-    /// `transliterated` reads another script the way it is typed: `微信` as `wei xin`.
-    pub fn new(raw: &str, transliterated: bool) -> Self {
-        let latin = if transliterated { romanize::latin(raw) } else { None };
-        match latin {
+    /// `raw` read the way it is typed on a Latin keyboard: another script romanized (`微信` as
+    /// `wei xin`), Latin text folded.
+    pub fn romanized(raw: &str) -> Self {
+        match romanize::latin(raw) {
             Some(latin) => Self::from_parts(latin.chars().collect(), Box::default()),
-            None => Self::from_parts(fold(raw).chars().collect(), humps(raw)),
+            None => Self::as_typed(raw),
         }
+    }
+
+    /// `raw` folded, in whatever script it is written: compared against the query as typed.
+    pub fn as_typed(raw: &str) -> Self {
+        Self::from_parts(fold(raw).chars().collect(), humps(raw))
     }
 
     fn from_parts(units: Box<[char]>, humps: Box<[u32]>) -> Self {

@@ -115,7 +115,7 @@ impl Visits {
 
 /// The form a query is matched in, so a term is stored as the ranking will compare it.
 pub fn normalize(query: &str) -> String {
-    SearchText::new(query.trim(), true).string()
+    SearchText::romanized(query.trim()).string()
 }
 
 fn decay() -> f64 {

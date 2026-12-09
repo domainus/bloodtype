@@ -38,7 +38,7 @@ impl Aliases {
 
     /// The alias folded as the ranking compares it (typed form, not romanized).
     pub(crate) fn folded(&self, key: &str) -> Option<SearchText> {
-        self.get(key).map(|a| SearchText::new(a.trim(), false))
+        self.get(key).map(|a| SearchText::as_typed(a.trim()))
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {

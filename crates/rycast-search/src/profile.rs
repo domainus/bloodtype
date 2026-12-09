@@ -26,16 +26,16 @@ impl<'a> Naming<'a> {
 
     /// Folds every name once. Build it when the index changes, never per keystroke.
     pub fn profile(&self) -> Profile {
-        let title = SearchText::new(self.name, true);
+        let title = SearchText::romanized(self.name);
         // Folded, never transliterated: these compare against the query as typed.
         let alternate_titles =
-            usable(&self.alternate_titles, &[self.name]).map(|t| SearchText::new(t, false)).collect();
+            usable(&self.alternate_titles, &[self.name]).map(|t| SearchText::as_typed(t)).collect();
         let subtitle = self
             .subtitle
-            .map(|s| SearchText::new(s, true))
+            .map(|s| SearchText::romanized(s))
             .filter(|s| !s.is_empty() && s.units() != title.units());
         let rejecting: Vec<&str> = std::iter::once(self.name).chain(self.alternate_titles.iter().copied()).collect();
-        let keywords: Vec<SearchText> = usable(&self.keywords, &rejecting).map(|k| SearchText::new(k, true)).collect();
+        let keywords: Vec<SearchText> = usable(&self.keywords, &rejecting).map(|k| SearchText::romanized(k)).collect();
         let mut phrases = Vec::new();
         // Title and subtitle joined find "spotify music" for Spotify under "Music". Skipped when
         // the subtitle is already a run of the title ("Search Emoji & Symbols" under "Emoji &

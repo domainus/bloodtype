@@ -26,8 +26,8 @@ pub struct Query {
 impl Query {
     pub fn new(raw: &str) -> Self {
         let trimmed = raw.trim();
-        let typed = SearchText::new(trimmed, false);
-        Self { latin: SearchText::new(trimmed, true), term: typed.string(), typed }
+        let typed = SearchText::as_typed(trimmed);
+        Self { latin: SearchText::romanized(trimmed), term: typed.string(), typed }
     }
 
     pub fn is_empty(&self) -> bool {
