@@ -1,0 +1,22 @@
+//! Quick AI without the UI: everything about talking to the local OpenCode service, and the
+//! chats Rycast keeps of it.
+//!
+//! - [`http`]: a small HTTP/1.1 client for a server on this machine (JSON requests and a
+//!   server-sent event stream). OpenCode's service listens on `127.0.0.1`, so there is no TLS.
+//! - [`ws`]: the WebSocket client the MCP bridge uses.
+//! - [`service`]: finds the service OpenCode's desktop app runs (`service.json`), or starts
+//!   `opencode serve --service`.
+//! - [`opencode`]: its session API and its `/api/event` stream, read into [`opencode::AiEvent`]s.
+//! - [`mcp`]: Rycast as a client-hosted MCP server, answering OpenCode over that WebSocket.
+//! - [`chat`]: the chats Rycast keeps, and when a summon starts a new one.
+//!
+//! Headless: no Rune. Every call here may block: callers run it off the UI thread.
+
+#![forbid(unsafe_code)]
+
+pub mod chat;
+pub mod http;
+pub mod mcp;
+pub mod opencode;
+pub mod service;
+pub mod ws;

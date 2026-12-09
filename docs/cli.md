@@ -39,6 +39,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast apps rescan` | rescan installed applications |
 | `rycast login [on\|off]` | whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off |
 | `rycast camera [open\|photo\|copy\|switch\|mirror\|close]` | show the camera's live preview, or take a photo to Pictures (photo) or the clipboard (copy), switch cameras, mirror, or close it |
+| `rycast ai [open [DRAFT...]] \| ai ask TEXT... \| ai stop\|new\|regenerate\|copy\|paste \| ai allow once\|always\|deny \| ai history \| ai show [CHAT] \| ai resume CHAT \| ai delete CHAT\|all \| ai status \| ai tools` | Quick AI (OpenCode): show it, ask, stop, start a new chat, ask again, answer OpenCode's permission request, copy or paste the last answer, list, show, resume or delete chats, the service's state, the tools it offers OpenCode |
 | `rycast quit` | quit Rycast |
 
 ## Exit codes

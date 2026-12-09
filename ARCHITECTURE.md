@@ -38,7 +38,8 @@ Decoupled Rust feature crates in a flat, parallel layer with zero cross-feature 
 | `crates/rycast-store` | `rycast-store` | Headless: small JSON files in the data folder (usage, aliases, hotkeys, grants, preferences, each plugin's `Store`, the app snapshot), written atomically by one writer thread. No database. |
 | `crates/rycast-os` | `rycast-os` | Every OS engine behind small traits, with `macos/` and `linux/` backends: app discovery and launch, the camera (AVFoundation frames as NV12 bytes, stills as PNG; a moving `TestCard` for headless scenes), clipboard (and its watcher), key monitor for text expansion, accessibility (windows, menus, selected text), synthetic input, file search, system actions, processes, HTTP (system `curl`) and the OAuth loopback (PKCE). The only crate allowed `unsafe`. Every call may block: callers run it off the UI thread. |
 | `crates/rycast-search` | `rycast-search` | Headless launcher search, ported from Tinycast's matcher: folding and romanization into a `Profile` once per index change, a word-start-weighted alignment per keystroke, rule-by-rule `rank` / `by_usage`, and `Visits` frecency. No Rune, no I/O, no clock; `opt-level = 3` in dev. **AGPL-3.0-or-later** (its own `LICENSE`), unlike the rest of the repo. |
-| `crates/rycast-control` | `rycast-control` | Headless: the control protocol (`Command` / `Reply`, `CONTROL_VERSION`), the owner-only Unix socket in the data folder (`control.sock` plus a `control.lock` that makes the app single-instance) and the `rycast <command>` CLI. Its `COMMANDS` table generates `rycast help` and [`docs/cli.md`](docs/cli.md) (`--write` / `--check`). |
+| `crates/rycast-ai` | `rycast-ai` | Headless Quick AI: finds the local OpenCode service (`service.json`, or starts `opencode serve --service`), its session API and `/api/event` stream read into session events, a dependency-free localhost HTTP/SSE/WebSocket client, Rycast's client-hosted MCP server protocol (OpenCode's `/api/experimental/client-mcp`), and the chats Rycast keeps (with the 5-minute new-chat rule). Every call may block: callers run it off the UI thread. |
+| `crates/rycast-control` | `rycast-control` | Headless: the control protocol (`Command` / `Reply`, `CONTROL_VERSION`), the owner-only Unix socket in the data folder (`control.sock` plus a `control.lock` that makes the app single-instance) and the `rycast <command>` CLI. Its `COMMANDS` table generates `rycast help` and [`docs/cli.md`](docs/cli.md) (`--write` / `--check`). Its `tools::TOOLS` table says which commands Quick AI offers OpenCode as tools (read, act or hidden; `--check` makes every command pick one). |
 | `crates/rycast-platform` | `rycast-platform` | The one place that reads the environment and the wall clock: `Paths` (config, data, cache; `RYCAST_HOME` override) and `wall_ms`. |
 | `crates/rycast-plugin-spec` | `rycast-plugin-spec` | The plugin contract (`contract.json`), the `Manifest` type, and the generator for `plugins/rycast.d.ts`, `plugins/types/plugin.d.ts`, `plugins/plugin.schema.json` and `docs/api.md` (`--write` / `--check`). |
 | `crates/rycast-plugin-runtime` | `rycast-plugin-runtime` | App-independent plugin runtime on `rune-psychoscript`: discovers plugins, runs each as its own sandboxed `Script` (VM), registers the `@rycast/plugin` host module, calls the plugin's setup with `ctx`, collects contributions, and polls timers and Promises on the frame clock. |
@@ -47,7 +48,7 @@ Decoupled Rust feature crates in a flat, parallel layer with zero cross-feature 
 
 | Path | Crate | Scope |
 | --- | --- | --- |
-| `apps/desktop` | `rycast-desktop` | The `rycast_desktop` library plus the thin `rycast` binary. Root files are wiring only: `main.rs`, `lib.rs`, `app.rs` (`struct App`), `kernel.rs` (every `Feature` registers here). Domains: `camera/` (Open Camera: a live preview in the panel drawn from a Rune `NativeSurface`, photos to Pictures or the clipboard), `catalog/` (app scan on every open, icons cached to disk, built-in commands), `files/` (file search: root search's file rows, an explicit lookup state machine, and the `Files` service's search over `rycast_os::files`), `control/` (the control socket's lifecycle; answers each `rycast <command>` on the UI thread with the same functions keys and hotkeys call), `launcher/` (state machine, rows, plugin views on a back stack, ⌘K actions, scenes), `plugin_host/` (loads plugins, publishes their contributions, permission gate, service engines, background tasks), `settings/` (the Settings window and shortcut editor), `shell/` (shared `core`, actions by id, hotkey registration, window), `surfaces/` (feature adapters, created on first use). |
+| `apps/desktop` | `rycast-desktop` | The `rycast_desktop` library plus the thin `rycast` binary. Root files are wiring only: `main.rs`, `lib.rs`, `app.rs` (`struct App`), `kernel.rs` (every `Feature` registers here). Domains: `ai/` (Quick AI: an explicit state machine for the OpenCode service and the answer in flight, workers for the event stream and the MCP tool bridge, the transcript and OpenCode's permission card, chats on disk and Chat History), `camera/` (Open Camera: a live preview in the panel drawn from a Rune `NativeSurface`, photos to Pictures or the clipboard), `catalog/` (app scan on every open, icons cached to disk, built-in commands), `files/` (file search: root search's file rows, an explicit lookup state machine, and the `Files` service's search over `rycast_os::files`), `control/` (the control socket's lifecycle; answers each `rycast <command>` on the UI thread with the same functions keys and hotkeys call), `launcher/` (state machine, rows, plugin views on a back stack, ⌘K actions, scenes), `plugin_host/` (loads plugins, publishes their contributions, permission gate, service engines, background tasks), `settings/` (the Settings window and shortcut editor), `shell/` (shared `core`, actions by id, hotkey registration, window), `surfaces/` (feature adapters, created on first use). |
 
 ## 2. The Three-Lane Feature Rule
 
@@ -109,13 +110,15 @@ flowchart TB
     SEARCH["rycast-search"]
     PLAT["rycast-platform"]
     CTL["rycast-control"]
+    AI["rycast-ai"]
   end
   RUNE["anomalyco/rune"]
   PSY["rune-psychoscript<br/>(anomalyco/psychoscript)"]
 
   DESKTOP --> FEATS
-  DESKTOP --> KERNEL & UI & RT & CAT & STORE & OS & SEARCH & PLAT & CTL
+  DESKTOP --> KERNEL & UI & RT & CAT & STORE & OS & SEARCH & PLAT & CTL & AI
   CTL --> PLAT
+  AI --> STORE & PLAT
   CAT --> SEARCH
   OS --> PLAT
   FEATS --> KERNEL & UI
@@ -137,7 +140,7 @@ scripts/clippy.sh       # slow: zero clippy diagnostics, -D warnings
 
 1. **Strict downward layers:** from the resolved graph (`cargo metadata`, normal and build deps, transitive). `crates/*` never reach `features/*` or `apps/*`; `features/*` never reach `apps/*`.
 2. **Zero cross-feature dependencies:** `features/*` never reach a sibling feature. Features talk through `rycast-kernel` or plugins.
-   - **2b. Core-crate isolation (`CORE_ISOLATION`):** `rycast-search`, `rycast-platform`, `rycast-catalog`, `rycast-store`, `rycast-os`, `rycast-control` and `rycast-plugin-spec` never reach any `rune*` crate or Psychoscript; `rycast-plugin-runtime` stays app-independent (never reaches `rycast-kernel` or `rycast-ui`); `rycast-kernel` and `rycast-ui` never reach each other, the plugin runtime or `rune-psychoscript`.
+   - **2b. Core-crate isolation (`CORE_ISOLATION`):** `rycast-search`, `rycast-platform`, `rycast-catalog`, `rycast-store`, `rycast-os`, `rycast-control`, `rycast-ai` and `rycast-plugin-spec` never reach any `rune*` crate or Psychoscript; `rycast-plugin-runtime` stays app-independent (never reaches `rycast-kernel` or `rycast-ui`); `rycast-kernel` and `rycast-ui` never reach each other, the plugin runtime or `rune-psychoscript`.
 3. **`#![forbid(unsafe_code)]`** in every workspace crate's `src/lib.rs` (or `src/main.rs` for binary-only crates). OS FFI crates go in `UNSAFE_ALLOW` with a reason: today only `rycast-os`.
 4. **`apps/desktop/src/` root breadth:** at most 10 `.rs` files; domains live in folders.
 5. **`struct App` field ceiling:** at most `APP_FIELD_CEILING` (6) fields. Ceilings only go down. Feature state goes in `StateSlots`.

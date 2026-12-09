@@ -19,6 +19,8 @@ pub enum Target {
     Argument { key: ActionId, word: String, text: String },
     /// Row `index` of the top view's items.
     ViewItem(usize),
+    /// Ask Quick AI the query (the last root row, as Raycast's "Ask AI" is; ⇥ does the same).
+    AskAi,
 }
 
 #[derive(Clone, Debug)]
@@ -104,6 +106,7 @@ fn root(s: &App, query: &str) -> Vec<Row> {
                 badge: None,
             });
         }
+        rows.push(Row { target: Target::AskAi, title: format!("Ask AI “{}”", query.trim()), detail: "Quick AI".into(), icon: Icon::Glyph("✦".into()), badge: Some("⇥".into()) });
     }
     rows
 }

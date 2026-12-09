@@ -1,0 +1,204 @@
+//! The chats Quick AI keeps, and when a summon starts a new one.
+//!
+//! Each chat is one OpenCode session; Rycast keeps its own copy of what was asked and
+//! answered so the transcript and Chat History open instantly and work while the service is
+//! down. The index ([`CHATS`]) lists them newest first; each chat's turns are a blob
+//! (`<id>.json`) in the same folder, read only when that chat opens.
+
+use serde::{Deserialize, Serialize};
+
+/// A summon after this long without a question starts a new chat
+/// (`Tinycast/Features/AI/AIConversationOpenPolicy.swift`, 5 minutes).
+pub const IDLE_MS: u64 = 5 * 60 * 1000;
+
+/// The index of every chat, newest first.
+pub const CHATS: rycast_store::Doc<Vec<Entry>> = rycast_store::Doc::new("chats");
+
+/// One chat in the index.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Entry {
+    pub id: ChatId,
+    pub title: String,
+    pub updated_ms: u64,
+    #[serde(default)]
+    pub turns: usize,
+}
+
+/// A chat's id: the time it began, in milliseconds (unique enough for one person's chats,
+/// and it sorts).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[serde(transparent)]
+pub struct ChatId(pub String);
+
+impl ChatId {
+    pub fn new(now_ms: u64) -> Self {
+        Self(format!("c{now_ms}"))
+    }
+
+    /// The blob that holds this chat's turns.
+    pub fn blob(&self) -> String {
+        format!("{}.json", self.0)
+    }
+}
+
+impl std::fmt::Display for ChatId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// One chat.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Chat {
+    pub id: ChatId,
+    pub title: String,
+    /// Its OpenCode session, once the first question created one.
+    #[serde(default)]
+    pub session: Option<String>,
+    pub turns: Vec<Turn>,
+    pub updated_ms: u64,
+}
+
+impl Chat {
+    pub fn new(now_ms: u64) -> Self {
+        Self { id: ChatId::new(now_ms), title: String::new(), session: None, turns: Vec::new(), updated_ms: now_ms }
+    }
+
+    pub fn entry(&self) -> Entry {
+        Entry { id: self.id.clone(), title: self.title.clone(), updated_ms: self.updated_ms, turns: self.turns.len() }
+    }
+
+    /// Starts a turn for `prompt`. The first prompt names the chat.
+    pub fn ask(&mut self, prompt: &str, now_ms: u64) {
+        if self.title.is_empty() {
+            self.title = title_of(prompt);
+        }
+        self.turns.push(Turn { prompt: prompt.to_owned(), reply: Reply::default() });
+        self.updated_ms = now_ms;
+    }
+
+    /// The turn being answered (the last one).
+    pub fn last_reply(&mut self) -> Option<&mut Reply> {
+        self.turns.last_mut().map(|t| &mut t.reply)
+    }
+
+    /// The last answer's text, for Copy and Paste.
+    pub fn last_answer(&self) -> Option<String> {
+        let text = self.turns.last()?.reply.text();
+        (!text.trim().is_empty()).then_some(text)
+    }
+
+    pub fn to_json(&self) -> Vec<u8> {
+        serde_json::to_vec_pretty(self).unwrap_or_default()
+    }
+
+    pub fn from_json(bytes: &[u8]) -> Option<Self> {
+        serde_json::from_slice(bytes).ok()
+    }
+}
+
+/// One question and its answer.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Turn {
+    pub prompt: String,
+    pub reply: Reply,
+}
+
+/// An answer: text and tool calls, in the order they happened.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Reply {
+    pub blocks: Vec<Block>,
+    pub end: End,
+}
+
+impl Reply {
+    pub fn push_text(&mut self, delta: &str) {
+        match self.blocks.last_mut() {
+            Some(Block::Text(text)) => text.push_str(delta),
+            _ => self.blocks.push(Block::Text(delta.to_owned())),
+        }
+    }
+
+    pub fn tool_started(&mut self, call: &str, name: &str) {
+        self.blocks.push(Block::Tool { call: call.to_owned(), name: name.to_owned(), state: ToolState::Running });
+    }
+
+    pub fn tool_ended(&mut self, call: &str, failed: bool) {
+        for block in self.blocks.iter_mut().rev() {
+            if let Block::Tool { call: c, state, .. } = block
+                && c == call
+            {
+                *state = if failed { ToolState::Failed } else { ToolState::Done };
+                return;
+            }
+        }
+    }
+
+    /// The answer's text without its tool rows.
+    pub fn text(&self) -> String {
+        let parts: Vec<&str> = self.blocks.iter().filter_map(|b| if let Block::Text(t) = b { Some(t.trim()) } else { None }).collect();
+        parts.join("\n\n")
+    }
+
+    /// Ends the reply. Tools still running when it ended didn't finish.
+    pub fn end(&mut self, end: End) {
+        for block in &mut self.blocks {
+            if let Block::Tool { state: state @ ToolState::Running, .. } = block {
+                *state = if end == End::Done { ToolState::Done } else { ToolState::Failed };
+            }
+        }
+        self.end = end;
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Block {
+    Text(String),
+    Tool { call: String, name: String, state: ToolState },
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ToolState {
+    Running,
+    Done,
+    Failed,
+}
+
+/// How a reply ended. A reply saved while it was still coming in reads back as `Stopped`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", content = "message", rename_all = "kebab-case")]
+pub enum End {
+    /// Still coming in.
+    #[default]
+    Open,
+    Done,
+    Stopped,
+    Failed(String),
+}
+
+/// What a summon opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Resume {
+    /// The chat that was open, as it was.
+    Continue,
+    /// A new, empty chat.
+    Fresh,
+}
+
+/// Whether a summon at `now_ms` keeps the chat last asked in at `last_ms`. A chat still
+/// answering is always kept.
+pub fn on_summon(last_ms: u64, now_ms: u64, answering: bool) -> Resume {
+    if answering || now_ms.saturating_sub(last_ms) < IDLE_MS { Resume::Continue } else { Resume::Fresh }
+}
+
+/// A chat's title: its first question, on one line, cut at about 60 characters.
+fn title_of(prompt: &str) -> String {
+    let line = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= 60 {
+        return line;
+    }
+    let cut: String = line.chars().take(59).collect();
+    format!("{}…", cut.trim_end())
+}

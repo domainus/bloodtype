@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 /// Bumped on any breaking change to [`Command`] or [`Reply`]. An app and a CLI that disagree
 /// answer [`ErrorCode::Outdated`] instead of guessing.
-pub const CONTROL_VERSION: u32 = 1;
+pub const CONTROL_VERSION: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -55,6 +55,52 @@ pub enum CameraAction {
     Mirror,
     /// Leave the preview (Escape).
     Close,
+}
+
+/// An answer to OpenCode's own permission request, from Quick AI's approval card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AiDecision {
+    /// Allow this once (↵).
+    Once,
+    /// Allow it from now on, as OpenCode's own "always" does (⌘↵).
+    Always,
+    /// Refuse (Escape).
+    Deny,
+}
+
+/// What `rycast ai` does: each is also a key or ⌘K action in Quick AI.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "kebab-case")]
+pub enum AiAction {
+    /// Show Quick AI (summoning the launcher) on the current chat, with `draft` typed in.
+    Open { draft: Option<String> },
+    /// Ask `text` in the current chat (↵ in Quick AI).
+    Ask { text: String },
+    /// Stop the answer coming in (⌘.).
+    Stop,
+    /// Start a new, empty chat (⌘N).
+    New,
+    /// Ask the last question again (⌘R).
+    Regenerate,
+    /// Answer the approval card showing.
+    Allow { decision: AiDecision },
+    /// Copy the last answer (⇧⌘C).
+    Copy,
+    /// Paste the last answer into the app in front (⌘↵).
+    Paste,
+    /// Every chat, newest first.
+    History,
+    /// A chat's transcript (the current one when `chat` is `None`).
+    Show { chat: Option<String> },
+    /// Make chat `chat` the current one, and show it.
+    Resume { chat: String },
+    /// Delete chat `chat`, or every chat when `None`.
+    Delete { chat: Option<String> },
+    /// The OpenCode service, the tool bridge and the current chat.
+    Status,
+    /// The tools Quick AI offers OpenCode.
+    Tools,
 }
 
 /// Everything the running app can be asked to do. Hand-written per action; the CLI table in
@@ -119,6 +165,8 @@ pub enum Command {
     Login { set: Option<Switch> },
     /// Open Camera and its actions.
     Camera { action: CameraAction },
+    /// Quick AI and its actions.
+    Ai { ai: AiAction },
     Quit,
 }
 
@@ -156,6 +204,7 @@ impl Command {
             Command::AppsRescan => "apps-rescan",
             Command::Login { .. } => "login",
             Command::Camera { .. } => "camera",
+            Command::Ai { .. } => "ai",
             Command::Quit => "quit",
         }
     }
@@ -191,6 +240,8 @@ pub const COMMAND_NAMES: &[&str] = &[
     "settings-open",
     "apps-rescan",
     "login",
+    "camera",
+    "ai",
     "quit",
 ];
 
@@ -383,6 +434,107 @@ pub struct PermissionInfo {
     pub state: PermissionState,
 }
 
+/// Where Quick AI is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AiState {
+    /// Finding or starting the OpenCode service.
+    Connecting,
+    /// No service to talk to (`message` says why).
+    Unavailable,
+    /// Ready for a question.
+    Idle,
+    /// A question is on its way.
+    Sending,
+    /// The answer is coming in.
+    Answering,
+    /// OpenCode is asking permission (`permission` says for what).
+    Approving,
+    /// The last question failed (`message` says why).
+    Failed,
+}
+
+impl AiState {
+    pub fn name(self) -> &'static str {
+        match self {
+            AiState::Connecting => "connecting",
+            AiState::Unavailable => "unavailable",
+            AiState::Idle => "idle",
+            AiState::Sending => "sending",
+            AiState::Answering => "answering",
+            AiState::Approving => "approving",
+            AiState::Failed => "failed",
+        }
+    }
+}
+
+/// Whether OpenCode can call Rycast's tools.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AiBridge {
+    /// Not connected (no service yet, or between retries).
+    Detached,
+    /// OpenCode listed the tools.
+    Attached,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AiReport {
+    pub state: AiState,
+    pub message: Option<String>,
+    /// The service's address, once found.
+    pub service: Option<String>,
+    pub bridge: AiBridge,
+    pub chat: Option<ChatInfo>,
+    pub turns: Vec<TurnInfo>,
+    /// What OpenCode is asking to do, while [`AiState::Approving`].
+    pub permission: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChatInfo {
+    pub id: String,
+    pub title: String,
+    pub updated_ms: u64,
+    pub turns: usize,
+}
+
+/// How a turn's answer ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TurnEnd {
+    Open,
+    Done,
+    Stopped,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TurnInfo {
+    pub prompt: String,
+    pub answer: String,
+    /// Tool calls, as `name (state)`.
+    pub tools: Vec<String>,
+    pub end: TurnEnd,
+}
+
+/// Who may call a tool: [`ToolPolicy::Read`] tools only read, [`ToolPolicy::Act`] tools change
+/// something. Hidden commands (summoning, typing into the panel, quitting) aren't tools.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ToolPolicy {
+    Read,
+    Act,
+    Hidden,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ToolInfo {
+    pub name: String,
+    pub policy: ToolPolicy,
+    pub description: String,
+}
+
 /// What the app answers.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "reply", rename_all = "kebab-case")]
@@ -400,6 +552,9 @@ pub enum Reply {
     Plugins { plugins: Vec<PluginInfo> },
     Prefs { prefs: Vec<PrefInfo> },
     Permissions { permissions: Vec<PermissionInfo> },
+    Ai(Box<AiReport>),
+    Chats { chats: Vec<ChatInfo> },
+    Tools { tools: Vec<ToolInfo> },
     Error { code: ErrorCode, message: String },
 }
 

@@ -42,6 +42,8 @@ pub enum Msg {
     Camera(crate::camera::Event),
     /// Root search's file lookup finished.
     Files(crate::files::Event),
+    /// Quick AI: the service was found, a request finished, a session event, the tool bridge.
+    Ai(crate::ai::machine::Event),
 }
 
 /// A mailbox the UI thread drains on its frame clock; senders wake the window.
@@ -143,6 +145,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             Msg::Login(ev) => crate::settings::login::dispatch(s, ev),
             Msg::Camera(ev) => crate::camera::dispatch(s, ev),
             Msg::Files(ev) => crate::files::dispatch(s, ev),
+            Msg::Ai(ev) => crate::ai::dispatch(s, ev),
         }
     }
     redraw |= crate::plugin_host::poll(s, now, tx);

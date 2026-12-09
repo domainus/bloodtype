@@ -40,6 +40,13 @@ const SCENES: &[Scene] = &[
     ("hotkey-record", crate::launcher::scenes::hotkey_record),
     // Open Camera, filming a test card (no camera needed).
     ("camera", crate::launcher::scenes::camera),
+    // Quick AI mid-answer: a tool row and OpenCode asking permission (no service needed).
+    ("ai", crate::ai::scene),
+    // Root search for a question: the "Ask AI" row at the bottom.
+    ("ask", |s| {
+        s.launcher.phase = Phase::Open { picked: 0 };
+        s.launcher.query.insert("how do I bind a hotkey");
+    }),
 ];
 
 fn draw(s: &App, cx: &mut Cx<App>) -> El {
@@ -58,8 +65,9 @@ pub fn run() {
         };
         let app = RuneApp::new(spec).windowless();
         let me = app.handle();
-        // The camera's view has no text field: its keys come from the window.
-        let app = app.init(move || App::new(Some(me))).on_key_capture(crate::camera::view::keys).on_focus(|s, focused, tx| {
+        // The camera's view has no text field: its keys come from the window. So does ⇥ for Quick
+        // AI, which focus traversal would otherwise take.
+        let app = app.init(move || App::new(Some(me))).on_key_capture(|s, ev, tx| crate::ai::view::tab(s, ev, tx) || crate::camera::view::keys(s, ev, tx)).on_focus(|s, focused, tx| {
             // macOS's camera prompt takes focus while the camera starts: the panel waits for it.
             if !focused && matches!(s.launcher.phase, Phase::Open { .. } | Phase::Actions { .. }) && !crate::camera::starting(s) {
                 view::dispatch(s, Event::Dismiss, tx);

@@ -6,6 +6,7 @@
 
 pub mod cli;
 pub mod proto;
+pub mod tools;
 pub mod transport;
 
 pub use proto::{CONTROL_VERSION, Command, ErrorCode, Reply};

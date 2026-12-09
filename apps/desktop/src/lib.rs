@@ -1,5 +1,7 @@
 //! Rycast's desktop shell. Root files are entry and wiring only (`scripts/arch-check.sh` caps
 //! them at 10); domains live in folders:
+//! - `ai/`: Quick AI: questions to the local OpenCode service, answers streamed into the panel,
+//!   Rycast's commands offered to it as tools, and the chats kept on disk.
 //! - `files/`: file search over the OS index: root search's file rows and the `Files` service.
 //! - `control/`: answers `rycast <command>` (the control socket, `crates/rycast-control`) with
 //!   the same functions keys and hotkeys call.
@@ -18,6 +20,7 @@
 
 #![forbid(unsafe_code)]
 
+mod ai;
 mod app;
 mod camera;
 mod catalog;

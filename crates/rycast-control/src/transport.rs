@@ -32,6 +32,13 @@ pub fn socket_path(data: &Path) -> PathBuf {
 pub struct Responder(Sender<Reply>);
 
 impl Responder {
+    /// A responder whose reply arrives on the returned receiver (Quick AI's tool calls run
+    /// through the same answer as the socket's).
+    pub fn channel() -> (Self, std::sync::mpsc::Receiver<Reply>) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        (Self(tx), rx)
+    }
+
     pub fn respond(self, reply: Reply) {
         // The client may have timed out and gone.
         self.0.send(reply).ok();

@@ -120,6 +120,7 @@ fn target(t: &Target) -> String {
         Target::Action(id) | Target::Fallback(id) => id.to_string(),
         Target::Argument { key, text, .. } => format!("{key} {text}").trim_end().to_owned(),
         Target::ViewItem(i) => format!("view-item:{i}"),
+        Target::AskAi => "ask-ai".to_owned(),
     }
 }
 

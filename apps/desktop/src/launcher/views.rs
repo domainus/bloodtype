@@ -104,6 +104,8 @@ pub enum ViewKind {
     Form { fields: Vec<FormField> },
     /// The camera's live preview (the host's own; plugins can't ask for it).
     Camera,
+    /// Quick AI's transcript (the host's own).
+    Ai,
 }
 
 /// A view as plugins write it.
@@ -201,6 +203,10 @@ pub enum Source {
     Alias { key: String, title: String },
     /// Open Camera's preview.
     Camera,
+    /// Quick AI.
+    Ai,
+    /// Quick AI's Chat History.
+    AiHistory,
 }
 
 #[allow(clippy::large_enum_variant)] // One per pushed view; Ready is the common case.
@@ -270,6 +276,18 @@ impl Frame {
         let mut f = Self { source: Source::Camera, title: "Camera".into(), props: Json::Null, content: Content::Loading, saved_query, saved_picked, generation: 0 };
         f.land(ViewData { kind: ViewKind::Camera, ..ViewData::default() });
         f
+    }
+
+    /// Quick AI's transcript; the search field is its composer.
+    pub fn ai(saved_query: String, saved_picked: usize) -> Self {
+        let mut f = Self { source: Source::Ai, title: "Quick AI".into(), props: Json::Null, content: Content::Loading, saved_query, saved_picked, generation: 0 };
+        f.land(ViewData { kind: ViewKind::Ai, ..ViewData::default() });
+        f
+    }
+
+    /// Quick AI's Chat History (its rows land from `ai::history`).
+    pub fn ai_history(saved_query: String, saved_picked: usize) -> Self {
+        Self { source: Source::AiHistory, title: "AI Chat History".into(), props: Json::Null, content: Content::Loading, saved_query, saved_picked, generation: 0 }
     }
 
     /// Takes a render's data: builds the row index and the form's controls.

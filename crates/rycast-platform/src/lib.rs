@@ -85,6 +85,45 @@ impl Env {
     }
 }
 
+/// Where the local OpenCode service registers itself, read once at startup: what OpenCode's own
+/// clients read (`opencode-rune/crates/opencode-kit/src/local_service.rs`).
+#[derive(Clone, Debug, Default)]
+pub struct OpenCodeEnv {
+    /// `$XDG_STATE_HOME`, else `~/.local/state` (on macOS too): `<state>/opencode/service.json`.
+    pub state_home: Option<PathBuf>,
+    /// `$OPENCODE_CONFIG_DIR`: a `service.json` the CLI's own config may hold.
+    pub config_dir: Option<PathBuf>,
+    /// `$XDG_CONFIG_HOME`, else `~/.config`: `<config>/opencode/service.json`.
+    pub config_home: Option<PathBuf>,
+    /// `$OPENCODE_SERVER_URL`: a server to use instead of the registered one (OpenCode's own
+    /// override; Rycast's fake server for headless runs sets it too).
+    pub server_url: Option<String>,
+    /// `$OPENCODE_SERVER_PASSWORD`: that server's password.
+    pub password: Option<String>,
+    /// The home folder, where OpenCode's installer puts `opencode` (`~/.opencode/bin`): an app
+    /// started from the Dock doesn't get the shell's `PATH`.
+    pub home: Option<PathBuf>,
+    /// `$PATH`'s folders.
+    pub path: Vec<PathBuf>,
+}
+
+impl OpenCodeEnv {
+    #[allow(clippy::disallowed_methods)] // The one startup boundary that reads the environment.
+    pub fn resolve() -> Self {
+        let var = |k: &str| std::env::var(k).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+        let home = dirs::home_dir();
+        Self {
+            state_home: var("XDG_STATE_HOME").map(PathBuf::from).or_else(|| home.as_ref().map(|h| h.join(".local").join("state"))),
+            config_dir: var("OPENCODE_CONFIG_DIR").map(PathBuf::from),
+            config_home: var("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| home.as_ref().map(|h| h.join(".config"))),
+            server_url: var("OPENCODE_SERVER_URL"),
+            password: var("OPENCODE_SERVER_PASSWORD"),
+            path: std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default(),
+            home,
+        }
+    }
+}
+
 /// Milliseconds since the Unix epoch.
 #[allow(clippy::disallowed_methods)] // The one place that reads the wall clock.
 pub fn wall_ms() -> u64 {

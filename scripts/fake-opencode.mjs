@@ -1,0 +1,305 @@
+#!/usr/bin/env node
+// A stand-in for OpenCode's local service, for driving Quick AI without OpenCode or a model
+// (as opencode-rune's `--fixture` plays scripted replies). It speaks the routes Quick AI uses
+// (`crates/rycast-ai`): `GET /api/info`, `POST /api/session`, `…/prompt`, `…/interrupt`,
+// `…/permission/:id/reply`, the `GET /api/event` stream, and the client-MCP WebSocket, where it
+// is the MCP *client*: it lists Rycast's tools and calls them, as Code Mode would.
+//
+//   node scripts/fake-opencode.mjs [--port 4199] [--password secret]
+//   OPENCODE_SERVER_URL=http://127.0.0.1:4199 OPENCODE_SERVER_PASSWORD=secret rycast
+//
+// Replies are scripted by the question:
+//   - "open <app>"   searches with tools.rycast.search, asks permission for rycast_run (as
+//                    OpenCode's own rules would), then runs the top hit.
+//   - "give <app> the alias <word>"  searches, asks permission for rycast_aliases_set, sets it.
+//   - "hotkeys"      lists hotkeys with tools.rycast.hotkeys_list and summarizes them.
+//   - "fail"         ends the run with an error.
+//   - anything else  streams a short Markdown answer, word by word.
+
+import { createServer } from "node:http";
+import { createHash, randomUUID } from "node:crypto";
+
+const arg = (name, fallback) => {
+  const i = process.argv.indexOf(name);
+  return i > 0 ? process.argv[i + 1] : fallback;
+};
+const port = Number(arg("--port", "4199"));
+const password = arg("--password", "");
+const log = (...a) => console.error("[fake-opencode]", ...a);
+
+const streams = new Set();
+const sessions = new Map(); // id -> { directory, run: { cancelled, waiting } }
+let mcp = null; // the connected client-MCP socket
+let mcpId = 0;
+const mcpWaiting = new Map();
+
+const emit = (type, data) => {
+  const line = `data: ${JSON.stringify({ type, data, id: randomUUID(), created: Date.now() })}\n\n`;
+  for (const res of streams) res.write(line);
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function authorized(req) {
+  if (!password) return true;
+  const want = "Basic " + Buffer.from(`opencode:${password}`).toString("base64");
+  return req.headers.authorization === want;
+}
+
+function json(res, status, body) {
+  const text = JSON.stringify(body);
+  res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(text) });
+  res.end(text);
+}
+
+const readBody = (req) =>
+  new Promise((resolve) => {
+    let b = "";
+    req.on("data", (c) => (b += c));
+    req.on("end", () => {
+      try {
+        resolve(b ? JSON.parse(b) : {});
+      } catch {
+        resolve({});
+      }
+    });
+  });
+
+// --- The client MCP side: Rycast serves, we call. ---------------------------------------------
+
+function wsSend(socket, text) {
+  const payload = Buffer.from(text);
+  let head;
+  if (payload.length < 126) head = Buffer.from([0x81, payload.length]);
+  else if (payload.length < 65536) {
+    head = Buffer.alloc(4);
+    head[0] = 0x81;
+    head[1] = 126;
+    head.writeUInt16BE(payload.length, 2);
+  } else {
+    head = Buffer.alloc(10);
+    head[0] = 0x81;
+    head[1] = 127;
+    head.writeBigUInt64BE(BigInt(payload.length), 2);
+  }
+  socket.write(Buffer.concat([head, payload]));
+}
+
+function mcpRequest(method, params) {
+  if (!mcp) return Promise.reject(new Error("Rycast's tools aren't connected"));
+  const id = ++mcpId;
+  wsSend(mcp, JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+  return new Promise((resolve, reject) => mcpWaiting.set(id, { resolve, reject }));
+}
+
+async function callTool(session, name, args) {
+  const result = await mcpRequest("tools/call", { name, arguments: args, _meta: { "ai.opencode/sessionID": session } });
+  const text = result?.content?.[0]?.text ?? "";
+  return { failed: !!result?.isError, text, json: (() => { try { return JSON.parse(text); } catch { return null; } })() };
+}
+
+function attachMcp(socket) {
+  mcp = socket;
+  let buffer = Buffer.alloc(0);
+  socket.on("data", (chunk) => {
+    buffer = Buffer.concat([buffer, chunk]);
+    while (buffer.length >= 2) {
+      const opcode = buffer[0] & 0x0f;
+      const masked = (buffer[1] & 0x80) !== 0;
+      let len = buffer[1] & 0x7f;
+      let at = 2;
+      if (len === 126) { if (buffer.length < 4) return; len = buffer.readUInt16BE(2); at = 4; }
+      else if (len === 127) { if (buffer.length < 10) return; len = Number(buffer.readBigUInt64BE(2)); at = 10; }
+      const need = at + (masked ? 4 : 0) + len;
+      if (buffer.length < need) return;
+      const mask = masked ? buffer.subarray(at, at + 4) : null;
+      const payload = Buffer.from(buffer.subarray(at + (masked ? 4 : 0), need));
+      if (mask) for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i % 4];
+      buffer = buffer.subarray(need);
+      if (opcode === 0x8) { socket.end(); return; }
+      if (opcode !== 0x1) continue;
+      const msg = JSON.parse(payload.toString());
+      const waiting = mcpWaiting.get(msg.id);
+      if (waiting) {
+        mcpWaiting.delete(msg.id);
+        msg.error ? waiting.reject(new Error(msg.error.message)) : waiting.resolve(msg.result);
+      }
+    }
+  });
+  socket.on("close", () => { if (mcp === socket) mcp = null; log("Rycast's tools disconnected"); });
+  socket.on("error", () => {});
+  (async () => {
+    const init = await mcpRequest("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "fake-opencode", version: "0" } });
+    wsSend(socket, JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
+    const list = await mcpRequest("tools/list", {});
+    log(`Rycast attached (${init.serverInfo.name}), tools: ${list.tools.map((t) => t.name).join(", ")}`);
+  })().catch((e) => log("MCP handshake failed:", e.message));
+}
+
+// --- Scripted runs. -----------------------------------------------------------------------------
+
+async function stream(session, run, text) {
+  const message = "msg_" + randomUUID().slice(0, 8);
+  let ordinal = 0;
+  for (const word of text.split(/(?<=\s)/)) {
+    if (run.cancelled) return false;
+    emit("session.text.delta", { sessionID: session, assistantMessageID: message, ordinal: ordinal++, delta: word });
+    await sleep(35);
+  }
+  return true;
+}
+
+function permission(session, run, action, resources, message) {
+  const id = "per_" + randomUUID().slice(0, 8);
+  emit("permission.asked", { id, sessionID: session, action, resources, message });
+  return new Promise((resolve) => (run.waiting = { id, resolve }));
+}
+
+async function tool(session, name, args) {
+  const call = "call_" + randomUUID().slice(0, 8);
+  emit("session.tool.input.started", { sessionID: session, id: call, name: `rycast_${name}` });
+  emit("session.tool.called", { sessionID: session, id: call, input: args });
+  try {
+    const out = await callTool(session, name, args);
+    emit(out.failed ? "session.tool.failed" : "session.tool.success", { sessionID: session, id: call });
+    return out;
+  } catch (e) {
+    emit("session.tool.failed", { sessionID: session, id: call });
+    return { failed: true, text: e.message, json: null };
+  }
+}
+
+async function play(session, run, text) {
+  emit("session.execution.started", { sessionID: session });
+  emit("session.reasoning.started", { sessionID: session });
+  await sleep(400);
+  const q = text.toLowerCase();
+  const done = () => !run.cancelled && emit("session.execution.succeeded", { sessionID: session });
+  if (q.includes("fail")) {
+    await stream(session, run, "Let me try… ");
+    emit("session.execution.failed", { sessionID: session, error: { message: "The model provider returned an error (fake)." } });
+    return;
+  }
+  const open = q.match(/\bopen\s+(.+)/);
+  if (open) {
+    const target = open[1].replace(/[.?!]+$/, "").trim();
+    if (!(await stream(session, run, `I'll find **${target}** and open it.\n\n`))) return;
+    const found = await tool(session, "search", { query: target, limit: 3 });
+    const hit = found.json?.items?.[0];
+    if (!hit) {
+      await stream(session, run, `Rycast found nothing called “${target}”.`);
+      return done();
+    }
+    const answer = await permission(session, run, "rycast_run", [hit.action], `Open ${hit.title} with Rycast`);
+    if (run.cancelled) return;
+    if (answer === "reject") {
+      await stream(session, run, "OK, I won't open it.");
+      return done();
+    }
+    const ran = await tool(session, "run", { action: hit.action });
+    await stream(session, run, ran.failed ? `Rycast couldn't open it: ${ran.json?.message ?? ran.text}` : `Opened **${hit.title}** (\`${hit.action}\`).`);
+    return done();
+  }
+  const alias = q.match(/give\s+(.+?)\s+the alias\s+(\S+)/);
+  if (alias) {
+    const [, target, word] = alias;
+    if (!(await stream(session, run, `Looking up **${target}**…\n\n`))) return;
+    const found = await tool(session, "search", { query: target, limit: 1 });
+    const hit = found.json?.items?.[0];
+    if (!hit) {
+      await stream(session, run, `Rycast found nothing called “${target}”.`);
+      return done();
+    }
+    const answer = await permission(session, run, "rycast_aliases_set", [`${hit.action} → ${word}`], `Give ${hit.title} the alias “${word}”`);
+    if (run.cancelled) return;
+    if (answer === "reject") {
+      await stream(session, run, "OK, I left your aliases alone.");
+      return done();
+    }
+    const set = await tool(session, "aliases_set", { action: hit.action, alias: word });
+    await stream(session, run, set.failed ? `That didn't work: ${set.json?.message ?? set.text}` : `Done. Type **${word}** in Rycast to open ${hit.title}.`);
+    return done();
+  }
+  if (q.includes("hotkey")) {
+    if (!(await stream(session, run, "Here are your hotkeys:\n\n"))) return;
+    const listed = await tool(session, "hotkeys_list", {});
+    const lines = (listed.json?.hotkeys ?? []).map((h) => `${h.chord ?? "(none)"}  ${h.title}`).join("\n");
+    await stream(session, run, "```\n" + (lines || "(none)") + "\n```\n\nAsk me to bind one if you'd like.");
+    return done();
+  }
+  const answer =
+    "## Short answer\n\nRycast's Quick AI hands your question to **OpenCode**, which answers with your default model.\n\n" +
+    "It can also use Rycast itself:\n- search and open apps\n- run commands and plugin actions\n- set hotkeys and aliases\n\n" +
+    "Press ⌘↵ to paste this answer into the app you were in.";
+  if (await stream(session, run, answer)) done();
+}
+
+// --- HTTP. --------------------------------------------------------------------------------------
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, "http://localhost");
+  if (!authorized(req)) return json(res, 401, { message: "unauthorized" });
+  const parts = url.pathname.split("/").filter(Boolean); // api, session, id, ...
+  if (req.method === "GET" && url.pathname === "/api/info") return json(res, 200, { data: { name: "opencode", version: "fake" } });
+  if (req.method === "GET" && url.pathname === "/api/event") {
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+    res.write(`data: ${JSON.stringify({ type: "server.connected", data: {} })}\n\n`);
+    streams.add(res);
+    const beat = setInterval(() => res.write(`data: ${JSON.stringify({ type: "server.heartbeat", data: {} })}\n\n`), 15000);
+    req.on("close", () => { clearInterval(beat); streams.delete(res); });
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/api/session") {
+    const body = await readBody(req);
+    const id = "ses_" + randomUUID().slice(0, 12);
+    sessions.set(id, { directory: body?.location?.directory, run: null });
+    log(`session ${id} in ${body?.location?.directory}`);
+    return json(res, 200, { data: { id } });
+  }
+  if (req.method === "POST" && parts[0] === "api" && parts[1] === "session" && parts.length >= 4) {
+    const s = sessions.get(parts[2]);
+    if (!s) return json(res, 404, { message: `no session ${parts[2]}` });
+    const sid = parts[2];
+    if (parts[3] === "prompt") {
+      const body = await readBody(req);
+      log(`prompt in ${sid}: ${body.text}`);
+      const run = { cancelled: false, waiting: null };
+      s.run = run;
+      json(res, 200, { data: {} });
+      play(sid, run, body.text ?? "").catch((e) => emit("session.execution.failed", { sessionID: sid, error: { message: e.message } }));
+      return;
+    }
+    if (parts[3] === "interrupt") {
+      if (s.run) {
+        s.run.cancelled = true;
+        s.run.waiting?.resolve("reject");
+      }
+      emit("session.execution.interrupted", { sessionID: sid, reason: "user" });
+      return json(res, 200, { data: {} });
+    }
+    if (parts[3] === "permission" && parts[5] === "reply") {
+      const body = await readBody(req);
+      const waiting = s.run?.waiting;
+      if (!waiting || waiting.id !== parts[4]) return json(res, 404, { message: "no such request" });
+      s.run.waiting = null;
+      emit("permission.replied", { sessionID: sid, requestID: parts[4], reply: body.decision });
+      log(`permission ${parts[4]}: ${body.decision}`);
+      waiting.resolve(body.decision);
+      return json(res, 200, { data: {} });
+    }
+  }
+  json(res, 404, { message: `no route ${req.method} ${url.pathname}` });
+});
+
+server.on("upgrade", (req, socket) => {
+  const url = new URL(req.url, "http://localhost");
+  if (!authorized(req) || url.pathname !== "/api/experimental/client-mcp") {
+    socket.end("HTTP/1.1 401 Unauthorized\r\n\r\n");
+    return;
+  }
+  const accept = createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+  log(`client MCP "${url.searchParams.get("name")}" for ${url.searchParams.get("location[directory]")}`);
+  attachMcp(socket);
+});
+
+server.listen(port, "127.0.0.1", () => log(`listening on http://127.0.0.1:${port}`));

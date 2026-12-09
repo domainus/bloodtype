@@ -25,6 +25,7 @@ fn main() -> ExitCode {
         }
         "--check" => {
             let mut problems = rycast_control::cli::check();
+            problems.extend(rycast_control::tools::check());
             if current != docs {
                 problems.push("stale: docs/cli.md (run `cargo run -p rycast-control -- --write`)".into());
             }

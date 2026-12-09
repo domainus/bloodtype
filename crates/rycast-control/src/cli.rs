@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 use std::io::Write as _;
 
-use crate::proto::{CameraAction, Command, ErrorCode, GrantChoice, PrefType, Reply, Switch};
+use crate::proto::{AiAction, AiDecision, CameraAction, Command, ErrorCode, GrantChoice, PrefType, Reply, Switch};
 
 /// One CLI spelling.
 pub struct Spec {
@@ -52,6 +52,12 @@ pub const COMMANDS: &[Spec] = &[
     spec("apps-rescan", "apps rescan", "rescan installed applications", &["apps", "rescan"]),
     spec("login", "login [on|off]", "whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off", &["login", "on"]),
     spec("camera", "camera [open|photo|copy|switch|mirror|close]", "show the camera's live preview, or take a photo to Pictures (photo) or the clipboard (copy), switch cameras, mirror, or close it", &["camera", "photo"]),
+    spec(
+        "ai",
+        "ai [open [DRAFT...]] | ai ask TEXT... | ai stop|new|regenerate|copy|paste | ai allow once|always|deny | ai history | ai show [CHAT] | ai resume CHAT | ai delete CHAT|all | ai status | ai tools",
+        "Quick AI (OpenCode): show it, ask, stop, start a new chat, ask again, answer OpenCode's permission request, copy or paste the last answer, list, show, resume or delete chats, the service's state, the tools it offers OpenCode",
+        &["ai", "ask", "what", "time", "is", "it"],
+    ),
     spec("quit", "quit", "quit Rycast", &["quit"]),
 ];
 
@@ -149,6 +155,25 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["camera", "switch"] => Command::Camera { action: CameraAction::Switch },
         ["camera", "mirror"] => Command::Camera { action: CameraAction::Mirror },
         ["camera", "close"] => Command::Camera { action: CameraAction::Close },
+        ["ai"] | ["ai", "open"] => Command::Ai { ai: AiAction::Open { draft: None } },
+        ["ai", "open", ..] => Command::Ai { ai: AiAction::Open { draft: Some(rest(2)) } },
+        ["ai", "ask", _, ..] => Command::Ai { ai: AiAction::Ask { text: rest(2) } },
+        ["ai", "stop"] => Command::Ai { ai: AiAction::Stop },
+        ["ai", "new"] => Command::Ai { ai: AiAction::New },
+        ["ai", "regenerate"] => Command::Ai { ai: AiAction::Regenerate },
+        ["ai", "copy"] => Command::Ai { ai: AiAction::Copy },
+        ["ai", "paste"] => Command::Ai { ai: AiAction::Paste },
+        ["ai", "allow", "once"] => Command::Ai { ai: AiAction::Allow { decision: AiDecision::Once } },
+        ["ai", "allow", "always"] => Command::Ai { ai: AiAction::Allow { decision: AiDecision::Always } },
+        ["ai", "allow", "deny"] => Command::Ai { ai: AiAction::Allow { decision: AiDecision::Deny } },
+        ["ai", "history"] => Command::Ai { ai: AiAction::History },
+        ["ai", "show"] => Command::Ai { ai: AiAction::Show { chat: None } },
+        ["ai", "show", chat] => Command::Ai { ai: AiAction::Show { chat: Some((*chat).to_owned()) } },
+        ["ai", "resume", chat] => Command::Ai { ai: AiAction::Resume { chat: (*chat).to_owned() } },
+        ["ai", "delete", "all"] => Command::Ai { ai: AiAction::Delete { chat: None } },
+        ["ai", "delete", chat] => Command::Ai { ai: AiAction::Delete { chat: Some((*chat).to_owned()) } },
+        ["ai", "status"] => Command::Ai { ai: AiAction::Status },
+        ["ai", "tools"] => Command::Ai { ai: AiAction::Tools },
         ["quit"] => Command::Quit,
         _ => return Err(format!("unknown command `{}`", words.join(" "))),
     };
@@ -272,6 +297,51 @@ pub fn render(reply: &Reply) -> String {
                     None => "(unset)".into(),
                 };
                 writeln!(out, "{}.{} = {value}  ({}, {})", p.plugin, p.id, p.title, p.kind.name()).ok();
+            }
+        }
+        Reply::Ai(ai) => {
+            writeln!(out, "quick ai: {}", ai.state.name()).ok();
+            if let Some(m) = &ai.message {
+                writeln!(out, "  {m}").ok();
+            }
+            if let Some(service) = &ai.service {
+                writeln!(out, "opencode: {service} (tools {})", if ai.bridge == crate::proto::AiBridge::Attached { "attached" } else { "not attached" }).ok();
+            }
+            if let Some(p) = &ai.permission {
+                writeln!(out, "asking: {p}").ok();
+            }
+            if let Some(chat) = &ai.chat {
+                writeln!(out, "chat {}: {}", chat.id, chat.title).ok();
+            }
+            for t in &ai.turns {
+                writeln!(out, "\n> {}", t.prompt).ok();
+                for tool in &t.tools {
+                    writeln!(out, "  [tool] {tool}").ok();
+                }
+                if !t.answer.is_empty() {
+                    writeln!(out, "{}", t.answer).ok();
+                }
+                match t.end {
+                    crate::proto::TurnEnd::Stopped => writeln!(out, "(stopped)").ok(),
+                    crate::proto::TurnEnd::Failed => writeln!(out, "(failed)").ok(),
+                    crate::proto::TurnEnd::Open => writeln!(out, "(answering…)").ok(),
+                    crate::proto::TurnEnd::Done => None,
+                };
+            }
+        }
+        Reply::Chats { chats } => {
+            for c in chats {
+                writeln!(out, "{}  {:>3} turns  {}", c.id, c.turns, c.title).ok();
+            }
+        }
+        Reply::Tools { tools } => {
+            for t in tools {
+                let policy = match t.policy {
+                    crate::proto::ToolPolicy::Read => "read",
+                    crate::proto::ToolPolicy::Act => "act",
+                    crate::proto::ToolPolicy::Hidden => "hidden",
+                };
+                writeln!(out, "{:<16} {policy:<5} {}", t.name, t.description).ok();
             }
         }
         Reply::Permissions { permissions } => {

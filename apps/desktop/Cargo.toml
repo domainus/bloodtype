@@ -17,6 +17,7 @@ path = "src/main.rs"
 
 [dependencies]
 rune.workspace = true
+rycast-ai = { path = "../../crates/rycast-ai" }
 rycast-catalog = { path = "../../crates/rycast-catalog" }
 rycast-control = { path = "../../crates/rycast-control" }
 rycast-kernel = { path = "../../crates/rycast-kernel" }

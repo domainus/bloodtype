@@ -179,6 +179,7 @@ fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
         }
         Command::Login { .. } => Reply::error(rycast_control::ErrorCode::Failed, "launch at login is answered in `handle`"),
         Command::Camera { .. } => Reply::error(rycast_control::ErrorCode::Failed, "the camera is answered in `handle`"),
+        Command::Ai { ai } => crate::ai::act(s, ai, crate::ai::Via::Cli, tx),
         Command::Quit => {
             tx.quit();
             Reply::done("quitting")

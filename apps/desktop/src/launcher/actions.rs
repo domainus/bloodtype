@@ -31,6 +31,8 @@ pub enum Kind {
     Plugin { id: String, item: Option<String> },
     /// Take a photo, switch cameras, mirror (Open Camera).
     Camera(rycast_control::proto::CameraAction),
+    /// Stop, paste, copy, ask again, new chat, Chat History, open or delete a chat (Quick AI).
+    Ai(rycast_control::proto::AiAction),
 }
 
 #[derive(Clone, Debug)]
@@ -111,6 +113,7 @@ pub fn for_row(s: &App, row: &Row) -> Vec<Action> {
             list
         }
         Target::Fallback(_) | Target::Argument { .. } => vec![action("Run", Some("↵"), Kind::Primary)],
+        Target::AskAi => vec![action("Ask AI", Some("↵"), Kind::Primary)],
         Target::ViewItem(i) => {
             let Some(data) = s.launcher.stack.last().and_then(Frame::data) else { return Vec::new() };
             let item = data.items.get(*i);
@@ -138,8 +141,14 @@ pub fn for_row(s: &App, row: &Row) -> Vec<Action> {
 
 /// The actions of the picked row, or of the view itself when it has no rows (a detail or form).
 pub fn for_picked(s: &App, row: usize) -> Vec<Action> {
-    if s.launcher.stack.last().is_some_and(|f| f.source == Source::Camera) {
-        return crate::camera::view::actions();
+    match s.launcher.stack.last().map(|f| &f.source) {
+        Some(Source::Camera) => return crate::camera::view::actions(),
+        Some(Source::Ai) => return crate::ai::view::actions(s),
+        Some(Source::AiHistory) => {
+            let item = super::items::rows(s).get(row).and_then(|r| if let Target::ViewItem(i) = r.target { Some(i) } else { None });
+            return crate::ai::history::actions(s, item);
+        }
+        _ => {}
     }
     let rows = super::items::rows(s);
     match rows.get(row) {
@@ -181,6 +190,13 @@ pub fn run_row(s: &mut App, row: &Row, tx: &mut Tx) {
             let argument = (!text.is_empty()).then_some(text.as_str());
             if let Err(e) = crate::shell::actions::run(s, key, Some(word), argument, tx) {
                 crate::plugin_host::toast(s, e);
+            }
+        }
+        Target::AskAi => crate::ai::from_root(s, &query, tx),
+        Target::ViewItem(_) if s.launcher.stack.last().is_some_and(|f| f.source == Source::AiHistory) => {
+            let row_index = super::items::rows(s).iter().position(|r| r.target == row.target).unwrap_or(0);
+            if let Some(a) = for_picked(s, row_index).into_iter().next() {
+                run(s, a, tx);
             }
         }
         Target::ViewItem(_) => match for_row(s, row).into_iter().next() {
@@ -252,6 +268,11 @@ fn run(s: &mut App, a: Action, tx: &mut Tx) {
         }
         Kind::Plugin { id, item } => crate::plugin_host::view_action(s, &id, item),
         Kind::Camera(action) => crate::camera::act(s, action, None, tx),
+        Kind::Ai(action) => {
+            if let rycast_control::Reply::Error { message, .. } = crate::ai::act(s, action, crate::ai::Via::Panel, tx) {
+                crate::plugin_host::toast(s, message);
+            }
+        }
     }
 }
 
@@ -270,6 +291,6 @@ pub fn submit_form(s: &mut App, tx: &mut Tx) {
             crate::plugin_host::toast(s, message);
         }
         Source::Plugin { .. } => crate::plugin_host::view_action(s, "submit", None),
-        Source::Camera => {}
+        Source::Camera | Source::Ai | Source::AiHistory => {}
     }
 }

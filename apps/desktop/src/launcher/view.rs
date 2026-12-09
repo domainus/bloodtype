@@ -37,6 +37,7 @@ pub fn view(s: &App, _: &mut Cx<App>) -> El {
 fn search_bar(s: &App, p: &Palette) -> El {
     let frame = s.launcher.stack.last();
     let placeholder = match frame {
+        Some(f) if f.source == super::views::Source::Ai => crate::ai::view::placeholder(s),
         Some(f) => f.data().and_then(|d| d.placeholder.clone()).unwrap_or_else(|| match f.data().map(|d| &d.kind) {
             Some(ViewKind::List | ViewKind::Grid { .. }) => format!("Search {}", f.title),
             _ => String::new(),
@@ -88,6 +89,7 @@ fn body(s: &App, p: &Palette) -> El {
             ViewKind::Detail { markdown, metadata } => detail(markdown, metadata, p, area),
             ViewKind::Form { fields: specs } => form(specs, data, fields, p, area),
             ViewKind::Camera => crate::camera::view::stage(s, p, area),
+            ViewKind::Ai => crate::ai::view::transcript(s, p, area),
             ViewKind::List if data.items.iter().any(|it| it.detail.is_some()) => split(s, data, picked, p, area),
             ViewKind::List => list(s, &items::rows(s), picked, p, area),
         },
@@ -206,9 +208,10 @@ fn grid(s: &App, cols: usize, picked: usize, p: &Palette, mut area: El) -> El {
     area
 }
 
-/// Draws the small Markdown subset plugins use: `# ` headings, paragraphs, and fenced code
+/// Draws the small Markdown subset plugins and Quick AI's answers use: `#`, `##` and `###`
+/// headings, paragraphs (their line breaks kept, so lists read as lists), and fenced code
 /// blocks shown verbatim (clipboard text, snippet bodies).
-fn markdown(md: &str, p: &Palette, mut area: El) -> El {
+pub fn markdown(md: &str, p: &Palette, mut area: El) -> El {
     let mut rest = md;
     while !rest.is_empty() {
         if let Some(after) = rest.strip_prefix("```") {
@@ -221,7 +224,8 @@ fn markdown(md: &str, p: &Palette, mut area: El) -> El {
         let end = [rest.find("\n\n"), rest.find("\n```").map(|i| i + 1)].into_iter().flatten().min().unwrap_or(rest.len());
         let para = rest[..end].trim();
         if !para.is_empty() {
-            area = match para.strip_prefix("# ") {
+            let heading = ["# ", "## ", "### "].iter().find_map(|h| para.strip_prefix(h)).filter(|h| !h.contains('\n'));
+            area = match heading {
                 Some(h) => area.child(text(h).font(type_::TITLE).color(p.text_strong).w_full().wrap()),
                 None => area.child(text(para).font(type_::BODY).color(p.text_strong).w_full().wrap()),
             };
@@ -362,6 +366,7 @@ fn foot(s: &App, p: &Palette) -> El {
         (_, Some(ViewKind::Form { fields })) if fields.iter().any(|f| f.kind == FieldKind::TextArea) => &[("Submit", "⌘↵"), ("Back", "esc")],
         (_, Some(ViewKind::Form { .. })) => &[("Submit", "↵"), ("Back", "esc")],
         (_, Some(ViewKind::Camera)) => &[("Take Photo", "↵"), ("Actions", "⌘K"), ("Back", "esc")],
+        (_, Some(ViewKind::Ai)) => crate::ai::view::hints(s),
         (_, Some(_)) => &[("Open", "↵"), ("Actions", "⌘K"), ("Back", "esc")],
         _ => &[("Open", "↵"), ("Actions", "⌘K")],
     };
@@ -417,6 +422,9 @@ fn is_grid(s: &App) -> Option<usize> {
 
 /// Keys in the search field (and, while the camera shows, from the window: `camera::view::keys`).
 pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if let Some(taken) = crate::ai::view::key(s, ev, tx) {
+        return taken;
+    }
     if let Phase::Asking { .. } = s.launcher.phase {
         if ev.key == Key::Escape {
             engines::answer(s, Grant::Denied, tx);
@@ -528,6 +536,7 @@ pub fn on_enter(s: &mut App, tx: &mut Tx) {
             dispatch(s, Event::Submit { count }, tx);
         }
         _ if s.launcher.stack.last().and_then(Frame::data).is_some_and(ViewData::is_form) => actions::submit_form(s, tx),
+        _ if crate::ai::showing(s) => crate::ai::submit(s),
         _ if crate::camera::showing(s) => crate::camera::act(s, rycast_control::proto::CameraAction::Photo, None, tx),
         _ => {
             let count = count(s);

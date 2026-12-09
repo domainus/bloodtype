@@ -16,6 +16,9 @@ Rycast is not aiming for Raycast parity. This is the order we expect to build th
 | Hotkeys per command | done: kernel `HotkeyRegistry` | Bind any item to a global chord (⌘K → Set Hotkey, Settings → Hotkeys) | `Features/HotKeys` |
 | Plugin hot reload | runtime | `rune-psychoscript`'s `watch` feature (`Script::watch`, hot state carried across) replaces the manual Reload Plugins command | n/a |
 | Open Camera | done: `rycast-os` `camera`, `apps/desktop/src/camera` | Mirrored live preview in the panel; ↵ saves a photo to Pictures, ⌘C copies it, ⌘N switches cameras, ⌘M mirrors; `rycast camera …`. macOS only for now (Linux needs a V4L2 backend) | `Features/Camera` |
+| Quick AI | done: `rycast-ai`, `apps/desktop/src/ai` | Questions go to the user's local OpenCode service (its desktop app's, or `opencode serve --service`) with their default model; ⇥ or "Ask AI" from root search, ↵ sends, ⌘↵ pastes the answer, 5 idle minutes start a new chat, Chat History. Rycast's control commands are offered to OpenCode as MCP tools over its client-MCP WebSocket, so a question can act (Code Mode sees `tools.rycast.*`); only OpenCode's own permission requests show. `rycast ai …`; `scripts/fake-opencode.mjs` stands in for OpenCode | `Features/AI` |
+| `rycast mcp` (stdio MCP server) | later | The same tool table served over stdio, so any MCP client (Claude Code, OpenCode sessions in other folders) can drive Rycast. Not in a hurry (Ryan, Dec 9) | n/a |
+| More AI providers | later | Anthropic's API directly after OpenCode, behind the same chat and transcript | `Features/AI` |
 | Settings | done: `apps/desktop/src/settings` | General, Hotkeys (shortcut editor), Extensions (permissions, preferences), Aliases | `Features/Settings` |
 
 ## File search: a stopgap, likely replaced

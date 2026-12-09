@@ -4,6 +4,7 @@ resolver = "3"
 # scripts/new-feature.sh adds new feature crates to this list.
 members = [
     "apps/desktop",
+    "crates/rycast-ai",
     "crates/rycast-catalog",
     "crates/rycast-control",
     "crates/rycast-kernel",

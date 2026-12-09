@@ -118,6 +118,11 @@ impl Store {
         self.send(Job::Write(self.dir.join(name), bytes));
     }
 
+    /// Deletes a blob. Returns at once.
+    pub fn remove_blob(&self, name: &str) {
+        self.send(Job::Remove(self.dir.join(name)));
+    }
+
     /// Waits until every write queued so far is on disk (before quitting).
     pub fn flush(&self) {
         let (tx, rx) = channel();
