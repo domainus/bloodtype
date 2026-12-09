@@ -1,7 +1,0 @@
-#:schema ../plugin.schema.json
-id = "hello"
-name = "Hello"
-version = "0.2.0"
-contract = "0.2"
-description = "The sample plugin: a command, a list view with details and a form, and a fallback. Copy what you need."
-permissions = ["clipboard.write"]

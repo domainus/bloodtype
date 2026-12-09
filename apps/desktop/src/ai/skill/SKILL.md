@@ -41,8 +41,7 @@ calculator's answer row: check calculator plugins with `calc`.
 1. Read `references/writing-a-plugin.md` completely. For calculator plugins also read
    `references/calculator.md` completely. Look up every service and spec you use in
    `references/api.md` (or `references/rycast.d.ts`).
-2. Read a built-in plugin that does something similar with `plugin_files`: `hello` (a command, a
-   list view with a detail view and a form, a fallback, the clipboard), `quicklinks` (items that
+2. Read a built-in plugin that does something similar with `plugin_files`: `quicklinks` (items that
    take typed text, Store, forms), `clipboard-history` (a background task, a list view with
    detail, a dropdown preference), `files` (checkbox and text preferences), `units` and `percent` (calculator units and phrases), `dates` (calculator time zones
    and dates), `currency` (a calculator table refreshed over HTTP).

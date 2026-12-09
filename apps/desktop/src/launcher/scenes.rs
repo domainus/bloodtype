@@ -19,9 +19,9 @@ pub fn alias(s: &mut App) {
     s.launcher.phase = Phase::Open { picked: 0 };
 }
 
-/// The hello plugin's list view, rendered by the plugin.
+/// The quicklinks plugin's list view, rendered by the plugin.
 pub fn plugin_view(s: &mut App) {
-    s.launcher.stack.push(Frame::plugin("hello", "greetings", "Greetings".into(), Json::Null, String::new(), 0));
+    s.launcher.stack.push(Frame::plugin("quicklinks", "search", "Quicklinks".into(), Json::Null, String::new(), 0));
     s.launcher.phase = Phase::Open { picked: 0 };
     crate::plugin_host::render(s, None);
 }

@@ -58,6 +58,8 @@ pub enum Event {
     Retry,
     Connected(Result<Server, Unavailable>),
     Ask { text: String, now_ms: u64 },
+    /// Ask in a new chat, whatever the current one is doing (⇥ or "Ask AI" from root search).
+    AskFresh { text: String, now_ms: u64 },
     /// The chat's new session exists (sent before its question is posted, so the session's
     /// events always find it).
     SessionCreated { chat: rycast_ai::chat::ChatId, session: String },
@@ -125,6 +127,14 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
             vec![]
         }
         Event::Ask { text, now_ms } => ask(m, text, now_ms),
+        Event::AskFresh { text, now_ms } => {
+            let mut effects = stop(m);
+            if !m.chat.turns.is_empty() {
+                m.chat = Chat::new(now_ms);
+            }
+            effects.extend(ask(m, text, now_ms));
+            effects
+        }
         Event::SessionCreated { chat, session } if chat == m.chat.id => {
             m.chat.session = Some(session);
             vec![Effect::Save]

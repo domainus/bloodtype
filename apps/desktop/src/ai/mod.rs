@@ -127,12 +127,14 @@ pub fn open(s: &mut App, draft: Option<String>, tx: &mut Tx) {
     dispatch(s, Event::Show);
 }
 
-/// ⇥ (or the "Ask AI" row) in root search: asks `query`, or just opens Quick AI when it's empty.
+/// ⇥ (or the "Ask AI" row) in root search: asks `query` in a new chat, however recent the last
+/// one is (Ryan, Dec 9: a question typed in root search is a new conversation; ⌘Y gets back to
+/// the old one). Empty, it just opens Quick AI, where the 5-minute rule decides which chat shows.
 pub fn from_root(s: &mut App, query: &str, tx: &mut Tx) {
     open(s, None, tx);
     if !query.trim().is_empty() {
         let now_ms = rycast_platform::wall_ms();
-        dispatch(s, Event::Ask { text: query.to_owned(), now_ms });
+        dispatch(s, Event::AskFresh { text: query.to_owned(), now_ms });
     }
 }
 

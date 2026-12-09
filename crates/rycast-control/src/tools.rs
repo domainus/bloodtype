@@ -116,7 +116,7 @@ pub const TOOLS: &[ToolDef] = &[
         example: r#"{"id":"kitchen","files":{"plugin.toml":"id = \"kitchen\"","init.js":""}}"#,
     },
     ToolDef { command: "plugin-files", policy: Read, about: "A plugin's source files (built-in or the user's), to read before changing a user plugin or as examples.", params: &[p("id", Text, true, "The plugin id.")], example: r#"{"id":"units"}"# },
-    ToolDef { command: "plugin-log", policy: Read, about: "What a plugin logged (Log.Info/Warn), toasted and threw lately, oldest first; each plugin_save clears it. Read it after `run` to see what a command did or why it failed.", params: &[p("id", Text, true, "The plugin id.")], example: r#"{"id":"hello"}"# },
+    ToolDef { command: "plugin-log", policy: Read, about: "What a plugin logged (Log.Info/Warn), toasted and threw lately, oldest first; each plugin_save clears it. Read it after `run` to see what a command did or why it failed.", params: &[p("id", Text, true, "The plugin id.")], example: r#"{"id":"my-plugin"}"# },
     ToolDef { command: "plugin-delete", policy: Act, about: "Delete one of the user's plugins and reload. Built-in plugins can't be deleted.", params: &[p("id", Text, true, "The plugin id.")], example: r#"{"id":"kitchen"}"# },
     ToolDef { command: "prefs-list", policy: Read, about: "Every plugin preference and its value (secrets are never shown).", params: &[], example: "{}" },
     ToolDef {

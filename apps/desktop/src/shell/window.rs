@@ -34,7 +34,7 @@ const SCENES: &[Scene] = &[
     }),
     // The host's alias form for the first app.
     ("alias", crate::launcher::scenes::alias),
-    // The hello plugin's list view.
+    // The quicklinks plugin's list view.
     ("view", crate::launcher::scenes::plugin_view),
     // A plugin asking for a permission.
     ("permission", crate::launcher::scenes::permission),

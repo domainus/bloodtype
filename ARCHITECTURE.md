@@ -8,11 +8,10 @@ Start at the top and go deeper only when a feature needs lower-level control. Ev
 
 ### Tier 1: `plugins/`
 
-Built-in Psychoscript JS plugins (`plugins/<id>/plugin.toml` plus CommonJS `.js` modules, typed via `plugins/rycast.d.ts`) targeting the plugin contract in `crates/rycast-plugin-spec/contract.json`, as opencode-rune's are. [Psychoscript](https://github.com/anomalyco/psychoscript) is Anomaly's sandboxed pure-Rust JavaScript interpreter; Rune's `rune-psychoscript` crate bridges it to the app. Debug builds load the repository's `plugins/` folder from disk; release builds embed every plugin with its modules precompiled to `.psbc` bytecode (`apps/desktop/build.rs`). User plugins load afterwards from `<config dir>/rycast/plugins/<id>/`. See [`crates/rycast-plugin-spec/docs/writing-a-plugin.md`](crates/rycast-plugin-spec/docs/writing-a-plugin.md); the smallest example is `plugins/hello/`.
+Built-in Psychoscript JS plugins (`plugins/<id>/plugin.toml` plus CommonJS `.js` modules, typed via `plugins/rycast.d.ts`) targeting the plugin contract in `crates/rycast-plugin-spec/contract.json`, as opencode-rune's are. [Psychoscript](https://github.com/anomalyco/psychoscript) is Anomaly's sandboxed pure-Rust JavaScript interpreter; Rune's `rune-psychoscript` crate bridges it to the app. Debug builds load the repository's `plugins/` folder from disk; release builds embed every plugin with its modules precompiled to `.psbc` bytecode (`apps/desktop/build.rs`). User plugins load afterwards from `<config dir>/rycast/plugins/<id>/`. See [`crates/rycast-plugin-spec/docs/writing-a-plugin.md`](crates/rycast-plugin-spec/docs/writing-a-plugin.md); `plugins/quicklinks/` is a small, complete example.
 
 | Path | Scope |
 | --- | --- |
-| `plugins/hello` | The smallest plugin: one command that logs a greeting, and a local module. The template for new plugins. |
 | `plugins/rycast.d.ts` | Generated: every contract type as TypeScript ambient declarations, plus `require` overloads for host modules. |
 | `plugins/types/plugin.d.ts` | Generated: the `@rycast/plugin` module's types for editors that resolve it by path. |
 | `plugins/plugin.schema.json` | Generated: the `plugin.toml` JSON schema (`#:schema` line gives editors completion). |
