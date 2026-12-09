@@ -4,6 +4,7 @@
 
 pub mod actions;
 mod cells;
+pub mod form;
 pub mod items;
 pub mod scenes;
 pub mod view;

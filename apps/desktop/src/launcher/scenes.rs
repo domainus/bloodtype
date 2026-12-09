@@ -26,6 +26,34 @@ pub fn plugin_view(s: &mut App) {
     crate::plugin_host::render(s, None);
 }
 
+/// A plugin form with every kind of field: typed dates, tags, a file, a separator and a
+/// description, an `info` hint, an `error` and a link beside the search bar.
+pub fn form(s: &mut App) {
+    let data: super::views::ViewData = serde_json::from_value(serde_json::json!({
+        "kind": "form",
+        "title": "New Issue",
+        "link": { "title": "Tracker", "url": "https://github.com/ryanmiville/rycast/issues" },
+        "fields": [
+            { "id": "about", "type": "description", "text": "Files an issue in the tracker. Everything here comes from the plugin as data." },
+            { "id": "title", "type": "text", "title": "Title", "value": "Date field ignores ⌥↑", "error": "Already filed as #12" },
+            { "id": "due", "type": "date", "title": "Due", "value": "tomorrow", "info": "Type a date: 2026-12-24, dec 24, next fri. ↑ ↓ step a day." },
+            { "id": "labels", "type": "tags", "title": "Labels", "options": ["bug", "forms", "macOS", "Linux", "docs"], "value": ["bug", "forms"] },
+            { "id": "sep", "type": "separator" },
+            { "id": "log", "type": "file", "title": "Attach", "value": ["/tmp/rycast.log"] },
+            { "id": "urgent", "type": "checkbox", "title": "Urgent", "placeholder": "Page whoever is on call" },
+        ],
+        "actions": [{ "id": "file", "title": "File Issue" }],
+    }))
+    .unwrap_or_default();
+    s.launcher.query.focused = false;
+    let mut frame = Frame::plugin("scene", "form", "New Issue".into(), Json::Null, String::new(), 0);
+    frame.land(data);
+    s.launcher.stack.push(frame);
+    // "tomorrow" read by the calculator, as typing it would be.
+    let _ = super::form::set(s, "due", &Json::String("tomorrow".into()));
+    s.launcher.phase = Phase::Open { picked: 0 };
+}
+
 /// Open Camera filming a moving test card (`rycast_os::camera::TestCard`): a cloud machine has
 /// no camera, and the card runs the real feed, stills, Pictures and switching.
 pub fn camera(s: &mut App) {

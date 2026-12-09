@@ -415,11 +415,25 @@ pub fn view_action(s: &mut App, action: &str, item: Option<String>) {
     let props = Data::from_json(&frame.props);
     let is_submit = frame.data().is_some_and(ViewData::is_form) && item.is_none();
     let (hook, args) = if is_submit {
-        (ViewHook::Submit, vec![Data::from_json(&Json::Object(frame.values())), props])
+        let values = Data::from_json(&Json::Object(frame.values()));
+        crate::launcher::form::submitted(s);
+        (ViewHook::Submit, vec![values, props])
     } else {
         (ViewHook::Action, vec![Data::String(action.to_owned()), item.map_or(Data::Nil, Data::String), props])
     };
     invoke(s, &plugin.clone(), Target::View(view, hook), args, Purpose::Nav { plugin });
+}
+
+/// A field of the top form changed: `onChange(fieldId, values, props)`, when the view has one.
+pub fn view_change(s: &mut App, field: &str) {
+    let Some(frame) = s.launcher.stack.last() else { return };
+    let Source::Plugin { plugin, view } = frame.source.clone() else { return };
+    let listens = state(s).snapshots.iter().find(|p| p.plugin == plugin).and_then(|p| p.views.iter().find(|v| v.id == view)).is_some_and(|v| v.has_change);
+    if !listens {
+        return;
+    }
+    let args = vec![Data::String(field.to_owned()), Data::from_json(&Json::Object(frame.values())), Data::from_json(&frame.props)];
+    invoke(s, &plugin.clone(), Target::View(view, ViewHook::Change), args, Purpose::Nav { plugin });
 }
 
 fn landed(s: &mut App, purpose: Purpose, result: Result<Data, String>, tx: &mut Tx) {
@@ -441,7 +455,7 @@ fn landed(s: &mut App, purpose: Purpose, result: Result<Data, String>, tx: &mut 
     }
     match (purpose, result) {
         (Purpose::Render { depth, generation }, result) => {
-            let Some(frame) = s.launcher.stack.get_mut(depth.wrapping_sub(1)) else { return };
+            let Some(frame) = s.launcher.stack.get(depth.wrapping_sub(1)) else { return };
             if frame.generation != generation {
                 return;
             }
@@ -454,17 +468,38 @@ fn landed(s: &mut App, purpose: Purpose, result: Result<Data, String>, tx: &mut 
                 rycast_plugin_runtime::qualify_assets(&mut d, &plugin);
                 d.decode::<ViewData>().map_err(|e| format!("render returned bad data: {e}"))
             });
+            let first = !matches!(frame.content, crate::launcher::views::Content::Ready { .. });
+            let source = frame.source.clone();
             match decoded {
                 Ok(data) => {
+                    // A form's first render starts from its stored values and draft.
+                    let form = data.is_form();
+                    let seeds = match (&source, form && first) {
+                        (Source::Plugin { plugin, view }, true) => crate::launcher::form::seeds(s, plugin, view, &data),
+                        _ => Default::default(),
+                    };
+                    let top = depth == s.launcher.stack.len();
+                    let Some(frame) = s.launcher.stack.get_mut(depth - 1) else { return };
+                    frame.land_seeded(data, &seeds);
+                    // An `autoFocus` field that isn't text takes focus on a form's first render.
+                    let focus = match &frame.content {
+                        crate::launcher::views::Content::Ready { data, fields, .. } if first => crate::launcher::form::focus_key(data.fields(), fields),
+                        _ => None,
+                    };
                     // A form's fields take the typing; anything else gives it back to the search
                     // field (a list pushed by a form's submit, say).
-                    let form = data.is_form();
-                    frame.land(data);
-                    if depth == s.launcher.stack.len() {
+                    if top {
                         s.launcher.query.focused = !form;
+                        if let Some(key) = focus {
+                            tx.focus(key, false);
+                        }
                     }
                 }
-                Err(e) => frame.content = crate::launcher::views::Content::Failed(e),
+                Err(e) => {
+                    if let Some(frame) = s.launcher.stack.get_mut(depth - 1) {
+                        frame.content = crate::launcher::views::Content::Failed(e);
+                    }
+                }
             }
         }
         (Purpose::Nav { plugin }, Ok(data)) => {

@@ -139,6 +139,9 @@ pub enum Command {
     /// Press Escape: back out of a view, or close the panel.
     #[serde(rename = "back")]
     Back,
+    /// Set a field of the form showing, as typing or clicking it does.
+    #[serde(rename = "form.set")]
+    FormSet { field: String, value: serde_json::Value },
     /// The panel's phase, query, top view and rows.
     #[serde(rename = "launcher")]
     Launcher,
@@ -314,6 +317,7 @@ impl Command {
             Command::Hide => "hide",
             Command::Toggle => "toggle",
             Command::Type { .. } => "type",
+            Command::FormSet { .. } => "form.set",
             Command::Pick { .. } => "pick",
             Command::Submit => "submit",
             Command::Back => "back",
@@ -419,6 +423,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "pick",
     "submit",
     "back",
+    "form.set",
     "launcher",
     "search",
     "calc",

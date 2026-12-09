@@ -16,7 +16,8 @@ name = "rycast"
 path = "src/main.rs"
 
 [dependencies]
-rune.workspace = true
+# `native-file-dialog`: a form's file and folder fields open the system's panel.
+rune = { workspace = true, features = ["native-file-dialog"] }
 # System notifications (the `Notify` plugin service, shell/notify.rs).
 rune-notify.workspace = true
 rycast-ai = { path = "../../crates/rycast-ai" }

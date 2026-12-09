@@ -107,6 +107,23 @@ pub fn analyze(g: &Grammar, env: &Env, query: &str) -> Analysis {
     Analysis { tokens, readings, outcome }
 }
 
+/// Reads `query` as a moment, for a form's date field (`tomorrow`, `dec 24 9am`, `fri`): the
+/// first reading, in the same rank order as [`analyze`], that evaluates to one. A lone date is
+/// enough here, unlike the answer row, which stays silent for it.
+pub fn read_moment(g: &Grammar, env: &Env, query: &str) -> Option<(jiff::Zoned, Precision)> {
+    let toks = lex::tokenize(query).ok()?;
+    let mut rs = parse::readings(&toks, &g.phrases);
+    rs.sort_by_key(|r| {
+        let (w, c) = r.score(&g.phrases);
+        (std::cmp::Reverse(w), c)
+    });
+    let ctx = Ctx::new(g, env);
+    rs.iter().find_map(|r| match ctx.eval(r, &Scope::default()) {
+        Ok(Value::Moment(m)) => Some((m.at, m.precision)),
+        _ => None,
+    })
+}
+
 pub struct Shown {
     pub text: String,
     pub copy: String,

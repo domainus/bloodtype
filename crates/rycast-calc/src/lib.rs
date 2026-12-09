@@ -25,7 +25,8 @@ mod parse;
 mod spec;
 mod value;
 
-pub use answer::{Analysis, Answer, Outcome, Reading, Silence, analyze};
+pub use answer::{Analysis, Answer, Outcome, Reading, Silence, analyze, read_moment};
+pub use value::Precision;
 pub use eval::Env;
 pub use grammar::{Grammar, SetInfo};
 pub use spec::{Def, HoleType, NameSpec, ParamSpec, PhraseSpec, Prefixes, SetSpec};

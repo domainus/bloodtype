@@ -18,6 +18,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast pick ROW` | pick row ROW (from 0) of what's showing |
 | `rycast submit` | press Enter on the picked row, or submit the form showing |
 | `rycast back` | press Escape: leave the view, or close the launcher |
+| `rycast form set FIELD [VALUE...]` | set a field of the form showing, as the user would; VALUE is JSON, else text (tags and files: comma-separated; dates: `tomorrow` too) |
 | `rycast launcher` | the launcher's phase, query, view and rows |
 | `rycast search QUERY... [--limit N]` | rank QUERY as one keystroke does, without opening the launcher |
 | `rycast calc QUERY... [--explain]` | the calculator's answer to QUERY (root search's first row); --explain lists every reading, ranked |

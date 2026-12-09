@@ -169,9 +169,11 @@ fn add_view(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
         render: need_fn(ctx, spec, "AddView", "render")?,
         on_action: func(ctx, spec, "onAction"),
         on_submit: func(ctx, spec, "onSubmit"),
+        on_change: func(ctx, spec, "onChange"),
         on_search: func(ctx, spec, "onSearch"),
     };
     let has_search = fns.on_search.is_some();
+    let has_change = fns.on_change.is_some();
     let mut c = sh.contribs.borrow_mut();
     if c.views.iter().any(|(v, _)| v.id == id) {
         return Err(JsError::runtime(format!("AddView: `{id}` added twice")));
@@ -191,7 +193,7 @@ fn add_view(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
             None,
         ));
     }
-    c.views.push((ViewInfo { id, title, has_search }, fns));
+    c.views.push((ViewInfo { id, title, has_search, has_change }, fns));
     Ok(())
 }
 

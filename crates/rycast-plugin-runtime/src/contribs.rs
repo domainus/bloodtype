@@ -44,6 +44,8 @@ pub struct ViewInfo {
     pub id: String,
     pub title: String,
     pub has_search: bool,
+    /// It has an `onChange` (forms): the host calls it as fields change.
+    pub has_change: bool,
 }
 
 /// One `AddCalc` set, kept as the plugin wrote it: the calculator parses it (`rycast_calc::SetSpec`).
@@ -148,6 +150,7 @@ pub(crate) struct ViewFns {
     pub render: JsFn,
     pub on_action: Option<JsFn>,
     pub on_submit: Option<JsFn>,
+    pub on_change: Option<JsFn>,
     pub on_search: Option<JsFn>,
 }
 
@@ -206,6 +209,8 @@ pub enum ViewHook {
     Render,
     Action,
     Submit,
+    /// A form field changed: `onChange(fieldId, values, props)`.
+    Change,
     Search,
 }
 
@@ -218,6 +223,7 @@ impl Contribs {
                 ViewHook::Render => Some(f.render.clone()),
                 ViewHook::Action => f.on_action.clone(),
                 ViewHook::Submit => f.on_submit.clone(),
+                ViewHook::Change => f.on_change.clone(),
                 ViewHook::Search => f.on_search.clone(),
             }),
             Target::Fallback(id) => self.fallbacks.iter().find(|(x, _)| &x.id == id).map(|(_, f)| f.clone()),

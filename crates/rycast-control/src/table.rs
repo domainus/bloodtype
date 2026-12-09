@@ -100,6 +100,8 @@ pub const COMMANDS: &[Def] = &[
     def("pick", "pick ROW", "pick row ROW (from 0) of what's showing", &["pick", "1"]).args(r#"{"row":1}"#),
     def("submit", "submit", "press Enter on the picked row, or submit the form showing", &["submit"]),
     def("back", "back", "press Escape: leave the view, or close the launcher", &["back"]),
+    def("form.set", "form set FIELD [VALUE...]", "set a field of the form showing, as the user would; VALUE is JSON, else text (tags and files: comma-separated; dates: `tomorrow` too)", &["form", "set", "due", "tomorrow"])
+        .args(r#"{"field":"due","value":"tomorrow"}"#),
     def("launcher", "launcher", "the launcher's phase, query, view and rows", &["launcher"]).plugin(Read).reply(&["launcher"]),
     def("search", "search QUERY... [--limit N]", "rank QUERY as one keystroke does, without opening the launcher", &["search", "term", "--limit", "5"])
         .both(Read)

@@ -2,11 +2,12 @@
 //! ([`ViewData`]), the host's own small forms (an item's alias), and the [`Frame`] each pushed
 //! screen keeps (its state, its form values, the query and pick to restore on pop).
 
-use rune::TextEdit;
 use rycast_catalog::{Aliases, Catalog, Icon, Item, Kind};
 use rycast_search::Visits;
 use serde::Deserialize;
-use serde_json::Value as Json;
+use serde_json::{Map, Value as Json};
+
+use super::form::{self, Field, FormField};
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -31,53 +32,12 @@ pub struct ViewItem {
     pub actions: Vec<ActionSpec>,
 }
 
-/// A form control, as the contract's `FormField` describes it.
+/// A link the host draws (`LinkSpec`): a form's link beside the search bar.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(from = "FieldSpec")]
-pub struct FormField {
-    pub id: String,
-    pub title: String,
-    pub kind: FieldKind,
-    pub placeholder: Option<String>,
-    pub value: Option<Json>,
-}
-
-/// What kind of control a form field is, parsed from its `type`.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub enum FieldKind {
-    #[default]
-    Text,
-    /// Several lines: Enter starts a new line, ⌘↵ submits.
-    TextArea,
-    Password,
-    Checkbox,
-    Dropdown { options: Vec<String> },
-}
-
-/// A form field as plugins write it.
-#[derive(Default, Deserialize)]
 #[serde(default)]
-struct FieldSpec {
-    id: String,
-    title: String,
-    #[serde(rename = "type")]
-    kind: String,
-    placeholder: Option<String>,
-    value: Option<Json>,
-    options: Vec<String>,
-}
-
-impl From<FieldSpec> for FormField {
-    fn from(f: FieldSpec) -> Self {
-        let kind = match f.kind.as_str() {
-            "textarea" => FieldKind::TextArea,
-            "password" => FieldKind::Password,
-            "checkbox" => FieldKind::Checkbox,
-            "dropdown" => FieldKind::Dropdown { options: f.options },
-            _ => FieldKind::Text,
-        };
-        FormField { id: f.id, title: f.title, kind, placeholder: f.placeholder, value: f.value }
-    }
+pub struct LinkSpec {
+    pub title: String,
+    pub url: String,
 }
 
 /// What a plugin's `render` returns.
@@ -92,6 +52,9 @@ pub struct ViewData {
     pub actions: Vec<ActionSpec>,
     /// The plugin filters the rows itself (`onSearch`).
     pub searchable: bool,
+    /// A form keeps what was typed when left unsubmitted (`drafts`).
+    pub drafts: bool,
+    pub link: Option<LinkSpec>,
 }
 
 /// What a view shows, parsed from its `kind`; each carries only what that kind uses.
@@ -204,6 +167,8 @@ struct ViewSpec {
     fields: Vec<FormField>,
     actions: Vec<ActionSpec>,
     searchable: bool,
+    drafts: bool,
+    link: Option<LinkSpec>,
 }
 
 impl From<ViewSpec> for ViewData {
@@ -214,7 +179,7 @@ impl From<ViewSpec> for ViewData {
             "form" => ViewKind::Form { fields: v.fields },
             _ => ViewKind::List,
         };
-        ViewData { kind, title: v.title, placeholder: v.placeholder, items: v.items, actions: v.actions, searchable: v.searchable }
+        ViewData { kind, title: v.title, placeholder: v.placeholder, items: v.items, actions: v.actions, searchable: v.searchable, drafts: v.drafts, link: v.link }
     }
 }
 
@@ -270,13 +235,6 @@ impl From<NavFields> for Nav {
     }
 }
 
-/// One form control's value.
-pub enum FieldValue {
-    Text(Box<TextEdit>),
-    Check(bool),
-    Choice(usize),
-}
-
 /// Where a frame's content comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -295,7 +253,7 @@ pub enum Source {
 /// A frame's content: explicit, so a frame is never "ready" with stale data or "loading" with none.
 pub enum Content {
     Loading,
-    Ready { data: ViewData, index: Catalog, fields: Vec<FieldValue> },
+    Ready { data: ViewData, index: Catalog, fields: Vec<Field> },
     Failed(String),
 }
 
@@ -331,9 +289,9 @@ impl Frame {
                 fields: vec![FormField {
                     id: "alias".into(),
                     title: "Alias".into(),
-                    kind: FieldKind::Text,
                     placeholder: Some("A short name, like `vs`".into()),
                     value: current.map(|c| Json::String(c.to_owned())),
+                    ..FormField::default()
                 }],
             },
             title: Some(format!("Alias for {title}")),
@@ -374,6 +332,12 @@ impl Frame {
 
     /// Takes a render's data: builds the row index and the form's controls.
     pub fn land(&mut self, data: ViewData) {
+        self.land_seeded(data, &Map::new());
+    }
+
+    /// [`Frame::land`], a form's first render starting from `seeds` (a draft or stored values).
+    /// A re-render of a form keeps what the user changed (`form::build`).
+    pub fn land_seeded(&mut self, data: ViewData, seeds: &Map<String, Json>) {
         let items: Vec<Item> = data
             .items
             .iter()
@@ -389,26 +353,14 @@ impl Frame {
             .collect();
         let mut index = Catalog::new(Visits::new(), Aliases::default());
         index.set("view", items);
-        let fields: Vec<FieldValue> = data
-            .fields()
-            .iter()
-            .map(|f| match &f.kind {
-                FieldKind::Checkbox => FieldValue::Check(f.value.as_ref().and_then(Json::as_bool).unwrap_or(false)),
-                FieldKind::Dropdown { options } => {
-                    let v = f.value.as_ref().and_then(Json::as_str).unwrap_or_default();
-                    FieldValue::Choice(options.iter().position(|o| o == v).unwrap_or(0))
-                }
-                FieldKind::Text | FieldKind::TextArea | FieldKind::Password => {
-                    let mut t = TextEdit::new(f.value.as_ref().and_then(Json::as_str).unwrap_or_default());
-                    t.focused = false;
-                    FieldValue::Text(Box::new(t))
-                }
-            })
-            .collect();
-        let mut fields = fields;
-        if let Some(FieldValue::Text(t)) = fields.iter_mut().find(|f| matches!(f, FieldValue::Text(_))) {
-            t.focused = true;
-        }
+        let before = match std::mem::replace(&mut self.content, Content::Loading) {
+            Content::Ready { data: old, fields, .. } if old.is_form() => Some((old, fields)),
+            _ => None,
+        };
+        let fields = match before {
+            Some((old, fields)) => form::build(data.fields(), Some((old.fields(), fields)), seeds),
+            None => form::build(data.fields(), None, seeds),
+        };
         if let Some(t) = &data.title {
             self.title = t.clone();
         }
@@ -436,24 +388,12 @@ impl Frame {
     }
 
     /// The form's values as `onSubmit` receives them.
-    pub fn values(&self) -> serde_json::Map<String, Json> {
-        let Content::Ready { data, fields, .. } = &self.content else { return Default::default() };
-        data.fields()
-            .iter()
-            .zip(fields)
-            .map(|(f, v)| {
-                let value = match (v, &f.kind) {
-                    (FieldValue::Text(t), _) => Json::String(t.text.clone()),
-                    (FieldValue::Check(b), _) => Json::Bool(*b),
-                    (FieldValue::Choice(i), FieldKind::Dropdown { options }) => Json::String(options.get(*i).cloned().unwrap_or_default()),
-                    (FieldValue::Choice(_), _) => Json::Null,
-                };
-                (f.id.clone(), value)
-            })
-            .collect()
+    pub fn values(&self) -> Map<String, Json> {
+        let Content::Ready { data, fields, .. } = &self.content else { return Map::new() };
+        form::values(data.fields(), fields)
     }
 
-    pub fn field_mut(&mut self, i: usize) -> Option<&mut FieldValue> {
+    pub fn field_mut(&mut self, i: usize) -> Option<&mut Field> {
         match &mut self.content {
             Content::Ready { fields, .. } => fields.get_mut(i),
             _ => None,

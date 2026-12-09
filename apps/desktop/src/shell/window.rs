@@ -36,6 +36,8 @@ const SCENES: &[Scene] = &[
     ("alias", crate::launcher::scenes::alias),
     // The quicklinks plugin's list view.
     ("view", crate::launcher::scenes::plugin_view),
+    // A plugin form with every kind of field.
+    ("form", crate::launcher::scenes::form),
     // A plugin asking for a permission.
     ("permission", crate::launcher::scenes::permission),
     // Settings → Hotkeys, drawn inside the launcher's window.
@@ -74,8 +76,9 @@ pub fn run() {
         // The camera's view has no text field: its keys come from the window. So does ⇥ for Quick
         // AI, which focus traversal would otherwise take.
         let app = app.init(move || App::new(Some(me))).on_key_capture(|s, ev, tx| crate::ai::view::tab(s, ev, tx) || crate::camera::view::keys(s, ev, tx)).on_focus(|s, focused, tx| {
-            // macOS's camera prompt takes focus while the camera starts: the panel waits for it.
-            if !focused && matches!(s.launcher.phase, Phase::Open { .. } | Phase::Actions { .. }) && !crate::camera::starting(s) {
+            // macOS's camera prompt takes focus while the camera starts, and a form's open panel
+            // while it shows: the panel waits for them.
+            if !focused && matches!(s.launcher.phase, Phase::Open { .. } | Phase::Actions { .. }) && !crate::camera::starting(s) && !crate::launcher::form::picking(s) {
                 view::dispatch(s, Event::Dismiss, tx);
             }
         });

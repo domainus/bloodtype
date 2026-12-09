@@ -544,43 +544,97 @@
     },
     {
       "name": "FormField",
-      "doc": "A field in a form view.",
+      "doc": "A field in a form view: an input, or (`separator`, `description`) something only shown. Every field but those two is a key in the values `onSubmit` and `onChange` receive.",
       "fields": [
         {
           "name": "id",
           "type": "string",
-          "doc": "The key in the values `onSubmit` receives.",
+          "doc": "The key in the values `onSubmit` receives (a `separator` or `description` needs one too, unique in the form).",
+          "optional": false
+        },
+        {
+          "name": "type",
+          "type": "\"text\" | \"textarea\" | \"password\" | \"checkbox\" | \"dropdown\" | \"date\" | \"datetime\" | \"tags\" | \"file\" | \"folder\" | \"separator\" | \"description\"",
+          "doc": "The kind of control. `date` and `datetime` take typed dates, read by the calculator (`2026-12-24`, `2026-12-24 09:00`, `dec 24`, `tomorrow`, `next fri`, `in 3 days`; ↑ ↓ step a day) and give ISO 8601 text (`2026-12-24`, `2026-12-24T09:00:00-05:00`), or null when empty. `tags` picks any of `options` (a string[]). `file` and `folder` open the system's picker and give absolute paths (a string[]). `separator` draws a line; `description` shows `text`.",
           "optional": false
         },
         {
           "name": "title",
           "type": "string",
-          "doc": "The field's label.",
-          "optional": false
-        },
-        {
-          "name": "type",
-          "type": "\"text\" | \"textarea\" | \"password\" | \"checkbox\" | \"dropdown\"",
-          "doc": "The kind of control.",
-          "optional": false
+          "doc": "The field's label (optional for `separator` and `description`).",
+          "optional": true
         },
         {
           "name": "placeholder",
           "type": "string",
-          "doc": "Shown while empty.",
+          "doc": "Shown while empty; beside a checkbox, its label.",
           "optional": true
         },
         {
           "name": "value",
-          "type": "string | boolean",
-          "doc": "The starting value.",
+          "type": "string | boolean | string[]",
+          "doc": "The starting value: text, a checkbox's boolean, a dropdown's option, a date's ISO text, the tags or paths picked. A re-render keeps what the user changed unless `value` itself changed.",
           "optional": true
         },
         {
           "name": "options",
           "type": "string[]",
-          "doc": "A dropdown's choices.",
+          "doc": "A dropdown's or a tag picker's choices.",
           "optional": true
+        },
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "A `description`'s text.",
+          "optional": true
+        },
+        {
+          "name": "multiple",
+          "type": "boolean",
+          "doc": "`file` and `folder`: pick more than one.",
+          "optional": true
+        },
+        {
+          "name": "error",
+          "type": "string",
+          "doc": "Shown in red under the field until the user changes it. Set it from `onSubmit` or `onChange` (then return `{ reload: true }`).",
+          "optional": true
+        },
+        {
+          "name": "info",
+          "type": "string",
+          "doc": "A quiet hint under the field.",
+          "optional": true
+        },
+        {
+          "name": "storeValue",
+          "type": "boolean",
+          "doc": "Remember the value the form was submitted with and start from it next time.",
+          "optional": true
+        },
+        {
+          "name": "autoFocus",
+          "type": "boolean",
+          "doc": "Focus this field when the form opens (default: the first text field).",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "LinkSpec",
+      "doc": "A link the host draws; clicking it opens `url` in the default browser.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The link's text.",
+          "optional": false
+        },
+        {
+          "name": "url",
+          "type": "string",
+          "doc": "What it opens.",
+          "optional": false
         }
       ]
     },
@@ -652,6 +706,18 @@
           "name": "fields",
           "type": "FormField[]",
           "doc": "A form's fields.",
+          "optional": true
+        },
+        {
+          "name": "link",
+          "type": "LinkSpec",
+          "doc": "A link at the right of the search bar (forms): the user's way to a web page that helps fill the form, say.",
+          "optional": true
+        },
+        {
+          "name": "drafts",
+          "type": "boolean",
+          "doc": "Forms: keep what was typed when the form is left without submitting, and bring it back next time. Submitting clears the draft.",
           "optional": true
         },
         {
@@ -728,8 +794,14 @@
         },
         {
           "name": "onSubmit",
-          "type": "(values: Record<string, string | boolean>, props: any) => void | Nav | Promise<void | Nav>",
-          "doc": "A form's submit.",
+          "type": "(values: Record<string, string | boolean | string[] | null>, props: any) => void | Nav | Promise<void | Nav>",
+          "doc": "A form's submit. To refuse it, set fields' `error` and return `{ reload: true }`.",
+          "optional": true
+        },
+        {
+          "name": "onChange",
+          "type": "(fieldId: string, values: Record<string, string | boolean | string[] | null>, props: any) => void | Nav | Promise<void | Nav>",
+          "doc": "A form field changed (each keystroke in a text field). Return `{ reload: true }` to render again: what the user typed is kept.",
           "optional": true
         },
         {

@@ -117,6 +117,11 @@ fn silence(why: Silence) -> String {
     }
 }
 
+/// `text` read as a moment, for a form's date field.
+pub fn moment(s: &App, text: &str) -> Option<(jiff::Zoned, rycast_calc::Precision)> {
+    rycast_calc::read_moment(&s.kernel.slots.get(&CALC).grammar, &env(), text)
+}
+
 /// The answer row for `query`, if it has one.
 pub fn answer(s: &App, query: &str) -> Option<Shown> {
     s.kernel.slots.get(&CALC).answer.as_ref().filter(|(q, _)| q == query).map(|(_, a)| a.clone())

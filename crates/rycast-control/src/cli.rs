@@ -78,6 +78,11 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["pick", row] => Command::Pick { row: row.parse().map_err(|_| format!("pick wants a row number, not `{row}`"))? },
         ["submit"] => Command::Submit,
         ["back"] => Command::Back,
+        ["form", "set", field, value @ ..] => {
+            let text = value.join(" ");
+            let value = serde_json::from_str(&text).unwrap_or(serde_json::Value::String(text));
+            Command::FormSet { field: (*field).to_owned(), value }
+        }
         ["launcher"] => Command::Launcher,
         ["search", _, ..] => Command::Search { query: rest(1), limit },
         ["calc", _, ..] => Command::Calc { query: rest(1), explain },

@@ -156,6 +156,10 @@ fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
         Command::Pick { row } => launcher::pick(s, row, tx),
         Command::Submit => launcher::submit(s, tx),
         Command::Back => launcher::back(s, tx),
+        Command::FormSet { field, value } => match crate::launcher::form::set(s, &field, &value) {
+            Ok(()) => Reply::done(format!("set {field}")),
+            Err(e) => Reply::error(rycast_control::ErrorCode::NotFound, e),
+        },
         Command::Launcher => launcher::report(s),
         Command::Search { query, limit } => launcher::search(s, &query, limit),
         Command::Calc { query, explain } => crate::calc::report(s, &query, explain),

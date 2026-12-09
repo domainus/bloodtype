@@ -464,16 +464,31 @@ A row (or grid cell) in a list or grid view.
 
 ### FormField
 
-A field in a form view.
+A field in a form view: an input, or (`separator`, `description`) something only shown. Every field but those two is a key in the values `onSubmit` and `onChange` receive.
 
 | Field | Type | Description |
 |---|---|---|
-| `id` | `string` | The key in the values `onSubmit` receives. |
-| `title` | `string` | The field's label. |
-| `type` | `"text" \| "textarea" \| "password" \| "checkbox" \| "dropdown"` | The kind of control. |
-| `placeholder?` | `string` | Shown while empty. |
-| `value?` | `string \| boolean` | The starting value. |
-| `options?` | `string[]` | A dropdown's choices. |
+| `id` | `string` | The key in the values `onSubmit` receives (a `separator` or `description` needs one too, unique in the form). |
+| `type` | `"text" \| "textarea" \| "password" \| "checkbox" \| "dropdown" \| "date" \| "datetime" \| "tags" \| "file" \| "folder" \| "separator" \| "description"` | The kind of control. `date` and `datetime` take typed dates, read by the calculator (`2026-12-24`, `2026-12-24 09:00`, `dec 24`, `tomorrow`, `next fri`, `in 3 days`; ↑ ↓ step a day) and give ISO 8601 text (`2026-12-24`, `2026-12-24T09:00:00-05:00`), or null when empty. `tags` picks any of `options` (a string[]). `file` and `folder` open the system's picker and give absolute paths (a string[]). `separator` draws a line; `description` shows `text`. |
+| `title?` | `string` | The field's label (optional for `separator` and `description`). |
+| `placeholder?` | `string` | Shown while empty; beside a checkbox, its label. |
+| `value?` | `string \| boolean \| string[]` | The starting value: text, a checkbox's boolean, a dropdown's option, a date's ISO text, the tags or paths picked. A re-render keeps what the user changed unless `value` itself changed. |
+| `options?` | `string[]` | A dropdown's or a tag picker's choices. |
+| `text?` | `string` | A `description`'s text. |
+| `multiple?` | `boolean` | `file` and `folder`: pick more than one. |
+| `error?` | `string` | Shown in red under the field until the user changes it. Set it from `onSubmit` or `onChange` (then return `{ reload: true }`). |
+| `info?` | `string` | A quiet hint under the field. |
+| `storeValue?` | `boolean` | Remember the value the form was submitted with and start from it next time. |
+| `autoFocus?` | `boolean` | Focus this field when the form opens (default: the first text field). |
+
+### LinkSpec
+
+A link the host draws; clicking it opens `url` in the default browser.
+
+| Field | Type | Description |
+|---|---|---|
+| `title` | `string` | The link's text. |
+| `url` | `string` | What it opens. |
 
 ### ViewData
 
@@ -492,6 +507,8 @@ What a view's `render` returns: data the host draws. The host filters list and g
 | `markdown?` | `string` | A detail view's body. Images draw inline: `![alt](https://…)`, `![alt](asset:logo.png)` (a plugin asset) or `![alt](file:~/Pictures/a.png)`; add `?w=120&h=80` to the address to size one. |
 | `metadata?` | `[string, string][]` | A detail view's label and value pairs. |
 | `fields?` | `FormField[]` | A form's fields. |
+| `link?` | `LinkSpec` | A link at the right of the search bar (forms): the user's way to a web page that helps fill the form, say. |
+| `drafts?` | `boolean` | Forms: keep what was typed when the form is left without submitting, and bring it back next time. Submitting clears the draft. |
 | `actions?` | `ActionSpec[]` | The view's own actions. |
 | `searchable?` | `boolean` | When true, the host calls `onSearch` (debounced) instead of filtering rows itself: for remote search. |
 
@@ -510,7 +527,8 @@ A screen the host draws from data, with an action panel and a back stack.
 | `hidden?` | `boolean` | Reachable only by `{ push: id }`, not from root search. |
 | `render` | `(props: any, query: string) => ViewData \| Promise<ViewData>` | Builds the view's data. |
 | `onAction?` | `(actionId: string, itemId: string \| null, props: any) => void \| Nav \| Promise<void \| Nav>` | Runs a picked action. |
-| `onSubmit?` | `(values: Record<string, string \| boolean>, props: any) => void \| Nav \| Promise<void \| Nav>` | A form's submit. |
+| `onSubmit?` | `(values: Record<string, string \| boolean \| string[] \| null>, props: any) => void \| Nav \| Promise<void \| Nav>` | A form's submit. To refuse it, set fields' `error` and return `{ reload: true }`. |
+| `onChange?` | `(fieldId: string, values: Record<string, string \| boolean \| string[] \| null>, props: any) => void \| Nav \| Promise<void \| Nav>` | A form field changed (each keystroke in a text field). Return `{ reload: true }` to render again: what the user typed is kept. |
 | `onSearch?` | `(query: string, props: any) => ViewData \| Promise<ViewData>` | For `searchable` views: called 200 ms after typing pauses. |
 
 ### FallbackSpec

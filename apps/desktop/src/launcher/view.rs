@@ -9,7 +9,8 @@ use rycast_ui::widgets::{ButtonStyle, RowIcon, button, card, footer, heading, ke
 use rycast_ui::{Appearance, Palette, metrics, type_};
 
 use super::items::{self, Row};
-use super::views::{Content, FieldKind, FieldValue, FormField, Frame, ViewData, ViewKind};
+use super::form::{self, FieldKind};
+use super::views::{Content, Frame, ViewData, ViewKind};
 use super::{Effect, Event, Phase, actions, step};
 use crate::App;
 use crate::plugin_host::engines;
@@ -57,13 +58,24 @@ fn search_bar(s: &App, p: &Palette) -> El {
         .on_submit(on_enter);
     let bar = row().h(metrics::SEARCH_H).px(16.0).gap(10.0).center_y().window_drag();
     let back = button("back", "‹", ButtonStyle::Plain, p).on_press_tx(|s: &mut App, tx: &mut Tx| pop(s, tx));
-    match frame {
+    let bar = match frame {
         // A form's own fields take the typing: the bar shows its title.
         Some(f) if f.data().is_some_and(|d| d.is_form() || d.kind == ViewKind::Camera) => {
-            bar.child(back).child(text(f.title.as_str()).font(type_::BODY.lh(26.0)).color(p.text_strong))
+            bar.child(back).child(text(f.title.as_str()).font(type_::BODY.lh(26.0)).color(p.text_strong)).child(spacer())
         }
         Some(f) => bar.child(back).child(keycap(&f.title, p)).child(field),
         None => bar.child(text("⌕").font(type_::TITLE.lh(26.0)).color(p.text_weak)).child(field),
+    };
+    // A view's link (Raycast's `Form.LinkAccessory`) at the bar's right.
+    match frame.and_then(Frame::data).and_then(|d| d.link.clone()) {
+        Some(l) => bar.child(
+            text(format!("{} ↗", l.title)).key("link").role("link").label(l.title.as_str()).font(type_::LABEL).color(p.row_selected).focusable(true).on_press_tx(
+                move |_s: &mut App, tx: &mut Tx| {
+                    tx.open_url(&l.url).ok();
+                },
+            ),
+        ),
+        None => bar,
     }
 }
 
@@ -90,7 +102,7 @@ fn body(s: &App, p: &Palette) -> El {
             }
             ViewKind::Grid { columns, .. } => grid(s, *columns, picked, p, area),
             ViewKind::Detail { markdown, metadata } => detail(markdown, metadata, p, area),
-            ViewKind::Form { fields: specs } => form(specs, data, fields, p, area),
+            ViewKind::Form { .. } => form::form(data, fields, p, area),
             ViewKind::Camera => crate::camera::view::stage(s, p, area),
             ViewKind::Ai => crate::ai::view::transcript(s, p, area),
             ViewKind::List if data.items.iter().any(|it| it.detail.is_some()) => split(s, data, picked, p, area),
@@ -249,73 +261,6 @@ fn detail(md: &str, metadata: &[(String, String)], p: &Palette, area: El) -> El 
         area = area.child(meta);
     }
     area
-}
-
-/// The text field `i` of the top form, or a scratch edit when the form changed underneath.
-fn field_text(s: &mut App, i: usize) -> &mut TextEdit {
-    let has = matches!(s.launcher.stack.last_mut().and_then(|f| f.field_mut(i)), Some(FieldValue::Text(_)));
-    if has && let Some(FieldValue::Text(t)) = s.launcher.stack.last_mut().and_then(|f| f.field_mut(i)) {
-        return t;
-    }
-    &mut s.launcher.scratch
-}
-
-fn form(specs: &[FormField], data: &ViewData, fields: &[FieldValue], p: &Palette, mut area: El) -> El {
-    area = area.padding(16.0).gap(12.0);
-    for (i, (f, v)) in specs.iter().zip(fields).enumerate() {
-        let control = match v {
-            FieldValue::Text(t) => {
-                let mut input = text_input(t, type_::BODY.lh(22.0))
-                    .key(format!("field-{i}"))
-                    .label(f.title.as_str())
-                    .grow(1.0)
-                    .px(10.0)
-                    .py(6.0)
-                    .radius(7.0)
-                    .fill(p.tile)
-                    .color(p.text_strong)
-                    .placeholder(f.placeholder.clone().unwrap_or_default(), p.text_weak)
-                    .on_edit(move |s: &mut App| field_text(s, i))
-                    .on_input_key(form_key);
-                // Enter submits from a one-line field; in a text area it starts a new line and
-                // ⌘↵ submits (`form_key`).
-                input = if f.kind == FieldKind::TextArea { input.return_inserts_newline(true) } else { input.single_line() }
-                    .on_submit(|s: &mut App, tx: &mut Tx| actions::submit_form(s, tx));
-                if f.kind == FieldKind::Password {
-                    input = input.secure();
-                }
-                input
-            }
-            FieldValue::Check(on) => row()
-                .key(format!("field-{i}"))
-                .gap(8.0)
-                .center_y()
-                .child(text(if *on { "☑" } else { "☐" }).font(type_::BODY).color(p.text_strong))
-                .child(text(f.placeholder.as_deref().unwrap_or_default()).font(type_::LABEL).color(p.text_weak))
-                .on_press(move |s: &mut App| {
-                    if let Some(FieldValue::Check(b)) = s.launcher.stack.last_mut().and_then(|f| f.field_mut(i)) {
-                        *b = !*b;
-                    }
-                }),
-            FieldValue::Choice(k) => {
-                let options: &[String] = match &f.kind {
-                    FieldKind::Dropdown { options } => options,
-                    _ => &[],
-                };
-                let n = options.len().max(1);
-                button(format!("field-{i}"), &format!("{} ▾", options.get(*k).map_or("", String::as_str)), ButtonStyle::Plain, p).on_press(
-                    move |s: &mut App| {
-                        if let Some(FieldValue::Choice(c)) = s.launcher.stack.last_mut().and_then(|f| f.field_mut(i)) {
-                            *c = (*c + 1) % n;
-                        }
-                    },
-                )
-            }
-        };
-        area = area.child(row().w_full().gap(12.0).center_y().child(text(f.title.as_str()).font(type_::LABEL).color(p.text_weak).w(120.0)).child(control));
-    }
-    let submit = data.actions.first().map_or("Submit", |a| a.title.as_str());
-    area.child(row().w_full().child(spacer()).child(button("submit", submit, ButtonStyle::Primary, p).on_press_tx(|s: &mut App, tx: &mut Tx| actions::submit_form(s, tx))))
 }
 
 fn action_panel(s: &App, row_index: usize, picked: usize, p: &Palette, mut area: El) -> El {
@@ -514,22 +459,6 @@ fn nav(ev: &KeyEvent) -> Option<Nav> {
         'f' => Some(Nav::Right),
         'b' => Some(Nav::Left),
         _ => None,
-    }
-}
-
-/// Keys inside a form field: Escape goes back, ⌘↵ submits.
-fn form_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    match ev.key {
-        Key::Escape => {
-            let depth = s.launcher.stack.len();
-            dispatch(s, Event::Escape { depth }, tx);
-            true
-        }
-        Key::Enter if ev.mods.cmd || ev.mods.ctrl => {
-            actions::submit_form(s, tx);
-            true
-        }
-        _ => false,
     }
 }
 

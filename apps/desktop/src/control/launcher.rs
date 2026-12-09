@@ -153,11 +153,12 @@ fn screen(f: &crate::launcher::views::Frame) -> Option<String> {
     match &f.content {
         Content::Loading => Some("loading (the plugin's render hasn't answered yet)".to_owned()),
         Content::Failed(e) => Some(format!("failed: {e}")),
-        Content::Ready { data, .. } => match &data.kind {
+        Content::Ready { data, fields, .. } => match &data.kind {
             ViewKind::Detail { markdown, metadata } => {
                 let meta: String = metadata.iter().map(|(k, v)| format!("\n  {k}: {v}")).collect();
                 Some(format!("{markdown}{meta}"))
             }
+            ViewKind::Form { .. } => Some(format!("form:{}", crate::launcher::form::describe(data, fields))),
             _ => None,
         },
     }
