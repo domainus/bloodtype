@@ -34,6 +34,8 @@ const CORE_ISOLATION = {
   "rycast-control": ["rune*", "psychoscript", "rycast-ui", "rycast-kernel", "rycast-plugin-runtime", "rycast-catalog", "rycast-os", "rycast-store"],
   // Quick AI without the UI: talks to the OpenCode service; the desktop wires it to the launcher.
   "rycast-ai": ["rune*", "psychoscript", "rycast-ui", "rycast-kernel", "rycast-plugin-runtime", "rycast-catalog", "rycast-os", "rycast-control"],
+  // The calculator: pure, no clock, disk or network; plugins hand it data, the desktop the clock.
+  "rycast-calc": ["rune*", "psychoscript", "rycast-ui", "rycast-kernel", "rycast-plugin-runtime", "rycast-catalog", "rycast-os", "rycast-store", "rycast-control", "rycast-platform"],
   // OS engines: below the app, independent of Rune (the desktop adapts them).
   "rycast-os": ["rune*", "psychoscript", "rycast-ui", "rycast-kernel", "rycast-plugin-runtime"],
   // App-independent: Rune and Psychoscript yes, the app's own UI and kernel no.

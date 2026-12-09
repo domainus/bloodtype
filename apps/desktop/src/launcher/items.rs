@@ -1,5 +1,6 @@
-//! The rows the launcher shows: root search (the catalog ranked by `rycast-search`, then up to
-//! five files from file search, then plugin fallbacks), or the top view's filtered rows.
+//! The rows the launcher shows: root search (the calculator's answer, then the catalog ranked
+//! by `rycast-search`, then up to five files from file search, then plugin fallbacks), or the
+//! top view's filtered rows.
 
 use rycast_catalog::{Icon, RANK_LIMIT};
 
@@ -19,6 +20,8 @@ pub enum Target {
     Argument { key: ActionId, word: String, text: String },
     /// Row `index` of the top view's items.
     ViewItem(usize),
+    /// The calculator's answer to the query: ↵ copies it, ⌘↵ pastes it.
+    Answer(crate::calc::Shown),
     /// Ask Quick AI the query (the last root row, as Raycast's "Ask AI" is; ⇥ does the same).
     AskAi,
 }
@@ -62,6 +65,10 @@ fn root(s: &App, query: &str) -> Vec<Row> {
     let c = core(s);
     let now = rycast_platform::wall_ms();
     let mut rows: Vec<Row> = Vec::new();
+    // First, as Raycast and Tinycast put the calculator above every other result.
+    if let Some(a) = crate::calc::answer(s, query) {
+        rows.push(Row { title: a.text.clone(), detail: a.note.clone(), icon: Icon::Glyph("=".into()), badge: None, target: Target::Answer(a) });
+    }
     if let Some((items, text)) = c.catalog.with_argument(query, now) {
         let word = query.split_whitespace().next().unwrap_or_default();
         rows.extend(items.into_iter().filter_map(|item| {

@@ -60,6 +60,58 @@ interface ItemsSpec {
     run: (itemId: string, argument?: string) => void | Nav | Promise<void | Nav>;
 }
 
+/** One set of calculator names and phrases (docs/calculator.md). Pure data: no JavaScript runs while the user types. Adding a set with an id this plugin already used replaces the whole set (how a rate table refreshes). A set that doesn't load (a name another set defines, a body that doesn't parse) is rejected whole and logged; the last good copy stays. */
+interface CalcSetSpec {
+    /** The set's id, unique within the plugin. */
+    id: string;
+    /** When the set's data was true (`"2026-12-09"`). Answers that used the set show `<id> as of <asOf>`. */
+    asOf?: string;
+    /** Words bound to definitions. A name another set already defines rejects this set. */
+    names?: CalcName[];
+    /** Word patterns rewritten to expressions. */
+    phrases?: CalcPhrase[];
+}
+
+/** A word bound to one definition. `kind` says which other fields it takes; a field that doesn't go with the kind rejects the set. */
+interface CalcName {
+    /** The word as typed (`ft`, `usd`, `tip`). Matched exactly first, then ignoring case when only one name fits. */
+    name: string;
+    /** Other spellings of the same name (`feet`, `foot`). */
+    aliases?: string[];
+    /** BaseUnit starts a new dimension (takes `dimension`, `prefixes`, `decimals`). Unit is defined by an expression and can follow a number and `to` (takes `value`, `prefixes`, `zero`). Value is anything else, like a constant or zone, and can't follow `to` (takes `value`). Function is written in the calculator language (takes `params`, `body`). */
+    kind: "BaseUnit" | "Unit" | "Value" | "Function";
+    /** BaseUnit: the new dimension's name (`money`). Two base units of one dimension reject the set. */
+    dimension?: string;
+    /** Unit or Value: an expression in the calculator language (`"12 in"`, `"1.0842 usd"`). A Unit's value must be a nonzero quantity or period. */
+    value?: string;
+    /** Unit: where zero of this unit sits, for offset scales (`"273.15 K"` for °C). `n <unit>` is then absolute, and `to <unit>` subtracts it. */
+    zero?: string;
+    /** BaseUnit or Unit: makes prefixed names (`Si`: km, mg…; `Binary`: KiB, MiB… plus Si). A name written out by any set wins over a made one. Default `None`. */
+    prefixes?: "None" | "Si" | "Binary";
+    /** BaseUnit: decimals shown for an answer in exactly this dimension (2 for money). */
+    decimals?: number;
+    /** Function: its parameters, in call order. */
+    params?: CalcParam[];
+    /** Function: an expression in the calculator language; the params are names in it. */
+    body?: string;
+}
+
+/** A function parameter. A call whose argument has another type fails. */
+interface CalcParam {
+    /** The name the body uses. */
+    name: string;
+    /** What it accepts. Number is a quantity with no unit. Default `Any`. */
+    type?: "Any" | "Number" | "Quantity" | "Moment" | "Period" | "Zone" | "Bool" | "Text" | "List" | "Function";
+}
+
+/** A word pattern with typed holes, rewritten to an expression. When several readings answer, the one using the most phrase words wins, then the fewest phrases, then the first found. */
+interface CalcPhrase {
+    /** Words and symbols with holes written `{name:Type}` (`{p:Number} % tip on {x:Any}`). Needs at least one word. Hole types are those of CalcParam; a reading whose hole value has another type is dropped. */
+    pattern: string;
+    /** The expression the phrase means, in the calculator language; the holes are names in it (`x * p / 100`). */
+    body: string;
+}
+
 /** An action in a view's action panel (⌘K). The first one runs on Enter. */
 interface ActionSpec {
     /** Passed to the view's `onAction`. */
@@ -503,6 +555,8 @@ interface LauncherContext {
     AddView(spec: ViewSpec): void;
     /** Adds a row offered for any query (shown alone when nothing matches). */
     AddFallback(spec: FallbackSpec): void;
+    /** Adds (or replaces) a set of calculator names and phrases. Callable any time, not only in setup; the calculator picks it up on the next keystroke. */
+    AddCalc(spec: CalcSetSpec): void;
     /** Runs JavaScript on an interval or on each clipboard change. */
     AddBackgroundTask(spec: BackgroundTaskSpec): void;
     /** Expands a keyword wherever the user types. Callable any time; a keyword added twice replaces the first. */

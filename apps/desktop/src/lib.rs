@@ -22,6 +22,7 @@
 
 mod ai;
 mod app;
+mod calc;
 mod camera;
 mod catalog;
 mod control;

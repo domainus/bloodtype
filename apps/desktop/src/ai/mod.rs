@@ -198,7 +198,7 @@ pub fn act(s: &mut App, action: AiAction, via: Via, tx: &mut Tx) -> Reply {
         }
         AiAction::Copy => match state(s).m.chat.last_answer() {
             Some(text) => {
-                workers::copy(s, text);
+                crate::shell::copy(s, text);
                 crate::plugin_host::toast(s, "Answer copied".into());
                 Reply::done("copied")
             }
@@ -206,7 +206,7 @@ pub fn act(s: &mut App, action: AiAction, via: Via, tx: &mut Tx) -> Reply {
         },
         AiAction::Paste => match state(s).m.chat.last_answer() {
             Some(text) => {
-                workers::paste(s, text, tx);
+                crate::shell::paste(s, text, tx);
                 Reply::done("pasted")
             }
             None => nothing(s, via, "There's no answer to paste yet"),

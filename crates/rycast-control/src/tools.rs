@@ -60,6 +60,13 @@ pub const TOOLS: &[ToolDef] = &[
         example: r#"{"query":"term","limit":5}"#,
     },
     ToolDef {
+        command: "calc",
+        policy: Read,
+        about: "Ask Rycast's calculator, as typing in the launcher does: arithmetic, units, currency, dates and time zones, and the phrases plugins add (`20% tip on 85 usd`). `explain` lists every reading it found, best first, to see why an answer came out as it did.",
+        params: &[p("query", Text, true, "What to calculate, as a person would type it."), p("explain", Json, false, "true to list every reading.")],
+        example: r#"{"query":"1 m to ft","explain":true}"#,
+    },
+    ToolDef {
         command: "actions",
         policy: Read,
         about: "Every action id Rycast knows (`app:` apps, `cmd:` built-in commands, `plugin:` plugin commands, `item:` plugin items), optionally only those starting with `prefix`.",

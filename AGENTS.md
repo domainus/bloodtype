@@ -8,7 +8,7 @@ Start at the top and go deeper only when a feature needs lower-level control. [`
 
 - **`plugins/`** (Tier 1, the default): Psychoscript JS plugins (`plugins/<id>/*.js`, CommonJS, typed via `plugins/rycast.d.ts`) targeting the plugin contract (`crates/rycast-plugin-spec/contract.json`). Debug builds load them from this folder, so a plugin change needs no Rust build. Scaffold one with `scripts/new-feature.sh plugin <id>`.
 - **`features/`** (Tier 2): decoupled Rust feature crates (`rycast-feature-*`) with zero cross-feature dependencies and object-safe `&mut dyn *Host` boundaries. Scaffold one with `scripts/new-feature.sh feature <id>`.
-- **`crates/`** (Tier 3): the control protocol, socket and CLI (`rycast-control`), the shell kernel (`rycast-kernel`), the UI foundation (`rycast-ui`), headless search (`rycast-search`), headless Quick AI over the local OpenCode service (`rycast-ai`), platform paths and time (`rycast-platform`), and the plugin contract and Psychoscript runtime (`rycast-plugin-spec`, `rycast-plugin-runtime`).
+- **`crates/`** (Tier 3): the control protocol, socket and CLI (`rycast-control`), the shell kernel (`rycast-kernel`), the UI foundation (`rycast-ui`), headless search (`rycast-search`), the headless calculator (`rycast-calc`, see [`docs/calculator.md`](docs/calculator.md)), headless Quick AI over the local OpenCode service (`rycast-ai`), platform paths and time (`rycast-platform`), and the plugin contract and Psychoscript runtime (`rycast-plugin-spec`, `rycast-plugin-runtime`).
 - **`apps/`** (Tier 4): `apps/desktop` (`rycast-desktop`): the shared desktop library (`rycast_desktop`) plus the thin `rycast` binary, organized into root wiring files (`app.rs`, `kernel.rs`, `lib.rs`, `main.rs`) and domain folders (`control/`, `launcher/`, `plugin_host/`, `shell/`, and `surfaces/` for feature adapters, which the first `new-feature.sh feature` creates). New feature state goes in `rycast_kernel::StateSlots` through a `Feature` registered in `kernel.rs`, never in new fields on `App`.
 
 Rune comes from `anomalyco/rune` as a git dependency pinned in the root `Cargo.toml`, with Rune's `[patch.crates-io]` mirrored there. Keep every `anomalyco/rune` dependency and patch on the same rev (enforced by `scripts/arch-check.sh`); pin only revs on Rune's `dev` branch.
@@ -53,7 +53,7 @@ Every user-facing action is also a `rycast <command>` (after Anomaly's Spaceman 
 A launcher is judged in milliseconds. The summon-to-first-frame path and every keystroke's search are budgets, not afterthoughts:
 
 - Nothing blocks the UI thread: indexing, icon loading and plugin I/O run off-thread and arrive as events.
-- `rycast-search` stays headless, allocation-light and built at `opt-level = 3` even in dev.
+- `rycast-search` and `rycast-calc` stay headless and are built at `opt-level = 3` even in dev; `rycast-search` stays allocation-light.
 - Measure before and after a change that touches these paths (Rune prints frame timings for `--snap` runs) and put the numbers in the commit message.
 
 ## Explicit state machines

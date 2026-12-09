@@ -154,6 +154,7 @@ fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
         Command::Back => launcher::back(s, tx),
         Command::Launcher => launcher::report(s),
         Command::Search { query, limit } => launcher::search(s, &query, limit),
+        Command::Calc { query, explain } => crate::calc::report(s, &query, explain),
         Command::Actions { prefix } => launcher::actions(s, prefix.as_deref()),
         Command::Run { action, query, argument } => launcher::run(s, &action, query.as_deref(), argument.as_deref(), tx),
         Command::HotkeysList => prefs::hotkeys(s),

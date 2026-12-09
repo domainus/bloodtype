@@ -10,7 +10,7 @@ use rune_psychoscript::{Data, JsError, JsFn, JsResult};
 use rycast_plugin_spec::{Manifest, Method, Need, Permission};
 
 use crate::contribs::{
-    CommandInfo, Contribs, FallbackInfo, GroupInfo, ItemInfo, HostEvent, MIN_TASK_INTERVAL, PrefKind, PreferenceInfo, TaskInfo, TaskTrigger, TriggerInfo, ViewFns, ViewInfo,
+    CalcInfo, CommandInfo, Contribs, FallbackInfo, GroupInfo, ItemInfo, HostEvent, MIN_TASK_INTERVAL, PrefKind, PreferenceInfo, TaskInfo, TaskTrigger, TriggerInfo, ViewFns, ViewInfo,
 };
 use crate::services::Services;
 
@@ -77,6 +77,7 @@ pub(crate) fn build(ctx: &mut HostCtx<'_>, sh: &Shared) -> Val {
     add(ctx, obj, sh, "AddItems", add_items);
     add(ctx, obj, sh, "AddView", add_view);
     add(ctx, obj, sh, "AddFallback", add_fallback);
+    add(ctx, obj, sh, "AddCalc", add_calc);
     add(ctx, obj, sh, "AddBackgroundTask", add_task);
     add(ctx, obj, sh, "AddTextTrigger", add_trigger);
     add(ctx, obj, sh, "RemoveTextTrigger", remove_trigger);
@@ -135,6 +136,16 @@ fn add_items(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
     let mut c = sh.contribs.borrow_mut();
     c.groups.retain(|(g, _)| g.id != id);
     c.groups.push((GroupInfo { id, items }, run));
+    Ok(())
+}
+
+/// Kept as data; the calculator checks it when it loads the set, so a bad set never stops the plugin.
+fn add_calc(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
+    let id = need(ctx, spec, "AddCalc", "id")?;
+    let spec = Data::from_val(ctx, spec);
+    let mut c = sh.contribs.borrow_mut();
+    c.calcs.retain(|s| s.id != id);
+    c.calcs.push(CalcInfo { id, spec });
     Ok(())
 }
 

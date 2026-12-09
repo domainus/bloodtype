@@ -33,6 +33,7 @@ pub const COMMANDS: &[Spec] = &[
     spec("back", "back", "press Escape: leave the view, or close the launcher", &["back"]),
     spec("launcher", "launcher", "the launcher's phase, query, view and rows", &["launcher"]),
     spec("search", "search QUERY... [--limit N]", "rank QUERY as one keystroke does, without opening the launcher", &["search", "term", "--limit", "5"]),
+    spec("calc", "calc QUERY... [--explain]", "the calculator's answer to QUERY (root search's first row); --explain lists every reading, ranked", &["calc", "2", "+", "2", "--explain"]),
     spec("actions", "actions [PREFIX]", "every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX", &["actions", "cmd:"]),
     spec("run", "run ACTION [TEXT...] [--query TEXT]", "run an action id, as its hotkey or row does; TEXT is what an item that takes text (a quicklink with {query}) runs with", &["run", "cmd:shell.rescan-apps"]),
     spec("hotkeys-list", "hotkeys [list]", "every bound hotkey and default", &["hotkeys"]),
@@ -97,6 +98,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     }
     let limit = take_flag(&mut words, "--limit")?.map(|n| n.parse::<usize>().map_err(|_| format!("--limit wants a number, not `{n}`"))).transpose()?;
     let query = take_flag(&mut words, "--query")?;
+    let explain = take_switch(&mut words, "--explain");
     let (has_limit, has_query) = (limit.is_some(), query.is_some());
     let rest = |from: usize| words[from..].join(" ");
     let command = match words.as_slice() {
@@ -111,6 +113,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["back"] => Command::Back,
         ["launcher"] => Command::Launcher,
         ["search", _, ..] => Command::Search { query: rest(1), limit },
+        ["calc", _, ..] => Command::Calc { query: rest(1), explain },
         ["actions"] => Command::Actions { prefix: None },
         ["actions", prefix] => Command::Actions { prefix: Some((*prefix).to_owned()) },
         ["run", action] => Command::Run { action: (*action).to_owned(), query, argument: None },
@@ -180,10 +183,20 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     if has_limit && !matches!(command, Command::Search { .. }) {
         return Err("--limit only goes with search".into());
     }
+    if explain && !matches!(command, Command::Calc { .. }) {
+        return Err("--explain only goes with calc".into());
+    }
     if has_query && !matches!(command, Command::Run { .. }) {
         return Err("--query only goes with run".into());
     }
     Ok(Parsed::Send { command, json })
+}
+
+/// Removes `--flag` from `words`, saying whether it was there.
+fn take_switch(words: &mut Vec<&str>, flag: &str) -> bool {
+    let before = words.len();
+    words.retain(|w| *w != flag);
+    words.len() != before
 }
 
 /// Removes `--flag VALUE` from `words`, returning VALUE.
@@ -333,6 +346,27 @@ pub fn render(reply: &Reply) -> String {
             for c in chats {
                 writeln!(out, "{}  {:>3} turns  {}", c.id, c.turns, c.title).ok();
             }
+        }
+        Reply::Calc(r) => {
+            if !r.tokens.is_empty() {
+                writeln!(out, "words: {}", r.tokens.join(" · ")).ok();
+            }
+            for (i, reading) in r.readings.iter().enumerate() {
+                let result = match &reading.result {
+                    Ok(v) => format!("= {v}"),
+                    Err(e) => format!("✗ {e}"),
+                };
+                writeln!(out, "{i:>2}. {}  [{} phrase words, {} phrases]  {result}", reading.text, reading.phrase_words, reading.phrases).ok();
+            }
+            match (&r.answer, &r.silence) {
+                (Some(a), _) => write!(out, "{a}").ok(),
+                (None, Some(why)) => write!(out, "no answer row: {why}").ok(),
+                (None, None) => write!(out, "no answer row").ok(),
+            };
+            for note in &r.as_of {
+                write!(out, "\n  {note}").ok();
+            }
+            write!(out, "\n({:.2} ms)", r.micros as f64 / 1000.0).ok();
         }
         Reply::Tools { tools } => {
             for t in tools {

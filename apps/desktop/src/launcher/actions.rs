@@ -21,6 +21,8 @@ pub enum Kind {
     RevealFile(std::path::PathBuf),
     /// Copy this text.
     Copy(String),
+    /// Paste this text into the app in front.
+    Paste(String),
     /// Open the host's alias form for a catalog item.
     SetAlias(String),
     /// Open Settings → Hotkeys, recording a chord for this action id.
@@ -114,6 +116,7 @@ pub fn for_row(s: &App, row: &Row) -> Vec<Action> {
         }
         Target::Fallback(_) | Target::Argument { .. } => vec![action("Run", Some("↵"), Kind::Primary)],
         Target::AskAi => vec![action("Ask AI", Some("↵"), Kind::Primary)],
+        Target::Answer(a) => vec![action("Copy Answer", Some("↵"), Kind::Primary), action("Paste Answer", Some("cmd+enter"), Kind::Paste(a.copy.clone()))],
         Target::ViewItem(i) => {
             let Some(data) = s.launcher.stack.last().and_then(Frame::data) else { return Vec::new() };
             let item = data.items.get(*i);
@@ -193,6 +196,11 @@ pub fn run_row(s: &mut App, row: &Row, tx: &mut Tx) {
             }
         }
         Target::AskAi => crate::ai::from_root(s, &query, tx),
+        // As Raycast's calculator: ↵ copies the answer and closes, ⌘↵ pastes it.
+        Target::Answer(a) => {
+            crate::shell::copy(s, a.copy.clone());
+            super::view::dispatch(s, super::Event::Dismiss, tx);
+        }
         Target::ViewItem(_) if s.launcher.stack.last().is_some_and(|f| f.source == Source::AiHistory) => {
             let row_index = super::items::rows(s).iter().position(|r| r.target == row.target).unwrap_or(0);
             if let Some(a) = for_picked(s, row_index).into_iter().next() {
@@ -234,15 +242,10 @@ fn run(s: &mut App, a: Action, tx: &mut Tx) {
             super::view::dispatch(s, super::Event::Dismiss, tx);
         }
         Kind::Copy(text) => {
-            let clipboard = core(s).os.clipboard.clone();
-            rune::task::spawn("rycast-copy", move || {
-                if let Err(e) = clipboard.write_text(&text) {
-                    eprintln!("rycast: can't copy: {e}");
-                }
-            })
-            .ok();
+            crate::shell::copy(s, text);
             crate::plugin_host::toast(s, "Copied".into());
         }
+        Kind::Paste(text) => crate::shell::paste(s, text, tx),
         Kind::SetAlias(key) => {
             let c = core(s);
             let title = c.catalog.get(&key).map_or_else(|| key.clone(), |i| i.title.clone());

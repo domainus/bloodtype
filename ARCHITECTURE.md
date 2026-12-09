@@ -37,6 +37,7 @@ Decoupled Rust feature crates in a flat, parallel layer with zero cross-feature 
 | `crates/rycast-catalog` | `rycast-catalog` | Headless: the merged item list root search ranks (apps, built-in and plugin commands, plugin items) in named slices, each item keyed by its action id (`app:…`, `cmd:…`, `plugin:…`, `item:…`), plus usage history and aliases. Wraps `rycast-search`. |
 | `crates/rycast-store` | `rycast-store` | Headless: small JSON files in the data folder (usage, aliases, hotkeys, grants, preferences, each plugin's `Store`, the app snapshot), written atomically by one writer thread. No database. |
 | `crates/rycast-os` | `rycast-os` | Every OS engine behind small traits, with `macos/` and `linux/` backends: app discovery and launch, the camera (AVFoundation frames as NV12 bytes, stills as PNG; a moving `TestCard` for headless scenes), clipboard (and its watcher), key monitor for text expansion, accessibility (windows, menus, selected text), synthetic input, file search, system actions, processes, HTTP (system `curl`) and the OAuth loopback (PKCE). The only crate allowed `unsafe`. Every call may block: callers run it off the UI thread. |
+| `crates/rycast-calc` | `rycast-calc` | Headless calculator (`docs/calculator.md`): one small expression language over exact fractions, units, dates and zones; plugins add names and phrases as data (`ctx.AddCalc`), a chart parser finds every reading, the one using the most phrase words wins. No Rune, no I/O, no clock (the desktop passes one in); `opt-level = 3` in dev. |
 | `crates/rycast-search` | `rycast-search` | Headless launcher search, ported from Tinycast's matcher: folding and romanization into a `Profile` once per index change, a word-start-weighted alignment per keystroke, rule-by-rule `rank` / `by_usage`, and `Visits` frecency. No Rune, no I/O, no clock; `opt-level = 3` in dev. **AGPL-3.0-or-later** (its own `LICENSE`), unlike the rest of the repo. |
 | `crates/rycast-ai` | `rycast-ai` | Headless Quick AI: finds the local OpenCode service (`service.json`, or starts `opencode serve --service`), its session API and `/api/event` stream read into session events, a dependency-free localhost HTTP/SSE/WebSocket client, Rycast's client-hosted MCP server protocol (OpenCode's `/api/experimental/client-mcp`), and the chats Rycast keeps (with the 5-minute new-chat rule). Every call may block: callers run it off the UI thread. |
 | `crates/rycast-control` | `rycast-control` | Headless: the control protocol (`Command` / `Reply`, `CONTROL_VERSION`), the owner-only Unix socket in the data folder (`control.sock` plus a `control.lock` that makes the app single-instance) and the `rycast <command>` CLI. Its `COMMANDS` table generates `rycast help` and [`docs/cli.md`](docs/cli.md) (`--write` / `--check`). Its `tools::TOOLS` table says which commands Quick AI offers OpenCode as tools (read, act or hidden; `--check` makes every command pick one). |
@@ -79,6 +80,7 @@ scripts/new-feature.sh feature <id> [Title]   # Lane B: features/<id>/ + apps/de
 | **A new plugin capability** (service, contribution kind, field) | Edit `contract.json`, run `cargo run -p rycast-plugin-spec -- --write`, implement it in `crates/rycast-plugin-runtime/src/host.rs`, adapt it in `apps/desktop/src/plugin_host/` | n/a |
 | **Colors, type, sizes** | Contract tokens (to come) | `rycast_ui::{Palette, metrics, type_}` and `rycast_ui::widgets` |
 | **Ranking or matching** | n/a | `crates/rycast-search` |
+| **Calculator units, constants, phrases** | `ctx.AddCalc({ id, names, phrases })` (`docs/calculator.md`) | Core language and built-in functions: `crates/rycast-calc`; the answer row: `apps/desktop/src/calc/` |
 | **Launcher behaviour** (summon, dismiss, keys, selection) | n/a | `apps/desktop/src/launcher/mod.rs`: add an `Event` / `Effect` and a `step` arm; run effects in `launcher/view.rs::dispatch` |
 
 How the shell dispatches: `shell/hotkeys.rs` registers every `HotkeyRegistry` binding with the OS once the window exists; a chord runs its action id through `shell::actions::run` (`launcher.summon` sends `Event::Summon` through `launcher::view::dispatch`). The view ranks the catalog (`launcher::items::rows`, then plugin fallbacks) on each frame; Enter sends `Event::Submit`, whose `Effect::Run` runs the row's action id (`shell::actions::run`: built-in command, app launch, plugin command or item). Background work (app scans, icons, service calls, clipboard and key engines) reports through `shell::core::Inbox`, drained on the frame clock.
@@ -108,6 +110,7 @@ flowchart TB
     STORE["rycast-store"]
     OS["rycast-os"]
     SEARCH["rycast-search"]
+    CALC["rycast-calc"]
     PLAT["rycast-platform"]
     CTL["rycast-control"]
     AI["rycast-ai"]
@@ -116,7 +119,7 @@ flowchart TB
   PSY["rune-psychoscript<br/>(anomalyco/psychoscript)"]
 
   DESKTOP --> FEATS
-  DESKTOP --> KERNEL & UI & RT & CAT & STORE & OS & SEARCH & PLAT & CTL & AI
+  DESKTOP --> KERNEL & UI & RT & CAT & STORE & OS & SEARCH & PLAT & CTL & AI & CALC
   CTL --> PLAT
   AI --> STORE & PLAT
   CAT --> SEARCH
@@ -140,7 +143,7 @@ scripts/clippy.sh       # slow: zero clippy diagnostics, -D warnings
 
 1. **Strict downward layers:** from the resolved graph (`cargo metadata`, normal and build deps, transitive). `crates/*` never reach `features/*` or `apps/*`; `features/*` never reach `apps/*`.
 2. **Zero cross-feature dependencies:** `features/*` never reach a sibling feature. Features talk through `rycast-kernel` or plugins.
-   - **2b. Core-crate isolation (`CORE_ISOLATION`):** `rycast-search`, `rycast-platform`, `rycast-catalog`, `rycast-store`, `rycast-os`, `rycast-control`, `rycast-ai` and `rycast-plugin-spec` never reach any `rune*` crate or Psychoscript; `rycast-plugin-runtime` stays app-independent (never reaches `rycast-kernel` or `rycast-ui`); `rycast-kernel` and `rycast-ui` never reach each other, the plugin runtime or `rune-psychoscript`.
+   - **2b. Core-crate isolation (`CORE_ISOLATION`):** `rycast-search`, `rycast-calc`, `rycast-platform`, `rycast-catalog`, `rycast-store`, `rycast-os`, `rycast-control`, `rycast-ai` and `rycast-plugin-spec` never reach any `rune*` crate or Psychoscript; `rycast-plugin-runtime` stays app-independent (never reaches `rycast-kernel` or `rycast-ui`); `rycast-kernel` and `rycast-ui` never reach each other, the plugin runtime or `rune-psychoscript`.
 3. **`#![forbid(unsafe_code)]`** in every workspace crate's `src/lib.rs` (or `src/main.rs` for binary-only crates). OS FFI crates go in `UNSAFE_ALLOW` with a reason: today only `rycast-os`.
 4. **`apps/desktop/src/` root breadth:** at most 10 `.rs` files; domains live in folders.
 5. **`struct App` field ceiling:** at most `APP_FIELD_CEILING` (6) fields. Ceilings only go down. Feature state goes in `StateSlots`.

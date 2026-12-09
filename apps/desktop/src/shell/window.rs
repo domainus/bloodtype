@@ -19,6 +19,12 @@ const SCENES: &[Scene] = &[
         s.launcher.phase = Phase::Open { picked: 0 };
         s.launcher.query.insert("term");
     }),
+    // The calculator's answer as root search's first row.
+    ("calc", |s| {
+        s.launcher.phase = Phase::Open { picked: 0 };
+        s.launcher.query.insert("(3 + 4) * 12.5 km / 2 h");
+        crate::calc::typed(s, "(3 + 4) * 12.5 km / 2 h");
+    }),
     // The second result picked (one Down arrow).
     ("pick", |s| s.launcher.phase = Phase::Open { picked: 1 }),
     // The action panel (⌘K) over the first result.

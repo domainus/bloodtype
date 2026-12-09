@@ -1,0 +1,175 @@
+# Calculator
+
+Root search's first row answers what you type, when it reads as a calculation: `2 + 2`,
+`1 m to ft`, `15% tip on 80 usd`, `days until dec 25`, `5pm ldn in sf`. Enter copies the answer;
+⌘↵ pastes it into the app in front. `rycast calc QUERY [--explain]` asks the same engine from the
+command line, and Quick AI has it as the `calc` tool.
+
+The engine is `crates/rycast-calc` (headless, pure, no clock or disk of its own). The desktop side
+is `apps/desktop/src/calc/`. Everything beyond the core comes from plugins, through one
+contribution, `ctx.AddCalc`. This page is the guide for writing one. It is written for a coding
+agent: every rule here is exact.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    P["plugin init.js<br/>ctx.AddCalc(set)"] -->|data, once| H[plugin host]
+    H -->|sets changed| G["Grammar<br/>core + every plugin's sets"]
+    Q[typed query] --> L[lex] --> R["parse: every reading<br/>(core rules + phrases)"]
+    G --> R
+    R --> E[evaluate each reading] --> K["rank: most phrase words,<br/>then fewest phrases, then first"] --> A[answer row]
+```
+
+No plugin JavaScript runs while the user types. A plugin hands over data ahead of time; the host
+rebuilds the grammar only when some plugin's sets change.
+
+## A set
+
+```js
+ctx.AddCalc({
+  id: "kitchen",            // unique within the plugin
+  asOf: "2026-12-09",       // optional: shown as "kitchen as of 2026-12-09" under answers that used it
+  names: [ /* CalcName */ ],
+  phrases: [ /* CalcPhrase */ ],
+});
+```
+
+- Calling `AddCalc` again with the same `id` replaces the whole set. That is how a rate table
+  refreshes: fetch in a background task, then `AddCalc` the new table under the same id.
+- A set loads whole or not at all. If any name or phrase fails a check, the set is rejected, the
+  reason is logged (`rycast: calculator set <plugin>/<id> not loaded: …`), and the last copy of
+  that set that did load stays in use.
+- Sets may use names from other sets, in this plugin or another. Load order doesn't matter.
+
+## Names
+
+A name binds a word to exactly one definition. `kind` decides which other fields it takes; any
+field that doesn't go with the kind rejects the set.
+
+| kind | takes | means | example |
+|---|---|---|---|
+| `BaseUnit` | `dimension`, `prefixes?`, `decimals?` | starts a new dimension; its value is 1 of it | `{name: "eur", kind: "BaseUnit", dimension: "money", decimals: 2}` |
+| `Unit` | `value`, `prefixes?`, `zero?` | a unit defined by an expression; can follow a number and `to` | `{name: "ft", aliases: ["feet", "foot"], kind: "Unit", value: "12 in"}` |
+| `Value` | `value` | a constant, zone, list, anything that isn't a unit; can't follow `to` | `{name: "ldn", kind: "Value", value: "zone(\"Europe/London\")"}` |
+| `Function` | `params`, `body` | a function in the calculator language | `{name: "half", kind: "Function", params: [{name: "x"}], body: "x / 2"}` |
+
+Rules:
+
+- **No redefinition.** A name (or alias) that any loaded set already defines rejects your set,
+  including the core's (`m`, `s`, `h`, `day`, `%`, `sqrt`, …). Lookup tries the exact spelling
+  first, then ignores case when only one name fits, so `USD` finds `usd`.
+- **`prefixes`** makes prefixed names for a unit: `Si` adds `T G M k h da d c m µ u n p f`
+  (`km`, `mg`), `Binary` adds `Ki Mi Gi Ti Pi` plus the SI ones. A name written out by any set
+  wins over a made one.
+- **`decimals`** (BaseUnit only) fixes the decimals shown for an answer in exactly that dimension
+  (2 for money: `92.00 usd`).
+- **`zero`** (Unit only) is for offset scales. `°C` is `value: "K", zero: "273.15 K"`: `23 °C` is
+  an absolute temperature and `to °C` subtracts the zero again.
+- A Unit's `value` must evaluate to a nonzero quantity or period.
+- One dimension has one BaseUnit. To add a currency, make it a `Unit` of the existing base
+  (`{name: "usd", kind: "Unit", value: "0.86 eur"}`), not a second BaseUnit.
+
+## Phrases
+
+A phrase is a word pattern with typed holes, rewritten to an expression.
+
+```js
+{ pattern: "{p:Number} % tip on {x:Any}", body: "x * (1 + p / 100)" }
+```
+
+- The pattern is words and symbols separated by spaces, with holes written `{name:Type}`. It needs
+  at least one word. Hole names are unique within the pattern and are names in the body.
+- Words match ignoring case. Symbols match exactly.
+- A hole takes any expression, including another phrase, so phrases nest
+  (`20% off 15% tip on 80 usd`).
+- A hole's type filters readings: a reading whose hole value has another type is dropped.
+- Two phrases with the same pattern and hole types reject the later set.
+
+### Hole and parameter types
+
+| Type | accepts |
+|---|---|
+| `Any` | anything (the default) |
+| `Number` | a quantity with no unit (`3`, `1/3`, `12%` is not: `%` is a unit) |
+| `Quantity` | a number with or without a unit |
+| `Moment` | a date or date and time (`dec 25`, `5pm`, `now`) |
+| `Period` | calendar months and days (`3 months`, `2 weeks`) |
+| `Zone` | a time zone (`zone("Asia/Tokyo")`, or a city: `tokyo`) |
+| `Bool`, `Text`, `List`, `Function` | as named |
+
+## Which reading wins
+
+Every way to read the query is evaluated. Among the readings that succeed:
+
+1. the one whose phrases cover the most words wins,
+2. then the one using the fewest phrases,
+3. then the first found.
+
+So a phrase beats the plain arithmetic reading of the same words, and a ranked tie never needs
+your attention. `rycast calc QUERY --explain` prints every reading, ranked, with its value or
+error.
+
+## The language
+
+Values are exact fractions. Floats appear only where the math needs them (`sqrt` of a
+non-square, trig, logs), and an answer shows at most 6 decimals.
+
+| | syntax |
+|---|---|
+| numbers | `12`, `1.5`, `1_000`, `1e6`, `0x1f`, `0b101`, `0o17` |
+| units | `5 m`, `100 km / 2 h` (a number and its unit bind tighter than `/`: write `5 K / 9`, not `5 / 9 K`) |
+| conversion | `x to unit` (only units after `to`; a Function after `to` is called: `255 to hex`) |
+| arithmetic | `+ - * / mod ^` (`^` is right to left; `-3 ^ 2` is -9) |
+| spoken | `plus`, `minus`, `times`, `multiplied by`, `divided by`, `mod`, `to the power of`, `squared`, `cubed`, `percent` |
+| comparison | `== != < <= > >=`, `and`, `or`, `not`, `true`, `false` |
+| text, lists | `"text"`, `[1, 2, 3]` |
+| local name | `let i = r / 100 / 12; p * i / (1 - (1 + i) ^ -k)` |
+| choice | `if c then a else b` |
+| function | `x => x * 2`, `(a, b) => a + b`, called as `f(1, 2)` |
+| dates | `2026-12-25`, `dec 25`, `25 dec 2026`, `5pm`, `17:30`, `now`, `today`, `tomorrow`, `yesterday` |
+
+Dates: a date without a year is the nearest one. `moment ± period` is calendar math
+(`jan 31 + 1 month` is Feb 28). `moment ± time` adds exact seconds. `moment - moment` is a
+duration. `1 month` converts to time as 30.436875 days.
+
+### Built-in functions
+
+| group | functions |
+|---|---|
+| math | `sqrt cbrt abs floor ceil ln exp sin cos tan asin acos atan`, `round(x[, step])`, `log(x[, base])`, `min_of(…)`, `max_of(…)`, `gcd(a, b)` |
+| lists | `len`, `sum(…)`, `map(xs, f)`, `filter(xs, f)`, `all(xs, f)`, `any(xs, f)`, `reduce(xs, f, start)`, `range([a,] z)`, `sort`, `item(xs, i)` (negative counts from the end) |
+| text | `upper`, `lower`, `slice(t, a[, z])`, `text(v)` |
+| dates | `date(y, m, d)`, `weekday` (Monday is 1), `year_of`, `month_of`, `day_of`, `period(months, days)`, `at(moment, zone)` (the same instant elsewhere), `wall(moment, zone)` (the same wall-clock time, read in that zone), `zone("Area/City")` |
+| formats | `hex`, `bin`, `oct`, `base(x, b)`, `fraction`, `mixed`, `sci`, `timespan` |
+
+Constants: `pi`, `e`. Core units: `m g s A K mol cd B bit min h day week month year l N J W Pa
+Hz V % rad deg °C °F`. Every IANA zone city is a name (`tokyo`, `new_york`, `UTC`).
+
+## What gets a row
+
+No row for a query that does nothing: a lone number, name, date or `5 m`, an error, or a
+function. The answer shows in the first unit you typed for its dimension (`19 m + 47 cm` shows
+`m`); `to` picks another. Answers that used a set with `asOf` note it under the row.
+
+## Example: a kitchen plugin
+
+```js
+const plugin = require("@rycast/plugin");
+
+module.exports = plugin.defineLauncher((ctx) => {
+  ctx.AddCalc({
+    id: "kitchen",
+    names: [
+      { name: "cup", aliases: ["cups"], kind: "Unit", value: "236.5882365 ml" },
+      { name: "tbsp", kind: "Unit", value: "cup / 16" },
+      { name: "flour_density", kind: "Value", value: "0.507 g / ml" },
+    ],
+    phrases: [
+      { pattern: "{v:Quantity} of flour in {u:Quantity}", body: "v * flour_density to u" },
+    ],
+  });
+});
+```
+
+`2 cups of flour in g` → `239.900472 g`.

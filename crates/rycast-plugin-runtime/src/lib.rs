@@ -24,7 +24,7 @@ mod services;
 mod source;
 
 pub use contribs::{
-    CommandInfo, FallbackInfo, GroupInfo, ItemInfo, HostEvent, MIN_TASK_INTERVAL, PrefKind, PreferenceInfo, Snapshot, Target, TaskInfo, TaskTrigger, TriggerInfo, ViewHook, ViewInfo,
+    CalcInfo, CommandInfo, FallbackInfo, GroupInfo, ItemInfo, HostEvent, MIN_TASK_INTERVAL, PrefKind, PreferenceInfo, Snapshot, Target, TaskInfo, TaskTrigger, TriggerInfo, ViewHook, ViewInfo,
 };
 pub use host::{CallId, PluginHost};
 pub use rune_psychoscript::{Completer, Data};

@@ -18,6 +18,7 @@ path = "src/main.rs"
 [dependencies]
 rune.workspace = true
 rycast-ai = { path = "../../crates/rycast-ai" }
+rycast-calc = { path = "../../crates/rycast-calc" }
 rycast-catalog = { path = "../../crates/rycast-catalog" }
 rycast-control = { path = "../../crates/rycast-control" }
 rycast-kernel = { path = "../../crates/rycast-kernel" }
@@ -28,6 +29,7 @@ rycast-plugin-spec = { path = "../../crates/rycast-plugin-spec" }
 rycast-search = { path = "../../crates/rycast-search" }
 rycast-store = { path = "../../crates/rycast-store" }
 rycast-ui = { path = "../../crates/rycast-ui" }
+jiff = "0.2"
 serde.workspace = true
 serde_json.workspace = true
 

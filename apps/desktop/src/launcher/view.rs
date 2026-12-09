@@ -368,6 +368,7 @@ fn foot(s: &App, p: &Palette) -> El {
         (_, Some(ViewKind::Camera)) => &[("Take Photo", "↵"), ("Actions", "⌘K"), ("Back", "esc")],
         (_, Some(ViewKind::Ai)) => crate::ai::view::hints(s),
         (_, Some(_)) => &[("Open", "↵"), ("Actions", "⌘K"), ("Back", "esc")],
+        _ if matches!(items::rows(s).get(picked_row(s)).map(|r| &r.target), Some(items::Target::Answer(_))) => &[("Copy", "↵"), ("Paste", "⌘↵"), ("Actions", "⌘K")],
         _ => &[("Open", "↵"), ("Actions", "⌘K")],
     };
     footer(&status, hints, p)
@@ -379,6 +380,7 @@ pub fn query_changed(s: &mut App, tx: &mut Tx) {
     dispatch(s, Event::QueryEdited, tx);
     if s.launcher.stack.is_empty() {
         let q = s.launcher.query.text.clone();
+        crate::calc::typed(s, &q);
         crate::files::typed(s, &q);
     }
     if s.launcher.stack.last().and_then(Frame::data).is_some_and(|d| d.searchable) {

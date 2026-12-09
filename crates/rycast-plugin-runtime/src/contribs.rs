@@ -43,6 +43,13 @@ pub struct ViewInfo {
     pub has_search: bool,
 }
 
+/// One `AddCalc` set, kept as the plugin wrote it: the calculator parses it (`rycast_calc::SetSpec`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CalcInfo {
+    pub id: String,
+    pub spec: Data,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FallbackInfo {
     pub id: String,
@@ -128,6 +135,7 @@ pub(crate) struct Contribs {
     pub groups: Vec<(GroupInfo, JsFn)>,
     pub views: Vec<(ViewInfo, ViewFns)>,
     pub fallbacks: Vec<(FallbackInfo, JsFn)>,
+    pub calcs: Vec<CalcInfo>,
     pub tasks: Vec<(TaskInfo, JsFn)>,
     pub triggers: Vec<(TriggerInfo, Option<JsFn>)>,
     pub prefs: Vec<PreferenceInfo>,
@@ -150,6 +158,7 @@ pub struct Snapshot {
     pub groups: Vec<GroupInfo>,
     pub views: Vec<ViewInfo>,
     pub fallbacks: Vec<FallbackInfo>,
+    pub calcs: Vec<CalcInfo>,
     pub tasks: Vec<TaskInfo>,
     pub triggers: Vec<TriggerInfo>,
     pub prefs: Vec<PreferenceInfo>,
@@ -166,6 +175,7 @@ impl Contribs {
             groups: self.groups.iter().map(|(g, _)| g.clone()).collect(),
             views: self.views.iter().map(|(v, _)| v.clone()).collect(),
             fallbacks: self.fallbacks.iter().map(|(f, _)| f.clone()).collect(),
+            calcs: self.calcs.clone(),
             tasks: self.tasks.iter().map(|(t, _)| t.clone()).collect(),
             triggers: self.triggers.iter().map(|(t, _)| t.clone()).collect(),
             prefs: self.prefs.clone(),

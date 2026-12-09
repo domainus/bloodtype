@@ -9,7 +9,6 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use rune::Tx;
 use rycast_ai::chat::ChatId;
 use rycast_ai::http::Server;
 use rycast_ai::mcp::{self, Handled, Tool};
@@ -219,28 +218,3 @@ pub fn reply(s: &App, server: Server, session: String, request: String, decision
     });
 }
 
-pub fn copy(s: &App, text: String) {
-    let clipboard = core(s).os.clipboard.clone();
-    spawn(s, "rycast-ai-copy", move || {
-        if let Err(e) = clipboard.write_text(&text) {
-            eprintln!("rycast: can't copy: {e}");
-        }
-    });
-}
-
-/// Closes the panel, hands focus back to the app in front and pastes `text` there.
-pub fn paste(s: &mut App, text: String, tx: &mut Tx) {
-    crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
-    let c = core(s);
-    let (os, previous) = (c.os.clone(), c.previous_app.clone().map(|(pid, _)| pid));
-    spawn(s, "rycast-ai-paste", move || {
-        if let Some(pid) = previous {
-            os.input.activate(pid).ok();
-            std::thread::sleep(Duration::from_millis(120));
-        }
-        let pasted = os.clipboard.write_text(&text).and_then(|()| os.input.paste());
-        if let Err(e) = pasted {
-            eprintln!("rycast: can't paste: {e}");
-        }
-    });
-}

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 /// Bumped on any breaking change to [`Command`] or [`Reply`]. An app and a CLI that disagree
 /// answer [`ErrorCode::Outdated`] instead of guessing.
-pub const CONTROL_VERSION: u32 = 2;
+pub const CONTROL_VERSION: u32 = 3;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -128,6 +128,13 @@ pub enum Command {
     // Search and actions.
     /// Root search, ranked as one keystroke ranks it, without opening the panel.
     Search { query: String, limit: Option<usize> },
+    /// The calculator's answer to `query`, as root search's first row shows it; with `explain`,
+    /// every reading it found, ranked.
+    Calc {
+        query: String,
+        #[serde(default)]
+        explain: bool,
+    },
     /// Every action id the app knows, optionally only those whose id starts with `prefix`.
     Actions { prefix: Option<String> },
     /// Run an action id, as a hotkey or a picked row does. `argument` is the text an item that
@@ -185,6 +192,7 @@ impl Command {
             Command::Back => "back",
             Command::Launcher => "launcher",
             Command::Search { .. } => "search",
+            Command::Calc { .. } => "calc",
             Command::Actions { .. } => "actions",
             Command::Run { .. } => "run",
             Command::HotkeysList => "hotkeys-list",
@@ -222,6 +230,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "back",
     "launcher",
     "search",
+    "calc",
     "actions",
     "run",
     "hotkeys-list",
@@ -317,6 +326,34 @@ pub struct LauncherReport {
     pub view: Option<String>,
     pub depth: usize,
     pub rows: Vec<Row>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CalcReport {
+    pub query: String,
+    /// The answer row's text (`1,628.89 usd`), or `None` when the query gets no row.
+    pub answer: Option<String>,
+    /// What ↵ copies.
+    pub copy: Option<String>,
+    /// "fx as of 2026-12-09" for each dated table the answer used.
+    pub as_of: Vec<String>,
+    /// Why there is no row (`nothing to do`, the first reading's error, …).
+    pub silence: Option<String>,
+    /// With `explain`: the words it read, and every reading, best first.
+    pub tokens: Vec<String>,
+    pub readings: Vec<CalcReading>,
+    /// How long the answer took inside the app.
+    pub micros: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CalcReading {
+    /// The reading, fully bracketed, phrases written `id(…)`.
+    pub text: String,
+    pub phrase_words: usize,
+    pub phrases: usize,
+    /// Its value, or why it failed.
+    pub result: Result<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -547,6 +584,7 @@ pub enum Reply {
     Launcher(Box<LauncherReport>),
     /// `micros`: how long ranking took inside the app (one keystroke's work).
     Items { items: Vec<ItemInfo>, micros: u64 },
+    Calc(Box<CalcReport>),
     Hotkeys { hotkeys: Vec<HotkeyInfo> },
     Aliases { aliases: Vec<AliasInfo> },
     Plugins { plugins: Vec<PluginInfo> },

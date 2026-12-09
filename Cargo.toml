@@ -5,6 +5,7 @@ resolver = "3"
 members = [
     "apps/desktop",
     "crates/rycast-ai",
+    "crates/rycast-calc",
     "crates/rycast-catalog",
     "crates/rycast-control",
     "crates/rycast-kernel",
@@ -57,6 +58,9 @@ opt-level = 3
 [profile.dev.package.rune-text]
 opt-level = 3
 [profile.dev.package.rycast-search]
+opt-level = 3
+# Runs on every root-search keystroke, like rycast-search.
+[profile.dev.package.rycast-calc]
 opt-level = 3
 
 # What ships: the whole program optimised as one (fat LTO, one codegen unit).
