@@ -153,7 +153,7 @@ fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
         Command::Launcher => launcher::report(s),
         Command::Search { query, limit } => launcher::search(s, &query, limit),
         Command::Actions { prefix } => launcher::actions(s, prefix.as_deref()),
-        Command::Run { action, query } => launcher::run(s, &action, query.as_deref(), tx),
+        Command::Run { action, query, argument } => launcher::run(s, &action, query.as_deref(), argument.as_deref(), tx),
         Command::HotkeysList => prefs::hotkeys(s),
         Command::HotkeysBind { action, chord } => prefs::bind(s, &action, &chord),
         Command::HotkeysUnbind { action } => prefs::unbind(s, &action),

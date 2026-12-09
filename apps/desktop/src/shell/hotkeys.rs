@@ -92,7 +92,7 @@ pub fn poll(s: &mut App) -> bool {
         let result = chord.parse::<Shortcut>().and_then(|sc| {
             let a = action.clone();
             me.register_shortcut_named(sc, action.clone(), format!("Rycast: {action}"), move |s: &mut App, tx| {
-                if let Err(e) = crate::shell::actions::run(s, &a, None, tx) {
+                if let Err(e) = crate::shell::actions::run(s, &a, None, None, tx) {
                     eprintln!("rycast: {e}");
                 }
             })

@@ -20,9 +20,14 @@ pub fn exists(s: &App, action: &str) -> bool {
 
 /// Runs `action`. `query` is what the search field held when a launcher row was picked (it
 /// steers frecency), `None` from a hotkey or the CLI. Refuses an id nothing answers to.
-pub fn run(s: &mut App, action: &str, query: Option<&str>, tx: &mut Tx) -> Result<(), String> {
+/// `argument` is the text typed after an item's keyword ("gh rycast"), for an `item:` that takes
+/// one; any other action refuses it.
+pub fn run(s: &mut App, action: &str, query: Option<&str>, argument: Option<&str>, tx: &mut Tx) -> Result<(), String> {
     if !exists(s, action) {
         return Err(format!("no action `{action}`"));
+    }
+    if argument.is_some() && core(s).catalog.get(action).is_none_or(|i| i.argument.is_none()) {
+        return Err(format!("`{action}` takes no text"));
     }
     if action == SUMMON {
         crate::launcher::view::dispatch(s, crate::launcher::Event::Summon, tx);
@@ -42,9 +47,9 @@ pub fn run(s: &mut App, action: &str, query: Option<&str>, tx: &mut Tx) -> Resul
     } else if let Some(id) = action.strip_prefix("plugin:") {
         crate::plugin_host::run_command(s, id, tx);
     } else if let Some(rest) = action.strip_prefix("item:") {
-        crate::plugin_host::run_item(s, rest, tx);
+        crate::plugin_host::run_item(s, rest, argument);
     } else if let Some(rest) = action.strip_prefix("fallback:") {
-        crate::plugin_host::run_fallback(s, rest, query.unwrap_or_default(), tx);
+        crate::plugin_host::run_fallback(s, rest, query.unwrap_or_default());
     } else {
         return Err(format!("no action `{action}`"));
     }

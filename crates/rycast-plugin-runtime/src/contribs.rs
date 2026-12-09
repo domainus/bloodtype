@@ -26,6 +26,8 @@ pub struct ItemInfo {
     pub subtitle: Option<String>,
     pub keywords: Vec<String>,
     pub icon: Option<String>,
+    /// Names the typed text the row takes (`Query`), when it takes one.
+    pub argument: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

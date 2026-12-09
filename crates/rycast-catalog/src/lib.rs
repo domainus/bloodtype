@@ -77,6 +77,9 @@ pub struct Item {
     pub icon: Icon,
     /// The file it opens, for apps.
     pub target: Option<PathBuf>,
+    /// Names the text the item takes after its keyword (`Query`): "gh rycast" runs the
+    /// quicklink whose keyword is `gh` with `rycast`. See [`Catalog::with_argument`].
+    pub argument: Option<String>,
 }
 
 impl Item {
@@ -90,6 +93,7 @@ impl Item {
             kind,
             icon: Icon::None,
             target: None,
+            argument: None,
         }
     }
 
@@ -135,6 +139,8 @@ pub struct Catalog {
     /// `aliases`, folded, per flat index.
     folded_aliases: Vec<Option<SearchText>>,
     visits: Visits,
+    /// Flat indices of the items that take an argument, so a query with a space checks only them.
+    takes_argument: Vec<usize>,
     revision: u64,
 }
 
@@ -198,6 +204,7 @@ impl Catalog {
             .flat_map(|(s, (_, items))| (0..items.len()).map(move |i| (s, i)))
             .collect();
         self.folded_aliases = self.flat.iter().map(|&(s, i)| self.aliases.folded(&self.sources[s].1[i].item.key)).collect();
+        self.takes_argument = (0..self.flat.len()).filter(|&i| self.at(i).item.argument.is_some()).collect();
         self.revision = self.revision.wrapping_add(1);
     }
 
@@ -256,6 +263,34 @@ impl Catalog {
             ranked.sort_by_key(|item| item.kind == Kind::PluginItem && !self.visits.has(&item.key));
         }
         ranked
+    }
+
+    /// The items a query typed as `<keyword> <text>` runs with `text`: every item that takes an
+    /// argument and whose alias or one of whose keywords is the first word (case ignored), most
+    /// used first, with the rest of the query trimmed (empty while only "gh " is typed). `None`
+    /// until the query has a word and a space.
+    ///
+    /// Raycast and Tinycast fill an argument in a field beside the search bar
+    /// (`Tinycast/Features/Quicklinks/UI/QuicklinkArgumentsAccessory.swift`); a keyword and a
+    /// space in the one field is the same thing without a second focus target.
+    pub fn with_argument<'a>(&self, query: &'a str, now_ms: u64) -> Option<(Vec<&Item>, &'a str)> {
+        if self.takes_argument.is_empty() {
+            return None;
+        }
+        let query = query.trim_start();
+        let (word, rest) = query.split_once(char::is_whitespace)?;
+        let same = |a: &str| a.trim().to_lowercase() == word.to_lowercase();
+        let mut found: Vec<&Item> = self
+            .takes_argument
+            .iter()
+            .map(|&i| &self.at(i).item)
+            .filter(|item| self.aliases.get(&item.key).is_some_and(same) || item.keywords.iter().any(|k| same(k)))
+            .collect();
+        if found.is_empty() {
+            return None;
+        }
+        found.sort_by(|a, b| self.visits.usage(&b.key, now_ms).frecency.total_cmp(&self.visits.usage(&a.key, now_ms).frecency));
+        Some((found, rest.trim()))
     }
 
     /// Records that `key` was opened, by `query` (None when the field was empty).

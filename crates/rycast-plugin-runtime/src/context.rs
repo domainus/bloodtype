@@ -127,7 +127,7 @@ fn add_items(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
         let (Some(item_id), Some(title)) = (text(ctx, it, "id"), text(ctx, it, "title")) else {
             return Err(JsError::runtime(format!("AddItems: item {i} needs an `id` and a `title`")));
         };
-        items.push(ItemInfo { id: item_id, title, subtitle: text(ctx, it, "subtitle"), keywords: list(ctx, it, "keywords"), icon: text(ctx, it, "icon") });
+        items.push(ItemInfo { id: item_id, title, subtitle: text(ctx, it, "subtitle"), keywords: list(ctx, it, "keywords"), icon: text(ctx, it, "icon"), argument: text(ctx, it, "argument") });
     }
     let mut c = sh.contribs.borrow_mut();
     c.groups.retain(|(g, _)| g.id != id);

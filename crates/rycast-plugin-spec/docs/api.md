@@ -101,7 +101,7 @@ Opens things with the system's default handler.
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `Open.Url(url: string)` | `Promise<void>` | none | Opens a URL in the default browser (or its app). |
-| `Open.Path(path: string)` | `Promise<void>` | none | Opens a file or folder. |
+| `Open.Path(path: string)` | `Promise<void>` | none | Opens a file or folder (`~` is the home folder). Rejects when nothing exists there. |
 
 ### Clipboard
 
@@ -197,11 +197,11 @@ Selected text in the app the user came from.
 
 ### System
 
-Named system actions only: lock, sleep, sleep-displays, restart, shut-down, log-out, empty-trash, eject-all, toggle-dark-mode, volume-up, volume-down, mute, unmute.
+Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute. Restart, shut down and log out happen at once: confirm first.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
-| `System.Run(name: string)` | `Promise<void>` | `system` | Runs one. |
+| `System.Run(name: string)` | `Promise<string>` | `system` | Runs one. Resolves with a short note on where it landed (`Dark appearance`, `Trash is already empty`), or an empty string. |
 
 ### Process
 
@@ -250,6 +250,7 @@ One row of data the host ranks with the launcher's own search.
 | `subtitle?` | `string` | A quiet detail. |
 | `keywords?` | `string[]` | Words that find it without ranking it. |
 | `icon?` | `string` | A short glyph drawn as the row's icon. |
+| `argument?` | `string` | The row takes typed text, and this names it (`Query`). Typing one of its keywords (or its alias), a space and the text offers the row first, and picking it passes the text to `run`. |
 
 ### ItemsSpec
 
@@ -259,7 +260,7 @@ A group of rows for root search: every emoji, every quicklink. Adding a group wi
 |---|---|---|
 | `id` | `string` | The group's id. |
 | `items` | `ItemSpec[]` | The rows. No JavaScript runs while the user types: the host ranks these. |
-| `run` | `(itemId: string) => void \| Nav \| Promise<void \| Nav>` | Runs when one of the rows is picked. |
+| `run` | `(itemId: string, argument?: string) => void \| Nav \| Promise<void \| Nav>` | Runs when one of the rows is picked, with the typed text when the row takes an `argument` (`undefined` when it was picked without one). |
 
 ### ActionSpec
 

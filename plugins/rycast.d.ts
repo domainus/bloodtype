@@ -46,6 +46,8 @@ interface ItemSpec {
     keywords?: string[];
     /** A short glyph drawn as the row's icon. */
     icon?: string;
+    /** The row takes typed text, and this names it (`Query`). Typing one of its keywords (or its alias), a space and the text offers the row first, and picking it passes the text to `run`. */
+    argument?: string;
 }
 
 /** A group of rows for root search: every emoji, every quicklink. Adding a group with an id already used replaces it. */
@@ -54,8 +56,8 @@ interface ItemsSpec {
     id: string;
     /** The rows. No JavaScript runs while the user types: the host ranks these. */
     items: ItemSpec[];
-    /** Runs when one of the rows is picked. */
-    run: (itemId: string) => void | Nav | Promise<void | Nav>;
+    /** Runs when one of the rows is picked, with the typed text when the row takes an `argument` (`undefined` when it was picked without one). */
+    run: (itemId: string, argument?: string) => void | Nav | Promise<void | Nav>;
 }
 
 /** An action in a view's action panel (⌘K). The first one runs on Enter. */
@@ -352,7 +354,7 @@ interface ToastService {
 interface OpenService {
     /** Opens a URL in the default browser (or its app). */
     Url(url: string): Promise<void>;
-    /** Opens a file or folder. */
+    /** Opens a file or folder (`~` is the home folder). Rejects when nothing exists there. */
     Path(path: string): Promise<void>;
 }
 
@@ -440,10 +442,10 @@ interface SelectionService {
     Get(): Promise<string>;
 }
 
-/** Named system actions only: lock, sleep, sleep-displays, restart, shut-down, log-out, empty-trash, eject-all, toggle-dark-mode, volume-up, volume-down, mute, unmute. `ctx.GetService("System")`. */
+/** Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute. Restart, shut down and log out happen at once: confirm first. `ctx.GetService("System")`. */
 interface SystemService {
-    /** Runs one. Needs `system` in `permissions`. */
-    Run(name: string): Promise<void>;
+    /** Runs one. Resolves with a short note on where it landed (`Dark appearance`, `Trash is already empty`), or an empty string. Needs `system` in `permissions`. */
+    Run(name: string): Promise<string>;
 }
 
 /** Runs a program. The strongest permission: the user is warned. `ctx.GetService("Process")`. */

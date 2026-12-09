@@ -91,7 +91,7 @@ pub fn for_row(s: &App, row: &Row) -> Vec<Action> {
             }
             list
         }
-        Target::Fallback(_) => vec![action("Run", Some("↵"), Kind::Primary)],
+        Target::Fallback(_) | Target::Argument { .. } => vec![action("Run", Some("↵"), Kind::Primary)],
         Target::ViewItem(i) => {
             let Some(data) = s.launcher.stack.last().and_then(Frame::data) else { return Vec::new() };
             let item = data.items.get(*i);
@@ -142,7 +142,7 @@ pub fn run_row(s: &mut App, row: &Row, tx: &mut Tx) {
     let query = s.launcher.query.text.clone();
     match &row.target {
         Target::Action(key) => {
-            if let Err(e) = crate::shell::actions::run(s, key, Some(&query), tx) {
+            if let Err(e) = crate::shell::actions::run(s, key, Some(&query), None, tx) {
                 crate::plugin_host::toast(s, e);
             }
             if key.starts_with("app:") || key.starts_with("cmd:") {
@@ -150,7 +150,14 @@ pub fn run_row(s: &mut App, row: &Row, tx: &mut Tx) {
             }
         }
         Target::Fallback(key) => {
-            if let Err(e) = crate::shell::actions::run(s, key, Some(&query), tx) {
+            if let Err(e) = crate::shell::actions::run(s, key, Some(&query), None, tx) {
+                crate::plugin_host::toast(s, e);
+            }
+        }
+        // Ranked by the keyword alone: "gh" learns this item, whatever was searched for.
+        Target::Argument { key, word, text } => {
+            let argument = (!text.is_empty()).then_some(text.as_str());
+            if let Err(e) = crate::shell::actions::run(s, key, Some(word), argument, tx) {
                 crate::plugin_host::toast(s, e);
             }
         }

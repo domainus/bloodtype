@@ -117,6 +117,7 @@ pub fn back(s: &mut App, tx: &mut Tx) -> Reply {
 fn target(t: &Target) -> String {
     match t {
         Target::Action(key) | Target::Fallback(key) => key.clone(),
+        Target::Argument { key, text, .. } => format!("{key} {text}").trim_end().to_owned(),
         Target::ViewItem(i) => format!("view-item:{i}"),
     }
 }
@@ -170,8 +171,8 @@ pub fn actions(s: &App, prefix: Option<&str>) -> Reply {
     Reply::Items { items, micros: 0 }
 }
 
-pub fn run(s: &mut App, action: &str, query: Option<&str>, tx: &mut Tx) -> Reply {
-    match crate::shell::actions::run(s, action, query, tx) {
+pub fn run(s: &mut App, action: &str, query: Option<&str>, argument: Option<&str>, tx: &mut Tx) -> Reply {
+    match crate::shell::actions::run(s, action, query, argument, tx) {
         Ok(()) => Reply::done(format!("ran {action}")),
         Err(e) => Reply::error(ErrorCode::NotFound, e),
     }

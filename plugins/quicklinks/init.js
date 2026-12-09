@@ -1,0 +1,221 @@
+// Quicklinks: saved links, folders and files you open by name from root search.
+//
+// A link with {query} (Raycast's {argument} works too) takes text: type its keyword, a space and
+// the text ("gh rycast") and the host offers it first; picked without text, it asks for some.
+// The host ranks the rows and matches the keyword (`ItemSpec.argument`), so no JavaScript runs
+// while the user types. Follows Tinycast's quicklinks (`Tinycast/Features/Quicklinks/`), less
+// its per-link "open with" app and pinning.
+
+const plugin = require("@rycast/plugin");
+const links = require("./links");
+
+/**
+ * @typedef {{ id: string, name: string, link: string, keyword: string, at: number }} Quicklink
+ */
+
+module.exports = plugin.defineLauncher((ctx) => {
+    const Store = ctx.GetService("Store");
+    const Open = ctx.GetService("Open");
+    const Clipboard = ctx.GetService("Clipboard");
+    const Toast = ctx.GetService("Toast");
+
+    /** @returns {Quicklink[]} */
+    function load() {
+        const all = Store.Get("links");
+        return Array.isArray(all) ? all : [];
+    }
+
+    /** @param {Quicklink} q */
+    function subtitle(q) {
+        const where = links.host(q.link) || q.link.replace(/\{(query|argument)\}/g, "…");
+        return q.keyword ? `${q.keyword} · ${where}` : where;
+    }
+
+    /** Hands the host every quicklink as a root-search row. */
+    function publish() {
+        ctx.AddItems({
+            id: "links",
+            items: load().map((q) => ({
+                id: q.id,
+                title: q.name,
+                subtitle: subtitle(q),
+                icon: links.icon(q.link),
+                keywords: [q.keyword, links.host(q.link)].filter((k) => !!k),
+                argument: links.takesQuery(q.link) ? "Query" : undefined,
+            })),
+            run(id, text) {
+                const q = load().find((x) => x.id === id);
+                if (!q) return undefined;
+                if (links.takesQuery(q.link) && text === undefined) return { push: "query", props: { id: q.id } };
+                return open(q, text || "");
+            },
+        });
+    }
+
+    /**
+     * Opens a quicklink, its {query} filled with `text`.
+     * @param {Quicklink} q
+     * @param {string} text
+     */
+    function open(q, text) {
+        const r = links.resolve(links.fill(q.link, text));
+        if (!r) {
+            Toast.Show(`“${q.link}” isn't a URL, a website or a path`);
+            return undefined;
+        }
+        const opened = r.kind === "path" ? Open.Path(r.target) : Open.Url(r.target);
+        return opened.then(
+            () => ({ close: true }),
+            (/** @type {unknown} */ e) => {
+                Toast.Show(`Couldn't open ${q.name}: ${e}`);
+                return undefined;
+            },
+        );
+    }
+
+    /** @param {Quicklink[]} all */
+    function save(all) {
+        Store.Set("links", all);
+        publish();
+    }
+
+    publish();
+
+    const ACTIONS = [
+        { id: "open", title: "Open Quicklink" },
+        { id: "copy", title: "Copy Link", shortcut: "cmd+c" },
+        { id: "edit", title: "Edit Quicklink", shortcut: "cmd+e" },
+        { id: "delete", title: "Delete Quicklink", shortcut: "ctrl+x", style: /** @type {const} */ ("destructive") },
+    ];
+
+    ctx.AddView({
+        id: "search",
+        title: "Search Quicklinks",
+        icon: "🔗",
+        keywords: ["quicklinks", "links", "bookmarks"],
+        render() {
+            const all = load().slice().sort((a, b) => a.name.localeCompare(b.name));
+            return {
+                kind: "list",
+                placeholder: all.length ? "Search quicklinks" : "No quicklinks yet: ⌘N creates one",
+                items: all.map((q) => ({
+                    id: q.id,
+                    title: q.name,
+                    icon: links.icon(q.link),
+                    keywords: [q.keyword, q.link].filter((k) => !!k),
+                    subtitle: links.host(q.link),
+                    accessory: q.keyword || undefined,
+                    detail: preview(q),
+                    actions: ACTIONS,
+                })),
+                actions: [{ id: "new", title: "Create Quicklink", shortcut: "cmd+n" }],
+            };
+        },
+        onAction(action, id) {
+            if (action === "new") return { push: "edit" };
+            const all = load();
+            const q = all.find((x) => x.id === id);
+            if (!q) return undefined;
+            if (action === "open") return links.takesQuery(q.link) ? { push: "query", props: { id: q.id } } : open(q, "");
+            if (action === "copy") {
+                return Clipboard.WriteText(q.link).then(() => {
+                    Toast.Show(`Copied the link of “${q.name}”`);
+                    return { close: true };
+                });
+            }
+            if (action === "edit") return { push: "edit", props: { id: q.id } };
+            if (action === "delete") {
+                save(all.filter((x) => x !== q));
+                Toast.Show(`Deleted “${q.name}”`);
+                return { reload: true };
+            }
+            return undefined;
+        },
+    });
+
+    /** The side panel for a quicklink. @param {Quicklink} q */
+    function preview(q) {
+        const facts = [];
+        if (links.takesQuery(q.link)) {
+            facts.push(q.keyword ? `Type “${q.keyword}”, a space and your query in the launcher to open it with that query.` : "Asks for a query when opened. Give it a keyword to type the query in the launcher.");
+        } else if (q.keyword) {
+            facts.push(`Type “${q.keyword}” in the launcher to find it.`);
+        }
+        return `\`\`\`\n${q.link}\n\`\`\`\n\n${facts.join("\n\n")}`;
+    }
+
+    ctx.AddView({
+        id: "edit",
+        title: "Create Quicklink",
+        icon: "🔗",
+        keywords: ["new quicklink", "add quicklink", "bookmark"],
+        render(props) {
+            const q = props && props.id ? load().find((x) => x.id === props.id) : undefined;
+            return {
+                kind: "form",
+                title: q ? `Edit “${q.name}”` : "Create Quicklink",
+                fields: [
+                    { id: "name", title: "Name", type: "text", placeholder: "GitHub Search", value: q ? q.name : "" },
+                    { id: "link", title: "Link", type: "text", placeholder: "https://github.com/search?q={query}, ~/Projects", value: q ? q.link : "" },
+                    { id: "keyword", title: "Keyword", type: "text", placeholder: "Optional, like gh", value: q ? q.keyword : "" },
+                ],
+                actions: [{ id: "save", title: q ? "Save Quicklink" : "Create Quicklink" }],
+            };
+        },
+        onSubmit(values, props) {
+            const name = String(values.name || "").trim();
+            const link = String(values.link || "").trim();
+            const keyword = String(values.keyword || "").trim();
+            if (!name || !link) {
+                Toast.Show("A quicklink needs a name and a link");
+                return undefined;
+            }
+            if (!links.resolve(links.fill(link, "x"))) {
+                Toast.Show("The link isn't a URL, a website or a path (/… or ~/…)");
+                return undefined;
+            }
+            if (/\s/.test(keyword) || keyword.length > 32) {
+                Toast.Show("A keyword is one word of at most 32 characters");
+                return undefined;
+            }
+            const all = load();
+            const editing = props && props.id ? all.find((x) => x.id === props.id) : undefined;
+            const clash = keyword && all.find((x) => x.keyword.toLowerCase() === keyword.toLowerCase() && x !== editing);
+            if (clash) {
+                Toast.Show(`“${clash.name}” already uses ${keyword}`);
+                return undefined;
+            }
+            if (editing) {
+                editing.name = name;
+                editing.link = link;
+                editing.keyword = keyword;
+            } else {
+                all.push({ id: `${Date.now().toString(36)}-${all.length}`, name, link, keyword, at: Date.now() });
+            }
+            save(all);
+            const hint = keyword && links.takesQuery(link) ? ` · type “${keyword} …” to search` : "";
+            Toast.Show(`${editing ? "Saved" : "Created"} “${name}”${hint}`);
+            return { pop: true };
+        },
+    });
+
+    ctx.AddView({
+        id: "query",
+        title: "Open Quicklink",
+        hidden: true,
+        render(props) {
+            const q = load().find((x) => x.id === props.id);
+            return {
+                kind: "form",
+                title: q ? q.name : "Quicklink",
+                fields: [{ id: "query", title: "Query", type: "text", placeholder: q && q.keyword ? `Next time, type “${q.keyword} …” in the launcher` : "What to open it with" }],
+                actions: [{ id: "open", title: "Open" }],
+            };
+        },
+        onSubmit(values, props) {
+            const q = load().find((x) => x.id === props.id);
+            if (!q) return { pop: true };
+            return open(q, String(values.query || "").trim());
+        },
+    });
+});

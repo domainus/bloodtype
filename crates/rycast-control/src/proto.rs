@@ -58,8 +58,14 @@ pub enum Command {
     Search { query: String, limit: Option<usize> },
     /// Every action id the app knows, optionally only those whose id starts with `prefix`.
     Actions { prefix: Option<String> },
-    /// Run an action id, as a hotkey or a picked row does.
-    Run { action: String, query: Option<String> },
+    /// Run an action id, as a hotkey or a picked row does. `argument` is the text an item that
+    /// takes one runs with ("gh rycast" runs the `gh` quicklink with `rycast`).
+    Run {
+        action: String,
+        query: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        argument: Option<String>,
+    },
     // Hotkeys.
     HotkeysList,
     HotkeysBind { action: String, chord: String },

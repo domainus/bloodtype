@@ -97,7 +97,12 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
             }
         }
         ("Open", "Path") => {
-            let path = arg_str(&call, 0);
+            let path = expand_home(&arg_str(&call, 0));
+            // Checked first, so a moved file names itself instead of opening nothing (Tinycast's
+            // `QuicklinkLauncher.open` does the same).
+            if !std::path::Path::new(&path).exists() {
+                return done.reject(format!("nothing exists at {path}"));
+            }
             match tx.open_path(&path) {
                 Ok(()) => return done.complete(Data::Nil),
                 Err(e) => return done.reject(format!("can't open {path}: {e:?}")),
@@ -275,7 +280,7 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
         ("Selection", "Get") => Box::new(move || os.ax.selected_text().map(Data::String).map_err(os_err)),
         ("System", "Run") => {
             let name = arg_str(&call, 0);
-            Box::new(move || rycast_os::system::run(&name).map(|()| Data::Nil).map_err(os_err))
+            Box::new(move || rycast_os::system::run(&name).map(Data::String).map_err(os_err))
         }
         ("Process", "Run") => {
             let program = arg_str(&call, 0);
@@ -296,4 +301,13 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
         (service, method) => return done.reject(format!("{service}.{method} has no host implementation")),
     };
     work(done, job);
+}
+
+/// `~` and `~/…` as the user's home folder; any other path unchanged.
+fn expand_home(path: &str) -> String {
+    let home = || rycast_platform::Env::resolve().home;
+    match path.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => home().map_or_else(|| path.to_owned(), |h| format!("{}{rest}", h.display())),
+        _ => path.to_owned(),
+    }
 }

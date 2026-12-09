@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "quicklinks"
+name = "Quicklinks"
+version = "0.1.0"
+contract = "0.2"
+description = "Save links, folders and files to open by name; a link with {query} searches with what you type after its keyword."
+permissions = ["clipboard.write"]

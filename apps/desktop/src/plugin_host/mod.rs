@@ -34,8 +34,13 @@ mod builtin {
 /// Why a plugin function was called, so its result lands in the right place.
 #[derive(Clone, Debug)]
 pub enum Purpose {
-    /// A command, item, fallback or action: the result may be a [`Nav`].
+    /// A view action: the result may be a [`Nav`].
     Nav { plugin: String },
+    /// A root-search command, item or fallback: the result may be a [`Nav`]; with none, the
+    /// launcher closes once it settles. The panel stays up until then, so a view it pushes
+    /// lands in the open panel (hiding and re-showing lost the view to the old window's late
+    /// focus-out), and a failure's toast can be read.
+    Root { plugin: String },
     /// A view's `render` (or `onSearch`) for the frame at `depth`, generation `generation`.
     Render { depth: usize, generation: u64 },
     /// A background task's run.
@@ -216,6 +221,7 @@ fn sync(s: &mut App) -> bool {
                     item.subtitle = Some(it.subtitle.clone().unwrap_or_else(|| snap.name.clone()));
                     item.keywords = it.keywords.clone();
                     item.icon = it.icon.clone().map_or(Icon::None, Icon::Glyph);
+                    item.argument = it.argument.clone();
                     item
                 }));
             }
@@ -293,34 +299,27 @@ pub fn run_command(s: &mut App, id: &str, tx: &mut Tx) {
     let opens = state(s).snapshots.iter().flat_map(|p| &p.commands).find(|c| c.id == id).and_then(|c| c.opens_view.clone());
     match opens {
         Some(view) => push(s, &plugin, &view, Json::Null, tx),
-        None => invoke(s, &plugin, Target::Command(id.to_owned()), Vec::new(), Purpose::Nav { plugin: plugin.clone() }),
+        None => invoke(s, &plugin, Target::Command(id.to_owned()), Vec::new(), Purpose::Root { plugin: plugin.clone() }),
     }
-    close_unless_pushed(s, tx);
 }
 
-/// Runs an `AddItems` row (`plugin/group/item`).
-pub fn run_item(s: &mut App, path: &str, tx: &mut Tx) {
+/// Runs an `AddItems` row (`plugin/group/item`): `run(itemId, argument)`.
+pub fn run_item(s: &mut App, path: &str, argument: Option<&str>) {
     let mut parts = path.splitn(3, '/');
     let (Some(plugin), Some(group), Some(item)) = (parts.next(), parts.next(), parts.next()) else { return };
     let plugin = plugin.to_owned();
-    invoke(s, &plugin, Target::Group(group.to_owned()), vec![Data::String(item.to_owned())], Purpose::Nav { plugin: plugin.clone() });
-    close_unless_pushed(s, tx);
+    let mut args = vec![Data::String(item.to_owned())];
+    if let Some(text) = argument {
+        args.push(Data::String(text.to_owned()));
+    }
+    invoke(s, &plugin, Target::Group(group.to_owned()), args, Purpose::Root { plugin: plugin.clone() });
 }
 
 /// Runs a fallback (`plugin.id`) with the query.
-pub fn run_fallback(s: &mut App, key: &str, query: &str, tx: &mut Tx) {
+pub fn run_fallback(s: &mut App, key: &str, query: &str) {
     let Some((plugin, id)) = key.split_once('.') else { return };
     let plugin = plugin.to_owned();
-    invoke(s, &plugin, Target::Fallback(id.to_owned()), vec![Data::String(query.trim().to_owned())], Purpose::Nav { plugin: plugin.clone() });
-    close_unless_pushed(s, tx);
-}
-
-/// Root commands close the launcher unless they opened a view: a command's own `Nav` can
-/// still push one when its Promise settles, which re-shows the panel.
-fn close_unless_pushed(s: &mut App, tx: &mut Tx) {
-    if s.launcher.stack.is_empty() {
-        crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
-    }
+    invoke(s, &plugin, Target::Fallback(id.to_owned()), vec![Data::String(query.trim().to_owned())], Purpose::Root { plugin: plugin.clone() });
 }
 
 pub struct FallbackRow {
@@ -419,6 +418,14 @@ fn landed(s: &mut App, purpose: Purpose, result: Result<Data, String>, tx: &mut 
         (Purpose::Nav { plugin }, Ok(data)) => {
             let nav: Nav = data.decode().unwrap_or_default();
             navigate(s, &plugin, nav, tx);
+        }
+        (Purpose::Root { plugin }, Ok(data)) => {
+            let nav: Nav = data.decode().unwrap_or_default();
+            let opens = nav.push.is_some();
+            navigate(s, &plugin, nav, tx);
+            if !opens && s.launcher.stack.is_empty() {
+                crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
+            }
         }
         (Purpose::Task { plugin, id }, result) => {
             if let Err(e) = &result {

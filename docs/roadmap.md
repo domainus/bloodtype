@@ -9,7 +9,8 @@ Rycast is not aiming for Raycast parity. This is the order we expect to build th
 | Plugin views | done: contract 0.2 | `AddView` list, grid, detail and form on a back stack; `AddItems`, `AddFallback`, `AddBackgroundTask`, `AddTextTrigger`, `AddPreference`; permissions from `plugin.toml` | `Features/Extensions` |
 | Calculator | A or B | Inline result row as you type | `Features/Calculator` |
 | Clipboard history | A `plugins/` | The engine is done (clipboard watcher, `clipboard.read` permission); the plugin is next | `Features/Clipboard` |
-| Quicklinks and snippets | A `plugins/` | Pure JS over `Store`; snippets use `AddTextTrigger` (key monitor engine done) | `Features/Quicklinks`, `Features/Snippets` |
+| Quicklinks and snippets | done: `plugins/quicklinks`, `plugins/snippets` | Pure JS over `Store`; a quicklink with `{query}` takes the text typed after its keyword (`ItemSpec.argument`); snippets use `AddTextTrigger` | `Features/Quicklinks`, `Features/Snippets` |
+| System commands | done: `plugins/system` | Lock, sleep, restart, shut down, log out, Trash, dark mode, hidden files, volume over the named `System` actions; the session-ending ones and Empty Trash confirm first | `Features/SystemActions` |
 | Window management | A `plugins/` | The engine is done (`Windows` service over Accessibility, in `rycast-os`); the plugin is next | `Features/WindowManagement` |
 | Hotkeys per command | done: kernel `HotkeyRegistry` | Bind any item to a global chord (⌘K → Set Hotkey, Settings → Hotkeys) | `Features/HotKeys` |
 | Plugin hot reload | runtime | `rune-psychoscript`'s `watch` feature (`Script::watch`, hot state carried across) replaces the manual Reload Plugins command | n/a |
