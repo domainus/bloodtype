@@ -43,17 +43,16 @@ pub fn pictures(s: &App, cols: usize, cells: Cells, picked: usize, p: &Palette, 
                 (items::Target::ViewItem(k), Some(d)) => d.items.get(*k).map(|it| &it.icon),
                 _ => None,
             };
-            let picture = icon.map_or_else(rune::el, |icon| crate::images::picture(s, icon, cell_w - inset * 2.0, tile_h - inset * 2.0, fit, false, p));
-            let mut tile = col().w(cell_w).h(tile_h).radius(10.0).clip_rounded(10.0).fill(p.tile).center().child(picture);
-            if selected {
-                tile = tile.border(2.0, p.row_selected);
-            }
+            let picture = icon.map_or_else(rune::el, |icon| crate::images::picture(s, icon, cell_w - 6.0 - inset * 2.0, tile_h - 6.0 - inset * 2.0, fit, false, p));
+            // The pick is a ring around the tile, outside the picture so a photo can't cover it.
+            let tile = col().w(cell_w - 6.0).h(tile_h - 6.0).radius(8.0).clip_rounded(8.0).fill(p.tile).center().child(picture);
+            let ring = col().w(cell_w).h(tile_h).radius(11.0).center().fill(if selected { p.row_selected } else { rune::Color::TRANSPARENT }).child(tile);
             let ink = if selected { p.text_strong } else { p.text_weak };
             let cell = col()
                 .key(format!("cell-{i}"))
                 .w(cell_w)
                 .gap(2.0)
-                .child(tile)
+                .child(ring)
                 .child(text(item.title.as_str()).font(type_::LABEL.lh(TITLE_H - 2.0)).color(ink).truncate().w(cell_w))
                 .on_press_tx(move |s: &mut App, tx: &mut Tx| {
                     if let Some(r) = items::rows(s).into_iter().nth(i) {

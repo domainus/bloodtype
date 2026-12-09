@@ -101,7 +101,7 @@ fn body(s: &App, p: &Palette) -> El {
                 super::cells::pictures(s, *columns, *cells, picked, p, area)
             }
             ViewKind::Grid { columns, .. } => grid(s, *columns, picked, p, area),
-            ViewKind::Detail { markdown, metadata } => detail(markdown, metadata, p, area),
+            ViewKind::Detail { markdown, metadata } => detail(s, markdown, metadata, p, area),
             ViewKind::Form { .. } => form::form(data, fields, p, area),
             ViewKind::Camera => crate::camera::view::stage(s, p, area),
             ViewKind::Ai => crate::ai::view::transcript(s, p, area),
@@ -170,7 +170,7 @@ fn split(s: &App, data: &ViewData, picked: usize, p: &Palette, area: El) -> El {
         Some(items::Target::ViewItem(i)) => data.items.get(*i).and_then(|it| it.detail.as_deref()),
         _ => None,
     };
-    let right = markdown(shown.unwrap_or_default(), p, col().key("detail").w(metrics::PANEL.0 - 301.0).h_full().padding(14.0).gap(8.0).clip_rounded(0.0));
+    let right = markdown(s, shown.unwrap_or_default(), p, col().key("detail").w(metrics::PANEL.0 - 301.0).h_full().padding(14.0).gap(8.0).clip_rounded(0.0));
     area.padding(0.0).gap(0.0).child(row().w_full().grow(1.0).child(left).child(el().w(1.0).h_full().fill(p.separator)).child(right))
 }
 
@@ -225,9 +225,10 @@ fn grid(s: &App, cols: usize, picked: usize, p: &Palette, mut area: El) -> El {
 }
 
 /// Draws the small Markdown subset plugins and Quick AI's answers use: `#`, `##` and `###`
-/// headings, paragraphs (their line breaks kept, so lists read as lists), and fenced code
-/// blocks shown verbatim (clipboard text, snippet bodies).
-pub fn markdown(md: &str, p: &Palette, mut area: El) -> El {
+/// headings, paragraphs (their line breaks kept, so lists read as lists), fenced code blocks
+/// shown verbatim (clipboard text, snippet bodies), and images on lines of their own
+/// (`crate::images::markdown_image`).
+pub fn markdown(s: &App, md: &str, p: &Palette, mut area: El) -> El {
     let mut rest = md;
     while !rest.is_empty() {
         if let Some(after) = rest.strip_prefix("```") {
@@ -243,7 +244,7 @@ pub fn markdown(md: &str, p: &Palette, mut area: El) -> El {
             let heading = ["# ", "## ", "### "].iter().find_map(|h| para.strip_prefix(h)).filter(|h| !h.contains('\n'));
             area = match heading {
                 Some(h) => area.child(text(h).font(type_::TITLE).color(p.text_strong).w_full().wrap()),
-                None => area.child(text(para).font(type_::BODY).color(p.text_strong).w_full().wrap()),
+                None => crate::images::paragraph(s, para, p, area),
             };
         }
         rest = rest[end..].trim_start_matches('\n');
@@ -251,8 +252,8 @@ pub fn markdown(md: &str, p: &Palette, mut area: El) -> El {
     area
 }
 
-fn detail(md: &str, metadata: &[(String, String)], p: &Palette, area: El) -> El {
-    let mut area = markdown(md, p, area.padding(16.0).gap(10.0));
+fn detail(s: &App, md: &str, metadata: &[(String, String)], p: &Palette, area: El) -> El {
+    let mut area = markdown(s, md, p, area.padding(16.0).gap(10.0));
     if !metadata.is_empty() {
         let mut meta = card(p);
         for (k, v) in metadata {

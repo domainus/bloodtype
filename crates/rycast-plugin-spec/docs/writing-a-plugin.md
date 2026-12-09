@@ -145,6 +145,35 @@ A row carries only the fields in [ViewItem](api.md#viewitem). To act on more tha
 say), keep a module-level `Map` from item id to your data, fill it in `render`, and read it in
 `onAction`.
 
+### Images and colours
+
+Every `icon` takes an [Image](api.md#image): a string is a glyph (`"📅"`), or a picture when it
+starts `https://`; an [ImageSpec](api.md#imagespec) object names anything else. Give one source:
+
+```js
+icon: "https://example.com/logo.png"                  // downloaded once, cached on disk; no permission
+icon: { asset: "assets/logo.png" }                    // a file in your plugin's folder
+icon: { file: "~/Pictures/me.jpg", mask: "circle" }   // a picture file; masks: circle, roundedRectangle
+icon: { fileIcon: hit.path, fallback: "📄" }           // what Finder shows for that file or folder
+icon: { app: "com.apple.Safari" }                     // an app's icon, by bundle id, name or path
+icon: { asset: "assets/mono.png", tint: "blue" }      // recolour a one-colour picture (or a symbol glyph)
+icon: { color: "#ff8800" }                            // a swatch
+icon: { url: lightLogo, dark: { url: darkLogo } }     // drawn instead on the dark panel
+```
+
+A picture that is still loading, or can't load, draws its `fallback` (else nothing). A
+[Color](api.md#color) is a name that follows the appearance (`red`, `orange`, `yellow`, `green`,
+`blue`, `purple`, `magenta`, `primaryText`, `secondaryText`), a hex string (`#rrggbb`, `#rrggbbaa`)
+or `{ light, dark }` hex pair. A bad image or colour fails the view with what's wrong.
+
+Grids whose cells carry pictures draw them as tiles: set `aspectRatio` (`"1"`, `"3/2"`, `"16/9"`,
+…), `fit` (`contain` shows all of it, `fill` crops to cover) and `inset` (`none` for photos and
+swatches). Grids of plain glyphs (emoji) keep the denser glyph layout.
+
+Detail markdown (and a row's `detail`) draws an image that sits alone on its line:
+`![alt](https://…)`, `![alt](asset:logo.png)` or `![alt](file:~/Pictures/a.png)`, fitted into
+320×180 points unless the address ends `?w=120&h=80`.
+
 ## 5. State
 
 `Store.Get(key)` / `Store.Set(key, value)` keep JSON-like values per plugin, on disk. Read them in

@@ -43,13 +43,14 @@ calculator's answer row: check calculator plugins with `calc`.
    `references/api.md` (or `references/rycast.d.ts`).
 2. Read a built-in plugin that does something similar with `plugins_files`: `quicklinks` (items that
    take typed text, Store, forms), `clipboard-history` (a background task, a list view with
-   detail, a dropdown preference), `files` (checkbox and text preferences), `units` and `percent` (calculator units and phrases), `dates` (calculator time zones
+   detail, a dropdown preference), `files` (checkbox and text preferences, file icons as row images), `units` and `percent` (calculator units and phrases), `dates` (calculator time zones
    and dates), `currency` (a calculator table refreshed over HTTP).
 3. Built-in plugins are read-only. Never try to change one or reuse its id or names. Make a new
    plugin with its own id; calculator sets may use names other plugins define.
 4. Save the whole plugin with `plugins_save` (every file, every time) and read its answer:
    `loaded`, `errors` and `calc_errors` must be clean, and it lists the commands, calculator
-   sets, background tasks and preferences Rycast found.
+   sets, background tasks and preferences Rycast found. It saves text only: for pictures use
+   glyphs, `https://` URLs, `fileIcon`, `app` or `color` images, not `asset` files.
 5. Try it. For calculator plugins, `calc` the queries the user would type (with `explain` when an
    answer looks wrong). For commands and views, `run` them (`plugin:<id>.<command or view>`), then
    read `plugins_log` (a command's toasts and errors only show there) and, from the CLI, `rycast

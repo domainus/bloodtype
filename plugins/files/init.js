@@ -55,7 +55,8 @@ module.exports = plugin.defineLauncher((ctx) => {
                 id: h.path,
                 title: h.name,
                 subtitle: h.where,
-                icon: h.folder ? "📁" : "📄",
+                // The file's own icon (what Finder shows), the glyph until it loads.
+                icon: { fileIcon: h.path, fallback: h.folder ? "📁" : "📄" },
                 actions: ACTIONS,
             })),
         };

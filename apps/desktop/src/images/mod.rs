@@ -87,6 +87,8 @@ fn styled(s: &App, image: &Image, w: f32, h: f32, fit: SurfaceFit, selected: boo
     };
     let slot = el().size(w, h).center().radius(radius).clip_rounded(radius);
     let tint = image.tint.map(|c| color(&c, p));
+    // A masked picture covers its shape (an avatar fills its circle).
+    let fit = if image.mask.is_some() { SurfaceFit::Fill } else { fit };
     match &image.source {
         Source::Glyph(g) => glyph(slot, g, side, tint, selected, p),
         Source::Color(c) => slot.fill(color(c, p)),
@@ -111,13 +113,14 @@ fn glyph(slot: El, g: &str, side: f32, tint: Option<rune::Color>, selected: bool
     slot.radius(5.0).fill(p.tile).child(text(g).font(style).color(ink))
 }
 
-/// The picture for `source` once it has decoded; starts loading it (once) otherwise.
+/// The picture for `source`, still decoding or decoded (it paints once it has, without the view
+/// running again); `None` while a URL downloads and when it can't load. Starts loading it (once).
 fn loaded(s: &App, source: &Source, box_pt: f32) -> Option<rune::Image> {
     let px = (box_pt * SCALE).ceil() as u32;
     let st = state(s);
     let key = (source.clone(), px);
     if let Some(img) = st.held.borrow().get(&key) {
-        return (img.is_ready() && img.error().is_none()).then(|| img.clone());
+        return img.error().is_none().then(|| img.clone());
     }
     let c = core(s);
     let cache = c.images.as_ref()?;
@@ -141,7 +144,7 @@ fn loaded(s: &App, source: &Source, box_pt: f32) -> Option<rune::Image> {
         held.clear();
     }
     held.insert(key, img.clone());
-    (img.is_ready() && img.error().is_none()).then_some(img)
+    img.error().is_none().then_some(img)
 }
 
 fn scaled_bytes(cache: &ImageCache, bytes: &'static [u8], box_pt: f32) -> rune::Image {
@@ -165,6 +168,63 @@ fn app_path(s: &App, app: &str) -> Option<PathBuf> {
     let key = format!("app:{app}");
     let found = c.catalog.get(&key).or_else(|| c.catalog.items().find(|it| it.kind == Kind::App && it.title.eq_ignore_ascii_case(app)))?;
     found.target.clone()
+}
+
+/// A Markdown paragraph: its text lines, with each line that is only an image
+/// (`![alt](address)`) drawn as the picture.
+pub fn paragraph(s: &App, para: &str, p: &Palette, mut area: El) -> El {
+    let mut prose: Vec<&str> = Vec::new();
+    let flush = |area: El, prose: &mut Vec<&str>| {
+        if prose.is_empty() {
+            return area;
+        }
+        let t = prose.join("\n");
+        prose.clear();
+        area.child(text(t).font(type_::BODY).color(p.text_strong).w_full().wrap())
+    };
+    for line in para.lines() {
+        match markdown_image(line) {
+            Some((icon, w, h)) => {
+                area = flush(area, &mut prose);
+                area = area.child(rune::row().w_full().child(picture(s, &icon, w, h, SurfaceFit::Fit, false, p)));
+            }
+            None => prose.push(line),
+        }
+    }
+    flush(area, &mut prose)
+}
+
+/// The default box a Markdown image fits into, in points.
+const MARKDOWN_IMAGE: (f32, f32) = (320.0, 180.0);
+
+/// `![alt](address)` alone on a line: an `http(s)://` URL, `asset:<plugin>/<path>` (qualified
+/// where the data entered) or `file:<path>`; `?w=120&h=80` after the address sizes the box.
+pub fn markdown_image(line: &str) -> Option<(Icon, f32, f32)> {
+    let rest = line.trim().strip_prefix("![")?;
+    let (_alt, rest) = rest.split_once("](")?;
+    let address = rest.strip_suffix(')')?.trim();
+    let (address, query) = match address.rsplit_once('?') {
+        // Only our own size keys: a URL's own query stays part of it.
+        Some((a, q)) if q.split('&').all(|kv| kv.starts_with("w=") || kv.starts_with("h=")) => (a, Some(q)),
+        _ => (address, None),
+    };
+    let (mut w, mut h) = MARKDOWN_IMAGE;
+    for kv in query.unwrap_or_default().split('&') {
+        match kv.split_once('=') {
+            Some(("w", v)) => w = v.parse().unwrap_or(w),
+            Some(("h", v)) => h = v.parse().unwrap_or(h),
+            _ => {}
+        }
+    }
+    let source = if address.starts_with("https://") || address.starts_with("http://") {
+        Source::Url(address.to_owned())
+    } else if let Some(a) = address.strip_prefix("asset:") {
+        let (plugin, path) = a.split_once('/')?;
+        Source::Asset { plugin: plugin.to_owned(), path: path.to_owned() }
+    } else {
+        Source::File(PathBuf::from(address.strip_prefix("file:")?.trim_start_matches("//")))
+    };
+    Some((Icon::Image(Box::new(Image::plain(source))), w.clamp(8.0, 640.0), h.clamp(8.0, 640.0)))
 }
 
 /// A plugin colour in this appearance.

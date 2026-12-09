@@ -49,7 +49,7 @@ pub fn transcript(s: &App, p: &Palette, area: El) -> El {
         let mut answer = col().key(format!("a-{i}")).w_full().gap(8.0);
         for (b, block) in turn.reply.blocks.iter().enumerate() {
             answer = match block {
-                Block::Text(t) => crate::launcher::view::markdown(&plain(t), p, answer),
+                Block::Text(t) => crate::launcher::view::markdown(s, &plain(t), p, answer),
                 Block::Tool { name, state, .. } => {
                     let (mark, ink) = match state {
                         ToolState::Running => ("◌", p.text_weak),
