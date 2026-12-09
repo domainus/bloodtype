@@ -279,8 +279,11 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
         }
         ("Selection", "Get") => Box::new(move || os.ax.selected_text().map(Data::String).map_err(os_err)),
         ("System", "Run") => {
-            let name = arg_str(&call, 0);
-            Box::new(move || rycast_os::system::run(&name).map(Data::String).map_err(os_err))
+            let action = match rycast_os::system::SystemAction::parse(&arg_str(&call, 0)) {
+                Ok(a) => a,
+                Err(e) => return done.reject(os_err(e)),
+            };
+            Box::new(move || rycast_os::system::run(action).map(Data::String).map_err(os_err))
         }
         ("Process", "Run") => {
             let program = arg_str(&call, 0);

@@ -10,38 +10,67 @@
 use crate::process;
 use crate::{OsError, OsResult};
 
-/// Every action the `System` service knows.
-pub const ACTIONS: &[&str] = &[
-    "lock",
-    "sleep",
-    "sleep-displays",
-    "screen-saver",
-    "restart",
-    "shut-down",
-    "log-out",
-    "open-trash",
-    "empty-trash",
-    "eject-all",
-    "toggle-dark-mode",
-    "toggle-hidden-files",
-    "show-desktop",
-    "volume-up",
-    "volume-down",
-    "mute",
-    "unmute",
-    "toggle-mute",
-];
+/// Declares [`SystemAction`], its [`ALL`](SystemAction::ALL) list and its names from one table,
+/// so a variant can't be added without a name or left out of the list.
+macro_rules! actions {
+    ($($variant:ident => $name:literal,)*) => {
+        /// Every action the `System` service knows. A plugin names one by its
+        /// [`name`](Self::name); [`parse`](Self::parse) turns that name into the action once, at
+        /// the service boundary, and each platform's `match` must then cover every action.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum SystemAction {
+            $($variant,)*
+        }
 
-/// Runs the action named `name`. Resolves with a short note on where it landed ("Dark
-/// appearance", "Trash is already empty"), or an empty string when there is nothing to say.
-pub fn run(name: &str) -> OsResult<String> {
-    if !ACTIONS.contains(&name) {
-        return Err(OsError::Failed(format!("no system action `{name}`")));
+        impl SystemAction {
+            /// Every action, in the order the service documents them.
+            pub const ALL: &[SystemAction] = &[$(SystemAction::$variant,)*];
+
+            /// The name plugins pass to `System.Run`.
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(SystemAction::$variant => $name,)*
+                }
+            }
+        }
+    };
+}
+
+actions! {
+    Lock => "lock",
+    Sleep => "sleep",
+    SleepDisplays => "sleep-displays",
+    ScreenSaver => "screen-saver",
+    Restart => "restart",
+    ShutDown => "shut-down",
+    LogOut => "log-out",
+    OpenTrash => "open-trash",
+    EmptyTrash => "empty-trash",
+    EjectAll => "eject-all",
+    ToggleDarkMode => "toggle-dark-mode",
+    ToggleHiddenFiles => "toggle-hidden-files",
+    ShowDesktop => "show-desktop",
+    VolumeUp => "volume-up",
+    VolumeDown => "volume-down",
+    Mute => "mute",
+    Unmute => "unmute",
+    ToggleMute => "toggle-mute",
+}
+
+impl SystemAction {
+    /// The action a plugin named, or an error naming the unknown name.
+    pub fn parse(name: &str) -> OsResult<Self> {
+        Self::ALL.iter().copied().find(|a| a.name() == name).ok_or_else(|| OsError::Failed(format!("no system action `{name}`")))
     }
+}
+
+/// Runs `action`. Resolves with a short note on where it landed ("Dark appearance", "Trash is
+/// already empty"), or an empty string when there is nothing to say.
+pub fn run(action: SystemAction) -> OsResult<String> {
     #[cfg(target_os = "macos")]
-    return macos(name);
+    return macos(action);
     #[cfg(not(target_os = "macos"))]
-    return linux(name);
+    return linux(action);
 }
 
 fn quiet(r: OsResult<()>) -> OsResult<String> {
@@ -49,24 +78,25 @@ fn quiet(r: OsResult<()>) -> OsResult<String> {
 }
 
 #[cfg(target_os = "macos")]
-fn macos(name: &str) -> OsResult<String> {
+fn macos(action: SystemAction) -> OsResult<String> {
+    use SystemAction::*;
     let script = |s: &str| process::run_ok("osascript", &["-e", s]).map(|o| o.text().trim().to_owned());
     let run = |p: &str, a: &[&str]| quiet(process::run_ok(p, a).map(drop));
-    match name {
-        "lock" => quiet(lock_screen().or_else(|_| {
+    match action {
+        Lock => quiet(lock_screen().or_else(|_| {
             script(r#"tell application "System Events" to keystroke "q" using {control down, command down}"#).map(drop)
         })),
-        "sleep" => run("pmset", &["sleepnow"]),
-        "sleep-displays" => run("pmset", &["displaysleepnow"]),
-        "screen-saver" => run("open", &["/System/Library/CoreServices/ScreenSaverEngine.app"]),
-        "restart" => script(r#"tell application "System Events" to restart with state saving preference"#).map(|_| String::new()),
-        "shut-down" => script(r#"tell application "System Events" to shut down with state saving preference"#).map(|_| String::new()),
-        "log-out" => script(r#"tell application "System Events" to log out"#).map(|_| String::new()),
-        "open-trash" => {
+        Sleep => run("pmset", &["sleepnow"]),
+        SleepDisplays => run("pmset", &["displaysleepnow"]),
+        ScreenSaver => run("open", &["/System/Library/CoreServices/ScreenSaverEngine.app"]),
+        Restart => script(r#"tell application "System Events" to restart with state saving preference"#).map(|_| String::new()),
+        ShutDown => script(r#"tell application "System Events" to shut down with state saving preference"#).map(|_| String::new()),
+        LogOut => script(r#"tell application "System Events" to log out"#).map(|_| String::new()),
+        OpenTrash => {
             let home = rycast_platform::Env::resolve().home.ok_or_else(|| OsError::Failed("no home folder".into()))?;
             run("open", &[&home.join(".Trash").display().to_string()])
         }
-        "empty-trash" => {
+        EmptyTrash => {
             // Counted through Finder: `~/.Trash` itself is privacy-protected.
             let count = script(r#"tell application "Finder" to count items of trash"#)?;
             if count == "0" {
@@ -75,7 +105,7 @@ fn macos(name: &str) -> OsResult<String> {
             script(r#"tell application "Finder" to empty trash"#)?;
             Ok("Trash emptied".into())
         }
-        "eject-all" => {
+        EjectAll => {
             let n = script(
                 r#"tell application "Finder"
                     set n to count (every disk whose ejectable is true)
@@ -85,7 +115,7 @@ fn macos(name: &str) -> OsResult<String> {
             )?;
             Ok(if n == "0" { "No disks to eject".into() } else { format!("Ejected {n} disk{}", if n == "1" { "" } else { "s" }) })
         }
-        "toggle-dark-mode" => {
+        ToggleDarkMode => {
             let dark = script(
                 r#"tell application "System Events" to tell appearance preferences
                     set dark mode to not dark mode
@@ -94,7 +124,7 @@ fn macos(name: &str) -> OsResult<String> {
             )?;
             Ok(if dark == "true" { "Dark appearance" } else { "Light appearance" }.into())
         }
-        "toggle-hidden-files" => {
+        ToggleHiddenFiles => {
             let now = process::run_ok("defaults", &["read", "com.apple.finder", "AppleShowAllFiles"])
                 .map(|o| matches!(o.text().trim(), "1" | "true" | "YES"))
                 .unwrap_or(false);
@@ -106,12 +136,12 @@ fn macos(name: &str) -> OsResult<String> {
         }
         // Mission Control's binary is killed when run directly; only a LaunchServices launch is
         // allowed (Tinycast's note), which `open -a` is.
-        "show-desktop" => run("open", &["-a", "Mission Control", "--args", "1"]),
-        "volume-up" => quiet(script("set volume output volume ((output volume of (get volume settings)) + 6)").map(drop)),
-        "volume-down" => quiet(script("set volume output volume ((output volume of (get volume settings)) - 6)").map(drop)),
-        "mute" => script("set volume with output muted").map(|_| "Muted".into()),
-        "unmute" => script("set volume without output muted").map(|_| "Unmuted".into()),
-        "toggle-mute" => {
+        ShowDesktop => run("open", &["-a", "Mission Control", "--args", "1"]),
+        VolumeUp => quiet(script("set volume output volume ((output volume of (get volume settings)) + 6)").map(drop)),
+        VolumeDown => quiet(script("set volume output volume ((output volume of (get volume settings)) - 6)").map(drop)),
+        Mute => script("set volume with output muted").map(|_| "Muted".into()),
+        Unmute => script("set volume without output muted").map(|_| "Unmuted".into()),
+        ToggleMute => {
             let muted = script(
                 "set m to not (output muted of (get volume settings))
                 set volume output muted m
@@ -119,7 +149,6 @@ fn macos(name: &str) -> OsResult<String> {
             )?;
             Ok(if muted == "true" { "Muted" } else { "Unmuted" }.into())
         }
-        _ => Err(OsError::Failed(format!("no system action `{name}`"))),
     }
 }
 
@@ -149,18 +178,19 @@ fn lock_screen() -> OsResult<()> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn linux(name: &str) -> OsResult<String> {
+fn linux(action: SystemAction) -> OsResult<String> {
+    use SystemAction::*;
     let run = |p: &str, a: &[&str]| quiet(process::run_ok(p, a).map(drop));
-    match name {
-        "lock" => run("loginctl", &["lock-session"]),
-        "sleep" => run("systemctl", &["suspend"]),
-        "sleep-displays" => run("xset", &["dpms", "force", "off"]),
-        "screen-saver" => run("xdg-screensaver", &["activate"]),
-        "restart" => run("systemctl", &["reboot"]),
-        "shut-down" => run("systemctl", &["poweroff"]),
-        "log-out" => run("loginctl", &["terminate-session", "self"]),
-        "open-trash" => run("gio", &["open", "trash:///"]),
-        "empty-trash" => {
+    match action {
+        Lock => run("loginctl", &["lock-session"]),
+        Sleep => run("systemctl", &["suspend"]),
+        SleepDisplays => run("xset", &["dpms", "force", "off"]),
+        ScreenSaver => run("xdg-screensaver", &["activate"]),
+        Restart => run("systemctl", &["reboot"]),
+        ShutDown => run("systemctl", &["poweroff"]),
+        LogOut => run("loginctl", &["terminate-session", "self"]),
+        OpenTrash => run("gio", &["open", "trash:///"]),
+        EmptyTrash => {
             let listed = process::run_ok("gio", &["list", "trash:///"])?.text();
             if listed.trim().is_empty() {
                 return Ok("Trash is already empty".into());
@@ -168,23 +198,22 @@ fn linux(name: &str) -> OsResult<String> {
             process::run_ok("gio", &["trash", "--empty"])?;
             Ok("Trash emptied".into())
         }
-        "eject-all" | "toggle-hidden-files" | "show-desktop" => Err(OsError::Unsupported(format!("{name} on Linux"))),
-        "toggle-dark-mode" => {
+        EjectAll | ToggleHiddenFiles | ShowDesktop => Err(OsError::Unsupported(format!("{} on Linux", action.name()))),
+        ToggleDarkMode => {
             let now = process::run_ok("gsettings", &["get", "org.gnome.desktop.interface", "color-scheme"])?.text();
             let dark = !now.contains("dark");
             let next = if dark { "prefer-dark" } else { "default" };
             process::run_ok("gsettings", &["set", "org.gnome.desktop.interface", "color-scheme", next])?;
             Ok(if dark { "Dark appearance" } else { "Light appearance" }.into())
         }
-        "volume-up" => run("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", "6%+"]),
-        "volume-down" => run("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", "6%-"]),
-        "mute" => run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "1"]).map(|_| "Muted".into()),
-        "unmute" => run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "0"]).map(|_| "Unmuted".into()),
-        "toggle-mute" => {
+        VolumeUp => run("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", "6%+"]),
+        VolumeDown => run("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", "6%-"]),
+        Mute => run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "1"]).map(|_| "Muted".into()),
+        Unmute => run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "0"]).map(|_| "Unmuted".into()),
+        ToggleMute => {
             process::run_ok("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])?;
             let state = process::run_ok("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]).map(|o| o.text()).unwrap_or_default();
             Ok(if state.contains("MUTED") { "Muted" } else { "Unmuted" }.into())
         }
-        _ => Err(OsError::Failed(format!("no system action `{name}`"))),
     }
 }
