@@ -271,9 +271,23 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
         Method::FilesSearch => {
             let query = arg_str(&call, 0);
             let limit = call.args.get(1).and_then(Data::as_f64).map_or(50, |n| n.clamp(1.0, 500.0) as usize);
+            let scope = crate::files::settings(s).scope;
+            let home = os.env.home.clone();
+            let stale = crate::files::service_ticket();
             Box::new(move || {
-                let found = rycast_os::files::search(&query, limit).map_err(os_err)?;
-                Ok(Data::List(found.into_iter().map(|p| Data::String(p.display().to_string())).collect()))
+                let hits = crate::files::search(&query, &scope, home.as_deref(), limit, &stale)?;
+                Ok(Data::List(
+                    hits.into_iter()
+                        .map(|h| {
+                            map([
+                                ("path", Data::String(h.path.display().to_string())),
+                                ("name", Data::String(h.name)),
+                                ("folder", Data::Bool(h.entry == rycast_os::files::Entry::Folder)),
+                                ("where", Data::String(h.place)),
+                            ])
+                        })
+                        .collect(),
+                ))
             })
         }
         Method::FilesReveal => {

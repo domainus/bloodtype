@@ -3,6 +3,7 @@
 //! that text once, where it comes in, and everything past that point matches on the enum.
 
 use std::fmt;
+use std::path::PathBuf;
 use std::str::FromStr;
 
 use rune::Tx;
@@ -15,7 +16,7 @@ pub const SUMMON: &str = "launcher.summon";
 
 /// What an action id names. Written out (`Display`) as the catalog key and saved text:
 /// `launcher.summon`, `app:<bundle id or path>`, `cmd:<command>`, `plugin:<plugin>.<command>`,
-/// `item:<plugin>/<group>/<item>`, `fallback:<plugin>.<fallback>`.
+/// `item:<plugin>/<group>/<item>`, `fallback:<plugin>.<fallback>`, `file:<absolute path>`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ActionId {
     /// Summons the launcher.
@@ -30,6 +31,8 @@ pub enum ActionId {
     PluginItem { plugin: String, group: String, item: String },
     /// A plugin fallback, run with the query.
     Fallback { plugin: String, fallback: String },
+    /// A file or folder, opened in its default app (root search's file rows).
+    File(PathBuf),
 }
 
 impl ActionId {
@@ -46,7 +49,7 @@ impl ActionId {
 /// decides for itself with its navigation.
 pub fn dismisses(s: &App, action: &ActionId) -> bool {
     match action {
-        ActionId::App(_) => true,
+        ActionId::App(_) | ActionId::File(_) => true,
         ActionId::Command(id) => s.kernel.commands.get(id).is_none_or(|c| c.after == rycast_kernel::After::Close),
         ActionId::Summon | ActionId::PluginCommand { .. } | ActionId::PluginItem { .. } | ActionId::Fallback { .. } => false,
     }
@@ -61,6 +64,7 @@ impl fmt::Display for ActionId {
             ActionId::PluginCommand { id, .. } => write!(f, "plugin:{id}"),
             ActionId::PluginItem { plugin, group, item } => write!(f, "item:{plugin}/{group}/{item}"),
             ActionId::Fallback { plugin, fallback } => write!(f, "fallback:{plugin}.{fallback}"),
+            ActionId::File(path) => write!(f, "file:{}", path.display()),
         }
     }
 }
@@ -86,6 +90,7 @@ impl FromStr for ActionId {
                     _ => Err(bad()),
                 }
             }
+            "file" if rest.starts_with('/') => Ok(ActionId::File(PathBuf::from(rest))),
             "fallback" => {
                 let (plugin, fallback) = rest.split_once('.').ok_or_else(bad)?;
                 Ok(ActionId::Fallback { plugin: owned(plugin), fallback: owned(fallback) })
@@ -101,6 +106,7 @@ pub fn exists(s: &App, action: &ActionId) -> bool {
         ActionId::Summon => true,
         ActionId::Command(id) => s.kernel.commands.get(id).is_some(),
         ActionId::Fallback { .. } => crate::plugin_host::fallbacks(s).iter().any(|f| f.action == *action),
+        ActionId::File(path) => path.exists(),
         ActionId::App(_) | ActionId::PluginCommand { .. } | ActionId::PluginItem { .. } => core(s).catalog.get(&action.to_string()).is_some(),
     }
 }
@@ -133,6 +139,7 @@ pub fn run(s: &mut App, action: &ActionId, query: Option<&str>, argument: Option
         ActionId::PluginCommand { plugin, id } => crate::plugin_host::run_command(s, plugin, id, tx),
         ActionId::PluginItem { plugin, group, item } => crate::plugin_host::run_item(s, plugin, group, item, argument),
         ActionId::Fallback { plugin, fallback } => crate::plugin_host::run_fallback(s, plugin, fallback, query.unwrap_or_default()),
+        ActionId::File(path) => tx.open_path(path).map_err(|e| format!("can't open {}: {e:?}", path.display()))?,
     }
     Ok(())
 }

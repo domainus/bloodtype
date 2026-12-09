@@ -1,5 +1,6 @@
 //! Rycast's desktop shell. Root files are entry and wiring only (`scripts/arch-check.sh` caps
 //! them at 10); domains live in folders:
+//! - `files/`: file search over the OS index: root search's file rows and the `Files` service.
 //! - `control/`: answers `rycast <command>` (the control socket, `crates/rycast-control`) with
 //!   the same functions keys and hotkeys call.
 //! - `camera/`: Open Camera, a live preview in the launcher panel (photos to Pictures or the
@@ -21,6 +22,7 @@ mod app;
 mod camera;
 mod catalog;
 mod control;
+mod files;
 mod kernel;
 mod launcher;
 mod plugin_host;

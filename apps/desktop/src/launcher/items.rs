@@ -1,5 +1,5 @@
-//! The rows the launcher shows: root search (the catalog ranked by `rycast-search`, then
-//! plugin fallbacks), or the top view's filtered rows.
+//! The rows the launcher shows: root search (the catalog ranked by `rycast-search`, then up to
+//! five files from file search, then plugin fallbacks), or the top view's filtered rows.
 
 use rycast_catalog::{Icon, RANK_LIMIT};
 
@@ -85,6 +85,14 @@ fn root(s: &App, query: &str) -> Vec<Row> {
                 icon: item.icon.clone(),
                 badge: hotkey.or(alias),
             })
+    }));
+    // After every catalog row, as Nanolight lists files under apps (`results.zig`).
+    rows.extend(crate::files::root_hits(s, query).into_iter().map(|h| Row {
+        icon: h.icon(),
+        detail: h.place,
+        title: h.name,
+        target: Target::Action(ActionId::File(h.path)),
+        badge: None,
     }));
     if !query.trim().is_empty() {
         for f in crate::plugin_host::fallbacks(s) {

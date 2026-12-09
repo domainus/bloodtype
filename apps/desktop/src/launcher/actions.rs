@@ -17,6 +17,10 @@ pub enum Kind {
     Primary,
     /// Show an app in Finder (or the file manager).
     Reveal(String),
+    /// Show a file or folder in Finder (or the file manager).
+    RevealFile(std::path::PathBuf),
+    /// Copy this text.
+    Copy(String),
     /// Open the host's alias form for a catalog item.
     SetAlias(String),
     /// Open Settings → Hotkeys, recording a chord for this action id.
@@ -81,6 +85,16 @@ fn action(title: &str, shortcut: Option<&str>, kind: Kind) -> Action {
 /// The actions for `row`.
 pub fn for_row(s: &App, row: &Row) -> Vec<Action> {
     match &row.target {
+        Target::Action(ActionId::File(path)) => {
+            let folder = path.is_dir();
+            let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+            vec![
+                action(if folder { "Open Folder" } else { "Open File" }, Some("↵"), Kind::Primary),
+                action(if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in Folder" }, Some("cmd+enter"), Kind::RevealFile(path.clone())),
+                action("Copy Path", Some("cmd+shift+c"), Kind::Copy(path.display().to_string())),
+                action("Copy Name", Some("cmd+alt+c"), Kind::Copy(name)),
+            ]
+        }
         Target::Action(id) => {
             let key = id.to_string();
             let is_app = matches!(id, ActionId::App(_));
@@ -196,6 +210,22 @@ fn run(s: &mut App, a: Action, tx: &mut Tx) {
         Kind::Reveal(key) => {
             crate::shell::actions::reveal(s, &key);
             super::view::dispatch(s, super::Event::Dismiss, tx);
+        }
+        Kind::RevealFile(path) => {
+            if let Err(e) = tx.reveal_path(&path) {
+                crate::plugin_host::toast(s, format!("can't show {}: {e:?}", path.display()));
+            }
+            super::view::dispatch(s, super::Event::Dismiss, tx);
+        }
+        Kind::Copy(text) => {
+            let clipboard = core(s).os.clipboard.clone();
+            rune::task::spawn("rycast-copy", move || {
+                if let Err(e) = clipboard.write_text(&text) {
+                    eprintln!("rycast: can't copy: {e}");
+                }
+            })
+            .ok();
+            crate::plugin_host::toast(s, "Copied".into());
         }
         Kind::SetAlias(key) => {
             let c = core(s);

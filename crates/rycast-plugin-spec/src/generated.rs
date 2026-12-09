@@ -65,7 +65,7 @@ pub enum Method {
     AppsLaunch,
     /// `Apps.Quit`: Quits a running app.
     AppsQuit,
-    /// `Files.Search`: Paths whose name matches.
+    /// `Files.Search`: Files and folders whose name matches, best first (at most `limit`, default 50). A query starting with `/` or `~` lists that path and its folder's matching children. A newer call ends an older one early, which then resolves with no hits.
     FilesSearch,
     /// `Files.Reveal`: Shows a file in the file manager.
     FilesReveal,
@@ -263,7 +263,7 @@ pub enum Permission {
     Accessibility,
     /// `apps`: Quit running apps.
     Apps,
-    /// `files.search`: Search file names in the OS index.
+    /// `files.search`: Search file names and show files in the file manager.
     FilesSearch,
     /// `system`: Run named system actions (lock, sleep, dark mode, volume…).
     System,
@@ -306,7 +306,7 @@ impl Permission {
             Permission::Oauth => "Sign in to a web service in the browser and keep its tokens.",
             Permission::Accessibility => "See, move and focus other apps' windows and press their menu items.",
             Permission::Apps => "Quit running apps.",
-            Permission::FilesSearch => "Search file names in the OS index.",
+            Permission::FilesSearch => "Search file names and show files in the file manager.",
             Permission::System => "Run named system actions (lock, sleep, dark mode, volume…).",
             Permission::TextExpand => "Expand keywords wherever you type.",
             Permission::Process => "Run programs on this computer.",

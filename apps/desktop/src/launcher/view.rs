@@ -372,6 +372,10 @@ fn foot(s: &App, p: &Palette) -> El {
 /// The search field's text changed (typed, or set by `rycast type`).
 pub fn query_changed(s: &mut App, tx: &mut Tx) {
     dispatch(s, Event::QueryEdited, tx);
+    if s.launcher.stack.is_empty() {
+        let q = s.launcher.query.text.clone();
+        crate::files::typed(s, &q);
+    }
     if s.launcher.stack.last().and_then(Frame::data).is_some_and(|d| d.searchable) {
         let q = s.launcher.query.text.clone();
         crate::plugin_host::render(s, Some(q));
@@ -426,8 +430,9 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         dispatch(s, Event::ToggleActions { count }, tx);
         return true;
     }
-    // A plugin action's own shortcut (`cmd+c`), for the picked row or the view.
-    if depth > 0 && matches!(s.launcher.phase, Phase::Open { .. }) {
+    // An action's own shortcut (a plugin's `cmd+c`, a file row's ⌘↵), for the picked row or
+    // the view.
+    if matches!(s.launcher.phase, Phase::Open { .. }) {
         let row = picked_row(s);
         if let Some(i) = actions::for_picked(s, row).iter().position(|a| a.chord().is_some_and(|c| c.matches(ev))) {
             actions::run_at(s, row, i, tx);
@@ -563,7 +568,10 @@ pub fn dispatch(s: &mut App, ev: Event, tx: &mut Tx) {
                 crate::plugin_host::clear_toast(s);
                 tx.close_window();
             }
-            Effect::ClearQuery => s.launcher.query.clear(),
+            Effect::ClearQuery => {
+                s.launcher.query.clear();
+                crate::files::dispatch(s, crate::files::Event::Cleared);
+            }
             Effect::Rescan => crate::catalog::apps::request(s),
             Effect::Run(i) => {
                 if let Some(r) = items::rows(s).into_iter().nth(i) {

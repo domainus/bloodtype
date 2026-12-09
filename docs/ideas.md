@@ -34,6 +34,6 @@ Loose ideas for down the road, written down so they don't get lost. None of this
 ## Other features already on the list
 
 - **Open camera:** like Raycast's and Tinycast's camera command.
-- **File search.**
+- **File search:** shipped as a stopgap over Spotlight (Nanolight's approach); a Tinycast-style index of our own, and something better than `plocate` on Linux, are the likely next step. See [`roadmap.md`](roadmap.md#file-search-a-stopgap-likely-replaced).
 - **Calculator:** deferred for now; see [`roadmap.md`](roadmap.md).
   - Idea: make the calculator pluggable, so people can extend it with their own plugins.

@@ -282,6 +282,18 @@ interface AppInfo {
     path: string;
 }
 
+/** A file or folder that file search found. */
+interface FileHit {
+    /** Its absolute path. */
+    path: string;
+    /** Its name. */
+    name: string;
+    /** Whether it is a folder. */
+    folder: boolean;
+    /** The folder it is in, with the home folder written `~`. */
+    where: string;
+}
+
 /** A running app with a user interface. */
 interface RunningApp {
     /** Its process id. */
@@ -428,10 +440,10 @@ interface AppsService {
     Quit(pid: number, force?: boolean): Promise<void>;
 }
 
-/** The OS's own file index (Spotlight, plocate). `ctx.GetService("Files")`. */
+/** File search over the OS's own index (Spotlight on macOS, `plocate` on Linux), inside the folders set in the Files plugin's preferences. `ctx.GetService("Files")`. */
 interface FilesService {
-    /** Paths whose name matches. Needs `files.search` in `permissions`. */
-    Search(query: string, limit?: number): Promise<string[]>;
+    /** Files and folders whose name matches, best first (at most `limit`, default 50). A query starting with `/` or `~` lists that path and its folder's matching children. A newer call ends an older one early, which then resolves with no hits. Needs `files.search` in `permissions`. */
+    Search(query: string, limit?: number): Promise<FileHit[]>;
     /** Shows a file in the file manager. Needs `files.search` in `permissions`. */
     Reveal(path: string): Promise<void>;
 }

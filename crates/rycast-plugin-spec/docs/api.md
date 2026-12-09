@@ -48,7 +48,7 @@ List them in `plugin.toml` as `permissions = ["clipboard.read", "net:api.github.
 | `oauth` | Sign in to a web service in the browser and keep its tokens. | yes |
 | `accessibility` | See, move and focus other apps' windows and press their menu items. | yes |
 | `apps` | Quit running apps. | yes |
-| `files.search` | Search file names in the OS index. | yes |
+| `files.search` | Search file names and show files in the file manager. | yes |
 | `system` | Run named system actions (lock, sleep, dark mode, volume…). | yes |
 | `text.expand` | Expand keywords wherever you type. | yes |
 | `process` | Run programs on this computer. | yes |
@@ -180,11 +180,11 @@ Installed and running apps.
 
 ### Files
 
-The OS's own file index (Spotlight, plocate).
+File search over the OS's own index (Spotlight on macOS, `plocate` on Linux), inside the folders set in the Files plugin's preferences.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
-| `Files.Search(query: string, limit?: number)` | `Promise<string[]>` | `files.search` | Paths whose name matches. |
+| `Files.Search(query: string, limit?: number)` | `Promise<FileHit[]>` | `files.search` | Files and folders whose name matches, best first (at most `limit`, default 50). A query starting with `/` or `~` lists that path and its folder's matching children. A newer call ends an older one early, which then resolves with no hits. |
 | `Files.Reveal(path: string)` | `Promise<void>` | `files.search` | Shows a file in the file manager. |
 
 ### Selection
@@ -452,6 +452,17 @@ An installed app.
 | `id` | `string` | Its action id (`app:…`). |
 | `name` | `string` | Its name. |
 | `path` | `string` | Its bundle or `.desktop` file. |
+
+### FileHit
+
+A file or folder that file search found.
+
+| Field | Type | Description |
+|---|---|---|
+| `path` | `string` | Its absolute path. |
+| `name` | `string` | Its name. |
+| `folder` | `boolean` | Whether it is a folder. |
+| `where` | `string` | The folder it is in, with the home folder written `~`. |
 
 ### RunningApp
 

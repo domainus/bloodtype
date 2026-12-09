@@ -10,5 +10,6 @@ pub fn build() -> Kernel<App> {
     b.with_feature(&crate::shell::commands::ShellFeature);
     b.with_feature(&crate::settings::SettingsFeature);
     b.with_feature(&crate::camera::CameraFeature);
+    b.with_feature(&crate::files::FilesFeature);
     b.build()
 }

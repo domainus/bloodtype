@@ -775,6 +775,36 @@
       ]
     },
     {
+      "name": "FileHit",
+      "doc": "A file or folder that file search found.",
+      "fields": [
+        {
+          "name": "path",
+          "type": "string",
+          "doc": "Its absolute path.",
+          "optional": false
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "Its name.",
+          "optional": false
+        },
+        {
+          "name": "folder",
+          "type": "boolean",
+          "doc": "Whether it is a folder.",
+          "optional": false
+        },
+        {
+          "name": "where",
+          "type": "string",
+          "doc": "The folder it is in, with the home folder written `~`.",
+          "optional": false
+        }
+      ]
+    },
+    {
       "name": "RunningApp",
       "doc": "A running app with a user interface.",
       "fields": [
@@ -1142,13 +1172,13 @@
     },
     {
       "name": "Files",
-      "doc": "The OS's own file index (Spotlight, plocate).",
+      "doc": "File search over the OS's own index (Spotlight on macOS, `plocate` on Linux), inside the folders set in the Files plugin's preferences.",
       "methods": [
         {
           "name": "Search",
           "params": "query: string, limit?: number",
-          "returns": "Promise<string[]>",
-          "doc": "Paths whose name matches.",
+          "returns": "Promise<FileHit[]>",
+          "doc": "Files and folders whose name matches, best first (at most `limit`, default 50). A query starting with `/` or `~` lists that path and its folder's matching children. A newer call ends an older one early, which then resolves with no hits.",
           "permission": "files.search"
         },
         {
@@ -1280,7 +1310,7 @@
     },
     {
       "name": "files.search",
-      "doc": "Search file names in the OS index.",
+      "doc": "Search file names and show files in the file manager.",
       "prompt": true
     },
     {

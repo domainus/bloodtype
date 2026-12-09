@@ -7,6 +7,7 @@ Rycast is not aiming for Raycast parity. This is the order we expect to build th
 | App index and launch | done: `rycast-catalog`, `rycast-os`, `apps/desktop/src/catalog` | Rescanned off-thread on every open, snapshot on disk for an instant first frame, icons cached to disk | `Features/Launcher` |
 | Ranking with frecency and aliases | done: `rycast-search`, `rycast-catalog`, `rycast-store` | Usage and aliases persisted; ⌘K → Set Alias / Reset Ranking | `Palette/` |
 | Plugin views | done: contract 0.2 | `AddView` list, grid, detail and form on a back stack; `AddItems`, `AddFallback`, `AddBackgroundTask`, `AddTextTrigger`, `AddPreference`; permissions from `plugin.toml` | `Features/Extensions` |
+| File search | done (stopgap): `plugins/files`, `apps/desktop/src/files`, `rycast-os` | Spotlight asked the way Nanolight does (see below); up to 5 files in root search, a Search Files command, ⌘↵ Show in Finder, Copy Path / Name. Linux asks `plocate` once | `Features/FileSearch` |
 | Calculator | A or B | Inline result row as you type | `Features/Calculator` |
 | Clipboard history | A `plugins/` | The engine is done (clipboard watcher, `clipboard.read` permission); the plugin is next | `Features/Clipboard` |
 | Quicklinks and snippets | done: `plugins/quicklinks`, `plugins/snippets` | Pure JS over `Store`; a quicklink with `{query}` takes the text typed after its keyword (`ItemSpec.argument`); snippets use `AddTextTrigger` | `Features/Quicklinks`, `Features/Snippets` |
@@ -16,3 +17,11 @@ Rycast is not aiming for Raycast parity. This is the order we expect to build th
 | Plugin hot reload | runtime | `rune-psychoscript`'s `watch` feature (`Script::watch`, hot state carried across) replaces the manual Reload Plugins command | n/a |
 | Open Camera | done: `rycast-os` `camera`, `apps/desktop/src/camera` | Mirrored live preview in the panel; ↵ saves a photo to Pictures, ⌘C copies it, ⌘N switches cameras, ⌘M mirrors; `rycast camera …`. macOS only for now (Linux needs a V4L2 backend) | `Features/Camera` |
 | Settings | done: `apps/desktop/src/settings` | General, Hotkeys (shortcut editor), Extensions (permissions, preferences), Aliases | `Features/Settings` |
+
+## File search: a stopgap, likely replaced
+
+File search follows [Nanolight](https://github.com/justrach/nanolight) (`src/files.zig`, MIT): no index of our own. On macOS it asks Spotlight (`mdfind -onlyin`) up to four times per query, strictest first (exact name, prefix, word start, letters in order), each bounded (256 lines, 500 ms, 2 s in all) and ended early by a newer keystroke, then ranks the names with Rycast's own matcher. It was chosen to ship small (Ryan, Dec 9); the research is in the project's `design/file-search-research.md`.
+
+- **Probably replaced eventually** by a Tinycast-style index of our own (`Tinycast/Features/FileSearch/`): a helper process crawls the chosen folders into a compact mapped file, FSEvents keeps it current, and every keystroke searches in process in a few milliseconds, with a Recent list on an empty query. The `Files` service and the plugin stay; only `rycast_os::files` and `apps/desktop/src/files` change.
+- **Linux needs something better than `plocate`:** it may not be installed, and it is only as fresh as its daily `updatedb`. The same own-index plan fits Linux (crawl with `read_dir`; inotify, or a background rescan, for freshness).
+

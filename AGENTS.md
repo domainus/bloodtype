@@ -44,7 +44,7 @@ Rycast is not chasing Raycast feature parity. For how a launcher feature should 
 Every user-facing action is also a `rycast <command>` (after Anomaly's Spaceman `ctl` and Hex control CLIs). See [`docs/cli.md`](docs/cli.md).
 
 - **New action, new command:** add a `Command` variant (and its `name`) in `crates/rycast-control/src/proto.rs`, a `COMMANDS` row in `cli.rs` and a parse arm, and answer it in `apps/desktop/src/control/` by calling the same function the UI calls. Never a second implementation for the CLI. Then `cargo run -p rycast-control -- --write`.
-- Anything reachable by an action id (`app:`, `cmd:`, `plugin:`, `item:`) already runs through `rycast run <id>`, so a new built-in or plugin command needs no new control command.
+- Anything reachable by an action id (`app:`, `cmd:`, `plugin:`, `item:`, `file:<path>`) already runs through `rycast run <id>`, so a new built-in or plugin command needs no new control command.
 - Breaking a `Command` or `Reply` bumps `CONTROL_VERSION`. Secrets never cross the socket.
 - Drive the live app instead of screenshots where you can: `rycast open term`, `rycast launcher`, `rycast pick 1`, `rycast submit`, `rycast --json status`.
 
