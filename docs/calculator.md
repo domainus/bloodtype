@@ -5,10 +5,10 @@ Root search's first row answers what you type, when it reads as a calculation: `
 ⌘↵ pastes it into the app in front. `rycast calc QUERY [--explain]` asks the same engine from the
 command line, and Quick AI has it as the `calc` tool.
 
-The engine is `crates/rycast-calc` (headless, pure, no clock or disk of its own). The desktop side
-is `apps/desktop/src/calc/`. Everything beyond the core comes from plugins, through one
-contribution, `ctx.AddCalc`. This page is the guide for writing one. It is written for a coding
-agent: every rule here is exact.
+Everything beyond the core comes from plugins, through one contribution, `ctx.AddCalc`. This page
+is the guide for writing one. It is written for a coding agent: every rule here is exact. (In the
+Rycast repository the engine is `crates/rycast-calc` and the desktop side `apps/desktop/src/calc/`;
+a plugin author never needs either.)
 
 ## How it fits together
 
@@ -139,8 +139,16 @@ non-square, trig, logs), and an answer shows at most 6 decimals.
 
 Plain numbers: dividing by a unit removes it. `(w / kg) / (h / m) ^ 2` is a BMI as a plain number,
 where `w / (h ^ 2)` would show in a unit made of what was typed (`kg/cm^2`). `round(x, 0.1)` rounds
-to one decimal. A body may also answer text (`text(x) + " l/100km"`) for a result that isn't a
-unit, but text can't be used in further math.
+a plain number to one decimal; a quantity needs a step in its own dimension (`round(d, 0.1 km)`), so
+the usual way is to divide by the unit, round, and multiply back: `round(v / mpg, 0.01) * mpg`.
+`text(x)` writes a number as the answer row would, without trailing zeros (`23.0` is `23`). A body
+may also answer text (`text(x) + " l/100km"`) for a result that isn't a unit, but text can't be
+used in further math, and ↵ copies the whole text.
+
+Two quantities typed side by side fill two holes (`bmi {h:Quantity} {w:Quantity}` reads
+`bmi 180 cm 75 kg`), and `5 ft 11 in` already reads as one length. A hole can't test a quantity's
+dimension: comparing different dimensions is an error, so give each order its own phrase rather than
+guessing which hole got which.
 
 Dates: a date without a year is the nearest one. `moment ± period` is calendar math
 (`jan 31 + 1 month` is Feb 28). `moment ± time` adds exact seconds. `moment - moment` is a
@@ -165,7 +173,9 @@ Hz V % rad deg °C °F`. Every IANA zone city is a name (`tokyo`, `new_york`, `U
 
 No row for a query that does nothing: a lone number, name, date or `5 m`, an error, a
 function, or a zone (`new york` alone). The answer shows in the first unit you typed for its dimension (`19 m + 47 cm` shows
-`m`); `to` picks another. Answers that used a set with `asOf` note it under the row.
+`m`), else in a unit named by the phrase that answered, its words first, then its body
+(`{x:Number} l / 100 km to mpg` shows mpg), else in base units (`1/m^2`); `to` picks another. A
+Function body's units don't count: end a Function that makes a quantity with `to <unit>`. Answers that used a set with `asOf` note it under the row.
 
 ## Errors in a Function
 

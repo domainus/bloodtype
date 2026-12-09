@@ -342,6 +342,11 @@ pub struct LauncherReport {
     /// The top plugin view's title, if one is pushed.
     pub view: Option<String>,
     pub depth: usize,
+    /// The top view's state when it isn't a plain list: `loading`, `failed: …`, or a detail
+    /// view's markdown and metadata.
+    pub screen: Option<String>,
+    /// The permission question showing now: "Plugin wants `net:host`: what it allows".
+    pub asking: Option<String>,
     pub rows: Vec<Row>,
 }
 
@@ -441,6 +446,12 @@ pub struct PluginReport {
     pub commands: Vec<String>,
     pub calc_sets: Vec<String>,
     pub fallbacks: Vec<String>,
+    /// Background tasks, as `id: every 10s` or `id: on clipboard`.
+    pub tasks: Vec<String>,
+    /// Preferences, as `id (kind): title` (`rycast prefs set PLUGIN ID VALUE` sets one).
+    pub prefs: Vec<String>,
+    /// Text triggers' keywords.
+    pub triggers: Vec<String>,
     pub permissions: Vec<String>,
     /// The files written.
     pub files: Vec<String>,
@@ -520,6 +531,8 @@ pub enum PermissionState {
     BuiltIn,
     /// No answer yet: the plugin asks on first use.
     Ask,
+    /// Declared, but this permission never asks (`clipboard.write`, `storage`, …).
+    NoPrompt,
 }
 
 impl PermissionState {
@@ -529,6 +542,7 @@ impl PermissionState {
             PermissionState::Denied => "denied",
             PermissionState::BuiltIn => "built-in",
             PermissionState::Ask => "ask",
+            PermissionState::NoPrompt => "never asks",
         }
     }
 }

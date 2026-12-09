@@ -176,7 +176,7 @@ fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
         Command::PrefsList => prefs::prefs(s),
         Command::PrefsSet { plugin, id, value } => prefs::set_pref(s, &plugin, &id, value),
         Command::PermissionsList => prefs::permissions(s),
-        Command::PermissionsSet { plugin, permission, grant } => prefs::set_permission(s, &plugin, &permission, grant),
+        Command::PermissionsSet { plugin, permission, grant } => prefs::set_permission(s, &plugin, &permission, grant, tx),
         Command::SettingsOpen { tab } => prefs::open_settings(s, tab.as_deref(), tx),
         Command::AppsRescan => {
             crate::catalog::apps::request(s);

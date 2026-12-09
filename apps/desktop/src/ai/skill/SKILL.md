@@ -28,6 +28,11 @@ commands. Use whichever you have.
 | Ask the calculator (with every reading) | `calc` (`explain: true`) | `rycast calc QUERY --explain` |
 | Search like the launcher, run an action | `search`, `run` | `rycast search QUERY`, `rycast run ACTION` |
 | What a plugin logged, toasted or threw | `plugin_log` | `rycast plugins log ID` |
+| Set a plugin preference | `prefs_set` (`plugin`, `id`, `value`) | `rycast prefs set PLUGIN ID VALUE` |
+| What the launcher shows (a view's rows, a detail view's text, a permission question) | (CLI only) | `rycast launcher` |
+
+`rycast search` lists what root search can open (commands, apps, items). It never shows the
+calculator's answer row: check calculator plugins with `calc`.
 
 `rycast help` lists every CLI command.
 
@@ -39,16 +44,19 @@ commands. Use whichever you have.
 2. Read a built-in plugin that does something similar with `plugin_files`: `hello` (a command, a
    list view with a detail view and a form, a fallback, the clipboard), `quicklinks` (items that
    take typed text, Store, forms), `clipboard-history` (a background task, a list view with
-   detail), `units` and `percent` (calculator units and phrases), `dates` (calculator time zones
+   detail, a dropdown preference), `files` (checkbox and text preferences), `units` and `percent` (calculator units and phrases), `dates` (calculator time zones
    and dates), `currency` (a calculator table refreshed over HTTP).
 3. Built-in plugins are read-only. Never try to change one or reuse its id or names. Make a new
    plugin with its own id; calculator sets may use names other plugins define.
 4. Save the whole plugin with `plugin_save` (every file, every time) and read its answer:
-   `loaded`, `errors` and `calc_errors` must be clean.
-5. Try it: `calc` the queries the user would type, `run` the commands (`plugin:<id>.<command>`)
-   and then read `plugin_log` (a command's toasts and errors only show there), `search` for the
-   titles. Fix and save again until it works, then tell the user what to type and which
-   permissions Rycast will ask them for.
+   `loaded`, `errors` and `calc_errors` must be clean, and it lists the commands, calculator
+   sets, background tasks and preferences Rycast found.
+5. Try it. For calculator plugins, `calc` the queries the user would type (with `explain` when an
+   answer looks wrong). For commands and views, `run` them (`plugin:<id>.<command or view>`), then
+   read `plugin_log` (a command's toasts and errors only show there) and, from the CLI, `rycast
+   launcher` (what a view shows; `screen: loading` means `render` hasn't answered yet, so wait a
+   moment). `search` for the titles. Fix and save again until it works, then tell the user what
+   to type and which permissions Rycast will ask them for.
 
 Rules that agents get wrong:
 
@@ -57,11 +65,14 @@ Rules that agents get wrong:
 - `plugin.toml`: `id` equals the plugin id, `contract = "0.2"`, and every permission the
   services need (`net:<exact host>` for each host).
 - The calculator is data (`ctx.AddCalc`), not JavaScript: names and phrases in the calculator
-  language. Check that a name is free (`calc NAME --explain`) before defining it, and use a
-  `Function` and a phrase, not a `Unit`, when a conversion isn't proportional.
+  language. Check that a name is free (`calc NAME --explain`; a free name answers `unknown name`)
+  before defining it, and use a `Function` and a phrase, not a `Unit`, when a conversion isn't
+  proportional.
+- A phrase or Function body that makes a quantity should end in `to <unit>` (`… to mpg`), or the
+  answer shows in base units (`1/m^2`).
 
 ## Using Rycast
 
 Hotkeys, aliases, preferences and permissions: `hotkeys_list`/`hotkeys_bind`, `aliases_set`,
 `prefs_list`/`prefs_set`, `permissions_list`. Permissions a user plugin asks for are the user's to
-answer; don't answer them for the user.
+answer; don't answer them for the user. While a question shows, `rycast launcher` names it.

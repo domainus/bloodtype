@@ -189,6 +189,7 @@ pub fn permissions(s: &App) -> Reply {
                 plugin: p.plugin.clone(),
                 permission: perm.to_string(),
                 state: match st.grants.get(&p.plugin, perm) {
+                    _ if !perm.prompt() => PermissionState::NoPrompt,
                     Some(Grant::Granted) => PermissionState::Allowed,
                     Some(Grant::Denied) => PermissionState::Denied,
                     None if crate::plugin_host::origin(s, &p.plugin) == PluginOrigin::BuiltIn => PermissionState::BuiltIn,
@@ -200,7 +201,7 @@ pub fn permissions(s: &App) -> Reply {
     Reply::Permissions { permissions }
 }
 
-pub fn set_permission(s: &mut App, plugin: &str, permission: &str, choice: GrantChoice) -> Reply {
+pub fn set_permission(s: &mut App, plugin: &str, permission: &str, choice: GrantChoice, tx: &mut Tx) -> Reply {
     let permission = match permission.parse::<Permission>() {
         Ok(p) => p,
         Err(e) => return Reply::error(ErrorCode::Invalid, e),
@@ -222,6 +223,9 @@ pub fn set_permission(s: &mut App, plugin: &str, permission: &str, choice: Grant
     st.grants.set(plugin, permission, grant);
     let grants = st.grants.clone();
     core(s).store.write(&crate::plugin_host::gate::GRANTS, &grants);
+    if let Some(grant) = grant {
+        crate::plugin_host::engines::settled(s, plugin, permission.clone(), grant, tx);
+    }
     Reply::done(format!("{plugin} {permission}: {}", match choice {
         GrantChoice::Allow => "allowed",
         GrantChoice::Deny => "denied",

@@ -285,6 +285,12 @@ pub fn render(reply: &Reply) -> String {
             if let Some(v) = &l.view {
                 writeln!(out, "view: {v} (depth {})", l.depth).ok();
             }
+            if let Some(a) = &l.asking {
+                writeln!(out, "asking: {a}  (answer with `rycast permissions allow|deny PLUGIN PERMISSION`, or submit = Allow, back = Don't Allow)").ok();
+            }
+            if let Some(screen) = &l.screen {
+                writeln!(out, "screen:\n{screen}").ok();
+            }
             for (i, r) in l.rows.iter().enumerate() {
                 let mark = if i == l.picked { '>' } else { ' ' };
                 let badge = r.badge.as_deref().map(|b| format!("  [{b}]")).unwrap_or_default();
@@ -341,7 +347,7 @@ pub fn render(reply: &Reply) -> String {
             for e in &p.calc_errors {
                 writeln!(out, "  calc error {e}").ok();
             }
-            let rows = [("command", &p.commands), ("calc set", &p.calc_sets), ("fallback", &p.fallbacks), ("permission", &p.permissions), ("file", &p.files)];
+            let rows = [("command", &p.commands), ("calc set", &p.calc_sets), ("fallback", &p.fallbacks), ("task", &p.tasks), ("pref", &p.prefs), ("trigger", &p.triggers), ("permission", &p.permissions), ("file", &p.files)];
             for (label, xs) in rows {
                 for x in xs {
                     writeln!(out, "  {label:<10} {x}").ok();
@@ -358,10 +364,12 @@ pub fn render(reply: &Reply) -> String {
             if entries.is_empty() {
                 writeln!(out, "{id}: nothing logged since it was last saved or loaded").ok();
             }
-            let newest = entries.last().map_or(0, |e| e.at_ms);
+            // Ages are from now (the app runs on this machine's clock). Entries stay until the next
+            // save or reload, so an old warning may be one a later fix already answered.
+            let now = rycast_platform::wall_ms();
             for e in entries {
-                let ago = newest.saturating_sub(e.at_ms) as f64 / 1000.0;
-                writeln!(out, "{:<7}  -{ago:.1}s  {}", e.kind.name(), e.text).ok();
+                let ago = now.saturating_sub(e.at_ms) as f64 / 1000.0;
+                writeln!(out, "{:<7}  {ago:>7.1}s ago  {}", e.kind.name(), e.text).ok();
             }
         }
         Reply::Prefs { prefs } => {
@@ -442,7 +450,7 @@ pub fn render(reply: &Reply) -> String {
         }
         Reply::Permissions { permissions } => {
             for p in permissions {
-                writeln!(out, "{:<8}  {}  {}", p.state.name(), p.plugin, p.permission).ok();
+                writeln!(out, "{:<10}  {}  {}", p.state.name(), p.plugin, p.permission).ok();
             }
         }
     }

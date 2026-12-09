@@ -182,6 +182,12 @@ fn report(s: &App, id: &str, files: Vec<String>) -> PluginReport {
         commands: snap.iter().flat_map(|p| p.commands.iter().map(|c| ActionId::plugin_command(&c.id).to_string())).collect(),
         calc_sets: snap.iter().flat_map(|p| p.calcs.iter().map(|c| c.id.clone())).collect(),
         fallbacks: snap.iter().flat_map(|p| p.fallbacks.iter().map(|f| format!("{}: {}", f.id, f.title))).collect(),
+        tasks: snap.iter().flat_map(|p| p.tasks.iter().map(|t| match &t.trigger {
+            rycast_plugin_runtime::TaskTrigger::Every(secs) => format!("{}: every {secs}s, first run right after load", t.id),
+            rycast_plugin_runtime::TaskTrigger::On(rycast_plugin_runtime::HostEvent::Clipboard) => format!("{}: on clipboard change", t.id),
+        })).collect(),
+        prefs: snap.iter().flat_map(|p| p.prefs.iter().map(|f| format!("{} ({}): {}", f.id, f.kind.name(), f.title))).collect(),
+        triggers: snap.iter().flat_map(|p| p.triggers.iter().map(|t| t.keyword.clone())).collect(),
         permissions: snap.iter().flat_map(|p| p.permissions.iter().map(ToString::to_string)).collect(),
         files,
     }

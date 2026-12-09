@@ -103,6 +103,9 @@ pub enum Prompt {
 pub enum PromptEvent {
     Need { plugin: String, name: String, permission: Permission, call: Call, done: Completer },
     Answer(Grant),
+    /// The grant was set somewhere else (Settings, `rycast permissions`): settle the question
+    /// for that plugin and permission if one is showing or queued.
+    Settled { plugin: String, permission: Permission, grant: Grant },
 }
 
 pub enum PromptEffect {
@@ -138,6 +141,21 @@ pub fn step(prompt: &mut Prompt, ev: PromptEvent) -> Vec<PromptEffect> {
             }
             effects
         }
-        (Prompt::Idle, PromptEvent::Answer(_)) => vec![],
+        (Prompt::Asking { current, queued }, PromptEvent::Settled { plugin, permission, grant })
+            if current.plugin == plugin && current.permission == permission =>
+        {
+            *prompt = Prompt::Asking { current, queued };
+            step(prompt, PromptEvent::Answer(grant))
+        }
+        (Prompt::Asking { current, mut queued }, PromptEvent::Settled { plugin, permission, grant }) => {
+            let found = queued.iter().position(|q| q.plugin == plugin && q.permission == permission).and_then(|i| queued.remove(i));
+            let effects = match found {
+                Some(ask) => vec![PromptEffect::Decided { plugin: ask.plugin, permission: ask.permission, grant, waiting: ask.waiting }],
+                None => vec![],
+            };
+            *prompt = Prompt::Asking { current, queued };
+            effects
+        }
+        (Prompt::Idle, PromptEvent::Answer(_) | PromptEvent::Settled { .. }) => vec![],
     }
 }

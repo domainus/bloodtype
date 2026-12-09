@@ -192,6 +192,16 @@ pub fn answer(s: &mut App, grant: gate::Grant, tx: &mut Tx) {
     }
 }
 
+/// A grant was set outside the question (Settings, `rycast permissions`): answer a showing or
+/// queued question for it, so its waiting calls run instead of hanging until Escape denies them.
+pub fn settled(s: &mut App, plugin: &str, permission: rycast_plugin_spec::Permission, grant: gate::Grant, tx: &mut Tx) {
+    let showing = matches!(&state(s).prompt, gate::Prompt::Asking { current, .. } if current.plugin == plugin && current.permission == permission);
+    prompt(s, PromptEvent::Settled { plugin: plugin.to_owned(), permission, grant }, tx);
+    if showing && matches!(state(s).prompt, gate::Prompt::Idle) {
+        crate::launcher::view::dispatch(s, crate::launcher::Event::Answered, tx);
+    }
+}
+
 fn prompt(s: &mut App, ev: PromptEvent, tx: &mut Tx) {
     let effects = gate::step(&mut state_mut(s).prompt, ev);
     for effect in effects {

@@ -138,11 +138,29 @@ pub fn report(s: &App) -> Reply {
         query: s.launcher.query.text.clone(),
         view: s.launcher.stack.last().map(|f| f.title.clone()),
         depth: s.launcher.stack.len(),
+        screen: s.launcher.stack.last().and_then(screen),
+        asking: crate::plugin_host::engines::question(s).map(|(name, perm, doc)| format!("{name} wants `{perm}`: {doc}")),
         rows: rows
             .iter()
             .map(|r| Row { target: target(&r.target), title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone() })
             .collect(),
     }))
+}
+
+/// What the top view shows besides rows, for agents that can't see the panel.
+fn screen(f: &crate::launcher::views::Frame) -> Option<String> {
+    use crate::launcher::views::{Content, ViewKind};
+    match &f.content {
+        Content::Loading => Some("loading (the plugin's render hasn't answered yet)".to_owned()),
+        Content::Failed(e) => Some(format!("failed: {e}")),
+        Content::Ready { data, .. } => match &data.kind {
+            ViewKind::Detail { markdown, metadata } => {
+                let meta: String = metadata.iter().map(|(k, v)| format!("\n  {k}: {v}")).collect();
+                Some(format!("{markdown}{meta}"))
+            }
+            _ => None,
+        },
+    }
 }
 
 fn info(s: &App, item: &rycast_catalog::Item) -> ItemInfo {

@@ -150,29 +150,45 @@ pub fn base_units(g: &Grammar, d: &Dims) -> String {
 /// (base units). Returns the label and the unit's size in base units.
 fn display_unit(g: &Grammar, reading: &Expr, dims: &Dims) -> Option<(String, Num)> {
     let mut names: Vec<(usize, Arc<str>)> = Vec::new();
-    reading.walk(&mut |e| {
-        if let Expr::Name { text, pos } = e {
-            names.push((*pos, text.clone()));
+    // A phrase's own words and its body's names (`{x:Number} l / 100 km to mpg` answering in
+    // mpg): candidates only for an exact match, after everything typed in a hole.
+    let mut worded: Vec<Arc<str>> = Vec::new();
+    reading.walk(&mut |e| match e {
+        Expr::Name { text, pos } => names.push((*pos, text.clone())),
+        Expr::Phrase { id, .. } => {
+            if let Some(ph) = g.phrases.get(*id) {
+                worded.extend(ph.parts.iter().filter_map(|p| match p {
+                    crate::grammar::Part::Word(w) => Some(Arc::from(w.as_str())),
+                    crate::grammar::Part::Hole { .. } => None,
+                }));
+                if let Some(body) = ph.body.first() {
+                    body.walk(&mut |b| {
+                        if let Expr::Name { text, .. } = b {
+                            worded.push(text.clone());
+                        }
+                    });
+                }
+            }
         }
+        _ => {}
     });
     names.sort_by_key(|(p, _)| *p);
     let env = Env::fixed();
     let ctx = Ctx::new(g, &env);
-    let typed: Vec<(String, Quantity)> = names
-        .into_iter()
-        .filter_map(|(_, text)| {
-            let n = g.lookup(&text)?;
-            if !n.entry.is_unit() || matches!(&n.entry, crate::grammar::Entry::Unit { zero: Some(_), .. }) {
-                return None;
-            }
-            match ctx.name_value(n).ok()? {
-                Value::Quantity(q) if !q.dims.is_none() => Some((text.to_string(), q)),
-                _ => None,
-            }
-        })
-        .collect();
-    if let Some((label, q)) = typed.iter().find(|(_, q)| &q.dims == dims) {
-        return Some((label.clone(), q.num.clone()));
+    let unit = |text: &Arc<str>| -> Option<(String, Quantity)> {
+        let n = g.lookup(text)?;
+        if !n.entry.is_unit() || matches!(&n.entry, crate::grammar::Entry::Unit { zero: Some(_), .. }) {
+            return None;
+        }
+        match ctx.name_value(n).ok()? {
+            Value::Quantity(q) if !q.dims.is_none() => Some((text.to_string(), q)),
+            _ => None,
+        }
+    };
+    let typed: Vec<(String, Quantity)> = names.iter().filter_map(|(_, text)| unit(text)).collect();
+    let exact = typed.iter().find(|(_, q)| &q.dims == dims).cloned().or_else(|| worded.iter().filter_map(unit).find(|(_, q)| &q.dims == dims));
+    if let Some((label, q)) = exact {
+        return Some((label, q.num));
     }
     let mut factor = Num::one();
     let mut used = false;

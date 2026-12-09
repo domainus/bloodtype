@@ -37,19 +37,25 @@ set may use names from any other set).
 | Read an existing plugin (yours to change it, a built-in one as an example) | `plugin_files({id})` | `rycast plugins files ID` |
 | Save the whole plugin; it reloads and reports | `plugin_save({id, files})` | `rycast plugins save ID DIR` |
 | Try a calculator query | `calc({query, explain})` | `rycast calc QUERY [--explain]` |
-| Find what root search shows for a query | `search({query})` | `rycast search QUERY` |
-| Run a command or item | `run({action})` | `rycast run ACTION` |
+| Find what root search can open for a query (never the calculator row) | `search({query})` | `rycast search QUERY` |
+| Run a command, view or item | `run({action})` | `rycast run ACTION` |
 | See what it logged, toasted or threw | `plugin_log({id})` | `rycast plugins log ID` |
+| See what the launcher shows: a view's rows, a detail view's text, a permission question | (CLI only) | `rycast launcher` |
+| Set a preference to try it | `prefs_set({plugin, id, value})` | `rycast prefs set PLUGIN ID VALUE` |
 | Delete one of your plugins | `plugin_delete({id})` | `rycast plugins delete ID` |
 
 `rycast help` lists every CLI command (`--help` is something else). `run` starts a command and
 returns at once: wait a moment, then read `plugin_log` to see its toasts, `Log` lines and any error
-it threw. Errors never show up anywhere else you can see.
+it threw. Errors never show up anywhere else you can see. The log keeps entries until the next save,
+so an old warning may be one you have already fixed: check its age. A view's id is its action id
+too (`plugin:<id>.<view>`). In `rycast launcher`, `screen: loading` means `render` hasn't answered
+yet (an `async` one may be fetching), and list rows show as `view-item:N`, by position.
 
 `plugin_save` replaces the plugin's whole folder with the files you pass, so always pass every file.
 Its answer says whether the plugin loaded, its load errors, its rejected calculator sets with the
-reason, and the commands (`plugin:<id>.<command>`), calculator sets and fallbacks it added. Read
-it after every save: a plugin that saved is not a plugin that works.
+reason, and the commands and views (`plugin:<id>.<command>`), calculator sets, fallbacks,
+background tasks, preferences and text triggers it added. Read it after every save: a plugin that
+saved is not a plugin that works.
 
 ## 1. plugin.toml
 
@@ -69,7 +75,10 @@ permissions = ["clipboard.write"]
   A call that needs a permission you didn't list fails with
   `Clipboard.WriteText needs `clipboard.write` in plugin.toml's permissions`. `net:<host>` names each
   host exactly (`net:hacker-news.firebaseio.com`). Prompting permissions ask the user the first
-  time they're used; you can't answer for the user.
+  time they're used; you can't answer for the user. Leave `permissions` out (or `[]`) when the
+  plugin needs none; `rycast permissions` lists each one as `ask`, `allowed`, `denied` or `never
+  asks`. While a question shows, answering it with `rycast permissions allow|deny` lets the waiting
+  call go on; Escape in the launcher (`rycast back`) is Don't Allow.
 
 ## 2. init.js
 
@@ -114,8 +123,8 @@ module.exports = plugin.defineLauncher((ctx) => {
 | Many searchable rows in root search (bookmarks, emoji) | `AddItems` | data only, ranked by Rycast; `run(itemId, argument)` when picked |
 | A row for any typed text ("Search X for …") | `AddFallback` | `{query}` in the title |
 | Typed math, units, conversions, dates | `AddCalc` | pure data, no JavaScript per keystroke: read [calculator.md](../../../docs/calculator.md) |
-| Work on a timer or on each clipboard copy | `AddBackgroundTask` | `interval` in seconds, 10 at least |
-| A setting the user fills in | `AddPreference` | read with `Preferences.Get(id)` (secrets: `GetSecret`) |
+| Work on a timer or on each clipboard copy | `AddBackgroundTask` | `interval` in seconds, 10 at least; it first runs right after the plugin loads, then every `interval`, whether or not the launcher is open |
+| A setting the user fills in | `AddPreference` | read with `Preferences.Get(id)` (secrets: `GetSecret`); a dropdown's value is one of its `options` strings, and `default` should be one of them; before the user sets it, `Get` returns `default` |
 | Expand a typed keyword anywhere | `AddTextTrigger` | needs `text.expand` |
 
 No plugin JavaScript runs while the user types in root search: commands, items and calculator sets
@@ -128,8 +137,9 @@ user types. Actions: each row's `actions`, then the view's own; the first runs o
 in ⌘K. `onAction(actionId, itemId, props)` handles them; `onSubmit(values, props)` handles a form.
 Return `{reload: true}` to call `render` again after changing data, `{pop: true}` to go back.
 
-`render` may be `async` (fetch, then return the rows). Return an error row rather than throwing when
-a fetch fails.
+`render` may be `async` (fetch, then return the rows); the view shows as loading until it answers.
+Keep it to a second or two: fetch a handful of things in parallel (`Promise.all`), not dozens one
+after another. Return an error row rather than throwing when a fetch fails.
 
 A row carries only the fields in [ViewItem](api.md#viewitem). To act on more than its id (a URL,
 say), keep a module-level `Map` from item id to your data, fill it in `render`, and read it in
@@ -155,11 +165,13 @@ timer) can't alert the user. Say so to the user rather than working around a mis
 
 - Writing a Claude Code, OpenCode or VS Code plugin. A Rycast plugin is only the folder above.
 - Editing a built-in plugin, or reusing its id. Make your own plugin.
-- Forgetting a permission in `plugin.toml` (the call fails; `plugin_log` shows which).
+- Forgetting a permission in `plugin.toml` (the call fails; `plugin_log` shows which). Check every
+  service the code calls, including ones only an action uses (`Clipboard` for Copy Link): a save
+  can't tell, only the call does.
 - ESM `import`/`export`, Node modules, or `fetch`.
 - Saving only the changed file: `plugin_save` replaces the folder.
-- Calculator: redefining a name another set owns (`mph`, `kph`? check with `calc --explain`
-  first), using a `Unit` where the conversion isn't proportional (use a `Function` and a phrase),
+- Calculator: redefining a name another set owns (check every new name with `calc NAME
+  --explain` first: `unknown name` means it's free), using a `Unit` where the conversion isn't proportional (use a `Function` and a phrase),
   writing `5 / 9 K` instead of `5 K / 9`.
 - Asking for `process` (the strongest permission) to work around a missing service.
 - Reporting success without trying it: run the command or the calculator queries after saving,
