@@ -1,6 +1,6 @@
 ---
 name: Rycast
-description: Use this skill for any question about Rycast itself, the user's keyboard launcher, and before making or changing a Rycast plugin. That covers plugins that add launcher commands, list/grid/detail/form views, searchable items, fallbacks, background tasks, settings, text expansion, and calculator units, functions, phrases and conversions. Also use it for Rycast's hotkeys, aliases, preferences, permissions and the rycast CLI. A "plugin" here means a Rycast plugin, not a Claude Code, OpenCode or editor plugin.
+description: Use this skill for any question about Rycast itself, the user's keyboard launcher, and before making or changing a Rycast plugin. That covers plugins that add launcher commands, list/grid/detail/form views, searchable items, fallbacks, background tasks, notifications, settings, text expansion, and calculator units, functions, phrases and conversions. Also use it for Rycast's hotkeys, aliases, preferences, permissions and the rycast CLI. A "plugin" here means a Rycast plugin, not a Claude Code, OpenCode or editor plugin.
 ---
 
 # Rycast
@@ -60,6 +60,9 @@ calculator's answer row: check calculator plugins with `calc`.
 
 Rules that agents get wrong:
 
+- To tell the user something while the launcher is closed (a finished timer), use
+  `Notify.Show` (permission `notifications`), never `Process`. A toast is only seen while the
+  launcher is open.
 - CommonJS only (`require`, `module.exports`); `require` only `@rycast/plugin`, `@rune/*` and the
   plugin's own `./files`. No Node modules, no `fetch` (use the `Http` service).
 - `plugin.toml`: `id` equals the plugin id, `contract = "0.2"`, and every permission the

@@ -118,6 +118,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3ca8d1551af9c10613a1d38022524dc2ea76206f87b36e9d273bbe8e3e8d05"
 dependencies = [
  "cfg-if",
+ "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -3556,6 +3557,22 @@ version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=fe22426abc9137b44d46fbe3c12d5a480f533595#fe22426abc9137b44d46fbe3c12d5a480f533595"
 
 [[package]]
+name = "rune-notify"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=fe22426abc9137b44d46fbe3c12d5a480f533595#fe22426abc9137b44d46fbe3c12d5a480f533595"
+dependencies = [
+ "async-channel",
+ "async-io",
+ "block2 0.6.2",
+ "futures-lite",
+ "objc2 0.6.5",
+ "windows",
+ "windows-core",
+ "windows-registry",
+ "zbus",
+]
+
+[[package]]
 name = "rune-psychoscript"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=fe22426abc9137b44d46fbe3c12d5a480f533595#fe22426abc9137b44d46fbe3c12d5a480f533595"
@@ -3755,6 +3772,7 @@ version = "0.0.1"
 dependencies = [
  "jiff",
  "rune",
+ "rune-notify",
  "rune-psychoscript",
  "rycast-ai",
  "rycast-calc",
@@ -4382,7 +4400,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",

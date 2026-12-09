@@ -467,6 +467,8 @@ pub enum LogKind {
     Warning,
     /// `Toast.Show`.
     Toast,
+    /// `Notify.Show`.
+    Notification,
     /// A command, action, view or background task threw (or rejected).
     Error,
 }
@@ -477,6 +479,7 @@ impl LogKind {
             LogKind::Info => "info",
             LogKind::Warning => "warning",
             LogKind::Toast => "toast",
+            LogKind::Notification => "notify",
             LogKind::Error => "error",
         }
     }

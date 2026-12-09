@@ -17,6 +17,8 @@ path = "src/main.rs"
 
 [dependencies]
 rune.workspace = true
+# System notifications (the `Notify` plugin service, shell/notify.rs).
+rune-notify.workspace = true
 rycast-ai = { path = "../../crates/rycast-ai" }
 rycast-calc = { path = "../../crates/rycast-calc" }
 rycast-catalog = { path = "../../crates/rycast-catalog" }

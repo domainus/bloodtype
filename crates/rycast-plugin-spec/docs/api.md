@@ -43,6 +43,7 @@ List them in `plugin.toml` as `permissions = ["clipboard.read", "net:api.github.
 | Permission | Grants | Asks the user |
 |---|---|---|
 | `clipboard.write` | Copy text and paste it into the previous app. | no |
+| `notifications` | Show system notifications. | no |
 | `clipboard.read` | Read the clipboard and see every new copy (password managers' entries excluded). | yes |
 | `selection` | Read the text selected in the app you came from. | yes |
 | `net:<host>` | Send HTTP requests to that host. | yes |
@@ -94,6 +95,14 @@ Short feedback at the foot of the launcher.
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `Toast.Show(message: string)` | `void` | none | Shows a message for a few seconds. |
+
+### Notify
+
+System notifications (macOS Notification Center, the Linux desktop's notifications): the way to tell the user something while the launcher is closed, such as a timer that finished.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Notify.Show(title: string, body?: string)` | `Promise<void>` | `notifications` | Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Rycast, or no notification service). The first one on macOS may ask the user to allow notifications for Rycast. |
 
 ### Open
 

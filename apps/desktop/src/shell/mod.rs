@@ -7,6 +7,7 @@ pub mod bundle;
 pub mod commands;
 pub mod core;
 pub mod hotkeys;
+pub mod notify;
 pub mod window;
 
 /// A chord as keycaps for display: `alt+space` → `⌥ Space` on macOS, `Alt+Space` elsewhere.

@@ -414,6 +414,12 @@ interface ToastService {
     Show(message: string): void;
 }
 
+/** System notifications (macOS Notification Center, the Linux desktop's notifications): the way to tell the user something while the launcher is closed, such as a timer that finished. `ctx.GetService("Notify")`. */
+interface NotifyService {
+    /** Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Rycast, or no notification service). The first one on macOS may ask the user to allow notifications for Rycast. Needs `notifications` in `permissions`. */
+    Show(title: string, body?: string): Promise<void>;
+}
+
 /** Opens things with the system's default handler. `ctx.GetService("Open")`. */
 interface OpenService {
     /** Opens a URL in the default browser (or its app). */
@@ -524,6 +530,7 @@ interface Services {
     Store: StoreService;
     Preferences: PreferencesService;
     Toast: ToastService;
+    Notify: NotifyService;
     Open: OpenService;
     Clipboard: ClipboardService;
     Paste: PasteService;

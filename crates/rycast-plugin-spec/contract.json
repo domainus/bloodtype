@@ -1109,6 +1109,19 @@
       ]
     },
     {
+      "name": "Notify",
+      "doc": "System notifications (macOS Notification Center, the Linux desktop's notifications): the way to tell the user something while the launcher is closed, such as a timer that finished.",
+      "methods": [
+        {
+          "name": "Show",
+          "params": "title: string, body?: string",
+          "returns": "Promise<void>",
+          "doc": "Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Rycast, or no notification service). The first one on macOS may ask the user to allow notifications for Rycast.",
+          "permission": "notifications"
+        }
+      ]
+    },
+    {
       "name": "Open",
       "doc": "Opens things with the system's default handler.",
       "methods": [
@@ -1413,6 +1426,11 @@
     {
       "name": "clipboard.write",
       "doc": "Copy text and paste it into the previous app.",
+      "prompt": false
+    },
+    {
+      "name": "notifications",
+      "doc": "Show system notifications.",
       "prompt": false
     },
     {

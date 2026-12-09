@@ -98,6 +98,16 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
                 Err(e) => return done.reject(format!("can't open {url}: {e:?}")),
             }
         }
+        Method::NotifyShow => {
+            let (title, body) = (arg_str(&call, 0), arg_str(&call, 1));
+            if let Some(shared) = &super::state(s).shared {
+                let text = if body.is_empty() { title.clone() } else { format!("{title}: {body}") };
+                shared.borrow_mut().note(&plugin, rycast_control::proto::LogKind::Notification, text);
+            }
+            // One id per notification, so a plugin's notifications stack rather than replace.
+            let id = format!("{plugin}.{}", rycast_platform::wall_ms());
+            Box::new(move || crate::shell::notify::post(&id, &title, &body).map(|()| Data::Nil).map_err(os_err))
+        }
         Method::OpenPath => {
             let path = expand_home(&arg_str(&call, 0));
             // Checked first, so a moved file names itself instead of opening nothing (Tinycast's

@@ -23,6 +23,8 @@ pub enum Method {
     PreferencesGetSecret,
     /// `Toast.Show`: Shows a message for a few seconds.
     ToastShow,
+    /// `Notify.Show`: Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Rycast, or no notification service). The first one on macOS may ask the user to allow notifications for Rycast.
+    NotifyShow,
     /// `Open.Url`: Opens a URL in the default browser (or its app).
     OpenUrl,
     /// `Open.Path`: Opens a file or folder (`~` is the home folder). Rejects when nothing exists there.
@@ -89,6 +91,7 @@ impl Method {
         Method::PreferencesGet,
         Method::PreferencesGetSecret,
         Method::ToastShow,
+        Method::NotifyShow,
         Method::OpenUrl,
         Method::OpenPath,
         Method::ClipboardWriteText,
@@ -129,6 +132,7 @@ impl Method {
             Method::PreferencesGet => "Preferences",
             Method::PreferencesGetSecret => "Preferences",
             Method::ToastShow => "Toast",
+            Method::NotifyShow => "Notify",
             Method::OpenUrl => "Open",
             Method::OpenPath => "Open",
             Method::ClipboardWriteText => "Clipboard",
@@ -170,6 +174,7 @@ impl Method {
             Method::PreferencesGet => "Get",
             Method::PreferencesGetSecret => "GetSecret",
             Method::ToastShow => "Show",
+            Method::NotifyShow => "Show",
             Method::OpenUrl => "Url",
             Method::OpenPath => "Path",
             Method::ClipboardWriteText => "WriteText",
@@ -216,6 +221,7 @@ impl Method {
             Method::PreferencesGet => None,
             Method::PreferencesGetSecret => None,
             Method::ToastShow => None,
+            Method::NotifyShow => Some(Need::Permission(Permission::Notifications)),
             Method::OpenUrl => None,
             Method::OpenPath => None,
             Method::ClipboardWriteText => Some(Need::Permission(Permission::ClipboardWrite)),
@@ -251,6 +257,8 @@ impl Method {
 pub enum Permission {
     /// `clipboard.write`: Copy text and paste it into the previous app.
     ClipboardWrite,
+    /// `notifications`: Show system notifications.
+    Notifications,
     /// `clipboard.read`: Read the clipboard and see every new copy (password managers' entries excluded).
     ClipboardRead,
     /// `selection`: Read the text selected in the app you came from.
@@ -300,6 +308,7 @@ impl Permission {
     pub fn doc(&self) -> &'static str {
         match self {
             Permission::ClipboardWrite => "Copy text and paste it into the previous app.",
+            Permission::Notifications => "Show system notifications.",
             Permission::ClipboardRead => "Read the clipboard and see every new copy (password managers' entries excluded).",
             Permission::Selection => "Read the text selected in the app you came from.",
             Permission::Net(_) => "Send HTTP requests to that host.",
@@ -317,6 +326,7 @@ impl Permission {
     pub fn prompt(&self) -> bool {
         match self {
             Permission::ClipboardWrite => false,
+            Permission::Notifications => false,
             Permission::ClipboardRead => true,
             Permission::Selection => true,
             Permission::Net(_) => true,
@@ -342,6 +352,7 @@ impl Permission {
     pub fn parse(text: &str) -> Option<Self> {
         match text {
             "clipboard.write" => Some(Permission::ClipboardWrite),
+            "notifications" => Some(Permission::Notifications),
             "clipboard.read" => Some(Permission::ClipboardRead),
             "selection" => Some(Permission::Selection),
             "oauth" => Some(Permission::Oauth),
@@ -364,6 +375,7 @@ impl Permission {
     pub(crate) fn write(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Permission::ClipboardWrite => f.write_str("clipboard.write"),
+            Permission::Notifications => f.write_str("notifications"),
             Permission::ClipboardRead => f.write_str("clipboard.read"),
             Permission::Selection => f.write_str("selection"),
             Permission::Net(host) => write!(f, "net:{host}"),

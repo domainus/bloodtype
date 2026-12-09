@@ -157,9 +157,24 @@ command whose `run` returns nothing closes the launcher as soon as it finishes, 
 by. To show the user a result (time left, a status), return `{push: "<view id>", props}` and show it
 in a `detail` view; to hand them a value, copy or paste it.
 
-Rycast has no system notifications yet: something that finishes while the launcher is closed (a
-timer) can't alert the user. Say so to the user rather than working around a missing service with
-`Process`.
+Something that happens while the launcher is closed (a timer that finished, a background check
+that found something) is a system notification: `Notify.Show(title, body)`, with `notifications`
+in `plugin.toml`. Rycast doesn't ask the user for that permission, but the first notification on
+macOS may ask to allow notifications for Rycast, and `Show` rejects when they're off; catch it and
+fall back to a toast. Never use `Process` (`osascript`, `notify-send`) for notifications. A
+background task is the usual place to notify from: it runs whether or not the launcher is open.
+
+```js
+const Notify = ctx.GetService("Notify"), Store = ctx.GetService("Store"), Toast = ctx.GetService("Toast");
+ctx.AddBackgroundTask({ id: "watch", interval: 10, run: async () => {
+    const end = Store.Get("end");
+    if (end && Date.now() >= end) {
+        Store.Delete("end");
+        try { await Notify.Show("Pomodoro done", "Time for a break."); }
+        catch (e) { Toast.Show("Pomodoro done"); }
+    }
+} });
+```
 
 ## 7. Mistakes agents make
 
@@ -173,6 +188,7 @@ timer) can't alert the user. Say so to the user rather than working around a mis
 - Calculator: redefining a name another set owns (check every new name with `calc NAME
   --explain` first: `unknown name` means it's free), using a `Unit` where the conversion isn't proportional (use a `Function` and a phrase),
   writing `5 / 9 K` instead of `5 K / 9`.
-- Asking for `process` (the strongest permission) to work around a missing service.
+- Asking for `process` (the strongest permission) to work around a missing service, such as
+  running `osascript` or `notify-send` instead of `Notify.Show`.
 - Reporting success without trying it: run the command or the calculator queries after saving,
   and read `plugin_log`.
