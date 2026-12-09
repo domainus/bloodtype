@@ -163,8 +163,8 @@ fn load_builtin(host: &mut PluginHost, times: &mut Vec<(String, f64)>) -> HashSe
 #[cfg(not(debug_assertions))]
 fn load_builtin(host: &mut PluginHost, times: &mut Vec<(String, f64)>) -> HashSet<String> {
     let mut ids = HashSet::new();
-    for (manifest, files) in builtin::BUILTIN {
-        match rycast_plugin_runtime::embedded(manifest, files) {
+    for (manifest, files, assets) in builtin::BUILTIN {
+        match rycast_plugin_runtime::embedded(manifest, files, assets) {
             Ok(source) => {
                 ids.insert(source.manifest.id.clone());
                 timed(host, source, times);
@@ -235,7 +235,7 @@ fn sync(s: &mut App) -> bool {
                     let mut item = Item::new(ActionId::plugin_command(&cmd.id).to_string(), cmd.title.clone(), Kind::PluginCommand);
                     item.subtitle = Some(cmd.subtitle.clone().unwrap_or_else(|| snap.name.clone()));
                     item.keywords = cmd.keywords.clone();
-                    item.icon = cmd.icon.clone().map_or(Icon::None, Icon::Glyph);
+                    item.icon = cmd.icon.clone();
                     item.argument = cmd.argument.clone();
                     item
                 })
@@ -246,7 +246,7 @@ fn sync(s: &mut App) -> bool {
                     let mut item = Item::new(id.to_string(), it.title.clone(), Kind::PluginItem);
                     item.subtitle = Some(it.subtitle.clone().unwrap_or_else(|| snap.name.clone()));
                     item.keywords = it.keywords.clone();
-                    item.icon = it.icon.clone().map_or(Icon::None, Icon::Glyph);
+                    item.icon = it.icon.clone();
                     item.argument = it.argument.clone();
                     item
                 }));
@@ -352,7 +352,7 @@ fn slice(plugin: &str) -> String {
 pub struct FallbackRow {
     pub action: ActionId,
     pub title: String,
-    pub icon: Option<String>,
+    pub icon: Icon,
     pub plugin_name: String,
 }
 
@@ -445,7 +445,16 @@ fn landed(s: &mut App, purpose: Purpose, result: Result<Data, String>, tx: &mut 
             if frame.generation != generation {
                 return;
             }
-            match result.and_then(|d| d.decode::<ViewData>().map_err(|e| format!("render returned bad data: {e}"))) {
+            // Image assets name files in the plugin's own folder.
+            let plugin = match &frame.source {
+                Source::Plugin { plugin, .. } => plugin.clone(),
+                _ => String::new(),
+            };
+            let decoded = result.and_then(|mut d| {
+                rycast_plugin_runtime::qualify_assets(&mut d, &plugin);
+                d.decode::<ViewData>().map_err(|e| format!("render returned bad data: {e}"))
+            });
+            match decoded {
                 Ok(data) => {
                     // A form's fields take the typing; anything else gives it back to the search
                     // field (a list pushed by a form's submit, say).

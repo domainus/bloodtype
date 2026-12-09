@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use rune_psychoscript::bridge::{DirectArgs, HostCtx, Val};
 use rune_psychoscript::{Data, JsError, JsFn, JsResult};
+use rycast_catalog::Icon;
 use rycast_plugin_spec::{Manifest, Method, Need, Permission};
 
 use crate::contribs::{
@@ -40,6 +41,17 @@ fn need(ctx: &HostCtx<'_>, spec: Val, kind: &str, key: &str) -> JsResult<String>
 fn list(ctx: &HostCtx<'_>, spec: Val, key: &str) -> Vec<String> {
     let Some(arr) = ctx.obj_get_str(spec, key) else { return Vec::new() };
     (0..ctx.array_len(arr).unwrap_or(0)).filter_map(|i| ctx.array_get(arr, i).and_then(|v| ctx.as_str(v))).collect()
+}
+
+/// A spec's `icon`, its asset paths qualified with the plugin.
+fn icon(ctx: &HostCtx<'_>, spec: Val, kind: &str, plugin: &str) -> JsResult<Icon> {
+    let Some(v) = ctx.obj_get_str(spec, "icon") else { return Ok(Icon::None) };
+    let mut data = Data::from_val(ctx, v);
+    if data == Data::Nil {
+        return Ok(Icon::None);
+    }
+    crate::assets::qualify(&mut data, plugin);
+    data.decode::<Icon>().map_err(|e| JsError::runtime(format!("{kind}: bad `icon`: {e}")))
 }
 
 fn func(ctx: &mut HostCtx<'_>, spec: Val, key: &str) -> Option<JsFn> {
@@ -108,7 +120,7 @@ fn add_command(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
         title: need(ctx, spec, "AddCommand", "title")?,
         subtitle: text(ctx, spec, "subtitle"),
         keywords: list(ctx, spec, "keywords"),
-        icon: text(ctx, spec, "icon"),
+        icon: icon(ctx, spec, "AddCommand", &sh.manifest.id)?,
         hotkey: text(ctx, spec, "hotkey"),
         argument: text(ctx, spec, "argument"),
         opens_view: None,
@@ -132,7 +144,7 @@ fn add_items(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
         let (Some(item_id), Some(title)) = (text(ctx, it, "id"), text(ctx, it, "title")) else {
             return Err(JsError::runtime(format!("AddItems: item {i} needs an `id` and a `title`")));
         };
-        items.push(ItemInfo { id: item_id, title, subtitle: text(ctx, it, "subtitle"), keywords: list(ctx, it, "keywords"), icon: text(ctx, it, "icon"), argument: text(ctx, it, "argument") });
+        items.push(ItemInfo { id: item_id, title, subtitle: text(ctx, it, "subtitle"), keywords: list(ctx, it, "keywords"), icon: icon(ctx, it, "AddItems", &sh.manifest.id)?, argument: text(ctx, it, "argument") });
     }
     let mut c = sh.contribs.borrow_mut();
     c.groups.retain(|(g, _)| g.id != id);
@@ -171,7 +183,7 @@ fn add_view(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
                 title: title.clone(),
                 subtitle: text(ctx, spec, "subtitle"),
                 keywords: list(ctx, spec, "keywords"),
-                icon: text(ctx, spec, "icon"),
+                icon: icon(ctx, spec, "AddView", &sh.manifest.id)?,
                 hotkey: text(ctx, spec, "hotkey"),
                 argument: None,
                 opens_view: Some(id.clone()),
@@ -184,7 +196,7 @@ fn add_view(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
 }
 
 fn add_fallback(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
-    let info = FallbackInfo { id: need(ctx, spec, "AddFallback", "id")?, title: need(ctx, spec, "AddFallback", "title")?, icon: text(ctx, spec, "icon") };
+    let info = FallbackInfo { id: need(ctx, spec, "AddFallback", "id")?, title: need(ctx, spec, "AddFallback", "title")?, icon: icon(ctx, spec, "AddFallback", &sh.manifest.id)? };
     let run = need_fn(ctx, spec, "AddFallback", "run")?;
     let mut c = sh.contribs.borrow_mut();
     c.fallbacks.retain(|(f, _)| f.id != info.id);

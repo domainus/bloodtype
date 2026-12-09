@@ -3834,6 +3834,7 @@ version = "0.0.1"
 dependencies = [
  "rune",
  "rune-psychoscript",
+ "rycast-catalog",
  "rycast-plugin-spec",
  "serde",
  "toml",

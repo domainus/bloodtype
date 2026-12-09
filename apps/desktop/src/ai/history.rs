@@ -133,7 +133,7 @@ fn data(s: &App) -> ViewData {
             id: e.id.0.clone(),
             title: if e.title.is_empty() { "Untitled chat".into() } else { e.title.clone() },
             subtitle: Some(ago(now, e.updated_ms)),
-            icon: Some("✦".into()),
+            icon: rycast_catalog::Icon::Glyph("✦".into()),
             accessory: (&e.id == current).then(|| "Current".into()),
             actions: vec![ActionSpec { id: "open".into(), title: "Open Chat".into(), ..ActionSpec::default() }],
             ..ViewItem::default()

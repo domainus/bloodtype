@@ -13,5 +13,6 @@ pub fn build() -> Kernel<App> {
     b.with_feature(&crate::files::FilesFeature);
     b.with_feature(&crate::calc::CalcFeature);
     b.with_feature(&crate::ai::AiFeature);
+    b.with_feature(&crate::images::ImagesFeature);
     b.build()
 }

@@ -51,7 +51,7 @@ pub fn rows(s: &App) -> Vec<Row> {
                         target: Target::ViewItem(i),
                         title: it.title.clone(),
                         detail: it.subtitle.clone().unwrap_or_default(),
-                        icon: it.icon.clone().map_or(Icon::None, Icon::Glyph),
+                        icon: it.icon.clone(),
                         badge: it.accessory.clone(),
                     }
                 })
@@ -109,7 +109,7 @@ fn root(s: &App, query: &str) -> Vec<Row> {
                 target: Target::Fallback(f.action),
                 title: f.title.replace("{query}", query.trim()),
                 detail: f.plugin_name,
-                icon: f.icon.map_or(Icon::None, Icon::Glyph),
+                icon: f.icon,
                 badge: None,
             });
         }

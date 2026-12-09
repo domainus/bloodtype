@@ -22,6 +22,7 @@ pub enum Appearance {
 /// (`crates/rycast-plugin-spec/contract.json`).
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
+    pub appearance: Appearance,
     pub panel: Color,
     pub panel_border: Color,
     pub text_strong: Color,
@@ -41,6 +42,7 @@ impl Palette {
         let dark = appearance == Appearance::Dark;
         let t = tok::theme(dark);
         Self {
+            appearance,
             panel: t.card,
             panel_border: t.card_border,
             text_strong: t.text,
@@ -51,6 +53,36 @@ impl Palette {
             tile: t.text_secondary.alpha(0.16),
             danger: tok::accent(2, dark),
         }
+    }
+}
+
+/// The colours plugins name (the contract's `ColorName`, less the text colours).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hue {
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Blue,
+    Purple,
+    Magenta,
+}
+
+impl Palette {
+    /// A named colour in this appearance: the same lightness and chroma for every hue, a little
+    /// lighter on dark panels.
+    pub fn hue(&self, hue: Hue) -> Color {
+        let l = if self.appearance == Appearance::Dark { 0.72 } else { 0.62 };
+        let (dl, c, h) = match hue {
+            Hue::Red => (-0.04, 0.19, 25.0),
+            Hue::Orange => (0.02, 0.17, 55.0),
+            Hue::Yellow => (0.12, 0.16, 90.0),
+            Hue::Green => (0.0, 0.16, 150.0),
+            Hue::Blue => (-0.02, 0.16, 255.0),
+            Hue::Purple => (-0.02, 0.18, 300.0),
+            Hue::Magenta => (-0.02, 0.2, 345.0),
+        };
+        rune::oklch(l + dl, c, h)
     }
 }
 

@@ -3,6 +3,7 @@
 //! ([`view`]).
 
 pub mod actions;
+mod cells;
 pub mod items;
 pub mod scenes;
 pub mod view;

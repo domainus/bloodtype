@@ -27,6 +27,7 @@ mod camera;
 mod catalog;
 mod control;
 mod files;
+mod images;
 mod kernel;
 mod launcher;
 mod plugin_host;

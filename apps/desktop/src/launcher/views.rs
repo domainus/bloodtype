@@ -13,6 +13,7 @@ use serde_json::Value as Json;
 pub struct ActionSpec {
     pub id: String,
     pub title: String,
+    pub icon: Icon,
     pub shortcut: Option<String>,
     pub style: Option<String>,
 }
@@ -24,7 +25,7 @@ pub struct ViewItem {
     pub title: String,
     pub subtitle: Option<String>,
     pub keywords: Vec<String>,
-    pub icon: Option<String>,
+    pub icon: Icon,
     pub accessory: Option<String>,
     pub detail: Option<String>,
     pub actions: Vec<ActionSpec>,
@@ -99,13 +100,90 @@ pub enum ViewKind {
     #[default]
     List,
     /// `columns` already clamped to what the panel fits.
-    Grid { columns: usize },
+    Grid { columns: usize, cells: Cells },
     Detail { markdown: String, metadata: Vec<(String, String)> },
     Form { fields: Vec<FormField> },
     /// The camera's live preview (the host's own; plugins can't ask for it).
     Camera,
     /// Quick AI's transcript (the host's own).
     Ai,
+}
+
+/// How a grid draws its cells' pictures (Raycast's `Grid` `aspectRatio`, `fit` and `inset`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cells {
+    pub aspect_ratio: AspectRatio,
+    pub fit: Fit,
+    pub inset: Inset,
+}
+
+/// A grid cell's width to height.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub enum AspectRatio {
+    #[default]
+    #[serde(rename = "1")]
+    Square,
+    #[serde(rename = "3/2")]
+    ThreeTwo,
+    #[serde(rename = "2/3")]
+    TwoThree,
+    #[serde(rename = "4/3")]
+    FourThree,
+    #[serde(rename = "3/4")]
+    ThreeFour,
+    #[serde(rename = "16/9")]
+    SixteenNine,
+    #[serde(rename = "9/16")]
+    NineSixteen,
+}
+
+impl AspectRatio {
+    /// Width over height.
+    pub fn ratio(self) -> f32 {
+        match self {
+            AspectRatio::Square => 1.0,
+            AspectRatio::ThreeTwo => 1.5,
+            AspectRatio::TwoThree => 2.0 / 3.0,
+            AspectRatio::FourThree => 4.0 / 3.0,
+            AspectRatio::ThreeFour => 0.75,
+            AspectRatio::SixteenNine => 16.0 / 9.0,
+            AspectRatio::NineSixteen => 9.0 / 16.0,
+        }
+    }
+}
+
+/// How a grid cell's picture fills it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fit {
+    /// All of it shows.
+    #[default]
+    Contain,
+    /// It covers the cell, cropped.
+    Fill,
+}
+
+/// Space between a grid cell's edge and its picture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Inset {
+    None,
+    #[default]
+    Small,
+    Medium,
+    Large,
+}
+
+impl Inset {
+    /// The gap as a fraction of the cell's shorter side.
+    pub fn fraction(self) -> f32 {
+        match self {
+            Inset::None => 0.0,
+            Inset::Small => 0.1,
+            Inset::Medium => 0.18,
+            Inset::Large => 0.26,
+        }
+    }
 }
 
 /// A view as plugins write it.
@@ -117,6 +195,10 @@ struct ViewSpec {
     placeholder: Option<String>,
     items: Vec<ViewItem>,
     columns: Option<usize>,
+    #[serde(rename = "aspectRatio")]
+    aspect_ratio: AspectRatio,
+    fit: Fit,
+    inset: Inset,
     markdown: Option<String>,
     metadata: Vec<(String, String)>,
     fields: Vec<FormField>,
@@ -127,7 +209,7 @@ struct ViewSpec {
 impl From<ViewSpec> for ViewData {
     fn from(v: ViewSpec) -> Self {
         let kind = match v.kind.as_str() {
-            "grid" => ViewKind::Grid { columns: v.columns.unwrap_or(5).clamp(2, 8) },
+            "grid" => ViewKind::Grid { columns: v.columns.unwrap_or(5).clamp(2, 8), cells: Cells { aspect_ratio: v.aspect_ratio, fit: v.fit, inset: v.inset } },
             "detail" => ViewKind::Detail { markdown: v.markdown.unwrap_or_default(), metadata: v.metadata },
             "form" => ViewKind::Form { fields: v.fields },
             _ => ViewKind::List,
@@ -302,7 +384,6 @@ impl Frame {
                 let mut item = Item::new(i.to_string(), it.title.clone(), Kind::PluginItem);
                 item.subtitle = it.subtitle.clone();
                 item.keywords = it.keywords.clone();
-                item.icon = it.icon.clone().map_or(Icon::None, Icon::Glyph);
                 item
             })
             .collect();

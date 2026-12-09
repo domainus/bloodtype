@@ -13,10 +13,12 @@
 #![forbid(unsafe_code)]
 
 mod aliases;
+mod image;
 
 use std::path::PathBuf;
 
 pub use aliases::Aliases;
+pub use image::{Color, Hue, Icon, Image, Mask, Source};
 use rycast_search::{Entry, Naming, Profile, Query, SearchText, Sensitivity, Signals, Usage, Visits};
 
 /// What kind of thing an item is. Breaks a full ranking tie (apps first, as in Tinycast's
@@ -47,16 +49,6 @@ impl Kind {
             Kind::PluginItem => "Item",
         }
     }
-}
-
-/// What a row draws beside its title.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum Icon {
-    None,
-    /// The OS icon of a file: an app bundle on macOS, a `.desktop` entry on Linux.
-    File(PathBuf),
-    /// A short text glyph (an emoji, a symbol).
-    Glyph(String),
 }
 
 /// One launcher item.

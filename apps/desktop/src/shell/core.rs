@@ -42,6 +42,8 @@ pub enum Msg {
     Camera(crate::camera::Event),
     /// Root search's file lookup finished.
     Files(crate::files::Event),
+    /// An image URL finished downloading.
+    Image(crate::images::download::Landed),
     /// Quick AI: the service was found, a request finished, a session event, the tool bridge.
     Ai(crate::ai::machine::Event),
 }
@@ -146,6 +148,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             Msg::Camera(ev) => crate::camera::dispatch(s, ev),
             Msg::Files(ev) => crate::files::dispatch(s, ev),
             Msg::Ai(ev) => crate::ai::dispatch(s, ev),
+            Msg::Image(done) => crate::images::download::landed(s, done),
         }
     }
     redraw |= crate::plugin_host::poll(s, now, tx);

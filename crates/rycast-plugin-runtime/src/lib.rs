@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+mod assets;
 mod context;
 mod contribs;
 mod host;
@@ -23,13 +24,14 @@ mod module;
 mod services;
 mod source;
 
+pub use assets::qualify as qualify_assets;
 pub use contribs::{
     CalcInfo, CommandInfo, FallbackInfo, GroupInfo, ItemInfo, HostEvent, MIN_TASK_INTERVAL, PrefKind, PreferenceInfo, Snapshot, Target, TaskInfo, TaskTrigger, TriggerInfo, ViewHook, ViewInfo,
 };
 pub use host::{CallId, PluginHost};
 pub use rune_psychoscript::{Completer, Data};
 pub use services::{Call, Services};
-pub use source::{EmbeddedFile, PluginSource, discover, embedded, parse_manifest, read_tree};
+pub use source::{Asset, EmbeddedAsset, EmbeddedFile, PluginSource, discover, embedded, parse_manifest, read_tree};
 
 /// Something that went wrong loading or running a plugin, with the plugin's id.
 #[derive(Clone, Debug)]

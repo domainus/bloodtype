@@ -10,6 +10,16 @@ use rycast_plugin_spec::Manifest;
 /// One embedded module: its path in the plugin folder, its source, and its `.psbc` bytecode.
 pub type EmbeddedFile = (&'static str, &'static str, &'static [u8]);
 
+/// One embedded picture (an image `asset`): its path in the plugin folder and its bytes.
+pub type EmbeddedAsset = (&'static str, &'static [u8]);
+
+/// Where an image `asset` is.
+#[derive(Clone, Debug)]
+pub enum Asset {
+    Path(PathBuf),
+    Bytes(&'static [u8]),
+}
+
 /// A plugin's manifest and its modules.
 #[derive(Clone, Debug)]
 pub struct PluginSource {
@@ -20,7 +30,7 @@ pub struct PluginSource {
 #[derive(Clone, Debug)]
 enum Files {
     Dir(PathBuf),
-    Embedded { manifest: &'static str, files: &'static [EmbeddedFile] },
+    Embedded { manifest: &'static str, files: &'static [EmbeddedFile], assets: &'static [EmbeddedAsset] },
 }
 
 impl PluginSource {
@@ -45,12 +55,24 @@ impl PluginSource {
         }
     }
 
+    /// The plugin's file at `path` (relative to its folder), for an image `asset`. A path that
+    /// leaves the folder finds nothing.
+    pub fn asset(&self, path: &str) -> Option<Asset> {
+        if path.split('/').any(|part| part == ".." || part.is_empty()) {
+            return None;
+        }
+        match &self.files {
+            Files::Dir(dir) => Some(Asset::Path(dir.join(path))),
+            Files::Embedded { assets, .. } => assets.iter().find(|(p, _)| *p == path).map(|(_, bytes)| Asset::Bytes(bytes)),
+        }
+    }
+
     /// Every text file of the plugin by its path in the folder (`plugin.toml`, `init.js`,
     /// `lib/units.js`), for showing a plugin's source (`rycast plugins files`).
     pub fn text_files(&self) -> std::io::Result<std::collections::BTreeMap<String, String>> {
         match &self.files {
             Files::Dir(dir) => read_tree(dir),
-            Files::Embedded { manifest, files } => {
+            Files::Embedded { manifest, files, .. } => {
                 let mut out: std::collections::BTreeMap<String, String> = files.iter().map(|(path, text, _)| ((*path).to_owned(), (*text).to_owned())).collect();
                 out.insert("plugin.toml".into(), (*manifest).to_owned());
                 Ok(out)
@@ -102,10 +124,10 @@ pub fn discover(dir: &Path) -> (Vec<PluginSource>, Vec<crate::PluginError>) {
     (found, errors)
 }
 
-/// A built-in plugin embedded in the binary: its `plugin.toml` and its modules.
-pub fn embedded(manifest_toml: &'static str, files: &'static [EmbeddedFile]) -> Result<PluginSource, String> {
+/// A built-in plugin embedded in the binary: its `plugin.toml`, its modules and its pictures.
+pub fn embedded(manifest_toml: &'static str, files: &'static [EmbeddedFile], assets: &'static [EmbeddedAsset]) -> Result<PluginSource, String> {
     let manifest: Manifest = toml::from_str(manifest_toml).map_err(|e| e.to_string())?;
-    Ok(PluginSource { manifest, files: Files::Embedded { manifest: manifest_toml, files } })
+    Ok(PluginSource { manifest, files: Files::Embedded { manifest: manifest_toml, files, assets } })
 }
 
 /// Parses a `plugin.toml`.

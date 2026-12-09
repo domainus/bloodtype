@@ -2,6 +2,7 @@
 //! pinned [`JsFn`]s); everything else is plain data the desktop can copy.
 
 use rune_psychoscript::{Data, JsFn};
+use rycast_catalog::Icon;
 
 /// A root-search command (`AddCommand`, and the command each visible `AddView` adds).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -11,7 +12,7 @@ pub struct CommandInfo {
     pub title: String,
     pub subtitle: Option<String>,
     pub keywords: Vec<String>,
-    pub icon: Option<String>,
+    pub icon: Icon,
     /// A chord the plugin suggests; never bound until the user accepts it.
     pub hotkey: Option<String>,
     /// Names the typed text the command takes (`Text`), when it takes one.
@@ -27,7 +28,7 @@ pub struct ItemInfo {
     pub title: String,
     pub subtitle: Option<String>,
     pub keywords: Vec<String>,
-    pub icon: Option<String>,
+    pub icon: Icon,
     /// Names the typed text the row takes (`Query`), when it takes one.
     pub argument: Option<String>,
 }
@@ -57,7 +58,7 @@ pub struct FallbackInfo {
     pub id: String,
     /// With `{query}` where the typed text goes.
     pub title: String,
-    pub icon: Option<String>,
+    pub icon: Icon,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

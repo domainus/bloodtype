@@ -5,9 +5,10 @@ use rune::{Color, El, Image, SurfaceFit, col, el, row, spacer, text};
 use crate::{Palette, metrics, type_};
 
 /// What sits at the start of a row.
-#[derive(Clone, Copy)]
 pub enum RowIcon<'a> {
     None,
+    /// Already drawn at [`metrics::ICON`] (a plugin's image, with its mask and tint).
+    Drawn(El),
     /// A decoded app icon.
     Image(&'a Image),
     /// A glyph or emoji drawn on a quiet tile (commands, plugin items).
@@ -19,6 +20,7 @@ pub fn icon(icon: RowIcon<'_>, selected: bool, p: &Palette) -> El {
     let slot = el().size(metrics::ICON, metrics::ICON).center().radius(5.0);
     match icon {
         RowIcon::None => slot,
+        RowIcon::Drawn(el) => el,
         RowIcon::Image(img) => slot.pixels_fit(img.pixels(), SurfaceFit::Fit),
         RowIcon::Glyph(g) => {
             let ink = if selected { p.text_on_selected } else { p.text_strong };

@@ -85,7 +85,10 @@ fn body(s: &App, p: &Palette) -> El {
             text(e.as_str()).font(type_::LABEL).color(p.text_weak).w_full(),
         )),
         Content::Ready { data, fields, .. } => match &data.kind {
-            ViewKind::Grid { columns } => grid(s, *columns, picked, p, area),
+            ViewKind::Grid { columns, cells } if data.items.iter().any(|it| matches!(it.icon, Icon::Image(_) | Icon::File(_))) => {
+                super::cells::pictures(s, *columns, *cells, picked, p, area)
+            }
+            ViewKind::Grid { columns, .. } => grid(s, *columns, picked, p, area),
             ViewKind::Detail { markdown, metadata } => detail(markdown, metadata, p, area),
             ViewKind::Form { fields: specs } => form(specs, data, fields, p, area),
             ViewKind::Camera => crate::camera::view::stage(s, p, area),
@@ -107,10 +110,11 @@ fn row_image(s: &App, icon: &Icon) -> Option<Image> {
     }
 }
 
-fn lead<'a>(icon: &'a Icon, image: Option<&'a Image>) -> RowIcon<'a> {
+fn lead<'a>(s: &App, icon: &'a Icon, image: Option<&'a Image>, selected: bool, p: &Palette) -> RowIcon<'a> {
     match (icon, image) {
         (_, Some(img)) => RowIcon::Image(img),
         (Icon::Glyph(g), None) => RowIcon::Glyph(g),
+        (Icon::Image(_), None) => RowIcon::Drawn(crate::images::icon(s, icon, metrics::ICON, selected, p)),
         _ => RowIcon::None,
     }
 }
@@ -132,7 +136,7 @@ fn list(s: &App, rows: &[Row], picked: usize, p: &Palette, mut area: El) -> El {
         let initial = r.title.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
         let icon = match (&r.icon, image.as_ref()) {
             (Icon::File(_), None) => RowIcon::Glyph(&initial),
-            (icon, image) => lead(icon, image),
+            (icon, image) => lead(s, icon, image, i == picked, p),
         };
         let row = result_row(format!("result-{i}"), icon, &r.title, &r.detail, r.badge.as_deref(), i == picked, p)
             .on_press_tx(move |s: &mut App, tx: &mut Tx| {
@@ -417,7 +421,7 @@ fn picked_row(s: &App) -> usize {
 fn is_grid(s: &App) -> Option<usize> {
     let d = s.launcher.stack.last().and_then(Frame::data)?;
     match d.kind {
-        ViewKind::Grid { columns } => Some(columns),
+        ViewKind::Grid { columns, .. } => Some(columns),
         _ => None,
     }
 }
