@@ -20,7 +20,7 @@ pub struct PluginSource {
 #[derive(Clone, Debug)]
 enum Files {
     Dir(PathBuf),
-    Embedded(&'static [EmbeddedFile]),
+    Embedded { manifest: &'static str, files: &'static [EmbeddedFile] },
 }
 
 impl PluginSource {
@@ -28,7 +28,7 @@ impl PluginSource {
     pub fn sources(&self) -> std::io::Result<Sources> {
         let sources = match &self.files {
             Files::Dir(dir) => Sources::from_dir(dir)?,
-            Files::Embedded(files) => files.iter().fold(Sources::new(), |s, (path, text, psbc)| {
+            Files::Embedded { files, .. } => files.iter().fold(Sources::new(), |s, (path, text, psbc)| {
                 // Source first: `with` clears bytecode, and the source is the fallback when the
                 // bytecode's version doesn't match.
                 s.with(*path, *text).with_psbc(*path, *psbc)
@@ -41,9 +41,41 @@ impl PluginSource {
     pub fn dir(&self) -> Option<&Path> {
         match &self.files {
             Files::Dir(dir) => Some(dir),
-            Files::Embedded(_) => None,
+            Files::Embedded { .. } => None,
         }
     }
+
+    /// Every text file of the plugin by its path in the folder (`plugin.toml`, `init.js`,
+    /// `lib/units.js`), for showing a plugin's source (`rycast plugins files`).
+    pub fn text_files(&self) -> std::io::Result<std::collections::BTreeMap<String, String>> {
+        match &self.files {
+            Files::Dir(dir) => read_tree(dir),
+            Files::Embedded { manifest, files } => {
+                let mut out: std::collections::BTreeMap<String, String> = files.iter().map(|(path, text, _)| ((*path).to_owned(), (*text).to_owned())).collect();
+                out.insert("plugin.toml".into(), (*manifest).to_owned());
+                Ok(out)
+            }
+        }
+    }
+}
+
+/// The text files under `dir` (`.js`, `.toml`, `.json`, `.md`), by `/`-separated path.
+pub fn read_tree(dir: &Path) -> std::io::Result<std::collections::BTreeMap<String, String>> {
+    fn walk(root: &Path, dir: &Path, out: &mut std::collections::BTreeMap<String, String>) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                walk(root, &path, out)?;
+            } else if matches!(path.extension().and_then(|e| e.to_str()), Some("js" | "toml" | "json" | "md")) {
+                let rel = path.strip_prefix(root).unwrap_or(&path).components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+                out.insert(rel, std::fs::read_to_string(&path)?);
+            }
+        }
+        Ok(())
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(dir, dir, &mut out)?;
+    Ok(out)
 }
 
 /// Every `<dir>/<id>/plugin.toml` under `dir`, sorted by id. Folders that fail to parse are
@@ -71,7 +103,12 @@ pub fn discover(dir: &Path) -> (Vec<PluginSource>, Vec<crate::PluginError>) {
 }
 
 /// A built-in plugin embedded in the binary: its `plugin.toml` and its modules.
-pub fn embedded(manifest_toml: &str, files: &'static [EmbeddedFile]) -> Result<PluginSource, String> {
+pub fn embedded(manifest_toml: &'static str, files: &'static [EmbeddedFile]) -> Result<PluginSource, String> {
     let manifest: Manifest = toml::from_str(manifest_toml).map_err(|e| e.to_string())?;
-    Ok(PluginSource { manifest, files: Files::Embedded(files) })
+    Ok(PluginSource { manifest, files: Files::Embedded { manifest: manifest_toml, files } })
+}
+
+/// Parses a `plugin.toml`.
+pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
+    toml::from_str(text).map_err(|e| e.to_string())
 }

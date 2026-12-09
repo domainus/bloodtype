@@ -4,6 +4,7 @@
 //! functions and acts on the results (navigation, view data), runs their background tasks, and
 //! answers their service calls (`services`, `gate`, `engines`).
 
+pub mod authoring;
 pub mod engines;
 mod exec;
 pub mod gate;
@@ -111,6 +112,13 @@ pub fn load(kernel: &mut rycast_kernel::Kernel<App>, paths: &Paths) -> PluginHos
     let (user, errors) = rycast_plugin_runtime::discover(&paths.user_plugins());
     host.record_errors(errors);
     for source in user {
+        // Built-in plugins are read-only (Ryan, Dec 9): a user folder with a built-in's id
+        // never replaces it.
+        if builtin.contains(&source.manifest.id) {
+            let message = "a built-in plugin has this id; built-in plugins can't be replaced, so rename this plugin".to_owned();
+            host.record_errors([rycast_plugin_runtime::PluginError { plugin: source.manifest.id.clone(), message }]);
+            continue;
+        }
         timed(&mut host, source, &mut times);
     }
     // Plugins load on the UI thread before the first frame: keep their cost visible.
@@ -192,6 +200,12 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
 }
 
 const TOAST_WAKE: rune::WakeKey = rune::WakeKey::new(0x0074_6f61_7374); // "toast"
+
+/// Publishes a reload's contributions (and rebuilds the calculator) right away rather than on
+/// the next frame, so a plugin save can report what loaded.
+pub fn sync_now(s: &mut App) {
+    sync(s);
+}
 
 /// Republishes plugin commands and items into the catalog when the host's revision moved, and
 /// restarts the engines the plugins need.

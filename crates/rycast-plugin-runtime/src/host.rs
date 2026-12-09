@@ -95,6 +95,11 @@ impl PluginHost {
         }
     }
 
+    /// The source of a loaded plugin.
+    pub fn source(&self, id: &str) -> Option<&PluginSource> {
+        self.plugins.iter().find(|p| p.source.manifest.id == id).map(|p| &p.source)
+    }
+
     /// Records errors found before loading (a manifest that didn't parse, say).
     pub fn record_errors(&mut self, errors: impl IntoIterator<Item = PluginError>) {
         self.errors.extend(errors);

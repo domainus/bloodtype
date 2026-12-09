@@ -32,6 +32,9 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast usage reset [ACTION]` | forget ACTION's usage history, or everything's |
 | `rycast plugins [list]` | loaded plugins, their commands and permissions |
 | `rycast plugins reload` | reload every plugin |
+| `rycast plugins save ID DIR` | write the files under DIR as your plugin ID (replacing its folder), reload, and report what loaded; built-in ids are refused |
+| `rycast plugins files ID` | a plugin's source files, built-in or yours |
+| `rycast plugins delete ID` | delete your plugin ID and reload; built-in plugins can't be deleted |
 | `rycast prefs [list]` | every plugin preference and its value (never a secret's) |
 | `rycast prefs set PLUGIN ID VALUE` | set a preference; VALUE is JSON, else text |
 | `rycast permissions [list]` | every plugin permission and its answer |

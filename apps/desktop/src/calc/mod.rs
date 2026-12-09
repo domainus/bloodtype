@@ -38,15 +38,22 @@ pub struct CalcState {
     loaded: Vec<(String, Vec<CalcInfo>)>,
     /// The answer for the query last typed in root search.
     answer: Option<(String, Shown)>,
+    /// Sets rejected by the last rebuild, and why (for `rycast plugins save`).
+    rejected: Vec<(SetKey, Vec<String>)>,
 }
 
 impl Default for CalcState {
     fn default() -> Self {
-        CalcState { grammar: Arc::new(Grammar::core()), good: HashMap::new(), loaded: Vec::new(), answer: None }
+        CalcState { grammar: Arc::new(Grammar::core()), good: HashMap::new(), loaded: Vec::new(), answer: None, rejected: Vec::new() }
     }
 }
 
 pub static CALC: Slot<CalcState> = Slot::new();
+
+/// Why each of `plugin`'s calculator sets was rejected, as `set: reason`.
+pub fn rejected(s: &App, plugin: &str) -> Vec<String> {
+    s.kernel.slots.get(&CALC).rejected.iter().filter(|((p, _), _)| p == plugin).map(|((_, id), why)| format!("{id}: {}", why.join("; "))).collect()
+}
 
 pub struct CalcFeature;
 
@@ -161,9 +168,10 @@ pub fn sync(s: &mut App, snaps: &[Snapshot]) {
             break;
         }
     }
-    for ((plugin, id), why) in errors {
+    for ((plugin, id), why) in &errors {
         eprintln!("rycast: calculator set {plugin}/{id} not loaded: {}", why.join("; "));
     }
+    st.rejected = errors;
     st.grammar = Arc::new(g);
     st.good = good;
     st.loaded = loaded;

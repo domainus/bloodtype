@@ -29,7 +29,7 @@ pub use contribs::{
 pub use host::{CallId, PluginHost};
 pub use rune_psychoscript::{Completer, Data};
 pub use services::{Call, Services};
-pub use source::{EmbeddedFile, PluginSource, discover, embedded};
+pub use source::{EmbeddedFile, PluginSource, discover, embedded, parse_manifest, read_tree};
 
 /// Something that went wrong loading or running a plugin, with the plugin's id.
 #[derive(Clone, Debug)]

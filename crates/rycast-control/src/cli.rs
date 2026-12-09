@@ -45,6 +45,9 @@ pub const COMMANDS: &[Spec] = &[
     spec("usage-reset", "usage reset [ACTION]", "forget ACTION's usage history, or everything's", &["usage", "reset"]),
     spec("plugins-list", "plugins [list]", "loaded plugins, their commands and permissions", &["plugins"]),
     spec("plugins-reload", "plugins reload", "reload every plugin", &["plugins", "reload"]),
+    spec("plugin-save", "plugins save ID DIR", "write the files under DIR as your plugin ID (replacing its folder), reload, and report what loaded; built-in ids are refused", &["plugins", "save", "hello", "plugins/hello"]),
+    spec("plugin-files", "plugins files ID", "a plugin's source files, built-in or yours", &["plugins", "files", "units"]),
+    spec("plugin-delete", "plugins delete ID", "delete your plugin ID and reload; built-in plugins can't be deleted", &["plugins", "delete", "my-plugin"]),
     spec("prefs-list", "prefs [list]", "every plugin preference and its value (never a secret's)", &["prefs"]),
     spec("prefs-set", "prefs set PLUGIN ID VALUE", "set a preference; VALUE is JSON, else text", &["prefs", "set", "clipboard-history", "limit", "200"]),
     spec("permissions-list", "permissions [list]", "every plugin permission and its answer", &["permissions"]),
@@ -89,6 +92,25 @@ pub fn is_command(args: &[String]) -> bool {
     }
 }
 
+/// The text files under `dir` for `plugin save`, by path in the folder.
+fn rycast_files(dir: &str) -> Result<std::collections::BTreeMap<String, String>, String> {
+    fn walk(root: &std::path::Path, dir: &std::path::Path, out: &mut std::collections::BTreeMap<String, String>) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                walk(root, &path, out)?;
+            } else if matches!(path.extension().and_then(|e| e.to_str()), Some("js" | "toml" | "json" | "md")) {
+                let rel = path.strip_prefix(root).unwrap_or(&path).components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+                out.insert(rel, std::fs::read_to_string(&path)?);
+            }
+        }
+        Ok(())
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(std::path::Path::new(dir), std::path::Path::new(dir), &mut out).map_err(|e| format!("plugin save: read {dir}: {e}"))?;
+    Ok(out)
+}
+
 /// Parses `rycast <args>` (without the program name).
 pub fn parse(args: &[String]) -> Result<Parsed, String> {
     let json = args.iter().any(|a| a == "--json");
@@ -131,6 +153,12 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["usage", "reset", action] => Command::UsageReset { action: Some((*action).to_owned()) },
         ["plugins"] | ["plugins", "list"] => Command::PluginsList,
         ["plugins", "reload"] => Command::PluginsReload,
+        ["plugins", "save", id, dir] => {
+            let files = rycast_files(dir)?;
+            Command::PluginSave { id: (*id).to_owned(), files }
+        }
+        ["plugins", "files", id] => Command::PluginFiles { id: (*id).to_owned() },
+        ["plugins", "delete", id] => Command::PluginDelete { id: (*id).to_owned() },
         ["prefs"] | ["prefs", "list"] => Command::PrefsList,
         ["prefs", "set", plugin, id, value @ ..] if !value.is_empty() => {
             let text = value.join(" ");
@@ -300,6 +328,27 @@ pub fn render(reply: &Reply) -> String {
                 for perm in &p.permissions {
                     writeln!(out, "  permission {perm}").ok();
                 }
+            }
+        }
+        Reply::Plugin(p) => {
+            writeln!(out, "{}: {}", p.id, if p.loaded { "loaded" } else { "NOT LOADED" }).ok();
+            for e in &p.errors {
+                writeln!(out, "  error      {e}").ok();
+            }
+            for e in &p.calc_errors {
+                writeln!(out, "  calc error {e}").ok();
+            }
+            let rows = [("command", &p.commands), ("calc set", &p.calc_sets), ("fallback", &p.fallbacks), ("permission", &p.permissions), ("file", &p.files)];
+            for (label, xs) in rows {
+                for x in xs {
+                    writeln!(out, "  {label:<10} {x}").ok();
+                }
+            }
+        }
+        Reply::PluginFiles { id, origin, files } => {
+            writeln!(out, "{id} ({})", origin.name()).ok();
+            for (path, text) in files {
+                writeln!(out, "\n=== {path}\n{}", text.trim_end()).ok();
             }
         }
         Reply::Prefs { prefs } => {

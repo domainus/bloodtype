@@ -105,6 +105,18 @@ pub const TOOLS: &[ToolDef] = &[
     ToolDef { command: "usage-reset", policy: Act, about: "Forget how often an action was used (its ranking boost), or every action's.", params: &[p("action", Text, false, "The action id; leave out for all.")], example: "{}" },
     ToolDef { command: "plugins-list", policy: Read, about: "Loaded plugins, their commands and the permissions they hold.", params: &[], example: "{}" },
     ToolDef { command: "plugins-reload", policy: Act, about: "Reload every plugin.", params: &[], example: "{}" },
+    ToolDef {
+        command: "plugin-save",
+        policy: Act,
+        about: "Create or replace one of the user's plugins: writes `files` as the whole plugin folder, reloads plugins, and reports whether it loaded, its errors (load and calculator), and the commands, calculator sets and fallbacks it added. Built-in plugin ids are refused: make a new plugin instead. Load the `rycast` skill first.",
+        params: &[
+            p("id", Text, true, "The plugin id: lowercase kebab-case, equal to `id` in plugin.toml."),
+            p("files", Json, true, "Every file of the plugin, as an object from path in the folder (`plugin.toml`, `init.js`, `lib/table.js`) to its text. Replaces the folder: include unchanged files too."),
+        ],
+        example: r#"{"id":"kitchen","files":{"plugin.toml":"id = \"kitchen\"","init.js":""}}"#,
+    },
+    ToolDef { command: "plugin-files", policy: Read, about: "A plugin's source files (built-in or the user's), to read before changing a user plugin or as examples.", params: &[p("id", Text, true, "The plugin id.")], example: r#"{"id":"units"}"# },
+    ToolDef { command: "plugin-delete", policy: Act, about: "Delete one of the user's plugins and reload. Built-in plugins can't be deleted.", params: &[p("id", Text, true, "The plugin id.")], example: r#"{"id":"kitchen"}"# },
     ToolDef { command: "prefs-list", policy: Read, about: "Every plugin preference and its value (secrets are never shown).", params: &[], example: "{}" },
     ToolDef {
         command: "prefs-set",

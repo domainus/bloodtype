@@ -169,6 +169,9 @@ fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
             crate::plugin_host::reload(s);
             Reply::done(format!("reloaded {} plugins", s.plugins.snapshots().len()))
         }
+        Command::PluginSave { id, files } => crate::plugin_host::authoring::save(s, &id, files),
+        Command::PluginFiles { id } => crate::plugin_host::authoring::files(s, &id),
+        Command::PluginDelete { id } => crate::plugin_host::authoring::delete(s, &id),
         Command::PrefsList => prefs::prefs(s),
         Command::PrefsSet { plugin, id, value } => prefs::set_pref(s, &plugin, &id, value),
         Command::PermissionsList => prefs::permissions(s),

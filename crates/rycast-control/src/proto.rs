@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 /// Bumped on any breaking change to [`Command`] or [`Reply`]. An app and a CLI that disagree
 /// answer [`ErrorCode::Outdated`] instead of guessing.
-pub const CONTROL_VERSION: u32 = 3;
+pub const CONTROL_VERSION: u32 = 4;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -159,6 +159,13 @@ pub enum Command {
     // Plugins.
     PluginsList,
     PluginsReload,
+    /// Write a user plugin's files (path in the plugin folder -> text), replacing the folder,
+    /// then reload and report what loaded. Refused for a built-in plugin's id.
+    PluginSave { id: String, files: std::collections::BTreeMap<String, String> },
+    /// A plugin's text files, built-in or the user's.
+    PluginFiles { id: String },
+    /// Delete a user plugin's folder and reload. Refused for a built-in plugin.
+    PluginDelete { id: String },
     PrefsList,
     /// Set a plugin preference (secrets are refused: they go to the keychain from Settings).
     PrefsSet { plugin: String, id: String, value: serde_json::Value },
@@ -204,6 +211,9 @@ impl Command {
             Command::UsageReset { .. } => "usage-reset",
             Command::PluginsList => "plugins-list",
             Command::PluginsReload => "plugins-reload",
+            Command::PluginSave { .. } => "plugin-save",
+            Command::PluginFiles { .. } => "plugin-files",
+            Command::PluginDelete { .. } => "plugin-delete",
             Command::PrefsList => "prefs-list",
             Command::PrefsSet { .. } => "prefs-set",
             Command::PermissionsList => "permissions-list",
@@ -242,6 +252,9 @@ pub const COMMAND_NAMES: &[&str] = &[
     "usage-reset",
     "plugins-list",
     "plugins-reload",
+    "plugin-save",
+    "plugin-files",
+    "plugin-delete",
     "prefs-list",
     "prefs-set",
     "permissions-list",
@@ -408,6 +421,25 @@ pub struct PluginInfo {
     pub origin: PluginOrigin,
     pub commands: Vec<String>,
     pub permissions: Vec<String>,
+}
+
+/// What a plugin save (or delete) left loaded.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PluginReport {
+    pub id: String,
+    /// Whether the plugin is loaded now (its setup ran without throwing).
+    pub loaded: bool,
+    /// Why it isn't loaded, or what went wrong while loading.
+    pub errors: Vec<String>,
+    /// Calculator sets that were rejected, as `set: reason`.
+    pub calc_errors: Vec<String>,
+    /// Action ids of its commands and views (`plugin:<id>.<command>`).
+    pub commands: Vec<String>,
+    pub calc_sets: Vec<String>,
+    pub fallbacks: Vec<String>,
+    pub permissions: Vec<String>,
+    /// The files written.
+    pub files: Vec<String>,
 }
 
 /// What kind of value a plugin preference holds.
@@ -588,6 +620,8 @@ pub enum Reply {
     Hotkeys { hotkeys: Vec<HotkeyInfo> },
     Aliases { aliases: Vec<AliasInfo> },
     Plugins { plugins: Vec<PluginInfo> },
+    Plugin(Box<PluginReport>),
+    PluginFiles { id: String, origin: PluginOrigin, files: std::collections::BTreeMap<String, String> },
     Prefs { prefs: Vec<PrefInfo> },
     Permissions { permissions: Vec<PermissionInfo> },
     Ai(Box<AiReport>),

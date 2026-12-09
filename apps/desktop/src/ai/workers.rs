@@ -56,8 +56,11 @@ fn post(inbox: &Inbox, ev: Event) {
 
 /// Finds the service, or starts it.
 pub fn connect(s: &App) {
-    let inbox = core(s).inbox.clone();
+    let (inbox, workspace) = (core(s).inbox.clone(), workspace(s));
     spawn(s, "rycast-ai-connect", move || {
+        if let Err(e) = super::skill::install(&workspace) {
+            eprintln!("rycast: Quick AI can't write its rycast skill: {e}");
+        }
         let env = rycast_platform::OpenCodeEnv::resolve();
         post(&inbox, Event::Connected(rycast_ai::service::ensure(&env)));
     });

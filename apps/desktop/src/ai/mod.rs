@@ -19,6 +19,7 @@
 
 pub mod history;
 pub mod machine;
+mod skill;
 pub mod view;
 mod workers;
 

@@ -54,7 +54,7 @@ pub fn handle(frame: &str, tools: &[Tool]) -> Handled {
                 "protocolVersion": version,
                 "capabilities": { "tools": { "listChanged": true } },
                 "serverInfo": { "name": "rycast", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "Rycast is the user's keyboard launcher on this computer. Its tools search and open apps, run launcher commands and plugin actions, and read or change Rycast's own settings (hotkeys, aliases, preferences).",
+                "instructions": "Rycast is the user's keyboard launcher on this computer. Its tools search and open apps, run launcher commands and plugin actions, and read or change Rycast's own settings (hotkeys, aliases, preferences). For anything about Rycast itself, including making or changing a Rycast plugin (commands, views, calculator units and phrases), load the `rycast` skill first.",
             })))
         }
         "ping" => Handled::Reply(ok(id, json!({}))),
