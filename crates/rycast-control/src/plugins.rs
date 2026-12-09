@@ -33,8 +33,8 @@ impl TypeVisitor for Decls {
         if T::output_path().is_none() {
             return;
         }
-        if !self.out.contains_key(&T::ident()) {
-            self.out.insert(T::ident(), T::decl());
+        if let std::collections::btree_map::Entry::Vacant(slot) = self.out.entry(T::ident()) {
+            slot.insert(T::decl());
             T::visit_dependencies(self);
         }
     }
