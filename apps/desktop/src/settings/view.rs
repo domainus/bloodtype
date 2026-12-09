@@ -1,7 +1,7 @@
 //! Settings' view: a sidebar of tabs and the tab's page.
 
 use rune::{Color, Cx, El, ScrollSpec, TextEdit, Tx, col, el, row, spacer, text, text_input};
-use rycast_ui::widgets::{button, card, heading, keycap};
+use rycast_ui::widgets::{ButtonStyle, button, card, heading, keycap, keycap_highlighted};
 use rycast_plugin_runtime::PrefKind;
 use rycast_ui::{Palette, type_};
 
@@ -63,7 +63,7 @@ fn general(s: &App, p: &Palette, page: El) -> El {
     let summon = s.kernel.hotkeys.chord(crate::shell::actions::SUMMON).map_or_else(|| "Not set".to_owned(), keycaps);
     page.child(
         card(p)
-            .child(line("Open Rycast", keycap(&summon, false, p), p))
+            .child(line("Open Rycast", keycap(&summon, p), p))
             .child(line("Launch at login", login_toggle(s, p), p))
             .child(line("Items indexed", text(c.catalog.len().to_string()).font(type_::BODY).color(p.text_strong), p))
             .child(line("Data folder", text(c.paths.data.display().to_string()).font(type_::LABEL).color(p.text_strong), p))
@@ -72,9 +72,9 @@ fn general(s: &App, p: &Palette, page: El) -> El {
     .child(
         row()
             .gap(8.0)
-            .child(button("rescan", "Rescan Apps", false, p).on_press(|s: &mut App| crate::catalog::apps::request(s)))
-            .child(button("reload", "Reload Plugins", false, p).on_press(crate::plugin_host::reload))
-            .child(button("reset-all", "Reset All Rankings", false, p).on_press(|s: &mut App| {
+            .child(button("rescan", "Rescan Apps", ButtonStyle::Plain, p).on_press(|s: &mut App| crate::catalog::apps::request(s)))
+            .child(button("reload", "Reload Plugins", ButtonStyle::Plain, p).on_press(crate::plugin_host::reload))
+            .child(button("reset-all", "Reset All Rankings", ButtonStyle::Plain, p).on_press(|s: &mut App| {
                 let c = core_mut(s);
                 c.catalog.reset_all_usage();
                 crate::shell::core::save_catalog(c);
@@ -103,7 +103,7 @@ fn login_toggle(s: &App, p: &Palette) -> El {
             Switch::On => "Turn On",
             Switch::Off => "Turn Off",
         };
-        r = r.child(button("login-toggle", caption, false, p).on_press(move |s: &mut App| dispatch(s, Event::Set { want, reply: None })));
+        r = r.child(button("login-toggle", caption, ButtonStyle::Plain, p).on_press(move |s: &mut App| dispatch(s, Event::Set { want, reply: None })));
     }
     r
 }
@@ -220,8 +220,8 @@ fn hotkeys(s: &App, p: &Palette, mut page: El) -> El {
                             .center_y()
                             .child(text(format!("Press a shortcut for {}", title_of(s, action))).font(type_::BODY).color(p.text_strong))
                             .child(spacer())
-                            .child(keycap("Listening…", true, p))
-                            .child(button("recording-cancel", "Cancel", false, p).on_press(|s: &mut App| super::record(s, RecEvent::Cancel))),
+                            .child(keycap_highlighted("Listening…", p))
+                            .child(button("recording-cancel", "Cancel", ButtonStyle::Plain, p).on_press(|s: &mut App| super::record(s, RecEvent::Cancel))),
                     )
                     .child(text("Use at least one modifier (⌘ ⌥ ⌃ ⇧), or a function key. Esc cancels.").font(type_::LABEL).color(p.text_weak).wrap().w_full()),
             );
@@ -235,8 +235,8 @@ fn hotkeys(s: &App, p: &Palette, mut page: El) -> El {
                         row()
                             .gap(8.0)
                             .child(spacer())
-                            .child(button("conflict-cancel", "Keep It There", false, p).on_press(|s: &mut App| super::record(s, RecEvent::Cancel)))
-                            .child(button("conflict-replace", "Move It Here", true, p).on_press(|s: &mut App| super::record(s, RecEvent::Replace))),
+                            .child(button("conflict-cancel", "Keep It There", ButtonStyle::Plain, p).on_press(|s: &mut App| super::record(s, RecEvent::Cancel)))
+                            .child(button("conflict-replace", "Move It Here", ButtonStyle::Primary, p).on_press(|s: &mut App| super::record(s, RecEvent::Replace))),
                     ),
             );
         }
@@ -263,9 +263,9 @@ fn hotkeys(s: &App, p: &Palette, mut page: El) -> El {
     for (i, e) in found.into_iter().enumerate() {
         let recording = matches!(&st.recorder, Recorder::Recording { action } if *action == e.action);
         let chip = if recording {
-            keycap("Press a shortcut…", true, p)
+            keycap_highlighted("Press a shortcut…", p)
         } else {
-            keycap(&e.chord.as_deref().map_or_else(|| "Not set".to_owned(), keycaps), false, p)
+            keycap(&e.chord.as_deref().map_or_else(|| "Not set".to_owned(), keycaps), p)
         };
         let action = e.action.clone();
         let mut r = row()
@@ -278,10 +278,10 @@ fn hotkeys(s: &App, p: &Palette, mut page: El) -> El {
             .child(text(e.detail.as_str()).font(type_::LABEL).color(p.text_weak))
             .child(spacer())
             .child(chip)
-            .child(button(format!("record-{i}"), "Record", recording, p).on_press(move |s: &mut App| super::record(s, RecEvent::Start(action.clone()))));
+            .child(button(format!("record-{i}"), "Record", if recording { ButtonStyle::Primary } else { ButtonStyle::Plain }, p).on_press(move |s: &mut App| super::record(s, RecEvent::Start(action.clone()))));
         if let Some(sug) = e.suggested.clone().filter(|_| e.chord.is_none()) {
             let action = e.action.clone();
-            r = r.child(button(format!("suggest-{i}"), &format!("Use {}", keycaps(&sug)), false, p).on_press(move |s: &mut App| {
+            r = r.child(button(format!("suggest-{i}"), &format!("Use {}", keycaps(&sug)), ButtonStyle::Plain, p).on_press(move |s: &mut App| {
                 let owner = s.kernel.hotkeys.owner(&sug, &action);
                 super::record(s, RecEvent::Start(action.clone()));
                 super::record(s, RecEvent::Pressed { chord: sug.clone(), owner });
@@ -289,13 +289,13 @@ fn hotkeys(s: &App, p: &Palette, mut page: El) -> El {
         }
         if e.chord.is_some() {
             let action = e.action.clone();
-            r = r.child(button(format!("clear-{i}"), "Clear", false, p).on_press(move |s: &mut App| {
+            r = r.child(button(format!("clear-{i}"), "Clear", ButtonStyle::Plain, p).on_press(move |s: &mut App| {
                 state_mut(s).notice = crate::shell::hotkeys::bind(s, &action, None).err().map(|e| e.to_string());
             }));
         }
         if e.has_default && s.kernel.hotkeys.overrides().contains_key(&e.action) {
             let action = e.action.clone();
-            r = r.child(button(format!("reset-{i}"), "Reset", false, p).on_press(move |s: &mut App| crate::shell::hotkeys::reset(s, &action)));
+            r = r.child(button(format!("reset-{i}"), "Reset", ButtonStyle::Plain, p).on_press(move |s: &mut App| crate::shell::hotkeys::reset(s, &action)));
         }
         list = list.child(r);
         if let Some((_, why)) = refused.iter().find(|(a, _)| *a == e.action) {
@@ -335,7 +335,7 @@ fn extensions(s: &App, p: &Palette, mut page: El) -> El {
                 .gap(8.0)
                 .center_y()
                 .child(text(snap.name.as_str()).font(type_::BODY).color(p.text_strong))
-                .child(keycap(if builtin { "built-in" } else { "user" }, false, p))
+                .child(keycap(if builtin { "built-in" } else { "user" }, p))
                 .child(spacer())
                 .child(text(format!("{} commands", snap.commands.len() + snap.views.len())).font(type_::LABEL).color(p.text_weak)),
         );
@@ -354,7 +354,7 @@ fn extensions(s: &App, p: &Palette, mut page: El) -> El {
             let mut r = line(&perm.to_string(), text(state).font(type_::LABEL).color(p.text_strong), p);
             if ps.grants.get(&snap.plugin, perm).is_some() {
                 let (plugin, perm) = (snap.plugin.clone(), perm.clone());
-                r = r.child(spacer()).child(button(format!("grant-{n}-{k}"), "Reset", false, p).on_press(move |s: &mut App| {
+                r = r.child(spacer()).child(button(format!("grant-{n}-{k}"), "Reset", ButtonStyle::Plain, p).on_press(move |s: &mut App| {
                     let ps = crate::plugin_host::state_mut(s);
                     ps.grants.set(&plugin, &perm, None);
                     let grants = ps.grants.clone();
@@ -375,7 +375,7 @@ fn extensions(s: &App, p: &Palette, mut page: El) -> El {
                         _ => "Choose ▾".into(),
                     };
                     let (plugin, id, kind) = (snap.plugin.clone(), pref.id.clone(), pref.kind.clone());
-                    button(format!("pref-{n}-{k}"), &label, false, p).on_press(move |s: &mut App| {
+                    button(format!("pref-{n}-{k}"), &label, ButtonStyle::Plain, p).on_press(move |s: &mut App| {
                         let Some(sh) = crate::plugin_host::state(s).shared.clone() else { return };
                         let mut sh = sh.borrow_mut();
                         let now = sh.pref(&plugin, &id);
@@ -462,10 +462,10 @@ fn aliases(s: &App, p: &Palette, mut page: El) -> El {
                 .h(32.0)
                 .gap(10.0)
                 .center_y()
-                .child(keycap(alias, false, p))
+                .child(keycap(alias, p))
                 .child(text(title).font(type_::BODY).color(p.text_strong))
                 .child(spacer())
-                .child(button(format!("alias-remove-{i}"), "Remove", false, p).on_press(move |s: &mut App| {
+                .child(button(format!("alias-remove-{i}"), "Remove", ButtonStyle::Plain, p).on_press(move |s: &mut App| {
                     let c = core_mut(s);
                     if c.catalog.set_alias(&key, "") {
                         crate::shell::core::save_catalog(c);

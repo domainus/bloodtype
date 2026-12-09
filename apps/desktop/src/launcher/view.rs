@@ -5,7 +5,7 @@
 
 use rune::{Color, Cx, El, Image, Key, KeyEvent, TextEdit, Tx, col, el, row, spacer, text, text_input};
 use rycast_catalog::Icon;
-use rycast_ui::widgets::{RowIcon, button, card, footer, heading, keycap, result_row};
+use rycast_ui::widgets::{ButtonStyle, RowIcon, button, card, footer, heading, keycap, result_row};
 use rycast_ui::{Palette, metrics, type_};
 
 use super::items::{self, Row};
@@ -55,13 +55,13 @@ fn search_bar(s: &App, p: &Palette) -> El {
         .on_input_key(on_key)
         .on_submit(on_enter);
     let bar = row().h(metrics::SEARCH_H).px(16.0).gap(10.0).center_y().window_drag();
-    let back = button("back", "‹", false, p).on_press_tx(|s: &mut App, tx: &mut Tx| pop(s, tx));
+    let back = button("back", "‹", ButtonStyle::Plain, p).on_press_tx(|s: &mut App, tx: &mut Tx| pop(s, tx));
     match frame {
         // A form's own fields take the typing: the bar shows its title.
         Some(f) if f.data().is_some_and(ViewData::is_form) => {
             bar.child(back).child(text(f.title.as_str()).font(type_::BODY.lh(26.0)).color(p.text_strong))
         }
-        Some(f) => bar.child(back).child(keycap(&f.title, false, p)).child(field),
+        Some(f) => bar.child(back).child(keycap(&f.title, p)).child(field),
         None => bar.child(text("⌕").font(type_::TITLE.lh(26.0)).color(p.text_weak)).child(field),
     }
 }
@@ -294,7 +294,7 @@ fn form(specs: &[FormField], data: &ViewData, fields: &[FieldValue], p: &Palette
                     _ => &[],
                 };
                 let n = options.len().max(1);
-                button(format!("field-{i}"), &format!("{} ▾", options.get(*k).map_or("", String::as_str)), false, p).on_press(
+                button(format!("field-{i}"), &format!("{} ▾", options.get(*k).map_or("", String::as_str)), ButtonStyle::Plain, p).on_press(
                     move |s: &mut App| {
                         if let Some(FieldValue::Choice(c)) = s.launcher.stack.last_mut().and_then(|f| f.field_mut(i)) {
                             *c = (*c + 1) % n;
@@ -306,7 +306,7 @@ fn form(specs: &[FormField], data: &ViewData, fields: &[FieldValue], p: &Palette
         area = area.child(row().w_full().gap(12.0).center_y().child(text(f.title.as_str()).font(type_::LABEL).color(p.text_weak).w(120.0)).child(control));
     }
     let submit = data.actions.first().map_or("Submit", |a| a.title.as_str());
-    area.child(row().w_full().child(spacer()).child(button("submit", submit, true, p).on_press_tx(|s: &mut App, tx: &mut Tx| actions::submit_form(s, tx))))
+    area.child(row().w_full().child(spacer()).child(button("submit", submit, ButtonStyle::Primary, p).on_press_tx(|s: &mut App, tx: &mut Tx| actions::submit_form(s, tx))))
 }
 
 fn action_panel(s: &App, row_index: usize, picked: usize, p: &Palette, mut area: El) -> El {
@@ -338,8 +338,8 @@ fn question(s: &App, p: &Palette, area: El) -> El {
                     .w_full()
                     .gap(8.0)
                     .child(spacer())
-                    .child(button("deny", "Don't Allow", false, p).on_press_tx(|s: &mut App, tx: &mut Tx| engines::answer(s, Grant::Denied, tx)))
-                    .child(button("allow", "Allow", true, p).on_press_tx(|s: &mut App, tx: &mut Tx| engines::answer(s, Grant::Granted, tx))),
+                    .child(button("deny", "Don't Allow", ButtonStyle::Plain, p).on_press_tx(|s: &mut App, tx: &mut Tx| engines::answer(s, Grant::Denied, tx)))
+                    .child(button("allow", "Allow", ButtonStyle::Primary, p).on_press_tx(|s: &mut App, tx: &mut Tx| engines::answer(s, Grant::Granted, tx))),
             ),
     )
 }
