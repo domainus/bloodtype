@@ -25,6 +25,8 @@ pub enum Kind {
     ResetRanking(String),
     /// A plugin action: `onAction(id, itemId)`.
     Plugin { id: String, item: Option<String> },
+    /// Take a photo, switch cameras, mirror (Open Camera).
+    Camera(rycast_control::proto::CameraAction),
 }
 
 #[derive(Clone, Debug)]
@@ -122,6 +124,9 @@ pub fn for_row(s: &App, row: &Row) -> Vec<Action> {
 
 /// The actions of the picked row, or of the view itself when it has no rows (a detail or form).
 pub fn for_picked(s: &App, row: usize) -> Vec<Action> {
+    if s.launcher.stack.last().is_some_and(|f| f.source == Source::Camera) {
+        return crate::camera::view::actions();
+    }
     let rows = super::items::rows(s);
     match rows.get(row) {
         Some(r) => for_row(s, r),
@@ -148,7 +153,7 @@ pub fn run_row(s: &mut App, row: &Row, tx: &mut Tx) {
             if let Err(e) = crate::shell::actions::run(s, id, Some(&query), None, tx) {
                 crate::plugin_host::toast(s, e);
             }
-            if id.dismisses() {
+            if crate::shell::actions::dismisses(s, id) {
                 super::view::dispatch(s, super::Event::Dismiss, tx);
             }
         }
@@ -216,6 +221,7 @@ fn run(s: &mut App, a: Action, tx: &mut Tx) {
             crate::plugin_host::toast(s, "Ranking reset".into());
         }
         Kind::Plugin { id, item } => crate::plugin_host::view_action(s, &id, item),
+        Kind::Camera(action) => crate::camera::act(s, action, None, tx),
     }
 }
 
@@ -234,5 +240,6 @@ pub fn submit_form(s: &mut App, tx: &mut Tx) {
             crate::plugin_host::toast(s, message);
         }
         Source::Plugin { .. } => crate::plugin_host::view_action(s, "submit", None),
+        Source::Camera => {}
     }
 }

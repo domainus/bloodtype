@@ -39,6 +39,24 @@ pub enum Switch {
     Off,
 }
 
+/// What `rycast camera` does: each is also a key or ⌘K action in Open Camera.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CameraAction {
+    /// Show the live preview (summoning the launcher).
+    Open,
+    /// Take a photo into Pictures (↵).
+    Photo,
+    /// Take a photo onto the clipboard (⌘C).
+    Copy,
+    /// Switch to the next camera (⌘N).
+    Switch,
+    /// Flip the preview and photos left to right (⌘M).
+    Mirror,
+    /// Leave the preview (Escape).
+    Close,
+}
+
 /// Everything the running app can be asked to do. Hand-written per action; the CLI table in
 /// [`crate::cli::COMMANDS`] lists each one's spelling.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -99,6 +117,8 @@ pub enum Command {
     AppsRescan,
     /// Whether Rycast launches at login; `Some` turns it on or off (Settings → General).
     Login { set: Option<Switch> },
+    /// Open Camera and its actions.
+    Camera { action: CameraAction },
     Quit,
 }
 
@@ -135,6 +155,7 @@ impl Command {
             Command::SettingsOpen { .. } => "settings-open",
             Command::AppsRescan => "apps-rescan",
             Command::Login { .. } => "login",
+            Command::Camera { .. } => "camera",
             Command::Quit => "quit",
         }
     }

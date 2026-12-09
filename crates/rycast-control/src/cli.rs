@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 use std::io::Write as _;
 
-use crate::proto::{Command, ErrorCode, GrantChoice, PrefType, Reply, Switch};
+use crate::proto::{CameraAction, Command, ErrorCode, GrantChoice, PrefType, Reply, Switch};
 
 /// One CLI spelling.
 pub struct Spec {
@@ -51,6 +51,7 @@ pub const COMMANDS: &[Spec] = &[
     spec("settings-open", "settings [TAB]", "open Settings (general, hotkeys, extensions, aliases)", &["settings", "hotkeys"]),
     spec("apps-rescan", "apps rescan", "rescan installed applications", &["apps", "rescan"]),
     spec("login", "login [on|off]", "whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off", &["login", "on"]),
+    spec("camera", "camera [open|photo|copy|switch|mirror|close]", "show the camera's live preview, or take a photo to Pictures (photo) or the clipboard (copy), switch cameras, mirror, or close it", &["camera", "photo"]),
     spec("quit", "quit", "quit Rycast", &["quit"]),
 ];
 
@@ -142,6 +143,12 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["login"] => Command::Login { set: None },
         ["login", "on"] => Command::Login { set: Some(Switch::On) },
         ["login", "off"] => Command::Login { set: Some(Switch::Off) },
+        ["camera"] | ["camera", "open"] => Command::Camera { action: CameraAction::Open },
+        ["camera", "photo"] => Command::Camera { action: CameraAction::Photo },
+        ["camera", "copy"] => Command::Camera { action: CameraAction::Copy },
+        ["camera", "switch"] => Command::Camera { action: CameraAction::Switch },
+        ["camera", "mirror"] => Command::Camera { action: CameraAction::Mirror },
+        ["camera", "close"] => Command::Camera { action: CameraAction::Close },
         ["quit"] => Command::Quit,
         _ => return Err(format!("unknown command `{}`", words.join(" "))),
     };

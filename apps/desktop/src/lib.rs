@@ -2,6 +2,8 @@
 //! them at 10); domains live in folders:
 //! - `control/`: answers `rycast <command>` (the control socket, `crates/rycast-control`) with
 //!   the same functions keys and hotkeys call.
+//! - `camera/`: Open Camera, a live preview in the launcher panel (photos to Pictures or the
+//!   clipboard).
 //! - `catalog/`: the launcher's item sources: installed apps (rescanned on every open), their
 //!   icons, and the built-in commands.
 //! - `launcher/`: the search panel: its state machine, rows, plugin views and action panel.
@@ -16,6 +18,7 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod camera;
 mod catalog;
 mod control;
 mod kernel;

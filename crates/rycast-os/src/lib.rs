@@ -9,7 +9,8 @@
 //!
 //! Engines:
 //! - [`apps`]: installed-app discovery (a Tinycast-style folder walk) and launching.
-//! - [`clipboard`]: read and write text, plus a watcher thread that reports each change and drops
+//! - [`camera`]: the live feed behind Open Camera, and stills taken from it.
+//! - [`clipboard`]: read and write text (and write images), plus a watcher thread that reports each change and drops
 //!   password-manager ("concealed") entries before anything sees them.
 //! - [`keys`]: the key monitor behind text expansion. Plugins never see keystrokes; the
 //!   [`keys::Expander`] matches keywords here and only says which one fired.
@@ -27,8 +28,10 @@
 
 pub mod apps;
 pub mod ax;
+pub mod camera;
 pub mod clipboard;
 pub mod files;
+pub mod image;
 pub mod input;
 pub mod keys;
 pub mod net;
@@ -85,6 +88,7 @@ pub struct Os {
     pub apps: Arc<dyn apps::AppSource>,
     pub clipboard: Arc<dyn clipboard::Clipboard>,
     pub ax: Arc<dyn ax::Accessibility>,
+    pub camera: Arc<dyn camera::Camera>,
     pub input: Arc<dyn input::Input>,
     pub keys: Arc<dyn keys::KeyMonitor>,
     pub env: Arc<Env>,

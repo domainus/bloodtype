@@ -38,6 +38,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast settings [TAB]` | open Settings (general, hotkeys, extensions, aliases) |
 | `rycast apps rescan` | rescan installed applications |
 | `rycast login [on\|off]` | whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off |
+| `rycast camera [open\|photo\|copy\|switch\|mirror\|close]` | show the camera's live preview, or take a photo to Pictures (photo) or the clipboard (copy), switch cameras, mirror, or close it |
 | `rycast quit` | quit Rycast |
 
 ## Exit codes

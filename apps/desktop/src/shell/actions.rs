@@ -39,10 +39,16 @@ impl ActionId {
         ActionId::PluginCommand { plugin: plugin.to_owned(), id: id.to_owned() }
     }
 
-    /// Whether running it from the launcher closes the launcher (apps and built-in commands;
-    /// a plugin decides for itself with its navigation).
-    pub fn dismisses(&self) -> bool {
-        matches!(self, ActionId::App(_) | ActionId::Command(_))
+}
+
+/// Whether running `action` from the launcher closes the launcher: apps do, and built-in
+/// commands unless they show a view of their own ([`rycast_kernel::After::Stay`]); a plugin
+/// decides for itself with its navigation.
+pub fn dismisses(s: &App, action: &ActionId) -> bool {
+    match action {
+        ActionId::App(_) => true,
+        ActionId::Command(id) => s.kernel.commands.get(id).is_none_or(|c| c.after == rycast_kernel::After::Close),
+        ActionId::Summon | ActionId::PluginCommand { .. } | ActionId::PluginItem { .. } | ActionId::Fallback { .. } => false,
     }
 }
 

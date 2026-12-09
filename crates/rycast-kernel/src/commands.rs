@@ -6,6 +6,16 @@ use rune::Tx;
 /// What a command does when it is picked.
 pub type RunFn<S> = fn(&mut S, &mut Tx);
 
+/// What the launcher does once a command picked from it has run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum After {
+    /// It closes: the command's work happens elsewhere (another app, another window).
+    #[default]
+    Close,
+    /// It stays open: the command shows its own view in the panel (Open Camera).
+    Stay,
+}
+
 /// One built-in launcher command.
 pub struct CommandEntry<S> {
     /// Unique id, `<feature>.<name>`.
@@ -17,11 +27,12 @@ pub struct CommandEntry<S> {
     /// A short glyph the row draws as its icon.
     pub glyph: &'static str,
     pub run: RunFn<S>,
+    pub after: After,
 }
 
 impl<S> CommandEntry<S> {
     pub fn new(id: &'static str, title: &'static str, run: RunFn<S>) -> Self {
-        Self { id, title, keywords: &[], glyph: "›", run }
+        Self { id, title, keywords: &[], glyph: "›", run, after: After::Close }
     }
 
     pub fn keywords(mut self, keywords: &'static [&'static str]) -> Self {
@@ -31,6 +42,12 @@ impl<S> CommandEntry<S> {
 
     pub fn glyph(mut self, glyph: &'static str) -> Self {
         self.glyph = glyph;
+        self
+    }
+
+    /// Keeps the launcher open after it runs: the command shows a view of its own there.
+    pub fn stays_open(mut self) -> Self {
+        self.after = After::Stay;
         self
     }
 }

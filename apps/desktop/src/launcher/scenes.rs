@@ -26,6 +26,16 @@ pub fn plugin_view(s: &mut App) {
     crate::plugin_host::render(s, None);
 }
 
+/// Open Camera filming a moving test card (`rycast_os::camera::TestCard`): a cloud machine has
+/// no camera, and the card runs the real feed, stills, Pictures and switching.
+pub fn camera(s: &mut App) {
+    s.kernel.slots.get_mut(&crate::shell::core::CORE).os.camera = std::sync::Arc::new(rycast_os::camera::TestCard);
+    s.launcher.phase = Phase::Open { picked: 0 };
+    s.launcher.query.focused = false;
+    s.launcher.stack.push(Frame::camera(String::new(), 0));
+    crate::camera::follow(s);
+}
+
 /// A user plugin asking for the clipboard.
 pub fn permission(s: &mut App) {
     crate::plugin_host::state_mut(s).prompt = Prompt::Asking {

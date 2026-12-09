@@ -1,16 +1,18 @@
-//! The macOS backend: AppKit for the clipboard and running apps, Core Graphics events for the
+//! The macOS backend: AppKit for the clipboard and running apps, AVFoundation for the camera, Core Graphics events for the
 //! key monitor and synthetic keys, and the Accessibility API for windows, menus and selection.
 
 mod apps;
 mod ax;
+mod camera;
 mod events;
 
 use std::sync::Arc;
 
-use objc2_app_kit::{NSApplicationActivationOptions, NSApplicationActivationPolicy, NSPasteboard, NSPasteboardTypeString, NSRunningApplication, NSWorkspace};
-use objc2_foundation::NSString;
+use objc2_app_kit::{NSApplicationActivationOptions, NSApplicationActivationPolicy, NSPasteboard, NSPasteboardTypePNG, NSPasteboardTypeString, NSRunningApplication, NSWorkspace};
+use objc2_foundation::{NSData, NSString};
 
 use crate::clipboard::{ClipContent, ClipOrigin, Clipboard};
+use crate::image::Rgba;
 use crate::input::{Input, Quit};
 use crate::{Env, Os, OsError, OsResult};
 
@@ -19,6 +21,7 @@ pub fn os(env: Arc<Env>) -> Os {
         apps: Arc::new(apps::Bundles { env: env.clone() }),
         clipboard: Arc::new(Pasteboard),
         ax: Arc::new(ax::Ax),
+        camera: Arc::new(camera::AvCamera),
         input: Arc::new(Synth),
         keys: Arc::new(events::Tap),
         env,
@@ -60,6 +63,15 @@ impl Clipboard for Pasteboard {
 
     fn write_transient(&self, text: &str) -> OsResult<()> {
         write(text, true)
+    }
+
+    fn write_image(&self, image: &Rgba) -> OsResult<()> {
+        let png = image.png()?;
+        let board = NSPasteboard::generalPasteboard();
+        board.clearContents();
+        // SAFETY: a static AppKit constant, valid for the process's lifetime.
+        let png_type = unsafe { NSPasteboardTypePNG };
+        if board.setData_forType(Some(&NSData::with_bytes(&png)), png_type) { Ok(()) } else { Err(OsError::Failed("the pasteboard refused the image".into())) }
     }
 }
 

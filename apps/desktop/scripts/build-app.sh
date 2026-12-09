@@ -88,6 +88,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+  <key>NSCameraUsageDescription</key><string>Open Camera shows a preview so you can check yourself, and takes a photo to Pictures or the clipboard.</string>
+  <key>NSCameraUseContinuityCameraDeviceType</key><true/>
   <key>NSAppleEventsUsageDescription</key><string>Rycast runs system actions (lock, empty trash, dark mode) through System Events and Finder.</string>
   <key>NSHumanReadableCopyright</key><string>MIT License</string>
 </dict></plist>

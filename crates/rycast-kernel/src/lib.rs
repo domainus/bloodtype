@@ -18,7 +18,7 @@ pub mod feature;
 pub mod hotkeys;
 pub mod slots;
 
-pub use commands::{CommandEntry, CommandRegistry, RunFn};
+pub use commands::{After, CommandEntry, CommandRegistry, RunFn};
 pub use feature::{Feature, KernelBuilder};
 pub use hotkeys::{HotkeyDefault, HotkeyError, HotkeyRegistry, normalize};
 pub use slots::{Slot, StateSlots};

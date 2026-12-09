@@ -38,6 +38,8 @@ const SCENES: &[Scene] = &[
     ("extensions", |s| crate::launcher::scenes::settings(s, crate::settings::Tab::Extensions)),
     ("hotkey-search", crate::launcher::scenes::hotkey_search),
     ("hotkey-record", crate::launcher::scenes::hotkey_record),
+    // Open Camera, filming a test card (no camera needed).
+    ("camera", crate::launcher::scenes::camera),
 ];
 
 fn draw(s: &App, cx: &mut Cx<App>) -> El {
@@ -56,8 +58,10 @@ pub fn run() {
         };
         let app = RuneApp::new(spec).windowless();
         let me = app.handle();
-        let app = app.init(move || App::new(Some(me))).on_focus(|s, focused, tx| {
-            if !focused && matches!(s.launcher.phase, Phase::Open { .. } | Phase::Actions { .. }) {
+        // The camera's view has no text field: its keys come from the window.
+        let app = app.init(move || App::new(Some(me))).on_key_capture(crate::camera::view::keys).on_focus(|s, focused, tx| {
+            // macOS's camera prompt takes focus while the camera starts: the panel waits for it.
+            if !focused && matches!(s.launcher.phase, Phase::Open { .. } | Phase::Actions { .. }) && !crate::camera::starting(s) {
                 view::dispatch(s, Event::Dismiss, tx);
             }
         });

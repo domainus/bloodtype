@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::OsResult;
+use crate::image::Rgba;
 
 /// What the clipboard holds now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -54,6 +55,9 @@ pub trait Clipboard: Send + Sync {
     /// Writes text that is only there for a moment; [`read`](Self::read) reports it as
     /// `transient` until something else is copied.
     fn write_transient(&self, text: &str) -> OsResult<()>;
+    /// Replaces the clipboard with an image (a camera still). The watcher records text only, so
+    /// it never reaches clipboard history.
+    fn write_image(&self, image: &Rgba) -> OsResult<()>;
 }
 
 /// How often the watcher looks. Raycast and Tinycast both poll; nothing pushes clipboard

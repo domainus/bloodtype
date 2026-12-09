@@ -14,4 +14,5 @@ Rycast is not aiming for Raycast parity. This is the order we expect to build th
 | Window management | A `plugins/` | The engine is done (`Windows` service over Accessibility, in `rycast-os`); the plugin is next | `Features/WindowManagement` |
 | Hotkeys per command | done: kernel `HotkeyRegistry` | Bind any item to a global chord (⌘K → Set Hotkey, Settings → Hotkeys) | `Features/HotKeys` |
 | Plugin hot reload | runtime | `rune-psychoscript`'s `watch` feature (`Script::watch`, hot state carried across) replaces the manual Reload Plugins command | n/a |
+| Open Camera | done: `rycast-os` `camera`, `apps/desktop/src/camera` | Mirrored live preview in the panel; ↵ saves a photo to Pictures, ⌘C copies it, ⌘N switches cameras, ⌘M mirrors; `rycast camera …`. macOS only for now (Linux needs a V4L2 backend) | `Features/Camera` |
 | Settings | done: `apps/desktop/src/settings` | General, Hotkeys (shortcut editor), Extensions (permissions, preferences), Aliases | `Features/Settings` |

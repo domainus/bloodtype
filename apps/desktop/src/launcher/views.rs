@@ -102,6 +102,8 @@ pub enum ViewKind {
     Grid { columns: usize },
     Detail { markdown: String, metadata: Vec<(String, String)> },
     Form { fields: Vec<FormField> },
+    /// The camera's live preview (the host's own; plugins can't ask for it).
+    Camera,
 }
 
 /// A view as plugins write it.
@@ -197,6 +199,8 @@ pub enum Source {
     Plugin { plugin: String, view: String },
     /// The host's "Set Alias" form for a catalog item.
     Alias { key: String, title: String },
+    /// Open Camera's preview.
+    Camera,
 }
 
 #[allow(clippy::large_enum_variant)] // One per pushed view; Ready is the common case.
@@ -258,6 +262,13 @@ impl Frame {
             generation: 0,
         };
         f.land(data);
+        f
+    }
+
+    /// Open Camera's preview.
+    pub fn camera(saved_query: String, saved_picked: usize) -> Self {
+        let mut f = Self { source: Source::Camera, title: "Camera".into(), props: Json::Null, content: Content::Loading, saved_query, saved_picked, generation: 0 };
+        f.land(ViewData { kind: ViewKind::Camera, ..ViewData::default() });
         f
     }
 

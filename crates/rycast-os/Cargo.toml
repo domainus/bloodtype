@@ -1,7 +1,7 @@
 [package]
 name = "rycast-os"
 version = "0.0.1"
-description = "Every OS engine behind Rycast's launcher and plugin services (app discovery and launch, clipboard watcher, key monitor, accessibility windows and menus, paste, file index, system actions, HTTP), one backend folder per platform behind small traits"
+description = "Every OS engine behind Rycast's launcher and plugin services (app discovery and launch, camera, clipboard watcher, key monitor, accessibility windows and menus, paste, file index, system actions, HTTP), one backend folder per platform behind small traits"
 edition.workspace = true
 license.workspace = true
 publish = false
@@ -11,20 +11,28 @@ rycast-platform = { path = "../rycast-platform" }
 # PKCE for the OAuth loopback flow.
 sha2 = "0.10"
 getrandom = "0.3"
+# Camera stills as PNG (for the clipboard and the Pictures folder).
+png = "0.18"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # dlopen for the screen lock (`system::lock_screen`).
 libc = "0.2"
 plist = { version = "1", default-features = false }
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["std", "NSString", "NSArray", "NSData"] }
+objc2-foundation = { version = "0.3", features = ["std", "NSString", "NSArray", "NSData", "NSBundle", "NSDictionary", "NSValue", "NSError"] }
+# The camera (`camera`): a capture session whose delegate copies each frame out.
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVCaptureDevice", "AVCaptureInput", "AVCaptureOutputBase", "AVCaptureSession", "AVCaptureSessionPreset", "AVCaptureVideoDataOutput", "AVMediaFormat", "block2", "dispatch2", "objc2-core-media", "objc2-core-video"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMBase", "CMSampleBuffer", "objc2-core-video"] }
+objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSPasteboard", "NSWorkspace", "NSRunningApplication"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFBase", "CFString", "CFArray", "CFRunLoop", "CFMachPort", "CFNumber", "CFDictionary", "CFCGTypes"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEvent", "CGEventTypes", "CGEventSource", "CGRemoteOperation", "CGDirectDisplay", "CGError"] }
 objc2-application-services = { version = "0.3", default-features = false, features = ["std", "libc", "HIServices", "AXUIElement", "AXError", "AXValue", "AXValueConstants", "AXAttributeConstants", "AXActionConstants"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
+arboard = { version = "3.6", default-features = false, features = ["wayland-data-control", "image-data"] }
 
 [lints]
 workspace = true

@@ -1,6 +1,6 @@
 //! The Linux backend. App discovery, launching, the clipboard and file search work on any
 //! desktop; synthetic input uses `xdotool` (X11) or `wtype` (Wayland) when installed. Global key
-//! monitoring and accessibility (windows, menus) aren't built yet: they answer
+//! monitoring, accessibility (windows, menus) and the camera aren't built yet: they answer
 //! [`OsError::Unsupported`].
 
 mod apps;
@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use rycast_platform::DisplayServer;
 
 use crate::ax::{Accessibility, MenuItem, Rect, WindowInfo};
+use crate::camera::NoCamera;
 use crate::clipboard::{ClipContent, ClipOrigin, Clipboard};
+use crate::image::Rgba;
 use crate::input::{Input, Quit};
 use crate::keys::{KeyMonitor, MonitorHandle, Stroke};
 use crate::{Env, Os, OsError, OsResult, process};
@@ -21,6 +23,8 @@ pub fn os(env: Arc<Env>) -> Os {
         apps: Arc::new(apps::DesktopApps { env: env.clone() }),
         clipboard: Arc::new(Board { board: Mutex::new(None), transient: Mutex::new(None) }),
         ax: Arc::new(NoAx),
+        // V4L2 comes later, behind the same trait.
+        camera: Arc::new(NoCamera("the camera on Linux")),
         input: Arc::new(Synth { display }),
         keys: Arc::new(NoKeys),
         env,
@@ -74,6 +78,12 @@ impl Clipboard for Board {
     fn write_transient(&self, text: &str) -> OsResult<()> {
         *self.transient.lock().unwrap_or_else(PoisonError::into_inner) = Some(text.to_owned());
         self.with(|b| b.set_text(text.to_owned()))
+    }
+
+    fn write_image(&self, image: &Rgba) -> OsResult<()> {
+        *self.transient.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        let data = arboard::ImageData { width: image.width as usize, height: image.height as usize, bytes: std::borrow::Cow::Borrowed(&image.pixels) };
+        self.with(|b| b.set_image(data))
     }
 }
 

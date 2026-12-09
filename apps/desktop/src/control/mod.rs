@@ -136,6 +136,8 @@ pub fn handle(s: &mut App, command: Command, responder: Responder, tx: &mut Tx) 
             };
             dispatch(s, ev);
         }
+        // A photo is answered once it is saved or copied (`camera`).
+        Command::Camera { action } => crate::camera::act(s, action, Some(responder), tx),
         command => responder.respond(answer(s, command, tx)),
     }
 }
@@ -176,6 +178,7 @@ fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
             Reply::done("rescanning applications")
         }
         Command::Login { .. } => Reply::error(rycast_control::ErrorCode::Failed, "launch at login is answered in `handle`"),
+        Command::Camera { .. } => Reply::error(rycast_control::ErrorCode::Failed, "the camera is answered in `handle`"),
         Command::Quit => {
             tx.quit();
             Reply::done("quitting")

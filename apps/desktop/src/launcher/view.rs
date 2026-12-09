@@ -58,7 +58,7 @@ fn search_bar(s: &App, p: &Palette) -> El {
     let back = button("back", "‹", ButtonStyle::Plain, p).on_press_tx(|s: &mut App, tx: &mut Tx| pop(s, tx));
     match frame {
         // A form's own fields take the typing: the bar shows its title.
-        Some(f) if f.data().is_some_and(ViewData::is_form) => {
+        Some(f) if f.data().is_some_and(|d| d.is_form() || d.kind == ViewKind::Camera) => {
             bar.child(back).child(text(f.title.as_str()).font(type_::BODY.lh(26.0)).color(p.text_strong))
         }
         Some(f) => bar.child(back).child(keycap(&f.title, p)).child(field),
@@ -87,6 +87,7 @@ fn body(s: &App, p: &Palette) -> El {
             ViewKind::Grid { columns } => grid(s, *columns, picked, p, area),
             ViewKind::Detail { markdown, metadata } => detail(markdown, metadata, p, area),
             ViewKind::Form { fields: specs } => form(specs, data, fields, p, area),
+            ViewKind::Camera => crate::camera::view::stage(s, p, area),
             ViewKind::List if data.items.iter().any(|it| it.detail.is_some()) => split(s, data, picked, p, area),
             ViewKind::List => list(s, &items::rows(s), picked, p, area),
         },
@@ -360,6 +361,7 @@ fn foot(s: &App, p: &Palette) -> El {
         (Phase::Actions { .. }, _) => &[("Run", "↵"), ("Close", "⌘K")],
         (_, Some(ViewKind::Form { fields })) if fields.iter().any(|f| f.kind == FieldKind::TextArea) => &[("Submit", "⌘↵"), ("Back", "esc")],
         (_, Some(ViewKind::Form { .. })) => &[("Submit", "↵"), ("Back", "esc")],
+        (_, Some(ViewKind::Camera)) => &[("Take Photo", "↵"), ("Actions", "⌘K"), ("Back", "esc")],
         (_, Some(_)) => &[("Open", "↵"), ("Actions", "⌘K"), ("Back", "esc")],
         _ => &[("Open", "↵"), ("Actions", "⌘K")],
     };
@@ -409,7 +411,8 @@ fn is_grid(s: &App) -> Option<usize> {
     }
 }
 
-fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
+/// Keys in the search field (and, while the camera shows, from the window: `camera::view::keys`).
+pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if let Phase::Asking { .. } = s.launcher.phase {
         if ev.key == Key::Escape {
             engines::answer(s, Grant::Denied, tx);
@@ -520,6 +523,7 @@ pub fn on_enter(s: &mut App, tx: &mut Tx) {
             dispatch(s, Event::Submit { count }, tx);
         }
         _ if s.launcher.stack.last().and_then(Frame::data).is_some_and(ViewData::is_form) => actions::submit_form(s, tx),
+        _ if crate::camera::showing(s) => crate::camera::act(s, rycast_control::proto::CameraAction::Photo, None, tx),
         _ => {
             let count = count(s);
             dispatch(s, Event::Submit { count }, tx);
@@ -578,4 +582,6 @@ pub fn dispatch(s: &mut App, ev: Event, tx: &mut Tx) {
     if matches!(ev, Event::Summon) && matches!(s.launcher.phase, Phase::Open { .. }) && engines::question(s).is_some() {
         dispatch(s, Event::Ask, tx);
     }
+    // The camera runs only while its preview shows.
+    crate::camera::follow(s);
 }

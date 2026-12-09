@@ -38,6 +38,8 @@ pub enum Msg {
     Control(rycast_control::Command, rycast_control::transport::Responder),
     /// The login item's OS call finished.
     Login(crate::settings::login::Event),
+    /// The camera started, handed over a still, or kept a photo.
+    Camera(crate::camera::Event),
 }
 
 /// A mailbox the UI thread drains on its frame clock; senders wake the window.
@@ -135,6 +137,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             Msg::Engine(ev) => crate::plugin_host::engines::handle(s, ev, tx),
             Msg::Control(command, responder) => crate::control::handle(s, command, responder, tx),
             Msg::Login(ev) => crate::settings::login::dispatch(s, ev),
+            Msg::Camera(ev) => crate::camera::dispatch(s, ev),
         }
     }
     redraw |= crate::plugin_host::poll(s, now, tx);
