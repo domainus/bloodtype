@@ -34,6 +34,7 @@ const SCENES: &[Scene] = &[
     ("permission", crate::launcher::scenes::permission),
     // Settings → Hotkeys, drawn inside the launcher's window.
     ("settings", |s| crate::launcher::scenes::settings(s, crate::settings::Tab::Hotkeys)),
+    ("general", crate::launcher::scenes::general),
     ("extensions", |s| crate::launcher::scenes::settings(s, crate::settings::Tab::Extensions)),
     ("hotkey-search", crate::launcher::scenes::hotkey_search),
     ("hotkey-record", crate::launcher::scenes::hotkey_record),

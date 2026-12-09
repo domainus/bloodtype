@@ -83,6 +83,8 @@ pub enum Command {
     /// Open the Settings window, optionally on a tab (`general`, `hotkeys`, `extensions`, `aliases`).
     SettingsOpen { tab: Option<String> },
     AppsRescan,
+    /// Whether Rycast launches at login; `Some` turns it on or off (Settings → General).
+    Login { enabled: Option<bool> },
     Quit,
 }
 
@@ -118,6 +120,7 @@ impl Command {
             Command::PermissionsSet { .. } => "permissions-set",
             Command::SettingsOpen { .. } => "settings-open",
             Command::AppsRescan => "apps-rescan",
+            Command::Login { .. } => "login",
             Command::Quit => "quit",
         }
     }
@@ -152,6 +155,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "permissions-set",
     "settings-open",
     "apps-rescan",
+    "login",
     "quit",
 ];
 

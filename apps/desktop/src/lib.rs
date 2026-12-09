@@ -7,7 +7,7 @@
 //! - `launcher/`: the search panel: its state machine, rows, plugin views and action panel.
 //! - `plugin_host/`: loads Psychoscript JS plugins, publishes their contributions, answers their
 //!   service calls behind the permission gate, and runs their background tasks and text triggers.
-//! - `settings/`: the Settings window (hotkeys, extensions, aliases).
+//! - `settings/`: the Settings window (launch at login, hotkeys, extensions, aliases).
 //! - `shell/`: what every domain shares (`core`), actions by id, global hotkeys and the window.
 //!
 //! New feature state goes in `rycast_kernel::StateSlots` through a `Feature` registered in
@@ -31,6 +31,9 @@ pub use app::App;
 /// one exits. Runs with Rune's own flags (`--snap`, `--script`) are headless tools: no socket.
 pub fn run() {
     let tooling = std::env::args().skip(1).any(|a| a.starts_with("--"));
+    if !tooling && shell::bundle::hand_off() {
+        return;
+    }
     if !tooling && !control::start() {
         return;
     }

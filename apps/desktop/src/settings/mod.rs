@@ -1,9 +1,10 @@
-//! The Settings window: General, Hotkeys (the shortcut editor), Extensions (each plugin's
+//! The Settings window: General (with launch at login, [`login`]), Hotkeys (the shortcut editor), Extensions (each plugin's
 //! permissions and preferences) and Aliases. It is a second window over the same [`App`] state
 //! (Rune's shared window), so a change shows in the launcher at once.
 //!
 //! The shortcut editor's recording is an explicit state machine ([`Recorder`], [`step`]).
 
+pub mod login;
 pub mod view;
 
 use std::collections::BTreeMap;
@@ -108,6 +109,8 @@ pub struct SettingsState {
     pub filter: TextEdit,
     /// The newest message (a refused chord, a saved secret).
     pub notice: Option<String>,
+    /// Launch at login, as the OS last reported it.
+    pub login: login::Login,
 }
 
 pub static SETTINGS: Slot<SettingsState> = Slot::new();
@@ -145,6 +148,8 @@ pub fn previewing(s: &App) -> bool {
 /// Opens (or focuses) the Settings window on `tab`.
 pub fn open(s: &mut App, tab: Tab, tx: &mut Tx) {
     load_edits(s);
+    // Ask the OS each time: the person may have changed it in System Settings meanwhile.
+    login::dispatch(s, login::Event::Query(None));
     let st = state_mut(s);
     st.tab = tab;
     st.notice = None;

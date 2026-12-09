@@ -31,6 +31,8 @@ pub enum Msg {
     Engine(crate::plugin_host::engines::EngineEvent),
     /// A `rycast <command>` from the control socket, answered on this thread.
     Control(rycast_control::Command, rycast_control::transport::Responder),
+    /// The login item's OS call finished.
+    Login(crate::settings::login::Event),
 }
 
 /// A mailbox the UI thread drains on its frame clock; senders wake the window.
@@ -127,6 +129,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             Msg::Frontmost(app) => core_mut(s).previous_app = app,
             Msg::Engine(ev) => crate::plugin_host::engines::handle(s, ev, tx),
             Msg::Control(command, responder) => crate::control::handle(s, command, responder, tx),
+            Msg::Login(ev) => crate::settings::login::dispatch(s, ev),
         }
     }
     redraw |= crate::plugin_host::poll(s, now, tx);

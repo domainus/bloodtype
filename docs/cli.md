@@ -37,6 +37,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast permissions allow\|deny\|reset PLUGIN PERMISSION` | answer a plugin permission, or forget the answer |
 | `rycast settings [TAB]` | open Settings (general, hotkeys, extensions, aliases) |
 | `rycast apps rescan` | rescan installed applications |
+| `rycast login [on\|off]` | whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off |
 | `rycast quit` | quit Rycast |
 
 ## Exit codes

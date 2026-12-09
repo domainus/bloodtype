@@ -1,0 +1,151 @@
+//! Launch at login (Settings → General, `rycast login [on|off]`), on Rune's `login_item`:
+//! `SMAppService.mainAppService` on macOS 13+ (so Rycast shows under System Settings → General →
+//! Login Items like any other app; it needs Rycast.app, never a bare binary), an XDG autostart
+//! entry on Linux. Headless runs (`--snap`) use Rune's in-memory backend.
+//!
+//! The OS is the only record of the setting: nothing is saved here, so a change made in System
+//! Settings shows the next time Settings opens. Each OS call can block, so it runs off the UI
+//! thread and lands as an [`Event`]; [`step`] is the one transition function.
+
+use rune::login_item::{self, LoginItemOptions, LoginItemStatus};
+use rycast_control::transport::Responder;
+use rycast_control::{ErrorCode, Reply};
+
+use crate::App;
+use crate::shell::core::{Msg, core};
+
+/// What Rycast knows about its login item.
+#[derive(Default)]
+pub enum Login {
+    /// Not asked yet this run.
+    #[default]
+    Unknown,
+    /// Reading the OS's answer; `waiting` CLI calls get it.
+    Reading { waiting: Vec<Responder> },
+    Known(LoginItemStatus),
+    /// Turning it on or off; `waiting` CLI calls get the result.
+    Writing { want: bool, waiting: Vec<Responder> },
+}
+
+pub enum Event {
+    /// Settings opened, or `rycast login` asked.
+    Query(Option<Responder>),
+    /// The toggle, or `rycast login on|off`.
+    Set { on: bool, reply: Option<Responder> },
+    Read(LoginItemStatus),
+    Wrote(Result<LoginItemStatus, String>),
+}
+
+pub enum Effect {
+    Read,
+    Write(bool),
+    Reply(Responder, Reply),
+    /// Shown at the top of Settings.
+    Notice(String),
+}
+
+/// How a status reads, in Settings and on the command line.
+pub fn describe(st: LoginItemStatus) -> &'static str {
+    match st {
+        LoginItemStatus::Enabled => "on",
+        LoginItemStatus::Disabled => "off",
+        LoginItemStatus::RequiresApproval => "waiting for you to allow Rycast in System Settings → General → Login Items",
+        LoginItemStatus::NotFound => "unavailable: run Rycast from Rycast.app (apps/desktop/scripts/build-app.sh --install)",
+        LoginItemStatus::Unsupported => "not supported on this system",
+    }
+}
+
+fn answer(st: LoginItemStatus, changed: bool) -> Reply {
+    let message = format!("launch at login: {}", describe(st));
+    if changed { Reply::done(message) } else { Reply::unchanged(message) }
+}
+
+fn replies(waiting: Vec<Responder>, reply: &Reply) -> Vec<Effect> {
+    waiting.into_iter().map(|r| Effect::Reply(r, reply.clone())).collect()
+}
+
+pub fn step(login: &mut Login, ev: Event) -> Vec<Effect> {
+    match (std::mem::take(login), ev) {
+        (Login::Unknown | Login::Known(_), Event::Query(reply)) => {
+            *login = Login::Reading { waiting: reply.into_iter().collect() };
+            vec![Effect::Read]
+        }
+        (Login::Reading { mut waiting }, Event::Query(reply)) => {
+            waiting.extend(reply);
+            *login = Login::Reading { waiting };
+            vec![]
+        }
+        (Login::Writing { want, mut waiting }, Event::Query(reply)) => {
+            waiting.extend(reply);
+            *login = Login::Writing { want, waiting };
+            vec![]
+        }
+        // A read still running lands in `Writing` and is dropped: the write's answer is newer.
+        (Login::Unknown | Login::Known(_), Event::Set { on, reply }) => {
+            *login = Login::Writing { want: on, waiting: reply.into_iter().collect() };
+            vec![Effect::Write(on)]
+        }
+        (Login::Reading { mut waiting }, Event::Set { on, reply }) => {
+            waiting.extend(reply);
+            *login = Login::Writing { want: on, waiting };
+            vec![Effect::Write(on)]
+        }
+        (state @ Login::Writing { .. }, Event::Set { reply, .. }) => {
+            *login = state;
+            reply.map(|r| Effect::Reply(r, Reply::error(ErrorCode::Busy, "launch at login is already changing"))).into_iter().collect()
+        }
+        (Login::Reading { waiting }, Event::Read(st)) => {
+            *login = Login::Known(st);
+            replies(waiting, &answer(st, false))
+        }
+        (Login::Writing { waiting, .. }, Event::Wrote(Ok(st))) => {
+            *login = Login::Known(st);
+            replies(waiting, &answer(st, true))
+        }
+        // It failed: say why, and read what the OS has now.
+        (Login::Writing { waiting, .. }, Event::Wrote(Err(e))) => {
+            *login = Login::Reading { waiting: Vec::new() };
+            let mut effects = replies(waiting, &Reply::error(ErrorCode::Failed, e.clone()));
+            effects.push(Effect::Notice(e));
+            effects.push(Effect::Read);
+            effects
+        }
+        (state, Event::Read(_) | Event::Wrote(_)) => {
+            *login = state;
+            vec![]
+        }
+    }
+}
+
+/// Feeds the machine and runs its effects.
+pub fn dispatch(s: &mut App, ev: Event) {
+    let effects = step(&mut super::state_mut(s).login, ev);
+    for effect in effects {
+        match effect {
+            Effect::Read => spawn(s, || Event::Read(login_item::status_with(&options())), Event::Read(LoginItemStatus::Unsupported)),
+            Effect::Write(on) => spawn(
+                s,
+                move || Event::Wrote(login_item::set_enabled_with(on, &options()).map_err(|e| e.to_string())),
+                Event::Wrote(Err("couldn't start a thread to change the login item".into())),
+            ),
+            Effect::Reply(r, reply) => r.respond(reply),
+            Effect::Notice(n) => super::state_mut(s).notice = Some(n),
+        }
+    }
+}
+
+/// The name a Linux autostart entry shows (macOS takes the bundle's own).
+fn options() -> LoginItemOptions {
+    LoginItemOptions::new().display_name("Rycast")
+}
+
+/// Runs `job` off the UI thread; its event comes back through the inbox. If no thread starts,
+/// `failed` lands instead, so the machine never waits forever.
+fn spawn(s: &App, job: impl FnOnce() -> Event + Send + 'static, failed: Event) {
+    let inbox = core(s).inbox.clone();
+    let sender = inbox.clone();
+    if let Err(e) = rune::task::spawn("rycast-login-item", move || sender.send(Msg::Login(job()))) {
+        eprintln!("rycast: can't reach the login item: {e}");
+        inbox.send(Msg::Login(failed));
+    }
+}

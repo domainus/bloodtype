@@ -42,6 +42,12 @@ pub fn settings(s: &mut App, tab: crate::settings::Tab) {
     st.tab = tab;
 }
 
+/// Settings → General, launching at login.
+pub fn general(s: &mut App) {
+    settings(s, crate::settings::Tab::General);
+    crate::settings::state_mut(s).login = crate::settings::login::Login::Known(rune::login_item::LoginItemStatus::Enabled);
+}
+
 /// Settings → Hotkeys searching for "term": apps and commands, each with Record.
 pub fn hotkey_search(s: &mut App) {
     settings(s, crate::settings::Tab::Hotkeys);

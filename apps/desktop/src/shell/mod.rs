@@ -1,7 +1,9 @@
 //! App-wide wiring: what every domain shares (`core`), running actions by id (`actions`), the
-//! global hotkeys (`hotkeys`), the shell's own commands and the window.
+//! global hotkeys (`hotkeys`), the shell's own commands, the window, and the hand-off from a
+//! linked `rycast` to Rycast.app (`bundle`).
 
 pub mod actions;
+pub mod bundle;
 pub mod commands;
 pub mod core;
 pub mod hotkeys;

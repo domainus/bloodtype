@@ -12,11 +12,19 @@ scripts/dev-fast.sh --snap out.png --scene open   # render the open panel headle
 cargo build --release -p rycast-desktop           # what ships: target/release/rycast
 ```
 
+### Install on a Mac
+
+```sh
+apps/desktop/scripts/build-app.sh --install
+```
+
+This builds `Rycast.app` (an agent app: no Dock icon), signs it ad hoc, quits any running Rycast, installs it in `/Applications`, links `rycast` onto your `PATH` and opens it. Grant **Rycast** (not your terminal) Accessibility and Input Monitoring in System Settings → Privacy & Security, and turn on **Launch at login** in Settings → General (or `rycast login on`). An ad-hoc signature changes with every build, so macOS forgets those grants after a rebuild: set `RYCAST_SIGN` to a code-signing identity to keep them (`build-app.sh --help`).
+
 Linux needs `clang cmake pkg-config libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libdbus-1-dev` (and a Vulkan driver, `mesa-vulkan-drivers` on a machine without a GPU).
 
 ## Drive it from the command line
 
-With Rycast running, every launcher action is a command. Put the binary on your `PATH` (`ln -sf "$PWD/target/release/rycast" ~/.local/bin/rycast`), then:
+With Rycast running, every launcher action is a command. `build-app.sh --install` puts `rycast` on your `PATH`; otherwise link the binary yourself (`ln -sf "$PWD/target/release/rycast" ~/.local/bin/rycast`). Then:
 
 ```sh
 rycast open term          # summon the launcher with "term" typed

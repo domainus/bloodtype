@@ -50,6 +50,7 @@ pub const COMMANDS: &[Spec] = &[
     spec("permissions-set", "permissions allow|deny|reset PLUGIN PERMISSION", "answer a plugin permission, or forget the answer", &["permissions", "reset", "hello", "clipboard"]),
     spec("settings-open", "settings [TAB]", "open Settings (general, hotkeys, extensions, aliases)", &["settings", "hotkeys"]),
     spec("apps-rescan", "apps rescan", "rescan installed applications", &["apps", "rescan"]),
+    spec("login", "login [on|off]", "whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off", &["login", "on"]),
     spec("quit", "quit", "quit Rycast", &["quit"]),
 ];
 
@@ -137,6 +138,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["settings"] => Command::SettingsOpen { tab: None },
         ["settings", tab] => Command::SettingsOpen { tab: Some((*tab).to_owned()) },
         ["apps", "rescan"] => Command::AppsRescan,
+        ["login"] => Command::Login { enabled: None },
+        ["login", "on"] => Command::Login { enabled: Some(true) },
+        ["login", "off"] => Command::Login { enabled: Some(false) },
         ["quit"] => Command::Quit,
         _ => return Err(format!("unknown command `{}`", words.join(" "))),
     };

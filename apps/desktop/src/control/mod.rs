@@ -126,7 +126,18 @@ fn uptime_ms() -> u64 {
 
 /// Answers one command on the UI thread.
 pub fn handle(s: &mut App, command: Command, responder: Responder, tx: &mut Tx) {
-    responder.respond(answer(s, command, tx));
+    match command {
+        // Answered once the OS call lands off the UI thread (`settings::login`).
+        Command::Login { enabled } => {
+            use crate::settings::login::{Event, dispatch};
+            let ev = match enabled {
+                None => Event::Query(Some(responder)),
+                Some(on) => Event::Set { on, reply: Some(responder) },
+            };
+            dispatch(s, ev);
+        }
+        command => responder.respond(answer(s, command, tx)),
+    }
 }
 
 fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
@@ -164,6 +175,7 @@ fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
             crate::catalog::apps::request(s);
             Reply::done("rescanning applications")
         }
+        Command::Login { .. } => Reply::error(rycast_control::ErrorCode::Failed, "launch at login is answered in `handle`"),
         Command::Quit => {
             tx.quit();
             Reply::done("quitting")
