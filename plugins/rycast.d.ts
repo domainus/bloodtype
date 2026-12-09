@@ -600,17 +600,92 @@ interface RycastService {
 
 /** Rycast's own commands, as `Rycast.Run` takes them (generated from crates/rycast-control's command table). */
 declare namespace Rycast {
-    type Command = { "command": "status" } | { "command": "open", query?: string, } | { "command": "hide" } | { "command": "toggle" } | { "command": "type", text: string, } | { "command": "pick", row: number, } | { "command": "submit" } | { "command": "back" } | { "command": "form.set", field: string, value: JsonValue, } | { "command": "launcher" } | { "command": "search", query: string, limit?: number, } | { "command": "calc", query: string, explain?: boolean, } | { "command": "actions", prefix?: string, } | { "command": "run", action: string, query?: string, argument?: string, } | { "command": "hotkeys.list" } | { "command": "hotkeys.bind", action: string, chord: string, } | { "command": "hotkeys.unbind", action: string, } | { "command": "hotkeys.reset", action: string, } | { "command": "aliases.list" } | { "command": "aliases.set", action: string, alias: string, } | { "command": "usage.reset", action?: string, } | { "command": "plugins.list" } | { "command": "plugins.reload" } | { "command": "plugins.save", id: string, files: { [key in string]?: string }, } | { "command": "plugins.files", id: string, } | { "command": "plugins.delete", id: string, } | { "command": "plugins.log", id: string, } | { "command": "prefs.list" } | { "command": "prefs.set", plugin: string, id: string, value: JsonValue, } | { "command": "permissions.list" } | { "command": "permissions.set", plugin: string, permission: string, grant: GrantChoice, } | { "command": "settings.open", tab?: string, } | { "command": "apps.rescan" } | { "command": "login", set?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch" } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, } | { "command": "ai.stop" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.copy" } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "quit" };
-    type GrantChoice = "allow" | "deny" | "reset";
+    type AiBridge = "detached" | "attached";
     type AiDecision = "once" | "always" | "deny";
-    type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]?: JsonValue } | null;
-    type Switch = "on" | "off";
-    type Reply = { "reply": "done", message: string, } | { "reply": "unchanged", message: string, } | { "reply": "status" } & StatusReport | { "reply": "launcher" } & LauncherReport | { "reply": "items", items: Array<ItemInfo>, micros: number, } | { "reply": "calc" } & CalcReport | { "reply": "hotkeys", hotkeys: Array<HotkeyInfo>, } | { "reply": "aliases", aliases: Array<AliasInfo>, } | { "reply": "plugins", plugins: Array<PluginInfo>, } | { "reply": "plugin" } & PluginReport | { "reply": "plugin-files", id: string, origin: PluginOrigin, files: { [key in string]?: string }, } | { "reply": "plugin-log", id: string, entries: Array<LogEntry>, } | { "reply": "prefs", prefs: Array<PrefInfo>, } | { "reply": "permissions", permissions: Array<PermissionInfo>, } | { "reply": "ai" } & AiReport | { "reply": "chats", chats: Array<ChatInfo>, } | { "reply": "tools", tools: Array<ToolInfo>, } | { "reply": "answer", text: string, } | { "reply": "error", code: ErrorCode, message: string, };
+    type AiReport = { state: AiState, message: string | null, 
+    /**
+     * The service's address, once found.
+     */
+    service: string | null, bridge: AiBridge, chat: ChatInfo | null, turns: Array<TurnInfo>, 
+    /**
+     * What OpenCode is asking to do, while [`AiState::Approving`].
+     */
+    permission: string | null, };
+    type AiState = "connecting" | "unavailable" | "idle" | "sending" | "answering" | "approving" | "failed";
+    type AliasInfo = { action: string, alias: string, };
+    type CalcReading = { 
+    /**
+     * The reading, fully bracketed, phrases written `id(…)`.
+     */
+    text: string, phrase_words: number, phrases: number, 
+    /**
+     * Its value, or why it failed.
+     */
+    result: { Ok : string } | { Err : string }, };
+    type CalcReport = { query: string, 
+    /**
+     * The answer row's text (`1,628.89 usd`), or `None` when the query gets no row.
+     */
+    answer: string | null, 
+    /**
+     * What ↵ copies.
+     */
+    copy: string | null, 
+    /**
+     * "fx as of 2026-12-09" for each dated table the answer used.
+     */
+    as_of: Array<string>, 
+    /**
+     * Why there is no row (`nothing to do`, the first reading's error, …).
+     */
+    silence: string | null, 
+    /**
+     * With `explain`: the words it read, and every reading, best first.
+     */
+    tokens: Array<string>, readings: Array<CalcReading>, 
+    /**
+     * How long the answer took inside the app.
+     */
+    micros: number, };
+    type ChatInfo = { id: string, title: string, updated_ms: number, turns: number, };
+    type Command = { "command": "status" } | { "command": "open", query?: string, } | { "command": "hide" } | { "command": "toggle" } | { "command": "type", text: string, } | { "command": "pick", row: number, } | { "command": "submit" } | { "command": "back" } | { "command": "form.set", field: string, value: JsonValue, } | { "command": "launcher" } | { "command": "search", query: string, limit?: number, } | { "command": "calc", query: string, explain?: boolean, } | { "command": "actions", prefix?: string, } | { "command": "run", action: string, query?: string, argument?: string, } | { "command": "hotkeys.list" } | { "command": "hotkeys.bind", action: string, chord: string, } | { "command": "hotkeys.unbind", action: string, } | { "command": "hotkeys.reset", action: string, } | { "command": "aliases.list" } | { "command": "aliases.set", action: string, alias: string, } | { "command": "usage.reset", action?: string, } | { "command": "plugins.list" } | { "command": "plugins.reload" } | { "command": "plugins.save", id: string, files: { [key in string]?: string }, } | { "command": "plugins.files", id: string, } | { "command": "plugins.delete", id: string, } | { "command": "plugins.log", id: string, } | { "command": "prefs.list" } | { "command": "prefs.set", plugin: string, id: string, value: JsonValue, } | { "command": "permissions.list" } | { "command": "permissions.set", plugin: string, permission: string, grant: GrantChoice, } | { "command": "settings.open", tab?: string, } | { "command": "apps.rescan" } | { "command": "login", set?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch" } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, } | { "command": "ai.stop" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.copy" } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "quit" };
+    type ErrorCode = "not-found" | "invalid" | "busy" | "conflict" | "outdated" | "timeout" | "not-running" | "failed";
+    type GrantChoice = "allow" | "deny" | "reset";
+    type HotkeyInfo = { action: string, title: string, chord: string | null, default: string | null, 
+    /**
+     * Why the OS refused it, if it did.
+     */
+    refused: string | null, };
     type ItemInfo = { action: string, title: string, kind: string, detail: string, 
     /**
      * The app's bundle or the file it opens, for items that open one.
      */
     path: string | null, alias: string | null, hotkey: string | null, };
+    type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]?: JsonValue } | null;
+    type LauncherReport = { phase: string, picked: number, query: string, 
+    /**
+     * The top plugin view's title, if one is pushed.
+     */
+    view: string | null, depth: number, 
+    /**
+     * The top view's state when it isn't a plain list: `loading`, `failed: …`, or a detail
+     * view's markdown and metadata.
+     */
+    screen: string | null, 
+    /**
+     * The permission question showing now: "Plugin wants `net:host`: what it allows".
+     */
+    asking: string | null, rows: Array<Row>, };
+    type LogEntry = { 
+    /**
+     * Unix time in milliseconds.
+     */
+    at_ms: number, kind: LogKind, text: string, };
+    type LogKind = "info" | "warning" | "toast" | "notification" | "error";
+    type PermissionInfo = { plugin: string, permission: string, state: PermissionState, };
+    type PermissionState = "allowed" | "denied" | "built-in" | "ask" | "no-prompt";
+    type PluginInfo = { id: string, name: string, origin: PluginOrigin, commands: Array<string>, permissions: Array<string>, };
+    type PluginOrigin = "built-in" | "user";
     type PluginReport = { id: string, 
     /**
      * Whether the plugin is loaded now (its setup ran without throwing).
@@ -644,35 +719,23 @@ declare namespace Rycast {
      * The files written.
      */
     files: Array<string>, };
-    type AiReport = { state: AiState, message: string | null, 
-    /**
-     * The service's address, once found.
-     */
-    service: string | null, bridge: AiBridge, chat: ChatInfo | null, turns: Array<TurnInfo>, 
-    /**
-     * What OpenCode is asking to do, while [`AiState::Approving`].
-     */
-    permission: string | null, };
-    type ChatInfo = { id: string, title: string, updated_ms: number, turns: number, };
-    type AiState = "connecting" | "unavailable" | "idle" | "sending" | "answering" | "approving" | "failed";
-    type TurnInfo = { prompt: string, answer: string, 
-    /**
-     * Tool calls, as `name (state)`.
-     */
-    tools: Array<string>, end: TurnEnd, };
-    type TurnEnd = "open" | "done" | "stopped" | "failed";
-    type AiBridge = "detached" | "attached";
-    type ErrorCode = "not-found" | "invalid" | "busy" | "conflict" | "outdated" | "timeout" | "not-running" | "failed";
-    type PermissionInfo = { plugin: string, permission: string, state: PermissionState, };
-    type PermissionState = "allowed" | "denied" | "built-in" | "ask" | "no-prompt";
-    type LogEntry = { 
-    /**
-     * Unix time in milliseconds.
-     */
-    at_ms: number, kind: LogKind, text: string, };
-    type LogKind = "info" | "warning" | "toast" | "notification" | "error";
-    type ToolInfo = { name: string, policy: Policy, description: string, };
     type Policy = "read" | "act" | "hidden";
+    type PrefInfo = { plugin: string, id: string, title: string, kind: PrefType, 
+    /**
+     * The current value; never a secret's.
+     */
+    value: JsonValue | null, };
+    type PrefType = "text" | "secret" | "checkbox" | "dropdown";
+    type Reply = { "reply": "done", message: string, } | { "reply": "unchanged", message: string, } | { "reply": "status" } & StatusReport | { "reply": "launcher" } & LauncherReport | { "reply": "items", items: Array<ItemInfo>, micros: number, } | { "reply": "calc" } & CalcReport | { "reply": "hotkeys", hotkeys: Array<HotkeyInfo>, } | { "reply": "aliases", aliases: Array<AliasInfo>, } | { "reply": "plugins", plugins: Array<PluginInfo>, } | { "reply": "plugin" } & PluginReport | { "reply": "plugin-files", id: string, origin: PluginOrigin, files: { [key in string]?: string }, } | { "reply": "plugin-log", id: string, entries: Array<LogEntry>, } | { "reply": "prefs", prefs: Array<PrefInfo>, } | { "reply": "permissions", permissions: Array<PermissionInfo>, } | { "reply": "ai" } & AiReport | { "reply": "chats", chats: Array<ChatInfo>, } | { "reply": "tools", tools: Array<ToolInfo>, } | { "reply": "answer", text: string, } | { "reply": "error", code: ErrorCode, message: string, };
+    type Row = { 
+    /**
+     * What picking it runs: an action id, `fallback:<plugin>.<id>`, or `view-item:<n>`.
+     */
+    target: string, title: string, detail: string, 
+    /**
+     * The alias or hotkey it shows.
+     */
+    badge: string | null, };
     type StatusReport = { version: string, protocol: number, pid: number, 
     /**
      * `hidden`, `open`, `actions` or `asking`.
@@ -686,77 +749,14 @@ declare namespace Rycast {
      * Milliseconds since the app started.
      */
     uptime_ms: number, };
-    type HotkeyInfo = { action: string, title: string, chord: string | null, default: string | null, 
+    type Switch = "on" | "off";
+    type ToolInfo = { name: string, policy: Policy, description: string, };
+    type TurnEnd = "open" | "done" | "stopped" | "failed";
+    type TurnInfo = { prompt: string, answer: string, 
     /**
-     * Why the OS refused it, if it did.
+     * Tool calls, as `name (state)`.
      */
-    refused: string | null, };
-    type PrefInfo = { plugin: string, id: string, title: string, kind: PrefType, 
-    /**
-     * The current value; never a secret's.
-     */
-    value: JsonValue | null, };
-    type PrefType = "text" | "secret" | "checkbox" | "dropdown";
-    type PluginInfo = { id: string, name: string, origin: PluginOrigin, commands: Array<string>, permissions: Array<string>, };
-    type PluginOrigin = "built-in" | "user";
-    type LauncherReport = { phase: string, picked: number, query: string, 
-    /**
-     * The top plugin view's title, if one is pushed.
-     */
-    view: string | null, depth: number, 
-    /**
-     * The top view's state when it isn't a plain list: `loading`, `failed: …`, or a detail
-     * view's markdown and metadata.
-     */
-    screen: string | null, 
-    /**
-     * The permission question showing now: "Plugin wants `net:host`: what it allows".
-     */
-    asking: string | null, rows: Array<Row>, };
-    type Row = { 
-    /**
-     * What picking it runs: an action id, `fallback:<plugin>.<id>`, or `view-item:<n>`.
-     */
-    target: string, title: string, detail: string, 
-    /**
-     * The alias or hotkey it shows.
-     */
-    badge: string | null, };
-    type CalcReport = { query: string, 
-    /**
-     * The answer row's text (`1,628.89 usd`), or `None` when the query gets no row.
-     */
-    answer: string | null, 
-    /**
-     * What ↵ copies.
-     */
-    copy: string | null, 
-    /**
-     * "fx as of 2026-12-09" for each dated table the answer used.
-     */
-    as_of: Array<string>, 
-    /**
-     * Why there is no row (`nothing to do`, the first reading's error, …).
-     */
-    silence: string | null, 
-    /**
-     * With `explain`: the words it read, and every reading, best first.
-     */
-    tokens: Array<string>, readings: Array<CalcReading>, 
-    /**
-     * How long the answer took inside the app.
-     */
-    micros: number, };
-    type CalcReading = { 
-    /**
-     * The reading, fully bracketed, phrases written `id(…)`.
-     */
-    text: string, phrase_words: number, phrases: number, 
-    /**
-     * Its value, or why it failed.
-     */
-    result: { Ok : string } | { Err : string }, };
-    type AliasInfo = { action: string, alias: string, };
+    tools: Array<string>, end: TurnEnd, };
     /** A command's arguments. */
     type Args<C extends string> = Omit<Extract<Command, { command: C }>, "command">;
     /** Every command a plugin may send. Those that change something need `rycast` in `permissions`. */

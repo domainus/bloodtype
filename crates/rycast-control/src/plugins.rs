@@ -2,7 +2,7 @@
 //! TypeScript that types them, generated into `plugins/rycast.d.ts` by `rycast-plugin-spec` from
 //! the protocol's own types (`ts-rs`) and [`crate::table::COMMANDS`].
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use ts_rs::{TS, TypeVisitor};
@@ -20,11 +20,11 @@ pub fn offered() -> impl Iterator<Item = &'static Def> {
     COMMANDS.iter().filter(|d| d.plugin != Policy::Hidden)
 }
 
-/// Collects every named type a type reaches, with its declaration.
+/// Collects every named type a type reaches, with its declaration, by name: ts-rs visits
+/// dependencies in an order that can differ between builds, and the generated file must not.
 #[derive(Default)]
 struct Decls {
-    seen: BTreeSet<String>,
-    out: Vec<String>,
+    out: BTreeMap<String, String>,
 }
 
 impl TypeVisitor for Decls {
@@ -33,8 +33,8 @@ impl TypeVisitor for Decls {
         if T::output_path().is_none() {
             return;
         }
-        if self.seen.insert(T::ident()) {
-            self.out.push(T::decl());
+        if !self.out.contains_key(&T::ident()) {
+            self.out.insert(T::ident(), T::decl());
             T::visit_dependencies(self);
         }
     }
@@ -47,7 +47,7 @@ pub fn declarations() -> String {
     d.visit::<Command>();
     d.visit::<Reply>();
     let mut s = String::from("/** Rycast's own commands, as `Rycast.Run` takes them (generated from crates/rycast-control's command table). */\ndeclare namespace Rycast {\n");
-    for decl in &d.out {
+    for decl in d.out.values() {
         writeln!(s, "    {}", decl.replace('\n', "\n    ")).ok();
     }
     s.push_str("    /** A command's arguments. */\n    type Args<C extends string> = Omit<Extract<Command, { command: C }>, \"command\">;\n");
