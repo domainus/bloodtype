@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use rune::Tx;
 use rycast_os::clipboard::{ClipContent, Watch};
 use rycast_os::keys::{Expander, MonitorHandle};
-use rycast_plugin_runtime::{Call, Completer, HostEvent, Target, TaskTrigger};
+use rycast_plugin_runtime::{Call, HostEvent, Target, TaskTrigger};
+
+use super::done::Done;
 
 use super::gate::{self, Decision, PromptEffect, PromptEvent};
 use super::{Purpose, state, state_mut};
@@ -20,13 +22,17 @@ use crate::shell::core::{Msg, core};
 /// What background engines (and the services object) send the UI thread.
 pub enum EngineEvent {
     /// An asynchronous service call, to gate and run.
-    Call(Call, Completer),
+    Call(Call, Done),
     /// The clipboard changed to this text (concealed entries never get here).
     Clipboard(String),
     /// Text trigger `index` (into [`Engines::triggers`]) was just typed; `chars` were typed for it.
     Expand { index: usize, chars: usize },
     /// Something only needs a redraw (a toast).
     Redraw,
+    /// A built-in action failed: show why at the launcher's foot.
+    Toast(String),
+    /// A built-in action worked.
+    ActionDone(super::done::After),
 }
 
 /// One engine's state: off, running (holding what stops it when dropped), or failed to start.
@@ -136,6 +142,15 @@ pub fn handle(s: &mut App, ev: EngineEvent, tx: &mut Tx) {
             }
         }
         EngineEvent::Redraw => {}
+        EngineEvent::Toast(message) => super::toast(s, message),
+        EngineEvent::ActionDone(after) => {
+            if let Some(message) = after.toast {
+                super::toast(s, message);
+            }
+            if after.reload {
+                super::render(s, super::Ask::Render);
+            }
+        }
     }
 }
 
@@ -166,7 +181,7 @@ pub fn expand(s: &App, chars: usize, text: String) {
 }
 
 /// Checks a call against the gate: runs it, refuses it, or parks it behind a question.
-fn gate_call(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
+pub fn gate_call(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
     let decision = match s.plugins.manifest(&call.plugin) {
         Some(m) => {
             gate::decide(&state(s).grants, m, super::origin(s, &call.plugin), &call)

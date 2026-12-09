@@ -1,28 +1,48 @@
-//! The action panel (⌘K): what can be done with the picked row. Root rows get the host's own
-//! actions (open, show in folder, alias, hotkey, reset ranking); a plugin view's rows get the
-//! actions the plugin listed, then the view's own.
+//! The action panel (⌘K): what can be done with the picked row, in sections, with submenus.
+//! Root rows get the host's own actions (open, show in folder, Quick Look, alias, hotkey, reset
+//! ranking); a plugin view's rows get the actions the plugin listed, then the view's own. A
+//! plugin's built-in actions (Copy, Open, Trash…) run as the matching service call, through the
+//! permission gate, so they can do no more than the plugin's own permissions allow.
+
+use std::path::PathBuf;
 
 use rune::Tx;
+use rycast_plugin_runtime::{Call, Data};
+use rycast_plugin_spec::Method;
+use serde_json::Value as Json;
 
+use super::Menu;
+use super::action_spec::{ActionSpec, Does, Section, Style};
 use super::items::{Row, Target};
 use super::views::{Frame, Source};
 use crate::App;
+use crate::plugin_host::done::{After, Done};
 use crate::shell::actions::ActionId;
 use crate::shell::core::{core, core_mut};
 
 /// What an action does.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum Kind {
     /// The row's own primary action (what Enter does).
     Primary,
     /// Show an app in Finder (or the file manager).
     Reveal(String),
     /// Show a file or folder in Finder (or the file manager).
-    RevealFile(std::path::PathBuf),
+    RevealFile(PathBuf),
     /// Copy this text.
     Copy(String),
     /// Paste this text into the app in front.
     Paste(String),
+    /// List the installed apps to open this URL or path in.
+    OpenWith(String),
+    /// Open this URL or path in the app at this path (a row of the Open With list).
+    OpenIn { app: PathBuf, target: String },
+    /// Move a file row's file to the Trash.
+    Trash(PathBuf),
+    /// Show or hide Quick Look on the picked row.
+    QuickLook,
+    /// Open these actions as a panel of their own.
+    Submenu(Vec<Action>),
     /// Open the host's alias form for a catalog item.
     SetAlias(String),
     /// Open Settings → Hotkeys, recording a chord for this action id.
@@ -31,6 +51,14 @@ pub enum Kind {
     ResetRanking(String),
     /// A plugin action: `onAction(id, itemId)`.
     Plugin { id: String, item: Option<String> },
+    /// A plugin's built-in action, run as this service call on its behalf.
+    Service { call: Call, after: After, dismiss: bool },
+    /// Open a plugin's view (`Push`, `CreateSnippet`, `CreateQuicklink`).
+    Push { plugin: String, view: String, props: Json },
+    /// Ask for a date, then `onAction(id, itemId, props, date)`.
+    PickDate { id: String, item: Option<String> },
+    /// The date a Pick Date row stands for, handed back to the view below.
+    DatePicked(String),
     /// Take a photo, switch cameras, mirror (Open Camera).
     Camera(rycast_control::proto::CameraAction),
     /// Stop, paste, copy, ask again, new chat, Chat History, open or delete a chat (Quick AI).
@@ -40,7 +68,12 @@ pub enum Kind {
 #[derive(Clone, Debug)]
 pub struct Action {
     pub title: String,
+    pub icon: rycast_catalog::Icon,
     pub shortcut: Option<String>,
+    pub style: Style,
+    /// Which section of the panel it is in (counted from 0), and that section's heading.
+    pub section: usize,
+    pub heading: Option<String>,
     pub kind: Kind,
 }
 
@@ -80,10 +113,78 @@ impl Action {
     pub fn label(&self) -> Option<String> {
         self.chord().map(|c| c.label()).or_else(|| self.shortcut.clone())
     }
+
+    fn in_section(mut self, section: usize, heading: Option<String>) -> Self {
+        self.section = section;
+        self.heading = heading;
+        self
+    }
+
+    fn destructive(mut self) -> Self {
+        self.style = Style::Destructive;
+        self
+    }
 }
 
-fn action(title: &str, shortcut: Option<&str>, kind: Kind) -> Action {
-    Action { title: title.to_owned(), shortcut: shortcut.map(str::to_owned), kind }
+/// An action in the first section, drawn plainly.
+pub fn action(title: &str, shortcut: Option<&str>, kind: Kind) -> Action {
+    Action { title: title.to_owned(), icon: rycast_catalog::Icon::None, shortcut: shortcut.map(str::to_owned), style: Style::Default, section: 0, heading: None, kind }
+}
+
+/// Numbers the sections of `groups` in order and flattens them.
+fn sections(groups: Vec<(Option<String>, Vec<Action>)>) -> Vec<Action> {
+    groups
+        .into_iter()
+        .filter(|(_, list)| !list.is_empty())
+        .enumerate()
+        .flat_map(|(i, (heading, list))| list.into_iter().map(move |a| a.in_section(i, heading.clone())))
+        .collect()
+}
+
+/// The label for showing a path in the file manager here.
+fn reveal_label() -> &'static str {
+    if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in Folder" }
+}
+
+/// A plugin's actions, read: each built-in kind becomes what it does here.
+fn from_plugin(plugin: &str, item: Option<&str>, groups: &[Section]) -> Vec<(Option<String>, Vec<Action>)> {
+    groups.iter().map(|g| (g.title.clone(), g.actions.iter().map(|a| from_spec(plugin, item, a)).collect())).collect()
+}
+
+fn from_spec(plugin: &str, item: Option<&str>, a: &ActionSpec) -> Action {
+    let service = |method: Method, args: Vec<Data>, toast: Option<&str>, reload: bool, dismiss: bool| Kind::Service {
+        call: Call { plugin: plugin.to_owned(), method, args },
+        after: After { toast: toast.map(str::to_owned), reload },
+        dismiss,
+    };
+    let text = |t: &str| Data::String(t.to_owned());
+    let is_url = |t: &str| t.contains("://") || t.starts_with("mailto:");
+    let kind = match &a.does {
+        Does::Plugin { id } => Kind::Plugin { id: id.clone(), item: item.map(str::to_owned) },
+        Does::Copy { content } => service(Method::ClipboardWriteText, vec![text(content)], Some("Copied to Clipboard"), false, false),
+        Does::Paste { content } => service(Method::PasteText, vec![text(content)], None, false, false),
+        Does::Open { target, app: Some(app) } => service(Method::OpenWith, vec![text(target), text(app)], None, false, true),
+        Does::Open { target, app: None } if is_url(target) => service(Method::OpenUrl, vec![text(target)], None, false, true),
+        Does::Open { target, app: None } => service(Method::OpenPath, vec![text(target)], None, false, true),
+        Does::OpenInBrowser { url } => service(Method::OpenUrl, vec![text(url)], None, false, true),
+        Does::OpenWith { target } => Kind::OpenWith(target.clone()),
+        Does::ShowInFinder { path } => service(Method::FilesReveal, vec![text(&crate::plugin_host::exec::expand_home(path))], None, false, true),
+        Does::Trash { paths } => {
+            let list = Data::List(paths.iter().map(|p| text(p)).collect());
+            service(Method::FilesTrash, vec![list], Some("Moved to Trash"), true, false)
+        }
+        Does::Push { view, props } => Kind::Push { plugin: plugin.to_owned(), view: view.clone(), props: props.clone() },
+        Does::PickDate { id } => Kind::PickDate { id: id.clone(), item: item.map(str::to_owned) },
+        Does::CreateSnippet { text, name, keyword } => {
+            Kind::Push { plugin: "snippets".into(), view: "edit".into(), props: serde_json::json!({ "text": text, "name": name, "keyword": keyword }) }
+        }
+        Does::CreateQuicklink { link, name, keyword } => {
+            Kind::Push { plugin: "quicklinks".into(), view: "edit".into(), props: serde_json::json!({ "link": link, "name": name, "keyword": keyword }) }
+        }
+        Does::Submenu { sections: groups } => Kind::Submenu(sections(from_plugin(plugin, item, groups))),
+        Does::ToggleQuickLook => Kind::QuickLook,
+    };
+    Action { title: a.title.clone(), icon: a.icon.clone(), shortcut: a.shortcut.clone(), style: a.style, section: 0, heading: None, kind }
 }
 
 /// The actions for `row`.
@@ -92,48 +193,54 @@ pub fn for_row(s: &App, row: &Row) -> Vec<Action> {
         Target::Action(ActionId::File(path)) => {
             let folder = path.is_dir();
             let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
-            vec![
-                action(if folder { "Open Folder" } else { "Open File" }, Some("↵"), Kind::Primary),
-                action(if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in Folder" }, Some("cmd+enter"), Kind::RevealFile(path.clone())),
-                action("Copy Path", Some("cmd+shift+c"), Kind::Copy(path.display().to_string())),
-                action("Copy Name", Some("cmd+alt+c"), Kind::Copy(name)),
-            ]
+            let shown = path.display().to_string();
+            sections(vec![
+                (None, vec![
+                    action(if folder { "Open Folder" } else { "Open File" }, Some("↵"), Kind::Primary),
+                    action(reveal_label(), Some("cmd+enter"), Kind::RevealFile(path.clone())),
+                    action("Open With…", Some("cmd+shift+o"), Kind::OpenWith(shown.clone())),
+                    action("Quick Look", Some("cmd+y"), Kind::QuickLook),
+                ]),
+                (None, vec![
+                    action("Copy Path", Some("cmd+shift+c"), Kind::Copy(shown)),
+                    action("Copy Name", Some("cmd+alt+c"), Kind::Copy(name)),
+                ]),
+                (None, vec![action("Move to Trash", Some("ctrl+x"), Kind::Trash(path.clone())).destructive()]),
+            ])
         }
         Target::Action(id) => {
             let key = id.to_string();
             let is_app = matches!(id, ActionId::App(_));
-            let mut list = vec![action(if is_app { "Open Application" } else { "Run" }, Some("↵"), Kind::Primary)];
+            let mut open = vec![action(if is_app { "Open Application" } else { "Run" }, Some("↵"), Kind::Primary)];
             if is_app {
-                let label = if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in Folder" };
-                list.push(action(label, None, Kind::Reveal(key.clone())));
+                open.push(action(reveal_label(), Some("cmd+enter"), Kind::Reveal(key.clone())));
             }
-            list.push(action("Set Alias…", None, Kind::SetAlias(key.clone())));
-            list.push(action("Set Hotkey…", None, Kind::SetHotkey(key.clone())));
+            let mut rycast = vec![action("Set Alias…", None, Kind::SetAlias(key.clone())), action("Set Hotkey…", None, Kind::SetHotkey(key.clone()))];
             if core(s).catalog.visits().has(&key) {
-                list.push(action("Reset Ranking", None, Kind::ResetRanking(key)));
+                rycast.push(action("Reset Ranking", None, Kind::ResetRanking(key)));
             }
-            list
+            sections(vec![(None, open), (None, rycast)])
         }
         Target::Fallback(_) | Target::Argument { .. } => vec![action("Run", Some("↵"), Kind::Primary)],
         Target::AskAi => vec![action("Ask AI", Some("↵"), Kind::Primary)],
         Target::Answer(a) => vec![action("Copy Answer", Some("↵"), Kind::Primary), action("Paste Answer", Some("cmd+enter"), Kind::Paste(a.copy.clone()))],
         Target::ViewItem(i) => {
-            let Some(data) = s.launcher.stack.last().and_then(Frame::data) else { return Vec::new() };
+            let Some(frame) = s.launcher.stack.last() else { return Vec::new() };
+            let Some(data) = frame.data() else { return Vec::new() };
+            let plugin = match &frame.source {
+                Source::Plugin { plugin, .. } => plugin.as_str(),
+                _ => "",
+            };
             let item = data.items.get(*i);
-            let mut list: Vec<Action> = item
-                .into_iter()
-                .flat_map(|it| &it.actions)
-                .map(|a| Action {
-                    title: a.title.clone(),
-                    shortcut: a.shortcut.clone(),
-                    kind: Kind::Plugin { id: a.id.clone(), item: item.map(|it| it.id.clone()) },
-                })
-                .collect();
-            list.extend(data.actions.iter().map(|a| Action {
-                title: a.title.clone(),
-                shortcut: a.shortcut.clone(),
-                kind: Kind::Plugin { id: a.id.clone(), item: item.map(|it| it.id.clone()) },
-            }));
+            let id = item.map(|it| it.id.as_str());
+            let mut groups = item.map(|it| from_plugin(plugin, id, &it.actions.0)).unwrap_or_default();
+            groups.extend(from_plugin(plugin, id, &data.actions.0));
+            // A row with a file to preview gets Quick Look even when the plugin didn't list it.
+            let listed = groups.iter().flat_map(|(_, l)| l).any(|a| matches!(a.kind, Kind::QuickLook));
+            if item.is_some_and(|it| it.quick_look.is_some()) && !listed {
+                groups.push((None, vec![action("Quick Look", Some("cmd+y"), Kind::QuickLook)]));
+            }
+            let mut list = sections(groups);
             if let Some(first) = list.first_mut() {
                 first.shortcut = Some("↵".into());
             }
@@ -144,32 +251,57 @@ pub fn for_row(s: &App, row: &Row) -> Vec<Action> {
 
 /// The actions of the picked row, or of the view itself when it has no rows (a detail or form).
 pub fn for_picked(s: &App, row: usize) -> Vec<Action> {
+    let view_item = || super::items::rows(s).get(row).and_then(|r| if let Target::ViewItem(i) = r.target { Some(i) } else { None });
     match s.launcher.stack.last().map(|f| &f.source) {
         Some(Source::Camera) => return crate::camera::view::actions(),
         Some(Source::Ai) => return crate::ai::view::actions(s),
-        Some(Source::AiHistory) => {
-            let item = super::items::rows(s).get(row).and_then(|r| if let Target::ViewItem(i) = r.target { Some(i) } else { None });
-            return crate::ai::history::actions(s, item);
-        }
+        Some(Source::AiHistory) => return crate::ai::history::actions(s, view_item()),
+        Some(Source::OpenWith { .. } | Source::PickDate { .. }) => return super::pickers::actions(s, view_item()),
         _ => {}
     }
     let rows = super::items::rows(s);
     match rows.get(row) {
         Some(r) => for_row(s, r),
-        // No rows: an empty list's empty view offers its own actions, else the view's.
-        None => s
-            .launcher
-            .stack
-            .last()
-            .and_then(Frame::data)
-            .map(|d| {
-                let empty = d.empty.as_ref().filter(|e| rows.is_empty() && !e.actions.is_empty());
-                empty.map_or(&d.actions, |e| &e.actions)
-                    .iter()
-                    .map(|a| Action { title: a.title.clone(), shortcut: a.shortcut.clone(), kind: Kind::Plugin { id: a.id.clone(), item: None } })
-                    .collect()
-            })
-            .unwrap_or_default(),
+        None => {
+            let Some(frame) = s.launcher.stack.last() else { return Vec::new() };
+            let plugin = match &frame.source {
+                Source::Plugin { plugin, .. } => plugin.as_str(),
+                _ => "",
+            };
+            // No rows: an empty list's empty view offers its own actions, else the view's.
+            frame
+                .data()
+                .map(|d| {
+                    let empty = d.empty.as_ref().filter(|e| rows.is_empty() && !e.actions.is_empty());
+                    sections(from_plugin(plugin, None, &empty.map_or(&d.actions, |e| &e.actions).0))
+                })
+                .unwrap_or_default()
+        }
+    }
+}
+
+/// The actions the panel lists in `menu`: the row's own, or a submenu's.
+pub fn showing(s: &App, row: usize, menu: Menu) -> Vec<Action> {
+    let top = for_picked(s, row);
+    match menu {
+        Menu::Top => top,
+        Menu::Sub(i) => match top.into_iter().nth(i).map(|a| a.kind) {
+            Some(Kind::Submenu(list)) => list,
+            _ => Vec::new(),
+        },
+    }
+}
+
+/// The file Quick Look shows for `row`: a file search row's file, or a view row's `quickLook`.
+pub fn preview_path(s: &App, row: usize) -> Option<PathBuf> {
+    match super::items::rows(s).get(row).map(|r| r.target.clone())? {
+        Target::Action(ActionId::File(path)) => Some(path),
+        Target::ViewItem(i) => {
+            let data = s.launcher.stack.last()?.data()?;
+            let path = data.items.get(i)?.quick_look.as_deref()?;
+            Some(PathBuf::from(crate::plugin_host::exec::expand_home(path)))
+        }
+        _ => None,
     }
 }
 
@@ -203,7 +335,7 @@ pub fn run_row(s: &mut App, row: &Row, tx: &mut Tx) {
             crate::shell::copy(s, a.copy.clone());
             super::view::dispatch(s, super::Event::Dismiss, tx);
         }
-        Target::ViewItem(_) if s.launcher.stack.last().is_some_and(|f| f.source == Source::AiHistory) => {
+        Target::ViewItem(_) if s.launcher.stack.last().is_some_and(|f| matches!(f.source, Source::AiHistory | Source::OpenWith { .. } | Source::PickDate { .. })) => {
             let row_index = super::items::rows(s).iter().position(|r| r.target == row.target).unwrap_or(0);
             if let Some(a) = for_picked(s, row_index).into_iter().next() {
                 run(s, a, tx);
@@ -216,23 +348,61 @@ pub fn run_row(s: &mut App, row: &Row, tx: &mut Tx) {
     }
 }
 
-/// Runs action `index` of row `row`.
-pub fn run_at(s: &mut App, row: usize, index: usize, tx: &mut Tx) {
-    if let Some(a) = for_picked(s, row).into_iter().nth(index) {
-        match a.kind {
-            Kind::Primary => {
-                if let Some(r) = super::items::rows(s).into_iter().nth(row) {
-                    run_row(s, &r, tx);
-                }
+/// Runs action `index` of `menu` for row `row`.
+pub fn run_at(s: &mut App, row: usize, menu: Menu, index: usize, tx: &mut Tx) {
+    let Some(a) = showing(s, row, menu).into_iter().nth(index) else { return };
+    match (a.kind, menu) {
+        (Kind::Primary, _) => {
+            if let Some(r) = super::items::rows(s).into_iter().nth(row) {
+                run_row(s, &r, tx);
             }
-            _ => run(s, a, tx),
         }
+        // One level of submenus: a submenu inside one opens nothing.
+        (Kind::Submenu(list), Menu::Top) => super::view::dispatch(s, super::Event::OpenSubmenu { index, count: list.len() }, tx),
+        (Kind::Submenu(_), Menu::Sub(_)) => {}
+        (kind, _) => run(s, Action { kind, ..a }, tx),
     }
 }
 
 fn run(s: &mut App, a: Action, tx: &mut Tx) {
     match a.kind {
-        Kind::Primary => {}
+        Kind::Primary | Kind::Submenu(_) => {}
+        Kind::QuickLook => super::peek::toggle(s, tx),
+        Kind::OpenWith(target) => super::pickers::open_with(s, &target, tx),
+        Kind::OpenIn { app, target } => {
+            let os = core(s).os.clone();
+            let spawned = rune::task::spawn("rycast-open-with", move || {
+                if let Err(e) = os.apps.open_with(&app, &target) {
+                    eprintln!("rycast: can't open {target}: {e}");
+                }
+            });
+            if spawned.is_ok() {
+                super::view::dispatch(s, super::Event::Dismiss, tx);
+            }
+        }
+        Kind::Trash(path) => {
+            let inbox = core(s).inbox.clone();
+            let shown = path.display().to_string();
+            let done = Done::Action { inbox, after: After { toast: Some(format!("Moved {shown} to the Trash")), reload: false } };
+            let spawned = rune::task::spawn("rycast-trash", move || match rycast_os::trash::trash(&path, &rycast_platform::Env::resolve()) {
+                Ok(()) => done.complete(Data::Nil),
+                Err(e) => done.reject(e.to_string()),
+            });
+            if spawned.is_ok() {
+                // The file's row goes with it.
+                crate::files::dispatch(s, crate::files::Event::Cleared);
+            }
+        }
+        Kind::Service { call, after, dismiss } => {
+            if dismiss {
+                super::view::dispatch(s, super::Event::Dismiss, tx);
+            }
+            let inbox = core(s).inbox.clone();
+            crate::plugin_host::engines::gate_call(s, call, Done::Action { inbox, after }, tx);
+        }
+        Kind::Push { plugin, view, props } => crate::plugin_host::push(s, &plugin, &view, props, tx),
+        Kind::PickDate { id, item } => super::pickers::pick_date(s, id, item, tx),
+        Kind::DatePicked(date) => super::pickers::picked(s, date, tx),
         Kind::Reveal(key) => {
             crate::shell::actions::reveal(s, &key);
             super::view::dispatch(s, super::Event::Dismiss, tx);
@@ -271,7 +441,7 @@ fn run(s: &mut App, a: Action, tx: &mut Tx) {
             crate::shell::core::save_catalog(c);
             crate::plugin_host::toast(s, "Ranking reset".into());
         }
-        Kind::Plugin { id, item } => crate::plugin_host::view_action(s, &id, item),
+        Kind::Plugin { id, item } => crate::plugin_host::view_action(s, &id, item, None),
         Kind::Camera(action) => crate::camera::act(s, action, None, tx),
         Kind::Ai(action) => {
             if let rycast_control::Reply::Error { message, .. } = crate::ai::act(s, action, crate::ai::Via::Panel, tx) {
@@ -295,7 +465,7 @@ pub fn submit_form(s: &mut App, tx: &mut Tx) {
             super::view::pop(s, tx);
             crate::plugin_host::toast(s, message);
         }
-        Source::Plugin { .. } => crate::plugin_host::view_action(s, "submit", None),
-        Source::Camera | Source::Ai | Source::AiHistory => {}
+        Source::Plugin { .. } => crate::plugin_host::view_action(s, "submit", None, None),
+        Source::Camera | Source::Ai | Source::AiHistory | Source::OpenWith { .. } | Source::PickDate { .. } => {}
     }
 }

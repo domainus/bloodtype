@@ -12,9 +12,6 @@ const LIMIT = 50;
 
 module.exports = plugin.defineLauncher((ctx) => {
     const Files = ctx.GetService("Files");
-    const Open = ctx.GetService("Open");
-    const Clipboard = ctx.GetService("Clipboard");
-    const Toast = ctx.GetService("Toast");
 
     ctx.AddPreference({
         id: "rootSearch",
@@ -38,12 +35,25 @@ module.exports = plugin.defineLauncher((ctx) => {
         default: "",
     });
 
-    const ACTIONS = [
-        { id: "open", title: "Open" },
-        { id: "reveal", title: "Show in Finder", shortcut: "cmd+enter" },
-        { id: "copy-path", title: "Copy Path", shortcut: "cmd+shift+c" },
-        { id: "copy-name", title: "Copy Name", shortcut: "cmd+alt+c" },
-    ];
+    // Every action is a built-in one: the host opens, shows, copies and trashes, with this
+    // plugin's permissions.
+    /** @param {FileHit} h @returns {(ActionSpec | ActionSection)[]} */
+    function actions(h) {
+        return [
+            { kind: "Open", target: h.path, title: h.folder ? "Open Folder" : "Open File" },
+            { kind: "ShowInFinder", target: h.path, shortcut: "cmd+enter" },
+            { kind: "OpenWith", target: h.path },
+            { kind: "ToggleQuickLook" },
+            {
+                section: "Copy",
+                actions: [
+                    { kind: "Copy", title: "Copy Path", content: h.path, shortcut: "cmd+shift+c" },
+                    { kind: "Copy", title: "Copy Name", content: h.name, shortcut: "cmd+alt+c" },
+                ],
+            },
+            { section: "", actions: [{ kind: "Trash", target: h.path }] },
+        ];
+    }
 
     /** @param {FileHit[]} hits @returns {ViewData} */
     function list(hits) {
@@ -57,7 +67,8 @@ module.exports = plugin.defineLauncher((ctx) => {
                 subtitle: h.where,
                 // The file's own icon (what Finder shows), the glyph until it loads.
                 icon: { fileIcon: h.path, fallback: h.folder ? "📁" : "📄" },
-                actions: ACTIONS,
+                quickLook: h.path,
+                actions: actions(h),
             })),
         };
     }
@@ -78,20 +89,6 @@ module.exports = plugin.defineLauncher((ctx) => {
         },
         onSearch(query) {
             return search(query);
-        },
-        onAction(action, path) {
-            if (!path) return undefined;
-            if (action === "open") {
-                return Open.Path(path).then(
-                    () => ({ close: true }),
-                    (e) => Toast.Show(`Couldn't open it: ${e}`),
-                );
-            }
-            if (action === "reveal") return Files.Reveal(path).then(() => ({ close: true }));
-            const text = action === "copy-name" ? path.slice(path.lastIndexOf("/") + 1) : path;
-            return Clipboard.WriteText(text).then(() => {
-                Toast.Show("Copied");
-            });
         },
     });
 });

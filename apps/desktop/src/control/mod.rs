@@ -161,6 +161,8 @@ fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
             Ok(()) => Reply::done(format!("set {field}")),
             Err(e) => Reply::error(rycast_control::ErrorCode::NotFound, e),
         },
+        Command::Panel => launcher::panel(s, tx),
+        Command::QuickLook => launcher::quick_look(s, tx),
         Command::Launcher => launcher::report(s),
         Command::Search { query, limit } => launcher::search(s, &query, limit),
         Command::Calc { query, explain } => crate::calc::report(s, &query, explain),

@@ -37,6 +37,7 @@ pub mod keys;
 pub mod net;
 pub mod process;
 pub mod system;
+pub mod trash;
 
 #[cfg(target_os = "linux")]
 mod linux;

@@ -10,15 +10,7 @@ use serde_json::{Map, Value as Json};
 use super::form::{self, Field, FormField};
 use super::metadata::Meta;
 
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct ActionSpec {
-    pub id: String,
-    pub title: String,
-    pub icon: Icon,
-    pub shortcut: Option<String>,
-    pub style: Option<String>,
-}
+use super::action_spec::{ActionSpec, Actions};
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -33,7 +25,10 @@ pub struct ViewItem {
     pub detail: Option<String>,
     /// Under the side panel's markdown.
     pub metadata: Vec<Meta>,
-    pub actions: Vec<ActionSpec>,
+    pub actions: Actions,
+    /// A file Quick Look previews (⌘Y).
+    #[serde(rename = "quickLook")]
+    pub quick_look: Option<String>,
     /// Which of the view's [`ViewData::sections`] holds it (set when the data is read).
     #[serde(skip)]
     pub section: usize,
@@ -189,7 +184,7 @@ pub struct EmptyView {
     pub title: Option<String>,
     pub description: Option<String>,
     pub icon: Icon,
-    pub actions: Vec<ActionSpec>,
+    pub actions: Actions,
 }
 
 /// Who filters a list or grid's rows as the user types.
@@ -239,7 +234,7 @@ pub struct ViewData {
     pub items: Vec<ViewItem>,
     /// The headings `items` point into; 0 is the untitled one.
     pub sections: Vec<Section>,
-    pub actions: Vec<ActionSpec>,
+    pub actions: Actions,
     pub searching: Searching,
     /// Text the plugin puts in the search field.
     pub search_text: Option<String>,
@@ -364,7 +359,7 @@ struct ViewSpec {
     markdown: Option<String>,
     metadata: Vec<Meta>,
     fields: Vec<FormField>,
-    actions: Vec<ActionSpec>,
+    actions: Actions,
     searchable: bool,
     drafts: bool,
     link: Option<LinkSpec>,
@@ -500,6 +495,11 @@ pub enum Source {
     Ai,
     /// Quick AI's Chat History.
     AiHistory,
+    /// The installed apps, to open `target` in (the Open With action).
+    OpenWith { target: String },
+    /// Dates to pick from for a PickDate action of the view below: `action` and the row it was
+    /// picked on go back to that view's `onAction` with the date.
+    PickDate { action: String, item: Option<String> },
 }
 
 #[allow(clippy::large_enum_variant)] // One per pushed view; Ready is the common case.
@@ -580,7 +580,7 @@ impl Frame {
                 }],
             },
             title: Some(format!("Alias for {title}")),
-            actions: vec![ActionSpec { id: "save".into(), title: "Save Alias".into(), ..ActionSpec::default() }],
+            actions: Actions::flat(vec![ActionSpec::plugin("save", "Save Alias")]),
             ..ViewData::default()
         };
         let mut f = Self {

@@ -140,7 +140,7 @@ pub fn hints(s: &App) -> &'static [(&'static str, &'static str)] {
 /// The ⌘K actions while Quick AI shows. Their shortcuts work without opening the panel.
 pub fn actions(s: &App) -> Vec<Action> {
     let m = &state(s).m;
-    let action = |title: &str, shortcut: &str, a: AiAction| Action { title: title.to_owned(), shortcut: Some(shortcut.to_owned()), kind: Kind::Ai(a) };
+    let action = |title: &str, shortcut: &str, a: AiAction| crate::launcher::actions::action(title, Some(shortcut), Kind::Ai(a));
     let mut list = Vec::new();
     if m.busy() {
         list.push(action("Stop", "cmd+.", AiAction::Stop));

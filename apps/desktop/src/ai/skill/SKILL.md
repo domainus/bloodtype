@@ -31,6 +31,7 @@ commands. Use whichever you have.
 | Set a plugin preference | `prefs_set` (`plugin`, `id`, `value`) | `rycast prefs set PLUGIN ID VALUE` |
 | What the launcher shows (a view's rows, a detail view's text, a form's values and errors, a permission question) | (CLI only) | `rycast launcher` |
 | Fill in the form showing, as the user would | (CLI only) | `rycast form set FIELD VALUE`, then `rycast submit` |
+| A row's ⌘K actions and Quick Look | (CLI only) | `rycast panel` (then `rycast launcher` lists `actions`; `pick N`, `submit`), `rycast quicklook` |
 
 `rycast search` lists what root search can open (commands, apps, items). It never shows the
 calculator's answer row: check calculator plugins with `calc`.
@@ -44,7 +45,9 @@ calculator's answer row: check calculator plugins with `calc`.
    `references/api.md` (or `references/rycast.d.ts`).
 2. Read a built-in plugin that does something similar with `plugins_files`: `quicklinks` (items that
    take typed text, Store, forms), `clipboard-history` (a background task, a list view with
-   sections, date accessories, detail and an empty view, a dropdown preference), `files` (checkbox and text preferences, file icons as row images), `units` and `percent` (calculator units and phrases), `dates` (calculator time zones
+   sections, date accessories, detail and an empty view, a dropdown preference, action sections with built-in Paste, Copy and Save as
+   Snippet), `files` (checkbox and text preferences, file icons as row images, built-in Open, Show
+   in Finder, Open With, Trash and Quick Look actions), `units` and `percent` (calculator units and phrases), `dates` (calculator time zones
    and dates), `currency` (a calculator table refreshed over HTTP).
 3. Built-in plugins are read-only. Never try to change one or reuse its id or names. Make a new
    plugin with its own id; calculator sets may use names other plugins define.

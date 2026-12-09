@@ -44,6 +44,8 @@ pub trait AppSource: Send + Sync {
     fn scan(&self) -> Vec<AppRecord>;
     /// Opens (or brings forward) the app.
     fn launch(&self, path: &std::path::Path) -> OsResult<()>;
+    /// Opens `target` (a URL, file or folder) in the app at `app`.
+    fn open_with(&self, app: &std::path::Path, target: &str) -> OsResult<()>;
     /// Shows the app in the file manager.
     fn reveal(&self, path: &std::path::Path) -> OsResult<()>;
 }

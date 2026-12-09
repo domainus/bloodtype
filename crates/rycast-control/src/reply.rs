@@ -83,6 +83,9 @@ pub struct LauncherReport {
     /// The permission question showing now: "Plugin wants `net:host`: what it allows".
     pub asking: Option<String>,
     pub rows: Vec<Row>,
+    /// With the action panel open: its actions (`detail` is the section, `badge` the
+    /// shortcut), which `pick` and `submit` choose among.
+    pub actions: Vec<Row>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]

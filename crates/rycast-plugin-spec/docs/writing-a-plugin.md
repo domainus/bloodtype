@@ -137,6 +137,29 @@ user types. Actions: each row's `actions`, then the view's own; the first runs o
 in ⌘K. `onAction(actionId, itemId, props)` handles them; `onSubmit(values, props)` handles a form.
 Return `{reload: true}` to call `render` again after changing data, `{pop: true}` to go back.
 
+Prefer a built-in action ([ActionSpec](api.md#actionspec) `kind`) to `onAction` code whenever one
+fits: `Copy`, `Paste`, `Open` (in `app` when given), `OpenInBrowser`, `OpenWith`, `ShowInFinder`,
+`Trash`, `Push`, `PickDate`, `CreateSnippet`, `CreateQuicklink`, `Submenu`, `ToggleQuickLook`.
+They need no handler and run with your plugin's permissions (Copy and Paste need
+`clipboard.write`, ShowInFinder `files.search`, Trash `files.trash`). Group actions in sections
+with `{ section: "Title", actions: [...] }` (`""` for a line without a heading). A row with
+`quickLook: path` previews that file on ⌘Y.
+
+```js
+items: files.map((f) => ({
+    id: f.path,
+    title: f.name,
+    quickLook: f.path,
+    actions: [
+        { kind: "Open", target: f.path },
+        { kind: "ShowInFinder", target: f.path },
+        { section: "Copy", actions: [{ kind: "Copy", title: "Copy Path", content: f.path, shortcut: "cmd+shift+c" }] },
+        { kind: "PickDate", id: "remind", title: "Remind Me…" }, // onAction("remind", id, props, "2026-12-25T09:00:00-05:00")
+        { section: "", actions: [{ kind: "Trash", target: f.path }] },
+    ],
+})),
+```
+
 `render` may be `async` (fetch, then return the rows); the view shows as loading until it answers.
 Keep it to a second or two: fetch a handful of things in parallel (`Promise.all`), not dozens one
 after another. Return an error row rather than throwing when a fetch fails.
@@ -339,8 +362,10 @@ A command that runs itself (or two that run each other) is stopped after 20 runs
 - Writing a Claude Code, OpenCode or VS Code plugin. A Rycast plugin is only the folder above.
 - Editing a built-in plugin, or reusing its id. Make your own plugin.
 - Forgetting a permission in `plugin.toml` (the call fails; `plugins_log` shows which). Check every
-  service the code calls, including ones only an action uses (`Clipboard` for Copy Link): a save
-  can't tell, only the call does.
+  service the code calls, including ones only an action uses (`Clipboard` for Copy Link, or a
+  built-in `Copy` action): a save can't tell, only the call does.
+- Writing `onAction` code for what a built-in action kind does (copying, opening, revealing,
+  trashing): use the `kind`.
 - ESM `import`/`export`, Node modules, or `fetch`.
 - Saving only the changed file: `plugins_save` replaces the folder.
 - Calculator: redefining a name another set owns (check every new name with `calc NAME

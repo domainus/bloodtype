@@ -51,6 +51,7 @@ List them in `plugin.toml` as `permissions = ["clipboard.read", "net:api.github.
 | `accessibility` | See, move and focus other apps' windows and press their menu items. | yes |
 | `apps` | Quit running apps. | yes |
 | `files.search` | Search file names and show files in the file manager. | yes |
+| `files.trash` | Move files and folders to the Trash. | yes |
 | `system` | Run named system actions (lock, sleep, dark mode, volume…). | yes |
 | `text.expand` | Expand keywords wherever you type. | yes |
 | `process` | Run programs on this computer. | yes |
@@ -113,6 +114,7 @@ Opens things with the system's default handler.
 |---|---|---|---|
 | `Open.Url(url: string)` | `Promise<void>` | none | Opens a URL in the default browser (or its app). |
 | `Open.Path(path: string)` | `Promise<void>` | none | Opens a file or folder (`~` is the home folder). Rejects when nothing exists there. |
+| `Open.With(target: string, app: string)` | `Promise<void>` | none | Opens a URL, file or folder in `app` (its name, like `Safari`, or its path). Rejects when no installed app has that name. |
 
 ### Clipboard
 
@@ -195,6 +197,7 @@ File search over the OS's own index (Spotlight on macOS, `plocate` on Linux), in
 |---|---|---|---|
 | `Files.Search(query: string, limit?: number)` | `Promise<FileHit[]>` | `files.search` | Files and folders whose name matches, best first (at most `limit`, default 50). A query starting with `/` or `~` lists that path and its folder's matching children. A newer call ends an older one early, which then resolves with no hits. |
 | `Files.Reveal(path: string)` | `Promise<void>` | `files.search` | Shows a file in the file manager. |
+| `Files.Trash(paths: string | string[])` | `Promise<void>` | `files.trash` | Moves files or folders to the Trash (`~` is home). Rejects naming the first that couldn't move; the ones before it stay moved. |
 
 ### Selection
 
@@ -439,15 +442,33 @@ A word pattern with typed holes, rewritten to an expression. When several readin
 
 ### ActionSpec
 
-An action in a view's action panel (⌘K). The first one runs on Enter.
+An action in the action panel (⌘K). The first one runs on Enter. `kind` says what it does and which other fields it takes; a field that doesn't go with the kind fails the render. Built-in kinds need no `onAction`, and run with the plugin's own permissions (Copy and Paste need `clipboard.write`, ShowInFinder `files.search`, Trash `files.trash`).
 
 | Field | Type | Description |
 |---|---|---|
-| `id` | `string` | Passed to the view's `onAction`. |
-| `title` | `string` | What the panel lists. |
+| `kind?` | `"Plugin" \| "Copy" \| "Paste" \| "Open" \| "OpenInBrowser" \| "OpenWith" \| "ShowInFinder" \| "Trash" \| "Push" \| "PickDate" \| "CreateSnippet" \| "CreateQuicklink" \| "Submenu" \| "ToggleQuickLook"` | Plugin (the default) calls the view's `onAction(id, itemId, props)`. Copy copies `content`; Paste pastes `content` into the app in front. Open opens `target` (a URL, or a path where `~` is home), in `app` when given. OpenInBrowser opens the URL `target` in the default browser. OpenWith lists the installed apps to open `target` in. ShowInFinder shows the path `target` in the file manager. Trash moves `target` (a path or a list of paths) to the Trash. Push opens this plugin's view `view` with `props`. PickDate asks for a date, then calls `onAction(id, itemId, props, date)`. CreateSnippet and CreateQuicklink open the Snippets or Quicklinks form filled in with `content` (the snippet's text or the link), `name` and `keyword`. Submenu opens `actions` as a panel of their own. ToggleQuickLook shows the row's `quickLook` file. |
+| `id?` | `string` | Plugin and PickDate: passed to `onAction`. Required for them; other kinds take none. |
+| `title?` | `string` | What the panel lists. Required for Plugin, PickDate and Submenu; the others have a default (`Copy to Clipboard`, `Show in Finder`, …). |
 | `icon?` | `Image` | Drawn before the title in the action panel. |
-| `shortcut?` | `string` | A chord shown beside it and handled while the view is open (`cmd+c`). |
-| `style?` | `"default" \| "destructive"` | Destructive actions draw in red. |
+| `shortcut?` | `string` | A chord shown beside it and handled while the view is open (`cmd+c`, `ctrl+x`, `cmd+shift+f`; `cmd` is Ctrl off macOS). ShowInFinder (`cmd+shift+f`), OpenWith (`cmd+shift+o`), Trash (`ctrl+x`) and ToggleQuickLook (`cmd+y`) have one by default. |
+| `style?` | `"default" \| "destructive"` | Destructive actions draw in red. Trash is destructive by default. |
+| `content?` | `string` | Copy and Paste: the text. CreateSnippet: the snippet's text. |
+| `target?` | `string \| string[]` | Open, OpenInBrowser, OpenWith, ShowInFinder: the URL or path. Trash: one path or several. CreateQuicklink: the link (`{query}` marks where typed text goes). |
+| `app?` | `string` | Open: the app to open `target` in (its name, like `Safari`, or its path). |
+| `view?` | `string` | Push: the id of one of this plugin's views. |
+| `props?` | `any` | Push: passed to the pushed view's `render`. |
+| `name?` | `string` | CreateSnippet and CreateQuicklink: the name filled in. |
+| `keyword?` | `string` | CreateSnippet and CreateQuicklink: the keyword filled in. |
+| `actions?` | `(ActionSpec \| ActionSection)[]` | Submenu: what it opens. |
+
+### ActionSection
+
+A titled group of actions in the action panel: drawn under a heading, with a line between groups. Actions listed outside any section form untitled groups.
+
+| Field | Type | Description |
+|---|---|---|
+| `section` | `string` | The heading (`""` for a group with none). |
+| `actions` | `ActionSpec[]` | The group's actions. |
 
 ### MetadataItem
 
@@ -501,7 +522,8 @@ A row (or grid cell) in a list or grid view.
 | `tooltip?` | `string` | Shown while the pointer rests on the row or cell. |
 | `detail?` | `string` | Markdown shown in a side panel while the row is selected (list views); images draw as in `ViewData.markdown`. |
 | `metadata?` | `MetadataItem[]` | Metadata under the side panel's markdown (list views). |
-| `actions?` | `ActionSpec[]` | This row's actions; the view's own follow them. |
+| `actions?` | `(ActionSpec \| ActionSection)[]` | This row's actions, alone or in sections; the view's own follow them. |
+| `quickLook?` | `string` | A file (`~` is home) Quick Look previews: ⌘Y toggles it, ↑/↓ move through the rows while it shows. |
 
 ### FormField
 
@@ -612,7 +634,7 @@ What a view's `render` returns: data the host draws. The host filters list and g
 | `fields?` | `FormField[]` | A form's fields. |
 | `link?` | `LinkSpec` | A link at the right of the search bar (forms): the user's way to a web page that helps fill the form, say. |
 | `drafts?` | `boolean` | Forms: keep what was typed when the form is left without submitting, and bring it back next time. Submitting clears the draft. |
-| `actions?` | `ActionSpec[]` | The view's own actions. |
+| `actions?` | `(ActionSpec \| ActionSection)[]` | The view's own actions, alone or in sections. |
 | `searchable?` | `boolean` | When true, the host calls `onSearch` instead of filtering rows itself: for remote search. |
 | `throttle?` | `boolean` | For `searchable` views: call `onSearch` 200 ms after typing pauses instead of on every keystroke. |
 | `searchText?` | `string` | Sets the search field's text (controlled search). It applies when it differs from the text the render was asked for, so it never undoes typing. |
@@ -636,7 +658,7 @@ A screen the host draws from data, with an action panel and a back stack.
 | `hotkey?` | `string` | A suggested global chord for the command that opens it. Never bound until the user accepts it in Settings. |
 | `hidden?` | `boolean` | Reachable only by `{ push: id }`, not from root search. |
 | `render` | `(props: any, query: string, filter: string \| null) => ViewData \| Promise<ViewData>` | Builds the view's data. `filter` is the dropdown's picked value (null without a dropdown). |
-| `onAction?` | `(actionId: string, itemId: string \| null, props: any) => void \| Nav \| Promise<void \| Nav>` | Runs a picked action. |
+| `onAction?` | `(actionId: string, itemId: string \| null, props: any, date?: string) => void \| Nav \| Promise<void \| Nav>` | Runs a picked Plugin action, or a PickDate action once a date is picked: `date` is the local date and time with its offset (`2026-12-25T09:00:00-05:00`; midnight when only a day was picked). |
 | `onSubmit?` | `(values: Record<string, string \| boolean \| string[] \| null>, props: any) => void \| Nav \| Promise<void \| Nav>` | A form's submit. To refuse it, set fields' `error` and return `{ reload: true }`. |
 | `onChange?` | `(fieldId: string, values: Record<string, string \| boolean \| string[] \| null>, props: any) => void \| Nav \| Promise<void \| Nav>` | A form field changed (each keystroke in a text field). Return `{ reload: true }` to render again: what the user typed is kept. |
 | `onSearch?` | `(query: string, props: any, filter: string \| null) => ViewData \| Promise<ViewData>` | For `searchable` views: called as the search text changes (on every keystroke, or 200 ms after typing pauses with `throttle`). |

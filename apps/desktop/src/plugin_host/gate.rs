@@ -6,7 +6,9 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use rycast_control::proto::PluginOrigin;
-use rycast_plugin_runtime::{Call, Completer};
+use rycast_plugin_runtime::Call;
+
+use super::done::Done;
 use rycast_plugin_spec::{Manifest, Need, Permission};
 use serde::{Deserialize, Serialize};
 
@@ -97,7 +99,7 @@ pub struct Ask {
     pub plugin: String,
     pub name: String,
     pub permission: Permission,
-    pub waiting: Vec<(Call, Completer)>,
+    pub waiting: Vec<(Call, Done)>,
 }
 
 /// The prompt's state: idle, or asking one question with more queued behind it.
@@ -110,7 +112,7 @@ pub enum Prompt {
 
 #[allow(clippy::large_enum_variant)] // Short-lived: built and stepped at once.
 pub enum PromptEvent {
-    Need { plugin: String, name: String, permission: Permission, call: Call, done: Completer },
+    Need { plugin: String, name: String, permission: Permission, call: Call, done: Done },
     Answer(Grant),
     /// The grant was set somewhere else (Settings, `rycast permissions`): settle the question
     /// for that plugin and permission if one is showing or queued.
@@ -121,7 +123,7 @@ pub enum PromptEffect {
     /// Show the question (summon the launcher if it is hidden).
     Show,
     /// Record the answer and run (or reject) the parked calls.
-    Decided { plugin: String, permission: Permission, grant: Grant, waiting: Vec<(Call, Completer)> },
+    Decided { plugin: String, permission: Permission, grant: Grant, waiting: Vec<(Call, Done)> },
 }
 
 pub fn step(prompt: &mut Prompt, ev: PromptEvent) -> Vec<PromptEffect> {

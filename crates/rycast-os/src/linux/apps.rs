@@ -36,24 +36,34 @@ impl AppSource for DesktopApps {
     }
 
     fn launch(&self, path: &Path) -> OsResult<()> {
-        let text = std::fs::read_to_string(path)?;
-        let entry = Entry::parse(&text);
-        let exec = entry.get("Exec").ok_or_else(|| OsError::Failed(format!("{} has no Exec line", path.display())))?;
-        let mut argv = split_exec(exec);
-        if argv.is_empty() {
-            return Err(OsError::Failed(format!("{} has an empty Exec line", path.display())));
-        }
-        if entry.get("Terminal") == Some("true") {
-            argv.splice(0..0, ["x-terminal-emulator".to_owned(), "-e".to_owned()]);
-        }
-        let program = argv.remove(0);
-        process::spawn_detached(&program, &argv)
+        start(path, None)
+    }
+
+    fn open_with(&self, app: &Path, target: &str) -> OsResult<()> {
+        start(app, Some(target))
     }
 
     fn reveal(&self, path: &Path) -> OsResult<()> {
         let dir = path.parent().unwrap_or(path).display().to_string();
         process::spawn_detached("xdg-open", &[dir])
     }
+}
+
+/// Starts the app a desktop file describes, handing it `file` (a path or URL) when given: in
+/// place of its Exec line's `%f`/`%F`/`%u`/`%U`, or after the arguments when it has none.
+fn start(path: &Path, file: Option<&str>) -> OsResult<()> {
+    let text = std::fs::read_to_string(path)?;
+    let entry = Entry::parse(&text);
+    let exec = entry.get("Exec").ok_or_else(|| OsError::Failed(format!("{} has no Exec line", path.display())))?;
+    let mut argv = split_exec(exec, file);
+    if argv.is_empty() {
+        return Err(OsError::Failed(format!("{} has an empty Exec line", path.display())));
+    }
+    if entry.get("Terminal") == Some("true") {
+        argv.splice(0..0, ["x-terminal-emulator".to_owned(), "-e".to_owned()]);
+    }
+    let program = argv.remove(0);
+    process::spawn_detached(&program, &argv)
 }
 
 /// Every `*.desktop` under `dir`, with its desktop file id (`kde/foo.desktop` → `kde-foo.desktop`).
@@ -130,8 +140,9 @@ fn parse(path: &Path, id: &str, desktops: &[String]) -> Option<AppRecord> {
 
 /// Splits an `Exec` value into argv: quoting per the spec, field codes (`%f`, `%U`, …) dropped,
 /// `%%` kept as `%`.
-fn split_exec(exec: &str) -> Vec<String> {
+fn split_exec(exec: &str, file: Option<&str>) -> Vec<String> {
     let mut args = Vec::new();
+    let mut handed = false;
     let mut cur = String::new();
     let mut quoted = false;
     let mut chars = exec.chars().peekable();
@@ -153,12 +164,18 @@ fn split_exec(exec: &str) -> Vec<String> {
                     started = false;
                 }
             }
-            '%' => {
-                if chars.next() == Some('%') {
+            '%' => match chars.next() {
+                Some('%') => {
                     cur.push('%');
                     started = true;
                 }
-            }
+                Some('f' | 'F' | 'u' | 'U') if let Some(f) = file.filter(|_| !handed) => {
+                    cur.push_str(f);
+                    started = true;
+                    handed = true;
+                }
+                _ => {}
+            },
             c => {
                 cur.push(c);
                 started = true;
@@ -169,5 +186,8 @@ fn split_exec(exec: &str) -> Vec<String> {
         args.push(cur);
     }
     args.retain(|a| !a.is_empty());
+    if let Some(f) = file.filter(|_| !handed) {
+        args.push(f.to_owned());
+    }
     args
 }

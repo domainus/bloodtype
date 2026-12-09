@@ -16,7 +16,6 @@ const links = require("./links");
 module.exports = plugin.defineLauncher((ctx) => {
     const Store = ctx.GetService("Store");
     const Open = ctx.GetService("Open");
-    const Clipboard = ctx.GetService("Clipboard");
     const Toast = ctx.GetService("Toast");
 
     /** @returns {Quicklink[]} */
@@ -81,12 +80,21 @@ module.exports = plugin.defineLauncher((ctx) => {
 
     publish();
 
-    const ACTIONS = [
-        { id: "open", title: "Open Quicklink" },
-        { id: "copy", title: "Copy Link", shortcut: "cmd+c" },
-        { id: "edit", title: "Edit Quicklink", shortcut: "cmd+e" },
-        { id: "delete", title: "Delete Quicklink", shortcut: "ctrl+x", style: /** @type {const} */ ("destructive") },
-    ];
+    /** @param {Quicklink} q @returns {(ActionSpec | ActionSection)[]} */
+    function actions(q) {
+        return [
+            { id: "open", title: "Open Quicklink" },
+            { kind: "Copy", title: "Copy Link", content: q.link, shortcut: "cmd+c" },
+            {
+                section: "Quicklink",
+                actions: [
+                    { id: "edit", title: "Edit Quicklink", shortcut: "cmd+e" },
+                    { id: "duplicate", title: "Duplicate Quicklink", shortcut: "cmd+d" },
+                ],
+            },
+            { section: "", actions: [{ id: "delete", title: "Delete Quicklink", shortcut: "ctrl+x", style: "destructive" }] },
+        ];
+    }
 
     ctx.AddView({
         id: "search",
@@ -106,7 +114,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                     subtitle: links.host(q.link),
                     accessories: q.keyword ? [{ tag: q.keyword, color: "blue", tooltip: `Type “${q.keyword}” in root search` }] : [],
                     detail: preview(q),
-                    actions: ACTIONS,
+                    actions: actions(q),
                 })),
                 actions: [{ id: "new", title: "Create Quicklink", shortcut: "cmd+n" }],
                 emptyView: {
@@ -123,13 +131,8 @@ module.exports = plugin.defineLauncher((ctx) => {
             const q = all.find((x) => x.id === id);
             if (!q) return undefined;
             if (action === "open") return links.takesQuery(q.link) ? { push: "query", props: { id: q.id } } : open(q, "");
-            if (action === "copy") {
-                return Clipboard.WriteText(q.link).then(() => {
-                    Toast.Show(`Copied the link of “${q.name}”`);
-                    return { close: true };
-                });
-            }
             if (action === "edit") return { push: "edit", props: { id: q.id } };
+            if (action === "duplicate") return { push: "edit", props: { name: `${q.name} copy`, link: q.link } };
             if (action === "delete") {
                 save(all.filter((x) => x !== q));
                 Toast.Show(`Deleted “${q.name}”`);
@@ -159,17 +162,20 @@ module.exports = plugin.defineLauncher((ctx) => {
         title: "Create Quicklink",
         icon: "🔗",
         keywords: ["new quicklink", "add quicklink", "bookmark"],
+        // `props.id` edits that quicklink; otherwise `props.name`, `props.link` and `props.keyword`
+        // fill in a new one (another plugin's CreateQuicklink action).
         render(props) {
             const q = props && props.id ? load().find((x) => x.id === props.id) : undefined;
             const shown = errors;
             errors = {};
+            const given = q || props || {};
             return {
                 kind: "form",
                 title: q ? `Edit “${q.name}”` : "Create Quicklink",
                 fields: [
-                    { id: "name", title: "Name", type: "text", placeholder: "GitHub Search", value: q ? q.name : "", error: shown.name },
-                    { id: "link", title: "Link", type: "text", placeholder: "https://github.com/search?q={query}, ~/Projects", value: q ? q.link : "", error: shown.link, info: "{query} takes the text typed after the keyword." },
-                    { id: "keyword", title: "Keyword", type: "text", placeholder: "Optional, like gh", value: q ? q.keyword : "", error: shown.keyword },
+                    { id: "name", title: "Name", type: "text", placeholder: "GitHub Search", value: given.name || "", error: shown.name },
+                    { id: "link", title: "Link", type: "text", placeholder: "https://github.com/search?q={query}, ~/Projects", value: given.link || "", error: shown.link, info: "{query} takes the text typed after the keyword." },
+                    { id: "keyword", title: "Keyword", type: "text", placeholder: "Optional, like gh", value: given.keyword || "", error: shown.keyword },
                 ],
                 actions: [{ id: "save", title: q ? "Save Quicklink" : "Create Quicklink" }],
             };

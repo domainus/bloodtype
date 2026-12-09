@@ -44,6 +44,8 @@ pub enum Msg {
     Files(crate::files::Event),
     /// An image URL finished downloading.
     Image(crate::images::download::Landed),
+    /// Quick Look read the file it previews.
+    Preview(std::path::PathBuf, crate::launcher::peek::Content),
     /// Quick AI: the service was found, a request finished, a session event, the tool bridge.
     Ai(crate::ai::machine::Event),
 }
@@ -133,6 +135,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         redraw = true;
         match msg {
             Msg::Scanned(result) => crate::catalog::apps::finished(s, result),
+            Msg::Preview(path, content) => crate::launcher::peek::landed(s, path, content),
             Msg::Icon(path, rgba) => {
                 let c = core_mut(s);
                 let image = match (rgba, &c.images) {

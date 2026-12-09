@@ -29,6 +29,8 @@ pub enum Method {
     OpenUrl,
     /// `Open.Path`: Opens a file or folder (`~` is the home folder). Rejects when nothing exists there.
     OpenPath,
+    /// `Open.With`: Opens a URL, file or folder in `app` (its name, like `Safari`, or its path). Rejects when no installed app has that name.
+    OpenWith,
     /// `Clipboard.WriteText`: Copies text.
     ClipboardWriteText,
     /// `Clipboard.ReadText`: The clipboard's text.
@@ -67,6 +69,8 @@ pub enum Method {
     FilesSearch,
     /// `Files.Reveal`: Shows a file in the file manager.
     FilesReveal,
+    /// `Files.Trash`: Moves files or folders to the Trash (`~` is home). Rejects naming the first that couldn't move; the ones before it stay moved.
+    FilesTrash,
     /// `Selection.Get`: The selected text.
     SelectionGet,
     /// `System.Run`: Runs one. Resolves with a short note on where it landed (`Dark appearance`, `Trash is already empty`), or an empty string.
@@ -92,6 +96,7 @@ impl Method {
         Method::NotifyShow,
         Method::OpenUrl,
         Method::OpenPath,
+        Method::OpenWith,
         Method::ClipboardWriteText,
         Method::ClipboardReadText,
         Method::PasteText,
@@ -111,6 +116,7 @@ impl Method {
         Method::AppsQuit,
         Method::FilesSearch,
         Method::FilesReveal,
+        Method::FilesTrash,
         Method::SelectionGet,
         Method::SystemRun,
         Method::ProcessRun,
@@ -132,6 +138,7 @@ impl Method {
             Method::NotifyShow => "Notify",
             Method::OpenUrl => "Open",
             Method::OpenPath => "Open",
+            Method::OpenWith => "Open",
             Method::ClipboardWriteText => "Clipboard",
             Method::ClipboardReadText => "Clipboard",
             Method::PasteText => "Paste",
@@ -151,6 +158,7 @@ impl Method {
             Method::AppsQuit => "Apps",
             Method::FilesSearch => "Files",
             Method::FilesReveal => "Files",
+            Method::FilesTrash => "Files",
             Method::SelectionGet => "Selection",
             Method::SystemRun => "System",
             Method::ProcessRun => "Process",
@@ -173,6 +181,7 @@ impl Method {
             Method::NotifyShow => "Show",
             Method::OpenUrl => "Url",
             Method::OpenPath => "Path",
+            Method::OpenWith => "With",
             Method::ClipboardWriteText => "WriteText",
             Method::ClipboardReadText => "ReadText",
             Method::PasteText => "Text",
@@ -192,6 +201,7 @@ impl Method {
             Method::AppsQuit => "Quit",
             Method::FilesSearch => "Search",
             Method::FilesReveal => "Reveal",
+            Method::FilesTrash => "Trash",
             Method::SelectionGet => "Get",
             Method::SystemRun => "Run",
             Method::ProcessRun => "Run",
@@ -219,6 +229,7 @@ impl Method {
             Method::NotifyShow => Some(Need::Permission(Permission::Notifications)),
             Method::OpenUrl => None,
             Method::OpenPath => None,
+            Method::OpenWith => None,
             Method::ClipboardWriteText => Some(Need::Permission(Permission::ClipboardWrite)),
             Method::ClipboardReadText => Some(Need::Permission(Permission::ClipboardRead)),
             Method::PasteText => Some(Need::Permission(Permission::ClipboardWrite)),
@@ -238,6 +249,7 @@ impl Method {
             Method::AppsQuit => Some(Need::Permission(Permission::Apps)),
             Method::FilesSearch => Some(Need::Permission(Permission::FilesSearch)),
             Method::FilesReveal => Some(Need::Permission(Permission::FilesSearch)),
+            Method::FilesTrash => Some(Need::Permission(Permission::FilesTrash)),
             Method::SelectionGet => Some(Need::Permission(Permission::Selection)),
             Method::SystemRun => Some(Need::Permission(Permission::System)),
             Method::ProcessRun => Some(Need::Permission(Permission::Process)),
@@ -267,6 +279,8 @@ pub enum Permission {
     Apps,
     /// `files.search`: Search file names and show files in the file manager.
     FilesSearch,
+    /// `files.trash`: Move files and folders to the Trash.
+    FilesTrash,
     /// `system`: Run named system actions (lock, sleep, dark mode, volume…).
     System,
     /// `text.expand`: Expand keywords wherever you type.
@@ -312,6 +326,7 @@ impl Permission {
             Permission::Accessibility => "See, move and focus other apps' windows and press their menu items.",
             Permission::Apps => "Quit running apps.",
             Permission::FilesSearch => "Search file names and show files in the file manager.",
+            Permission::FilesTrash => "Move files and folders to the Trash.",
             Permission::System => "Run named system actions (lock, sleep, dark mode, volume…).",
             Permission::TextExpand => "Expand keywords wherever you type.",
             Permission::Process => "Run programs on this computer.",
@@ -331,6 +346,7 @@ impl Permission {
             Permission::Accessibility => true,
             Permission::Apps => true,
             Permission::FilesSearch => true,
+            Permission::FilesTrash => true,
             Permission::System => true,
             Permission::TextExpand => true,
             Permission::Process => true,
@@ -357,6 +373,7 @@ impl Permission {
             "accessibility" => Some(Permission::Accessibility),
             "apps" => Some(Permission::Apps),
             "files.search" => Some(Permission::FilesSearch),
+            "files.trash" => Some(Permission::FilesTrash),
             "system" => Some(Permission::System),
             "text.expand" => Some(Permission::TextExpand),
             "process" => Some(Permission::Process),
@@ -382,6 +399,7 @@ impl Permission {
             Permission::Accessibility => f.write_str("accessibility"),
             Permission::Apps => f.write_str("apps"),
             Permission::FilesSearch => f.write_str("files.search"),
+            Permission::FilesTrash => f.write_str("files.trash"),
             Permission::System => f.write_str("system"),
             Permission::TextExpand => f.write_str("text.expand"),
             Permission::Process => f.write_str("process"),

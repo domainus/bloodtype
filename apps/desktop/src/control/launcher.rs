@@ -17,6 +17,7 @@ fn phase_name(p: Phase) -> &'static str {
         Phase::Hidden => "hidden",
         Phase::Open { .. } => "open",
         Phase::Actions { .. } => "actions",
+        Phase::Peek { .. } => "quicklook",
         Phase::Asking { .. } => "asking",
         Phase::Dropdown { .. } => "dropdown",
     }
@@ -137,6 +138,39 @@ pub fn back(s: &mut App, tx: &mut Tx) -> Reply {
     Reply::done(format!("the launcher is {}", phase_name(s.launcher.phase)))
 }
 
+/// ⌘K, as the keyboard sends it.
+pub fn panel(s: &mut App, tx: &mut Tx) -> Reply {
+    if let Err(r) = open_or_busy(s) {
+        return r;
+    }
+    let count = crate::launcher::actions::for_picked(s, picked(s)).len();
+    if count == 0 && !matches!(s.launcher.phase, Phase::Actions { .. }) {
+        return Reply::error(ErrorCode::NotFound, "the picked row has no actions");
+    }
+    view::dispatch(s, Event::ToggleActions { count }, tx);
+    Reply::done(format!("the launcher is {}", phase_name(s.launcher.phase)))
+}
+
+/// ⌘Y, as the keyboard sends it.
+pub fn quick_look(s: &mut App, tx: &mut Tx) -> Reply {
+    if let Err(r) = open_or_busy(s) {
+        return r;
+    }
+    if !matches!(s.launcher.phase, Phase::Peek { .. }) && crate::launcher::actions::preview_path(s, picked(s)).is_none() {
+        return Reply::error(ErrorCode::NotFound, "the picked row has no file to preview");
+    }
+    crate::launcher::peek::toggle(s, tx);
+    Reply::done(format!("the launcher is {}", phase_name(s.launcher.phase)))
+}
+
+/// The picked row (under the panel, when it shows).
+fn picked(s: &App) -> usize {
+    match s.launcher.phase {
+        Phase::Open { picked } | Phase::Asking { picked } | Phase::Peek { picked } | Phase::Actions { row: picked, .. } | Phase::Dropdown { row: picked, .. } => picked,
+        Phase::Hidden => 0,
+    }
+}
+
 fn target(t: &Target) -> String {
     match t {
         Target::Action(id) | Target::Fallback(id) => id.to_string(),
@@ -150,7 +184,7 @@ fn target(t: &Target) -> String {
 pub fn report(s: &App) -> Reply {
     let rows = if s.launcher.phase == Phase::Hidden { Vec::new() } else { items::rows(s) };
     let picked = match s.launcher.phase {
-        Phase::Open { picked } | Phase::Asking { picked } => picked,
+        Phase::Open { picked } | Phase::Asking { picked } | Phase::Peek { picked } => picked,
         Phase::Actions { picked, .. } | Phase::Dropdown { picked, .. } => picked,
         Phase::Hidden => 0,
     };
@@ -160,13 +194,45 @@ pub fn report(s: &App) -> Reply {
         query: s.launcher.query.text.clone(),
         view: s.launcher.stack.last().map(|f| f.title.clone()),
         depth: s.launcher.stack.len(),
-        screen: s.launcher.stack.last().and_then(|f| screen(f, &s.launcher.query.text)),
+        screen: peek_screen(s).or_else(|| s.launcher.stack.last().and_then(|f| screen(f, &s.launcher.query.text))),
         asking: crate::plugin_host::engines::question(s).map(|(name, perm, doc)| format!("{name} wants `{perm}`: {doc}")),
         rows: rows
             .iter()
             .map(|r| Row { target: target(&r.target), title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone() })
             .collect(),
+        actions: match s.launcher.phase {
+            Phase::Actions { row, menu, .. } => crate::launcher::actions::showing(s, row, menu)
+                .into_iter()
+                .enumerate()
+                .map(|(i, a)| {
+                    let target = if matches!(a.kind, crate::launcher::actions::Kind::Submenu(_)) { format!("submenu:{i}") } else { format!("action:{i}") };
+                    Row { target, badge: a.label(), title: a.title, detail: a.heading.unwrap_or_default() }
+                })
+                .collect(),
+            _ => Vec::new(),
+        },
     }))
+}
+
+/// Quick Look's preview, for agents that can't see it.
+fn peek_screen(s: &App) -> Option<String> {
+    use crate::launcher::peek::{Body, Preview};
+    if !matches!(s.launcher.phase, Phase::Peek { .. }) {
+        return None;
+    }
+    Some(match &s.launcher.preview {
+        Preview::Closed | Preview::Nothing => "quick look: nothing to preview".to_owned(),
+        Preview::Loading { path } => format!("quick look: {} (loading)", path.display()),
+        Preview::Ready { path, content } => {
+            let body = match &content.body {
+                Body::Text { text, .. } => text.lines().take(5).collect::<Vec<_>>().join("\n"),
+                Body::Folder { entries, more } => format!("{} entries{}", entries.len() + more, entries.first().map(|(n, _)| format!(", first {n}")).unwrap_or_default()),
+                Body::Binary => "no preview for this kind of file".to_owned(),
+                Body::Failed(e) => format!("failed: {e}"),
+            };
+            format!("quick look: {} ({})\n{body}", path.display(), content.facts.join(" · "))
+        }
+    })
 }
 
 /// What the top view shows besides rows, for agents that can't see the panel.

@@ -5,8 +5,9 @@
 //! answers their service calls (`services`, `gate`, `engines`).
 
 pub mod authoring;
+pub mod done;
 pub mod engines;
-mod exec;
+pub mod exec;
 mod rycast;
 pub mod gate;
 pub mod live;
@@ -426,18 +427,21 @@ pub fn render(s: &mut App, ask: Ask) {
     invoke(s, &plugin, Target::View(view, hook), args, Purpose::Render { depth, generation, query });
 }
 
-/// Runs an action of the top view: `onAction(actionId, itemId, props)`, or `onSubmit(values)`.
-pub fn view_action(s: &mut App, action: &str, item: Option<String>) {
+/// Runs an action of the top view: `onAction(actionId, itemId, props)` (with the date a
+/// PickDate action picked), or `onSubmit(values)`.
+pub fn view_action(s: &mut App, action: &str, item: Option<String>, date: Option<String>) {
     let Some(frame) = s.launcher.stack.last() else { return };
     let Source::Plugin { plugin, view } = frame.source.clone() else { return };
     let props = Data::from_json(&frame.props);
-    let is_submit = frame.data().is_some_and(ViewData::is_form) && item.is_none();
+    let is_submit = frame.data().is_some_and(ViewData::is_form) && item.is_none() && date.is_none();
     let (hook, args) = if is_submit {
         let values = Data::from_json(&Json::Object(frame.values()));
         crate::launcher::form::submitted(s);
         (ViewHook::Submit, vec![values, props])
     } else {
-        (ViewHook::Action, vec![Data::String(action.to_owned()), item.map_or(Data::Nil, Data::String), props])
+        let mut args = vec![Data::String(action.to_owned()), item.map_or(Data::Nil, Data::String), props];
+        args.extend(date.map(Data::String));
+        (ViewHook::Action, args)
     };
     invoke(s, &plugin.clone(), Target::View(view, hook), args, Purpose::Nav { plugin });
 }

@@ -4,4 +4,4 @@ name = "Files"
 version = "0.1.0"
 contract = "0.3"
 description = "Search files and folders by name with Spotlight, from root search or the Search Files command."
-permissions = ["files.search", "clipboard.write"]
+permissions = ["files.search", "files.trash", "clipboard.write"]

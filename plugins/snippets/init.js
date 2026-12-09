@@ -69,11 +69,19 @@ module.exports = plugin.defineLauncher((ctx) => {
 
     publish();
 
+    // Paste and copy fill in {date}, {time} and {clipboard} first, so they stay this plugin's own.
+    /** @type {(ActionSpec | ActionSection)[]} */
     const ACTIONS = [
         { id: "paste", title: "Paste" },
         { id: "copy", title: "Copy to Clipboard", shortcut: "cmd+c" },
-        { id: "edit", title: "Edit Snippet", shortcut: "cmd+e" },
-        { id: "delete", title: "Delete Snippet", shortcut: "ctrl+x", style: /** @type {const} */ ("destructive") },
+        {
+            section: "Snippet",
+            actions: [
+                { id: "edit", title: "Edit Snippet", shortcut: "cmd+e" },
+                { id: "duplicate", title: "Duplicate Snippet", shortcut: "cmd+d" },
+            ],
+        },
+        { section: "", actions: [{ id: "delete", title: "Delete Snippet", shortcut: "ctrl+x", style: "destructive" }] },
     ];
 
     ctx.AddView({
@@ -118,6 +126,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                     });
             }
             if (action === "edit") return { push: "edit", props: { id: s.id } };
+            if (action === "duplicate") return { push: "edit", props: { name: `${s.name} copy`, text: s.text } };
             if (action === "delete") {
                 save(all.filter((x) => x !== s));
                 Toast.Show(`Deleted “${s.name}”`);
@@ -136,17 +145,20 @@ module.exports = plugin.defineLauncher((ctx) => {
         title: "Create Snippet",
         icon: "✂️",
         keywords: ["new snippet", "add snippet", "text expansion"],
+        // `props.id` edits that snippet; otherwise `props.name`, `props.keyword` and `props.text`
+        // fill in a new one (another plugin's CreateSnippet action).
         render(props) {
             const s = props && props.id ? load().find((x) => x.id === props.id) : undefined;
             const shown = errors;
             errors = {};
+            const given = s || props || {};
             return {
                 kind: "form",
                 title: s ? `Edit “${s.name}”` : "Create Snippet",
                 fields: [
-                    { id: "name", title: "Name", type: "text", placeholder: "Email sign-off", value: s ? s.name : "", error: shown.name },
-                    { id: "keyword", title: "Keyword", type: "text", placeholder: "Optional, like ;sig", value: s ? s.keyword : "", error: shown.keyword },
-                    { id: "text", title: "Snippet", type: "textarea", placeholder: "Text to paste. {date}, {time} and {clipboard} are filled in.", value: s ? s.text : "", error: shown.text },
+                    { id: "name", title: "Name", type: "text", placeholder: "Email sign-off", value: given.name || "", error: shown.name },
+                    { id: "keyword", title: "Keyword", type: "text", placeholder: "Optional, like ;sig", value: given.keyword || "", error: shown.keyword },
+                    { id: "text", title: "Snippet", type: "textarea", placeholder: "Text to paste. {date}, {time} and {clipboard} are filled in.", value: given.text || "", error: shown.text },
                 ],
                 actions: [{ id: "save", title: s ? "Save Snippet" : "Create Snippet" }],
             };

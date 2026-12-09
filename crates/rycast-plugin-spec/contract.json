@@ -466,19 +466,25 @@
     },
     {
       "name": "ActionSpec",
-      "doc": "An action in a view's action panel (⌘K). The first one runs on Enter.",
+      "doc": "An action in the action panel (⌘K). The first one runs on Enter. `kind` says what it does and which other fields it takes; a field that doesn't go with the kind fails the render. Built-in kinds need no `onAction`, and run with the plugin's own permissions (Copy and Paste need `clipboard.write`, ShowInFinder `files.search`, Trash `files.trash`).",
       "fields": [
+        {
+          "name": "kind",
+          "type": "\"Plugin\" | \"Copy\" | \"Paste\" | \"Open\" | \"OpenInBrowser\" | \"OpenWith\" | \"ShowInFinder\" | \"Trash\" | \"Push\" | \"PickDate\" | \"CreateSnippet\" | \"CreateQuicklink\" | \"Submenu\" | \"ToggleQuickLook\"",
+          "doc": "Plugin (the default) calls the view's `onAction(id, itemId, props)`. Copy copies `content`; Paste pastes `content` into the app in front. Open opens `target` (a URL, or a path where `~` is home), in `app` when given. OpenInBrowser opens the URL `target` in the default browser. OpenWith lists the installed apps to open `target` in. ShowInFinder shows the path `target` in the file manager. Trash moves `target` (a path or a list of paths) to the Trash. Push opens this plugin's view `view` with `props`. PickDate asks for a date, then calls `onAction(id, itemId, props, date)`. CreateSnippet and CreateQuicklink open the Snippets or Quicklinks form filled in with `content` (the snippet's text or the link), `name` and `keyword`. Submenu opens `actions` as a panel of their own. ToggleQuickLook shows the row's `quickLook` file.",
+          "optional": true
+        },
         {
           "name": "id",
           "type": "string",
-          "doc": "Passed to the view's `onAction`.",
-          "optional": false
+          "doc": "Plugin and PickDate: passed to `onAction`. Required for them; other kinds take none.",
+          "optional": true
         },
         {
           "name": "title",
           "type": "string",
-          "doc": "What the panel lists.",
-          "optional": false
+          "doc": "What the panel lists. Required for Plugin, PickDate and Submenu; the others have a default (`Copy to Clipboard`, `Show in Finder`, …).",
+          "optional": true
         },
         {
           "name": "icon",
@@ -489,14 +495,80 @@
         {
           "name": "shortcut",
           "type": "string",
-          "doc": "A chord shown beside it and handled while the view is open (`cmd+c`).",
+          "doc": "A chord shown beside it and handled while the view is open (`cmd+c`, `ctrl+x`, `cmd+shift+f`; `cmd` is Ctrl off macOS). ShowInFinder (`cmd+shift+f`), OpenWith (`cmd+shift+o`), Trash (`ctrl+x`) and ToggleQuickLook (`cmd+y`) have one by default.",
           "optional": true
         },
         {
           "name": "style",
           "type": "\"default\" | \"destructive\"",
-          "doc": "Destructive actions draw in red.",
+          "doc": "Destructive actions draw in red. Trash is destructive by default.",
           "optional": true
+        },
+        {
+          "name": "content",
+          "type": "string",
+          "doc": "Copy and Paste: the text. CreateSnippet: the snippet's text.",
+          "optional": true
+        },
+        {
+          "name": "target",
+          "type": "string | string[]",
+          "doc": "Open, OpenInBrowser, OpenWith, ShowInFinder: the URL or path. Trash: one path or several. CreateQuicklink: the link (`{query}` marks where typed text goes).",
+          "optional": true
+        },
+        {
+          "name": "app",
+          "type": "string",
+          "doc": "Open: the app to open `target` in (its name, like `Safari`, or its path).",
+          "optional": true
+        },
+        {
+          "name": "view",
+          "type": "string",
+          "doc": "Push: the id of one of this plugin's views.",
+          "optional": true
+        },
+        {
+          "name": "props",
+          "type": "any",
+          "doc": "Push: passed to the pushed view's `render`.",
+          "optional": true
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "CreateSnippet and CreateQuicklink: the name filled in.",
+          "optional": true
+        },
+        {
+          "name": "keyword",
+          "type": "string",
+          "doc": "CreateSnippet and CreateQuicklink: the keyword filled in.",
+          "optional": true
+        },
+        {
+          "name": "actions",
+          "type": "(ActionSpec | ActionSection)[]",
+          "doc": "Submenu: what it opens.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ActionSection",
+      "doc": "A titled group of actions in the action panel: drawn under a heading, with a line between groups. Actions listed outside any section form untitled groups.",
+      "fields": [
+        {
+          "name": "section",
+          "type": "string",
+          "doc": "The heading (`\"\"` for a group with none).",
+          "optional": false
+        },
+        {
+          "name": "actions",
+          "type": "ActionSpec[]",
+          "doc": "The group's actions.",
+          "optional": false
         }
       ]
     },
@@ -674,8 +746,14 @@
         },
         {
           "name": "actions",
-          "type": "ActionSpec[]",
-          "doc": "This row's actions; the view's own follow them.",
+          "type": "(ActionSpec | ActionSection)[]",
+          "doc": "This row's actions, alone or in sections; the view's own follow them.",
+          "optional": true
+        },
+        {
+          "name": "quickLook",
+          "type": "string",
+          "doc": "A file (`~` is home) Quick Look previews: ⌘Y toggles it, ↑/↓ move through the rows while it shows.",
           "optional": true
         }
       ]
@@ -1016,8 +1094,8 @@
         },
         {
           "name": "actions",
-          "type": "ActionSpec[]",
-          "doc": "The view's own actions.",
+          "type": "(ActionSpec | ActionSection)[]",
+          "doc": "The view's own actions, alone or in sections.",
           "optional": true
         },
         {
@@ -1124,8 +1202,8 @@
         },
         {
           "name": "onAction",
-          "type": "(actionId: string, itemId: string | null, props: any) => void | Nav | Promise<void | Nav>",
-          "doc": "Runs a picked action.",
+          "type": "(actionId: string, itemId: string | null, props: any, date?: string) => void | Nav | Promise<void | Nav>",
+          "doc": "Runs a picked Plugin action, or a PickDate action once a date is picked: `date` is the local date and time with its offset (`2026-12-25T09:00:00-05:00`; midnight when only a day was picked).",
           "optional": true
         },
         {
@@ -1678,6 +1756,12 @@
           "params": "path: string",
           "returns": "Promise<void>",
           "doc": "Opens a file or folder (`~` is the home folder). Rejects when nothing exists there."
+        },
+        {
+          "name": "With",
+          "params": "target: string, app: string",
+          "returns": "Promise<void>",
+          "doc": "Opens a URL, file or folder in `app` (its name, like `Safari`, or its path). Rejects when no installed app has that name."
         }
       ]
     },
@@ -1861,6 +1945,13 @@
           "returns": "Promise<void>",
           "doc": "Shows a file in the file manager.",
           "permission": "files.search"
+        },
+        {
+          "name": "Trash",
+          "params": "paths: string | string[]",
+          "returns": "Promise<void>",
+          "doc": "Moves files or folders to the Trash (`~` is home). Rejects naming the first that couldn't move; the ones before it stay moved.",
+          "permission": "files.trash"
         }
       ]
     },
@@ -2008,6 +2099,11 @@
     {
       "name": "files.search",
       "doc": "Search file names and show files in the file manager.",
+      "prompt": true
+    },
+    {
+      "name": "files.trash",
+      "doc": "Move files and folders to the Trash.",
       "prompt": true
     },
     {

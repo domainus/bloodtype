@@ -42,7 +42,7 @@ fn why(e: &OsError) -> String {
 
 /// The ⌘K actions while the camera shows. ↵ is Take Photo.
 pub fn actions() -> Vec<Action> {
-    let action = |title: &str, shortcut: &str, a: CameraAction| Action { title: title.to_owned(), shortcut: Some(shortcut.to_owned()), kind: Kind::Camera(a) };
+    let action = |title: &str, shortcut: &str, a: CameraAction| crate::launcher::actions::action(title, Some(shortcut), Kind::Camera(a));
     vec![
         action("Take Photo", "↵", CameraAction::Photo),
         action("Copy Photo", "cmd+c", CameraAction::Copy),

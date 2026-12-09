@@ -94,6 +94,23 @@ pub fn camera(s: &mut App) {
     crate::camera::follow(s);
 }
 
+/// Clipboard History's action panel on its first row: built-in Paste and Copy, a titled
+/// section, and a destructive one (`RYCAST_HOME` seeded with entries shows real rows).
+pub fn history_actions(s: &mut App) {
+    s.launcher.stack.push(Frame::plugin("clipboard-history", "history", "Clipboard History".into(), Json::Null, String::new(), 0));
+    s.launcher.phase = Phase::Actions { row: 0, picked: 0, menu: super::Menu::Top };
+    crate::plugin_host::render(s, crate::plugin_host::Ask::Render);
+}
+
+/// Quick Look on the first file root search finds for `rycast` (this repository's README on a
+/// development machine).
+pub fn quick_look(s: &mut App) {
+    s.launcher.query.insert("readme");
+    crate::files::typed(s, "readme");
+    s.launcher.phase = Phase::Peek { picked: 0 };
+    super::peek::load(s);
+}
+
 /// A user plugin asking for the clipboard.
 pub fn permission(s: &mut App) {
     crate::plugin_host::state_mut(s).prompt = Prompt::Asking {

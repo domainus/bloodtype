@@ -6,7 +6,9 @@
 use rune::Tx;
 use rycast_control::transport::Responder;
 use rycast_control::{Command, Reply};
-use rycast_plugin_runtime::{Call, Completer, Data};
+use rycast_plugin_runtime::{Call, Data};
+
+use super::done::Done;
 
 use super::state_mut;
 use crate::App;
@@ -36,7 +38,7 @@ impl RunBudget {
     }
 }
 
-pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
+pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
     let name = call.args.first().and_then(Data::as_str).unwrap_or_default().to_owned();
     let args = call.args.get(1).map(Data::to_json).unwrap_or(serde_json::Value::Null);
     let command = match rycast_control::table::command(&name, &args) {

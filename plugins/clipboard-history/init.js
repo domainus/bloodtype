@@ -18,8 +18,6 @@ const MAX_CHARS = 20000;
 
 module.exports = plugin.defineLauncher((ctx) => {
     const Store = ctx.GetService("Store");
-    const Paste = ctx.GetService("Paste");
-    const Clipboard = ctx.GetService("Clipboard");
     const Toast = ctx.GetService("Toast");
     const Preferences = ctx.GetService("Preferences");
 
@@ -64,12 +62,22 @@ module.exports = plugin.defineLauncher((ctx) => {
         },
     });
 
-    const ACTIONS = [
-        { id: "paste", title: "Paste" },
-        { id: "copy", title: "Copy to Clipboard", shortcut: "cmd+c" },
-        { id: "pin", title: "Pin / Unpin", shortcut: "cmd+shift+p" },
-        { id: "delete", title: "Delete Entry", shortcut: "ctrl+x", style: /** @type {const} */ ("destructive") },
-    ];
+    /** @param {Entry} e @returns {(ActionSpec | ActionSection)[]} */
+    function actions(e) {
+        /** @type {ActionSpec[]} */
+        const entry = [
+            { id: "pin", title: e.pinned ? "Unpin" : "Pin", shortcut: "cmd+shift+p" },
+            { kind: "CreateSnippet", content: e.text, shortcut: "cmd+s" },
+        ];
+        // A copied link can become a quicklink.
+        if (/^https?:\/\/\S+$/.test(e.text.trim())) entry.push({ kind: "CreateQuicklink", target: e.text.trim() });
+        return [
+            { kind: "Paste", content: e.text },
+            { kind: "Copy", content: e.text, shortcut: "cmd+c" },
+            { section: "Entry", actions: entry },
+            { section: "", actions: [{ id: "delete", title: "Delete Entry", shortcut: "ctrl+x", style: "destructive" }] },
+        ];
+    }
 
     ctx.AddView({
         id: "history",
@@ -86,7 +94,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 keywords: fmt.words(e.text),
                 accessories: [{ date: e.at }],
                 detail: fmt.detail(e.text, e.at, now, e.pinned),
-                actions: ACTIONS,
+                actions: actions(e),
             });
             const entries = load();
             const pinned = entries.filter((e) => e.pinned);
@@ -111,13 +119,6 @@ module.exports = plugin.defineLauncher((ctx) => {
                 return { reload: true };
             }
             if (!e) return undefined;
-            if (action === "paste") return Paste.Text(e.text);
-            if (action === "copy") {
-                return Clipboard.WriteText(e.text).then(() => {
-                    Toast.Show("Copied");
-                    return { close: true };
-                });
-            }
             if (action === "pin") {
                 e.pinned = !e.pinned;
                 Store.Set("entries", entries);

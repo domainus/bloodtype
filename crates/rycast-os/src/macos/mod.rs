@@ -142,3 +142,10 @@ impl Input for Synth {
             .collect()
     }
 }
+
+/// Moves `path` to the Trash through `NSFileManager`, so Finder's Put Back knows where it was.
+pub fn trash(path: &std::path::Path) -> OsResult<()> {
+    let url = objc2_foundation::NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    let fm = objc2_foundation::NSFileManager::defaultManager();
+    fm.trashItemAtURL_resultingItemURL_error(&url, None).map_err(|e| OsError::Failed(format!("can't move {} to the Trash: {}", path.display(), e.localizedDescription())))
+}

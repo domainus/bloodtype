@@ -39,7 +39,7 @@ fn plugin_view(f: &Frame) -> Option<(String, String)> {
 /// The picked row of the top view, by its item id.
 fn picked_id(s: &App) -> Option<String> {
     let row = match s.launcher.phase {
-        Phase::Open { picked } | Phase::Actions { row: picked, .. } | Phase::Dropdown { row: picked, .. } => picked,
+        Phase::Open { picked } | Phase::Actions { row: picked, .. } | Phase::Dropdown { row: picked, .. } | Phase::Peek { picked } => picked,
         Phase::Asking { .. } | Phase::Hidden => return None,
     };
     let data = s.launcher.stack.last()?.data()?;

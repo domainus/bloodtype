@@ -145,6 +145,13 @@ pub enum Command {
     /// Set a field of the form showing, as typing or clicking it does.
     #[serde(rename = "form.set")]
     FormSet { field: String, value: serde_json::Value },
+    /// Press ⌘K: open the action panel on the picked row, or close it. While it shows, `pick`
+    /// and `submit` choose an action, `back` leaves a submenu.
+    #[serde(rename = "panel")]
+    Panel,
+    /// Press ⌘Y: Quick Look the picked row's file, or close it.
+    #[serde(rename = "quicklook")]
+    QuickLook,
     /// The panel's phase, query, top view and rows.
     #[serde(rename = "launcher")]
     Launcher,
@@ -325,6 +332,8 @@ impl Command {
             Command::Filter { .. } => "filter",
             Command::Submit => "submit",
             Command::Back => "back",
+            Command::Panel => "panel",
+            Command::QuickLook => "quicklook",
             Command::Launcher => "launcher",
             Command::Search { .. } => "search",
             Command::Calc { .. } => "calc",
@@ -429,6 +438,8 @@ pub const COMMAND_NAMES: &[&str] = &[
     "submit",
     "back",
     "form.set",
+    "panel",
+    "quicklook",
     "launcher",
     "search",
     "calc",

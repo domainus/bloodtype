@@ -51,6 +51,10 @@ impl AppSource for Bundles {
         process::run_ok("open", &[&path.to_string_lossy()]).map(drop)
     }
 
+    fn open_with(&self, app: &Path, target: &str) -> OsResult<()> {
+        process::run_ok("open", &["-a", &app.to_string_lossy(), target]).map(drop)
+    }
+
     fn reveal(&self, path: &Path) -> OsResult<()> {
         process::run_ok("open", &["-R", &path.to_string_lossy()]).map(drop)
     }

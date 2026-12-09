@@ -30,8 +30,12 @@ const SCENES: &[Scene] = &[
     // The action panel (⌘K) over the first result.
     ("actions", |s| {
         s.launcher.query.insert("term");
-        s.launcher.phase = Phase::Actions { row: 0, picked: 0 };
+        s.launcher.phase = Phase::Actions { row: 0, picked: 0, menu: crate::launcher::Menu::Top };
     }),
+    // Clipboard History's action panel: built-in actions in sections.
+    ("history-actions", crate::launcher::scenes::history_actions),
+    // Quick Look on a file row.
+    ("quicklook", crate::launcher::scenes::quick_look),
     // The host's alias form for the first app.
     ("alias", crate::launcher::scenes::alias),
     // The quicklinks plugin's list view.

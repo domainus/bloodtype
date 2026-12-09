@@ -164,18 +164,44 @@ interface CalcPhrase {
     body: string;
 }
 
-/** An action in a view's action panel (⌘K). The first one runs on Enter. */
+/** An action in the action panel (⌘K). The first one runs on Enter. `kind` says what it does and which other fields it takes; a field that doesn't go with the kind fails the render. Built-in kinds need no `onAction`, and run with the plugin's own permissions (Copy and Paste need `clipboard.write`, ShowInFinder `files.search`, Trash `files.trash`). */
 interface ActionSpec {
-    /** Passed to the view's `onAction`. */
-    id: string;
-    /** What the panel lists. */
-    title: string;
+    /** Plugin (the default) calls the view's `onAction(id, itemId, props)`. Copy copies `content`; Paste pastes `content` into the app in front. Open opens `target` (a URL, or a path where `~` is home), in `app` when given. OpenInBrowser opens the URL `target` in the default browser. OpenWith lists the installed apps to open `target` in. ShowInFinder shows the path `target` in the file manager. Trash moves `target` (a path or a list of paths) to the Trash. Push opens this plugin's view `view` with `props`. PickDate asks for a date, then calls `onAction(id, itemId, props, date)`. CreateSnippet and CreateQuicklink open the Snippets or Quicklinks form filled in with `content` (the snippet's text or the link), `name` and `keyword`. Submenu opens `actions` as a panel of their own. ToggleQuickLook shows the row's `quickLook` file. */
+    kind?: "Plugin" | "Copy" | "Paste" | "Open" | "OpenInBrowser" | "OpenWith" | "ShowInFinder" | "Trash" | "Push" | "PickDate" | "CreateSnippet" | "CreateQuicklink" | "Submenu" | "ToggleQuickLook";
+    /** Plugin and PickDate: passed to `onAction`. Required for them; other kinds take none. */
+    id?: string;
+    /** What the panel lists. Required for Plugin, PickDate and Submenu; the others have a default (`Copy to Clipboard`, `Show in Finder`, …). */
+    title?: string;
     /** Drawn before the title in the action panel. */
     icon?: Image;
-    /** A chord shown beside it and handled while the view is open (`cmd+c`). */
+    /** A chord shown beside it and handled while the view is open (`cmd+c`, `ctrl+x`, `cmd+shift+f`; `cmd` is Ctrl off macOS). ShowInFinder (`cmd+shift+f`), OpenWith (`cmd+shift+o`), Trash (`ctrl+x`) and ToggleQuickLook (`cmd+y`) have one by default. */
     shortcut?: string;
-    /** Destructive actions draw in red. */
+    /** Destructive actions draw in red. Trash is destructive by default. */
     style?: "default" | "destructive";
+    /** Copy and Paste: the text. CreateSnippet: the snippet's text. */
+    content?: string;
+    /** Open, OpenInBrowser, OpenWith, ShowInFinder: the URL or path. Trash: one path or several. CreateQuicklink: the link (`{query}` marks where typed text goes). */
+    target?: string | string[];
+    /** Open: the app to open `target` in (its name, like `Safari`, or its path). */
+    app?: string;
+    /** Push: the id of one of this plugin's views. */
+    view?: string;
+    /** Push: passed to the pushed view's `render`. */
+    props?: any;
+    /** CreateSnippet and CreateQuicklink: the name filled in. */
+    name?: string;
+    /** CreateSnippet and CreateQuicklink: the keyword filled in. */
+    keyword?: string;
+    /** Submenu: what it opens. */
+    actions?: (ActionSpec | ActionSection)[];
+}
+
+/** A titled group of actions in the action panel: drawn under a heading, with a line between groups. Actions listed outside any section form untitled groups. */
+interface ActionSection {
+    /** The heading (`""` for a group with none). */
+    section: string;
+    /** The group's actions. */
+    actions: ActionSpec[];
 }
 
 /** A line of a detail's metadata (Raycast's `Detail.Metadata`): a label and its value, a link, a list of tags, or a separator. */
@@ -242,8 +268,10 @@ interface ViewItem {
     detail?: string;
     /** Metadata under the side panel's markdown (list views). */
     metadata?: MetadataItem[];
-    /** This row's actions; the view's own follow them. */
-    actions?: ActionSpec[];
+    /** This row's actions, alone or in sections; the view's own follow them. */
+    actions?: (ActionSpec | ActionSection)[];
+    /** A file (`~` is home) Quick Look previews: ⌘Y toggles it, ↑/↓ move through the rows while it shows. */
+    quickLook?: string;
 }
 
 /** A field in a form view: an input, or (`separator`, `description`) something only shown. Every field but those two is a key in the values `onSubmit` and `onChange` receive. */
@@ -374,8 +402,8 @@ interface ViewData {
     link?: LinkSpec;
     /** Forms: keep what was typed when the form is left without submitting, and bring it back next time. Submitting clears the draft. */
     drafts?: boolean;
-    /** The view's own actions. */
-    actions?: ActionSpec[];
+    /** The view's own actions, alone or in sections. */
+    actions?: (ActionSpec | ActionSection)[];
     /** When true, the host calls `onSearch` instead of filtering rows itself: for remote search. */
     searchable?: boolean;
     /** For `searchable` views: call `onSearch` 200 ms after typing pauses instead of on every keystroke. */
@@ -412,8 +440,8 @@ interface ViewSpec {
     hidden?: boolean;
     /** Builds the view's data. `filter` is the dropdown's picked value (null without a dropdown). */
     render: (props: any, query: string, filter: string | null) => ViewData | Promise<ViewData>;
-    /** Runs a picked action. */
-    onAction?: (actionId: string, itemId: string | null, props: any) => void | Nav | Promise<void | Nav>;
+    /** Runs a picked Plugin action, or a PickDate action once a date is picked: `date` is the local date and time with its offset (`2026-12-25T09:00:00-05:00`; midnight when only a day was picked). */
+    onAction?: (actionId: string, itemId: string | null, props: any, date?: string) => void | Nav | Promise<void | Nav>;
     /** A form's submit. To refuse it, set fields' `error` and return `{ reload: true }`. */
     onSubmit?: (values: Record<string, string | boolean | string[] | null>, props: any) => void | Nav | Promise<void | Nav>;
     /** A form field changed (each keystroke in a text field). Return `{ reload: true }` to render again: what the user typed is kept. */
@@ -634,6 +662,8 @@ interface OpenService {
     Url(url: string): Promise<void>;
     /** Opens a file or folder (`~` is the home folder). Rejects when nothing exists there. */
     Path(path: string): Promise<void>;
+    /** Opens a URL, file or folder in `app` (its name, like `Safari`, or its path). Rejects when no installed app has that name. */
+    With(target: string, app: string): Promise<void>;
 }
 
 /** The system clipboard. `ctx.GetService("Clipboard")`. */
@@ -708,6 +738,8 @@ interface FilesService {
     Search(query: string, limit?: number): Promise<FileHit[]>;
     /** Shows a file in the file manager. Needs `files.search` in `permissions`. */
     Reveal(path: string): Promise<void>;
+    /** Moves files or folders to the Trash (`~` is home). Rejects naming the first that couldn't move; the ones before it stay moved. Needs `files.trash` in `permissions`. */
+    Trash(paths: string | string[]): Promise<void>;
 }
 
 /** Selected text in the app the user came from. `ctx.GetService("Selection")`. */
@@ -784,7 +816,7 @@ declare namespace Rycast {
      */
     micros: number, };
     type ChatInfo = { id: string, title: string, updated_ms: number, turns: number, };
-    type Command = { "command": "status" } | { "command": "open", query?: string, } | { "command": "hide" } | { "command": "toggle" } | { "command": "type", text: string, } | { "command": "pick", row: number, } | { "command": "filter", value: string, } | { "command": "submit" } | { "command": "back" } | { "command": "form.set", field: string, value: JsonValue, } | { "command": "launcher" } | { "command": "search", query: string, limit?: number, } | { "command": "calc", query: string, explain?: boolean, } | { "command": "actions", prefix?: string, } | { "command": "run", action: string, query?: string, argument?: string, } | { "command": "hotkeys.list" } | { "command": "hotkeys.bind", action: string, chord: string, } | { "command": "hotkeys.unbind", action: string, } | { "command": "hotkeys.reset", action: string, } | { "command": "aliases.list" } | { "command": "aliases.set", action: string, alias: string, } | { "command": "usage.reset", action?: string, } | { "command": "plugins.list" } | { "command": "plugins.reload" } | { "command": "plugins.save", id: string, files: { [key in string]?: string }, } | { "command": "plugins.files", id: string, } | { "command": "plugins.delete", id: string, } | { "command": "plugins.log", id: string, } | { "command": "prefs.list" } | { "command": "prefs.set", plugin: string, id: string, value: JsonValue, } | { "command": "permissions.list" } | { "command": "permissions.set", plugin: string, permission: string, grant: GrantChoice, } | { "command": "settings.open", tab?: string, } | { "command": "apps.rescan" } | { "command": "login", set?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch" } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, } | { "command": "ai.stop" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.copy" } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "quit" };
+    type Command = { "command": "status" } | { "command": "open", query?: string, } | { "command": "hide" } | { "command": "toggle" } | { "command": "type", text: string, } | { "command": "pick", row: number, } | { "command": "filter", value: string, } | { "command": "submit" } | { "command": "back" } | { "command": "form.set", field: string, value: JsonValue, } | { "command": "panel" } | { "command": "quicklook" } | { "command": "launcher" } | { "command": "search", query: string, limit?: number, } | { "command": "calc", query: string, explain?: boolean, } | { "command": "actions", prefix?: string, } | { "command": "run", action: string, query?: string, argument?: string, } | { "command": "hotkeys.list" } | { "command": "hotkeys.bind", action: string, chord: string, } | { "command": "hotkeys.unbind", action: string, } | { "command": "hotkeys.reset", action: string, } | { "command": "aliases.list" } | { "command": "aliases.set", action: string, alias: string, } | { "command": "usage.reset", action?: string, } | { "command": "plugins.list" } | { "command": "plugins.reload" } | { "command": "plugins.save", id: string, files: { [key in string]?: string }, } | { "command": "plugins.files", id: string, } | { "command": "plugins.delete", id: string, } | { "command": "plugins.log", id: string, } | { "command": "prefs.list" } | { "command": "prefs.set", plugin: string, id: string, value: JsonValue, } | { "command": "permissions.list" } | { "command": "permissions.set", plugin: string, permission: string, grant: GrantChoice, } | { "command": "settings.open", tab?: string, } | { "command": "apps.rescan" } | { "command": "login", set?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch" } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, } | { "command": "ai.stop" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.copy" } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "quit" };
     type ErrorCode = "not-found" | "invalid" | "busy" | "conflict" | "outdated" | "timeout" | "not-running" | "failed";
     type GrantChoice = "allow" | "deny" | "reset";
     type HotkeyInfo = { action: string, title: string, chord: string | null, default: string | null, 
@@ -811,7 +843,12 @@ declare namespace Rycast {
     /**
      * The permission question showing now: "Plugin wants `net:host`: what it allows".
      */
-    asking: string | null, rows: Array<Row>, };
+    asking: string | null, rows: Array<Row>, 
+    /**
+     * With the action panel open: its actions (`detail` is the section, `badge` the
+     * shortcut), which `pick` and `submit` choose among.
+     */
+    actions: Array<Row>, };
     type LogEntry = { 
     /**
      * Unix time in milliseconds.

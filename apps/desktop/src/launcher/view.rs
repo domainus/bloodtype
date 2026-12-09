@@ -5,7 +5,7 @@
 
 use rune::{Color, Cx, El, Key, KeyEvent, TextEdit, Tx, col, el, row, spacer, text, text_input};
 use rycast_catalog::Icon;
-use rycast_ui::widgets::{ButtonStyle, RowIcon, button, card, footer, heading, keycap, loading_bar, result_row};
+use rycast_ui::widgets::{ButtonStyle, button, card, footer, heading, keycap, loading_bar};
 use rycast_ui::{Appearance, Palette, metrics, type_};
 
 use super::form::{self, FieldKind};
@@ -94,8 +94,9 @@ fn body(s: &App, p: &Palette) -> El {
     let area = col().key("body").w_full().padding(6.0).gap(2.0);
     match s.launcher.phase {
         Phase::Asking { .. } => return question(s, p, area),
-        Phase::Actions { row, picked } => return action_panel(s, row, picked, p, area),
+        Phase::Actions { row, picked, menu } => return super::panel::view(s, row, picked, menu, p, area),
         Phase::Dropdown { picked, .. } => return super::list::dropdown_panel(s, picked, p, area),
+        Phase::Peek { .. } => return super::peek::view(s, p, area),
         _ => {}
     }
     let picked = match s.launcher.phase {
@@ -165,23 +166,6 @@ fn detail(s: &App, md: &str, metadata: &[Meta], p: &Palette, area: El) -> El {
 /// The metadata column's width in a detail view.
 const META_W: f32 = 240.0;
 
-fn action_panel(s: &App, row_index: usize, picked: usize, p: &Palette, mut area: El) -> El {
-    let rows = items::rows(s);
-    let title = rows.get(row_index).map_or_else(|| s.launcher.stack.last().map(|f| f.title.clone()).unwrap_or_default(), |r| r.title.clone());
-    area = area.child(heading(&format!("Actions for {title}"), p));
-    for (i, a) in actions::for_picked(s, row_index).iter().enumerate() {
-        area = area.child(
-            result_row(format!("action-{i}"), RowIcon::None, &a.title, "", a.label().as_deref(), i == picked, p).on_press_tx(
-                move |s: &mut App, tx: &mut Tx| {
-                    dispatch(s, Event::ToggleActions { count: 0 }, tx);
-                    actions::run_at(s, row_index, i, tx);
-                },
-            ),
-        );
-    }
-    area
-}
-
 fn question(s: &App, p: &Palette, area: El) -> El {
     let Some((name, permission, doc)) = engines::question(s) else { return area };
     area.padding(18.0).child(
@@ -213,8 +197,10 @@ fn foot(s: &App, p: &Palette) -> El {
     });
     let hints: &[(&str, &str)] = match (s.launcher.phase, frame.and_then(Frame::data).map(|d| &d.kind)) {
         (Phase::Asking { .. }, _) => &[("Allow", "↵"), ("Don't Allow", "esc")],
+        (Phase::Actions { menu: super::Menu::Sub(_), .. }, _) => &[("Run", "↵"), ("Back", "esc"), ("Close", "⌘K")],
         (Phase::Actions { .. }, _) => &[("Run", "↵"), ("Close", "⌘K")],
         (Phase::Dropdown { .. }, _) => &[("Pick", "↵"), ("Close", "⌘P")],
+        (Phase::Peek { .. }, _) => &[("Open", "↵"), ("Close", "⌘Y"), ("Actions", "⌘K")],
         (_, Some(ViewKind::Form { fields })) if fields.iter().any(|f| f.kind == FieldKind::TextArea) => &[("Submit", "⌘↵"), ("Back", "esc")],
         (_, Some(ViewKind::Form { .. })) => &[("Submit", "↵"), ("Back", "esc")],
         (_, Some(ViewKind::Camera)) => &[("Take Photo", "↵"), ("Actions", "⌘K"), ("Back", "esc")],
@@ -236,6 +222,7 @@ pub fn query_changed(s: &mut App, tx: &mut Tx) {
         crate::calc::typed(s, &q);
         crate::files::typed(s, &q);
     }
+    super::pickers::typed(s);
     crate::plugin_host::live::typed(s);
 }
 
@@ -252,7 +239,7 @@ pub fn escape(s: &mut App, tx: &mut Tx) {
 /// How many rows (or actions, with ⌘K open) are showing.
 pub fn count(s: &App) -> usize {
     match s.launcher.phase {
-        Phase::Actions { row, .. } => actions::for_picked(s, row).len(),
+        Phase::Actions { row, menu, .. } => actions::showing(s, row, menu).len(),
         Phase::Dropdown { .. } => s.launcher.stack.last().and_then(Frame::data).and_then(|d| d.dropdown.as_ref()).map_or(0, |d| d.options.len()),
         _ => items::rows(s).len(),
     }
@@ -260,7 +247,7 @@ pub fn count(s: &App) -> usize {
 
 fn picked_row(s: &App) -> usize {
     match s.launcher.phase {
-        Phase::Open { picked } | Phase::Actions { row: picked, .. } | Phase::Asking { picked } | Phase::Dropdown { row: picked, .. } => picked,
+        Phase::Open { picked } | Phase::Actions { row: picked, .. } | Phase::Asking { picked } | Phase::Dropdown { row: picked, .. } | Phase::Peek { picked } => picked,
         Phase::Hidden => 0,
     }
 }
@@ -299,19 +286,24 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         dispatch(s, Event::ToggleActions { count }, tx);
         return true;
     }
+    // Quick Look, as Finder's and Raycast's ⌘Y: on a row with a file, or closing it.
+    if ev.is_command('y') && matches!(s.launcher.phase, Phase::Open { .. } | Phase::Peek { .. }) && actions::preview_path(s, picked_row(s)).is_some() {
+        super::peek::toggle(s, tx);
+        return true;
+    }
     // An action's own shortcut (a plugin's `cmd+c`, a file row's ⌘↵), for the picked row or
     // the view.
     if matches!(s.launcher.phase, Phase::Open { .. }) {
         let row = picked_row(s);
         if let Some(i) = actions::for_picked(s, row).iter().position(|a| a.chord().is_some_and(|c| c.matches(ev))) {
-            actions::run_at(s, row, i, tx);
+            actions::run_at(s, row, super::Menu::Top, i, tx);
             return true;
         }
     }
     // A grid owns all four directions while it shows: the caret stays put, as in Raycast's
     // emoji grid. A list (and the action panel) moves only up and down, so ←/→ and ⌃F/⌃B
     // still move the caret there, as in any macOS field.
-    let grid = match (is_grid(s), s.launcher.phase) {
+    let grid = match (is_grid(s).filter(|_| !matches!(s.launcher.phase, Phase::Peek { .. })), s.launcher.phase) {
         (Some(cols), Phase::Open { .. }) => Some(cols as i32),
         _ => None,
     };
@@ -382,7 +374,7 @@ pub fn on_enter(s: &mut App, tx: &mut Tx) {
         }
         // An empty list's empty view: ↵ runs its first action.
         Phase::Open { .. } if items::rows(s).is_empty() && s.launcher.stack.last().and_then(Frame::data).is_some_and(|d| d.empty.as_ref().is_some_and(|e| !e.actions.is_empty())) => {
-            actions::run_at(s, 0, 0, tx);
+            actions::run_at(s, 0, super::Menu::Top, 0, tx);
         }
         _ if s.launcher.stack.last().and_then(Frame::data).is_some_and(ViewData::is_form) => actions::submit_form(s, tx),
         _ if crate::ai::showing(s) => crate::ai::submit(s),
@@ -454,8 +446,10 @@ pub fn dispatch(s: &mut App, ev: Event, tx: &mut Tx) {
                     actions::run_row(s, &r, tx);
                 }
             }
-            Effect::RunAction { row, action } => actions::run_at(s, row, action, tx),
+            Effect::RunAction { row, menu, action } => actions::run_at(s, row, menu, action, tx),
             Effect::PickFilter(i) => crate::plugin_host::live::pick_filter(s, i),
+            Effect::Preview => super::peek::load(s),
+            Effect::ClosePreview => super::peek::close(s),
             Effect::PopView => pop(s, tx),
             Effect::ClearStack => {
                 s.launcher.stack.clear();

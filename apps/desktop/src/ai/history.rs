@@ -14,8 +14,9 @@ use rycast_store::Store;
 use super::machine::Event;
 use super::{dispatch, state, state_mut};
 use crate::App;
-use crate::launcher::actions::{Action, Kind};
-use crate::launcher::views::{Accessory, ActionSpec, Frame, Source, ViewData, ViewItem, ViewKind};
+use crate::launcher::action_spec::{ActionSpec, Actions};
+use crate::launcher::actions::{Action, Kind, action};
+use crate::launcher::views::{Accessory, Frame, Source, ViewData, ViewItem, ViewKind};
 use crate::shell::core::{Msg, core};
 
 pub fn store(s: &App) -> Store {
@@ -135,7 +136,7 @@ fn data(s: &App) -> ViewData {
             subtitle: Some(ago(now, e.updated_ms)),
             icon: rycast_catalog::Icon::Glyph("✦".into()),
             accessories: (&e.id == current).then(|| Accessory::text("Current")).into_iter().collect(),
-            actions: vec![ActionSpec { id: "open".into(), title: "Open Chat".into(), ..ActionSpec::default() }],
+            actions: Actions::flat(vec![ActionSpec::plugin("open", "Open Chat")]),
             ..ViewItem::default()
         })
         .collect();
@@ -159,8 +160,8 @@ pub fn actions(s: &App, item: Option<usize>) -> Vec<Action> {
     let Some(entry) = item.and_then(|i| state(s).chats.get(i)) else { return Vec::new() };
     let id = entry.id.0.clone();
     vec![
-        Action { title: "Open Chat".into(), shortcut: Some("↵".into()), kind: Kind::Ai(AiAction::Resume { chat: id.clone() }) },
-        Action { title: "Delete Chat".into(), shortcut: Some("ctrl+x".into()), kind: Kind::Ai(AiAction::Delete { chat: Some(id) }) },
-        Action { title: "Delete All Chats".into(), shortcut: Some("ctrl+shift+x".into()), kind: Kind::Ai(AiAction::Delete { chat: None }) },
+        action("Open Chat", Some("↵"), Kind::Ai(AiAction::Resume { chat: id.clone() })),
+        action("Delete Chat", Some("ctrl+x"), Kind::Ai(AiAction::Delete { chat: Some(id) })),
+        action("Delete All Chats", Some("ctrl+shift+x"), Kind::Ai(AiAction::Delete { chat: None })),
     ]
 }

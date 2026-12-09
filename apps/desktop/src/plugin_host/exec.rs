@@ -12,7 +12,9 @@ use rycast_os::OsError;
 use rycast_os::input::Quit;
 use rycast_os::ax::{Rect, WindowInfo};
 use rycast_os::net::{OAuthRequest, Request};
-use rycast_plugin_runtime::{Call, Completer, Data};
+use rycast_plugin_runtime::{Call, Data};
+
+use super::done::Done;
 use rycast_plugin_spec::Method;
 
 use crate::App;
@@ -21,7 +23,7 @@ use crate::shell::core::core;
 type Job = Box<dyn FnOnce() -> Result<Data, String> + Send>;
 
 /// Settles `done` with `job`'s result, on a worker thread.
-fn work(done: Completer, job: Job) {
+fn work(done: Done, job: Job) {
     let spawned = rune::task::spawn("rycast-service", move || match job() {
         Ok(d) => done.complete(d),
         Err(e) => done.reject(e),
@@ -81,7 +83,7 @@ fn read_secret(key: &str) -> Result<Data, String> {
 }
 
 /// Runs one allowed call.
-pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
+pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
     let c = core(s);
     let os = c.os.clone();
     let previous = c.previous_app.clone().map(|(pid, _)| pid);
@@ -97,6 +99,11 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
                 Ok(()) => return done.complete(Data::Nil),
                 Err(e) => return done.reject(format!("can't open {url}: {e:?}")),
             }
+        }
+        Method::OpenWith => {
+            let target = expand_home(&arg_str(&call, 0));
+            let Some(app) = app_path(s, &arg_str(&call, 1)) else { return done.reject(format!("no installed app is called {}", arg_str(&call, 1))) };
+            Box::new(move || os.apps.open_with(&app, &target).map(|()| Data::Nil).map_err(os_err))
         }
         Method::NotifyShow => {
             let (title, body) = (arg_str(&call, 0), arg_str(&call, 1));
@@ -297,6 +304,20 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
             let path = PathBuf::from(arg_str(&call, 0));
             Box::new(move || os.apps.reveal(&path).map(|()| Data::Nil).map_err(os_err))
         }
+        Method::FilesTrash => {
+            let paths: Vec<PathBuf> = match call.args.first() {
+                Some(Data::List(l)) => l.iter().filter_map(Data::as_str).map(|p| PathBuf::from(expand_home(p))).collect(),
+                Some(d) => d.as_str().map(|p| PathBuf::from(expand_home(p))).into_iter().collect(),
+                None => Vec::new(),
+            };
+            Box::new(move || {
+                let env = rycast_platform::Env::resolve();
+                for path in &paths {
+                    rycast_os::trash::trash(path, &env).map_err(os_err)?;
+                }
+                Ok(Data::Nil)
+            })
+        }
         Method::SelectionGet => Box::new(move || os.ax.selected_text().map(Data::String).map_err(os_err)),
         Method::SystemRun => {
             let action = match rycast_os::system::SystemAction::parse(&arg_str(&call, 0)) {
@@ -334,8 +355,18 @@ pub fn run(s: &mut App, call: Call, done: Completer, tx: &mut Tx) {
     work(done, job);
 }
 
+/// An installed app by its path, or by its name as the launcher lists it (any case).
+pub fn app_path(s: &App, app: &str) -> Option<PathBuf> {
+    let p = PathBuf::from(expand_home(app));
+    if p.is_absolute() && p.exists() {
+        return Some(p);
+    }
+    let wanted = app.trim().trim_end_matches(".app").to_lowercase();
+    core(s).catalog.items().filter(|i| i.kind == rycast_catalog::Kind::App).find(|i| i.title.to_lowercase() == wanted).and_then(|i| i.target.clone())
+}
+
 /// `~` and `~/…` as the user's home folder; any other path unchanged.
-fn expand_home(path: &str) -> String {
+pub fn expand_home(path: &str) -> String {
     let home = || rycast_platform::Env::resolve().home;
     match path.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => home().map_or_else(|| path.to_owned(), |h| format!("{}{rest}", h.display())),

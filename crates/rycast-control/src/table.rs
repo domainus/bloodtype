@@ -103,6 +103,8 @@ pub const COMMANDS: &[Def] = &[
     def("back", "back", "press Escape: leave the view, or close the launcher", &["back"]),
     def("form.set", "form set FIELD [VALUE...]", "set a field of the form showing, as the user would; VALUE is JSON, else text (tags and files: comma-separated; dates: `tomorrow` too)", &["form", "set", "due", "tomorrow"])
         .args(r#"{"field":"due","value":"tomorrow"}"#),
+    def("panel", "panel", "press ⌘K: open or close the action panel on the picked row (then pick and submit an action)", &["panel"]),
+    def("quicklook", "quicklook", "press ⌘Y: Quick Look the picked row's file, or close it", &["quicklook"]),
     def("launcher", "launcher", "the launcher's phase, query, view and rows", &["launcher"]).plugin(Read).reply(&["launcher"]),
     def("search", "search QUERY... [--limit N]", "rank QUERY as one keystroke does, without opening the launcher", &["search", "term", "--limit", "5"])
         .both(Read)

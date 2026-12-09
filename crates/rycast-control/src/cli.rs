@@ -84,6 +84,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             let value = serde_json::from_str(&text).unwrap_or(serde_json::Value::String(text));
             Command::FormSet { field: (*field).to_owned(), value }
         }
+        ["panel"] => Command::Panel,
+        ["quicklook"] => Command::QuickLook,
         ["launcher"] => Command::Launcher,
         ["search", _, ..] => Command::Search { query: rest(1), limit },
         ["calc", _, ..] => Command::Calc { query: rest(1), explain },

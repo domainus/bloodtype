@@ -162,6 +162,6 @@ impl Services for HostServices {
 
     fn call(&self, call: Call, done: Completer) {
         let inbox = self.0.borrow().inbox.clone();
-        inbox.send(Msg::Engine(EngineEvent::Call(call, done)));
+        inbox.send(Msg::Engine(EngineEvent::Call(call, super::done::Done::Js(done))));
     }
 }

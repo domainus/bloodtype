@@ -2,12 +2,16 @@
 //! plugin views on a back stack ([`views`]), the action panel ([`actions`]) and its view
 //! ([`view`]).
 
+pub mod action_spec;
 pub mod actions;
 mod cells;
 pub mod form;
 pub mod items;
 pub mod list;
 pub mod metadata;
+pub mod panel;
+pub mod peek;
+pub mod pickers;
 pub mod scenes;
 pub mod view;
 pub mod views;
@@ -20,12 +24,23 @@ use rune::TextEdit;
 pub enum Phase {
     Hidden,
     Open { picked: usize },
-    /// The action panel (⌘K) is open over row `row`; `picked` indexes its actions.
-    Actions { row: usize, picked: usize },
+    /// The action panel (⌘K) is open over row `row`, showing `menu`; `picked` indexes its
+    /// actions.
+    Actions { row: usize, picked: usize, menu: Menu },
+    /// Quick Look (⌘Y) previews row `picked`'s file; ↑/↓ move to the next row's.
+    Peek { picked: usize },
     /// A plugin is asking for a permission; the question covers the panel.
     Asking { picked: usize },
     /// The search bar's dropdown (⌘P) is open over row `row`; `picked` indexes its choices.
     Dropdown { row: usize, picked: usize },
+}
+
+/// Which actions the panel lists: the row's own, or those of the submenu at this index among
+/// them (Raycast's `ActionPanel.Submenu`). One level deep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Menu {
+    Top,
+    Sub(usize),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -48,6 +63,10 @@ pub enum Event {
     ToggleActions { count: usize },
     /// ⌘P with `count` dropdown choices, `current` the one picked now.
     ToggleDropdown { count: usize, current: usize },
+    /// A submenu action was run: open its `count` actions. It was action `index` of the panel.
+    OpenSubmenu { index: usize, count: usize },
+    /// ⌘Y (or Quick Look from the panel), on a row that has a file to preview.
+    TogglePeek,
     /// A plugin view was pushed (or the stack changed under the pick).
     Pushed,
     /// A view was popped; `picked` is the pick saved when it was pushed.
@@ -70,10 +89,14 @@ pub enum Effect {
     Rescan,
     /// Run the row at this index.
     Run(usize),
-    /// Run action `action` of row `row`.
-    RunAction { row: usize, action: usize },
+    /// Run action `action` of `menu` for row `row`.
+    RunAction { row: usize, menu: Menu, action: usize },
     /// Pick dropdown choice `index` as the view's filter.
     PickFilter(usize),
+    /// Load Quick Look's preview of the picked row (Quick Look opened, or the pick moved).
+    Preview,
+    /// Drop Quick Look's preview.
+    ClosePreview,
     PopView,
     /// Drop every pushed view (the panel closed).
     ClearStack,
@@ -87,13 +110,15 @@ pub struct Launcher {
     pub stack: Vec<views::Frame>,
     /// What a form field's editor points at for a moment if its form is replaced mid-edit.
     pub scratch: TextEdit,
+    /// Quick Look's preview, loaded off the UI thread.
+    pub preview: peek::Preview,
 }
 
 impl Default for Launcher {
     fn default() -> Self {
         let mut query = TextEdit::new("");
         query.focused = true;
-        Self { phase: Phase::Hidden, query, stack: Vec::new(), scratch: TextEdit::new("") }
+        Self { phase: Phase::Hidden, query, stack: Vec::new(), scratch: TextEdit::new(""), preview: peek::Preview::Closed }
     }
 }
 
@@ -117,9 +142,11 @@ pub fn step(l: &mut Launcher, ev: Event) -> Vec<Effect> {
             l.phase = Asking { picked: 0 };
             vec![Effect::RecordFrontmost, Effect::ShowWindow]
         }
-        (Open { .. } | Actions { .. } | Dropdown { .. }, Event::Summon | Event::Dismiss) => {
+        (Open { .. } | Actions { .. } | Dropdown { .. } | Peek { .. }, Event::Summon | Event::Dismiss) => {
             l.phase = Hidden;
-            hide()
+            let mut effects = hide();
+            effects.push(Effect::ClosePreview);
+            effects
         }
         (Open { .. }, Event::Escape { depth: 0 }) => {
             l.phase = Hidden;
@@ -130,6 +157,34 @@ pub fn step(l: &mut Launcher, ev: Event) -> Vec<Effect> {
             l.phase = Open { picked: 0 };
             vec![]
         }
+        (Peek { .. }, Event::QueryEdited) => {
+            l.phase = Open { picked: 0 };
+            vec![Effect::ClosePreview]
+        }
+        (Open { picked }, Event::TogglePeek) => {
+            l.phase = Peek { picked };
+            vec![Effect::Preview]
+        }
+        (Peek { picked }, Event::TogglePeek | Event::Escape { .. }) => {
+            l.phase = Open { picked };
+            vec![Effect::ClosePreview]
+        }
+        (Peek { picked }, Event::Move { delta, count }) if count > 0 => {
+            l.phase = Peek { picked: wrap(picked, delta, count) };
+            vec![Effect::Preview]
+        }
+        (Peek { .. }, Event::Pick { index, count }) if index < count => {
+            l.phase = Peek { picked: index };
+            vec![Effect::Preview]
+        }
+        (Peek { picked }, Event::Submit { count }) if picked < count => {
+            l.phase = Open { picked };
+            vec![Effect::ClosePreview, Effect::Run(picked)]
+        }
+        (Peek { picked }, Event::ToggleActions { count }) if count > 0 => {
+            l.phase = Actions { row: picked, picked: 0, menu: Menu::Top };
+            vec![Effect::ClosePreview]
+        }
         (Open { picked }, Event::Move { delta, count }) if count > 0 => {
             l.phase = Open { picked: wrap(picked, delta, count) };
             vec![]
@@ -138,13 +193,18 @@ pub fn step(l: &mut Launcher, ev: Event) -> Vec<Effect> {
             l.phase = Open { picked: index };
             vec![]
         }
-        (Actions { row, .. }, Event::Pick { index, count }) if index < count => {
-            l.phase = Actions { row, picked: index };
+        (Actions { row, menu, .. }, Event::Pick { index, count }) if index < count => {
+            l.phase = Actions { row, picked: index, menu };
             vec![]
         }
         (Open { picked }, Event::Submit { count }) if picked < count => vec![Effect::Run(picked)],
         (Open { picked }, Event::ToggleActions { count }) if count > 0 => {
-            l.phase = Actions { row: picked, picked: 0 };
+            l.phase = Actions { row: picked, picked: 0, menu: Menu::Top };
+            vec![]
+        }
+        // Escape leaves a submenu for the panel it came from, on the submenu's own row.
+        (Actions { row, menu: Menu::Sub(index), .. }, Event::Escape { .. }) => {
+            l.phase = Actions { row, picked: index, menu: Menu::Top };
             vec![]
         }
         (Actions { row, .. }, Event::ToggleActions { .. } | Event::Escape { .. }) => {
@@ -172,28 +232,34 @@ pub fn step(l: &mut Launcher, ev: Event) -> Vec<Effect> {
             l.phase = Open { picked: 0 };
             vec![Effect::PickFilter(picked)]
         }
-        (Actions { row, picked }, Event::Move { delta, count }) if count > 0 => {
-            l.phase = Actions { row, picked: wrap(picked, delta, count) };
+        (Actions { row, picked, menu }, Event::Move { delta, count }) if count > 0 => {
+            l.phase = Actions { row, picked: wrap(picked, delta, count), menu };
             vec![]
         }
-        (Actions { row, picked }, Event::Submit { count }) if picked < count => {
+        (Actions { row, picked, menu }, Event::Submit { count }) if picked < count => {
             l.phase = Open { picked: row };
-            vec![Effect::RunAction { row, action: picked }]
+            vec![Effect::RunAction { row, menu, action: picked }]
         }
-        (Open { .. } | Actions { .. } | Asking { .. } | Dropdown { .. }, Event::Pushed) => {
+        (Open { picked: row }, Event::OpenSubmenu { index, count }) if count > 0 => {
+            l.phase = Actions { row, picked: 0, menu: Menu::Sub(index) };
+            vec![]
+        }
+        (Open { .. } | Actions { .. } | Dropdown { .. } | Peek { .. } | Asking { .. }, Event::Pushed) => {
+            let close = matches!(l.phase, Peek { .. });
             if let Asking { .. } = l.phase {
                 return vec![];
             }
             l.phase = Open { picked: 0 };
-            vec![]
+            if close { vec![Effect::ClosePreview] } else { vec![] }
         }
-        (Open { .. } | Actions { .. } | Dropdown { .. }, Event::Popped { picked }) => {
+        (Open { .. } | Actions { .. } | Dropdown { .. } | Peek { .. }, Event::Popped { picked }) => {
+            let close = matches!(l.phase, Peek { .. });
             l.phase = Open { picked };
-            vec![]
+            if close { vec![Effect::ClosePreview] } else { vec![] }
         }
-        (Open { picked } | Actions { row: picked, .. } | Dropdown { row: picked, .. }, Event::Ask) => {
+        (Open { picked } | Actions { row: picked, .. } | Dropdown { row: picked, .. } | Peek { picked }, Event::Ask) => {
             l.phase = Asking { picked };
-            vec![]
+            vec![Effect::ClosePreview]
         }
         (Asking { picked }, Event::Answered) => {
             l.phase = Open { picked };
