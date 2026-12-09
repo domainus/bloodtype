@@ -425,7 +425,7 @@ fn landed(s: &mut App, purpose: Purpose, result: Result<Data, String>, tx: &mut 
         }
         (Purpose::Root { plugin }, Ok(data)) => {
             let nav: Nav = data.decode().unwrap_or_default();
-            let opens = nav.push.is_some();
+            let opens = matches!(nav, Nav::Push { .. });
             navigate(s, &plugin, nav, tx);
             if !opens && s.launcher.stack.is_empty() {
                 crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
@@ -448,14 +448,12 @@ fn landed(s: &mut App, purpose: Purpose, result: Result<Data, String>, tx: &mut 
 
 /// Acts on a [`Nav`] a plugin returned.
 pub fn navigate(s: &mut App, plugin: &str, nav: Nav, tx: &mut Tx) {
-    if let Some(view) = nav.push {
-        push(s, plugin, &view, nav.props.unwrap_or(Json::Null), tx);
-    } else if nav.pop {
-        crate::launcher::view::pop(s, tx);
-    } else if nav.close {
-        crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
-    } else if nav.reload {
-        render(s, None);
+    match nav {
+        Nav::Push { view, props } => push(s, plugin, &view, props, tx),
+        Nav::Pop => crate::launcher::view::pop(s, tx),
+        Nav::Close => crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx),
+        Nav::Reload => render(s, None),
+        Nav::Stay => {}
     }
 }
 

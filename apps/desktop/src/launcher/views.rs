@@ -57,15 +57,42 @@ pub struct ViewData {
     pub searchable: bool,
 }
 
-/// What a command, item, fallback or action asks for next.
-#[derive(Clone, Debug, Default, Deserialize)]
+/// What a command, item, fallback or action asks for next. Plugins write the contract's `Nav`
+/// object (`{ push, props }`, `{ pop: true }`, `{ close: true }`, `{ reload: true }`); it is
+/// read once into this enum, the first of push, pop, close and reload winning.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(from = "NavFields")]
+pub enum Nav {
+    /// Nothing returned: stay where we are.
+    #[default]
+    Stay,
+    Push { view: String, props: Json },
+    Pop,
+    Close,
+    Reload,
+}
+
+/// The contract's `Nav` object as plugins write it.
+#[derive(Default, Deserialize)]
 #[serde(default)]
-pub struct Nav {
-    pub push: Option<String>,
-    pub props: Option<Json>,
-    pub pop: bool,
-    pub close: bool,
-    pub reload: bool,
+struct NavFields {
+    push: Option<String>,
+    props: Option<Json>,
+    pop: bool,
+    close: bool,
+    reload: bool,
+}
+
+impl From<NavFields> for Nav {
+    fn from(f: NavFields) -> Self {
+        match f {
+            NavFields { push: Some(view), props, .. } => Nav::Push { view, props: props.unwrap_or(Json::Null) },
+            NavFields { pop: true, .. } => Nav::Pop,
+            NavFields { close: true, .. } => Nav::Close,
+            NavFields { reload: true, .. } => Nav::Reload,
+            _ => Nav::Stay,
+        }
+    }
 }
 
 /// One form control's value.
