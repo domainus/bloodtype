@@ -40,7 +40,12 @@ struct ManifestField {
 struct TypeDef {
     name: String,
     doc: String,
+    /// An interface's fields.
+    #[serde(default)]
     fields: Vec<Field>,
+    /// Makes this a type alias (`type Image = string | ImageSpec`) instead of an interface.
+    #[serde(default)]
+    alias: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -255,6 +260,10 @@ fn ambient(c: &Contract) -> String {
     ln!(s, "// {HEADER}");
     ln!(s, "// Type-check plugins with `tsc --noEmit -p plugins/tsconfig.json`.\n");
     for t in &c.types {
+        if let Some(alias) = &t.alias {
+            ln!(s, "/** {} */\ntype {} = {};\n", t.doc, t.name, alias);
+            continue;
+        }
         ln!(s, "/** {} */\ninterface {} {{", t.doc, t.name);
         for f in &t.fields {
             let q = if f.optional { "?" } else { "" };
@@ -372,6 +381,10 @@ fn docs(c: &Contract) -> String {
     s.push_str(&rycast_control::plugins::markdown());
     s.push_str("\n## Types\n");
     for t in &c.types {
+        if let Some(alias) = &t.alias {
+            ln!(s, "\n### {}\n\n{}\n\n```ts\ntype {} = {};\n```", t.name, t.doc, t.name, alias);
+            continue;
+        }
         ln!(s, "\n### {}\n\n{}\n\n| Field | Type | Description |\n|---|---|---|", t.name, t.doc);
         for f in &t.fields {
             let q = if f.optional { "?" } else { "" };

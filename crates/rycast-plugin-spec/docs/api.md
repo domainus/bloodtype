@@ -290,7 +290,7 @@ A command the launcher lists and runs.
 | `title` | `string` | What the launcher lists. |
 | `subtitle?` | `string` | A quiet detail beside the title. |
 | `keywords?` | `string[]` | Extra words the search field matches. |
-| `icon?` | `string` | A short glyph (an emoji or symbol) drawn as the row's icon. |
+| `icon?` | `Image` | The row's icon. |
 | `hotkey?` | `string` | A suggested global chord (`cmd+shift+e`). Never bound until the user accepts it in Settings. |
 | `argument?` | `string` | The command takes typed text, and this names it (`Text`). Typing one of its keywords (or its alias), a space and the text offers it first, and picking it passes the text to `run`. From a hotkey (or picked without text) `run` gets none. |
 | `run` | `(argument?: string) => void \| Nav \| Promise<void \| Nav>` | Runs when the command is picked, with the typed text when it takes some. Return a `Nav` to open a view. |
@@ -307,6 +307,65 @@ What a command or action asks the launcher to do next.
 | `close?` | `boolean` | Hides the launcher. |
 | `reload?` | `boolean` | Calls the current view's `render` again. |
 
+### ColorName
+
+A colour that follows the appearance: Rycast picks its light or dark shade.
+
+```ts
+type ColorName = "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "magenta" | "primaryText" | "secondaryText";
+```
+
+### ThemedColor
+
+A colour with its own shade for each appearance.
+
+| Field | Type | Description |
+|---|---|---|
+| `light` | `string` | Hex (`#rrggbb` or `#rrggbbaa`) used in light appearance. |
+| `dark` | `string` | Hex used in dark appearance. |
+
+### Color
+
+A colour: a `ColorName` (follows the appearance), a hex string (`#ff8800`, `#ff880080`), or a `ThemedColor`. Used for tints, swatches, tags and accessories.
+
+```ts
+type Color = ColorName | ThemedColor | (string & {});
+```
+
+### ImageMask
+
+A shape an image is clipped to.
+
+```ts
+type ImageMask = "circle" | "roundedRectangle";
+```
+
+### ImageSpec
+
+An image with its source and how to draw it. Give exactly one source: `glyph`, `url`, `asset`, `file`, `fileIcon`, `app` or `color`. Pictures load off the UI thread; the row draws `fallback` (else nothing) until one lands or when it fails.
+
+| Field | Type | Description |
+|---|---|---|
+| `glyph?` | `string` | A short text glyph (an emoji or symbol). |
+| `url?` | `string` | An `https://` (or `http://`) PNG, JPEG, GIF, WebP or ICO. Downloaded once and cached on disk; needs no permission. |
+| `asset?` | `string` | A picture file inside the plugin's folder, relative to it (`assets/logo.png`). |
+| `file?` | `string` | A picture file by absolute path (`~/` allowed): PNG, JPEG, GIF, WebP or ICO. |
+| `fileIcon?` | `string` | The OS icon of any file or folder, by path (`~/` allowed): what Finder shows for it. |
+| `app?` | `string` | An app's icon, by bundle id (`com.apple.Safari`), name (`Safari`) or path. |
+| `color?` | `Color` | A swatch filled with this colour (a grid of colours, a status dot). |
+| `dark?` | `Image` | Drawn instead in dark appearance (a light logo on a dark panel). |
+| `mask?` | `ImageMask` | Clips the picture: `circle` for avatars, `roundedRectangle` for tiles. |
+| `tint?` | `Color` | Recolours a glyph, or every opaque pixel of a picture (single-colour icons). |
+| `fallback?` | `Image` | Drawn while the picture loads, and when it can't load. |
+
+### Image
+
+An image anywhere the UI takes an `icon`. A string is a glyph, except that an `http(s)://` string is a URL; use an `ImageSpec` for anything else.
+
+```ts
+type Image = string | ImageSpec;
+```
+
 ### ItemSpec
 
 One row of data the host ranks with the launcher's own search.
@@ -317,7 +376,7 @@ One row of data the host ranks with the launcher's own search.
 | `title` | `string` | What the row shows. |
 | `subtitle?` | `string` | A quiet detail. |
 | `keywords?` | `string[]` | Words that find it without ranking it. |
-| `icon?` | `string` | A short glyph drawn as the row's icon. |
+| `icon?` | `Image` | The row's icon. |
 | `argument?` | `string` | The row takes typed text, and this names it (`Query`). Typing one of its keywords (or its alias), a space and the text offers the row first, and picking it passes the text to `run`. |
 
 ### ItemsSpec
@@ -384,6 +443,7 @@ An action in a view's action panel (⌘K). The first one runs on Enter.
 |---|---|---|
 | `id` | `string` | Passed to the view's `onAction`. |
 | `title` | `string` | What the panel lists. |
+| `icon?` | `Image` | Drawn before the title in the action panel. |
 | `shortcut?` | `string` | A chord shown beside it and handled while the view is open (`cmd+c`). |
 | `style?` | `"default" \| "destructive"` | Destructive actions draw in red. |
 
@@ -397,9 +457,9 @@ A row (or grid cell) in a list or grid view.
 | `title` | `string` | The row's title. |
 | `subtitle?` | `string` | A quiet detail. |
 | `keywords?` | `string[]` | Words the view's search field also matches. |
-| `icon?` | `string` | A glyph: drawn large in a grid, beside the title in a list. |
+| `icon?` | `Image` | Beside the title in a list; the cell's picture in a grid. |
 | `accessory?` | `string` | Right-aligned text (a date, a count). |
-| `detail?` | `string` | Markdown shown in a side panel while the row is selected (list views). |
+| `detail?` | `string` | Markdown shown in a side panel while the row is selected (list views); images draw as in `ViewData.markdown`. |
 | `actions?` | `ActionSpec[]` | This row's actions; the view's own follow them. |
 
 ### FormField
@@ -426,7 +486,10 @@ What a view's `render` returns: data the host draws. The host filters list and g
 | `placeholder?` | `string` | The search field's placeholder (list, grid). |
 | `items?` | `ViewItem[]` | Rows (list) or cells (grid). |
 | `columns?` | `number` | Grid columns (default 6). |
-| `markdown?` | `string` | A detail view's body. |
+| `aspectRatio?` | `"1" \| "3/2" \| "2/3" \| "4/3" \| "3/4" \| "16/9" \| "9/16"` | Grid cells' width to height (default `"1"`). |
+| `fit?` | `"contain" \| "fill"` | How a grid cell's picture fills it: `contain` shows all of it (default), `fill` crops to cover. |
+| `inset?` | `"none" \| "small" \| "medium" \| "large"` | Space between a grid cell's edge and its picture (default `small`; `none` for photos and swatches). |
+| `markdown?` | `string` | A detail view's body. Images draw inline: `![alt](https://…)`, `![alt](asset:logo.png)` (a plugin asset) or `![alt](file:~/Pictures/a.png)`; add `?w=120&h=80` to the address to size one. |
 | `metadata?` | `[string, string][]` | A detail view's label and value pairs. |
 | `fields?` | `FormField[]` | A form's fields. |
 | `actions?` | `ActionSpec[]` | The view's own actions. |
@@ -442,7 +505,7 @@ A screen the host draws from data, with an action panel and a back stack.
 | `title` | `string` | Also the root-search command that opens it, unless `hidden`. |
 | `subtitle?` | `string` | The command's detail. |
 | `keywords?` | `string[]` | The command's keywords. |
-| `icon?` | `string` | The command's glyph. |
+| `icon?` | `Image` | The command's icon. |
 | `hotkey?` | `string` | A suggested global chord for the command that opens it. Never bound until the user accepts it in Settings. |
 | `hidden?` | `boolean` | Reachable only by `{ push: id }`, not from root search. |
 | `render` | `(props: any, query: string) => ViewData \| Promise<ViewData>` | Builds the view's data. |
@@ -458,7 +521,7 @@ A row shown under the results (and alone when nothing matches): "Search the web 
 |---|---|---|
 | `id` | `string` | Unique within the plugin. |
 | `title` | `string` | `{query}` is replaced with what was typed. |
-| `icon?` | `string` | A glyph. |
+| `icon?` | `Image` | The row's icon. |
 | `run` | `(query: string) => void \| Nav \| Promise<void \| Nav>` | Runs with the typed text. |
 
 ### BackgroundTaskSpec

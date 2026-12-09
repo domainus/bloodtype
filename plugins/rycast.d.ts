@@ -12,8 +12,8 @@ interface CommandSpec {
     subtitle?: string;
     /** Extra words the search field matches. */
     keywords?: string[];
-    /** A short glyph (an emoji or symbol) drawn as the row's icon. */
-    icon?: string;
+    /** The row's icon. */
+    icon?: Image;
     /** A suggested global chord (`cmd+shift+e`). Never bound until the user accepts it in Settings. */
     hotkey?: string;
     /** The command takes typed text, and this names it (`Text`). Typing one of its keywords (or its alias), a space and the text offers it first, and picking it passes the text to `run`. From a hotkey (or picked without text) `run` gets none. */
@@ -36,6 +36,52 @@ interface Nav {
     reload?: boolean;
 }
 
+/** A colour that follows the appearance: Rycast picks its light or dark shade. */
+type ColorName = "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "magenta" | "primaryText" | "secondaryText";
+
+/** A colour with its own shade for each appearance. */
+interface ThemedColor {
+    /** Hex (`#rrggbb` or `#rrggbbaa`) used in light appearance. */
+    light: string;
+    /** Hex used in dark appearance. */
+    dark: string;
+}
+
+/** A colour: a `ColorName` (follows the appearance), a hex string (`#ff8800`, `#ff880080`), or a `ThemedColor`. Used for tints, swatches, tags and accessories. */
+type Color = ColorName | ThemedColor | (string & {});
+
+/** A shape an image is clipped to. */
+type ImageMask = "circle" | "roundedRectangle";
+
+/** An image with its source and how to draw it. Give exactly one source: `glyph`, `url`, `asset`, `file`, `fileIcon`, `app` or `color`. Pictures load off the UI thread; the row draws `fallback` (else nothing) until one lands or when it fails. */
+interface ImageSpec {
+    /** A short text glyph (an emoji or symbol). */
+    glyph?: string;
+    /** An `https://` (or `http://`) PNG, JPEG, GIF, WebP or ICO. Downloaded once and cached on disk; needs no permission. */
+    url?: string;
+    /** A picture file inside the plugin's folder, relative to it (`assets/logo.png`). */
+    asset?: string;
+    /** A picture file by absolute path (`~/` allowed): PNG, JPEG, GIF, WebP or ICO. */
+    file?: string;
+    /** The OS icon of any file or folder, by path (`~/` allowed): what Finder shows for it. */
+    fileIcon?: string;
+    /** An app's icon, by bundle id (`com.apple.Safari`), name (`Safari`) or path. */
+    app?: string;
+    /** A swatch filled with this colour (a grid of colours, a status dot). */
+    color?: Color;
+    /** Drawn instead in dark appearance (a light logo on a dark panel). */
+    dark?: Image;
+    /** Clips the picture: `circle` for avatars, `roundedRectangle` for tiles. */
+    mask?: ImageMask;
+    /** Recolours a glyph, or every opaque pixel of a picture (single-colour icons). */
+    tint?: Color;
+    /** Drawn while the picture loads, and when it can't load. */
+    fallback?: Image;
+}
+
+/** An image anywhere the UI takes an `icon`. A string is a glyph, except that an `http(s)://` string is a URL; use an `ImageSpec` for anything else. */
+type Image = string | ImageSpec;
+
 /** One row of data the host ranks with the launcher's own search. */
 interface ItemSpec {
     /** Unique within its group. */
@@ -46,8 +92,8 @@ interface ItemSpec {
     subtitle?: string;
     /** Words that find it without ranking it. */
     keywords?: string[];
-    /** A short glyph drawn as the row's icon. */
-    icon?: string;
+    /** The row's icon. */
+    icon?: Image;
     /** The row takes typed text, and this names it (`Query`). Typing one of its keywords (or its alias), a space and the text offers the row first, and picking it passes the text to `run`. */
     argument?: string;
 }
@@ -120,6 +166,8 @@ interface ActionSpec {
     id: string;
     /** What the panel lists. */
     title: string;
+    /** Drawn before the title in the action panel. */
+    icon?: Image;
     /** A chord shown beside it and handled while the view is open (`cmd+c`). */
     shortcut?: string;
     /** Destructive actions draw in red. */
@@ -136,11 +184,11 @@ interface ViewItem {
     subtitle?: string;
     /** Words the view's search field also matches. */
     keywords?: string[];
-    /** A glyph: drawn large in a grid, beside the title in a list. */
-    icon?: string;
+    /** Beside the title in a list; the cell's picture in a grid. */
+    icon?: Image;
     /** Right-aligned text (a date, a count). */
     accessory?: string;
-    /** Markdown shown in a side panel while the row is selected (list views). */
+    /** Markdown shown in a side panel while the row is selected (list views); images draw as in `ViewData.markdown`. */
     detail?: string;
     /** This row's actions; the view's own follow them. */
     actions?: ActionSpec[];
@@ -174,7 +222,13 @@ interface ViewData {
     items?: ViewItem[];
     /** Grid columns (default 6). */
     columns?: number;
-    /** A detail view's body. */
+    /** Grid cells' width to height (default `"1"`). */
+    aspectRatio?: "1" | "3/2" | "2/3" | "4/3" | "3/4" | "16/9" | "9/16";
+    /** How a grid cell's picture fills it: `contain` shows all of it (default), `fill` crops to cover. */
+    fit?: "contain" | "fill";
+    /** Space between a grid cell's edge and its picture (default `small`; `none` for photos and swatches). */
+    inset?: "none" | "small" | "medium" | "large";
+    /** A detail view's body. Images draw inline: `![alt](https://…)`, `![alt](asset:logo.png)` (a plugin asset) or `![alt](file:~/Pictures/a.png)`; add `?w=120&h=80` to the address to size one. */
     markdown?: string;
     /** A detail view's label and value pairs. */
     metadata?: [string, string][];
@@ -196,8 +250,8 @@ interface ViewSpec {
     subtitle?: string;
     /** The command's keywords. */
     keywords?: string[];
-    /** The command's glyph. */
-    icon?: string;
+    /** The command's icon. */
+    icon?: Image;
     /** A suggested global chord for the command that opens it. Never bound until the user accepts it in Settings. */
     hotkey?: string;
     /** Reachable only by `{ push: id }`, not from root search. */
@@ -218,8 +272,8 @@ interface FallbackSpec {
     id: string;
     /** `{query}` is replaced with what was typed. */
     title: string;
-    /** A glyph. */
-    icon?: string;
+    /** The row's icon. */
+    icon?: Image;
     /** Runs with the typed text. */
     run: (query: string) => void | Nav | Promise<void | Nav>;
 }
@@ -521,94 +575,61 @@ interface RycastService {
 /** Rycast's own commands, as `Rycast.Run` takes them (generated from crates/rycast-control's command table). */
 declare namespace Rycast {
     type Command = { "command": "status" } | { "command": "open", query?: string, } | { "command": "hide" } | { "command": "toggle" } | { "command": "type", text: string, } | { "command": "pick", row: number, } | { "command": "submit" } | { "command": "back" } | { "command": "launcher" } | { "command": "search", query: string, limit?: number, } | { "command": "calc", query: string, explain?: boolean, } | { "command": "actions", prefix?: string, } | { "command": "run", action: string, query?: string, argument?: string, } | { "command": "hotkeys.list" } | { "command": "hotkeys.bind", action: string, chord: string, } | { "command": "hotkeys.unbind", action: string, } | { "command": "hotkeys.reset", action: string, } | { "command": "aliases.list" } | { "command": "aliases.set", action: string, alias: string, } | { "command": "usage.reset", action?: string, } | { "command": "plugins.list" } | { "command": "plugins.reload" } | { "command": "plugins.save", id: string, files: { [key in string]?: string }, } | { "command": "plugins.files", id: string, } | { "command": "plugins.delete", id: string, } | { "command": "plugins.log", id: string, } | { "command": "prefs.list" } | { "command": "prefs.set", plugin: string, id: string, value: JsonValue, } | { "command": "permissions.list" } | { "command": "permissions.set", plugin: string, permission: string, grant: GrantChoice, } | { "command": "settings.open", tab?: string, } | { "command": "apps.rescan" } | { "command": "login", set?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch" } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, } | { "command": "ai.stop" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.copy" } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "quit" };
-    type Switch = "on" | "off";
-    type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]?: JsonValue } | null;
-    type AiDecision = "once" | "always" | "deny";
     type GrantChoice = "allow" | "deny" | "reset";
+    type AiDecision = "once" | "always" | "deny";
+    type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]?: JsonValue } | null;
+    type Switch = "on" | "off";
     type Reply = { "reply": "done", message: string, } | { "reply": "unchanged", message: string, } | { "reply": "status" } & StatusReport | { "reply": "launcher" } & LauncherReport | { "reply": "items", items: Array<ItemInfo>, micros: number, } | { "reply": "calc" } & CalcReport | { "reply": "hotkeys", hotkeys: Array<HotkeyInfo>, } | { "reply": "aliases", aliases: Array<AliasInfo>, } | { "reply": "plugins", plugins: Array<PluginInfo>, } | { "reply": "plugin" } & PluginReport | { "reply": "plugin-files", id: string, origin: PluginOrigin, files: { [key in string]?: string }, } | { "reply": "plugin-log", id: string, entries: Array<LogEntry>, } | { "reply": "prefs", prefs: Array<PrefInfo>, } | { "reply": "permissions", permissions: Array<PermissionInfo>, } | { "reply": "ai" } & AiReport | { "reply": "chats", chats: Array<ChatInfo>, } | { "reply": "tools", tools: Array<ToolInfo>, } | { "reply": "answer", text: string, } | { "reply": "error", code: ErrorCode, message: string, };
+    type ToolInfo = { name: string, policy: Policy, description: string, };
+    type Policy = "read" | "act" | "hidden";
+    type PermissionInfo = { plugin: string, permission: string, state: PermissionState, };
+    type PermissionState = "allowed" | "denied" | "built-in" | "ask" | "no-prompt";
     type LogEntry = { 
     /**
      * Unix time in milliseconds.
      */
     at_ms: number, kind: LogKind, text: string, };
     type LogKind = "info" | "warning" | "toast" | "notification" | "error";
-    type AliasInfo = { action: string, alias: string, };
+    type PluginReport = { id: string, 
+    /**
+     * Whether the plugin is loaded now (its setup ran without throwing).
+     */
+    loaded: boolean, 
+    /**
+     * Why it isn't loaded, or what went wrong while loading.
+     */
+    errors: Array<string>, 
+    /**
+     * Calculator sets that were rejected, as `set: reason`.
+     */
+    calc_errors: Array<string>, 
+    /**
+     * Action ids of its commands and views (`plugin:<id>.<command>`).
+     */
+    commands: Array<string>, calc_sets: Array<string>, fallbacks: Array<string>, 
+    /**
+     * Background tasks, as `id: every 10s` or `id: on clipboard`.
+     */
+    tasks: Array<string>, 
+    /**
+     * Preferences, as `id (kind): title` (`rycast prefs set PLUGIN ID VALUE` sets one).
+     */
+    prefs: Array<string>, 
+    /**
+     * Text triggers' keywords.
+     */
+    triggers: Array<string>, permissions: Array<string>, 
+    /**
+     * The files written.
+     */
+    files: Array<string>, };
     type PrefInfo = { plugin: string, id: string, title: string, kind: PrefType, 
     /**
      * The current value; never a secret's.
      */
     value: JsonValue | null, };
     type PrefType = "text" | "secret" | "checkbox" | "dropdown";
-    type LauncherReport = { phase: string, picked: number, query: string, 
-    /**
-     * The top plugin view's title, if one is pushed.
-     */
-    view: string | null, depth: number, 
-    /**
-     * The top view's state when it isn't a plain list: `loading`, `failed: …`, or a detail
-     * view's markdown and metadata.
-     */
-    screen: string | null, 
-    /**
-     * The permission question showing now: "Plugin wants `net:host`: what it allows".
-     */
-    asking: string | null, rows: Array<Row>, };
-    type Row = { 
-    /**
-     * What picking it runs: an action id, `fallback:<plugin>.<id>`, or `view-item:<n>`.
-     */
-    target: string, title: string, detail: string, 
-    /**
-     * The alias or hotkey it shows.
-     */
-    badge: string | null, };
-    type ToolInfo = { name: string, policy: Policy, description: string, };
-    type Policy = "read" | "act" | "hidden";
-    type StatusReport = { version: string, protocol: number, pid: number, 
-    /**
-     * `hidden`, `open`, `actions` or `asking`.
-     */
-    launcher: string, items: number, plugins: number, plugin_errors: Array<string>, 
-    /**
-     * Hotkeys the OS refused, as `action: reason`.
-     */
-    refused_hotkeys: Array<string>, 
-    /**
-     * Milliseconds since the app started.
-     */
-    uptime_ms: number, };
-    type PermissionInfo = { plugin: string, permission: string, state: PermissionState, };
-    type PermissionState = "allowed" | "denied" | "built-in" | "ask" | "no-prompt";
-    type HotkeyInfo = { action: string, title: string, chord: string | null, default: string | null, 
-    /**
-     * Why the OS refused it, if it did.
-     */
-    refused: string | null, };
-    type PluginOrigin = "built-in" | "user";
     type ErrorCode = "not-found" | "invalid" | "busy" | "conflict" | "outdated" | "timeout" | "not-running" | "failed";
-    type AiReport = { state: AiState, message: string | null, 
-    /**
-     * The service's address, once found.
-     */
-    service: string | null, bridge: AiBridge, chat: ChatInfo | null, turns: Array<TurnInfo>, 
-    /**
-     * What OpenCode is asking to do, while [`AiState::Approving`].
-     */
-    permission: string | null, };
-    type TurnInfo = { prompt: string, answer: string, 
-    /**
-     * Tool calls, as `name (state)`.
-     */
-    tools: Array<string>, end: TurnEnd, };
-    type TurnEnd = "open" | "done" | "stopped" | "failed";
-    type AiState = "connecting" | "unavailable" | "idle" | "sending" | "answering" | "approving" | "failed";
-    type AiBridge = "detached" | "attached";
-    type ChatInfo = { id: string, title: string, updated_ms: number, turns: number, };
-    type ItemInfo = { action: string, title: string, kind: string, detail: string, 
-    /**
-     * The app's bundle or the file it opens, for items that open one.
-     */
-    path: string | null, alias: string | null, hotkey: string | null, };
     type CalcReport = { query: string, 
     /**
      * The answer row's text (`1,628.89 usd`), or `None` when the query gets no row.
@@ -643,40 +664,73 @@ declare namespace Rycast {
      * Its value, or why it failed.
      */
     result: { Ok : string } | { Err : string }, };
-    type PluginReport = { id: string, 
+    type PluginOrigin = "built-in" | "user";
+    type AiReport = { state: AiState, message: string | null, 
     /**
-     * Whether the plugin is loaded now (its setup ran without throwing).
+     * The service's address, once found.
      */
-    loaded: boolean, 
+    service: string | null, bridge: AiBridge, chat: ChatInfo | null, turns: Array<TurnInfo>, 
     /**
-     * Why it isn't loaded, or what went wrong while loading.
+     * What OpenCode is asking to do, while [`AiState::Approving`].
      */
-    errors: Array<string>, 
+    permission: string | null, };
+    type ChatInfo = { id: string, title: string, updated_ms: number, turns: number, };
+    type AiState = "connecting" | "unavailable" | "idle" | "sending" | "answering" | "approving" | "failed";
+    type TurnInfo = { prompt: string, answer: string, 
     /**
-     * Calculator sets that were rejected, as `set: reason`.
+     * Tool calls, as `name (state)`.
      */
-    calc_errors: Array<string>, 
-    /**
-     * Action ids of its commands and views (`plugin:<id>.<command>`).
-     */
-    commands: Array<string>, calc_sets: Array<string>, fallbacks: Array<string>, 
-    /**
-     * Background tasks, as `id: every 10s` or `id: on clipboard`.
-     */
-    tasks: Array<string>, 
-    /**
-     * Preferences, as `id (kind): title` (`rycast prefs set PLUGIN ID VALUE` sets one).
-     */
-    prefs: Array<string>, 
-    /**
-     * Text triggers' keywords.
-     */
-    triggers: Array<string>, permissions: Array<string>, 
-    /**
-     * The files written.
-     */
-    files: Array<string>, };
+    tools: Array<string>, end: TurnEnd, };
+    type TurnEnd = "open" | "done" | "stopped" | "failed";
+    type AiBridge = "detached" | "attached";
     type PluginInfo = { id: string, name: string, origin: PluginOrigin, commands: Array<string>, permissions: Array<string>, };
+    type LauncherReport = { phase: string, picked: number, query: string, 
+    /**
+     * The top plugin view's title, if one is pushed.
+     */
+    view: string | null, depth: number, 
+    /**
+     * The top view's state when it isn't a plain list: `loading`, `failed: …`, or a detail
+     * view's markdown and metadata.
+     */
+    screen: string | null, 
+    /**
+     * The permission question showing now: "Plugin wants `net:host`: what it allows".
+     */
+    asking: string | null, rows: Array<Row>, };
+    type Row = { 
+    /**
+     * What picking it runs: an action id, `fallback:<plugin>.<id>`, or `view-item:<n>`.
+     */
+    target: string, title: string, detail: string, 
+    /**
+     * The alias or hotkey it shows.
+     */
+    badge: string | null, };
+    type ItemInfo = { action: string, title: string, kind: string, detail: string, 
+    /**
+     * The app's bundle or the file it opens, for items that open one.
+     */
+    path: string | null, alias: string | null, hotkey: string | null, };
+    type AliasInfo = { action: string, alias: string, };
+    type StatusReport = { version: string, protocol: number, pid: number, 
+    /**
+     * `hidden`, `open`, `actions` or `asking`.
+     */
+    launcher: string, items: number, plugins: number, plugin_errors: Array<string>, 
+    /**
+     * Hotkeys the OS refused, as `action: reason`.
+     */
+    refused_hotkeys: Array<string>, 
+    /**
+     * Milliseconds since the app started.
+     */
+    uptime_ms: number, };
+    type HotkeyInfo = { action: string, title: string, chord: string | null, default: string | null, 
+    /**
+     * Why the OS refused it, if it did.
+     */
+    refused: string | null, };
     /** A command's arguments. */
     type Args<C extends string> = Omit<Extract<Command, { command: C }>, "command">;
     /** Every command a plugin may send. Those that change something need `rycast` in `permissions`. */

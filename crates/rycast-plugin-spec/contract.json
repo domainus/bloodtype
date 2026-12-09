@@ -84,8 +84,8 @@
         },
         {
           "name": "icon",
-          "type": "string",
-          "doc": "A short glyph (an emoji or symbol) drawn as the row's icon.",
+          "type": "Image",
+          "doc": "The row's icon.",
           "optional": true
         },
         {
@@ -145,6 +145,116 @@
       ]
     },
     {
+      "name": "ColorName",
+      "doc": "A colour that follows the appearance: Rycast picks its light or dark shade.",
+      "alias": "\"red\" | \"orange\" | \"yellow\" | \"green\" | \"blue\" | \"purple\" | \"magenta\" | \"primaryText\" | \"secondaryText\""
+    },
+    {
+      "name": "ThemedColor",
+      "doc": "A colour with its own shade for each appearance.",
+      "fields": [
+        {
+          "name": "light",
+          "type": "string",
+          "doc": "Hex (`#rrggbb` or `#rrggbbaa`) used in light appearance.",
+          "optional": false
+        },
+        {
+          "name": "dark",
+          "type": "string",
+          "doc": "Hex used in dark appearance.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "Color",
+      "doc": "A colour: a `ColorName` (follows the appearance), a hex string (`#ff8800`, `#ff880080`), or a `ThemedColor`. Used for tints, swatches, tags and accessories.",
+      "alias": "ColorName | ThemedColor | (string & {})"
+    },
+    {
+      "name": "ImageMask",
+      "doc": "A shape an image is clipped to.",
+      "alias": "\"circle\" | \"roundedRectangle\""
+    },
+    {
+      "name": "ImageSpec",
+      "doc": "An image with its source and how to draw it. Give exactly one source: `glyph`, `url`, `asset`, `file`, `fileIcon`, `app` or `color`. Pictures load off the UI thread; the row draws `fallback` (else nothing) until one lands or when it fails.",
+      "fields": [
+        {
+          "name": "glyph",
+          "type": "string",
+          "doc": "A short text glyph (an emoji or symbol).",
+          "optional": true
+        },
+        {
+          "name": "url",
+          "type": "string",
+          "doc": "An `https://` (or `http://`) PNG, JPEG, GIF, WebP or ICO. Downloaded once and cached on disk; needs no permission.",
+          "optional": true
+        },
+        {
+          "name": "asset",
+          "type": "string",
+          "doc": "A picture file inside the plugin's folder, relative to it (`assets/logo.png`).",
+          "optional": true
+        },
+        {
+          "name": "file",
+          "type": "string",
+          "doc": "A picture file by absolute path (`~/` allowed): PNG, JPEG, GIF, WebP or ICO.",
+          "optional": true
+        },
+        {
+          "name": "fileIcon",
+          "type": "string",
+          "doc": "The OS icon of any file or folder, by path (`~/` allowed): what Finder shows for it.",
+          "optional": true
+        },
+        {
+          "name": "app",
+          "type": "string",
+          "doc": "An app's icon, by bundle id (`com.apple.Safari`), name (`Safari`) or path.",
+          "optional": true
+        },
+        {
+          "name": "color",
+          "type": "Color",
+          "doc": "A swatch filled with this colour (a grid of colours, a status dot).",
+          "optional": true
+        },
+        {
+          "name": "dark",
+          "type": "Image",
+          "doc": "Drawn instead in dark appearance (a light logo on a dark panel).",
+          "optional": true
+        },
+        {
+          "name": "mask",
+          "type": "ImageMask",
+          "doc": "Clips the picture: `circle` for avatars, `roundedRectangle` for tiles.",
+          "optional": true
+        },
+        {
+          "name": "tint",
+          "type": "Color",
+          "doc": "Recolours a glyph, or every opaque pixel of a picture (single-colour icons).",
+          "optional": true
+        },
+        {
+          "name": "fallback",
+          "type": "Image",
+          "doc": "Drawn while the picture loads, and when it can't load.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "Image",
+      "doc": "An image anywhere the UI takes an `icon`. A string is a glyph, except that an `http(s)://` string is a URL; use an `ImageSpec` for anything else.",
+      "alias": "string | ImageSpec"
+    },
+    {
       "name": "ItemSpec",
       "doc": "One row of data the host ranks with the launcher's own search.",
       "fields": [
@@ -174,8 +284,8 @@
         },
         {
           "name": "icon",
-          "type": "string",
-          "doc": "A short glyph drawn as the row's icon.",
+          "type": "Image",
+          "doc": "The row's icon.",
           "optional": true
         },
         {
@@ -359,6 +469,12 @@
           "optional": false
         },
         {
+          "name": "icon",
+          "type": "Image",
+          "doc": "Drawn before the title in the action panel.",
+          "optional": true
+        },
+        {
           "name": "shortcut",
           "type": "string",
           "doc": "A chord shown beside it and handled while the view is open (`cmd+c`).",
@@ -402,8 +518,8 @@
         },
         {
           "name": "icon",
-          "type": "string",
-          "doc": "A glyph: drawn large in a grid, beside the title in a list.",
+          "type": "Image",
+          "doc": "Beside the title in a list; the cell's picture in a grid.",
           "optional": true
         },
         {
@@ -415,7 +531,7 @@
         {
           "name": "detail",
           "type": "string",
-          "doc": "Markdown shown in a side panel while the row is selected (list views).",
+          "doc": "Markdown shown in a side panel while the row is selected (list views); images draw as in `ViewData.markdown`.",
           "optional": true
         },
         {
@@ -503,9 +619,27 @@
           "optional": true
         },
         {
+          "name": "aspectRatio",
+          "type": "\"1\" | \"3/2\" | \"2/3\" | \"4/3\" | \"3/4\" | \"16/9\" | \"9/16\"",
+          "doc": "Grid cells' width to height (default `\"1\"`).",
+          "optional": true
+        },
+        {
+          "name": "fit",
+          "type": "\"contain\" | \"fill\"",
+          "doc": "How a grid cell's picture fills it: `contain` shows all of it (default), `fill` crops to cover.",
+          "optional": true
+        },
+        {
+          "name": "inset",
+          "type": "\"none\" | \"small\" | \"medium\" | \"large\"",
+          "doc": "Space between a grid cell's edge and its picture (default `small`; `none` for photos and swatches).",
+          "optional": true
+        },
+        {
           "name": "markdown",
           "type": "string",
-          "doc": "A detail view's body.",
+          "doc": "A detail view's body. Images draw inline: `![alt](https://…)`, `![alt](asset:logo.png)` (a plugin asset) or `![alt](file:~/Pictures/a.png)`; add `?w=120&h=80` to the address to size one.",
           "optional": true
         },
         {
@@ -564,8 +698,8 @@
         },
         {
           "name": "icon",
-          "type": "string",
-          "doc": "The command's glyph.",
+          "type": "Image",
+          "doc": "The command's icon.",
           "optional": true
         },
         {
@@ -624,8 +758,8 @@
         },
         {
           "name": "icon",
-          "type": "string",
-          "doc": "A glyph.",
+          "type": "Image",
+          "doc": "The row's icon.",
           "optional": true
         },
         {
