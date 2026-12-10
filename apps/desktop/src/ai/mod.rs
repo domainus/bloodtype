@@ -22,6 +22,7 @@ pub mod history;
 pub mod machine;
 pub mod picker;
 mod skill;
+mod status;
 pub mod view;
 mod workers;
 

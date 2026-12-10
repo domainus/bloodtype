@@ -341,3 +341,16 @@ pub fn popover_heading(label: &str, lead: Option<El>, p: &Palette) -> El {
     }
     r.child(text(label).font(type_::HEADING).color(p.secondary_text).truncate())
 }
+
+/// Two overlapping pages, the usual copy mark (the UI font has no glyph for it): the back
+/// page's visible edges, then the front page's outline.
+pub fn copy_glyph(ink: Color) -> El {
+    const W: f32 = 1.25;
+    let edge = |l: f32, t: f32, w: f32, h: f32| el().size(w, h).fill(ink).pin(Some(l), Some(t), None, None);
+    el().size(13.0, 13.0)
+        .child(edge(0.0, 0.0, 9.0, W))
+        .child(edge(0.0, 0.0, W, 9.0))
+        .child(edge(9.0 - W, 0.0, W, 4.0))
+        .child(edge(0.0, 9.0 - W, 4.0, W))
+        .child(el().size(9.0, 9.0).radius(1.5).border(W, ink).pin(Some(4.0), Some(4.0), None, None))
+}

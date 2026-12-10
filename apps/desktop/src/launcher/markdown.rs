@@ -7,8 +7,9 @@
 //! An image alone on a line (`![alt](address)`) is drawn by `crate::images`, which knows plugin
 //! assets, files and the download cache; the text around it goes to the renderer.
 
-use rune::{El, Tx, col};
-use rune_kit::{Markdown, MarkdownStyle};
+use rune::{Color, El, Tx, col, row};
+use rune_kit::{CodeFrame, Markdown, MarkdownStyle};
+use rycast_ui::widgets::copy_glyph;
 use rune::tok::TextStyle;
 use rycast_ui::{Appearance, Palette};
 
@@ -62,12 +63,28 @@ fn style(p: &Palette) -> MarkdownStyle {
         .table_margin(8.0, 12.0)
 }
 
+/// A code block with a copy button at its top right (Tinycast's Quick AI and Raycast's both
+/// have one), once its fence has closed.
+fn code_frame(card: El, c: &CodeFrame<'_>, ink: Color) -> El {
+    let frame = col().key(format!("code-{}", c.index)).w_full().min_w(0.0).child(card);
+    if c.open {
+        return frame;
+    }
+    let source = c.source.to_owned();
+    let copy = row().key("copy-code").size(26.0, 26.0).center().radius(6.0).help("Copy Code").child(copy_glyph(ink)).on_press(move |s: &mut App| {
+        crate::shell::copy(s, source.clone());
+        crate::plugin_host::toast(s, "Code copied".into());
+    });
+    frame.child(copy.pin(None, Some(10.0), Some(8.0), None))
+}
+
 /// Markdown's body text: larger than a row's, as Raycast's detail text is.
 const BODY: TextStyle = TextStyle::new(15.0, 400.0).lh(21.0);
 
 /// Appends `md`, drawn, to `area`. `key` names it among other Markdown on screen.
 pub fn render(s: &App, key: &str, md: &str, flow: Flow, p: &Palette, mut area: El) -> El {
     let look = style(p);
+    let ink = p.secondary_text;
     let mut chunk = String::new();
     let mut fenced = false;
     let mut part = 0usize;
@@ -76,9 +93,14 @@ pub fn render(s: &App, key: &str, md: &str, flow: Flow, p: &Palette, mut area: E
             chunk.clear();
             return area;
         }
-        let built = Markdown::new(std::mem::take(chunk)).streaming(flow == Flow::Streaming).selectable(true).on_link_tx(|_: &mut App, url: &str, tx: &mut Tx| {
-            tx.open_url(url).ok();
-        });
+        let built = Markdown::new(std::mem::take(chunk))
+            .streaming(flow == Flow::Streaming)
+            .selectable(true)
+            .on_link_tx(|_: &mut App, url: &str, tx: &mut Tx| {
+                tx.open_url(url).ok();
+            })
+            .code_frame(move |card, c| code_frame(card, c, ink))
+            .code_frame_key([ink.r, ink.g, ink.b, ink.a].map(f32::to_bits));
         *part += 1;
         area.child(col().key(format!("{key}-md{part}")).w_full().min_w(0.0).child(built.render(&look)))
     };

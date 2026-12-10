@@ -1,11 +1,11 @@
 //! Quick AI's look: the transcript (questions, answers as Markdown, tool rows), OpenCode's
 //! permission card, the composer's placeholder and footer hints, its keys and ⌘K actions.
 
-use rune::{Color, El, Key, KeyEvent, Live, ScrollPos, ScrollSpec, Tx, col, el, row, spacer, text};
-use rycast_ai::chat::{Block, End, ToolState};
+use rune::{El, Key, KeyEvent, Live, ScrollPos, ScrollSpec, Tx, col, row, spacer, text};
+use rycast_ai::chat::{Block, End};
 use rycast_ai::opencode::PermissionAsk;
 use rycast_control::proto::{AiAction, AiDecision};
-use rycast_ui::widgets::{ButtonStyle, button, card};
+use rycast_ui::widgets::{ButtonStyle, button, card, copy_glyph};
 use rycast_ui::{Palette, metrics, type_};
 
 use super::machine::{Run, Service};
@@ -51,22 +51,31 @@ pub fn transcript(s: &App, p: &Palette, area: El) -> El {
     for (i, turn) in m.chat.turns.iter().enumerate() {
         lines = lines.child(question(i, &turn.prompt, ai.unfolded(i), p));
         let mut answer = col().key(format!("a-{i}")).w_full().gap(8.0);
+        // Live while it's the last turn, still open and the run is on it.
+        let live = i == last && turn.reply.end == End::Open && m.busy();
+        let mut tools_shown = false;
         for (b, block) in turn.reply.blocks.iter().enumerate() {
             answer = match block {
                 Block::Text(t) => {
                     use crate::launcher::markdown::{Flow, render};
-                    let flow = if i == last && turn.reply.end == End::Open { Flow::Streaming } else { Flow::Whole };
+                    let flow = if live { Flow::Streaming } else { Flow::Whole };
                     render(s, &format!("a{i}-{b}"), t, flow, p, answer)
                 }
-                Block::Tool { name, state, .. } => answer.child(tool_line(i, b, name, *state, p)),
+                // Live, the status line says which tool runs; done, they fold into one line.
+                Block::Tool { .. } if live || tools_shown => answer,
+                Block::Tool { .. } => {
+                    tools_shown = true;
+                    answer.child(super::status::tools(format!("tools-{i}"), &turn.reply, p))
+                }
             };
         }
-        let note = match (&turn.reply.end, i == last, &m.run) {
-            (End::Failed(e), ..) => Some((e.clone(), p.danger)),
-            (End::Stopped, ..) => Some(("Stopped".into(), p.secondary_text)),
-            (End::Open, true, Run::Queued { .. }) => Some(("Connecting to OpenCode…".into(), p.secondary_text)),
-            (End::Open, true, Run::Sending | Run::Answering) if turn.reply.blocks.is_empty() => Some(("Thinking…".into(), p.secondary_text)),
-            _ => None,
+        if live && let Some(words) = super::status::doing(&turn.reply, &m.run) {
+            answer = answer.child(super::status::line(format!("status-{i}"), &words, p));
+        }
+        let note = match &turn.reply.end {
+            End::Failed(e) => Some((e.clone(), p.danger)),
+            End::Stopped => Some(("Stopped".into(), p.secondary_text)),
+            End::Open | End::Done => None,
         };
         if let Some((line, ink)) = note {
             answer = answer.child(text(line).font(type_::LABEL).color(ink).wrap());
@@ -110,17 +119,6 @@ fn question(i: usize, prompt: &str, unfolded: bool, p: &Palette) -> El {
     row().key(format!("qrow-{i}")).w_full().child(spacer()).child(bubble)
 }
 
-/// A tool call, as a quiet line (Raycast's "Search web: …").
-fn tool_line(i: usize, b: usize, name: &str, state: ToolState, p: &Palette) -> El {
-    let (mark, ink) = match state {
-        ToolState::Running => ("◌", p.secondary_text),
-        ToolState::Done => ("✓", p.secondary_text),
-        ToolState::Failed => ("✕", p.danger),
-    };
-    let badge = row().size(18.0, 18.0).center().radius(9.0).fill(p.control).child(text(mark).font(type_::CAP).color(ink));
-    row().key(format!("tool-{i}-{b}")).gap(8.0).center_y().child(badge).child(text(tool_title(name)).font(type_::LABEL).color(ink))
-}
-
 /// Under a finished answer: a copy button and when it was asked (Tinycast).
 fn answer_foot(i: usize, asked_ms: u64, copyable: bool, p: &Palette) -> El {
     let mut foot = row().key(format!("foot-{i}")).gap(8.0).center_y();
@@ -132,19 +130,6 @@ fn answer_foot(i: usize, asked_ms: u64, copyable: bool, p: &Palette) -> El {
         Some(at) => foot.child(text(at).font(type_::CAP).color(p.tertiary_text)),
         None => foot,
     }
-}
-
-/// Two overlapping pages, the usual copy mark (the UI font has no glyph for it): the back
-/// page's visible edges, then the front page's outline.
-fn copy_glyph(ink: Color) -> El {
-    const W: f32 = 1.25;
-    let edge = |l: f32, t: f32, w: f32, h: f32| el().size(w, h).fill(ink).pin(Some(l), Some(t), None, None);
-    el().size(13.0, 13.0)
-        .child(edge(0.0, 0.0, 9.0, W))
-        .child(edge(0.0, 0.0, W, 9.0))
-        .child(edge(9.0 - W, 0.0, W, 4.0))
-        .child(edge(0.0, 9.0 - W, 4.0, W))
-        .child(el().size(9.0, 9.0).radius(1.5).border(W, ink).pin(Some(4.0), Some(4.0), None, None))
 }
 
 /// When a question was asked: the time today, else the day and time.
@@ -160,14 +145,6 @@ fn to_bottom(away: &Live<f32>, p: &Palette) -> El {
     let button = row().key("to-bottom").size(28.0, 28.0).center().radius(14.0).fill(p.raised).border(1.0, p.border).child(text("↓").font(type_::LABEL).color(p.secondary_text));
     let button = button.live_opacity(away).on_press_tx(|_: &mut App, tx: &mut Tx| tx.scroll_to_bottom(TRANSCRIPT));
     row().key("to-bottom-band").w_full().pin(Some(0.0), None, Some(0.0), Some(metrics::FOOT_H + 6.0)).child(spacer()).child(button).child(spacer())
-}
-
-/// A tool call's row: Rycast's own tools by their command, others as OpenCode names them.
-fn tool_title(name: &str) -> String {
-    match name.strip_prefix("rycast_") {
-        Some(tool) => format!("Rycast · {}", tool.replace('_', " ")),
-        None => name.to_owned(),
-    }
 }
 
 fn approval(ask: &PermissionAsk, p: &Palette) -> El {

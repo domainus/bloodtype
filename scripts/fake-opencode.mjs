@@ -15,6 +15,8 @@
 //   - "give <app> the alias <word>"  searches, asks permission for rycast_aliases_set, sets it.
 //   - "hotkeys"      lists hotkeys with tools.rycast.hotkeys_list and summarizes them.
 //   - "fail"         ends the run with an error.
+//   - "look around"  thinks, runs three slow tools in a row, then answers with a code block (to
+//                    watch the status line).
 //   - "Fix … grammar…: <text>"  answers with <text> tidied (a headless `ai.ask` chain).
 //   - "Explain this: <text>"    explains <text> in a few lines (the Explain Selection demo).
 //   - "which model"  says which model the session is on (to check ⌘P's pick reached it).
@@ -181,10 +183,11 @@ function permission(session, run, action, resources, message) {
   return new Promise((resolve) => (run.waiting = { id, resolve }));
 }
 
-async function tool(session, name, args) {
+async function tool(session, name, args, slow = 0) {
   const call = "call_" + randomUUID().slice(0, 8);
   emit("session.tool.input.started", { sessionID: session, id: call, name: `rycast_${name}` });
   emit("session.tool.called", { sessionID: session, id: call, input: args });
+  await sleep(slow);
   try {
     const out = await callTool(session, name, args);
     emit(out.failed ? "session.tool.failed" : "session.tool.success", { sessionID: session, id: call });
@@ -245,6 +248,19 @@ async function play(session, run, text) {
     const set = await tool(session, "aliases_set", { action: hit.action, alias: word });
     await stream(session, run, set.failed ? `That didn't work: ${set.json?.message ?? set.text}` : `Done. Type **${word}** in Rycast to open ${hit.title}.`);
     return done();
+  }
+  if (q.includes("look around")) {
+    await sleep(1200);
+    for (const [name, args] of [["search", { query: "safari", limit: 3 }], ["hotkeys_list", {}], ["search", { query: "terminal", limit: 3 }]]) {
+      if (run.cancelled) return;
+      await tool(session, name, args, 900);
+      await sleep(300);
+    }
+    const answer =
+      "I looked through your apps and hotkeys. **Safari** and **Terminal** are both installed, and only the launcher has a hotkey.\n\n" +
+      "To give Safari one from a shell:\n\n```sh\nrycast hotkeys bind app:Safari alt+s\n```\n\nOr ask me and I'll do it.";
+    if (await stream(session, run, answer)) done();
+    return;
   }
   if (q.includes("hotkey")) {
     if (!(await stream(session, run, "Here are your hotkeys:\n\n"))) return;
