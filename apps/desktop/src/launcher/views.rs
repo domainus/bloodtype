@@ -532,6 +532,9 @@ pub struct Live {
     pub paging: Paging,
     /// The row id `onSelectionChange` last heard about.
     pub selection: Option<String>,
+    /// How far down a detail view's text is scrolled, mirrored from its viewport so ↑/↓ can
+    /// scroll it by a step (`view::scroll_detail`).
+    pub scrolled: std::rc::Rc<std::cell::Cell<f32>>,
 }
 
 /// A throttled `onSearch` waiting for typing to pause.

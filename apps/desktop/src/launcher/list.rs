@@ -254,11 +254,13 @@ pub fn split(s: &App, data: &ViewData, picked: usize, p: &Palette, area: El) -> 
         Some(Target::ViewItem(i)) => data.items.get(*i),
         _ => None,
     };
-    let mut right = super::view::markdown(s, item.and_then(|it| it.detail.as_deref()).unwrap_or_default(), p, col().key("detail").w(metrics::PANEL.0 - 301.0).h_full().padding(14.0).gap(8.0).clip_rounded(0.0));
+    let mut right = super::view::markdown(s, item.and_then(|it| it.detail.as_deref()).unwrap_or_default(), p, col().w_full().min_w(0.0).padding(14.0).gap(8.0));
     // The row's metadata under its markdown, as Raycast's `List.Item.Detail.Metadata`.
     if let Some(it) = item.filter(|it| !it.metadata.is_empty()) {
         right = super::metadata::panel(s, &it.metadata, p, right.child(el().h(1.0).w_full().fill(p.separator)));
     }
+    // ↑/↓ move between rows here, so a long detail scrolls by wheel or trackpad.
+    let right = super::view::scroller("detail").w(metrics::PANEL.0 - 301.0).h_full().child(right);
     area.padding(0.0).gap(0.0).child(row().w_full().grow(1.0).child(left).child(el().w(1.0).h_full().fill(p.separator)).child(right))
 }
 

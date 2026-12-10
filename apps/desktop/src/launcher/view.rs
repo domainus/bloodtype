@@ -3,7 +3,7 @@
 //! the status and key hints. Also [`dispatch`], which steps the launcher's state machine and runs
 //! the effects it returns.
 
-use rune::{Color, Cx, El, Key, KeyEvent, SystemMaterial, TextEdit, Tx, col, el, row, spacer, text, text_input};
+use rune::{Color, Cx, El, Key, KeyEvent, ScrollPos, ScrollSpec, SystemMaterial, TextEdit, Tx, col, el, row, spacer, text, text_input};
 use rycast_catalog::Icon;
 use rycast_ui::widgets::{ButtonStyle, action_bar, button, card, fade, heading, keys, loading_bar, magnifier, round_button, status_pill};
 use rycast_ui::{Palette, metrics, type_};
@@ -171,15 +171,52 @@ pub fn markdown(s: &App, md: &str, p: &Palette, area: El) -> El {
     super::markdown::render(s, "detail", md, super::markdown::Flow::Whole, p, area)
 }
 
+/// A scroll viewport for text taller than the panel: a detail's markdown or metadata.
+pub fn scroller(key: impl Into<String>) -> El {
+    col().key(key).min_w(0.0).min_h(0.0).clip_rounded(0.0).scroll(ScrollSpec::default())
+}
+
+/// The detail view's scroll viewport, one per stack depth so a pushed detail opens at its top.
+fn detail_key(s: &App) -> String {
+    format!("detail-scroll-{}", s.launcher.stack.len())
+}
+
 /// A detail view: its markdown, and its metadata in a column at the right (as Raycast's
-/// `Detail.Metadata`).
+/// `Detail.Metadata`). Both scroll on their own, by wheel or trackpad; ↑/↓ and Page Up/Down
+/// scroll the markdown (`scroll_detail`).
 fn detail(s: &App, md: &str, metadata: &[Meta], p: &Palette, area: El) -> El {
-    if metadata.is_empty() {
-        return markdown(s, md, p, area.padding(16.0).gap(10.0));
+    let mut text = scroller(detail_key(s)).grow(1.0).h_full();
+    if let Some(f) = s.launcher.stack.last() {
+        let at = f.live.scrolled.clone();
+        text = text.on_scroll_offset(move |pos: ScrollPos| at.set(pos.offset[1]));
     }
-    let body = markdown(s, md, p, col().key("markdown").grow(1.0).min_w(0.0).h_full().padding(16.0).gap(10.0).clip_rounded(0.0));
-    let side = super::metadata::panel(s, metadata, p, col().key("metadata").w(META_W).h_full().padding(16.0).gap(12.0));
-    area.padding(0.0).gap(0.0).child(row().w_full().grow(1.0).child(body).child(el().w(1.0).h_full().fill(p.separator)).child(side))
+    let body = text.child(markdown(s, md, p, col().w_full().min_w(0.0).padding(16.0).gap(10.0)));
+    let mut columns = row().w_full().grow(1.0).min_h(0.0).child(body);
+    if !metadata.is_empty() {
+        let side = super::metadata::panel(s, metadata, p, col().w_full().padding(16.0).gap(12.0));
+        columns = columns.child(el().w(1.0).h_full().fill(p.separator)).child(scroller("metadata").w(META_W).h_full().child(side));
+    }
+    area.padding(0.0).gap(0.0).child(columns)
+}
+
+/// ↑/↓ (and ⌃N/⌃P) scroll a detail view by a step, Page Up/Down by a page, since it has no
+/// rows to move between (as Raycast's `Detail`). False when the top view isn't a detail.
+fn scroll_detail(s: &App, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    /// One ↑/↓ press: about three lines of body text.
+    const STEP: f32 = 60.0;
+    let Some(f) = s.launcher.stack.last().filter(|f| matches!(f.data().map(|d| &d.kind), Some(ViewKind::Detail { .. }))) else {
+        return false;
+    };
+    let key = detail_key(s);
+    let y = f.live.scrolled.get();
+    match (&ev.key, nav(ev)) {
+        (Key::PageDown, _) => tx.scroll_page(key, 1),
+        (Key::PageUp, _) => tx.scroll_page(key, -1),
+        (_, Some(Nav::Down)) => tx.scroll_to_y(key, y + STEP),
+        (_, Some(Nav::Up)) => tx.scroll_to_y(key, (y - STEP).max(0.0)),
+        _ => return false,
+    }
+    true
 }
 
 /// The metadata column's width in a detail view.
@@ -396,6 +433,9 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if crate::shell::actions::dismisses(s, &id) {
             dispatch(s, Event::Dismiss, tx);
         }
+        return true;
+    }
+    if matches!(s.launcher.phase, Phase::Open { .. }) && scroll_detail(s, ev, tx) {
         return true;
     }
     // A grid owns all four directions while it shows: the caret stays put, as in Raycast's
