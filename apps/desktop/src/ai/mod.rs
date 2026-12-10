@@ -26,7 +26,7 @@ pub mod view;
 mod workers;
 
 use rune::{TextEdit, Tx};
-use rycast_ai::chat::{self, Entry, Resume};
+use rycast_ai::chat::{self, ChatId, Entry, Resume};
 use rycast_ai::opencode::Decision;
 use rycast_control::proto::{AiAction, AiDecision, AiReport, AiState, ChatInfo, ToolInfo, TurnEnd, TurnInfo};
 use rycast_control::{ErrorCode, Reply};
@@ -62,12 +62,36 @@ pub struct Ai {
     pub m: Machine,
     /// Every chat, newest first (the index; each chat's turns load when it opens).
     pub chats: Vec<Entry>,
+    /// The ↓ button's opacity: 1 while the transcript's newest line is out of sight (set as
+    /// it scrolls, without a rebuild).
+    pub away: rune::Live<f32>,
+    /// The long questions shown in full ("Show more"), by chat and turn.
+    unfolded: Vec<(ChatId, usize)>,
     workers: workers::Workers,
+}
+
+impl Ai {
+    /// Whether turn `i`'s question shows in full.
+    pub fn unfolded(&self, i: usize) -> bool {
+        self.unfolded.iter().any(|(c, t)| *c == self.m.chat.id && *t == i)
+    }
+}
+
+/// Shows turn `i`'s long question in full, or folds it again.
+pub fn unfold(s: &mut App, i: usize) {
+    let ai = state_mut(s);
+    let at = (ai.m.chat.id.clone(), i);
+    match ai.unfolded.iter().position(|u| *u == at) {
+        Some(n) => {
+            ai.unfolded.remove(n);
+        }
+        None => ai.unfolded.push(at),
+    }
 }
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { m: Machine::new(rycast_platform::wall_ms()), chats: Vec::new(), workers: workers::Workers::default() }
+        Self { m: Machine::new(rycast_platform::wall_ms()), chats: Vec::new(), away: rune::Live::new(0.0), unfolded: Vec::new(), workers: workers::Workers::default() }
     }
 }
 
@@ -197,7 +221,7 @@ pub fn act(s: &mut App, action: AiAction, via: Via, tx: &mut Tx) -> Reply {
             dispatch(s, Event::Decide(decision));
             Reply::done("answered")
         }
-        AiAction::Copy => match state(s).m.chat.last_answer() {
+        AiAction::Copy { turn } => match turn.map_or_else(|| state(s).m.chat.last_answer(), |n| n.checked_sub(1).and_then(|i| state(s).m.chat.answer(i))) {
             Some(text) => {
                 crate::shell::copy(s, text);
                 crate::plugin_host::toast(s, "Answer copied".into());

@@ -258,7 +258,7 @@ pub const COMMANDS: &[Def] = &[
     def("ai.regenerate", "ai regenerate", "ask the last question again", &["ai", "regenerate"]).plugin(Act),
     // OpenCode's permission requests are the user's to answer.
     def("ai.allow", "ai allow once|always|deny", "answer OpenCode's permission request", &["ai", "allow", "once"]).args(r#"{"decision":"once"}"#),
-    def("ai.copy", "ai copy", "copy the last answer", &["ai", "copy"]).plugin(Act),
+    def("ai.copy", "ai copy [N]", "copy answer N (from 1), or the last answer", &["ai", "copy", "2"]).plugin(Act),
     def("ai.paste", "ai paste", "paste the last answer into the app in front", &["ai", "paste"]).plugin(Act),
     def("ai.history", "ai history", "every chat, newest first", &["ai", "history"]).plugin(Read).reply(&["chats"]),
     def("ai.show", "ai show [CHAT]", "a chat's transcript (the current one without CHAT)", &["ai", "show"]).plugin(Read).reply(&["ai"]),

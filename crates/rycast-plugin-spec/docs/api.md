@@ -303,7 +303,7 @@ What `Rycast.Run(command, args)` may send: Rycast's own commands, the same ones 
 | `ai.stop` | `rycast` | `done`, `unchanged` | Stop the answer coming in. |
 | `ai.new` | `rycast` | `done`, `unchanged` | Start a new, empty chat. |
 | `ai.regenerate` | `rycast` | `done`, `unchanged` | Ask the last question again. |
-| `ai.copy` | `rycast` | `done`, `unchanged` | Copy the last answer. |
+| `ai.copy` | `rycast` | `done`, `unchanged` | Copy answer N (from 1), or the last answer. |
 | `ai.paste` | `rycast` | `done`, `unchanged` | Paste the last answer into the app in front. |
 | `ai.history` | nothing | `chats` | Every chat, newest first. |
 | `ai.show` | nothing | `ai` | A chat's transcript (the current one without CHAT). |

@@ -13,7 +13,7 @@ pub use crate::reply::*;
 
 /// Bumped on any breaking change to [`Command`] or [`Reply`]. An app and a CLI that disagree
 /// answer [`ErrorCode::Outdated`] instead of guessing.
-pub const CONTROL_VERSION: u32 = 6;
+pub const CONTROL_VERSION: u32 = 7;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -90,8 +90,9 @@ pub enum AiAction {
     Regenerate,
     /// Answer the approval card showing.
     Allow { decision: AiDecision },
-    /// Copy the last answer (⇧⌘C).
-    Copy,
+    /// Copy answer `turn` (counted from 1; the last when `None`, ⇧⌘C), as each answer's copy
+    /// button does.
+    Copy { turn: Option<usize> },
     /// Paste the last answer into the app in front (⌘↵).
     Paste,
     /// Every chat, newest first.
@@ -317,8 +318,12 @@ pub enum Command {
     AiRegenerate,
     #[serde(rename = "ai.allow")]
     AiAllow { decision: AiDecision },
+    /// Copy answer `turn` (counted from 1), or the last one when it's left out.
     #[serde(rename = "ai.copy")]
-    AiCopy,
+    AiCopy {
+        #[ts(optional)]
+        turn: Option<usize>,
+    },
     #[serde(rename = "ai.paste")]
     AiPaste,
     #[serde(rename = "ai.history")]
@@ -412,7 +417,7 @@ impl Command {
             Command::AiNew => "ai.new",
             Command::AiRegenerate => "ai.regenerate",
             Command::AiAllow { .. } => "ai.allow",
-            Command::AiCopy => "ai.copy",
+            Command::AiCopy { .. } => "ai.copy",
             Command::AiPaste => "ai.paste",
             Command::AiHistory => "ai.history",
             Command::AiShow { .. } => "ai.show",
@@ -456,7 +461,7 @@ impl Command {
             Command::AiNew => AiAction::New,
             Command::AiRegenerate => AiAction::Regenerate,
             Command::AiAllow { decision } => AiAction::Allow { decision },
-            Command::AiCopy => AiAction::Copy,
+            Command::AiCopy { turn } => AiAction::Copy { turn },
             Command::AiPaste => AiAction::Paste,
             Command::AiHistory => AiAction::History,
             Command::AiShow { chat } => AiAction::Show { chat },

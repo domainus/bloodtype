@@ -76,7 +76,7 @@ impl Chat {
         if self.title.is_empty() {
             self.title = title_of(prompt);
         }
-        self.turns.push(Turn { prompt: prompt.to_owned(), reply: Reply::default() });
+        self.turns.push(Turn { prompt: prompt.to_owned(), reply: Reply::default(), asked_ms: now_ms });
         self.updated_ms = now_ms;
     }
 
@@ -87,7 +87,12 @@ impl Chat {
 
     /// The last answer's text, for Copy and Paste.
     pub fn last_answer(&self) -> Option<String> {
-        let text = self.turns.last()?.reply.text();
+        self.answer(self.turns.len().checked_sub(1)?)
+    }
+
+    /// Answer `i`'s text (from 0), when it has any.
+    pub fn answer(&self, i: usize) -> Option<String> {
+        let text = self.turns.get(i)?.reply.text();
         (!text.trim().is_empty()).then_some(text)
     }
 
@@ -105,6 +110,9 @@ impl Chat {
 pub struct Turn {
     pub prompt: String,
     pub reply: Reply,
+    /// When it was asked (Unix ms), shown under the answer. 0 in chats saved before it was kept.
+    #[serde(default)]
+    pub asked_ms: u64,
 }
 
 /// An answer: text and tool calls, in the order they happened.

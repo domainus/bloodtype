@@ -62,15 +62,16 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     col().w_full().h_full().fill(Color::TRANSPARENT).child(panel)
 }
 
-/// Whether the body is a list or grid of rows (they scroll under the action bar).
+/// Whether the body runs under the action bar, fading there: a list or grid of rows, a detail,
+/// or Quick AI's transcript.
 fn scrolls_under_bar(s: &App) -> bool {
     if let Phase::Peek { .. } = s.launcher.phase {
         return false;
     }
     match s.launcher.stack.last().map(|f| &f.content) {
         None => true,
-        // A detail's text runs under the bar too, fading, as in Raycast's.
-        Some(Content::Ready { data, .. }) if matches!(data.kind, ViewKind::Detail { .. }) => true,
+        // A detail's text and Quick AI's transcript run under the bar too, fading, as in Raycast's.
+        Some(Content::Ready { data, .. }) if matches!(data.kind, ViewKind::Detail { .. } | ViewKind::Ai) => true,
         Some(Content::Ready { data, .. }) => matches!(data.kind, ViewKind::List | ViewKind::Grid { .. }) && !data.items.iter().any(|it| it.detail.is_some() || !it.metadata.is_empty()),
         Some(_) => false,
     }
