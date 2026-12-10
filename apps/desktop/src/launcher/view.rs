@@ -5,7 +5,7 @@
 
 use rune::{Color, Cx, El, Key, KeyEvent, SystemMaterial, TextEdit, Tx, col, el, row, spacer, text, text_input};
 use rycast_catalog::Icon;
-use rycast_ui::widgets::{ButtonStyle, action_bar, button, card, fade, heading, keys, loading_bar, round_button, status_pill};
+use rycast_ui::widgets::{ButtonStyle, action_bar, button, card, fade, heading, keys, loading_bar, magnifier, round_button, status_pill};
 use rycast_ui::{Palette, metrics, type_};
 
 use super::form::{self, FieldKind};
@@ -53,11 +53,6 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         panel = panel.child(super::panel::scrim()).child(super::panel::popover(s, row, picked, menu, &p));
     }
     col().w_full().h_full().fill(Color::TRANSPARENT).child(panel)
-}
-
-/// Rycast's mark at the start of root search, where Raycast shows its own.
-fn logo(p: &Palette) -> El {
-    row().key("logo").size(24.0, 24.0).center().radius(7.0).fill(p.accent).child(text("R").font(type_::TITLE.lh(16.0)).color(Color::WHITE))
 }
 
 /// Whether the body is a list or grid of rows (they scroll under the action bar).
@@ -117,7 +112,7 @@ fn search_bar(s: &App, p: &Palette) -> El {
         }
         // Root search: a mark at the start, and Quick AI's key at the end (⇥ asks it).
         None => bar
-            .child(logo(p))
+            .child(magnifier(p))
             .child(field)
             .child(row().key("quick-ai").gap(8.0).center_y().child(text("Quick AI").font(type_::BODY).color(p.tertiary_text)).child(keys("⇥", p))),
     };

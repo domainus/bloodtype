@@ -251,3 +251,15 @@ pub fn empty_state(icon: Option<El>, title: &str, description: Option<&str>, p: 
     }
     c
 }
+
+/// A magnifying glass (Tinycast's and Raycast's search field lead with one).
+static MAGNIFIER: rune::Icon = rune::Icon {
+    name: "rycast-magnifier",
+    view: 16.0,
+    body: r#"<path d="M14 14L10.35 10.35M6.9 11.8C9.6 11.8 11.8 9.6 11.8 6.9C11.8 4.2 9.6 2 6.9 2C4.2 2 2 4.2 2 6.9C2 9.6 4.2 11.8 6.9 11.8Z" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>"#,
+};
+
+/// The search field's leading magnifying glass.
+pub fn magnifier(p: &Palette) -> El {
+    rune::icon(&MAGNIFIER, 22.0).color(p.secondary_text)
+}
