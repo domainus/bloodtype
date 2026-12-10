@@ -86,9 +86,22 @@ pub fn group(rows: Vec<El>, p: &Palette) -> El {
 
 /// A settings row: a title and an optional grey subtitle at the left, the control at the right.
 pub fn setting(title: &str, subtitle: Option<&str>, control: El, p: &Palette) -> El {
-    let mut words = col().grow(1.0).min_w(0.0).gap(2.0).child(text(title).font(type_::BODY).color(p.text));
+    setting_noted(title, subtitle, None, control, p)
+}
+
+/// The words of a row never narrow past this, however wide its control: a long control
+/// squeezed the subtitle into a column one word wide.
+const WORDS_MIN_W: f32 = 220.0;
+
+/// [`setting`] with a status line under the subtitle, in its own colour (why a switch is off
+/// or waiting), so the control at the right stays just the control.
+pub fn setting_noted(title: &str, subtitle: Option<&str>, note: Option<(&str, Color)>, control: El, p: &Palette) -> El {
+    let mut words = col().grow(1.0).min_w(WORDS_MIN_W).gap(2.0).child(text(title).font(type_::BODY).color(p.text));
     if let Some(s) = subtitle {
         words = words.child(text(s).font(CAPTION).color(p.secondary_text).wrap().w_full());
+    }
+    if let Some((n, ink)) = note {
+        words = words.child(text(n).font(CAPTION).color(ink).wrap().w_full());
     }
     row().w_full().min_h(44.0).px(12.0).py(8.0).gap(16.0).center_y().child(words).child(control)
 }

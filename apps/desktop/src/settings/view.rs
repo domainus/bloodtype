@@ -136,7 +136,7 @@ fn general(s: &App, p: &Palette, page: El) -> El {
         None,
         vec![
             setting("Open Rycast", Some("The hotkey that summons the launcher from any app."), row().gap(8.0).center_y().child(keycap(&summon, p)).child(record), p),
-            setting("Launch at login", Some("Open Rycast in the menu bar when you log in."), login_toggle(s, p), p),
+            login_row(s, p),
         ],
         p,
     );
@@ -176,30 +176,29 @@ fn general(s: &App, p: &Palette, page: El) -> El {
     page.child(startup).child(crate::theme::view::card_for(s, p)).child(search).child(folders)
 }
 
-/// The launch-at-login switch: what the OS says, and a press flips it (`settings::login`).
-fn login_toggle(s: &App, p: &Palette) -> El {
-    use super::login::{Event, Login, describe, dispatch};
+/// The launch-at-login row: a switch showing what the OS says (a press flips it,
+/// `settings::login`), and a short line under the subtitle while it's busy or can't be used.
+fn login_row(s: &App, p: &Palette) -> El {
+    use super::login::{Event, Login, dispatch};
     use rycast_control::proto::Switch;
     use rune::login_item::LoginItemStatus;
-    // (what to say beside the switch, whether it shows on, and what a press asks for)
-    let (label, on, flip) = match &state(s).login {
-        Login::Unknown | Login::Reading { .. } => (Some("Checking…"), false, None),
-        Login::Writing { want: Switch::On, .. } => (Some("Turning on…"), true, None),
-        Login::Writing { want: Switch::Off, .. } => (Some("Turning off…"), false, None),
+    let warn = p.orange;
+    // (the line under the subtitle, whether the switch shows on, and what a press asks for)
+    let (note, on, flip) = match &state(s).login {
+        Login::Unknown | Login::Reading { .. } => (Some(("Checking…", p.secondary_text)), false, None),
+        Login::Writing { want: Switch::On, .. } => (Some(("Turning on…", p.secondary_text)), true, None),
+        Login::Writing { want: Switch::Off, .. } => (Some(("Turning off…", p.secondary_text)), false, None),
         Login::Known(LoginItemStatus::Enabled) => (None, true, Some(Switch::Off)),
-        Login::Known(st @ LoginItemStatus::RequiresApproval) => (Some(describe(*st)), true, Some(Switch::Off)),
+        Login::Known(LoginItemStatus::RequiresApproval) => (Some(("Waiting for you to allow Rycast in System Settings → General → Login Items.", warn)), true, Some(Switch::Off)),
         Login::Known(LoginItemStatus::Disabled) => (None, false, Some(Switch::On)),
-        Login::Known(st) => (Some(describe(*st)), false, None),
+        Login::Known(LoginItemStatus::NotFound) => (Some(("Works only when Rycast runs from Rycast.app (build-app.sh --install).", warn)), false, None),
+        Login::Known(_) => (Some(("Not supported on this system.", warn)), false, None),
     };
-    let mut r = row().gap(10.0).center_y().min_w(0.0);
-    if let Some(l) = label {
-        r = r.child(value(l, p));
-    }
     let mut sw = ui::switch("login-toggle", on, flip.is_some(), p);
     if let Some(want) = flip {
         sw = sw.on_press(move |s: &mut App| dispatch(s, Event::Set { want, reply: None }));
     }
-    r.child(sw)
+    ui::setting_noted("Launch at login", Some("Open Rycast in the menu bar when you log in."), note, sw, p)
 }
 
 /// One editable hotkey row.
@@ -361,9 +360,15 @@ fn hotkeys(s: &App, p: &Palette, mut page: El) -> El {
             .w_full()
             .gap(8.0)
             .center_y()
-            .child(text(e.title.as_str()).font(type_::BODY).color(p.text))
-            .child(text(e.detail.as_str()).font(ui::CAPTION).color(p.secondary_text))
-            .child(spacer())
+            .child(
+                row()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(8.0)
+                    .center_y()
+                    .child(text(e.title.as_str()).font(type_::BODY).color(p.text).truncate())
+                    .child(text(e.detail.as_str()).font(ui::CAPTION).color(p.secondary_text).truncate().min_w(0.0)),
+            )
             .child(chip);
         let rec = if recording { button(format!("record-{i}"), "Record", ButtonStyle::Primary, p).h(26.0) } else { push(format!("record-{i}"), "Record", p) };
         r = r.child(rec.on_press(move |s: &mut App| super::record(s, RecEvent::Start(action.clone()))));
