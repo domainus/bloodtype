@@ -8,6 +8,7 @@ mod cells;
 pub mod form;
 pub mod items;
 pub mod list;
+pub mod markdown;
 pub mod metadata;
 pub mod panel;
 pub mod peek;

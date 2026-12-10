@@ -49,7 +49,11 @@ pub fn transcript(s: &App, p: &Palette, area: El) -> El {
         let mut answer = col().key(format!("a-{i}")).w_full().gap(8.0);
         for (b, block) in turn.reply.blocks.iter().enumerate() {
             answer = match block {
-                Block::Text(t) => crate::launcher::view::markdown(s, &plain(t), p, answer),
+                Block::Text(t) => {
+                    use crate::launcher::markdown::{Flow, render};
+                    let flow = if i == last && turn.reply.end == End::Open { Flow::Streaming } else { Flow::Whole };
+                    render(s, &format!("a{i}-{b}"), t, flow, p, answer)
+                }
                 Block::Tool { name, state, .. } => {
                     let (mark, ink) = match state {
                         ToolState::Running => ("◌", p.text_weak),
@@ -76,31 +80,6 @@ pub fn transcript(s: &App, p: &Palette, area: El) -> El {
         lines = lines.child(approval(ask, p));
     }
     area.padding(0.0).child(lines.scroll(ScrollSpec::stick_bottom()).grow(1.0))
-}
-
-/// Answer text as the panel draws it: `**bold**` and `` `code` `` marks dropped (the panel has
-/// one weight) and `- ` list items as bullets, outside code fences.
-fn plain(md: &str) -> String {
-    let mut out = String::with_capacity(md.len());
-    let mut fenced = false;
-    for line in md.split_inclusive('\n') {
-        if line.trim_start().starts_with("```") {
-            fenced = !fenced;
-            out.push_str(line);
-            continue;
-        }
-        if fenced {
-            out.push_str(line);
-            continue;
-        }
-        let indent = line.len() - line.trim_start().len();
-        let body = match line.trim_start().strip_prefix("- ").or_else(|| line.trim_start().strip_prefix("* ")) {
-            Some(item) => format!("{}• {item}", &line[..indent]),
-            None => line.to_owned(),
-        };
-        out.push_str(&body.replace("**", "").replace("__", "").replace('`', ""));
-    }
-    out
 }
 
 /// A tool call's row: Rycast's own tools by their command, others as OpenCode names them.

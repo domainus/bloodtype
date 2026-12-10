@@ -19,6 +19,7 @@ path = "src/main.rs"
 # `native-file-dialog`: a form's file and folder fields open the system's panel.
 rune = { workspace = true, features = ["native-file-dialog"] }
 # System notifications (the `Notify` plugin service, shell/notify.rs).
+rune-kit = { workspace = true, features = ["markdown"] }
 rune-notify.workspace = true
 rycast-ai = { path = "../../crates/rycast-ai" }
 rycast-calc = { path = "../../crates/rycast-calc" }

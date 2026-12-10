@@ -335,7 +335,7 @@ pub fn scene(s: &mut App) {
     let mut chat = Chat::new(now);
     chat.ask("How do I bind a hotkey to Safari?", now);
     if let Some(r) = chat.last_reply() {
-        r.push_text("## Two ways\n\nIn Rycast, search for **Safari**, press ⌘K and pick *Set Hotkey…*, then press the chord you want.\n\nOr ask me, and I'll bind it with Rycast's tools.");
+        r.push_text("## Two ways\n\n1. In Rycast, search for **Safari**, press ⌘K and pick *Set Hotkey…*, then press the chord.\n2. Or from a terminal:\n\n```sh\nrycast hotkeys bind app:Safari alt+s\n```\n\n| Way | Needs |\n| --- | --- |\n| ⌘K | the launcher |\n| `rycast` CLI | a shell |\n\nSee [the CLI docs](https://github.com/ryanmiville/rycast/blob/main/docs/cli.md) for every command.");
         r.end(End::Done);
     }
     chat.ask("Bind ⌥S to Safari", now);

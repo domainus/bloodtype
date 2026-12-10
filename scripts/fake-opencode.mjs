@@ -252,9 +252,11 @@ async function play(session, run, text) {
     return;
   }
   const answer =
-    "## Short answer\n\nRycast's Quick AI hands your question to **OpenCode**, which answers with your default model.\n\n" +
-    "It can also use Rycast itself:\n- search and open apps\n- run commands and plugin actions\n- set hotkeys and aliases\n\n" +
-    "Press ⌘↵ to paste this answer into the app you were in.";
+    "## Short answer\n\nRycast's Quick AI hands your question to **OpenCode**, which answers with your *default model*.\n\n" +
+    "It can also use Rycast itself:\n\n- search and open apps\n- run commands and plugin actions\n- set `hotkeys` and aliases\n\n" +
+    "| Key | Does |\n| --- | --- |\n| ↵ | send |\n| ⌘↵ | paste the answer |\n| ⌘. | stop |\n\n" +
+    "```sh\nrycast ai ask \"what can you do\"\n```\n\n" +
+    "> Answers stay in [Chat History](https://github.com/ryanmiville/rycast) (⌘Y).";
   if (await stream(session, run, answer)) done();
 }
 

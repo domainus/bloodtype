@@ -129,32 +129,9 @@ fn body(s: &App, p: &Palette) -> El {
     }
 }
 
-/// Draws the small Markdown subset plugins and Quick AI's answers use: `#`, `##` and `###`
-/// headings, paragraphs (their line breaks kept, so lists read as lists), fenced code blocks
-/// shown verbatim (clipboard text, snippet bodies), and images on lines of their own
-/// (`crate::images::markdown_image`).
-pub fn markdown(s: &App, md: &str, p: &Palette, mut area: El) -> El {
-    let mut rest = md;
-    while !rest.is_empty() {
-        if let Some(after) = rest.strip_prefix("```") {
-            let body = after.split_once('\n').map_or("", |(_, b)| b);
-            let (code, tail) = body.split_once("\n```").unwrap_or((body, ""));
-            area = area.child(card(p).w_full().child(text(code).font(type_::LABEL.lh(18.0)).color(p.text_strong).w_full().wrap()));
-            rest = tail.trim_start_matches(|c: char| c != '\n').trim_start_matches('\n');
-            continue;
-        }
-        let end = [rest.find("\n\n"), rest.find("\n```").map(|i| i + 1)].into_iter().flatten().min().unwrap_or(rest.len());
-        let para = rest[..end].trim();
-        if !para.is_empty() {
-            let heading = ["# ", "## ", "### "].iter().find_map(|h| para.strip_prefix(h)).filter(|h| !h.contains('\n'));
-            area = match heading {
-                Some(h) => area.child(text(h).font(type_::TITLE).color(p.text_strong).w_full().wrap()),
-                None => crate::images::paragraph(s, para, p, area),
-            };
-        }
-        rest = rest[end..].trim_start_matches('\n');
-    }
-    area
+/// Draws a view's Markdown (`super::markdown`).
+pub fn markdown(s: &App, md: &str, p: &Palette, area: El) -> El {
+    super::markdown::render(s, "detail", md, super::markdown::Flow::Whole, p, area)
 }
 
 /// A detail view: its markdown, and its metadata in a column at the right (as Raycast's
