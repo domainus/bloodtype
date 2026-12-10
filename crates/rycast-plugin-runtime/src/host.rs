@@ -147,26 +147,24 @@ impl PluginHost {
         let id = self.next_call.get();
         self.next_call.set(id + 1);
         let results = self.results.clone();
-        p.script
-            .with_ctx(|ctx| {
-                let f = f.val(ctx);
-                let argv: Vec<Val> = args.iter().map(|a| a.to_val(ctx)).collect();
-                match ctx.call_fn_val(f, Val::Undefined, &argv) {
-                    Ok(value) => {
-                        let settle = settle.val(ctx);
-                        let done = done_fn(ctx, &results);
-                        let id_val = Val::num(id as f64);
-                        ctx.call_fn_val(settle, Val::Undefined, &[value, id_val, done]).map(drop).map_err(|e| ctx.format_val(e))
-                    }
-                    Err(e) => {
-                        let text = ctx.format_val(e);
-                        results.borrow_mut().push((id, Err(text)));
-                        Ok(())
-                    }
-                }
-            })
-            .unwrap_or_else(|| Err("the plugin is busy or stopped".into()))
-            .map_err(err)?;
+        // `eval_fn_with`, not `with_ctx`: it schedules what the call started (a `setTimeout`,
+        // say), so a timer set inside a command fires on time instead of at the next wake.
+        let settled = p.script.eval_fn_with(
+            &f,
+            |ctx| args.iter().map(|a| a.to_val(ctx)).collect(),
+            |ctx, value| {
+                let settle = settle.val(ctx);
+                let done = done_fn(ctx, &results);
+                let id_val = Val::num(id as f64);
+                ctx.call_fn_val(settle, Val::Undefined, &[value, id_val, done]).map(drop).map_err(|e| ctx.format_val(e))
+            },
+        );
+        match settled {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => return Err(err(e)),
+            Err(e) if e.message.contains("re-enter") || e.message.contains("not running") => return Err(err(e.message)),
+            Err(e) => self.results.borrow_mut().push((id, Err(e.message))),
+        }
         Ok(id)
     }
 
