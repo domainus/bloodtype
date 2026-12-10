@@ -1,5 +1,10 @@
-//! [`HotkeyRegistry`]: global chords bound to action ids. Many bindings, one dispatcher: the
+//! [`HotkeyRegistry`]: chords bound to action ids. Many bindings, one dispatcher: the
 //! launcher's summon is only the first entry.
+//!
+//! Two scopes. **Global** chords fire from any app (the OS registers them). **Window** chords
+//! ([`WindowKey`]) fire only while a Rycast window has the keyboard, so they can use keys
+//! that mean something everywhere, such as ⌘, for the app's settings (as in every macOS app,
+//! and Raycast's launcher): binding those globally would take them from every other app.
 //!
 //! An action id is anything the shell knows how to run: `launcher.summon`, a built-in command
 //! (`cmd:shell.quit`), an app (`app:com.apple.Safari`), a plugin command
@@ -20,6 +25,15 @@ pub struct HotkeyDefault {
     /// What the shortcut editor lists.
     pub title: &'static str,
     /// Rune accelerator syntax (`alt+space`, `cmd+shift+v`).
+    pub chord: &'static str,
+}
+
+/// A chord that runs an action while a Rycast window has the keyboard (never registered with
+/// the OS). Fixed by the feature for now; the shortcut editor lists only global chords.
+#[derive(Clone, Debug)]
+pub struct WindowKey {
+    pub action: &'static str,
+    /// Rune chord syntax, where `mod` is ⌘ on macOS and Ctrl elsewhere (`mod+comma`).
     pub chord: &'static str,
 }
 
@@ -44,6 +58,7 @@ pub struct HotkeyRegistry {
     defaults: Vec<HotkeyDefault>,
     /// action id → chord, or `None` where the user cleared a default.
     overrides: BTreeMap<String, Option<String>>,
+    window: Vec<WindowKey>,
 }
 
 /// Normalizes a chord for comparison: lowercase, `+`-separated, modifiers sorted.
@@ -70,6 +85,16 @@ impl HotkeyRegistry {
     pub(crate) fn add_default(&mut self, d: HotkeyDefault) {
         assert!(!self.defaults.iter().any(|o| o.action == d.action), "rycast-kernel: hotkey for `{}` registered twice", d.action);
         self.defaults.push(d);
+    }
+
+    pub(crate) fn add_window_key(&mut self, k: WindowKey) {
+        assert!(!self.window.iter().any(|o| normalize(o.chord) == normalize(k.chord)), "rycast-kernel: window key `{}` registered twice", k.chord);
+        self.window.push(k);
+    }
+
+    /// The chords that run an action while a Rycast window has the keyboard.
+    pub fn window_keys(&self) -> &[WindowKey] {
+        &self.window
     }
 
     pub fn defaults(&self) -> &[HotkeyDefault] {

@@ -138,6 +138,8 @@ impl Feature<App> for SettingsFeature {
                 .keywords(&["preferences", "hotkeys", "shortcuts", "extensions", "aliases"])
                 .glyph("⚙"),
         );
+        // ⌘, opens an app's settings on macOS; the launcher's too, as in Raycast.
+        b.add_window_key("cmd:settings.open", "mod+comma");
     }
 }
 

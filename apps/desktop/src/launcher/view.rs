@@ -282,6 +282,17 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
     }
+    // A window key from the hotkey registry (⌘, for Settings), after the row's own shortcuts
+    // so a plugin's action can still use the same chord.
+    if matches!(s.launcher.phase, Phase::Open { .. } | Phase::Actions { .. }) && let Some(id) = window_key(s, ev) {
+        if let Err(e) = crate::shell::actions::run(s, &id, None, None, tx) {
+            crate::plugin_host::toast(s, e);
+        }
+        if crate::shell::actions::dismisses(s, &id) {
+            dispatch(s, Event::Dismiss, tx);
+        }
+        return true;
+    }
     // A grid owns all four directions while it shows: the caret stays put, as in Raycast's
     // emoji grid. A list (and the action panel) moves only up and down, so ←/→ and ⌃F/⌃B
     // still move the caret there, as in any macOS field.
@@ -303,6 +314,12 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     };
     dispatch(s, event, tx);
     true
+}
+
+/// The action a window key ([`rycast_kernel::WindowKey`]) binds to `ev`, if any.
+fn window_key(s: &App, ev: &KeyEvent) -> Option<crate::shell::actions::ActionId> {
+    let k = s.kernel.hotkeys.window_keys().iter().find(|k| rune::Chord::parse(k.chord).is_ok_and(|c| c.matches(ev)))?;
+    k.action.parse().ok()
 }
 
 /// A direction the pick can move.

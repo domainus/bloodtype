@@ -1,7 +1,7 @@
 //! [`Feature`]: the one trait a feature implements to plug into the shell.
 
 use crate::commands::{CommandEntry, CommandRegistry};
-use crate::hotkeys::{HotkeyDefault, HotkeyRegistry};
+use crate::hotkeys::{HotkeyDefault, HotkeyRegistry, WindowKey};
 use crate::slots::{Slot, StateSlots};
 use crate::Kernel;
 
@@ -58,6 +58,13 @@ impl<S> KernelBuilder<S> {
     /// Binds a global chord to an action by default (the user can rebind or clear it).
     pub fn add_hotkey(&mut self, action: &'static str, title: &'static str, chord: &'static str) -> &mut Self {
         self.hotkeys.add_default(HotkeyDefault { action, title, chord });
+        self
+    }
+
+    /// Binds a chord to an action while a Rycast window has the keyboard (`mod+comma` for
+    /// Settings), never with the OS.
+    pub fn add_window_key(&mut self, action: &'static str, chord: &'static str) -> &mut Self {
+        self.hotkeys.add_window_key(WindowKey { action, chord });
         self
     }
 
