@@ -1,74 +1,55 @@
-//! Settings → General's Appearance card: follow the system or pick light or dark, the theme each
+//! Settings → General's Appearance section: follow the system or pick light or dark, the theme each
 //! appearance uses (a swatch of its colours), and the way to a theme file of one's own.
 
-use rune::{El, Tx, col, el, row, spacer, text};
-use rycast_ui::widgets::{ButtonStyle, button, card};
+use rune::{El, Tx, col, el, row, text};
 use rycast_ui::{Appearance, Palette, Theme, type_};
 
 use super::{Mode, current, state};
 use crate::App;
+use crate::settings::ui;
 
 pub fn card_for(s: &App, p: &Palette) -> El {
     let st = state(s);
-    let mut modes = row().gap(4.0).padding(3.0).radius(8.0).fill(p.control);
+    let mut modes = ui::segments(p);
     for m in Mode::ALL {
-        let on = st.choice.mode == m;
-        modes = modes.child(
-            row()
-                .key(format!("mode-{}", m.title()))
-                .h(26.0)
-                .px(12.0)
-                .center_y()
-                .radius(6.0)
-                .fill(if on { p.raised } else { rune::Color::TRANSPARENT })
-                .child(text(m.title()).font(type_::LABEL).color(if on { p.text } else { p.secondary_text }))
-                .on_press(move |s: &mut App| {
-                    super::set_mode(s, m);
-                }),
-        );
+        modes = modes.child(ui::segment(format!("mode-{}", m.title()), m.title(), st.choice.mode == m, p).on_press(move |s: &mut App| {
+            super::set_mode(s, m);
+        }));
     }
-    let mut c = card(p).child(line("Appearance", modes, p));
+    let mut rows = vec![ui::setting("Appearance", Some("Follow the system, or always use light or dark."), modes, p)];
     for a in Appearance::ALL {
         let label = match a {
             Appearance::Dark => "Dark theme",
             Appearance::Light => "Light theme",
         };
-        let mut swatches = row().gap(10.0).flex_wrap().grow(1.0).min_w(0.0);
+        let mut swatches = row().gap(10.0).flex_wrap().justify_end().min_w(0.0);
         for t in st.themes.iter().filter(|t| t.appearance == a) {
             let picked = current(st, a).is_some_and(|c| c.id == t.id);
             swatches = swatches.child(swatch(t, picked, p));
         }
-        c = c.child(line(label, swatches, p));
+        rows.push(ui::setting(label, None, swatches, p));
     }
     for b in &st.broken {
-        c = c.child(text(b.to_string()).font(type_::LABEL).color(p.danger).w_full().wrap());
+        rows.push(row().w_full().px(12.0).py(8.0).child(text(b.to_string()).font(ui::CAPTION).color(p.danger).w_full().wrap()));
     }
-    c.child(
-        row()
-            .gap(8.0)
-            .child(text("Themes are TOML files: edit one and Rycast picks the change up at once.").font(type_::LABEL).color(p.secondary_text).grow(1.0).min_w(0.0).wrap())
-            .child(spacer())
-            .child(button("theme-customize", "Customize Theme…", ButtonStyle::Plain, p).on_press_tx(|s: &mut App, tx: &mut Tx| {
-                let a = super::showing(s);
-                let notice = match super::customize(s, a) {
-                    Ok(path) => {
-                        tx.open_url(&format!("file://{}", path.display())).ok();
-                        format!("Editing {}", path.display())
-                    }
-                    Err(e) => format!("Couldn't write the theme file: {e}"),
-                };
-                crate::settings::state_mut(s).notice = Some(notice);
-            }))
-            .child(button("theme-folder", "Open Themes Folder", ButtonStyle::Plain, p).on_press_tx(|s: &mut App, tx: &mut Tx| {
-                let dir = super::folder(s);
-                std::fs::create_dir_all(&dir).ok();
-                tx.open_url(&format!("file://{}", dir.display())).ok();
-            })),
-    )
-}
-
-fn line(label: &str, value: El, p: &Palette) -> El {
-    row().w_full().gap(12.0).center_y().child(text(label).font(type_::LABEL).color(p.secondary_text).w(150.0)).child(value)
+    let customize = ui::push("theme-customize", "Customize…", p).on_press_tx(|s: &mut App, tx: &mut Tx| {
+        let a = super::showing(s);
+        let notice = match super::customize(s, a) {
+            Ok(path) => {
+                tx.open_url(&format!("file://{}", path.display())).ok();
+                format!("Editing {}", path.display())
+            }
+            Err(e) => format!("Couldn't write the theme file: {e}"),
+        };
+        crate::settings::state_mut(s).notice = Some(notice);
+    });
+    let folder = ui::push("theme-folder", "Open Folder", p).on_press_tx(|s: &mut App, tx: &mut Tx| {
+        let dir = super::folder(s);
+        std::fs::create_dir_all(&dir).ok();
+        tx.open_url(&format!("file://{}", dir.display())).ok();
+    });
+    rows.push(ui::setting("Theme files", Some("Themes are TOML files: edit one and Rycast picks the change up at once."), row().gap(8.0).center_y().child(customize).child(folder), p));
+    ui::section(Some("Appearance"), rows, p)
 }
 
 /// A theme as a little picture of itself: its surface, a selected row and its accent, and its

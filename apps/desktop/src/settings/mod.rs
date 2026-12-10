@@ -5,6 +5,7 @@
 //! The shortcut editor's recording is an explicit state machine ([`Recorder`], [`step`]).
 
 pub mod login;
+pub mod ui;
 pub mod view;
 
 use std::collections::BTreeMap;
@@ -26,7 +27,7 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::General, Tab::Hotkeys, Tab::Extensions, Tab::Aliases];
+    pub const ALL: [Tab; 4] = [Tab::General, Tab::Hotkeys, Tab::Aliases, Tab::Extensions];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -35,6 +36,77 @@ impl Tab {
             Tab::Extensions => "Extensions",
             Tab::Aliases => "Aliases",
         }
+    }
+
+    /// The sidebar group it sits in.
+    pub fn group(self) -> &'static str {
+        match self {
+            Tab::General | Tab::Hotkeys | Tab::Aliases => "Rycast",
+            Tab::Extensions => "Plugins",
+        }
+    }
+
+    /// Its sidebar icon, a white glyph on a tile of [`Self::tint`].
+    pub fn icon(self) -> &'static rune::Icon {
+        match self {
+            Tab::General => &ui::GEAR,
+            Tab::Hotkeys => &ui::COMMAND,
+            Tab::Extensions => &ui::PUZZLE,
+            Tab::Aliases => &ui::ALIAS,
+        }
+    }
+
+    pub fn tint(self, p: &rycast_ui::Palette) -> rune::Color {
+        match self {
+            Tab::General => p.secondary_text.alpha(1.0),
+            Tab::Hotkeys => p.red,
+            Tab::Extensions => p.purple,
+            Tab::Aliases => p.green,
+        }
+    }
+
+    /// Other words the sidebar's search finds it by (what's on its page).
+    fn keywords(self) -> &'static [&'static str] {
+        match self {
+            Tab::General => &["open", "launch", "login", "startup", "appearance", "theme", "dark", "light", "index", "rescan", "rankings", "folder", "data", "reload"],
+            Tab::Hotkeys => &["shortcuts", "keyboard", "record", "bind", "chord"],
+            Tab::Extensions => &["plugins", "permissions", "preferences", "commands"],
+            Tab::Aliases => &["alias", "abbreviation", "keyword"],
+        }
+    }
+
+    /// Whether the sidebar's search `query` (lowercased) finds this tab.
+    pub fn matches(self, query: &str) -> bool {
+        query.is_empty() || self.title().to_lowercase().contains(query) || self.keywords().iter().any(|k| k.contains(query))
+    }
+}
+
+/// Back and forward through the tabs visited, as the toolbar's arrows go (System Settings').
+#[derive(Clone, Debug, Default)]
+pub struct History {
+    pub back: Vec<Tab>,
+    pub forward: Vec<Tab>,
+}
+
+/// Shows `tab`, remembering the one left for Back.
+pub fn go(s: &mut App, tab: Tab) {
+    let st = state_mut(s);
+    if st.tab != tab {
+        let from = std::mem::replace(&mut st.tab, tab);
+        st.history.back.push(from);
+        st.history.forward.clear();
+    }
+    st.notice = None;
+}
+
+/// The toolbar's Back (`back` true) or Forward.
+pub fn travel(s: &mut App, back: bool) {
+    let st = state_mut(s);
+    let (from, to) = if back { (&mut st.history.back, &mut st.history.forward) } else { (&mut st.history.forward, &mut st.history.back) };
+    if let Some(tab) = from.pop() {
+        to.push(st.tab);
+        st.tab = tab;
+        st.notice = None;
     }
 }
 
@@ -108,6 +180,9 @@ pub struct SettingsState {
     pub scratch: TextEdit,
     /// The Hotkeys tab's search: finds any app, command or item to bind.
     pub filter: TextEdit,
+    /// The sidebar's search: narrows the tabs listed.
+    pub search: TextEdit,
+    pub history: History,
     /// The newest message (a refused chord, a saved secret).
     pub notice: Option<String>,
     /// Launch at login, as the OS last reported it.
@@ -153,17 +228,26 @@ pub fn open(s: &mut App, tab: Tab, tx: &mut Tx) {
     load_edits(s);
     // Ask the OS each time: the person may have changed it in System Settings meanwhile.
     login::dispatch(s, login::Event::Query(None));
-    let st = state_mut(s);
-    st.tab = tab;
-    st.notice = None;
-    match st.display {
-        Display::InLauncher => {}
-        Display::Window => tx.focus_window("settings"),
+    match state(s).display {
+        Display::InLauncher => go(s, tab),
+        Display::Window => {
+            go(s, tab);
+            tx.focus_window("settings");
+        }
         Display::Closed => {
+            let st = state_mut(s);
+            st.tab = tab;
+            st.notice = None;
+            st.history = History::default();
+            st.search.clear();
             st.display = Display::Window;
             let spec = SharedWindowSpec::new("settings", "Rycast Settings", rycast_ui::metrics::SETTINGS, view::view)
-                .min_size((640.0, 420.0))
+                .min_size((700.0, 460.0))
                 .centered()
+                // System Settings' shape: the content runs under a transparent titlebar, the
+                // traffic lights sit inside the floating sidebar, and only the toolbar and the
+                // sidebar's top band drag the window (so the arrows under them stay clickable).
+                .chrome(rune::Chrome { full_size_content: true, traffic_lights: Some(ui::TRAFFIC_LIGHTS), drag_regions: true })
                 .on_key_capture(on_key)
                 .on_close(|s: &mut App, _tx: &mut Tx| {
                     let st = state_mut(s);

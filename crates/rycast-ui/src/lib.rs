@@ -58,5 +58,5 @@ pub mod metrics {
     /// The calculator card's height.
     pub const CARD_H: f32 = 124.0;
     /// The settings window.
-    pub const SETTINGS: (f32, f32) = (780.0, 540.0);
+    pub const SETTINGS: (f32, f32) = (880.0, 620.0);
 }
