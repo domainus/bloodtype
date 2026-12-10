@@ -13,7 +13,7 @@ pub use crate::reply::*;
 
 /// Bumped on any breaking change to [`Command`] or [`Reply`]. An app and a CLI that disagree
 /// answer [`ErrorCode::Outdated`] instead of guessing.
-pub const CONTROL_VERSION: u32 = 5;
+pub const CONTROL_VERSION: u32 = 6;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -183,7 +183,10 @@ pub enum Command {
         prefix: Option<String>,
     },
     /// Run an action id, as a hotkey or a picked row does. `argument` is the text an item or
-    /// command that takes one runs with ("gh rycast" runs the `gh` quicklink with `rycast`).
+    /// command that takes one runs with ("gh rycast" runs the `gh` quicklink with `rycast`): an
+    /// item's text, or a command's first text argument. `arguments` fills a command's arguments by
+    /// name, and `context` is data the command gets as `props.context` (a view command, as its
+    /// view's props).
     #[serde(rename = "run")]
     Run {
         action: String,
@@ -192,6 +195,12 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         argument: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        arguments: Option<std::collections::BTreeMap<String, String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "any")]
+        context: Option<Box<serde_json::Value>>,
     },
     // Hotkeys.
     #[serde(rename = "hotkeys.list")]

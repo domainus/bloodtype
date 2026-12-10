@@ -1,4 +1,4 @@
-// Rycast plugin contract 0.3: TypeScript ambient declarations for Psychoscript JS plugins.
+// Rycast plugin contract 0.4: TypeScript ambient declarations for Psychoscript JS plugins.
 // Generated from crates/rycast-plugin-spec/contract.json by `cargo run -p rycast-plugin-spec -- --write`. Do not edit.
 // Type-check plugins with `tsc --noEmit -p plugins/tsconfig.json`.
 
@@ -16,10 +16,37 @@ interface CommandSpec {
     icon?: Image;
     /** A suggested global chord (`cmd+shift+e`). Never bound until the user accepts it in Settings. */
     hotkey?: string;
-    /** The command takes typed text, and this names it (`Text`). Typing one of its keywords (or its alias), a space and the text offers it first, and picking it passes the text to `run`. From a hotkey (or picked without text) `run` gets none. */
-    argument?: string;
-    /** Runs when the command is picked, with the typed text when it takes some. Return a `Nav` to open a view. */
-    run: (argument?: string) => void | Nav | Promise<void | Nav>;
+    /** Up to three values the command asks for before it runs, filled in beside the search bar (Raycast's command arguments). The first text argument can also be typed after one of the command's keywords (or its alias) and a space. `run` gets them in `props.arguments`, by name. */
+    arguments?: ArgumentSpec[];
+    /** Runs when the command is picked, with its arguments, how it was launched, and any `context` the launcher passed. Return a `Nav` to open a view. */
+    run: (props: LaunchProps) => void | Nav | Promise<void | Nav>;
+}
+
+/** One value a command asks for before it runs. */
+interface ArgumentSpec {
+    /** The key it has in `props.arguments`. */
+    name: string;
+    /** What the empty field shows (`Query`, `City`). */
+    placeholder: string;
+    /** A one-line field (the default), a field that hides what is typed, or a choice among `data`. */
+    type?: "text" | "password" | "dropdown";
+    /** The command doesn't run until this has a value. */
+    required?: boolean;
+    /** A dropdown's choices; its value starts at the first. */
+    data?: DropdownItem[];
+}
+
+/** How a command was started: picked in the launcher, by its hotkey, by `rycast run` on the command line, by Quick AI, or by a plugin's `Rycast.Run("run", …)`. */
+type LaunchType = "launcher" | "hotkey" | "cli" | "ai" | "plugin";
+
+/** What a command's `run` receives. */
+interface LaunchProps {
+    /** Each argument's value by its name (`""` when it was left empty). */
+    arguments: Record<string, string>;
+    /** How it was started. */
+    launchType: LaunchType;
+    /** The data whoever launched it passed (`Rycast.Run("run", { action, context })`), for one command to hand another a payload. */
+    context?: any;
 }
 
 /** What a command or action asks the launcher to do next. */
@@ -38,6 +65,55 @@ interface Nav {
     reload?: boolean;
     /** Also empties the search field (with any of the above, or alone). */
     clearSearchBar?: boolean;
+}
+
+/** How a toast looks: done, failed, or still working (a spinner; it stays until replaced or hidden). */
+type ToastStyle = "success" | "failure" | "animated";
+
+/** A button on a toast. */
+interface ToastAction {
+    /** What `Toast.Show` resolves with when it is pressed. */
+    id: string;
+    /** Its label. */
+    title: string;
+    /** A key chord that presses it while the toast shows (`cmd+r`). The primary action's default is `cmd+t`. */
+    shortcut?: string;
+}
+
+/** A toast at the launcher's foot. */
+interface ToastSpec {
+    /** Showing a toast with the id of one still showing replaces it in place (`animated`, then `success`). */
+    id?: string;
+    /** Its text. */
+    title: string;
+    /** A quieter second part. */
+    message?: string;
+    /** Plain when left out. */
+    style?: ToastStyle;
+    /** A button; its shortcut defaults to `cmd+t`. */
+    primaryAction?: ToastAction;
+    /** A second button. */
+    secondaryAction?: ToastAction;
+}
+
+/** A question that covers the launcher until it is answered (Raycast's `confirmAlert`). */
+interface AlertSpec {
+    /** The question. */
+    title: string;
+    /** More about what happens. */
+    message?: string;
+    /** The button ↵ presses. `Confirm` when left out. */
+    primaryAction?: AlertAction;
+    /** The button esc presses. `Cancel` when left out. */
+    dismissAction?: AlertAction;
+}
+
+/** One of an alert's buttons. */
+interface AlertAction {
+    /** Its label. */
+    title: string;
+    /** `destructive` draws it red: for an action that deletes or can't be undone. */
+    style?: "default" | "destructive";
 }
 
 /** A colour that follows the appearance: Rycast picks its light or dark shade. */
@@ -590,6 +666,24 @@ interface RunningApp {
     name: string;
     /** Its bundle, when known. */
     path?: string;
+    /** Its bundle identifier (macOS), when known. */
+    bundleId?: string;
+}
+
+/** Where the plugin runs. */
+interface EnvironmentInfo {
+    /** The appearance Rycast draws with now (its own setting, or the system's). */
+    appearance: "light" | "dark";
+    /** The name of the theme Rycast draws with now. */
+    theme: string;
+    /** Rycast's version. */
+    rycastVersion: string;
+    /** The operating system. */
+    platform: "macos" | "linux";
+    /** A folder of the plugin's own for files it keeps (created on first read). `Store` suits small values better. */
+    supportPath: string;
+    /** Whether the plugin ships with Rycast (otherwise it is the user's own, from the plugins folder). */
+    builtIn: boolean;
 }
 
 /** An OAuth 2.0 authorization-code sign-in with PKCE, through a loopback redirect (`http://127.0.0.1:<port>/callback`). */
@@ -624,6 +718,12 @@ interface LogService {
     Warn(message: string): void;
 }
 
+/** Where the plugin runs: appearance, Rycast's version, the platform, its support folder. `ctx.GetService("Environment")`. */
+interface EnvironmentService {
+    /** What is true now. */
+    Get(): EnvironmentInfo;
+}
+
 /** The plugin's own key-value data, saved to disk off the UI thread. Values are JSON-like. `ctx.GetService("Store")`. */
 interface StoreService {
     /** The value, or `undefined`. */
@@ -644,10 +744,24 @@ interface PreferencesService {
     GetSecret(id: string): Promise<string | undefined>;
 }
 
-/** Short feedback at the foot of the launcher. `ctx.GetService("Toast")`. */
+/** Feedback at the launcher's foot: a toast, with a style and up to two buttons. Closing the launcher hides it; `HUD.Show` is for a command that closes it. `ctx.GetService("Toast")`. */
 interface ToastService {
-    /** Shows a message for a few seconds. */
-    Show(message: string): void;
+    /** Shows a toast: plain for three seconds, with buttons for eight, `animated` until it is replaced or hidden. Resolves with the `id` of the button the user pressed, or `undefined` once it is gone (timed out, hidden, or replaced). */
+    Show(toast: string | ToastSpec): Promise<string | undefined>;
+    /** Hides the plugin's toast (only the one with this `id`, when given). */
+    Hide(id?: string): void;
+}
+
+/** A small message floating at the bottom of the screen (Raycast's `showHUD`): for a command that finishes its work out of sight. `ctx.GetService("HUD")`. */
+interface HUDService {
+    /** Closes the launcher and shows `title` for two seconds. */
+    Show(title: string): void;
+}
+
+/** Asking the user to confirm before something happens. `ctx.GetService("Alert")`. */
+interface AlertService {
+    /** Shows the question over the launcher (opening it if it is closed) and resolves with whether the user pressed the primary button. One question shows at a time: later ones wait their turn. */
+    Confirm(alert: AlertSpec): Promise<boolean>;
 }
 
 /** System notifications (macOS Notification Center, the Linux desktop's notifications): the way to tell the user something while the launcher is closed, such as a timer that finished. `ctx.GetService("Notify")`. */
@@ -724,10 +838,12 @@ interface MenusService {
     Press(path: string[]): Promise<void>;
 }
 
-/** Running apps. To find or open an installed app, use `Rycast.Run("actions", { prefix: "app:" })` and `Rycast.Run("run", { action })`. `ctx.GetService("Apps")`. */
+/** Running apps, and the app the user came from. To find or open an installed app, use `Rycast.Run("actions", { prefix: "app:" })` and `Rycast.Run("run", { action })`. `ctx.GetService("Apps")`. */
 interface AppsService {
     /** Running apps with a user interface. */
     Running(): Promise<RunningApp[]>;
+    /** The app that was frontmost when Rycast opened: the one paste, menus and the selection act on. `undefined` when none was (or it isn't known yet). */
+    Frontmost(): Promise<RunningApp | undefined>;
     /** Quits a running app. Needs `apps` in `permissions`. */
     Quit(pid: number, force?: boolean): Promise<void>;
 }
@@ -742,10 +858,12 @@ interface FilesService {
     Trash(paths: string | string[]): Promise<void>;
 }
 
-/** Selected text in the app the user came from. `ctx.GetService("Selection")`. */
+/** What is selected in the app the user came from: text, or files in Finder. `ctx.GetService("Selection")`. */
 interface SelectionService {
     /** The selected text. Needs `selection` in `permissions`. */
     Get(): Promise<string>;
+    /** The paths of the files and folders selected in Finder, when Finder was the frontmost app when Rycast opened (Raycast's `getSelectedFinderItems`). Rejects when it wasn't, and on Linux. The first call may ask to let Rycast control Finder. Needs `selection` in `permissions`. */
+    Files(): Promise<string[]>;
 }
 
 /** Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute. Restart, shut down and log out happen at once: confirm first. `ctx.GetService("System")`. */
@@ -821,7 +939,7 @@ declare namespace Rycast {
      */
     micros: number, };
     type ChatInfo = { id: string, title: string, updated_ms: number, turns: number, };
-    type Command = { "command": "status" } | { "command": "open", query?: string, } | { "command": "hide" } | { "command": "toggle" } | { "command": "type", text: string, } | { "command": "pick", row: number, } | { "command": "filter", value: string, } | { "command": "submit" } | { "command": "back" } | { "command": "form.set", field: string, value: JsonValue, } | { "command": "panel" } | { "command": "quicklook" } | { "command": "launcher" } | { "command": "search", query: string, limit?: number, } | { "command": "calc", query: string, explain?: boolean, } | { "command": "actions", prefix?: string, } | { "command": "run", action: string, query?: string, argument?: string, } | { "command": "hotkeys.list" } | { "command": "hotkeys.bind", action: string, chord: string, } | { "command": "hotkeys.unbind", action: string, } | { "command": "hotkeys.reset", action: string, } | { "command": "aliases.list" } | { "command": "aliases.set", action: string, alias: string, } | { "command": "usage.reset", action?: string, } | { "command": "plugins.list" } | { "command": "plugins.reload" } | { "command": "plugins.save", id: string, files: { [key in string]?: string }, } | { "command": "plugins.files", id: string, } | { "command": "plugins.delete", id: string, } | { "command": "plugins.log", id: string, } | { "command": "prefs.list" } | { "command": "prefs.set", plugin: string, id: string, value: JsonValue, } | { "command": "permissions.list" } | { "command": "permissions.set", plugin: string, permission: string, grant: GrantChoice, } | { "command": "settings.open", tab?: string, } | { "command": "apps.rescan" } | { "command": "theme.list" } | { "command": "theme.set", theme: string, } | { "command": "theme.appearance", mode: string, } | { "command": "theme.customize", appearance?: string, } | { "command": "login", set?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch" } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, } | { "command": "ai.stop" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.copy" } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "ai.models" } | { "command": "ai.model", model: string, } | { "command": "quit" };
+    type Command = { "command": "status" } | { "command": "open", query?: string, } | { "command": "hide" } | { "command": "toggle" } | { "command": "type", text: string, } | { "command": "pick", row: number, } | { "command": "filter", value: string, } | { "command": "submit" } | { "command": "back" } | { "command": "form.set", field: string, value: JsonValue, } | { "command": "panel" } | { "command": "quicklook" } | { "command": "launcher" } | { "command": "search", query: string, limit?: number, } | { "command": "calc", query: string, explain?: boolean, } | { "command": "actions", prefix?: string, } | { "command": "run", action: string, query?: string, argument?: string, arguments?: { [key in string]?: string }, context?: any, } | { "command": "hotkeys.list" } | { "command": "hotkeys.bind", action: string, chord: string, } | { "command": "hotkeys.unbind", action: string, } | { "command": "hotkeys.reset", action: string, } | { "command": "aliases.list" } | { "command": "aliases.set", action: string, alias: string, } | { "command": "usage.reset", action?: string, } | { "command": "plugins.list" } | { "command": "plugins.reload" } | { "command": "plugins.save", id: string, files: { [key in string]?: string }, } | { "command": "plugins.files", id: string, } | { "command": "plugins.delete", id: string, } | { "command": "plugins.log", id: string, } | { "command": "prefs.list" } | { "command": "prefs.set", plugin: string, id: string, value: JsonValue, } | { "command": "permissions.list" } | { "command": "permissions.set", plugin: string, permission: string, grant: GrantChoice, } | { "command": "settings.open", tab?: string, } | { "command": "apps.rescan" } | { "command": "theme.list" } | { "command": "theme.set", theme: string, } | { "command": "theme.appearance", mode: string, } | { "command": "theme.customize", appearance?: string, } | { "command": "login", set?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch" } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, } | { "command": "ai.stop" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.copy" } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "ai.models" } | { "command": "ai.model", model: string, } | { "command": "quit" };
     type ErrorCode = "not-found" | "invalid" | "busy" | "conflict" | "outdated" | "timeout" | "not-running" | "failed";
     type GrantChoice = "allow" | "deny" | "reset";
     type HotkeyInfo = { action: string, title: string, chord: string | null, default: string | null, 
@@ -998,7 +1116,7 @@ declare namespace Rycast {
         "calc": { args: Args<"calc">; reply: Extract<Reply, { reply: "calc" }> };
         /** Every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX. Only reads: needs no permission. */
         "actions": { args: Args<"actions">; reply: Extract<Reply, { reply: "items" }> };
-        /** Run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with. Needs `rycast` in `permissions`. */
+        /** Run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data. Needs `rycast` in `permissions`. */
         "run": { args: Args<"run">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Every bound hotkey and default. Only reads: needs no permission. */
         "hotkeys.list": { args: Args<"hotkeys.list">; reply: Extract<Reply, { reply: "hotkeys" }> };
@@ -1088,9 +1206,12 @@ declare namespace Rycast {
 /** Every service, by the name `ctx.GetService` takes. */
 interface Services {
     Log: LogService;
+    Environment: EnvironmentService;
     Store: StoreService;
     Preferences: PreferencesService;
     Toast: ToastService;
+    HUD: HUDService;
+    Alert: AlertService;
     Notify: NotifyService;
     Open: OpenService;
     Clipboard: ClipboardService;
@@ -1155,6 +1276,12 @@ declare function require(id: string): any;
 
 declare var module: { exports: any };
 declare var exports: any;
+
+/** Timers on the frame clock (Psychoscript's globals). */
+declare function setTimeout(fn: () => void, ms?: number): number;
+declare function clearTimeout(id: number): void;
+declare function setInterval(fn: () => void, ms?: number): number;
+declare function clearInterval(id: number): void;
 
 declare module "@rycast/plugin" {
     const plugin: PluginLibrary;

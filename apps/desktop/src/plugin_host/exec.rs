@@ -349,7 +349,48 @@ pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
         | Method::StoreDelete
         | Method::StoreKeys
         | Method::PreferencesGet
-        | Method::ToastShow => return done.reject(format!("{} is synchronous", call.method)),
+        | Method::ToastHide
+        | Method::HUDShow
+        | Method::EnvironmentGet => return done.reject(format!("{} is synchronous", call.method)),
+        Method::ToastShow => {
+            let arg = call.args.first().cloned().unwrap_or_default();
+            match super::toast::Toast::from_call(&plugin, &arg, done) {
+                Ok(t) => {
+                    if let Some(shared) = &super::state(s).shared {
+                        shared.borrow_mut().note(&plugin, rycast_control::proto::LogKind::Toast, t.title.clone());
+                    }
+                    super::toast_event(s, super::toast::Event::Show(t));
+                }
+                Err((done, e)) => done.reject(e),
+            }
+            return;
+        }
+        Method::AlertConfirm => return super::alert::confirm(s, call, done, tx),
+        Method::AppsFrontmost => {
+            let Some((pid, name)) = core(s).previous_app.clone() else { return done.complete(Data::Nil) };
+            // The bundle id is the catalog key of the app by that name (`app:<bundle id>`).
+            let listed = core(s).catalog.items().find(|i| i.kind == rycast_catalog::Kind::App && i.title == name).map(|i| (i.key.clone(), i.target.clone()));
+            let bundle = listed.as_ref().and_then(|(key, _)| key.strip_prefix("app:")).filter(|id| !id.starts_with('/')).map(str::to_owned);
+            let known = listed.and_then(|(_, target)| target);
+            Box::new(move || {
+                let path = known.or_else(|| os.input.running().into_iter().find(|(p, _, _)| *p == pid).and_then(|(_, _, path)| path));
+                Ok(map([
+                    ("pid", Data::Integer(pid.into())),
+                    ("name", Data::String(name)),
+                    ("path", path.map_or(Data::Nil, |p| Data::String(p.display().to_string()))),
+                    ("bundleId", bundle.map_or(Data::Nil, Data::String)),
+                ]))
+            })
+        }
+        Method::SelectionFiles => {
+            // Raycast's `getSelectedFinderItems` reads Finder only while it is frontmost: a
+            // selection in a Finder window behind other apps isn't what the user means.
+            let finder = core(s).previous_app.as_ref().is_some_and(|(_, name)| name == "Finder");
+            if !finder {
+                return done.reject("Finder wasn't the frontmost app when Rycast opened");
+            }
+            Box::new(move || Ok(Data::List(rycast_os::files::finder_selection().map_err(os_err)?.into_iter().map(|p| Data::String(p.display().to_string())).collect())))
+        }
         Method::RycastRun => return super::rycast::run(s, call, done, tx),
     };
     work(done, job);

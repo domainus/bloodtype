@@ -4,6 +4,7 @@
 
 pub mod action_spec;
 pub mod actions;
+pub mod arguments;
 mod cells;
 pub mod form;
 pub mod items;
@@ -34,6 +35,9 @@ pub enum Phase {
     Asking { picked: usize },
     /// The search bar's dropdown (⌘P) is open over row `row`; `picked` indexes its choices.
     Dropdown { row: usize, picked: usize },
+    /// A command's argument fields show in the search bar ([`arguments`]); `picked` is the row
+    /// to come back to.
+    Arguments { picked: usize },
 }
 
 /// Which actions the panel lists: the row's own, or those of the submenu at this index among
@@ -76,6 +80,8 @@ pub enum Event {
     Ask,
     /// The question was answered.
     Answered,
+    /// A command's arguments need filling ([`arguments::open`]).
+    FillArguments,
 }
 
 /// What the caller does after a transition. [`step`] performs no I/O.
@@ -101,6 +107,10 @@ pub enum Effect {
     PopView,
     /// Drop every pushed view (the panel closed).
     ClearStack,
+    /// Run the command with its argument fields' values.
+    RunArguments,
+    /// Drop the argument fields.
+    DropArguments,
 }
 
 /// The launcher's state. The query's text lives in `query` (Rune's text field edits it in
@@ -113,18 +123,20 @@ pub struct Launcher {
     pub scratch: TextEdit,
     /// Quick Look's preview, loaded off the UI thread.
     pub preview: peek::Preview,
+    /// A command's argument fields, while `Phase::Arguments` shows them.
+    pub args: arguments::Args,
 }
 
 impl Default for Launcher {
     fn default() -> Self {
         let mut query = TextEdit::new("");
         query.focused = true;
-        Self { phase: Phase::Hidden, query, stack: Vec::new(), scratch: TextEdit::new(""), preview: peek::Preview::Closed }
+        Self { phase: Phase::Hidden, query, stack: Vec::new(), scratch: TextEdit::new(""), preview: peek::Preview::Closed, args: arguments::Args::Closed }
     }
 }
 
 fn hide() -> Vec<Effect> {
-    vec![Effect::HideWindow, Effect::ClearQuery, Effect::ClearStack]
+    vec![Effect::HideWindow, Effect::ClearQuery, Effect::ClearStack, Effect::DropArguments]
 }
 
 fn wrap(picked: usize, delta: i32, count: usize) -> usize {
@@ -138,6 +150,35 @@ pub fn step(l: &mut Launcher, ev: Event) -> Vec<Effect> {
         (Hidden, Event::Summon) => {
             l.phase = Open { picked: 0 };
             vec![Effect::RecordFrontmost, Effect::ShowWindow, Effect::Rescan]
+        }
+        (Hidden, Event::FillArguments) => {
+            l.phase = Arguments { picked: 0 };
+            vec![Effect::RecordFrontmost, Effect::ShowWindow]
+        }
+        (Open { picked } | Actions { row: picked, .. } | Dropdown { row: picked, .. } | Peek { picked } | Arguments { picked }, Event::FillArguments) => {
+            l.phase = Arguments { picked };
+            vec![Effect::ClosePreview]
+        }
+        (Arguments { picked }, Event::Escape { .. }) => {
+            l.phase = Open { picked };
+            vec![Effect::DropArguments]
+        }
+        (Arguments { .. }, Event::Summon | Event::Dismiss) => {
+            l.phase = Hidden;
+            hide()
+        }
+        // `arguments::submit` checked the required fields first.
+        (Arguments { picked }, Event::Submit { .. }) => {
+            l.phase = Open { picked };
+            vec![Effect::RunArguments]
+        }
+        (Arguments { picked }, Event::Ask) => {
+            l.phase = Asking { picked };
+            vec![Effect::DropArguments]
+        }
+        (Arguments { .. }, Event::Pushed) => {
+            l.phase = Open { picked: 0 };
+            vec![Effect::DropArguments]
         }
         (Hidden, Event::Ask) => {
             l.phase = Asking { picked: 0 };

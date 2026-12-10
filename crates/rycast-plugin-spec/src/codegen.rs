@@ -302,6 +302,9 @@ fn ambient(c: &Contract) -> String {
     s.push_str("/** Loads a host module (`@rycast/*`) or a local plugin module (`@self/*`, `./...`). */\n");
     s.push_str("declare function require(id: \"@rycast/plugin\"): PluginLibrary;\ndeclare function require(id: string): any;\n\n");
     s.push_str("declare var module: { exports: any };\ndeclare var exports: any;\n\n");
+    s.push_str("/** Timers on the frame clock (Psychoscript's globals). */\n");
+    s.push_str("declare function setTimeout(fn: () => void, ms?: number): number;\ndeclare function clearTimeout(id: number): void;\n");
+    s.push_str("declare function setInterval(fn: () => void, ms?: number): number;\ndeclare function clearInterval(id: number): void;\n\n");
     s.push_str("declare module \"@rycast/plugin\" {\n    const plugin: PluginLibrary;\n    export = plugin;\n}\n\n");
     s.push_str("declare module \"@self/*\" {\n    const mod: any;\n    export = mod;\n}\n");
     s

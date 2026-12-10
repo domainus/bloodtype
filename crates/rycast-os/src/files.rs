@@ -269,3 +269,15 @@ fn lines(program: &str, args: &[String], deadline: Instant, stop: &dyn Fn() -> b
     child.wait().ok();
     Ok(got)
 }
+
+/// The files and folders selected in Finder's front window (Raycast's `getSelectedFinderItems`),
+/// asked of Finder through AppleScript. The first ask may show macOS's prompt to let Rycast
+/// control Finder. Linux has no file manager to ask.
+pub fn finder_selection() -> OsResult<Vec<PathBuf>> {
+    if !cfg!(target_os = "macos") {
+        return Err(OsError::Unsupported("the file manager's selection on Linux".into()));
+    }
+    const SCRIPT: &str = "tell application \"Finder\"\nset out to \"\"\nrepeat with f in (get selection)\nset out to out & POSIX path of (f as alias) & linefeed\nend repeat\nreturn out\nend tell";
+    let out = crate::process::run_ok("osascript", &["-e", SCRIPT])?;
+    Ok(out.text().lines().filter(|l| !l.is_empty()).map(PathBuf::from).collect())
+}

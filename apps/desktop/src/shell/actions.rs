@@ -111,23 +111,80 @@ pub fn exists(s: &App, action: &ActionId) -> bool {
     }
 }
 
-/// Runs `action`. `query` is what the search field held when a launcher row was picked (it
-/// steers frecency), `None` from a hotkey or the CLI. Refuses an id nothing answers to.
-/// `argument` is the text typed after an item's or command's keyword ("gh rycast"), for one that
-/// takes text; any other action refuses it.
-pub fn run(s: &mut App, action: &ActionId, query: Option<&str>, argument: Option<&str>, tx: &mut Tx) -> Result<(), String> {
+/// How an action was started: plugin commands read it as `launchType`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaunchType {
+    /// Picked in the launcher.
+    Launcher,
+    Hotkey,
+    /// `rycast run` on the command line.
+    Cli,
+    /// A Quick AI tool call.
+    Ai,
+    /// A plugin's `Rycast.Run("run", …)`.
+    Plugin,
+}
+
+impl LaunchType {
+    /// The contract's spelling (`LaunchType`).
+    pub fn name(self) -> &'static str {
+        match self {
+            LaunchType::Launcher => "launcher",
+            LaunchType::Hotkey => "hotkey",
+            LaunchType::Cli => "cli",
+            LaunchType::Ai => "ai",
+            LaunchType::Plugin => "plugin",
+        }
+    }
+
+    /// Whether whoever started it is at the launcher, so missing arguments can be asked for there.
+    pub fn can_ask(self) -> bool {
+        matches!(self, LaunchType::Launcher | LaunchType::Hotkey)
+    }
+}
+
+/// What an action runs with besides its id.
+#[derive(Clone, Debug)]
+pub struct Launch {
+    pub how: LaunchType,
+    /// What the search field held when a launcher row was picked (it steers frecency).
+    pub query: Option<String>,
+    /// The text typed after an item's or command's keyword ("gh rycast"): an item's text, or a
+    /// command's first text argument.
+    pub text: Option<String>,
+    /// A command's arguments by name.
+    pub arguments: std::collections::BTreeMap<String, String>,
+    /// Data for the command (`props.context`; a view command's view props).
+    pub context: Option<serde_json::Value>,
+}
+
+impl Launch {
+    pub fn new(how: LaunchType) -> Self {
+        Self { how, query: None, text: None, arguments: Default::default(), context: None }
+    }
+
+    pub fn query(mut self, query: &str) -> Self {
+        self.query = Some(query.to_owned());
+        self
+    }
+}
+
+/// Runs `action`. Refuses an id nothing answers to, and text for an action that takes none.
+pub fn run(s: &mut App, action: &ActionId, launch: Launch, tx: &mut Tx) -> Result<(), String> {
     if !exists(s, action) {
         return Err(format!("no action `{action}`"));
     }
     let key = action.to_string();
-    if argument.is_some() && core(s).catalog.get(&key).is_none_or(|i| i.argument.is_none()) {
+    if launch.text.is_some() && core(s).catalog.get(&key).is_none_or(|i| i.argument.is_none()) {
         return Err(format!("`{action}` takes no text"));
     }
     if core(s).catalog.get(&key).is_some() {
         let c = core_mut(s);
-        c.catalog.visit(&key, query.filter(|q| !q.trim().is_empty()), rycast_platform::wall_ms());
+        c.catalog.visit(&key, launch.query.as_deref().filter(|q| !q.trim().is_empty()), rycast_platform::wall_ms());
         crate::shell::core::save_catalog(c);
     }
+    let (query, argument) = (launch.query.clone(), launch.text.clone());
+    let (query, argument) = (query.as_deref(), argument.as_deref());
     match action {
         ActionId::Summon => crate::launcher::view::dispatch(s, crate::launcher::Event::Summon, tx),
         ActionId::Command(id) => {
@@ -136,7 +193,7 @@ pub fn run(s: &mut App, action: &ActionId, query: Option<&str>, argument: Option
             }
         }
         ActionId::App(_) => launch_app(s, &key),
-        ActionId::PluginCommand { plugin, id } => crate::plugin_host::run_command(s, plugin, id, argument, tx),
+        ActionId::PluginCommand { plugin, id } => crate::plugin_host::run_command(s, plugin, id, launch, tx)?,
         ActionId::PluginItem { plugin, group, item } => crate::plugin_host::run_item(s, plugin, group, item, argument),
         ActionId::Fallback { plugin, fallback } => crate::plugin_host::run_fallback(s, plugin, fallback, query.unwrap_or_default()),
         ActionId::File(path) => tx.open_path(path).map_err(|e| format!("can't open {}: {e:?}", path.display()))?,

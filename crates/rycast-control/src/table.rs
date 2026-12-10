@@ -124,12 +124,19 @@ pub const COMMANDS: &[Def] = &[
         .params(&[p("prefix", Text, false, "Only ids starting with this, such as `cmd:` or `app:`.")])
         .args(r#"{"prefix":"cmd:"}"#)
         .reply(&["items"]),
-    def("run", "run ACTION [TEXT...] [--query TEXT]", "run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with", &["run", "cmd:shell.rescan-apps"])
+    def(
+        "run",
+        "run ACTION [TEXT...] [--arg NAME=VALUE]... [--context JSON] [--query TEXT]",
+        "run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data",
+        &["run", "cmd:shell.rescan-apps"],
+    )
         .both(Act)
         .tool("Run an action id, exactly as picking its row in the launcher does: open an app, run a command or plugin action, open a quicklink or file. Get ids from `search` or `actions`.")
         .params(&[
             p("action", Text, true, "The action id, such as `app:Safari` or `cmd:settings.open`."),
-            p("argument", Text, false, "Text for an item or command that takes some (a quicklink's {query})."),
+            p("argument", Text, false, "Text for an item or command that takes some (a quicklink's {query}, a command's first argument)."),
+            p("arguments", Json, false, "A plugin command's arguments, by name: `{\"city\": \"Oslo\"}`."),
+            p("context", Json, false, "Data the command receives as `props.context` (a view command, as its view's props)."),
             p("query", Text, false, "The search text the item was found with, for plugins that read it."),
         ])
         .args(r#"{"action":"cmd:shell.rescan-apps"}"#),

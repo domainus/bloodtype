@@ -31,6 +31,8 @@ pub enum EngineEvent {
     Redraw,
     /// A built-in action failed: show why at the launcher's foot.
     Toast(String),
+    /// `HUD.Show`: close the launcher and float this message.
+    Hud(String),
     /// A built-in action worked.
     ActionDone(super::done::After),
 }
@@ -143,6 +145,10 @@ pub fn handle(s: &mut App, ev: EngineEvent, tx: &mut Tx) {
         }
         EngineEvent::Redraw => {}
         EngineEvent::Toast(message) => super::toast(s, message),
+        EngineEvent::Hud(text) => {
+            crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
+            crate::shell::hud::show(s, text);
+        }
         EngineEvent::ActionDone(after) => {
             if let Some(message) = after.toast {
                 super::toast(s, message);
@@ -202,9 +208,7 @@ pub fn gate_call(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
 /// The user answered the permission question.
 pub fn answer(s: &mut App, grant: gate::Grant, tx: &mut Tx) {
     prompt(s, PromptEvent::Answer(grant), tx);
-    if matches!(state(s).prompt, gate::Prompt::Idle) {
-        crate::launcher::view::dispatch(s, crate::launcher::Event::Answered, tx);
-    }
+    super::alert::answered(s, tx);
 }
 
 /// A grant was set outside the question (Settings, `rycast permissions`): answer a showing or
@@ -212,8 +216,8 @@ pub fn answer(s: &mut App, grant: gate::Grant, tx: &mut Tx) {
 pub fn settled(s: &mut App, plugin: &str, permission: rycast_plugin_spec::Permission, grant: gate::Grant, tx: &mut Tx) {
     let showing = matches!(&state(s).prompt, gate::Prompt::Asking { current, .. } if current.plugin == plugin && current.permission == permission);
     prompt(s, PromptEvent::Settled { plugin: plugin.to_owned(), permission, grant }, tx);
-    if showing && matches!(state(s).prompt, gate::Prompt::Idle) {
-        crate::launcher::view::dispatch(s, crate::launcher::Event::Answered, tx);
+    if showing {
+        super::alert::answered(s, tx);
     }
 }
 
@@ -234,15 +238,5 @@ fn prompt(s: &mut App, ev: PromptEvent, tx: &mut Tx) {
                 }
             }
         }
-    }
-}
-
-/// The question showing now: (plugin name, permission, what the permission allows).
-pub fn question(s: &App) -> Option<(String, String, String)> {
-    match &state(s).prompt {
-        gate::Prompt::Asking { current, .. } => {
-            Some((current.name.clone(), current.permission.to_string(), current.permission.doc().to_owned()))
-        }
-        gate::Prompt::Idle => None,
     }
 }

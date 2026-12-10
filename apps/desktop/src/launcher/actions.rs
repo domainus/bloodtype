@@ -16,6 +16,7 @@ use super::action_spec::{ActionSpec, Does, Section, Style};
 use super::items::{Row, Target};
 use super::views::{Frame, Source};
 use crate::App;
+use crate::shell::actions::{Launch, LaunchType};
 use crate::plugin_host::done::{After, Done};
 use crate::shell::actions::ActionId;
 use crate::shell::core::{core, core_mut};
@@ -310,7 +311,7 @@ pub fn run_row(s: &mut App, row: &Row, tx: &mut Tx) {
     let query = s.launcher.query.text.clone();
     match &row.target {
         Target::Action(id) => {
-            if let Err(e) = crate::shell::actions::run(s, id, Some(&query), None, tx) {
+            if let Err(e) = crate::shell::actions::run(s, id, Launch::new(LaunchType::Launcher).query(&query), tx) {
                 crate::plugin_host::toast(s, e);
             }
             if crate::shell::actions::dismisses(s, id) {
@@ -318,14 +319,15 @@ pub fn run_row(s: &mut App, row: &Row, tx: &mut Tx) {
             }
         }
         Target::Fallback(key) => {
-            if let Err(e) = crate::shell::actions::run(s, key, Some(&query), None, tx) {
+            if let Err(e) = crate::shell::actions::run(s, key, Launch::new(LaunchType::Launcher).query(&query), tx) {
                 crate::plugin_host::toast(s, e);
             }
         }
         // Ranked by the keyword alone: "gh" learns this item, whatever was searched for.
         Target::Argument { key, word, text } => {
-            let argument = (!text.is_empty()).then_some(text.as_str());
-            if let Err(e) = crate::shell::actions::run(s, key, Some(word), argument, tx) {
+            let mut launch = Launch::new(LaunchType::Launcher).query(word);
+            launch.text = (!text.is_empty()).then(|| text.clone());
+            if let Err(e) = crate::shell::actions::run(s, key, launch, tx) {
                 crate::plugin_host::toast(s, e);
             }
         }

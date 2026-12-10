@@ -74,18 +74,21 @@ A chain is an ordinary plugin command whose `run` does a few things in order. Re
   `references/api.md` lists the ones plugins may send; `references/rycast.d.ts` types each
   (`Rycast.Commands`). Commands that change something need `rycast` in `permissions`.
 
-Give the command `argument` so it also takes typed text, fall back to `Selection.Get()` when run
-from a hotkey, then bind the hotkey the user asked for with `hotkeys_bind`
+Give the command a text argument (`arguments: [{ name: "text", placeholder: "Text" }]`, read in
+`run(props)` as `props.arguments.text`) so it also takes typed text, fall back to
+`Selection.Get()` when it is empty, then bind the hotkey the user asked for with `hotkeys_bind`
 (`plugin:<id>.<command>`).
 
 Rules that agents get wrong:
 
 - To tell the user something while the launcher is closed (a finished timer), use
   `Notify.Show` (permission `notifications`), never `Process`. A toast is only seen while the
-  launcher is open.
+  launcher is open; `HUD.Show(title)` closes it and floats a short message instead.
+- Before something destructive, ask with `await Alert.Confirm({ title, primaryAction: { title,
+  style: "destructive" } })`, which resolves true or false.
 - CommonJS only (`require`, `module.exports`); `require` only `@rycast/plugin`, `@rune/*` and the
   plugin's own `./files`. No Node modules, no `fetch` (use the `Http` service).
-- `plugin.toml`: `id` equals the plugin id, `contract = "0.3"`, and every permission the
+- `plugin.toml`: `id` equals the plugin id, `contract = "0.4"`, and every permission the
   services need (`net:<exact host>` for each host).
 - The calculator is data (`ctx.AddCalc`), not JavaScript: names and phrases in the calculator
   language. Check that a name is free (`calc NAME --explain`; a free name answers `unknown name`)

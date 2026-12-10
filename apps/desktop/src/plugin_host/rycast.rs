@@ -52,5 +52,5 @@ pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
         Reply::Error { message, .. } => done.reject(message),
         reply => done.complete(Data::from_json(&serde_json::to_value(&reply).unwrap_or_default())),
     });
-    crate::control::handle(s, command, responder, tx);
+    crate::control::handle(s, command, responder, crate::shell::actions::LaunchType::Plugin, tx);
 }

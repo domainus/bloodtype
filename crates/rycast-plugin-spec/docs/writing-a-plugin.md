@@ -63,13 +63,13 @@ saved is not a plugin that works.
 id = "kitchen"
 name = "Kitchen"
 version = "0.1.0"
-contract = "0.3"
+contract = "0.4"
 description = "Cooking units and a timer."
 permissions = ["clipboard.write"]
 ```
 
 - `id`: lowercase kebab-case, the same as the folder name and the id you save under.
-- `contract`: `"0.3"`, exactly.
+- `contract`: `"0.4"`, exactly.
 - `entry` (optional) defaults to `init.js`.
 - `permissions`: every permission the services you use need (the [Permissions table](api.md#permissions)).
   A call that needs a permission you didn't list fails with
@@ -118,7 +118,7 @@ module.exports = plugin.defineLauncher((ctx) => {
 
 | You want | Use | Notes |
 |---|---|---|
-| Something to do from root search | `AddCommand` | `run` may return a [Nav](api.md#nav) (`{close: true}`, `{push: "view-id"}`); with `argument`, it also takes the text typed after its keyword (`run(text)`) |
+| Something to do from root search | `AddCommand` | `run(props)` may return a [Nav](api.md#nav) (`{close: true}`, `{push: "view-id"}`); up to three `arguments` (text, password, dropdown) are filled beside the search bar first and arrive in `props.arguments`; `props.launchType` says how it was started, `props.context` carries data from whoever launched it |
 | A screen: list, grid, detail or form | `AddView` | also adds a root-search command unless `hidden: true`; open a hidden view with `{push: id, props}` |
 | Many searchable rows in root search (bookmarks, emoji) | `AddItems` | data only, ranked by Rycast; `run(itemId, argument)` when picked |
 | A row for any typed text ("Search X for …") | `AddFallback` | `{query}` in the title |
@@ -289,7 +289,22 @@ return { kind: "detail", markdown: `# ${repo.name}\n\n${repo.description}`, meta
 `Toast.Show` writes at the foot of the launcher, so it is seen only while the launcher is open. A
 command whose `run` returns nothing closes the launcher as soon as it finishes, so its toast flashes
 by. To show the user a result (time left, a status), return `{push: "<view id>", props}` and show it
-in a `detail` view; to hand them a value, copy or paste it.
+in a `detail` view; to hand them a value, copy or paste it. A command that finishes its work out
+of sight (copied something, toggled a setting) says so with `HUD.Show(title)`: the launcher closes
+and a small message floats near the bottom of the screen for two seconds.
+
+A toast can also have a style (`success`, `failure`, or `animated` for work in progress, which
+stays until replaced) and up to two buttons; `Toast.Show` resolves with the id of the button
+pressed. Showing a toast with the `id` of one already showing replaces it in place:
+
+```js
+Toast.Show({ id: "sync", style: "animated", title: "Syncing…" });
+const pressed = await Toast.Show({ id: "sync", style: "failure", title: "Sync failed", primaryAction: { id: "retry", title: "Retry" } });
+if (pressed === "retry") sync();
+```
+
+Before something that can't be undone, ask: `await Alert.Confirm({ title: "Delete 3 files?",
+primaryAction: { title: "Delete", style: "destructive" } })` resolves true or false.
 
 Something that happens while the launcher is closed (a timer that finished, a background check
 that found something) is a system notification: `Notify.Show(title, body)`, with `notifications`
@@ -327,22 +342,23 @@ send it somewhere. Each step is one of two kinds, and each thing lives in exactl
 
 Useful commands: `ai.open` (`{prompt, ask: true}` asks in a new Quick AI chat the user sees),
 `ai.ask` (`{prompt}` answers headless: resolves with `{text}`, the whole answer, for a step that
-transforms text), `calc` (`{query}` resolves with `answer`), `run` (`{action, argument}` runs any
-action id, including another plugin's command), `actions` (`{prefix: "app:"}` lists installed
+transforms text), `calc` (`{query}` resolves with `answer`), `run` (`{action, argument, arguments, context}` runs
+any action id, including another plugin's command, which sees `launchType: "plugin"` and the
+`context`), `actions` (`{prefix: "app:"}` lists installed
 apps with their paths).
 
-Give the command an `argument` so it takes typed text from the launcher, and fall back to the
-selection when it's run from a hotkey (it gets no text then). Bind the hotkey the user wants with
+Give the command a text argument so it takes typed text from the launcher, and fall back to the
+selection when it's left empty. Bind the hotkey the user wants with
 `hotkeys_bind` (`plugin:<id>.<command>`); a `hotkey` in the spec is only a suggestion.
 
 ```js
 // permissions = ["selection", "rycast"]
 const Selection = ctx.GetService("Selection"), Rycast = ctx.GetService("Rycast"), Toast = ctx.GetService("Toast");
 ctx.AddCommand({
-    id: "explain", title: "Explain Selection", argument: "Text",
-    run: async (typed) => {
+    id: "explain", title: "Explain Selection", arguments: [{ name: "text", placeholder: "Text" }],
+    run: async ({ arguments: { text: typed } }) => {
         const text = typed || (await Selection.Get()).trim();
-        if (!text) return Toast.Show("Select some text first");
+        if (!text) { Toast.Show("Select some text first"); return; }
         await Rycast.Run("ai.open", { prompt: `Explain this:\n\n${text}`, ask: true });
     },
 });

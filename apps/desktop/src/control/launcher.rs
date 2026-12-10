@@ -20,6 +20,7 @@ fn phase_name(p: Phase) -> &'static str {
         Phase::Peek { .. } => "quicklook",
         Phase::Asking { .. } => "asking",
         Phase::Dropdown { .. } => "dropdown",
+        Phase::Arguments { .. } => "arguments",
     }
 }
 
@@ -166,7 +167,7 @@ pub fn quick_look(s: &mut App, tx: &mut Tx) -> Reply {
 /// The picked row (under the panel, when it shows).
 fn picked(s: &App) -> usize {
     match s.launcher.phase {
-        Phase::Open { picked } | Phase::Asking { picked } | Phase::Peek { picked } | Phase::Actions { row: picked, .. } | Phase::Dropdown { row: picked, .. } => picked,
+        Phase::Open { picked } | Phase::Asking { picked } | Phase::Peek { picked } | Phase::Actions { row: picked, .. } | Phase::Dropdown { row: picked, .. } | Phase::Arguments { picked } => picked,
         Phase::Hidden => 0,
     }
 }
@@ -181,10 +182,16 @@ fn target(t: &Target) -> String {
     }
 }
 
+/// The argument fields showing: each placeholder (`*` when required) and its value.
+fn arguments_screen(s: &App) -> Option<String> {
+    let fields = crate::launcher::arguments::report(s);
+    (!fields.is_empty()).then(|| format!("arguments: {}", fields.join(" | ")))
+}
+
 pub fn report(s: &App) -> Reply {
     let rows = if s.launcher.phase == Phase::Hidden { Vec::new() } else { items::rows(s) };
     let picked = match s.launcher.phase {
-        Phase::Open { picked } | Phase::Asking { picked } | Phase::Peek { picked } => picked,
+        Phase::Open { picked } | Phase::Asking { picked } | Phase::Peek { picked } | Phase::Arguments { picked } => picked,
         Phase::Actions { picked, .. } | Phase::Dropdown { picked, .. } => picked,
         Phase::Hidden => 0,
     };
@@ -194,8 +201,11 @@ pub fn report(s: &App) -> Reply {
         query: s.launcher.query.text.clone(),
         view: s.launcher.stack.last().map(|f| f.title.clone()),
         depth: s.launcher.stack.len(),
-        screen: peek_screen(s).or_else(|| s.launcher.stack.last().and_then(|f| screen(f, &s.launcher.query.text))),
-        asking: crate::plugin_host::engines::question(s).map(|(name, perm, doc)| format!("{name} wants `{perm}`: {doc}")),
+        screen: arguments_screen(s).or_else(|| peek_screen(s)).or_else(|| s.launcher.stack.last().and_then(|f| screen(f, &s.launcher.query.text))),
+        asking: crate::plugin_host::alert::question(s).map(|q| match q {
+            crate::plugin_host::alert::Question::Permission { name, permission, doc } => format!("{name} wants `{permission}`: {doc}"),
+            crate::plugin_host::alert::Question::Confirm(a) => format!("{} asks: {}{} ({} / {})", a.name, a.title, a.message.as_deref().map(|m| format!(" ({m})")).unwrap_or_default(), a.primary.title, a.dismiss.title),
+        }),
         rows: rows
             .iter()
             .map(|r| Row { target: target(&r.target), title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone() })
@@ -300,8 +310,8 @@ pub fn actions(s: &App, prefix: Option<&str>) -> Reply {
     Reply::Items { items, micros: 0 }
 }
 
-pub fn run(s: &mut App, action: &str, query: Option<&str>, argument: Option<&str>, tx: &mut Tx) -> Reply {
-    let result = action.parse::<ActionId>().and_then(|id| crate::shell::actions::run(s, &id, query, argument, tx));
+pub fn run(s: &mut App, action: &str, launch: crate::shell::actions::Launch, tx: &mut Tx) -> Reply {
+    let result = action.parse::<ActionId>().and_then(|id| crate::shell::actions::run(s, &id, launch, tx));
     match result {
         Ok(()) => Reply::done(format!("ran {action}")),
         Err(e) => Reply::error(ErrorCode::NotFound, e),

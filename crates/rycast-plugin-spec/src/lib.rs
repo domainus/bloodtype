@@ -16,7 +16,7 @@ pub mod codegen;
 use serde::Deserialize;
 
 /// The contract version this host implements (`contract` in `contract.json`).
-pub const CONTRACT: &str = "0.3";
+pub const CONTRACT: &str = "0.4";
 
 /// The contract source, embedded.
 pub const CONTRACT_JSON: &str = include_str!("../contract.json");

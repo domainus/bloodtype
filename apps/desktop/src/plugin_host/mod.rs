@@ -11,8 +11,11 @@ pub mod exec;
 mod rycast;
 pub mod gate;
 pub mod live;
+mod launch;
 mod scheduler;
 pub mod services;
+pub mod toast;
+pub mod alert;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -31,6 +34,7 @@ use crate::launcher::views::{Frame, Go, Nav, Source, ViewData};
 use crate::shell::actions::ActionId;
 use crate::shell::core::{core, core_mut};
 use services::{HostServices, PluginShared};
+pub use launch::{ask_arguments, run_command};
 
 #[cfg_attr(debug_assertions, allow(dead_code))] // Debug builds read plugins/ from disk.
 mod builtin {
@@ -66,6 +70,8 @@ pub struct PluginState {
     pub builtin: HashSet<String>,
     pub grants: gate::Grants,
     pub prompt: gate::Prompt,
+    /// Plugins' `Alert.Confirm` questions, oldest first.
+    pub alerts: alert::Alerts,
     pub scheduler: scheduler::Scheduler,
     pub engines: engines::Engines,
     pub runs: rycast::RunBudget,
@@ -81,6 +87,7 @@ impl Default for PluginState {
             builtin: HashSet::new(),
             grants: gate::Grants::default(),
             prompt: gate::Prompt::Idle,
+            alerts: alert::Alerts::default(),
             scheduler: scheduler::Scheduler::default(),
             engines: engines::Engines::default(),
             runs: rycast::RunBudget::default(),
@@ -136,6 +143,11 @@ pub fn load(kernel: &mut rycast_kernel::Kernel<App>, paths: &Paths) -> PluginHos
         eprintln!("rycast: {e}");
     }
     let st = kernel.slots.get_mut(&PLUGINS);
+    if let Some(sh) = &st.shared {
+        let mut sh = sh.borrow_mut();
+        sh.facts.data = paths.data.clone();
+        sh.facts.builtin = builtin.clone();
+    }
     st.builtin = builtin;
     st.seen = None;
     st.calls.clear();
@@ -196,13 +208,21 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     }
     redraw |= scheduler::tick(s, now, tx);
     live::tick(s, now, tx);
-    if let Some(shared) = &state(s).shared {
-        let (wake, changed) = shared.borrow_mut().toast.tick(now);
-        if let Some(at) = wake {
+    if let Some(shared) = state(s).shared.clone() {
+        let out = toast::step(&mut shared.borrow_mut().toast, toast::Event::Tick(now));
+        if let Some(at) = out.wake {
             tx.wake_at_key(TOAST_WAKE, at);
         }
-        redraw |= changed;
+        redraw |= out.changed;
+        // What `Environment.Get` answers from, as of this frame.
+        let theme = crate::theme::name(s);
+        let mut sh = shared.borrow_mut();
+        sh.facts.dark = crate::theme::showing(s) == rycast_ui::Appearance::Dark;
+        if sh.facts.theme != theme {
+            sh.facts.theme = theme;
+        }
     }
+    crate::shell::hud::tick(s, now, tx);
     redraw | s.plugins.poll(now, tx)
 }
 
@@ -240,7 +260,8 @@ fn sync(s: &mut App) -> bool {
                     item.subtitle = Some(cmd.subtitle.clone().unwrap_or_else(|| snap.name.clone()));
                     item.keywords = cmd.keywords.clone();
                     item.icon = cmd.icon.clone();
-                    item.argument = cmd.argument.clone();
+                    // The first text argument can be typed after a keyword ("weather oslo").
+                    item.argument = cmd.arguments.iter().find(|a| matches!(a.kind, rycast_plugin_runtime::ArgumentKind::Text)).map(|a| a.placeholder.clone());
                     item
                 })
                 .collect();
@@ -301,35 +322,27 @@ fn invoke(s: &mut App, plugin: &str, target: Target, args: Vec<Data>, purpose: P
 /// Shows a message at the foot of the launcher.
 pub fn toast(s: &mut App, message: String) {
     eprintln!("rycast: {message}");
+    toast_event(s, toast::Event::Show(toast::Toast::host(message)));
+}
+
+/// Steps the toast's state machine.
+pub fn toast_event(s: &App, ev: toast::Event) {
     if let Some(shared) = &state(s).shared {
-        shared.borrow_mut().toast = services::Toast::New(message);
+        toast::step(&mut shared.borrow_mut().toast, ev);
     }
 }
 
-/// The toast showing now, if any.
-pub fn toast_text(s: &App) -> Option<String> {
-    state(s).shared.as_ref().and_then(|sh| sh.borrow().toast.text().map(str::to_owned))
+/// Reads the toast showing now, if any.
+pub fn with_toast<R>(s: &App, f: impl FnOnce(Option<&toast::Toast>) -> R) -> R {
+    match &state(s).shared {
+        Some(sh) => f(sh.borrow().toast.showing()),
+        None => f(None),
+    }
 }
 
 /// Clears the toast (the panel opened or closed).
 pub fn clear_toast(s: &App) {
-    if let Some(sh) = &state(s).shared {
-        sh.borrow_mut().toast = services::Toast::Hidden;
-    }
-}
-
-/// Runs a plugin command (`id` is `plugin.local`), with the text typed after its keyword when it
-/// takes some; a command added by `AddView` opens its view.
-pub fn run_command(s: &mut App, plugin: &str, id: &str, argument: Option<&str>, tx: &mut Tx) {
-    let plugin = plugin.to_owned();
-    let opens = state(s).snapshots.iter().flat_map(|p| &p.commands).find(|c| c.id == id).and_then(|c| c.opens_view.clone());
-    match opens {
-        Some(view) => push(s, &plugin, &view, Json::Null, tx),
-        None => {
-            let args = argument.map(|text| vec![Data::String(text.to_owned())]).unwrap_or_default();
-            invoke(s, &plugin, Target::Command(id.to_owned()), args, Purpose::Root { plugin: plugin.clone() })
-        }
-    }
+    toast_event(s, toast::Event::Clear);
 }
 
 /// Runs an `AddItems` row: `run(itemId, argument)`.

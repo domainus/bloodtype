@@ -186,6 +186,8 @@ pub enum ButtonStyle {
     /// The accent color: the action Enter takes, or one in progress.
     Primary,
     Plain,
+    /// Red: an action that deletes, or can't be undone.
+    Danger,
 }
 
 /// A push button.
@@ -193,6 +195,7 @@ pub fn button(key: impl Into<String>, label: &str, style: ButtonStyle, p: &Palet
     let (fill, ink) = match style {
         ButtonStyle::Primary => (p.accent, Color::WHITE),
         ButtonStyle::Plain => (p.control, p.text),
+        ButtonStyle::Danger => (p.danger, Color::WHITE),
     };
     row().key(key.into()).h(30.0).px(14.0).center_y().radius(7.0).fill(fill).child(text(label).font(type_::LABEL).color(ink))
 }

@@ -7,6 +7,7 @@ pub mod bundle;
 pub mod commands;
 pub mod core;
 pub mod hotkeys;
+pub mod hud;
 pub mod notify;
 pub mod window;
 

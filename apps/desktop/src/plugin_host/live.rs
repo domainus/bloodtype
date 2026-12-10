@@ -40,7 +40,7 @@ fn plugin_view(f: &Frame) -> Option<(String, String)> {
 fn picked_id(s: &App) -> Option<String> {
     let row = match s.launcher.phase {
         Phase::Open { picked } | Phase::Actions { row: picked, .. } | Phase::Dropdown { row: picked, .. } | Phase::Peek { picked } => picked,
-        Phase::Asking { .. } | Phase::Hidden => return None,
+        Phase::Asking { .. } | Phase::Arguments { .. } | Phase::Hidden => return None,
     };
     let data = s.launcher.stack.last()?.data()?;
     match items::rows(s).get(row)?.target {

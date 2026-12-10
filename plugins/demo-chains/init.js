@@ -15,11 +15,14 @@ module.exports = plugin.defineLauncher((ctx) => {
         title: "Demo Explain Selection",
         keywords: ["explain"],
         icon: "✦",
-        argument: "Text",
+        arguments: [{ name: "text", placeholder: "Text" }],
         hotkey: "alt+shift+e",
-        run: async (typed) => {
+        run: async ({ arguments: { text: typed } }) => {
             const text = typed || (await Selection.Get()).trim();
-            if (!text) return Toast.Show("Select some text first");
+            if (!text) {
+                Toast.Show("Select some text first");
+                return;
+            }
             await Rycast.Run("ai.open", { prompt: `Explain this:\n\n${text}`, ask: true });
         },
     });
@@ -28,8 +31,8 @@ module.exports = plugin.defineLauncher((ctx) => {
         id: "fix",
         title: "Demo Fix Grammar in Place",
         icon: "✎",
-        argument: "Text",
-        run: async (typed) => {
+        arguments: [{ name: "text", placeholder: "Text" }],
+        run: async ({ arguments: { text: typed } }) => {
             const text = typed || (await Selection.Get()).trim();
             if (!text) return Notify.Show("Fix Grammar", "Select some text first");
             const { text: fixed } = await Rycast.Run("ai.ask", {

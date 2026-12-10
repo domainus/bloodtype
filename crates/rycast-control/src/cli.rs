@@ -64,6 +64,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     }
     let limit = take_flag(&mut words, "--limit")?.map(|n| n.parse::<usize>().map_err(|_| format!("--limit wants a number, not `{n}`"))).transpose()?;
     let query = take_flag(&mut words, "--query")?;
+    let arguments = take_args(&mut words)?;
+    let context = take_flag(&mut words, "--context")?.map(|t| Box::new(serde_json::from_str(&t).unwrap_or(serde_json::Value::String(t))));
+    let has_launch = arguments.is_some() || context.is_some();
     let explain = take_switch(&mut words, "--explain");
     let ask = take_switch(&mut words, "--ask");
     let (has_limit, has_query) = (limit.is_some(), query.is_some());
@@ -91,8 +94,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["calc", _, ..] => Command::Calc { query: rest(1), explain },
         ["actions"] => Command::Actions { prefix: None },
         ["actions", prefix] => Command::Actions { prefix: Some((*prefix).to_owned()) },
-        ["run", action] => Command::Run { action: (*action).to_owned(), query, argument: None },
-        ["run", action, ..] => Command::Run { action: (*action).to_owned(), query, argument: Some(rest(2)) },
+        ["run", action] => Command::Run { action: (*action).to_owned(), query, argument: None, arguments, context },
+        ["run", action, ..] => Command::Run { action: (*action).to_owned(), query, argument: Some(rest(2)), arguments, context },
         ["hotkeys"] | ["hotkeys", "list"] => Command::HotkeysList,
         ["hotkeys", "bind", action, chord] => Command::HotkeysBind { action: (*action).to_owned(), chord: (*chord).to_owned() },
         ["hotkeys", "unbind", action] => Command::HotkeysUnbind { action: (*action).to_owned() },
@@ -175,8 +178,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     if explain && !matches!(command, Command::Calc { .. }) {
         return Err("--explain only goes with calc".into());
     }
-    if has_query && !matches!(command, Command::Run { .. }) {
-        return Err("--query only goes with run".into());
+    if (has_query || has_launch) && !matches!(command, Command::Run { .. }) {
+        return Err("--query, --arg and --context only go with run".into());
     }
     if ask && !matches!(command, Command::AiOpen { prompt: Some(_), .. }) {
         return Err("--ask only goes with ai open TEXT".into());
@@ -189,6 +192,16 @@ fn take_switch(words: &mut Vec<&str>, flag: &str) -> bool {
     let before = words.len();
     words.retain(|w| *w != flag);
     words.len() != before
+}
+
+/// Removes every `--arg NAME=VALUE` from `words`: a command's arguments by name.
+fn take_args(words: &mut Vec<&str>) -> Result<Option<std::collections::BTreeMap<String, String>>, String> {
+    let mut out = std::collections::BTreeMap::new();
+    while let Some(pair) = take_flag(words, "--arg")? {
+        let (name, value) = pair.split_once('=').ok_or_else(|| format!("--arg wants NAME=VALUE, not `{pair}`"))?;
+        out.insert(name.to_owned(), value.to_owned());
+    }
+    Ok((!out.is_empty()).then_some(out))
 }
 
 /// Removes `--flag VALUE` from `words`, returning VALUE.

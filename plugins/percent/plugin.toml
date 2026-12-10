@@ -2,6 +2,6 @@
 id = "percent"
 name = "Percent"
 version = "0.1.0"
-contract = "0.3"
+contract = "0.4"
 description = "Calculator percent phrases: 100 + 10%, 52% of 900, 20% off 80, 750 m as % of 3 km, 1/8 is what %."
 entry = "init.js"

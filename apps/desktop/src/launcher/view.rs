@@ -15,8 +15,7 @@ use super::metadata::Meta;
 use super::views::{Content, Frame, ViewData, ViewKind};
 use super::{Effect, Event, Phase, actions, step};
 use crate::App;
-use crate::plugin_host::engines;
-use crate::plugin_host::gate::Grant;
+use crate::plugin_host::alert::{Question, Tone};
 use crate::shell::core::{Msg, core};
 
 pub fn view(s: &App, cx: &mut Cx<App>) -> El {
@@ -98,6 +97,9 @@ fn search_bar(s: &App, p: &Palette) -> El {
         .fill(p.control)
         .child(text("←").font(type_::BODY).color(p.secondary_text))
         .on_press_tx(|s: &mut App, tx: &mut Tx| pop(s, tx));
+    if let Phase::Arguments { .. } = s.launcher.phase {
+        return super::arguments::bar(s, bar, p);
+    }
     let bar = match frame {
         // A form's own fields take the typing: the bar shows its title.
         Some(f) if f.data().is_some_and(|d| d.is_form() || d.kind == ViewKind::Camera) => {
@@ -140,7 +142,7 @@ fn body(s: &App, p: &Palette) -> El {
         _ => {}
     }
     let picked = match s.launcher.phase {
-        Phase::Open { picked } | Phase::Actions { row: picked, .. } => picked,
+        Phase::Open { picked } | Phase::Actions { row: picked, .. } | Phase::Arguments { picked } => picked,
         _ => 0,
     };
     let Some(frame) = s.launcher.stack.last() else { return list(s, &items::rows(s), picked, p, area) };
@@ -184,31 +186,41 @@ fn detail(s: &App, md: &str, metadata: &[Meta], p: &Palette, area: El) -> El {
 const META_W: f32 = 240.0;
 
 fn question(s: &App, p: &Palette, area: El) -> El {
-    let Some((name, permission, doc)) = engines::question(s) else { return area };
-    area.padding(18.0).child(
-        card(p)
+    let answer = |yes: bool| move |s: &mut App, tx: &mut Tx| crate::plugin_host::alert::answer(s, yes, tx);
+    let buttons = |no: El, yes: El| row().w_full().gap(8.0).child(spacer()).child(no.on_press_tx(answer(false))).child(yes.on_press_tx(answer(true)));
+    let card = match crate::plugin_host::alert::question(s) {
+        None => return area,
+        Some(Question::Permission { name, permission, doc }) => card(p)
             .child(text(format!("“{name}” wants to use {permission}")).font(type_::TITLE).color(p.text).w_full())
             .child(text(doc).font(type_::BODY).color(p.secondary_text).w_full())
             .child(text("Your answer is remembered. Settings → Extensions changes it.").font(type_::LABEL).color(p.secondary_text))
-            .child(
-                row()
-                    .w_full()
-                    .gap(8.0)
-                    .child(spacer())
-                    .child(button("deny", "Don't Allow", ButtonStyle::Plain, p).on_press_tx(|s: &mut App, tx: &mut Tx| engines::answer(s, Grant::Denied, tx)))
-                    .child(button("allow", "Allow", ButtonStyle::Primary, p).on_press_tx(|s: &mut App, tx: &mut Tx| engines::answer(s, Grant::Granted, tx))),
-            ),
-    )
+            .child(buttons(button("deny", "Don't Allow", ButtonStyle::Plain, p), button("allow", "Allow", ButtonStyle::Primary, p))),
+        Some(Question::Confirm(a)) => {
+            let style = |b: &crate::plugin_host::alert::Button, plain: ButtonStyle| match b.tone {
+                Tone::Destructive => ButtonStyle::Danger,
+                Tone::Default => plain,
+            };
+            let mut c = card(p).child(text(a.title.as_str()).font(type_::TITLE).color(p.text).w_full());
+            if let Some(m) = &a.message {
+                c = c.child(text(m.as_str()).font(type_::BODY).color(p.secondary_text).w_full().wrap());
+            }
+            c.child(text(format!("Asked by {}", a.name)).font(type_::LABEL).color(p.tertiary_text)).child(buttons(
+                button("dismiss", &a.dismiss.title, style(&a.dismiss, ButtonStyle::Plain), p),
+                button("confirm", &a.primary.title, style(&a.primary, ButtonStyle::Primary), p),
+            ))
+        }
+    };
+    area.padding(18.0).child(card)
 }
 
 /// The band at the panel's foot, floating over the body (after Raycast's): at the left a round
 /// button to Settings at root, or the view's title (a toast while one shows); at the right the
 /// action bar, the primary action and ⌘K.
 fn foot(s: &App, p: &Palette) -> El {
-    let toast = crate::plugin_host::toast_text(s);
+    let toast = crate::plugin_host::with_toast(s, |t| t.map(|t| toast_pill(t, p)));
     let frame = s.launcher.stack.last();
     let left = match (toast, frame) {
-        (Some(t), _) => status_pill(&t, p),
+        (Some(t), _) => t,
         // A grid's cells may be glyphs only: name the picked one.
         (None, Some(f)) if f.data().is_some_and(|d| matches!(d.kind, ViewKind::Grid { .. })) => {
             status_pill(&items::rows(s).get(picked_row(s)).map_or_else(|| f.title.clone(), |r| r.title.clone()), p)
@@ -219,11 +231,15 @@ fn foot(s: &App, p: &Palette) -> El {
     let primary = actions::for_picked(s, picked_row(s)).into_iter().next().map(|a| a.title);
     let open = primary.as_deref().unwrap_or("Open");
     let hints: Vec<(&str, &str)> = match (s.launcher.phase, frame.and_then(Frame::data).map(|d| &d.kind)) {
-        (Phase::Asking { .. }, _) => vec![("Allow", "↵"), ("Don't Allow", "esc")],
+        (Phase::Asking { .. }, _) => match crate::plugin_host::alert::question(s) {
+            Some(Question::Confirm(_)) => vec![("Confirm", "↵"), ("Cancel", "esc")],
+            _ => vec![("Allow", "↵"), ("Don't Allow", "esc")],
+        },
         (Phase::Actions { menu: super::Menu::Sub(_), .. }, _) => vec![("Run", "↵"), ("Back", "esc")],
         (Phase::Actions { .. }, _) => vec![("Run", "↵"), ("Close", "⌘K")],
         (Phase::Dropdown { .. }, _) => vec![("Pick", "↵"), ("Close", "⌘P")],
         (Phase::Peek { .. }, _) => vec![("Open", "↵"), ("Close", "⌘Y")],
+        (Phase::Arguments { .. }, _) => vec![("Run", "↵"), ("Next", "⇥"), ("Back", "esc")],
         (_, Some(ViewKind::Form { fields })) if fields.iter().any(|f| f.kind == FieldKind::TextArea) => vec![("Submit", "⌘↵"), ("Actions", "⌘K")],
         (_, Some(ViewKind::Form { .. })) => vec![("Submit", "↵"), ("Actions", "⌘K")],
         (_, Some(ViewKind::Camera)) => vec![("Take Photo", "↵"), ("Actions", "⌘K")],
@@ -244,7 +260,42 @@ fn foot(s: &App, p: &Palette) -> El {
         .child(action_bar(&hints, p))
 }
 
-/// How many rows (or actions) the arrows move among now.
+/// A toast (`plugin_host::toast`): its style's mark, title and message, and its buttons with
+/// their keys; a button settles the plugin's `Toast.Show` with its id.
+fn toast_pill(t: &crate::plugin_host::toast::Toast, p: &Palette) -> El {
+    use crate::plugin_host::toast::{Event as ToastEvent, Style};
+    let mark = match t.style {
+        Style::Plain => None,
+        Style::Success => Some(("✓", p.green)),
+        Style::Failure => Some(("✕", p.danger)),
+        Style::Animated => Some(("◌", p.secondary_text)),
+    };
+    let mut pill = row().key("status").h(metrics::BAR_H).pl(12.0).pr(4.0).gap(8.0).center_y().radius(metrics::BAR_H / 2.0).fill(p.raised).border(1.0, p.border).min_w(0.0);
+    if let Some((glyph, color)) = mark {
+        let mut m = text(glyph).key("toast-mark").font(type_::LABEL).color(color);
+        if t.style == Style::Animated {
+            static PULSE: &[(f32, f32)] = &[(0.0, 0.25), (0.5, 1.0), (1.0, 0.25)];
+            m = m.cycle(rune::Cycle { period: 1.0, phase: 0.0, stops: PULSE, still: 0.7, fps: rune::Cycle::DISPLAY_RATE });
+        }
+        pill = pill.child(m);
+    }
+    pill = pill.child(text(t.title.as_str()).font(type_::LABEL).color(p.text).truncate());
+    if let Some(m) = &t.message {
+        pill = pill.child(text(m.as_str()).font(type_::LABEL).color(p.secondary_text).truncate());
+    }
+    for (i, b) in t.buttons.iter().enumerate() {
+        let mut button = row().key(format!("toast-{i}")).h(metrics::BAR_H - 8.0).px(8.0).gap(6.0).center_y().radius((metrics::BAR_H - 8.0) / 2.0).fill(p.control).child(text(b.title.as_str()).font(type_::LABEL).color(p.text));
+        if let Some(k) = &b.keys {
+            button = button.child(keys(k, p));
+        }
+        pill = pill.child(button.on_press(move |s: &mut App| crate::plugin_host::toast_event(s, ToastEvent::Press(i))));
+    }
+    if t.buttons.is_empty() {
+        pill = pill.pr(14.0);
+    }
+    pill
+}
+
 /// The search field's text changed (typed, or set by `rycast type`).
 pub fn query_changed(s: &mut App, tx: &mut Tx) {
     dispatch(s, Event::QueryEdited, tx);
@@ -260,7 +311,7 @@ pub fn query_changed(s: &mut App, tx: &mut Tx) {
 /// Escape, as the keyboard sends it: answers a permission question with no, else backs out.
 pub fn escape(s: &mut App, tx: &mut Tx) {
     if let Phase::Asking { .. } = s.launcher.phase {
-        engines::answer(s, Grant::Denied, tx);
+        crate::plugin_host::alert::answer(s, false, tx);
         return;
     }
     let depth = s.launcher.stack.len();
@@ -278,7 +329,7 @@ pub fn count(s: &App) -> usize {
 
 fn picked_row(s: &App) -> usize {
     match s.launcher.phase {
-        Phase::Open { picked } | Phase::Actions { row: picked, .. } | Phase::Asking { picked } | Phase::Dropdown { row: picked, .. } | Phase::Peek { picked } => picked,
+        Phase::Open { picked } | Phase::Actions { row: picked, .. } | Phase::Asking { picked } | Phase::Dropdown { row: picked, .. } | Phase::Peek { picked } | Phase::Arguments { picked } => picked,
         Phase::Hidden => 0,
     }
 }
@@ -298,7 +349,7 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if let Phase::Asking { .. } = s.launcher.phase {
         if ev.key == Key::Escape {
-            engines::answer(s, Grant::Denied, tx);
+            crate::plugin_host::alert::answer(s, false, tx);
             return true;
         }
         return false;
@@ -322,6 +373,11 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         super::peek::toggle(s, tx);
         return true;
     }
+    // A toast's button chord (⌘T for its primary one) while it shows.
+    if !matches!(s.launcher.phase, Phase::Hidden) && let Some(i) = toast_button(s, ev) {
+        crate::plugin_host::toast_event(s, crate::plugin_host::toast::Event::Press(i));
+        return true;
+    }
     // An action's own shortcut (a plugin's `cmd+c`, a file row's ⌘↵), for the picked row or
     // the view.
     if matches!(s.launcher.phase, Phase::Open { .. }) {
@@ -334,7 +390,7 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // A window key from the hotkey registry (⌘, for Settings), after the row's own shortcuts
     // so a plugin's action can still use the same chord.
     if matches!(s.launcher.phase, Phase::Open { .. } | Phase::Actions { .. }) && let Some(id) = window_key(s, ev) {
-        if let Err(e) = crate::shell::actions::run(s, &id, None, None, tx) {
+        if let Err(e) = crate::shell::actions::run(s, &id, crate::shell::actions::Launch::new(crate::shell::actions::LaunchType::Launcher), tx) {
             crate::plugin_host::toast(s, e);
         }
         if crate::shell::actions::dismisses(s, &id) {
@@ -363,6 +419,11 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     };
     dispatch(s, event, tx);
     true
+}
+
+/// The toast button whose chord `ev` is.
+fn toast_button(s: &App, ev: &KeyEvent) -> Option<usize> {
+    crate::plugin_host::state(s).shared.as_ref().and_then(|sh| sh.borrow().toast.button_for(ev))
 }
 
 /// The action a window key ([`rycast_kernel::WindowKey`]) binds to `ev`, if any.
@@ -415,7 +476,8 @@ fn nav(ev: &KeyEvent) -> Option<Nav> {
 /// Enter, as the keyboard sends it.
 pub fn on_enter(s: &mut App, tx: &mut Tx) {
     match s.launcher.phase {
-        Phase::Asking { .. } => engines::answer(s, Grant::Granted, tx),
+        Phase::Asking { .. } => crate::plugin_host::alert::answer(s, true, tx),
+        Phase::Arguments { .. } => super::arguments::submit(s, tx),
         Phase::Actions { .. } | Phase::Dropdown { .. } => {
             let count = count(s);
             dispatch(s, Event::Submit { count }, tx);
@@ -504,10 +566,12 @@ pub fn dispatch(s: &mut App, ev: Event, tx: &mut Tx) {
                 s.launcher.stack.clear();
                 s.launcher.query.focused = true;
             }
+            Effect::RunArguments => super::arguments::run(s, tx),
+            Effect::DropArguments => super::arguments::close(s),
         }
     }
     // A question that was asked while the panel was hidden shows on the next open.
-    if matches!(ev, Event::Summon) && matches!(s.launcher.phase, Phase::Open { .. }) && engines::question(s).is_some() {
+    if matches!(ev, Event::Summon) && matches!(s.launcher.phase, Phase::Open { .. }) && crate::plugin_host::alert::question(s).is_some() {
         dispatch(s, Event::Ask, tx);
     }
     // The camera runs only while its preview shows.

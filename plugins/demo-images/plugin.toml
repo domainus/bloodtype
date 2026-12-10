@@ -2,5 +2,5 @@
 id = "demo-images"
 name = "Demo: Images"
 version = "0.1.0"
-contract = "0.3"
+contract = "0.4"
 description = "Every kind of plugin image: glyphs, URLs, assets, files, file and app icons, masks, tints, swatches, fallbacks, photo grids and images in markdown."

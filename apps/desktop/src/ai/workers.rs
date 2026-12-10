@@ -177,7 +177,7 @@ fn call(inbox: &Inbox, name: &str, arguments: &serde_json::Value) -> (String, bo
         Err(e) => return (e, true),
     };
     let (responder, answer) = Responder::channel();
-    inbox.send(Msg::Control(command, responder));
+    inbox.send(Msg::Control(command, responder, crate::shell::actions::LaunchType::Ai));
     let reply = answer.recv_timeout(TOOL_TIMEOUT).unwrap_or_else(|_| Reply::error(ErrorCode::Timeout, "Rycast didn't answer in time"));
     let failed = matches!(reply, Reply::Error { .. });
     (serde_json::to_string_pretty(&reply).unwrap_or_default(), failed)

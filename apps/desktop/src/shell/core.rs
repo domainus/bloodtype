@@ -35,7 +35,8 @@ pub enum Msg {
     /// that needs the UI thread).
     Engine(crate::plugin_host::engines::EngineEvent),
     /// A `rycast <command>` from the control socket, answered on this thread.
-    Control(rycast_control::Command, rycast_control::transport::Responder),
+    /// A control command, and who sent it.
+    Control(rycast_control::Command, rycast_control::transport::Responder, crate::shell::actions::LaunchType),
     /// The login item's OS call finished.
     Login(crate::settings::login::Event),
     /// The camera started, handed over a still, or kept a photo.
@@ -149,7 +150,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             }
             Msg::Frontmost(app) => core_mut(s).previous_app = app,
             Msg::Engine(ev) => crate::plugin_host::engines::handle(s, ev, tx),
-            Msg::Control(command, responder) => crate::control::handle(s, command, responder, tx),
+            Msg::Control(command, responder, from) => crate::control::handle(s, command, responder, from, tx),
             Msg::Login(ev) => crate::settings::login::dispatch(s, ev),
             Msg::Camera(ev) => crate::camera::dispatch(s, ev),
             Msg::Files(ev) => crate::files::dispatch(s, ev),

@@ -2,7 +2,7 @@
 
 <!-- Generated from crates/rycast-plugin-spec/contract.json by `cargo run -p rycast-plugin-spec -- --write`. Do not edit. -->
 
-Contract **0.3**. For a walkthrough, read [writing-a-plugin.md](writing-a-plugin.md).
+Contract **0.4**. For a walkthrough, read [writing-a-plugin.md](writing-a-plugin.md).
 
 ## Versioning
 
@@ -45,7 +45,7 @@ List them in `plugin.toml` as `permissions = ["clipboard.read", "net:api.github.
 | `clipboard.write` | Copy text and paste it into the previous app. | no |
 | `notifications` | Show system notifications. | no |
 | `clipboard.read` | Read the clipboard and see every new copy (password managers' entries excluded). | yes |
-| `selection` | Read the text selected in the app you came from. | yes |
+| `selection` | Read what is selected in the app you came from: text, or files in Finder. | yes |
 | `net:<host>` | Send HTTP requests to that host. | yes |
 | `oauth` | Sign in to a web service in the browser and keep its tokens. | yes |
 | `accessibility` | See, move and focus other apps' windows and press their menu items. | yes |
@@ -70,6 +70,14 @@ Writes to the host's log, prefixed with the plugin's id.
 | `Log.Info(message: string)` | `void` | none | An informational line. |
 | `Log.Warn(message: string)` | `void` | none | A warning. |
 
+### Environment
+
+Where the plugin runs: appearance, Rycast's version, the platform, its support folder.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Environment.Get()` | `EnvironmentInfo` | none | What is true now. |
+
 ### Store
 
 The plugin's own key-value data, saved to disk off the UI thread. Values are JSON-like.
@@ -92,11 +100,28 @@ The values of the plugin's `AddPreference` settings.
 
 ### Toast
 
-Short feedback at the foot of the launcher.
+Feedback at the launcher's foot: a toast, with a style and up to two buttons. Closing the launcher hides it; `HUD.Show` is for a command that closes it.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
-| `Toast.Show(message: string)` | `void` | none | Shows a message for a few seconds. |
+| `Toast.Show(toast: string | ToastSpec)` | `Promise<string \| undefined>` | none | Shows a toast: plain for three seconds, with buttons for eight, `animated` until it is replaced or hidden. Resolves with the `id` of the button the user pressed, or `undefined` once it is gone (timed out, hidden, or replaced). |
+| `Toast.Hide(id?: string)` | `void` | none | Hides the plugin's toast (only the one with this `id`, when given). |
+
+### HUD
+
+A small message floating at the bottom of the screen (Raycast's `showHUD`): for a command that finishes its work out of sight.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `HUD.Show(title: string)` | `void` | none | Closes the launcher and shows `title` for two seconds. |
+
+### Alert
+
+Asking the user to confirm before something happens.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Alert.Confirm(alert: AlertSpec)` | `Promise<boolean>` | none | Shows the question over the launcher (opening it if it is closed) and resolves with whether the user pressed the primary button. One question shows at a time: later ones wait their turn. |
 
 ### Notify
 
@@ -182,11 +207,12 @@ The menu bar of the app the user came from.
 
 ### Apps
 
-Running apps. To find or open an installed app, use `Rycast.Run("actions", { prefix: "app:" })` and `Rycast.Run("run", { action })`.
+Running apps, and the app the user came from. To find or open an installed app, use `Rycast.Run("actions", { prefix: "app:" })` and `Rycast.Run("run", { action })`.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `Apps.Running()` | `Promise<RunningApp[]>` | none | Running apps with a user interface. |
+| `Apps.Frontmost()` | `Promise<RunningApp \| undefined>` | none | The app that was frontmost when Rycast opened: the one paste, menus and the selection act on. `undefined` when none was (or it isn't known yet). |
 | `Apps.Quit(pid: number, force?: boolean)` | `Promise<void>` | `apps` | Quits a running app. |
 
 ### Files
@@ -201,11 +227,12 @@ File search over the OS's own index (Spotlight on macOS, `plocate` on Linux), in
 
 ### Selection
 
-Selected text in the app the user came from.
+What is selected in the app the user came from: text, or files in Finder.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `Selection.Get()` | `Promise<string>` | `selection` | The selected text. |
+| `Selection.Files()` | `Promise<string[]>` | `selection` | The paths of the files and folders selected in Finder, when Finder was the frontmost app when Rycast opened (Raycast's `getSelectedFinderItems`). Rejects when it wasn't, and on Linux. The first call may ask to let Rycast control Finder. |
 
 ### System
 
@@ -245,7 +272,7 @@ What `Rycast.Run(command, args)` may send: Rycast's own commands, the same ones 
 | `search` | nothing | `items` | Rank QUERY as one keystroke does, without opening the launcher. |
 | `calc` | nothing | `calc` | The calculator's answer to QUERY (root search's first row); --explain lists every reading, ranked. |
 | `actions` | nothing | `items` | Every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX. |
-| `run` | `rycast` | `done`, `unchanged` | Run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with. |
+| `run` | `rycast` | `done`, `unchanged` | Run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data. |
 | `hotkeys.list` | nothing | `hotkeys` | Every bound hotkey and default. |
 | `hotkeys.bind` | `rycast` | `done`, `unchanged` | Bind CHORD (alt+space, cmd+shift+v) to ACTION. |
 | `hotkeys.unbind` | `rycast` | `done`, `unchanged` | Clear ACTION's hotkey. |
@@ -301,8 +328,38 @@ A command the launcher lists and runs.
 | `keywords?` | `string[]` | Extra words the search field matches. |
 | `icon?` | `Image` | The row's icon. |
 | `hotkey?` | `string` | A suggested global chord (`cmd+shift+e`). Never bound until the user accepts it in Settings. |
-| `argument?` | `string` | The command takes typed text, and this names it (`Text`). Typing one of its keywords (or its alias), a space and the text offers it first, and picking it passes the text to `run`. From a hotkey (or picked without text) `run` gets none. |
-| `run` | `(argument?: string) => void \| Nav \| Promise<void \| Nav>` | Runs when the command is picked, with the typed text when it takes some. Return a `Nav` to open a view. |
+| `arguments?` | `ArgumentSpec[]` | Up to three values the command asks for before it runs, filled in beside the search bar (Raycast's command arguments). The first text argument can also be typed after one of the command's keywords (or its alias) and a space. `run` gets them in `props.arguments`, by name. |
+| `run` | `(props: LaunchProps) => void \| Nav \| Promise<void \| Nav>` | Runs when the command is picked, with its arguments, how it was launched, and any `context` the launcher passed. Return a `Nav` to open a view. |
+
+### ArgumentSpec
+
+One value a command asks for before it runs.
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | `string` | The key it has in `props.arguments`. |
+| `placeholder` | `string` | What the empty field shows (`Query`, `City`). |
+| `type?` | `"text" \| "password" \| "dropdown"` | A one-line field (the default), a field that hides what is typed, or a choice among `data`. |
+| `required?` | `boolean` | The command doesn't run until this has a value. |
+| `data?` | `DropdownItem[]` | A dropdown's choices; its value starts at the first. |
+
+### LaunchType
+
+How a command was started: picked in the launcher, by its hotkey, by `rycast run` on the command line, by Quick AI, or by a plugin's `Rycast.Run("run", …)`.
+
+```ts
+type LaunchType = "launcher" | "hotkey" | "cli" | "ai" | "plugin";
+```
+
+### LaunchProps
+
+What a command's `run` receives.
+
+| Field | Type | Description |
+|---|---|---|
+| `arguments` | `Record<string, string>` | Each argument's value by its name (`""` when it was left empty). |
+| `launchType` | `LaunchType` | How it was started. |
+| `context?` | `any` | The data whoever launched it passed (`Rycast.Run("run", { action, context })`), for one command to hand another a payload. |
 
 ### Nav
 
@@ -317,6 +374,57 @@ What a command or action asks the launcher to do next.
 | `close?` | `boolean` | Hides the launcher. |
 | `reload?` | `boolean` | Calls the current view's `render` again. |
 | `clearSearchBar?` | `boolean` | Also empties the search field (with any of the above, or alone). |
+
+### ToastStyle
+
+How a toast looks: done, failed, or still working (a spinner; it stays until replaced or hidden).
+
+```ts
+type ToastStyle = "success" | "failure" | "animated";
+```
+
+### ToastAction
+
+A button on a toast.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | What `Toast.Show` resolves with when it is pressed. |
+| `title` | `string` | Its label. |
+| `shortcut?` | `string` | A key chord that presses it while the toast shows (`cmd+r`). The primary action's default is `cmd+t`. |
+
+### ToastSpec
+
+A toast at the launcher's foot.
+
+| Field | Type | Description |
+|---|---|---|
+| `id?` | `string` | Showing a toast with the id of one still showing replaces it in place (`animated`, then `success`). |
+| `title` | `string` | Its text. |
+| `message?` | `string` | A quieter second part. |
+| `style?` | `ToastStyle` | Plain when left out. |
+| `primaryAction?` | `ToastAction` | A button; its shortcut defaults to `cmd+t`. |
+| `secondaryAction?` | `ToastAction` | A second button. |
+
+### AlertSpec
+
+A question that covers the launcher until it is answered (Raycast's `confirmAlert`).
+
+| Field | Type | Description |
+|---|---|---|
+| `title` | `string` | The question. |
+| `message?` | `string` | More about what happens. |
+| `primaryAction?` | `AlertAction` | The button ↵ presses. `Confirm` when left out. |
+| `dismissAction?` | `AlertAction` | The button esc presses. `Cancel` when left out. |
+
+### AlertAction
+
+One of an alert's buttons.
+
+| Field | Type | Description |
+|---|---|---|
+| `title` | `string` | Its label. |
+| `style?` | `"default" \| "destructive"` | `destructive` draws it red: for an action that deletes or can't be undone. |
 
 ### ColorName
 
@@ -799,6 +907,20 @@ A running app with a user interface.
 | `pid` | `number` | Its process id. |
 | `name` | `string` | Its name. |
 | `path?` | `string` | Its bundle, when known. |
+| `bundleId?` | `string` | Its bundle identifier (macOS), when known. |
+
+### EnvironmentInfo
+
+Where the plugin runs.
+
+| Field | Type | Description |
+|---|---|---|
+| `appearance` | `"light" \| "dark"` | The appearance Rycast draws with now (its own setting, or the system's). |
+| `theme` | `string` | The name of the theme Rycast draws with now. |
+| `rycastVersion` | `string` | Rycast's version. |
+| `platform` | `"macos" \| "linux"` | The operating system. |
+| `supportPath` | `string` | A folder of the plugin's own for files it keeps (created on first read). `Store` suits small values better. |
+| `builtIn` | `boolean` | Whether the plugin ships with Rycast (otherwise it is the user's own, from the plugins folder). |
 
 ### OAuthSpec
 

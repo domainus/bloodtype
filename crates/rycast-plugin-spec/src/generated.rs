@@ -9,6 +9,8 @@ pub enum Method {
     LogInfo,
     /// `Log.Warn`: A warning.
     LogWarn,
+    /// `Environment.Get`: What is true now.
+    EnvironmentGet,
     /// `Store.Get`: The value, or `undefined`.
     StoreGet,
     /// `Store.Set`: Saves a value.
@@ -21,8 +23,14 @@ pub enum Method {
     PreferencesGet,
     /// `Preferences.GetSecret`: A secret preference, from the system keychain.
     PreferencesGetSecret,
-    /// `Toast.Show`: Shows a message for a few seconds.
+    /// `Toast.Show`: Shows a toast: plain for three seconds, with buttons for eight, `animated` until it is replaced or hidden. Resolves with the `id` of the button the user pressed, or `undefined` once it is gone (timed out, hidden, or replaced).
     ToastShow,
+    /// `Toast.Hide`: Hides the plugin's toast (only the one with this `id`, when given).
+    ToastHide,
+    /// `HUD.Show`: Closes the launcher and shows `title` for two seconds.
+    HUDShow,
+    /// `Alert.Confirm`: Shows the question over the launcher (opening it if it is closed) and resolves with whether the user pressed the primary button. One question shows at a time: later ones wait their turn.
+    AlertConfirm,
     /// `Notify.Show`: Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Rycast, or no notification service). The first one on macOS may ask the user to allow notifications for Rycast.
     NotifyShow,
     /// `Open.Url`: Opens a URL in the default browser (or its app).
@@ -63,6 +71,8 @@ pub enum Method {
     MenusPress,
     /// `Apps.Running`: Running apps with a user interface.
     AppsRunning,
+    /// `Apps.Frontmost`: The app that was frontmost when Rycast opened: the one paste, menus and the selection act on. `undefined` when none was (or it isn't known yet).
+    AppsFrontmost,
     /// `Apps.Quit`: Quits a running app.
     AppsQuit,
     /// `Files.Search`: Files and folders whose name matches, best first (at most `limit`, default 50). A query starting with `/` or `~` lists that path and its folder's matching children. A newer call ends an older one early, which then resolves with no hits.
@@ -73,6 +83,8 @@ pub enum Method {
     FilesTrash,
     /// `Selection.Get`: The selected text.
     SelectionGet,
+    /// `Selection.Files`: The paths of the files and folders selected in Finder, when Finder was the frontmost app when Rycast opened (Raycast's `getSelectedFinderItems`). Rejects when it wasn't, and on Linux. The first call may ask to let Rycast control Finder.
+    SelectionFiles,
     /// `System.Run`: Runs one. Resolves with a short note on where it landed (`Dark appearance`, `Trash is already empty`), or an empty string.
     SystemRun,
     /// `Process.Run`: Runs and waits (30 s at most).
@@ -86,6 +98,7 @@ impl Method {
     pub const ALL: &'static [Method] = &[
         Method::LogInfo,
         Method::LogWarn,
+        Method::EnvironmentGet,
         Method::StoreGet,
         Method::StoreSet,
         Method::StoreDelete,
@@ -93,6 +106,9 @@ impl Method {
         Method::PreferencesGet,
         Method::PreferencesGetSecret,
         Method::ToastShow,
+        Method::ToastHide,
+        Method::HUDShow,
+        Method::AlertConfirm,
         Method::NotifyShow,
         Method::OpenUrl,
         Method::OpenPath,
@@ -113,11 +129,13 @@ impl Method {
         Method::MenusList,
         Method::MenusPress,
         Method::AppsRunning,
+        Method::AppsFrontmost,
         Method::AppsQuit,
         Method::FilesSearch,
         Method::FilesReveal,
         Method::FilesTrash,
         Method::SelectionGet,
+        Method::SelectionFiles,
         Method::SystemRun,
         Method::ProcessRun,
         Method::RycastRun,
@@ -128,6 +146,7 @@ impl Method {
         match self {
             Method::LogInfo => "Log",
             Method::LogWarn => "Log",
+            Method::EnvironmentGet => "Environment",
             Method::StoreGet => "Store",
             Method::StoreSet => "Store",
             Method::StoreDelete => "Store",
@@ -135,6 +154,9 @@ impl Method {
             Method::PreferencesGet => "Preferences",
             Method::PreferencesGetSecret => "Preferences",
             Method::ToastShow => "Toast",
+            Method::ToastHide => "Toast",
+            Method::HUDShow => "HUD",
+            Method::AlertConfirm => "Alert",
             Method::NotifyShow => "Notify",
             Method::OpenUrl => "Open",
             Method::OpenPath => "Open",
@@ -155,11 +177,13 @@ impl Method {
             Method::MenusList => "Menus",
             Method::MenusPress => "Menus",
             Method::AppsRunning => "Apps",
+            Method::AppsFrontmost => "Apps",
             Method::AppsQuit => "Apps",
             Method::FilesSearch => "Files",
             Method::FilesReveal => "Files",
             Method::FilesTrash => "Files",
             Method::SelectionGet => "Selection",
+            Method::SelectionFiles => "Selection",
             Method::SystemRun => "System",
             Method::ProcessRun => "Process",
             Method::RycastRun => "Rycast",
@@ -171,6 +195,7 @@ impl Method {
         match self {
             Method::LogInfo => "Info",
             Method::LogWarn => "Warn",
+            Method::EnvironmentGet => "Get",
             Method::StoreGet => "Get",
             Method::StoreSet => "Set",
             Method::StoreDelete => "Delete",
@@ -178,6 +203,9 @@ impl Method {
             Method::PreferencesGet => "Get",
             Method::PreferencesGetSecret => "GetSecret",
             Method::ToastShow => "Show",
+            Method::ToastHide => "Hide",
+            Method::HUDShow => "Show",
+            Method::AlertConfirm => "Confirm",
             Method::NotifyShow => "Show",
             Method::OpenUrl => "Url",
             Method::OpenPath => "Path",
@@ -198,11 +226,13 @@ impl Method {
             Method::MenusList => "List",
             Method::MenusPress => "Press",
             Method::AppsRunning => "Running",
+            Method::AppsFrontmost => "Frontmost",
             Method::AppsQuit => "Quit",
             Method::FilesSearch => "Search",
             Method::FilesReveal => "Reveal",
             Method::FilesTrash => "Trash",
             Method::SelectionGet => "Get",
+            Method::SelectionFiles => "Files",
             Method::SystemRun => "Run",
             Method::ProcessRun => "Run",
             Method::RycastRun => "Run",
@@ -211,7 +241,7 @@ impl Method {
 
     /// Whether it answers at once (`Store.Get`) rather than with a promise.
     pub fn sync(self) -> bool {
-        matches!(self, Method::LogInfo | Method::LogWarn | Method::StoreGet | Method::StoreSet | Method::StoreDelete | Method::StoreKeys | Method::PreferencesGet | Method::ToastShow)
+        matches!(self, Method::LogInfo | Method::LogWarn | Method::EnvironmentGet | Method::StoreGet | Method::StoreSet | Method::StoreDelete | Method::StoreKeys | Method::PreferencesGet | Method::ToastHide | Method::HUDShow)
     }
 
     /// The permission it needs, if any.
@@ -219,6 +249,7 @@ impl Method {
         match self {
             Method::LogInfo => None,
             Method::LogWarn => None,
+            Method::EnvironmentGet => None,
             Method::StoreGet => None,
             Method::StoreSet => None,
             Method::StoreDelete => None,
@@ -226,6 +257,9 @@ impl Method {
             Method::PreferencesGet => None,
             Method::PreferencesGetSecret => None,
             Method::ToastShow => None,
+            Method::ToastHide => None,
+            Method::HUDShow => None,
+            Method::AlertConfirm => None,
             Method::NotifyShow => Some(Need::Permission(Permission::Notifications)),
             Method::OpenUrl => None,
             Method::OpenPath => None,
@@ -246,11 +280,13 @@ impl Method {
             Method::MenusList => Some(Need::Permission(Permission::Accessibility)),
             Method::MenusPress => Some(Need::Permission(Permission::Accessibility)),
             Method::AppsRunning => None,
+            Method::AppsFrontmost => None,
             Method::AppsQuit => Some(Need::Permission(Permission::Apps)),
             Method::FilesSearch => Some(Need::Permission(Permission::FilesSearch)),
             Method::FilesReveal => Some(Need::Permission(Permission::FilesSearch)),
             Method::FilesTrash => Some(Need::Permission(Permission::FilesTrash)),
             Method::SelectionGet => Some(Need::Permission(Permission::Selection)),
+            Method::SelectionFiles => Some(Need::Permission(Permission::Selection)),
             Method::SystemRun => Some(Need::Permission(Permission::System)),
             Method::ProcessRun => Some(Need::Permission(Permission::Process)),
             Method::RycastRun => None,
@@ -267,7 +303,7 @@ pub enum Permission {
     Notifications,
     /// `clipboard.read`: Read the clipboard and see every new copy (password managers' entries excluded).
     ClipboardRead,
-    /// `selection`: Read the text selected in the app you came from.
+    /// `selection`: Read what is selected in the app you came from: text, or files in Finder.
     Selection,
     /// `net:<host>`: Send HTTP requests to that host.
     Net(String),
@@ -320,7 +356,7 @@ impl Permission {
             Permission::ClipboardWrite => "Copy text and paste it into the previous app.",
             Permission::Notifications => "Show system notifications.",
             Permission::ClipboardRead => "Read the clipboard and see every new copy (password managers' entries excluded).",
-            Permission::Selection => "Read the text selected in the app you came from.",
+            Permission::Selection => "Read what is selected in the app you came from: text, or files in Finder.",
             Permission::Net(_) => "Send HTTP requests to that host.",
             Permission::Oauth => "Sign in to a web service in the browser and keep its tokens.",
             Permission::Accessibility => "See, move and focus other apps' windows and press their menu items.",

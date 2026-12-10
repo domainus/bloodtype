@@ -15,10 +15,32 @@ pub struct CommandInfo {
     pub icon: Icon,
     /// A chord the plugin suggests; never bound until the user accepts it.
     pub hotkey: Option<String>,
-    /// Names the typed text the command takes (`Text`), when it takes one.
-    pub argument: Option<String>,
+    /// The values the command asks for before it runs (at most [`MAX_ARGUMENTS`]).
+    pub arguments: Vec<ArgumentInfo>,
     /// Opens this view instead of running JS (commands added by `AddView`).
     pub opens_view: Option<String>,
+}
+
+/// How many arguments a command may ask for (Raycast's limit too).
+pub const MAX_ARGUMENTS: usize = 3;
+
+/// One value a command asks for (`ArgumentSpec`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArgumentInfo {
+    /// Its key in `props.arguments`.
+    pub name: String,
+    pub placeholder: String,
+    pub kind: ArgumentKind,
+    pub required: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ArgumentKind {
+    Text,
+    /// Text the field hides.
+    Password,
+    /// A choice among (title, value) pairs; it starts at the first.
+    Dropdown(Vec<(String, String)>),
 }
 
 /// One row of an `AddItems` group.

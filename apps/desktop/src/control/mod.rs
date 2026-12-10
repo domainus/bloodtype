@@ -91,7 +91,7 @@ fn feed(ev: Event, inbox: Option<&Inbox>) -> bool {
             }
             Effect::Serve(l) => {
                 let Some(inbox) = inbox.cloned() else { continue };
-                let submit: transport::Submit = Arc::new(move |command, responder| inbox.send(Msg::Control(command, responder)));
+                let submit: transport::Submit = Arc::new(move |command, responder| inbox.send(Msg::Control(command, responder, crate::shell::actions::LaunchType::Cli)));
                 let served = transport::serve(l, submit);
                 feed(Event::Served(served), None);
             }
@@ -124,8 +124,9 @@ fn uptime_ms() -> u64 {
     STARTED.get().map_or(0, |t| t.elapsed().as_millis() as u64)
 }
 
-/// Answers one command on the UI thread.
-pub fn handle(s: &mut App, command: Command, responder: Responder, tx: &mut Tx) {
+/// Answers one command on the UI thread. `from` is who sent it: the command line, Quick AI or a
+/// plugin (an action it runs sees it as its launch type).
+pub fn handle(s: &mut App, command: Command, responder: Responder, from: crate::shell::actions::LaunchType, tx: &mut Tx) {
     match command {
         // Answered once the OS call lands off the UI thread (`settings::login`).
         Command::Login { set } => {
@@ -141,12 +142,12 @@ pub fn handle(s: &mut App, command: Command, responder: Responder, tx: &mut Tx) 
         command => match command.camera() {
             // A photo is answered once it is saved or copied (`camera`).
             Some(action) => crate::camera::act(s, action, Some(responder), tx),
-            None => responder.respond(answer(s, command, tx)),
+            None => responder.respond(answer(s, command, from, tx)),
         },
     }
 }
 
-fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
+fn answer(s: &mut App, command: Command, from: crate::shell::actions::LaunchType, tx: &mut Tx) -> Reply {
     match command {
         Command::Status => launcher::status(s, uptime_ms()),
         Command::Open { query } => launcher::open(s, query, tx),
@@ -157,6 +158,13 @@ fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
         Command::Filter { value } => launcher::filter(s, &value, tx),
         Command::Submit => launcher::submit(s, tx),
         Command::Back => launcher::back(s, tx),
+        // While a command's argument fields show, `form set` fills them.
+        Command::FormSet { field, value } if matches!(s.launcher.phase, crate::launcher::Phase::Arguments { .. }) => {
+            match crate::launcher::arguments::set(s, &field, value.as_str().map_or_else(|| value.to_string(), str::to_owned).as_str()) {
+                Ok(()) => Reply::done(format!("set {field}")),
+                Err(e) => Reply::error(rycast_control::ErrorCode::NotFound, e),
+            }
+        }
         Command::FormSet { field, value } => match crate::launcher::form::set(s, &field, &value) {
             Ok(()) => Reply::done(format!("set {field}")),
             Err(e) => Reply::error(rycast_control::ErrorCode::NotFound, e),
@@ -167,7 +175,10 @@ fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
         Command::Search { query, limit } => launcher::search(s, &query, limit),
         Command::Calc { query, explain } => crate::calc::report(s, &query, explain),
         Command::Actions { prefix } => launcher::actions(s, prefix.as_deref()),
-        Command::Run { action, query, argument } => launcher::run(s, &action, query.as_deref(), argument.as_deref(), tx),
+        Command::Run { action, query, argument, arguments, context } => {
+            let launch = crate::shell::actions::Launch { how: from, query, text: argument, arguments: arguments.unwrap_or_default(), context: context.map(|c| *c) };
+            launcher::run(s, &action, launch, tx)
+        }
         Command::HotkeysList => prefs::hotkeys(s),
         Command::HotkeysBind { action, chord } => prefs::bind(s, &action, &chord),
         Command::HotkeysUnbind { action } => prefs::unbind(s, &action),

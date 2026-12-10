@@ -1,6 +1,7 @@
 // System: lock, sleep, restart, empty the Trash and the rest as root-search commands, each run
 // through the host's named `System` actions (this plugin can run nothing else). The ones that
-// end the session or delete for good open a confirmation first: Enter confirms, Esc goes back.
+// end the session or delete for good ask first (`Alert.Confirm`, its button red): Enter confirms,
+// Esc cancels.
 // Each is a command, so it can have an alias and a hotkey (⌘K).
 
 const plugin = require("@rycast/plugin");
@@ -10,6 +11,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     const System = ctx.GetService("System");
     const Toast = ctx.GetService("Toast");
     const Preferences = ctx.GetService("Preferences");
+    const Alert = ctx.GetService("Alert");
 
     ctx.AddPreference({
         id: "confirm",
@@ -39,34 +41,17 @@ module.exports = plugin.defineLauncher((ctx) => {
             subtitle: "System",
             icon: c.icon,
             keywords: c.keywords,
-            run() {
-                if (c.confirm && Preferences.Get("confirm") !== false) return { push: "confirm", props: { id: c.id } };
+            async run() {
+                if (c.confirm && Preferences.Get("confirm") !== false) {
+                    const go = await Alert.Confirm({
+                        title: c.confirm.title,
+                        message: c.confirm.body,
+                        primaryAction: { title: c.confirm.button, style: "destructive" },
+                    });
+                    if (!go) return undefined;
+                }
                 return run(c);
             },
         });
     }
-
-    ctx.AddView({
-        id: "confirm",
-        title: "Confirm",
-        hidden: true,
-        render(props) {
-            const c = COMMANDS.find((x) => x.id === props.id);
-            if (!c || !c.confirm) return { kind: "detail", markdown: "Nothing to confirm." };
-            return {
-                kind: "detail",
-                title: c.confirm.title,
-                markdown: `# ${c.icon}  ${c.confirm.title}\n\n${c.confirm.body}\n\nPress Enter to ${c.confirm.button.toLowerCase()}, or Esc to go back.`,
-                actions: [
-                    { id: "go", title: c.confirm.button, style: /** @type {const} */ ("destructive") },
-                    { id: "cancel", title: "Cancel" },
-                ],
-            };
-        },
-        onAction(action, _item, props) {
-            const c = COMMANDS.find((x) => x.id === props.id);
-            if (action !== "go" || !c) return { pop: true };
-            return run(c);
-        },
-    });
 });

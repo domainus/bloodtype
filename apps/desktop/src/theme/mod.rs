@@ -140,6 +140,16 @@ pub fn showing(s: &App) -> Appearance {
     appearance(st.choice.mode, st.system_dark.load(Ordering::Relaxed))
 }
 
+/// The name of the theme drawing now.
+pub fn name(s: &App) -> String {
+    let st = state(s);
+    let a = showing(s);
+    match a {
+        Appearance::Dark => st.choice.dark.clone(),
+        Appearance::Light => st.choice.light.clone(),
+    }
+}
+
 fn appearance(mode: Mode, system_dark: bool) -> Appearance {
     match mode {
         Mode::Light => Appearance::Light,

@@ -11,7 +11,7 @@ use rycast_catalog::Icon;
 use rycast_plugin_spec::{Manifest, Method, Need, Permission};
 
 use crate::contribs::{
-    CalcInfo, CommandInfo, Contribs, FallbackInfo, GroupInfo, ItemInfo, HostEvent, MIN_TASK_INTERVAL, PrefKind, PreferenceInfo, TaskInfo, TaskTrigger, TriggerInfo, ViewFns, ViewInfo,
+    ArgumentInfo, ArgumentKind, MAX_ARGUMENTS, CalcInfo, CommandInfo, Contribs, FallbackInfo, GroupInfo, ItemInfo, HostEvent, MIN_TASK_INTERVAL, PrefKind, PreferenceInfo, TaskInfo, TaskTrigger, TriggerInfo, ViewFns, ViewInfo,
 };
 use crate::services::Services;
 
@@ -122,7 +122,7 @@ fn add_command(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
         keywords: list(ctx, spec, "keywords"),
         icon: icon(ctx, spec, "AddCommand", &sh.manifest.id)?,
         hotkey: text(ctx, spec, "hotkey"),
-        argument: text(ctx, spec, "argument"),
+        arguments: arguments(ctx, spec)?,
         opens_view: None,
     };
     let run = need_fn(ctx, spec, "AddCommand", "run")?;
@@ -132,6 +132,40 @@ fn add_command(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
     }
     c.commands.push((info, Some(run)));
     Ok(())
+}
+
+/// A command's `arguments`, checked once here.
+fn arguments(ctx: &HostCtx<'_>, spec: Val) -> JsResult<Vec<ArgumentInfo>> {
+    let Some(arr) = ctx.obj_get_str(spec, "arguments").filter(|v| !matches!(v, Val::Undefined | Val::Null)) else { return Ok(Vec::new()) };
+    let n = ctx.array_len(arr).ok_or_else(|| JsError::runtime("AddCommand: `arguments` must be an array"))?;
+    if n > MAX_ARGUMENTS {
+        return Err(JsError::runtime(format!("AddCommand: at most {MAX_ARGUMENTS} arguments")));
+    }
+    let mut out: Vec<ArgumentInfo> = Vec::new();
+    for i in 0..n {
+        let Some(a) = ctx.array_get(arr, i) else { continue };
+        let name = need(ctx, a, "AddCommand argument", "name")?;
+        if out.iter().any(|o| o.name == name) {
+            return Err(JsError::runtime(format!("AddCommand: two arguments are named `{name}`")));
+        }
+        let kind = match text(ctx, a, "type").as_deref() {
+            None | Some("text") => ArgumentKind::Text,
+            Some("password") => ArgumentKind::Password,
+            Some("dropdown") => {
+                let choices: Vec<(String, String)> = match ctx.obj_get_str(a, "data") {
+                    Some(d) => (0..ctx.array_len(d).unwrap_or(0)).filter_map(|j| ctx.array_get(d, j)).filter_map(|c| Some((text(ctx, c, "title")?, text(ctx, c, "value")?))).collect(),
+                    None => Vec::new(),
+                };
+                if choices.is_empty() {
+                    return Err(JsError::runtime(format!("AddCommand: dropdown argument `{name}` needs `data` with a title and value each")));
+                }
+                ArgumentKind::Dropdown(choices)
+            }
+            Some(other) => return Err(JsError::runtime(format!("AddCommand: argument `{name}` has unknown type `{other}` (text, password, dropdown)"))),
+        };
+        out.push(ArgumentInfo { placeholder: text(ctx, a, "placeholder").unwrap_or_else(|| name.clone()), name, kind, required: flag(ctx, a, "required") });
+    }
+    Ok(out)
 }
 
 fn add_items(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
@@ -189,7 +223,7 @@ fn add_view(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
                 keywords: list(ctx, spec, "keywords"),
                 icon: icon(ctx, spec, "AddView", &sh.manifest.id)?,
                 hotkey: text(ctx, spec, "hotkey"),
-                argument: None,
+                arguments: Vec::new(),
                 opens_view: Some(id.clone()),
             },
             None,

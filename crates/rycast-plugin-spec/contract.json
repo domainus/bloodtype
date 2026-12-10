@@ -1,6 +1,6 @@
 {
   "$comment": "The Rycast plugin contract: the single source of truth for plugin types (plugins/rycast.d.ts, plugins/types/plugin.d.ts), the plugin.toml schema (plugins/plugin.schema.json) and the API reference (crates/rycast-plugin-spec/docs/api.md). Edit this file, then run `cargo run -p rycast-plugin-spec -- --write`. Type strings use TypeScript syntax.",
-  "contract": "0.3",
+  "contract": "0.4",
   "versioning": [
     "A plugin names the contract it targets in plugin.toml: `contract = \"0.1\"`.",
     "While the major version is 0, any minor version may change anything. From 1.0, minor versions only add: new optional fields, services, methods and contribution kinds. A plugin that targets 1.0 runs unchanged on every 1.x host.",
@@ -95,16 +95,81 @@
           "optional": true
         },
         {
-          "name": "argument",
-          "type": "string",
-          "doc": "The command takes typed text, and this names it (`Text`). Typing one of its keywords (or its alias), a space and the text offers it first, and picking it passes the text to `run`. From a hotkey (or picked without text) `run` gets none.",
+          "name": "arguments",
+          "type": "ArgumentSpec[]",
+          "doc": "Up to three values the command asks for before it runs, filled in beside the search bar (Raycast's command arguments). The first text argument can also be typed after one of the command's keywords (or its alias) and a space. `run` gets them in `props.arguments`, by name.",
           "optional": true
         },
         {
           "name": "run",
-          "type": "(argument?: string) => void | Nav | Promise<void | Nav>",
-          "doc": "Runs when the command is picked, with the typed text when it takes some. Return a `Nav` to open a view.",
+          "type": "(props: LaunchProps) => void | Nav | Promise<void | Nav>",
+          "doc": "Runs when the command is picked, with its arguments, how it was launched, and any `context` the launcher passed. Return a `Nav` to open a view.",
           "optional": false
+        }
+      ]
+    },
+    {
+      "name": "ArgumentSpec",
+      "doc": "One value a command asks for before it runs.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "The key it has in `props.arguments`.",
+          "optional": false
+        },
+        {
+          "name": "placeholder",
+          "type": "string",
+          "doc": "What the empty field shows (`Query`, `City`).",
+          "optional": false
+        },
+        {
+          "name": "type",
+          "type": "\"text\" | \"password\" | \"dropdown\"",
+          "doc": "A one-line field (the default), a field that hides what is typed, or a choice among `data`.",
+          "optional": true
+        },
+        {
+          "name": "required",
+          "type": "boolean",
+          "doc": "The command doesn't run until this has a value.",
+          "optional": true
+        },
+        {
+          "name": "data",
+          "type": "DropdownItem[]",
+          "doc": "A dropdown's choices; its value starts at the first.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "LaunchType",
+      "doc": "How a command was started: picked in the launcher, by its hotkey, by `rycast run` on the command line, by Quick AI, or by a plugin's `Rycast.Run(\"run\", …)`.",
+      "alias": "\"launcher\" | \"hotkey\" | \"cli\" | \"ai\" | \"plugin\""
+    },
+    {
+      "name": "LaunchProps",
+      "doc": "What a command's `run` receives.",
+      "fields": [
+        {
+          "name": "arguments",
+          "type": "Record<string, string>",
+          "doc": "Each argument's value by its name (`\"\"` when it was left empty).",
+          "optional": false
+        },
+        {
+          "name": "launchType",
+          "type": "LaunchType",
+          "doc": "How it was started.",
+          "optional": false
+        },
+        {
+          "name": "context",
+          "type": "any",
+          "doc": "The data whoever launched it passed (`Rycast.Run(\"run\", { action, context })`), for one command to hand another a payload.",
+          "optional": true
         }
       ]
     },
@@ -152,6 +217,125 @@
           "name": "clearSearchBar",
           "type": "boolean",
           "doc": "Also empties the search field (with any of the above, or alone).",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ToastStyle",
+      "doc": "How a toast looks: done, failed, or still working (a spinner; it stays until replaced or hidden).",
+      "alias": "\"success\" | \"failure\" | \"animated\""
+    },
+    {
+      "name": "ToastAction",
+      "doc": "A button on a toast.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "What `Toast.Show` resolves with when it is pressed.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Its label.",
+          "optional": false
+        },
+        {
+          "name": "shortcut",
+          "type": "string",
+          "doc": "A key chord that presses it while the toast shows (`cmd+r`). The primary action's default is `cmd+t`.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ToastSpec",
+      "doc": "A toast at the launcher's foot.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Showing a toast with the id of one still showing replaces it in place (`animated`, then `success`).",
+          "optional": true
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Its text.",
+          "optional": false
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "doc": "A quieter second part.",
+          "optional": true
+        },
+        {
+          "name": "style",
+          "type": "ToastStyle",
+          "doc": "Plain when left out.",
+          "optional": true
+        },
+        {
+          "name": "primaryAction",
+          "type": "ToastAction",
+          "doc": "A button; its shortcut defaults to `cmd+t`.",
+          "optional": true
+        },
+        {
+          "name": "secondaryAction",
+          "type": "ToastAction",
+          "doc": "A second button.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "AlertSpec",
+      "doc": "A question that covers the launcher until it is answered (Raycast's `confirmAlert`).",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The question.",
+          "optional": false
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "doc": "More about what happens.",
+          "optional": true
+        },
+        {
+          "name": "primaryAction",
+          "type": "AlertAction",
+          "doc": "The button ↵ presses. `Confirm` when left out.",
+          "optional": true
+        },
+        {
+          "name": "dismissAction",
+          "type": "AlertAction",
+          "doc": "The button esc presses. `Cancel` when left out.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "AlertAction",
+      "doc": "One of an alert's buttons.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Its label.",
+          "optional": false
+        },
+        {
+          "name": "style",
+          "type": "\"default\" | \"destructive\"",
+          "doc": "`destructive` draws it red: for an action that deletes or can't be undone.",
           "optional": true
         }
       ]
@@ -1577,6 +1761,54 @@
           "type": "string",
           "doc": "Its bundle, when known.",
           "optional": true
+        },
+        {
+          "name": "bundleId",
+          "type": "string",
+          "doc": "Its bundle identifier (macOS), when known.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "EnvironmentInfo",
+      "doc": "Where the plugin runs.",
+      "fields": [
+        {
+          "name": "appearance",
+          "type": "\"light\" | \"dark\"",
+          "doc": "The appearance Rycast draws with now (its own setting, or the system's).",
+          "optional": false
+        },
+        {
+          "name": "theme",
+          "type": "string",
+          "doc": "The name of the theme Rycast draws with now.",
+          "optional": false
+        },
+        {
+          "name": "rycastVersion",
+          "type": "string",
+          "doc": "Rycast's version.",
+          "optional": false
+        },
+        {
+          "name": "platform",
+          "type": "\"macos\" | \"linux\"",
+          "doc": "The operating system.",
+          "optional": false
+        },
+        {
+          "name": "supportPath",
+          "type": "string",
+          "doc": "A folder of the plugin's own for files it keeps (created on first read). `Store` suits small values better.",
+          "optional": false
+        },
+        {
+          "name": "builtIn",
+          "type": "boolean",
+          "doc": "Whether the plugin ships with Rycast (otherwise it is the user's own, from the plugins folder).",
+          "optional": false
         }
       ]
     },
@@ -1663,6 +1895,19 @@
       ]
     },
     {
+      "name": "Environment",
+      "doc": "Where the plugin runs: appearance, Rycast's version, the platform, its support folder.",
+      "methods": [
+        {
+          "name": "Get",
+          "params": "",
+          "returns": "EnvironmentInfo",
+          "doc": "What is true now.",
+          "sync": true
+        }
+      ]
+    },
+    {
       "name": "Store",
       "doc": "The plugin's own key-value data, saved to disk off the UI thread. Values are JSON-like.",
       "methods": [
@@ -1717,14 +1962,45 @@
     },
     {
       "name": "Toast",
-      "doc": "Short feedback at the foot of the launcher.",
+      "doc": "Feedback at the launcher's foot: a toast, with a style and up to two buttons. Closing the launcher hides it; `HUD.Show` is for a command that closes it.",
       "methods": [
         {
           "name": "Show",
-          "params": "message: string",
+          "params": "toast: string | ToastSpec",
+          "returns": "Promise<string | undefined>",
+          "doc": "Shows a toast: plain for three seconds, with buttons for eight, `animated` until it is replaced or hidden. Resolves with the `id` of the button the user pressed, or `undefined` once it is gone (timed out, hidden, or replaced)."
+        },
+        {
+          "name": "Hide",
+          "params": "id?: string",
           "returns": "void",
-          "doc": "Shows a message for a few seconds.",
+          "doc": "Hides the plugin's toast (only the one with this `id`, when given).",
           "sync": true
+        }
+      ]
+    },
+    {
+      "name": "HUD",
+      "doc": "A small message floating at the bottom of the screen (Raycast's `showHUD`): for a command that finishes its work out of sight.",
+      "methods": [
+        {
+          "name": "Show",
+          "params": "title: string",
+          "returns": "void",
+          "doc": "Closes the launcher and shows `title` for two seconds.",
+          "sync": true
+        }
+      ]
+    },
+    {
+      "name": "Alert",
+      "doc": "Asking the user to confirm before something happens.",
+      "methods": [
+        {
+          "name": "Confirm",
+          "params": "alert: AlertSpec",
+          "returns": "Promise<boolean>",
+          "doc": "Shows the question over the launcher (opening it if it is closed) and resolves with whether the user pressed the primary button. One question shows at a time: later ones wait their turn."
         }
       ]
     },
@@ -1911,13 +2187,19 @@
     },
     {
       "name": "Apps",
-      "doc": "Running apps. To find or open an installed app, use `Rycast.Run(\"actions\", { prefix: \"app:\" })` and `Rycast.Run(\"run\", { action })`.",
+      "doc": "Running apps, and the app the user came from. To find or open an installed app, use `Rycast.Run(\"actions\", { prefix: \"app:\" })` and `Rycast.Run(\"run\", { action })`.",
       "methods": [
         {
           "name": "Running",
           "params": "",
           "returns": "Promise<RunningApp[]>",
           "doc": "Running apps with a user interface."
+        },
+        {
+          "name": "Frontmost",
+          "params": "",
+          "returns": "Promise<RunningApp | undefined>",
+          "doc": "The app that was frontmost when Rycast opened: the one paste, menus and the selection act on. `undefined` when none was (or it isn't known yet)."
         },
         {
           "name": "Quit",
@@ -1957,13 +2239,20 @@
     },
     {
       "name": "Selection",
-      "doc": "Selected text in the app the user came from.",
+      "doc": "What is selected in the app the user came from: text, or files in Finder.",
       "methods": [
         {
           "name": "Get",
           "params": "",
           "returns": "Promise<string>",
           "doc": "The selected text.",
+          "permission": "selection"
+        },
+        {
+          "name": "Files",
+          "params": "",
+          "returns": "Promise<string[]>",
+          "doc": "The paths of the files and folders selected in Finder, when Finder was the frontmost app when Rycast opened (Raycast's `getSelectedFinderItems`). Rejects when it wasn't, and on Linux. The first call may ask to let Rycast control Finder.",
           "permission": "selection"
         }
       ]
@@ -2073,7 +2362,7 @@
     },
     {
       "name": "selection",
-      "doc": "Read the text selected in the app you came from.",
+      "doc": "Read what is selected in the app you came from: text, or files in Finder.",
       "prompt": true
     },
     {

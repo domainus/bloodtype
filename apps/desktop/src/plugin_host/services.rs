@@ -1,5 +1,5 @@
 //! The host side of every plugin service. Synchronous methods (`Store`, `Preferences.Get`,
-//! `Toast`, `Log`) answer at once from [`PluginShared`]; every asynchronous one goes
+//! `Toast.Hide`, `HUD`, `Environment`, `Log`) answer at once from [`PluginShared`]; every asynchronous one goes
 //! to the UI thread through the inbox, where the permission gate checks it (and may ask the
 //! user) and `engines::exec` runs it, off the UI thread where it blocks.
 
@@ -31,8 +31,9 @@ pub struct PluginShared {
     pub prefs: HashMap<String, BTreeMap<String, Json>>,
     /// Each plugin's preference defaults, from `AddPreference`.
     pub defaults: HashMap<String, BTreeMap<String, Json>>,
-    /// The newest `Toast.Show` (or host) message.
-    pub toast: Toast,
+    /// The toast at the launcher's foot.
+    pub toast: super::toast::Toasts,
+    pub facts: Facts,
     /// What plugins logged, toasted and threw lately, oldest first (`rycast plugins log`).
     pub journal: std::collections::VecDeque<(String, rycast_control::proto::LogEntry)>,
 }
@@ -40,50 +41,20 @@ pub struct PluginShared {
 /// How many journal lines are kept, across all plugins.
 const JOURNAL: usize = 500;
 
-/// The message at the launcher's foot: an explicit state, timed on the frame clock.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub enum Toast {
-    #[default]
-    Hidden,
-    /// Set, and not yet seen by the frame clock (which starts its timer).
-    New(String),
-    /// Showing until the clock reaches `until` (seconds).
-    Showing { text: String, until: f64 },
-}
-
-impl Toast {
-    /// How long a message shows.
-    pub const SECONDS: f64 = 3.0;
-
-    pub fn text(&self) -> Option<&str> {
-        match self {
-            Toast::Hidden => None,
-            Toast::New(t) | Toast::Showing { text: t, .. } => Some(t),
-        }
-    }
-
-    /// Advances the timer; returns the time to wake at, if any, and whether anything changed.
-    pub fn tick(&mut self, now: f64) -> (Option<f64>, bool) {
-        match self {
-            Toast::Hidden => (None, false),
-            Toast::New(text) => {
-                let until = now + Self::SECONDS;
-                *self = Toast::Showing { text: std::mem::take(text), until };
-                (Some(until), true)
-            }
-            Toast::Showing { until, .. } if now >= *until => {
-                *self = Toast::Hidden;
-                (None, true)
-            }
-            Toast::Showing { until, .. } => (Some(*until), false),
-        }
-    }
+/// What `Environment.Get` reads that only the UI thread knows, refreshed on the frame clock.
+#[derive(Clone, Debug, Default)]
+pub struct Facts {
+    pub dark: bool,
+    pub theme: String,
+    /// The data folder; each plugin's support folder is `plugins/<id>/support` in it.
+    pub data: std::path::PathBuf,
+    pub builtin: std::collections::HashSet<String>,
 }
 
 impl PluginShared {
     pub fn new(store: Store, inbox: Inbox) -> Self {
         let prefs = store.read(&PREFS);
-        Self { store, inbox, data: HashMap::new(), prefs, defaults: HashMap::new(), toast: Toast::Hidden, journal: std::collections::VecDeque::new() }
+        Self { store, inbox, data: HashMap::new(), prefs, defaults: HashMap::new(), toast: super::toast::Toasts::Hidden, facts: Facts::default(), journal: std::collections::VecDeque::new() }
     }
 
     /// Notes a plugin's log line, toast or error for `rycast plugins log`.
@@ -148,13 +119,41 @@ impl Services for HostServices {
             }
             Method::StoreKeys => Ok(Data::List(sh.data(p).keys().map(|k| Data::String(k.clone())).collect())),
             Method::PreferencesGet => Ok(sh.pref(p, &arg_str(&call, 0)).as_ref().map(Data::from_json).unwrap_or_default()),
-            Method::ToastShow => {
-                sh.note(p, rycast_control::proto::LogKind::Toast, arg_str(&call, 0));
-                sh.toast = Toast::New(arg_str(&call, 0));
+            Method::ToastHide => {
+                let id = call.args.first().and_then(Data::as_str).map(str::to_owned);
+                let out = super::toast::step(&mut sh.toast, super::toast::Event::Hide { plugin: p.to_owned(), id });
                 let inbox = sh.inbox.clone();
                 drop(sh);
-                inbox.send(Msg::Engine(EngineEvent::Redraw));
+                if out.changed {
+                    inbox.send(Msg::Engine(EngineEvent::Redraw));
+                }
                 Ok(Data::Nil)
+            }
+            Method::HUDShow => {
+                sh.note(p, rycast_control::proto::LogKind::Toast, arg_str(&call, 0));
+                let inbox = sh.inbox.clone();
+                drop(sh);
+                inbox.send(Msg::Engine(EngineEvent::Hud(arg_str(&call, 0))));
+                Ok(Data::Nil)
+            }
+            Method::EnvironmentGet => {
+                let f = &sh.facts;
+                let support = f.data.join("plugins").join(p).join("support");
+                std::fs::create_dir_all(&support).map_err(|e| format!("can't make {}: {e}", support.display()))?;
+                let text = |t: &str| Data::String(t.to_owned());
+                Ok(Data::Map(
+                    [
+                        ("appearance", text(if f.dark { "dark" } else { "light" })),
+                        ("theme", text(&f.theme)),
+                        ("rycastVersion", text(env!("CARGO_PKG_VERSION"))),
+                        ("platform", text(if cfg!(target_os = "macos") { "macos" } else { "linux" })),
+                        ("supportPath", Data::String(support.display().to_string())),
+                        ("builtIn", Data::Bool(f.builtin.contains(p))),
+                    ]
+                    .into_iter()
+                    .map(|(k, v)| (k.to_owned(), v))
+                    .collect(),
+                ))
             }
             m => Err(format!("{m} is not a synchronous method")),
         }
