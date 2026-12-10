@@ -87,6 +87,15 @@ fn search_bar(s: &App, p: &Palette) -> El {
         }),
         None => "Search for apps and commands…".to_owned(),
     };
+    // Under a question the text stays as it was, but typing can't change it: the keys answer
+    // the question (`window_keys`).
+    if let Phase::Asking { .. } = s.launcher.phase {
+        let q = s.launcher.query.text.as_str();
+        let shown = if q.is_empty() { text(placeholder).color(p.tertiary_text) } else { text(q).color(p.text) };
+        let still = shown.key("query").font(type_::SEARCH).grow(1.0).truncate();
+        let lead = if frame.is_some() { text("←").font(type_::BODY).color(p.secondary_text) } else { magnifier(p) };
+        return row().h(metrics::SEARCH_H).px(18.0).gap(12.0).center_y().window_drag().child(lead).child(still);
+    }
     let field = text_input(&s.launcher.query, type_::SEARCH)
         .key("query")
         .label("Search")
@@ -111,6 +120,9 @@ fn search_bar(s: &App, p: &Palette) -> El {
         return super::arguments::bar(s, bar, p);
     }
     let bar = match frame {
+        // Nothing to type into (a detail, a failure): only the way back, as in Raycast and
+        // Tinycast. The keys come from the window (`window_keys`).
+        _ if keys_from_window(s) => bar.child(back).child(spacer()),
         // A form's own fields take the typing: the bar shows its title.
         Some(f) if f.data().is_some_and(|d| d.is_form() || d.kind == ViewKind::Camera) => {
             bar.child(back).child(text(f.title.as_str()).font(type_::SEARCH).color(p.text)).child(spacer())
@@ -459,6 +471,35 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     };
     dispatch(s, event, tx);
     true
+}
+
+/// Whether the top view has nothing that typing changes (a detail, a view that failed), so the
+/// bar draws no search field and its keys come from the window. Lists and grids filter or
+/// search as you type, forms and Quick AI have their own fields, and the camera hands its keys
+/// over itself (`camera::view::keys`).
+pub fn keys_from_window(s: &App) -> bool {
+    match s.launcher.stack.last().map(|f| &f.content) {
+        Some(Content::Failed(_)) => true,
+        Some(Content::Ready { data, .. }) => matches!(data.kind, ViewKind::Detail { .. }),
+        _ => false,
+    }
+}
+
+/// Keys from the window (its capture phase) while [`keys_from_window`] or a question shows: ↵,
+/// and everything the search field would send to [`on_key`] (esc, ⌘K, the arrows that scroll a
+/// detail, action shortcuts). Plain typing goes on, to ⌘K's search field while that shows.
+pub fn window_keys(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let asking = matches!(s.launcher.phase, Phase::Asking { .. });
+    if !(keys_from_window(s) || asking) || matches!(s.launcher.phase, Phase::Hidden) {
+        return false;
+    }
+    let m = ev.mods;
+    if ev.key == Key::Enter && !m.cmd && !m.ctrl && !m.alt && !m.shift {
+        on_enter(s, tx);
+        return true;
+    }
+    // A question takes no typing: what it doesn't answer goes nowhere.
+    on_key(s, ev, tx) || asking
 }
 
 /// The toast button whose chord `ev` is.

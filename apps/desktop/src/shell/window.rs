@@ -81,14 +81,14 @@ pub fn run() {
         // `HUD.Show`'s pill: hidden until a plugin shows one.
         let hud = app.overlay(crate::shell::hud::spec(), crate::shell::hud::HudView::default());
         let me = app.handle();
-        // The camera's view has no text field: its keys come from the window. So does ⇥ for Quick
+        // The camera's view and a detail have no text field: their keys come from the window. So does ⇥ for Quick
         // AI, which focus traversal would otherwise take.
         let app = app
             .init(move || {
                 let mut a = App::new(Some(me));
                 crate::shell::hud::install(&mut a, hud.clone());
                 a
-            }).on_key_capture(|s, ev, tx| crate::launcher::arguments::tab(s, ev, tx) || crate::ai::view::tab(s, ev, tx) || crate::camera::view::keys(s, ev, tx)).on_focus(|s, focused, tx| {
+            }).on_key_capture(|s, ev, tx| crate::launcher::arguments::tab(s, ev, tx) || crate::ai::view::tab(s, ev, tx) || crate::camera::view::keys(s, ev, tx) || crate::launcher::view::window_keys(s, ev, tx)).on_focus(|s, focused, tx| {
             // macOS's camera prompt takes focus while the camera starts, and a form's open panel
             // while it shows: the panel waits for them.
             if !focused && matches!(s.launcher.phase, Phase::Open { .. } | Phase::Actions { .. } | Phase::Dropdown { .. } | Phase::Arguments { .. }) && !crate::camera::starting(s) && !crate::launcher::form::picking(s) {
