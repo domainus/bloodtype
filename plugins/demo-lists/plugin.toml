@@ -1,0 +1,6 @@
+#:schema ../plugin.schema.json
+id = "demo-lists"
+name = "Demo: Lists"
+version = "0.1.0"
+contract = "0.3"
+description = "Shows sections, accessories, a dropdown filter, an empty view, paging and selection."

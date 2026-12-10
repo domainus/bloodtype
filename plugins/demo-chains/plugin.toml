@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "demo-chains"
+name = "Demo: Chains"
+version = "0.1.0"
+contract = "0.3"
+description = "Command chaining: the selection into Quick AI, and a headless Quick AI answer pasted back."
+permissions = ["selection", "rycast", "clipboard.write", "notifications"]
