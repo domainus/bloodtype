@@ -48,6 +48,8 @@ pub enum Msg {
     Preview(std::path::PathBuf, crate::launcher::peek::Content),
     /// Quick AI: the service was found, a request finished, a session event, the tool bridge.
     Ai(crate::ai::machine::Event),
+    /// A theme file was added, changed or removed.
+    Themes(crate::theme::Found),
 }
 
 /// A mailbox the UI thread drains on its frame clock; senders wake the window.
@@ -124,6 +126,7 @@ pub fn setup(s: &mut App, waker: Waker) {
     s.plugins.set_waker(waker);
     // The first scan runs at startup too: on a first launch there is no snapshot yet.
     crate::catalog::apps::request(s);
+    crate::theme::watch(s);
     // Commands can reach the UI thread now.
     crate::control::window_ready(&core(s).inbox);
 }
@@ -152,6 +155,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             Msg::Files(ev) => crate::files::dispatch(s, ev),
             Msg::Ai(ev) => crate::ai::dispatch(s, ev),
             Msg::Image(done) => crate::images::download::landed(s, done),
+            Msg::Themes(found) => crate::theme::landed(s, found),
         }
     }
     redraw |= crate::plugin_host::poll(s, now, tx);

@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use rune::Tx;
 use rycast_control::transport::{self, Bind, Listener, Responder, Serving};
-use rycast_control::{Command, Reply};
+use rycast_control::{Command, ErrorCode, Reply};
 
 use crate::App;
 use crate::shell::core::{Inbox, Msg};
@@ -192,6 +192,25 @@ fn answer(s: &mut App, command: Command, tx: &mut Tx) -> Reply {
         Command::AppsRescan => {
             crate::catalog::apps::request(s);
             Reply::done("rescanning applications")
+        }
+        Command::ThemeList => crate::theme::report(s),
+        Command::ThemeSet { theme } => crate::theme::set_theme(s, &theme),
+        Command::ThemeAppearance { mode } => match crate::theme::Mode::parse(&mode) {
+            Some(m) => crate::theme::set_mode(s, m),
+            None => Reply::error(ErrorCode::Invalid, format!("no appearance `{mode}` (system, light, dark)")),
+        },
+        Command::ThemeCustomize { appearance } => {
+            let a = match appearance.as_deref().map(str::to_lowercase).as_deref() {
+                None => Ok(crate::theme::showing(s)),
+                Some("dark") => Ok(rycast_ui::Appearance::Dark),
+                Some("light") => Ok(rycast_ui::Appearance::Light),
+                Some(other) => Err(Reply::error(ErrorCode::Invalid, format!("no appearance `{other}` (light, dark)"))),
+            };
+            match a.map(|a| crate::theme::customize(s, a)) {
+                Ok(Ok(path)) => Reply::done(format!("editing {}", path.display())),
+                Ok(Err(e)) => Reply::error(ErrorCode::Failed, e),
+                Err(r) => r,
+            }
         }
         Command::Quit => {
             tx.quit();

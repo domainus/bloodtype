@@ -443,18 +443,18 @@ pub fn form(data: &ViewData, fields: &[Field], p: &Palette, mut area: El) -> El 
         let mut stack = col().grow(1.0).min_w(0.0).gap(4.0).child(control(i, f, &v.input, p));
         if let (FieldKind::Date(precision), Input::Date { edit, at }) = (&f.kind, &v.input) {
             stack = match at {
-                Some(z) => stack.child(text(spoken(z, *precision)).font(type_::LABEL).color(p.text_weak)),
-                None if !edit.text.trim().is_empty() => stack.child(text("Not a date: try 2026-12-24, tomorrow or next fri").font(type_::LABEL).color(p.text_weak)),
+                Some(z) => stack.child(text(spoken(z, *precision)).font(type_::LABEL).color(p.secondary_text)),
+                None if !edit.text.trim().is_empty() => stack.child(text("Not a date: try 2026-12-24, tomorrow or next fri").font(type_::LABEL).color(p.secondary_text)),
                 None => stack,
             };
         }
         if let Some(info) = &f.info {
-            stack = stack.child(text(info.as_str()).font(type_::LABEL).color(p.text_weak).w_full().wrap());
+            stack = stack.child(text(info.as_str()).font(type_::LABEL).color(p.secondary_text).w_full().wrap());
         }
         if let Some(e) = &v.error {
             stack = stack.child(text(e.as_str()).key(format!("field-{i}-error")).font(type_::LABEL).color(p.danger).w_full().wrap());
         }
-        area = area.child(row().w_full().gap(12.0).child(text(f.title.as_str()).font(type_::LABEL).color(p.text_weak).w(120.0).pt(6.0)).child(stack));
+        area = area.child(row().w_full().gap(12.0).child(text(f.title.as_str()).font(type_::LABEL).color(p.secondary_text).w(120.0).pt(6.0)).child(stack));
     }
     let submit = data.actions.first().map_or("Submit", |a| a.title.as_str());
     area.child(row().w_full().child(spacer()).child(button("submit", submit, ButtonStyle::Primary, p).on_press_tx(|s: &mut App, tx: &mut Tx| actions::submit_form(s, tx))))
@@ -470,9 +470,9 @@ fn control(i: usize, f: &FormField, input: &Input, p: &Palette) -> El {
                 .px(10.0)
                 .py(6.0)
                 .radius(7.0)
-                .fill(p.tile)
-                .color(p.text_strong)
-                .placeholder(f.placeholder.clone().unwrap_or_default(), p.text_weak)
+                .fill(p.control)
+                .color(p.text)
+                .placeholder(f.placeholder.clone().unwrap_or_default(), p.secondary_text)
                 .on_edit(move |s: &mut App| field_text(s, i))
                 .on_input_change(move |s: &mut App, _tx: &mut Tx| typed_into(s, i))
                 .on_input_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| date_key(s, i, ev) || form_key(s, ev, tx));
@@ -493,8 +493,8 @@ fn control(i: usize, f: &FormField, input: &Input, p: &Palette) -> El {
             .gap(8.0)
             .py(4.0)
             .center_y()
-            .child(text(if *on { "☑" } else { "☐" }).font(type_::BODY).color(p.text_strong))
-            .child(text(f.placeholder.as_deref().unwrap_or_default()).font(type_::LABEL).color(p.text_weak))
+            .child(text(if *on { "☑" } else { "☐" }).font(type_::BODY).color(p.text))
+            .child(text(f.placeholder.as_deref().unwrap_or_default()).font(type_::LABEL).color(p.secondary_text))
             .on_press(move |s: &mut App| {
                 if let Some(Input::Check(b)) = input_mut(s, i) {
                     *b = !*b;
@@ -528,7 +528,7 @@ fn control(i: usize, f: &FormField, input: &Input, p: &Palette) -> El {
             };
             let mut chips = row().w_full().gap(6.0).flex_wrap();
             for (k, (o, on)) in options.iter().zip(on).enumerate() {
-                let (fill, ink) = if *on { (p.row_selected, p.text_on_selected) } else { (p.tile, p.text_strong) };
+                let (fill, ink) = if *on { (p.accent, rune::Color::WHITE) } else { (p.control, p.text) };
                 chips = chips.child(
                     row()
                         .key(format!("field-{i}-tag-{k}"))
@@ -586,10 +586,10 @@ fn control(i: usize, f: &FormField, input: &Input, p: &Palette) -> El {
                         })
                         .on_press_tx(move |s: &mut App, tx: &mut Tx| choose_paths(s, i, &title, pick, tx)),
                 )
-                .child(text(label).font(type_::LABEL).color(if paths.is_empty() { p.text_weak } else { p.text_strong }).grow(1.0).min_w(0.0).truncate())
+                .child(text(label).font(type_::LABEL).color(if paths.is_empty() { p.secondary_text } else { p.text }).grow(1.0).min_w(0.0).truncate())
         }
         Input::Shown => match &f.kind {
-            FieldKind::Description { text: t } => text(t.as_str()).key(format!("field-{i}")).font(type_::BODY).color(p.text_strong).w_full().wrap().pt(4.0),
+            FieldKind::Description { text: t } => text(t.as_str()).key(format!("field-{i}")).font(type_::BODY).color(p.text).w_full().wrap().pt(4.0),
             _ => el(),
         },
     }

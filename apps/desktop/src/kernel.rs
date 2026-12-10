@@ -14,6 +14,7 @@ pub fn build() -> Kernel<App> {
     b.with_feature(&crate::calc::CalcFeature);
     b.with_feature(&crate::ai::AiFeature);
     b.with_feature(&crate::images::ImagesFeature);
+    b.with_feature(&crate::theme::ThemeFeature);
     b.with_feature(&crate::launcher::form::FormsFeature);
     b.build()
 }

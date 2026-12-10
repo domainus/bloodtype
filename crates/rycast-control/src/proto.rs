@@ -246,6 +246,23 @@ pub enum Command {
     },
     #[serde(rename = "apps.rescan")]
     AppsRescan,
+    // Appearance.
+    /// The appearance (system, light or dark), the theme each appearance uses, and every theme.
+    #[serde(rename = "theme.list")]
+    ThemeList,
+    /// Use a theme (by id or name) for its appearance.
+    #[serde(rename = "theme.set")]
+    ThemeSet { theme: String },
+    /// Follow the system's appearance (`system`), or always show `light` or `dark`.
+    #[serde(rename = "theme.appearance")]
+    ThemeAppearance { mode: String },
+    /// Copy the theme an appearance uses (the one showing when left out) into the themes folder
+    /// as a file to edit, and use the copy.
+    #[serde(rename = "theme.customize")]
+    ThemeCustomize {
+        #[ts(optional)]
+        appearance: Option<String>,
+    },
     /// Whether Rycast launches at login; `Some` turns it on or off (Settings → General).
     #[serde(rename = "login")]
     Login {
@@ -332,6 +349,10 @@ impl Command {
             Command::Filter { .. } => "filter",
             Command::Submit => "submit",
             Command::Back => "back",
+            Command::ThemeList => "theme.list",
+            Command::ThemeSet { .. } => "theme.set",
+            Command::ThemeAppearance { .. } => "theme.appearance",
+            Command::ThemeCustomize { .. } => "theme.customize",
             Command::Panel => "panel",
             Command::QuickLook => "quicklook",
             Command::Launcher => "launcher",
@@ -464,6 +485,10 @@ pub const COMMAND_NAMES: &[&str] = &[
     "permissions.set",
     "settings.open",
     "apps.rescan",
+    "theme.list",
+    "theme.set",
+    "theme.appearance",
+    "theme.customize",
     "login",
     "camera.open",
     "camera.photo",

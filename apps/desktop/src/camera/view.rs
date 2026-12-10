@@ -24,8 +24,8 @@ pub fn stage(s: &App, p: &Palette, area: El) -> El {
     let area = area.padding(0.0).gap(0.0);
     match message {
         Some(m) => area.child(
-            col().key("camera-empty").w_full().grow(1.0).center().gap(10.0).child(text("◉").font(type_::TITLE).color(p.text_weak)).child(
-                text(m).font(type_::BODY).color(p.text_weak).wrap().px(40.0),
+            col().key("camera-empty").w_full().grow(1.0).center().gap(10.0).child(text("◉").font(type_::TITLE).color(p.secondary_text)).child(
+                text(m).font(type_::BODY).color(p.secondary_text).wrap().px(40.0),
             ),
         ),
         None => area.child(el().key("camera-stage").w_full().grow(1.0).native_surface(&c.surface, SurfaceFit::Fill)),

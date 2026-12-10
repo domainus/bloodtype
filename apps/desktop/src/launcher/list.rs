@@ -4,20 +4,32 @@
 
 use rune::{El, Image, Tx, col, el, row, text};
 use rycast_catalog::Icon;
-use rycast_ui::widgets::{RowIcon, accessory_text, empty_state, heading, keycap, keycap_highlighted, result_row, section_heading, tag};
+use rycast_ui::widgets::{RowIcon, accessory_text, answer_card, empty_state, heading, keycap, keycap_highlighted, kind, result_row, section_heading, tag};
 use rycast_ui::{Palette, metrics, type_};
 
-use super::items::{self, Row, Target};
+use super::items::{self, Group, Row, Target};
 use super::views::{Accessory, AccessoryContent, Dropdown, Frame, ViewData};
 use super::{Event, actions};
 use crate::App;
 use crate::shell::core::core;
 
-/// One line of a list: a section's heading, or row `n` of the rows showing.
+/// One line of a list: a section's heading, root search's group heading, or row `n` of the
+/// rows showing.
 #[derive(Clone, Copy)]
 enum Line {
     Heading(usize),
+    Group(Group),
     Row(usize),
+}
+
+impl Line {
+    fn height(self, rows: &[Row]) -> f32 {
+        match self {
+            Line::Heading(_) | Line::Group(_) => HEADING_LINE,
+            Line::Row(n) if matches!(rows[n].target, Target::Answer(_)) => metrics::CARD_H,
+            Line::Row(_) => ROW_LINE,
+        }
+    }
 }
 
 /// The lines to draw from `lines` (each `heights[i]` tall) so line `focus` shows within `budget`,
@@ -40,8 +52,8 @@ pub(super) fn window(heights: &[f32], focus: usize, budget: f32) -> std::ops::Ra
     start..end.max(focus + 1).min(heights.len())
 }
 
-const ROW_LINE: f32 = metrics::ROW_H + 2.0;
-const HEADING_LINE: f32 = metrics::SECTION_H + 2.0;
+const ROW_LINE: f32 = metrics::ROW_H;
+const HEADING_LINE: f32 = metrics::SECTION_H;
 
 /// The section heading text for section `n` of the top view, when it has a title.
 fn titled(data: &ViewData, n: usize) -> Option<(&str, Option<&str>)> {
@@ -49,11 +61,18 @@ fn titled(data: &ViewData, n: usize) -> Option<(&str, Option<&str>)> {
     sec.title.as_deref().map(|t| (t, sec.subtitle.as_deref()))
 }
 
-/// The lines of `rows`: headings wherever the section changes (top view rows only).
+/// The lines of `rows`: headings wherever the section (or root search's group) changes.
 fn lines(rows: &[Row], data: Option<&ViewData>) -> Vec<Line> {
     let mut out = Vec::with_capacity(rows.len() + 4);
     let mut last = None;
+    let mut group = None;
     for (n, r) in rows.iter().enumerate() {
+        if let Some((g, _)) = r.root {
+            if group != Some(g) {
+                out.push(Line::Group(g));
+            }
+            group = Some(g);
+        }
         if let (Some(d), Target::ViewItem(i)) = (data, &r.target) {
             let sec = d.items.get(*i).map_or(0, |it| it.section);
             if last != Some(sec) && titled(d, sec).is_some() {
@@ -86,6 +105,18 @@ fn lead<'a>(s: &App, icon: &'a Icon, image: Option<&'a Image>, selected: bool, p
     }
 }
 
+/// The lines that show with line `focus` in view: enough to keep the pick above the action
+/// bar, then more under it, where they fade out.
+fn shown(heights: &[f32], focus: usize) -> std::ops::Range<usize> {
+    let body = metrics::BODY_H - 2.0 * metrics::LIST_INSET;
+    let r = window(heights, focus, body - metrics::FOOT_H);
+    let mut end = r.end;
+    while end < heights.len() && heights[r.start..=end].iter().sum::<f32>() <= body + ROW_LINE {
+        end += 1;
+    }
+    r.start..end
+}
+
 /// The rows (root results, or a list view's): headings, rows, accessories, the empty view.
 pub fn list(s: &App, rows: &[Row], picked: usize, p: &Palette, mut area: El) -> El {
     let data = s.launcher.stack.last().and_then(Frame::data);
@@ -93,9 +124,9 @@ pub fn list(s: &App, rows: &[Row], picked: usize, p: &Palette, mut area: El) -> 
         return empty(s, data, p, area);
     }
     let lines = lines(rows, data);
-    let heights: Vec<f32> = lines.iter().map(|l| if let Line::Heading(_) = l { HEADING_LINE } else { ROW_LINE }).collect();
+    let heights: Vec<f32> = lines.iter().map(|l| l.height(rows)).collect();
     let focus = lines.iter().position(|l| matches!(l, Line::Row(n) if *n == picked)).unwrap_or(0);
-    for line in &lines[window(&heights, focus, metrics::MAX_ROWS as f32 * ROW_LINE)] {
+    for line in &lines[shown(&heights, focus)] {
         let i = match *line {
             Line::Heading(sec) => {
                 if let Some((t, sub)) = data.and_then(|d| titled(d, sec)) {
@@ -103,10 +134,27 @@ pub fn list(s: &App, rows: &[Row], picked: usize, p: &Palette, mut area: El) -> 
                 }
                 continue;
             }
+            Line::Group(g) => {
+                area = area.child(heading(&g.heading(&s.launcher.query.text), p));
+                continue;
+            }
             Line::Row(i) => i,
         };
         let r = &rows[i];
         let selected = i == picked;
+        let run = move |s: &mut App, tx: &mut Tx| {
+            if let Some(r) = items::rows(s).into_iter().nth(i) {
+                actions::run_row(s, &r, tx);
+            }
+        };
+        // The calculator's answer is a card, as Raycast draws it.
+        if let Target::Answer(a) = &r.target {
+            let question = s.launcher.query.text.trim();
+            // Under the answer, what ↵ copies when it differs from what shows.
+            let copied = (a.copy != a.text).then_some(a.copy.as_str());
+            area = area.child(answer_card(question, &a.text, (Some(&a.note), copied), selected, p).on_press_tx(run));
+            continue;
+        }
         let image = row_image(s, &r.icon);
         // An app whose icon hasn't landed (or has none) shows its initial.
         let initial = r.title.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
@@ -129,11 +177,10 @@ pub fn list(s: &App, rows: &[Row], picked: usize, p: &Palette, mut area: El) -> 
                 line = line.help(t.as_str());
             }
         }
-        area = area.child(line.on_press_tx(move |s: &mut App, tx: &mut Tx| {
-            if let Some(r) = items::rows(s).into_iter().nth(i) {
-                actions::run_row(s, &r, tx);
-            }
-        }));
+        if let Some((_, k)) = r.root {
+            line = line.child(kind(k.label(), selected, p));
+        }
+        area = area.child(line.on_press_tx(run));
     }
     area
 }
@@ -202,7 +249,7 @@ fn month_day(ms: f64) -> String {
 /// (clipboard history, snippets).
 pub fn split(s: &App, data: &ViewData, picked: usize, p: &Palette, area: El) -> El {
     let rows = items::rows(s);
-    let left = list(s, &rows, picked, p, col().key("rows").w(300.0).h_full().padding(6.0).gap(2.0));
+    let left = list(s, &rows, picked, p, col().key("rows").w(300.0).h_full().padding(6.0));
     let item = match rows.get(picked).map(|r| &r.target) {
         Some(Target::ViewItem(i)) => data.items.get(*i),
         _ => None,
@@ -254,7 +301,7 @@ pub fn grid(s: &App, cols: usize, picked: usize, p: &Palette, mut area: El) -> E
     }
     // Equal cells across the panel; narrow ones show only the glyph (the footer names the pick).
     let gap = 6.0;
-    let cell_w = (metrics::PANEL.0 - 12.0 - gap * (cols - 1) as f32) / cols as f32;
+    let cell_w = (metrics::PANEL.0 - 2.0 * metrics::LIST_INSET - gap * (cols - 1) as f32) / cols as f32;
     let titled_cells = cols <= 5;
     let cell_h = if titled_cells { 84.0 } else { 76.0 };
     let heights: Vec<f32> = lines.iter().map(|l| if let GridLine::Heading(_) = l { HEADING_LINE } else { cell_h + 2.0 }).collect();
@@ -274,7 +321,7 @@ pub fn grid(s: &App, cols: usize, picked: usize, p: &Palette, mut area: El) -> E
         for &i in cells {
             let item = &rows[i];
             let selected = i == picked;
-            let (fill, ink) = if selected { (p.row_selected, p.text_on_selected) } else { (p.tile, p.text_strong) };
+            let (fill, ink) = if selected { (p.selection, p.selection_text) } else { (p.control, p.text) };
             let glyph = match &item.icon {
                 Icon::Glyph(g) => g.as_str(),
                 _ => "",
@@ -351,7 +398,7 @@ pub fn dropdown_panel(s: &App, picked: usize, p: &Palette, mut area: El) -> El {
     }
     let heights: Vec<f32> = lines.iter().map(|l| if let Line::Heading(_) = l { HEADING_LINE } else { ROW_LINE }).collect();
     let focus = lines.iter().position(|l| matches!(l, Line::Row(n) if *n == picked)).unwrap_or(0);
-    for line in &lines[window(&heights, focus, (metrics::MAX_ROWS - 1) as f32 * ROW_LINE)] {
+    for line in &lines[window(&heights, focus, metrics::BODY_H - metrics::FOOT_H - 2.0 * metrics::LIST_INSET - HEADING_LINE)] {
         let n = match *line {
             Line::Heading(sec) => {
                 if let Some(t) = d.sections.get(sec).and_then(|s| s.title.as_deref()) {
@@ -359,6 +406,7 @@ pub fn dropdown_panel(s: &App, picked: usize, p: &Palette, mut area: El) -> El {
                 }
                 continue;
             }
+            Line::Group(_) => continue,
             Line::Row(n) => n,
         };
         let o = &d.options[n];

@@ -46,6 +46,10 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast permissions allow\|deny\|reset PLUGIN PERMISSION` | answer a plugin permission, or forget the answer |
 | `rycast settings [TAB]` | open Settings (general, hotkeys, extensions, aliases) |
 | `rycast apps rescan` | rescan installed applications |
+| `rycast theme [list]` | the appearance (system, light, dark), the theme each uses, and every theme |
+| `rycast theme set THEME...` | use THEME (an id or name) for its appearance |
+| `rycast theme appearance system\|light\|dark` | follow the system's appearance, or always show light or dark |
+| `rycast theme customize [light\|dark]` | copy the theme in use into the themes folder as a file to edit (every colour token), and use it |
 | `rycast login [on\|off]` | whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off |
 | `rycast camera [open]` | show the camera's live preview |
 | `rycast camera photo` | take a photo into Pictures |

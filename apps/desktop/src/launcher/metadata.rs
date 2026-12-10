@@ -62,7 +62,7 @@ pub fn panel(s: &App, items: &[Meta], p: &Palette, mut area: El) -> El {
                 continue;
             }
             Meta::Label { title, text: t, icon, color } => {
-                let ink = color.as_ref().map_or(p.text_strong, |c| crate::images::color(c, p));
+                let ink = color.as_ref().map_or(p.text, |c| crate::images::color(c, p));
                 let mut value = row().gap(6.0).center_y().min_w(0.0);
                 if *icon != Icon::None {
                     value = value.child(crate::images::icon(s, icon, 16.0, false, p));
@@ -71,7 +71,7 @@ pub fn panel(s: &App, items: &[Meta], p: &Palette, mut area: El) -> El {
             }
             Meta::Link { title, text: t, url } => {
                 let url = url.clone();
-                let link = text(format!("{t} ↗")).role("link").label(t.as_str()).font(type_::LABEL).color(p.row_selected).focusable(true).wrap().on_press_tx(
+                let link = text(format!("{t} ↗")).role("link").label(t.as_str()).font(type_::LABEL).color(p.accent).focusable(true).wrap().on_press_tx(
                     move |_s: &mut App, tx: &mut Tx| {
                         tx.open_url(&url).ok();
                     },
@@ -82,17 +82,17 @@ pub fn panel(s: &App, items: &[Meta], p: &Palette, mut area: El) -> El {
                 let mut chips = row().gap(6.0).flex_wrap().min_w(0.0);
                 for tag in tags {
                     let tint = tag.color.as_ref().map(|c| crate::images::color(c, p));
-                    let mut chip = row().h(22.0).px(8.0).gap(4.0).center_y().radius(11.0).fill(tint.map_or(p.tile, |c| c.alpha(0.18)));
+                    let mut chip = row().h(22.0).px(8.0).gap(4.0).center_y().radius(11.0).fill(tint.map_or(p.control, |c| c.alpha(0.18)));
                     if tag.icon != Icon::None {
                         chip = chip.child(crate::images::icon(s, &tag.icon, 12.0, false, p));
                     }
-                    chips = chips.child(chip.child(text(tag.text.as_str()).font(type_::LABEL).color(tint.unwrap_or(p.text_strong))));
+                    chips = chips.child(chip.child(text(tag.text.as_str()).font(type_::LABEL).color(tint.unwrap_or(p.text))));
                 }
                 (title, chips)
             }
         };
         area = area.child(
-            col().key(key).w_full().gap(4.0).child(text(title.as_str()).font(type_::LABEL).color(p.text_weak)).child(value.w_full()),
+            col().key(key).w_full().gap(4.0).child(text(title.as_str()).font(type_::LABEL).color(p.secondary_text)).child(value.w_full()),
         );
     }
     area

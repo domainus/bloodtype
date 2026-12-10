@@ -1,0 +1,324 @@
+//! Themes: every colour Rycast draws with is a named token, and a theme sets them for one
+//! appearance. The built-in themes are [`Palette::base`] plus a few overrides; a user theme is a
+//! TOML file (`<config>/themes/<id>.toml`) that names its appearance and overrides any tokens:
+//!
+//! ```toml
+//! name = "My Dark"
+//! appearance = "dark"   # the tokens it leaves out come from Rycast Dark
+//!
+//! [colors]
+//! accent = "#7c5cff"
+//! selection = "#7c5cff40"
+//! ```
+//!
+//! Colours are sRGB hex: `#rgb`, `#rrggbb` or `#rrggbbaa`.
+
+use std::fmt;
+
+use rune::Color;
+use serde::{Deserialize, Serialize};
+
+/// Light or dark appearance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    Light,
+    Dark,
+}
+
+impl Appearance {
+    pub const ALL: [Appearance; 2] = [Appearance::Dark, Appearance::Light];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Appearance::Light => "light",
+            Appearance::Dark => "dark",
+        }
+    }
+}
+
+/// A colour as a theme file writes it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hex(pub Color);
+
+impl<'de> Deserialize<'de> for Hex {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        rune::color::hex(s.trim()).map(Hex).ok_or_else(|| serde::de::Error::custom(format!("“{s}” is not a colour: write #rgb, #rrggbb or #rrggbbaa")))
+    }
+}
+
+/// Declares the tokens once: [`Palette`]'s fields, a theme file's `[colors]` table
+/// ([`Colors`]), and [`TOKENS`] (each token's file key and what it colours).
+macro_rules! tokens {
+    ($($name:ident: $doc:literal,)*) => {
+        /// Semantic colours, named for what they are for, resolved for one appearance. Features
+        /// and the shell draw with these, never with literal colours.
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        pub struct Palette {
+            pub appearance: Appearance,
+            $(#[doc = $doc] pub $name: Color,)*
+        }
+
+        /// A theme file's `[colors]`: any token may be left out.
+        #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        pub struct Colors {
+            $(#[serde(default)] pub $name: Option<Hex>,)*
+        }
+
+        impl Colors {
+            /// Sets token `key` (a [`TOKENS`] key) to `color`; false when no token has that key.
+            pub fn set(&mut self, key: &str, color: Color) -> bool {
+                match key {
+                    $(stringify!($name) => self.$name = Some(Hex(color)),)*
+                    _ => return false,
+                }
+                true
+            }
+        }
+
+        impl Palette {
+            /// This palette with `colors` laid over it.
+            pub fn with(mut self, colors: &Colors) -> Palette {
+                $(if let Some(Hex(c)) = colors.$name { self.$name = c; })*
+                self
+            }
+
+            /// Every token and its colour as `#rrggbbaa`, in [`TOKENS`] order.
+            pub fn hexes(&self) -> Vec<(&'static str, String)> {
+                vec![$((stringify!($name), self.$name.hex()),)*]
+            }
+        }
+
+        /// Every token's file key and what it colours, in drawing order.
+        pub const TOKENS: &[(&str, &str)] = &[$((stringify!($name), $doc),)*];
+    };
+}
+
+tokens! {
+    background: "The launcher's and Settings' surface (translucent: the desktop shows through, blurred on macOS).",
+    border: "The hairline around the launcher and popovers.",
+    shadow: "The shadow under floating surfaces.",
+    raised: "Surfaces floating over the list: the action bar, the ⌘K menu, popovers.",
+    text: "Titles and typed text.",
+    secondary_text: "Subtitles, section headings, kinds and hints.",
+    tertiary_text: "Placeholders and the quietest labels.",
+    separator: "Lines between areas.",
+    selection: "The picked row's fill.",
+    selection_text: "Text on the picked row.",
+    control: "Keycaps, alias chips, glyph tiles and plain buttons.",
+    accent: "Primary buttons, links, the loading bar and focus.",
+    danger: "Errors and destructive actions.",
+    red: "Plugins' `red`.",
+    orange: "Plugins' `orange`.",
+    yellow: "Plugins' `yellow`.",
+    green: "Plugins' `green`.",
+    blue: "Plugins' `blue`.",
+    purple: "Plugins' `purple`.",
+    magenta: "Plugins' `magenta`.",
+}
+
+/// The colours plugins name (the contract's `ColorName`, less the text colours).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hue {
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Blue,
+    Purple,
+    Magenta,
+}
+
+fn c(s: &str) -> Color {
+    rune::color::hex(s).unwrap_or(Color::TRANSPARENT)
+}
+
+impl Palette {
+    /// The default palette for `appearance` (Rycast Dark or Rycast Light), after Raycast's own:
+    /// a neutral translucent surface, a neutral selection and a red accent.
+    pub fn base(appearance: Appearance) -> Palette {
+        // Plugins' named colours: the same lightness and chroma for every hue, a little lighter
+        // on dark surfaces.
+        let l = if appearance == Appearance::Dark { 0.72 } else { 0.62 };
+        let hue = |dl: f32, ch: f32, h: f32| rune::oklch(l + dl, ch, h);
+        let hues = (hue(-0.04, 0.19, 25.0), hue(0.02, 0.17, 55.0), hue(0.12, 0.16, 90.0), hue(0.0, 0.16, 150.0), hue(-0.02, 0.16, 255.0), hue(-0.02, 0.18, 300.0), hue(-0.02, 0.2, 345.0));
+        let (red, orange, yellow, green, blue, purple, magenta) = hues;
+        match appearance {
+            Appearance::Dark => Palette {
+                appearance,
+                background: c("#2c2c2ef0"),
+                border: c("#ffffff24"),
+                shadow: c("#00000080"),
+                raised: c("#38383a"),
+                text: c("#f4f4f5"),
+                secondary_text: c("#a1a1a6"),
+                tertiary_text: c("#79797e"),
+                separator: c("#ffffff14"),
+                selection: c("#ffffff17"),
+                selection_text: c("#ffffff"),
+                control: c("#ffffff1c"),
+                accent: c("#ff6363"),
+                danger: c("#ff6961"),
+                red,
+                orange,
+                yellow,
+                green,
+                blue,
+                purple,
+                magenta,
+            },
+            Appearance::Light => Palette {
+                appearance,
+                background: c("#f7f7f8f0"),
+                border: c("#0000001f"),
+                shadow: c("#0000004d"),
+                raised: c("#ffffff"),
+                text: c("#1d1d1f"),
+                secondary_text: c("#6e6e73"),
+                tertiary_text: c("#a1a1a6"),
+                separator: c("#0000000f"),
+                selection: c("#0000000f"),
+                selection_text: c("#1d1d1f"),
+                control: c("#0000000f"),
+                accent: c("#f2545b"),
+                danger: c("#d70015"),
+                red,
+                orange,
+                yellow,
+                green,
+                blue,
+                purple,
+                magenta,
+            },
+        }
+    }
+
+    /// A named colour in this theme.
+    pub fn hue(&self, hue: Hue) -> Color {
+        match hue {
+            Hue::Red => self.red,
+            Hue::Orange => self.orange,
+            Hue::Yellow => self.yellow,
+            Hue::Green => self.green,
+            Hue::Blue => self.blue,
+            Hue::Purple => self.purple,
+            Hue::Magenta => self.magenta,
+        }
+    }
+
+    pub fn is_dark(&self) -> bool {
+        self.appearance == Appearance::Dark
+    }
+}
+
+/// Where a theme comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    BuiltIn,
+    /// A file in the themes folder.
+    User,
+}
+
+/// A theme: its id (the file name without `.toml`), name, appearance and overrides.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Theme {
+    pub id: String,
+    pub name: String,
+    pub appearance: Appearance,
+    pub colors: Colors,
+    pub origin: Origin,
+}
+
+/// A theme file as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    name: Option<String>,
+    appearance: Appearance,
+    #[serde(default)]
+    colors: Colors,
+}
+
+/// A theme file that could not be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Broken {
+    pub id: String,
+    pub error: String,
+}
+
+impl fmt::Display for Broken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.toml: {}", self.id, self.error)
+    }
+}
+
+impl Theme {
+    /// Reads a theme file's text. `id` is its file name without `.toml`.
+    pub fn parse(id: &str, text: &str) -> Result<Theme, Broken> {
+        let file: File = toml::from_str(text).map_err(|e| Broken { id: id.to_owned(), error: e.message().to_owned() })?;
+        Ok(Theme { id: id.to_owned(), name: file.name.unwrap_or_else(|| id.to_owned()), appearance: file.appearance, colors: file.colors, origin: Origin::User })
+    }
+
+    /// Its resolved colours.
+    pub fn palette(&self) -> Palette {
+        Palette::base(self.appearance).with(&self.colors)
+    }
+
+    /// The themes that come with Rycast, each appearance's default first.
+    pub fn built_in() -> Vec<Theme> {
+        let theme = |id: &str, name: &str, appearance, overrides: &[(&str, &str)]| {
+            let mut colors = Colors::default();
+            for (key, hex) in overrides {
+                colors.set(key, c(hex));
+            }
+            Theme { id: id.to_owned(), name: name.to_owned(), appearance, colors, origin: Origin::BuiltIn }
+        };
+        vec![
+            theme(DEFAULT_DARK, "Rycast Dark", Appearance::Dark, &[]),
+            theme(DEFAULT_LIGHT, "Rycast Light", Appearance::Light, &[]),
+            theme("midnight", "Midnight", Appearance::Dark, &[
+                ("background", "#151826f2"),
+                ("raised", "#222739"),
+                ("border", "#8ea2ff2e"),
+                ("text", "#e8ebf7"),
+                ("secondary_text", "#8e96b3"),
+                ("tertiary_text", "#646b87"),
+                ("selection", "#5b7cfa59"),
+                ("selection_text", "#ffffff"),
+                ("control", "#8ea2ff24"),
+                ("accent", "#7c9bff"),
+            ]),
+            theme("paper", "Paper", Appearance::Light, &[
+                ("background", "#fbf7eef2"),
+                ("raised", "#fffdf8"),
+                ("border", "#5a4a2a26"),
+                ("text", "#2b2520"),
+                ("secondary_text", "#7a6e60"),
+                ("tertiary_text", "#ab9f90"),
+                ("selection", "#c0622d26"),
+                ("selection_text", "#2b2520"),
+                ("control", "#5a4a2a14"),
+                ("accent", "#c0622d"),
+            ]),
+        ]
+    }
+
+    /// A theme file that sets every token to this theme's colour: the start of a custom theme.
+    pub fn to_file(&self, name: &str) -> String {
+        let p = self.palette();
+        let mut out = format!(
+            "# A Rycast theme. Edit and save: Rycast picks the change up at once.\n# Colours are sRGB hex: #rgb, #rrggbb or #rrggbbaa. Leave a token out to keep the\n# default for this appearance.\n\nname = \"{name}\"\nappearance = \"{}\"\n\n[colors]\n",
+            self.appearance.word()
+        );
+        for ((key, hex), (_, doc)) in p.hexes().into_iter().zip(TOKENS) {
+            out.push_str(&format!("# {doc}\n{key} = \"{hex}\"\n"));
+        }
+        out
+    }
+}
+
+/// The default theme for each appearance.
+pub const DEFAULT_DARK: &str = "rycast-dark";
+pub const DEFAULT_LIGHT: &str = "rycast-light";

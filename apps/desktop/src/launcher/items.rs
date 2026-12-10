@@ -34,6 +34,74 @@ pub struct Row {
     pub icon: Icon,
     /// A quiet badge: the alias or hotkey the user gave it.
     pub badge: Option<String>,
+    /// Root search's group for the row, and what it is; `None` in a view.
+    pub root: Option<(Group, Kind)>,
+}
+
+/// Root search's groups, each under its heading (after Raycast's root search).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Calculator,
+    /// With nothing typed: what the user opens most.
+    Suggestions,
+    /// With nothing typed: the rest, by kind.
+    Applications,
+    Commands,
+    Items,
+    /// The catalog's matches for what's typed.
+    Results,
+    Files,
+    /// Plugin fallbacks and Quick AI, run with what's typed.
+    UseWith,
+}
+
+impl Group {
+    pub fn heading(self, query: &str) -> String {
+        match self {
+            Group::Calculator => "Calculator".into(),
+            Group::Suggestions => "Suggestions".into(),
+            Group::Applications => "Applications".into(),
+            Group::Commands => "Commands".into(),
+            Group::Items => "Items".into(),
+            Group::Results => "Results".into(),
+            Group::Files => "Files".into(),
+            Group::UseWith => format!("Use “{}” with…", query.trim()),
+        }
+    }
+}
+
+/// What a root row is, shown quietly at its right end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Application,
+    Command,
+    Item,
+    File,
+    Folder,
+    Calculator,
+    QuickAi,
+}
+
+impl Kind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Application => "Application",
+            Kind::Command => "Command",
+            Kind::Item => "Item",
+            Kind::File => "File",
+            Kind::Folder => "Folder",
+            Kind::Calculator => "Calculator",
+            Kind::QuickAi => "Quick AI",
+        }
+    }
+
+    fn of(kind: rycast_catalog::Kind) -> Kind {
+        match kind {
+            rycast_catalog::Kind::App => Kind::Application,
+            rycast_catalog::Kind::Command | rycast_catalog::Kind::PluginCommand => Kind::Command,
+            rycast_catalog::Kind::PluginItem => Kind::Item,
+        }
+    }
 }
 
 /// The rows showing now.
@@ -54,6 +122,7 @@ pub fn rows(s: &App) -> Vec<Row> {
                         icon: it.icon.clone(),
                         // For the CLI's report; the panel draws the accessories themselves.
                         badge: it.accessories.iter().map(|a| a.summary()).reduce(|a, b| format!("{a} · {b}")),
+                        root: None,
                     }
                 })
                 .collect()
@@ -68,8 +137,9 @@ fn root(s: &App, query: &str) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     // First, as Raycast and Tinycast put the calculator above every other result.
     if let Some(a) = crate::calc::answer(s, query) {
-        rows.push(Row { title: a.text.clone(), detail: a.note.clone(), icon: Icon::Glyph("=".into()), badge: None, target: Target::Answer(a) });
+        rows.push(Row { title: a.text.clone(), detail: a.note.clone(), icon: Icon::Glyph("=".into()), badge: None, root: Some((Group::Calculator, Kind::Calculator)), target: Target::Answer(a) });
     }
+    let typed = !query.trim().is_empty();
     if let Some((items, text)) = c.catalog.with_argument(query, now) {
         let word = query.split_whitespace().next().unwrap_or_default();
         rows.extend(items.into_iter().filter_map(|item| {
@@ -81,6 +151,7 @@ fn root(s: &App, query: &str) -> Vec<Row> {
                 detail: if text.is_empty() { format!("Type a {} after “{word}”", name.to_lowercase()) } else { format!("{name}: {text}") },
                 icon: item.icon.clone(),
                 badge: Some(word.to_owned()),
+                root: Some((Group::Results, Kind::of(item.kind))),
             })
         }));
     }
@@ -88,12 +159,21 @@ fn root(s: &App, query: &str) -> Vec<Row> {
             let id = item.key.parse::<ActionId>().ok()?;
             let alias = c.catalog.aliases().get(&item.key).map(str::to_owned);
             let hotkey = s.kernel.hotkeys.chord(&item.key).map(crate::shell::keycaps);
+            let kind = Kind::of(item.kind);
+            let group = match (typed, kind) {
+                (true, _) => Group::Results,
+                (false, _) if c.catalog.visits().has(&item.key) => Group::Suggestions,
+                (false, Kind::Application) => Group::Applications,
+                (false, Kind::Item) => Group::Items,
+                (false, _) => Group::Commands,
+            };
             Some(Row {
                 target: Target::Action(id),
                 title: item.title.clone(),
-                detail: item.detail().to_owned(),
+                detail: item.subtitle.clone().unwrap_or_default(),
                 icon: item.icon.clone(),
                 badge: hotkey.or(alias),
+                root: Some((group, kind)),
             })
     }));
     // After every catalog row, as Nanolight lists files under apps (`results.zig`).
@@ -101,10 +181,14 @@ fn root(s: &App, query: &str) -> Vec<Row> {
         icon: h.icon(),
         detail: h.place,
         title: h.name,
+        root: Some((Group::Files, match h.entry {
+            rycast_os::files::Entry::Folder => Kind::Folder,
+            rycast_os::files::Entry::File => Kind::File,
+        })),
         target: Target::Action(ActionId::File(h.path)),
         badge: None,
     }));
-    if !query.trim().is_empty() {
+    if typed {
         for f in crate::plugin_host::fallbacks(s) {
             rows.push(Row {
                 target: Target::Fallback(f.action),
@@ -112,9 +196,10 @@ fn root(s: &App, query: &str) -> Vec<Row> {
                 detail: f.plugin_name,
                 icon: f.icon,
                 badge: None,
+                root: Some((Group::UseWith, Kind::Command)),
             });
         }
-        rows.push(Row { target: Target::AskAi, title: format!("Ask AI “{}”", query.trim()), detail: "Quick AI".into(), icon: Icon::Glyph("✦".into()), badge: Some("⇥".into()) });
+        rows.push(Row { target: Target::AskAi, title: format!("Ask AI “{}”", query.trim()), detail: String::new(), icon: Icon::Glyph("✦".into()), badge: None, root: Some((Group::UseWith, Kind::QuickAi)) });
     }
     rows
 }

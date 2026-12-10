@@ -3,10 +3,10 @@
 //! the status and key hints. Also [`dispatch`], which steps the launcher's state machine and runs
 //! the effects it returns.
 
-use rune::{Color, Cx, El, Key, KeyEvent, TextEdit, Tx, col, el, row, spacer, text, text_input};
+use rune::{Color, Cx, El, Key, KeyEvent, SystemMaterial, TextEdit, Tx, col, el, row, spacer, text, text_input};
 use rycast_catalog::Icon;
-use rycast_ui::widgets::{ButtonStyle, button, card, footer, heading, keycap, loading_bar};
-use rycast_ui::{Appearance, Palette, metrics, type_};
+use rycast_ui::widgets::{ButtonStyle, action_bar, button, card, fade, heading, keys, loading_bar, round_button, status_pill};
+use rycast_ui::{Palette, metrics, type_};
 
 use super::form::{self, FieldKind};
 use super::items;
@@ -19,23 +19,34 @@ use crate::plugin_host::engines;
 use crate::plugin_host::gate::Grant;
 use crate::shell::core::{Msg, core};
 
-pub fn view(s: &App, _: &mut Cx<App>) -> El {
-    let p = Palette::new(Appearance::Dark);
+pub fn view(s: &App, cx: &mut Cx<App>) -> El {
+    let p = crate::theme::palette(s, cx.system_dark());
     let mut panel = col()
         .key("panel")
         .w_full()
         .grow(1.0)
+        .min_h(0.0)
         .radius(metrics::PANEL_RADIUS)
         .clip_rounded(metrics::PANEL_RADIUS)
-        .fill(p.panel)
-        .border(1.0, p.panel_border)
+        .fill(p.background)
+        .border(1.0, p.border)
         .child(search_bar(s, &p))
         .child(match s.launcher.stack.last().and_then(Frame::data) {
             Some(d) if d.loading => loading_bar(&p),
-            _ => el().h(1.0).w_full().fill(p.separator),
-        })
-        .child(body(s, &p).grow(1.0))
-        .child(el().h(1.0).w_full().fill(p.separator));
+            _ => el().h(2.0).w_full(),
+        });
+    // macOS blurs the desktop behind a translucent theme (Raycast's vibrancy); elsewhere the
+    // fill shows as it is.
+    if p.background.a < 1.0 {
+        panel = panel.system_material(SystemMaterial::Popover);
+    }
+    // Lists run under the action bar and fade out there, as Raycast's do; other views stop
+    // above it.
+    let lists = scrolls_under_bar(s);
+    panel = panel.child(body(s, &p).grow(1.0).min_h(0.0).pb(if lists { 0.0 } else { metrics::FOOT_H }));
+    if lists {
+        panel = panel.child(fade(&p).pin(Some(0.0), None, Some(0.0), Some(0.0)));
+    }
     panel = panel.child(foot(s, &p));
     // ⌘K floats over the view rather than replacing it.
     if let Phase::Actions { row, picked, menu } = s.launcher.phase {
@@ -44,47 +55,76 @@ pub fn view(s: &App, _: &mut Cx<App>) -> El {
     col().w_full().h_full().fill(Color::TRANSPARENT).child(panel)
 }
 
+/// Rycast's mark at the start of root search, where Raycast shows its own.
+fn logo(p: &Palette) -> El {
+    row().key("logo").size(24.0, 24.0).center().radius(7.0).fill(p.accent).child(text("R").font(type_::TITLE.lh(16.0)).color(Color::WHITE))
+}
+
+/// Whether the body is a list or grid of rows (they scroll under the action bar).
+fn scrolls_under_bar(s: &App) -> bool {
+    match s.launcher.phase {
+        Phase::Asking { .. } | Phase::Peek { .. } => return false,
+        _ => {}
+    }
+    match s.launcher.stack.last().map(|f| &f.content) {
+        None => true,
+        Some(Content::Ready { data, .. }) => matches!(data.kind, ViewKind::List | ViewKind::Grid { .. }) && !data.items.iter().any(|it| it.detail.is_some() || !it.metadata.is_empty()),
+        Some(_) => false,
+    }
+}
+
 fn search_bar(s: &App, p: &Palette) -> El {
     let frame = s.launcher.stack.last();
     let placeholder = match frame {
         Some(f) if f.source == super::views::Source::Ai => crate::ai::view::placeholder(s),
         Some(f) => f.data().and_then(|d| d.placeholder.clone()).unwrap_or_else(|| match f.data().map(|d| &d.kind) {
-            Some(ViewKind::List | ViewKind::Grid { .. }) => format!("Search {}", f.title),
+            Some(ViewKind::List | ViewKind::Grid { .. }) => format!("Search {}…", f.title),
             _ => String::new(),
         }),
-        None => "Search for apps and commands".to_owned(),
+        None => "Search for apps and commands…".to_owned(),
     };
-    let field = text_input(&s.launcher.query, type_::BODY.lh(26.0))
+    let field = text_input(&s.launcher.query, type_::SEARCH)
         .key("query")
         .label("Search")
         .single_line()
         .grow(1.0)
-        .color(p.text_strong)
-        .placeholder(placeholder, p.text_weak)
+        .color(p.text)
+        .placeholder(placeholder, p.tertiary_text)
         .on_edit(|s: &mut App| &mut s.launcher.query)
         .on_input_change(query_changed)
         .on_input_key(on_key)
         .on_submit(on_enter);
-    let bar = row().h(metrics::SEARCH_H).px(16.0).gap(10.0).center_y().window_drag();
-    let back = button("back", "‹", ButtonStyle::Plain, p).on_press_tx(|s: &mut App, tx: &mut Tx| pop(s, tx));
+    let bar = row().h(metrics::SEARCH_H).px(18.0).gap(12.0).center_y().window_drag();
+    let back = row()
+        .key("back")
+        .size(28.0, 28.0)
+        .center()
+        .radius(7.0)
+        .fill(p.control)
+        .child(text("←").font(type_::BODY).color(p.secondary_text))
+        .on_press_tx(|s: &mut App, tx: &mut Tx| pop(s, tx));
     let bar = match frame {
         // A form's own fields take the typing: the bar shows its title.
         Some(f) if f.data().is_some_and(|d| d.is_form() || d.kind == ViewKind::Camera) => {
-            bar.child(back).child(text(f.title.as_str()).font(type_::BODY.lh(26.0)).color(p.text_strong)).child(spacer())
+            bar.child(back).child(text(f.title.as_str()).font(type_::SEARCH).color(p.text)).child(spacer())
         }
         Some(f) => {
-            let bar = bar.child(back).child(keycap(&f.title, p)).child(field);
+            let bar = bar.child(back).child(field);
             match f.data().and_then(|d| d.dropdown.as_ref()) {
                 Some(d) => bar.child(super::list::dropdown_button(d, f.live.filter.as_deref(), matches!(s.launcher.phase, Phase::Dropdown { .. }), p)),
                 None => bar,
             }
         }
-        None => bar.child(text("⌕").font(type_::TITLE.lh(26.0)).color(p.text_weak)).child(field),
+        // Root search: a mark at the start, and Quick AI's key at the end (⇥ asks it).
+        None => bar
+            .child(logo(p))
+            .child(field)
+            .child(row().key("quick-ai").gap(8.0).center_y().child(text("Quick AI").font(type_::BODY).color(p.tertiary_text)).child(keys("⇥", p))),
     };
     // A view's link (Raycast's `Form.LinkAccessory`) at the bar's right.
     match frame.and_then(Frame::data).and_then(|d| d.link.clone()) {
         Some(l) => bar.child(
-            text(format!("{} ↗", l.title)).key("link").role("link").label(l.title.as_str()).font(type_::LABEL).color(p.row_selected).focusable(true).on_press_tx(
+            text(format!("{} ↗", l.title)).key("link").role("link").label(l.title.as_str()).font(type_::LABEL).color(p.accent).focusable(true).on_press_tx(
                 move |_s: &mut App, tx: &mut Tx| {
                     tx.open_url(&l.url).ok();
                 },
@@ -97,7 +137,7 @@ fn search_bar(s: &App, p: &Palette) -> El {
 fn body(s: &App, p: &Palette) -> El {
     // Clicking a row, cell or choice leaves the search field focused, so the keys keep
     // working after a click; a form's fields still take focus when clicked.
-    let area = col().key("body").w_full().padding(6.0).gap(2.0).preserve_focus_on_press(true);
+    let area = col().key("body").w_full().px(metrics::LIST_INSET).gap(0.0).clip_rounded(0.0).preserve_focus_on_press(true);
     match s.launcher.phase {
         Phase::Asking { .. } => return question(s, p, area),
         Phase::Dropdown { picked, .. } => return super::list::dropdown_panel(s, picked, p, area),
@@ -112,7 +152,7 @@ fn body(s: &App, p: &Palette) -> El {
     match &frame.content {
         Content::Loading => area.child(heading("Loading…", p)),
         Content::Failed(e) => area.child(card(p).child(text("The extension failed").font(type_::BODY).color(p.danger)).child(
-            text(e.as_str()).font(type_::LABEL).color(p.text_weak).w_full(),
+            text(e.as_str()).font(type_::LABEL).color(p.secondary_text).w_full(),
         )),
         Content::Ready { data, fields, .. } => match &data.kind {
             ViewKind::Grid { columns, cells } if data.items.iter().any(|it| matches!(it.icon, Icon::Image(_) | Icon::File(_))) => {
@@ -152,9 +192,9 @@ fn question(s: &App, p: &Palette, area: El) -> El {
     let Some((name, permission, doc)) = engines::question(s) else { return area };
     area.padding(18.0).child(
         card(p)
-            .child(text(format!("“{name}” wants to use {permission}")).font(type_::TITLE).color(p.text_strong).w_full())
-            .child(text(doc).font(type_::BODY).color(p.text_weak).w_full())
-            .child(text("Your answer is remembered. Settings → Extensions changes it.").font(type_::LABEL).color(p.text_weak))
+            .child(text(format!("“{name}” wants to use {permission}")).font(type_::TITLE).color(p.text).w_full())
+            .child(text(doc).font(type_::BODY).color(p.secondary_text).w_full())
+            .child(text("Your answer is remembered. Settings → Extensions changes it.").font(type_::LABEL).color(p.secondary_text))
             .child(
                 row()
                     .w_full()
@@ -166,33 +206,47 @@ fn question(s: &App, p: &Palette, area: El) -> El {
     )
 }
 
+/// The band at the panel's foot, floating over the body (after Raycast's): at the left a round
+/// button to Settings at root, or the view's title (a toast while one shows); at the right the
+/// action bar, the primary action and ⌘K.
 fn foot(s: &App, p: &Palette) -> El {
     let toast = crate::plugin_host::toast_text(s);
     let frame = s.launcher.stack.last();
-    let status = toast.unwrap_or_else(|| match frame {
+    let left = match (toast, frame) {
+        (Some(t), _) => status_pill(&t, p),
         // A grid's cells may be glyphs only: name the picked one.
-        Some(f) if f.data().is_some_and(|d| matches!(d.kind, ViewKind::Grid { .. })) => {
-            items::rows(s).get(picked_row(s)).map_or_else(|| f.title.clone(), |r| r.title.clone())
+        (None, Some(f)) if f.data().is_some_and(|d| matches!(d.kind, ViewKind::Grid { .. })) => {
+            status_pill(&items::rows(s).get(picked_row(s)).map_or_else(|| f.title.clone(), |r| r.title.clone()), p)
         }
-        Some(f) => f.title.clone(),
-        None => format!("Rycast · {} items", core(s).catalog.len()),
-    });
-    let hints: &[(&str, &str)] = match (s.launcher.phase, frame.and_then(Frame::data).map(|d| &d.kind)) {
-        (Phase::Asking { .. }, _) => &[("Allow", "↵"), ("Don't Allow", "esc")],
-        (Phase::Actions { menu: super::Menu::Sub(_), .. }, _) => &[("Run", "↵"), ("Back", "esc"), ("Close", "⌘K")],
-        (Phase::Actions { .. }, _) => &[("Run", "↵"), ("Close", "⌘K")],
-        (Phase::Dropdown { .. }, _) => &[("Pick", "↵"), ("Close", "⌘P")],
-        (Phase::Peek { .. }, _) => &[("Open", "↵"), ("Close", "⌘Y"), ("Actions", "⌘K")],
-        (_, Some(ViewKind::Form { fields })) if fields.iter().any(|f| f.kind == FieldKind::TextArea) => &[("Submit", "⌘↵"), ("Back", "esc")],
-        (_, Some(ViewKind::Form { .. })) => &[("Submit", "↵"), ("Back", "esc")],
-        (_, Some(ViewKind::Camera)) => &[("Take Photo", "↵"), ("Actions", "⌘K"), ("Back", "esc")],
-        (_, Some(ViewKind::Ai)) => crate::ai::view::hints(s),
-        (_, Some(_)) if frame.and_then(Frame::data).is_some_and(|d| d.dropdown.is_some()) => &[("Open", "↵"), ("Actions", "⌘K"), ("Filter", "⌘P"), ("Back", "esc")],
-        (_, Some(_)) => &[("Open", "↵"), ("Actions", "⌘K"), ("Back", "esc")],
-        _ if matches!(items::rows(s).get(picked_row(s)).map(|r| &r.target), Some(items::Target::Answer(_))) => &[("Copy", "↵"), ("Paste", "⌘↵"), ("Actions", "⌘K")],
-        _ => &[("Open", "↵"), ("Actions", "⌘K")],
+        (None, Some(f)) => status_pill(&f.title, p),
+        (None, None) => round_button("menu", "≡", p).help("Settings").on_press_tx(|s: &mut App, tx: &mut Tx| crate::settings::open(s, crate::settings::Tab::General, tx)),
     };
-    footer(&status, hints, p)
+    let primary = actions::for_picked(s, picked_row(s)).into_iter().next().map(|a| a.title);
+    let open = primary.as_deref().unwrap_or("Open");
+    let hints: Vec<(&str, &str)> = match (s.launcher.phase, frame.and_then(Frame::data).map(|d| &d.kind)) {
+        (Phase::Asking { .. }, _) => vec![("Allow", "↵"), ("Don't Allow", "esc")],
+        (Phase::Actions { menu: super::Menu::Sub(_), .. }, _) => vec![("Run", "↵"), ("Back", "esc")],
+        (Phase::Actions { .. }, _) => vec![("Run", "↵"), ("Close", "⌘K")],
+        (Phase::Dropdown { .. }, _) => vec![("Pick", "↵"), ("Close", "⌘P")],
+        (Phase::Peek { .. }, _) => vec![("Open", "↵"), ("Close", "⌘Y")],
+        (_, Some(ViewKind::Form { fields })) if fields.iter().any(|f| f.kind == FieldKind::TextArea) => vec![("Submit", "⌘↵"), ("Actions", "⌘K")],
+        (_, Some(ViewKind::Form { .. })) => vec![("Submit", "↵"), ("Actions", "⌘K")],
+        (_, Some(ViewKind::Camera)) => vec![("Take Photo", "↵"), ("Actions", "⌘K")],
+        (_, Some(ViewKind::Ai)) => crate::ai::view::hints(s).to_vec(),
+        _ if items::rows(s).is_empty() && primary.is_none() => vec![("Actions", "⌘K")],
+        _ => vec![(open, "↵"), ("Actions", "⌘K")],
+    };
+    row()
+        .key("foot")
+        .h(metrics::FOOT_H)
+        .px(metrics::BAR_INSET)
+        .gap(8.0)
+        .center_y()
+        .pin(Some(0.0), None, Some(0.0), Some(0.0))
+        .preserve_focus_on_press(true)
+        .child(left)
+        .child(spacer())
+        .child(action_bar(&hints, p))
 }
 
 /// How many rows (or actions) the arrows move among now.

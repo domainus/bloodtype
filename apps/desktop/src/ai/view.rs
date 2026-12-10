@@ -40,12 +40,12 @@ pub fn transcript(s: &App, p: &Palette, area: El) -> El {
             Service::Connecting => "Connecting to OpenCode…".into(),
             Service::Unknown | Service::Ready(_) => "Ask anything. OpenCode answers with your default model, and it can use Rycast: open apps, run commands, set hotkeys and aliases.".into(),
         };
-        let ink = if matches!(m.service, Service::Unavailable(_)) { p.danger } else { p.text_weak };
-        return area.child(col().key("ai-empty").w_full().grow(1.0).center().gap(10.0).child(text("✦").font(type_::TITLE).color(p.text_weak)).child(text(line).font(type_::BODY).color(ink).wrap().px(40.0)));
+        let ink = if matches!(m.service, Service::Unavailable(_)) { p.danger } else { p.secondary_text };
+        return area.child(col().key("ai-empty").w_full().grow(1.0).center().gap(10.0).child(text("✦").font(type_::TITLE).color(p.secondary_text)).child(text(line).font(type_::BODY).color(ink).wrap().px(40.0)));
     }
     let last = m.chat.turns.len() - 1;
     for (i, turn) in m.chat.turns.iter().enumerate() {
-        lines = lines.child(row().key(format!("q-{i}")).w_full().child(spacer()).child(card(p).child(text(turn.prompt.as_str()).font(type_::BODY).color(p.text_strong).wrap())));
+        lines = lines.child(row().key(format!("q-{i}")).w_full().child(spacer()).child(card(p).child(text(turn.prompt.as_str()).font(type_::BODY).color(p.text).wrap())));
         let mut answer = col().key(format!("a-{i}")).w_full().gap(8.0);
         for (b, block) in turn.reply.blocks.iter().enumerate() {
             answer = match block {
@@ -56,8 +56,8 @@ pub fn transcript(s: &App, p: &Palette, area: El) -> El {
                 }
                 Block::Tool { name, state, .. } => {
                     let (mark, ink) = match state {
-                        ToolState::Running => ("◌", p.text_weak),
-                        ToolState::Done => ("✓", p.text_weak),
+                        ToolState::Running => ("◌", p.secondary_text),
+                        ToolState::Done => ("✓", p.secondary_text),
                         ToolState::Failed => ("✕", p.danger),
                     };
                     answer.child(row().key(format!("tool-{i}-{b}")).gap(6.0).child(text(mark).font(type_::LABEL).color(ink)).child(text(tool_title(name)).font(type_::LABEL).color(ink)))
@@ -66,9 +66,9 @@ pub fn transcript(s: &App, p: &Palette, area: El) -> El {
         }
         let note = match (&turn.reply.end, i == last, &m.run) {
             (End::Failed(e), ..) => Some((e.clone(), p.danger)),
-            (End::Stopped, ..) => Some(("Stopped".into(), p.text_weak)),
-            (End::Open, true, Run::Queued { .. }) => Some(("Connecting to OpenCode…".into(), p.text_weak)),
-            (End::Open, true, Run::Sending | Run::Answering) if turn.reply.blocks.is_empty() => Some(("Thinking…".into(), p.text_weak)),
+            (End::Stopped, ..) => Some(("Stopped".into(), p.secondary_text)),
+            (End::Open, true, Run::Queued { .. }) => Some(("Connecting to OpenCode…".into(), p.secondary_text)),
+            (End::Open, true, Run::Sending | Run::Answering) if turn.reply.blocks.is_empty() => Some(("Thinking…".into(), p.secondary_text)),
             _ => None,
         };
         if let Some((line, ink)) = note {
@@ -92,9 +92,9 @@ fn tool_title(name: &str) -> String {
 
 fn approval(ask: &PermissionAsk, p: &Palette) -> El {
     let decide = |d: AiDecision| move |s: &mut App, tx: &mut Tx| drop(act(s, AiAction::Allow { decision: d }, Via::Panel, tx));
-    let mut c = card(p).key("approval").child(text(format!("OpenCode wants to {}", asking(ask))).font(type_::BODY).color(p.text_strong).w_full().wrap());
+    let mut c = card(p).key("approval").child(text(format!("OpenCode wants to {}", asking(ask))).font(type_::BODY).color(p.text).w_full().wrap());
     if let Some(message) = &ask.message {
-        c = c.child(text(message.as_str()).font(type_::LABEL).color(p.text_weak).w_full().wrap());
+        c = c.child(text(message.as_str()).font(type_::LABEL).color(p.secondary_text).w_full().wrap());
     }
     c.child(
         row()

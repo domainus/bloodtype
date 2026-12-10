@@ -131,6 +131,11 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["settings"] => Command::SettingsOpen { tab: None },
         ["settings", tab] => Command::SettingsOpen { tab: Some((*tab).to_owned()) },
         ["apps", "rescan"] => Command::AppsRescan,
+        ["theme"] | ["theme", "list"] => Command::ThemeList,
+        ["theme", "set", _, ..] => Command::ThemeSet { theme: rest(2) },
+        ["theme", "appearance", mode] => Command::ThemeAppearance { mode: (*mode).to_owned() },
+        ["theme", "customize"] => Command::ThemeCustomize { appearance: None },
+        ["theme", "customize", a] => Command::ThemeCustomize { appearance: Some((*a).to_owned()) },
         ["login"] => Command::Login { set: None },
         ["login", "on"] => Command::Login { set: Some(Switch::On) },
         ["login", "off"] => Command::Login { set: Some(Switch::Off) },
@@ -276,6 +281,18 @@ pub fn render(reply: &Reply) -> String {
                 let refused = h.refused.as_deref().map(|r| format!("  REFUSED: {r}")).unwrap_or_default();
                 writeln!(out, "{chord:<18}  {}  {}{default}{refused}", h.title, h.action).ok();
             }
+        }
+        Reply::Themes(t) => {
+            writeln!(out, "appearance: {}", t.appearance).ok();
+            for th in &t.themes {
+                let mark = if th.current { "*" } else { " " };
+                let user = if th.user { "  (yours)" } else { "" };
+                writeln!(out, "{mark} {:<5}  {:<16}  {}{user}", th.appearance, th.id, th.name).ok();
+            }
+            for b in &t.broken {
+                writeln!(out, "  BROKEN: {b}").ok();
+            }
+            write!(out, "themes folder: {}", t.folder).ok();
         }
         Reply::Aliases { aliases } => {
             for a in aliases {

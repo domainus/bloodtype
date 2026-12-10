@@ -4,7 +4,7 @@ use rune::{Color, Cx, El, ScrollSpec, TextEdit, Tx, col, el, row, spacer, text, 
 use rycast_ui::widgets::{ButtonStyle, button, card, heading, keycap, keycap_highlighted};
 use rycast_control::proto::PluginOrigin;
 use rycast_plugin_runtime::PrefKind;
-use rycast_ui::{Appearance, Palette, type_};
+use rycast_ui::{Palette, type_};
 
 use super::{Display, RecEvent, Recorder, Tab, state, state_mut};
 use crate::App;
@@ -12,14 +12,14 @@ use crate::plugin_host::gate::Grant;
 use crate::shell::core::{core, core_mut};
 use crate::shell::keycaps;
 
-pub fn view(s: &App, _: &mut Cx<App>) -> El {
-    let p = Palette::new(Appearance::Dark);
+pub fn view(s: &App, cx: &mut Cx<App>) -> El {
+    let p = crate::theme::palette(s, cx.system_dark());
     let st = state(s);
-    let mut side = col().w(170.0).h_full().padding(10.0).gap(2.0).fill(p.tile.alpha(0.4));
-    side = side.child(row().h(40.0).px(8.0).center_y().child(text("Rycast").font(type_::TITLE).color(p.text_strong)));
+    let mut side = col().w(170.0).h_full().padding(10.0).gap(2.0).fill(p.control.alpha(p.control.a * 0.5));
+    side = side.child(row().h(40.0).px(8.0).center_y().child(text("Rycast").font(type_::TITLE).color(p.text)));
     for tab in Tab::ALL {
         let selected = st.tab == tab;
-        let (fill, ink) = if selected { (p.row_selected, p.text_on_selected) } else { (Color::TRANSPARENT, p.text_strong) };
+        let (fill, ink) = if selected { (p.selection, p.selection_text) } else { (Color::TRANSPARENT, p.text) };
         side = side.child(
             row()
                 .key(format!("tab-{}", tab.title()))
@@ -35,7 +35,7 @@ pub fn view(s: &App, _: &mut Cx<App>) -> El {
                 }),
         );
     }
-    let mut page = col().w_full().min_w(0.0).padding(22.0).gap(14.0).child(text(st.tab.title()).font(type_::TITLE).color(p.text_strong));
+    let mut page = col().w_full().min_w(0.0).padding(22.0).gap(14.0).child(text(st.tab.title()).font(type_::TITLE).color(p.text));
     if let Some(n) = &st.notice {
         page = page.child(text(n.as_str()).font(type_::LABEL).color(p.danger));
     }
@@ -48,15 +48,15 @@ pub fn view(s: &App, _: &mut Cx<App>) -> El {
     // The page scrolls (Extensions and Hotkeys outgrow the window); keyed by tab, so each tab
     // opens at its top.
     let page = col().key(format!("page-{}", st.tab.title())).grow(1.0).min_w(0.0).h_full().scroll(ScrollSpec::default()).child(page);
-    let mut root = row().w_full().h_full().fill(p.panel).child(side).child(page);
+    let mut root = row().w_full().h_full().fill(p.background).child(side).child(page);
     if st.display == Display::InLauncher {
-        root = root.radius(rycast_ui::metrics::PANEL_RADIUS).clip_rounded(rycast_ui::metrics::PANEL_RADIUS).border(1.0, p.panel_border);
+        root = root.radius(rycast_ui::metrics::PANEL_RADIUS).clip_rounded(rycast_ui::metrics::PANEL_RADIUS).border(1.0, p.border);
     }
     root
 }
 
 fn line(label: &str, value: El, p: &Palette) -> El {
-    row().w_full().gap(12.0).center_y().child(text(label).font(type_::LABEL).color(p.text_weak).w(150.0)).child(value)
+    row().w_full().gap(12.0).center_y().child(text(label).font(type_::LABEL).color(p.secondary_text).w(150.0)).child(value)
 }
 
 fn general(s: &App, p: &Palette, page: El) -> El {
@@ -66,10 +66,11 @@ fn general(s: &App, p: &Palette, page: El) -> El {
         card(p)
             .child(line("Open Rycast", keycap(&summon, p), p))
             .child(line("Launch at login", login_toggle(s, p), p))
-            .child(line("Items indexed", text(c.catalog.len().to_string()).font(type_::BODY).color(p.text_strong), p))
-            .child(line("Data folder", text(c.paths.data.display().to_string()).font(type_::LABEL).color(p.text_strong), p))
-            .child(line("Plugins folder", text(c.paths.user_plugins().display().to_string()).font(type_::LABEL).color(p.text_strong), p)),
+            .child(line("Items indexed", text(c.catalog.len().to_string()).font(type_::BODY).color(p.text), p))
+            .child(line("Data folder", text(c.paths.data.display().to_string()).font(type_::LABEL).color(p.text), p))
+            .child(line("Plugins folder", text(c.paths.user_plugins().display().to_string()).font(type_::LABEL).color(p.text), p)),
     )
+    .child(crate::theme::view::card_for(s, p))
     .child(
         row()
             .gap(8.0)
@@ -98,7 +99,7 @@ fn login_toggle(s: &App, p: &Palette) -> El {
         Login::Known(LoginItemStatus::Disabled) => ("Off".to_owned(), Some(Switch::On)),
         Login::Known(st) => (describe(*st).to_owned(), None),
     };
-    let mut r = row().gap(10.0).center_y().min_w(0.0).child(text(label).font(type_::BODY).color(p.text_strong));
+    let mut r = row().gap(10.0).center_y().min_w(0.0).child(text(label).font(type_::BODY).color(p.text));
     if let Some(want) = flip {
         let caption = match want {
             Switch::On => "Turn On",
@@ -202,7 +203,7 @@ fn hotkeys(s: &App, p: &Palette, mut page: El) -> El {
     page = page.child(
         text("Work from any app. Search for any app, command or item and press Record, or use “Set Hotkey…” (⌘K) in the launcher.")
             .font(type_::LABEL)
-            .color(p.text_weak)
+            .color(p.secondary_text)
             .wrap()
             .w_full(),
     );
@@ -219,19 +220,19 @@ fn hotkeys(s: &App, p: &Palette, mut page: El) -> El {
                             .w_full()
                             .gap(8.0)
                             .center_y()
-                            .child(text(format!("Press a shortcut for {}", title_of(s, action))).font(type_::BODY).color(p.text_strong))
+                            .child(text(format!("Press a shortcut for {}", title_of(s, action))).font(type_::BODY).color(p.text))
                             .child(spacer())
                             .child(keycap_highlighted("Listening…", p))
                             .child(button("recording-cancel", "Cancel", ButtonStyle::Plain, p).on_press(|s: &mut App| super::record(s, RecEvent::Cancel))),
                     )
-                    .child(text("Use at least one modifier (⌘ ⌥ ⌃ ⇧), or a function key. Esc cancels.").font(type_::LABEL).color(p.text_weak).wrap().w_full()),
+                    .child(text("Use at least one modifier (⌘ ⌥ ⌃ ⇧), or a function key. Esc cancels.").font(type_::LABEL).color(p.secondary_text).wrap().w_full()),
             );
         }
         Recorder::Conflict { chord, owner, .. } => {
             page = page.child(
                 card(p)
                     .key("conflict")
-                    .child(text(format!("{} is already used by {}.", keycaps(chord), title_of(s, owner))).font(type_::BODY).color(p.text_strong))
+                    .child(text(format!("{} is already used by {}.", keycaps(chord), title_of(s, owner))).font(type_::BODY).color(p.text))
                     .child(
                         row()
                             .gap(8.0)
@@ -251,9 +252,9 @@ fn hotkeys(s: &App, p: &Palette, mut page: El) -> El {
             .px(10.0)
             .py(6.0)
             .radius(7.0)
-            .fill(p.tile)
-            .color(p.text_strong)
-            .placeholder("Search apps, commands and items to bind…", p.text_weak)
+            .fill(p.control)
+            .color(p.text)
+            .placeholder("Search apps, commands and items to bind…", p.secondary_text)
             .on_edit(|s: &mut App| &mut state_mut(s).filter),
     );
     let found = entries(s, &st.filter.text);
@@ -275,8 +276,8 @@ fn hotkeys(s: &App, p: &Palette, mut page: El) -> El {
             .h(34.0)
             .gap(8.0)
             .center_y()
-            .child(text(e.title.as_str()).font(type_::BODY).color(p.text_strong))
-            .child(text(e.detail.as_str()).font(type_::LABEL).color(p.text_weak))
+            .child(text(e.title.as_str()).font(type_::BODY).color(p.text))
+            .child(text(e.detail.as_str()).font(type_::LABEL).color(p.secondary_text))
             .child(spacer())
             .child(chip)
             .child(button(format!("record-{i}"), "Record", if recording { ButtonStyle::Primary } else { ButtonStyle::Plain }, p).on_press(move |s: &mut App| super::record(s, RecEvent::Start(action.clone()))));
@@ -323,7 +324,7 @@ fn extensions(s: &App, p: &Palette, mut page: El) -> El {
     let engines = [("Clipboard watcher", ps.engines.clipboard.status()), ("Text expansion", ps.engines.keys.status())];
     for (name, status) in engines {
         if let Some(st) = status {
-            page = page.child(line(name, text(st).font(type_::LABEL).color(p.text_strong), p));
+            page = page.child(line(name, text(st).font(type_::LABEL).color(p.text), p));
         }
     }
     for err in s.plugins.errors() {
@@ -335,10 +336,10 @@ fn extensions(s: &App, p: &Palette, mut page: El) -> El {
             row()
                 .gap(8.0)
                 .center_y()
-                .child(text(snap.name.as_str()).font(type_::BODY).color(p.text_strong))
+                .child(text(snap.name.as_str()).font(type_::BODY).color(p.text))
                 .child(keycap(origin.name(), p))
                 .child(spacer())
-                .child(text(format!("{} commands", snap.commands.len() + snap.views.len())).font(type_::LABEL).color(p.text_weak)),
+                .child(text(format!("{} commands", snap.commands.len() + snap.views.len())).font(type_::LABEL).color(p.secondary_text)),
         );
         for (k, perm) in snap.permissions.iter().enumerate() {
             let state = if origin == PluginOrigin::BuiltIn {
@@ -352,7 +353,7 @@ fn extensions(s: &App, p: &Palette, mut page: El) -> El {
                     None => "Asks first",
                 }
             };
-            let mut r = line(&perm.to_string(), text(state).font(type_::LABEL).color(p.text_strong), p);
+            let mut r = line(&perm.to_string(), text(state).font(type_::LABEL).color(p.text), p);
             if ps.grants.get(&snap.plugin, perm).is_some() {
                 let (plugin, perm) = (snap.plugin.clone(), perm.clone());
                 r = r.child(spacer()).child(button(format!("grant-{n}-{k}"), "Reset", ButtonStyle::Plain, p).on_press(move |s: &mut App| {
@@ -402,9 +403,9 @@ fn extensions(s: &App, p: &Palette, mut page: El) -> El {
                         .px(10.0)
                         .py(5.0)
                         .radius(7.0)
-                        .fill(p.tile)
-                        .color(p.text_strong)
-                        .placeholder(if secret { "Stored in the system keychain" } else { "" }, p.text_weak)
+                        .fill(p.control)
+                        .color(p.text)
+                        .placeholder(if secret { "Stored in the system keychain" } else { "" }, p.secondary_text)
                         .on_edit(move |s: &mut App| pref_edit(s, &k2));
                     let k3 = key.clone();
                     input = if secret {
@@ -422,7 +423,7 @@ fn extensions(s: &App, p: &Palette, mut page: El) -> El {
             };
             c = c.child(line(&pref.title, control, p));
             if let Some(d) = &pref.description {
-                c = c.child(row().w_full().child(el().w(162.0)).child(text(d.as_str()).font(type_::LABEL).color(p.text_weak).wrap().grow(1.0).min_w(0.0)));
+                c = c.child(row().w_full().child(el().w(162.0)).child(text(d.as_str()).font(type_::LABEL).color(p.secondary_text).wrap().grow(1.0).min_w(0.0)));
             }
         }
         page = page.child(c);
@@ -449,7 +450,7 @@ fn save_secret(s: &mut App, key: &(String, String)) {
 
 fn aliases(s: &App, p: &Palette, mut page: El) -> El {
     let c = core(s);
-    page = page.child(text("Typing an alias puts its item first. Add one with “Set Alias…” (⌘K).").font(type_::LABEL).color(p.text_weak).wrap().w_full());
+    page = page.child(text("Typing an alias puts its item first. Add one with “Set Alias…” (⌘K).").font(type_::LABEL).color(p.secondary_text).wrap().w_full());
     let mut list = card(p);
     let mut any = false;
     for (i, (key, alias)) in c.catalog.aliases().iter().enumerate() {
@@ -464,7 +465,7 @@ fn aliases(s: &App, p: &Palette, mut page: El) -> El {
                 .gap(10.0)
                 .center_y()
                 .child(keycap(alias, p))
-                .child(text(title).font(type_::BODY).color(p.text_strong))
+                .child(text(title).font(type_::BODY).color(p.text))
                 .child(spacer())
                 .child(button(format!("alias-remove-{i}"), "Remove", ButtonStyle::Plain, p).on_press(move |s: &mut App| {
                     let c = core_mut(s);

@@ -139,6 +139,32 @@ pub struct HotkeyInfo {
     pub refused: Option<String>,
 }
 
+/// A theme (`rycast theme`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct ThemeInfo {
+    /// What `theme.set` takes: the file name without `.toml`, or a built-in theme's id.
+    pub id: String,
+    pub name: String,
+    /// `light` or `dark`.
+    pub appearance: String,
+    /// A file in the themes folder (not built in).
+    pub user: bool,
+    /// The theme its appearance uses now.
+    pub current: bool,
+}
+
+/// The appearance and themes (`rycast theme`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct ThemesReport {
+    /// `system`, `light` or `dark`.
+    pub appearance: String,
+    /// Where the user's theme files live.
+    pub folder: String,
+    pub themes: Vec<ThemeInfo>,
+    /// Theme files that could not be read, and why.
+    pub broken: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 pub struct AliasInfo {
     pub action: String,
@@ -421,6 +447,7 @@ pub enum Reply {
     Calc(Box<CalcReport>),
     Hotkeys { hotkeys: Vec<HotkeyInfo> },
     Aliases { aliases: Vec<AliasInfo> },
+    Themes(Box<ThemesReport>),
     Plugins { plugins: Vec<PluginInfo> },
     Plugin(Box<PluginReport>),
     PluginFiles { id: String, origin: PluginOrigin, files: std::collections::BTreeMap<String, String> },

@@ -211,7 +211,7 @@ pub fn for_row(s: &App, row: &Row) -> Vec<Action> {
         Target::Action(id) => {
             let key = id.to_string();
             let is_app = matches!(id, ActionId::App(_));
-            let mut open = vec![action(if is_app { "Open Application" } else { "Run" }, Some("↵"), Kind::Primary)];
+            let mut open = vec![action(if is_app { "Open Application" } else { "Open Command" }, Some("↵"), Kind::Primary)];
             if is_app {
                 open.push(action(reveal_label(), Some("cmd+enter"), Kind::Reveal(key.clone())));
             }

@@ -1,5 +1,5 @@
 //! Draws the action panel (⌘K) as Raycast does: a small menu floating over the launcher's
-//! bottom-right corner, just above the footer, with the view still showing under it
+//! bottom-right corner, just above the action bar, with the view still showing under it
 //! (developers.raycast.com, "Terminology": "Action Panel is located on the bottom right and can
 //! be opened with ⌘K"). It lists the picked row's actions in their sections (a heading for a
 //! titled one, a line between them), each with its glyph, its shortcut and, for a submenu, a
@@ -8,7 +8,7 @@
 //! stays in view; a click outside it closes it.
 
 use rune::{Color, El, Tx, col, el, row, spacer, text};
-use rycast_ui::widgets::{heading, keycap, keycap_highlighted};
+use rycast_ui::widgets::{heading, keys};
 use rycast_ui::{Palette, metrics, type_};
 
 use super::action_spec::Style;
@@ -22,16 +22,16 @@ use crate::App;
 const ROW_H: f32 = 34.0;
 /// The menu's width.
 const WIDTH: f32 = 340.0;
-/// The menu's distance from the panel's right edge and from the footer.
-const INSET: f32 = 8.0;
+/// The menu's distance from the panel's right edge (lined up with the action bar's).
+const INSET: f32 = metrics::BAR_INSET;
 /// The lines' spacing, and the menu's own padding.
 const GAP: f32 = 2.0;
 const PAD: f32 = 6.0;
 /// A heading line's height (`rycast_ui::widgets::heading`), and a separator's (1 pt and its margins).
-const HEADING_H: f32 = 26.0;
+const HEADING_H: f32 = metrics::SECTION_H;
 const SEPARATOR_H: f32 = 7.0;
 /// The tallest the menu grows: the launcher's body, less a margin above and below.
-const MAX_H: f32 = metrics::PANEL_OPEN_H - metrics::SEARCH_H - metrics::FOOTER_H - 2.0 - 2.0 * INSET;
+const MAX_H: f32 = metrics::BODY_H - metrics::FOOT_H - INSET;
 
 /// One line of the menu under its title: a section's heading (that of action `n`'s section), the
 /// line between sections, or action `n`.
@@ -98,12 +98,12 @@ pub fn popover(s: &App, row_index: usize, picked: usize, menu: Menu, p: &Palette
         .w(WIDTH)
         .padding(PAD)
         .gap(GAP)
-        .pin(None, None, Some(INSET), Some(metrics::FOOTER_H + 1.0 + INSET))
-        .radius(10.0)
-        .clip_rounded(10.0)
-        .fill(p.panel)
-        .border(1.0, p.panel_border)
-        .shadow(8.0, 24.0, Color::BLACK.alpha(0.45))
+        .pin(None, None, Some(INSET), Some(metrics::FOOT_H))
+        .radius(12.0)
+        .clip_rounded(12.0)
+        .fill(p.raised)
+        .border(1.0, p.border)
+        .shadow(8.0, 24.0, p.shadow)
         .preserve_focus_on_press(true)
         .child(heading(&heading_text, p));
     for line in &lines[shown] {
@@ -122,10 +122,11 @@ pub fn popover(s: &App, row_index: usize, picked: usize, menu: Menu, p: &Palette
 }
 
 fn action_row(s: &App, i: usize, a: &Action, icons: bool, selected: bool, p: &Palette) -> El {
-    let (fill, ink) = match (selected, a.style) {
-        (true, _) => (p.row_selected, p.text_on_selected),
-        (false, Style::Destructive) => (rune::Color::TRANSPARENT, p.danger),
-        (false, Style::Default) => (rune::Color::TRANSPARENT, p.text_strong),
+    let fill = if selected { p.selection } else { Color::TRANSPARENT };
+    let ink = match (selected, a.style) {
+        (_, Style::Destructive) => p.danger,
+        (true, Style::Default) => p.selection_text,
+        (false, Style::Default) => p.text,
     };
     let mut r = row()
         .key(format!("action-{i}"))
@@ -140,7 +141,7 @@ fn action_row(s: &App, i: usize, a: &Action, icons: bool, selected: bool, p: &Pa
     }
     r = r.child(text(a.title.as_str()).font(type_::BODY).color(ink).truncate()).child(spacer());
     if let Some(label) = a.label() {
-        r = r.child(if selected { keycap_highlighted(&label, p) } else { keycap(&label, p) });
+        r = r.child(keys(&label, p));
     }
     if matches!(a.kind, Kind::Submenu(_)) {
         r = r.child(text("›").font(type_::BODY).color(ink));

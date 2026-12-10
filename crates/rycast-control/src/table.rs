@@ -214,6 +214,23 @@ pub const COMMANDS: &[Def] = &[
         .params(&[p("tab", Text, false, "`general`, `hotkeys`, `extensions` or `aliases`.")])
         .args(r#"{"tab":"hotkeys"}"#),
     def("apps.rescan", "apps rescan", "rescan installed applications", &["apps", "rescan"]).both(Act).tool("Rescan installed applications."),
+    def("theme.list", "theme [list]", "the appearance (system, light, dark), the theme each uses, and every theme", &["theme"])
+        .both(Read)
+        .tool("Rycast's appearance (follow the system, or always light or dark), the theme each appearance uses, every theme (built in, and the user's files in the themes folder) and theme files that failed to read.")
+        .reply(&["themes"]),
+    def("theme.set", "theme set THEME...", "use THEME (an id or name) for its appearance", &["theme", "set", "midnight"])
+        .both(Act)
+        .tool("Use a theme for its appearance (light or dark). With a fixed appearance, switch to the theme's.")
+        .params(&[p("theme", Text, true, "The theme's id or name, from `theme.list`.")])
+        .args(r#"{"theme":"midnight"}"#),
+    def("theme.appearance", "theme appearance system|light|dark", "follow the system's appearance, or always show light or dark", &["theme", "appearance", "dark"])
+        .both(Act)
+        .tool("Follow the system's light or dark appearance (`system`), or always show `light` or `dark`.")
+        .params(&[p("mode", Text, true, "`system`, `light` or `dark`.")])
+        .args(r#"{"mode":"dark"}"#),
+    def("theme.customize", "theme customize [light|dark]", "copy the theme in use into the themes folder as a file to edit (every colour token), and use it", &["theme", "customize"])
+        .plugin(Act)
+        .args(r#"{"appearance":"dark"}"#),
     def("login", "login [on|off]", "whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off", &["login", "on"]).plugin(Act).args(r#"{"set":"on"}"#),
     def("camera.open", "camera [open]", "show the camera's live preview", &["camera"]).plugin(Act),
     def("camera.photo", "camera photo", "take a photo into Pictures", &["camera", "photo"]).plugin(Act),

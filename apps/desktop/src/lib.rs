@@ -14,6 +14,8 @@
 //!   service calls behind the permission gate, and runs their background tasks and text triggers.
 //! - `settings/`: the Settings window (launch at login, hotkeys, extensions, aliases).
 //! - `shell/`: what every domain shares (`core`), actions by id, global hotkeys and the window.
+//! - `theme/`: the appearance (system, light or dark), the theme each uses, and the user's theme
+//!   files, watched for changes; every view draws with `theme::palette`.
 //!
 //! New feature state goes in `rycast_kernel::StateSlots` through a `Feature` registered in
 //! `kernel.rs`, never in new fields on `App`.
@@ -33,6 +35,7 @@ mod launcher;
 mod plugin_host;
 mod settings;
 mod shell;
+mod theme;
 
 pub use app::App;
 

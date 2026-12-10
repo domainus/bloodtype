@@ -175,30 +175,30 @@ pub fn view(s: &App, p: &Palette, area: El) -> El {
         .gap(10.0)
         .center_y()
         .child(icon(lead, false, p))
-        .child(col().gap(2.0).grow(1.0).min_w(0.0).child(text(name.as_str()).font(type_::TITLE).color(p.text_strong).truncate()).child(
-            text(format!("{} {facts}", parent(path))).font(type_::LABEL).color(p.text_weak).truncate(),
+        .child(col().gap(2.0).grow(1.0).min_w(0.0).child(text(name.as_str()).font(type_::TITLE).color(p.text).truncate()).child(
+            text(format!("{} {facts}", parent(path))).font(type_::LABEL).color(p.secondary_text).truncate(),
         ));
     let area = area.child(title).child(el().h(1.0).w_full().fill(p.separator));
     let Some(content) = content else { return area.child(heading("Loading…", p)) };
     match &content.body {
         Body::Text { text: t, more } => {
-            let mut block = card(p).grow(1.0).clip_rounded(10.0).child(text(t.as_str()).font(type_::LABEL.lh(17.0)).color(p.text_strong).w_full().wrap());
+            let mut block = card(p).grow(1.0).clip_rounded(10.0).child(text(t.as_str()).font(type_::LABEL.lh(17.0)).color(p.text).w_full().wrap());
             if *more {
-                block = block.child(text("…").font(type_::LABEL).color(p.text_weak));
+                block = block.child(text("…").font(type_::LABEL).color(p.secondary_text));
             }
             area.child(block)
         }
         Body::Folder { entries, more } => {
             let mut list = card(p).grow(1.0).gap(4.0).clip_rounded(10.0);
             for (n, folder) in entries {
-                list = list.child(row().gap(8.0).child(text(if *folder { "📁" } else { "📄" }).font(type_::LABEL)).child(text(n.as_str()).font(type_::LABEL).color(p.text_strong).truncate()));
+                list = list.child(row().gap(8.0).child(text(if *folder { "📁" } else { "📄" }).font(type_::LABEL)).child(text(n.as_str()).font(type_::LABEL).color(p.text).truncate()));
             }
             if *more > 0 {
-                list = list.child(text(format!("and {more} more")).font(type_::LABEL).color(p.text_weak));
+                list = list.child(text(format!("and {more} more")).font(type_::LABEL).color(p.secondary_text));
             }
             area.child(list)
         }
-        Body::Binary => area.child(col().w_full().grow(1.0).center().gap(8.0).child(text(glyph).font(type_::TITLE.lh(60.0))).child(text("No preview for this kind of file").font(type_::LABEL).color(p.text_weak))).child(spacer()),
+        Body::Binary => area.child(col().w_full().grow(1.0).center().gap(8.0).child(text(glyph).font(type_::TITLE.lh(60.0))).child(text("No preview for this kind of file").font(type_::LABEL).color(p.secondary_text))).child(spacer()),
         Body::Failed(e) => area.child(text(e.as_str()).font(type_::LABEL).color(p.danger).w_full().wrap()),
     }
 }

@@ -21,10 +21,10 @@ pub fn pictures(s: &App, cols: usize, cells: Cells, picked: usize, p: &Palette, 
         let message = if s.launcher.query.text.trim().is_empty() { "Nothing here yet" } else { "No results" };
         return area.child(rycast_ui::widgets::heading(message, p));
     }
-    let cell_w = (metrics::PANEL.0 - 12.0 - GAP * (cols - 1) as f32) / cols as f32;
+    let cell_w = (metrics::PANEL.0 - 2.0 * metrics::LIST_INSET - GAP * (cols - 1) as f32) / cols as f32;
     let tile_h = cell_w / cells.aspect_ratio.ratio();
     // As many whole rows as the body holds, scrolled by rows so the pick stays in view.
-    let body_h = metrics::PANEL_OPEN_H - metrics::SEARCH_H - metrics::FOOTER_H - 14.0;
+    let body_h = metrics::BODY_H - metrics::FOOT_H - 2.0 * metrics::LIST_INSET;
     let fits = ((body_h + GAP) / (tile_h + TITLE_H + GAP)).floor().max(1.0) as usize;
     let lines = rows.len().div_ceil(cols);
     let first = (picked / cols).saturating_sub(fits - 1).min(lines.saturating_sub(fits));
@@ -45,9 +45,9 @@ pub fn pictures(s: &App, cols: usize, cells: Cells, picked: usize, p: &Palette, 
             };
             let picture = icon.map_or_else(rune::el, |icon| crate::images::picture(s, icon, cell_w - 6.0 - inset * 2.0, tile_h - 6.0 - inset * 2.0, fit, false, p));
             // The pick is a ring around the tile, outside the picture so a photo can't cover it.
-            let tile = col().w(cell_w - 6.0).h(tile_h - 6.0).radius(8.0).clip_rounded(8.0).fill(p.tile).center().child(picture);
-            let ring = col().w(cell_w).h(tile_h).radius(11.0).center().fill(if selected { p.row_selected } else { rune::Color::TRANSPARENT }).child(tile);
-            let ink = if selected { p.text_strong } else { p.text_weak };
+            let tile = col().w(cell_w - 6.0).h(tile_h - 6.0).radius(8.0).clip_rounded(8.0).fill(p.control).center().child(picture);
+            let ring = col().w(cell_w).h(tile_h).radius(11.0).center().fill(if selected { p.selection } else { rune::Color::TRANSPARENT }).child(tile);
+            let ink = if selected { p.text } else { p.secondary_text };
             let cell = col()
                 .key(format!("cell-{i}"))
                 .w(cell_w)

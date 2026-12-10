@@ -107,10 +107,10 @@ fn styled(s: &App, image: &Image, w: f32, h: f32, fit: SurfaceFit, selected: boo
 
 /// A glyph on the quiet tile rows use, sized to the box.
 fn glyph(slot: El, g: &str, side: f32, tint: Option<rune::Color>, selected: bool, p: &Palette) -> El {
-    let ink = tint.unwrap_or(if selected { p.text_on_selected } else { p.text_strong });
+    let ink = tint.unwrap_or(if selected { p.selection_text } else { p.text });
     let size = (side * 0.62).round().max(9.0);
     let style = rune::tok::TextStyle { size, ..type_::LABEL }.lh(side);
-    slot.radius(5.0).fill(p.tile).child(text(g).font(style).color(ink))
+    slot.radius(5.0).fill(p.control).child(text(g).font(style).color(ink))
 }
 
 /// The picture for `source`, still decoding or decoded (it paints once it has, without the view
@@ -180,7 +180,7 @@ pub fn paragraph(s: &App, para: &str, p: &Palette, mut area: El) -> El {
         }
         let t = prose.join("\n");
         prose.clear();
-        area.child(text(t).font(type_::BODY).color(p.text_strong).w_full().wrap())
+        area.child(text(t).font(type_::BODY).color(p.text).w_full().wrap())
     };
     for line in para.lines() {
         match markdown_image(line) {
@@ -229,12 +229,12 @@ pub fn markdown_image(line: &str) -> Option<(Icon, f32, f32)> {
 
 /// A plugin colour in this appearance.
 pub fn color(c: &Color, p: &Palette) -> rune::Color {
-    let hex = |b: &[u8; 4]| rune::color::hex(&format!("#{:02x}{:02x}{:02x}{:02x}", b[0], b[1], b[2], b[3])).unwrap_or(p.text_strong);
+    let hex = |b: &[u8; 4]| rune::color::hex(&format!("#{:02x}{:02x}{:02x}{:02x}", b[0], b[1], b[2], b[3])).unwrap_or(p.text);
     match c {
         Color::Rgba(b) => hex(b),
         Color::Themed { light, dark } => hex(if p.appearance == Appearance::Dark { dark } else { light }),
-        Color::Named(Hue::PrimaryText) => p.text_strong,
-        Color::Named(Hue::SecondaryText) => p.text_weak,
+        Color::Named(Hue::PrimaryText) => p.text,
+        Color::Named(Hue::SecondaryText) => p.secondary_text,
         Color::Named(h) => p.hue(match h {
             Hue::Red => rycast_ui::Hue::Red,
             Hue::Orange => rycast_ui::Hue::Orange,
