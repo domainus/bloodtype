@@ -32,7 +32,7 @@ pub fn icon(icon: RowIcon<'_>, selected: bool, p: &Palette) -> El {
 /// One row of results (after Raycast's root search): icon, title, a quieter subtitle, and an
 /// optional chip (an alias or hotkey). Callers add accessories, then [`kind`] at the end.
 pub fn result_row(key: impl Into<String>, lead: RowIcon<'_>, title: &str, detail: &str, badge: Option<&str>, selected: bool, p: &Palette) -> El {
-    let (fill, ink, quiet) = if selected { (p.selection, p.selection_text, p.selection_text.mix(p.secondary_text, 0.45)) } else { (Color::TRANSPARENT, p.text, p.secondary_text) };
+    let (fill, ink, quiet) = if selected { (p.selection, p.selection_text, p.secondary_text) } else { (Color::TRANSPARENT, p.text, p.secondary_text) };
     let mut r = row()
         .key(key.into())
         .h(metrics::ROW_H)
@@ -52,10 +52,9 @@ pub fn result_row(key: impl Into<String>, lead: RowIcon<'_>, title: &str, detail
     r.child(spacer())
 }
 
-/// What a row is ("Command", "Application"), quiet at its right end.
-pub fn kind(label: &str, selected: bool, p: &Palette) -> El {
-    let ink = if selected { p.selection_text.mix(p.secondary_text, 0.45) } else { p.secondary_text };
-    text(label).font(type_::ROW_DETAIL).color(ink)
+/// What a row is ("Command", "Application"), quiet at its right end, picked or not.
+pub fn kind(label: &str, p: &Palette) -> El {
+    text(label).font(type_::ROW_DETAIL).color(p.secondary_text)
 }
 
 /// A small rounded label beside a title: an alias, a hotkey.
@@ -113,7 +112,7 @@ pub fn action_bar(hints: &[(&str, &str)], p: &Palette) -> El {
         .shadow(4.0, 16.0, p.shadow.alpha(p.shadow.a * 0.5));
     for (n, (label, chord)) in hints.iter().enumerate() {
         let ink = if n == 0 { p.text } else { p.secondary_text };
-        bar = bar.child(row().gap(8.0).center_y().child(text(*label).font(type_::LABEL).color(ink)).child(keys(chord, p)));
+        bar = bar.child(row().gap(8.0).center_y().child(text(*label).font(type_::BAR).color(ink)).child(keys(chord, p)));
     }
     bar
 }
@@ -125,7 +124,7 @@ pub fn round_button(key: impl Into<String>, glyph: &str, p: &Palette) -> El {
 
 /// A pill of quiet text on the action bar's band (a toast, the view's title).
 pub fn status_pill(label: &str, p: &Palette) -> El {
-    row().key("status").h(metrics::BAR_H).px(14.0).center_y().radius(metrics::BAR_H / 2.0).fill(p.raised).border(1.0, p.border).child(text(label).font(type_::LABEL).color(p.secondary_text).truncate())
+    row().key("status").h(metrics::BAR_H).px(14.0).center_y().radius(metrics::BAR_H / 2.0).fill(p.raised).border(1.0, p.border).child(text(label).font(type_::BAR).color(p.secondary_text).truncate())
 }
 
 /// Fades rows out where they slide under the action bar: from clear to the panel's surface.
@@ -219,15 +218,9 @@ pub fn section_heading(title: &str, subtitle: Option<&str>, p: &Palette) -> El {
     r
 }
 
-/// Quiet text at a row's right end (a count, a date). `tint` colours it; untinted, it follows
-/// the row's ink.
-pub fn accessory_text(label: &str, tint: Option<Color>, selected: bool, p: &Palette) -> El {
-    let ink = match (selected, tint) {
-        (_, Some(c)) => c,
-        (true, None) => p.selection_text.mix(p.secondary_text, 0.45),
-        (false, None) => p.secondary_text,
-    };
-    text(label).font(type_::ROW_DETAIL).color(ink)
+/// Quiet text at a row's right end (a count, a date). `tint` colours it.
+pub fn accessory_text(label: &str, tint: Option<Color>, _selected: bool, p: &Palette) -> El {
+    text(label).font(type_::ROW_DETAIL).color(tint.unwrap_or(p.secondary_text))
 }
 
 /// A tag at a row's right end (Raycast's "Pro"): its text on a pale fill of its colour.

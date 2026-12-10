@@ -178,7 +178,7 @@ pub fn list(s: &App, rows: &[Row], picked: usize, p: &Palette, mut area: El) -> 
             }
         }
         if let Some((_, k)) = r.root {
-            line = line.child(kind(k.label(), selected, p));
+            line = line.child(kind(k.label(), p));
         }
         area = area.child(line.on_press_tx(run));
     }

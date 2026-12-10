@@ -17,16 +17,19 @@ pub mod type_ {
 
     /// The search field's text and placeholder.
     pub const SEARCH: TextStyle = TextStyle::new(19.0, 400.0).lh(26.0);
-    /// A result row's title.
-    pub const ROW: TextStyle = TextStyle::new(14.0, 500.0);
+    /// A result row's title: regular, as Raycast's are (500 drew noticeably heavier than
+    /// Raycast's SF titles).
+    pub const ROW: TextStyle = TextStyle::new(14.0, 400.0);
     /// A result row's subtitle and kind.
     pub const ROW_DETAIL: TextStyle = TextStyle::new(14.0, 400.0);
     /// A section's heading over rows.
-    pub const HEADING: TextStyle = TextStyle::new(12.5, 500.0);
+    pub const HEADING: TextStyle = TextStyle::new(12.5, 450.0);
     /// The calculator card's question and answer.
     pub const HERO: TextStyle = TextStyle::new(28.0, 600.0);
     /// Keycaps and pill captions.
-    pub const CAP: TextStyle = TextStyle::new(12.0, 500.0);
+    pub const CAP: TextStyle = TextStyle::new(12.0, 450.0);
+    /// The action bar's labels.
+    pub const BAR: TextStyle = TextStyle::new(12.5, 450.0);
 }
 
 /// Launcher geometry, in points.
