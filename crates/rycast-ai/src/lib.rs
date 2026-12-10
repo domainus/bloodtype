@@ -7,6 +7,7 @@
 //! - [`service`]: finds the service OpenCode's desktop app runs (`service.json`), or starts
 //!   `opencode serve --service`.
 //! - [`opencode`]: its session API and its `/api/event` stream, read into [`opencode::AiEvent`]s.
+//! - [`models`]: the models OpenCode offers and the one Quick AI asks with.
 //! - [`mcp`]: Rycast as a client-hosted MCP server, answering OpenCode over that WebSocket.
 //! - [`chat`]: the chats Rycast keeps, and when a summon starts a new one.
 //!
@@ -17,6 +18,7 @@
 pub mod chat;
 pub mod http;
 pub mod mcp;
+pub mod models;
 pub mod opencode;
 pub mod service;
 pub mod ws;

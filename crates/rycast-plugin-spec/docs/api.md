@@ -284,6 +284,8 @@ What `Rycast.Run(command, args)` may send: Rycast's own commands, the same ones 
 | `ai.delete` | `rycast` | `done`, `unchanged` | Delete a chat, or every chat. |
 | `ai.status` | nothing | `ai` | The OpenCode service, the tool bridge and the current chat. |
 | `ai.tools` | nothing | `tools` | The tools Quick AI offers OpenCode. |
+| `ai.models` | nothing | `models` | The models OpenCode offers Quick AI, the one it asks with marked. |
+| `ai.model` | `rycast` | `done`, `unchanged` | Ask with MODEL (provider/model, its id or its name) from the next question on; default follows OpenCode's. |
 
 ## Types
 

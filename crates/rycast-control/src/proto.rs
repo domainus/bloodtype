@@ -106,6 +106,10 @@ pub enum AiAction {
     Status,
     /// The tools Quick AI offers OpenCode.
     Tools,
+    /// The models OpenCode offers (⌘P's menu).
+    Models,
+    /// Ask with `model` from the next question on (a pick in ⌘P's menu).
+    Model { model: String },
 }
 
 /// Everything the running app can be asked to do. Hand-written per action; [`crate::table`]
@@ -327,6 +331,13 @@ pub enum Command {
     AiStatus,
     #[serde(rename = "ai.tools")]
     AiTools,
+    /// The models OpenCode offers, and the one Quick AI asks with.
+    #[serde(rename = "ai.models")]
+    AiModels,
+    /// Ask with `model` (`provider/model`, or its name) from the next question on; `default`
+    /// follows OpenCode's own default.
+    #[serde(rename = "ai.model")]
+    AiModel { model: String },
     #[serde(rename = "quit")]
     Quit,
 }
@@ -400,6 +411,8 @@ impl Command {
             Command::AiDelete { .. } => "ai.delete",
             Command::AiStatus => "ai.status",
             Command::AiTools => "ai.tools",
+            Command::AiModels => "ai.models",
+            Command::AiModel { .. } => "ai.model",
             Command::Quit => "quit",
         }
     }
@@ -442,6 +455,8 @@ impl Command {
             Command::AiDelete { chat } => AiAction::Delete { chat },
             Command::AiStatus => AiAction::Status,
             Command::AiTools => AiAction::Tools,
+            Command::AiModels => AiAction::Models,
+            Command::AiModel { model } => AiAction::Model { model },
             other => return Err(other),
         })
     }
@@ -510,5 +525,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "ai.delete",
     "ai.status",
     "ai.tools",
+    "ai.models",
+    "ai.model",
     "quit",
 ];

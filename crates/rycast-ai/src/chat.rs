@@ -55,13 +55,16 @@ pub struct Chat {
     /// Its OpenCode session, once the first question created one.
     #[serde(default)]
     pub session: Option<String>,
+    /// The model Rycast last set its session to (none: OpenCode's default when it began).
+    #[serde(default)]
+    pub model: Option<crate::models::ModelRef>,
     pub turns: Vec<Turn>,
     pub updated_ms: u64,
 }
 
 impl Chat {
     pub fn new(now_ms: u64) -> Self {
-        Self { id: ChatId::new(now_ms), title: String::new(), session: None, turns: Vec::new(), updated_ms: now_ms }
+        Self { id: ChatId::new(now_ms), title: String::new(), session: None, model: None, turns: Vec::new(), updated_ms: now_ms }
     }
 
     pub fn entry(&self) -> Entry {

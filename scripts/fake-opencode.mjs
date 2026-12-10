@@ -2,7 +2,8 @@
 // A stand-in for OpenCode's local service, for driving Quick AI without OpenCode or a model
 // (as opencode-rune's `--fixture` plays scripted replies). It speaks the routes Quick AI uses
 // (`crates/rycast-ai`): `GET /api/info`, `POST /api/session`, `…/prompt`, `…/interrupt`,
-// `…/permission/:id/reply`, the `GET /api/event` stream, and the client-MCP WebSocket, where it
+// `…/permission/:id/reply`, `…/model`, the model list (`GET /api/model`, `/api/model/default`,
+// `/api/provider`), the `GET /api/event` stream, and the client-MCP WebSocket, where it
 // is the MCP *client*: it lists Rycast's tools and calls them, as Code Mode would.
 //
 //   node scripts/fake-opencode.mjs [--port 4199] [--password secret]
@@ -16,6 +17,7 @@
 //   - "fail"         ends the run with an error.
 //   - "Fix … grammar…: <text>"  answers with <text> tidied (a headless `ai.ask` chain).
 //   - "Explain this: <text>"    explains <text> in a few lines (the Explain Selection demo).
+//   - "which model"  says which model the session is on (to check ⌘P's pick reached it).
 //   - anything else  streams a short Markdown answer, word by word.
 
 import { createServer } from "node:http";
@@ -30,7 +32,30 @@ const password = arg("--password", "");
 const log = (...a) => console.error("[fake-opencode]", ...a);
 
 const streams = new Set();
-const sessions = new Map(); // id -> { directory, run: { cancelled, waiting } }
+const sessions = new Map(); // id -> { directory, model, run: { cancelled, waiting } }
+
+// What a user with two providers signed in might see, oldest first as OpenCode lists them.
+const providers = [
+  { id: "anthropic", name: "Anthropic", activation: "auto", package: "" },
+  { id: "openai", name: "OpenAI", activation: "auto", package: "" },
+];
+const modelInfo = (providerID, id, name, released, extra = {}) => ({
+  id, modelID: id, providerID, name, capabilities: { tools: true, input: ["text"], output: ["text"] }, variants: [],
+  time: { released }, cost: [], status: "active", enabled: true, limit: { context: 200000, output: 32000 }, ...extra,
+});
+const models = [
+  modelInfo("anthropic", "claude-haiku-4-5", "Claude Haiku 4.5", 1760000000000),
+  modelInfo("anthropic", "claude-sonnet-4-5", "Claude Sonnet 4.5", 1759000000000),
+  modelInfo("anthropic", "claude-opus-4-5", "Claude Opus 4.5", 1764000000000),
+  modelInfo("openai", "gpt-5.1", "GPT-5.1", 1762000000000),
+  modelInfo("openai", "gpt-5.1-codex", "GPT-5.1 Codex", 1763000000000),
+  // A speed of another model, and a disabled one: neither belongs in the menu.
+  modelInfo("openai", "gpt-5.1-fast", "GPT-5.1 Fast", 1762000000001, { experimental: { speed: { base: "gpt-5.1", id: "fast", faster: true } } }),
+  modelInfo("openai", "gpt-4o", "GPT-4o", 1715000000000, { enabled: false }),
+].sort((a, b) => a.time.released - b.time.released);
+const defaultModel = { providerID: "anthropic", id: "claude-sonnet-4-5" };
+const located = (url, data) => ({ location: { directory: url.searchParams.get("location[directory]") ?? "/" }, data });
+const modelName = (ref) => models.find((m) => m.providerID === ref?.providerID && m.id === ref?.id)?.name ?? `${ref?.providerID}/${ref?.id}`;
 let mcp = null; // the connected client-MCP socket
 let mcpId = 0;
 const mcpWaiting = new Map();
@@ -251,6 +276,11 @@ async function play(session, run, text) {
     if (await stream(session, run, answer)) done();
     return;
   }
+  if (q.includes("which model")) {
+    const s = sessions.get(session);
+    if (await stream(session, run, `This session is on **${modelName(s?.model ?? defaultModel)}**${s?.model ? "" : " (OpenCode's default)"}.`)) done();
+    return;
+  }
   const answer =
     "## Short answer\n\nRycast's Quick AI hands your question to **OpenCode**, which answers with your *default model*.\n\n" +
     "It can also use Rycast itself:\n\n- search and open apps\n- run commands and plugin actions\n- set `hotkeys` and aliases\n\n" +
@@ -275,11 +305,14 @@ const server = createServer(async (req, res) => {
     req.on("close", () => { clearInterval(beat); streams.delete(res); });
     return;
   }
+  if (req.method === "GET" && url.pathname === "/api/model") return json(res, 200, located(url, models));
+  if (req.method === "GET" && url.pathname === "/api/model/default") return json(res, 200, located(url, models.find((m) => m.providerID === defaultModel.providerID && m.id === defaultModel.id)));
+  if (req.method === "GET" && url.pathname === "/api/provider") return json(res, 200, located(url, providers));
   if (req.method === "POST" && url.pathname === "/api/session") {
     const body = await readBody(req);
     const id = "ses_" + randomUUID().slice(0, 12);
-    sessions.set(id, { directory: body?.location?.directory, run: null });
-    log(`session ${id} in ${body?.location?.directory}`);
+    sessions.set(id, { directory: body?.location?.directory, model: body?.model, run: null });
+    log(`session ${id} in ${body?.location?.directory}${body?.model ? ` on ${body.model.providerID}/${body.model.id}` : ""}`);
     return json(res, 200, { data: { id } });
   }
   if (req.method === "POST" && parts[0] === "api" && parts[1] === "session" && parts.length >= 4) {
@@ -294,6 +327,13 @@ const server = createServer(async (req, res) => {
       json(res, 200, { data: {} });
       play(sid, run, body.text ?? "").catch((e) => emit("session.execution.failed", { sessionID: sid, error: { message: e.message } }));
       return;
+    }
+    if (parts[3] === "model") {
+      const body = await readBody(req);
+      s.model = body.model;
+      log(`session ${sid} switched to ${body.model?.providerID}/${body.model?.id}`);
+      res.writeHead(204);
+      return res.end();
     }
     if (parts[3] === "interrupt") {
       if (s.run) {

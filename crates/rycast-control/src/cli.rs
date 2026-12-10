@@ -164,6 +164,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["ai", "delete", chat] => Command::AiDelete { chat: Some((*chat).to_owned()) },
         ["ai", "status"] => Command::AiStatus,
         ["ai", "tools"] => Command::AiTools,
+        ["ai", "models"] => Command::AiModels,
+        ["ai", "model", _, ..] => Command::AiModel { model: rest(2) },
         ["quit"] => Command::Quit,
         _ => return Err(format!("unknown command `{}`", words.join(" "))),
     };
@@ -365,6 +367,9 @@ pub fn render(reply: &Reply) -> String {
             if let Some(p) = &ai.permission {
                 writeln!(out, "asking: {p}").ok();
             }
+            if let Some(model) = &ai.model {
+                writeln!(out, "model: {model}").ok();
+            }
             if let Some(chat) = &ai.chat {
                 writeln!(out, "chat {}: {}", chat.id, chat.title).ok();
             }
@@ -411,6 +416,16 @@ pub fn render(reply: &Reply) -> String {
             write!(out, "\n({:.2} ms)", r.micros as f64 / 1000.0).ok();
         }
         Reply::Answer { text } => out.push_str(text),
+        Reply::Models { models, picked_default } => {
+            if *picked_default {
+                writeln!(out, "asking with OpenCode's default (rycast ai model MODEL picks another)").ok();
+            }
+            for m in models {
+                let mark = if m.picked { "*" } else { " " };
+                let default = if m.default { "  (default)" } else { "" };
+                writeln!(out, "{mark} {:<40} {}  [{}]{default}", m.id, m.name, m.provider).ok();
+            }
+        }
         Reply::Tools { tools } => {
             for t in tools {
                 let policy = match t.policy {

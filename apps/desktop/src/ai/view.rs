@@ -38,7 +38,7 @@ pub fn transcript(s: &App, p: &Palette, area: El) -> El {
         let line = match &m.service {
             Service::Unavailable(why) => why.message(),
             Service::Connecting => "Connecting to OpenCode…".into(),
-            Service::Unknown | Service::Ready(_) => "Ask anything. OpenCode answers with your default model, and it can use Rycast: open apps, run commands, set hotkeys and aliases.".into(),
+            Service::Unknown | Service::Ready(_) => "Ask anything. OpenCode answers with the model at the top right (⌘P picks another), and it can use Rycast: open apps, run commands, set hotkeys and aliases.".into(),
         };
         let ink = if matches!(m.service, Service::Unavailable(_)) { p.danger } else { p.secondary_text };
         return area.child(col().key("ai-empty").w_full().grow(1.0).center().gap(10.0).child(text("✦").font(type_::TITLE).color(p.secondary_text)).child(text(line).font(type_::BODY).color(ink).wrap().px(40.0)));

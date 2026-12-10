@@ -2,7 +2,8 @@
 //!
 //! A Quick AI chat is an ordinary OpenCode session in Rycast's own folder: created with
 //! `POST /api/session`, asked with `POST /api/session/:id/prompt`, stopped with
-//! `POST /api/session/:id/interrupt`. The session runs the user's default agent and model.
+//! `POST /api/session/:id/interrupt`. The session runs the user's default agent, and the model
+//! picked in Quick AI's ⌘P menu (`crate::models`).
 //! Everything it does arrives on `GET /api/event` as `{ type, data }` JSON
 //! (`packages/schema/src/session-event.ts`, `permission.ts`), read here into [`AiEvent`]s.
 
@@ -11,6 +12,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::http::{EventStream, Method, Server, WireError, encode};
+use crate::models::{Catalog, ModelRef};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// The service writes a heartbeat every 15 s; a stream silent for longer than this is dead
@@ -123,9 +125,14 @@ impl Client {
         Self { server }
     }
 
-    /// A new session in `directory`, with the user's default agent and model. Returns its id.
-    pub fn create_session(&self, directory: &str) -> Result<String, WireError> {
-        let v = self.server.json(Method::Post, "/api/session", Some(&json!({ "location": { "directory": directory } })), TIMEOUT)?;
+    /// A new session in `directory`, with the user's default agent, and `model` (OpenCode's
+    /// default without one). Returns its id.
+    pub fn create_session(&self, directory: &str, model: Option<&ModelRef>) -> Result<String, WireError> {
+        let mut body = json!({ "location": { "directory": directory } });
+        if let Some(m) = model {
+            body["model"] = m.wire();
+        }
+        let v = self.server.json(Method::Post, "/api/session", Some(&body), TIMEOUT)?;
         let info = v.get("data").unwrap_or(&v);
         info.get("id").and_then(Value::as_str).map(str::to_owned).ok_or_else(|| WireError::Shape("no session id in the answer".into()))
     }
@@ -133,6 +140,21 @@ impl Client {
     /// Asks `text` in `session`.
     pub fn prompt(&self, session: &str, text: &str) -> Result<(), WireError> {
         self.server.json(Method::Post, &format!("/api/session/{}/prompt", encode(session)), Some(&json!({ "text": text })), TIMEOUT).map(|_| ())
+    }
+
+    /// Switches `session` to `model` from its next question on.
+    pub fn switch_model(&self, session: &str, model: &ModelRef) -> Result<(), WireError> {
+        self.server.json(Method::Post, &format!("/api/session/{}/model", encode(session)), Some(&json!({ "model": model.wire() })), TIMEOUT).map(|_| ())
+    }
+
+    /// The chat models OpenCode offers in `directory`, and its default.
+    pub fn models(&self, directory: &str) -> Result<Catalog, WireError> {
+        let at = format!("location%5Bdirectory%5D={}", encode(directory));
+        let models = self.server.json(Method::Get, &format!("/api/model?{at}"), None, TIMEOUT)?;
+        let default = self.server.json(Method::Get, &format!("/api/model/default?{at}"), None, TIMEOUT)?;
+        // Provider names only head the menu's groups: without them, the ids do.
+        let providers = self.server.json(Method::Get, &format!("/api/provider?{at}"), None, TIMEOUT).unwrap_or_default();
+        Ok(Catalog::read(&models, &default, &providers))
     }
 
     /// Stops `session`'s run.

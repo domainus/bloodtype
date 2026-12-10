@@ -12,6 +12,7 @@ use std::time::Duration;
 use rycast_ai::chat::ChatId;
 use rycast_ai::http::Server;
 use rycast_ai::mcp::{self, Handled, Tool};
+use rycast_ai::models::ModelRef;
 use rycast_ai::opencode::{Client, Decision, decode};
 use rycast_ai::ws::{self, Frame};
 use rycast_control::proto::{AiBridge, Policy};
@@ -182,15 +183,32 @@ fn call(inbox: &Inbox, name: &str, arguments: &serde_json::Value) -> (String, bo
     (serde_json::to_string_pretty(&reply).unwrap_or_default(), failed)
 }
 
-/// Creates the chat's session if it has none, then posts the question.
-pub fn send(s: &App, server: Server, chat: ChatId, session: Option<String>, text: String) {
+/// Asks OpenCode which models it offers in Quick AI's folder.
+pub fn load_models(s: &App, server: Server) {
+    let (inbox, directory) = (core(s).inbox.clone(), workspace(s));
+    spawn(s, "rycast-ai-models", move || {
+        let result = Client::new(server).models(&directory.to_string_lossy()).map_err(|e| format!("OpenCode didn't list its models: {e}"));
+        post(&inbox, Event::Models(result));
+    });
+}
+
+/// Creates the chat's session if it has none (with `model`), or switches it to `model`, then
+/// posts the question.
+pub fn send(s: &App, server: Server, chat: ChatId, session: Option<String>, model: Option<ModelRef>, text: String) {
     let (inbox, directory) = (core(s).inbox.clone(), workspace(s));
     spawn(s, "rycast-ai-send", move || {
         let client = Client::new(server);
         let session = match session {
-            Some(id) => id,
+            Some(id) => {
+                if let Some(m) = &model
+                    && let Err(e) = client.switch_model(&id, m)
+                {
+                    return post(&inbox, Event::Sent(Err(format!("OpenCode couldn't switch to {m}: {e}"))));
+                }
+                id
+            }
             None => {
-                let made = std::fs::create_dir_all(&directory).map_err(|e| e.to_string()).and_then(|()| client.create_session(&directory.to_string_lossy()).map_err(|e| e.to_string()));
+                let made = std::fs::create_dir_all(&directory).map_err(|e| e.to_string()).and_then(|()| client.create_session(&directory.to_string_lossy(), model.as_ref()).map_err(|e| e.to_string()));
                 match made {
                     Ok(id) => {
                         post(&inbox, Event::SessionCreated { chat, session: id.clone() });
@@ -229,11 +247,11 @@ fn asks_folder(s: &App) -> std::path::PathBuf {
 }
 
 /// Creates a headless question's session, then posts the question.
-pub fn send_headless(s: &App, server: Server, id: AskId, prompt: String) {
+pub fn send_headless(s: &App, server: Server, id: AskId, model: Option<ModelRef>, prompt: String) {
     let (inbox, directory) = (core(s).inbox.clone(), asks_folder(s));
     spawn(s, "rycast-ai-ask", move || {
         let client = Client::new(server);
-        let made = std::fs::create_dir_all(&directory).map_err(|e| e.to_string()).and_then(|()| client.create_session(&directory.to_string_lossy()).map_err(|e| e.to_string()));
+        let made = std::fs::create_dir_all(&directory).map_err(|e| e.to_string()).and_then(|()| client.create_session(&directory.to_string_lossy(), model.as_ref()).map_err(|e| e.to_string()));
         let session = match made {
             Ok(session) => session,
             Err(e) => return post(&inbox, Event::HeadlessSent { id, result: Err(format!("OpenCode couldn't start a session: {e}")) }),

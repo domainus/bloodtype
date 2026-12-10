@@ -1,7 +1,7 @@
 //! Quick AI: ask from the launcher and read the answer stream in, follow up in the same chat,
 //! paste or copy the answer. Every question goes to the user's local OpenCode service (the one
 //! OpenCode's desktop app runs, or `opencode serve --service`), in a session of Rycast's own
-//! folder, with the user's default agent and model. Rycast's control commands are offered to
+//! folder, with the user's default agent and the model picked with ⌘P. Rycast's control commands are offered to
 //! that session as MCP tools (`tools.rycast.*` in Code Mode), so a question can also do things:
 //! "open Safari and bind ⌥S to it" runs `search`, `run` and `hotkeys_bind`.
 //!
@@ -15,10 +15,12 @@
 //! - [`workers`]: everything that blocks (finding the service, requests, the event stream, the
 //!   tool bridge), off the UI thread, reporting through the inbox.
 //! - [`history`]: the chats on disk and the Chat History view.
+//! - [`picker`]: the ⌘P model menu, from OpenCode's model list.
 //! - [`view`]: the transcript, the approval card, keys and ⌘K actions.
 
 pub mod history;
 pub mod machine;
+pub mod picker;
 mod skill;
 pub mod view;
 mod workers;
@@ -88,6 +90,7 @@ fn state_mut(s: &mut App) -> &mut Ai {
 pub fn load(s: &mut App) {
     let chats = history::store(s).read(&chat::CHATS);
     state_mut(s).chats = chats;
+    picker::load(s);
 }
 
 /// Whether Quick AI's view is the one showing.
@@ -117,6 +120,7 @@ pub fn open(s: &mut App, draft: Option<String>, tx: &mut Tx) {
         s.launcher.query.clear();
         s.launcher.query.focused = true;
         view::dispatch(s, LauncherEvent::Pushed, tx);
+        picker::show(s);
     }
     if let Some(text) = draft {
         let mut query = TextEdit::new(&text);
@@ -231,6 +235,8 @@ pub fn act(s: &mut App, action: AiAction, via: Via, tx: &mut Tx) -> Reply {
         }
         AiAction::Delete { chat } => history::delete(s, chat.as_deref()),
         AiAction::Status => Reply::Ai(Box::new(AiReport { chat: Some(info(&state(s).m.chat)), ..base_report(s) })),
+        AiAction::Models => picker::list(s),
+        AiAction::Model { model } => picker::pick(s, &model),
         AiAction::Tools => Reply::Tools {
             tools: rycast_control::table::COMMANDS
                 .iter()
@@ -281,7 +287,8 @@ fn base_report(s: &App) -> AiReport {
         Run::Approving { ask } => Some(view::asking(ask)),
         _ => None,
     };
-    AiReport { state: ai_state(m), message, service, bridge: m.bridge, chat: None, turns: Vec::new(), permission }
+    let model = m.wanted().map(|x| x.to_string());
+    AiReport { state: ai_state(m), message, service, bridge: m.bridge, chat: None, model, turns: Vec::new(), permission }
 }
 
 fn report(s: &App) -> Reply {
@@ -348,7 +355,19 @@ pub fn scene(s: &mut App) {
     ai.m.chat = chat;
     ai.m.last_ms = now;
     ai.m.run = Run::Approving { ask: PermissionAsk { request: "per_scene".into(), action: "rycast_hotkeys_bind".into(), resources: vec!["app:Safari → alt+s".into()], message: None } };
+    use rycast_ai::models::{Catalog, Model, ModelRef};
+    let model = |provider: &str, id: &str, name: &str, provider_name: &str| Model { model: ModelRef { provider: provider.into(), id: id.into() }, name: name.into(), provider_name: provider_name.into() };
+    let default = ModelRef { provider: "anthropic".into(), id: "claude-sonnet-4-5".into() };
+    state_mut(s).m.models = machine::Models::Loaded(Catalog {
+        models: vec![
+            model("anthropic", "claude-opus-4-5", "Claude Opus 4.5", "Anthropic"),
+            model("anthropic", "claude-sonnet-4-5", "Claude Sonnet 4.5", "Anthropic"),
+            model("openai", "gpt-5.1", "GPT-5.1", "OpenAI"),
+        ],
+        default: Some(default),
+    });
     s.launcher.stack.push(Frame::ai(String::new(), 0));
+    picker::show(s);
     s.launcher.phase = crate::launcher::Phase::Open { picked: 0 };
 }
 
@@ -358,12 +377,15 @@ pub fn dispatch(s: &mut App, ev: Event) {
         match effect {
             Effect::Connect => workers::connect(s),
             Effect::Attach(server) => workers::attach(s, server),
-            Effect::Send { server, chat, session, text } => workers::send(s, server, chat, session, text),
+            Effect::Send { server, chat, session, model, text } => workers::send(s, server, chat, session, model, text),
             Effect::Interrupt { server, session } => workers::interrupt(s, server, session),
             Effect::Reply { server, session, request, decision } => workers::reply(s, server, session, request, decision),
             Effect::Save => history::save(s),
             Effect::Toast(message) => crate::plugin_host::toast(s, message),
-            Effect::SendHeadless { server, id, prompt } => workers::send_headless(s, server, id, prompt),
+            Effect::SendHeadless { server, id, model, prompt } => workers::send_headless(s, server, id, model, prompt),
+            Effect::LoadModels(server) => workers::load_models(s, server),
+            Effect::SavePick => picker::save(s),
+            Effect::ShowModels => picker::show(s),
             Effect::Settle { reply, result } => reply.respond(match result {
                 Ok(text) => Reply::Answer { text },
                 Err(e) => Reply::error(ErrorCode::Failed, e),

@@ -259,6 +259,10 @@ pub const COMMANDS: &[Def] = &[
     def("ai.delete", "ai delete CHAT|all", "delete a chat, or every chat", &["ai", "delete", "all"]).plugin(Act),
     def("ai.status", "ai status", "the OpenCode service, the tool bridge and the current chat", &["ai", "status"]).plugin(Read).reply(&["ai"]),
     def("ai.tools", "ai tools", "the tools Quick AI offers OpenCode", &["ai", "tools"]).plugin(Read).reply(&["tools"]),
+    def("ai.models", "ai models", "the models OpenCode offers Quick AI, the one it asks with marked", &["ai", "models"]).plugin(Read).reply(&["models"]),
+    def("ai.model", "ai model MODEL|default", "ask with MODEL (provider/model, its id or its name) from the next question on; default follows OpenCode's", &["ai", "model", "anthropic/claude-sonnet-4-5"])
+        .plugin(Act)
+        .args(r#"{"model":"anthropic/claude-sonnet-4-5"}"#),
     def("quit", "quit", "quit Rycast", &["quit"]),
 ];
 

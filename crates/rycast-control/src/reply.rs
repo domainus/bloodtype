@@ -377,6 +377,9 @@ pub struct AiReport {
     pub service: Option<String>,
     pub bridge: AiBridge,
     pub chat: Option<ChatInfo>,
+    /// The model questions go to (`provider/model`), once OpenCode's list is in or one was
+    /// picked; before that, OpenCode's default.
+    pub model: Option<String>,
     pub turns: Vec<TurnInfo>,
     /// What OpenCode is asking to do, while [`AiState::Approving`].
     pub permission: Option<String>,
@@ -421,6 +424,19 @@ pub enum Policy {
     Hidden,
 }
 
+/// A model OpenCode offers Quick AI.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct ModelInfo {
+    /// `provider/model`, as `rycast ai model` takes it.
+    pub id: String,
+    pub name: String,
+    pub provider: String,
+    /// Questions go to it.
+    pub picked: bool,
+    /// OpenCode's own default.
+    pub default: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 pub struct ToolInfo {
     pub name: String,
@@ -457,6 +473,8 @@ pub enum Reply {
     Ai(Box<AiReport>),
     Chats { chats: Vec<ChatInfo> },
     Tools { tools: Vec<ToolInfo> },
+    /// `picked_default`: the pick is "Default", following OpenCode's.
+    Models { models: Vec<ModelInfo>, picked_default: bool },
     /// A headless question's whole answer (`ai.ask`).
     Answer { text: String },
     Error { code: ErrorCode, message: String },

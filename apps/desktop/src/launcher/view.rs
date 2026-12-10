@@ -495,6 +495,7 @@ pub fn dispatch(s: &mut App, ev: Event, tx: &mut Tx) {
                 }
             }
             Effect::RunAction { row, menu, action } => actions::run_at(s, row, menu, action, tx),
+            Effect::PickFilter(i) if crate::ai::showing(s) => crate::ai::picker::pick_at(s, i),
             Effect::PickFilter(i) => crate::plugin_host::live::pick_filter(s, i),
             Effect::Preview => super::peek::load(s),
             Effect::ClosePreview => super::peek::close(s),

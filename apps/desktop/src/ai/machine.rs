@@ -1,5 +1,6 @@
 //! Quick AI's state machine: the OpenCode service ([`Service`]), the question being answered
-//! ([`Run`]) and the headless questions plugins and the CLI ask ([`Asking`]), changed only by
+//! ([`Run`]), the models OpenCode offers ([`Models`]) and the headless questions plugins and the
+//! CLI ask ([`Asking`]), changed only by
 //! [`step`]. Effects (requests, threads, saving, replies) are returned for `ai::dispatch` to run;
 //! nothing here touches the network or the disk.
 
@@ -7,6 +8,7 @@ use std::collections::BTreeMap;
 
 use rycast_ai::chat::{Chat, End};
 use rycast_ai::http::Server;
+use rycast_ai::models::{Catalog, ModelRef, Pick};
 use rycast_ai::opencode::{AiEvent, Decision, Outcome, PermissionAsk, SessionEvent};
 use rycast_ai::service::Unavailable;
 use rycast_control::proto::AiBridge;
@@ -20,6 +22,17 @@ pub enum Service {
     Connecting,
     Ready(Server),
     Unavailable(Unavailable),
+}
+
+/// The models OpenCode offers, for the ⌘P menu.
+pub enum Models {
+    /// Not asked for yet (the service isn't found).
+    Unknown,
+    Loading,
+    /// The last list OpenCode gave. Asked for again each time Quick AI shows; a failed refresh
+    /// keeps it.
+    Loaded(Catalog),
+    Failed(String),
 }
 
 /// The current chat's last question.
@@ -62,6 +75,9 @@ pub struct Machine {
     pub run: Run,
     pub chat: Chat,
     pub bridge: AiBridge,
+    pub models: Models,
+    /// The model questions are asked with (kept across launches).
+    pub pick: Pick,
     /// When the last question was asked (for the 5-minute new-chat rule).
     pub last_ms: u64,
     /// Headless questions in flight.
@@ -77,6 +93,8 @@ impl Machine {
             run: Run::Idle,
             chat: Chat::new(now_ms),
             bridge: AiBridge::Detached,
+            models: Models::Unknown,
+            pick: Pick::Default,
             last_ms: 0,
             asks: BTreeMap::new(),
             next_ask: 0,
@@ -85,6 +103,23 @@ impl Machine {
 
     pub fn busy(&self) -> bool {
         !matches!(self.run, Run::Idle)
+    }
+
+    pub fn catalog(&self) -> Option<&Catalog> {
+        match &self.models {
+            Models::Loaded(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// The model a question goes to: the pick, with "Default" read from OpenCode's list. `None`
+    /// before the list is in, when the session just takes OpenCode's default.
+    pub fn wanted(&self) -> Option<ModelRef> {
+        match (&self.pick, self.catalog()) {
+            (Pick::Model(m), _) => Some(m.clone()),
+            (Pick::Default, Some(c)) => c.default.clone(),
+            (Pick::Default, None) => None,
+        }
     }
 }
 
@@ -112,6 +147,10 @@ pub enum Event {
     /// Make this chat the current one (Chat History).
     Resume(Box<Chat>),
     Bridge(AiBridge),
+    /// OpenCode's model list came in, or didn't.
+    Models(Result<Catalog, String>),
+    /// Ask with this model from the next question on (⌘P, `rycast ai model`).
+    PickModel(Pick),
     /// Ask `prompt` headless; `reply` gets the whole answer.
     AskHeadless { prompt: String, reply: Responder },
     /// A headless question's session exists (sent before its question is posted).
@@ -125,15 +164,22 @@ pub enum Effect {
     Connect,
     /// Point the event stream and the tool bridge at this service (starting them the first time).
     Attach(Server),
-    /// Create the session if there is none, then post the question.
-    Send { server: Server, chat: rycast_ai::chat::ChatId, session: Option<String>, text: String },
+    /// Create the session if there is none, then post the question. With `model`, the session
+    /// is created with it, or switched to it first.
+    Send { server: Server, chat: rycast_ai::chat::ChatId, session: Option<String>, model: Option<ModelRef>, text: String },
     Interrupt { server: Server, session: String },
     Reply { server: Server, session: String, request: String, decision: Decision },
     /// Save the current chat and the index.
     Save,
     Toast(String),
-    /// Create a headless question's session, then post it.
-    SendHeadless { server: Server, id: AskId, prompt: String },
+    /// Ask OpenCode for its models.
+    LoadModels(Server),
+    /// Keep the pick across launches.
+    SavePick,
+    /// The ⌘P menu changed (its models or its pick).
+    ShowModels,
+    /// Create a headless question's session (with `model`, if known), then post it.
+    SendHeadless { server: Server, id: AskId, model: Option<ModelRef>, prompt: String },
     /// Answer whoever asked a headless question.
     Settle { reply: Responder, result: Result<String, String> },
 }
@@ -141,12 +187,17 @@ pub enum Effect {
 /// Quick AI's one transition function.
 pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
     match ev {
-        Event::Show => match m.service {
+        Event::Show => match &m.service {
             Service::Unknown => {
                 m.service = Service::Connecting;
                 vec![Effect::Connect]
             }
-            _ => vec![],
+            // Models come and go as the user sets providers up in OpenCode: ask again each time.
+            Service::Ready(server) => {
+                let server = server.clone();
+                load_models(m, server)
+            }
+            Service::Connecting | Service::Unavailable(_) => vec![],
         },
         Event::Retry => match m.service {
             Service::Unknown | Service::Unavailable(_) => {
@@ -158,14 +209,17 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
         Event::Connected(Ok(server)) => {
             m.service = Service::Ready(server.clone());
             let mut effects = vec![Effect::Attach(server.clone())];
+            effects.extend(load_models(m, server.clone()));
+            let model = m.wanted();
             for (id, h) in m.asks.iter_mut() {
                 if let Asking::Queued { prompt } = std::mem::replace(&mut h.asking, Asking::Creating) {
-                    effects.push(Effect::SendHeadless { server: server.clone(), id: *id, prompt });
+                    effects.push(Effect::SendHeadless { server: server.clone(), id: *id, model: model.clone(), prompt });
                 }
             }
             if let Run::Queued { prompt } = std::mem::replace(&mut m.run, Run::Idle) {
                 m.run = Run::Sending;
-                effects.push(Effect::Send { server, chat: m.chat.id.clone(), session: m.chat.session.clone(), text: prompt });
+                let model = model_change(m);
+                effects.push(Effect::Send { server, chat: m.chat.id.clone(), session: m.chat.session.clone(), model, text: prompt });
             }
             effects
         }
@@ -245,6 +299,24 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
             m.bridge = bridge;
             vec![]
         }
+        Event::Models(Ok(catalog)) => {
+            m.models = Models::Loaded(catalog);
+            vec![Effect::ShowModels]
+        }
+        Event::Models(Err(e)) => match m.models {
+            Models::Loaded(_) => vec![],
+            _ => {
+                m.models = Models::Failed(e);
+                vec![Effect::ShowModels]
+            }
+        },
+        Event::PickModel(pick) => {
+            if pick == m.pick {
+                return vec![];
+            }
+            m.pick = pick;
+            vec![Effect::SavePick, Effect::ShowModels]
+        }
         Event::AskHeadless { prompt, reply } => {
             let id = AskId(m.next_ask);
             m.next_ask += 1;
@@ -256,7 +328,7 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
                 Service::Ready(server) => {
                     let server = server.clone();
                     m.asks.insert(id, Headless { asking: Asking::Creating, reply });
-                    vec![Effect::SendHeadless { server, id, prompt }]
+                    vec![Effect::SendHeadless { server, id, model: m.wanted(), prompt }]
                 }
                 Service::Connecting => {
                     m.asks.insert(id, Headless { asking: Asking::Queued { prompt }, reply });
@@ -280,6 +352,26 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
         Event::HeadlessSent { result: Ok(()), .. } => vec![],
         Event::HeadlessSent { id, result: Err(e) } => settle(m, id, Err(e)).into_iter().collect(),
     }
+}
+
+/// Asks OpenCode for its models; a list already in stays while the new one comes.
+fn load_models(m: &mut Machine, server: Server) -> Vec<Effect> {
+    if !matches!(m.models, Models::Loaded(_)) {
+        m.models = Models::Loading;
+    }
+    vec![Effect::LoadModels(server)]
+}
+
+/// The model to set the chat's session to before its next question, `None` when it has it
+/// already (or the list isn't in and nothing was picked). A chat resumed from history, or one
+/// whose session began before ⌘P changed the pick, is switched here.
+fn model_change(m: &mut Machine) -> Option<ModelRef> {
+    let want = m.wanted()?;
+    if m.chat.model.as_ref() == Some(&want) {
+        return None;
+    }
+    m.chat.model = Some(want.clone());
+    Some(want)
 }
 
 /// The headless question whose session is `session`.
@@ -335,8 +427,10 @@ fn ask(m: &mut Machine, text: String, now_ms: u64) -> Vec<Effect> {
     m.last_ms = now_ms;
     match &m.service {
         Service::Ready(server) => {
+            let server = server.clone();
             m.run = Run::Sending;
-            vec![Effect::Send { server: server.clone(), chat: m.chat.id.clone(), session: m.chat.session.clone(), text }, Effect::Save]
+            let model = model_change(m);
+            vec![Effect::Send { server, chat: m.chat.id.clone(), session: m.chat.session.clone(), model, text }, Effect::Save]
         }
         Service::Connecting => {
             m.run = Run::Queued { prompt: text };

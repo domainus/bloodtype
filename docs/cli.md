@@ -71,6 +71,8 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast ai delete CHAT\|all` | delete a chat, or every chat |
 | `rycast ai status` | the OpenCode service, the tool bridge and the current chat |
 | `rycast ai tools` | the tools Quick AI offers OpenCode |
+| `rycast ai models` | the models OpenCode offers Quick AI, the one it asks with marked |
+| `rycast ai model MODEL\|default` | ask with MODEL (provider/model, its id or its name) from the next question on; default follows OpenCode's |
 | `rycast quit` | quit Rycast |
 
 ## Exit codes
