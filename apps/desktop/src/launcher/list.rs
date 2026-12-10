@@ -22,7 +22,7 @@ enum Line {
 
 /// The lines to draw from `lines` (each `heights[i]` tall) so line `focus` shows within `budget`,
 /// scrolled no further than needed and never past the end.
-fn window(heights: &[f32], focus: usize, budget: f32) -> std::ops::Range<usize> {
+pub(super) fn window(heights: &[f32], focus: usize, budget: f32) -> std::ops::Range<usize> {
     let fits = |from: usize, to: usize| heights[from..to].iter().sum::<f32>() <= budget;
     let focus = focus.min(heights.len().saturating_sub(1));
     let mut start = 0;
@@ -314,7 +314,9 @@ pub fn grid(s: &App, cols: usize, picked: usize, p: &Palette, mut area: El) -> E
 pub fn dropdown_button(d: &Dropdown, filter: Option<&str>, open: bool, p: &Palette) -> El {
     let label = format!("{} ▾", d.title_of(filter).unwrap_or("All"));
     let cap = if open { keycap_highlighted(&label, p) } else { keycap(&label, p) };
-    let cap = cap.key("dropdown").on_press_tx(|s: &mut App, tx: &mut Tx| {
+    // A click keeps the search field focused: it owns the arrows and ↵ that drive the open
+    // dropdown, so taking focus here left them dead.
+    let cap = cap.key("dropdown").preserve_focus_on_press(true).on_press_tx(|s: &mut App, tx: &mut Tx| {
         toggle_dropdown(s, tx);
     });
     match &d.tooltip {

@@ -37,6 +37,10 @@ pub fn view(s: &App, _: &mut Cx<App>) -> El {
         .child(body(s, &p).grow(1.0))
         .child(el().h(1.0).w_full().fill(p.separator));
     panel = panel.child(foot(s, &p));
+    // ⌘K floats over the view rather than replacing it.
+    if let Phase::Actions { row, picked, menu } = s.launcher.phase {
+        panel = panel.child(super::panel::scrim()).child(super::panel::popover(s, row, picked, menu, &p));
+    }
     col().w_full().h_full().fill(Color::TRANSPARENT).child(panel)
 }
 
@@ -91,16 +95,17 @@ fn search_bar(s: &App, p: &Palette) -> El {
 }
 
 fn body(s: &App, p: &Palette) -> El {
-    let area = col().key("body").w_full().padding(6.0).gap(2.0);
+    // Clicking a row, cell or choice leaves the search field focused, so the keys keep
+    // working after a click; a form's fields still take focus when clicked.
+    let area = col().key("body").w_full().padding(6.0).gap(2.0).preserve_focus_on_press(true);
     match s.launcher.phase {
         Phase::Asking { .. } => return question(s, p, area),
-        Phase::Actions { row, picked, menu } => return super::panel::view(s, row, picked, menu, p, area),
         Phase::Dropdown { picked, .. } => return super::list::dropdown_panel(s, picked, p, area),
         Phase::Peek { .. } => return super::peek::view(s, p, area),
         _ => {}
     }
     let picked = match s.launcher.phase {
-        Phase::Open { picked } => picked,
+        Phase::Open { picked } | Phase::Actions { row: picked, .. } => picked,
         _ => 0,
     };
     let Some(frame) = s.launcher.stack.last() else { return list(s, &items::rows(s), picked, p, area) };
