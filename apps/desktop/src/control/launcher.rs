@@ -86,7 +86,16 @@ pub fn type_text(s: &mut App, text: String, tx: &mut Tx) -> Reply {
     if !matches!(s.launcher.phase, Phase::Open { .. } | Phase::Actions { .. } | Phase::Dropdown { .. }) {
         return Reply::error(ErrorCode::Busy, "a permission question is showing (submit or back)");
     }
-    set_query(s, &text, tx);
+    // With ⌘K or ⌘P open, the text goes to the menu's search field, as typing does.
+    if matches!(s.launcher.phase, Phase::Actions { .. } | Phase::Dropdown { .. }) {
+        let mut find = TextEdit::new(&text);
+        find.set_caret(text.len());
+        find.focused = true;
+        s.launcher.find = find;
+        view::dispatch(s, Event::FindEdited, tx);
+    } else {
+        set_query(s, &text, tx);
+    }
     Reply::done(format!("{} rows", view::count(s)))
 }
 
@@ -110,7 +119,6 @@ pub fn filter(s: &mut App, value: &str, tx: &mut Tx) -> Reply {
     let Some(d) = s.launcher.stack.last().and_then(|f| f.data()).and_then(|d| d.dropdown.as_ref()) else {
         return Reply::error(ErrorCode::NotFound, "the view showing has no dropdown");
     };
-    let count = d.options.len();
     let Some(index) = crate::plugin_host::live::find_filter(s, value) else {
         let choices = d.options.iter().map(|o| o.value.as_str()).collect::<Vec<_>>().join(", ");
         return Reply::error(ErrorCode::NotFound, format!("no choice `{value}` (choices: {choices})"));
@@ -118,6 +126,12 @@ pub fn filter(s: &mut App, value: &str, tx: &mut Tx) -> Reply {
     if !matches!(s.launcher.phase, Phase::Dropdown { .. }) {
         crate::launcher::list::toggle_dropdown(s, tx);
     }
+    // The menu's search field may hide it: pick it among the choices showing.
+    let shown = crate::launcher::list::choices(s);
+    let Some(index) = shown.iter().position(|&n| n == index) else {
+        return Reply::error(ErrorCode::NotFound, format!("`{value}` is hidden by the dropdown's search text"));
+    };
+    let count = shown.len();
     view::dispatch(s, Event::Pick { index, count }, tx);
     view::dispatch(s, Event::Submit { count }, tx);
     Reply::done(format!("filtering by {value}"))
@@ -203,7 +217,7 @@ pub fn report(s: &App) -> Reply {
         depth: s.launcher.stack.len(),
         screen: arguments_screen(s).or_else(|| peek_screen(s)).or_else(|| s.launcher.stack.last().and_then(|f| screen(f, &s.launcher.query.text))),
         asking: crate::plugin_host::alert::question(s).map(|q| match q {
-            crate::plugin_host::alert::Question::Permission { name, permission, doc } => format!("{name} wants `{permission}`: {doc}"),
+            crate::plugin_host::alert::Question::Permission { name, permission, doc, .. } => format!("{name} wants `{permission}`: {doc}"),
             crate::plugin_host::alert::Question::Confirm(a) => format!("{} asks: {}{} ({} / {})", a.name, a.title, a.message.as_deref().map(|m| format!(" ({m})")).unwrap_or_default(), a.primary.title, a.dismiss.title),
         }),
         rows: rows
@@ -211,8 +225,10 @@ pub fn report(s: &App) -> Reply {
             .map(|r| Row { target: target(&r.target), title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone() })
             .collect(),
         actions: match s.launcher.phase {
-            Phase::Actions { row, menu, .. } => crate::launcher::actions::showing(s, row, menu)
+            // As drawn: what the menu's search field leaves, numbered as `rycast pick` takes them.
+            Phase::Actions { row, menu, .. } => crate::launcher::actions::shown(s, row, menu)
                 .into_iter()
+                .map(|(_, a)| a)
                 .enumerate()
                 .map(|(i, a)| {
                     let target = if matches!(a.kind, crate::launcher::actions::Kind::Submenu(_)) { format!("submenu:{i}") } else { format!("action:{i}") };

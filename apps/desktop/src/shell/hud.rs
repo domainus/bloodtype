@@ -5,14 +5,16 @@
 
 use rune::{Align, Color, Cx, El, OverlayHandle, OverlaySpec, ScreenEdge, Tx, row, text};
 use rycast_kernel::{Feature, KernelBuilder, Slot};
-use rycast_ui::{Palette, type_};
+use rycast_ui::Palette;
 
 use crate::App;
 
 /// How long the HUD shows (Raycast's is about two seconds).
 const SECONDS: f64 = 2.0;
 /// The overlay's size: the pill is centred inside it, the rest stays clear.
-const SIZE: (f32, f32) = (560.0, 56.0);
+const SIZE: (f32, f32) = (560.0, 80.0);
+/// The HUD's text.
+const HUD_TEXT: rune::tok::TextStyle = rune::tok::TextStyle::new(14.0, 500.0);
 
 /// What the overlay draws.
 #[derive(Clone, Debug)]
@@ -21,16 +23,18 @@ pub struct HudView {
     pub fill: Color,
     pub ink: Color,
     pub border: Color,
+    pub shadow: Color,
 }
 
 impl Default for HudView {
     fn default() -> Self {
-        Self { text: String::new(), fill: Color::BLACK, ink: Color::WHITE, border: Color::TRANSPARENT }
+        Self { text: String::new(), fill: Color::BLACK, ink: Color::WHITE, border: Color::TRANSPARENT, shadow: Color::TRANSPARENT }
     }
 }
 
 fn view(v: &HudView, _cx: &mut Cx<HudView>) -> El {
-    let pill = row().key("hud").h(40.0).px(18.0).center_y().radius(20.0).fill(v.fill).border(1.0, v.border).child(text(v.text.as_str()).font(type_::BODY).color(v.ink).truncate());
+    // Raycast's HUD: a tall dark pill, a hairline border, and medium-weight text.
+    let pill = row().key("hud").h(46.0).px(22.0).center_y().radius(23.0).fill(v.fill).border(1.0, v.border).shadow(6.0, 20.0, v.shadow).child(text(v.text.as_str()).font(HUD_TEXT).color(v.ink).truncate());
     row().w_full().h_full().center().child(pill)
 }
 
@@ -89,7 +93,7 @@ pub fn show(s: &mut App, text: String) {
         eprintln!("rycast: HUD: {text}");
         return;
     };
-    let v = HudView { text, fill: p.raised.alpha(1.0), ink: p.text, border: p.border };
+    let v = HudView { text, fill: p.raised.alpha(0.96), ink: p.text, border: p.border, shadow: p.shadow };
     overlay.update(move |hv, _tx| *hv = v);
     overlay.show();
 }

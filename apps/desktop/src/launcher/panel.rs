@@ -1,14 +1,16 @@
 //! Draws the action panel (⌘K) as Raycast does: a small menu floating over the launcher's
-//! bottom-right corner, just above the action bar, with the view still showing under it
+//! bottom-right corner, over the action bar, with the view still showing under it
 //! (developers.raycast.com, "Terminology": "Action Panel is located on the bottom right and can
-//! be opened with ⌘K"). It lists the picked row's actions in their sections (a heading for a
-//! titled one, a line between them), each with its glyph, its shortcut and, for a submenu, a
-//! chevron. Destructive actions draw in red. Keyboard order is the flat order drawn here, so the
-//! headings are never picked. The menu's height is bounded and its lines scroll so the pick
-//! stays in view; a click outside it closes it.
+//! be opened with ⌘K"; the look follows Raycast's own panel). The picked row's title heads it;
+//! its actions follow in their sections (a heading for a titled one, a line between them), each
+//! with its glyph, its shortcut and, for a submenu, a chevron. Destructive actions draw in red.
+//! At its foot, "Search for actions…" narrows the list as you type, and takes the keys while the
+//! menu shows. Keyboard order is the flat order drawn here, so headings are never picked. The
+//! menu's height is bounded and its lines scroll so the pick stays in view; a click outside it
+//! closes it.
 
-use rune::{Color, El, Tx, col, el, row, spacer, text};
-use rycast_ui::widgets::{heading, keys};
+use rune::{Color, El, KeyEvent, Tx, el, row, spacer, text, text_input};
+use rycast_ui::widgets::{keys, popover, popover_heading, popover_rule};
 use rycast_ui::{Palette, metrics, type_};
 
 use super::action_spec::Style;
@@ -19,19 +21,21 @@ use super::{Event, Menu, items};
 use crate::App;
 
 /// An action row's height: tighter than a result row, as Raycast's panel is.
-const ROW_H: f32 = 34.0;
+const ROW_H: f32 = 36.0;
 /// The menu's width.
-const WIDTH: f32 = 340.0;
-/// The menu's distance from the panel's right edge (lined up with the action bar's).
-const INSET: f32 = metrics::BAR_INSET;
-/// The lines' spacing, and the menu's own padding.
-const GAP: f32 = 2.0;
+const WIDTH: f32 = 350.0;
+/// The menu's distance from the panel's right and bottom edges: it covers the action bar, as
+/// Raycast's does.
+const INSET: f32 = 8.0;
+/// The menu's padding around its rows.
 const PAD: f32 = 6.0;
-/// A heading line's height (`rycast_ui::widgets::heading`), and a separator's (1 pt and its margins).
-const HEADING_H: f32 = metrics::SECTION_H;
-const SEPARATOR_H: f32 = 7.0;
-/// The tallest the menu grows: the launcher's body, less a margin above and below.
-const MAX_H: f32 = metrics::BODY_H - metrics::FOOT_H - INSET;
+/// A heading line's height, and a separator's (1 pt and its margins).
+const HEADING_H: f32 = 26.0;
+const SEPARATOR_H: f32 = 9.0;
+/// The search field at the menu's foot (and at the dropdown's head).
+pub const FIND_H: f32 = 42.0;
+/// The tallest the menu grows: the launcher's body, less a margin.
+const MAX_H: f32 = metrics::BODY_H - 2.0 * INSET;
 
 /// One line of the menu under its title: a section's heading (that of action `n`'s section), the
 /// line between sections, or action `n`.
@@ -45,38 +49,52 @@ enum Line {
 impl Line {
     fn height(self) -> f32 {
         match self {
-            Line::Heading(_) => HEADING_H + GAP,
-            Line::Separator => SEPARATOR_H + GAP,
-            Line::Action(_) => ROW_H + GAP,
+            Line::Heading(_) => HEADING_H,
+            Line::Separator => SEPARATOR_H,
+            Line::Action(_) => ROW_H,
         }
     }
 }
 
-/// A clear layer over the whole launcher under the menu: a click on it closes the menu (as a
-/// click outside Raycast's does), rather than reaching the rows beneath.
-pub fn scrim() -> El {
-    el().key("actions-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(Color::TRANSPARENT).preserve_focus_on_press(true).on_press_tx(
-        |s: &mut App, tx: &mut Tx| {
-            dispatch(s, Event::ToggleActions { count: 0 }, tx);
-        },
-    )
+/// A clear layer over the whole launcher under a menu: a click on it closes the menu (as a
+/// click outside Raycast's does), rather than reaching the rows beneath. Also under ⌘P's.
+pub fn scrim(close: fn(&mut App, &mut Tx)) -> El {
+    el().key("menu-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(Color::TRANSPARENT).preserve_focus_on_press(true).on_press_tx(close)
 }
 
-/// The menu itself, pinned to the launcher's bottom-right corner above the footer.
-pub fn popover(s: &App, row_index: usize, picked: usize, menu: Menu, p: &Palette) -> El {
+/// Closes ⌘K (a click outside it).
+pub fn close(s: &mut App, tx: &mut Tx) {
+    dispatch(s, Event::ToggleActions { count: 0 }, tx);
+}
+
+/// A menu's search field (⌘K's "Search for actions…", ⌘P's "Search…"): typing narrows the
+/// menu; the arrows, ↵ and esc drive it as they drive the search bar.
+pub fn find_field(s: &App, placeholder: &str, p: &Palette) -> El {
+    text_input(&s.launcher.find, type_::BODY.lh(20.0))
+        .key("find")
+        .label(placeholder)
+        .single_line()
+        .w_full()
+        .color(p.text)
+        .placeholder(placeholder, p.tertiary_text)
+        .on_edit(|s: &mut App| &mut s.launcher.find)
+        .on_input_change(|s: &mut App, tx: &mut Tx| dispatch(s, Event::FindEdited, tx))
+        .on_input_key(|s: &mut App, ev: &KeyEvent, tx: &mut Tx| super::view::on_key(s, ev, tx))
+        .on_submit(super::view::on_enter)
+}
+
+/// The menu itself, pinned to the launcher's bottom-right corner.
+pub fn popover_menu(s: &App, row_index: usize, picked: usize, menu: Menu, p: &Palette) -> El {
     let rows = items::rows(s);
     let title = rows.get(row_index).map_or_else(|| s.launcher.stack.last().map(|f| f.title.clone()).unwrap_or_default(), |r| r.title.clone());
-    let list = actions::showing(s, row_index, menu);
+    let list = actions::shown(s, row_index, menu);
     let heading_text = match menu {
-        Menu::Top => format!("Actions for {title}"),
-        Menu::Sub(i) => {
-            let parent = actions::for_picked(s, row_index).into_iter().nth(i).map(|a| a.title).unwrap_or_default();
-            format!("{title} › {parent}")
-        }
+        Menu::Top => title,
+        Menu::Sub(i) => actions::for_picked(s, row_index).into_iter().nth(i).map(|a| a.title).unwrap_or_default(),
     };
     let mut lines = Vec::with_capacity(list.len() + 4);
     let mut last_section = None;
-    for (i, a) in list.iter().enumerate() {
+    for (i, (_, a)) in list.iter().enumerate() {
         if last_section.is_some_and(|s| s != a.section) {
             lines.push(Line::Separator);
         }
@@ -88,37 +106,30 @@ pub fn popover(s: &App, row_index: usize, picked: usize, menu: Menu, p: &Palette
     }
     let heights: Vec<f32> = lines.iter().map(|l| l.height()).collect();
     let focus = lines.iter().position(|l| matches!(l, Line::Action(n) if *n == picked)).unwrap_or(0);
-    // The title stays put; the lines under it scroll.
-    let budget = MAX_H - 2.0 * PAD - HEADING_H - GAP;
+    // The title and the search field stay put; the lines between them scroll.
+    let budget = MAX_H - 2.0 * PAD - HEADING_H - FIND_H;
     let shown = window(&heights, focus, budget);
     // The icon slot only when some action has an icon, so titles line up either way.
-    let icons = list.iter().any(|a| a.icon != rycast_catalog::Icon::None);
-    let mut area = col()
-        .key("actions")
-        .w(WIDTH)
-        .padding(PAD)
-        .gap(GAP)
-        .pin(None, None, Some(INSET), Some(metrics::FOOT_H))
-        .radius(12.0)
-        .clip_rounded(12.0)
-        .fill(p.raised)
-        .border(1.0, p.border)
-        .shadow(8.0, 24.0, p.shadow)
-        .preserve_focus_on_press(true)
-        .child(heading(&heading_text, p));
+    let icons = list.iter().any(|(_, a)| a.icon != rycast_catalog::Icon::None);
+    // Rows inset by the padding; separators run edge to edge, as Raycast's lines do.
+    let mut body = rune::col().w_full().py(PAD).gap(0.0).child(popover_heading(&heading_text, None, p).mx(PAD));
+    if list.is_empty() {
+        body = body.child(row().h(ROW_H).px(12.0).mx(PAD).center_y().child(text("No actions").font(type_::BODY).color(p.tertiary_text)));
+    }
     for line in &lines[shown] {
-        area = match *line {
-            Line::Heading(i) => area.child(heading(list[i].heading.as_deref().unwrap_or_default(), p)),
-            Line::Separator => area.child(el().h(1.0).w_full().my(3.0).fill(p.separator)),
-            Line::Action(i) => area.child(action_row(s, i, &list[i], icons, i == picked, p).on_press_tx(move |s: &mut App, tx: &mut Tx| {
+        body = match *line {
+            Line::Heading(i) => body.child(popover_heading(list[i].1.heading.as_deref().unwrap_or_default(), None, p).mx(PAD)),
+            Line::Separator => body.child(popover_rule(p)),
+            Line::Action(i) => body.child(action_row(s, i, &list[i].1, icons, i == picked, p).mx(PAD).on_press_tx(move |s: &mut App, tx: &mut Tx| {
                 // Clicking runs the action as ↵ would: pick it, then submit.
-                let count = actions::showing(s, row_index, menu).len();
+                let count = actions::shown(s, row_index, menu).len();
                 dispatch(s, Event::Pick { index: i, count }, tx);
                 dispatch(s, Event::Submit { count }, tx);
             })),
         };
     }
-    area
+    let find = row().h(FIND_H).px(14.0).center_y().child(find_field(s, "Search for actions…", p));
+    popover("actions", WIDTH, p).pin(None, None, Some(INSET), Some(INSET)).child(body).child(popover_rule(p).my(0.0)).child(find)
 }
 
 fn action_row(s: &App, i: usize, a: &Action, icons: bool, selected: bool, p: &Palette) -> El {
@@ -128,16 +139,9 @@ fn action_row(s: &App, i: usize, a: &Action, icons: bool, selected: bool, p: &Pa
         (true, Style::Default) => p.selection_text,
         (false, Style::Default) => p.text,
     };
-    let mut r = row()
-        .key(format!("action-{i}"))
-        .h(ROW_H)
-        .px(10.0)
-        .gap(10.0)
-        .radius(metrics::ROW_RADIUS)
-        .center_y()
-        .fill(fill);
+    let mut r = row().key(format!("action-{i}")).h(ROW_H).px(8.0).gap(10.0).radius(metrics::ROW_RADIUS).center_y().fill(fill);
     if icons {
-        r = r.child(crate::images::icon(s, &a.icon, metrics::ICON, selected, p));
+        r = r.child(crate::images::icon(s, &a.icon, 18.0, selected, p));
     }
     r = r.child(text(a.title.as_str()).font(type_::BODY).color(ink).truncate()).child(spacer());
     if let Some(label) = a.label() {

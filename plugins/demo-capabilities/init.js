@@ -171,4 +171,26 @@ module.exports = plugin.defineLauncher((ctx) => {
             };
         },
     });
+
+    // Markdown as a detail draws it: headings, emphasis, a link, tasks, bullets and a table.
+    ctx.AddView({
+        id: "markdown",
+        title: "Demo Markdown",
+        icon: "📝",
+        render() {
+            return {
+                kind: "detail",
+                markdown: [
+                    "# Project Atlas launch plan",
+                    "Ship the **public beta** on *March 3* with the new onboarding flow. See the [roadmap](https://example.com/roadmap) for details.",
+                    "## Milestones",
+                    "- [x] Finish the onboarding redesign\n- [x] Run the security review\n- [ ] Publish the beta announcement",
+                    "## Next steps",
+                    "- Lee sends the SSO timeline by Friday.\n- Ana shares the audit log spec.\n- Follow-up call on Dec 11.",
+                    "## Owners",
+                    "| Area | Owner | State |\n| --- | --- | --- |\n| Design | Sam | Done |\n| Backend | Lee | In progress |\n| Docs | Ana | Not started |",
+                ].join("\n\n"),
+            };
+        },
+    });
 });

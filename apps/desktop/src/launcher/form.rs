@@ -17,7 +17,7 @@ use rune::{El, FileDialogOptions, Key, KeyEvent, TextEdit, Tx, col, el, row, spa
 use rycast_calc::Precision;
 use rycast_kernel::{Feature, KernelBuilder, Slot};
 use rycast_store::Doc;
-use rycast_ui::widgets::{ButtonStyle, button};
+use rycast_ui::widgets::{ButtonStyle, button, checkbox, chevron, info_mark};
 use rycast_ui::{Palette, type_};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
@@ -433,14 +433,22 @@ fn field_text(s: &mut App, i: usize) -> &mut TextEdit {
     &mut s.launcher.scratch
 }
 
+/// The labels' column (right-aligned against the fields) and the fields' width, after
+/// Raycast's forms: a centred pair of columns, not a full-width sheet.
+const LABEL_W: f32 = 150.0;
+const FIELD_W: f32 = 362.0;
+/// A one-line field's height.
+const FIELD_H: f32 = 34.0;
+
 pub fn form(data: &ViewData, fields: &[Field], p: &Palette, mut area: El) -> El {
-    area = area.padding(16.0).gap(12.0).on_key(form_key);
+    area = area.px(0.0).pt(20.0).pb(16.0).gap(14.0).items_center().on_key(form_key);
     for (i, (f, v)) in data.fields().iter().zip(fields).enumerate() {
         if f.kind == FieldKind::Separator {
-            area = area.child(el().key(format!("field-{i}")).h(1.0).w_full().fill(p.separator));
+            // Edge to edge, as Raycast's line between groups runs.
+            area = area.child(el().key(format!("field-{i}")).h(1.0).w_full().my(4.0).fill(p.separator));
             continue;
         }
-        let mut stack = col().grow(1.0).min_w(0.0).gap(4.0).child(control(i, f, &v.input, p));
+        let mut stack = col().w(FIELD_W).min_w(0.0).gap(4.0).child(control(i, f, &v.input, p));
         if let (FieldKind::Date(precision), Input::Date { edit, at }) = (&f.kind, &v.input) {
             stack = match at {
                 Some(z) => stack.child(text(spoken(z, *precision)).font(type_::LABEL).color(p.secondary_text)),
@@ -448,29 +456,39 @@ pub fn form(data: &ViewData, fields: &[Field], p: &Palette, mut area: El) -> El 
                 None => stack,
             };
         }
-        if let Some(info) = &f.info {
-            stack = stack.child(text(info.as_str()).font(type_::LABEL).color(p.secondary_text).w_full().wrap());
-        }
+
         if let Some(e) = &v.error {
             stack = stack.child(text(e.as_str()).key(format!("field-{i}-error")).font(type_::LABEL).color(p.danger).w_full().wrap());
         }
-        area = area.child(row().w_full().gap(12.0).child(text(f.title.as_str()).font(type_::LABEL).color(p.secondary_text).w(120.0).pt(6.0)).child(stack));
+        // The label right-aligned beside its field, its `info` behind an ⓘ (shown on hover).
+        let mut label = row().w(LABEL_W).h(FIELD_H).gap(5.0).justify_end().center_y().child(text(f.title.as_str()).font(LABEL).color(p.text).truncate());
+        if let Some(info) = &f.info {
+            label = label.child(info_mark(p).help(info.as_str()));
+        }
+        area = area.child(row().gap(20.0).items_start().child(label).child(stack));
     }
-    let submit = data.actions.first().map_or("Submit", |a| a.title.as_str());
-    area.child(row().w_full().child(spacer()).child(button("submit", submit, ButtonStyle::Primary, p).on_press_tx(|s: &mut App, tx: &mut Tx| actions::submit_form(s, tx))))
+    // No submit button: ↵ (or ⌘↵) and the action bar submit, as in Raycast.
+    area
+}
+
+/// A field's label: smaller than the field's text, as Raycast's are.
+const LABEL: rune::tok::TextStyle = rune::tok::TextStyle::new(12.5, 500.0);
+
+/// A text field's frame, a dropdown's or a file chooser's: Raycast's rounded box with a
+/// hairline border that brightens while it has focus.
+fn boxed(e: El, p: &Palette) -> El {
+    e.w_full().radius(8.0).fill(p.control.alpha(p.control.a * 0.6)).border(1.0, p.border).focus_within_ring(1.5, 0.0, p.focus)
 }
 
 fn control(i: usize, f: &FormField, input: &Input, p: &Palette) -> El {
     match input {
         Input::Text(t) | Input::Date { edit: t, .. } => {
-            let mut input = text_input(t, type_::BODY.lh(22.0))
+            let mut input = boxed(text_input(t, type_::BODY.lh(20.0)), p)
                 .key(format!("field-{i}"))
                 .label(f.title.as_str())
-                .w_full()
-                .px(10.0)
-                .py(6.0)
-                .radius(7.0)
-                .fill(p.control)
+                .px(12.0)
+                .py(7.0)
+                .min_h(if f.kind == FieldKind::TextArea { 80.0 } else { 0.0 })
                 .color(p.text)
                 .placeholder(f.placeholder.clone().unwrap_or_default(), p.secondary_text)
                 .on_edit(move |s: &mut App| field_text(s, i))
@@ -490,11 +508,12 @@ fn control(i: usize, f: &FormField, input: &Input, p: &Palette) -> El {
             .role("checkbox")
             .label(f.title.as_str())
             .focusable(true)
+            .h(FIELD_H)
             .gap(8.0)
-            .py(4.0)
             .center_y()
-            .child(text(if *on { "☑" } else { "☐" }).font(type_::BODY).color(p.text))
-            .child(text(f.placeholder.as_deref().unwrap_or_default()).font(type_::LABEL).color(p.secondary_text))
+            .focus_ring(1.5, 2.0, p.focus)
+            .child(checkbox(*on, p))
+            .child(text(f.placeholder.as_deref().unwrap_or_default()).font(type_::BODY).color(p.text))
             .on_press(move |s: &mut App| {
                 if let Some(Input::Check(b)) = input_mut(s, i) {
                     *b = !*b;
@@ -507,7 +526,15 @@ fn control(i: usize, f: &FormField, input: &Input, p: &Palette) -> El {
                 _ => &[],
             };
             let n = options.len().max(1);
-            button(format!("field-{i}"), &format!("{} ▾", options.get(*k).map_or("", String::as_str)), ButtonStyle::Plain, p)
+            boxed(row(), p)
+                .key(format!("field-{i}"))
+                .h(FIELD_H)
+                .px(12.0)
+                .gap(8.0)
+                .center_y()
+                .child(text(options.get(*k).map_or("", String::as_str)).font(type_::BODY).color(p.text).truncate())
+                .child(spacer())
+                .child(chevron(false, p))
                 .label(f.title.as_str())
                 .focusable(true)
                 .on_key(move |s: &mut App, ev: &KeyEvent, _tx: &mut Tx| {
@@ -528,7 +555,7 @@ fn control(i: usize, f: &FormField, input: &Input, p: &Palette) -> El {
             };
             let mut chips = row().w_full().gap(6.0).flex_wrap();
             for (k, (o, on)) in options.iter().zip(on).enumerate() {
-                let (fill, ink) = if *on { (p.accent, rune::Color::WHITE) } else { (p.control, p.text) };
+                let (fill, ink) = if *on { (p.selection_text.alpha(0.85), p.raised.alpha(1.0)) } else { (p.control, p.text) };
                 chips = chips.child(
                     row()
                         .key(format!("field-{i}-tag-{k}"))
@@ -538,7 +565,8 @@ fn control(i: usize, f: &FormField, input: &Input, p: &Palette) -> El {
                         .h(26.0)
                         .px(10.0)
                         .center_y()
-                        .radius(13.0)
+                        .radius(7.0)
+                        .focus_ring(1.5, 1.0, p.focus)
                         .fill(fill)
                         .child(text(o.as_str()).font(type_::LABEL).color(ink))
                         .on_press(move |s: &mut App| {

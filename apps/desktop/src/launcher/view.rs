@@ -5,7 +5,7 @@
 
 use rune::{Color, Cx, El, Key, KeyEvent, ScrollPos, ScrollSpec, SystemMaterial, TextEdit, Tx, col, el, row, spacer, text, text_input};
 use rycast_catalog::Icon;
-use rycast_ui::widgets::{ButtonStyle, action_bar, button, card, fade, heading, keys, loading_bar, magnifier, round_button, status_pill};
+use rycast_ui::widgets::{action_bar_with, card, fade, heading, keys, loading_bar, magnifier, round_button, status_pill_with};
 use rycast_ui::{Palette, metrics, type_};
 
 use super::form::{self, FieldKind};
@@ -15,7 +15,7 @@ use super::metadata::Meta;
 use super::views::{Content, Frame, ViewData, ViewKind};
 use super::{Effect, Event, Phase, actions, step};
 use crate::App;
-use crate::plugin_host::alert::{Question, Tone};
+use crate::plugin_host::alert::Question;
 use crate::shell::core::{Msg, core};
 
 pub fn view(s: &App, cx: &mut Cx<App>) -> El {
@@ -47,21 +47,30 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         panel = panel.child(fade(&p).pin(Some(0.0), None, Some(0.0), Some(0.0)));
     }
     panel = panel.child(foot(s, &p));
-    // ⌘K floats over the view rather than replacing it.
-    if let Phase::Actions { row, picked, menu } = s.launcher.phase {
-        panel = panel.child(super::panel::scrim()).child(super::panel::popover(s, row, picked, menu, &p));
+    // ⌘K, ⌘P and alerts float over the view rather than replacing it.
+    match s.launcher.phase {
+        Phase::Actions { row, picked, menu } => panel = panel.child(super::panel::scrim(super::panel::close)).child(super::panel::popover_menu(s, row, picked, menu, &p)),
+        Phase::Dropdown { picked, .. } => {
+            let close = |s: &mut App, tx: &mut Tx| {
+                super::list::toggle_dropdown(s, tx);
+            };
+            panel = panel.child(super::panel::scrim(close)).child(super::list::dropdown_popover(s, picked, &p));
+        }
+        Phase::Asking { .. } => panel = super::dialog::over(s, panel, &p),
+        _ => {}
     }
     col().w_full().h_full().fill(Color::TRANSPARENT).child(panel)
 }
 
 /// Whether the body is a list or grid of rows (they scroll under the action bar).
 fn scrolls_under_bar(s: &App) -> bool {
-    match s.launcher.phase {
-        Phase::Asking { .. } | Phase::Peek { .. } => return false,
-        _ => {}
+    if let Phase::Peek { .. } = s.launcher.phase {
+        return false;
     }
     match s.launcher.stack.last().map(|f| &f.content) {
         None => true,
+        // A detail's text runs under the bar too, fading, as in Raycast's.
+        Some(Content::Ready { data, .. }) if matches!(data.kind, ViewKind::Detail { .. }) => true,
         Some(Content::Ready { data, .. }) => matches!(data.kind, ViewKind::List | ViewKind::Grid { .. }) && !data.items.iter().any(|it| it.detail.is_some() || !it.metadata.is_empty()),
         Some(_) => false,
     }
@@ -108,7 +117,7 @@ fn search_bar(s: &App, p: &Palette) -> El {
         Some(f) => {
             let bar = bar.child(back).child(field);
             match f.data().and_then(|d| d.dropdown.as_ref()) {
-                Some(d) => bar.child(super::list::dropdown_button(d, f.live.filter.as_deref(), matches!(s.launcher.phase, Phase::Dropdown { .. }), p)),
+                Some(d) => bar.child(super::list::dropdown_button(s, d, f.live.filter.as_deref(), matches!(s.launcher.phase, Phase::Dropdown { .. }), p)),
                 None => bar,
             }
         }
@@ -135,16 +144,10 @@ fn body(s: &App, p: &Palette) -> El {
     // Clicking a row, cell or choice leaves the search field focused, so the keys keep
     // working after a click; a form's fields still take focus when clicked.
     let area = col().key("body").w_full().px(metrics::LIST_INSET).gap(0.0).clip_rounded(0.0).preserve_focus_on_press(true);
-    match s.launcher.phase {
-        Phase::Asking { .. } => return question(s, p, area),
-        Phase::Dropdown { picked, .. } => return super::list::dropdown_panel(s, picked, p, area),
-        Phase::Peek { .. } => return super::peek::view(s, p, area),
-        _ => {}
+    if let Phase::Peek { .. } = s.launcher.phase {
+        return super::peek::view(s, p, area);
     }
-    let picked = match s.launcher.phase {
-        Phase::Open { picked } | Phase::Actions { row: picked, .. } | Phase::Arguments { picked } => picked,
-        _ => 0,
-    };
+    let picked = picked_row(s);
     let Some(frame) = s.launcher.stack.last() else { return list(s, &items::rows(s), picked, p, area) };
     match &frame.content {
         Content::Loading => area.child(heading("Loading…", p)),
@@ -190,10 +193,11 @@ fn detail(s: &App, md: &str, metadata: &[Meta], p: &Palette, area: El) -> El {
         let at = f.live.scrolled.clone();
         text = text.on_scroll_offset(move |pos: ScrollPos| at.set(pos.offset[1]));
     }
-    let body = text.child(markdown(s, md, p, col().w_full().min_w(0.0).padding(16.0).gap(10.0)));
+    // Room at the foot so the last lines scroll clear of the action bar.
+    let body = text.child(markdown(s, md, p, col().w_full().min_w(0.0).px(18.0).pt(16.0).pb(metrics::FOOT_H + 8.0).gap(0.0)));
     let mut columns = row().w_full().grow(1.0).min_h(0.0).child(body);
     if !metadata.is_empty() {
-        let side = super::metadata::panel(s, metadata, p, col().w_full().padding(16.0).gap(12.0));
+        let side = super::metadata::panel(s, metadata, p, col().w_full().px(16.0).pt(14.0).pb(metrics::FOOT_H + 8.0).gap(16.0));
         columns = columns.child(el().w(1.0).h_full().fill(p.separator)).child(scroller("metadata").w(META_W).h_full().child(side));
     }
     area.padding(0.0).gap(0.0).child(columns)
@@ -220,35 +224,7 @@ fn scroll_detail(s: &App, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// The metadata column's width in a detail view.
-const META_W: f32 = 240.0;
-
-fn question(s: &App, p: &Palette, area: El) -> El {
-    let answer = |yes: bool| move |s: &mut App, tx: &mut Tx| crate::plugin_host::alert::answer(s, yes, tx);
-    let buttons = |no: El, yes: El| row().w_full().gap(8.0).child(spacer()).child(no.on_press_tx(answer(false))).child(yes.on_press_tx(answer(true)));
-    let card = match crate::plugin_host::alert::question(s) {
-        None => return area,
-        Some(Question::Permission { name, permission, doc }) => card(p)
-            .child(text(format!("“{name}” wants to use {permission}")).font(type_::TITLE).color(p.text).w_full())
-            .child(text(doc).font(type_::BODY).color(p.secondary_text).w_full())
-            .child(text("Your answer is remembered. Settings → Extensions changes it.").font(type_::LABEL).color(p.secondary_text))
-            .child(buttons(button("deny", "Don't Allow", ButtonStyle::Plain, p), button("allow", "Allow", ButtonStyle::Primary, p))),
-        Some(Question::Confirm(a)) => {
-            let style = |b: &crate::plugin_host::alert::Button, plain: ButtonStyle| match b.tone {
-                Tone::Destructive => ButtonStyle::Danger,
-                Tone::Default => plain,
-            };
-            let mut c = card(p).child(text(a.title.as_str()).font(type_::TITLE).color(p.text).w_full());
-            if let Some(m) = &a.message {
-                c = c.child(text(m.as_str()).font(type_::BODY).color(p.secondary_text).w_full().wrap());
-            }
-            c.child(text(format!("Asked by {}", a.name)).font(type_::LABEL).color(p.tertiary_text)).child(buttons(
-                button("dismiss", &a.dismiss.title, style(&a.dismiss, ButtonStyle::Plain), p),
-                button("confirm", &a.primary.title, style(&a.primary, ButtonStyle::Primary), p),
-            ))
-        }
-    };
-    area.padding(18.0).child(card)
-}
+const META_W: f32 = 260.0;
 
 /// The band at the panel's foot, floating over the body (after Raycast's): at the left a round
 /// button to Settings at root, or the view's title (a toast while one shows); at the right the
@@ -256,13 +232,21 @@ fn question(s: &App, p: &Palette, area: El) -> El {
 fn foot(s: &App, p: &Palette) -> El {
     let toast = crate::plugin_host::with_toast(s, |t| t.map(|t| toast_pill(t, p)));
     let frame = s.launcher.stack.last();
+    // Raycast's foot names the view's command, led by its icon.
+    let command_icon = |f: &Frame| match &f.source {
+        super::views::Source::Plugin { plugin, view } => {
+            let icon = crate::plugin_host::view_icon(s, plugin, view);
+            (icon != Icon::None).then(|| crate::images::icon(s, &icon, 18.0, false, p))
+        }
+        _ => None,
+    };
     let left = match (toast, frame) {
         (Some(t), _) => t,
         // A grid's cells may be glyphs only: name the picked one.
         (None, Some(f)) if f.data().is_some_and(|d| matches!(d.kind, ViewKind::Grid { .. })) => {
-            status_pill(&items::rows(s).get(picked_row(s)).map_or_else(|| f.title.clone(), |r| r.title.clone()), p)
+            status_pill_with(command_icon(f), &items::rows(s).get(picked_row(s)).map_or_else(|| f.title.clone(), |r| r.title.clone()), p)
         }
-        (None, Some(f)) => status_pill(&f.title, p),
+        (None, Some(f)) => status_pill_with(command_icon(f), &f.title, p),
         (None, None) => round_button("menu", "≡", p).help("Settings").on_press_tx(|s: &mut App, tx: &mut Tx| crate::settings::open(s, crate::settings::Tab::General, tx)),
     };
     let primary = actions::for_picked(s, picked_row(s)).into_iter().next().map(|a| a.title);
@@ -294,7 +278,22 @@ fn foot(s: &App, p: &Palette) -> El {
         .preserve_focus_on_press(true)
         .child(left)
         .child(spacer())
-        .child(action_bar(&hints, p))
+        .child(action_bar_with(&hints, p, |n, hint| {
+            // Clicking a hint does what its key does.
+            let does: Option<fn(&mut App, &mut Tx)> = match hints[n].1 {
+                "↵" | "⌘↵" => Some(on_enter),
+                "⌘K" => Some(|s: &mut App, tx: &mut Tx| {
+                    let count = actions::for_picked(s, picked_row(s)).len();
+                    dispatch(s, Event::ToggleActions { count }, tx);
+                }),
+                "esc" | "⌘P" | "⌘Y" => Some(escape),
+                _ => None,
+            };
+            match does {
+                Some(f) => hint.on_press_tx(f),
+                None => hint,
+            }
+        }))
 }
 
 /// A toast (`plugin_host::toast`): its style's mark, title and message, and its buttons with
@@ -358,8 +357,8 @@ pub fn escape(s: &mut App, tx: &mut Tx) {
 /// How many rows (or actions, with ⌘K open) are showing.
 pub fn count(s: &App) -> usize {
     match s.launcher.phase {
-        Phase::Actions { row, menu, .. } => actions::showing(s, row, menu).len(),
-        Phase::Dropdown { .. } => s.launcher.stack.last().and_then(Frame::data).and_then(|d| d.dropdown.as_ref()).map_or(0, |d| d.options.len()),
+        Phase::Actions { row, menu, .. } => actions::shown(s, row, menu).len(),
+        Phase::Dropdown { .. } => super::list::choices(s).len(),
         _ => items::rows(s).len(),
     }
 }
@@ -453,7 +452,7 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         (Some(_), None) => return false,
         (None, _) => match &ev.key {
             Key::Escape => Event::Escape { depth },
-            Key::Backspace if depth > 0 && s.launcher.query.text.is_empty() => Event::Escape { depth },
+            Key::Backspace if depth > 0 && s.launcher.query.text.is_empty() && matches!(s.launcher.phase, Phase::Open { .. }) => Event::Escape { depth },
             _ => return false,
         },
     };
@@ -596,9 +595,24 @@ pub fn dispatch(s: &mut App, ev: Event, tx: &mut Tx) {
                     actions::run_row(s, &r, tx);
                 }
             }
-            Effect::RunAction { row, menu, action } => actions::run_at(s, row, menu, action, tx),
-            Effect::PickFilter(i) if crate::ai::showing(s) => crate::ai::picker::pick_at(s, i),
-            Effect::PickFilter(i) => crate::plugin_host::live::pick_filter(s, i),
+            // `action` and the filter's index count what the menu's search field left showing.
+            Effect::RunAction { row, menu, action } => {
+                if let Some((i, _)) = actions::shown(s, row, menu).get(action) {
+                    actions::run_at(s, row, menu, *i, tx);
+                }
+            }
+            Effect::PickFilter(k) => match super::list::choices(s).get(k).copied() {
+                Some(i) if crate::ai::showing(s) => crate::ai::picker::pick_at(s, i),
+                Some(i) => crate::plugin_host::live::pick_filter(s, i),
+                None => {}
+            },
+            Effect::ClearFind => s.launcher.find = TextEdit::new(""),
+            Effect::Refocus => {
+                let menu = matches!(s.launcher.phase, Phase::Actions { .. } | Phase::Dropdown { .. });
+                s.launcher.find.focused = menu;
+                s.launcher.query.focused = !menu;
+                tx.focus(if menu { "find" } else { "query" }, false);
+            }
             Effect::Preview => super::peek::load(s),
             Effect::ClosePreview => super::peek::close(s),
             Effect::PopView => pop(s, tx),

@@ -93,12 +93,18 @@ pub fn keys(chord: &str, p: &Palette) -> El {
 }
 
 fn cap(label: &str, p: &Palette) -> El {
-    row().min_w(22.0).h(22.0).px(5.0).center().radius(5.0).fill(p.control).child(text(label).font(type_::CAP).color(p.secondary_text))
+    row().min_w(20.0).h(20.0).px(5.0).center().radius(4.0).fill(p.control).child(text(label).font(type_::CAP).color(p.secondary_text))
 }
 
 /// The floating bar at the launcher's bottom-right (after Raycast's): the primary action and its
 /// keys, then the others quieter (`Actions ⌘K`).
 pub fn action_bar(hints: &[(&str, &str)], p: &Palette) -> El {
+    action_bar_with(hints, p, |_, hint| hint)
+}
+
+/// [`action_bar`] with each hint (its index, its label and keys) passed through `wrap`, so the
+/// caller can make it clickable.
+pub fn action_bar_with(hints: &[(&str, &str)], p: &Palette, wrap: impl Fn(usize, El) -> El) -> El {
     let mut bar = row()
         .key("action-bar")
         .h(metrics::BAR_H)
@@ -112,7 +118,7 @@ pub fn action_bar(hints: &[(&str, &str)], p: &Palette) -> El {
         .shadow(4.0, 16.0, p.shadow.alpha(p.shadow.a * 0.5));
     for (n, (label, chord)) in hints.iter().enumerate() {
         let ink = if n == 0 { p.text } else { p.secondary_text };
-        bar = bar.child(row().gap(8.0).center_y().child(text(*label).font(type_::BAR).color(ink)).child(keys(chord, p)));
+        bar = bar.child(wrap(n, row().key(format!("hint-{n}")).gap(8.0).center_y().child(text(*label).font(type_::BAR).color(ink)).child(keys(chord, p))));
     }
     bar
 }
@@ -124,7 +130,17 @@ pub fn round_button(key: impl Into<String>, glyph: &str, p: &Palette) -> El {
 
 /// A pill of quiet text on the action bar's band (a toast, the view's title).
 pub fn status_pill(label: &str, p: &Palette) -> El {
-    row().key("status").h(metrics::BAR_H).px(14.0).center_y().radius(metrics::BAR_H / 2.0).fill(p.raised).border(1.0, p.border).child(text(label).font(type_::BAR).color(p.secondary_text).truncate())
+    status_pill_with(None, label, p)
+}
+
+/// A status pill led by an icon (already drawn small): the view's command and its title, as
+/// Raycast's foot shows them.
+pub fn status_pill_with(icon: Option<El>, label: &str, p: &Palette) -> El {
+    let mut pill = row().key("status").h(metrics::BAR_H).pl(if icon.is_some() { 8.0 } else { 14.0 }).pr(14.0).gap(8.0).center_y().radius(metrics::BAR_H / 2.0).fill(p.raised).border(1.0, p.border).min_w(0.0);
+    if let Some(i) = icon {
+        pill = pill.child(i);
+    }
+    pill.child(text(label).font(type_::BAR).color(p.secondary_text).truncate())
 }
 
 /// Fades rows out where they slide under the action bar: from clear to the panel's surface.
@@ -194,9 +210,10 @@ pub fn button(key: impl Into<String>, label: &str, style: ButtonStyle, p: &Palet
     let (fill, ink) = match style {
         ButtonStyle::Primary => (p.accent, Color::WHITE),
         ButtonStyle::Plain => (p.control, p.text),
-        ButtonStyle::Danger => (p.danger, Color::WHITE),
+        // Raycast's destructive button: red text on a dark red tint, not a solid red.
+        ButtonStyle::Danger => (p.danger.alpha(0.24), p.danger),
     };
-    row().key(key.into()).h(30.0).px(14.0).center_y().radius(7.0).fill(fill).child(text(label).font(type_::LABEL).color(ink))
+    row().key(key.into()).h(30.0).px(14.0).center().radius(8.0).fill(fill).child(text(label).font(type_::LABEL).color(ink))
 }
 
 /// A section heading over a group of rows.
@@ -258,4 +275,69 @@ static MAGNIFIER: rune::Icon = rune::Icon {
 /// The search field's leading magnifying glass.
 pub fn magnifier(p: &Palette) -> El {
     rune::icon(&MAGNIFIER, 22.0).color(p.secondary_text)
+}
+
+static CHEVRON_DOWN: rune::Icon = rune::Icon {
+    name: "rycast-chevron-down",
+    view: 16.0,
+    body: r#"<path d="M4.5 6.5L8 10L11.5 6.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
+static CHEVRON_UP: rune::Icon = rune::Icon {
+    name: "rycast-chevron-up",
+    view: 16.0,
+    body: r#"<path d="M4.5 9.5L8 6L11.5 9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
+static CHECK: rune::Icon = rune::Icon {
+    name: "rycast-check",
+    view: 16.0,
+    body: r#"<path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
+static INFO: rune::Icon = rune::Icon {
+    name: "rycast-info",
+    view: 16.0,
+    body: r#"<circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M8 7.2V11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="5" r="0.9" fill="currentColor"/>"#,
+};
+
+/// A small chevron: down beside a closed dropdown's value, up while it is open.
+pub fn chevron(open: bool, p: &Palette) -> El {
+    rune::icon(if open { &CHEVRON_UP } else { &CHEVRON_DOWN }, 14.0).color(p.secondary_text)
+}
+
+/// An ⓘ beside a form field's label: its `info` shows on hover.
+pub fn info_mark(p: &Palette) -> El {
+    rune::icon(&INFO, 13.0).color(p.secondary_text)
+}
+
+/// A checkbox (Raycast's dropdown and form checkboxes): an outlined square, filled with a tick
+/// when on.
+pub fn checkbox(on: bool, p: &Palette) -> El {
+    let b = row().size(14.0, 14.0).center().radius(3.5);
+    if on {
+        b.fill(p.text).child(rune::icon(&CHECK, 11.0).color(p.raised.alpha(1.0)))
+    } else {
+        b.border(1.0, p.secondary_text.alpha(p.secondary_text.a * 0.8))
+    }
+}
+
+/// A menu floating over the launcher (⌘K's actions, ⌘P's choices), as Raycast's: rounded, a
+/// hairline border and a soft shadow. Callers pin it and fill it.
+pub fn popover(key: &str, width: f32, p: &Palette) -> El {
+    col().key(key).w(width).radius(12.0).clip_rounded(12.0).fill(p.raised).border(1.0, p.border).shadow(8.0, 28.0, p.shadow).preserve_focus_on_press(true)
+}
+
+/// A line across a popover, edge to edge, between its sections.
+pub fn popover_rule(p: &Palette) -> El {
+    el().h(1.0).w_full().my(4.0).fill(p.separator)
+}
+
+/// A popover's small heading (the row the actions are for, a dropdown section).
+pub fn popover_heading(label: &str, lead: Option<El>, p: &Palette) -> El {
+    let mut r = row().h(26.0).px(12.0).gap(6.0).center_y();
+    if let Some(l) = lead {
+        r = r.child(l);
+    }
+    r.child(text(label).font(type_::HEADING).color(p.secondary_text).truncate())
 }

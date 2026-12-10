@@ -293,6 +293,13 @@ pub fn showing(s: &App, row: usize, menu: Menu) -> Vec<Action> {
     }
 }
 
+/// The actions [`showing`] that match the menu's search field, each with its index among them
+/// (what [`run_at`] takes).
+pub fn shown(s: &App, row: usize, menu: Menu) -> Vec<(usize, Action)> {
+    let find = s.launcher.find.text.as_str();
+    showing(s, row, menu).into_iter().enumerate().filter(|(_, a)| super::finds(find, &a.title)).collect()
+}
+
 /// The file Quick Look shows for `row`: a file search row's file, or a view row's `quickLook`.
 pub fn preview_path(s: &App, row: usize) -> Option<PathBuf> {
     match super::items::rows(s).get(row).map(|r| r.target.clone())? {

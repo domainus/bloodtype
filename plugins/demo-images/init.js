@@ -33,11 +33,17 @@ module.exports = plugin.defineLauncher((ctx) => {
             aspectRatio: "3/2",
             fit: "fill",
             inset: "none",
-            items: /** @type {ViewItem[]} */ ([
-                { id: "photo", title: "Photo (fill)", icon: { asset: "assets/photo.jpg" } },
-                { id: "logo", title: "Logo asset", icon: { asset: "assets/logo.png" } },
-                { id: "rust", title: "Rust logo URL", icon: { url: RUST, fallback: "⏳" } },
-            ]).concat(colors.map((c, i) => ({ id: "c" + i, title: typeof c === "string" ? c : "themed", icon: { color: c } }))),
+            sections: [
+                {
+                    title: "Pictures",
+                    items: [
+                        { id: "photo", title: "Photo (fill)", icon: { asset: "assets/photo.jpg" } },
+                        { id: "logo", title: "Logo asset", icon: { asset: "assets/logo.png" } },
+                        { id: "rust", title: "Rust logo URL", icon: { url: RUST, fallback: "⏳" } },
+                    ],
+                },
+                { title: "Colours", subtitle: String(colors.length), items: colors.map((c, i) => ({ id: "c" + i, title: typeof c === "string" ? c : "themed", icon: { color: c } })) },
+            ],
         }),
     });
 
@@ -47,6 +53,14 @@ module.exports = plugin.defineLauncher((ctx) => {
         icon: "📄",
         render: () => ({
             kind: "detail",
+            metadata: [
+                { title: "Title", text: "Images in markdown" },
+                { title: "Width", text: "240px" },
+                { title: "Height", text: "135px" },
+                { title: "Format", text: "JPEG" },
+                { type: "separator" },
+                { title: "Source", text: "Demo Images", icon: { asset: "assets/logo.png" } },
+            ],
             markdown: `# Images in markdown\n\nA plugin asset, sized:\n![logo](asset:assets/logo.png?w=64&h=64)\n\nA photo asset:\n\n![photo](asset:assets/photo.jpg?w=240&h=135)\n\nA URL:\n\n![rust](${RUST}?w=64&h=64)\n\nAnd text after it.`,
         }),
     });

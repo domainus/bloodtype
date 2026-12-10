@@ -305,6 +305,18 @@ pub fn name(s: &App, plugin: &str) -> String {
     state(s).snapshots.iter().find(|p| p.plugin == plugin).map_or_else(|| plugin.to_owned(), |p| p.name.clone())
 }
 
+/// The icon of the command that opens `view` of `plugin`, else the plugin's.
+pub fn view_icon(s: &App, plugin: &str, view: &str) -> Icon {
+    let snap = state(s).snapshots.iter().find(|p| p.plugin == plugin);
+    snap.and_then(|p| p.commands.iter().find(|c| c.opens_view.as_deref() == Some(view) && c.icon != Icon::None)).map_or_else(|| icon(s, plugin), |c| c.icon.clone())
+}
+
+/// A plugin's icon: its first command's that has one (the plugin itself has none).
+pub fn icon(s: &App, plugin: &str) -> Icon {
+    let snap = state(s).snapshots.iter().find(|p| p.plugin == plugin);
+    snap.and_then(|p| p.commands.iter().find(|c| c.icon != Icon::None)).map_or(Icon::None, |c| c.icon.clone())
+}
+
 fn invoke(s: &mut App, plugin: &str, target: Target, args: Vec<Data>, purpose: Purpose) {
     match s.plugins.invoke(plugin, &target, args) {
         Ok(id) => {

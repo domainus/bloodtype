@@ -3,10 +3,11 @@
 //! arguments (↵, or ⇥ on its row) opens them; so does its hotkey. The launcher's
 //! `Phase::Arguments` says they show; what they hold lives here, in [`Args`].
 
-use rune::{El, Key, KeyEvent, TextEdit, Tx, row, text, text_input};
+use rune::tok::TextStyle;
+use rune::{El, Key, KeyEvent, TextEdit, Tx, el, row, text, text_input};
 use rycast_catalog::Icon;
 use rycast_plugin_runtime::{ArgumentInfo, ArgumentKind};
-use rycast_ui::widgets::{ButtonStyle, button};
+use rycast_ui::widgets::{chevron, magnifier};
 use rycast_ui::{Palette, type_};
 
 use super::{Event, Phase};
@@ -179,25 +180,31 @@ fn field_key(s: &mut App, i: usize, ev: &KeyEvent, tx: &mut Tx) -> bool {
     false
 }
 
-/// The search bar while the fields show: the command's icon and title, then each field.
+/// The search bar while the fields show, as Raycast's: what was typed (else the command's
+/// title), the command's icon, then each field as a rounded chip sized to its placeholder; an
+/// optional one wears a small "?" at its corner.
 pub fn bar(s: &App, bar: El, p: &Palette) -> El {
     let Some(f) = filling(s) else { return bar };
-    let mut bar = bar.child(crate::images::icon(s, &f.icon, 22.0, false, p)).child(text(f.title.as_str()).font(type_::SEARCH).color(p.text).truncate().max_w(220.0));
+    let typed = s.launcher.query.text.trim();
+    let lead = if typed.is_empty() { f.title.as_str() } else { typed };
+    let mut bar = bar.gap(10.0).child(magnifier(p)).child(text(lead).font(type_::SEARCH).color(p.text).truncate().max_w(240.0)).child(crate::images::icon(s, &f.icon, 22.0, false, p));
     for (i, (a, input)) in f.specs.iter().zip(&f.inputs).enumerate() {
-        let hint = if a.required { a.placeholder.clone() } else { format!("{} (optional)", a.placeholder) };
+        // Wide enough for the placeholder at the bar's size, as Raycast's chips are.
+        let w = (a.placeholder.chars().count() as f32 * 9.5 + 26.0).clamp(84.0, 200.0);
         let field = match (input, &a.kind) {
             (Input::Text(t), kind) => {
-                let mut field = text_input(t, type_::BODY.lh(22.0))
+                let mut field = text_input(t, CHIP)
                     .key(key(i))
                     .label(a.placeholder.as_str())
                     .single_line()
-                    .w(150.0)
-                    .px(10.0)
+                    .w(w)
                     .py(5.0)
+                    .px(9.0)
                     .radius(7.0)
                     .fill(p.control)
                     .color(p.text)
-                    .placeholder(hint, p.tertiary_text)
+                    .placeholder(a.placeholder.clone(), p.tertiary_text)
+                    .focus_within_ring(1.0, 0.0, p.focus)
                     .on_edit(move |s: &mut App| text_mut(s, i))
                     .on_input_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| field_key(s, i, ev, tx))
                     .on_submit(submit);
@@ -209,31 +216,56 @@ pub fn bar(s: &App, bar: El, p: &Palette) -> El {
             (Input::Choice(c), ArgumentKind::Dropdown(choices)) => {
                 let n = choices.len().max(1);
                 let shown = choices.get(*c).map_or("", |(title, _)| title.as_str());
-                button(key(i), &format!("{shown} ▾"), ButtonStyle::Plain, p).label(a.placeholder.as_str()).focusable(true).on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
-                    let step = match ev.key {
-                        Key::Down => 1,
-                        Key::Up => n - 1,
-                        Key::Enter => {
-                            submit(s, tx);
-                            return true;
+                row()
+                    .key(key(i))
+                    .h(32.0)
+                    .pl(10.0)
+                    .pr(7.0)
+                    .gap(6.0)
+                    .center_y()
+                    .radius(7.0)
+                    .fill(p.control)
+                    .focus_within_ring(1.0, 0.0, p.focus)
+                    .child(text(shown).font(CHIP).color(p.text))
+                    .child(chevron(false, p))
+                    .label(a.placeholder.as_str())
+                    .focusable(true)
+                    .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
+                        let step = match ev.key {
+                            Key::Down => 1,
+                            Key::Up => n - 1,
+                            Key::Enter => {
+                                submit(s, tx);
+                                return true;
+                            }
+                            _ => return field_key(s, i, ev, tx),
+                        };
+                        if let Some(Filling { inputs, focus, .. }) = filling_mut(s)
+                            && let Some(Input::Choice(c)) = inputs.get_mut(i)
+                        {
+                            *c = (*c + step) % n;
+                            *focus = i;
                         }
-                        _ => return field_key(s, i, ev, tx),
-                    };
-                    if let Some(Filling { inputs, focus, .. }) = filling_mut(s)
-                        && let Some(Input::Choice(c)) = inputs.get_mut(i)
-                    {
-                        *c = (*c + step) % n;
-                        *focus = i;
-                    }
-                    true
-                })
+                        true
+                    })
             }
             (Input::Choice(_), _) => continue,
         };
-        bar = bar.child(field);
+        // Raycast marks an optional argument with a "?" badge on the chip's top-right corner.
+        let chip = if a.required {
+            field
+        } else {
+            let badge = row().size(14.0, 14.0).center().radius(7.0).fill(p.raised.alpha(1.0)).border(1.0, p.border).child(text("?").font(BADGE).color(p.secondary_text));
+            el().child(field).child(badge.pin(None, Some(-5.0), Some(-5.0), None))
+        };
+        bar = bar.child(chip);
     }
     bar.child(row().grow(1.0))
 }
+
+/// The chips' text: a little smaller than the search field's.
+const CHIP: TextStyle = TextStyle::new(16.0, 400.0).lh(22.0);
+const BADGE: TextStyle = TextStyle::new(9.5, 600.0).lh(12.0);
 
 /// `rycast launcher`'s view of the fields: each placeholder and its value.
 pub fn report(s: &App) -> Vec<String> {

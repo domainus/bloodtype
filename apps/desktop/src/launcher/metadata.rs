@@ -52,6 +52,10 @@ impl From<MetaSpec> for Meta {
     }
 }
 
+/// A line's title: small and quiet; its value: the size of a row's title (Raycast's metadata).
+const TITLE: rune::tok::TextStyle = rune::tok::TextStyle::new(12.0, 450.0);
+const VALUE: rune::tok::TextStyle = rune::tok::TextStyle::new(14.0, 450.0);
+
 /// The lines, one under another, each a quiet title and its value.
 pub fn panel(s: &App, items: &[Meta], p: &Palette, mut area: El) -> El {
     for (i, m) in items.iter().enumerate() {
@@ -67,11 +71,11 @@ pub fn panel(s: &App, items: &[Meta], p: &Palette, mut area: El) -> El {
                 if *icon != Icon::None {
                     value = value.child(crate::images::icon(s, icon, 16.0, false, p));
                 }
-                (title, value.child(text(t.as_str()).font(type_::LABEL).color(ink).wrap().min_w(0.0)))
+                (title, value.child(text(t.as_str()).font(VALUE).color(ink).wrap().min_w(0.0)))
             }
             Meta::Link { title, text: t, url } => {
                 let url = url.clone();
-                let link = text(format!("{t} ↗")).role("link").label(t.as_str()).font(type_::LABEL).color(p.accent).focusable(true).wrap().on_press_tx(
+                let link = text(format!("{t} ↗")).role("link").label(t.as_str()).font(VALUE).color(p.accent).focusable(true).wrap().on_press_tx(
                     move |_s: &mut App, tx: &mut Tx| {
                         tx.open_url(&url).ok();
                     },
@@ -92,7 +96,7 @@ pub fn panel(s: &App, items: &[Meta], p: &Palette, mut area: El) -> El {
             }
         };
         area = area.child(
-            col().key(key).w_full().gap(4.0).child(text(title.as_str()).font(type_::LABEL).color(p.secondary_text)).child(value.w_full()),
+            col().key(key).w_full().gap(5.0).child(text(title.as_str()).font(TITLE).color(p.secondary_text)).child(value.w_full()),
         );
     }
     area

@@ -4,7 +4,7 @@
 
 use rune::{El, Image, Tx, col, el, row, text};
 use rycast_catalog::Icon;
-use rycast_ui::widgets::{RowIcon, accessory_text, answer_card, empty_state, heading, keycap, keycap_highlighted, kind, result_row, section_heading, tag};
+use rycast_ui::widgets::{RowIcon, accessory_text, answer_card, checkbox, chevron, empty_state, heading, kind, popover, popover_heading, popover_rule, result_row, section_heading, tag};
 use rycast_ui::{Palette, metrics, type_};
 
 use super::items::{self, Group, Row, Target};
@@ -268,18 +268,13 @@ pub fn split(s: &App, data: &ViewData, picked: usize, p: &Palette, area: El) -> 
 const GRID_ROWS: usize = 4;
 
 /// One line of a grid: a heading, or the cells at these row indices.
-enum GridLine {
+pub(super) enum GridLine {
     Heading(usize),
     Cells(Vec<usize>),
 }
 
-pub fn grid(s: &App, cols: usize, picked: usize, p: &Palette, mut area: El) -> El {
-    let rows = items::rows(s);
-    let data = s.launcher.stack.last().and_then(Frame::data);
-    if rows.is_empty() {
-        return empty(s, data, p, area);
-    }
-    // Each section's cells start a new line under its heading.
+/// A grid's lines: each section's cells start a new line under its heading.
+pub(super) fn grid_lines(rows: &[Row], data: Option<&ViewData>, cols: usize) -> Vec<GridLine> {
     let mut lines: Vec<GridLine> = Vec::new();
     let mut last = None;
     for (n, r) in rows.iter().enumerate() {
@@ -293,14 +288,30 @@ pub fn grid(s: &App, cols: usize, picked: usize, p: &Palette, mut area: El) -> E
             {
                 lines.push(GridLine::Heading(sec));
             }
-            lines.push(GridLine::Cells(Vec::new()));
+            lines.push(GridLine::Cells(vec![n]));
             last = Some(sec);
+            continue;
         }
         match lines.last_mut() {
             Some(GridLine::Cells(c)) if c.len() < cols => c.push(n),
             _ => lines.push(GridLine::Cells(vec![n])),
         }
     }
+    lines
+}
+
+/// Section `sec`'s heading over a grid's cells.
+pub(super) fn grid_heading(data: Option<&ViewData>, sec: usize, p: &Palette) -> Option<El> {
+    data.and_then(|d| titled(d, sec)).map(|(t, sub)| section_heading(t, sub, p))
+}
+
+pub fn grid(s: &App, cols: usize, picked: usize, p: &Palette, mut area: El) -> El {
+    let rows = items::rows(s);
+    let data = s.launcher.stack.last().and_then(Frame::data);
+    if rows.is_empty() {
+        return empty(s, data, p, area);
+    }
+    let lines = grid_lines(&rows, data, cols);
     // Equal cells across the panel; narrow ones show only the glyph (the footer names the pick).
     let gap = 6.0;
     let cell_w = (metrics::PANEL.0 - 2.0 * metrics::LIST_INSET - gap * (cols - 1) as f32) / cols as f32;
@@ -359,18 +370,23 @@ pub fn grid(s: &App, cols: usize, picked: usize, p: &Palette, mut area: El) -> E
     area
 }
 
-/// The search bar's dropdown trigger: the picked choice's title and a chevron.
-pub fn dropdown_button(d: &Dropdown, filter: Option<&str>, open: bool, p: &Palette) -> El {
-    let label = format!("{} ▾", d.title_of(filter).unwrap_or("All"));
-    let cap = if open { keycap_highlighted(&label, p) } else { keycap(&label, p) };
+/// The search bar's dropdown trigger, as Raycast's: the picked choice's icon and title and a
+/// chevron (up while the menu is open), on a quiet rounded fill.
+pub fn dropdown_button(s: &App, d: &Dropdown, filter: Option<&str>, open: bool, p: &Palette) -> El {
+    let picked = d.options.iter().find(|o| Some(o.value.as_str()) == filter).or(d.options.first());
+    let mut b = row().key("dropdown").h(30.0).pl(10.0).pr(8.0).gap(7.0).center_y().radius(8.0).fill(if open { p.selection } else { p.control }).max_w(260.0);
+    if let Some(o) = picked.filter(|o| o.icon != Icon::None) {
+        b = b.child(crate::images::icon(s, &o.icon, 16.0, false, p));
+    }
+    b = b.child(text(d.title_of(filter).unwrap_or("All")).font(type_::LABEL).color(p.text).truncate()).child(chevron(open, p));
     // A click keeps the search field focused: it owns the arrows and ↵ that drive the open
     // dropdown, so taking focus here left them dead.
-    let cap = cap.key("dropdown").preserve_focus_on_press(true).on_press_tx(|s: &mut App, tx: &mut Tx| {
+    let b = b.preserve_focus_on_press(true).on_press_tx(|s: &mut App, tx: &mut Tx| {
         toggle_dropdown(s, tx);
     });
     match &d.tooltip {
-        Some(t) => cap.help(t.as_str()),
-        None => cap,
+        Some(t) => b.help(t.as_str()),
+        None => b,
     }
 }
 
@@ -384,47 +400,92 @@ pub fn toggle_dropdown(s: &mut App, tx: &mut Tx) -> bool {
     true
 }
 
-/// The open dropdown's choices, grouped under their headings; the current one is marked.
-pub fn dropdown_panel(s: &App, picked: usize, p: &Palette, mut area: El) -> El {
-    let Some(frame) = s.launcher.stack.last() else { return area };
-    let Some(d) = frame.data().and_then(|d| d.dropdown.as_ref()) else { return area };
-    area = area.child(heading(d.tooltip.as_deref().unwrap_or("Filter"), p));
+/// The dropdown's choices that match the menu's search field, as indices into its options;
+/// `Phase::Dropdown`'s `picked` indexes this list.
+pub fn choices(s: &App) -> Vec<usize> {
+    let Some(d) = s.launcher.stack.last().and_then(Frame::data).and_then(|d| d.dropdown.as_ref()) else { return Vec::new() };
+    let find = s.launcher.find.text.as_str();
+    (0..d.options.len()).filter(|&n| super::finds(find, &d.options[n].title)).collect()
+}
+
+/// One line of the dropdown's menu: a section's heading, the line between sections, or the
+/// `n`th choice shown.
+#[derive(Clone, Copy)]
+enum Choice {
+    Heading(usize),
+    Rule,
+    Row(usize),
+}
+
+/// The dropdown's menu's width, and a row's height in it.
+const MENU_W: f32 = 280.0;
+const CHOICE_H: f32 = 34.0;
+
+/// The open dropdown (⌘P) as Raycast draws it: a menu under its button, with "Search…" at the
+/// top that narrows the choices, a checkbox on the current one, and its sections under their
+/// headings with a line between. Unlike Raycast's, it stays inside the launcher's border, as ⌘K
+/// does (Ryan, Dec 10: Raycast's spills out of the window).
+pub fn dropdown_popover(s: &App, picked: usize, p: &Palette) -> El {
+    let menu = popover("dropdown-menu", MENU_W, p).pin(None, Some(metrics::SEARCH_H - 6.0), Some(metrics::BAR_INSET), None);
+    let Some(frame) = s.launcher.stack.last() else { return menu };
+    let Some(d) = frame.data().and_then(|d| d.dropdown.as_ref()) else { return menu };
+    let shown = choices(s);
     let mut lines = Vec::new();
     let mut last = None;
-    for (n, o) in d.options.iter().enumerate() {
+    for (k, &n) in shown.iter().enumerate() {
+        let o = &d.options[n];
+        if last.is_some_and(|l| l != o.section) {
+            lines.push(Choice::Rule);
+        }
         if last != Some(o.section) && d.sections.get(o.section).is_some_and(|s| s.title.is_some()) {
-            lines.push(Line::Heading(o.section));
+            lines.push(Choice::Heading(o.section));
         }
         last = Some(o.section);
-        lines.push(Line::Row(n));
+        lines.push(Choice::Row(k));
     }
-    let heights: Vec<f32> = lines.iter().map(|l| if let Line::Heading(_) = l { HEADING_LINE } else { ROW_LINE }).collect();
-    let focus = lines.iter().position(|l| matches!(l, Line::Row(n) if *n == picked)).unwrap_or(0);
-    for line in &lines[window(&heights, focus, metrics::BODY_H - metrics::FOOT_H - 2.0 * metrics::LIST_INSET - HEADING_LINE)] {
-        let n = match *line {
-            Line::Heading(sec) => {
+    let heights: Vec<f32> = lines
+        .iter()
+        .map(|l| match l {
+            Choice::Heading(_) => 26.0,
+            Choice::Rule => 9.0,
+            Choice::Row(_) => CHOICE_H,
+        })
+        .collect();
+    let focus = lines.iter().position(|l| matches!(l, Choice::Row(k) if *k == picked)).unwrap_or(0);
+    let budget = metrics::BODY_H - metrics::FOOT_H - super::panel::FIND_H - 12.0;
+    let mut body = col().w_full().py(6.0).gap(0.0);
+    if shown.is_empty() {
+        body = body.child(row().h(CHOICE_H).px(10.0).mx(6.0).center_y().child(text("No matches").font(type_::BODY).color(p.tertiary_text)));
+    }
+    for line in &lines[window(&heights, focus, budget)] {
+        let k = match *line {
+            Choice::Heading(sec) => {
                 if let Some(t) = d.sections.get(sec).and_then(|s| s.title.as_deref()) {
-                    area = area.child(section_heading(t, None, p));
+                    body = body.child(popover_heading(t, None, p).mx(6.0));
                 }
                 continue;
             }
-            Line::Group(_) => continue,
-            Line::Row(n) => n,
+            // A line between sections, edge to edge.
+            Choice::Rule => {
+                body = body.child(popover_rule(p));
+                continue;
+            }
+            Choice::Row(k) => k,
         };
-        let o = &d.options[n];
-        let icon = match &o.icon {
-            Icon::None => RowIcon::None,
-            Icon::Glyph(g) => RowIcon::Glyph(g),
-            other => RowIcon::Drawn(crate::images::icon(s, other, metrics::ICON, n == picked, p)),
-        };
+        let o = &d.options[shown[k]];
         let current = Some(&o.value) == frame.live.filter.as_ref();
-        area = area.child(result_row(format!("choice-{n}"), icon, &o.title, "", current.then_some("✓"), n == picked, p).on_press_tx(
-            move |s: &mut App, tx: &mut Tx| {
-                let count = s.launcher.stack.last().and_then(Frame::data).and_then(|d| d.dropdown.as_ref()).map_or(0, |d| d.options.len());
-                super::view::dispatch(s, Event::Pick { index: n, count }, tx);
-                super::view::dispatch(s, Event::Submit { count }, tx);
-            },
-        ));
+        let selected = k == picked;
+        let mut r = row().key(format!("choice-{k}")).h(CHOICE_H).mx(6.0).px(8.0).gap(9.0).center_y().radius(metrics::ROW_RADIUS).fill(if selected { p.selection } else { rune::Color::TRANSPARENT }).child(checkbox(current, p));
+        if o.icon != Icon::None {
+            r = r.child(crate::images::icon(s, &o.icon, 16.0, selected, p));
+        }
+        r = r.child(text(o.title.as_str()).font(type_::BODY).color(if selected { p.selection_text } else { p.text }).truncate());
+        body = body.child(r.on_press_tx(move |s: &mut App, tx: &mut Tx| {
+            let count = choices(s).len();
+            super::view::dispatch(s, Event::Pick { index: k, count }, tx);
+            super::view::dispatch(s, Event::Submit { count }, tx);
+        }));
     }
-    area
+    let find = row().h(super::panel::FIND_H).px(14.0).center_y().child(super::panel::find_field(s, "Search…", p));
+    menu.child(find).child(popover_rule(p).my(0.0)).child(body)
 }

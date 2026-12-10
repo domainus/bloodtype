@@ -186,7 +186,7 @@ pub fn paragraph(s: &App, para: &str, p: &Palette, mut area: El) -> El {
         match markdown_image(line) {
             Some((icon, w, h)) => {
                 area = flush(area, &mut prose);
-                area = area.child(rune::row().w_full().child(picture(s, &icon, w, h, SurfaceFit::Fit, false, p)));
+                area = area.child(rune::row().w_full().my(8.0).child(picture(s, &icon, w, h, SurfaceFit::Fit, false, p)));
             }
             None => prose.push(line),
         }

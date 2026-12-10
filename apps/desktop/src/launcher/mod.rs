@@ -6,6 +6,7 @@ pub mod action_spec;
 pub mod actions;
 pub mod arguments;
 mod cells;
+pub mod dialog;
 pub mod form;
 pub mod items;
 pub mod list;
@@ -82,6 +83,8 @@ pub enum Event {
     Answered,
     /// A command's arguments need filling ([`arguments::open`]).
     FillArguments,
+    /// The open menu's (⌘K's or ⌘P's) search text changed.
+    FindEdited,
 }
 
 /// What the caller does after a transition. [`step`] performs no I/O.
@@ -111,6 +114,34 @@ pub enum Effect {
     RunArguments,
     /// Drop the argument fields.
     DropArguments,
+    /// Empty the menu's search field (a menu opened, or another took its place).
+    ClearFind,
+    /// Put the keyboard where the phase types: the menu's search field while ⌘K or ⌘P shows,
+    /// else the search bar.
+    Refocus,
+}
+
+/// Which menu floats over the launcher, if any: each has its own search field, emptied when it
+/// opens.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Floating {
+    Actions(Menu),
+    Dropdown,
+}
+
+fn floating(phase: Phase) -> Option<Floating> {
+    match phase {
+        Phase::Actions { menu, .. } => Some(Floating::Actions(menu)),
+        Phase::Dropdown { .. } => Some(Floating::Dropdown),
+        _ => None,
+    }
+}
+
+/// Whether `title` matches what was typed in a menu's search field: every word, case ignored
+/// (Raycast's "Search for actions…").
+pub fn finds(find: &str, title: &str) -> bool {
+    let title = title.to_lowercase();
+    find.split_whitespace().all(|w| title.contains(&w.to_lowercase()))
 }
 
 /// The launcher's state. The query's text lives in `query` (Rune's text field edits it in
@@ -125,13 +156,16 @@ pub struct Launcher {
     pub preview: peek::Preview,
     /// A command's argument fields, while `Phase::Arguments` shows them.
     pub args: arguments::Args,
+    /// The search field of the menu floating over the launcher (⌘K, ⌘P): its text narrows the
+    /// menu's lines, and `picked` indexes the lines it leaves.
+    pub find: TextEdit,
 }
 
 impl Default for Launcher {
     fn default() -> Self {
         let mut query = TextEdit::new("");
         query.focused = true;
-        Self { phase: Phase::Hidden, query, stack: Vec::new(), scratch: TextEdit::new(""), preview: peek::Preview::Closed, args: arguments::Args::Closed }
+        Self { phase: Phase::Hidden, query, stack: Vec::new(), scratch: TextEdit::new(""), preview: peek::Preview::Closed, args: arguments::Args::Closed, find: TextEdit::new("") }
     }
 }
 
@@ -143,8 +177,22 @@ fn wrap(picked: usize, delta: i32, count: usize) -> usize {
     (picked as i64 + delta as i64).rem_euclid(count as i64) as usize
 }
 
-/// The launcher's one transition function.
+/// The launcher's one transition function. A menu (⌘K, ⌘P) that opens, or gives way to another,
+/// starts with an empty search field; the keyboard follows the phase.
 pub fn step(l: &mut Launcher, ev: Event) -> Vec<Effect> {
+    let before = floating(l.phase);
+    let mut effects = transition(l, ev);
+    let after = floating(l.phase);
+    if before != after {
+        if after.is_some() {
+            effects.push(Effect::ClearFind);
+        }
+        effects.push(Effect::Refocus);
+    }
+    effects
+}
+
+fn transition(l: &mut Launcher, ev: Event) -> Vec<Effect> {
     use Phase::*;
     match (l.phase, ev) {
         (Hidden, Event::Summon) => {
@@ -302,6 +350,14 @@ pub fn step(l: &mut Launcher, ev: Event) -> Vec<Effect> {
         (Open { picked } | Actions { row: picked, .. } | Dropdown { row: picked, .. } | Peek { picked }, Event::Ask) => {
             l.phase = Asking { picked };
             vec![Effect::ClosePreview]
+        }
+        (Actions { row, menu, .. }, Event::FindEdited) => {
+            l.phase = Actions { row, picked: 0, menu };
+            vec![]
+        }
+        (Dropdown { row, .. }, Event::FindEdited) => {
+            l.phase = Dropdown { row, picked: 0 };
+            vec![]
         }
         (Asking { picked }, Event::Answered) => {
             l.phase = Open { picked };
