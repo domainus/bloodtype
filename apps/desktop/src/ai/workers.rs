@@ -62,6 +62,9 @@ pub fn connect(s: &App) {
         if let Err(e) = super::skill::install(&workspace) {
             eprintln!("rycast: Quick AI can't write its rycast skill: {e}");
         }
+        if let Err(e) = rycast_ai::bridge::install(&workspace) {
+            eprintln!("rycast: Quick AI can't write its MCP bridge for OpenCode: {e}");
+        }
         let env = rycast_platform::OpenCodeEnv::resolve();
         post(&inbox, Event::Connected(rycast_ai::service::ensure(&env)));
     });

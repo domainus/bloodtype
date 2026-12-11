@@ -4,8 +4,8 @@
 //! there in [`answer`], with the same functions a key press or a hotkey calls, so the CLI and
 //! the UI can't drift apart. Nothing blocks the UI thread: the socket thread does the waiting.
 
-mod launcher;
-mod prefs;
+pub mod launcher;
+pub mod prefs;
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;

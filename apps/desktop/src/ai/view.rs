@@ -198,6 +198,10 @@ pub fn actions(s: &App) -> Vec<Action> {
     if !m.busy() && !m.chat.turns.is_empty() {
         list.push(action("Ask Again", "cmd+r", AiAction::Regenerate));
     }
+    // The code the answer ran, kept as a command that reruns it with no model.
+    if !m.busy() && m.chat.turns.iter().any(|t| t.reply.program().is_some()) {
+        list.push(action("Save as Command", "cmd+s", AiAction::Save { turn: None, title: None }));
+    }
     list.push(action("New Chat", "cmd+n", AiAction::New));
     list.push(action("Chat History", "cmd+y", AiAction::History));
     list

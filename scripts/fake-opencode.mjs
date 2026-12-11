@@ -20,11 +20,15 @@
 //   - "Fix … grammar…: <text>"  answers with <text> tidied (a headless `ai.ask` chain).
 //   - "Explain this: <text>"    explains <text> in a few lines (the Explain Selection demo).
 //   - "which model"  says which model the session is on (to check ⌘P's pick reached it).
+//   - "my linear issues" / "open issues"  runs a Code Mode program (`execute`) that calls tools.linear.list_issues,
+//                    then lists them (an answer ⌘K → Save as Command can keep).
 //   - in a session scoped to MCP servers ("@linear …", "Ask Linear"), any question first says
 //     which servers' tools the session was given (from its permission rules), as OpenCode
 //     would only show those.
 //
 // `GET /api/mcp` lists three MCP servers: linear and github connected, sentry needing sign-in.
+// `POST /api/rpc/rycast.mcp/call` plays Rycast's bridge plugin (crates/rycast-ai/opencode/):
+// `linear_list_issues` answers with fake issues, any other tool is not found.
 //   - anything else  streams a short Markdown answer, word by word.
 
 import { createServer } from "node:http";
@@ -219,6 +223,28 @@ async function tool(session, name, args, slow = 0) {
   }
 }
 
+const issues = [
+  { identifier: "RY-12", title: "Saved commands show their result as Markdown", state: "In Progress" },
+  { identifier: "RY-9", title: "Ask Linear from the root search", state: "Todo" },
+  { identifier: "RY-4", title: "Settings → AI: pick which models show", state: "Backlog" },
+];
+
+// What the bridge plugin's `call` would answer: `{ output, text }`, or an RpcError.
+function mcpCall(input) {
+  if (!sessions.has(input?.sessionID)) return [404, { _tag: "SessionNotFoundError", message: `Session not found: ${input?.sessionID}` }];
+  if (input.tool === "linear_list_issues") return [200, { output: { output: null, text: JSON.stringify(issues) } }];
+  return [400, { type: "not_found", message: `OpenCode has no MCP tool ${input.tool}`, data: { tool: input.tool } }];
+}
+
+// A Code Mode run: OpenCode's `execute` tool with the program as `code`.
+async function program(session, code) {
+  const call = "call_" + randomUUID().slice(0, 8);
+  emit("session.tool.input.started", { sessionID: session, id: call, name: "execute" });
+  emit("session.tool.called", { sessionID: session, id: call, input: { code } });
+  await sleep(700);
+  emit("session.tool.success", { sessionID: session, id: call });
+}
+
 async function play(session, run, text) {
   emit("session.execution.started", { sessionID: session });
   emit("session.reasoning.started", { sessionID: session });
@@ -233,6 +259,13 @@ async function play(session, run, text) {
   if (q.includes("fail")) {
     await stream(session, run, "Let me try… ");
     emit("session.execution.failed", { sessionID: session, error: { message: "The model provider returned an error (fake)." } });
+    return;
+  }
+  if (/\b(linear|open) issues\b/.test(q)) {
+    if (!(await stream(session, run, "Checking Linear…\n\n"))) return;
+    await program(session, 'const issues = await tools.linear.list_issues({ assignee: "me" })\nissues.map((i) => `${i.identifier} ${i.title} (${i.state})`)');
+    const lines = issues.map((i) => `- **${i.identifier}** ${i.title} (${i.state})`).join("\n");
+    if (await stream(session, run, `You have ${issues.length} open issues:\n\n${lines}`)) done();
     return;
   }
   const open = q.match(/\bopen\s+(.+)/);
@@ -351,6 +384,12 @@ const server = createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/api/model/default") return json(res, 200, located(url, models.find((m) => m.providerID === defaultModel.providerID && m.id === defaultModel.id)));
   if (req.method === "GET" && url.pathname === "/api/provider") return json(res, 200, located(url, providers));
   if (req.method === "GET" && url.pathname === "/api/mcp") return json(res, 200, located(url, mcpServers));
+  if (req.method === "POST" && url.pathname === "/api/rpc/rycast.mcp/call") {
+    const body = await readBody(req);
+    const [status, answer] = mcpCall(body?.input);
+    log(`mcp call ${body?.input?.tool} in ${body?.input?.sessionID}: ${status}`);
+    return json(res, status, answer);
+  }
   if (req.method === "POST" && url.pathname === "/api/session") {
     const body = await readBody(req);
     const id = "ses_" + randomUUID().slice(0, 12);

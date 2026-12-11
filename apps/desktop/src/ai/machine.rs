@@ -487,7 +487,7 @@ fn headless_event(m: &mut Machine, se: SessionEvent) -> Vec<Effect> {
             };
             settle(m, id, result).into_iter().collect()
         }
-        AiEvent::Started | AiEvent::Thinking | AiEvent::ToolStarted { .. } | AiEvent::ToolEnded { .. } | AiEvent::PermissionSettled { .. } => vec![],
+        AiEvent::Started | AiEvent::Thinking | AiEvent::ToolStarted { .. } | AiEvent::ToolCalled { .. } | AiEvent::ToolEnded { .. } | AiEvent::PermissionSettled { .. } => vec![],
     }
 }
 
@@ -545,6 +545,11 @@ fn session_event(m: &mut Machine, ev: AiEvent) -> Vec<Effect> {
         AiEvent::Started | AiEvent::Thinking => {}
         AiEvent::Text(delta) => reply.push_text(&delta),
         AiEvent::ToolStarted { call, name } => reply.tool_started(&call, &name),
+        AiEvent::ToolCalled { call, input } => {
+            if let Some(code) = input.get("code").and_then(serde_json::Value::as_str) {
+                reply.tool_code(&call, code);
+            }
+        }
         AiEvent::ToolEnded { call, failed } => reply.tool_ended(&call, failed),
         AiEvent::Permission(ask) => {
             m.run = Run::Approving { ask };

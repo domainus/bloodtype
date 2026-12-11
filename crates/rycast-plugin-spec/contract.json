@@ -2284,6 +2284,19 @@
       ]
     },
     {
+      "name": "MCP",
+      "doc": "The MCP servers the user set up in OpenCode, called with no model. OpenCode holds every connection and sign-in; Rycast passes the call through it, so OpenCode's own permission rules still apply.",
+      "methods": [
+        {
+          "name": "Call",
+          "params": "server: string, tool: string, args?: Record<string, unknown>",
+          "returns": "Promise<any>",
+          "doc": "Calls `tool` of `server` (as Code Mode names them: `tools.<server>.<tool>`) and resolves with its result: the structured result, JSON a text result holds, or the text. Rejects with the server's error, or when OpenCode isn't reachable.",
+          "permission": "mcp"
+        }
+      ]
+    },
+    {
       "name": "Rycast",
       "doc": "Rycast's own commands: everything `rycast <command>` and Quick AI's tools can do (run an action, ask Quick AI, the calculator, search, hotkeys, aliases…), as plugins may send them. Each is typed in `Rycast.Commands`; the API reference lists them. Commands that only read need nothing; commands that change something need `rycast`. OS capabilities (clipboard, selection, HTTP, files) are the other services, never commands.",
       "methods": [
@@ -2408,6 +2421,11 @@
     {
       "name": "process",
       "doc": "Run programs on this computer.",
+      "prompt": true
+    },
+    {
+      "name": "mcp",
+      "doc": "Call tools of the MCP servers set up in OpenCode.",
       "prompt": true
     },
     {

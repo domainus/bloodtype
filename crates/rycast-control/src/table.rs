@@ -271,6 +271,7 @@ pub const COMMANDS: &[Def] = &[
         .plugin(Act)
         .args(r#"{"model":"anthropic/claude-sonnet-4-5"}"#),
     def("ai.servers", "ai servers", "the MCP servers set up in OpenCode, which @NAME in root search and the \"Ask NAME\" commands (run ask:NAME) ask Quick AI with", &["ai", "servers"]).plugin(Read).reply(&["servers"]),
+    def("ai.save", "ai save [N] [TITLE...]", "save the Code Mode program answer N ran (the last one that ran one) as a command called TITLE that reruns it with no model", &["ai", "save", "My", "open", "issues"]).args(r#"{"title":"My open issues"}"#),
     def("quit", "quit", "quit Rycast", &["quit"]),
 ];
 

@@ -89,6 +89,8 @@ pub enum Method {
     SystemRun,
     /// `Process.Run`: Runs and waits (30 s at most).
     ProcessRun,
+    /// `MCP.Call`: Calls `tool` of `server` (as Code Mode names them: `tools.<server>.<tool>`) and resolves with its result: the structured result, JSON a text result holds, or the text. Rejects with the server's error, or when OpenCode isn't reachable.
+    MCPCall,
     /// `Rycast.Run`: Runs a command as the CLI does, with the same answer, and resolves with its reply (`reply` names its kind). Rejects with the reason when Rycast refuses or fails it, when the command isn't one plugins may send, or when it changes something and `rycast` isn't granted.
     RycastRun,
 }
@@ -138,6 +140,7 @@ impl Method {
         Method::SelectionFiles,
         Method::SystemRun,
         Method::ProcessRun,
+        Method::MCPCall,
         Method::RycastRun,
     ];
 
@@ -186,6 +189,7 @@ impl Method {
             Method::SelectionFiles => "Selection",
             Method::SystemRun => "System",
             Method::ProcessRun => "Process",
+            Method::MCPCall => "MCP",
             Method::RycastRun => "Rycast",
         }
     }
@@ -235,6 +239,7 @@ impl Method {
             Method::SelectionFiles => "Files",
             Method::SystemRun => "Run",
             Method::ProcessRun => "Run",
+            Method::MCPCall => "Call",
             Method::RycastRun => "Run",
         }
     }
@@ -289,6 +294,7 @@ impl Method {
             Method::SelectionFiles => Some(Need::Permission(Permission::Selection)),
             Method::SystemRun => Some(Need::Permission(Permission::System)),
             Method::ProcessRun => Some(Need::Permission(Permission::Process)),
+            Method::MCPCall => Some(Need::Permission(Permission::Mcp)),
             Method::RycastRun => None,
         }
     }
@@ -323,6 +329,8 @@ pub enum Permission {
     TextExpand,
     /// `process`: Run programs on this computer.
     Process,
+    /// `mcp`: Call tools of the MCP servers set up in OpenCode.
+    Mcp,
     /// `rycast`: Run Rycast's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.
     Rycast,
 }
@@ -366,6 +374,7 @@ impl Permission {
             Permission::System => "Run named system actions (lock, sleep, dark mode, volume…).",
             Permission::TextExpand => "Expand keywords wherever you type.",
             Permission::Process => "Run programs on this computer.",
+            Permission::Mcp => "Call tools of the MCP servers set up in OpenCode.",
             Permission::Rycast => "Run Rycast's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.",
         }
     }
@@ -386,6 +395,7 @@ impl Permission {
             Permission::System => true,
             Permission::TextExpand => true,
             Permission::Process => true,
+            Permission::Mcp => true,
             Permission::Rycast => true,
         }
     }
@@ -413,6 +423,7 @@ impl Permission {
             "system" => Some(Permission::System),
             "text.expand" => Some(Permission::TextExpand),
             "process" => Some(Permission::Process),
+            "mcp" => Some(Permission::Mcp),
             "rycast" => Some(Permission::Rycast),
             _ => {
                 let (prefix, host) = text.split_once(':').filter(|(_, h)| !h.is_empty())?;
@@ -439,6 +450,7 @@ impl Permission {
             Permission::System => f.write_str("system"),
             Permission::TextExpand => f.write_str("text.expand"),
             Permission::Process => f.write_str("process"),
+            Permission::Mcp => f.write_str("mcp"),
             Permission::Rycast => f.write_str("rycast"),
         }
     }

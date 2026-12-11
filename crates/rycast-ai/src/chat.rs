@@ -136,7 +136,27 @@ impl Reply {
     }
 
     pub fn tool_started(&mut self, call: &str, name: &str) {
-        self.blocks.push(Block::Tool { call: call.to_owned(), name: name.to_owned(), state: ToolState::Running });
+        self.blocks.push(Block::Tool { call: call.to_owned(), name: name.to_owned(), state: ToolState::Running, code: None });
+    }
+
+    /// Keeps the program a Code Mode call ran (`execute`'s `code`), for Save as Command.
+    pub fn tool_code(&mut self, call: &str, program: &str) {
+        for block in self.blocks.iter_mut().rev() {
+            if let Block::Tool { call: c, code, .. } = block
+                && c == call
+            {
+                *code = Some(program.to_owned());
+                return;
+            }
+        }
+    }
+
+    /// The last Code Mode program that ran to the end.
+    pub fn program(&self) -> Option<&str> {
+        self.blocks.iter().rev().find_map(|b| match b {
+            Block::Tool { state: ToolState::Done, code: Some(code), .. } => Some(code.as_str()),
+            _ => None,
+        })
     }
 
     pub fn tool_ended(&mut self, call: &str, failed: bool) {
@@ -171,7 +191,14 @@ impl Reply {
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Block {
     Text(String),
-    Tool { call: String, name: String, state: ToolState },
+    Tool {
+        call: String,
+        name: String,
+        state: ToolState,
+        /// The program, for a Code Mode call (`execute`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]

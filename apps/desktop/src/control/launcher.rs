@@ -40,7 +40,7 @@ pub fn status(s: &App, uptime_ms: u64) -> Reply {
 }
 
 /// Sets the search field's text as typing would, caret at the end.
-fn set_query(s: &mut App, text: &str, tx: &mut Tx) {
+pub fn set_query(s: &mut App, text: &str, tx: &mut Tx) {
     let mut query = TextEdit::new(text);
     query.set_caret(text.len());
     query.focused = true;

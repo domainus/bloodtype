@@ -13,7 +13,7 @@ pub use crate::reply::*;
 
 /// Bumped on any breaking change to [`Command`] or [`Reply`]. An app and a CLI that disagree
 /// answer [`ErrorCode::Outdated`] instead of guessing.
-pub const CONTROL_VERSION: u32 = 8;
+pub const CONTROL_VERSION: u32 = 9;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -93,6 +93,9 @@ pub enum AiAction {
     /// Copy answer `turn` (counted from 1; the last when `None`, ⇧⌘C), as each answer's copy
     /// button does.
     Copy { turn: Option<usize> },
+    /// Save the Code Mode program answer `turn` ran (the last one that ran one) as a command
+    /// called `title` (its question).
+    Save { turn: Option<usize>, title: Option<String> },
     /// Paste the last answer into the app in front (⌘↵).
     Paste,
     /// Every chat, newest first.
@@ -326,6 +329,15 @@ pub enum Command {
         #[ts(optional)]
         turn: Option<usize>,
     },
+    /// Save the Code Mode program answer `turn` ran (counted from 1; the last answer that ran
+    /// one when it's left out) as a command called `title` that reruns it with no model.
+    #[serde(rename = "ai.save")]
+    AiSave {
+        #[ts(optional)]
+        turn: Option<usize>,
+        #[ts(optional)]
+        title: Option<String>,
+    },
     #[serde(rename = "ai.paste")]
     AiPaste,
     #[serde(rename = "ai.history")]
@@ -431,6 +443,7 @@ impl Command {
             Command::AiStatus => "ai.status",
             Command::AiTools => "ai.tools",
             Command::AiModels => "ai.models",
+            Command::AiSave { .. } => "ai.save",
             Command::AiServers => "ai.servers",
             Command::AiModel { .. } => "ai.model",
             Command::Quit => "quit",
@@ -476,6 +489,7 @@ impl Command {
             Command::AiStatus => AiAction::Status,
             Command::AiTools => AiAction::Tools,
             Command::AiModels => AiAction::Models,
+            Command::AiSave { turn, title } => AiAction::Save { turn, title },
             Command::AiServers => AiAction::Servers,
             Command::AiModel { model } => AiAction::Model { model },
             other => return Err(other),
@@ -548,6 +562,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "ai.tools",
     "ai.models",
     "ai.servers",
+    "ai.save",
     "ai.model",
     "quit",
 ];

@@ -19,9 +19,11 @@
 //! - [`servers`]: "Ask Linear" and `@linear`: a chat with only one MCP server's tools.
 //! - [`view`]: the transcript, the approval card, keys and ⌘K actions.
 
+pub mod bridge;
 pub mod history;
 pub mod machine;
 pub mod picker;
+pub mod saved;
 pub mod servers;
 mod skill;
 mod status;
@@ -71,6 +73,8 @@ pub struct Ai {
     /// The long questions shown in full ("Show more"), by chat and turn.
     unfolded: Vec<(ChatId, usize)>,
     workers: workers::Workers,
+    /// The OpenCode session `MCP.Call` runs tools in.
+    pub calls: bridge::Shared,
 }
 
 impl Ai {
@@ -94,7 +98,7 @@ pub fn unfold(s: &mut App, i: usize) {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { m: Machine::new(rycast_platform::wall_ms()), chats: Vec::new(), away: rune::Live::new(0.0), unfolded: Vec::new(), workers: workers::Workers::default() }
+        Self { m: Machine::new(rycast_platform::wall_ms()), chats: Vec::new(), away: rune::Live::new(0.0), unfolded: Vec::new(), workers: workers::Workers::default(), calls: bridge::Shared::default() }
     }
 }
 
@@ -271,6 +275,7 @@ pub fn act(s: &mut App, action: AiAction, via: Via, tx: &mut Tx) -> Reply {
         AiAction::Models => picker::list(s),
         AiAction::Model { model } => picker::pick(s, &model),
         AiAction::Servers => servers::list(s),
+        AiAction::Save { turn, title } => saved::save(s, turn, title, tx),
         AiAction::Tools => Reply::Tools {
             tools: rycast_control::table::COMMANDS
                 .iter()

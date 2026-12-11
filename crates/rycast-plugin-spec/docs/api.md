@@ -55,6 +55,7 @@ List them in `plugin.toml` as `permissions = ["clipboard.read", "net:api.github.
 | `system` | Run named system actions (lock, sleep, dark mode, volume…). | yes |
 | `text.expand` | Expand keywords wherever you type. | yes |
 | `process` | Run programs on this computer. | yes |
+| `mcp` | Call tools of the MCP servers set up in OpenCode. | yes |
 | `rycast` | Run Rycast's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings. | yes |
 
 ## Services
@@ -249,6 +250,14 @@ Runs a program. The strongest permission: the user is warned.
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `Process.Run(program: string, args?: string[], stdin?: string)` | `Promise<ProcessResult>` | `process` | Runs and waits (30 s at most). |
+
+### MCP
+
+The MCP servers the user set up in OpenCode, called with no model. OpenCode holds every connection and sign-in; Rycast passes the call through it, so OpenCode's own permission rules still apply.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `MCP.Call(server: string, tool: string, args?: Record<string, unknown>)` | `Promise<any>` | `mcp` | Calls `tool` of `server` (as Code Mode names them: `tools.<server>.<tool>`) and resolves with its result: the structured result, JSON a text result holds, or the text. Rejects with the server's error, or when OpenCode isn't reachable. |
 
 ### Rycast
 

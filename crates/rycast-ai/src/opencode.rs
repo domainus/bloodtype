@@ -57,6 +57,8 @@ pub enum AiEvent {
     Text(String),
     /// A tool started: `call` names it within the session.
     ToolStarted { call: String, name: String },
+    /// A tool's whole input, once the model finished writing it (`session.tool.called`).
+    ToolCalled { call: String, input: Value },
     ToolEnded { call: String, failed: bool },
     /// OpenCode asks before running something (its own permission rules).
     Permission(PermissionAsk),
@@ -94,6 +96,7 @@ pub fn decode(payload: &str) -> Option<SessionEvent> {
         "session.reasoning.started" => AiEvent::Thinking,
         "session.text.delta" => AiEvent::Text(s("delta")?),
         "session.tool.input.started" => AiEvent::ToolStarted { call: s("id")?, name: s("name").unwrap_or_default() },
+        "session.tool.called" => AiEvent::ToolCalled { call: s("id")?, input: data.get("input").cloned().unwrap_or(Value::Null) },
         "session.tool.success" => AiEvent::ToolEnded { call: s("id")?, failed: false },
         "session.tool.failed" => AiEvent::ToolEnded { call: s("id")?, failed: true },
         "permission.asked" => AiEvent::Permission(PermissionAsk {
