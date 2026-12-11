@@ -100,7 +100,11 @@ fn search_bar(s: &App, p: &Palette) -> El {
         .key("query")
         .label("Search")
         .single_line()
+        // Grows into the bar's free space but never past it: a long query scrolls inside the
+        // field to keep the caret in view, and whatever sits at the bar's right (Quick AI's model
+        // picker, a list's dropdown, a link) stays put, as in Tinycast's Quick AI field.
         .grow(1.0)
+        .min_w(0.0)
         .color(p.text)
         .placeholder(placeholder, p.tertiary_text)
         .on_edit(|s: &mut App| &mut s.launcher.query)
@@ -125,7 +129,7 @@ fn search_bar(s: &App, p: &Palette) -> El {
         _ if keys_from_window(s) => bar.child(back).child(spacer()),
         // A form's own fields take the typing: the bar shows its title.
         Some(f) if f.data().is_some_and(|d| d.is_form() || d.kind == ViewKind::Camera) => {
-            bar.child(back).child(text(f.title.as_str()).font(type_::SEARCH).color(p.text)).child(spacer())
+            bar.child(back).child(text(f.title.as_str()).font(type_::SEARCH).color(p.text).shrink().truncate()).child(spacer())
         }
         Some(f) => {
             let bar = bar.child(back).child(field);
