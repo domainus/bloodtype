@@ -58,13 +58,18 @@ pub struct Chat {
     /// The model Rycast last set its session to (none: OpenCode's default when it began).
     #[serde(default)]
     pub model: Option<crate::models::ModelRef>,
+    /// The MCP servers it asks with ("@linear"), by their OpenCode names; empty, every server.
+    /// Fixed once its session exists: the session was created with only these servers' tools
+    /// (`crate::servers::scope_rules`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scope: Vec<String>,
     pub turns: Vec<Turn>,
     pub updated_ms: u64,
 }
 
 impl Chat {
     pub fn new(now_ms: u64) -> Self {
-        Self { id: ChatId::new(now_ms), title: String::new(), session: None, model: None, turns: Vec::new(), updated_ms: now_ms }
+        Self { id: ChatId::new(now_ms), title: String::new(), session: None, model: None, scope: Vec::new(), turns: Vec::new(), updated_ms: now_ms }
     }
 
     pub fn entry(&self) -> Entry {

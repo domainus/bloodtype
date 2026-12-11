@@ -9,6 +9,7 @@
 //! - [`opencode`]: its session API and its `/api/event` stream, read into [`opencode::AiEvent`]s.
 //! - [`models`]: the models OpenCode offers and the one Quick AI asks with.
 //! - [`mcp`]: Rycast as a client-hosted MCP server, answering OpenCode over that WebSocket.
+//! - [`servers`]: the MCP servers set up in OpenCode, and scoping a chat to some of them.
 //! - [`chat`]: the chats Rycast keeps, and when a summon starts a new one.
 //!
 //! Headless: no Rune. Every call here may block: callers run it off the UI thread.
@@ -20,5 +21,6 @@ pub mod http;
 pub mod mcp;
 pub mod models;
 pub mod opencode;
+pub mod servers;
 pub mod service;
 pub mod ws;

@@ -126,11 +126,15 @@ impl Client {
     }
 
     /// A new session in `directory`, with the user's default agent, and `model` (OpenCode's
-    /// default without one). Returns its id.
-    pub fn create_session(&self, directory: &str, model: Option<&ModelRef>) -> Result<String, WireError> {
+    /// default without one). With `rules`, OpenCode applies them on top of the agent's
+    /// (`crate::servers::scope_rules`). Returns its id.
+    pub fn create_session(&self, directory: &str, model: Option<&ModelRef>, rules: Option<&Value>) -> Result<String, WireError> {
         let mut body = json!({ "location": { "directory": directory } });
         if let Some(m) = model {
             body["model"] = m.wire();
+        }
+        if let Some(r) = rules {
+            body["permissions"] = r.clone();
         }
         let v = self.server.json(Method::Post, "/api/session", Some(&body), TIMEOUT)?;
         let info = v.get("data").unwrap_or(&v);
@@ -155,6 +159,12 @@ impl Client {
         // Provider names only head the menu's groups: without them, the ids do.
         let providers = self.server.json(Method::Get, &format!("/api/provider?{at}"), None, TIMEOUT).unwrap_or_default();
         Ok(Catalog::read(&models, &default, &providers))
+    }
+
+    /// The MCP servers OpenCode has set up for sessions in `directory`, and their status.
+    pub fn mcp_servers(&self, directory: &str) -> Result<Vec<crate::servers::McpServer>, WireError> {
+        let at = format!("location%5Bdirectory%5D={}", encode(directory));
+        self.server.json(Method::Get, &format!("/api/mcp?{at}"), None, TIMEOUT).map(|v| crate::servers::read(&v))
     }
 
     /// Stops `session`'s run.

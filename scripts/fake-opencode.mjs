@@ -20,6 +20,11 @@
 //   - "Fix … grammar…: <text>"  answers with <text> tidied (a headless `ai.ask` chain).
 //   - "Explain this: <text>"    explains <text> in a few lines (the Explain Selection demo).
 //   - "which model"  says which model the session is on (to check ⌘P's pick reached it).
+//   - in a session scoped to MCP servers ("@linear …", "Ask Linear"), any question first says
+//     which servers' tools the session was given (from its permission rules), as OpenCode
+//     would only show those.
+//
+// `GET /api/mcp` lists three MCP servers: linear and github connected, sentry needing sign-in.
 //   - anything else  streams a short Markdown answer, word by word.
 
 import { createServer } from "node:http";
@@ -58,6 +63,22 @@ const models = [
 const defaultModel = { providerID: "anthropic", id: "claude-sonnet-4-5" };
 const located = (url, data) => ({ location: { directory: url.searchParams.get("location[directory]") ?? "/" }, data });
 const modelName = (ref) => models.find((m) => m.providerID === ref?.providerID && m.id === ref?.id)?.name ?? `${ref?.providerID}/${ref?.id}`;
+// What `GET /api/mcp` lists (`Mcp.Server`), Rycast's own client-hosted server among them.
+const mcpServers = [
+  { name: "linear", title: "Linear", status: { status: "connected" } },
+  { name: "github", title: "GitHub", status: { status: "connected" } },
+  { name: "sentry", status: { status: "needs_auth", error: "sign in required" }, integrationID: "int_sentry" },
+  { name: "rycast", status: { status: "connected" } },
+];
+// OpenCode's wildcard (`packages/core/src/util/wildcard.ts`): `*` any run, `?` one character.
+const wild = (input, pattern) => new RegExp("^" + pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$").test(input);
+// The servers whose tools a session sees: the last rule matching `<server>_x` wins.
+const visible = (rules) =>
+  mcpServers.filter((m) => {
+    let effect = "allow";
+    for (const r of rules ?? []) if (wild(`${m.name}_x`, r.action)) effect = r.effect;
+    return effect !== "deny";
+  }).map((m) => m.name);
 let mcp = null; // the connected client-MCP socket
 let mcpId = 0;
 const mcpWaiting = new Map();
@@ -204,6 +225,11 @@ async function play(session, run, text) {
   await sleep(400);
   const q = text.toLowerCase();
   const done = () => !run.cancelled && emit("session.execution.succeeded", { sessionID: session });
+  const rules = sessions.get(session)?.permissions;
+  if (rules?.length) {
+    const seen = visible(rules).filter((n) => n !== "rycast");
+    if (!(await stream(session, run, `*This chat can use ${seen.map((n) => "`" + n + "`").join(", ")} (and Rycast); your other MCP servers are hidden from it.*\n\n`))) return;
+  }
   if (q.includes("fail")) {
     await stream(session, run, "Let me try… ");
     emit("session.execution.failed", { sessionID: session, error: { message: "The model provider returned an error (fake)." } });
@@ -324,11 +350,12 @@ const server = createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/api/model") return json(res, 200, located(url, models));
   if (req.method === "GET" && url.pathname === "/api/model/default") return json(res, 200, located(url, models.find((m) => m.providerID === defaultModel.providerID && m.id === defaultModel.id)));
   if (req.method === "GET" && url.pathname === "/api/provider") return json(res, 200, located(url, providers));
+  if (req.method === "GET" && url.pathname === "/api/mcp") return json(res, 200, located(url, mcpServers));
   if (req.method === "POST" && url.pathname === "/api/session") {
     const body = await readBody(req);
     const id = "ses_" + randomUUID().slice(0, 12);
-    sessions.set(id, { directory: body?.location?.directory, model: body?.model, run: null });
-    log(`session ${id} in ${body?.location?.directory}${body?.model ? ` on ${body.model.providerID}/${body.model.id}` : ""}`);
+    sessions.set(id, { directory: body?.location?.directory, model: body?.model, permissions: body?.permissions, run: null });
+    log(`session ${id} in ${body?.location?.directory}${body?.model ? ` on ${body.model.providerID}/${body.model.id}` : ""}${body?.permissions ? ` with rules ${JSON.stringify(body.permissions)}` : ""}`);
     return json(res, 200, { data: { id } });
   }
   if (req.method === "POST" && parts[0] === "api" && parts[1] === "session" && parts.length >= 4) {

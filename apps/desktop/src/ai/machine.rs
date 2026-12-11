@@ -1,6 +1,6 @@
 //! Quick AI's state machine: the OpenCode service ([`Service`]), the question being answered
-//! ([`Run`]), the models OpenCode offers ([`Models`]) and the headless questions plugins and the
-//! CLI ask ([`Asking`]), changed only by
+//! ([`Run`]), the models OpenCode offers ([`Models`]), the MCP servers set up in it
+//! ([`Servers`]) and the headless questions plugins and the CLI ask ([`Asking`]), changed only by
 //! [`step`]. Effects (requests, threads, saving, replies) are returned for `ai::dispatch` to run;
 //! nothing here touches the network or the disk.
 
@@ -10,6 +10,7 @@ use rycast_ai::chat::{Chat, End};
 use rycast_ai::http::Server;
 use rycast_ai::models::{Catalog, ModelRef, Pick};
 use rycast_ai::opencode::{AiEvent, Decision, Outcome, PermissionAsk, SessionEvent};
+use rycast_ai::servers::{self, McpServer};
 use rycast_ai::service::Unavailable;
 use rycast_control::proto::AiBridge;
 use rycast_control::transport::Responder;
@@ -33,6 +34,31 @@ pub enum Models {
     /// keeps it.
     Loaded(Catalog),
     Failed(String),
+}
+
+/// The MCP servers set up in OpenCode ("Ask Linear" rows, `@linear`). Each holds the last list
+/// known, so rows never blink while a new one comes.
+pub enum Servers {
+    /// From the disk cache, not asked for yet this run.
+    Cached(Vec<McpServer>),
+    /// Asking OpenCode.
+    Loading(Vec<McpServer>),
+    Loaded(Vec<McpServer>),
+    Failed { list: Vec<McpServer>, error: String },
+}
+
+impl Servers {
+    pub fn list(&self) -> &[McpServer] {
+        match self {
+            Servers::Cached(l) | Servers::Loading(l) | Servers::Loaded(l) | Servers::Failed { list: l, .. } => l,
+        }
+    }
+
+    fn take(&mut self) -> Vec<McpServer> {
+        match std::mem::replace(self, Servers::Cached(Vec::new())) {
+            Servers::Cached(l) | Servers::Loading(l) | Servers::Loaded(l) | Servers::Failed { list: l, .. } => l,
+        }
+    }
 }
 
 /// The current chat's last question.
@@ -76,6 +102,7 @@ pub struct Machine {
     pub chat: Chat,
     pub bridge: AiBridge,
     pub models: Models,
+    pub servers: Servers,
     /// The model questions are asked with (kept across launches).
     pub pick: Pick,
     /// When the last question was asked (for the 5-minute new-chat rule).
@@ -94,6 +121,7 @@ impl Machine {
             chat: Chat::new(now_ms),
             bridge: AiBridge::Detached,
             models: Models::Unknown,
+            servers: Servers::Cached(Vec::new()),
             pick: Pick::Default,
             last_ms: 0,
             asks: BTreeMap::new(),
@@ -131,7 +159,15 @@ pub enum Event {
     Connected(Result<Server, Unavailable>),
     Ask { text: String, now_ms: u64 },
     /// Ask in a new chat, whatever the current one is doing (⇥ or "Ask AI" from root search).
+    /// Leading `@server` words scope it (see [`ask`]).
     AskFresh { text: String, now_ms: u64 },
+    /// A new, empty chat that asks with only `scope`'s MCP servers ("Ask Linear" with nothing
+    /// typed). An empty chat already scoped so is kept.
+    Scope { scope: Vec<String>, now_ms: u64 },
+    /// Someone wants the MCP servers (an `@` typed in root search): ask OpenCode again.
+    WantServers,
+    /// OpenCode's MCP servers came in, or didn't.
+    Servers(Result<Vec<McpServer>, String>),
     /// The chat's new session exists (sent before its question is posted, so the session's
     /// events always find it).
     SessionCreated { chat: rycast_ai::chat::ChatId, session: String },
@@ -166,7 +202,8 @@ pub enum Effect {
     Attach(Server),
     /// Create the session if there is none, then post the question. With `model`, the session
     /// is created with it, or switched to it first.
-    Send { server: Server, chat: rycast_ai::chat::ChatId, session: Option<String>, model: Option<ModelRef>, text: String },
+    /// A new session gets only `scope`'s MCP servers (all of them when it's empty).
+    Send { server: Server, chat: rycast_ai::chat::ChatId, session: Option<String>, model: Option<ModelRef>, scope: Vec<String>, text: String },
     Interrupt { server: Server, session: String },
     Reply { server: Server, session: String, request: String, decision: Decision },
     /// Save the current chat and the index.
@@ -174,6 +211,10 @@ pub enum Effect {
     Toast(String),
     /// Ask OpenCode for its models.
     LoadModels(Server),
+    /// Ask OpenCode for its MCP servers.
+    LoadServers(Server),
+    /// The server list changed: republish the "Ask …" rows and cache the list.
+    ShowServers,
     /// Keep the pick across launches.
     SavePick,
     /// The ⌘P menu changed (its models or its pick).
@@ -195,7 +236,9 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
             // Models come and go as the user sets providers up in OpenCode: ask again each time.
             Service::Ready(server) => {
                 let server = server.clone();
-                load_models(m, server)
+                let mut effects = load_models(m, server.clone());
+                effects.extend(load_servers(m, server));
+                effects
             }
             Service::Connecting | Service::Unavailable(_) => vec![],
         },
@@ -210,6 +253,7 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
             m.service = Service::Ready(server.clone());
             let mut effects = vec![Effect::Attach(server.clone())];
             effects.extend(load_models(m, server.clone()));
+            effects.extend(load_servers(m, server.clone()));
             let model = m.wanted();
             for (id, h) in m.asks.iter_mut() {
                 if let Asking::Queued { prompt } = std::mem::replace(&mut h.asking, Asking::Creating) {
@@ -219,7 +263,7 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
             if let Run::Queued { prompt } = std::mem::replace(&mut m.run, Run::Idle) {
                 m.run = Run::Sending;
                 let model = model_change(m);
-                effects.push(Effect::Send { server, chat: m.chat.id.clone(), session: m.chat.session.clone(), model, text: prompt });
+                effects.push(Effect::Send { server, chat: m.chat.id.clone(), session: m.chat.session.clone(), model, scope: m.chat.scope.clone(), text: prompt });
             }
             effects
         }
@@ -242,6 +286,36 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
             }
             effects.extend(ask(m, text, now_ms));
             effects
+        }
+        Event::Scope { scope, now_ms } => {
+            let mut effects = stop(m);
+            if !m.chat.turns.is_empty() || m.chat.session.is_some() || m.chat.scope != scope {
+                m.chat = Chat::new(now_ms);
+                m.chat.scope = scope;
+            }
+            effects.push(Effect::Save);
+            effects
+        }
+        Event::WantServers => match &m.service {
+            Service::Ready(server) if !matches!(m.servers, Servers::Loading(_)) => {
+                let server = server.clone();
+                load_servers(m, server)
+            }
+            Service::Unknown | Service::Unavailable(_) => {
+                m.service = Service::Connecting;
+                vec![Effect::Connect]
+            }
+            Service::Ready(_) | Service::Connecting => vec![],
+        },
+        Event::Servers(Ok(list)) => {
+            let changed = m.servers.list() != list.as_slice();
+            m.servers = Servers::Loaded(list);
+            if changed { vec![Effect::ShowServers] } else { vec![] }
+        }
+        Event::Servers(Err(error)) => {
+            let list = m.servers.take();
+            m.servers = Servers::Failed { list, error };
+            vec![]
         }
         Event::SessionCreated { chat, session } if chat == m.chat.id => {
             m.chat.session = Some(session);
@@ -362,6 +436,13 @@ fn load_models(m: &mut Machine, server: Server) -> Vec<Effect> {
     vec![Effect::LoadModels(server)]
 }
 
+/// Asks OpenCode for its MCP servers; the list known stays while the new one comes.
+fn load_servers(m: &mut Machine, server: Server) -> Vec<Effect> {
+    let list = m.servers.take();
+    m.servers = Servers::Loading(list);
+    vec![Effect::LoadServers(server)]
+}
+
 /// The model to set the chat's session to before its next question, `None` when it has it
 /// already (or the list isn't in and nothing was picked). A chat resumed from history, or one
 /// whose session began before ⌘P changed the pick, is switched here.
@@ -415,8 +496,22 @@ fn settle(m: &mut Machine, id: AskId, result: Result<String, String>) -> Option<
     m.asks.remove(&id).map(|h| Effect::Settle { reply: h.reply, result })
 }
 
+/// Asks `text` in the current chat. In a chat that hasn't begun, leading `@server` words name
+/// the MCP servers it asks with (Raycast's `@` mentions): they scope the chat's session and
+/// aren't sent. A mention alone scopes the chat and asks nothing.
 fn ask(m: &mut Machine, text: String, now_ms: u64) -> Vec<Effect> {
-    let text = text.trim().to_owned();
+    let mut text = text.trim().to_owned();
+    if m.chat.turns.is_empty() && m.chat.session.is_none() {
+        let (scope, rest) = servers::mentions(&text, m.servers.list());
+        if !scope.is_empty() {
+            for name in scope {
+                if !m.chat.scope.contains(&name) {
+                    m.chat.scope.push(name);
+                }
+            }
+            text = rest.to_owned();
+        }
+    }
     if text.is_empty() {
         return vec![];
     }
@@ -430,7 +525,7 @@ fn ask(m: &mut Machine, text: String, now_ms: u64) -> Vec<Effect> {
             let server = server.clone();
             m.run = Run::Sending;
             let model = model_change(m);
-            vec![Effect::Send { server, chat: m.chat.id.clone(), session: m.chat.session.clone(), model, text }, Effect::Save]
+            vec![Effect::Send { server, chat: m.chat.id.clone(), session: m.chat.session.clone(), model, scope: m.chat.scope.clone(), text }, Effect::Save]
         }
         Service::Connecting => {
             m.run = Run::Queued { prompt: text };

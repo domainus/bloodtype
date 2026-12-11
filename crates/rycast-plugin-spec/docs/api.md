@@ -313,6 +313,7 @@ What `Rycast.Run(command, args)` may send: Rycast's own commands, the same ones 
 | `ai.tools` | nothing | `tools` | The tools Quick AI offers OpenCode. |
 | `ai.models` | nothing | `models` | The models OpenCode offers Quick AI, the one it asks with marked. |
 | `ai.model` | `rycast` | `done`, `unchanged` | Ask with MODEL (provider/model, its id or its name) from the next question on; default follows OpenCode's. |
+| `ai.servers` | nothing | `servers` | The MCP servers set up in OpenCode, which @NAME in root search and the "Ask NAME" commands (run ask:NAME) ask Quick AI with. |
 
 ## Types
 

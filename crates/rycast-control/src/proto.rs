@@ -13,7 +13,7 @@ pub use crate::reply::*;
 
 /// Bumped on any breaking change to [`Command`] or [`Reply`]. An app and a CLI that disagree
 /// answer [`ErrorCode::Outdated`] instead of guessing.
-pub const CONTROL_VERSION: u32 = 7;
+pub const CONTROL_VERSION: u32 = 8;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -111,6 +111,8 @@ pub enum AiAction {
     Models,
     /// Ask with `model` from the next question on (a pick in ⌘P's menu).
     Model { model: String },
+    /// The MCP servers set up in OpenCode ("Ask Linear", `@linear`).
+    Servers,
 }
 
 /// Everything the running app can be asked to do. Hand-written per action; [`crate::table`]
@@ -352,6 +354,9 @@ pub enum Command {
     /// follows OpenCode's own default.
     #[serde(rename = "ai.model")]
     AiModel { model: String },
+    /// The MCP servers set up in OpenCode, which `@name` and "Ask <name>" ask with.
+    #[serde(rename = "ai.servers")]
+    AiServers,
     #[serde(rename = "quit")]
     Quit,
 }
@@ -426,6 +431,7 @@ impl Command {
             Command::AiStatus => "ai.status",
             Command::AiTools => "ai.tools",
             Command::AiModels => "ai.models",
+            Command::AiServers => "ai.servers",
             Command::AiModel { .. } => "ai.model",
             Command::Quit => "quit",
         }
@@ -470,6 +476,7 @@ impl Command {
             Command::AiStatus => AiAction::Status,
             Command::AiTools => AiAction::Tools,
             Command::AiModels => AiAction::Models,
+            Command::AiServers => AiAction::Servers,
             Command::AiModel { model } => AiAction::Model { model },
             other => return Err(other),
         })
@@ -540,6 +547,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "ai.status",
     "ai.tools",
     "ai.models",
+    "ai.servers",
     "ai.model",
     "quit",
 ];

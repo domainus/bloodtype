@@ -437,6 +437,16 @@ pub struct ModelInfo {
     pub default: bool,
 }
 
+/// An MCP server set up in OpenCode.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct ServerInfo {
+    /// Its name in OpenCode's config: what `@` and `ask:<name>` take.
+    pub name: String,
+    pub title: String,
+    /// `connected`, `pending`, `disabled`, `failed` or `needs_auth`.
+    pub status: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 pub struct ToolInfo {
     pub name: String,
@@ -475,6 +485,13 @@ pub enum Reply {
     Tools { tools: Vec<ToolInfo> },
     /// `picked_default`: the pick is "Default", following OpenCode's.
     Models { models: Vec<ModelInfo>, picked_default: bool },
+    /// OpenCode's MCP servers (`ai.servers`): the last list it gave, and why the newest ask
+    /// failed, if it did.
+    Servers {
+        servers: Vec<ServerInfo>,
+        #[ts(optional)]
+        error: Option<String>,
+    },
     /// A headless question's whole answer (`ai.ask`).
     Answer { text: String },
     Error { code: ErrorCode, message: String },

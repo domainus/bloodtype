@@ -33,6 +33,8 @@ pub enum ActionId {
     Fallback { plugin: String, fallback: String },
     /// A file or folder, opened in its default app (root search's file rows).
     File(PathBuf),
+    /// "Ask Linear": Quick AI with only that MCP server's tools, by its OpenCode name.
+    Ask(String),
 }
 
 impl ActionId {
@@ -50,6 +52,7 @@ impl ActionId {
 pub fn dismisses(s: &App, action: &ActionId) -> bool {
     match action {
         ActionId::App(_) | ActionId::File(_) => true,
+        ActionId::Ask(_) => false,
         ActionId::Command(id) => s.kernel.commands.get(id).is_none_or(|c| c.after == rycast_kernel::After::Close),
         ActionId::Summon | ActionId::PluginCommand { .. } | ActionId::PluginItem { .. } | ActionId::Fallback { .. } => false,
     }
@@ -65,6 +68,7 @@ impl fmt::Display for ActionId {
             ActionId::PluginItem { plugin, group, item } => write!(f, "item:{plugin}/{group}/{item}"),
             ActionId::Fallback { plugin, fallback } => write!(f, "fallback:{plugin}.{fallback}"),
             ActionId::File(path) => write!(f, "file:{}", path.display()),
+            ActionId::Ask(server) => write!(f, "ask:{server}"),
         }
     }
 }
@@ -91,6 +95,7 @@ impl FromStr for ActionId {
                 }
             }
             "file" if rest.starts_with('/') => Ok(ActionId::File(PathBuf::from(rest))),
+            "ask" => Ok(ActionId::Ask(owned(rest))),
             "fallback" => {
                 let (plugin, fallback) = rest.split_once('.').ok_or_else(bad)?;
                 Ok(ActionId::Fallback { plugin: owned(plugin), fallback: owned(fallback) })
@@ -107,6 +112,7 @@ pub fn exists(s: &App, action: &ActionId) -> bool {
         ActionId::Command(id) => s.kernel.commands.get(id).is_some(),
         ActionId::Fallback { .. } => crate::plugin_host::fallbacks(s).iter().any(|f| f.action == *action),
         ActionId::File(path) => path.exists(),
+        ActionId::Ask(server) => crate::ai::servers::exists(s, server),
         ActionId::App(_) | ActionId::PluginCommand { .. } | ActionId::PluginItem { .. } => core(s).catalog.get(&action.to_string()).is_some(),
     }
 }
@@ -197,6 +203,7 @@ pub fn run(s: &mut App, action: &ActionId, launch: Launch, tx: &mut Tx) -> Resul
         ActionId::PluginItem { plugin, group, item } => crate::plugin_host::run_item(s, plugin, group, item, argument),
         ActionId::Fallback { plugin, fallback } => crate::plugin_host::run_fallback(s, plugin, fallback, query.unwrap_or_default()),
         ActionId::File(path) => tx.open_path(path).map_err(|e| format!("can't open {}: {e:?}", path.display()))?,
+        ActionId::Ask(server) => crate::ai::servers::ask(s, server, argument, tx),
     }
     Ok(())
 }

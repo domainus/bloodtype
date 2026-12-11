@@ -192,9 +192,32 @@ pub fn load_models(s: &App, server: Server) {
     });
 }
 
-/// Creates the chat's session if it has none (with `model`), or switches it to `model`, then
-/// posts the question.
-pub fn send(s: &App, server: Server, chat: ChatId, session: Option<String>, model: Option<ModelRef>, text: String) {
+/// Asks OpenCode which MCP servers it has set up in Quick AI's folder.
+pub fn load_servers(s: &App, server: Server) {
+    let (inbox, directory) = (core(s).inbox.clone(), workspace(s));
+    spawn(s, "rycast-ai-servers", move || {
+        let result = Client::new(server).mcp_servers(&directory.to_string_lossy()).map_err(|e| format!("OpenCode didn't list its MCP servers: {e}"));
+        post(&inbox, Event::Servers(result));
+    });
+}
+
+/// The rules a new session in `directory` gets so only `scope`'s MCP servers show (none when
+/// it's empty). The list is asked for again here, so a server added since the rows were made
+/// is still left out.
+fn scope_rules(client: &Client, directory: &str, scope: &[String]) -> Result<Option<serde_json::Value>, String> {
+    if scope.is_empty() {
+        return Ok(None);
+    }
+    let all = client.mcp_servers(directory).map_err(|e| format!("OpenCode didn't list its MCP servers: {e}"))?;
+    if let Some(missing) = scope.iter().find(|n| !all.iter().any(|s| &s.name == *n)) {
+        return Err(format!("OpenCode has no MCP server “{missing}”"));
+    }
+    Ok(Some(rycast_ai::servers::scope_rules(&all, scope)))
+}
+
+/// Creates the chat's session if it has none (with `model`, and only `scope`'s MCP servers), or
+/// switches it to `model`, then posts the question.
+pub fn send(s: &App, server: Server, chat: ChatId, session: Option<String>, model: Option<ModelRef>, scope: Vec<String>, text: String) {
     let (inbox, directory) = (core(s).inbox.clone(), workspace(s));
     spawn(s, "rycast-ai-send", move || {
         let client = Client::new(server);
@@ -208,7 +231,11 @@ pub fn send(s: &App, server: Server, chat: ChatId, session: Option<String>, mode
                 id
             }
             None => {
-                let made = std::fs::create_dir_all(&directory).map_err(|e| e.to_string()).and_then(|()| client.create_session(&directory.to_string_lossy(), model.as_ref()).map_err(|e| e.to_string()));
+                let dir = directory.to_string_lossy().into_owned();
+                let made = std::fs::create_dir_all(&directory)
+                    .map_err(|e| e.to_string())
+                    .and_then(|()| scope_rules(&client, &dir, &scope))
+                    .and_then(|rules| client.create_session(&dir, model.as_ref(), rules.as_ref()).map_err(|e| e.to_string()));
                 match made {
                     Ok(id) => {
                         post(&inbox, Event::SessionCreated { chat, session: id.clone() });
@@ -251,7 +278,7 @@ pub fn send_headless(s: &App, server: Server, id: AskId, model: Option<ModelRef>
     let (inbox, directory) = (core(s).inbox.clone(), asks_folder(s));
     spawn(s, "rycast-ai-ask", move || {
         let client = Client::new(server);
-        let made = std::fs::create_dir_all(&directory).map_err(|e| e.to_string()).and_then(|()| client.create_session(&directory.to_string_lossy(), model.as_ref()).map_err(|e| e.to_string()));
+        let made = std::fs::create_dir_all(&directory).map_err(|e| e.to_string()).and_then(|()| client.create_session(&directory.to_string_lossy(), model.as_ref(), None).map_err(|e| e.to_string()));
         let session = match made {
             Ok(session) => session,
             Err(e) => return post(&inbox, Event::HeadlessSent { id, result: Err(format!("OpenCode couldn't start a session: {e}")) }),

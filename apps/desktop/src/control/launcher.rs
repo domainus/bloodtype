@@ -192,6 +192,7 @@ fn target(t: &Target) -> String {
         Target::Argument { key, text, .. } => format!("{key} {text}").trim_end().to_owned(),
         Target::ViewItem(i) => format!("view-item:{i}"),
         Target::AskAi => "ask-ai".to_owned(),
+        Target::Mention(server) => format!("mention:{server}"),
         Target::Answer(a) => format!("answer:{}", a.copy),
     }
 }

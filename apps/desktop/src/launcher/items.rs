@@ -23,7 +23,10 @@ pub enum Target {
     /// The calculator's answer to the query: ↵ copies it, ⌘↵ pastes it.
     Answer(crate::calc::Shown),
     /// Ask Quick AI the query (the last root row, as Raycast's "Ask AI" is; ⇥ does the same).
+    /// Leading `@server` words scope the chat (`ai::servers`).
     AskAi,
+    /// An MCP server whose `@` mention is being typed: ↵ or ⇥ completes it.
+    Mention(String),
 }
 
 #[derive(Clone, Debug)]
@@ -53,6 +56,8 @@ pub enum Group {
     Files,
     /// Plugin fallbacks and Quick AI, run with what's typed.
     UseWith,
+    /// With `@` typed: the MCP servers to ask with.
+    Mentions,
 }
 
 impl Group {
@@ -66,6 +71,7 @@ impl Group {
             Group::Results => "Results".into(),
             Group::Files => "Files".into(),
             Group::UseWith => format!("Use “{}” with…", query.trim()),
+            Group::Mentions => "Ask Quick AI with".into(),
         }
     }
 }
@@ -80,6 +86,7 @@ pub enum Kind {
     Folder,
     Calculator,
     QuickAi,
+    McpServer,
 }
 
 impl Kind {
@@ -92,6 +99,7 @@ impl Kind {
             Kind::Folder => "Folder",
             Kind::Calculator => "Calculator",
             Kind::QuickAi => "Quick AI",
+            Kind::McpServer => "MCP Server",
         }
     }
 
@@ -132,6 +140,10 @@ pub fn rows(s: &App) -> Vec<Row> {
 }
 
 fn root(s: &App, query: &str) -> Vec<Row> {
+    // "@linear …" is a question for Quick AI with that server, nothing to search for.
+    if let Some(rows) = crate::ai::servers::rows(s, query) {
+        return rows;
+    }
     let c = core(s);
     let now = rycast_platform::wall_ms();
     let mut rows: Vec<Row> = Vec::new();

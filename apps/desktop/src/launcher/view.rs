@@ -389,6 +389,7 @@ pub fn query_changed(s: &mut App, tx: &mut Tx) {
         let q = s.launcher.query.text.clone();
         crate::calc::typed(s, &q);
         crate::files::typed(s, &q);
+        crate::ai::servers::typed(s, &q);
     }
     super::pickers::typed(s);
     crate::plugin_host::live::typed(s);

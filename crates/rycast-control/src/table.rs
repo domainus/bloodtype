@@ -270,6 +270,7 @@ pub const COMMANDS: &[Def] = &[
     def("ai.model", "ai model MODEL|default", "ask with MODEL (provider/model, its id or its name) from the next question on; default follows OpenCode's", &["ai", "model", "anthropic/claude-sonnet-4-5"])
         .plugin(Act)
         .args(r#"{"model":"anthropic/claude-sonnet-4-5"}"#),
+    def("ai.servers", "ai servers", "the MCP servers set up in OpenCode, which @NAME in root search and the \"Ask NAME\" commands (run ask:NAME) ask Quick AI with", &["ai", "servers"]).plugin(Read).reply(&["servers"]),
     def("quit", "quit", "quit Rycast", &["quit"]),
 ];
 

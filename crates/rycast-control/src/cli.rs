@@ -169,6 +169,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["ai", "status"] => Command::AiStatus,
         ["ai", "tools"] => Command::AiTools,
         ["ai", "models"] => Command::AiModels,
+        ["ai", "servers"] => Command::AiServers,
         ["ai", "model", _, ..] => Command::AiModel { model: rest(2) },
         ["quit"] => Command::Quit,
         _ => return Err(format!("unknown command `{}`", words.join(" "))),
@@ -438,6 +439,17 @@ pub fn render(reply: &Reply) -> String {
                 let mark = if m.picked { "*" } else { " " };
                 let default = if m.default { "  (default)" } else { "" };
                 writeln!(out, "{mark} {:<40} {}  [{}]{default}", m.id, m.name, m.provider).ok();
+            }
+        }
+        Reply::Servers { servers, error } => {
+            if servers.is_empty() {
+                writeln!(out, "no MCP servers from OpenCode yet (set them up in OpenCode; open Quick AI to refresh)").ok();
+            }
+            for x in servers {
+                writeln!(out, "@{:<20} {:<24} {}", x.name, x.title, x.status).ok();
+            }
+            if let Some(e) = error {
+                writeln!(out, "(the last refresh failed: {e})").ok();
             }
         }
         Reply::Tools { tools } => {

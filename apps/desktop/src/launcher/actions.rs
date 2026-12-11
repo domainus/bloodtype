@@ -224,6 +224,7 @@ pub fn for_row(s: &App, row: &Row) -> Vec<Action> {
         }
         Target::Fallback(_) | Target::Argument { .. } => vec![action("Run", Some("↵"), Kind::Primary)],
         Target::AskAi => vec![action("Ask AI", Some("↵"), Kind::Primary)],
+        Target::Mention(_) => vec![action("Complete", Some("↵"), Kind::Primary)],
         Target::Answer(a) => vec![action("Copy Answer", Some("↵"), Kind::Primary), action("Paste Answer", Some("cmd+enter"), Kind::Paste(a.copy.clone()))],
         Target::ViewItem(i) => {
             let Some(frame) = s.launcher.stack.last() else { return Vec::new() };
@@ -339,6 +340,7 @@ pub fn run_row(s: &mut App, row: &Row, tx: &mut Tx) {
             }
         }
         Target::AskAi => crate::ai::from_root(s, &query, tx),
+        Target::Mention(server) => crate::ai::servers::complete(s, server, tx),
         // As Raycast's calculator: ↵ copies the answer and closes, ⌘↵ pastes it.
         Target::Answer(a) => {
             crate::shell::copy(s, a.copy.clone());

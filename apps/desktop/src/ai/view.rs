@@ -27,7 +27,13 @@ pub fn asking(ask: &PermissionAsk) -> String {
 
 /// The composer's placeholder.
 pub fn placeholder(s: &App) -> String {
-    if state(s).m.chat.turns.is_empty() { "Ask anything…".into() } else { "Ask a follow-up…".into() }
+    let m = &state(s).m;
+    match (m.chat.scope.is_empty(), m.chat.turns.is_empty()) {
+        (true, true) => "Ask anything…".into(),
+        (true, false) => "Ask a follow-up…".into(),
+        (false, true) => format!("Ask {}…", rycast_ai::servers::labels(&m.chat.scope, m.servers.list())),
+        (false, false) => format!("Ask {} a follow-up…", rycast_ai::servers::labels(&m.chat.scope, m.servers.list())),
+    }
 }
 
 /// The transcript, in place of the panel's rows. After Tinycast's Quick AI (questions in
@@ -41,7 +47,11 @@ pub fn transcript(s: &App, p: &Palette, area: El) -> El {
         let line = match &m.service {
             Service::Unavailable(why) => why.message(),
             Service::Connecting => "Connecting to OpenCode…".into(),
-            Service::Unknown | Service::Ready(_) => "Ask anything. OpenCode answers with the model at the top right (⌘P picks another), and it can use Rycast: open apps, run commands, set hotkeys and aliases.".into(),
+            Service::Unknown | Service::Ready(_) if !m.chat.scope.is_empty() => {
+                let who = rycast_ai::servers::labels(&m.chat.scope, m.servers.list());
+                format!("Ask {who}. OpenCode answers with {who}'s tools and Rycast's, and none of your other MCP servers.")
+            }
+            Service::Unknown | Service::Ready(_) => "Ask anything. OpenCode answers with the model at the top right (⌘P picks another), and it can use Rycast: open apps, run commands, set hotkeys and aliases. Start with @ to ask with one of your MCP servers.".into(),
         };
         let ink = if matches!(m.service, Service::Unavailable(_)) { p.danger } else { p.secondary_text };
         return area.pb(metrics::FOOT_H).child(col().key("ai-empty").w_full().grow(1.0).center().gap(10.0).child(text("✦").font(type_::TITLE).color(p.secondary_text)).child(text(line).font(type_::BODY).color(ink).wrap().px(40.0)));
@@ -200,6 +210,13 @@ pub fn tab(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let plain = !m.cmd && !m.ctrl && !m.alt && !m.shift;
     if ev.key != Key::Tab || !plain || !s.launcher.stack.is_empty() || !matches!(s.launcher.phase, crate::launcher::Phase::Open { .. }) {
         return false;
+    }
+    // "@li" ⇥ completes the mention, as ↵ does.
+    if let crate::launcher::Phase::Open { picked } = s.launcher.phase
+        && let Some(crate::launcher::items::Target::Mention(server)) = crate::launcher::items::rows(s).get(picked).map(|r| r.target.clone())
+    {
+        super::servers::complete(s, &server, tx);
+        return true;
     }
     let query = s.launcher.query.text.clone();
     s.launcher.query.clear();

@@ -16,11 +16,13 @@
 //!   tool bridge), off the UI thread, reporting through the inbox.
 //! - [`history`]: the chats on disk and the Chat History view.
 //! - [`picker`]: the ⌘P model menu, from OpenCode's model list.
+//! - [`servers`]: "Ask Linear" and `@linear`: a chat with only one MCP server's tools.
 //! - [`view`]: the transcript, the approval card, keys and ⌘K actions.
 
 pub mod history;
 pub mod machine;
 pub mod picker;
+pub mod servers;
 mod skill;
 mod status;
 pub mod view;
@@ -116,6 +118,7 @@ pub fn load(s: &mut App) {
     let chats = history::store(s).read(&chat::CHATS);
     state_mut(s).chats = chats;
     picker::load(s);
+    servers::load(s);
 }
 
 /// Whether Quick AI's view is the one showing.
@@ -159,10 +162,15 @@ pub fn open(s: &mut App, draft: Option<String>, tx: &mut Tx) {
 /// ⇥ (or the "Ask AI" row) in root search: asks `query` in a new chat, however recent the last
 /// one is (Ryan, Dec 9: a question typed in root search is a new conversation; ⌘Y gets back to
 /// the old one). Empty, it just opens Quick AI, where the 5-minute rule decides which chat shows.
+/// "@linear what's blocking me" asks with only Linear's tools; "@linear" alone opens a new
+/// chat that will.
 pub fn from_root(s: &mut App, query: &str, tx: &mut Tx) {
     open(s, None, tx);
-    if !query.trim().is_empty() {
-        let now_ms = rycast_platform::wall_ms();
+    let now_ms = rycast_platform::wall_ms();
+    let (scope, rest) = rycast_ai::servers::mentions(query, state(s).m.servers.list());
+    if !scope.is_empty() && rest.trim().is_empty() {
+        dispatch(s, Event::Scope { scope, now_ms });
+    } else if !query.trim().is_empty() {
         dispatch(s, Event::AskFresh { text: query.to_owned(), now_ms });
     }
 }
@@ -262,6 +270,7 @@ pub fn act(s: &mut App, action: AiAction, via: Via, tx: &mut Tx) -> Reply {
         AiAction::Status => Reply::Ai(Box::new(AiReport { chat: Some(info(&state(s).m.chat)), ..base_report(s) })),
         AiAction::Models => picker::list(s),
         AiAction::Model { model } => picker::pick(s, &model),
+        AiAction::Servers => servers::list(s),
         AiAction::Tools => Reply::Tools {
             tools: rycast_control::table::COMMANDS
                 .iter()
@@ -402,13 +411,15 @@ pub fn dispatch(s: &mut App, ev: Event) {
         match effect {
             Effect::Connect => workers::connect(s),
             Effect::Attach(server) => workers::attach(s, server),
-            Effect::Send { server, chat, session, model, text } => workers::send(s, server, chat, session, model, text),
+            Effect::Send { server, chat, session, model, scope, text } => workers::send(s, server, chat, session, model, scope, text),
             Effect::Interrupt { server, session } => workers::interrupt(s, server, session),
             Effect::Reply { server, session, request, decision } => workers::reply(s, server, session, request, decision),
             Effect::Save => history::save(s),
             Effect::Toast(message) => crate::plugin_host::toast(s, message),
             Effect::SendHeadless { server, id, model, prompt } => workers::send_headless(s, server, id, model, prompt),
             Effect::LoadModels(server) => workers::load_models(s, server),
+            Effect::LoadServers(server) => workers::load_servers(s, server),
+            Effect::ShowServers => servers::show(s),
             Effect::SavePick => picker::save(s),
             Effect::ShowModels => picker::show(s),
             Effect::Settle { reply, result } => reply.respond(match result {
