@@ -1,10 +1,11 @@
 //! Open Camera: a mirrored live preview inside the launcher panel. ↵ saves a photo to Pictures,
-//! ⌘C copies one, ⌘K lists Switch Camera and Mirror (`rycast camera …` does each from the
-//! command line).
+//! ⌘C copies one, ⌘K lists Switch Camera… (every camera, searchable, as Raycast's) and Mirror
+//! (`rycast camera …` does each from the command line).
 //!
 //! After Tinycast's camera (`Tinycast/Features/Camera/UI/CameraCoordinator.swift`): the camera
 //! starts when the preview shows and stops the moment it goes (Escape, the panel closing), so
-//! the camera light never outlives the preview; it reopens on the camera last switched to; a
+//! the camera light never outlives the preview; it reopens on the camera last switched to (kept
+//! across launches, as Tinycast keeps it in `UserDefaults`); a
 //! still follows the preview's mirroring. Unlike Tinycast, it lives in the launcher panel (as
 //! Raycast's does) rather than a panel of its own, and a photo is saved to Pictures (⌘C copies,
 //! which is Tinycast's ↵), since an image never reaches Rycast's text-only clipboard history.
@@ -27,6 +28,7 @@ use rycast_kernel::{CommandEntry, Feature, KernelBuilder, Slot};
 use rycast_os::OsError;
 use rycast_os::camera::{Device, Facing, Frame as CameraFrame, Matrix, Session};
 use rycast_os::image::Rgba;
+use serde::{Deserialize, Serialize};
 
 use crate::App;
 use crate::launcher::views::{Frame, Source};
@@ -55,12 +57,21 @@ impl Feature<App> for CameraFeature {
     }
 }
 
+/// The camera last shown, by its stable id, so the next launch opens on it.
+#[derive(Default, Serialize, Deserialize)]
+struct Remembered {
+    camera: Option<String>,
+}
+
+const REMEMBERED: rycast_store::Doc<Remembered> = rycast_store::Doc::new("camera");
+
 pub struct Camera {
     pub phase: Phase,
     /// The preview. Frames land here from the camera's own thread; mirrored by default, as
     /// Tinycast and Raycast show you. Kept for the whole run, so Mirror is remembered.
     pub surface: NativeSurface,
-    /// The camera last shown, reopened next time unless it has been unplugged.
+    /// The camera last shown this run, reopened next time unless it has been unplugged. Before
+    /// the first start, the one remembered from the last run.
     last: Option<Device>,
     /// Counts starts, so a start that lands after the preview closed (or switched again) is
     /// recognised and stopped.
@@ -84,7 +95,9 @@ pub enum Phase {
     /// Asking for access (the first time), then waiting for frames. A previous frame may still
     /// show (switching cameras).
     Starting { attempt: u64 },
-    Live { session: Session, cameras: usize, shot: Shot },
+    /// `cameras` is every camera the machine offered when this one started: what Switch
+    /// Camera… lists.
+    Live { session: Session, cameras: Vec<Device>, shot: Shot },
     /// It can't start: no access, no camera, or not on this platform yet.
     Unavailable(OsError),
 }
@@ -113,10 +126,12 @@ pub enum Kept {
 
 /// Which camera a start opens.
 pub enum Pick {
-    /// The one last shown, or the default.
+    /// The one last shown (or, the first time, last run's), or the default.
     Last(Option<Device>),
-    /// The one after this (Switch Camera).
+    /// The one after this (`rycast camera switch` with no camera named).
     After(Device),
+    /// This one (a row of Switch Camera…).
+    This(Device),
 }
 
 pub enum Event {
@@ -124,8 +139,9 @@ pub enum Event {
     Open,
     /// The preview went (popped, or the panel closed).
     Close,
-    Started { attempt: u64, result: Result<(Session, usize), OsError> },
-    Switch,
+    Started { attempt: u64, result: Result<(Session, Vec<Device>), OsError> },
+    /// Switch to the camera named (by id or name), or to the next one.
+    Switch { to: Option<String>, reply: Option<Responder> },
     Shoot { keep: Keep, reply: Option<Responder> },
     /// The camera's thread handed over a still.
     Grabbed(Rgba),
@@ -145,6 +161,8 @@ pub enum Effect {
     Clear,
     Toast(String),
     Reply(Responder, Reply),
+    /// Keep this camera for the next launch.
+    Remember(Device),
 }
 
 fn refuse(reply: Option<Responder>, code: ErrorCode, message: &str) -> Vec<Effect> {
@@ -168,9 +186,11 @@ pub fn step(c: &mut Camera, ev: Event) -> Vec<Effect> {
         }
         (Phase::Starting { attempt }, Event::Started { attempt: landed, result }) if attempt == landed => match result {
             Ok((session, cameras)) => {
-                c.last = Some(session.device.clone());
+                let device = session.device.clone();
+                let changed = c.last.as_ref().is_none_or(|d| d.id != device.id);
+                c.last = Some(device.clone());
                 c.phase = Phase::Live { session, cameras, shot: Shot::Idle };
-                vec![]
+                if changed { vec![Effect::Remember(device)] } else { vec![] }
             }
             Err(e) => {
                 c.phase = Phase::Unavailable(e);
@@ -190,21 +210,41 @@ pub fn step(c: &mut Camera, ev: Event) -> Vec<Effect> {
             effects
         }
         (Phase::Off | Phase::Starting { .. } | Phase::Unavailable(_), Event::Close) => vec![Effect::Clear],
-        (Phase::Live { session, cameras, shot: Shot::Idle }, Event::Switch) if cameras > 1 => {
+        (Phase::Live { session, cameras, shot: Shot::Idle }, Event::Switch { to, reply }) => {
+            let pick = match to {
+                None if cameras.len() > 1 => Pick::After(session.device.clone()),
+                None => {
+                    c.phase = Phase::Live { session, cameras, shot: Shot::Idle };
+                    return refuse(reply, ErrorCode::Failed, "There's no other camera");
+                }
+                Some(name) => match find(&cameras, &name) {
+                    Some(d) if d.id == session.device.id => {
+                        let done = format!("already on {}", d.name);
+                        c.phase = Phase::Live { session, cameras, shot: Shot::Idle };
+                        return reply.map(|r| Effect::Reply(r, Reply::done(done))).into_iter().collect();
+                    }
+                    Some(d) => Pick::This(d),
+                    None => {
+                        let names = cameras.iter().map(|d| d.name.as_str()).collect::<Vec<_>>().join(", ");
+                        c.phase = Phase::Live { session, cameras, shot: Shot::Idle };
+                        return refuse(reply, ErrorCode::NotFound, &format!("No camera called \"{name}\" (there's {names})"));
+                    }
+                },
+            };
             c.attempts += 1;
             c.phase = Phase::Starting { attempt: c.attempts };
-            let pick = Pick::After(session.device.clone());
-            vec![Effect::Start { attempt: c.attempts, pick, replacing: Some(session) }]
+            let mut effects = vec![Effect::Start { attempt: c.attempts, pick, replacing: Some(session) }];
+            effects.extend(reply.map(|r| Effect::Reply(r, Reply::done("switching camera"))));
+            effects
         }
-        (phase, Event::Switch) => {
+        (phase, Event::Switch { reply, .. }) => {
             let message = match &phase {
-                Phase::Live { shot: Shot::Taking { .. }, .. } => "Still taking the last photo",
-                Phase::Live { .. } => "There's no other camera",
+                Phase::Live { .. } => "Still taking the last photo",
                 Phase::Starting { .. } => "The camera is still starting",
                 Phase::Off | Phase::Unavailable(_) => "The camera isn't on",
             };
             c.phase = phase;
-            vec![Effect::Toast(message.into())]
+            refuse(reply, ErrorCode::Busy, message)
         }
         (Phase::Live { session, cameras, shot: Shot::Idle }, Event::Shoot { keep, reply }) => {
             c.phase = Phase::Live { session, cameras, shot: Shot::Taking { keep, reply } };
@@ -238,6 +278,12 @@ pub fn step(c: &mut Camera, ev: Event) -> Vec<Effect> {
             effects
         }
     }
+}
+
+/// The camera `name` names: its id, else its name (any case).
+fn find(cameras: &[Device], name: &str) -> Option<Device> {
+    let name = name.trim();
+    cameras.iter().find(|d| d.id == name).or_else(|| cameras.iter().find(|d| d.name.eq_ignore_ascii_case(name))).cloned()
 }
 
 pub fn state(s: &App) -> &Camera {
@@ -318,10 +364,7 @@ pub fn act(s: &mut App, action: CameraAction, reply: Option<Responder>, tx: &mut
         }
         CameraAction::Photo => dispatch(s, Event::Shoot { keep: Keep::Save, reply }),
         CameraAction::Copy => dispatch(s, Event::Shoot { keep: Keep::Copy, reply }),
-        CameraAction::Switch => {
-            dispatch(s, Event::Switch);
-            answer(reply, Reply::done("switching camera"));
-        }
+        CameraAction::Switch(to) => dispatch(s, Event::Switch { to, reply }),
         CameraAction::Mirror => {
             let message = toggle_mirror(s);
             answer(reply, Reply::done(message.to_lowercase()));
@@ -344,6 +387,7 @@ pub fn dispatch(s: &mut App, ev: Event) {
             Effect::Clear => state(s).surface.clear(),
             Effect::Toast(message) => crate::plugin_host::toast(s, message),
             Effect::Reply(r, reply) => r.respond(reply),
+            Effect::Remember(device) => core(s).store.write(&REMEMBERED, &Remembered { camera: Some(device.id) }),
         }
     }
 }
@@ -353,14 +397,18 @@ pub fn dispatch(s: &mut App, ev: Event) {
 fn start(s: &App, attempt: u64, pick: Pick, replacing: Option<Session>) {
     let c = core(s);
     let (camera, inbox) = (c.os.camera.clone(), c.inbox.clone());
-    let (surface, grab) = (state(s).surface.clone(), state(s).grab.clone());
+    let (surface, grab, store) = (state(s).surface.clone(), state(s).grab.clone(), c.store.clone());
     grab.store(false, Ordering::Release);
     let job = move || {
         drop(replacing);
         let devices = camera.devices();
+        // A camera unplugged since is passed over for the default.
+        let present = |id: &str| devices.iter().find(|d| d.id == id).cloned();
         let device = match pick {
-            Pick::Last(last) => last.filter(|d| devices.contains(d)),
+            Pick::Last(Some(last)) => present(&last.id),
+            Pick::Last(None) => store.read(&REMEMBERED).camera.and_then(|id| present(&id)),
             Pick::After(current) => rycast_os::camera::next(&devices, Some(&current)),
+            Pick::This(device) => present(&device.id),
         };
         let sink_inbox = inbox.clone();
         let mut id = 0u64;
@@ -377,7 +425,7 @@ fn start(s: &App, attempt: u64, pick: Pick, replacing: Option<Session>) {
                 eprintln!("rycast: camera frame dropped: {e}");
             }
         });
-        let result = camera.start(device.as_ref(), sink).map(|session| (session, devices.len()));
+        let result = camera.start(device.as_ref(), sink).map(|session| (session, devices));
         inbox.send(Msg::Camera(Event::Started { attempt, result }));
     };
     if rune::task::spawn("rycast-camera", job).is_err() {

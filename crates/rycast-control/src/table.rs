@@ -242,7 +242,9 @@ pub const COMMANDS: &[Def] = &[
     def("camera.open", "camera [open]", "show the camera's live preview", &["camera"]).plugin(Act),
     def("camera.photo", "camera photo", "take a photo into Pictures", &["camera", "photo"]).plugin(Act),
     def("camera.copy", "camera copy", "take a photo onto the clipboard", &["camera", "copy"]).plugin(Act),
-    def("camera.switch", "camera switch", "switch to the next camera", &["camera", "switch"]).plugin(Act),
+    def("camera.switch", "camera switch [CAMERA...]", "switch to CAMERA (a name or id, as ⌘K's Switch Camera… lists them), or to the next camera", &["camera", "switch", "FaceTime", "HD", "Camera"])
+        .plugin(Act)
+        .args(r#"{"camera":"FaceTime HD Camera"}"#),
     def("camera.mirror", "camera mirror", "flip the preview and photos left to right", &["camera", "mirror"]).plugin(Act),
     def("camera.close", "camera close", "leave the camera preview", &["camera", "close"]).plugin(Act),
     // Quick AI is the one asking for tools: its own controls aren't tools.

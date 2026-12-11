@@ -255,7 +255,7 @@ pub fn for_row(s: &App, row: &Row) -> Vec<Action> {
 pub fn for_picked(s: &App, row: usize) -> Vec<Action> {
     let view_item = || super::items::rows(s).get(row).and_then(|r| if let Target::ViewItem(i) = r.target { Some(i) } else { None });
     match s.launcher.stack.last().map(|f| &f.source) {
-        Some(Source::Camera) => return crate::camera::view::actions(),
+        Some(Source::Camera) => return crate::camera::view::actions(s),
         Some(Source::Ai) => return crate::ai::view::actions(s),
         Some(Source::AiHistory) => return crate::ai::history::actions(s, view_item()),
         Some(Source::OpenWith { .. } | Source::PickDate { .. }) => return super::pickers::actions(s, view_item()),

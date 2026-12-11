@@ -304,7 +304,7 @@ What `Rycast.Run(command, args)` may send: Rycast's own commands, the same ones 
 | `camera.open` | `rycast` | `done`, `unchanged` | Show the camera's live preview. |
 | `camera.photo` | `rycast` | `done`, `unchanged` | Take a photo into Pictures. |
 | `camera.copy` | `rycast` | `done`, `unchanged` | Take a photo onto the clipboard. |
-| `camera.switch` | `rycast` | `done`, `unchanged` | Switch to the next camera. |
+| `camera.switch` | `rycast` | `done`, `unchanged` | Switch to CAMERA (a name or id, as ⌘K's Switch Camera… lists them), or to the next camera. |
 | `camera.mirror` | `rycast` | `done`, `unchanged` | Flip the preview and photos left to right. |
 | `camera.close` | `rycast` | `done`, `unchanged` | Leave the camera preview. |
 | `ai.open` | `rycast` | `done`, `unchanged` | Show Quick AI; with TEXT, ask it in a new chat (--ask), or leave it typed in. |

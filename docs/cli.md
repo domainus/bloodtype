@@ -54,7 +54,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast camera [open]` | show the camera's live preview |
 | `rycast camera photo` | take a photo into Pictures |
 | `rycast camera copy` | take a photo onto the clipboard |
-| `rycast camera switch` | switch to the next camera |
+| `rycast camera switch [CAMERA...]` | switch to CAMERA (a name or id, as ⌘K's Switch Camera… lists them), or to the next camera |
 | `rycast camera mirror` | flip the preview and photos left to right |
 | `rycast camera close` | leave the camera preview |
 | `rycast ai [open [TEXT...] [--ask]]` | show Quick AI; with TEXT, ask it in a new chat (--ask), or leave it typed in |

@@ -41,14 +41,24 @@ fn why(e: &OsError) -> String {
 }
 
 /// The ⌘K actions while the camera shows. ↵ is Take Photo.
-pub fn actions() -> Vec<Action> {
+pub fn actions(s: &App) -> Vec<Action> {
     let action = |title: &str, shortcut: &str, a: CameraAction| crate::launcher::actions::action(title, Some(shortcut), Kind::Camera(a));
-    vec![
-        action("Take Photo", "↵", CameraAction::Photo),
-        action("Copy Photo", "cmd+c", CameraAction::Copy),
-        action("Switch Camera", "cmd+n", CameraAction::Switch),
-        action("Mirror", "cmd+m", CameraAction::Mirror),
-    ]
+    // Switch Camera… lists every camera, searchable, as Raycast's camera does (and ⌘N opens it);
+    // the one showing is ticked. Until a camera is live there's no list yet, so it says why.
+    let switch = match &state(s).phase {
+        Phase::Live { session, cameras, .. } => {
+            let row = |d: &rycast_os::camera::Device| {
+                let mut a = crate::launcher::actions::action(&d.name, None, Kind::Camera(CameraAction::Switch(Some(d.id.clone()))));
+                if d.id == session.device.id {
+                    a.icon = rycast_catalog::Icon::Glyph("✓".into());
+                }
+                a
+            };
+            crate::launcher::actions::action("Switch Camera…", Some("cmd+n"), Kind::Submenu(cameras.iter().map(row).collect()))
+        }
+        _ => action("Switch Camera…", "cmd+n", CameraAction::Switch(None)),
+    };
+    vec![action("Take Photo", "↵", CameraAction::Photo), action("Copy Photo", "cmd+c", CameraAction::Copy), switch, action("Mirror", "cmd+m", CameraAction::Mirror)]
 }
 
 /// Keys while the camera shows. Its view has no text field to take them, so the window hands

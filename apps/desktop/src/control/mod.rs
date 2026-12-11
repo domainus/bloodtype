@@ -233,7 +233,7 @@ fn answer(s: &mut App, command: Command, from: crate::shell::actions::LaunchType
         | Command::CameraOpen
         | Command::CameraPhoto
         | Command::CameraCopy
-        | Command::CameraSwitch
+        | Command::CameraSwitch { .. }
         | Command::CameraMirror
         | Command::CameraClose => Reply::error(rycast_control::ErrorCode::Failed, format!("`{}` is answered in `handle`", command.name())),
         command => match command.ai() {

@@ -47,7 +47,7 @@ pub enum Switch {
 }
 
 /// What Open Camera does: each is a `camera.*` command and a key or ⌘K action in the preview.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CameraAction {
     /// Show the live preview (summoning the launcher).
     Open,
@@ -55,8 +55,9 @@ pub enum CameraAction {
     Photo,
     /// Take a photo onto the clipboard (⌘C).
     Copy,
-    /// Switch to the next camera (⌘N).
-    Switch,
+    /// Switch to the camera named (by name or id, as Switch Camera… lists them), or with none
+    /// to the next one.
+    Switch(Option<String>),
     /// Flip the preview and photos left to right (⌘M).
     Mirror,
     /// Leave the preview (Escape).
@@ -295,8 +296,12 @@ pub enum Command {
     CameraPhoto,
     #[serde(rename = "camera.copy")]
     CameraCopy,
+    /// Switch to `camera` (a name or id), or to the next camera.
     #[serde(rename = "camera.switch")]
-    CameraSwitch,
+    CameraSwitch {
+        #[ts(optional)]
+        camera: Option<String>,
+    },
     #[serde(rename = "camera.mirror")]
     CameraMirror,
     #[serde(rename = "camera.close")]
@@ -425,7 +430,7 @@ impl Command {
             Command::CameraOpen => "camera.open",
             Command::CameraPhoto => "camera.photo",
             Command::CameraCopy => "camera.copy",
-            Command::CameraSwitch => "camera.switch",
+            Command::CameraSwitch { .. } => "camera.switch",
             Command::CameraMirror => "camera.mirror",
             Command::CameraClose => "camera.close",
             Command::AiOpen { .. } => "ai.open",
@@ -465,7 +470,7 @@ impl Command {
             Command::CameraOpen => CameraAction::Open,
             Command::CameraPhoto => CameraAction::Photo,
             Command::CameraCopy => CameraAction::Copy,
-            Command::CameraSwitch => CameraAction::Switch,
+            Command::CameraSwitch { camera } => CameraAction::Switch(camera.clone()),
             Command::CameraMirror => CameraAction::Mirror,
             Command::CameraClose => CameraAction::Close,
             _ => return None,

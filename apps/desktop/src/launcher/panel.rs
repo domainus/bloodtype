@@ -138,7 +138,11 @@ pub fn popover_menu(s: &App, row_index: usize, picked: usize, menu: Menu, p: &Pa
         let h = laid.total().min(laid.height);
         body = body.child(scroll::viewport(s, &laid, move |s: &App, n| menu_line(s, lines[n], &list, (row_index, menu), picked, &p)).h(h));
     }
-    let find = row().h(FIND_H).px(14.0).center_y().child(find_field(s, "Search for actions…", p));
+    let placeholder = match menu {
+        Menu::Top => "Search for actions…",
+        Menu::Sub(_) => "Search…",
+    };
+    let find = row().h(FIND_H).px(14.0).center_y().child(find_field(s, placeholder, p));
     popover("actions", WIDTH, p).pin(None, None, Some(INSET), Some(INSET)).child(body).child(popover_rule(p).my(0.0)).child(find)
 }
 
