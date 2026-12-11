@@ -139,16 +139,28 @@ pub fn follow(s: &mut App) {
     frame.live.selection = id.clone();
     let props = Data::from_json(&frame.props);
     let Some((plugin, view)) = plugin_view(frame) else { return };
-    if near_end && has(s, ViewHook::LoadMore) {
-        if let Some(f) = s.launcher.stack.last_mut() {
-            f.live.paging = Paging::Loading;
-        }
-        render(s, Ask::LoadMore);
+    if near_end {
+        load_more(s);
     }
     if changed && has(s, ViewHook::SelectionChange) {
         let args = vec![id.map_or(Data::Nil, Data::String), props];
         invoke(s, &plugin, Target::View(view, ViewHook::SelectionChange), args, Purpose::Nav { plugin: plugin.clone() });
     }
+}
+
+/// Asks the top view for its next page (`onLoadMore`) when it has one to give and none is on
+/// the way: once the pick nears the end, or the list is scrolled near its end by wheel or
+/// trackpad (as Raycast's lists load more). True when it asked.
+pub fn load_more(s: &mut App) -> bool {
+    let more = s.launcher.stack.last().is_some_and(|f| matches!(f.source, Source::Plugin { .. }) && f.live.paging == Paging::Idle && matches!(f.data().map(|d| d.pagination), Some(Pagination::More { .. })));
+    if !more || !has(s, ViewHook::LoadMore) {
+        return false;
+    }
+    if let Some(f) = s.launcher.stack.last_mut() {
+        f.live.paging = Paging::Loading;
+    }
+    render(s, Ask::LoadMore);
+    true
 }
 
 /// Picks dropdown choice `index` of the top view: remembers it, tells the plugin, renders again.

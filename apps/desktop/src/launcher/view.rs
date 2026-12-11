@@ -64,7 +64,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
 
 /// Whether the body runs under the action bar, fading there: a list or grid of rows, a detail,
 /// or Quick AI's transcript.
-fn scrolls_under_bar(s: &App) -> bool {
+pub(super) fn scrolls_under_bar(s: &App) -> bool {
     if let Phase::Peek { .. } = s.launcher.phase {
         return false;
     }
@@ -345,6 +345,43 @@ fn toast_pill(t: &crate::plugin_host::toast::Toast, p: &Palette) -> El {
     pill
 }
 
+/// After an event, scrolls the lines that show the pick (a menu's, or the body's) the least that
+/// shows it, if the pick moved or the lines are new. A wheel or trackpad scrolls them without an
+/// event, so the pick can sit out of view until a key moves it, as in Raycast.
+fn follow_pick(s: &App, ev: &Event, (phase, depth): (Phase, usize), tx: &mut Tx) {
+    use std::mem::discriminant;
+    let now = s.launcher.phase;
+    if now == phase && depth == s.launcher.stack.len() && !matches!(ev, Event::QueryEdited | Event::FindEdited | Event::Summon) {
+        return;
+    }
+    let laid = match now {
+        Phase::Hidden => return,
+        Phase::Actions { row, picked, menu } => Some((super::panel::laid(s, row, picked, menu), discriminant(&now) != discriminant(&phase) || matches!(ev, Event::FindEdited))),
+        Phase::Dropdown { picked, .. } => super::list::choices_laid(s, picked).map(|l| (l, discriminant(&now) != discriminant(&phase) || matches!(ev, Event::FindEdited))),
+        Phase::Open { picked } | Phase::Peek { picked } | Phase::Asking { picked } | Phase::Arguments { picked } => {
+            // New lines (another view, a new query, the panel just shown) start from the top.
+            let fresh = depth != s.launcher.stack.len() || matches!(ev, Event::QueryEdited | Event::Summon | Event::Pushed | Event::Popped { .. });
+            body_lines(s, picked).map(|l| (l, fresh))
+        }
+    };
+    if let Some((lines, fresh)) = laid {
+        super::scroll::reveal(s, &lines, fresh, tx);
+    }
+}
+
+/// The body's scrolling lines with row `picked` the pick: root search's, or the top view's list
+/// or grid. `None` for anything else (a detail, form, Quick AI), which scrolls on its own.
+fn body_lines(s: &App, picked: usize) -> Option<super::scroll::Lines> {
+    let Some(frame) = s.launcher.stack.last() else { return Some(super::list::laid(s, &items::rows(s), picked)) };
+    let Content::Ready { data, .. } = &frame.content else { return None };
+    match &data.kind {
+        ViewKind::Grid { columns, cells } if data.items.iter().any(|it| matches!(it.icon, Icon::Image(_) | Icon::File(_))) => Some(super::cells::laid(s, *columns, *cells, picked)),
+        ViewKind::Grid { columns, .. } => Some(super::list::glyphs_laid(s, *columns, picked)),
+        ViewKind::List => Some(super::list::laid(s, &items::rows(s), picked)),
+        _ => None,
+    }
+}
+
 /// The search field's text changed (typed, or set by `rycast type`).
 pub fn query_changed(s: &mut App, tx: &mut Tx) {
     dispatch(s, Event::QueryEdited, tx);
@@ -612,6 +649,7 @@ pub fn clear_search(s: &mut App, tx: &mut Tx) {
 
 /// Steps the launcher's state machine and runs the effects it returns.
 pub fn dispatch(s: &mut App, ev: Event, tx: &mut Tx) {
+    let before = (s.launcher.phase, s.launcher.stack.len());
     for effect in step(&mut s.launcher, ev) {
         match effect {
             Effect::RecordFrontmost => {
@@ -670,6 +708,7 @@ pub fn dispatch(s: &mut App, ev: Event, tx: &mut Tx) {
     if matches!(ev, Event::Summon) && matches!(s.launcher.phase, Phase::Open { .. }) && crate::plugin_host::alert::question(s).is_some() {
         dispatch(s, Event::Ask, tx);
     }
+    follow_pick(s, &ev, before, tx);
     // The camera runs only while its preview shows.
     crate::camera::follow(s);
     crate::plugin_host::live::follow(s);

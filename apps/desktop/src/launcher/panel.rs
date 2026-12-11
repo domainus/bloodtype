@@ -6,7 +6,7 @@
 //! with its glyph, its shortcut and, for a submenu, a chevron. Destructive actions draw in red.
 //! At its foot, "Search for actions…" narrows the list as you type, and takes the keys while the
 //! menu shows. Keyboard order is the flat order drawn here, so headings are never picked. The
-//! menu's height is bounded and its lines scroll so the pick stays in view; a click outside it
+//! menu's height is bounded and its lines scroll (by wheel, or to keep the pick in view); a click outside it
 //! closes it.
 
 use rune::{Color, El, KeyEvent, Tx, el, row, spacer, text, text_input};
@@ -15,9 +15,8 @@ use rycast_ui::{Palette, metrics, type_};
 
 use super::action_spec::Style;
 use super::actions::{self, Action, Kind};
-use super::list::window;
 use super::view::dispatch;
-use super::{Event, Menu, items};
+use super::{Event, Menu, items, scroll};
 use crate::App;
 
 /// An action row's height: tighter than a result row, as Raycast's panel is.
@@ -83,15 +82,9 @@ pub fn find_field(s: &App, placeholder: &str, p: &Palette) -> El {
         .on_submit(super::view::on_enter)
 }
 
-/// The menu itself, pinned to the launcher's bottom-right corner.
-pub fn popover_menu(s: &App, row_index: usize, picked: usize, menu: Menu, p: &Palette) -> El {
-    let rows = items::rows(s);
-    let title = rows.get(row_index).map_or_else(|| s.launcher.stack.last().map(|f| f.title.clone()).unwrap_or_default(), |r| r.title.clone());
+/// The menu's lines under its title in their viewport, for row `row_index`'s `menu`.
+fn layout(s: &App, row_index: usize, picked: usize, menu: Menu) -> (Vec<Line>, scroll::Lines) {
     let list = actions::shown(s, row_index, menu);
-    let heading_text = match menu {
-        Menu::Top => title,
-        Menu::Sub(i) => actions::for_picked(s, row_index).into_iter().nth(i).map(|a| a.title).unwrap_or_default(),
-    };
     let mut lines = Vec::with_capacity(list.len() + 4);
     let mut last_section = None;
     for (i, (_, a)) in list.iter().enumerate() {
@@ -104,32 +97,69 @@ pub fn popover_menu(s: &App, row_index: usize, picked: usize, menu: Menu, p: &Pa
         last_section = Some(a.section);
         lines.push(Line::Action(i));
     }
-    let heights: Vec<f32> = lines.iter().map(|l| l.height()).collect();
+    let heights = lines.iter().map(|l| l.height()).collect();
+    let keys = lines
+        .iter()
+        .enumerate()
+        .map(|(n, l)| match l {
+            Line::Heading(_) => format!("action-heading-{n}"),
+            Line::Separator => format!("action-rule-{n}"),
+            Line::Action(i) => format!("action-{i}"),
+        })
+        .collect();
     let focus = lines.iter().position(|l| matches!(l, Line::Action(n) if *n == picked)).unwrap_or(0);
+    let lead = scroll::lead(focus, |n| !matches!(lines[n], Line::Action(_)));
     // The title and the search field stay put; the lines between them scroll.
     let budget = MAX_H - 2.0 * PAD - HEADING_H - FIND_H;
-    let shown = window(&heights, focus, budget);
-    // The icon slot only when some action has an icon, so titles line up either way.
-    let icons = list.iter().any(|(_, a)| a.icon != rycast_catalog::Icon::None);
+    (lines, scroll::Lines::new("actions-lines".into(), keys, heights, focus, lead).height(budget))
+}
+
+/// The menu's lines, for `scroll::reveal`.
+pub(super) fn laid(s: &App, row_index: usize, picked: usize, menu: Menu) -> scroll::Lines {
+    layout(s, row_index, picked, menu).1
+}
+
+/// The menu itself, pinned to the launcher's bottom-right corner. Its lines scroll by wheel or
+/// trackpad when they outgrow it.
+pub fn popover_menu(s: &App, row_index: usize, picked: usize, menu: Menu, p: &Palette) -> El {
+    let rows = items::rows(s);
+    let title = rows.get(row_index).map_or_else(|| s.launcher.stack.last().map(|f| f.title.clone()).unwrap_or_default(), |r| r.title.clone());
+    let heading_text = match menu {
+        Menu::Top => title,
+        Menu::Sub(i) => actions::for_picked(s, row_index).into_iter().nth(i).map(|a| a.title).unwrap_or_default(),
+    };
+    let (lines, laid) = layout(s, row_index, picked, menu);
     // Rows inset by the padding; separators run edge to edge, as Raycast's lines do.
     let mut body = rune::col().w_full().py(PAD).gap(0.0).child(popover_heading(&heading_text, None, p).mx(PAD));
-    if list.is_empty() {
+    if lines.is_empty() {
         body = body.child(row().h(ROW_H).px(12.0).mx(PAD).center_y().child(text("No actions").font(type_::BODY).color(p.tertiary_text)));
+    } else {
+        let (p, list) = (*p, actions::shown(s, row_index, menu));
+        let h = laid.total().min(laid.height);
+        body = body.child(scroll::viewport(s, &laid, move |s: &App, n| menu_line(s, lines[n], &list, (row_index, menu), picked, &p)).h(h));
     }
-    for line in &lines[shown] {
-        body = match *line {
-            Line::Heading(i) => body.child(popover_heading(list[i].1.heading.as_deref().unwrap_or_default(), None, p).mx(PAD)),
-            Line::Separator => body.child(popover_rule(p)),
-            Line::Action(i) => body.child(action_row(s, i, &list[i].1, icons, i == picked, p).mx(PAD).on_press_tx(move |s: &mut App, tx: &mut Tx| {
+    let find = row().h(FIND_H).px(14.0).center_y().child(find_field(s, "Search for actions…", p));
+    popover("actions", WIDTH, p).pin(None, None, Some(INSET), Some(INSET)).child(body).child(popover_rule(p).my(0.0)).child(find)
+}
+
+/// One line of the menu: a heading, a separator or an action.
+fn menu_line(s: &App, line: Line, list: &[(usize, Action)], (row_index, menu): (usize, Menu), picked: usize, p: &Palette) -> El {
+    // The icon slot only when some action has an icon, so titles line up either way.
+    let icons = list.iter().any(|(_, a)| a.icon != rycast_catalog::Icon::None);
+    match line {
+        Line::Heading(i) => popover_heading(list.get(i).and_then(|(_, a)| a.heading.as_deref()).unwrap_or_default(), None, p).mx(PAD),
+        // Padded rather than margined: a virtual row's height leaves its margins out.
+        Line::Separator => rune::col().w_full().py(4.0).child(popover_rule(p).my(0.0)),
+        Line::Action(i) => match list.get(i) {
+            Some((_, a)) => action_row(s, i, a, icons, i == picked, p).mx(PAD).on_press_tx(move |s: &mut App, tx: &mut Tx| {
                 // Clicking runs the action as ↵ would: pick it, then submit.
                 let count = actions::shown(s, row_index, menu).len();
                 dispatch(s, Event::Pick { index: i, count }, tx);
                 dispatch(s, Event::Submit { count }, tx);
-            })),
-        };
+            }),
+            None => el(),
+        },
     }
-    let find = row().h(FIND_H).px(14.0).center_y().child(find_field(s, "Search for actions…", p));
-    popover("actions", WIDTH, p).pin(None, None, Some(INSET), Some(INSET)).child(body).child(popover_rule(p).my(0.0)).child(find)
 }
 
 fn action_row(s: &App, i: usize, a: &Action, icons: bool, selected: bool, p: &Palette) -> El {

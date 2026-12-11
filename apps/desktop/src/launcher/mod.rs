@@ -16,6 +16,7 @@ pub mod panel;
 pub mod peek;
 pub mod pickers;
 pub mod scenes;
+pub mod scroll;
 pub mod view;
 pub mod views;
 
@@ -159,13 +160,15 @@ pub struct Launcher {
     /// The search field of the menu floating over the launcher (⌘K, ⌘P): its text narrows the
     /// menu's lines, and `picked` indexes the lines it leaves.
     pub find: TextEdit,
+    /// Where each list's viewport is scrolled, as Rune last reported it.
+    pub seen: scroll::Seen,
 }
 
 impl Default for Launcher {
     fn default() -> Self {
         let mut query = TextEdit::new("");
         query.focused = true;
-        Self { phase: Phase::Hidden, query, stack: Vec::new(), scratch: TextEdit::new(""), preview: peek::Preview::Closed, args: arguments::Args::Closed, find: TextEdit::new("") }
+        Self { phase: Phase::Hidden, query, stack: Vec::new(), scratch: TextEdit::new(""), preview: peek::Preview::Closed, args: arguments::Args::Closed, find: TextEdit::new(""), seen: scroll::Seen::default() }
     }
 }
 
