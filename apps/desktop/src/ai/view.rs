@@ -5,7 +5,7 @@ use rune::{El, Key, KeyEvent, Live, ScrollPos, ScrollSpec, Tx, col, row, spacer,
 use rycast_ai::chat::{Block, End};
 use rycast_ai::opencode::PermissionAsk;
 use rycast_control::proto::{AiAction, AiDecision};
-use rycast_ui::widgets::{ButtonStyle, button, card, copy_glyph};
+use rycast_ui::widgets::{ButtonStyle, button, card, copy_glyph, keys};
 use rycast_ui::{Palette, metrics, type_};
 
 use super::machine::{Run, Service};
@@ -44,17 +44,19 @@ pub fn transcript(s: &App, p: &Palette, area: El) -> El {
     let ai = state(s);
     let m = &ai.m;
     if m.chat.turns.is_empty() {
-        let line = match &m.service {
-            Service::Unavailable(why) => why.message(),
-            Service::Connecting => "Connecting to OpenCode…".into(),
-            Service::Unknown | Service::Ready(_) if !m.chat.scope.is_empty() => {
-                let who = rycast_ai::servers::labels(&m.chat.scope, m.servers.list());
-                format!("Ask {who}. OpenCode answers with {who}'s tools and Rycast's, and none of your other MCP servers.")
-            }
-            Service::Unknown | Service::Ready(_) => "Ask anything. OpenCode answers with the model at the top right (⌘P picks another), and it can use Rycast: open apps, run commands, set hotkeys and aliases. Start with @ to ask with one of your MCP servers.".into(),
+        // Kept as plain as Tinycast's empty Quick AI chat: a sparkle, what
+        // to do, and the key that sends. Only a missing service says more.
+        let (line, ink) = match &m.service {
+            Service::Unavailable(why) => (why.message(), p.danger),
+            Service::Connecting => ("Connecting to OpenCode…".into(), p.secondary_text),
+            Service::Unknown | Service::Ready(_) if !m.chat.scope.is_empty() => (format!("Ask {}", rycast_ai::servers::labels(&m.chat.scope, m.servers.list())), p.secondary_text),
+            Service::Unknown | Service::Ready(_) => ("Ask anything".into(), p.secondary_text),
         };
-        let ink = if matches!(m.service, Service::Unavailable(_)) { p.danger } else { p.secondary_text };
-        return area.pb(metrics::FOOT_H).child(col().key("ai-empty").w_full().grow(1.0).center().gap(10.0).child(text("✦").font(type_::TITLE).color(p.secondary_text)).child(text(line).font(type_::BODY).color(ink).wrap().px(40.0)));
+        let mut empty = col().key("ai-empty").w_full().grow(1.0).center().gap(10.0).child(text("✦").font(type_::TITLE).color(p.secondary_text)).child(text(line).font(type_::BODY).color(ink).wrap().px(40.0));
+        if let Service::Unknown | Service::Ready(_) = m.service {
+            empty = empty.child(row().gap(8.0).center_y().child(text("Send a message").font(type_::LABEL).color(p.tertiary_text)).child(keys("↵", p)));
+        }
+        return area.pb(metrics::FOOT_H).child(empty);
     }
     let mut lines = col().key("transcript-lines").w_full().gap(14.0).px(24.0).pt(12.0).pb(metrics::FOOT_H + 16.0);
     let last = m.chat.turns.len() - 1;
