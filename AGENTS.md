@@ -56,6 +56,7 @@ A launcher is judged in milliseconds. The summon-to-first-frame path and every k
 - Nothing blocks the UI thread: indexing, icon loading and plugin I/O run off-thread and arrive as events.
 - `rycast-search` and `rycast-calc` stay headless and are built at `opt-level = 3` even in dev; `rycast-search` stays allocation-light.
 - Measure before and after a change that touches these paths (Rune prints frame timings for `--snap` runs) and put the numbers in the commit message.
+- `perf/rycast.bench.ts` measures launch, summon, per-keystroke search and idle cost with [strobe](https://github.com/anomalyco/strobe) (`strobe.json` holds the app profile): `bunx @hona/strobe bench perf/rycast.bench.ts --head . --check --runs 10` for numbers, `--base origin/main --head .` for a before/after verdict.
 
 ## Explicit state machines
 
