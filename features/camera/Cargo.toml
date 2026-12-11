@@ -1,0 +1,19 @@
+[package]
+name = "rycast-feature-camera"
+version = "0.0.1"
+description = "Open Camera: a live camera preview in the launcher panel, photos to Pictures or the clipboard"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+rune.workspace = true
+rycast-control = { path = "../../crates/rycast-control" }
+rycast-os = { path = "../../crates/rycast-os" }
+rycast-platform = { path = "../../crates/rycast-platform" }
+rycast-store = { path = "../../crates/rycast-store" }
+rycast-ui = { path = "../../crates/rycast-ui" }
+serde.workspace = true
+
+[lints]
+workspace = true

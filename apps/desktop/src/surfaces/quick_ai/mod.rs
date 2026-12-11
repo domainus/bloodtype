@@ -1,0 +1,291 @@
+//! Desktop adapter for `rycast-feature-quick-ai` (Quick AI): its kernel slot, commands and host
+//! impl, plus what belongs to the launcher: opening it on the panel's back stack, `rycast ai`
+//! and ⌘K actions ([`act`]), Save as Command's plugin, Chat History ([`history`]), the ⌘P
+//! model menu and `@` server rows ([`menus`]), and its keys ([`keys`]).
+
+pub mod history;
+pub mod keys;
+pub mod menus;
+
+use rune::{El, TextEdit, Tx};
+use rycast_ai::chat::{self, Resume};
+use rycast_ai::opencode::Decision;
+use rycast_control::proto::{AiAction, AiDecision, AiReport, ChatInfo, ToolInfo};
+use rycast_control::{ErrorCode, Reply};
+use rycast_feature_quick_ai::machine::{Event, Run};
+use rycast_feature_quick_ai::{Ai, HISTORY, QUICK, QuickAiHost, Services, Via, chats, models, report, servers};
+use rycast_kernel::{CommandEntry, Feature, KernelBuilder, Slot};
+use rycast_ui::Palette;
+
+use crate::App;
+use crate::launcher::views::{Frame, Source};
+use crate::shell::core::{Msg, core};
+
+pub static AI: Slot<Ai> = Slot::new();
+
+pub struct AiFeature;
+
+impl Feature<App> for AiFeature {
+    fn id(&self) -> &'static str {
+        "quick-ai"
+    }
+
+    fn register(&self, b: &mut KernelBuilder<App>) {
+        b.register_slot(&AI);
+        b.add_command(
+            CommandEntry::new(QUICK, "Quick AI", |s: &mut App, tx| open(s, None, tx)).keywords(&["ask", "chat", "opencode", "assistant", "llm", "gpt", "claude"]).glyph("✦").stays_open(),
+        );
+        b.add_command(CommandEntry::new(HISTORY, "AI Chat History", |s: &mut App, tx| history::open(s, tx)).keywords(&["ask", "chats", "opencode", "previous"]).glyph("✦").stays_open());
+    }
+}
+
+impl QuickAiHost for App {
+    fn quick_ai(&self) -> &Ai {
+        self.kernel.slots.get(&AI)
+    }
+
+    fn quick_ai_mut(&mut self) -> &mut Ai {
+        self.kernel.slots.get_mut(&AI)
+    }
+
+    fn services(&self) -> Services {
+        let c = core(self);
+        let (post, control) = (c.inbox.clone(), c.inbox.clone());
+        Services {
+            store: c.store.scope("ai"),
+            data: c.paths.data.clone(),
+            post: std::sync::Arc::new(move |ev| post.send(Msg::Ai(ev))),
+            control: std::sync::Arc::new(move |command, responder| control.send(Msg::Control(command, responder, crate::shell::actions::LaunchType::Ai))),
+        }
+    }
+
+    fn toast(&mut self, message: String) {
+        crate::plugin_host::toast(self, message);
+    }
+
+    fn act(&mut self, action: AiAction, tx: &mut Tx) {
+        act(self, action, Via::Panel, tx);
+    }
+
+    fn chats_changed(&mut self) {
+        history::refresh(self);
+    }
+
+    fn models_changed(&mut self) {
+        menus::show_models(self);
+    }
+
+    fn servers_changed(&mut self) {
+        menus::publish_servers(self);
+    }
+
+    fn markdown(&self, key: &str, md: &str, streaming: bool, p: &Palette, area: El) -> El {
+        use crate::launcher::markdown::{Flow, render};
+        render(self, key, md, if streaming { Flow::Streaming } else { Flow::Whole }, p, area)
+    }
+}
+
+/// Reads what Quick AI keeps, at startup.
+pub fn load(s: &mut App) {
+    rycast_feature_quick_ai::load(s);
+}
+
+/// Whether Quick AI's view is the one showing.
+pub fn showing(s: &App) -> bool {
+    !matches!(s.launcher.phase, crate::launcher::Phase::Hidden) && s.launcher.stack.last().is_some_and(|f| f.source == Source::Ai)
+}
+
+/// Shows Quick AI (summoning the launcher if it's hidden), with `draft` in the composer.
+pub fn open(s: &mut App, draft: Option<String>, tx: &mut Tx) {
+    use crate::launcher::{Event as LauncherEvent, Phase as LauncherPhase, view};
+    if matches!(s.launcher.phase, LauncherPhase::Hidden) {
+        view::dispatch(s, LauncherEvent::Summon, tx);
+    }
+    // A summon long after the last question starts a new chat; one still answering is kept.
+    let now = rycast_platform::wall_ms();
+    let ai = s.quick_ai_mut();
+    if !ai.m.chat.turns.is_empty() && chat::on_summon(ai.m.last_ms, now, ai.m.busy()) == Resume::Fresh {
+        ai.m.chat = rycast_ai::chat::Chat::new(now);
+    }
+    if !showing(s) {
+        let picked = match s.launcher.phase {
+            LauncherPhase::Open { picked } | LauncherPhase::Actions { row: picked, .. } | LauncherPhase::Dropdown { row: picked, .. } => picked,
+            _ => 0,
+        };
+        let saved = s.launcher.query.text.clone();
+        s.launcher.stack.push(Frame::ai(saved, picked));
+        s.launcher.query.clear();
+        s.launcher.query.focused = true;
+        view::dispatch(s, LauncherEvent::Pushed, tx);
+        menus::show_models(s);
+    }
+    if let Some(text) = draft {
+        let mut query = TextEdit::new(&text);
+        query.set_caret(text.len());
+        query.focused = true;
+        s.launcher.query = query;
+    }
+    rycast_feature_quick_ai::dispatch(s, Event::Show);
+}
+
+/// ⇥ (or the "Ask AI" row) in root search: asks `query` in a new chat, however recent the last
+/// one is (Ryan, Dec 9: a question typed in root search is a new conversation; ⌘Y gets back to
+/// the old one). Empty, it just opens Quick AI, where the 5-minute rule decides which chat shows.
+/// "@linear what's blocking me" asks with only Linear's tools; "@linear" alone opens a new
+/// chat that will.
+pub fn from_root(s: &mut App, query: &str, tx: &mut Tx) {
+    open(s, None, tx);
+    let now_ms = rycast_platform::wall_ms();
+    let (scope, rest) = rycast_ai::servers::mentions(query, s.quick_ai().m.servers.list());
+    if !scope.is_empty() && rest.trim().is_empty() {
+        rycast_feature_quick_ai::dispatch(s, Event::Scope { scope, now_ms });
+    } else if !query.trim().is_empty() {
+        rycast_feature_quick_ai::dispatch(s, Event::AskFresh { text: query.to_owned(), now_ms });
+    }
+}
+
+/// ↵ in Quick AI: asks what's in the composer (or tries the service again).
+pub fn submit(s: &mut App) {
+    let text = s.launcher.query.text.trim().to_owned();
+    if text.is_empty() {
+        rycast_feature_quick_ai::dispatch(s, Event::Retry);
+        return;
+    }
+    if s.quick_ai().m.busy() {
+        crate::plugin_host::toast(s, "Still answering: ⌘. stops it".into());
+        return;
+    }
+    s.launcher.query.clear();
+    let now_ms = rycast_platform::wall_ms();
+    rycast_feature_quick_ai::dispatch(s, Event::Ask { text, now_ms });
+}
+
+/// A Quick AI action from ⌘K, a key or `rycast ai`.
+pub fn act(s: &mut App, action: AiAction, via: Via, tx: &mut Tx) -> Reply {
+    let now_ms = rycast_platform::wall_ms();
+    match action {
+        AiAction::Open { prompt: Some(text), ask: true } => {
+            from_root(s, &text, tx);
+            Reply::done("asked in a new chat")
+        }
+        AiAction::Open { prompt, .. } => {
+            open(s, prompt, tx);
+            Reply::done("quick ai open")
+        }
+        AiAction::Stop => {
+            if !s.quick_ai().m.busy() {
+                return Reply::unchanged("nothing to stop");
+            }
+            rycast_feature_quick_ai::dispatch(s, Event::Stop);
+            Reply::done("stopped")
+        }
+        AiAction::New => {
+            rycast_feature_quick_ai::dispatch(s, Event::New { now_ms });
+            Reply::done("new chat")
+        }
+        AiAction::Regenerate => {
+            rycast_feature_quick_ai::dispatch(s, Event::Regenerate { now_ms });
+            Reply::done("asking again")
+        }
+        AiAction::Allow { decision } => {
+            if !matches!(s.quick_ai().m.run, Run::Approving { .. }) {
+                return Reply::error(ErrorCode::Busy, "OpenCode isn't asking for anything");
+            }
+            let decision = match decision {
+                AiDecision::Once => Decision::Once,
+                AiDecision::Always => Decision::Always,
+                AiDecision::Deny => Decision::Reject,
+            };
+            rycast_feature_quick_ai::dispatch(s, Event::Decide(decision));
+            Reply::done("answered")
+        }
+        AiAction::Copy { turn } => match turn.map_or_else(|| s.quick_ai().m.chat.last_answer(), |n| n.checked_sub(1).and_then(|i| s.quick_ai().m.chat.answer(i))) {
+            Some(text) => {
+                crate::shell::copy(s, text);
+                crate::plugin_host::toast(s, "Answer copied".into());
+                Reply::done("copied")
+            }
+            None => nothing(s, via, "There's no answer to copy yet"),
+        },
+        AiAction::Paste => match s.quick_ai().m.chat.last_answer() {
+            Some(text) => {
+                crate::shell::paste(s, text, tx);
+                Reply::done("pasted")
+            }
+            None => nothing(s, via, "There's no answer to paste yet"),
+        },
+        AiAction::History => {
+            if via == Via::Panel {
+                history::open(s, tx);
+            }
+            Reply::Chats { chats: s.quick_ai().chats.iter().map(|e| ChatInfo { id: e.id.to_string(), title: e.title.clone(), updated_ms: e.updated_ms, turns: e.turns }).collect() }
+        }
+        AiAction::Show { chat } => match chat {
+            None => report::current(s),
+            Some(id) if id == s.quick_ai().m.chat.id.0 => report::current(s),
+            Some(id) => match chats::read(s, &id) {
+                Some(c) => Reply::Ai(Box::new(AiReport { chat: Some(report::info(&c)), turns: report::turns(&c), ..report::base(s) })),
+                None => Reply::error(ErrorCode::NotFound, format!("no chat {id}")),
+            },
+        },
+        AiAction::Resume { chat } => {
+            if !s.quick_ai().chats.iter().any(|e| e.id.0 == chat) {
+                return Reply::error(ErrorCode::NotFound, format!("no chat {chat}"));
+            }
+            history::resume(s, &chat, tx);
+            Reply::done("resuming")
+        }
+        AiAction::Delete { chat } => chats::delete(s, chat.as_deref()),
+        AiAction::Status => Reply::Ai(Box::new(AiReport { chat: Some(report::info(&s.quick_ai().m.chat)), ..report::base(s) })),
+        AiAction::Models => models::list(s),
+        AiAction::Model { model } => models::pick(s, &model),
+        AiAction::Servers => servers::list(s),
+        AiAction::Save { turn, title } => save_command(s, turn, title, tx),
+        AiAction::Tools => Reply::Tools {
+            tools: rycast_control::table::COMMANDS
+                .iter()
+                .map(|d| ToolInfo { name: rycast_control::tools::tool_name(d.name), policy: d.ai, description: rycast_control::tools::description(d).to_owned() })
+                .collect(),
+        },
+    }
+}
+
+fn nothing(s: &mut App, via: Via, message: &str) -> Reply {
+    if via == Via::Panel {
+        crate::plugin_host::toast(s, message.into());
+    }
+    Reply::error(ErrorCode::NotFound, message.to_lowercase())
+}
+
+/// Save as Command: keeps the program answer `turn` ran as a command of the `saved-commands`
+/// plugin, grants it what it calls, and shows it in root search, picked.
+fn save_command(s: &mut App, turn: Option<usize>, title: Option<String>, tx: &mut Tx) -> Reply {
+    use rycast_control::proto::GrantChoice;
+    use rycast_feature_quick_ai::saved::{self, PLUGIN};
+    let prepared = match saved::prepare(s, turn, title) {
+        Ok(p) => p,
+        Err(reply) => return reply,
+    };
+    let saved = crate::plugin_host::authoring::save(s, PLUGIN, prepared.files.clone());
+    if let Reply::Error { .. } = saved {
+        return saved;
+    }
+    let (id, title) = (prepared.id.clone(), prepared.title.clone());
+    saved::commit(s, prepared);
+    // Saving it is the user's yes: the command never stops to ask.
+    for permission in ["mcp", "rycast"] {
+        crate::control::prefs::set_permission(s, PLUGIN, permission, GrantChoice::Allow, tx);
+    }
+    // Reloading plugins went back to root search: show the new command there, picked.
+    crate::control::launcher::set_query(s, &title, tx);
+    crate::plugin_host::toast(s, format!("Saved “{title}” as a command"));
+    Reply::done(format!("plugin:{PLUGIN}.{id}"))
+}
+
+/// `--scene ai`: a chat mid-answer, waiting on OpenCode's permission card.
+pub fn scene(s: &mut App) {
+    rycast_feature_quick_ai::scene(s);
+    s.launcher.stack.push(Frame::ai(String::new(), 0));
+    menus::show_models(s);
+    s.launcher.phase = crate::launcher::Phase::Open { picked: 0 };
+}

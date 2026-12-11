@@ -3,6 +3,12 @@
 //! (`Tinycast/Features/Calculator/`). Plugins add names and phrases with `ctx.AddCalc`; the
 //! grammar is rebuilt from every plugin's sets whenever the plugins change, never per keystroke.
 //! See `docs/calculator.md`.
+//!
+//! The engine is `crates/rycast-calc` (headless, no Rune); this crate keeps the grammar built
+//! from the plugins' sets and the answer row, behind [`CalculatorHost`]. Its desktop adapter is
+//! `apps/desktop/src/surfaces/calculator.rs`.
+
+#![forbid(unsafe_code)]
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -10,10 +16,8 @@ use std::sync::Arc;
 use rycast_calc::{Analysis, Env, Grammar, Outcome, SetSpec, Silence};
 use rycast_control::Reply;
 use rycast_control::proto::{CalcReading, CalcReport};
-use rycast_kernel::{Feature, KernelBuilder, Slot};
 use rycast_plugin_runtime::{CalcInfo, Snapshot};
 
-use crate::App;
 
 /// The answer row's text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,6 +32,12 @@ pub struct Shown {
 
 /// One set as a plugin added it.
 type SetKey = (String, String);
+
+/// What the calculator needs from the app: its state.
+pub trait CalculatorHost {
+    fn calculator(&self) -> &CalcState;
+    fn calculator_mut(&mut self) -> &mut CalcState;
+}
 
 pub struct CalcState {
     grammar: Arc<Grammar>,
@@ -48,23 +58,9 @@ impl Default for CalcState {
     }
 }
 
-pub static CALC: Slot<CalcState> = Slot::new();
-
 /// Why each of `plugin`'s calculator sets was rejected, as `set: reason`.
-pub fn rejected(s: &App, plugin: &str) -> Vec<String> {
-    s.kernel.slots.get(&CALC).rejected.iter().filter(|((p, _), _)| p == plugin).map(|((_, id), why)| format!("{id}: {}", why.join("; "))).collect()
-}
-
-pub struct CalcFeature;
-
-impl Feature<App> for CalcFeature {
-    fn id(&self) -> &'static str {
-        "calc"
-    }
-
-    fn register(&self, b: &mut KernelBuilder<App>) {
-        b.register_slot(&CALC);
-    }
+pub fn rejected(h: &dyn CalculatorHost, plugin: &str) -> Vec<String> {
+    h.calculator().rejected.iter().filter(|((p, _), _)| p == plugin).map(|((_, id), why)| format!("{id}: {}", why.join("; "))).collect()
 }
 
 /// The calculator's clock and zone: now, here.
@@ -73,26 +69,26 @@ fn env() -> Env {
 }
 
 /// Answers `query` with the current grammar (also `rycast calc`).
-pub fn analyze(s: &App, query: &str) -> Analysis {
-    rycast_calc::analyze(&s.kernel.slots.get(&CALC).grammar, &env(), query)
+pub fn analyze(h: &dyn CalculatorHost, query: &str) -> Analysis {
+    rycast_calc::analyze(&h.calculator().grammar, &env(), query)
 }
 
 /// Root search's text changed: works out the answer row once, here, not on every redraw.
-pub fn typed(s: &mut App, query: &str) {
-    let answer = match analyze(s, query).outcome {
+pub fn typed(h: &mut dyn CalculatorHost, query: &str) {
+    let answer = match analyze(h, query).outcome {
         Outcome::Answer(a) => {
             let note = if a.as_of.is_empty() { "Calculator".to_owned() } else { a.as_of.join(" · ") };
             Some((query.to_owned(), Shown { text: a.text, copy: a.copy, note }))
         }
         Outcome::Silent(_) => None,
     };
-    s.kernel.slots.get_mut(&CALC).answer = answer;
+    h.calculator_mut().answer = answer;
 }
 
 /// `rycast calc`: the answer to `query`, and with `explain` every reading.
-pub fn report(s: &App, query: &str, explain: bool) -> Reply {
+pub fn report(h: &dyn CalculatorHost, query: &str, explain: bool) -> Reply {
     let started = std::time::Instant::now();
-    let a = analyze(s, query);
+    let a = analyze(h, query);
     let micros = started.elapsed().as_micros() as u64;
     let (answer, copy, as_of, silence) = match a.outcome {
         Outcome::Answer(x) => (Some(x.text), Some(x.copy), x.as_of, None),
@@ -118,23 +114,24 @@ fn silence(why: Silence) -> String {
 }
 
 /// `text` read as a moment, for a form's date field.
-pub fn moment(s: &App, text: &str) -> Option<(jiff::Zoned, rycast_calc::Precision)> {
-    rycast_calc::read_moment(&s.kernel.slots.get(&CALC).grammar, &env(), text)
+pub fn moment(h: &dyn CalculatorHost, text: &str) -> Option<(jiff::Zoned, rycast_calc::Precision)> {
+    rycast_calc::read_moment(&h.calculator().grammar, &env(), text)
 }
 
 /// The answer row for `query`, if it has one.
-pub fn answer(s: &App, query: &str) -> Option<Shown> {
-    s.kernel.slots.get(&CALC).answer.as_ref().filter(|(q, _)| q == query).map(|(_, a)| a.clone())
+pub fn answer(h: &dyn CalculatorHost, query: &str) -> Option<Shown> {
+    h.calculator().answer.as_ref().filter(|(q, _)| q == query).map(|(_, a)| a.clone())
 }
 
 /// Rebuilds the grammar from every plugin's sets (the plugins changed). A set that doesn't load
 /// is logged and its last good copy used instead. Sets may use each other's names, across
-/// plugins, so a set that fails is tried again once another has loaded.
-pub fn sync(s: &mut App, snaps: &[Snapshot]) {
+/// plugins, so a set that fails is tried again once another has loaded. Whether it rebuilt
+/// (the answer row then needs working out again).
+pub fn sync(h: &mut dyn CalculatorHost, snaps: &[Snapshot]) -> bool {
     let loaded: Vec<(String, Vec<CalcInfo>)> = snaps.iter().filter(|s| !s.calcs.is_empty()).map(|s| (s.plugin.clone(), s.calcs.clone())).collect();
-    let st = s.kernel.slots.get_mut(&CALC);
+    let st = h.calculator_mut();
     if st.loaded == loaded {
-        return;
+        return false;
     }
     let started = std::time::Instant::now();
     let mut pending: Vec<(SetKey, Result<SetSpec, String>)> = Vec::new();
@@ -182,8 +179,5 @@ pub fn sync(s: &mut App, snaps: &[Snapshot]) {
     st.loaded = loaded;
     st.answer = None;
     eprintln!("rycast: calculator: {} sets in {:.1} ms", st.grammar.sets().len(), started.elapsed().as_secs_f64() * 1000.0);
-    let query = s.launcher.query.text.clone();
-    if s.launcher.stack.is_empty() {
-        typed(s, &query);
-    }
+    true
 }

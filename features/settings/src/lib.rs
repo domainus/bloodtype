@@ -1,8 +1,15 @@
 //! The Settings window: General (with launch at login, [`login`]), Hotkeys (the shortcut editor), Extensions (each plugin's
-//! permissions and preferences) and Aliases. It is a second window over the same [`App`] state
+//! permissions and preferences) and Aliases. It is a second window over the same app state
 //! (Rune's shared window), so a change shows in the launcher at once.
 //!
 //! The shortcut editor's recording is an explicit state machine ([`Recorder`], [`step`]).
+//!
+//! Settings reaches the rest of Rycast through [`SettingsHost`]: the hotkey registry, the
+//! catalog (aliases, rankings), the plugins (permissions, preferences), the theme's Appearance
+//! card and the paths. Its desktop adapter (`apps/desktop/src/surfaces/settings.rs`) opens the
+//! window.
+
+#![forbid(unsafe_code)]
 
 pub mod login;
 pub mod ui;
@@ -10,11 +17,63 @@ pub mod view;
 
 use std::collections::BTreeMap;
 
-use rune::{Key, KeyEvent, PhysicalKeyCode, SharedWindowSpec, Shortcut, TextEdit, Tx};
-use rycast_kernel::{CommandEntry, Feature, KernelBuilder, Slot};
-use rycast_plugin_runtime::PrefKind;
+use rune::{El, Key, KeyEvent, PhysicalKeyCode, Shortcut, TextEdit};
+use rycast_catalog::Catalog;
+use rycast_control::proto::PluginOrigin;
+use rycast_kernel::{HotkeyError, HotkeyRegistry};
+use rycast_platform::Paths;
+use rycast_plugin_runtime::{PrefKind, Snapshot};
+use rycast_plugin_spec::Permission;
+use rycast_ui::Palette;
+use serde_json::Value as Json;
 
-use crate::App;
+/// What Settings needs from the app. Object-safe: the state machines take
+/// `&mut dyn SettingsHost`; the views are generic over the host only where Rune's callbacks
+/// need its type.
+pub trait SettingsHost {
+    fn settings(&self) -> &SettingsState;
+    fn settings_mut(&mut self) -> &mut SettingsState;
+    /// The colours to draw with, for the system's light or dark appearance.
+    fn palette(&self, system_dark: bool) -> Palette;
+    /// General's Appearance card: the theme's own controls.
+    fn appearance_card(&self, p: &Palette) -> El;
+    fn paths(&self) -> &Paths;
+    /// Root search's items, aliases and rankings.
+    fn catalog(&self) -> &Catalog;
+    fn catalog_mut(&mut self) -> &mut Catalog;
+    /// Writes the catalog's aliases and rankings after a change.
+    fn save_catalog(&mut self);
+    /// Scans the installed apps again.
+    fn rescan_apps(&mut self);
+    fn hotkeys(&self) -> &HotkeyRegistry;
+    /// Chords the OS refused at the last registration, with why.
+    fn refused_hotkeys(&self) -> &[(String, String)];
+    /// Binds `chord` to `action` (or clears it) and registers it with the OS.
+    fn bind_hotkey(&mut self, action: &str, chord: Option<&str>) -> Result<(), HotkeyError>;
+    /// Puts `action`'s default chord back.
+    fn reset_hotkey(&mut self, action: &str);
+    /// The action id of the hotkey that opens the launcher.
+    fn summon_action(&self) -> &'static str;
+    /// The action id of plugin command `id`.
+    fn plugin_command_action(&self, id: &str) -> String;
+    /// Every loaded plugin, as it last published.
+    fn plugins(&self) -> &[Snapshot];
+    /// Why plugins failed to load.
+    fn plugin_errors(&self) -> Vec<String>;
+    fn plugin_origin(&self, plugin: &str) -> PluginOrigin;
+    /// The background engines plugins use, and what each is doing (only those in use).
+    fn background_services(&self) -> Vec<(&'static str, String)>;
+    /// The user's answer to `plugin` asking for `permission`: allowed, denied, or not asked.
+    fn grant(&self, plugin: &str, permission: &Permission) -> Option<bool>;
+    /// Forgets that answer, so the plugin asks again.
+    fn reset_grant(&mut self, plugin: &str, permission: &Permission);
+    fn pref(&self, plugin: &str, id: &str) -> Option<Json>;
+    fn set_pref(&mut self, plugin: &str, id: &str, value: Json);
+    fn reload_plugins(&mut self);
+    /// Hands a launch-at-login event back to the UI thread, which feeds it to
+    /// [`login::dispatch`].
+    fn post_login(&self) -> login::Post;
+}
 
 /// The tabs, in sidebar order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,7 +115,7 @@ impl Tab {
         }
     }
 
-    pub fn tint(self, p: &rycast_ui::Palette) -> rune::Color {
+    pub fn tint(self, p: &Palette) -> rune::Color {
         match self {
             Tab::General => p.secondary_text.alpha(1.0),
             Tab::Hotkeys => p.red,
@@ -89,8 +148,8 @@ pub struct History {
 }
 
 /// Shows `tab`, remembering the one left for Back.
-pub fn go(s: &mut App, tab: Tab) {
-    let st = state_mut(s);
+pub fn go(h: &mut dyn SettingsHost, tab: Tab) {
+    let st = h.settings_mut();
     if st.tab != tab {
         let from = std::mem::replace(&mut st.tab, tab);
         st.history.back.push(from);
@@ -100,8 +159,8 @@ pub fn go(s: &mut App, tab: Tab) {
 }
 
 /// The toolbar's Back (`back` true) or Forward.
-pub fn travel(s: &mut App, back: bool) {
-    let st = state_mut(s);
+pub fn travel(h: &mut dyn SettingsHost, back: bool) {
+    let st = h.settings_mut();
     let (from, to) = if back { (&mut st.history.back, &mut st.history.forward) } else { (&mut st.history.forward, &mut st.history.back) };
     if let Some(tab) = from.pop() {
         to.push(st.tab);
@@ -189,119 +248,30 @@ pub struct SettingsState {
     pub login: login::Login,
 }
 
-pub static SETTINGS: Slot<SettingsState> = Slot::new();
-
-pub fn state(s: &App) -> &SettingsState {
-    s.kernel.slots.get(&SETTINGS)
-}
-
-pub fn state_mut(s: &mut App) -> &mut SettingsState {
-    s.kernel.slots.get_mut(&SETTINGS)
-}
-
-pub struct SettingsFeature;
-
-impl Feature<App> for SettingsFeature {
-    fn id(&self) -> &'static str {
-        "settings"
-    }
-
-    fn register(&self, b: &mut KernelBuilder<App>) {
-        b.register_slot(&SETTINGS);
-        b.add_command(
-            CommandEntry::new("settings.open", "Open Settings", |s: &mut App, tx| open(s, Tab::General, tx))
-                .keywords(&["preferences", "hotkeys", "shortcuts", "extensions", "aliases"])
-                .glyph("⚙"),
-        );
-        // ⌘, opens an app's settings on macOS; the launcher's too, as in Raycast.
-        b.add_window_key("cmd:settings.open", "mod+comma");
-    }
-}
-
-/// Whether the launcher window should draw Settings instead (headless preview only).
-pub fn previewing(s: &App) -> bool {
-    state(s).display == Display::InLauncher
-}
-
-/// Opens (or focuses) the Settings window on `tab`.
-pub fn open(s: &mut App, tab: Tab, tx: &mut Tx) {
-    load_edits(s);
-    // Ask the OS each time: the person may have changed it in System Settings meanwhile.
-    login::dispatch(s, login::Event::Query(None));
-    match state(s).display {
-        Display::InLauncher => go(s, tab),
-        Display::Window => {
-            go(s, tab);
-            tx.focus_window("settings");
-        }
-        Display::Closed => {
-            let st = state_mut(s);
-            st.tab = tab;
-            st.notice = None;
-            st.history = History::default();
-            st.search.clear();
-            st.display = Display::Window;
-            let spec = SharedWindowSpec::new("settings", "Rycast Settings", rycast_ui::metrics::SETTINGS, view::view)
-                .min_size((700.0, 460.0))
-                .centered()
-                // System Settings' shape: the content runs under a transparent titlebar, the
-                // traffic lights sit inside the floating sidebar, and only the toolbar and the
-                // sidebar's top band drag the window (so the arrows under them stay clickable).
-                .chrome(rune::Chrome { full_size_content: true, traffic_lights: Some(ui::TRAFFIC_LIGHTS), drag_regions: true })
-                .on_key_capture(on_key)
-                .on_close(|s: &mut App, _tx: &mut Tx| {
-                    let st = state_mut(s);
-                    st.display = Display::Closed;
-                    st.recorder = Recorder::Idle;
-                })
-                // Rycast runs as a menu-bar (accessory) app whose launcher is a non-activating
-                // panel, so a new window opens on top of whatever app was frontmost without
-                // the app ever becoming active: on macOS it stayed blank and deaf to keys and
-                // the scroll wheel until clicked. Focusing it once it exists activates the app
-                // (winit's `focus_window` calls `activateIgnoringOtherApps`), so it paints and
-                // takes the keyboard at once, as Raycast's and Tinycast's settings windows do.
-                .on_created(|handle| handle.focus());
-            tx.open_shared_window(spec);
-        }
-    }
-}
-
-/// Opens Settings → Hotkeys, recording a chord for `action` (the launcher's "Set Hotkey…").
-pub fn open_hotkey(s: &mut App, action: &str, tx: &mut Tx) {
-    crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
-    open(s, Tab::Hotkeys, tx);
-    state_mut(s).filter.clear();
-    record(s, RecEvent::Start(action.to_owned()));
-}
-
 /// Creates an editor for each text preference, filled with its current value.
-fn load_edits(s: &mut App) {
-    let prefs = crate::plugin_host::prefs(s);
-    let shared = crate::plugin_host::state(s).shared.clone();
+pub fn load_edits(h: &mut dyn SettingsHost) {
     let mut edits = BTreeMap::new();
-    for (plugin, _, p) in prefs {
-        if matches!(p.kind, PrefKind::Text | PrefKind::Secret) {
-            let value = match (&shared, &p.kind) {
-                (Some(sh), PrefKind::Text) => sh.borrow().pref(&plugin, &p.id).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default(),
+    for snap in h.plugins() {
+        for p in snap.prefs.iter().filter(|p| matches!(p.kind, PrefKind::Text | PrefKind::Secret)) {
+            let value = match p.kind {
+                PrefKind::Text => h.pref(&snap.plugin, &p.id).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default(),
                 _ => String::new(),
             };
-            edits.insert((plugin, p.id), TextEdit::new(value));
+            edits.insert((snap.plugin.clone(), p.id.clone()), TextEdit::new(value));
         }
     }
-    state_mut(s).edits = edits;
+    h.settings_mut().edits = edits;
 }
 
 /// Feeds the recorder and runs its effects.
-pub fn record(s: &mut App, ev: RecEvent) {
-    let effects = step(&mut state_mut(s).recorder, ev);
+pub fn record(h: &mut dyn SettingsHost, ev: RecEvent) {
+    let effects = step(&mut h.settings_mut().recorder, ev);
     for effect in effects {
         let result = match effect {
-            RecEffect::Bind { action, chord } => crate::shell::hotkeys::bind(s, &action, Some(&chord)),
-            RecEffect::Steal { action, chord, owner } => {
-                crate::shell::hotkeys::bind(s, &owner, None).and_then(|()| crate::shell::hotkeys::bind(s, &action, Some(&chord)))
-            }
+            RecEffect::Bind { action, chord } => h.bind_hotkey(&action, Some(&chord)),
+            RecEffect::Steal { action, chord, owner } => h.bind_hotkey(&owner, None).and_then(|()| h.bind_hotkey(&action, Some(&chord))),
         };
-        state_mut(s).notice = result.err().map(|e| e.to_string());
+        h.settings_mut().notice = result.err().map(|e| e.to_string());
     }
 }
 
@@ -362,18 +332,19 @@ fn chord_of(ev: &KeyEvent) -> Option<String> {
     Some(rycast_kernel::normalize(&parts.join("+")))
 }
 
-/// While recording, the next chord goes to the recorder, never to a control.
-fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if !matches!(state(s).recorder, Recorder::Recording { .. }) {
+/// While recording, the next chord goes to the recorder, never to a control. `physical` is
+/// where the key sits (`Tx::physical_key`).
+pub fn on_key(h: &mut dyn SettingsHost, ev: &KeyEvent, physical: Option<PhysicalKeyCode>) -> bool {
+    if !matches!(h.settings().recorder, Recorder::Recording { .. }) {
         return false;
     }
     if ev.key == Key::Escape && !ev.mods.cmd && !ev.mods.alt && !ev.mods.ctrl {
-        record(s, RecEvent::Cancel);
+        record(h, RecEvent::Cancel);
         return true;
     }
-    let Some(chord) = chord_from(ev, tx.physical_key()) else { return true };
-    let Recorder::Recording { action } = &state(s).recorder else { return true };
-    let owner = s.kernel.hotkeys.owner(&chord, action);
-    record(s, RecEvent::Pressed { chord, owner });
+    let Some(chord) = chord_from(ev, physical) else { return true };
+    let Recorder::Recording { action } = &h.settings().recorder else { return true };
+    let owner = h.hotkeys().owner(&chord, action);
+    record(h, RecEvent::Pressed { chord, owner });
     true
 }

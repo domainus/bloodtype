@@ -9,7 +9,7 @@ use rune::{Color, Easing, El, LoopSpec, el, row, text};
 use rycast_ai::chat::{Block, Reply, ToolState};
 use rycast_ui::{Palette, type_};
 
-use super::machine::Run;
+use crate::machine::Run;
 
 /// What a live answer is doing now, or `None` while the approval card asks instead.
 pub fn doing(reply: &Reply, run: &Run) -> Option<String> {

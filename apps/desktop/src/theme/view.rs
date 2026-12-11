@@ -6,7 +6,7 @@ use rycast_ui::{Appearance, Palette, Theme, type_};
 
 use super::{Mode, current, state};
 use crate::App;
-use crate::settings::ui;
+use crate::surfaces::settings::ui;
 
 pub fn card_for(s: &App, p: &Palette) -> El {
     let st = state(s);
@@ -41,7 +41,7 @@ pub fn card_for(s: &App, p: &Palette) -> El {
             }
             Err(e) => format!("Couldn't write the theme file: {e}"),
         };
-        crate::settings::state_mut(s).notice = Some(notice);
+        crate::surfaces::settings::state_mut(s).notice = Some(notice);
     });
     let folder = ui::push("theme-folder", "Open Folder", p).on_press_tx(|s: &mut App, tx: &mut Tx| {
         let dir = super::folder(s);

@@ -128,9 +128,9 @@ fn uptime_ms() -> u64 {
 /// plugin (an action it runs sees it as its launch type).
 pub fn handle(s: &mut App, command: Command, responder: Responder, from: crate::shell::actions::LaunchType, tx: &mut Tx) {
     match command {
-        // Answered once the OS call lands off the UI thread (`settings::login`).
+        // Answered once the OS call lands off the UI thread (`rycast_feature_settings::login`).
         Command::Login { set } => {
-            use crate::settings::login::{Event, dispatch};
+            use crate::surfaces::settings::login::{Event, dispatch};
             let ev = match set {
                 None => Event::Query(Some(responder)),
                 Some(want) => Event::Set { want, reply: Some(responder) },
@@ -138,10 +138,10 @@ pub fn handle(s: &mut App, command: Command, responder: Responder, from: crate::
             dispatch(s, ev);
         }
         // A headless question is answered once its whole answer is in (`ai`).
-        Command::AiAsk { prompt } => crate::ai::ask_headless(s, prompt, responder),
+        Command::AiAsk { prompt } => rycast_feature_quick_ai::ask_headless(s, prompt, responder),
         command => match command.camera() {
             // A photo is answered once it is saved or copied (`camera`).
-            Some(action) => crate::camera::act(s, action, Some(responder), tx),
+            Some(action) => crate::surfaces::camera::act(s, action, Some(responder), tx),
             None => responder.respond(answer(s, command, from, tx)),
         },
     }
@@ -173,7 +173,7 @@ fn answer(s: &mut App, command: Command, from: crate::shell::actions::LaunchType
         Command::QuickLook => launcher::quick_look(s, tx),
         Command::Launcher => launcher::report(s),
         Command::Search { query, limit } => launcher::search(s, &query, limit),
-        Command::Calc { query, explain } => crate::calc::report(s, &query, explain),
+        Command::Calc { query, explain } => rycast_feature_calculator::report(s, &query, explain),
         Command::Actions { prefix } => launcher::actions(s, prefix.as_deref()),
         Command::Run { action, query, argument, arguments, context } => {
             let launch = crate::shell::actions::Launch { how: from, query, text: argument, arguments: arguments.unwrap_or_default(), context: context.map(|c| *c) };
@@ -237,7 +237,7 @@ fn answer(s: &mut App, command: Command, from: crate::shell::actions::LaunchType
         | Command::CameraMirror
         | Command::CameraClose => Reply::error(rycast_control::ErrorCode::Failed, format!("`{}` is answered in `handle`", command.name())),
         command => match command.ai() {
-            Ok(action) => crate::ai::act(s, action, crate::ai::Via::Cli, tx),
+            Ok(action) => crate::surfaces::quick_ai::act(s, action, rycast_feature_quick_ai::Via::Cli, tx),
             Err(other) => Reply::error(rycast_control::ErrorCode::Failed, format!("`{}` has no answer", other.name())),
         },
     }

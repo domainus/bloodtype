@@ -1,0 +1,76 @@
+//! Quick AI's chats on disk.
+//!
+//! The index (`<data>/ai/chats.json`) is read once at startup; each chat's turns are a blob
+//! beside it (`<data>/ai/<id>.json`), written on every change of the current chat and read when
+//! a chat opens. Chat History, the list of them, is the launcher's (`surfaces/quick_ai`).
+
+use rycast_ai::chat::{CHATS, Chat, ChatId};
+use rycast_control::{ErrorCode, Reply};
+
+use crate::machine::Event;
+use crate::{QuickAiHost, dispatch};
+
+/// Saves the current chat and moves it to the top of the index. An empty chat isn't saved.
+pub fn save(h: &mut dyn QuickAiHost) {
+    let st = h.services().store;
+    let ai = h.quick_ai_mut();
+    let chat = &ai.m.chat;
+    if chat.turns.is_empty() {
+        return;
+    }
+    // A reply still coming in is saved as it stands; read back later it shows as stopped.
+    let mut saved = chat.clone();
+    for turn in &mut saved.turns {
+        if turn.reply.end == rycast_ai::chat::End::Open {
+            turn.reply.end(rycast_ai::chat::End::Stopped);
+        }
+    }
+    st.write_blob(&chat.id.blob(), saved.to_json());
+    let entry = chat.entry();
+    ai.chats.retain(|e| e.id != entry.id);
+    ai.chats.insert(0, entry);
+    st.write(&CHATS, &ai.chats);
+    h.chats_changed();
+}
+
+/// Reads one chat's turns. Blocking, but one small file (`rycast ai show <id>`).
+pub fn read(h: &dyn QuickAiHost, id: &str) -> Option<Chat> {
+    h.services().store.read_blob(&ChatId(id.to_owned()).blob()).and_then(|b| Chat::from_json(&b))
+}
+
+/// Makes chat `id` the current chat, read off the UI thread. Nothing when it already is.
+pub fn resume(h: &mut dyn QuickAiHost, id: &str) {
+    if h.quick_ai().m.chat.id.0 == id {
+        return;
+    }
+    let services = h.services();
+    let (st, post, id) = (services.store, services.post, ChatId(id.to_owned()));
+    let job = move || match st.read_blob(&id.blob()).and_then(|b| Chat::from_json(&b)) {
+        Some(chat) => post(Event::Resume(Box::new(chat))),
+        None => eprintln!("rycast: Quick AI chat {id} is missing or unreadable"),
+    };
+    if let Err(e) = rune::task::spawn("rycast-ai-chat", job) {
+        h.toast(format!("Couldn't open the chat: {e}"));
+    }
+}
+
+/// Deletes chat `id`, or every chat. Deleting the current chat starts a new one.
+pub fn delete(h: &mut dyn QuickAiHost, id: Option<&str>) -> Reply {
+    let st = h.services().store;
+    let ai = h.quick_ai_mut();
+    let doomed: Vec<ChatId> = ai.chats.iter().filter(|e| id.is_none_or(|id| e.id.0 == id)).map(|e| e.id.clone()).collect();
+    if doomed.is_empty() && id.is_some() {
+        return Reply::error(ErrorCode::NotFound, format!("no chat {}", id.unwrap_or_default()));
+    }
+    ai.chats.retain(|e| !doomed.contains(&e.id));
+    for chat in &doomed {
+        st.remove_blob(&chat.blob());
+    }
+    st.write(&CHATS, &ai.chats);
+    if id.is_none() || doomed.contains(&ai.m.chat.id) {
+        dispatch(h, Event::New { now_ms: rycast_platform::wall_ms() });
+    }
+    h.chats_changed();
+    let n = doomed.len();
+    Reply::done(if n == 1 { "deleted 1 chat".to_owned() } else { format!("deleted {n} chats") })
+}

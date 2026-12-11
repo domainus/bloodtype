@@ -112,7 +112,7 @@ pub fn exists(s: &App, action: &ActionId) -> bool {
         ActionId::Command(id) => s.kernel.commands.get(id).is_some(),
         ActionId::Fallback { .. } => crate::plugin_host::fallbacks(s).iter().any(|f| f.action == *action),
         ActionId::File(path) => path.exists(),
-        ActionId::Ask(server) => crate::ai::servers::exists(s, server),
+        ActionId::Ask(server) => rycast_feature_quick_ai::servers::exists(s, server),
         ActionId::App(_) | ActionId::PluginCommand { .. } | ActionId::PluginItem { .. } => core(s).catalog.get(&action.to_string()).is_some(),
     }
 }
@@ -203,7 +203,7 @@ pub fn run(s: &mut App, action: &ActionId, launch: Launch, tx: &mut Tx) -> Resul
         ActionId::PluginItem { plugin, group, item } => crate::plugin_host::run_item(s, plugin, group, item, argument),
         ActionId::Fallback { plugin, fallback } => crate::plugin_host::run_fallback(s, plugin, fallback, query.unwrap_or_default()),
         ActionId::File(path) => tx.open_path(path).map_err(|e| format!("can't open {}: {e:?}", path.display()))?,
-        ActionId::Ask(server) => crate::ai::servers::ask(s, server, argument, tx),
+        ActionId::Ask(server) => crate::surfaces::quick_ai::menus::ask(s, server, argument, tx),
     }
     Ok(())
 }

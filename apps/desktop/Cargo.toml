@@ -25,6 +25,11 @@ rycast-ai = { path = "../../crates/rycast-ai" }
 rycast-calc = { path = "../../crates/rycast-calc" }
 rycast-catalog = { path = "../../crates/rycast-catalog" }
 rycast-control = { path = "../../crates/rycast-control" }
+rycast-feature-calculator = { path = "../../features/calculator" }
+rycast-feature-camera = { path = "../../features/camera" }
+rycast-feature-file-search = { path = "../../features/file-search" }
+rycast-feature-quick-ai = { path = "../../features/quick-ai" }
+rycast-feature-settings = { path = "../../features/settings" }
 rycast-kernel = { path = "../../crates/rycast-kernel" }
 rycast-os = { path = "../../crates/rycast-os" }
 rycast-platform = { path = "../../crates/rycast-platform" }

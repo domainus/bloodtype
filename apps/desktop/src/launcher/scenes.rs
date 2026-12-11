@@ -91,7 +91,7 @@ pub fn camera(s: &mut App) {
     s.launcher.phase = Phase::Open { picked: 0 };
     s.launcher.query.focused = false;
     s.launcher.stack.push(Frame::camera(String::new(), 0));
-    crate::camera::follow(s);
+    crate::surfaces::camera::follow(s);
 }
 
 /// Clipboard History's action panel on its first row: built-in Paste and Copy, a titled
@@ -106,7 +106,7 @@ pub fn history_actions(s: &mut App) {
 /// development machine).
 pub fn quick_look(s: &mut App) {
     s.launcher.query.insert("readme");
-    crate::files::typed(s, "readme");
+    rycast_feature_file_search::typed(s, "readme");
     s.launcher.phase = Phase::Peek { picked: 0 };
     super::peek::load(s);
 }
@@ -121,27 +121,27 @@ pub fn permission(s: &mut App) {
 }
 
 /// Settings on `tab`, drawn in the launcher's window.
-pub fn settings(s: &mut App, tab: crate::settings::Tab) {
-    let st = crate::settings::state_mut(s);
-    st.display = crate::settings::Display::InLauncher;
+pub fn settings(s: &mut App, tab: crate::surfaces::settings::Tab) {
+    let st = crate::surfaces::settings::state_mut(s);
+    st.display = crate::surfaces::settings::Display::InLauncher;
     st.tab = tab;
 }
 
 /// Settings → General, launching at login.
 pub fn general(s: &mut App) {
-    settings(s, crate::settings::Tab::General);
-    crate::settings::state_mut(s).login = crate::settings::login::Login::Known(rune::login_item::LoginItemStatus::Enabled);
+    settings(s, crate::surfaces::settings::Tab::General);
+    crate::surfaces::settings::state_mut(s).login = crate::surfaces::settings::login::Login::Known(rune::login_item::LoginItemStatus::Enabled);
 }
 
 /// Settings → Hotkeys searching for "term": apps and commands, each with Record.
 pub fn hotkey_search(s: &mut App) {
-    settings(s, crate::settings::Tab::Hotkeys);
-    crate::settings::state_mut(s).filter.insert("term");
+    settings(s, crate::surfaces::settings::Tab::Hotkeys);
+    crate::surfaces::settings::state_mut(s).filter.insert("term");
 }
 
 /// Settings → Hotkeys right after “Set Hotkey…” on an app: waiting for its chord.
 pub fn hotkey_record(s: &mut App) {
-    settings(s, crate::settings::Tab::Hotkeys);
+    settings(s, crate::surfaces::settings::Tab::Hotkeys);
     let app = crate::shell::core::core(s).catalog.items().find(|i| i.kind == rycast_catalog::Kind::App).map(|i| i.key.clone());
-    crate::settings::state_mut(s).recorder = crate::settings::Recorder::Recording { action: app.unwrap_or_else(|| crate::shell::actions::ActionId::Command("settings.open".into()).to_string()) };
+    crate::surfaces::settings::state_mut(s).recorder = crate::surfaces::settings::Recorder::Recording { action: app.unwrap_or_else(|| crate::shell::actions::ActionId::Command("settings.open".into()).to_string()) };
 }

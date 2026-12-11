@@ -13,49 +13,55 @@
 //! Capture is `rycast_os::camera` on a worker thread; frames go straight from the camera's
 //! thread into a Rune [`NativeSurface`], so the UI thread never touches them. Everything with
 //! phases is [`Phase`], changed only by [`step`].
+//!
+//! The app reaches the camera through [`CameraHost`] (`apps/desktop/src/surfaces/camera.rs`):
+//! its state, a toast, and the handles background work needs ([`Services`]). Showing the
+//! preview, its ⌘K actions and its keys belong to the launcher, so they stay in that adapter.
 
-pub mod view;
+#![forbid(unsafe_code)]
+
+mod run;
+mod view;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
-use rune::native_surface::{ByteFrame, ColorInfo, Format, Matrix as SurfaceMatrix, Transfer};
-use rune::{NativeSurface, Tx};
-use rycast_control::proto::CameraAction;
+use rune::NativeSurface;
 use rycast_control::transport::Responder;
 use rycast_control::{ErrorCode, Reply};
-use rycast_kernel::{CommandEntry, Feature, KernelBuilder, Slot};
 use rycast_os::OsError;
-use rycast_os::camera::{Device, Facing, Frame as CameraFrame, Matrix, Session};
+use rycast_os::camera::{Device, Session};
 use rycast_os::image::Rgba;
 use serde::{Deserialize, Serialize};
 
-use crate::App;
-use crate::launcher::views::{Frame, Source};
-use crate::shell::core::{Msg, core};
-
-pub static CAMERA: Slot<Camera> = Slot::new();
+pub use run::{dispatch, follow, toggle_mirror};
+pub use view::stage;
 
 /// The camera command's kernel id (`cmd:camera.open`).
 pub const OPEN: &str = "camera.open";
 
-pub struct CameraFeature;
-
-impl Feature<App> for CameraFeature {
-    fn id(&self) -> &'static str {
-        "camera"
-    }
-
-    fn register(&self, b: &mut KernelBuilder<App>) {
-        b.register_slot(&CAMERA);
-        b.add_command(
-            CommandEntry::new(OPEN, "Open Camera", |s: &mut App, tx| open(s, tx))
-                .keywords(&["photo", "selfie", "webcam", "facetime", "mirror"])
-                .glyph("◉")
-                .stays_open(),
-        );
-    }
+/// What the camera needs from the app. Object-safe: everything takes `&mut dyn CameraHost`.
+pub trait CameraHost {
+    fn camera(&self) -> &Camera;
+    fn camera_mut(&mut self) -> &mut Camera;
+    /// Shows a short message in the launcher.
+    fn toast(&mut self, message: String);
+    /// Handles for work off the UI thread.
+    fn services(&self) -> Services;
 }
+
+/// What the camera's background work needs, cloned for each job.
+pub struct Services {
+    pub camera: Arc<dyn rycast_os::camera::Camera>,
+    pub clipboard: Arc<dyn rycast_os::clipboard::Clipboard>,
+    pub pictures: Option<std::path::PathBuf>,
+    pub store: rycast_store::Store,
+    /// Hands an event back to the UI thread, which feeds it to [`dispatch`].
+    pub post: Post,
+}
+
+/// Sends an [`Event`] to the UI thread from any thread.
+pub type Post = Arc<dyn Fn(Event) + Send + Sync>;
 
 /// The camera last shown, by its stable id, so the next launch opens on it.
 #[derive(Default, Serialize, Deserialize)]
@@ -286,188 +292,3 @@ fn find(cameras: &[Device], name: &str) -> Option<Device> {
     cameras.iter().find(|d| d.id == name).or_else(|| cameras.iter().find(|d| d.name.eq_ignore_ascii_case(name))).cloned()
 }
 
-pub fn state(s: &App) -> &Camera {
-    s.kernel.slots.get(&CAMERA)
-}
-
-fn state_mut(s: &mut App) -> &mut Camera {
-    s.kernel.slots.get_mut(&CAMERA)
-}
-
-/// Whether the camera's view is the one showing.
-pub fn showing(s: &App) -> bool {
-    !matches!(s.launcher.phase, crate::launcher::Phase::Hidden) && s.launcher.stack.last().is_some_and(|f| f.source == Source::Camera)
-}
-
-/// Whether the camera is starting (the first time, macOS is asking the user for access).
-pub fn starting(s: &App) -> bool {
-    matches!(state(s).phase, Phase::Starting { .. })
-}
-
-/// Open Camera: summons the launcher if it's hidden, then shows the preview.
-pub fn open(s: &mut App, tx: &mut Tx) {
-    use crate::launcher::{Event as LauncherEvent, Phase as LauncherPhase, view};
-    if matches!(s.launcher.phase, LauncherPhase::Hidden) {
-        view::dispatch(s, LauncherEvent::Summon, tx);
-    }
-    if showing(s) {
-        return;
-    }
-    let picked = match s.launcher.phase {
-        LauncherPhase::Open { picked } | LauncherPhase::Actions { row: picked, .. } | LauncherPhase::Dropdown { row: picked, .. } => picked,
-        _ => 0,
-    };
-    let saved = s.launcher.query.text.clone();
-    s.launcher.query.clear();
-    s.launcher.query.focused = false;
-    s.launcher.stack.push(Frame::camera(saved, picked));
-    view::dispatch(s, LauncherEvent::Pushed, tx);
-}
-
-/// Starts or stops the camera to match what the launcher shows. Runs after every launcher
-/// transition.
-pub fn follow(s: &mut App) {
-    let on = !matches!(state(s).phase, Phase::Off);
-    match (showing(s), on) {
-        (true, false) => dispatch(s, Event::Open),
-        (false, true) => dispatch(s, Event::Close),
-        _ => {}
-    }
-}
-
-/// Flips the preview (and the photos after it) left to right.
-pub fn toggle_mirror(s: &mut App) -> String {
-    let surface = &state(s).surface;
-    let mirrored = !surface.is_mirrored();
-    surface.set_mirrored(mirrored);
-    let message = if mirrored { "Mirrored" } else { "Not mirrored" };
-    crate::plugin_host::toast(s, message.into());
-    message.into()
-}
-
-/// A camera action from ⌘K, a key or `rycast camera`.
-pub fn act(s: &mut App, action: CameraAction, reply: Option<Responder>, tx: &mut Tx) {
-    let answer = |reply: Option<Responder>, r: Reply| {
-        if let Some(responder) = reply {
-            responder.respond(r);
-        }
-    };
-    match action {
-        CameraAction::Open => {
-            open(s, tx);
-            answer(reply, Reply::done("camera open"));
-        }
-        _ if !showing(s) => answer(reply, Reply::error(ErrorCode::Busy, "the camera isn't open (`rycast camera open`)")),
-        CameraAction::Close => {
-            crate::launcher::view::pop(s, tx);
-            answer(reply, Reply::done("camera closed"));
-        }
-        CameraAction::Photo => dispatch(s, Event::Shoot { keep: Keep::Save, reply }),
-        CameraAction::Copy => dispatch(s, Event::Shoot { keep: Keep::Copy, reply }),
-        CameraAction::Switch(to) => dispatch(s, Event::Switch { to, reply }),
-        CameraAction::Mirror => {
-            let message = toggle_mirror(s);
-            answer(reply, Reply::done(message.to_lowercase()));
-        }
-    }
-}
-
-/// Feeds the machine and runs its effects.
-pub fn dispatch(s: &mut App, ev: Event) {
-    for effect in step(state_mut(s), ev) {
-        match effect {
-            Effect::Start { attempt, pick, replacing } => start(s, attempt, pick, replacing),
-            Effect::Stop(session) => {
-                if rune::task::spawn("rycast-camera-stop", move || drop(session)).is_err() {
-                    eprintln!("rycast: couldn't start a thread to stop the camera");
-                }
-            }
-            Effect::Grab => state(s).grab.store(true, Ordering::Release),
-            Effect::Keep { image, keep, reply } => keep_photo(s, image, keep, reply),
-            Effect::Clear => state(s).surface.clear(),
-            Effect::Toast(message) => crate::plugin_host::toast(s, message),
-            Effect::Reply(r, reply) => r.respond(reply),
-            Effect::Remember(device) => core(s).store.write(&REMEMBERED, &Remembered { camera: Some(device.id) }),
-        }
-    }
-}
-
-/// Opens a camera off the UI thread. Its frames go from the camera's thread straight into the
-/// preview surface; a wanted still goes through the inbox.
-fn start(s: &App, attempt: u64, pick: Pick, replacing: Option<Session>) {
-    let c = core(s);
-    let (camera, inbox) = (c.os.camera.clone(), c.inbox.clone());
-    let (surface, grab, store) = (state(s).surface.clone(), state(s).grab.clone(), c.store.clone());
-    grab.store(false, Ordering::Release);
-    let job = move || {
-        drop(replacing);
-        let devices = camera.devices();
-        // A camera unplugged since is passed over for the default.
-        let present = |id: &str| devices.iter().find(|d| d.id == id).cloned();
-        let device = match pick {
-            Pick::Last(Some(last)) => present(&last.id),
-            Pick::Last(None) => store.read(&REMEMBERED).camera.and_then(|id| present(&id)),
-            Pick::After(current) => rycast_os::camera::next(&devices, Some(&current)),
-            Pick::This(device) => present(&device.id),
-        };
-        let sink_inbox = inbox.clone();
-        let mut id = 0u64;
-        let sink = Box::new(move |frame: CameraFrame| {
-            if !frame.is_whole() {
-                return;
-            }
-            if grab.swap(false, Ordering::AcqRel) {
-                let facing = if surface.is_mirrored() { Facing::Mirrored } else { Facing::AsShot };
-                sink_inbox.send(Msg::Camera(Event::Grabbed(frame.still(facing))));
-            }
-            id += 1;
-            if let Err(e) = surface.push_bytes(byte_frame(frame), id) {
-                eprintln!("rycast: camera frame dropped: {e}");
-            }
-        });
-        let result = camera.start(device.as_ref(), sink).map(|session| (session, devices));
-        inbox.send(Msg::Camera(Event::Started { attempt, result }));
-    };
-    if rune::task::spawn("rycast-camera", job).is_err() {
-        core(s).inbox.send(Msg::Camera(Event::Started { attempt, result: Err(OsError::Failed("couldn't start a thread for the camera".into())) }));
-    }
-}
-
-/// A camera frame as the surface takes it: full-range NV12.
-fn byte_frame(f: CameraFrame) -> ByteFrame {
-    let (matrix, transfer) = match f.matrix {
-        Matrix::Bt601 => (SurfaceMatrix::Bt601, Transfer::Srgb),
-        Matrix::Bt709 => (SurfaceMatrix::Bt709, Transfer::Bt709),
-    };
-    ByteFrame { width: f.width, height: f.height, format: Format::Nv12Full, color: ColorInfo { matrix, transfer, ..ColorInfo::default() }, planes: [f.luma, f.chroma] }
-}
-
-/// Saves the photo to Pictures or copies it, off the UI thread.
-fn keep_photo(s: &mut App, image: Rgba, keep: Keep, reply: Option<Responder>) {
-    let c = core(s);
-    let (clipboard, pictures, inbox) = (c.os.clipboard.clone(), c.os.env.pictures.clone(), c.inbox.clone());
-    let job = move || {
-        let result = match keep {
-            Keep::Copy => clipboard.write_image(&image).map(|()| Kept::Copied).map_err(|e| e.to_string()),
-            Keep::Save => save(&image, pictures),
-        };
-        inbox.send(Msg::Camera(Event::Kept { result, reply }));
-    };
-    // A reply left in the dropped job reads as a failure on the command line.
-    if let Err(e) = rune::task::spawn("rycast-photo", job) {
-        crate::plugin_host::toast(s, format!("Couldn't keep the photo: {e}"));
-    }
-}
-
-/// Writes a PNG named like a macOS screenshot ("Rycast Photo 2026-12-09 at 10.15.32.png").
-fn save(image: &Rgba, pictures: Option<std::path::PathBuf>) -> Result<Kept, String> {
-    let folder = pictures.ok_or("there's no Pictures folder")?;
-    let t = rune::LocalTime::at(rycast_platform::wall_ms() as i64);
-    let name = format!("Rycast Photo {:04}-{:02}-{:02} at {:02}.{:02}.{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second);
-    let png = image.png().map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    // Two photos in the same second: "… (2).png", as macOS names screenshots.
-    let path = (1..).map(|n| if n == 1 { folder.join(format!("{name}.png")) } else { folder.join(format!("{name} ({n}).png")) }).find(|p| !p.exists()).unwrap_or_else(|| folder.join(format!("{name}.png")));
-    std::fs::write(&path, png).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(Kept::Saved(path))
-}

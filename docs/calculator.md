@@ -7,7 +7,7 @@ command line, and Quick AI has it as the `calc` tool.
 
 Everything beyond the core comes from plugins, through one contribution, `ctx.AddCalc`. This page
 is the guide for writing one. It is written for a coding agent: every rule here is exact. (In the
-Rycast repository the engine is `crates/rycast-calc` and the desktop side `apps/desktop/src/calc/`;
+Rycast repository the engine is `crates/rycast-calc` and the feature on top `features/calculator` (the grammar from plugins' sets, the answer row, `rycast calc`);
 a plugin author never needs either.)
 
 ## How it fits together

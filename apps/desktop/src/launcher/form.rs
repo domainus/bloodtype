@@ -310,7 +310,7 @@ fn read_date(s: &App, text: &str) -> Option<Zoned> {
     if text.trim().is_empty() {
         return None;
     }
-    iso(text).or_else(|| crate::calc::moment(s, text).map(|(z, _)| z))
+    iso(text).or_else(|| rycast_feature_calculator::moment(s, text).map(|(z, _)| z))
 }
 
 // --- Drafts and stored values ------------------------------------------------------------------

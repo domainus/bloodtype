@@ -26,7 +26,7 @@ impl App {
         crate::catalog::publish_commands(&mut app);
         crate::catalog::apps::load_snapshot(&mut app);
         crate::shell::hotkeys::load(&mut app);
-        crate::ai::load(&mut app);
+        crate::surfaces::quick_ai::load(&mut app);
         crate::theme::load(&mut app);
         app
     }

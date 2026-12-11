@@ -80,7 +80,7 @@ pub(super) fn scrolls_under_bar(s: &App) -> bool {
 fn search_bar(s: &App, p: &Palette) -> El {
     let frame = s.launcher.stack.last();
     let placeholder = match frame {
-        Some(f) if f.source == super::views::Source::Ai => crate::ai::view::placeholder(s),
+        Some(f) if f.source == super::views::Source::Ai => rycast_feature_quick_ai::view::placeholder(s),
         Some(f) => f.data().and_then(|d| d.placeholder.clone()).unwrap_or_else(|| match f.data().map(|d| &d.kind) {
             Some(ViewKind::List | ViewKind::Grid { .. }) => format!("Search {}…", f.title),
             _ => String::new(),
@@ -178,8 +178,8 @@ fn body(s: &App, p: &Palette) -> El {
             ViewKind::Grid { columns, .. } => grid(s, *columns, picked, p, area),
             ViewKind::Detail { markdown, metadata } => detail(s, markdown, metadata, p, area),
             ViewKind::Form { .. } => form::form(data, fields, p, area),
-            ViewKind::Camera => crate::camera::view::stage(s, p, area),
-            ViewKind::Ai => crate::ai::view::transcript(s, p, area),
+            ViewKind::Camera => rycast_feature_camera::stage(crate::surfaces::camera::state(s), p, area),
+            ViewKind::Ai => rycast_feature_quick_ai::view::transcript(s, p, area),
             ViewKind::List if data.items.iter().any(|it| it.detail.is_some() || !it.metadata.is_empty()) => split(s, data, picked, p, area),
             ViewKind::List => list(s, &items::rows(s), picked, p, area),
         },
@@ -264,7 +264,7 @@ fn foot(s: &App, p: &Palette) -> El {
             status_pill_with(command_icon(f), &items::rows(s).get(picked_row(s)).map_or_else(|| f.title.clone(), |r| r.title.clone()), p)
         }
         (None, Some(f)) => status_pill_with(command_icon(f), &f.title, p),
-        (None, None) => round_button("menu", "≡", p).help("Settings").on_press_tx(|s: &mut App, tx: &mut Tx| crate::settings::open(s, crate::settings::Tab::General, tx)),
+        (None, None) => round_button("menu", "≡", p).help("Settings").on_press_tx(|s: &mut App, tx: &mut Tx| crate::surfaces::settings::open(s, crate::surfaces::settings::Tab::General, tx)),
     };
     let primary = actions::for_picked(s, picked_row(s)).into_iter().next().map(|a| a.title);
     let open = primary.as_deref().unwrap_or("Open");
@@ -281,7 +281,7 @@ fn foot(s: &App, p: &Palette) -> El {
         (_, Some(ViewKind::Form { fields })) if fields.iter().any(|f| f.kind == FieldKind::TextArea) => vec![("Submit", "⌘↵"), ("Actions", "⌘K")],
         (_, Some(ViewKind::Form { .. })) => vec![("Submit", "↵"), ("Actions", "⌘K")],
         (_, Some(ViewKind::Camera)) => vec![("Take Photo", "↵"), ("Actions", "⌘K")],
-        (_, Some(ViewKind::Ai)) => crate::ai::view::hints(s).to_vec(),
+        (_, Some(ViewKind::Ai)) => rycast_feature_quick_ai::view::hints(s).to_vec(),
         _ if items::rows(s).is_empty() && primary.is_none() => vec![("Actions", "⌘K")],
         _ => vec![(open, "↵"), ("Actions", "⌘K")],
     };
@@ -391,9 +391,9 @@ pub fn query_changed(s: &mut App, tx: &mut Tx) {
     dispatch(s, Event::QueryEdited, tx);
     if s.launcher.stack.is_empty() {
         let q = s.launcher.query.text.clone();
-        crate::calc::typed(s, &q);
-        crate::files::typed(s, &q);
-        crate::ai::servers::typed(s, &q);
+        rycast_feature_calculator::typed(s, &q);
+        rycast_feature_file_search::typed(s, &q);
+        crate::surfaces::quick_ai::menus::typed(s, &q);
     }
     super::pickers::typed(s);
     crate::plugin_host::live::typed(s);
@@ -433,9 +433,9 @@ fn is_grid(s: &App) -> Option<usize> {
     }
 }
 
-/// Keys in the search field (and, while the camera shows, from the window: `camera::view::keys`).
+/// Keys in the search field (and, while the camera shows, from the window: `surfaces::camera::keys`).
 pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if let Some(taken) = crate::ai::view::key(s, ev, tx) {
+    if let Some(taken) = crate::surfaces::quick_ai::keys::key(s, ev, tx) {
         return taken;
     }
     if let Phase::Asking { .. } = s.launcher.phase {
@@ -518,7 +518,7 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// Whether the top view has nothing that typing changes (a detail, a view that failed), so the
 /// bar draws no search field and its keys come from the window. Lists and grids filter or
 /// search as you type, forms and Quick AI have their own fields, and the camera hands its keys
-/// over itself (`camera::view::keys`).
+/// over itself (`surfaces::camera::keys`).
 pub fn keys_from_window(s: &App) -> bool {
     match s.launcher.stack.last().map(|f| &f.content) {
         Some(Content::Failed(_)) => true,
@@ -610,8 +610,8 @@ pub fn on_enter(s: &mut App, tx: &mut Tx) {
             actions::run_at(s, 0, super::Menu::Top, 0, tx);
         }
         _ if s.launcher.stack.last().and_then(Frame::data).is_some_and(ViewData::is_form) => actions::submit_form(s, tx),
-        _ if crate::ai::showing(s) => crate::ai::submit(s),
-        _ if crate::camera::showing(s) => crate::camera::act(s, rycast_control::proto::CameraAction::Photo, None, tx),
+        _ if crate::surfaces::quick_ai::showing(s) => crate::surfaces::quick_ai::submit(s),
+        _ if crate::surfaces::camera::showing(s) => crate::surfaces::camera::act(s, rycast_control::proto::CameraAction::Photo, None, tx),
         _ => {
             let count = count(s);
             dispatch(s, Event::Submit { count }, tx);
@@ -672,7 +672,7 @@ pub fn dispatch(s: &mut App, ev: Event, tx: &mut Tx) {
             }
             Effect::ClearQuery => {
                 s.launcher.query.clear();
-                crate::files::dispatch(s, crate::files::Event::Cleared);
+                rycast_feature_file_search::dispatch(s, rycast_feature_file_search::Event::Cleared);
             }
             Effect::Rescan => crate::catalog::apps::request(s),
             Effect::Run(i) => {
@@ -687,7 +687,7 @@ pub fn dispatch(s: &mut App, ev: Event, tx: &mut Tx) {
                 }
             }
             Effect::PickFilter(k) => match super::list::choices(s).get(k).copied() {
-                Some(i) if crate::ai::showing(s) => crate::ai::picker::pick_at(s, i),
+                Some(i) if crate::surfaces::quick_ai::showing(s) => crate::surfaces::quick_ai::menus::pick_at(s, i),
                 Some(i) => crate::plugin_host::live::pick_filter(s, i),
                 None => {}
             },
@@ -715,6 +715,6 @@ pub fn dispatch(s: &mut App, ev: Event, tx: &mut Tx) {
     }
     follow_pick(s, &ev, before, tx);
     // The camera runs only while its preview shows.
-    crate::camera::follow(s);
+    crate::surfaces::camera::follow(s);
     crate::plugin_host::live::follow(s);
 }

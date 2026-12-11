@@ -255,9 +255,9 @@ pub fn for_row(s: &App, row: &Row) -> Vec<Action> {
 pub fn for_picked(s: &App, row: usize) -> Vec<Action> {
     let view_item = || super::items::rows(s).get(row).and_then(|r| if let Target::ViewItem(i) = r.target { Some(i) } else { None });
     match s.launcher.stack.last().map(|f| &f.source) {
-        Some(Source::Camera) => return crate::camera::view::actions(s),
-        Some(Source::Ai) => return crate::ai::view::actions(s),
-        Some(Source::AiHistory) => return crate::ai::history::actions(s, view_item()),
+        Some(Source::Camera) => return crate::surfaces::camera::actions(s),
+        Some(Source::Ai) => return crate::surfaces::quick_ai::keys::actions(s),
+        Some(Source::AiHistory) => return crate::surfaces::quick_ai::history::actions(s, view_item()),
         Some(Source::OpenWith { .. } | Source::PickDate { .. }) => return super::pickers::actions(s, view_item()),
         _ => {}
     }
@@ -339,8 +339,8 @@ pub fn run_row(s: &mut App, row: &Row, tx: &mut Tx) {
                 crate::plugin_host::toast(s, e);
             }
         }
-        Target::AskAi => crate::ai::from_root(s, &query, tx),
-        Target::Mention(server) => crate::ai::servers::complete(s, server, tx),
+        Target::AskAi => crate::surfaces::quick_ai::from_root(s, &query, tx),
+        Target::Mention(server) => crate::surfaces::quick_ai::menus::complete(s, server, tx),
         // As Raycast's calculator: ↵ copies the answer and closes, ⌘↵ pastes it.
         Target::Answer(a) => {
             crate::shell::copy(s, a.copy.clone());
@@ -401,7 +401,7 @@ fn run(s: &mut App, a: Action, tx: &mut Tx) {
             });
             if spawned.is_ok() {
                 // The file's row goes with it.
-                crate::files::dispatch(s, crate::files::Event::Cleared);
+                rycast_feature_file_search::dispatch(s, rycast_feature_file_search::Event::Cleared);
             }
         }
         Kind::Service { call, after, dismiss } => {
@@ -444,7 +444,7 @@ fn run(s: &mut App, a: Action, tx: &mut Tx) {
             super::view::dispatch(s, super::Event::Pushed, tx);
         }
         Kind::SetHotkey(key) => {
-            crate::settings::open_hotkey(s, &key, tx);
+            crate::surfaces::settings::open_hotkey(s, &key, tx);
         }
         Kind::ResetRanking(key) => {
             let c = core_mut(s);
@@ -453,9 +453,9 @@ fn run(s: &mut App, a: Action, tx: &mut Tx) {
             crate::plugin_host::toast(s, "Ranking reset".into());
         }
         Kind::Plugin { id, item } => crate::plugin_host::view_action(s, &id, item, None),
-        Kind::Camera(action) => crate::camera::act(s, action, None, tx),
+        Kind::Camera(action) => crate::surfaces::camera::act(s, action, None, tx),
         Kind::Ai(action) => {
-            if let rycast_control::Reply::Error { message, .. } = crate::ai::act(s, action, crate::ai::Via::Panel, tx) {
+            if let rycast_control::Reply::Error { message, .. } = crate::surfaces::quick_ai::act(s, action, rycast_feature_quick_ai::Via::Panel, tx) {
                 crate::plugin_host::toast(s, message);
             }
         }

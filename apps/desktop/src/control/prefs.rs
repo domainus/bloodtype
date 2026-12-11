@@ -234,7 +234,7 @@ pub fn set_permission(s: &mut App, plugin: &str, permission: &str, choice: Grant
 }
 
 pub fn open_settings(s: &mut App, tab: Option<&str>, tx: &mut Tx) -> Reply {
-    use crate::settings::Tab;
+    use crate::surfaces::settings::Tab;
     let tab = match tab.map(str::to_lowercase).as_deref() {
         None | Some("general") => Tab::General,
         Some("hotkeys") => Tab::Hotkeys,
@@ -242,6 +242,6 @@ pub fn open_settings(s: &mut App, tab: Option<&str>, tx: &mut Tx) -> Reply {
         Some("aliases") => Tab::Aliases,
         Some(other) => return Reply::error(ErrorCode::Invalid, format!("no Settings tab `{other}` (general, hotkeys, extensions, aliases)")),
     };
-    crate::settings::open(s, tab, tx);
+    crate::surfaces::settings::open(s, tab, tx);
     Reply::done(format!("opened Settings → {}", tab.title()))
 }

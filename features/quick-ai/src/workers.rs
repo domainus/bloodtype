@@ -1,5 +1,5 @@
 //! Quick AI's blocking work, off the UI thread. Each job reports back through the inbox as a
-//! [`machine::Event`](super::machine::Event).
+//! [`machine::Event`](crate::machine::Event).
 //!
 //! Two threads live as long as the app once Quick AI first finds the service: the event
 //! stream (`GET /api/event`, read into session events) and the tool bridge (Rycast's MCP server
@@ -19,10 +19,8 @@ use rycast_control::proto::{AiBridge, Policy};
 use rycast_control::transport::Responder;
 use rycast_control::{ErrorCode, Reply};
 
-use super::machine::{AskId, Event};
-use super::state_mut;
-use crate::App;
-use crate::shell::core::{Inbox, Msg, core};
+use crate::machine::{AskId, Event};
+use crate::{Control, Post, QuickAiHost};
 
 /// How long a tool call may take on the UI thread before OpenCode is told it failed.
 const TOOL_TIMEOUT: Duration = Duration::from_secs(30);
@@ -40,26 +38,25 @@ pub enum Workers {
 
 /// The folder Quick AI's sessions run in: Rycast's own, so OpenCode never works in a project
 /// of the user's by accident.
-pub fn workspace(s: &App) -> std::path::PathBuf {
-    core(s).paths.data.join("ai").join("workspace")
+pub fn workspace(h: &dyn QuickAiHost) -> std::path::PathBuf {
+    h.services().data.join("ai").join("workspace")
 }
 
-fn spawn(s: &App, name: &str, job: impl FnOnce() + Send + 'static) {
+fn spawn(name: &str, job: impl FnOnce() + Send + 'static) {
     if let Err(e) = rune::task::spawn(name.to_owned(), job) {
-        let _ = s;
         eprintln!("rycast: Quick AI: {e}");
     }
 }
 
-fn post(inbox: &Inbox, ev: Event) {
-    inbox.send(Msg::Ai(ev));
+fn post(inbox: &Post, ev: Event) {
+    inbox(ev);
 }
 
 /// Finds the service, or starts it.
-pub fn connect(s: &App) {
-    let (inbox, workspace) = (core(s).inbox.clone(), workspace(s));
-    spawn(s, "rycast-ai-connect", move || {
-        if let Err(e) = super::skill::install(&workspace) {
+pub fn connect(h: &dyn QuickAiHost) {
+    let (inbox, workspace) = (h.services().post, workspace(h));
+    spawn("rycast-ai-connect", move || {
+        if let Err(e) = crate::skill::install(&workspace) {
             eprintln!("rycast: Quick AI can't write its rycast skill: {e}");
         }
         if let Err(e) = rycast_ai::bridge::install(&workspace) {
@@ -71,9 +68,10 @@ pub fn connect(s: &App) {
 }
 
 /// Points the stream and the bridge at `server`, starting them the first time.
-pub fn attach(s: &mut App, server: Server) {
-    let (inbox, directory) = (core(s).inbox.clone(), workspace(s));
-    let ai = state_mut(s);
+pub fn attach(h: &mut dyn QuickAiHost, server: Server) {
+    let services = h.services();
+    let (inbox, control, directory) = (services.post, services.control, workspace(h));
+    let ai = h.quick_ai_mut();
     match &ai.workers {
         Workers::Running(current) => *current.lock().unwrap_or_else(PoisonError::into_inner) = server,
         Workers::NotStarted => {
@@ -84,7 +82,7 @@ pub fn attach(s: &mut App, server: Server) {
             if let Err(e) = started {
                 eprintln!("rycast: Quick AI can't start its event stream: {e}");
             }
-            let started = std::thread::Builder::new().name("rycast-ai-tools".into()).spawn(move || bridge(&inbox, &current, &directory));
+            let started = std::thread::Builder::new().name("rycast-ai-tools".into()).spawn(move || bridge(&inbox, &control, &current, &directory));
             if let Err(e) = started {
                 eprintln!("rycast: Quick AI can't offer OpenCode its tools: {e}");
             }
@@ -97,7 +95,7 @@ fn current(server: &Arc<Mutex<Server>>) -> Server {
 }
 
 /// The event stream: every session event the service writes, for the machine to filter.
-fn events(inbox: &Inbox, server: &Arc<Mutex<Server>>) {
+fn events(inbox: &Post, server: &Arc<Mutex<Server>>) {
     let mut backoff = BACKOFF_MIN;
     loop {
         if let Ok(mut stream) = Client::new(current(server)).events() {
@@ -128,7 +126,7 @@ fn tools() -> Vec<Tool> {
 /// The tool bridge: Rycast's MCP server on OpenCode's client-MCP WebSocket. A call becomes the
 /// control command it names and is answered on the UI thread by `control::handle`, exactly as
 /// `rycast <command>` is.
-fn bridge(inbox: &Inbox, server: &Arc<Mutex<Server>>, directory: &std::path::Path) {
+fn bridge(inbox: &Post, control: &Control, server: &Arc<Mutex<Server>>, directory: &std::path::Path) {
     let tools = tools();
     let path = Client::mcp_path(&directory.to_string_lossy(), "rycast");
     let mut backoff = BACKOFF_MIN;
@@ -137,7 +135,7 @@ fn bridge(inbox: &Inbox, server: &Arc<Mutex<Server>>, directory: &std::path::Pat
             && let Ok(mut socket) = ws::connect(&current(server), &path)
         {
             backoff = BACKOFF_MIN;
-            serve(inbox, &mut socket, &tools);
+            serve(inbox, control, &mut socket, &tools);
             post(inbox, Event::Bridge(AiBridge::Detached));
         }
         std::thread::sleep(backoff);
@@ -146,7 +144,7 @@ fn bridge(inbox: &Inbox, server: &Arc<Mutex<Server>>, directory: &std::path::Pat
 }
 
 /// Answers one connection until it closes.
-fn serve(inbox: &Inbox, socket: &mut ws::Socket, tools: &[Tool]) {
+fn serve(inbox: &Post, control: &Control, socket: &mut ws::Socket, tools: &[Tool]) {
     loop {
         let text = match socket.read(Duration::from_secs(60)) {
             Ok(Some(Frame::Text(text))) => text,
@@ -162,7 +160,7 @@ fn serve(inbox: &Inbox, socket: &mut ws::Socket, tools: &[Tool]) {
                 reply
             }
             Handled::Call { id, name, arguments, .. } => {
-                let (answer, failed) = call(inbox, &name, &arguments);
+                let (answer, failed) = call(control, &name, &arguments);
                 mcp::result(id, &answer, failed)
             }
             Handled::Nothing => continue,
@@ -174,31 +172,31 @@ fn serve(inbox: &Inbox, socket: &mut ws::Socket, tools: &[Tool]) {
 }
 
 /// Runs one tool call on the UI thread and waits for its reply.
-fn call(inbox: &Inbox, name: &str, arguments: &serde_json::Value) -> (String, bool) {
+fn call(control: &Control, name: &str, arguments: &serde_json::Value) -> (String, bool) {
     let command = match rycast_control::tools::command(name, arguments) {
         Ok(c) => c,
         Err(e) => return (e, true),
     };
     let (responder, answer) = Responder::channel();
-    inbox.send(Msg::Control(command, responder, crate::shell::actions::LaunchType::Ai));
+    control(command, responder);
     let reply = answer.recv_timeout(TOOL_TIMEOUT).unwrap_or_else(|_| Reply::error(ErrorCode::Timeout, "Rycast didn't answer in time"));
     let failed = matches!(reply, Reply::Error { .. });
     (serde_json::to_string_pretty(&reply).unwrap_or_default(), failed)
 }
 
 /// Asks OpenCode which models it offers in Quick AI's folder.
-pub fn load_models(s: &App, server: Server) {
-    let (inbox, directory) = (core(s).inbox.clone(), workspace(s));
-    spawn(s, "rycast-ai-models", move || {
+pub fn load_models(h: &dyn QuickAiHost, server: Server) {
+    let (inbox, directory) = (h.services().post, workspace(h));
+    spawn("rycast-ai-models", move || {
         let result = Client::new(server).models(&directory.to_string_lossy()).map_err(|e| format!("OpenCode didn't list its models: {e}"));
         post(&inbox, Event::Models(result));
     });
 }
 
 /// Asks OpenCode which MCP servers it has set up in Quick AI's folder.
-pub fn load_servers(s: &App, server: Server) {
-    let (inbox, directory) = (core(s).inbox.clone(), workspace(s));
-    spawn(s, "rycast-ai-servers", move || {
+pub fn load_servers(h: &dyn QuickAiHost, server: Server) {
+    let (inbox, directory) = (h.services().post, workspace(h));
+    spawn("rycast-ai-servers", move || {
         let result = Client::new(server).mcp_servers(&directory.to_string_lossy()).map_err(|e| format!("OpenCode didn't list its MCP servers: {e}"));
         post(&inbox, Event::Servers(result));
     });
@@ -220,9 +218,9 @@ fn scope_rules(client: &Client, directory: &str, scope: &[String]) -> Result<Opt
 
 /// Creates the chat's session if it has none (with `model`, and only `scope`'s MCP servers), or
 /// switches it to `model`, then posts the question.
-pub fn send(s: &App, server: Server, chat: ChatId, session: Option<String>, model: Option<ModelRef>, scope: Vec<String>, text: String) {
-    let (inbox, directory) = (core(s).inbox.clone(), workspace(s));
-    spawn(s, "rycast-ai-send", move || {
+pub fn send(h: &dyn QuickAiHost, server: Server, chat: ChatId, session: Option<String>, model: Option<ModelRef>, scope: Vec<String>, text: String) {
+    let (inbox, directory) = (h.services().post, workspace(h));
+    spawn("rycast-ai-send", move || {
         let client = Client::new(server);
         let session = match session {
             Some(id) => {
@@ -252,17 +250,17 @@ pub fn send(s: &App, server: Server, chat: ChatId, session: Option<String>, mode
     });
 }
 
-pub fn interrupt(s: &App, server: Server, session: String) {
-    spawn(s, "rycast-ai-stop", move || {
+pub fn interrupt(server: Server, session: String) {
+    spawn("rycast-ai-stop", move || {
         if let Err(e) = Client::new(server).interrupt(&session) {
             eprintln!("rycast: Quick AI couldn't stop the answer: {e}");
         }
     });
 }
 
-pub fn reply(s: &App, server: Server, session: String, request: String, decision: Decision) {
-    let inbox = core(s).inbox.clone();
-    spawn(s, "rycast-ai-permission", move || {
+pub fn reply(h: &dyn QuickAiHost, server: Server, session: String, request: String, decision: Decision) {
+    let inbox = h.services().post;
+    spawn("rycast-ai-permission", move || {
         if let Err(e) = Client::new(server).reply_permission(&session, &request, decision) {
             post(&inbox, Event::Sent(Err(format!("OpenCode didn't take the answer: {e}"))));
         }
@@ -272,14 +270,14 @@ pub fn reply(s: &App, server: Server, session: String, request: String, decision
 
 /// The folder headless questions run in: apart from Quick AI's chats, and without Rycast's
 /// tools (they're offered for the chats' folder only), so a question is only answered.
-fn asks_folder(s: &App) -> std::path::PathBuf {
-    core(s).paths.data.join("ai").join("asks")
+fn asks_folder(h: &dyn QuickAiHost) -> std::path::PathBuf {
+    h.services().data.join("ai").join("asks")
 }
 
 /// Creates a headless question's session, then posts the question.
-pub fn send_headless(s: &App, server: Server, id: AskId, model: Option<ModelRef>, prompt: String) {
-    let (inbox, directory) = (core(s).inbox.clone(), asks_folder(s));
-    spawn(s, "rycast-ai-ask", move || {
+pub fn send_headless(h: &dyn QuickAiHost, server: Server, id: AskId, model: Option<ModelRef>, prompt: String) {
+    let (inbox, directory) = (h.services().post, asks_folder(h));
+    spawn("rycast-ai-ask", move || {
         let client = Client::new(server);
         let made = std::fs::create_dir_all(&directory).map_err(|e| e.to_string()).and_then(|()| client.create_session(&directory.to_string_lossy(), model.as_ref(), None).map_err(|e| e.to_string()));
         let session = match made {

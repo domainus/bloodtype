@@ -178,7 +178,7 @@ fn report(s: &App, id: &str, files: Vec<String>) -> PluginReport {
         id: id.to_owned(),
         loaded: snap.is_some(),
         errors,
-        calc_errors: crate::calc::rejected(s, id),
+        calc_errors: crate::surfaces::calculator::rejected(s, id),
         commands: snap.iter().flat_map(|p| p.commands.iter().map(|c| ActionId::plugin_command(&c.id).to_string())).collect(),
         calc_sets: snap.iter().flat_map(|p| p.calcs.iter().map(|c| c.id.clone())).collect(),
         fallbacks: snap.iter().flat_map(|p| p.fallbacks.iter().map(|f| format!("{}: {}", f.id, f.title))).collect(),

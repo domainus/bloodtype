@@ -8,6 +8,11 @@
 //! ends an older one early (an explicit state machine, [`Lookup`] and [`step`]). Spotlight is a
 //! stopgap: see `docs/roadmap.md` for the Tinycast-style index that likely replaces it, and for
 //! Linux, where `plocate` is only as fresh as its daily `updatedb`.
+//!
+//! The index itself is `rycast_os::files`; this crate is the feature on top, behind
+//! [`FileSearchHost`]. Its desktop adapter is `apps/desktop/src/surfaces/file_search.rs`.
+
+#![forbid(unsafe_code)]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,13 +20,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use rycast_catalog::{Aliases, Catalog, Icon, Item, Kind};
-use rycast_kernel::{Feature, KernelBuilder, Slot};
 use rycast_os::files::{self, Entry, Query, Scope};
 use rycast_search::Visits;
 use serde_json::Value as Json;
 
-use crate::App;
-use crate::shell::core::{Msg, core};
 
 /// The plugin whose preferences hold file search's settings.
 pub const PLUGIN: &str = "files";
@@ -82,10 +84,9 @@ fn entries(value: Option<Json>) -> Vec<String> {
 
 /// The settings now. Without the Files plugin, root search lists no files and a plugin's
 /// `Files.Search` looks in the home folder.
-pub fn settings(s: &App) -> Settings {
-    let home = core(s).os.env.home.clone();
-    let shared = crate::plugin_host::state(s).shared.clone();
-    let pref = |id: &str| shared.as_ref().and_then(|sh| sh.borrow().pref(PLUGIN, id));
+pub fn settings(h: &dyn FileSearchHost) -> Settings {
+    let home = h.home();
+    let pref = |id: &str| h.pref(id);
     let mut folders = entries(pref("folders"));
     if folders.is_empty() {
         folders.push("~".into());
@@ -195,6 +196,21 @@ impl Lookup {
     }
 }
 
+/// What file search needs from the app.
+pub trait FileSearchHost {
+    fn file_search(&self) -> &FileState;
+    fn file_search_mut(&mut self) -> &mut FileState;
+    /// The home folder, if there is one.
+    fn home(&self) -> Option<PathBuf>;
+    /// One of the Files plugin's ([`PLUGIN`]) preferences, `None` without the plugin.
+    fn pref(&self, id: &str) -> Option<Json>;
+    /// Hands an event back to the UI thread, which feeds it to [`dispatch`].
+    fn post(&self) -> Post;
+}
+
+/// Sends an [`Event`] to the UI thread from any thread.
+pub type Post = Arc<dyn Fn(Event) + Send + Sync>;
+
 #[derive(Default)]
 pub struct FileState {
     pub lookup: Lookup,
@@ -202,51 +218,36 @@ pub struct FileState {
     latest: Arc<AtomicU64>,
 }
 
-pub static FILES: Slot<FileState> = Slot::new();
-
-pub struct FilesFeature;
-
-impl Feature<App> for FilesFeature {
-    fn id(&self) -> &'static str {
-        "files"
-    }
-
-    fn register(&self, b: &mut KernelBuilder<App>) {
-        b.register_slot(&FILES);
-    }
-}
-
 /// Root search's text changed (or the panel closed, `query` empty).
-pub fn typed(s: &mut App, query: &str) {
-    let asks = !matches!(Query::parse(query, core(s).os.env.home.as_deref()), Query::Ignored);
-    let ev = if asks && settings(s).in_root {
-        let ticket = s.kernel.slots.get(&FILES).latest.load(Ordering::Acquire) + 1;
+pub fn typed(h: &mut dyn FileSearchHost, query: &str) {
+    let asks = !matches!(Query::parse(query, h.home().as_deref()), Query::Ignored);
+    let ev = if asks && settings(h).in_root {
+        let ticket = h.file_search().latest.load(Ordering::Acquire) + 1;
         Event::Typed { query: query.trim().to_owned(), ticket }
     } else {
         Event::Cleared
     };
-    dispatch(s, ev);
+    dispatch(h, ev);
 }
 
 /// Feeds `ev` to the lookup and runs its effects.
-pub fn dispatch(s: &mut App, ev: Event) {
-    let effects = step(&mut s.kernel.slots.get_mut(&FILES).lookup, ev);
+pub fn dispatch(h: &mut dyn FileSearchHost, ev: Event) {
+    let effects = step(&mut h.file_search_mut().lookup, ev);
     for effect in effects {
         match effect {
             Effect::Cancel => {
-                s.kernel.slots.get(&FILES).latest.fetch_add(1, Ordering::AcqRel);
+                h.file_search().latest.fetch_add(1, Ordering::AcqRel);
             }
-            Effect::Start { ticket, query } => start(s, ticket, query),
+            Effect::Start { ticket, query } => start(h, ticket, query),
         }
     }
 }
 
-fn start(s: &mut App, ticket: u64, query: String) {
-    let latest = s.kernel.slots.get(&FILES).latest.clone();
+fn start(h: &mut dyn FileSearchHost, ticket: u64, query: String) {
+    let latest = h.file_search().latest.clone();
     latest.store(ticket, Ordering::Release);
-    let Settings { scope, .. } = settings(s);
-    let c = core(s);
-    let (home, inbox) = (c.os.env.home.clone(), c.inbox.clone());
+    let Settings { scope, .. } = settings(h);
+    let (home, post) = (h.home(), h.post());
     let spawned = rune::task::spawn("rycast-files", move || {
         let stale = || latest.load(Ordering::Acquire) != ticket;
         std::thread::sleep(PAUSE);
@@ -258,7 +259,7 @@ fn start(s: &mut App, ticket: u64, query: String) {
             Vec::new()
         });
         if !stale() {
-            inbox.send(Msg::Files(Event::Found { ticket, hits }));
+            post(Event::Found { ticket, hits });
         }
     });
     if let Err(e) = spawned {
@@ -268,8 +269,8 @@ fn start(s: &mut App, ticket: u64, query: String) {
 
 /// The file rows root search shows for `query` now: the answer for it, or, while it is asked,
 /// the last answer's hits whose names still match.
-pub fn root_hits(s: &App, query: &str) -> Vec<Hit> {
-    match &s.kernel.slots.get(&FILES).lookup {
+pub fn root_hits(h: &dyn FileSearchHost, query: &str) -> Vec<Hit> {
+    match &h.file_search().lookup {
         Lookup::Empty => Vec::new(),
         Lookup::Answered { query: q, hits } if q == query.trim() => hits.clone(),
         Lookup::Answered { hits: previous, .. } | Lookup::Asking { previous, .. } => {

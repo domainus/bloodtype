@@ -23,7 +23,7 @@ const SCENES: &[Scene] = &[
     ("calc", |s| {
         s.launcher.phase = Phase::Open { picked: 0 };
         s.launcher.query.insert("(3 + 4) * 12.5 km / 2 h");
-        crate::calc::typed(s, "(3 + 4) * 12.5 km / 2 h");
+        rycast_feature_calculator::typed(s, "(3 + 4) * 12.5 km / 2 h");
     }),
     // The second result picked (one Down arrow).
     ("pick", |s| s.launcher.phase = Phase::Open { picked: 1 }),
@@ -47,15 +47,15 @@ const SCENES: &[Scene] = &[
     // A plugin asking for a permission.
     ("permission", crate::launcher::scenes::permission),
     // Settings → Hotkeys, drawn inside the launcher's window.
-    ("settings", |s| crate::launcher::scenes::settings(s, crate::settings::Tab::Hotkeys)),
+    ("settings", |s| crate::launcher::scenes::settings(s, crate::surfaces::settings::Tab::Hotkeys)),
     ("general", crate::launcher::scenes::general),
-    ("extensions", |s| crate::launcher::scenes::settings(s, crate::settings::Tab::Extensions)),
+    ("extensions", |s| crate::launcher::scenes::settings(s, crate::surfaces::settings::Tab::Extensions)),
     ("hotkey-search", crate::launcher::scenes::hotkey_search),
     ("hotkey-record", crate::launcher::scenes::hotkey_record),
     // Open Camera, filming a test card (no camera needed).
     ("camera", crate::launcher::scenes::camera),
     // Quick AI mid-answer: a tool row and OpenCode asking permission (no service needed).
-    ("ai", crate::ai::scene),
+    ("ai", crate::surfaces::quick_ai::scene),
     // Root search for a question: the "Ask AI" row at the bottom.
     ("ask", |s| {
         s.launcher.phase = Phase::Open { picked: 0 };
@@ -64,7 +64,7 @@ const SCENES: &[Scene] = &[
 ];
 
 fn draw(s: &App, cx: &mut Cx<App>) -> El {
-    if crate::settings::previewing(s) { crate::settings::view::view(s, cx) } else { view::view(s, cx) }
+    if crate::surfaces::settings::previewing(s) { crate::surfaces::settings::view::view(s, cx) } else { view::view(s, cx) }
 }
 
 pub fn run() {
@@ -88,10 +88,10 @@ pub fn run() {
                 let mut a = App::new(Some(me));
                 crate::shell::hud::install(&mut a, hud.clone());
                 a
-            }).on_key_capture(|s, ev, tx| crate::launcher::arguments::tab(s, ev, tx) || crate::ai::view::tab(s, ev, tx) || crate::camera::view::keys(s, ev, tx) || crate::launcher::view::window_keys(s, ev, tx)).on_focus(|s, focused, tx| {
+            }).on_key_capture(|s, ev, tx| crate::launcher::arguments::tab(s, ev, tx) || crate::surfaces::quick_ai::keys::tab(s, ev, tx) || crate::surfaces::camera::keys(s, ev, tx) || crate::launcher::view::window_keys(s, ev, tx)).on_focus(|s, focused, tx| {
             // macOS's camera prompt takes focus while the camera starts, and a form's open panel
             // while it shows: the panel waits for them.
-            if !focused && matches!(s.launcher.phase, Phase::Open { .. } | Phase::Actions { .. } | Phase::Dropdown { .. } | Phase::Arguments { .. }) && !crate::camera::starting(s) && !crate::launcher::form::picking(s) {
+            if !focused && matches!(s.launcher.phase, Phase::Open { .. } | Phase::Actions { .. } | Phase::Dropdown { .. } | Phase::Arguments { .. }) && !crate::surfaces::camera::starting(s) && !crate::launcher::form::picking(s) {
                 view::dispatch(s, Event::Dismiss, tx);
             }
         });

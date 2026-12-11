@@ -281,11 +281,11 @@ pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
         Method::FilesSearch => {
             let query = arg_str(&call, 0);
             let limit = call.args.get(1).and_then(Data::as_f64).map_or(50, |n| n.clamp(1.0, 500.0) as usize);
-            let scope = crate::files::settings(s).scope;
+            let scope = rycast_feature_file_search::settings(s).scope;
             let home = os.env.home.clone();
-            let stale = crate::files::service_ticket();
+            let stale = rycast_feature_file_search::service_ticket();
             Box::new(move || {
-                let hits = crate::files::search(&query, &scope, home.as_deref(), limit, &stale)?;
+                let hits = rycast_feature_file_search::search(&query, &scope, home.as_deref(), limit, &stale)?;
                 Ok(Data::List(
                     hits.into_iter()
                         .map(|h| {
@@ -392,7 +392,7 @@ pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
             Box::new(move || Ok(Data::List(rycast_os::files::finder_selection().map_err(os_err)?.into_iter().map(|p| Data::String(p.display().to_string())).collect())))
         }
         Method::RycastRun => return super::rycast::run(s, call, done, tx),
-        Method::MCPCall => crate::ai::bridge::job(s, &call),
+        Method::MCPCall => rycast_feature_quick_ai::bridge::job(s, &call),
     };
     work(done, job);
 }

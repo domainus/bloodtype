@@ -614,7 +614,7 @@ impl Frame {
         f
     }
 
-    /// Quick AI's Chat History (its rows land from `ai::history`).
+    /// Quick AI's Chat History (its rows land from `surfaces::quick_ai::history`).
     pub fn ai_history(saved_query: String, saved_picked: usize) -> Self {
         Self { source: Source::AiHistory, title: "AI Chat History".into(), props: Json::Null, content: Content::Loading, saved_query, saved_picked, generation: 0, live: Live::default() }
     }

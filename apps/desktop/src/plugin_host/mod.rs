@@ -295,7 +295,7 @@ fn sync(s: &mut App) -> bool {
     st.scheduler.sync(&st.snapshots);
     engines::sync(s);
     let snaps = std::mem::take(&mut state_mut(s).snapshots);
-    crate::calc::sync(s, &snaps);
+    crate::surfaces::calculator::sync(s, &snaps);
     state_mut(s).snapshots = snaps;
     true
 }

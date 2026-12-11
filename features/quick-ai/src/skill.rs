@@ -10,10 +10,10 @@ use std::path::Path;
 /// The skill's files, by path in its folder.
 const FILES: &[(&str, &str)] = &[
     ("SKILL.md", include_str!("skill/SKILL.md")),
-    ("references/writing-a-plugin.md", include_str!("../../../../crates/rycast-plugin-spec/docs/writing-a-plugin.md")),
-    ("references/api.md", include_str!("../../../../crates/rycast-plugin-spec/docs/api.md")),
-    ("references/calculator.md", include_str!("../../../../docs/calculator.md")),
-    ("references/rycast.d.ts", include_str!("../../../../plugins/rycast.d.ts")),
+    ("references/writing-a-plugin.md", include_str!("../../../crates/rycast-plugin-spec/docs/writing-a-plugin.md")),
+    ("references/api.md", include_str!("../../../crates/rycast-plugin-spec/docs/api.md")),
+    ("references/calculator.md", include_str!("../../../docs/calculator.md")),
+    ("references/rycast.d.ts", include_str!("../../../plugins/rycast.d.ts")),
 ];
 
 /// Writes the skill as `<dir>/.opencode/skills/rycast/`, replacing an older copy. Runs off the

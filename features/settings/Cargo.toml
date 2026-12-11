@@ -1,0 +1,21 @@
+[package]
+name = "rycast-feature-settings"
+version = "0.0.1"
+description = "The Settings window: General, Hotkeys (the shortcut editor), Extensions and Aliases"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+rune.workspace = true
+rycast-catalog = { path = "../../crates/rycast-catalog" }
+rycast-control = { path = "../../crates/rycast-control" }
+rycast-kernel = { path = "../../crates/rycast-kernel" }
+rycast-platform = { path = "../../crates/rycast-platform" }
+rycast-plugin-runtime = { path = "../../crates/rycast-plugin-runtime" }
+rycast-plugin-spec = { path = "../../crates/rycast-plugin-spec" }
+rycast-ui = { path = "../../crates/rycast-ui" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

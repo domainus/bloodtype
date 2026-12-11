@@ -3,19 +3,17 @@
 //!
 //! The programs live in one user plugin Rycast writes, `saved-commands`, one command and one
 //! `programs/<id>.js` each, so they are ordinary plugins the user can read, edit or delete. A
-//! program's `tools.<server>.<tool>(…)` calls go to `MCP.Call` (through OpenCode, `ai::bridge`)
+//! program's `tools.<server>.<tool>(…)` calls go to `MCP.Call` (through OpenCode, [`crate::bridge`])
 //! and its `tools.rycast.<tool>(…)` calls to `Rycast.Run`. As OpenCode's code automations do
 //! (`packages/schema/src/automation.ts` `CodeAction`), the tools a program calls are read from its
 //! text when it's saved, and saving grants the plugin `mcp` and `rycast`, so a run never asks.
 
 use std::collections::BTreeMap;
 
-use rune::Tx;
-use rycast_control::proto::{ErrorCode, GrantChoice, Policy, Reply};
+use rycast_control::proto::{ErrorCode, Policy, Reply};
 use serde::{Deserialize, Serialize};
 
-use super::state;
-use crate::App;
+use crate::QuickAiHost;
 
 /// The plugin the saved commands live in.
 pub const PLUGIN: &str = "saved-commands";
@@ -41,45 +39,43 @@ enum Callee {
     Rycast { tool: String, command: &'static str },
 }
 
-/// Saves the program answer `turn` ran (from 1; the last answer that ran one without it) as a
-/// command called `title` (its question without it). Answers with the new command's action id.
-pub fn save(s: &mut App, turn: Option<usize>, title: Option<String>, tx: &mut Tx) -> Reply {
-    let chat = &state(s).m.chat;
+/// A program ready to save: the plugin's files with it added, and the list to keep once the
+/// app has written them.
+pub struct Prepared {
+    pub id: String,
+    pub title: String,
+    pub files: BTreeMap<String, String>,
+    programs: Vec<Program>,
+}
+
+/// Gets the program answer `turn` ran (from 1; the last answer that ran one without it) ready to
+/// save as a command called `title` (its question without it). The app writes the plugin
+/// (`plugin_host::authoring`), then calls [`commit`].
+pub fn prepare(h: &dyn QuickAiHost, turn: Option<usize>, title: Option<String>) -> Result<Prepared, Reply> {
+    let chat = &h.quick_ai().m.chat;
     let found = match turn {
         Some(n) => n.checked_sub(1).and_then(|i| chat.turns.get(i)).and_then(|t| t.reply.program().map(|p| (t, p))),
         None => chat.turns.iter().rev().find_map(|t| t.reply.program().map(|p| (t, p))),
     };
     let Some((turn, code)) = found else {
-        return Reply::error(ErrorCode::NotFound, "no answer here ran a Code Mode program to save");
+        return Err(Reply::error(ErrorCode::NotFound, "no answer here ran a Code Mode program to save"));
     };
     let code = code.to_owned();
     if let Err(why) = callees(&code) {
-        return Reply::error(ErrorCode::Invalid, why);
+        return Err(Reply::error(ErrorCode::Invalid, why));
     }
     let question = turn.prompt.clone();
     let title = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| capitalized(&one_line(&question, 60)));
-    let store = super::history::store(s);
-    let mut programs = store.read(&PROGRAMS);
+    let mut programs = h.services().store.read(&PROGRAMS);
     let id = unique_id(&title, &programs);
     programs.push(Program { id: id.clone(), title: title.clone(), question, code, saved_ms: rycast_platform::wall_ms() });
-    let files = match plugin_files(&programs) {
-        Ok(files) => files,
-        Err(why) => return Reply::error(ErrorCode::Invalid, why),
-    };
-    let saved = crate::plugin_host::authoring::save(s, PLUGIN, files);
-    if let Reply::Error { .. } = saved {
-        return saved;
-    }
-    store.write(&PROGRAMS, &programs);
-    // Saving it is the user's yes: the command never stops to ask.
-    for permission in ["mcp", "rycast"] {
-        crate::control::prefs::set_permission(s, PLUGIN, permission, GrantChoice::Allow, tx);
-    }
-    let action = format!("plugin:{PLUGIN}.{id}");
-    // Reloading plugins went back to root search: show the new command there, picked.
-    crate::control::launcher::set_query(s, &title, tx);
-    crate::plugin_host::toast(s, format!("Saved “{title}” as a command"));
-    Reply::done(action)
+    let files = plugin_files(&programs).map_err(|why| Reply::error(ErrorCode::Invalid, why))?;
+    Ok(Prepared { id, title, files, programs })
+}
+
+/// Keeps the saved programs once the plugin is written.
+pub fn commit(h: &dyn QuickAiHost, prepared: Prepared) {
+    h.services().store.write(&PROGRAMS, &prepared.programs);
 }
 
 /// The tools `code` calls, or why it can't run outside OpenCode's Code Mode.

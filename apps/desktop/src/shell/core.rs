@@ -38,17 +38,17 @@ pub enum Msg {
     /// A control command, and who sent it.
     Control(rycast_control::Command, rycast_control::transport::Responder, crate::shell::actions::LaunchType),
     /// The login item's OS call finished.
-    Login(crate::settings::login::Event),
+    Login(crate::surfaces::settings::login::Event),
     /// The camera started, handed over a still, or kept a photo.
-    Camera(crate::camera::Event),
+    Camera(rycast_feature_camera::Event),
     /// Root search's file lookup finished.
-    Files(crate::files::Event),
+    Files(rycast_feature_file_search::Event),
     /// An image URL finished downloading.
     Image(crate::images::download::Landed),
     /// Quick Look read the file it previews.
     Preview(std::path::PathBuf, crate::launcher::peek::Content),
     /// Quick AI: the service was found, a request finished, a session event, the tool bridge.
-    Ai(crate::ai::machine::Event),
+    Ai(rycast_feature_quick_ai::machine::Event),
     /// A theme file was added, changed or removed.
     Themes(crate::theme::Found),
 }
@@ -123,7 +123,7 @@ pub fn setup(s: &mut App, waker: Waker) {
     c.inbox.set_waker(waker.clone());
     c.images = Some(ImageCache::new(waker.clone()));
     // Camera frames arrive on the camera's thread: each one wakes the window to draw it.
-    crate::camera::state(s).surface.set_waker(waker.clone());
+    crate::surfaces::camera::state(s).surface.set_waker(waker.clone());
     s.plugins.set_waker(waker);
     // The first scan runs at startup too: on a first launch there is no snapshot yet.
     crate::catalog::apps::request(s);
@@ -151,10 +151,10 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             Msg::Frontmost(app) => core_mut(s).previous_app = app,
             Msg::Engine(ev) => crate::plugin_host::engines::handle(s, ev, tx),
             Msg::Control(command, responder, from) => crate::control::handle(s, command, responder, from, tx),
-            Msg::Login(ev) => crate::settings::login::dispatch(s, ev),
-            Msg::Camera(ev) => crate::camera::dispatch(s, ev),
-            Msg::Files(ev) => crate::files::dispatch(s, ev),
-            Msg::Ai(ev) => crate::ai::dispatch(s, ev),
+            Msg::Login(ev) => crate::surfaces::settings::login::dispatch(s, ev),
+            Msg::Camera(ev) => rycast_feature_camera::dispatch(s, ev),
+            Msg::Files(ev) => rycast_feature_file_search::dispatch(s, ev),
+            Msg::Ai(ev) => rycast_feature_quick_ai::dispatch(s, ev),
             Msg::Image(done) => crate::images::download::landed(s, done),
             Msg::Themes(found) => crate::theme::landed(s, found),
         }

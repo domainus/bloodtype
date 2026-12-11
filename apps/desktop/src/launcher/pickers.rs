@@ -94,7 +94,7 @@ fn dates(s: &App, query: &str) -> ViewData {
 /// A typed date, read by the calculator: `dec 25`, `tomorrow`, `5pm`, and a day then a time
 /// (`dec 25 9am`, `tomorrow 17:30`), which the calculator alone reads as neither.
 fn typed_date(s: &App, q: &str) -> Option<(jiff::Zoned, bool)> {
-    let read = |t: &str| crate::calc::moment(s, t).map(|(at, p)| (at, p == rycast_calc::Precision::Minute));
+    let read = |t: &str| rycast_feature_calculator::moment(s, t).map(|(at, p)| (at, p == rycast_calc::Precision::Minute));
     if let Some(m) = read(q) {
         return Some(m);
     }

@@ -3846,6 +3846,11 @@ dependencies = [
  "rycast-calc",
  "rycast-catalog",
  "rycast-control",
+ "rycast-feature-calculator",
+ "rycast-feature-camera",
+ "rycast-feature-file-search",
+ "rycast-feature-quick-ai",
+ "rycast-feature-settings",
  "rycast-kernel",
  "rycast-os",
  "rycast-platform",
@@ -3855,6 +3860,73 @@ dependencies = [
  "rycast-store",
  "rycast-ui",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "rycast-feature-calculator"
+version = "0.0.1"
+dependencies = [
+ "jiff",
+ "rycast-calc",
+ "rycast-control",
+ "rycast-plugin-runtime",
+ "serde_json",
+]
+
+[[package]]
+name = "rycast-feature-camera"
+version = "0.0.1"
+dependencies = [
+ "rune",
+ "rycast-control",
+ "rycast-os",
+ "rycast-platform",
+ "rycast-store",
+ "rycast-ui",
+ "serde",
+]
+
+[[package]]
+name = "rycast-feature-file-search"
+version = "0.0.1"
+dependencies = [
+ "rune",
+ "rycast-catalog",
+ "rycast-os",
+ "rycast-search",
+ "serde_json",
+]
+
+[[package]]
+name = "rycast-feature-quick-ai"
+version = "0.0.1"
+dependencies = [
+ "jiff",
+ "rune",
+ "rycast-ai",
+ "rycast-control",
+ "rycast-platform",
+ "rycast-plugin-runtime",
+ "rycast-plugin-spec",
+ "rycast-store",
+ "rycast-ui",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "rycast-feature-settings"
+version = "0.0.1"
+dependencies = [
+ "rune",
+ "rycast-catalog",
+ "rycast-control",
+ "rycast-kernel",
+ "rycast-platform",
+ "rycast-plugin-runtime",
+ "rycast-plugin-spec",
+ "rycast-ui",
  "serde_json",
 ]
 

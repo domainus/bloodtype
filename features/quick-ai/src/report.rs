@@ -1,0 +1,83 @@
+//! What `rycast ai status` and `rycast ai show` report.
+
+use rycast_control::Reply;
+use rycast_control::proto::{AiReport, AiState, ChatInfo, TurnEnd, TurnInfo};
+
+use crate::QuickAiHost;
+use crate::machine::{Machine, Run, Service};
+
+/// Where Quick AI is, as `rycast ai status` and `rycast ai show` report it.
+pub fn state(m: &Machine) -> AiState {
+    match (&m.service, &m.run) {
+        (_, Run::Approving { .. }) => AiState::Approving,
+        (_, Run::Answering) => AiState::Answering,
+        (_, Run::Sending) => AiState::Sending,
+        (Service::Connecting | Service::Unknown, Run::Queued { .. }) | (Service::Connecting, Run::Idle) => AiState::Connecting,
+        (Service::Unavailable(_), _) => AiState::Unavailable,
+        _ if m.chat.turns.last().is_some_and(|t| matches!(t.reply.end, rycast_ai::chat::End::Failed(_))) => AiState::Failed,
+        _ => AiState::Idle,
+    }
+}
+
+pub fn base(h: &dyn QuickAiHost) -> AiReport {
+    let m = &h.quick_ai().m;
+    let message = match (&m.service, m.chat.turns.last().map(|t| &t.reply.end)) {
+        (Service::Unavailable(why), _) => Some(why.message()),
+        (_, Some(rycast_ai::chat::End::Failed(e))) => Some(e.clone()),
+        _ => None,
+    };
+    let service = match &m.service {
+        Service::Ready(server) => Some(server.base()),
+        _ => None,
+    };
+    let permission = match &m.run {
+        Run::Approving { ask } => Some(crate::view::asking(ask)),
+        _ => None,
+    };
+    let model = m.wanted().map(|x| x.to_string());
+    AiReport { state: state(m), message, service, bridge: m.bridge, chat: None, model, turns: Vec::new(), permission }
+}
+
+/// The current chat, in full (`rycast ai show`).
+pub fn current(h: &dyn QuickAiHost) -> Reply {
+    let c = &h.quick_ai().m.chat;
+    Reply::Ai(Box::new(AiReport { chat: Some(info(c)), turns: turns(c), ..base(h) }))
+}
+
+pub fn info(c: &rycast_ai::chat::Chat) -> ChatInfo {
+    ChatInfo { id: c.id.to_string(), title: c.title.clone(), updated_ms: c.updated_ms, turns: c.turns.len() }
+}
+
+pub fn turns(c: &rycast_ai::chat::Chat) -> Vec<TurnInfo> {
+    use rycast_ai::chat::{Block, End, ToolState};
+    c.turns
+        .iter()
+        .map(|t| TurnInfo {
+            prompt: t.prompt.clone(),
+            answer: t.reply.text(),
+            tools: t
+                .reply
+                .blocks
+                .iter()
+                .filter_map(|b| match b {
+                    Block::Tool { name, state, .. } => Some(format!(
+                        "{name} ({})",
+                        match state {
+                            ToolState::Running => "running",
+                            ToolState::Done => "done",
+                            ToolState::Failed => "failed",
+                        }
+                    )),
+                    Block::Text(_) => None,
+                })
+                .collect(),
+            end: match t.reply.end {
+                End::Open => TurnEnd::Open,
+                End::Done => TurnEnd::Done,
+                End::Stopped => TurnEnd::Stopped,
+                End::Failed(_) => TurnEnd::Failed,
+            },
+        })
+        .collect()
+}
+

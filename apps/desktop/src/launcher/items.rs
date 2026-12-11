@@ -21,9 +21,9 @@ pub enum Target {
     /// Row `index` of the top view's items.
     ViewItem(usize),
     /// The calculator's answer to the query: ↵ copies it, ⌘↵ pastes it.
-    Answer(crate::calc::Shown),
+    Answer(rycast_feature_calculator::Shown),
     /// Ask Quick AI the query (the last root row, as Raycast's "Ask AI" is; ⇥ does the same).
-    /// Leading `@server` words scope the chat (`ai::servers`).
+    /// Leading `@server` words scope the chat (`surfaces::quick_ai::menus`).
     AskAi,
     /// An MCP server whose `@` mention is being typed: ↵ or ⇥ completes it.
     Mention(String),
@@ -141,14 +141,14 @@ pub fn rows(s: &App) -> Vec<Row> {
 
 fn root(s: &App, query: &str) -> Vec<Row> {
     // "@linear …" is a question for Quick AI with that server, nothing to search for.
-    if let Some(rows) = crate::ai::servers::rows(s, query) {
+    if let Some(rows) = crate::surfaces::quick_ai::menus::rows(s, query) {
         return rows;
     }
     let c = core(s);
     let now = rycast_platform::wall_ms();
     let mut rows: Vec<Row> = Vec::new();
     // First, as Raycast and Tinycast put the calculator above every other result.
-    if let Some(a) = crate::calc::answer(s, query) {
+    if let Some(a) = rycast_feature_calculator::answer(s, query) {
         rows.push(Row { title: a.text.clone(), detail: a.note.clone(), icon: Icon::Glyph("=".into()), badge: None, root: Some((Group::Calculator, Kind::Calculator)), target: Target::Answer(a) });
     }
     let typed = !query.trim().is_empty();
@@ -189,7 +189,7 @@ fn root(s: &App, query: &str) -> Vec<Row> {
             })
     }));
     // After every catalog row, as Nanolight lists files under apps (`results.zig`).
-    rows.extend(crate::files::root_hits(s, query).into_iter().map(|h| Row {
+    rows.extend(rycast_feature_file_search::root_hits(s, query).into_iter().map(|h| Row {
         icon: h.icon(),
         detail: h.place,
         title: h.name,

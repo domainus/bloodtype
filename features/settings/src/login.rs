@@ -12,8 +12,10 @@ use rycast_control::proto::Switch;
 use rycast_control::transport::Responder;
 use rycast_control::{ErrorCode, Reply};
 
-use crate::App;
-use crate::shell::core::{Msg, core};
+use crate::SettingsHost;
+
+/// Sends an [`Event`] to the UI thread from any thread.
+pub type Post = std::sync::Arc<dyn Fn(Event) + Send + Sync>;
 
 /// What Rycast knows about its login item.
 #[derive(Default)]
@@ -119,18 +121,18 @@ pub fn step(login: &mut Login, ev: Event) -> Vec<Effect> {
 }
 
 /// Feeds the machine and runs its effects.
-pub fn dispatch(s: &mut App, ev: Event) {
-    let effects = step(&mut super::state_mut(s).login, ev);
+pub fn dispatch(h: &mut dyn SettingsHost, ev: Event) {
+    let effects = step(&mut h.settings_mut().login, ev);
     for effect in effects {
         match effect {
-            Effect::Read => spawn(s, || Event::Read(login_item::status_with(&options())), Event::Read(LoginItemStatus::Unsupported)),
+            Effect::Read => spawn(h, || Event::Read(login_item::status_with(&options())), Event::Read(LoginItemStatus::Unsupported)),
             Effect::Write(want) => spawn(
-                s,
+                h,
                 move || Event::Wrote(login_item::set_enabled_with(want == Switch::On, &options()).map_err(|e| e.to_string())),
                 Event::Wrote(Err("couldn't start a thread to change the login item".into())),
             ),
             Effect::Reply(r, reply) => r.respond(reply),
-            Effect::Notice(n) => super::state_mut(s).notice = Some(n),
+            Effect::Notice(n) => h.settings_mut().notice = Some(n),
         }
     }
 }
@@ -142,11 +144,11 @@ fn options() -> LoginItemOptions {
 
 /// Runs `job` off the UI thread; its event comes back through the inbox. If no thread starts,
 /// `failed` lands instead, so the machine never waits forever.
-fn spawn(s: &App, job: impl FnOnce() -> Event + Send + 'static, failed: Event) {
-    let inbox = core(s).inbox.clone();
-    let sender = inbox.clone();
-    if let Err(e) = rune::task::spawn("rycast-login-item", move || sender.send(Msg::Login(job()))) {
+fn spawn(h: &dyn SettingsHost, job: impl FnOnce() -> Event + Send + 'static, failed: Event) {
+    let post = h.post_login();
+    let sender = post.clone();
+    if let Err(e) = rune::task::spawn("rycast-login-item", move || sender(job())) {
         eprintln!("rycast: can't reach the login item: {e}");
-        inbox.send(Msg::Login(failed));
+        post(failed);
     }
 }

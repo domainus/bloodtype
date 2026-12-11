@@ -21,11 +21,19 @@ Built-in Psychoscript JS plugins (`plugins/<id>/plugin.toml` plus CommonJS `.js`
 
 ### Tier 2: `features/`
 
-Decoupled Rust feature crates in a flat, parallel layer with zero cross-feature dependencies. Entrypoints take concrete types or object-safe `&dyn *Host` / `&mut dyn *Host` boundaries, so `apps/desktop` doesn't re-monomorphize leaf feature code on every edit.
+**The rule:** every user-facing Rust feature lives here, one crate each, however small: its state machine, its view and the logic behind its commands. The engine under it (OS code, parsing, ranking, protocol clients) is a headless crate in `crates/`, usable by more than one feature and never reaching Rune. The app keeps only a thin adapter per feature in `apps/desktop/src/surfaces/`. This is about organization first (a feature is found in one place, and its boundary with the app is written down as its `*Host` trait); faster rebuilds come with it.
 
-| Path | Crate | Scope |
-| --- | --- | --- |
-| *(none yet)* | `rycast-feature-<id>` | Created by `scripts/new-feature.sh feature <id>`. See [`docs/roadmap.md`](docs/roadmap.md) for the planned ones. |
+Decoupled Rust feature crates in a flat, parallel layer with zero cross-feature dependencies. Entrypoints take object-safe `&dyn *Host` / `&mut dyn *Host` boundaries (views are generic over the host only where Rune's callbacks need its type), so `apps/desktop` doesn't re-monomorphize leaf feature code on every edit.
+
+| Path | Crate | Scope | Engine (`crates/`) | Adapter (`apps/desktop/src/surfaces/`) |
+| --- | --- | --- | --- | --- |
+| `features/calculator` | `rycast-feature-calculator` | The calculator in root search: the grammar rebuilt from every plugin's `ctx.AddCalc` sets (last good copy kept, rejections reported), the answer row, `rycast calc`, and dates read for form fields | `rycast-calc` | `calculator.rs` |
+| `features/camera` | `rycast-feature-camera` | Open Camera: the camera's state machine, frames from the camera's thread into a Rune `NativeSurface`, photos to Pictures or the clipboard, the preview stage | `rycast-os` `camera` | `camera.rs` (pushes the preview, ⌘K actions, keys, `rycast camera`) |
+| `features/file-search` | `rycast-feature-file-search` | Root search's file rows (an explicit lookup state machine, asked once typing pauses) and the `Files` service's search, ranked by Rycast's matcher | `rycast-os` `files`, `rycast-search` | `file_search.rs` |
+| `features/quick-ai` | `rycast-feature-quick-ai` | Quick AI: the OpenCode service and the answer in flight (explicit state machine), workers for the event stream and the MCP tool bridge, chats on disk, the model pick, MCP servers, Save as Command, plugins' `MCP.Call`, the transcript and OpenCode's permission card | `rycast-ai` | `quick_ai/` (opening it, `rycast ai`, Chat History, the ⌘P menu, `@` rows, keys and ⌘K actions) |
+| `features/settings` | `rycast-feature-settings` | The Settings window: General (launch at login), Hotkeys (the shortcut editor's recorder), Extensions (permissions, preferences), Aliases | `rycast-kernel` `HotkeyRegistry`, `rycast-catalog` | `settings.rs` (opens the window; the host reaches hotkeys, plugins, catalog and theme) |
+
+Created by `scripts/new-feature.sh feature <id>`; add a row here. See [`docs/roadmap.md`](docs/roadmap.md) for planned features.
 
 ### Tier 3: `crates/`
 
@@ -48,7 +56,7 @@ Decoupled Rust feature crates in a flat, parallel layer with zero cross-feature 
 
 | Path | Crate | Scope |
 | --- | --- | --- |
-| `apps/desktop` | `rycast-desktop` | The `rycast_desktop` library plus the thin `rycast` binary. Root files are wiring only: `main.rs`, `lib.rs`, `app.rs` (`struct App`), `kernel.rs` (every `Feature` registers here). Domains: `ai/` (Quick AI: an explicit state machine for the OpenCode service and the answer in flight, workers for the event stream and the MCP tool bridge, the transcript and OpenCode's permission card, chats on disk and Chat History), `camera/` (Open Camera: a live preview in the panel drawn from a Rune `NativeSurface`, photos to Pictures or the clipboard), `catalog/` (app scan on every open, icons cached to disk, built-in commands), `files/` (file search: root search's file rows, an explicit lookup state machine, and the `Files` service's search over `rycast_os::files`), `images/` (draws plugins' `Image`s anywhere the UI shows an icon: URLs downloaded once to the cache folder by an explicit per-URL state machine, files, file and app icons and plugin assets decoded on Rune's `ImageCache` threads, masks, tints, colours and Markdown images), `control/` (the control socket's lifecycle; answers each `rycast <command>` on the UI thread with the same functions keys and hotkeys call), `launcher/` (state machine, rows, plugin views on a back stack, ⌘K actions, scenes), `plugin_host/` (loads plugins, publishes their contributions, permission gate, service engines, background tasks, `Rycast.Run` through the control answer), `settings/` (the Settings window and shortcut editor), `shell/` (shared `core`, actions by id, hotkey registration, window), `theme/` (system/light/dark appearance, the theme each uses, the user's theme files watched for changes, Settings' Appearance card; every view draws with `theme::palette`), `surfaces/` (feature adapters, created on first use). |
+| `apps/desktop` | `rycast-desktop` | The `rycast_desktop` library plus the thin `rycast` binary. Root files are wiring only: `main.rs`, `lib.rs`, `app.rs` (`struct App`), `kernel.rs` (every `Feature` registers here). Domains: `catalog/` (app scan on every open, icons cached to disk, built-in commands), `images/` (draws plugins' `Image`s anywhere the UI shows an icon: URLs downloaded once to the cache folder by an explicit per-URL state machine, files, file and app icons and plugin assets decoded on Rune's `ImageCache` threads, masks, tints, colours and Markdown images), `control/` (the control socket's lifecycle; answers each `rycast <command>` on the UI thread with the same functions keys and hotkeys call), `launcher/` (state machine, rows, plugin views on a back stack, ⌘K actions, scenes), `plugin_host/` (loads plugins, publishes their contributions, permission gate, service engines, background tasks, `Rycast.Run` through the control answer), `shell/` (shared `core`, actions by id, hotkey registration, window), `theme/` (system/light/dark appearance, the theme each uses, the user's theme files watched for changes, Settings' Appearance card; every view draws with `theme::palette`), `surfaces/` (one thin adapter per `features/*` crate: its kernel slot, `*Host` impl, and the parts that belong to the launcher). |
 
 ## 2. The Three-Lane Feature Rule
 
@@ -57,8 +65,8 @@ Pick the first lane that fits. Don't add fields to `struct App` or edit central 
 | Lane | Location | When to use | Compile cost |
 | --- | --- | --- | --- |
 | **Lane A (default)** | `plugins/<id>/` | Commands, quicklinks, snippets, list and detail views, integrations with web APIs | 0 ms Rust (JS, loaded from disk in debug) |
-| **Lane B** | `features/<id>/` | OS engines (app index, clipboard watcher, window management, global hotkeys), heavy local indexing, sub-ms hot paths | Leaf crate only |
-| **Lane C** | `crates/<id>/` | Reusable libraries shared across features and apps | Leaf crate only |
+| **Lane B** | `features/<id>/` | A user-facing feature built in Rust: its own view, state machine or hot path (Open Camera, Quick AI, Settings, the calculator's answer row, file search's rows) | Leaf crate only |
+| **Lane C** | `crates/<id>/` | Engines and reusable libraries: OS code (`rycast-os`: app index, clipboard watcher, accessibility, camera, file index), parsers, ranking, protocol clients; headless where it can be | Leaf crate only |
 
 ### Scaffolding
 
@@ -79,7 +87,7 @@ scripts/new-feature.sh feature <id> [Title]   # Lane B: features/<id>/ + apps/de
 | **A new plugin capability** (service, contribution kind, field) | Edit `contract.json`, run `cargo run -p rycast-plugin-spec -- --write`, implement it in `crates/rycast-plugin-runtime/src/host.rs`, adapt it in `apps/desktop/src/plugin_host/` | n/a |
 | **Colors, type, sizes** | Contract tokens (to come) | `rycast_ui::{Palette, metrics, type_}` and `rycast_ui::widgets` |
 | **Ranking or matching** | n/a | `crates/rycast-search` |
-| **Calculator units, constants, phrases** | `ctx.AddCalc({ id, names, phrases })` (`docs/calculator.md`) | Core language and built-in functions: `crates/rycast-calc`; the answer row: `apps/desktop/src/calc/` |
+| **Calculator units, constants, phrases** | `ctx.AddCalc({ id, names, phrases })` (`docs/calculator.md`) | Core language and built-in functions: `crates/rycast-calc`; the answer row: `features/calculator` |
 | **Launcher behaviour** (summon, dismiss, keys, selection) | n/a | `apps/desktop/src/launcher/mod.rs`: add an `Event` / `Effect` and a `step` arm; run effects in `launcher/view.rs::dispatch` |
 
 How the shell dispatches: `shell/hotkeys.rs` registers every `HotkeyRegistry` binding with the OS once the window exists; a chord runs its action id through `shell::actions::run` (`launcher.summon` sends `Event::Summon` through `launcher::view::dispatch`). The view ranks the catalog (`launcher::items::rows`, then plugin fallbacks) on each frame; Enter sends `Event::Submit`, whose `Effect::Run` runs the row's action id (`shell::actions::run`: built-in command, app launch, plugin command or item). Background work (app scans, icons, service calls, clipboard and key engines) reports through `shell::core::Inbox`, drained on the frame clock.
