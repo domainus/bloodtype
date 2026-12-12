@@ -1,7 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
 <!-- Rycast's app icon: the mascot, a soft one-eyed blob whose pupil is a text cursor, on an Iris
      (#5e6ad2) tile. macOS grid: an 824 px rounded square centred on 1024 px, a soft shadow under
-     it. The creature is drawn on a 100-unit grid (scaled 4.6x into the tile); menubar.svg is the
+     it. The creature is drawn on a 100-unit grid, scaled 5.8x so it spans about 62% of the tile and
+     sits centred on it, as the large shapes in Apple's icon grid do; menubar.svg is the
      same creature as a monochrome template, and rycast_ui::widgets::mark the same in miniature.
      Render with render.cjs, pack with build.py. -->
 <defs>
@@ -18,13 +19,13 @@
     <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#bfc5fb"/>
   </linearGradient>
   <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="16" stdDeviation="20" flood-color="#000" flood-opacity="0.4"/></filter>
-  <filter id="lift" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="2.6" stdDeviation="3" flood-color="#0a0b2a" flood-opacity="0.35"/></filter>
+  <filter id="lift" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="2.6" stdDeviation="2.4" flood-color="#0a0b2a" flood-opacity="0.35"/></filter>
   <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
 </defs>
 <g filter="url(#shadow)"><rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/></g>
 <g clip-path="url(#tile)">
   <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
-  <g transform="translate(282 282) scale(4.6)">
+  <g transform="translate(225 210) scale(5.8)">
     <!-- the floor it sits on -->
     <ellipse cx="50" cy="96" rx="34" ry="3.2" fill="#000" opacity="0.18"/>
     <g filter="url(#lift)">
