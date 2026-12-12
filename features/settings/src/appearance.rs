@@ -138,7 +138,7 @@ fn swatch(c: Color, open: bool, p: &Palette) -> El {
         .child(col().grow(1.0).h_full().child(el().w_full().grow(1.0).fill(checks(true))).child(el().w_full().grow(1.0).fill(checks(false))))
         .child(col().grow(1.0).h_full().child(el().w_full().grow(1.0).fill(checks(false))).child(el().w_full().grow(1.0).fill(checks(true))));
     let face = el().size(36.0, 22.0).radius(6.0).fill(c).border(1.0, p.separator.alpha((p.separator.a * 2.0).min(1.0)));
-    let ring = if open { ui::accent_blue(p) } else { Color::TRANSPARENT };
+    let ring = if open { ui::accent_fill(p) } else { Color::TRANSPARENT };
     col().padding(2.0).radius(8.0).border(2.0, ring).child(board.child(face.pin(Some(0.0), Some(0.0), None, None)))
 }
 

@@ -160,7 +160,9 @@ pub fn status_pill_with(icon: Option<El>, label: &str, p: &Palette) -> El {
 /// Fades rows out where they slide under the action bar: from clear to the panel's surface.
 pub fn fade(p: &Palette) -> El {
     let bg = p.background;
-    el().key("fade").w_full().h(metrics::FOOT_H + 12.0).linear_gradient(std::f32::consts::PI, [(0.0, bg.alpha(0.0)), (0.5, bg.alpha(bg.a * 0.8)), (1.0, bg)])
+    // Clear above the band, then nearly the surface by the time a row reaches the pills, so no
+    // half-read line shows between them.
+    el().key("fade").w_full().h(metrics::FOOT_H + 18.0).linear_gradient(std::f32::consts::PI, [(0.0, bg.alpha(0.0)), (0.3, bg.alpha(bg.a * 0.8)), (0.5, bg.alpha(1.0)), (1.0, bg.alpha(1.0))])
 }
 
 /// The calculator's answer as Raycast draws it: the question on the left and the answer on the
@@ -277,6 +279,31 @@ pub fn empty_state(icon: Option<El>, title: &str, description: Option<&str>, p: 
         c = c.child(text(d).font(type_::LABEL).color(p.secondary_text).wrap().max_w(420.0));
     }
     c
+}
+
+/// Rycast's mark: its app icon in miniature (`apps/desktop/assets/icon`), a violet tile holding a
+/// search pill with a prompt and a caret. It names the app where Raycast shows its own logo, at
+/// the foot of root search.
+static MARK: rune::Icon = rune::Icon::svg(
+    "rycast-mark",
+    r##"<svg viewBox="0 0 32 32"><defs><linearGradient id="rycast-mark-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7f5fff"/><stop offset="1" stop-color="#3a2a8c"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#rycast-mark-g)"/><rect x="5" y="11" width="22" height="10" rx="5" fill="#ffffff"/><path d="M9 13.6L11.6 16L9 18.4" stroke="#2a1d66" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M15 13.3V18.7" stroke="#7f5fff" stroke-width="1.8" stroke-linecap="round"/></svg>"##,
+);
+
+/// Rycast's mark, `size` points square.
+pub fn mark(size: f32) -> El {
+    rune::icon(&MARK, size)
+}
+
+static CHEVRON_LEFT: rune::Icon = rune::Icon {
+    name: "rycast-chevron-left",
+    view: 16.0,
+    body: r#"<path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
+/// The way back out of a pushed view, at the search bar's start: a chevron on a quiet tile, as
+/// Raycast's and Tinycast's back buttons.
+pub fn back_button(p: &Palette) -> El {
+    row().key("back").size(26.0, 26.0).center().radius(7.0).fill(p.control).child(rune::icon(&CHEVRON_LEFT, 14.0).color(p.secondary_text)).help("Back").label("Back").role("button")
 }
 
 /// A magnifying glass (Tinycast's and Raycast's search field lead with one).

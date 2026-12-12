@@ -5,7 +5,7 @@
 
 use rune::{Color, Cx, El, Key, KeyEvent, ScrollPos, ScrollSpec, SystemMaterial, TextEdit, Tx, col, el, row, spacer, text, text_input};
 use rycast_catalog::Icon;
-use rycast_ui::widgets::{action_bar_with, card, fade, heading, keys, loading_bar, magnifier, round_button, status_pill_with};
+use rycast_ui::widgets::{action_bar_with, card, fade, heading, keys, loading_bar, magnifier, status_pill_with};
 use rycast_ui::{Palette, metrics, type_};
 
 use super::form::{self, FieldKind};
@@ -93,7 +93,7 @@ fn search_bar(s: &App, p: &Palette) -> El {
         let q = s.launcher.query.text.as_str();
         let shown = if q.is_empty() { text(placeholder).color(p.tertiary_text) } else { text(q).color(p.text) };
         let still = shown.key("query").font(type_::SEARCH).grow(1.0).truncate();
-        let lead = if frame.is_some() { text("←").font(type_::BODY).color(p.secondary_text) } else { magnifier(p) };
+        let lead = if frame.is_some() { rycast_ui::widgets::back_button(p) } else { magnifier(p) };
         return row().h(metrics::SEARCH_H).px(18.0).gap(12.0).center_y().window_drag().instant_changes().child(lead).child(still);
     }
     let field = text_input(&s.launcher.query, type_::SEARCH)
@@ -114,14 +114,7 @@ fn search_bar(s: &App, p: &Palette) -> El {
     // What the bar holds swaps at once with the view (a title for the field, ← for the magnifier):
     // only the body under it settles in.
     let bar = row().h(metrics::SEARCH_H).px(18.0).gap(12.0).center_y().window_drag().instant_changes();
-    let back = row()
-        .key("back")
-        .size(28.0, 28.0)
-        .center()
-        .radius(7.0)
-        .fill(p.control)
-        .child(text("←").font(type_::BODY).color(p.secondary_text))
-        .on_press_tx(|s: &mut App, tx: &mut Tx| pop(s, tx));
+    let back = rycast_ui::widgets::back_button(p).on_press_tx(|s: &mut App, tx: &mut Tx| pop(s, tx));
     if let Phase::Arguments { .. } = s.launcher.phase {
         return super::arguments::bar(s, bar, p);
     }
@@ -268,7 +261,8 @@ fn foot(s: &App, p: &Palette) -> El {
             status_pill_with(command_icon(f), &items::rows(s).get(picked_row(s)).map_or_else(|| f.title.clone(), |r| r.title.clone()), p)
         }
         (None, Some(f)) => status_pill_with(command_icon(f), &f.title, p),
-        (None, None) => round_button("menu", "≡", p).help("Settings").on_press_tx(|s: &mut App, tx: &mut Tx| crate::surfaces::settings::open(s, crate::surfaces::settings::Tab::General, tx)),
+        // Root search names the app at its foot, as Raycast shows its logo; the mark opens Settings.
+        (None, None) => row().key("menu").size(metrics::BAR_H, metrics::BAR_H).center().child(rycast_ui::widgets::mark(20.0)).help("Settings  ⌘,").label("Settings").role("button").on_press_tx(|s: &mut App, tx: &mut Tx| crate::surfaces::settings::open(s, crate::surfaces::settings::Tab::General, tx)),
     };
     let primary = actions::for_picked(s, picked_row(s)).into_iter().next().map(|a| a.title);
     let open = primary.as_deref().unwrap_or("Open");

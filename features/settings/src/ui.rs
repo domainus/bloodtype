@@ -26,10 +26,10 @@ pub const SECTION: TextStyle = TextStyle::new(13.0, 600.0);
 /// A row's subtitle (and the sidebar's group headings).
 pub const CAPTION: TextStyle = TextStyle::new(11.5, 400.0);
 
-/// macOS's selection and switch blue: the theme's blue, a shade deeper (System Settings fills
-/// the picked sidebar row with the system accent, not the pale tint plugins get).
-pub fn accent_blue(p: &Palette) -> Color {
-    p.blue.mix(Color::BLACK, 0.22)
+/// The picked sidebar row's and an on switch's fill: the theme's accent, solid, as System
+/// Settings fills them with the system accent (Rycast's is its violet).
+pub fn accent_fill(p: &Palette) -> Color {
+    p.accent.alpha(1.0)
 }
 
 /// A small tile with a white glyph: the sidebar's icons.
@@ -37,10 +37,10 @@ pub fn tile(icon: &'static rune::Icon, fill: Color) -> El {
     row().size(22.0, 22.0).radius(6.0).center().fill(fill).child(rune::icon(icon, 14.0).color(Color::WHITE))
 }
 
-/// A sidebar row: its icon tile and title; the picked one is filled with blue (macOS's
-/// selection colour), its text white.
+/// A sidebar row: its icon tile and title; the picked one is filled with the accent (as macOS
+/// fills it with the system accent), its text white.
 pub fn side_row(key: String, icon: &'static rune::Icon, tint: Color, title: &str, picked: bool, p: &Palette) -> El {
-    let (fill, ink) = if picked { (accent_blue(p), Color::WHITE) } else { (Color::TRANSPARENT, p.text) };
+    let (fill, ink) = if picked { (accent_fill(p), Color::WHITE) } else { (Color::TRANSPARENT, p.text) };
     row()
         .key(key)
         .h(32.0)
@@ -124,7 +124,7 @@ pub fn caption(label: &str, p: &Palette) -> El {
 /// A switch: blue and to the right when on.
 pub fn switch(key: impl Into<String>, on: bool, enabled: bool, p: &Palette) -> El {
     let knob = el().size(18.0, 18.0).radius(9.0).fill(Color::WHITE).shadow(1.0, 2.0, p.shadow.alpha(p.shadow.a * 0.5));
-    let track = row().key(key.into()).w(38.0).h(22.0).padding(2.0).radius(11.0).center_y().fill(if on { accent_blue(p) } else { p.control.alpha((p.control.a * 2.0).min(1.0)) });
+    let track = row().key(key.into()).w(38.0).h(22.0).padding(2.0).radius(11.0).center_y().fill(if on { accent_fill(p) } else { p.control.alpha((p.control.a * 2.0).min(1.0)) });
     let track = if on { track.child(spacer()).child(knob) } else { track.child(knob).child(spacer()) };
     if enabled { track } else { track.opacity(0.45) }
 }
