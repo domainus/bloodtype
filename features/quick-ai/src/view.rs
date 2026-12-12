@@ -92,13 +92,15 @@ pub fn transcript<H: QuickAiHost + 'static>(h: &H, p: &Palette, area: El) -> El 
         } else if !live && used_tools {
             answer = answer.child(rycast_ui::motion::fade(crate::status::tools(format!("tools-{i}"), &turn.reply, p)));
         }
+        // How an answer ended short, as the tool line reads: a small badge, then the words.
         let note = match &turn.reply.end {
-            End::Failed(e) => Some((e.clone(), p.danger)),
-            End::Stopped => Some(("Stopped".into(), p.secondary_text)),
+            End::Failed(e) => Some((e.clone(), "!", p.danger)),
+            End::Stopped => Some(("Stopped".into(), "■", p.secondary_text)),
             End::Open | End::Done => None,
         };
-        if let Some((line, ink)) = note {
-            answer = answer.child(text(line).font(type_::LABEL).color(ink).wrap());
+        if let Some((line, mark, ink)) = note {
+            let badge = row().size(18.0, 18.0).center().radius(9.0).fill(ink.alpha(ink.a * 0.16)).child(text(mark).font(type_::CAP).color(ink));
+            answer = answer.child(rycast_ui::motion::fade(row().key(format!("end-{i}")).w_full().gap(8.0).items_start().child(badge.mt(1.0)).child(text(line).font(type_::LABEL).color(p.secondary_text).wrap().grow(1.0).min_w(0.0))));
         }
         if turn.reply.end != End::Open {
             answer = answer.child(rycast_ui::motion::fade(answer_foot::<H>(i, turn.asked_ms, m.chat.answer(i).is_some(), p)));
