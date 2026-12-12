@@ -3920,6 +3920,7 @@ name = "rycast-feature-settings"
 version = "0.0.1"
 dependencies = [
  "rune",
+ "rune-kit",
  "rycast-catalog",
  "rycast-control",
  "rycast-kernel",

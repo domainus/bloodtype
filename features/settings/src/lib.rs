@@ -1,8 +1,10 @@
-//! The Settings window: General (with launch at login, [`login`]), Hotkeys (the shortcut editor), Extensions (each plugin's
-//! permissions and preferences) and Aliases. It is a second window over the same app state
+//! The Settings window: General (with launch at login, [`login`]), Appearance (light and dark,
+//! the themes, and a live theme editor, [`appearance`]), Hotkeys (the shortcut editor),
+//! Extensions (each plugin's permissions and preferences) and Aliases. It is a second window over the same app state
 //! (Rune's shared window), so a change shows in the launcher at once.
 //!
-//! The shortcut editor's recording is an explicit state machine ([`Recorder`], [`step`]).
+//! The shortcut editor's recording is an explicit state machine ([`Recorder`], [`step`]), and so
+//! is the theme editor's colour picker ([`appearance::Picker`], [`appearance::step`]).
 //!
 //! Settings reaches the rest of Rycast through [`SettingsHost`]: the hotkey registry, the
 //! catalog (aliases, rankings), the plugins (permissions, preferences), the theme's Appearance
@@ -11,11 +13,13 @@
 
 #![forbid(unsafe_code)]
 
+pub mod appearance;
 pub mod login;
 pub mod ui;
 pub mod view;
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use rune::{El, Key, KeyEvent, PhysicalKeyCode, Shortcut, TextEdit};
 use rycast_catalog::Catalog;
@@ -24,7 +28,7 @@ use rycast_kernel::{HotkeyError, HotkeyRegistry};
 use rycast_platform::Paths;
 use rycast_plugin_runtime::{PrefKind, Snapshot};
 use rycast_plugin_spec::Permission;
-use rycast_ui::Palette;
+use rycast_ui::{Palette, Token};
 use serde_json::Value as Json;
 
 /// What Settings needs from the app. Object-safe: the state machines take
@@ -35,8 +39,17 @@ pub trait SettingsHost {
     fn settings_mut(&mut self) -> &mut SettingsState;
     /// The colours to draw with, for the system's light or dark appearance.
     fn palette(&self, system_dark: bool) -> Palette;
-    /// General's Appearance card: the theme's own controls.
+    /// Appearance's first card: light or dark, each one's theme, and the themes folder.
     fn appearance_card(&self, p: &Palette) -> El;
+    /// The theme Appearance's editor changes: the one the showing appearance uses.
+    fn theme_editing(&self) -> Option<appearance::Editing>;
+    /// Sets one of its colours, drawn at once everywhere; [`Self::save_theme`] writes it to the
+    /// theme's file. A built-in theme becomes a file of the user's own first.
+    fn set_theme_color(&mut self, token: Token, color: rune::Color) -> Result<(), String>;
+    /// Writes the theme being edited to its file; returns the path.
+    fn save_theme(&mut self) -> Result<PathBuf, String>;
+    /// Drops the theme's unsaved edits.
+    fn revert_theme(&mut self);
     fn paths(&self) -> &Paths;
     /// Root search's items, aliases and rankings.
     fn catalog(&self) -> &Catalog;
@@ -80,17 +93,19 @@ pub trait SettingsHost {
 pub enum Tab {
     #[default]
     General,
+    Appearance,
     Hotkeys,
     Extensions,
     Aliases,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::General, Tab::Hotkeys, Tab::Aliases, Tab::Extensions];
+    pub const ALL: [Tab; 5] = [Tab::General, Tab::Appearance, Tab::Hotkeys, Tab::Aliases, Tab::Extensions];
 
     pub fn title(self) -> &'static str {
         match self {
             Tab::General => "General",
+            Tab::Appearance => "Appearance",
             Tab::Hotkeys => "Hotkeys",
             Tab::Extensions => "Extensions",
             Tab::Aliases => "Aliases",
@@ -100,7 +115,7 @@ impl Tab {
     /// The sidebar group it sits in.
     pub fn group(self) -> &'static str {
         match self {
-            Tab::General | Tab::Hotkeys | Tab::Aliases => "Rycast",
+            Tab::General | Tab::Appearance | Tab::Hotkeys | Tab::Aliases => "Rycast",
             Tab::Extensions => "Plugins",
         }
     }
@@ -109,6 +124,7 @@ impl Tab {
     pub fn icon(self) -> &'static rune::Icon {
         match self {
             Tab::General => &ui::GEAR,
+            Tab::Appearance => &ui::APPEARANCE,
             Tab::Hotkeys => &ui::COMMAND,
             Tab::Extensions => &ui::PUZZLE,
             Tab::Aliases => &ui::ALIAS,
@@ -118,6 +134,7 @@ impl Tab {
     pub fn tint(self, p: &Palette) -> rune::Color {
         match self {
             Tab::General => p.secondary_text.alpha(1.0),
+            Tab::Appearance => p.blue,
             Tab::Hotkeys => p.red,
             Tab::Extensions => p.purple,
             Tab::Aliases => p.green,
@@ -127,7 +144,8 @@ impl Tab {
     /// Other words the sidebar's search finds it by (what's on its page).
     fn keywords(self) -> &'static [&'static str] {
         match self {
-            Tab::General => &["open", "launch", "login", "startup", "appearance", "theme", "dark", "light", "index", "rescan", "rankings", "folder", "data", "reload"],
+            Tab::General => &["open", "launch", "login", "startup", "index", "rescan", "rankings", "folder", "data", "reload"],
+            Tab::Appearance => &["theme", "dark", "light", "colors", "colours", "editor", "accent", "look"],
             Tab::Hotkeys => &["shortcuts", "keyboard", "record", "bind", "chord"],
             Tab::Extensions => &["plugins", "permissions", "preferences", "commands"],
             Tab::Aliases => &["alias", "abbreviation", "keyword"],
@@ -246,6 +264,8 @@ pub struct SettingsState {
     pub notice: Option<String>,
     /// Launch at login, as the OS last reported it.
     pub login: login::Login,
+    /// The theme editor's colour picker.
+    pub picker: appearance::Picker,
 }
 
 /// Creates an editor for each text preference, filled with its current value.

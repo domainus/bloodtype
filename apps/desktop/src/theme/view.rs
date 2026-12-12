@@ -1,7 +1,9 @@
-//! Settings → General's Appearance section: follow the system or pick light or dark, the theme each
-//! appearance uses (a swatch of its colours), and the way to a theme file of one's own.
+//! Settings → Appearance's first card: follow the system or pick light or dark, the theme each
+//! appearance uses (a swatch of its colours), and the themes folder. The colour editor under it
+//! is Settings' own (`rycast_feature_settings::appearance`).
 
 use rune::{El, Tx, col, el, row, text};
+use rycast_ui::theme::Origin;
 use rycast_ui::{Appearance, Palette, Theme, type_};
 
 use super::{Mode, current, state};
@@ -32,23 +34,25 @@ pub fn card_for(s: &App, p: &Palette) -> El {
     for b in &st.broken {
         rows.push(row().w_full().px(12.0).py(8.0).child(text(b.to_string()).font(ui::CAPTION).color(p.danger).w_full().wrap()));
     }
-    let customize = ui::push("theme-customize", "Customize…", p).on_press_tx(|s: &mut App, tx: &mut Tx| {
-        let a = super::showing(s);
-        let notice = match super::customize(s, a) {
-            Ok(path) => {
-                tx.open_url(&format!("file://{}", path.display())).ok();
-                format!("Editing {}", path.display())
+    // Rune's `open_url` refuses `file:` links (only http, https and mailto open), which left
+    // these buttons doing nothing on macOS: local paths go through `open_path`/`reveal_path`.
+    let file = super::editing(s).filter(|t| t.origin == Origin::User).map(|t| super::path_of(s, &t.id));
+    let mut buttons = row().gap(8.0).center_y();
+    if let Some(file) = file {
+        buttons = buttons.child(ui::push("theme-reveal", crate::launcher::actions::reveal_label(), p).on_press_tx(move |s: &mut App, tx: &mut Tx| {
+            if let Err(e) = tx.reveal_path(&file) {
+                crate::surfaces::settings::state_mut(s).notice = Some(format!("Couldn't show the theme file: {e}"));
             }
-            Err(e) => format!("Couldn't write the theme file: {e}"),
-        };
-        crate::surfaces::settings::state_mut(s).notice = Some(notice);
-    });
-    let folder = ui::push("theme-folder", "Open Folder", p).on_press_tx(|s: &mut App, tx: &mut Tx| {
+        }));
+    }
+    buttons = buttons.child(ui::push("theme-folder", "Open Folder", p).on_press_tx(|s: &mut App, tx: &mut Tx| {
         let dir = super::folder(s);
-        std::fs::create_dir_all(&dir).ok();
-        tx.open_url(&format!("file://{}", dir.display())).ok();
-    });
-    rows.push(ui::setting("Theme files", Some("Themes are TOML files: edit one and Rycast picks the change up at once."), row().gap(8.0).center_y().child(customize).child(folder), p));
+        let opened = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|()| tx.open_path(&dir).map_err(|e| e.to_string()));
+        if let Err(e) = opened {
+            crate::surfaces::settings::state_mut(s).notice = Some(format!("Couldn't open the themes folder: {e}"));
+        }
+    }));
+    rows.push(ui::setting("Theme files", Some("Each theme is a TOML file. Edit the colours below, or the file itself: Rycast picks a change up at once."), buttons, p));
     ui::section(Some("Appearance"), rows, p)
 }
 

@@ -49,6 +49,7 @@ const SCENES: &[Scene] = &[
     // Settings → Hotkeys, drawn inside the launcher's window.
     ("settings", |s| crate::launcher::scenes::settings(s, crate::surfaces::settings::Tab::Hotkeys)),
     ("general", crate::launcher::scenes::general),
+    ("appearance", crate::launcher::scenes::appearance),
     ("extensions", |s| crate::launcher::scenes::settings(s, crate::surfaces::settings::Tab::Extensions)),
     ("hotkey-search", crate::launcher::scenes::hotkey_search),
     ("hotkey-record", crate::launcher::scenes::hotkey_record),

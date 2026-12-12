@@ -8,7 +8,7 @@
 pub mod theme;
 pub mod widgets;
 
-pub use theme::{Appearance, Hue, Palette, Theme};
+pub use theme::{Appearance, Hue, Palette, Theme, Token};
 
 /// Type styles: Rune's, and the launcher's larger ones (after Raycast's root search).
 pub mod type_ {

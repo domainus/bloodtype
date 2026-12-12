@@ -23,6 +23,7 @@ pub fn view<H: SettingsHost + 'static>(s: &H, cx: &mut Cx<H>) -> El {
     }
     page = match st.tab {
         Tab::General => general(s, &p, page),
+        Tab::Appearance => crate::appearance::page(s, &p, page),
         Tab::Hotkeys => hotkeys(s, &p, page),
         Tab::Extensions => extensions(s, &p, page),
         Tab::Aliases => aliases(s, &p, page),
@@ -36,7 +37,12 @@ pub fn view<H: SettingsHost + 'static>(s: &H, cx: &mut Cx<H>) -> El {
         .min_h(0.0)
         .scroll(ScrollSpec::default())
         .child(row().w_full().justify_center().child(page));
-    let main = col().grow(1.0).min_w(0.0).h_full().child(toolbar(s, &p)).child(body);
+    let mut main = col().grow(1.0).min_w(0.0).h_full().child(toolbar(s, &p));
+    // Appearance keeps its preview in view while the colours under it scroll.
+    if st.tab == Tab::Appearance {
+        main = main.child(row().w_full().justify_center().child(col().w_full().max_w(ui::PAGE_MAX_W).min_w(0.0).px(24.0).pb(10.0).child(crate::appearance::preview(&p))));
+    }
+    let main = main.child(body);
     let mut root = row().w_full().h_full().fill(p.background).child(sidebar(s, &p)).child(main);
     if st.display == Display::InLauncher {
         root = root.radius(rycast_ui::metrics::PANEL_RADIUS).clip_rounded(rycast_ui::metrics::PANEL_RADIUS).border(1.0, p.border);
@@ -116,6 +122,8 @@ fn toolbar<H: SettingsHost + 'static>(s: &H, p: &Palette) -> El {
         .window_drag()
         .child(ui::nav_pill(back, forward, p))
         .child(text(st.tab.title()).font(ui::TOOLBAR_TITLE).color(p.text))
+        .child(spacer())
+        .child(if st.tab == Tab::Appearance { crate::appearance::toolbar_buttons(s, p) } else { el() })
 }
 
 /// Quiet text at a row's right end.
@@ -170,7 +178,7 @@ fn general<H: SettingsHost + 'static>(s: &H, p: &Palette, page: El) -> El {
         ],
         p,
     );
-    page.child(startup).child(s.appearance_card(p)).child(search).child(folders)
+    page.child(startup).child(search).child(folders)
 }
 
 /// The launch-at-login row: a switch showing what the OS says (a press flips it,

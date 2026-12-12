@@ -48,10 +48,40 @@ impl<'de> Deserialize<'de> for Hex {
     }
 }
 
-/// Declares the tokens once: [`Palette`]'s fields, a theme file's `[colors]` table
-/// ([`Colors`]), and [`TOKENS`] (each token's file key and what it colours).
+/// Declares the tokens once: [`Token`], [`Palette`]'s fields, a theme file's `[colors]` table
+/// ([`Colors`]), and each token's file key and what it colours.
 macro_rules! tokens {
-    ($($name:ident: $doc:literal,)*) => {
+    ($($variant:ident $name:ident: $doc:literal,)*) => {
+        /// A colour a theme sets, by what it is for.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum Token {
+            $(#[doc = $doc] $variant,)*
+        }
+
+        impl Token {
+            /// Every token, in drawing order.
+            pub const ALL: &[Token] = &[$(Token::$variant,)*];
+
+            /// Its key in a theme file's `[colors]`.
+            pub fn key(self) -> &'static str {
+                match self {
+                    $(Token::$variant => stringify!($name),)*
+                }
+            }
+
+            /// What it colours.
+            pub fn doc(self) -> &'static str {
+                match self {
+                    $(Token::$variant => $doc,)*
+                }
+            }
+
+            /// The token a theme file's key names.
+            pub fn parse(key: &str) -> Option<Token> {
+                Token::ALL.iter().copied().find(|t| t.key() == key)
+            }
+        }
+
         /// Semantic colours, named for what they are for, resolved for one appearance. Features
         /// and the shell draw with these, never with literal colours.
         #[derive(Clone, Copy, Debug, PartialEq)]
@@ -68,13 +98,11 @@ macro_rules! tokens {
         }
 
         impl Colors {
-            /// Sets token `key` (a [`TOKENS`] key) to `color`; false when no token has that key.
-            pub fn set(&mut self, key: &str, color: Color) -> bool {
-                match key {
-                    $(stringify!($name) => self.$name = Some(Hex(color)),)*
-                    _ => return false,
+            /// Sets `token` to `color`.
+            pub fn set(&mut self, token: Token, color: Color) {
+                match token {
+                    $(Token::$variant => self.$name = Some(Hex(color)),)*
                 }
-                true
             }
         }
 
@@ -85,40 +113,39 @@ macro_rules! tokens {
                 self
             }
 
-            /// Every token and its colour as `#rrggbbaa`, in [`TOKENS`] order.
-            pub fn hexes(&self) -> Vec<(&'static str, String)> {
-                vec![$((stringify!($name), self.$name.hex()),)*]
+            /// `token`'s colour.
+            pub fn get(&self, token: Token) -> Color {
+                match token {
+                    $(Token::$variant => self.$name,)*
+                }
             }
         }
-
-        /// Every token's file key and what it colours, in drawing order.
-        pub const TOKENS: &[(&str, &str)] = &[$((stringify!($name), $doc),)*];
     };
 }
 
 tokens! {
-    background: "The launcher's and Settings' surface (translucent: the desktop shows through, blurred on macOS).",
-    border: "The hairline around the launcher and popovers.",
-    shadow: "The shadow under floating surfaces.",
-    raised: "Surfaces floating over the list: the action bar, the ⌘K menu, popovers.",
-    dim: "The veil over the launcher behind an alert.",
-    text: "Titles and typed text.",
-    secondary_text: "Subtitles, section headings, kinds and hints.",
-    tertiary_text: "Placeholders and the quietest labels.",
-    separator: "Lines between areas.",
-    selection: "The picked row's fill.",
-    selection_text: "Text on the picked row.",
-    control: "Keycaps, alias chips, glyph tiles and plain buttons.",
-    accent: "Primary buttons, links and the loading bar.",
-    focus: "The ring around the focused form field, and a picked picture's ring.",
-    danger: "Errors and destructive actions.",
-    red: "Plugins' `red`.",
-    orange: "Plugins' `orange`.",
-    yellow: "Plugins' `yellow`.",
-    green: "Plugins' `green`.",
-    blue: "Plugins' `blue`.",
-    purple: "Plugins' `purple`.",
-    magenta: "Plugins' `magenta`.",
+    Background background: "The launcher's and Settings' surface (translucent: the desktop shows through, blurred on macOS).",
+    Border border: "The hairline around the launcher and popovers.",
+    Shadow shadow: "The shadow under floating surfaces.",
+    Raised raised: "Surfaces floating over the list: the action bar, the ⌘K menu, popovers.",
+    Dim dim: "The veil over the launcher behind an alert.",
+    Text text: "Titles and typed text.",
+    SecondaryText secondary_text: "Subtitles, section headings, kinds and hints.",
+    TertiaryText tertiary_text: "Placeholders and the quietest labels.",
+    Separator separator: "Lines between areas.",
+    Selection selection: "The picked row's fill.",
+    SelectionText selection_text: "Text on the picked row.",
+    Control control: "Keycaps, alias chips, glyph tiles and plain buttons.",
+    Accent accent: "Primary buttons, links and the loading bar.",
+    Focus focus: "The ring around the focused form field, and a picked picture's ring.",
+    Danger danger: "Errors and destructive actions.",
+    Red red: "Plugins' `red`.",
+    Orange orange: "Plugins' `orange`.",
+    Yellow yellow: "Plugins' `yellow`.",
+    Green green: "Plugins' `green`.",
+    Blue blue: "Plugins' `blue`.",
+    Purple purple: "Plugins' `purple`.",
+    Magenta magenta: "Plugins' `magenta`.",
 }
 
 /// The colours plugins name (the contract's `ColorName`, less the text colours).
@@ -277,7 +304,9 @@ impl Theme {
         let theme = |id: &str, name: &str, appearance, overrides: &[(&str, &str)]| {
             let mut colors = Colors::default();
             for (key, hex) in overrides {
-                colors.set(key, c(hex));
+                if let Some(token) = Token::parse(key) {
+                    colors.set(token, c(hex));
+                }
             }
             Theme { id: id.to_owned(), name: name.to_owned(), appearance, colors, origin: Origin::BuiltIn }
         };
@@ -318,8 +347,8 @@ impl Theme {
             "# A Rycast theme. Edit and save: Rycast picks the change up at once.\n# Colours are sRGB hex: #rgb, #rrggbb or #rrggbbaa. Leave a token out to keep the\n# default for this appearance.\n\nname = \"{name}\"\nappearance = \"{}\"\n\n[colors]\n",
             self.appearance.word()
         );
-        for ((key, hex), (_, doc)) in p.hexes().into_iter().zip(TOKENS) {
-            out.push_str(&format!("# {doc}\n{key} = \"{hex}\"\n"));
+        for &t in Token::ALL {
+            out.push_str(&format!("# {}\n{} = \"{}\"\n", t.doc(), t.key(), p.get(t).hex()));
         }
         out
     }

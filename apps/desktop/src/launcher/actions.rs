@@ -143,7 +143,7 @@ fn sections(groups: Vec<(Option<String>, Vec<Action>)>) -> Vec<Action> {
 }
 
 /// The label for showing a path in the file manager here.
-fn reveal_label() -> &'static str {
+pub fn reveal_label() -> &'static str {
     if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in Folder" }
 }
 

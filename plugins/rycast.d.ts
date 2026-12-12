@@ -1159,7 +1159,7 @@ declare namespace Rycast {
         "plugins.log": { args: Args<"plugins.log">; reply: Extract<Reply, { reply: "plugin-log" }> };
         /** Every plugin permission and its answer. Only reads: needs no permission. */
         "permissions.list": { args: Args<"permissions.list">; reply: Extract<Reply, { reply: "permissions" }> };
-        /** Open Settings (general, hotkeys, extensions, aliases). Needs `rycast` in `permissions`. */
+        /** Open Settings (general, appearance, hotkeys, extensions, aliases). Needs `rycast` in `permissions`. */
         "settings.open": { args: Args<"settings.open">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Rescan installed applications. Needs `rycast` in `permissions`. */
         "apps.rescan": { args: Args<"apps.rescan">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };

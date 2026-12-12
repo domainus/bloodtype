@@ -44,7 +44,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast prefs set PLUGIN ID VALUE` | set a preference; VALUE is JSON, else text |
 | `rycast permissions [list]` | every plugin permission and its answer |
 | `rycast permissions allow\|deny\|reset PLUGIN PERMISSION` | answer a plugin permission, or forget the answer |
-| `rycast settings [TAB]` | open Settings (general, hotkeys, extensions, aliases) |
+| `rycast settings [TAB]` | open Settings (general, appearance, hotkeys, extensions, aliases) |
 | `rycast apps rescan` | rescan installed applications |
 | `rycast theme [list]` | the appearance (system, light, dark), the theme each uses, and every theme |
 | `rycast theme set THEME...` | use THEME (an id or name) for its appearance |

@@ -63,6 +63,29 @@ impl SettingsHost for App {
         crate::theme::view::card_for(self, p)
     }
 
+    fn theme_editing(&self) -> Option<rycast_feature_settings::appearance::Editing> {
+        use rycast_feature_settings::appearance::{Editing, Status};
+        let t = crate::theme::editing(self)?;
+        let status = match t.origin {
+            rycast_ui::theme::Origin::BuiltIn => Status::BuiltIn,
+            rycast_ui::theme::Origin::User if crate::theme::is_unsaved(self, &t.id) => Status::Unsaved,
+            rycast_ui::theme::Origin::User => Status::Saved,
+        };
+        Some(Editing { name: t.name.clone(), status, palette: t.palette(), path: crate::theme::path_of(self, &t.id) })
+    }
+
+    fn set_theme_color(&mut self, token: rycast_ui::Token, color: rune::Color) -> Result<(), String> {
+        crate::theme::set_color(self, token, color)
+    }
+
+    fn save_theme(&mut self) -> Result<std::path::PathBuf, String> {
+        crate::theme::save_edits(self)
+    }
+
+    fn revert_theme(&mut self) {
+        crate::theme::revert_edits(self);
+    }
+
     fn paths(&self) -> &Paths {
         &core(self).paths
     }

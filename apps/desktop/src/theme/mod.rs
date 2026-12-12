@@ -4,10 +4,13 @@
 //! Every view draws with [`palette`]. The theme files' format is `rycast_ui::theme`'s.
 //!
 //! After Raycast's Settings → Appearance: a light and a dark theme, and "follow system
-//! appearance". Raycast's themes are a store of presets; here a theme is a file to edit.
+//! appearance". Raycast's themes are a store of presets; here a theme is a file to edit, by hand
+//! or in Settings → Appearance's editor ([`set_color`], [`save_edits`], [`revert_edits`]), whose
+//! changes draw at once and reach the file on Save.
 
 pub mod view;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
@@ -15,8 +18,8 @@ use std::time::{Duration, SystemTime};
 use rycast_control::{ErrorCode, Reply};
 use rycast_kernel::{Feature, KernelBuilder, Slot};
 use rycast_store::Doc;
-use rycast_ui::theme::{Broken, DEFAULT_DARK, DEFAULT_LIGHT, Origin};
-use rycast_ui::{Appearance, Palette, Theme};
+use rycast_ui::theme::{Broken, Colors, DEFAULT_DARK, DEFAULT_LIGHT, Origin};
+use rycast_ui::{Appearance, Palette, Theme, Token};
 use serde::{Deserialize, Serialize};
 
 use crate::App;
@@ -87,6 +90,9 @@ pub struct ThemeState {
     pub themes: Vec<Theme>,
     /// Theme files that could not be read: Settings shows why.
     pub broken: Vec<Broken>,
+    /// Themes edited in Settings and not saved yet, by id, with the colours their files hold
+    /// (what Revert puts back). Their edited colours are in `themes`.
+    unsaved: BTreeMap<String, Colors>,
     /// Each appearance's palette, resolved when the choice or the themes change.
     dark: Option<Palette>,
     light: Option<Palette>,
@@ -224,10 +230,20 @@ pub fn landed(s: &mut App, found: Found) {
     apply(state_mut(s), found);
 }
 
-/// The user's themes replace the built-in ones with the same id.
+/// The user's themes replace the built-in ones with the same id. A theme with unsaved edits
+/// keeps them: what its file now holds becomes what Revert puts back (and an edited theme whose
+/// file went away drops its edits).
 fn apply(st: &mut ThemeState, found: Found) {
     let mut themes: Vec<Theme> = Theme::built_in().into_iter().filter(|b| !found.themes.iter().any(|t| t.id == b.id)).collect();
     themes.extend(found.themes);
+    let unsaved = std::mem::take(&mut st.unsaved);
+    for (id, _) in unsaved {
+        let edited = st.themes.iter().find(|t| t.id == id).map(|t| t.colors.clone());
+        if let (Some(edited), Some(t)) = (edited, themes.iter_mut().find(|t| t.id == id && t.origin == Origin::User)) {
+            let on_disk = std::mem::replace(&mut t.colors, edited);
+            st.unsaved.insert(id, on_disk);
+        }
+    }
     st.themes = themes;
     st.broken = found.broken;
     resolve(st);
@@ -285,7 +301,7 @@ pub fn set_theme(s: &mut App, id: &str) -> Reply {
 /// user to edit; picks the copy. Returns its path. An existing copy is kept and picked.
 pub fn customize(s: &mut App, a: Appearance) -> Result<PathBuf, String> {
     let st = state(s);
-    let base = current(st, a).cloned().unwrap_or_else(|| plain(a));
+    let base = in_use(st, a).cloned().unwrap_or_else(|| plain(a));
     let id = match base.origin {
         Origin::User => base.id.clone(),
         Origin::BuiltIn => format!("{}-custom", base.id),
@@ -300,6 +316,73 @@ pub fn customize(s: &mut App, a: Appearance) -> Result<PathBuf, String> {
     apply(state_mut(s), found);
     set_theme(s, &id);
     Ok(path)
+}
+
+/// The theme Settings' editor changes: the one the showing appearance uses (or, when that
+/// theme's file went away, the default it falls back to).
+pub fn editing(s: &App) -> Option<&Theme> {
+    in_use(state(s), showing(s))
+}
+
+/// The theme `a` uses, or the default it falls back to when that one is gone.
+fn in_use(st: &ThemeState, a: Appearance) -> Option<&Theme> {
+    let default = match a {
+        Appearance::Dark => DEFAULT_DARK,
+        Appearance::Light => DEFAULT_LIGHT,
+    };
+    current(st, a).or_else(|| st.themes.iter().find(|t| t.id == default))
+}
+
+/// Whether theme `id` has edits not yet saved to its file.
+pub fn is_unsaved(s: &App, id: &str) -> bool {
+    state(s).unsaved.contains_key(id)
+}
+
+/// The file theme `id` is (or would be) saved in.
+pub fn path_of(s: &App, id: &str) -> PathBuf {
+    folder(s).join(format!("{id}.toml"))
+}
+
+/// Sets `token` of the theme showing to `color`, drawing it at once; Save writes it to the
+/// theme's file. A built-in theme can't change, so the first edit makes it a file of the user's
+/// own first ([`customize`]) and edits that.
+pub fn set_color(s: &mut App, token: Token, color: rune::Color) -> Result<(), String> {
+    let a = showing(s);
+    if editing(s).is_none_or(|t| t.origin == Origin::BuiltIn) {
+        customize(s, a)?;
+    }
+    let st = state_mut(s);
+    let id = match a {
+        Appearance::Dark => st.choice.dark.clone(),
+        Appearance::Light => st.choice.light.clone(),
+    };
+    let Some(t) = st.themes.iter_mut().find(|t| t.id == id && t.appearance == a) else { return Err(format!("no theme `{id}`")) };
+    st.unsaved.entry(id).or_insert_with(|| t.colors.clone());
+    t.colors.set(token, color);
+    resolve(st);
+    Ok(())
+}
+
+/// Writes the theme showing, edits and all, to its file. Returns the file's path.
+pub fn save_edits(s: &mut App) -> Result<PathBuf, String> {
+    let Some(t) = editing(s).cloned() else { return Err("no theme to save".into()) };
+    let path = path_of(s, &t.id);
+    std::fs::create_dir_all(folder(s)).map_err(|e| e.to_string())?;
+    std::fs::write(&path, t.to_file(&t.name)).map_err(|e| e.to_string())?;
+    state_mut(s).unsaved.remove(&t.id);
+    Ok(path)
+}
+
+/// Puts back what the showing theme's file holds, dropping its unsaved edits.
+pub fn revert_edits(s: &mut App) {
+    let Some(id) = editing(s).map(|t| t.id.clone()) else { return };
+    let st = state_mut(s);
+    if let Some(saved) = st.unsaved.remove(&id) {
+        if let Some(t) = st.themes.iter_mut().find(|t| t.id == id) {
+            t.colors = saved;
+        }
+        resolve(st);
+    }
 }
 
 /// A theme for `a` from its base palette alone.

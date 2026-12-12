@@ -294,7 +294,7 @@ What `Rycast.Run(command, args)` may send: Rycast's own commands, the same ones 
 | `plugins.files` | nothing | `plugin-files` | A plugin's source files, built-in or yours. |
 | `plugins.log` | nothing | `plugin-log` | What plugin ID logged, toasted and threw lately (each save clears it). |
 | `permissions.list` | nothing | `permissions` | Every plugin permission and its answer. |
-| `settings.open` | `rycast` | `done`, `unchanged` | Open Settings (general, hotkeys, extensions, aliases). |
+| `settings.open` | `rycast` | `done`, `unchanged` | Open Settings (general, appearance, hotkeys, extensions, aliases). |
 | `apps.rescan` | `rycast` | `done`, `unchanged` | Rescan installed applications. |
 | `theme.list` | nothing | `themes` | The appearance (system, light, dark), the theme each uses, and every theme. |
 | `theme.set` | `rycast` | `done`, `unchanged` | Use THEME (an id or name) for its appearance. |

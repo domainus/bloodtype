@@ -215,7 +215,7 @@ pub const COMMANDS: &[Def] = &[
     // Answering plugin permissions is the user's call, in Settings.
     def("permissions.set", "permissions allow|deny|reset PLUGIN PERMISSION", "answer a plugin permission, or forget the answer", &["permissions", "reset", "my-plugin", "clipboard"])
         .args(r#"{"plugin":"my-plugin","permission":"clipboard.read","grant":"reset"}"#),
-    def("settings.open", "settings [TAB]", "open Settings (general, hotkeys, extensions, aliases)", &["settings", "hotkeys"])
+    def("settings.open", "settings [TAB]", "open Settings (general, appearance, hotkeys, extensions, aliases)", &["settings", "hotkeys"])
         .both(Act)
         .tool("Open Rycast's Settings window, optionally on a tab.")
         .params(&[p("tab", Text, false, "`general`, `hotkeys`, `extensions` or `aliases`.")])

@@ -133,6 +133,11 @@ pub fn general(s: &mut App) {
     crate::surfaces::settings::state_mut(s).login = crate::surfaces::settings::login::Login::Known(rune::login_item::LoginItemStatus::Enabled);
 }
 
+/// Settings → Appearance: the preview, the themes and the colour editor.
+pub fn appearance(s: &mut App) {
+    settings(s, crate::surfaces::settings::Tab::Appearance);
+}
+
 /// Settings → Hotkeys searching for "term": apps and commands, each with Record.
 pub fn hotkey_search(s: &mut App) {
     settings(s, crate::surfaces::settings::Tab::Hotkeys);
