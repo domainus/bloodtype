@@ -13,6 +13,8 @@ sha2 = "0.10"
 getrandom = "0.3"
 # Camera stills as PNG (for the clipboard and the Pictures folder).
 png = "0.18"
+# The Hyper Key's settings types are saved as they are.
+serde.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # dlopen for the screen lock (`system::lock_screen`).

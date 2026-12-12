@@ -322,6 +322,9 @@ fn hotkeys<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
     let st = s.settings();
     let refused = s.refused_hotkeys();
     page = page.child(caption(&format!("Hotkeys work from any app. Find any app, command or item and click its shortcut field to record one, or use “Set Hotkey…” ({}) in the launcher.", chord_text("⌘K")), p));
+    for card in s.hotkey_cards(p) {
+        page = page.child(card);
+    }
     // What's being recorded leads the page, so “Set Hotkey…” on any item has something to show
     // even when that item isn't in the list below.
     match &st.recorder {

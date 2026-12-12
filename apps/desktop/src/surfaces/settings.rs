@@ -106,6 +106,10 @@ impl SettingsHost for App {
         crate::catalog::apps::request(self);
     }
 
+    fn hotkey_cards(&self, p: &Palette) -> Vec<rune::El> {
+        vec![crate::surfaces::hyper_key::card(self, p)]
+    }
+
     fn hotkeys(&self) -> &HotkeyRegistry {
         &self.kernel.hotkeys
     }

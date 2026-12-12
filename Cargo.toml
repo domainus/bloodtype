@@ -10,6 +10,7 @@ members = [
     "features/quick-ai",
     "features/settings",
     "features/welcome",
+    "features/hyper-key",
     "crates/rycast-ai",
     "crates/rycast-calc",
     "crates/rycast-catalog",

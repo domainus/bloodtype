@@ -5,6 +5,7 @@ mod apps;
 mod ax;
 mod camera;
 mod events;
+mod hyper;
 
 use std::sync::Arc;
 
@@ -24,6 +25,7 @@ pub fn os(env: Arc<Env>) -> Os {
         camera: Arc::new(camera::AvCamera),
         input: Arc::new(Synth),
         keys: Arc::new(events::Tap),
+        hyper: Arc::new(hyper::Hyper),
         env,
     }
 }

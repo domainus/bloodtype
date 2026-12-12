@@ -18,5 +18,6 @@ pub fn build() -> Kernel<App> {
     b.with_feature(&crate::launcher::form::FormsFeature);
     b.with_feature(&crate::shell::hud::HudFeature);
     b.with_feature(&crate::surfaces::welcome::WelcomeFeature);
+    b.with_feature(&crate::surfaces::hyper_key::HyperKeyFeature);
     b.build()
 }

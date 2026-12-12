@@ -14,6 +14,7 @@
 //!   password-manager ("concealed") entries before anything sees them.
 //! - [`keys`]: the key monitor behind text expansion. Plugins never see keystrokes; the
 //!   [`keys::Expander`] matches keywords here and only says which one fired.
+//! - [`hyper`]: the Hyper Key (one key held acts as ⌃⌥⇧⌘), an event tap plus Caps Lock's remap.
 //! - [`ax`]: accessibility: windows (list, focus, move, resize), menus (list, press) and the
 //!   selected text.
 //! - [`input`]: synthetic keys: paste into the frontmost app, delete typed characters.
@@ -31,6 +32,7 @@ pub mod ax;
 pub mod camera;
 pub mod clipboard;
 pub mod files;
+pub mod hyper;
 pub mod image;
 pub mod input;
 pub mod keys;
@@ -92,6 +94,7 @@ pub struct Os {
     pub camera: Arc<dyn camera::Camera>,
     pub input: Arc<dyn input::Input>,
     pub keys: Arc<dyn keys::KeyMonitor>,
+    pub hyper: Arc<dyn hyper::HyperKeys>,
     pub env: Arc<Env>,
 }
 

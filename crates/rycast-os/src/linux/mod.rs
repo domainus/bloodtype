@@ -27,6 +27,7 @@ pub fn os(env: Arc<Env>) -> Os {
         camera: Arc::new(NoCamera("the camera on Linux")),
         input: Arc::new(Synth { display }),
         keys: Arc::new(NoKeys),
+        hyper: Arc::new(crate::hyper::NoHyper("Linux")),
         env,
     }
 }

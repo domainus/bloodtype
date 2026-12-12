@@ -66,6 +66,10 @@ pub trait SettingsHost {
     /// Scans the installed apps again.
     fn rescan_apps(&mut self);
     fn hotkeys(&self) -> &HotkeyRegistry;
+    /// Cards a feature adds at the top of the Hotkeys tab (the Hyper Key's). None by default.
+    fn hotkey_cards(&self, _p: &Palette) -> Vec<El> {
+        Vec::new()
+    }
     /// Chords the OS refused at the last registration, with why.
     fn refused_hotkeys(&self) -> &[(String, String)];
     /// Binds `chord` to `action` (or clears it) and registers it with the OS.
@@ -153,7 +157,7 @@ impl Tab {
         match self {
             Tab::General => &["open", "launch", "login", "startup", "index", "rescan", "rankings", "folder", "data", "reload"],
             Tab::Appearance => &["theme", "dark", "light", "colors", "colours", "editor", "accent", "look"],
-            Tab::Hotkeys => &["shortcuts", "keyboard", "record", "bind", "chord"],
+            Tab::Hotkeys => &["shortcuts", "keyboard", "record", "bind", "chord", "hyper", "caps lock"],
             Tab::Extensions => &["plugins", "permissions", "preferences", "commands"],
             Tab::Aliases => &["alias", "abbreviation", "keyword"],
         }

@@ -74,6 +74,11 @@ fn step(server: &mut Server, ev: Event) -> Vec<Effect> {
 }
 
 static SERVER: Mutex<Server> = Mutex::new(Server::Off);
+
+/// Whether this run owns the command line (the one live Rycast; never a headless `--snap` run).
+pub fn live() -> bool {
+    matches!(*SERVER.lock().unwrap_or_else(PoisonError::into_inner), Server::Serving { .. })
+}
 static STARTED: OnceLock<Instant> = OnceLock::new();
 
 fn feed(ev: Event, inbox: Option<&Inbox>) -> bool {
@@ -204,6 +209,7 @@ fn answer(s: &mut App, command: Command, from: crate::shell::actions::LaunchType
             crate::catalog::apps::request(s);
             Reply::done("rescanning applications")
         }
+        Command::Hyper { key, shift, quick_press } => crate::surfaces::hyper_key::control(s, key.as_deref(), shift, quick_press.as_deref()),
         Command::WelcomeReset => {
             crate::surfaces::welcome::reset(s);
             Reply::done("the welcome card shows on the next summon")

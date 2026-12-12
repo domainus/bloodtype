@@ -292,6 +292,18 @@ pub enum Command {
         #[ts(optional)]
         set: Option<Switch>,
     },
+    /// The Hyper Key (one key held acts as ⌃⌥⇧⌘): with nothing, how it is; else choose the key
+    /// (`caps-lock`, `left-command`, …, or `off`), whether it includes Shift, and what a quick
+    /// press of Caps Lock does (`nothing`, `escape`, `caps-lock`). Settings → Hotkeys.
+    #[serde(rename = "hyper")]
+    Hyper {
+        #[ts(optional)]
+        key: Option<String>,
+        #[ts(optional)]
+        shift: Option<Switch>,
+        #[ts(optional)]
+        quick_press: Option<String>,
+    },
     // Open Camera.
     #[serde(rename = "camera.open")]
     CameraOpen,
@@ -431,6 +443,7 @@ impl Command {
             Command::AppsRescan => "apps.rescan",
             Command::WelcomeReset => "welcome.reset",
             Command::Login { .. } => "login",
+            Command::Hyper { .. } => "hyper",
             Command::CameraOpen => "camera.open",
             Command::CameraPhoto => "camera.photo",
             Command::CameraCopy => "camera.copy",
@@ -550,6 +563,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "theme.appearance",
     "theme.customize",
     "login",
+    "hyper",
     "camera.open",
     "camera.photo",
     "camera.copy",

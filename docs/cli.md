@@ -52,6 +52,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast theme appearance system\|light\|dark` | follow the system's appearance, or always show light or dark |
 | `rycast theme customize [light\|dark]` | copy the theme in use into the themes folder as a file to edit (every colour token), and use it |
 | `rycast login [on\|off]` | whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off |
+| `rycast hyper [<key>\|off] \| hyper shift on\|off \| hyper quick-press nothing\|escape\|caps-lock` | the Hyper Key: hold one key (caps-lock, or left-/right- control, shift, option, command) for ⌃⌥⇧⌘; or turn it off, leave Shift out, or set what a quick Caps Lock press does |
 | `rycast camera [open]` | show the camera's live preview |
 | `rycast camera photo` | take a photo into Pictures |
 | `rycast camera copy` | take a photo onto the clipboard |

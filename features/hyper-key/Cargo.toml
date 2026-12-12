@@ -1,0 +1,15 @@
+[package]
+name = "rycast-feature-hyper-key"
+version = "0.0.1"
+description = "The Hyper Key: one key held acts as ⌃⌥⇧⌘ in every app (Caps Lock or one side of a modifier), ported from Tinycast"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+rycast-control = { path = "../../crates/rycast-control" }
+rycast-os = { path = "../../crates/rycast-os" }
+serde.workspace = true
+
+[lints]
+workspace = true

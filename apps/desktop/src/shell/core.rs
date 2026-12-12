@@ -51,6 +51,8 @@ pub enum Msg {
     Ai(rycast_feature_quick_ai::machine::Event),
     /// A theme file was added, changed or removed.
     Themes(crate::theme::Found),
+    /// The Hyper Key started (or couldn't), or Accessibility was granted.
+    HyperKey(rycast_feature_hyper_key::Event),
 }
 
 /// A mailbox the UI thread drains on its frame clock; senders wake the window.
@@ -130,6 +132,9 @@ pub fn setup(s: &mut App, waker: Waker) {
     crate::theme::watch(s);
     // Commands can reach the UI thread now.
     crate::control::window_ready(&core(s).inbox);
+    if crate::control::live() {
+        crate::surfaces::hyper_key::start(s);
+    }
 }
 
 /// The frame-clock poll: drains the inbox, then the plugins. Returns whether to redraw.
@@ -162,6 +167,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             }
             Msg::Image(done) => crate::images::download::landed(s, done),
             Msg::Themes(found) => crate::theme::landed(s, found),
+            Msg::HyperKey(ev) => rycast_feature_hyper_key::send(s, ev),
         }
     }
     redraw |= crate::plugin_host::poll(s, now, tx);

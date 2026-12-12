@@ -240,6 +240,7 @@ pub const COMMANDS: &[Def] = &[
         .plugin(Act)
         .args(r#"{"appearance":"dark"}"#),
     def("login", "login [on|off]", "whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off", &["login", "on"]).plugin(Act).args(r#"{"set":"on"}"#),
+    def("hyper", "hyper [<key>|off] | hyper shift on|off | hyper quick-press nothing|escape|caps-lock", "the Hyper Key: hold one key (caps-lock, or left-/right- control, shift, option, command) for ⌃⌥⇧⌘; or turn it off, leave Shift out, or set what a quick Caps Lock press does", &["hyper", "caps-lock"]).args(r#"{"key":"caps-lock"}"#),
     def("camera.open", "camera [open]", "show the camera's live preview", &["camera"]).plugin(Act),
     def("camera.photo", "camera photo", "take a photo into Pictures", &["camera", "photo"]).plugin(Act),
     def("camera.copy", "camera copy", "take a photo onto the clipboard", &["camera", "copy"]).plugin(Act),

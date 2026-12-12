@@ -3849,6 +3849,7 @@ dependencies = [
  "rycast-feature-calculator",
  "rycast-feature-camera",
  "rycast-feature-file-search",
+ "rycast-feature-hyper-key",
  "rycast-feature-quick-ai",
  "rycast-feature-settings",
  "rycast-feature-welcome",
@@ -3897,6 +3898,15 @@ dependencies = [
  "rycast-os",
  "rycast-search",
  "serde_json",
+]
+
+[[package]]
+name = "rycast-feature-hyper-key"
+version = "0.0.1"
+dependencies = [
+ "rycast-control",
+ "rycast-os",
+ "serde",
 ]
 
 [[package]]
@@ -3969,6 +3979,7 @@ dependencies = [
  "plist",
  "png",
  "rycast-platform",
+ "serde",
  "sha2",
 ]
 
