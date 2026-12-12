@@ -470,6 +470,11 @@ pub fn popover_rule(p: &Palette) -> El {
     el().h(1.0).w_full().my(4.0).fill(p.separator)
 }
 
+/// A small ‹ in the quiet ink: a submenu's heading leads with it (Esc goes back).
+pub fn back_chevron(p: &Palette) -> El {
+    rune::icon(&CHEVRON_LEFT, 11.0).color(p.secondary_text)
+}
+
 /// A popover's small heading (the row the actions are for, a dropdown section).
 pub fn popover_heading(label: &str, lead: Option<El>, p: &Palette) -> El {
     let mut r = row().h(26.0).px(12.0).gap(6.0).center_y();

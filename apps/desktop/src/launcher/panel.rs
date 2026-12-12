@@ -130,7 +130,17 @@ pub fn popover_menu(s: &App, row_index: usize, picked: usize, menu: Menu, p: &Pa
     };
     let (lines, laid) = layout(s, row_index, picked, menu);
     // Rows inset by the padding; separators run edge to edge, as Raycast's lines do.
-    let mut body = rune::col().w_full().py(PAD).gap(0.0).child(popover_heading(&heading_text, None, p).mx(PAD));
+    // A submenu's heading leads with ‹ and takes you back to the menu it came from.
+    let head = match menu {
+        Menu::Top => popover_heading(&heading_text, None, p),
+        Menu::Sub(_) => popover_heading(&heading_text, Some(rycast_ui::widgets::back_chevron(p)), p)
+            .key("submenu-back")
+            .radius(6.0)
+            .hover_fill(rycast_ui::widgets::hovered(p))
+            .help("Back  esc")
+            .on_press_tx(|s: &mut App, tx: &mut Tx| super::view::escape(s, tx)),
+    };
+    let mut body = rune::col().w_full().py(PAD).gap(0.0).child(head.mx(PAD));
     if lines.is_empty() {
         body = body.child(row().h(ROW_H).px(12.0).mx(PAD).center_y().child(text("No actions").font(type_::BODY).color(p.tertiary_text)));
     } else {
