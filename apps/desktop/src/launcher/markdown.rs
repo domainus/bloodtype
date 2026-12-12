@@ -37,6 +37,12 @@ fn style(p: &Palette) -> MarkdownStyle {
         .link_underline(p.accent.alpha(0.0))
         .inline_code_bg(p.control)
         .code_block(p.control, p.separator)
+        // Rune Kit derives a shell word's (`Variable`) ink from its own neutral greys, which in
+        // light mode read as disabled text: the theme's text colour instead.
+        .syntax(rune_kit::syntax::Syntax::Variable, p.text)
+        // Rune Kit leaves twice the room under a code block as above it; even it out so the
+        // block sits with the paragraph it belongs to.
+        .code_margin(4.0, 14.0)
         .quote_rule(p.separator)
         .rule(p.separator)
         .body_font(BODY)
