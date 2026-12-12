@@ -22,7 +22,7 @@ const TITLE: rune::tok::TextStyle = rune::tok::TextStyle::new(12.5, 500.0);
 
 /// How a picture grid draws: each cell's width and its tile's height.
 fn sizes(cols: usize, cells: Cells) -> (f32, f32) {
-    let cell_w = (metrics::PANEL.0 - 2.0 * metrics::LIST_INSET - GAP * (cols - 1) as f32) / cols as f32;
+    let cell_w = (metrics::PANEL.0 - 2.0 * metrics::list_inset() - GAP * (cols - 1) as f32) / cols as f32;
     (cell_w, cell_w / cells.aspect_ratio.ratio())
 }
 

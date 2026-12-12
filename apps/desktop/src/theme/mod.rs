@@ -18,8 +18,9 @@ use std::time::{Duration, SystemTime};
 use rycast_control::{ErrorCode, Reply};
 use rycast_kernel::{Feature, KernelBuilder, Slot};
 use rycast_store::Doc;
-use rycast_ui::theme::{Broken, Colors, DEFAULT_DARK, DEFAULT_LIGHT, Origin};
-use rycast_ui::{Appearance, Palette, Theme, Token};
+use rycast_ui::style::{Knob, Name, Type, TypeToken, Value};
+use rycast_ui::theme::{Broken, DEFAULT_DARK, DEFAULT_LIGHT, Origin, Overrides};
+use rycast_ui::{Appearance, Palette, Style, Theme, Token};
 use serde::{Deserialize, Serialize};
 
 use crate::App;
@@ -90,12 +91,14 @@ pub struct ThemeState {
     pub themes: Vec<Theme>,
     /// Theme files that could not be read: Settings shows why.
     pub broken: Vec<Broken>,
-    /// Themes edited in Settings and not saved yet, by id, with the colours their files hold
-    /// (what Revert puts back). Their edited colours are in `themes`.
-    unsaved: BTreeMap<String, Colors>,
-    /// Each appearance's palette, resolved when the choice or the themes change.
-    dark: Option<Palette>,
-    light: Option<Palette>,
+    /// Themes edited in Settings and not saved yet, by id, with what their files hold (what
+    /// Revert puts back). Their edits are in `themes`.
+    unsaved: BTreeMap<String, Overrides>,
+    /// Each appearance's palette and style, resolved when the choice or the themes change.
+    dark: Option<(Palette, Style)>,
+    light: Option<(Palette, Style)>,
+    /// The UI and mono fonts Rune's slots hold (set at launch, then by [`sync_fonts`]).
+    fonts: Option<(Name, Name)>,
     /// The system's appearance when the last frame drew (for `showing` outside a frame).
     system_dark: AtomicBool,
 }
@@ -129,15 +132,45 @@ pub struct Found {
 }
 
 /// The palette to draw with now. `system_dark` is the system's appearance (`Cx::system_dark`).
+/// Installs the theme's style too, so `rycast_ui::metrics` and `type_` draw with it.
 pub fn palette(s: &App, system_dark: bool) -> Palette {
     let st = state(s);
     st.system_dark.store(system_dark, Ordering::Relaxed);
-    let appearance = appearance(st.choice.mode, system_dark);
-    let cached = match appearance {
+    let (palette, style) = resolved(st, appearance(st.choice.mode, system_dark));
+    rycast_ui::style::install(&style);
+    palette
+}
+
+fn resolved(st: &ThemeState, a: Appearance) -> (Palette, Style) {
+    let cached = match a {
         Appearance::Dark => st.dark,
         Appearance::Light => st.light,
     };
-    cached.unwrap_or_else(|| Palette::base(appearance))
+    cached.unwrap_or_else(|| (Palette::base(a), Style::default()))
+}
+
+/// Points Rune's UI and mono font slots at the showing theme's fonts when they change (each frame,
+/// from `poll`). Rune lays every window out again in the new fonts.
+pub fn sync_fonts(s: &mut App, tx: &mut rune::Tx) {
+    let (_, style) = resolved(state(s), showing(s));
+    let want = (style.font, style.mono_font);
+    let st = state_mut(s);
+    if st.fonts != Some(want) {
+        st.fonts = Some(want);
+        tx.set_font_families(want.0.as_str(), want.1.as_str());
+    }
+}
+
+/// The fonts to open the windows in: the theme the last choice shows (dark when it follows the
+/// system, which isn't known before a window opens; [`sync_fonts`] corrects it at once).
+pub fn launch_fonts() -> (&'static str, &'static str) {
+    let paths = rycast_platform::Paths::resolve();
+    let choice = rycast_store::Store::open(paths.data.clone()).read(&CHOICE);
+    let mut st = ThemeState { choice, ..ThemeState::default() };
+    apply(&mut st, read_folder(&paths.config.join("themes")));
+    let a = appearance(st.choice.mode, true);
+    let (_, style) = resolved(&st, a);
+    (style.font.as_str(), style.mono_font.as_str())
 }
 
 /// The appearance showing (as of the last frame).
@@ -238,9 +271,9 @@ fn apply(st: &mut ThemeState, found: Found) {
     themes.extend(found.themes);
     let unsaved = std::mem::take(&mut st.unsaved);
     for (id, _) in unsaved {
-        let edited = st.themes.iter().find(|t| t.id == id).map(|t| t.colors.clone());
+        let edited = st.themes.iter().find(|t| t.id == id).map(|t| t.overrides.clone());
         if let (Some(edited), Some(t)) = (edited, themes.iter_mut().find(|t| t.id == id && t.origin == Origin::User)) {
-            let on_disk = std::mem::replace(&mut t.colors, edited);
+            let on_disk = std::mem::replace(&mut t.overrides, edited);
             st.unsaved.insert(id, on_disk);
         }
     }
@@ -250,7 +283,7 @@ fn apply(st: &mut ThemeState, found: Found) {
 }
 
 fn resolve(st: &mut ThemeState) {
-    let pick = |id: &str, a: Appearance| st.themes.iter().find(|t| t.id == id && t.appearance == a).map(Theme::palette);
+    let pick = |id: &str, a: Appearance| st.themes.iter().find(|t| t.id == id && t.appearance == a).map(|t| (t.palette(), t.style()));
     st.dark = pick(&st.choice.dark, Appearance::Dark);
     st.light = pick(&st.choice.light, Appearance::Light);
 }
@@ -343,10 +376,10 @@ pub fn path_of(s: &App, id: &str) -> PathBuf {
     folder(s).join(format!("{id}.toml"))
 }
 
-/// Sets `token` of the theme showing to `color`, drawing it at once; Save writes it to the
-/// theme's file. A built-in theme can't change, so the first edit makes it a file of the user's
-/// own first ([`customize`]) and edits that.
-pub fn set_color(s: &mut App, token: Token, color: rune::Color) -> Result<(), String> {
+/// Changes the theme showing with `edit`, drawing it at once; Save writes it to the theme's file.
+/// A built-in theme can't change, so the first edit makes it a file of the user's own first
+/// ([`customize`]) and edits that.
+fn edit(s: &mut App, edit: impl FnOnce(&mut Overrides) -> Result<(), String>) -> Result<(), String> {
     let a = showing(s);
     if editing(s).is_none_or(|t| t.origin == Origin::BuiltIn) {
         customize(s, a)?;
@@ -357,10 +390,32 @@ pub fn set_color(s: &mut App, token: Token, color: rune::Color) -> Result<(), St
         Appearance::Light => st.choice.light.clone(),
     };
     let Some(t) = st.themes.iter_mut().find(|t| t.id == id && t.appearance == a) else { return Err(format!("no theme `{id}`")) };
-    st.unsaved.entry(id).or_insert_with(|| t.colors.clone());
-    t.colors.set(token, color);
+    let before = t.overrides.clone();
+    edit(&mut t.overrides)?;
+    st.unsaved.entry(id).or_insert(before);
     resolve(st);
     Ok(())
+}
+
+/// Sets `token` of the theme showing to `color` ([`edit`]).
+pub fn set_color(s: &mut App, token: Token, color: rune::Color) -> Result<(), String> {
+    edit(s, |o| {
+        o.colors.set(token, color);
+        Ok(())
+    })
+}
+
+/// Sets a style setting of the theme showing ([`edit`]).
+pub fn set_style(s: &mut App, knob: Knob, value: &Value) -> Result<(), String> {
+    edit(s, |o| if o.style.set(knob, value) { Ok(()) } else { Err(format!("{} can't be {value:?}", knob.key())) })
+}
+
+/// Sets a text style of the theme showing ([`edit`]).
+pub fn set_type(s: &mut App, token: TypeToken, ty: Type) -> Result<(), String> {
+    edit(s, |o| {
+        o.types.set(token, ty);
+        Ok(())
+    })
 }
 
 /// Writes the theme showing, edits and all, to its file. Returns the file's path.
@@ -379,7 +434,7 @@ pub fn revert_edits(s: &mut App) {
     let st = state_mut(s);
     if let Some(saved) = st.unsaved.remove(&id) {
         if let Some(t) = st.themes.iter_mut().find(|t| t.id == id) {
-            t.colors = saved;
+            t.overrides = saved;
         }
         resolve(st);
     }
@@ -387,7 +442,7 @@ pub fn revert_edits(s: &mut App) {
 
 /// A theme for `a` from its base palette alone.
 fn plain(a: Appearance) -> Theme {
-    Theme { id: a.word().to_owned(), name: a.word().to_owned(), appearance: a, colors: Default::default(), origin: Origin::BuiltIn }
+    Theme { id: a.word().to_owned(), name: a.word().to_owned(), appearance: a, overrides: Overrides::default(), origin: Origin::BuiltIn }
 }
 
 /// `rycast theme`: the choice and every theme.

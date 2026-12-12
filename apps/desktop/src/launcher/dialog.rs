@@ -42,9 +42,9 @@ pub fn over(s: &App, panel: El, p: &Palette) -> El {
         Icon::None => card.child(rycast_ui::widgets::mark(ICON)),
         icon => card.child(crate::images::icon(s, &icon, ICON, false, p)),
     };
-    card = card.child(el().h(6.0)).child(text(title).font(rune::tok::TextStyle { weight: 600.0, ..type_::BODY }).color(p.text).w_full().wrap().align(rune::Align::Center));
+    card = card.child(el().h(6.0)).child(text(title).font(rune::tok::TextStyle { weight: 600.0, ..type_::body() }).color(p.text).w_full().wrap().align(rune::Align::Center));
     if let Some(m) = message {
-        card = card.child(text(m).font(type_::LABEL).color(p.secondary_text).w_full().wrap().align(rune::Align::Center));
+        card = card.child(text(m).font(type_::label()).color(p.secondary_text).w_full().wrap().align(rune::Align::Center));
     }
     card = card.child(el().h(10.0)).child(row().w_full().gap(8.0).child(no.grow(1.0).h(30.0).on_press_tx(reply(false))).child(yes.grow(1.0).h(30.0).on_press_tx(reply(true))));
     let card = rycast_ui::motion::dialog(card);

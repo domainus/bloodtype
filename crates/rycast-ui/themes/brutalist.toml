@@ -1,0 +1,76 @@
+# Brutalist: concrete and black ink. Square everything, thick outlines, a hard offset shadow,
+# a yellow block for the pick and mono shouting.
+name = "Brutalist"
+appearance = "light"
+
+[colors]
+background = "#f1eee4"
+border = "#000000"
+shadow = "#000000"
+raised = "#ffffff"
+dim = "#00000040"
+text = "#000000"
+secondary_text = "#3a3a3a"
+tertiary_text = "#8a8678"
+separator = "#000000"
+selection = "#ffe500"
+selection_text = "#000000"
+control = "#e4dfcf"
+accent = "#ff3d00"
+focus = "#000000"
+danger = "#ff2a00"
+
+[style]
+font = "Space Grotesk"
+mono_font = "Space Mono"
+display_font = "Archivo Black"
+panel_radius = 0
+border_width = 3
+panel_shadow = "hard"
+shadow_offset = 10
+search_height = 78
+search_rule = 3
+search_icon = "→"
+list_inset = 10
+row_height = 44
+row_radius = 0
+icon_size = 26
+icon_radius = 0
+pick = "boxed"
+pick_width = 3
+kind_case = "upper"
+section_height = 34
+heading_case = "upper"
+heading_prefix = "■ "
+bar_height = 36
+bar_inset = 12
+pill_radius = 0
+card_height = 130
+control_radius = 0
+control_border = 1.5
+card_radius = 0
+card_fill = "raised"
+card_border = 3
+card_shadow = "hard"
+sidebar_accent = false
+switch_radius = 0
+button_case = "upper"
+button_shadow = true
+
+[type]
+search = { size = 28, weight = 400, font = "display", line_height = 34 }
+row = { size = 16, weight = 700 }
+row_detail = { size = 14, font = "mono" }
+kind = { size = 11, weight = 700, font = "mono", tracking = 1 }
+heading = { size = 12, weight = 700, font = "mono", tracking = 1.5 }
+hero = { size = 34, weight = 400, font = "display" }
+body = { size = 13.5, weight = 500 }
+label = { size = 12, weight = 700 }
+title = { size = 14, weight = 700 }
+cap = { size = 11, weight = 700, font = "mono" }
+bar = { size = 12, weight = 700, font = "mono" }
+button = { size = 11, weight = 700, font = "mono", tracking = 1 }
+page_title = { size = 22, weight = 400, font = "display" }
+section = { size = 12, weight = 700, font = "mono", tracking = 1.5 }
+caption = { size = 11.5, font = "mono" }
+group = { size = 12, weight = 700, font = "mono", tracking = 1.5 }

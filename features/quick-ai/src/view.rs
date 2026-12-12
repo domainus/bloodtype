@@ -62,17 +62,17 @@ pub fn transcript<H: QuickAiHost + 'static>(h: &H, p: &Palette, area: El) -> El 
             _ if !m.chat.scope.is_empty() => format!("Ask {}", rycast_ai::servers::labels(&m.chat.scope, m.servers.list())),
             _ => "Ask anything".into(),
         };
-        let mut empty = col().key("ai-empty").w_full().grow(1.0).center().gap(10.0).child(sparkle(30.0, p)).child(text(line).font(type_::BODY).color(p.secondary_text).wrap().px(40.0));
+        let mut empty = col().key("ai-empty").w_full().grow(1.0).center().gap(10.0).child(sparkle(30.0, p)).child(text(line).font(type_::body()).color(p.secondary_text).wrap().px(40.0));
         if let Service::Unknown | Service::Ready(_) = m.service {
             // A few questions that show Quick AI can work Rycast, not only answer: one press asks.
             if m.chat.scope.is_empty() {
                 empty = empty.child(starters::<H>(p));
             }
-            empty = empty.child(row().gap(8.0).center_y().child(text("Send a message").font(type_::LABEL).color(p.tertiary_text)).child(keys("↵", p)));
+            empty = empty.child(row().gap(8.0).center_y().child(text("Send a message").font(type_::label()).color(p.tertiary_text)).child(keys("↵", p)));
         }
-        return area.pb(metrics::FOOT_H).child(empty);
+        return area.pb(metrics::foot_height()).child(empty);
     }
-    let mut lines = col().key("transcript-lines").w_full().gap(14.0).px(24.0).pt(12.0).pb(metrics::FOOT_H + 16.0);
+    let mut lines = col().key("transcript-lines").w_full().gap(14.0).px(24.0).pt(12.0).pb(metrics::foot_height() + 16.0);
     let last = m.chat.turns.len() - 1;
     for (i, turn) in m.chat.turns.iter().enumerate() {
         lines = lines.child(question::<H>(i, &turn.prompt, ai.unfolded(i), p));
@@ -99,8 +99,8 @@ pub fn transcript<H: QuickAiHost + 'static>(h: &H, p: &Palette, area: El) -> El 
             End::Open | End::Done => None,
         };
         if let Some((line, mark, ink)) = note {
-            let badge = row().size(18.0, 18.0).center().radius(9.0).fill(ink.alpha(ink.a * 0.16)).child(text(mark).font(type_::CAP).color(ink));
-            answer = answer.child(rycast_ui::motion::fade(row().key(format!("end-{i}")).w_full().gap(8.0).items_start().child(badge.mt(1.0)).child(text(line).font(type_::LABEL).color(p.secondary_text).wrap().grow(1.0).min_w(0.0))));
+            let badge = row().size(18.0, 18.0).center().radius(9.0).fill(ink.alpha(ink.a * 0.16)).child(text(mark).font(type_::cap()).color(ink));
+            answer = answer.child(rycast_ui::motion::fade(row().key(format!("end-{i}")).w_full().gap(8.0).items_start().child(badge.mt(1.0)).child(text(line).font(type_::label()).color(p.secondary_text).wrap().grow(1.0).min_w(0.0))));
         }
         if turn.reply.end != End::Open {
             answer = answer.child(rycast_ui::motion::fade(answer_foot::<H>(i, turn.asked_ms, m.chat.answer(i).is_some(), p)));
@@ -136,7 +136,7 @@ fn starters<H: QuickAiHost + 'static>(p: &Palette) -> El {
             .border(1.0, p.border)
             .hover_fill(p.control)
             .press_scale(0.96)
-            .child(text(*ask).font(type_::LABEL).color(p.secondary_text))
+            .child(text(*ask).font(type_::label()).color(p.secondary_text))
             .on_press_tx(move |s: &mut H, tx: &mut Tx| s.act(AiAction::Open { prompt: Some((*ask).to_owned()), ask: true }, tx));
         chips = chips.child(chip);
     }
@@ -159,10 +159,10 @@ fn question<H: QuickAiHost + 'static>(i: usize, prompt: &str, unfolded: bool, p:
         }
         false => prompt.to_owned(),
     };
-    let mut bubble = col().key(format!("q-{i}")).max_w(metrics::PANEL.0 * 2.0 / 3.0).px(12.0).py(8.0).gap(6.0).radius(12.0).fill(p.selection).child(text(shown).font(type_::BODY).color(p.text).wrap());
+    let mut bubble = col().key(format!("q-{i}")).max_w(metrics::PANEL.0 * 2.0 / 3.0).px(12.0).py(8.0).gap(6.0).radius(12.0).fill(p.selection).child(text(shown).font(type_::body()).color(p.text).wrap());
     if folds {
         let label = if unfolded { "Show less" } else { "Show more" };
-        bubble = bubble.child(row().w_full().child(spacer()).child(text(label).key(format!("fold-{i}")).font(type_::LABEL).color(p.secondary_text).on_press(move |s: &mut H| crate::unfold(s, i))).child(spacer()));
+        bubble = bubble.child(row().w_full().child(spacer()).child(text(label).key(format!("fold-{i}")).font(type_::label()).color(p.secondary_text).on_press(move |s: &mut H| crate::unfold(s, i))).child(spacer()));
     }
     // It grows out of the field it was typed in (top right), the way it was sent.
     row().key(format!("qrow-{i}")).w_full().child(spacer()).child(rycast_ui::motion::sent(bubble, (1.0, 0.0)))
@@ -176,7 +176,7 @@ fn answer_foot<H: QuickAiHost + 'static>(i: usize, asked_ms: u64, copyable: bool
         foot = foot.child(copy.on_press_tx(move |s: &mut H, tx: &mut Tx| s.act(AiAction::Copy { turn: Some(i + 1) }, tx)));
     }
     match clock(asked_ms) {
-        Some(at) => foot.child(text(at).font(type_::CAP).color(p.tertiary_text)),
+        Some(at) => foot.child(text(at).font(type_::cap()).color(p.tertiary_text)),
         None => foot,
     }
 }
@@ -217,14 +217,14 @@ fn approval<H: QuickAiHost + 'static>(ask: &PermissionAsk, p: &Palette) -> El {
     // Tinted with the accent and led by the sparkle: the one place the chat waits on the user.
     // The ask on one line, what it touches under it in the quiet ink.
     let what = wish(ask);
-    let mut words = col().grow(1.0).min_w(0.0).gap(2.0).child(text(format!("OpenCode wants to {what}")).font(type_::BODY).color(p.text).w_full().wrap());
+    let mut words = col().grow(1.0).min_w(0.0).gap(2.0).child(text(format!("OpenCode wants to {what}")).font(type_::body()).color(p.text).w_full().wrap());
     if !ask.resources.is_empty() {
-        words = words.child(text(ask.resources.join(", ")).font(type_::LABEL).color(p.secondary_text).w_full().wrap());
+        words = words.child(text(ask.resources.join(", ")).font(type_::label()).color(p.secondary_text).w_full().wrap());
     }
     let head = row().w_full().gap(10.0).items_start().child(sparkle(16.0, p).mt(1.0)).child(words);
     let mut c = card(p).key("approval").fill(p.accent.alpha(p.accent.a * 0.07)).border(1.0, p.accent.alpha(p.accent.a * 0.45)).child(head);
     if let Some(message) = &ask.message {
-        c = c.child(text(message.as_str()).font(type_::LABEL).color(p.secondary_text).w_full().wrap().pl(26.0));
+        c = c.child(text(message.as_str()).font(type_::label()).color(p.secondary_text).w_full().wrap().pl(26.0));
     }
     c.child(
         row()

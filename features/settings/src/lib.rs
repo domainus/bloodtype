@@ -15,6 +15,7 @@
 
 pub mod appearance;
 pub mod login;
+pub mod style_editor;
 pub mod ui;
 pub mod view;
 
@@ -53,6 +54,11 @@ pub trait SettingsHost {
     /// Sets one of its colours, drawn at once everywhere; [`Self::save_theme`] writes it to the
     /// theme's file. A built-in theme becomes a file of the user's own first.
     fn set_theme_color(&mut self, token: Token, color: rune::Color) -> Result<(), String>;
+    /// Sets one of its style settings (fonts, sizes, corners, borders…), as
+    /// [`Self::set_theme_color`] sets a colour.
+    fn set_theme_style(&mut self, knob: rycast_ui::style::Knob, value: &rycast_ui::style::Value) -> Result<(), String>;
+    /// Sets one of its text styles, as [`Self::set_theme_color`] sets a colour.
+    fn set_theme_type(&mut self, token: rycast_ui::style::TypeToken, ty: rycast_ui::style::Type) -> Result<(), String>;
     /// Writes the theme being edited to its file; returns the path.
     fn save_theme(&mut self) -> Result<PathBuf, String>;
     /// Drops the theme's unsaved edits.

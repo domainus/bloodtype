@@ -11,12 +11,17 @@
 //! selection = "#7c5cff40"
 //! ```
 //!
-//! Colours are sRGB hex: `#rgb`, `#rrggbb` or `#rrggbbaa`.
+//! Colours are sRGB hex: `#rgb`, `#rrggbb` or `#rrggbbaa`. A theme also sets its fonts, sizes,
+//! corners, borders and shadows under `[style]` and `[type]` ([`crate::style`]), so a theme can be
+//! a whole look and not only colours: the built-in looks (Brutalist, Minimal, Luxe…) are theme
+//! files in `crates/rycast-ui/themes/`.
 
 use std::fmt;
 
 use rune::Color;
 use serde::{Deserialize, Serialize};
+
+use crate::style::{Knob, Style, StyleFile, TypeToken, TypesFile};
 
 /// Light or dark appearance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -107,9 +112,13 @@ macro_rules! tokens {
         }
 
         impl Palette {
-            /// This palette with `colors` laid over it.
+            /// This palette with `colors` laid over it. A theme that sets its background and not
+            /// where it fades to doesn't fade.
             pub fn with(mut self, colors: &Colors) -> Palette {
                 $(if let Some(Hex(c)) = colors.$name { self.$name = c; })*
+                if colors.background.is_some() && colors.background_end.is_none() {
+                    self.background_end = self.background;
+                }
                 self
             }
 
@@ -125,6 +134,7 @@ macro_rules! tokens {
 
 tokens! {
     Background background: "The launcher's and Settings' surface (translucent: the desktop shows through, blurred on macOS).",
+    BackgroundEnd background_end: "The surface's colour at its foot: it fades from background to this (the same: no fade).",
     Border border: "The hairline around the launcher and popovers.",
     Shadow shadow: "The shadow under floating surfaces.",
     Raised raised: "Surfaces floating over the list: the action bar, the ⌘K menu, popovers.",
@@ -180,6 +190,7 @@ impl Palette {
             Appearance::Dark => Palette {
                 appearance,
                 background: c("#0d0d0ff6"),
+                background_end: c("#0d0d0ff6"),
                 border: c("#ffffff24"),
                 shadow: c("#00000080"),
                 raised: c("#1b1b1e"),
@@ -205,6 +216,7 @@ impl Palette {
             Appearance::Light => Palette {
                 appearance,
                 background: c("#f7f7f8f0"),
+                background_end: c("#f7f7f8f0"),
                 border: c("#0000001f"),
                 shadow: c("#0000004d"),
                 raised: c("#ffffff"),
@@ -256,13 +268,21 @@ pub enum Origin {
     User,
 }
 
+/// What a theme sets over Rycast's own look: colours, style and type.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Overrides {
+    pub colors: Colors,
+    pub style: StyleFile,
+    pub types: TypesFile,
+}
+
 /// A theme: its id (the file name without `.toml`), name, appearance and overrides.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
     pub id: String,
     pub name: String,
     pub appearance: Appearance,
-    pub colors: Colors,
+    pub overrides: Overrides,
     pub origin: Origin,
 }
 
@@ -274,6 +294,10 @@ struct File {
     appearance: Appearance,
     #[serde(default)]
     colors: Colors,
+    #[serde(default)]
+    style: StyleFile,
+    #[serde(default, rename = "type")]
+    types: TypesFile,
 }
 
 /// A theme file that could not be read.
@@ -293,12 +317,18 @@ impl Theme {
     /// Reads a theme file's text. `id` is its file name without `.toml`.
     pub fn parse(id: &str, text: &str) -> Result<Theme, Broken> {
         let file: File = toml::from_str(text).map_err(|e| Broken { id: id.to_owned(), error: e.message().to_owned() })?;
-        Ok(Theme { id: id.to_owned(), name: file.name.unwrap_or_else(|| id.to_owned()), appearance: file.appearance, colors: file.colors, origin: Origin::User })
+        let overrides = Overrides { colors: file.colors, style: file.style, types: file.types };
+        Ok(Theme { id: id.to_owned(), name: file.name.unwrap_or_else(|| id.to_owned()), appearance: file.appearance, overrides, origin: Origin::User })
     }
 
     /// Its resolved colours.
     pub fn palette(&self) -> Palette {
-        Palette::base(self.appearance).with(&self.colors)
+        Palette::base(self.appearance).with(&self.overrides.colors)
+    }
+
+    /// Its resolved style and type.
+    pub fn style(&self) -> Style {
+        Style::default().with(&self.overrides.style, &self.overrides.types)
     }
 
     /// The themes that come with Rycast, each appearance's default first.
@@ -310,9 +340,9 @@ impl Theme {
                     colors.set(token, c(hex));
                 }
             }
-            Theme { id: id.to_owned(), name: name.to_owned(), appearance, colors, origin: Origin::BuiltIn }
+            Theme { id: id.to_owned(), name: name.to_owned(), appearance, overrides: Overrides { colors, ..Overrides::default() }, origin: Origin::BuiltIn }
         };
-        vec![
+        let mut themes = vec![
             theme(DEFAULT_DARK, "Rycast Dark", Appearance::Dark, &[]),
             theme(DEFAULT_LIGHT, "Rycast Light", Appearance::Light, &[]),
             theme("midnight", "Midnight", Appearance::Dark, &[
@@ -339,12 +369,22 @@ impl Theme {
                 ("control", "#5a4a2a14"),
                 ("accent", "#c0622d"),
             ]),
-        ]
+        ];
+        // The looks: whole themes (type, shape and colour), as theme files.
+        for (id, text) in LOOKS {
+            match Theme::parse(id, text) {
+                Ok(t) => themes.push(Theme { origin: Origin::BuiltIn, ..t }),
+                Err(e) => eprintln!("rycast: built-in theme {e}"),
+            }
+        }
+        themes
     }
 
-    /// A theme file that sets every token to this theme's colour: the start of a custom theme.
+    /// A theme file that sets every token, setting and text style to this theme's: the start of
+    /// a custom theme.
     pub fn to_file(&self, name: &str) -> String {
         let p = self.palette();
+        let style = self.style();
         let mut out = format!(
             "# A Rycast theme. Edit and save: Rycast picks the change up at once.\n# Colours are sRGB hex: #rgb, #rrggbb or #rrggbbaa. Leave a token out to keep the\n# default for this appearance.\n\nname = \"{name}\"\nappearance = \"{}\"\n\n[colors]\n",
             self.appearance.word()
@@ -352,9 +392,28 @@ impl Theme {
         for &t in Token::ALL {
             out.push_str(&format!("# {}\n{} = \"{}\"\n", t.doc(), t.key(), p.get(t).hex()));
         }
+        out.push_str("\n[style]\n");
+        for &k in Knob::ALL {
+            out.push_str(&format!("# {}\n{} = {}\n", k.doc(), k.key(), style.get(k).toml()));
+        }
+        out.push_str("\n# Each text style: size, weight, font (\"sans\", \"mono\" or \"display\"), tracking,\n# line_height (0: 1.25 × size) and italic.\n[type]\n");
+        for &t in TypeToken::ALL {
+            out.push_str(&format!("# {}\n{} = {}\n", t.doc(), t.key(), style.types.get(t).toml()));
+        }
         out
     }
 }
+
+/// The built-in looks, by id.
+const LOOKS: &[(&str, &str)] = &[
+    ("brutalist", include_str!("../themes/brutalist.toml")),
+    ("minimal", include_str!("../themes/minimal.toml")),
+    ("luxe", include_str!("../themes/luxe.toml")),
+    ("cyber", include_str!("../themes/cyber.toml")),
+    ("terminal", include_str!("../themes/terminal.toml")),
+    ("candy", include_str!("../themes/candy.toml")),
+    ("editorial", include_str!("../themes/editorial.toml")),
+];
 
 /// The default theme for each appearance.
 pub const DEFAULT_DARK: &str = "rycast-dark";

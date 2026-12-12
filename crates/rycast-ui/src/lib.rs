@@ -6,62 +6,134 @@
 #![forbid(unsafe_code)]
 
 pub mod motion;
+pub mod style;
 pub mod symbols;
 pub mod theme;
 pub mod widgets;
 
+pub use style::Style;
 pub use theme::{Appearance, Hue, Palette, Theme, Token};
 
-/// Type styles: Rune's, and the launcher's larger ones (after Raycast's root search).
+/// Text styles, from the theme showing's `[type]` (see [`style`]).
 pub mod type_ {
-    pub use rune::tok::type_::*;
     use rune::tok::TextStyle;
 
-    /// The search field's text and placeholder.
-    pub const SEARCH: TextStyle = TextStyle::new(19.0, 400.0).lh(26.0);
-    /// A result row's title: regular, as Raycast's are (500 drew noticeably heavier than
-    /// Raycast's SF titles).
-    pub const ROW: TextStyle = TextStyle::new(14.0, 400.0);
-    /// A result row's subtitle and kind.
-    pub const ROW_DETAIL: TextStyle = TextStyle::new(14.0, 400.0);
-    /// A section's heading over rows.
-    pub const HEADING: TextStyle = TextStyle::new(12.5, 450.0);
-    /// The calculator card's question and answer: large but not heavy (macOS draws heavier
-    /// than headless snaps).
-    pub const HERO: TextStyle = TextStyle::new(28.0, 500.0);
-    /// Keycaps and pill captions.
-    pub const CAP: TextStyle = TextStyle::new(12.0, 450.0);
-    /// The action bar's labels.
-    pub const BAR: TextStyle = TextStyle::new(12.5, 450.0);
+    use crate::style::{self, TypeToken};
+
+    /// `token`'s text style in the theme showing.
+    pub fn of(token: TypeToken) -> TextStyle {
+        style::with(|s| s.text(s.types.get(token)))
+    }
+
+    pub fn search() -> TextStyle {
+        of(TypeToken::Search)
+    }
+    pub fn row() -> TextStyle {
+        of(TypeToken::Row)
+    }
+    pub fn row_detail() -> TextStyle {
+        of(TypeToken::RowDetail)
+    }
+    pub fn kind() -> TextStyle {
+        of(TypeToken::Kind)
+    }
+    pub fn heading() -> TextStyle {
+        of(TypeToken::Heading)
+    }
+    pub fn hero() -> TextStyle {
+        of(TypeToken::Hero)
+    }
+    pub fn body() -> TextStyle {
+        of(TypeToken::Body)
+    }
+    pub fn label() -> TextStyle {
+        of(TypeToken::Label)
+    }
+    pub fn title() -> TextStyle {
+        of(TypeToken::Title)
+    }
+    pub fn cap() -> TextStyle {
+        of(TypeToken::Cap)
+    }
+    pub fn bar() -> TextStyle {
+        of(TypeToken::Bar)
+    }
+    pub fn button() -> TextStyle {
+        of(TypeToken::Button)
+    }
+    pub fn page_title() -> TextStyle {
+        of(TypeToken::PageTitle)
+    }
+    pub fn section() -> TextStyle {
+        of(TypeToken::Section)
+    }
+    pub fn caption() -> TextStyle {
+        of(TypeToken::Caption)
+    }
+    pub fn group() -> TextStyle {
+        of(TypeToken::Group)
+    }
+    /// Code (a colour's hex) in small monospace, whatever the theme.
+    pub fn mono_caption() -> TextStyle {
+        rune::tok::type_::MONO_CAPTION.mono()
+    }
 }
 
-/// Launcher geometry, in points.
+/// Launcher geometry, in points. The panel's size is fixed (it is the window's); the rest
+/// comes from the theme showing's `[style]` (see [`style`]).
 pub mod metrics {
+    use crate::style::with;
+
     /// The launcher panel's width and its height with no results.
     pub const PANEL: (f32, f32) = (750.0, 64.0);
     /// The launcher panel's height with results showing.
     pub const PANEL_OPEN_H: f32 = 475.0;
-    pub const PANEL_RADIUS: f32 = 16.0;
-    pub const SEARCH_H: f32 = 58.0;
-    pub const ROW_H: f32 = 38.0;
-    pub const ROW_RADIUS: f32 = 8.0;
-    /// A section heading over a group of rows.
-    pub const SECTION_H: f32 = 28.0;
-    /// The list's inset from the panel's sides.
-    pub const LIST_INSET: f32 = 8.0;
-    /// The leading icon's side.
-    pub const ICON: f32 = 22.0;
-    /// The floating action bar's height, and its inset from the panel's corner.
-    pub const BAR_H: f32 = 34.0;
-    pub const BAR_INSET: f32 = 10.0;
-    /// The band at the panel's foot that the action bar floats in: rows scroll under it, fading.
-    pub const FOOT_H: f32 = BAR_H + 2.0 * BAR_INSET;
-    /// The body under the search field.
-    pub const BODY_H: f32 = PANEL_OPEN_H - SEARCH_H;
-    /// The calculator card's height.
-    pub const CARD_H: f32 = 124.0;
     /// The settings window.
     pub const SETTINGS: (f32, f32) = (880.0, 620.0);
+
+    pub fn panel_radius() -> f32 {
+        with(|s| s.panel_radius)
+    }
+    pub fn search_height() -> f32 {
+        with(|s| s.search_height)
+    }
+    pub fn row_height() -> f32 {
+        with(|s| s.row_height)
+    }
+    pub fn row_radius() -> f32 {
+        with(|s| s.row_radius)
+    }
+    /// A section heading over a group of rows.
+    pub fn section_height() -> f32 {
+        with(|s| s.section_height)
+    }
+    /// The list's inset from the panel's sides.
+    pub fn list_inset() -> f32 {
+        with(|s| s.list_inset)
+    }
+    /// The leading icon's side.
+    pub fn icon_size() -> f32 {
+        with(|s| s.icon_size)
+    }
+    /// The floating action bar's height, and its inset from the panel's corner.
+    pub fn bar_height() -> f32 {
+        with(|s| s.bar_height)
+    }
+    pub fn bar_inset() -> f32 {
+        with(|s| s.bar_inset)
+    }
+    /// The band at the panel's foot that the action bar floats in: rows scroll under it, fading.
+    pub fn foot_height() -> f32 {
+        bar_height() + 2.0 * bar_inset()
+    }
+    /// The body under the search field.
+    pub fn body_height() -> f32 {
+        PANEL_OPEN_H - search_height()
+    }
+    /// The calculator card's height.
+    pub fn card_height() -> f32 {
+        with(|s| s.card_height)
+    }
 }
 
 /// A chord as keycaps for display: `alt+space` → `⌥ Space` on macOS, `Alt+Space` elsewhere.

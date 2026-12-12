@@ -2,12 +2,13 @@
 
 use rune::{Color, El, Image, Span, SurfaceFit, col, el, rich, row, spacer, text};
 
+use crate::style::{self, Icons, Pick, Shadow};
 use crate::{Palette, metrics, type_};
 
 /// What sits at the start of a row.
 pub enum RowIcon<'a> {
     None,
-    /// Already drawn at [`metrics::ICON`] (a plugin's image, with its mask and tint).
+    /// Already drawn at [`metrics::icon_size()`] (a plugin's image, with its mask and tint).
     Drawn(El),
     /// A decoded app icon.
     Image(&'a Image),
@@ -31,7 +32,16 @@ pub fn sparkle(size: f32, p: &Palette) -> El {
 
 /// The leading icon slot, always the same size so titles line up.
 pub fn icon(icon: RowIcon<'_>, selected: bool, p: &Palette) -> El {
-    let slot = el().size(metrics::ICON, metrics::ICON).center().radius(5.0);
+    let (side, radius, icons) = style::with(|s| (s.icon_size, s.icon_radius, s.icons));
+    let slot = el().size(side, side).center().radius(radius);
+    match icons {
+        Icons::Tiles => {}
+        // No icons: the title starts at the row's edge.
+        Icons::None => return el().w(0.0).h(side),
+        // A shell's prompt on the picked row, a blank of its width on the others.
+        Icons::Caret if selected => return slot.child(text(">").font(type_::row()).color(p.selection_text)),
+        Icons::Caret => return slot,
+    }
     match icon {
         RowIcon::None => slot,
         RowIcon::Drawn(el) => el,
@@ -40,7 +50,7 @@ pub fn icon(icon: RowIcon<'_>, selected: bool, p: &Palette) -> El {
         RowIcon::Glyph(SPARKLE_GLYPH) => slot.fill(p.accent.alpha(0.16)).child(sparkle(15.0, p)),
         RowIcon::Glyph(g) => {
             let ink = if selected { p.selection_text } else { p.text };
-            slot.fill(p.control).child(text(g).font(type_::LABEL).color(ink))
+            slot.fill(p.control).child(text(g).font(type_::label()).color(ink))
         }
     }
 }
@@ -48,14 +58,27 @@ pub fn icon(icon: RowIcon<'_>, selected: bool, p: &Palette) -> El {
 /// One row of results (after Raycast's root search): icon, title, a quieter subtitle, and an
 /// optional chip (an alias or hotkey). Callers add accessories, then [`kind`] at the end.
 pub fn result_row(key: impl Into<String>, lead: RowIcon<'_>, title: &str, detail: &str, badge: Option<&str>, selected: bool, p: &Palette) -> El {
-    let (ink, quiet) = if selected { (p.selection_text, p.secondary_text) } else { (p.text, p.secondary_text) };
-    let r = row().key(key.into()).h(metrics::ROW_H).px(8.0).gap(12.0).radius(metrics::ROW_RADIUS).center_y().hover_fill(hovered(p));
+    let ink = if selected { p.selection_text } else { p.text };
+    let quiet = quiet_on(selected, p);
+    let (icons, pick, pick_width, rules) = style::with(|s| (s.icons, s.pick, s.pick_width, s.row_rules));
+    let gap = match icons {
+        Icons::Tiles => 12.0,
+        Icons::Caret => 6.0,
+        Icons::None => 0.0,
+    };
+    // A bar pick sits in the row's leading padding: the content moves over for it.
+    let px = if pick == Pick::Bar { 16.0 + pick_width } else { 8.0 };
+    let r = row().key(key.into()).h(metrics::row_height()).px(px).gap(gap).radius(metrics::row_radius()).center_y().hover_fill(hovered(p));
+    let r = if rules && !selected { r.border_sides([0.0, 0.0, 1.0, 0.0], p.separator) } else { r };
     let mut r = r
-        .child(pick_slot("pick", selected, metrics::ROW_RADIUS, p))
+        .child(pick_slot("pick", selected, metrics::row_radius(), p))
         .child(icon(lead, selected, p))
-        .child(text(title).font(type_::ROW).color(ink).truncate());
+        .child(text(title).font(type_::row()).color(ink).truncate());
+    if icons == Icons::None {
+        r = r.gap(14.0);
+    }
     if !detail.is_empty() {
-        r = r.child(text(detail).font(type_::ROW_DETAIL).color(quiet).truncate());
+        r = r.child(text(detail).font(type_::row_detail()).color(quiet).truncate());
     }
     if let Some(b) = badge {
         r = r.child(chip(b, p));
@@ -67,7 +90,27 @@ pub fn result_row(key: impl Into<String>, lead: RowIcon<'_>, title: &str, detail
 /// it glides from the row it left to the one picked rather than jumping, so the eye follows
 /// the pick; typing, which reorders the rows, lands it at once.
 pub fn pick(id: &str, radius: f32, p: &Palette) -> El {
-    el().key("pick").matched(id).motion(crate::motion::GLIDE).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).fill(p.selection)
+    let e = el().key("pick").matched(id).motion(crate::motion::GLIDE).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).fill(p.selection);
+    mark_pick(e, p)
+}
+
+/// The theme's mark on a picked row's (or tab's) fill: an outline, a bar, a glow or a raise.
+pub fn mark_pick(e: El, p: &Palette) -> El {
+    let (pick, w) = style::with(|s| (s.pick, s.pick_width));
+    match pick {
+        Pick::Fill => e,
+        // A heavy outline in the ink, a hairline in the accent.
+        Pick::Boxed => e.border(w, if w >= 2.0 { p.text } else { p.accent }),
+        Pick::Bar => e.child(el().pin(Some(0.0), Some(6.0), None, Some(6.0)).w(w).fill(p.accent)),
+        Pick::Glow => e.box_shadow(rune::Shadow { x: 0.0, y: 0.0, blur: 18.0, spread: 1.0, color: p.selection.alpha(p.selection.a * 0.7), inset: false }),
+        Pick::Pillow => e.box_shadow(rune::Shadow { x: 0.0, y: 6.0, blur: 18.0, spread: 0.0, color: p.shadow, inset: false }),
+    }
+}
+
+/// Quiet text's colour on a row: on an opaque pick (a solid block of colour) the secondary grey
+/// can vanish, so it is the pick's ink, faded.
+pub fn quiet_on(selected: bool, p: &Palette) -> Color {
+    if selected && p.selection.a > 0.9 { p.selection_text.alpha(0.7) } else { p.secondary_text }
 }
 
 /// A row's fill under the pointer: a faint neutral wash, untinted, so the pick still reads as
@@ -88,28 +131,56 @@ pub fn pick_slot(id: &str, selected: bool, radius: f32, p: &Palette) -> El {
     if selected { pick(id, radius, p) } else { el().key("unpicked").pin(Some(0.0), Some(0.0), None, None) }
 }
 
-/// What a row is ("Command", "Application"), quiet at its right end, picked or not.
+/// What a row is ("Command", "Application"), quiet at its right end (nothing when the theme
+/// hides kinds).
 pub fn kind(label: &str, p: &Palette) -> El {
-    text(label).font(type_::ROW_DETAIL).color(p.secondary_text)
+    kind_on(label, false, p)
+}
+
+/// [`kind`] on a row that may be picked.
+pub fn kind_on(label: &str, selected: bool, p: &Palette) -> El {
+    let (shown, case) = style::with(|s| (s.kinds, s.kind_case));
+    if !shown {
+        return el();
+    }
+    text(case.apply(label)).font(type_::kind()).color(quiet_on(selected, p))
 }
 
 /// A small rounded label beside a title: an alias, a hotkey.
 pub fn chip(label: &str, p: &Palette) -> El {
-    row().px(7.0).h(22.0).center_y().radius(5.0).fill(p.control).child(text(label).font(type_::ROW_DETAIL).color(p.secondary_text))
+    outlined(row().px(7.0).h(22.0).center_y().radius(control_radius(22.0)).fill(p.control).child(text(label).font(type_::row_detail()).color(p.secondary_text)), p)
 }
 
 /// A small rounded label: a shortcut (`⌥ Space`), an alias, a kind.
 pub fn keycap(label: &str, p: &Palette) -> El {
-    keycap_in(label, p.control, p.secondary_text)
+    keycap_in(label, p.control, p.secondary_text, p)
 }
 
 /// A keycap that stands out: waiting for a chord, or on a picked row.
 pub fn keycap_highlighted(label: &str, p: &Palette) -> El {
-    keycap_in(label, p.accent.alpha(0.22), p.text)
+    keycap_in(label, p.accent.alpha(0.22), p.text, p)
 }
 
-fn keycap_in(label: &str, fill: Color, ink: Color) -> El {
-    row().px(7.0).h(22.0).center_y().radius(5.0).fill(fill).child(text(label).font(type_::LABEL).color(ink))
+/// The theme's control corner for a control `h` tall.
+pub fn control_radius(h: f32) -> f32 {
+    style::with(|s| s.control_radius).min(h / 2.0)
+}
+
+/// A control's corner `extra` rounder than the theme's (buttons a touch rounder than keycaps),
+/// unless the theme is square.
+pub fn rounder(h: f32, extra: f32) -> f32 {
+    let r = style::with(|s| s.control_radius);
+    if r == 0.0 { 0.0 } else { (r + extra).min(h / 2.0) }
+}
+
+/// `e` outlined as the theme outlines its controls (keycaps, buttons, segments), if it does.
+pub fn outlined(e: El, p: &Palette) -> El {
+    let w = style::with(|s| s.control_border);
+    if w > 0.0 { e.border(w, p.border) } else { e }
+}
+
+fn keycap_in(label: &str, fill: Color, ink: Color, p: &Palette) -> El {
+    outlined(row().px(7.0).h(22.0).center_y().radius(control_radius(22.0)).fill(fill).child(text(label).font(type_::label()).color(ink)), p)
 }
 
 /// A shortcut as Raycast's action bar shows it: one small square cap per key (`⌘` `K`,
@@ -170,7 +241,7 @@ pub fn shortcut(caps: &[String], p: &Palette) -> El {
 }
 
 fn cap(label: &str, p: &Palette) -> El {
-    row().min_w(20.0).h(20.0).px(5.0).center().radius(4.0).fill(p.control).child(text(label).font(type_::CAP).color(p.secondary_text))
+    outlined(row().min_w(20.0).h(20.0).px(5.0).center().radius(control_radius(20.0).min(4.0)).fill(p.control).child(text(label).font(type_::cap()).color(p.secondary_text)), p)
 }
 
 /// The floating bar at the launcher's bottom-right (after Raycast's): the primary action and its
@@ -184,20 +255,28 @@ pub fn action_bar(hints: &[(&str, &str)], p: &Palette) -> El {
 pub fn action_bar_with(hints: &[(&str, &str)], p: &Palette, wrap: impl Fn(usize, El) -> El) -> El {
     let mut bar = row()
         .key("action-bar")
-        .h(metrics::BAR_H)
+        .h(metrics::bar_height())
         .pl(14.0)
         .pr(6.0)
         .gap(14.0)
         .center_y()
-        .radius(metrics::BAR_H / 2.0)
+        .radius(pill_radius())
         .fill(p.raised)
-        .border(1.0, p.border)
+        .border(style::with(|s| s.border_width).min(2.0), p.border)
         .shadow(4.0, 16.0, p.shadow.alpha(p.shadow.a * 0.5));
+    if let Some(hard) = style::with(|s| s.hard(0.4, p.shadow)) {
+        bar = bar.box_shadow(hard);
+    }
     for (n, (label, chord)) in hints.iter().enumerate() {
         let ink = if n == 0 { p.text } else { p.secondary_text };
-        bar = bar.child(wrap(n, row().key(format!("hint-{n}")).h(metrics::BAR_H - 8.0).px(6.0).mx(-6.0).radius((metrics::BAR_H - 8.0) / 2.0).hover_fill(p.control).press_scale(0.96).gap(8.0).center_y().child(text(*label).font(type_::BAR).color(ink)).child(keys(chord, p))));
+        bar = bar.child(wrap(n, row().key(format!("hint-{n}")).h(metrics::bar_height() - 8.0).px(6.0).mx(-6.0).radius(pill_radius().min((metrics::bar_height() - 8.0) / 2.0)).hover_fill(p.control).press_scale(0.96).gap(8.0).center_y().child(text(*label).font(type_::bar()).color(ink)).child(keys(chord, p))));
     }
     bar
+}
+
+/// The action bar's and status pills' corner.
+fn pill_radius() -> f32 {
+    style::with(|s| s.pill_radius).min(metrics::bar_height() / 2.0)
 }
 
 /// A pill of quiet text on the action bar's band (a toast, the view's title).
@@ -208,11 +287,11 @@ pub fn status_pill(label: &str, p: &Palette) -> El {
 /// A status pill led by an icon (already drawn small): the view's command and its title, as
 /// Raycast's foot shows them.
 pub fn status_pill_with(icon: Option<El>, label: &str, p: &Palette) -> El {
-    let mut pill = row().key("status").h(metrics::BAR_H).pl(if icon.is_some() { 8.0 } else { 14.0 }).pr(14.0).gap(8.0).center_y().radius(metrics::BAR_H / 2.0).fill(p.raised).border(1.0, p.border).min_w(0.0);
+    let mut pill = row().key("status").h(metrics::bar_height()).pl(if icon.is_some() { 8.0 } else { 14.0 }).pr(14.0).gap(8.0).center_y().radius(pill_radius()).fill(p.raised).border(style::with(|s| s.border_width).min(2.0), p.border).min_w(0.0);
     if let Some(i) = icon {
         pill = pill.child(i);
     }
-    pill.child(text(label).font(type_::BAR).color(p.secondary_text).truncate())
+    pill.child(text(label).font(type_::bar()).color(p.secondary_text).truncate())
 }
 
 /// Fades rows out where they slide under the action bar: from clear to the panel's surface.
@@ -220,7 +299,7 @@ pub fn fade(p: &Palette) -> El {
     let bg = p.background;
     // The launcher also masks the rows out under the band (`clip_fade`), so this veil stays
     // light: a heavier one shows as a darker band on a translucent panel.
-    el().key("fade").w_full().h(metrics::FOOT_H + 12.0).linear_gradient(std::f32::consts::PI, [(0.0, bg.alpha(0.0)), (0.5, bg.alpha(bg.a * 0.8)), (1.0, bg)])
+    el().key("fade").w_full().h(metrics::foot_height() + 12.0).linear_gradient(std::f32::consts::PI, [(0.0, bg.alpha(0.0)), (0.5, bg.alpha(bg.a * 0.8)), (1.0, bg)])
 }
 
 /// The calculator's answer as Raycast draws it: the question on the left and the answer on the
@@ -230,7 +309,7 @@ pub fn answer_card(question: &str, answer: &str, captions: (Option<&str>, Option
     let half = |big: El, caption: Option<&str>| {
         let c = col().w_frac(0.5).min_w(0.0).h_full().center().gap(14.0).px(16.0).child(big);
         match caption {
-            Some(t) => c.child(row().h(24.0).px(10.0).center_y().radius(12.0).fill(p.control).child(text(t).font(type_::LABEL).color(p.secondary_text).truncate())),
+            Some(t) => c.child(row().h(24.0).px(10.0).center_y().radius(12.0).fill(p.control).child(text(t).font(type_::label()).color(p.secondary_text).truncate())),
             // An empty slot of the pill's height, so both halves line up; with no captions
             // at all, none, so the numbers sit in the middle.
             None if any => c.child(el().h(24.0)),
@@ -244,12 +323,12 @@ pub fn answer_card(question: &str, answer: &str, captions: (Option<&str>, Option
     row()
         .key("answer")
         .w_full()
-        .h(metrics::CARD_H)
-        .radius(10.0)
+        .h(metrics::card_height())
+        .radius(style::with(|s| s.card_radius))
         .fill(fill)
-        .child(half(dimmed(question, p).font(type_::HERO).truncate(), captions.0))
+        .child(half(dimmed(question, p).font(type_::hero()).truncate(), captions.0))
         .child(col().w(26.0).h_full().py(14.0).center().gap(6.0).child(divider()).child(arrow).child(divider()))
-        .child(half(text(answer).font(type_::HERO).color(p.text).truncate(), captions.1))
+        .child(half(text(answer).font(type_::hero()).color(p.text).truncate(), captions.1))
 }
 
 static ARROW_RIGHT: rune::Icon = rune::Icon {
@@ -298,12 +377,17 @@ pub fn button(key: impl Into<String>, label: &str, style: ButtonStyle, p: &Palet
         // Raycast's destructive button: red text on a dark red tint, not a solid red.
         ButtonStyle::Danger => (p.danger.alpha(0.24), p.danger),
     };
-    row().key(key.into()).h(30.0).px(14.0).center().radius(8.0).fill(fill).hover_brightness(if p.is_dark() { 1.15 } else { 0.95 }).press_scale(0.97).child(text(label).font(type_::LABEL).color(ink))
+    outlined(row().key(key.into()).h(30.0).px(14.0).center().radius(rounder(30.0, 3.0)).fill(fill), p).hover_brightness(if p.is_dark() { 1.15 } else { 0.95 }).press_scale(0.97).child(text(label).font(type_::label()).color(ink))
 }
 
-/// A section heading over a group of rows.
+/// A section heading over a group of rows, cased and decorated as the theme writes headings.
 pub fn heading(label: &str, p: &Palette) -> El {
-    row().h(metrics::SECTION_H).px(8.0).pb(4.0).items_end().child(text(label).font(type_::HEADING).color(p.secondary_text))
+    row().h(metrics::section_height()).px(8.0).pb(4.0).items_end().child(text(style::with(|s| s.heading(label))).font(type_::heading()).color(heading_ink(p)))
+}
+
+/// A heading's colour: the accent in themes that colour headings, else quiet.
+pub fn heading_ink(p: &Palette) -> Color {
+    if style::with(|s| s.heading_accent) { p.accent } else { p.secondary_text }
 }
 
 /// A card that groups settings or a question: rounded, bordered, padded.
@@ -313,22 +397,22 @@ pub fn card(p: &Palette) -> El {
 
 /// A list or grid section's heading: its title, and a quieter subtitle beside it (a count).
 pub fn section_heading(title: &str, subtitle: Option<&str>, p: &Palette) -> El {
-    let mut r = row().h(metrics::SECTION_H).px(8.0).pb(4.0).gap(8.0).items_end().child(text(title).font(type_::HEADING).color(p.secondary_text));
+    let mut r = row().h(metrics::section_height()).px(8.0).pb(4.0).gap(8.0).items_end().child(text(style::with(|s| s.heading(title))).font(type_::heading()).color(heading_ink(p)));
     if let Some(s) = subtitle {
-        r = r.child(text(s).font(type_::HEADING).color(p.tertiary_text));
+        r = r.child(text(s).font(type_::heading()).color(p.tertiary_text));
     }
     r
 }
 
 /// Quiet text at a row's right end (a count, a date). `tint` colours it.
 pub fn accessory_text(label: &str, tint: Option<Color>, _selected: bool, p: &Palette) -> El {
-    text(label).font(type_::ROW_DETAIL).color(tint.unwrap_or(p.secondary_text))
+    text(label).font(type_::row_detail()).color(tint.unwrap_or(p.secondary_text))
 }
 
 /// A tag at a row's right end (Raycast's "Pro"): its text on a pale fill of its colour.
 pub fn tag(label: &str, tint: Option<Color>, _selected: bool, p: &Palette) -> El {
     let base = tint.unwrap_or(p.secondary_text);
-    row().px(8.0).h(22.0).center_y().radius(11.0).fill(base.alpha(0.16)).child(text(label).font(type_::LABEL).color(base))
+    row().px(8.0).h(22.0).center_y().radius(11.0).fill(base.alpha(0.16)).child(text(label).font(type_::label()).color(base))
 }
 
 /// A thin line under the search field while a view is still loading: a short streak of the
@@ -345,13 +429,13 @@ pub fn loading_bar(p: &Palette) -> El {
 /// What a list or grid shows with no rows: an icon, a title and a quiet description, centred.
 pub fn empty_state(icon: Option<El>, title: &str, description: Option<&str>, p: &Palette) -> El {
     // Centred in what shows above the floating action bar, not under it.
-    let mut c = col().key("empty").w_full().grow(1.0).center().gap(6.0).pb(metrics::FOOT_H * 0.5);
+    let mut c = col().key("empty").w_full().grow(1.0).center().gap(6.0).pb(metrics::foot_height() * 0.5);
     if let Some(i) = icon {
         c = c.child(i.mb(8.0));
     }
-    c = c.child(text(title).font(type_::TITLE).color(p.text).align(rune::Align::Center));
+    c = c.child(text(title).font(type_::title()).color(p.text).align(rune::Align::Center));
     if let Some(d) = description {
-        c = c.child(text(d).font(type_::LABEL).color(p.secondary_text).wrap().max_w(420.0).align(rune::Align::Center));
+        c = c.child(text(d).font(type_::label()).color(p.secondary_text).wrap().max_w(420.0).align(rune::Align::Center));
     }
     c
 }
@@ -427,7 +511,7 @@ static CHEVRON_LEFT: rune::Icon = rune::Icon {
 /// The way back out of a pushed view, at the search bar's start: a chevron on a quiet tile, as
 /// Raycast's and Tinycast's back buttons.
 pub fn back_button(p: &Palette) -> El {
-    row().key("back").size(26.0, 26.0).center().radius(7.0).fill(p.control).hover_fill(p.control.alpha((p.control.a * 2.0).min(1.0))).press_scale(0.94).child(rune::icon(&CHEVRON_LEFT, 14.0).color(p.secondary_text)).help("Back").label("Back").role("button")
+    row().key("back").size(26.0, 26.0).center().radius(rounder(26.0, 2.0)).fill(p.control).hover_fill(p.control.alpha((p.control.a * 2.0).min(1.0))).press_scale(0.94).child(rune::icon(&CHEVRON_LEFT, 14.0).color(p.secondary_text)).help("Back").label("Back").role("button")
 }
 
 /// A magnifying glass (Tinycast's and Raycast's search field lead with one).
@@ -437,9 +521,15 @@ static MAGNIFIER: rune::Icon = rune::Icon {
     body: r#"<path d="M14 14L10.35 10.35M6.9 11.8C9.6 11.8 11.8 9.6 11.8 6.9C11.8 4.2 9.6 2 6.9 2C4.2 2 2 4.2 2 6.9C2 9.6 4.2 11.8 6.9 11.8Z" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>"#,
 };
 
-/// The search field's leading magnifying glass.
+/// What leads the search field: a magnifying glass, or the theme's text (a prompt, an arrow),
+/// or nothing.
 pub fn magnifier(p: &Palette) -> El {
-    rune::icon(&MAGNIFIER, 22.0).color(p.secondary_text)
+    match style::with(|s| s.search_icon).as_str() {
+        "magnifier" => rune::icon(&MAGNIFIER, 22.0).color(p.secondary_text),
+        // Nothing: the field starts where the glass would (the bar's gap is taken back).
+        "" => el().w(0.0).mr(-12.0),
+        lead => text(lead).font(type_::search().tracking(0.0)).color(p.accent),
+    }
 }
 
 static CHEVRON_DOWN: rune::Icon = rune::Icon {
@@ -497,7 +587,12 @@ pub fn checkbox(on: bool, p: &Palette) -> El {
 /// A menu floating over the launcher (⌘K's actions, ⌘P's choices), as Raycast's: rounded, a
 /// hairline border and a soft shadow. Callers pin it and fill it.
 pub fn popover(key: &str, width: f32, p: &Palette) -> El {
-    col().key(key).w(width).radius(12.0).clip_rounded(12.0).fill(p.raised).border(1.0, p.border).shadow(8.0, 28.0, p.shadow).preserve_focus_on_press(true)
+    let (r, border, hard) = style::with(|s| (s.panel_radius * 0.75, s.border_width.max(1.0), if s.card_shadow == Shadow::Hard { s.hard(0.6, p.shadow) } else { None }));
+    let pop = col().key(key).w(width).radius(r).clip_rounded(r).fill(p.raised).border(border, p.border).shadow(8.0, 28.0, p.shadow).preserve_focus_on_press(true);
+    match hard {
+        Some(h) => pop.box_shadow(h),
+        None => pop,
+    }
 }
 
 /// A line across a popover, edge to edge, between its sections.
@@ -516,7 +611,7 @@ pub fn popover_heading(label: &str, lead: Option<El>, p: &Palette) -> El {
     if let Some(l) = lead {
         r = r.child(l);
     }
-    r.child(text(label).font(type_::HEADING).color(p.secondary_text).truncate())
+    r.child(text(label).font(type_::heading()).color(p.secondary_text).truncate())
 }
 
 /// Two overlapping pages, the usual copy mark (the UI font has no glyph for it): the back
@@ -530,4 +625,31 @@ pub fn copy_glyph(ink: Color) -> El {
         .child(edge(9.0 - W, 0.0, W, 4.0))
         .child(edge(0.0, 9.0 - W, 4.0, W))
         .child(el().size(9.0, 9.0).radius(1.5).border(W, ink).pin(Some(4.0), Some(4.0), None, None))
+}
+
+/// The launcher's and Settings' surface: the theme's corners, fill (fading to `background_end`)
+/// and outline. `el` is the panel.
+pub fn panel_surface(el: El, p: &Palette) -> El {
+    let (r, border) = style::with(|s| (s.panel_radius, s.border_width));
+    let mut el = el.radius(r).clip_rounded(r).fill(p.background);
+    if p.background_end != p.background {
+        el = el.gradient(p.background, p.background_end);
+    }
+    if border > 0.0 { el.border(border, p.border) } else { el }
+}
+
+/// The window around the panel: room for the theme's panel shadow, and the shadow itself under
+/// it (a hard one is a solid copy of the panel, offset, glowing when the theme says).
+pub fn panel_backing(panel: El, p: &Palette) -> El {
+    let (shadow, offset, glow, r) = style::with(|s| (s.panel_shadow, s.shadow_offset, s.glow, s.panel_radius));
+    let outer = col().w_full().h_full().fill(Color::TRANSPARENT);
+    match shadow {
+        Shadow::None => outer.child(panel),
+        Shadow::Hard => {
+            let ghost = el().pin(Some(offset), Some(offset), Some(0.0), Some(0.0)).radius(r).fill(p.shadow);
+            let ghost = if glow { ghost.box_shadow(rune::Shadow { x: 0.0, y: 0.0, blur: 18.0, spread: 0.0, color: p.shadow.alpha(p.shadow.a * 0.5), inset: false }) } else { ghost };
+            outer.pr(offset).pb(offset).child(ghost).child(panel)
+        }
+        Shadow::Soft => outer.padding(10.0).child(panel.box_shadow(rune::Shadow { x: 0.0, y: 8.0, blur: 24.0, spread: 0.0, color: p.shadow, inset: false })),
+    }
 }

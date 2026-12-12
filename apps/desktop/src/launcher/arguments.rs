@@ -187,7 +187,7 @@ pub fn bar(s: &App, bar: El, p: &Palette) -> El {
     let Some(f) = filling(s) else { return bar };
     let typed = s.launcher.query.text.trim();
     let lead = if typed.is_empty() { f.title.as_str() } else { typed };
-    let mut bar = bar.gap(10.0).child(magnifier(p)).child(text(lead).font(type_::SEARCH).color(p.text).truncate().max_w(240.0)).child(crate::images::icon(s, &f.icon, 22.0, false, p));
+    let mut bar = bar.gap(10.0).child(magnifier(p)).child(text(lead).font(type_::search()).color(p.text).truncate().max_w(240.0)).child(crate::images::icon(s, &f.icon, 22.0, false, p));
     for (i, (a, input)) in f.specs.iter().zip(&f.inputs).enumerate() {
         // Wide enough for the placeholder at the bar's size, as Raycast's chips are.
         let w = (a.placeholder.chars().count() as f32 * 9.5 + 26.0).clamp(84.0, 200.0);

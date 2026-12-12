@@ -69,6 +69,7 @@ fn draw(s: &App, cx: &mut Cx<App>) -> El {
 }
 
 pub fn run() {
+    crate::shell::fonts::register();
     rune::run_windows(|_displays| {
         let spec = AppSpec::<App> {
             scenes: SCENES,
@@ -76,6 +77,7 @@ pub fn run() {
             // Inbox messages, plugin timers and Promises, background tasks and hotkey
             // registration all run on the frame clock.
             poll: Some(crate::shell::core::poll),
+            families: crate::theme::launch_fonts(),
             ..AppSpec::new("Rycast", (metrics::PANEL.0, metrics::PANEL_OPEN_H), || App::new(None), draw)
         };
         let mut app = RuneApp::new(spec).windowless();

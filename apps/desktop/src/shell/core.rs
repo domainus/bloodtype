@@ -173,6 +173,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     redraw |= crate::plugin_host::poll(s, now, tx);
     redraw |= crate::shell::hotkeys::poll(s);
     redraw |= crate::launcher::quick::tick(s, now, tx);
+    crate::theme::sync_fonts(s, tx);
     redraw
 }
 

@@ -71,11 +71,19 @@ impl SettingsHost for App {
             rycast_ui::theme::Origin::User if crate::theme::is_unsaved(self, &t.id) => Status::Unsaved,
             rycast_ui::theme::Origin::User => Status::Saved,
         };
-        Some(Editing { name: t.name.clone(), status, palette: t.palette(), path: crate::theme::path_of(self, &t.id) })
+        Some(Editing { name: t.name.clone(), status, palette: t.palette(), style: t.style(), path: crate::theme::path_of(self, &t.id) })
     }
 
     fn set_theme_color(&mut self, token: rycast_ui::Token, color: rune::Color) -> Result<(), String> {
         crate::theme::set_color(self, token, color)
+    }
+
+    fn set_theme_style(&mut self, knob: rycast_ui::style::Knob, value: &rycast_ui::style::Value) -> Result<(), String> {
+        crate::theme::set_style(self, knob, value)
+    }
+
+    fn set_theme_type(&mut self, token: rycast_ui::style::TypeToken, ty: rycast_ui::style::Type) -> Result<(), String> {
+        crate::theme::set_type(self, token, ty)
     }
 
     fn save_theme(&mut self) -> Result<std::path::PathBuf, String> {

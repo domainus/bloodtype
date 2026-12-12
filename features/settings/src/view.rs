@@ -19,7 +19,7 @@ pub fn view<H: SettingsHost + 'static>(s: &H, cx: &mut Cx<H>) -> El {
     let st = s.settings();
     let mut page = col().w_full().max_w(ui::PAGE_MAX_W).min_w(0.0).px(24.0).pt(4.0).pb(28.0).gap(22.0);
     if let Some(n) = &st.notice {
-        page = page.child(row().w_full().px(10.0).child(text(n.as_str()).font(type_::BODY).color(p.danger).wrap().w_full()));
+        page = page.child(row().w_full().px(10.0).child(text(n.as_str()).font(type_::body()).color(p.danger).wrap().w_full()));
     }
     page = match st.tab {
         Tab::General => general(s, &p, page),
@@ -47,9 +47,11 @@ pub fn view<H: SettingsHost + 'static>(s: &H, cx: &mut Cx<H>) -> El {
         main = main.child(rycast_ui::motion::fade(row().key("preview-slot").w_full().justify_center().child(col().w_full().max_w(ui::PAGE_MAX_W).min_w(0.0).px(24.0).pb(10.0).child(crate::appearance::preview(&p)))));
     }
     let main = main.child(body);
-    let mut root = row().w_full().h_full().fill(p.background).child(sidebar(s, &p)).child(main);
+    let root = row().w_full().h_full().fill(p.background);
+    let root = if p.background_end != p.background { root.gradient(p.background, p.background_end) } else { root };
+    let root = root.child(sidebar(s, &p)).child(main);
     if st.display == Display::InLauncher {
-        root = root.radius(rycast_ui::metrics::PANEL_RADIUS).clip_rounded(rycast_ui::metrics::PANEL_RADIUS).border(1.0, p.border);
+        return rycast_ui::widgets::panel_backing(rycast_ui::widgets::panel_surface(root.grow(1.0).min_h(0.0), &p), &p);
     }
     root
 }
@@ -62,12 +64,12 @@ fn sidebar<H: SettingsHost + 'static>(s: &H, p: &Palette) -> El {
         .h(28.0)
         .px(8.0)
         .gap(6.0)
-        .radius(8.0)
+        .radius(rycast_ui::widgets::rounder(28.0, 3.0))
         .center_y()
         .fill(p.control)
         .child(rune::icon(&ui::SEARCH, 14.0).color(p.secondary_text))
         .child(
-            text_input(&st.search, type_::BODY.lh(18.0))
+            text_input(&st.search, type_::body().lh(18.0))
                 .key("settings-search")
                 .label("Search settings")
                 .single_line()
@@ -89,9 +91,9 @@ fn sidebar<H: SettingsHost + 'static>(s: &H, p: &Palette) -> El {
         .px(10.0)
         .pb(10.0)
         .gap(2.0)
-        .radius(12.0)
+        .radius(rycast_ui::style::with(|s| s.card_radius + 2.0))
         .fill(p.control.alpha(p.control.a * 0.45))
-        .border(1.0, p.separator)
+        .border(rycast_ui::style::with(|s| s.card_border), p.separator)
         .child(el().w_full().h(ui::TOP_H - ui::SIDEBAR_INSET).window_drag())
         .child(search);
     let q = st.search.text.trim().to_lowercase();
@@ -106,7 +108,7 @@ fn sidebar<H: SettingsHost + 'static>(s: &H, p: &Palette) -> El {
         side = side.child(ui::side_row(format!("tab-{}", tab.title()), tab.icon(), tab.tint(p), tab.title(), st.tab == tab, p).on_press(move |s: &mut H| crate::go(s, tab)));
     }
     if !any {
-        side = side.child(row().px(6.0).pt(10.0).child(text("No Results").font(type_::BODY).color(p.secondary_text)));
+        side = side.child(row().px(6.0).pt(10.0).child(text("No Results").font(type_::body()).color(p.secondary_text)));
     }
     row().h_full().padding(ui::SIDEBAR_INSET).child(side)
 }
@@ -125,7 +127,7 @@ fn toolbar<H: SettingsHost + 'static>(s: &H, p: &Palette) -> El {
         .center_y()
         .window_drag()
         .child(ui::nav_pill(back, forward, p))
-        .child(text(st.tab.title()).font(ui::TOOLBAR_TITLE).color(p.text))
+        .child(text(st.tab.title()).font(type_::page_title()).color(p.text))
         .child(spacer())
         .child(if st.tab == Tab::Appearance { crate::appearance::toolbar_buttons(s, p) } else { el() })
 }
@@ -137,7 +139,7 @@ fn status(label: &str, dot: rune::Color, p: &Palette) -> El {
 }
 
 fn value(label: &str, p: &Palette) -> El {
-    text(label).font(type_::BODY).color(p.secondary_text)
+    text(label).font(type_::body()).color(p.secondary_text)
 }
 
 fn general<H: SettingsHost + 'static>(s: &H, p: &Palette, page: El) -> El {
@@ -365,12 +367,12 @@ fn hotkeys<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
         .h(30.0)
         .px(10.0)
         .gap(6.0)
-        .radius(8.0)
+        .radius(rycast_ui::widgets::rounder(28.0, 3.0))
         .center_y()
         .fill(p.control)
         .child(rune::icon(&ui::SEARCH, 14.0).color(p.secondary_text))
         .child(
-            text_input(&st.filter, type_::BODY.lh(18.0))
+            text_input(&st.filter, type_::body().lh(18.0))
                 .key("hotkey-search")
                 .label("Search apps, commands and items")
                 .single_line()
@@ -399,8 +401,8 @@ fn hotkeys<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
                     .min_w(0.0)
                     .gap(8.0)
                     .center_y()
-                    .child(text(e.title.as_str()).font(type_::BODY).color(p.text).truncate())
-                    .child(text(e.detail.as_str()).font(ui::CAPTION).color(p.secondary_text).truncate().min_w(0.0)),
+                    .child(text(e.title.as_str()).font(type_::body()).color(p.text).truncate())
+                    .child(text(e.detail.as_str()).font(type_::caption()).color(p.secondary_text).truncate().min_w(0.0)),
             );
         if let Some(sug) = e.suggested.clone().filter(|_| e.chord.is_none() && !recording) {
             let action = e.action.clone();
@@ -427,7 +429,7 @@ fn hotkeys<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
         }
         let mut cell = col().w_full().gap(4.0).child(r);
         if let Some((_, why)) = refused.iter().find(|(a, _)| *a == e.action) {
-            cell = cell.child(text(format!("The system refused it: {why}")).font(ui::CAPTION).color(p.danger));
+            cell = cell.child(text(format!("The system refused it: {why}")).font(type_::caption()).color(p.danger));
         }
         rows.push(plain(cell).key(format!("hotkey-{}", e.action)));
     }
@@ -461,7 +463,7 @@ fn extensions<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El
         page = page.child(section(Some("Background Services"), engines, p));
     }
     for err in s.plugin_errors() {
-        page = page.child(row().w_full().px(10.0).child(text(err).font(type_::BODY).color(p.danger).wrap().w_full()));
+        page = page.child(row().w_full().px(10.0).child(text(err).font(type_::body()).color(p.danger).wrap().w_full()));
     }
     for (n, snap) in s.plugins().iter().enumerate() {
         let origin = s.plugin_origin(&snap.plugin);
@@ -469,14 +471,14 @@ fn extensions<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El
             .w_full()
             .gap(8.0)
             .center_y()
-            .child(text(snap.name.as_str()).font(ui::SECTION).color(p.text))
+            .child(text(snap.name.as_str()).font(type_::section()).color(p.text))
             .child(keycap(origin.name(), p))
             .child(spacer())
             .child(text(match snap.commands.len() + snap.views.len() {
                 0 => String::new(),
                 1 => "1 command".into(),
                 n => format!("{n} commands"),
-            }).font(ui::CAPTION).color(p.secondary_text));
+            }).font(type_::caption()).color(p.secondary_text));
         let mut rows = Vec::new();
         for (k, perm) in snap.permissions.iter().enumerate() {
             // Built-in plugins are trusted (the header says "built-in"), so they read plainly Allowed.
@@ -532,7 +534,7 @@ fn extensions<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El
                     let edit = s.settings().edits.get(&key).cloned().unwrap_or_default();
                     let secret = *kind == PrefKind::Secret;
                     let k2 = key.clone();
-                    let mut input = text_input(&edit, type_::BODY.lh(18.0))
+                    let mut input = text_input(&edit, type_::body().lh(18.0))
                         .key(format!("pref-{n}-{k}"))
                         .label(pref.title.as_str())
                         .single_line()
@@ -600,8 +602,8 @@ fn aliases<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
                     .w_full()
                     .gap(8.0)
                     .center_y()
-                    .child(text(title).font(type_::BODY).color(ink).truncate())
-                    .child(text(detail).font(ui::CAPTION).color(p.secondary_text).truncate().min_w(0.0))
+                    .child(text(title).font(type_::body()).color(ink).truncate())
+                    .child(text(detail).font(type_::caption()).color(p.secondary_text).truncate().min_w(0.0))
                     .child(spacer())
                     .child(rycast_ui::widgets::chip(alias, p).mr(4.0))
                     .child(push(format!("alias-remove-{i}"), "Remove", p).on_press(move |s: &mut H| {

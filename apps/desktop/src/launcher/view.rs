@@ -3,9 +3,9 @@
 //! the status and key hints. Also [`dispatch`], which steps the launcher's state machine and runs
 //! the effects it returns.
 
-use rune::{Color, Cx, El, Key, KeyEvent, ScrollPos, ScrollSpec, SystemMaterial, TextEdit, Tx, col, el, row, spacer, text, text_input};
+use rune::{Cx, El, Key, KeyEvent, ScrollPos, ScrollSpec, SystemMaterial, TextEdit, Tx, col, el, row, spacer, text, text_input};
 use rycast_catalog::Icon;
-use rycast_ui::widgets::{action_bar_with, fade, keys, loading_bar, magnifier, status_pill_with};
+use rycast_ui::widgets::{action_bar_with, fade, keys, loading_bar, magnifier, panel_backing, panel_surface, status_pill_with};
 use rycast_ui::{Palette, metrics, type_};
 
 use super::form::{self, FieldKind};
@@ -20,16 +20,10 @@ use crate::shell::core::{Msg, core};
 
 pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     let p = crate::theme::palette(s, cx.system_dark());
-    let mut panel = col()
-        .key("panel")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .radius(metrics::PANEL_RADIUS)
-        .clip_rounded(metrics::PANEL_RADIUS)
-        .fill(p.background)
-        .border(1.0, p.border)
-        .child(search_bar(s, &p))
+    let rule = rycast_ui::style::with(|st| st.search_rule);
+    let bar = if rule > 0.0 { search_bar(s, &p).border_sides([0.0, 0.0, rule, 0.0], p.border) } else { search_bar(s, &p) };
+    let mut panel = panel_surface(col().key("panel").w_full().grow(1.0).min_h(0.0), &p)
+        .child(bar)
         // The sweep under the field while a view is loading: its first answer, or more.
         .child(match s.launcher.stack.last() {
             Some(f) if matches!(f.content, Content::Loading) || f.data().is_some_and(|d| d.loading) => loading_bar(&p),
@@ -41,7 +35,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     let body = body(s, &p).grow(1.0).min_h(0.0);
     // Under the bar the rows are masked out as well as veiled: the veil alone leaves a bright
     // row (a colour tile) faintly showing between the pills on a translucent panel.
-    panel = panel.child(if lists { body.clip_fade(0.0, 0.0, 0.0, metrics::FOOT_H) } else { body.pb(metrics::FOOT_H) });
+    panel = panel.child(if lists { body.clip_fade(0.0, 0.0, 0.0, metrics::foot_height()) } else { body.pb(metrics::foot_height()) });
     if lists {
         panel = panel.child(fade(&p).pin(Some(0.0), None, Some(0.0), Some(0.0)));
     }
@@ -63,19 +57,12 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     // native material skips its own fill on macOS, which left only the system's stock slate
     // popover and none of the theme's colour (Ryan's near black read as grey, Dec 12).
     let panel = if p.background.a < 1.0 {
-        col()
-            .key("panel-material")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .radius(metrics::PANEL_RADIUS)
-            .clip_rounded(metrics::PANEL_RADIUS)
-            .system_material(SystemMaterial::Popover)
-            .child(panel)
+        let r = metrics::panel_radius();
+        col().key("panel-material").w_full().grow(1.0).min_h(0.0).radius(r).clip_rounded(r).system_material(SystemMaterial::Popover).child(panel)
     } else {
         panel
     };
-    col().w_full().h_full().fill(Color::TRANSPARENT).child(panel)
+    panel_backing(panel, &p)
 }
 
 /// Whether the body runs under the action bar, fading there: a list or grid of rows, a detail,
@@ -93,6 +80,11 @@ pub(super) fn scrolls_under_bar(s: &App) -> bool {
     }
 }
 
+/// The search bar's side padding: the field lines up with the rows under it.
+fn search_px() -> f32 {
+    (metrics::list_inset() + 10.0).max(18.0)
+}
+
 fn search_bar(s: &App, p: &Palette) -> El {
     let frame = s.launcher.stack.last();
     let placeholder = match frame {
@@ -108,11 +100,11 @@ fn search_bar(s: &App, p: &Palette) -> El {
     if let Phase::Asking { .. } = s.launcher.phase {
         let q = s.launcher.query.text.as_str();
         let shown = if q.is_empty() { text(placeholder).color(p.tertiary_text) } else { text(q).color(p.text) };
-        let still = shown.key("query").font(type_::SEARCH).grow(1.0).truncate();
+        let still = shown.key("query").font(type_::search()).grow(1.0).truncate();
         let lead = if frame.is_some() { rycast_ui::widgets::back_button(p) } else { magnifier(p) };
-        return row().h(metrics::SEARCH_H).px(18.0).gap(12.0).center_y().window_drag().instant_changes().child(lead).child(still);
+        return row().h(metrics::search_height()).px(search_px()).gap(12.0).center_y().window_drag().instant_changes().child(lead).child(still);
     }
-    let field = text_input(&s.launcher.query, type_::SEARCH)
+    let field = text_input(&s.launcher.query, type_::search())
         .key("query")
         .label("Search")
         .single_line()
@@ -129,7 +121,7 @@ fn search_bar(s: &App, p: &Palette) -> El {
         .on_submit(on_enter);
     // What the bar holds swaps at once with the view (a title for the field, ← for the magnifier):
     // only the body under it settles in.
-    let bar = row().h(metrics::SEARCH_H).px(18.0).gap(12.0).center_y().window_drag().instant_changes();
+    let bar = row().h(metrics::search_height()).px(search_px()).gap(12.0).center_y().window_drag().instant_changes();
     let back = rycast_ui::widgets::back_button(p).on_press_tx(|s: &mut App, tx: &mut Tx| pop(s, tx));
     if let Phase::Arguments { .. } = s.launcher.phase {
         return super::arguments::bar(s, bar, p);
@@ -140,7 +132,7 @@ fn search_bar(s: &App, p: &Palette) -> El {
         _ if keys_from_window(s) => bar.child(back).child(spacer()),
         // A form's own fields take the typing: the bar shows its title.
         Some(f) if f.data().is_some_and(|d| d.is_form() || d.kind == ViewKind::Camera) => {
-            bar.child(back).child(text(f.title.as_str()).font(type_::SEARCH).color(p.text).shrink().truncate()).child(spacer())
+            bar.child(back).child(text(f.title.as_str()).font(type_::search()).color(p.text).shrink().truncate()).child(spacer())
         }
         Some(f) => {
             let bar = bar.child(back).child(field);
@@ -153,12 +145,12 @@ fn search_bar(s: &App, p: &Palette) -> El {
         None => bar
             .child(magnifier(p))
             .child(field)
-            .child(row().key("quick-ai").gap(8.0).center_y().child(text("Quick AI").font(type_::BODY).color(p.tertiary_text)).child(keys("⇥", p))),
+            .child(row().key("quick-ai").gap(8.0).center_y().child(text("Quick AI").font(type_::body()).color(p.tertiary_text)).child(keys("⇥", p))),
     };
     // A view's link (Raycast's `Form.LinkAccessory`) at the bar's right.
     match frame.and_then(Frame::data).and_then(|d| d.link.clone()) {
         Some(l) => bar.child(
-            text(format!("{} ↗", l.title)).key("link").role("link").label(l.title.as_str()).font(type_::LABEL).color(p.accent).focusable(true).on_press_tx(
+            text(format!("{} ↗", l.title)).key("link").role("link").label(l.title.as_str()).font(type_::label()).color(p.accent).focusable(true).on_press_tx(
                 move |_s: &mut App, tx: &mut Tx| {
                     tx.open_url(&l.url).ok();
                 },
@@ -173,7 +165,7 @@ fn body(s: &App, p: &Palette) -> El {
     // working after a click; a form's fields still take focus when clicked.
     // One body per stack depth: a pushed view (or the one popped back to) settles in while the
     // one it replaces is gone at once.
-    let area = rycast_ui::motion::view(col().key(format!("body-{}", s.launcher.stack.len()))).w_full().px(metrics::LIST_INSET).gap(0.0).clip_rounded(0.0).preserve_focus_on_press(true);
+    let area = rycast_ui::motion::view(col().key(format!("body-{}", s.launcher.stack.len()))).w_full().px(metrics::list_inset()).gap(0.0).clip_rounded(0.0).preserve_focus_on_press(true);
     if let Phase::Peek { .. } = s.launcher.phase {
         return super::peek::view(s, p, area);
     }
@@ -237,10 +229,10 @@ fn detail(s: &App, md: &str, metadata: &[Meta], p: &Palette, area: El) -> El {
         text = text.on_scroll_offset(move |pos: ScrollPos| at.set(pos.offset[1]));
     }
     // Room at the foot so the last lines scroll clear of the action bar.
-    let body = text.child(markdown(s, md, p, col().w_full().min_w(0.0).px(18.0).pt(16.0).pb(metrics::FOOT_H + 8.0).gap(0.0)));
+    let body = text.child(markdown(s, md, p, col().w_full().min_w(0.0).px(18.0).pt(16.0).pb(metrics::foot_height() + 8.0).gap(0.0)));
     let mut columns = row().w_full().grow(1.0).min_h(0.0).child(body);
     if !metadata.is_empty() {
-        let side = super::metadata::panel(s, metadata, p, col().w_full().px(16.0).pt(14.0).pb(metrics::FOOT_H + 8.0).gap(16.0));
+        let side = super::metadata::panel(s, metadata, p, col().w_full().px(16.0).pt(14.0).pb(metrics::foot_height() + 8.0).gap(16.0));
         columns = columns.child(el().w(1.0).h_full().fill(p.separator)).child(scroller("metadata").w(META_W).h_full().child(side));
     }
     area.padding(0.0).gap(0.0).child(columns)
@@ -329,8 +321,8 @@ fn foot(s: &App, p: &Palette) -> El {
     row()
         .key("foot")
         .instant_changes()
-        .h(metrics::FOOT_H)
-        .px(metrics::BAR_INSET)
+        .h(metrics::foot_height())
+        .px(metrics::bar_inset())
         .gap(8.0)
         .center_y()
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
@@ -364,7 +356,7 @@ fn foot(s: &App, p: &Palette) -> El {
 /// their keys; a button settles the plugin's `Toast.Show` with its id.
 fn toast_pill(t: &crate::plugin_host::toast::Toast, p: &Palette) -> El {
     use crate::plugin_host::toast::{Event as ToastEvent, Style};
-    let mut pill = rycast_ui::motion::rise(row().key("toast")).animated_changes().h(metrics::BAR_H).pl(10.0).pr(4.0).gap(8.0).center_y().radius(metrics::BAR_H / 2.0).fill(p.raised).border(1.0, p.border).min_w(0.0);
+    let mut pill = rycast_ui::motion::rise(row().key("toast")).animated_changes().h(metrics::bar_height()).pl(10.0).pr(4.0).gap(8.0).center_y().radius(metrics::bar_height() / 2.0).fill(p.raised).border(1.0, p.border).min_w(0.0);
     pill = match t.style {
         Style::Plain => pill.pl(14.0),
         Style::Success => pill.child(rycast_ui::widgets::done_mark(p.green)),
@@ -375,12 +367,12 @@ fn toast_pill(t: &crate::plugin_host::toast::Toast, p: &Palette) -> El {
             pill.child(row().key("toast-mark").size(15.0, 15.0).center().child(rune::el().size(8.0, 8.0).radius(4.0).fill(p.accent).cycle(rune::Cycle { period: 1.0, phase: 0.0, stops: PULSE, still: 0.7, fps: rune::Cycle::DISPLAY_RATE })))
         }
     };
-    pill = pill.child(text(t.title.as_str()).font(type_::LABEL).color(p.text).truncate());
+    pill = pill.child(text(t.title.as_str()).font(type_::label()).color(p.text).truncate());
     if let Some(m) = &t.message {
-        pill = pill.child(text(m.as_str()).font(type_::LABEL).color(p.secondary_text).truncate());
+        pill = pill.child(text(m.as_str()).font(type_::label()).color(p.secondary_text).truncate());
     }
     for (i, b) in t.buttons.iter().enumerate() {
-        let mut button = row().key(format!("toast-{i}")).h(metrics::BAR_H - 8.0).px(8.0).gap(6.0).center_y().radius((metrics::BAR_H - 8.0) / 2.0).fill(p.control).child(text(b.title.as_str()).font(type_::LABEL).color(p.text));
+        let mut button = row().key(format!("toast-{i}")).h(metrics::bar_height() - 8.0).px(8.0).gap(6.0).center_y().radius((metrics::bar_height() - 8.0) / 2.0).fill(p.control).child(text(b.title.as_str()).font(type_::label()).color(p.text));
         if let Some(k) = &b.keys {
             button = button.child(keys(k, p));
         }

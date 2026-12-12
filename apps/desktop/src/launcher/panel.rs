@@ -34,7 +34,9 @@ const SEPARATOR_H: f32 = 9.0;
 /// The search field at the menu's foot (and at the dropdown's head).
 pub const FIND_H: f32 = 42.0;
 /// The tallest the menu grows: the launcher's body, less a margin.
-const MAX_H: f32 = metrics::BODY_H - 2.0 * INSET;
+fn max_h() -> f32 {
+    metrics::body_height() - 2.0 * INSET
+}
 
 /// One line of the menu under its title: a section's heading (that of action `n`'s section), the
 /// line between sections, or action `n`.
@@ -69,7 +71,7 @@ pub fn close(s: &mut App, tx: &mut Tx) {
 /// A menu's search field (⌘K's "Search for actions…", ⌘P's "Search…"): typing narrows the
 /// menu; the arrows, ↵ and esc drive it as they drive the search bar.
 pub fn find_field(s: &App, placeholder: &str, p: &Palette) -> El {
-    text_input(&s.launcher.find, type_::BODY.lh(20.0))
+    text_input(&s.launcher.find, type_::body().lh(20.0))
         .key("find")
         .label(placeholder)
         .single_line()
@@ -110,7 +112,7 @@ fn layout(s: &App, row_index: usize, picked: usize, menu: Menu) -> (Vec<Line>, s
     let focus = lines.iter().position(|l| matches!(l, Line::Action(n) if *n == picked)).unwrap_or(0);
     let lead = scroll::lead(focus, |n| !matches!(lines[n], Line::Action(_)));
     // The title and the search field stay put; the lines between them scroll.
-    let budget = MAX_H - 2.0 * PAD - HEADING_H - FIND_H;
+    let budget = max_h() - 2.0 * PAD - HEADING_H - FIND_H;
     (lines, scroll::Lines::new("actions-lines".into(), keys, heights, focus, lead).height(budget))
 }
 
@@ -142,7 +144,7 @@ pub fn popover_menu(s: &App, row_index: usize, picked: usize, menu: Menu, p: &Pa
     };
     let mut body = rune::col().w_full().py(PAD).gap(0.0).child(head.mx(PAD));
     if lines.is_empty() {
-        body = body.child(row().h(ROW_H).px(12.0).mx(PAD).center_y().child(text("No actions").font(type_::BODY).color(p.tertiary_text)));
+        body = body.child(row().h(ROW_H).px(12.0).mx(PAD).center_y().child(text("No actions").font(type_::body()).color(p.tertiary_text)));
     } else {
         let (p, list) = (*p, actions::shown(s, row_index, menu));
         let h = laid.total().min(laid.height);
@@ -182,8 +184,8 @@ fn action_row(s: &App, i: usize, a: &Action, icons: bool, selected: bool, p: &Pa
         (true, Style::Default) => p.selection_text,
         (false, Style::Default) => p.text,
     };
-    let mut r = row().key(format!("action-{i}")).h(ROW_H).px(8.0).gap(10.0).radius(metrics::ROW_RADIUS).center_y().hover_fill(rycast_ui::widgets::hovered(p));
-    r = r.child(rycast_ui::widgets::pick_slot("pick-action", selected, metrics::ROW_RADIUS, p));
+    let mut r = row().key(format!("action-{i}")).h(ROW_H).px(8.0).gap(10.0).radius(metrics::row_radius()).center_y().hover_fill(rycast_ui::widgets::hovered(p));
+    r = r.child(rycast_ui::widgets::pick_slot("pick-action", selected, metrics::row_radius(), p));
     if icons {
         r = r.child(match (&a.icon, a.symbol()) {
             (rycast_catalog::Icon::None, Some(sym)) => {
@@ -193,12 +195,12 @@ fn action_row(s: &App, i: usize, a: &Action, icons: bool, selected: bool, p: &Pa
             (icon, _) => crate::images::icon(s, icon, 18.0, selected, p),
         });
     }
-    r = r.child(text(a.title.as_str()).font(type_::BODY).color(ink).truncate()).child(spacer());
+    r = r.child(text(a.title.as_str()).font(type_::body()).color(ink).truncate()).child(spacer());
     if let Some(label) = a.label() {
         r = r.child(keys(&label, p));
     }
     if matches!(a.kind, Kind::Submenu(_)) {
-        r = r.child(text("›").font(type_::BODY).color(ink));
+        r = r.child(text("›").font(type_::body()).color(ink));
     }
     r
 }

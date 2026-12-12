@@ -6,17 +6,20 @@
 //!
 //! One colour at a time opens in a picker under its row ([`Picker`], [`step`]): a
 //! saturation-brightness square, a hue strip and a hex field (Rune Kit's `ColorPicker`), and an
-//! opacity slider, since theme colours carry alpha.
+//! opacity slider, since theme colours carry alpha. Under the colours, the theme's style and type
+//! ([`crate::style_editor`]): a font name or a text setting opens a field the same way, a text
+//! style its size, weight and font.
 
 use std::path::PathBuf;
 
 use rune::{Color, El, TextEdit, Tx, col, el, row, spacer, text};
 use rune_kit::{ColorPicker, Hsv, Kit, Slider};
 use rycast_ui::widgets::{RowIcon, action_bar, button, keys, kind, magnifier, result_row, tag, ButtonStyle};
-use rycast_ui::{Palette, Token, metrics, type_};
+use rycast_ui::style::{Knob, TypeToken};
+use rycast_ui::{Palette, Style, Token, metrics, type_};
 
 use crate::SettingsHost;
-use crate::ui::{self, CAPTION, caption, section, setting};
+use crate::ui::{self, caption, section, setting};
 
 /// The theme the editor changes, as the host sees it.
 pub struct Editing {
@@ -24,6 +27,8 @@ pub struct Editing {
     pub status: Status,
     /// Its resolved colours, edits included.
     pub palette: Palette,
+    /// Its resolved style and type, edits included.
+    pub style: Style,
     /// Its file (where Save writes; not there yet for a built-in theme).
     pub path: PathBuf,
 }
@@ -47,6 +52,10 @@ pub enum Picker {
     /// Picking `token`'s colour. The picker works in HSV (so dragging through greys keeps the
     /// hue); `hex` is its hex field.
     Open { token: Token, hsv: Hsv, hex: Box<TextEdit> },
+    /// Typing a text setting (a font's name, a heading's prefix); ↵ sets it.
+    Text { knob: Knob, edit: Box<TextEdit> },
+    /// Changing one text style's size, weight and font.
+    Type { token: TypeToken },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -55,6 +64,10 @@ pub enum PickEvent {
     Toggle { token: Token, now: Color },
     /// The picker moved to `hsv`.
     Moved(Hsv),
+    /// A text setting's row was pressed (`now` is its text): open its field, or shut it.
+    ToggleText { knob: Knob, now: &'static str },
+    /// A text style's row was pressed: open its editor, or shut it.
+    ToggleType(TypeToken),
     /// Saved, reverted or left: the colour under the picker may have changed.
     Close,
 }
@@ -64,6 +77,10 @@ pub enum PickEvent {
 pub fn step(p: &mut Picker, ev: PickEvent) {
     *p = match (std::mem::take(p), ev) {
         (Picker::Open { token, .. }, PickEvent::Toggle { token: t, .. }) if token == t => Picker::Closed,
+        (Picker::Text { knob, .. }, PickEvent::ToggleText { knob: k, .. }) if knob == k => Picker::Closed,
+        (Picker::Type { token }, PickEvent::ToggleType(t)) if token == t => Picker::Closed,
+        (_, PickEvent::ToggleText { knob, now }) => Picker::Text { knob, edit: Box::new(TextEdit::new(now)) },
+        (_, PickEvent::ToggleType(token)) => Picker::Type { token },
         (_, PickEvent::Toggle { token, now }) => {
             let hsv = Hsv::from_color(now);
             Picker::Open { token, hsv, hex: Box::new(TextEdit::new(hsv.hex())) }
@@ -72,6 +89,7 @@ pub fn step(p: &mut Picker, ev: PickEvent) {
             ColorPicker::sync_hex(&mut hex, hsv);
             Picker::Open { token, hsv, hex }
         }
+        (open @ (Picker::Text { .. } | Picker::Type { .. }), PickEvent::Moved(_)) => open,
         (Picker::Closed, PickEvent::Moved(_)) | (_, PickEvent::Close) => Picker::Closed,
     };
 }
@@ -106,6 +124,7 @@ pub fn page<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
         let rows = tokens.iter().map(|&t| token_row::<H>(t, &ed.palette, picker, p)).collect();
         page = page.child(section(Some(name), rows, p));
     }
+    page = crate::style_editor::sections::<H>(page, &ed.style, picker, p);
     page.child(caption(&format!("Saved in {}", ed.path.display()), p))
 }
 
@@ -114,7 +133,7 @@ pub fn page<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
 fn token_row<H: SettingsHost + 'static>(t: Token, theme: &Palette, picker: &Picker, p: &Palette) -> El {
     let c = theme.get(t);
     let open = matches!(picker, Picker::Open { token, .. } if *token == t);
-    let code = text(c.hex()).font(type_::MONO_CAPTION.family(rune::tok::Family::Mono)).color(p.secondary_text);
+    let code = text(c.hex()).font(type_::mono_caption().family(rune::tok::Family::Mono)).color(p.secondary_text);
     let chip = swatch(c, open, p).key(format!("color-{}", t.key())).on_press(move |s: &mut H| {
         let now = s.theme_editing().map_or(c, |ed| ed.palette.get(t));
         crate::appearance::step(&mut s.settings_mut().picker, PickEvent::Toggle { token: t, now });
@@ -161,7 +180,7 @@ fn editor<H: SettingsHost + 'static>(t: Token, hsv: Hsv, hex: &TextEdit, alpha: 
             let st = s.settings_mut();
             match &mut st.picker {
                 Picker::Open { hex, .. } => &mut **hex,
-                Picker::Closed => &mut st.scratch,
+                Picker::Closed | Picker::Text { .. } | Picker::Type { .. } => &mut st.scratch,
             }
         })
         .build(&kit);
@@ -185,9 +204,9 @@ fn editor<H: SettingsHost + 'static>(t: Token, hsv: Hsv, hex: &TextEdit, alpha: 
         .w(200.0)
         .items_start()
         .gap(6.0)
-        .child(text("Opacity").font(type_::BODY).color(p.text))
+        .child(text("Opacity").font(type_::body()).color(p.text))
         .child(opacity)
-        .child(text(format!("{:.0}%", alpha * 100.0)).font(CAPTION).color(p.secondary_text))
+        .child(text(format!("{:.0}%", alpha * 100.0)).font(type_::caption()).color(p.secondary_text))
         .child(spacer())
         .child(ui::push(format!("close-{}", t.key()), "Done", p).on_press(|s: &mut H| crate::appearance::step(&mut s.settings_mut().picker, PickEvent::Close)));
     row().key(format!("picker-{}", t.key())).w_full().px(12.0).pb(12.0).gap(24.0).child(pick).child(side)
@@ -198,35 +217,29 @@ fn editor<H: SettingsHost + 'static>(t: Token, hsv: Hsv, hex: &TextEdit, alpha: 
 /// button, a focused field, an error, plugin colours).
 pub fn preview(p: &Palette) -> El {
     let search = row()
-        .h(metrics::SEARCH_H)
+        .h(metrics::search_height())
         .px(18.0)
         .gap(12.0)
         .center_y()
         .child(magnifier(p))
-        .child(text("Search for apps and commands…").font(type_::SEARCH).color(p.tertiary_text))
+        .child(text("Search for apps and commands…").font(type_::search()).color(p.tertiary_text))
         .child(spacer())
-        .child(row().gap(8.0).center_y().child(text("Quick AI").font(type_::BODY).color(p.tertiary_text)).child(keys("⇥", p)));
+        .child(row().gap(8.0).center_y().child(text("Quick AI").font(type_::body()).color(p.tertiary_text)).child(keys("⇥", p)));
     let rows = col()
         .w_full()
-        .px(metrics::LIST_INSET)
+        .px(metrics::list_inset())
         .py(6.0)
         .child(result_row("preview-1", RowIcon::Glyph("⚙"), "Open Settings", "Rycast", Some("set"), true, p).child(kind("Command", p)))
         .child(result_row("preview-2", RowIcon::Glyph("📷"), "Open Camera", "Camera", None, false, p).child(tag("New", Some(p.green), false, p)).child(kind("Command", p)));
     let foot = row()
         .w_full()
-        .h(metrics::FOOT_H)
-        .px(metrics::BAR_INSET)
+        .h(metrics::foot_height())
+        .px(metrics::bar_inset())
         .center_y()
-        .child(row().size(metrics::BAR_H, metrics::BAR_H).center().child(rycast_ui::widgets::mark(20.0)))
+        .child(row().size(metrics::bar_height(), metrics::bar_height()).center().child(rycast_ui::widgets::mark(20.0)))
         .child(spacer())
         .child(action_bar(&[("Open Command", "↵"), ("Actions", "⌘K")], p));
-    let panel = col()
-        .key("theme-preview")
-        .w_full()
-        .radius(metrics::PANEL_RADIUS)
-        .clip_rounded(metrics::PANEL_RADIUS)
-        .fill(p.background)
-        .border(1.0, p.border)
+    let panel = rycast_ui::widgets::panel_surface(col().key("theme-preview").w_full(), p)
         .shadow(6.0, 24.0, p.shadow.alpha(p.shadow.a * 0.6))
         .child(search)
         .child(el().h(1.0).w_full().fill(p.separator))
@@ -240,7 +253,7 @@ pub fn preview(p: &Palette) -> El {
         .center_y()
         .fill(p.control)
         .border(2.0, p.focus)
-        .child(text("Focused field").font(type_::BODY).color(p.text));
+        .child(text("Focused field").font(type_::body()).color(p.text));
     let mut hues = row().gap(4.0).center_y();
     for c in [p.red, p.orange, p.yellow, p.green, p.blue, p.purple, p.magenta] {
         hues = hues.child(el().size(12.0, 12.0).radius(6.0).fill(c));
@@ -252,7 +265,7 @@ pub fn preview(p: &Palette) -> El {
         .center_y()
         .child(button("preview-primary", "Primary", ButtonStyle::Primary, p).h(26.0))
         .child(field)
-        .child(text("Something went wrong").font(type_::BODY).color(p.danger))
+        .child(text("Something went wrong").font(type_::body()).color(p.danger))
         .child(spacer())
         .child(hues);
     col().w_full().gap(10.0).child(panel).child(strip)
@@ -279,6 +292,6 @@ pub fn toolbar_buttons<H: SettingsHost + 'static>(s: &H, p: &Palette) -> El {
         };
         s.settings_mut().notice = notice;
     });
-    row().gap(8.0).center_y().child(text("Unsaved changes").font(CAPTION).color(p.secondary_text)).child(revert).child(save)
+    row().gap(8.0).center_y().child(text("Unsaved changes").font(type_::caption()).color(p.secondary_text)).child(revert).child(save)
 }
 

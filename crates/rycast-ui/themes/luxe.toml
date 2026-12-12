@@ -1,0 +1,69 @@
+# Luxe: black lacquer and gold leaf. Serif display type, letter-spaced small capitals, gold
+# hairlines between rows.
+name = "Luxe"
+appearance = "dark"
+
+[colors]
+background = "#141b17"
+background_end = "#070a09"
+border = "#c9a96e80"
+shadow = "#000000c0"
+raised = "#121815"
+dim = "#00000080"
+text = "#f3ead8"
+secondary_text = "#b59c6e"
+tertiary_text = "#6f6553"
+separator = "#c9a96e33"
+selection = "#c9a96e1f"
+selection_text = "#f6e7c4"
+control = "#c9a96e1a"
+accent = "#d4b47a"
+focus = "#d4b47a"
+danger = "#e0695a"
+
+[style]
+display_font = "Playfair Display"
+panel_radius = 6
+search_height = 84
+search_icon = "✦"
+list_inset = 18
+row_height = 48
+row_radius = 2
+row_rules = true
+icon_size = 24
+icon_radius = 12
+pick = "boxed"
+pick_width = 1
+kind_case = "upper"
+section_height = 40
+heading_case = "upper"
+heading_prefix = "— "
+heading_suffix = " —"
+heading_accent = true
+bar_inset = 14
+pill_radius = 2
+card_height = 140
+control_radius = 2
+control_border = 1
+card_radius = 4
+card_fill = "raised"
+sidebar_accent = false
+button_case = "upper"
+
+[type]
+search = { size = 26, weight = 400, font = "display", line_height = 34, italic = true }
+row = { size = 17, weight = 400, font = "display" }
+row_detail = { size = 12.5, weight = 300, tracking = 0.4 }
+kind = { size = 10, weight = 500, tracking = 2.4 }
+heading = { size = 10.5, weight = 500, tracking = 3.2 }
+hero = { size = 38, weight = 400, font = "display" }
+body = { size = 13, weight = 300 }
+label = { size = 11.5, weight = 400, tracking = 0.6 }
+title = { size = 16, weight = 500, font = "display" }
+cap = { size = 10.5, weight = 500, tracking = 1 }
+bar = { size = 11, weight = 500, tracking = 1.6 }
+button = { size = 10.5, weight = 500, tracking = 2 }
+page_title = { size = 24, weight = 400, font = "display", italic = true }
+section = { size = 17, weight = 500, font = "display" }
+caption = { size = 11.5, weight = 300, tracking = 0.3 }
+group = { size = 10.5, weight = 500, tracking = 3.2 }
