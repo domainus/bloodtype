@@ -153,15 +153,9 @@ static ARROW_DOWN: rune::Icon = rune::Icon {
     body: r#"<path d="M8 3.5V12.5M4 8.5L8 12.5L12 8.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
-static SPARKLE: rune::Icon = rune::Icon {
-    name: "rycast-sparkle",
-    view: 24.0,
-    body: r#"<path d="M12 2.5C12.6 7.6 14.4 9.4 19.5 10C14.4 10.6 12.6 12.4 12 17.5C11.4 12.4 9.6 10.6 4.5 10C9.6 9.4 11.4 7.6 12 2.5Z" fill="currentColor"/><path d="M18.5 15C18.75 17 19.5 17.75 21.5 18C19.5 18.25 18.75 19 18.5 21C18.25 19 17.5 18.25 15.5 18C17.5 17.75 18.25 17 18.5 15Z" fill="currentColor" opacity="0.6"/>"#,
-};
-
 /// Quick AI's sparkle, in the accent: its empty chat and the foot's title pill.
 pub fn sparkle(size: f32, p: &Palette) -> El {
-    rune::icon(&SPARKLE, size).color(p.accent)
+    rycast_ui::widgets::sparkle(size, p)
 }
 
 /// The ↓ button that scrolls back to the newest line; it shows while that line is out of sight.

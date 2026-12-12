@@ -15,6 +15,20 @@ pub enum RowIcon<'a> {
     Glyph(&'a str),
 }
 
+/// The glyph Quick AI's rows name for their icon; [`icon`] draws it as the [`sparkle`].
+pub const SPARKLE_GLYPH: &str = "✦";
+
+static SPARKLE: rune::Icon = rune::Icon {
+    name: "rycast-sparkle",
+    view: 24.0,
+    body: r#"<path d="M12 2.5C12.6 7.6 14.4 9.4 19.5 10C14.4 10.6 12.6 12.4 12 17.5C11.4 12.4 9.6 10.6 4.5 10C9.6 9.4 11.4 7.6 12 2.5Z" fill="currentColor"/><path d="M18.5 15C18.75 17 19.5 17.75 21.5 18C19.5 18.25 18.75 19 18.5 21C18.25 19 17.5 18.25 15.5 18C17.5 17.75 18.25 17 18.5 15Z" fill="currentColor" opacity="0.6"/>"#,
+};
+
+/// Quick AI's sparkle, in the accent.
+pub fn sparkle(size: f32, p: &Palette) -> El {
+    rune::icon(&SPARKLE, size).color(p.accent)
+}
+
 /// The leading icon slot, always the same size so titles line up.
 pub fn icon(icon: RowIcon<'_>, selected: bool, p: &Palette) -> El {
     let slot = el().size(metrics::ICON, metrics::ICON).center().radius(5.0);
@@ -22,6 +36,8 @@ pub fn icon(icon: RowIcon<'_>, selected: bool, p: &Palette) -> El {
         RowIcon::None => slot,
         RowIcon::Drawn(el) => el,
         RowIcon::Image(img) => slot.pixels_fit(img.pixels(), SurfaceFit::Fit),
+        // Quick AI's rows: the sparkle on an accent-tinted tile.
+        RowIcon::Glyph(SPARKLE_GLYPH) => slot.fill(p.accent.alpha(0.16)).child(sparkle(15.0, p)),
         RowIcon::Glyph(g) => {
             let ink = if selected { p.selection_text } else { p.text };
             slot.fill(p.control).child(text(g).font(type_::LABEL).color(ink))
@@ -167,9 +183,9 @@ pub fn status_pill_with(icon: Option<El>, label: &str, p: &Palette) -> El {
 /// Fades rows out where they slide under the action bar: from clear to the panel's surface.
 pub fn fade(p: &Palette) -> El {
     let bg = p.background;
-    // Clear above the band, then nearly the surface by the time a row reaches the pills, so no
-    // half-read line shows between them.
-    el().key("fade").w_full().h(metrics::FOOT_H + 18.0).linear_gradient(std::f32::consts::PI, [(0.0, bg.alpha(0.0)), (0.3, bg.alpha(bg.a * 0.8)), (0.5, bg), (1.0, bg)])
+    // The launcher also masks the rows out under the band (`clip_fade`), so this veil stays
+    // light: a heavier one shows as a darker band on a translucent panel.
+    el().key("fade").w_full().h(metrics::FOOT_H + 12.0).linear_gradient(std::f32::consts::PI, [(0.0, bg.alpha(0.0)), (0.5, bg.alpha(bg.a * 0.8)), (1.0, bg)])
 }
 
 /// The calculator's answer as Raycast draws it: the question on the left and the answer on the
