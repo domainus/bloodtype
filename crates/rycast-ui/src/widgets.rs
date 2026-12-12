@@ -160,7 +160,7 @@ pub fn action_bar_with(hints: &[(&str, &str)], p: &Palette, wrap: impl Fn(usize,
         .shadow(4.0, 16.0, p.shadow.alpha(p.shadow.a * 0.5));
     for (n, (label, chord)) in hints.iter().enumerate() {
         let ink = if n == 0 { p.text } else { p.secondary_text };
-        bar = bar.child(wrap(n, row().key(format!("hint-{n}")).h(metrics::BAR_H - 8.0).px(6.0).mx(-6.0).radius((metrics::BAR_H - 8.0) / 2.0).hover_fill(p.control).gap(8.0).center_y().child(text(*label).font(type_::BAR).color(ink)).child(keys(chord, p))));
+        bar = bar.child(wrap(n, row().key(format!("hint-{n}")).h(metrics::BAR_H - 8.0).px(6.0).mx(-6.0).radius((metrics::BAR_H - 8.0) / 2.0).hover_fill(p.control).press_scale(0.96).gap(8.0).center_y().child(text(*label).font(type_::BAR).color(ink)).child(keys(chord, p))));
     }
     bar
 }
