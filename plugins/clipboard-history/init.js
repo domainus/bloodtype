@@ -106,7 +106,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                     { title: "Pinned", subtitle: String(pinned.length), items: pinned.map(row) },
                     { title: "Recent", subtitle: String(recent.length), items: recent.map(row) },
                 ].filter((s) => s.items.length > 0),
-                emptyView: { icon: "📋", title: "Nothing copied yet", description: "Text you copy shows up here." },
+                emptyView: { icon: "📋", title: "Nothing Copied Yet", description: "Text you copy shows up here." },
                 actions: [{ id: "clear", title: "Clear Unpinned Entries", shortcut: "cmd+shift+backspace", style: "destructive" }],
             };
         },

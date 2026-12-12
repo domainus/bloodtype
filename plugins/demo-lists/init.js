@@ -54,7 +54,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                     items: [{ title: "All", value: "all", icon: "🧺" }],
                     sections: [{ title: "Kinds", items: [{ title: "Fruit", value: "fruit", icon: "🍎" }, { title: "Vegetables", value: "veg", icon: "🥕" }] }],
                 },
-                emptyView: { icon: "🫙", title: "Nothing here", description: "Try another kind in the dropdown (⌘P).", actions: [{ id: "toast", title: "Say Hello" }] },
+                emptyView: { icon: "🫙", title: "Nothing Here", description: "Try another kind in the dropdown (⌘P).", actions: [{ id: "toast", title: "Say Hello" }] },
             };
         },
         onSelectionChange(id) {

@@ -105,7 +105,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 actions: [{ id: "new", title: "Create Snippet", shortcut: "cmd+n" }],
                 emptyView: {
                     icon: "✂️",
-                    title: "No snippets yet",
+                    title: "No Snippets Yet",
                     description: "Save text you type often, and expand it with a keyword.",
                     actions: [{ id: "new", title: "Create Snippet", shortcut: "cmd+n" }],
                 },

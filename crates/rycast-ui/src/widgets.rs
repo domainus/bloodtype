@@ -333,7 +333,7 @@ pub fn no_results(query: &str, p: &Palette) -> El {
     let q = query.trim();
     let tile = empty_tile(rune::icon(&MAGNIFIER, 26.0).color(p.secondary_text.alpha(p.secondary_text.a * 0.8)), p);
     if q.is_empty() {
-        return empty_state(Some(tile), "Nothing here yet", None, p);
+        return empty_state(Some(tile), "Nothing Here Yet", None, p);
     }
     let shown: String = if q.chars().count() > 40 { q.chars().take(39).chain(std::iter::once('…')).collect() } else { q.to_owned() };
     empty_state(Some(tile), "No Results", Some(&format!("Nothing matches \u{201c}{shown}\u{201d}")), p)

@@ -119,7 +119,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 actions: [{ id: "new", title: "Create Quicklink", shortcut: "cmd+n" }],
                 emptyView: {
                     icon: "🔗",
-                    title: "No quicklinks yet",
+                    title: "No Quicklinks Yet",
                     description: "A quicklink opens a URL with what you type: ↵ makes one.",
                     actions: [{ id: "new", title: "Create Quicklink", shortcut: "cmd+n" }],
                 },
