@@ -15,11 +15,17 @@ function title(text) {
     return t.length > 120 ? `${t.slice(0, 119)}…` : t;
 }
 
-/** A glyph for what the text looks like. @param {string} text */
+/** A glyph for what the text looks like; a hex colour shows itself as a swatch.
+ * @param {string} text @returns {Image} */
 function icon(text) {
     const t = text.trim();
     if (/^https?:\/\/\S+$/.test(t)) return "🔗";
-    if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t) || /^rgba?\(/i.test(t)) return "🎨";
+    const hex = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(t);
+    if (hex) {
+        const h = hex[1].length === 3 ? [...hex[1]].map((c) => c + c).join("") : hex[1];
+        return { color: `#${h}`, mask: "roundedRectangle" };
+    }
+    if (/^rgba?\(/i.test(t)) return "🎨";
     if (/^\S+@\S+\.\S+$/.test(t)) return "✉️";
     if (/^[-+]?\d[\d,. ]*$/.test(t)) return "🔢";
     if (t.includes("\n") && /[{};=<>]/.test(t)) return "📝";
