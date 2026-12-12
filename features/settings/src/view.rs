@@ -4,7 +4,7 @@
 //! titled sections whose inset cards hold rows (title, grey subtitle, control at the right).
 
 use rune::{Cx, El, ScrollSpec, TextEdit, Tx, col, el, row, spacer, text, text_input};
-use rycast_ui::widgets::{ButtonStyle, button, keycap, keycap_highlighted};
+use rycast_ui::widgets::{ButtonStyle, button, chord_text, keycap, keycap_highlighted};
 use rycast_control::proto::PluginOrigin;
 use rycast_plugin_runtime::PrefKind;
 use rycast_ui::{Palette, type_};
@@ -320,7 +320,7 @@ fn title_of<H: SettingsHost + 'static>(s: &H, action: &str) -> String {
 fn hotkeys<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
     let st = s.settings();
     let refused = s.refused_hotkeys();
-    page = page.child(caption("Hotkeys work from any app. Find any app, command or item and click its shortcut field to record one, or use “Set Hotkey…” (⌘K) in the launcher.", p));
+    page = page.child(caption(&format!("Hotkeys work from any app. Find any app, command or item and click its shortcut field to record one, or use “Set Hotkey…” ({}) in the launcher.", chord_text("⌘K")), p));
     // What's being recorded leads the page, so “Set Hotkey…” on any item has something to show
     // even when that item isn't in the list below.
     match &st.recorder {
@@ -574,7 +574,7 @@ fn save_secret<H: SettingsHost + 'static>(s: &mut H, key: &(String, String)) {
 }
 
 fn aliases<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
-    page = page.child(caption("Typing an alias puts its item first. Add one with “Set Alias…” (⌘K) in the launcher.", p));
+    page = page.child(caption(&format!("Typing an alias puts its item first. Add one with “Set Alias…” ({}) in the launcher.", chord_text("⌘K")), p));
     let mut rows = Vec::new();
     for (i, (key, alias)) in s.catalog().aliases().iter().enumerate() {
         // As the Hotkeys rows: the item and where it comes from; an alias whose item went
