@@ -12,8 +12,8 @@ use crate::App;
 use crate::plugin_host::alert::{Button, Question, Tone, answer};
 
 /// The card's width and its icon's side.
-const WIDTH: f32 = 270.0;
-const ICON: f32 = 56.0;
+const WIDTH: f32 = 280.0;
+const ICON: f32 = 52.0;
 
 /// `panel` with the veil and the question's card laid over it.
 pub fn over(s: &App, panel: El, p: &Palette) -> El {
@@ -35,16 +35,18 @@ pub fn over(s: &App, panel: El, p: &Palette) -> El {
         ),
     };
     let reply = |yes: bool| move |s: &mut App, tx: &mut Tx| answer(s, yes, tx);
-    let mut card = col().key("alert").w(WIDTH).padding(16.0).gap(6.0).radius(16.0).fill(p.raised).border(1.0, p.border).shadow(10.0, 36.0, p.shadow);
-    if icon != Icon::None {
-        card = card.child(crate::images::icon(s, &icon, ICON, false, p)).child(el().h(6.0));
-    }
-    card = card.child(text(title).font(rune::tok::TextStyle { weight: 600.0, ..type_::BODY }).color(p.text).w_full().wrap());
+    // Centred, as macOS's own alerts and Raycast's are: the icon, a bold title, the message
+    // under it in quieter type, then the two buttons side by side.
+    let mut card = col().key("alert").w(WIDTH).px(18.0).pt(20.0).pb(16.0).gap(6.0).items_center().radius(14.0).fill(p.raised).border(1.0, p.border).shadow(12.0, 40.0, p.shadow);
+    card = match icon {
+        Icon::None => card.child(rycast_ui::widgets::mark(ICON)),
+        icon => card.child(crate::images::icon(s, &icon, ICON, false, p)),
+    };
+    card = card.child(el().h(6.0)).child(text(title).font(rune::tok::TextStyle { weight: 600.0, ..type_::BODY }).color(p.text).w_full().wrap().align(rune::Align::Center));
     if let Some(m) = message {
-        card = card.child(text(m).font(type_::LABEL).color(p.text).w_full().wrap());
+        card = card.child(text(m).font(type_::LABEL).color(p.secondary_text).w_full().wrap().align(rune::Align::Center));
     }
-    card = card.child(el().h(8.0)).child(row().w_full().gap(8.0).child(no.grow(1.0).h(32.0).on_press_tx(reply(false))).child(yes.grow(1.0).h(32.0).on_press_tx(reply(true))));
-    // The veil takes clicks, so the rows under it can't be picked while the question shows.
+    card = card.child(el().h(10.0)).child(row().w_full().gap(8.0).child(no.grow(1.0).h(30.0).on_press_tx(reply(false))).child(yes.grow(1.0).h(30.0).on_press_tx(reply(true))));
     let card = rycast_ui::motion::dialog(card);
     let veil = rycast_ui::motion::veil(row().key("veil")).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(p.dim).center().preserve_focus_on_press(true).on_press(|_s: &mut App| {}).child(card);
     panel.child(veil)
