@@ -192,7 +192,12 @@ fn empty(s: &App, data: Option<&ViewData>, p: &Palette, area: El) -> El {
     match data {
         Some(d) if d.loading => area,
         Some(ViewData { empty: Some(e), .. }) => {
-            let icon = (e.icon != Icon::None).then(|| crate::images::icon(s, &e.icon, 48.0, false, p));
+            // A glyph sits on the same soft tile as the built-in empty states; a picture is its own.
+            let icon = match &e.icon {
+                Icon::None => None,
+                Icon::Glyph(g) => Some(rycast_ui::widgets::empty_tile(rune::text(g.as_str()).font(rycast_ui::type_::HERO), p)),
+                other => Some(crate::images::icon(s, other, 48.0, false, p)),
+            };
             area.child(empty_state(icon, e.title.as_deref().unwrap_or("No Results"), e.description.as_deref(), p))
         }
         _ => area.child(rycast_ui::widgets::no_results(&s.launcher.query.text, p)),

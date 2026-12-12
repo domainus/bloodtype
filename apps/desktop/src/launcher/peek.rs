@@ -160,7 +160,7 @@ pub fn view(s: &App, p: &Palette, area: El) -> El {
         Preview::Ready { path, content } => (path, Some(content)),
         Preview::Loading { path } => (path, None),
         Preview::Closed | Preview::Nothing => {
-            let tile = rune::el().size(56.0, 56.0).radius(16.0).fill(p.control.alpha(p.control.a * 0.6)).center().child(rune::text("📄").font(rycast_ui::type_::HERO));
+            let tile = rycast_ui::widgets::empty_tile(rune::text("📄").font(rycast_ui::type_::HERO), p);
             return area.child(rycast_ui::widgets::empty_state(Some(tile), "Nothing to Preview", Some("Quick Look shows files. Pick one and press ⌘Y."), p));
         }
     };

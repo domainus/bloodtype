@@ -318,12 +318,17 @@ pub fn empty_state(icon: Option<El>, title: &str, description: Option<&str>, p: 
     c
 }
 
+/// The soft rounded tile an empty state's icon sits on.
+pub fn empty_tile(content: El, p: &Palette) -> El {
+    el().size(56.0, 56.0).radius(16.0).fill(p.control.alpha(p.control.a * 0.6)).center().child(content)
+}
+
 /// The empty state a list or grid falls back on when its plugin gave none: a quiet glass on a
 /// soft tile, and what was searched for (Raycast and Finder both name the query), or a plain
 /// word when nothing was typed.
 pub fn no_results(query: &str, p: &Palette) -> El {
     let q = query.trim();
-    let tile = el().size(56.0, 56.0).radius(16.0).fill(p.control.alpha(p.control.a * 0.6)).center().child(rune::icon(&MAGNIFIER, 26.0).color(p.secondary_text.alpha(p.secondary_text.a * 0.8)));
+    let tile = empty_tile(rune::icon(&MAGNIFIER, 26.0).color(p.secondary_text.alpha(p.secondary_text.a * 0.8)), p);
     if q.is_empty() {
         return empty_state(Some(tile), "Nothing here yet", None, p);
     }
