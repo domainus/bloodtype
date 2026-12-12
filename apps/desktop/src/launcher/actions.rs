@@ -345,6 +345,8 @@ pub fn run_row(s: &mut App, row: &Row, tx: &mut Tx) {
         Target::Answer(a) => {
             crate::shell::copy(s, a.copy.clone());
             super::view::dispatch(s, super::Event::Dismiss, tx);
+            // The panel is gone: say so where the eye is, as Raycast's HUD does.
+            crate::shell::hud::show(s, format!("Copied {}", a.text));
         }
         Target::ViewItem(_) if s.launcher.stack.last().is_some_and(|f| matches!(f.source, Source::AiHistory | Source::OpenWith { .. } | Source::PickDate { .. })) => {
             let row_index = super::items::rows(s).iter().position(|r| r.target == row.target).unwrap_or(0);
@@ -426,7 +428,7 @@ fn run(s: &mut App, a: Action, tx: &mut Tx) {
         }
         Kind::Copy(text) => {
             crate::shell::copy(s, text);
-            crate::plugin_host::toast(s, "Copied".into());
+            crate::plugin_host::toast_event(s, crate::plugin_host::toast::Event::Show(crate::plugin_host::toast::Toast::host_done("Copied to Clipboard".into())));
         }
         Kind::Paste(text) => crate::shell::paste(s, text, tx),
         Kind::SetAlias(key) => {

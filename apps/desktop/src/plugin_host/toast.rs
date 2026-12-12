@@ -49,6 +49,11 @@ impl Toast {
         Toast { plugin: None, id: None, title: text, message: None, style: Style::Plain, buttons: Vec::new(), done: None }
     }
 
+    /// A host message that something worked (a tick before it).
+    pub fn host_done(text: String) -> Self {
+        Toast { style: Style::Success, ..Self::host(text) }
+    }
+
     /// A plugin's `Toast.Show` argument: a string, or a `ToastSpec`. Read once, here.
     pub fn from_call(plugin: &str, arg: &Data, done: Done) -> Result<Self, (Done, String)> {
         let text = |d: &Data, k: &str| d.get(k).as_str().map(str::to_owned);
