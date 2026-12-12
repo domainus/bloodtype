@@ -2,7 +2,7 @@
 //! permission card, the composer's placeholder and footer hints. The launcher draws them
 //! (`apps/desktop/src/surfaces/quick_ai`), which also owns Quick AI's keys and ⌘K actions.
 
-use rune::{El, Live, ScrollPos, ScrollSpec, Tx, col, row, spacer, text};
+use rune::{El, ScrollSpec, Tx, col, el, row, spacer, text};
 use rycast_ai::chat::{Block, End};
 use rycast_ai::opencode::PermissionAsk;
 use rycast_control::proto::{AiAction, AiDecision};
@@ -101,11 +101,15 @@ pub fn transcript<H: QuickAiHost + 'static>(h: &H, p: &Palette, area: El) -> El 
     if let Run::Approving { ask } = &m.run {
         lines = lines.child(approval::<H>(ask, p));
     }
-    let away = ai.away.clone();
-    let scroller = col().key(TRANSCRIPT).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::stick_bottom()).scroll_edge_fade(24.0).on_scroll_offset(move |at: ScrollPos| {
-        away.set(if at.max[1] - at.offset[1] > 24.0 { 1.0 } else { 0.0 });
+    // Reported only when it flips, so scrolling rebuilds nothing.
+    let scroller = col().key(TRANSCRIPT).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::stick_bottom()).scroll_edge_fade(24.0).on_scroll_tail_gap_if(24.0, |s: &mut H, far| {
+        let tail = if far { crate::Tail::ScrolledUp } else { crate::Tail::AtNewest };
+        let ai = s.quick_ai_mut();
+        let changed = ai.tail != tail;
+        ai.tail = tail;
+        changed
     });
-    area.padding(0.0).gap(0.0).child(scroller.child(lines)).child(to_bottom::<H>(&ai.away, p))
+    area.padding(0.0).gap(0.0).child(scroller.child(lines))
 }
 
 /// The transcript's scroll viewport.
@@ -165,13 +169,15 @@ pub fn sparkle(size: f32, p: &Palette) -> El {
 }
 
 /// The ↓ button that scrolls back to the newest line; it shows while that line is out of sight.
-fn to_bottom<H: QuickAiHost + 'static>(away: &Live<f32>, p: &Palette) -> El {
-    let button = row().key("to-bottom").size(28.0, 28.0).center().radius(14.0).fill(p.raised).border(1.0, p.border).help("Scroll to Bottom").child(rune::icon(&ARROW_DOWN, 14.0).color(p.secondary_text));
-    let button = button.live_opacity(away).on_press_tx(|_: &mut H, tx: &mut Tx| tx.scroll_to_bottom(TRANSCRIPT));
-    // In the foot's band, between the title pill and the action bar, so it never covers the
-    // newest lines it scrolls to.
-    let lift = metrics::BAR_INSET + (metrics::BAR_H - 28.0) / 2.0;
-    row().key("to-bottom-band").w_full().pin(Some(0.0), None, Some(0.0), Some(lift)).child(spacer()).child(button).child(spacer())
+/// The launcher lays it in its foot band, between the title pill and the action bar, so it
+/// never covers the newest lines it scrolls to and sits above the band's fade.
+pub fn to_bottom<H: QuickAiHost + 'static>(h: &dyn QuickAiHost, p: &Palette) -> El {
+    if h.quick_ai().tail == crate::Tail::AtNewest {
+        return el().key("to-bottom-band");
+    }
+    let button = row().key("to-bottom").size(28.0, 28.0).center().radius(14.0).fill(p.raised).border(1.0, p.border).shadow(2.0, 8.0, p.shadow).help("Scroll to Bottom").child(rune::icon(&ARROW_DOWN, 14.0).color(p.secondary_text));
+    let button = rycast_ui::motion::veil(button).on_press_tx(|_: &mut H, tx: &mut Tx| tx.scroll_to_bottom(TRANSCRIPT));
+    row().key("to-bottom-band").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().child(button)
 }
 
 fn approval<H: QuickAiHost + 'static>(ask: &PermissionAsk, p: &Palette) -> El {

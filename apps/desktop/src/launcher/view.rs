@@ -307,6 +307,11 @@ fn foot(s: &App, p: &Palette) -> El {
         .center_y()
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
         .preserve_focus_on_press(true)
+        // Quick AI's ↓ to the newest line, centred under the pills so they draw over it.
+        .child(match frame.map(|f| &f.source) {
+            Some(super::views::Source::Ai) => rycast_feature_quick_ai::view::to_bottom::<App>(s, p),
+            _ => el().key("no-to-bottom"),
+        })
         .child(left)
         .child(spacer())
         .child(action_bar_with(&hints, p, |n, hint| {

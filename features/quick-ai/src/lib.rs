@@ -97,13 +97,22 @@ pub type Post = Arc<dyn Fn(Event) + Send + Sync>;
 /// responder.
 pub type Control = Arc<dyn Fn(Command, Responder) + Send + Sync>;
 
+/// Where the transcript is scrolled, as its viewport reports it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tail {
+    /// The newest line is in sight.
+    #[default]
+    AtNewest,
+    /// Scrolled up past it: the ↓ button shows.
+    ScrolledUp,
+}
+
 pub struct Ai {
     pub m: Machine,
     /// Every chat, newest first (the index; each chat's turns load when it opens).
     pub chats: Vec<Entry>,
-    /// The ↓ button's opacity: 1 while the transcript's newest line is out of sight (set as
-    /// it scrolls, without a rebuild).
-    pub away: rune::Live<f32>,
+    /// Whether the transcript shows its newest line (the ↓ button shows while it doesn't).
+    pub tail: Tail,
     /// The long questions shown in full ("Show more"), by chat and turn.
     unfolded: Vec<(ChatId, usize)>,
     workers: workers::Workers,
@@ -132,7 +141,7 @@ pub fn unfold(h: &mut dyn QuickAiHost, i: usize) {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { m: Machine::new(rycast_platform::wall_ms()), chats: Vec::new(), away: rune::Live::new(0.0), unfolded: Vec::new(), workers: workers::Workers::default(), calls: bridge::Shared::default() }
+        Self { m: Machine::new(rycast_platform::wall_ms()), chats: Vec::new(), tail: Tail::AtNewest, unfolded: Vec::new(), workers: workers::Workers::default(), calls: bridge::Shared::default() }
     }
 }
 
