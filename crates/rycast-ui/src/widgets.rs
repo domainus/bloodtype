@@ -441,8 +441,14 @@ pub fn info_mark(p: &Palette) -> El {
     rune::icon(&INFO, 13.0).color(p.secondary_text)
 }
 
-/// A checkbox (Raycast's dropdown and form checkboxes): an outlined square, filled with a tick
-/// when on.
+/// A one-of-many menu's mark: a tick in the accent beside the chosen option, an empty slot of
+/// the same width beside the rest (as a macOS pop-up menu marks its current item).
+pub fn chosen_mark(on: bool, p: &Palette) -> El {
+    let slot = row().size(14.0, 14.0).center();
+    if on { slot.child(rune::icon(&CHECK, 13.0).color(p.accent.alpha(1.0))) } else { slot }
+}
+
+/// A checkbox (form checkboxes): an outlined square, filled with a tick when on.
 pub fn checkbox(on: bool, p: &Palette) -> El {
     let b = row().size(14.0, 14.0).center().radius(3.5);
     if on {
