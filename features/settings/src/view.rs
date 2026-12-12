@@ -133,15 +133,14 @@ fn value(label: &str, p: &Palette) -> El {
 
 fn general<H: SettingsHost + 'static>(s: &H, p: &Palette, page: El) -> El {
     let summon_action = s.summon_action();
-    let summon = s.hotkeys().chord(summon_action).map_or_else(|| "Not set".to_owned(), keycaps);
-    let record = push("summon-record", "Record…", p).on_press(move |s: &mut H| {
+    let record = ui::shortcut_field("summon-record", s.hotkeys().chord(summon_action).as_deref(), false, p).on_press(move |s: &mut H| {
         crate::go(s, Tab::Hotkeys);
         crate::record(s, RecEvent::Start(summon_action.to_owned()));
     });
     let startup = section(
         None,
         vec![
-            setting("Open Rycast", Some("The hotkey that summons the launcher from any app."), row().gap(8.0).center_y().child(keycap(&summon, p)).child(record), p),
+            setting("Open Rycast", Some("The hotkey that summons the launcher from any app."), record, p),
             login_row(s, p),
         ],
         p,
@@ -296,7 +295,7 @@ fn title_of<H: SettingsHost + 'static>(s: &H, action: &str) -> String {
 fn hotkeys<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
     let st = s.settings();
     let refused = s.refused_hotkeys();
-    page = page.child(caption("Hotkeys work from any app. Search for any app, command or item and press Record, or use “Set Hotkey…” (⌘K) in the launcher.", p));
+    page = page.child(caption("Hotkeys work from any app. Find any app, command or item and click its shortcut field to record one, or use “Set Hotkey…” (⌘K) in the launcher.", p));
     // What's being recorded leads the page, so “Set Hotkey…” on any item has something to show
     // even when that item isn't in the list below.
     match &st.recorder {
@@ -355,12 +354,8 @@ fn hotkeys<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
     }
     for (i, e) in found.into_iter().enumerate() {
         let recording = matches!(&st.recorder, Recorder::Recording { action } if *action == e.action);
-        let chip = if recording {
-            keycap_highlighted("Press a shortcut…", p)
-        } else {
-            keycap(&e.chord.as_deref().map_or_else(|| "Not set".to_owned(), keycaps), p)
-        };
         let action = e.action.clone();
+        let field = ui::shortcut_field(format!("record-{i}"), e.chord.as_deref(), recording, p).on_press(move |s: &mut H| crate::record(s, RecEvent::Start(action.clone())));
         let mut r = row()
             .w_full()
             .gap(8.0)
@@ -373,24 +368,25 @@ fn hotkeys<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
                     .center_y()
                     .child(text(e.title.as_str()).font(type_::BODY).color(p.text).truncate())
                     .child(text(e.detail.as_str()).font(ui::CAPTION).color(p.secondary_text).truncate().min_w(0.0)),
-            )
-            .child(chip);
-        let rec = if recording { button(format!("record-{i}"), "Record", ButtonStyle::Primary, p).h(26.0) } else { push(format!("record-{i}"), "Record", p) };
-        r = r.child(rec.on_press(move |s: &mut H| crate::record(s, RecEvent::Start(action.clone()))));
-        if let Some(sug) = e.suggested.clone().filter(|_| e.chord.is_none()) {
+            );
+        if let Some(sug) = e.suggested.clone().filter(|_| e.chord.is_none() && !recording) {
             let action = e.action.clone();
-            r = r.child(push(format!("suggest-{i}"), &format!("Use {}", keycaps(&sug)), p).on_press(move |s: &mut H| {
+            r = r.child(push(format!("suggest-{i}"), &format!("Use {}", keycaps(&sug)), p).hover_fill(p.control.alpha(p.control.a * 1.6)).on_press(move |s: &mut H| {
                 let owner = s.hotkeys().owner(&sug, &action);
                 crate::record(s, RecEvent::Start(action.clone()));
                 crate::record(s, RecEvent::Pressed { chord: sug.clone(), owner });
             }));
         }
-        if e.chord.is_some() {
+        r = r.child(field);
+        // The clear button keeps its place when there's nothing to clear, so fields line up.
+        if e.chord.is_some() && !recording {
             let action = e.action.clone();
-            r = r.child(push(format!("clear-{i}"), "Clear", p).on_press(move |s: &mut H| {
+            r = r.child(ui::clear_button(format!("clear-{i}"), p).on_press(move |s: &mut H| {
                 let notice = s.bind_hotkey(&action, None).err().map(|e| e.to_string());
                 s.settings_mut().notice = notice;
             }));
+        } else {
+            r = r.child(el().w(20.0));
         }
         if e.has_default && s.hotkeys().overrides().contains_key(&e.action) {
             let action = e.action.clone();

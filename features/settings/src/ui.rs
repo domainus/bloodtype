@@ -148,6 +148,27 @@ pub fn push(key: impl Into<String>, label: &str, p: &Palette) -> El {
     row().key(key.into()).h(26.0).px(12.0).radius(7.0).center_y().fill(p.control).child(text(label).font(type_::BODY).color(p.text))
 }
 
+/// A shortcut field, as macOS's Keyboard Shortcuts draw one: the chord as keycaps, "Record
+/// Shortcut" when there is none, or a ringed "Press keys…" while it listens. Pressing it records.
+pub fn shortcut_field(key: impl Into<String>, chord: Option<&str>, recording: bool, p: &Palette) -> El {
+    let f = row().key(key.into()).w(150.0).h(26.0).px(6.0).radius(7.0).center();
+    let f = if recording {
+        f.fill(p.accent.alpha(p.accent.a * 0.14)).border(1.5, p.focus).child(text("Press keys…").font(type_::LABEL).color(p.text))
+    } else {
+        let inner = match chord {
+            Some(c) => rycast_ui::widgets::keys(&rycast_ui::keycaps(c), p),
+            None => text("Record Shortcut").font(type_::LABEL).color(p.secondary_text),
+        };
+        f.fill(p.control.alpha(p.control.a * 0.5)).border(1.0, p.border).hover_fill(p.control).press_scale(0.97).child(inner)
+    };
+    f.help(if recording { "Press the shortcut, or Esc to stop" } else { "Click to record a shortcut" })
+}
+
+/// A small round button with an ✕, to clear what sits beside it.
+pub fn clear_button(key: impl Into<String>, p: &Palette) -> El {
+    row().key(key.into()).size(20.0, 20.0).radius(10.0).center().fill(p.control).hover_fill(p.secondary_text.alpha(p.secondary_text.a * 0.35)).press_scale(0.9).help("Clear").child(rune::icon(&CLEAR, 10.0).color(p.secondary_text))
+}
+
 /// A segmented control's segment (the caller puts them in [`segments`]).
 pub fn segment(key: String, label: &str, on: bool, p: &Palette) -> El {
     row()
@@ -190,5 +211,6 @@ icons! {
     COMMAND "rycast-settings-command" r#"<path d="M6 6V4.5A1.5 1.5 0 1 0 4.5 6H11.5A1.5 1.5 0 1 0 10 4.5V11.5A1.5 1.5 0 1 0 11.5 10H4.5A1.5 1.5 0 1 0 6 11.5Z" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/>"#;
     ALIAS "rycast-settings-alias" r#"<path d="M2.5 12L5.5 4L8.5 12M3.6 9.3H7.4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 8H14M12.5 6.5L14 8L12.5 9.5" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#;
     APPEARANCE "rycast-settings-appearance" r#"<circle cx="8" cy="8" r="5.6" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M8 2.4a5.6 5.6 0 0 1 0 11.2z" fill="currentColor"/>"#;
+    CLEAR "rycast-settings-clear" r#"<path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>"#;
     PUZZLE "rycast-settings-puzzle" r#"<path d="M3 5h2.5a1.5 1.5 0 1 1 3 0H11v2.5a1.5 1.5 0 1 1 0 3V13H8.5a1.5 1.5 0 1 0-3 0H3v-2.5a1.5 1.5 0 1 0 0-3z" fill="currentColor"/>"#;
 }
