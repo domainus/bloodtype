@@ -332,7 +332,11 @@ fn hotkeys<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
                 group(
                     vec![setting(
                         &format!("Press a shortcut for {}", title_of(s, action)),
-                        Some("Use at least one modifier (⌘ ⌥ ⌃ ⇧), or a function key. Esc cancels."),
+                        Some(if cfg!(target_os = "macos") {
+                            "Use at least one modifier (⌘ ⌥ ⌃ ⇧), or a function key. Esc cancels."
+                        } else {
+                            "Use at least one modifier (Ctrl, Alt, Shift or Super), or a function key. Esc cancels."
+                        }),
                         row().gap(8.0).center_y().child(keycap_highlighted("Listening…", p)).child(cancel),
                         p,
                     )],
@@ -424,7 +428,9 @@ fn hotkeys<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
         }
         rows.push(plain(cell).key(format!("hotkey-{}", e.action)));
     }
-    page.child(search).child(group(rows, p))
+    // Keyed, so the recording card appearing above them moves the field and the list instead
+    // of remounting every row.
+    page.child(search.key("hotkey-filter")).child(group(rows, p).key("hotkey-list"))
 }
 
 /// The text editor for preference `key`, or scratch if it vanished mid-edit.
