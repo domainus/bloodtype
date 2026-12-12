@@ -149,11 +149,6 @@ pub fn action_bar_with(hints: &[(&str, &str)], p: &Palette, wrap: impl Fn(usize,
     bar
 }
 
-/// A round button on the same band as the action bar (bottom-left).
-pub fn round_button(key: impl Into<String>, glyph: &str, p: &Palette) -> El {
-    row().key(key.into()).size(metrics::BAR_H, metrics::BAR_H).center().radius(metrics::BAR_H / 2.0).fill(p.raised).border(1.0, p.border).child(text(glyph).font(type_::BODY).color(p.secondary_text))
-}
-
 /// A pill of quiet text on the action bar's band (a toast, the view's title).
 pub fn status_pill(label: &str, p: &Palette) -> El {
     status_pill_with(None, label, p)

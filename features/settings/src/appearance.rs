@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use rune::{Color, El, TextEdit, Tx, col, el, row, spacer, text};
 use rune_kit::{ColorPicker, Hsv, Kit, Slider};
-use rycast_ui::widgets::{RowIcon, action_bar, button, keys, kind, magnifier, result_row, round_button, tag, ButtonStyle};
+use rycast_ui::widgets::{RowIcon, action_bar, button, keys, kind, magnifier, result_row, tag, ButtonStyle};
 use rycast_ui::{Palette, Token, metrics, type_};
 
 use crate::SettingsHost;
@@ -217,7 +217,7 @@ pub fn preview(p: &Palette) -> El {
         .h(metrics::FOOT_H)
         .px(metrics::BAR_INSET)
         .center_y()
-        .child(round_button("preview-settings", "⚙", p))
+        .child(row().size(metrics::BAR_H, metrics::BAR_H).center().child(rycast_ui::widgets::mark(20.0)))
         .child(spacer())
         .child(action_bar(&[("Open Command", "↵"), ("Actions", "⌘K")], p));
     let panel = col()
