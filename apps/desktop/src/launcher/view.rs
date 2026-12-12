@@ -542,6 +542,9 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
             // At root, a first Escape clears what was typed and a second one closes, as in
             // Raycast's root search: a stray Escape doesn't throw the panel away mid-thought.
             Key::Escape if depth == 0 && matches!(s.launcher.phase, Phase::Open { .. }) && !s.launcher.query.text.is_empty() => {
+                // The rows swap as if it were typed away, so it lands at once: animated, the
+                // welcome card faded in over suggestions still gliding down under it.
+                tx.instant();
                 crate::control::launcher::set_query(s, "", tx);
                 return true;
             }
