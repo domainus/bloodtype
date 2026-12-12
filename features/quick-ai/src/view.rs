@@ -170,9 +170,11 @@ fn to_bottom<H: QuickAiHost + 'static>(away: &Live<f32>, p: &Palette) -> El {
 
 fn approval<H: QuickAiHost + 'static>(ask: &PermissionAsk, p: &Palette) -> El {
     let decide = |d: AiDecision| move |s: &mut H, tx: &mut Tx| s.act(AiAction::Allow { decision: d }, tx);
-    let mut c = card(p).key("approval").child(text(format!("OpenCode wants to {}", asking(ask))).font(type_::BODY).color(p.text).w_full().wrap());
+    // Tinted with the accent and led by the sparkle: the one place the chat waits on the user.
+    let head = row().w_full().gap(10.0).items_start().child(sparkle(16.0, p).mt(1.0)).child(text(format!("OpenCode wants to {}", asking(ask))).font(type_::BODY).color(p.text).grow(1.0).min_w(0.0).wrap());
+    let mut c = card(p).key("approval").fill(p.accent.alpha(p.accent.a * 0.07)).border(1.0, p.accent.alpha(p.accent.a * 0.45)).child(head);
     if let Some(message) = &ask.message {
-        c = c.child(text(message.as_str()).font(type_::LABEL).color(p.secondary_text).w_full().wrap());
+        c = c.child(text(message.as_str()).font(type_::LABEL).color(p.secondary_text).w_full().wrap().pl(26.0));
     }
     c.child(
         row()
