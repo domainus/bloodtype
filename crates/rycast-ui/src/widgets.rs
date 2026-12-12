@@ -113,7 +113,8 @@ fn keycap_in(label: &str, fill: Color, ink: Color) -> El {
 }
 
 /// A shortcut as Raycast's action bar shows it: one small square cap per key (`⌘` `K`,
-/// `Ctrl` `Enter`).
+/// `Ctrl` `↵`). Return is always the ↵ glyph, whatever spelled it ("Enter" from Rune's chord
+/// labels off macOS), so every hint draws it alike.
 pub fn keys(chord: &str, p: &Palette) -> El {
     let mut caps = row().gap(3.0).center_y();
     for part in chord.split(['+', ' ']).filter(|k| !k.is_empty()) {
@@ -121,6 +122,10 @@ pub fn keys(chord: &str, p: &Palette) -> El {
         for m in part[..part.len() - key.len()].chars() {
             caps = caps.child(cap(modifier_label(m), p));
         }
+        let key = match key {
+            "Enter" | "Return" | "↩" => "↵",
+            k => k,
+        };
         if !key.is_empty() {
             caps = caps.child(cap(key, p));
         }

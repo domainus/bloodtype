@@ -90,11 +90,13 @@ pub fn keycaps(chord: &str) -> String {
                 ("backquote", _) => "`".into(),
                 ("bracketleft", _) => "[".into(),
                 ("bracketright", _) => "]".into(),
-                ("up", true) => "↑".into(),
-                ("down", true) => "↓".into(),
-                ("left", true) => "←".into(),
-                ("right", true) => "→".into(),
-                ("enter", true) => "↩".into(),
+                // Arrows and Return print as glyphs on every keyboard; ↵ is the glyph the action
+                // bar and every other hint already draw for Return.
+                ("up", _) => "↑".into(),
+                ("down", _) => "↓".into(),
+                ("left", _) => "←".into(),
+                ("right", _) => "→".into(),
+                ("enter" | "return", _) => "↵".into(),
                 ("escape", _) => "Esc".into(),
                 (k, _) if k.chars().count() == 1 => k.to_uppercase(),
                 (k, _) => {
