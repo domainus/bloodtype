@@ -314,6 +314,32 @@ pub fn mark(size: f32) -> El {
     rune::icon(&MARK, size)
 }
 
+static TICK: rune::Icon = rune::Icon {
+    name: "rycast-tick",
+    view: 16.0,
+    body: r#"<path d="M4.5 8.3L7 10.8L11.5 5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
+static CROSS: rune::Icon = rune::Icon {
+    name: "rycast-cross",
+    view: 16.0,
+    body: r#"<path d="M5.2 5.2L10.8 10.8M10.8 5.2L5.2 10.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/>"#,
+};
+
+fn badge(icon: &'static rune::Icon, color: Color) -> El {
+    row().size(16.0, 16.0).radius(8.0).center().fill(color).child(rune::icon(icon, 12.0).color(Color::WHITE))
+}
+
+/// A round tick on `color`: something finished (a toast's success).
+pub fn done_mark(color: Color) -> El {
+    badge(&TICK, color)
+}
+
+/// A round cross on `color`: something failed.
+pub fn failed_mark(color: Color) -> El {
+    badge(&CROSS, color)
+}
+
 static CHEVRON_LEFT: rune::Icon = rune::Icon {
     name: "rycast-chevron-left",
     view: 16.0,

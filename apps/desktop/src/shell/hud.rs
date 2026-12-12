@@ -95,7 +95,8 @@ pub fn show(s: &mut App, text: String) {
     };
     let v = HudView { text, fill: p.raised.alpha(0.96), ink: p.text, border: p.border, shadow: p.shadow };
     overlay.update(move |hv, _tx| *hv = v);
-    overlay.show();
+    // Eases in and out rather than blinking (macOS fades the window; elsewhere it cuts).
+    overlay.fade_in(std::time::Duration::from_millis(140));
 }
 
 /// The frame clock: starts the timer, and hides the HUD when it runs out.
@@ -110,7 +111,7 @@ pub fn tick(s: &mut App, now: f64, tx: &mut Tx) {
         Hud::Until(at) if now >= at => {
             st.phase = Hud::Hidden;
             if let Some(o) = &st.overlay {
-                o.hide();
+                o.fade_out(std::time::Duration::from_millis(260));
             }
         }
         Hud::Until(_) => {}

@@ -321,21 +321,17 @@ fn foot(s: &App, p: &Palette) -> El {
 /// their keys; a button settles the plugin's `Toast.Show` with its id.
 fn toast_pill(t: &crate::plugin_host::toast::Toast, p: &Palette) -> El {
     use crate::plugin_host::toast::{Event as ToastEvent, Style};
-    let mark = match t.style {
-        Style::Plain => None,
-        Style::Success => Some(("✓", p.green)),
-        Style::Failure => Some(("✕", p.danger)),
-        Style::Animated => Some(("◌", p.secondary_text)),
-    };
-    let mut pill = rycast_ui::motion::rise(row().key("toast")).animated_changes().h(metrics::BAR_H).pl(12.0).pr(4.0).gap(8.0).center_y().radius(metrics::BAR_H / 2.0).fill(p.raised).border(1.0, p.border).min_w(0.0);
-    if let Some((glyph, color)) = mark {
-        let mut m = text(glyph).key("toast-mark").font(type_::LABEL).color(color);
-        if t.style == Style::Animated {
-            static PULSE: &[(f32, f32)] = &[(0.0, 0.25), (0.5, 1.0), (1.0, 0.25)];
-            m = m.cycle(rune::Cycle { period: 1.0, phase: 0.0, stops: PULSE, still: 0.7, fps: rune::Cycle::DISPLAY_RATE });
+    let mut pill = rycast_ui::motion::rise(row().key("toast")).animated_changes().h(metrics::BAR_H).pl(10.0).pr(4.0).gap(8.0).center_y().radius(metrics::BAR_H / 2.0).fill(p.raised).border(1.0, p.border).min_w(0.0);
+    pill = match t.style {
+        Style::Plain => pill.pl(14.0),
+        Style::Success => pill.child(rycast_ui::widgets::done_mark(p.green)),
+        Style::Failure => pill.child(rycast_ui::widgets::failed_mark(p.danger)),
+        // Working: a dot breathing in the accent.
+        Style::Animated => {
+            static PULSE: &[(f32, f32)] = &[(0.0, 0.3), (0.5, 1.0), (1.0, 0.3)];
+            pill.child(row().key("toast-mark").size(15.0, 15.0).center().child(rune::el().size(8.0, 8.0).radius(4.0).fill(p.accent).cycle(rune::Cycle { period: 1.0, phase: 0.0, stops: PULSE, still: 0.7, fps: rune::Cycle::DISPLAY_RATE })))
         }
-        pill = pill.child(m);
-    }
+    };
     pill = pill.child(text(t.title.as_str()).font(type_::LABEL).color(p.text).truncate());
     if let Some(m) = &t.message {
         pill = pill.child(text(m.as_str()).font(type_::LABEL).color(p.secondary_text).truncate());
