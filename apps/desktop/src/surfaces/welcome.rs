@@ -67,3 +67,8 @@ pub fn summoned(s: &mut App) {
 pub fn opened_actions(s: &mut App) {
     rycast_feature_welcome::send(s, WelcomeEvent::OpenedActions);
 }
+
+/// `rycast welcome reset`: the card again, from its first lesson.
+pub fn reset(s: &mut App) {
+    rycast_feature_welcome::send(s, WelcomeEvent::Restart);
+}

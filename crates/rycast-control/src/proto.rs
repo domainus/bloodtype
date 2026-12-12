@@ -266,6 +266,9 @@ pub enum Command {
     },
     #[serde(rename = "apps.rescan")]
     AppsRescan,
+    /// Show the first-run welcome card again, from its first lesson.
+    #[serde(rename = "welcome.reset")]
+    WelcomeReset,
     // Appearance.
     /// The appearance (system, light or dark), the theme each appearance uses, and every theme.
     #[serde(rename = "theme.list")]
@@ -426,6 +429,7 @@ impl Command {
             Command::PermissionsSet { .. } => "permissions.set",
             Command::SettingsOpen { .. } => "settings.open",
             Command::AppsRescan => "apps.rescan",
+            Command::WelcomeReset => "welcome.reset",
             Command::Login { .. } => "login",
             Command::CameraOpen => "camera.open",
             Command::CameraPhoto => "camera.photo",
@@ -540,6 +544,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "permissions.set",
     "settings.open",
     "apps.rescan",
+    "welcome.reset",
     "theme.list",
     "theme.set",
     "theme.appearance",

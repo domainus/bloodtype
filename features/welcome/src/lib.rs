@@ -75,6 +75,8 @@ pub enum WelcomeEvent {
     Summoned { all: bool },
     /// The card's ✕.
     Close,
+    /// `rycast welcome reset`: start over.
+    Restart,
 }
 
 /// What the caller does after a transition. [`step`] performs no I/O.
@@ -87,6 +89,7 @@ pub enum WelcomeEffect {
 /// The feature's one transition function.
 pub fn step(state: &mut WelcomeState, event: WelcomeEvent) -> Vec<WelcomeEffect> {
     let next = match (state.tour, event) {
+        (_, WelcomeEvent::Restart) => Tour::Fresh,
         (Tour::Done, _) => return Vec::new(),
         (_, WelcomeEvent::Close) => Tour::Done,
         (Tour::Fresh, WelcomeEvent::OpenedActions) => Tour::ActionsSeen,

@@ -204,6 +204,10 @@ fn answer(s: &mut App, command: Command, from: crate::shell::actions::LaunchType
             crate::catalog::apps::request(s);
             Reply::done("rescanning applications")
         }
+        Command::WelcomeReset => {
+            crate::surfaces::welcome::reset(s);
+            Reply::done("the welcome card shows on the next summon")
+        }
         Command::ThemeList => crate::theme::report(s),
         Command::ThemeSet { theme } => crate::theme::set_theme(s, &theme),
         Command::ThemeAppearance { mode } => match crate::theme::Mode::parse(&mode) {
