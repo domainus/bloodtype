@@ -433,25 +433,30 @@ fn extensions<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El
             .child(text(format!("{} commands", snap.commands.len() + snap.views.len())).font(ui::CAPTION).color(p.secondary_text));
         let mut rows = Vec::new();
         for (k, perm) in snap.permissions.iter().enumerate() {
-            let state = if origin == PluginOrigin::BuiltIn {
-                "Allowed (built-in)"
-            } else if !perm.prompt() {
-                "Allowed"
+            // Built-in plugins are trusted (the header says "built-in"), so they read plainly Allowed.
+            let (state, dot) = if origin == PluginOrigin::BuiltIn || !perm.prompt() {
+                ("Allowed", p.green)
             } else {
                 match s.grant(&snap.plugin, perm) {
-                    Some(true) => "Allowed",
-                    Some(false) => "Denied",
-                    None => "Asks first",
+                    Some(true) => ("Allowed", p.green),
+                    Some(false) => ("Denied", p.danger),
+                    None => ("Asks first", p.tertiary_text),
                 }
             };
-            let mut control = row().gap(10.0).center_y().child(value(state, p));
+            let mut control = row().gap(10.0).center_y().child(row().gap(6.0).center_y().child(el().size(7.0, 7.0).radius(3.5).fill(dot)).child(value(state, p)));
             if s.grant(&snap.plugin, perm).is_some() {
                 let (plugin, perm) = (snap.plugin.clone(), perm.clone());
                 control = control.child(push(format!("grant-{n}-{k}"), "Reset", p).on_press(move |s: &mut H| {
                     s.reset_grant(&plugin, &perm);
                 }));
             }
-            rows.push(setting(&perm.to_string(), Some("Permission"), control, p));
+            // What it allows, in words, over its name in plugin.toml.
+            let name = perm.to_string();
+            let what = match name.strip_prefix("net:") {
+                Some(host) => format!("Send HTTP requests to {host}"),
+                None => perm.doc().trim_end_matches('.').to_owned(),
+            };
+            rows.push(setting(&what, Some(&name), control, p));
         }
         for (k, pref) in snap.prefs.iter().enumerate() {
             let key = (snap.plugin.clone(), pref.id.clone());

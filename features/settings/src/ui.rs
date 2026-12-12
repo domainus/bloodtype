@@ -96,7 +96,7 @@ const WORDS_MIN_W: f32 = 220.0;
 /// [`setting`] with a status line under the subtitle, in its own colour (why a switch is off
 /// or waiting), so the control at the right stays just the control.
 pub fn setting_noted(title: &str, subtitle: Option<&str>, note: Option<(&str, Color)>, control: El, p: &Palette) -> El {
-    let mut words = col().grow(1.0).min_w(WORDS_MIN_W).gap(2.0).child(text(title).font(type_::BODY).color(p.text));
+    let mut words = col().grow(1.0).min_w(WORDS_MIN_W).gap(2.0).child(text(title).font(type_::BODY).color(p.text).wrap().w_full());
     if let Some(s) = subtitle {
         words = words.child(text(s).font(CAPTION).color(p.secondary_text).wrap().w_full());
     }
