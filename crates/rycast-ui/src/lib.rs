@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod motion;
+pub mod symbols;
 pub mod theme;
 pub mod widgets;
 

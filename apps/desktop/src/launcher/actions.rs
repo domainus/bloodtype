@@ -79,6 +79,33 @@ pub struct Action {
 }
 
 impl Action {
+    /// Rycast's own symbol for a built-in action, drawn when the action brings no icon.
+    pub fn symbol(&self) -> Option<rycast_ui::symbols::Symbol> {
+        use rycast_ui::symbols::Symbol;
+        Some(match &self.kind {
+            Kind::Primary => Symbol::Open,
+            Kind::Reveal(_) | Kind::RevealFile(_) => Symbol::Folder,
+            Kind::Copy(_) => Symbol::Copy,
+            Kind::Paste(_) => Symbol::Paste,
+            Kind::OpenWith(_) => Symbol::Apps,
+            Kind::Trash(_) => Symbol::Trash,
+            Kind::QuickLook => Symbol::Eye,
+            Kind::SetAlias(_) => Symbol::Tag,
+            Kind::SetHotkey(_) => Symbol::Command,
+            Kind::ResetRanking(_) => Symbol::Reset,
+            Kind::PickDate { .. } => Symbol::Calendar,
+            Kind::Service { call, .. } => match call.method {
+                Method::ClipboardWriteText => Symbol::Copy,
+                Method::PasteText => Symbol::Paste,
+                Method::OpenUrl | Method::OpenPath | Method::OpenWith => Symbol::Open,
+                Method::FilesReveal => Symbol::Folder,
+                Method::FilesTrash => Symbol::Trash,
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
+
     /// The plugin's shortcut as a chord. Plugins write `cmd+c`, `ctrl+x`, `cmd+shift+p` (or a
     /// label such as `⌘C`); `cmd` means the platform's primary modifier, so `cmd+c` is ⌘C on
     /// macOS and Ctrl+C on Linux. The host's own `↵` isn't a chord.

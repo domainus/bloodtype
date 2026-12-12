@@ -159,7 +159,7 @@ pub fn popover_menu(s: &App, row_index: usize, picked: usize, menu: Menu, p: &Pa
 /// One line of the menu: a heading, a separator or an action.
 fn menu_line(s: &App, line: Line, list: &[(usize, Action)], (row_index, menu): (usize, Menu), picked: usize, p: &Palette) -> El {
     // The icon slot only when some action has an icon, so titles line up either way.
-    let icons = list.iter().any(|(_, a)| a.icon != rycast_catalog::Icon::None);
+    let icons = list.iter().any(|(_, a)| a.icon != rycast_catalog::Icon::None || a.symbol().is_some());
     match line {
         Line::Heading(i) => popover_heading(list.get(i).and_then(|(_, a)| a.heading.as_deref()).unwrap_or_default(), None, p).mx(PAD),
         // Padded rather than margined: a virtual row's height leaves its margins out.
@@ -185,7 +185,13 @@ fn action_row(s: &App, i: usize, a: &Action, icons: bool, selected: bool, p: &Pa
     let mut r = row().key(format!("action-{i}")).h(ROW_H).px(8.0).gap(10.0).radius(metrics::ROW_RADIUS).center_y().hover_fill(rycast_ui::widgets::hovered(p));
     r = r.child(rycast_ui::widgets::pick_slot("pick-action", selected, metrics::ROW_RADIUS, p));
     if icons {
-        r = r.child(crate::images::icon(s, &a.icon, 18.0, selected, p));
+        r = r.child(match (&a.icon, a.symbol()) {
+            (rycast_catalog::Icon::None, Some(sym)) => {
+                let quiet = if a.style == Style::Destructive { p.danger } else if selected { p.selection_text } else { p.secondary_text };
+                rune::el().size(18.0, 18.0).center().child(rycast_ui::symbols::draw(sym, 16.0, quiet))
+            }
+            (icon, _) => crate::images::icon(s, icon, 18.0, selected, p),
+        });
     }
     r = r.child(text(a.title.as_str()).font(type_::BODY).color(ink).truncate()).child(spacer());
     if let Some(label) = a.label() {
