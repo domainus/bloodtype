@@ -8,7 +8,7 @@ use rycast_feature_quick_ai::{QuickAiHost, chats};
 use crate::App;
 use crate::launcher::action_spec::{ActionSpec, Actions};
 use crate::launcher::actions::{Action, Kind, action};
-use crate::launcher::views::{Accessory, Frame, Source, ViewData, ViewItem, ViewKind};
+use crate::launcher::views::{Accessory, EmptyView, Frame, Source, ViewData, ViewItem, ViewKind};
 
 /// Opens chat `id` in Quick AI (Chat History's ↵, `rycast ai resume`).
 pub fn resume(s: &mut App, id: &str, tx: &mut Tx) {
@@ -67,8 +67,15 @@ fn data(s: &App) -> ViewData {
             actions: Actions::flat(vec![ActionSpec::plugin("open", "Open Chat")]),
             ..ViewItem::default()
         })
-        .collect();
-    ViewData { kind: ViewKind::List, title: Some("AI Chat History".into()), placeholder: Some("Search chats".into()), items, ..ViewData::default() }
+        .collect::<Vec<_>>();
+    // Only with no chats at all: a search that finds none says "No Results" with its query.
+    let empty = items.is_empty().then(|| EmptyView {
+        title: Some("No Chats Yet".into()),
+        description: Some("Ask Quick AI something (⇥ in root search) and the chat shows up here.".into()),
+        icon: rycast_catalog::Icon::Glyph(rycast_ui::widgets::SPARKLE_GLYPH.into()),
+        ..EmptyView::default()
+    });
+    ViewData { kind: ViewKind::List, title: Some("AI Chat History".into()), placeholder: Some("Search chats".into()), items, empty, ..ViewData::default() }
 }
 
 /// "just now", "5 min ago", "3 h ago", "2 days ago".

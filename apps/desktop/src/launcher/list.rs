@@ -195,6 +195,7 @@ fn empty(s: &App, data: Option<&ViewData>, p: &Palette, area: El) -> El {
             // A glyph sits on the same soft tile as the built-in empty states; a picture is its own.
             let icon = match &e.icon {
                 Icon::None => None,
+                Icon::Glyph(g) if g == rycast_ui::widgets::SPARKLE_GLYPH => Some(rycast_ui::widgets::empty_tile(rycast_ui::widgets::sparkle(28.0, p), p)),
                 Icon::Glyph(g) => Some(rycast_ui::widgets::empty_tile(rune::text(g.as_str()).font(rycast_ui::type_::HERO), p)),
                 other => Some(crate::images::icon(s, other, 48.0, false, p)),
             };
