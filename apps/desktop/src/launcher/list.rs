@@ -211,6 +211,7 @@ fn accessory(s: &App, a: &Accessory, selected: bool, p: &Palette) -> El {
         AccessoryContent::Text(t) => r.child(accessory_text(t, tint, selected, p)),
         AccessoryContent::Date(ms) => r.child(accessory_text(&ago(*ms, rycast_platform::wall_ms() as f64), tint, selected, p)),
         AccessoryContent::Tag(t) => r.child(tag(t, tint, selected, p)),
+        AccessoryContent::Keys(k) => r.child(rycast_ui::widgets::shortcut(k, p)),
     };
     match &a.tooltip {
         Some(t) => r.help(t.as_str()),

@@ -830,7 +830,7 @@
     },
     {
       "name": "Accessory",
-      "doc": "Something drawn at the right of a list row, in order: text, a date, a tag, an icon. Give one of `text`, `date` or `tag`; `icon` may go with `text` or stand alone.",
+      "doc": "Something drawn at the right of a list row, in order: text, a date, a tag, an icon. Give one of `text`, `date`, `tag` or `keys`; `icon` may go with `text` or stand alone.",
       "fields": [
         {
           "name": "text",
@@ -848,6 +848,12 @@
           "name": "tag",
           "type": "string",
           "doc": "Text on a tinted pill (a status, a label).",
+          "optional": true
+        },
+        {
+          "name": "keys",
+          "type": "string[]",
+          "doc": "A keyboard shortcut, one keycap per key in order (`[\"⇧\", \"⌘\", \"S\"]`), as a menu shows it.",
           "optional": true
         },
         {
@@ -1704,8 +1710,8 @@
         },
         {
           "name": "shortcut",
-          "type": "string",
-          "doc": "Its key equivalent, if any.",
+          "type": "string[]",
+          "doc": "Its key equivalent as keycaps in the menu's order (`[\"⇧\", \"⌘\", \"S\"]`), if it has one: fits `Accessory.keys`.",
           "optional": true
         }
       ]
@@ -2173,14 +2179,14 @@
           "name": "List",
           "params": "",
           "returns": "Promise<MenuItemInfo[]>",
-          "doc": "Every menu item.",
+          "doc": "Every menu item of the app the user came from (the Apple menu left out), in menu order. Hidden items, separators and submenus' own rows are left out; disabled items come with `enabled: false`.",
           "permission": "accessibility"
         },
         {
           "name": "Press",
           "params": "path: string[]",
           "returns": "Promise<void>",
-          "doc": "Presses a menu item.",
+          "doc": "Closes the launcher, brings the app the user came from forward and presses the menu item at `path` (as `List` gave it).",
           "permission": "accessibility"
         }
       ]

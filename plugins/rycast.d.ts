@@ -308,7 +308,7 @@ interface TagItem {
     icon?: Image;
 }
 
-/** Something drawn at the right of a list row, in order: text, a date, a tag, an icon. Give one of `text`, `date` or `tag`; `icon` may go with `text` or stand alone. */
+/** Something drawn at the right of a list row, in order: text, a date, a tag, an icon. Give one of `text`, `date`, `tag` or `keys`; `icon` may go with `text` or stand alone. */
 interface Accessory {
     /** Quiet text (a count, a size). */
     text?: string;
@@ -316,6 +316,8 @@ interface Accessory {
     date?: number;
     /** Text on a tinted pill (a status, a label). */
     tag?: string;
+    /** A keyboard shortcut, one keycap per key in order (`["⇧", "⌘", "S"]`), as a menu shows it. */
+    keys?: string[];
     /** An icon, before the text when both are given. */
     icon?: Image;
     /** Tints the text, date or tag (a tag draws on a pale fill of it). */
@@ -642,8 +644,8 @@ interface MenuItemInfo {
     path: string[];
     /** Whether it can be pressed now. */
     enabled: boolean;
-    /** Its key equivalent, if any. */
-    shortcut?: string;
+    /** Its key equivalent as keycaps in the menu's order (`["⇧", "⌘", "S"]`), if it has one: fits `Accessory.keys`. */
+    shortcut?: string[];
 }
 
 /** A file or folder that file search found. */
@@ -832,9 +834,9 @@ interface WindowsService {
 
 /** The menu bar of the app the user came from. `ctx.GetService("Menus")`. */
 interface MenusService {
-    /** Every menu item. Needs `accessibility` in `permissions`. */
+    /** Every menu item of the app the user came from (the Apple menu left out), in menu order. Hidden items, separators and submenus' own rows are left out; disabled items come with `enabled: false`. Needs `accessibility` in `permissions`. */
     List(): Promise<MenuItemInfo[]>;
-    /** Presses a menu item. Needs `accessibility` in `permissions`. */
+    /** Closes the launcher, brings the app the user came from forward and presses the menu item at `path` (as `List` gave it). Needs `accessibility` in `permissions`. */
     Press(path: string[]): Promise<void>;
 }
 

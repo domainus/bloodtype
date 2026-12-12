@@ -241,7 +241,7 @@ pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
                             map([
                                 ("path", Data::List(m.path.into_iter().map(Data::String).collect())),
                                 ("enabled", Data::Bool(m.enabled)),
-                                ("shortcut", m.shortcut.map_or(Data::Nil, Data::String)),
+                                ("shortcut", m.shortcut.map_or(Data::Nil, |k| Data::List(k.keycaps().into_iter().map(Data::String).collect()))),
                             ])
                         })
                         .collect(),

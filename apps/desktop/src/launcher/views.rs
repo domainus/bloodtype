@@ -44,7 +44,7 @@ pub struct Accessory {
     pub tooltip: Option<String>,
 }
 
-/// An accessory's words: the first of `text`, `date` and `tag` given.
+/// An accessory's words: the first of `text`, `date`, `tag` and `keys` given.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum AccessoryContent {
     /// An icon alone.
@@ -54,6 +54,8 @@ pub enum AccessoryContent {
     /// Milliseconds since 1970, drawn relative to now.
     Date(f64),
     Tag(String),
+    /// A shortcut, one keycap per key.
+    Keys(Vec<String>),
 }
 
 /// An accessory as plugins write it.
@@ -63,6 +65,7 @@ struct AccessorySpec {
     text: Option<String>,
     date: Option<f64>,
     tag: Option<String>,
+    keys: Vec<String>,
     icon: Icon,
     color: Option<Color>,
     tooltip: Option<String>,
@@ -74,6 +77,7 @@ impl From<AccessorySpec> for Accessory {
             (Some(t), _, _) => AccessoryContent::Text(t),
             (None, Some(d), _) => AccessoryContent::Date(d),
             (None, None, Some(t)) => AccessoryContent::Tag(t),
+            (None, None, None) if !a.keys.is_empty() => AccessoryContent::Keys(a.keys),
             (None, None, None) => AccessoryContent::None,
         };
         Accessory { content, icon: a.icon, color: a.color, tooltip: a.tooltip }
@@ -92,6 +96,7 @@ impl Accessory {
             AccessoryContent::None => String::new(),
             AccessoryContent::Text(t) | AccessoryContent::Tag(t) => t.clone(),
             AccessoryContent::Date(ms) => super::list::ago(*ms, rycast_platform::wall_ms() as f64),
+            AccessoryContent::Keys(k) => k.concat(),
         };
         let glyph = match &self.icon {
             Icon::Glyph(g) => g.clone(),

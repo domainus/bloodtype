@@ -65,9 +65,9 @@ pub enum Method {
     WindowsMove,
     /// `Windows.Screens`: Each display's frame.
     WindowsScreens,
-    /// `Menus.List`: Every menu item.
+    /// `Menus.List`: Every menu item of the app the user came from (the Apple menu left out), in menu order. Hidden items, separators and submenus' own rows are left out; disabled items come with `enabled: false`.
     MenusList,
-    /// `Menus.Press`: Presses a menu item.
+    /// `Menus.Press`: Closes the launcher, brings the app the user came from forward and presses the menu item at `path` (as `List` gave it).
     MenusPress,
     /// `Apps.Running`: Running apps with a user interface.
     AppsRunning,

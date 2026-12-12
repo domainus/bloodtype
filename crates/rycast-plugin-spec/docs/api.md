@@ -203,8 +203,8 @@ The menu bar of the app the user came from.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
-| `Menus.List()` | `Promise<MenuItemInfo[]>` | `accessibility` | Every menu item. |
-| `Menus.Press(path: string[])` | `Promise<void>` | `accessibility` | Presses a menu item. |
+| `Menus.List()` | `Promise<MenuItemInfo[]>` | `accessibility` | Every menu item of the app the user came from (the Apple menu left out), in menu order. Hidden items, separators and submenus' own rows are left out; disabled items come with `enabled: false`. |
+| `Menus.Press(path: string[])` | `Promise<void>` | `accessibility` | Closes the launcher, brings the app the user came from forward and presses the menu item at `path` (as `List` gave it). |
 
 ### Apps
 
@@ -620,13 +620,14 @@ A tag in a `tags` metadata line.
 
 ### Accessory
 
-Something drawn at the right of a list row, in order: text, a date, a tag, an icon. Give one of `text`, `date` or `tag`; `icon` may go with `text` or stand alone.
+Something drawn at the right of a list row, in order: text, a date, a tag, an icon. Give one of `text`, `date`, `tag` or `keys`; `icon` may go with `text` or stand alone.
 
 | Field | Type | Description |
 |---|---|---|
 | `text?` | `string` | Quiet text (a count, a size). |
 | `date?` | `number` | A time in milliseconds since 1970 (`Date.now()`), shown relative to now: "now", "5m", "3h", "2d", then a short date. |
 | `tag?` | `string` | Text on a tinted pill (a status, a label). |
+| `keys?` | `string[]` | A keyboard shortcut, one keycap per key in order (`["⇧", "⌘", "S"]`), as a menu shows it. |
 | `icon?` | `Image` | An icon, before the text when both are given. |
 | `color?` | `Color` | Tints the text, date or tag (a tag draws on a pale fill of it). |
 | `tooltip?` | `string` | Shown while the pointer rests on it. |
@@ -895,7 +896,7 @@ A menu item of the app the user came from.
 |---|---|---|
 | `path` | `string[]` | Titles from the menu bar down (`["File", "Export…"]`). |
 | `enabled` | `boolean` | Whether it can be pressed now. |
-| `shortcut?` | `string` | Its key equivalent, if any. |
+| `shortcut?` | `string[]` | Its key equivalent as keycaps in the menu's order (`["⇧", "⌘", "S"]`), if it has one: fits `Accessory.keys`. |
 
 ### FileHit
 
