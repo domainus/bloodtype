@@ -38,8 +38,7 @@ pub(super) fn laid(s: &App, cols: usize, cells: Cells, picked: usize) -> scroll:
 pub fn pictures(s: &App, cols: usize, cells: Cells, picked: usize, p: &Palette, area: El) -> El {
     let rows = items::rows(s);
     if rows.is_empty() {
-        let message = if s.launcher.query.text.trim().is_empty() { "Nothing here yet" } else { "No results" };
-        return area.child(rycast_ui::widgets::heading(message, p));
+        return area.child(rycast_ui::widgets::no_results(&s.launcher.query.text, p));
     }
     let (_, tile_h) = sizes(cols, cells);
     let data = s.launcher.stack.last().and_then(|f| f.data());

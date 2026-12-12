@@ -306,15 +306,29 @@ pub fn loading_bar(p: &Palette) -> El {
 
 /// What a list or grid shows with no rows: an icon, a title and a quiet description, centred.
 pub fn empty_state(icon: Option<El>, title: &str, description: Option<&str>, p: &Palette) -> El {
-    let mut c = col().key("empty").w_full().grow(1.0).center().gap(8.0);
+    // Centred in what shows above the floating action bar, not under it.
+    let mut c = col().key("empty").w_full().grow(1.0).center().gap(6.0).pb(metrics::FOOT_H * 0.5);
     if let Some(i) = icon {
-        c = c.child(i);
+        c = c.child(i.mb(8.0));
     }
-    c = c.child(text(title).font(type_::TITLE).color(p.text));
+    c = c.child(text(title).font(type_::TITLE).color(p.text).align(rune::Align::Center));
     if let Some(d) = description {
-        c = c.child(text(d).font(type_::LABEL).color(p.secondary_text).wrap().max_w(420.0));
+        c = c.child(text(d).font(type_::LABEL).color(p.secondary_text).wrap().max_w(420.0).align(rune::Align::Center));
     }
     c
+}
+
+/// The empty state a list or grid falls back on when its plugin gave none: a quiet glass on a
+/// soft tile, and what was searched for (Raycast and Finder both name the query), or a plain
+/// word when nothing was typed.
+pub fn no_results(query: &str, p: &Palette) -> El {
+    let q = query.trim();
+    let tile = el().size(56.0, 56.0).radius(16.0).fill(p.control.alpha(p.control.a * 0.6)).center().child(rune::icon(&MAGNIFIER, 26.0).color(p.secondary_text.alpha(p.secondary_text.a * 0.8)));
+    if q.is_empty() {
+        return empty_state(Some(tile), "Nothing here yet", None, p);
+    }
+    let shown: String = if q.chars().count() > 40 { q.chars().take(39).chain(std::iter::once('…')).collect() } else { q.to_owned() };
+    empty_state(Some(tile), "No Results", Some(&format!("Nothing matches \u{201c}{shown}\u{201d}")), p)
 }
 
 /// Rycast's mark: its app icon (`apps/desktop/assets/icon/icon.svg`) in miniature, a little

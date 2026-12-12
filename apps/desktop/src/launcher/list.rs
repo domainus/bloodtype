@@ -195,7 +195,7 @@ fn empty(s: &App, data: Option<&ViewData>, p: &Palette, area: El) -> El {
             let icon = (e.icon != Icon::None).then(|| crate::images::icon(s, &e.icon, 48.0, false, p));
             area.child(empty_state(icon, e.title.as_deref().unwrap_or("No Results"), e.description.as_deref(), p))
         }
-        _ => area.child(heading(if s.launcher.query.text.trim().is_empty() { "Nothing here yet" } else { "No results" }, p)),
+        _ => area.child(rycast_ui::widgets::no_results(&s.launcher.query.text, p)),
     }
 }
 
