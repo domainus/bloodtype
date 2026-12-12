@@ -3,7 +3,7 @@
 //! heading. The pick is a bright ring around the tile, as in Raycast's GIF grids. Glyph-only
 //! grids (emoji) keep the denser glyph layout in `list::grid`.
 
-use rune::{Color, El, SurfaceFit, Tx, col, row, text};
+use rune::{El, SurfaceFit, Tx, col, row, text};
 use rycast_ui::{Palette, metrics};
 
 use super::{actions, items, scroll};
@@ -71,10 +71,14 @@ fn line(s: &App, line: &GridLine, rows: &[items::Row], (cols, cells): (usize, Ce
             _ => None,
         };
         let picture = icon.map_or_else(rune::el, |icon| crate::images::picture(s, icon, cell_w - RING * 2.0 - inset * 2.0, tile_h - RING * 2.0 - inset * 2.0, fit, false, p));
-        // The pick is a bright ring just outside the tile, so a photo can't hide it.
-        let ring = if selected { p.focus } else { Color::TRANSPARENT };
-        let tile = col().w(cell_w - RING * 2.0).h(tile_h - RING * 2.0).radius(9.0).clip_rounded(9.0).fill(p.control).center().child(picture);
-        let tile = col().w(cell_w).h(tile_h).center().radius(12.0).border(2.0, ring).child(tile);
+        // The pick is a bright ring just outside the tile, so a photo can't hide it; it glides
+        // from tile to tile as the pick moves.
+        let ring = match selected {
+            true => rune::el().key("pick").matched("pick-tile").motion(rycast_ui::motion::GLIDE).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(12.0).border(2.0, p.focus),
+            false => rune::el().key("unpicked").pin(Some(0.0), Some(0.0), None, None),
+        };
+        let tile = col().w(cell_w - RING * 2.0).h(tile_h - RING * 2.0).radius(9.0).clip_rounded(9.0).fill(p.control).hover_brightness(if p.is_dark() { 1.12 } else { 0.96 }).center().child(picture);
+        let tile = col().w(cell_w).h(tile_h).center().radius(12.0).child(tile).child(ring);
         let cell = col()
             .key(format!("cell-{i}"))
             .w(cell_w)

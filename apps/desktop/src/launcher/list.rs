@@ -349,7 +349,7 @@ pub fn grid(s: &App, cols: usize, picked: usize, p: &Palette, area: El) -> El {
     let (_, cell_h) = glyph_cells(cols);
     let laid = grid_laid(s, &lines, picked, cell_h + GLYPH_GAP);
     let p = *p;
-    area.child(scroll::viewport(s, &laid, move |s: &App, n| glyph_line(s, &lines[n], &rows, cols, picked, &p)).grow(1.0))
+    area.child(scroll::viewport(s, &laid, move |s: &App, n| glyph_line(s, &lines[n], &rows, cols, picked, &p)).grow(1.0).mt(4.0))
 }
 
 /// One line of a glyph grid: a heading, or a strip of cells. Narrow cells show only the glyph
@@ -367,7 +367,12 @@ fn glyph_line(s: &App, line: &GridLine, rows: &[Row], cols: usize, picked: usize
     for &i in cells {
         let item = &rows[i];
         let selected = i == picked;
-        let (fill, ink) = if selected { (p.selection, p.selection_text) } else { (p.control, p.text) };
+        // Quiet tiles; the pick is the tinted one with a ring, and it glides between cells.
+        let ink = if selected { p.selection_text } else { p.text };
+        let mut pick = rycast_ui::widgets::pick_slot("pick-cell", selected, 10.0, p);
+        if selected {
+            pick = pick.border(2.0, p.focus);
+        }
         let glyph = match &item.icon {
             Icon::Glyph(g) => g.as_str(),
             _ => "",
@@ -377,10 +382,11 @@ fn glyph_line(s: &App, line: &GridLine, rows: &[Row], cols: usize, picked: usize
             .w(cell_w)
             .h(cell_h)
             .radius(10.0)
-            .fill(fill)
+            .fill(p.control.alpha(p.control.a * 0.55))
+            .hover_fill(p.control)
             .center()
             .gap(4.0)
-            .clip_rounded(10.0)
+            .child(pick)
             .child(text(glyph).font(glyph_style).color(ink));
         if titled_cells {
             cell = cell.child(text(item.title.as_str()).font(type_::LABEL).color(ink).truncate().px(6.0));

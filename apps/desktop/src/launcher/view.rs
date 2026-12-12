@@ -42,7 +42,10 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     // Lists run under the action bar and fade out there, as Raycast's do; other views stop
     // above it.
     let lists = scrolls_under_bar(s);
-    panel = panel.child(body(s, &p).grow(1.0).min_h(0.0).pb(if lists { 0.0 } else { metrics::FOOT_H }));
+    let body = body(s, &p).grow(1.0).min_h(0.0);
+    // Under the bar the rows are masked out as well as veiled: the veil alone leaves a bright
+    // row (a colour tile) faintly showing between the pills on a translucent panel.
+    panel = panel.child(if lists { body.clip_fade(0.0, 0.0, 0.0, metrics::FOOT_H) } else { body.pb(metrics::FOOT_H) });
     if lists {
         panel = panel.child(fade(&p).pin(Some(0.0), None, Some(0.0), Some(0.0)));
     }
