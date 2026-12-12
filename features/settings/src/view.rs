@@ -36,6 +36,9 @@ pub fn view<H: SettingsHost + 'static>(s: &H, cx: &mut Cx<H>) -> El {
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::default())
+        // Rows fade out under the toolbar (or Appearance's pinned preview) instead of being
+        // cut by its edge; only while something is hidden there.
+        .scroll_edge_fade(20.0)
         .child(row().w_full().justify_center().child(page));
     let mut main = col().grow(1.0).min_w(0.0).h_full().child(toolbar(s, &p));
     // Appearance keeps its preview in view while the colours under it scroll.
