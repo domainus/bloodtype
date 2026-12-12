@@ -94,6 +94,8 @@ pub fn viewport(s: &App, lines: &Lines, build: impl Fn(&App, usize) -> El + 'sta
         .min_h(0.0)
         .clip_rounded(0.0)
         .scroll(ScrollSpec::default())
+        // Rows scrolled under the search bar fade out rather than being cut by a hard line.
+        .scroll_edge_fade(20.0)
         .on_scroll_offset(move |at: ScrollPos| seen.set(&key, (at.offset[1], at.viewport[1])))
         .child(col().w_full().pb(lines.cover).child(rows))
 }

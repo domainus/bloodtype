@@ -190,7 +190,7 @@ pub fn markdown(s: &App, md: &str, p: &Palette, area: El) -> El {
 
 /// A scroll viewport for text taller than the panel: a detail's markdown or metadata.
 pub fn scroller(key: impl Into<String>) -> El {
-    col().key(key).min_w(0.0).min_h(0.0).clip_rounded(0.0).scroll(ScrollSpec::default())
+    col().key(key).min_w(0.0).min_h(0.0).clip_rounded(0.0).scroll(ScrollSpec::default()).scroll_edge_fade(20.0)
 }
 
 /// The detail view's scroll viewport, one per stack depth so a pushed detail opens at its top.
@@ -252,6 +252,7 @@ fn foot(s: &App, p: &Palette) -> El {
             let icon = crate::plugin_host::view_icon(s, plugin, view);
             (icon != Icon::None).then(|| crate::images::icon(s, &icon, 18.0, false, p))
         }
+        super::views::Source::Ai | super::views::Source::AiHistory => Some(rycast_feature_quick_ai::view::sparkle(16.0, p)),
         _ => None,
     };
     let left = match (toast, frame) {

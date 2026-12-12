@@ -51,7 +51,7 @@ pub fn transcript<H: QuickAiHost + 'static>(h: &H, p: &Palette, area: El) -> El 
             Service::Unknown | Service::Ready(_) if !m.chat.scope.is_empty() => (format!("Ask {}", rycast_ai::servers::labels(&m.chat.scope, m.servers.list())), p.secondary_text),
             Service::Unknown | Service::Ready(_) => ("Ask anything".into(), p.secondary_text),
         };
-        let mut empty = col().key("ai-empty").w_full().grow(1.0).center().gap(10.0).child(text("✦").font(type_::TITLE).color(p.secondary_text)).child(text(line).font(type_::BODY).color(ink).wrap().px(40.0));
+        let mut empty = col().key("ai-empty").w_full().grow(1.0).center().gap(10.0).child(sparkle(30.0, p)).child(text(line).font(type_::BODY).color(ink).wrap().px(40.0));
         if let Service::Unknown | Service::Ready(_) = m.service {
             empty = empty.child(row().gap(8.0).center_y().child(text("Send a message").font(type_::LABEL).color(p.tertiary_text)).child(keys("↵", p)));
         }
@@ -96,7 +96,7 @@ pub fn transcript<H: QuickAiHost + 'static>(h: &H, p: &Palette, area: El) -> El 
         lines = lines.child(approval::<H>(ask, p));
     }
     let away = ai.away.clone();
-    let scroller = col().key(TRANSCRIPT).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::stick_bottom()).on_scroll_offset(move |at: ScrollPos| {
+    let scroller = col().key(TRANSCRIPT).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::stick_bottom()).scroll_edge_fade(24.0).on_scroll_offset(move |at: ScrollPos| {
         away.set(if at.max[1] - at.offset[1] > 24.0 { 1.0 } else { 0.0 });
     });
     area.padding(0.0).gap(0.0).child(scroller.child(lines)).child(to_bottom::<H>(&ai.away, p))
@@ -118,7 +118,7 @@ fn question<H: QuickAiHost + 'static>(i: usize, prompt: &str, unfolded: bool, p:
         }
         false => prompt.to_owned(),
     };
-    let mut bubble = col().key(format!("q-{i}")).max_w(metrics::PANEL.0 * 2.0 / 3.0).px(12.0).py(8.0).gap(6.0).radius(12.0).fill(p.control).child(text(shown).font(type_::BODY).color(p.text).wrap());
+    let mut bubble = col().key(format!("q-{i}")).max_w(metrics::PANEL.0 * 2.0 / 3.0).px(12.0).py(8.0).gap(6.0).radius(12.0).fill(p.selection).child(text(shown).font(type_::BODY).color(p.text).wrap());
     if folds {
         let label = if unfolded { "Show less" } else { "Show more" };
         bubble = bubble.child(row().w_full().child(spacer()).child(text(label).key(format!("fold-{i}")).font(type_::LABEL).color(p.secondary_text).on_press(move |s: &mut H| crate::unfold(s, i))).child(spacer()));
@@ -147,11 +147,31 @@ fn clock(ms: u64) -> Option<String> {
     Some(at.strftime(if today { "%-I:%M %p" } else { "%b %-d, %-I:%M %p" }).to_string())
 }
 
+static ARROW_DOWN: rune::Icon = rune::Icon {
+    name: "rycast-arrow-down",
+    view: 16.0,
+    body: r#"<path d="M8 3.5V12.5M4 8.5L8 12.5L12 8.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
+static SPARKLE: rune::Icon = rune::Icon {
+    name: "rycast-sparkle",
+    view: 24.0,
+    body: r#"<path d="M12 2.5C12.6 7.6 14.4 9.4 19.5 10C14.4 10.6 12.6 12.4 12 17.5C11.4 12.4 9.6 10.6 4.5 10C9.6 9.4 11.4 7.6 12 2.5Z" fill="currentColor"/><path d="M18.5 15C18.75 17 19.5 17.75 21.5 18C19.5 18.25 18.75 19 18.5 21C18.25 19 17.5 18.25 15.5 18C17.5 17.75 18.25 17 18.5 15Z" fill="currentColor" opacity="0.6"/>"#,
+};
+
+/// Quick AI's sparkle, in the accent: its empty chat and the foot's title pill.
+pub fn sparkle(size: f32, p: &Palette) -> El {
+    rune::icon(&SPARKLE, size).color(p.accent)
+}
+
 /// The ↓ button that scrolls back to the newest line; it shows while that line is out of sight.
 fn to_bottom<H: QuickAiHost + 'static>(away: &Live<f32>, p: &Palette) -> El {
-    let button = row().key("to-bottom").size(28.0, 28.0).center().radius(14.0).fill(p.raised).border(1.0, p.border).child(text("↓").font(type_::LABEL).color(p.secondary_text));
+    let button = row().key("to-bottom").size(28.0, 28.0).center().radius(14.0).fill(p.raised).border(1.0, p.border).help("Scroll to Bottom").child(rune::icon(&ARROW_DOWN, 14.0).color(p.secondary_text));
     let button = button.live_opacity(away).on_press_tx(|_: &mut H, tx: &mut Tx| tx.scroll_to_bottom(TRANSCRIPT));
-    row().key("to-bottom-band").w_full().pin(Some(0.0), None, Some(0.0), Some(metrics::FOOT_H + 6.0)).child(spacer()).child(button).child(spacer())
+    // In the foot's band, between the title pill and the action bar, so it never covers the
+    // newest lines it scrolls to.
+    let lift = metrics::BAR_INSET + (metrics::BAR_H - 28.0) / 2.0;
+    row().key("to-bottom-band").w_full().pin(Some(0.0), None, Some(0.0), Some(lift)).child(spacer()).child(button).child(spacer())
 }
 
 fn approval<H: QuickAiHost + 'static>(ask: &PermissionAsk, p: &Palette) -> El {
