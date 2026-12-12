@@ -579,13 +579,21 @@ impl Frame {
     pub fn alias(key: &str, title: &str, current: Option<&str>, saved_query: String, saved_picked: usize) -> Self {
         let data = ViewData {
             kind: ViewKind::Form {
-                fields: vec![FormField {
-                    id: "alias".into(),
-                    title: "Alias".into(),
-                    placeholder: Some("A short name, like `vs`".into()),
-                    value: current.map(|c| Json::String(c.to_owned())),
-                    ..FormField::default()
-                }],
+                fields: vec![
+                    FormField {
+                        id: "about".into(),
+                        kind: crate::launcher::form::FieldKind::Description { text: format!("Type the alias in root search and {title} comes first.") },
+                        ..FormField::default()
+                    },
+                    FormField {
+                        id: "alias".into(),
+                        title: "Alias".into(),
+                        placeholder: Some("A short name, like vs".into()),
+                        value: current.map(|c| Json::String(c.to_owned())),
+                        auto_focus: true,
+                        ..FormField::default()
+                    },
+                ],
             },
             title: Some(format!("Alias for {title}")),
             actions: Actions::flat(vec![ActionSpec::plugin("save", "Save Alias")]),

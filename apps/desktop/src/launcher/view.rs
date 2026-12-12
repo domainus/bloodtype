@@ -280,8 +280,9 @@ fn foot(s: &App, p: &Palette) -> El {
         (Phase::Dropdown { .. }, _) => vec![("Pick", "↵"), ("Close", "⌘P")],
         (Phase::Peek { .. }, _) => vec![("Open", "↵"), ("Close", "⌘Y")],
         (Phase::Arguments { .. }, _) => vec![("Run", "↵"), ("Next", "⇥"), ("Back", "esc")],
-        (_, Some(ViewKind::Form { fields })) if fields.iter().any(|f| f.kind == FieldKind::TextArea) => vec![("Submit", "⌘↵"), ("Actions", "⌘K")],
-        (_, Some(ViewKind::Form { .. })) => vec![("Submit", "↵"), ("Actions", "⌘K")],
+        (_, Some(ViewKind::Form { fields })) if fields.iter().any(|f| f.kind == FieldKind::TextArea) => vec![(primary.as_deref().unwrap_or("Submit"), "⌘↵"), ("Actions", "⌘K")],
+        // The form's first action names what Enter does ("Save Alias"), as Raycast's bar does.
+        (_, Some(ViewKind::Form { .. })) => vec![(primary.as_deref().unwrap_or("Submit"), "↵"), ("Actions", "⌘K")],
         (_, Some(ViewKind::Camera)) => vec![("Take Photo", "↵"), ("Actions", "⌘K")],
         (_, Some(ViewKind::Ai)) => rycast_feature_quick_ai::view::hints(s).to_vec(),
         _ if items::rows(s).is_empty() && primary.is_none() => vec![("Actions", "⌘K")],
