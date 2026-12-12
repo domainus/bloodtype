@@ -577,17 +577,23 @@ fn aliases<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
     page = page.child(caption("Typing an alias puts its item first. Add one with “Set Alias…” (⌘K) in the launcher.", p));
     let mut rows = Vec::new();
     for (i, (key, alias)) in s.catalog().aliases().iter().enumerate() {
-        let title = s.catalog().get(key).map_or_else(|| key.to_owned(), |it| it.title.clone());
+        // As the Hotkeys rows: the item and where it comes from; an alias whose item went
+        // (an app removed) says so, so it can be cleared.
+        let (title, detail, ink) = match s.catalog().get(key) {
+            Some(it) => (it.title.clone(), it.detail().to_owned(), p.text),
+            None => (key.to_owned(), "Not found".to_owned(), p.secondary_text),
+        };
         let key = key.to_owned();
         rows.push(
             plain(
                 row()
                     .w_full()
-                    .gap(10.0)
+                    .gap(8.0)
                     .center_y()
-                    .child(text(title).font(type_::BODY).color(p.text))
+                    .child(text(title).font(type_::BODY).color(ink).truncate())
+                    .child(text(detail).font(ui::CAPTION).color(p.secondary_text).truncate().min_w(0.0))
                     .child(spacer())
-                    .child(keycap(alias, p))
+                    .child(rycast_ui::widgets::chip(alias, p).mr(4.0))
                     .child(push(format!("alias-remove-{i}"), "Remove", p).on_press(move |s: &mut H| {
                         if s.catalog_mut().set_alias(&key, "") {
                             s.save_catalog();
