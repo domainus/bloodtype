@@ -220,7 +220,7 @@ pub fn open(s: &mut App, tab: Tab, tx: &mut Tx) {
                 // traffic lights sit inside the floating sidebar, and only the toolbar and the
                 // sidebar's top band drag the window (so the arrows under them stay clickable).
                 .chrome(rune::Chrome { full_size_content: true, traffic_lights: Some(ui::TRAFFIC_LIGHTS), drag_regions: true })
-                .on_key_capture(|s: &mut App, ev: &rune::KeyEvent, tx: &mut Tx| rycast_feature_settings::on_key(s, ev, tx.physical_key()))
+                .on_key_capture(|s: &mut App, ev: &rune::KeyEvent, tx: &mut Tx| rycast_feature_settings::on_key(s, ev, tx.physical_key()) || rycast_feature_settings::on_find(s, ev, tx))
                 .on_close(|s: &mut App, _tx: &mut Tx| {
                     let st = state_mut(s);
                     st.display = Display::Closed;

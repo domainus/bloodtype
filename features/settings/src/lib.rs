@@ -22,7 +22,7 @@ pub mod view;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use rune::{El, Key, KeyEvent, PhysicalKeyCode, Shortcut, TextEdit};
+use rune::{El, Key, KeyEvent, PhysicalKeyCode, Shortcut, TextEdit, Tx};
 use rycast_catalog::Catalog;
 use rycast_control::proto::PluginOrigin;
 use rycast_kernel::{HotkeyError, HotkeyRegistry};
@@ -310,6 +310,20 @@ pub fn record(h: &mut dyn SettingsHost, ev: RecEvent) {
         };
         h.settings_mut().notice = result.err().map(|e| e.to_string());
     }
+}
+
+/// ⌘F (Ctrl+F off macOS) focuses the sidebar's search field with its text selected, as in
+/// macOS System Settings. A hotkey being recorded takes the press first (`on_key`).
+pub fn on_find(h: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if !ev.is_command('f') || ev.mods.shift || ev.mods.alt {
+        return false;
+    }
+    let search = &mut h.settings_mut().search;
+    search.anchor = 0;
+    search.focus = search.text.len();
+    search.focused = true;
+    tx.focus("settings-search", false);
+    true
 }
 
 /// The chord a key press spells, if it can be a global hotkey. Built from the physical key
