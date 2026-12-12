@@ -167,8 +167,8 @@ fn c(s: &str) -> Color {
 impl Palette {
     /// The default palette for `appearance` (Rycast Dark or Rycast Light): neutral translucent
     /// surfaces and macOS's greys, so it sits with the system, and an accent for the focus ring
-    /// and a faint tint in the selection. Dark is iris (#5e6ad2) on near black (Ryan picked it,
-    /// Dec 12); light keeps the app icon's violet.
+    /// and a faint tint in the selection: iris (#5e6ad2) in both, on near black in dark and
+    /// light gray in light (Ryan picked them, Dec 12).
     pub fn base(appearance: Appearance) -> Palette {
         // Plugins' named colours: the same lightness and chroma for every hue, a little lighter
         // on dark surfaces.
@@ -213,11 +213,11 @@ impl Palette {
                 secondary_text: c("#6e6e73"),
                 tertiary_text: c("#a1a1a6"),
                 separator: c("#0000000f"),
-                selection: c("#6e4ff61a"),
+                selection: c("#5e6ad21a"),
                 selection_text: c("#1d1d1f"),
                 control: c("#0000000f"),
-                accent: c("#6e4ff6"),
-                focus: c("#6e4ff699"),
+                accent: c("#5e6ad2"),
+                focus: c("#5e6ad299"),
                 danger: c("#d70015"),
                 red,
                 orange,
