@@ -14,13 +14,19 @@ use crate::machine::{Run, Service};
 
 /// What OpenCode is asking to do, in a line.
 pub fn asking(ask: &PermissionAsk) -> String {
-    let what = match ask.action.strip_prefix("rycast_") {
-        Some(tool) => format!("use Rycast's {tool} tool"),
-        None => ask.action.clone(),
-    };
+    let what = wish(ask);
     match ask.resources.as_slice() {
         [] => what,
         rs => format!("{what}: {}", rs.join(", ")),
+    }
+}
+
+/// What OpenCode asks to do. Rycast's tools are its commands (`hotkeys_bind` is
+/// `rycast hotkeys bind`), so it names the command.
+fn wish(ask: &PermissionAsk) -> String {
+    match ask.action.strip_prefix("rycast_") {
+        Some(tool) => format!("run Rycast's “{}” command", tool.replace('_', " ")),
+        None => ask.action.clone(),
     }
 }
 
@@ -171,7 +177,13 @@ fn to_bottom<H: QuickAiHost + 'static>(away: &Live<f32>, p: &Palette) -> El {
 fn approval<H: QuickAiHost + 'static>(ask: &PermissionAsk, p: &Palette) -> El {
     let decide = |d: AiDecision| move |s: &mut H, tx: &mut Tx| s.act(AiAction::Allow { decision: d }, tx);
     // Tinted with the accent and led by the sparkle: the one place the chat waits on the user.
-    let head = row().w_full().gap(10.0).items_start().child(sparkle(16.0, p).mt(1.0)).child(text(format!("OpenCode wants to {}", asking(ask))).font(type_::BODY).color(p.text).grow(1.0).min_w(0.0).wrap());
+    // The ask on one line, what it touches under it in the quiet ink.
+    let what = wish(ask);
+    let mut words = col().grow(1.0).min_w(0.0).gap(2.0).child(text(format!("OpenCode wants to {what}")).font(type_::BODY).color(p.text).w_full().wrap());
+    if !ask.resources.is_empty() {
+        words = words.child(text(ask.resources.join(", ")).font(type_::LABEL).color(p.secondary_text).w_full().wrap());
+    }
+    let head = row().w_full().gap(10.0).items_start().child(sparkle(16.0, p).mt(1.0)).child(words);
     let mut c = card(p).key("approval").fill(p.accent.alpha(p.accent.a * 0.07)).border(1.0, p.accent.alpha(p.accent.a * 0.45)).child(head);
     if let Some(message) = &ask.message {
         c = c.child(text(message.as_str()).font(type_::LABEL).color(p.secondary_text).w_full().wrap().pl(26.0));

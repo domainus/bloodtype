@@ -279,6 +279,8 @@ fn foot(s: &App, p: &Palette) -> El {
         (Phase::Actions { menu: super::Menu::Sub(_), .. }, _) => vec![("Run", "↵"), ("Back", "esc")],
         (Phase::Actions { .. }, _) => vec![("Run", "↵"), ("Close", "⌘K")],
         (Phase::Dropdown { .. }, _) => vec![("Pick", "↵"), ("Close", "⌘P")],
+        // Nothing to open while Quick Look has nothing to show: only the way out.
+        (Phase::Peek { .. }, _) if matches!(s.launcher.preview, super::peek::Preview::Nothing) => vec![("Close", "⌘Y")],
         (Phase::Peek { .. }, _) => vec![("Open", "↵"), ("Close", "⌘Y")],
         (Phase::Arguments { .. }, _) => vec![("Run", "↵"), ("Next", "⇥"), ("Back", "esc")],
         (_, Some(ViewKind::Form { fields })) if fields.iter().any(|f| f.kind == FieldKind::TextArea) => vec![(primary.as_deref().unwrap_or("Submit"), "⌘↵"), ("Actions", "⌘K")],
