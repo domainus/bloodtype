@@ -282,8 +282,9 @@ fn foot(s: &App, p: &Palette) -> El {
             status_pill_with(command_icon(f), &items::rows(s).get(picked_row(s)).map_or_else(|| f.title.clone(), |r| r.title.clone()), p)
         }
         (None, Some(f)) => status_pill_with(command_icon(f), &f.title, p),
-        // Root search names the app at its foot, as Raycast shows its logo; the mark opens Settings.
-        (None, None) => rycast_ui::widgets::clickable(row().key("menu").size(metrics::BAR_H, metrics::BAR_H).center().radius(metrics::BAR_H / 2.0), p).child(rycast_ui::widgets::mark(20.0)).help("Settings  ⌘,").label("Settings").role("button").on_press_tx(|s: &mut App, tx: &mut Tx| crate::surfaces::settings::open(s, crate::surfaces::settings::Tab::General, tx)),
+        // Root search leaves its foot's left end empty: the mark there was distracting (Ryan,
+        // Dec 12); ⌘, still opens Settings.
+        (None, None) => el(),
     };
     // With no rows, ↵ runs only an empty view's own action (on_enter): the view's actions (a
     // clipboard's Clear Unpinned Entries) stay behind ⌘K rather than reading as ↵'s.
@@ -553,6 +554,11 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
             _ => return false,
         },
     };
+    // Keyboard movement lands at once, highlight and scroll alike: a glide behind every arrow
+    // press makes the list feel slower than the keys (Ryan, Dec 12). Clicks still glide.
+    if let Event::Move { .. } = event {
+        tx.instant();
+    }
     dispatch(s, event, tx);
     true
 }
