@@ -396,7 +396,7 @@ fn hotkeys<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
             );
         if let Some(sug) = e.suggested.clone().filter(|_| e.chord.is_none() && !recording) {
             let action = e.action.clone();
-            r = r.child(push(format!("suggest-{i}"), &format!("Use {}", keycaps(&sug)), p).hover_fill(p.control.alpha(p.control.a * 1.6)).on_press(move |s: &mut H| {
+            r = r.child(ui::push(format!("suggest-{i}"), "Use", p).pr(6.0).gap(6.0).child(rycast_ui::widgets::keys(&keycaps(&sug), p)).help("The shortcut this command suggests").hover_fill(p.control.alpha(p.control.a * 1.6)).on_press(move |s: &mut H| {
                 let owner = s.hotkeys().owner(&sug, &action);
                 crate::record(s, RecEvent::Start(action.clone()));
                 crate::record(s, RecEvent::Pressed { chord: sug.clone(), owner });
