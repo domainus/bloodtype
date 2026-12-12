@@ -25,7 +25,9 @@ pub enum Tour {
     Fresh,
     /// The action panel has been opened.
     ActionsSeen,
-    /// Closed, or every lesson learned: the card never shows again.
+    /// Every lesson learned: the card says so on this summon, then goes.
+    Finished,
+    /// Closed, or finished and seen: the card never shows again.
     Done,
 }
 
@@ -93,8 +95,10 @@ pub fn step(state: &mut WelcomeState, event: WelcomeEvent) -> Vec<WelcomeEffect>
         (Tour::Done, _) => return Vec::new(),
         (_, WelcomeEvent::Close) => Tour::Done,
         (Tour::Fresh, WelcomeEvent::OpenedActions) => Tour::ActionsSeen,
-        // All four done: it goes on the next summon, after it has shown the last tick.
-        (Tour::ActionsSeen, WelcomeEvent::Summoned { all: true }) => Tour::Done,
+        // All four learned: the next summon shows the card finished, the one after hides it.
+        (Tour::Fresh | Tour::ActionsSeen, WelcomeEvent::Summoned { all: true }) => Tour::Finished,
+        (Tour::Finished, WelcomeEvent::Summoned { .. }) => Tour::Done,
+        (Tour::Finished, WelcomeEvent::OpenedActions) => return Vec::new(),
         (Tour::Fresh | Tour::ActionsSeen, _) => return Vec::new(),
     };
     state.tour = next;
@@ -128,6 +132,8 @@ pub fn send(h: &mut dyn WelcomeHost, event: WelcomeEvent) {
 pub fn learned(h: &dyn WelcomeHost, lesson: Lesson) -> bool {
     match lesson {
         Lesson::Actions => h.welcome().tour != Tour::Fresh,
+        // Finished stays finished for its last showing, whatever changed since.
+        _ if h.welcome().tour == Tour::Finished => true,
         other => h.shows_learned(other),
     }
 }
@@ -143,6 +149,7 @@ pub fn card<H: WelcomeHost + 'static>(h: &H, p: &Palette) -> Option<El> {
         return None;
     }
     let done = LESSONS.iter().filter(|&&l| learned(h, l)).count();
+    let finished = h.welcome().tour == Tour::Finished;
     let close = row()
         .key("welcome-close")
         .size(20.0, 20.0)
@@ -158,9 +165,9 @@ pub fn card<H: WelcomeHost + 'static>(h: &H, p: &Palette) -> Option<El> {
         .gap(8.0)
         .center_y()
         .child(mark(18.0))
-        .child(text("Get to know Rycast").font(type_::BODY).color(p.text))
+        .child(text(if finished { "You know your way around Rycast" } else { "Get to know Rycast" }).font(type_::BODY).color(p.text))
         .child(spacer())
-        .child(text(format!("{done} of {}", LESSONS.len())).font(type_::LABEL).color(p.tertiary_text))
+        .child(text(if finished { "All done".to_owned() } else { format!("{done} of {}", LESSONS.len()) }).font(type_::LABEL).color(if finished { p.accent } else { p.tertiary_text }))
         .child(close);
     let cell = |l: Lesson| {
         let ok = learned(h, l);
