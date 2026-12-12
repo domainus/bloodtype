@@ -301,12 +301,12 @@ pub fn empty_state(icon: Option<El>, title: &str, description: Option<&str>, p: 
     c
 }
 
-/// Rycast's mark: its app icon in miniature (`apps/desktop/assets/icon`), a violet tile holding a
-/// search pill with a prompt and a caret. It names the app where Raycast shows its own logo, at
-/// the foot of root search.
+/// Rycast's mark: its app icon (`apps/desktop/assets/icon/icon.svg`) in miniature, a little
+/// brighter so it reads at 20 points: a glass search bar on violet casting a ray to a spark. It
+/// names the app where Raycast shows its own logo, at the foot of root search.
 static MARK: rune::Icon = rune::Icon::svg(
     "rycast-mark",
-    r##"<svg viewBox="0 0 32 32"><defs><linearGradient id="rycast-mark-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7f5fff"/><stop offset="1" stop-color="#3a2a8c"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#rycast-mark-g)"/><rect x="5" y="11" width="22" height="10" rx="5" fill="#ffffff"/><path d="M9 13.6L11.6 16L9 18.4" stroke="#2a1d66" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M15 13.3V18.7" stroke="#7f5fff" stroke-width="1.8" stroke-linecap="round"/></svg>"##,
+    r##"<svg viewBox="0 0 32 32"><defs><linearGradient id="rycast-mark-bg" x1="0.2" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#6a4dff"/><stop offset="0.6" stop-color="#3a2a9a"/><stop offset="1" stop-color="#1d1560"/></linearGradient><linearGradient id="rycast-mark-ray" x1="18.5" y1="18" x2="24.5" y2="8.5" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ff8fd0" stop-opacity="0"/><stop offset="1" stop-color="#ffffff"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#rycast-mark-bg)"/><path d="M18.5 18L24.5 8.5" stroke="url(#rycast-mark-ray)" stroke-width="1.8" stroke-linecap="round"/><path d="M24.5 5.4C24.7 7.6 25.3 8.2 27.5 8.5C25.3 8.8 24.7 9.4 24.5 11.6C24.3 9.4 23.7 8.8 21.5 8.5C23.7 8.2 24.3 7.6 24.5 5.4Z" fill="#ffffff"/><rect x="4.5" y="17" width="20" height="8.5" rx="4.25" fill="#ffffff" fill-opacity="0.28" stroke="#ffffff" stroke-opacity="0.55" stroke-width="0.6"/><path d="M8 19.3L10.1 21.25L8 23.2" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M12.5 19.1V23.4" stroke="#d6c9ff" stroke-width="1.4" stroke-linecap="round"/></svg>"##,
 );
 
 /// Rycast's mark, `size` points square.
