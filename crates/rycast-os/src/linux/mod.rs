@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use rycast_platform::DisplayServer;
 
-use crate::ax::{Accessibility, MenuItem, Rect, WindowInfo};
+use crate::ax::{Accessibility, MenuItem, Placement, Rect, Screen, WindowInfo, WindowRef};
 use crate::camera::NoCamera;
 use crate::clipboard::{ClipContent, ClipOrigin, Clipboard};
 use crate::image::Rgba;
@@ -161,15 +161,23 @@ impl Accessibility for NoAx {
         Err(OsError::Unsupported("window management on Linux".into()))
     }
 
-    fn focus(&self, _pid: i32, _index: usize) -> OsResult<()> {
+    fn focused_window(&self, _pid: i32) -> OsResult<Option<WindowInfo>> {
         Err(OsError::Unsupported("window management on Linux".into()))
     }
 
-    fn set_frame(&self, _pid: i32, _index: usize, _frame: Rect) -> OsResult<()> {
+    fn focus(&self, _window: WindowRef) -> OsResult<()> {
         Err(OsError::Unsupported("window management on Linux".into()))
     }
 
-    fn screens(&self) -> OsResult<Vec<Rect>> {
+    fn place(&self, _window: WindowRef, _placement: Placement) -> OsResult<Rect> {
+        Err(OsError::Unsupported("window management on Linux".into()))
+    }
+
+    fn set_fullscreen(&self, _window: WindowRef, _on: bool) -> OsResult<()> {
+        Err(OsError::Unsupported("window management on Linux".into()))
+    }
+
+    fn screens(&self) -> OsResult<Vec<Screen>> {
         Err(OsError::Unsupported("screen list on Linux".into()))
     }
 

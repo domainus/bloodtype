@@ -193,9 +193,11 @@ Other apps' windows (OS accessibility; macOS asks once for Accessibility access)
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `Windows.List(all?: boolean)` | `Promise<WindowInfo[]>` | `accessibility` | The previous app's windows, or every app's with `all`. |
-| `Windows.Focus(pid: number, index: number)` | `Promise<void>` | `accessibility` | Brings a window forward. |
-| `Windows.Move(pid: number, index: number, frame: Frame)` | `Promise<void>` | `accessibility` | Moves and resizes a window. |
-| `Windows.Screens()` | `Promise<Frame[]>` | `accessibility` | Each display's frame. |
+| `Windows.Focused()` | `Promise<WindowInfo \| undefined>` | `accessibility` | The window in front: the focused window of the app in front, or of the app Rycast opened over while Rycast is in front. Never a sheet, a popover or a minimized window; `undefined` when there is none. |
+| `Windows.Focus(window: WindowRef)` | `Promise<void>` | `accessibility` | Brings a window forward. |
+| `Windows.Move(window: WindowRef, frame: Frame, options?: MoveOptions)` | `Promise<Frame>` | `accessibility` | Moves and resizes a window, and resolves with where it really landed (apps round sizes to their own grid or keep a minimum size). |
+| `Windows.SetFullscreen(window: WindowRef, on: boolean)` | `Promise<void>` | `accessibility` | Enters or leaves the OS's own fullscreen. Resolves once the window says it has switched; the animation runs on for about half a second after. |
+| `Windows.Screens()` | `Promise<ScreenInfo[]>` | `accessibility` | Every display. |
 
 ### Menus
 
@@ -883,10 +885,50 @@ A window of a running app.
 |---|---|---|
 | `pid` | `number` | Its app's process id. |
 | `index` | `number` | Its position in that app's window list. |
+| `id?` | `number` | The window server's number for it, which stays the same while the window lives (its `index` changes as windows come forward). Missing where the OS won't say. |
 | `app` | `string` | The app's name. |
 | `title` | `string` | The window's title. |
 | `frame` | `Frame` | Where it is. |
 | `minimized` | `boolean` | Whether it is minimized. |
+| `fullscreen` | `boolean` | Whether it is in the OS's own fullscreen. |
+
+### WindowRef
+
+Which window a `Windows` call acts on: a `WindowInfo` will do. Found by `id` while that still finds it, else by `index`.
+
+| Field | Type | Description |
+|---|---|---|
+| `pid` | `number` | Its app's process id. |
+| `index` | `number` | Its position in that app's window list. |
+| `id?` | `number` | The window server's number for it. |
+
+### Anchor
+
+Where a window sits in its slot when it keeps a size other than the one asked for (an app with a minimum size): a left half that won't shrink stays flush left.
+
+```ts
+type Anchor = "topLeft" | "top" | "topRight" | "left" | "center" | "right" | "bottomLeft" | "bottom" | "bottomRight";
+```
+
+### MoveOptions
+
+How `Windows.Move` places a window.
+
+| Field | Type | Description |
+|---|---|---|
+| `anchor?` | `Anchor` | Where the window sits in `frame` if it keeps another size. `topLeft` by default. |
+| `resize?` | `boolean` | `false` moves it only, keeping its size, placed in `frame` per `anchor`. `true` by default. |
+| `within?` | `Frame` | Where a window that kept another size must stay (its display's usable area, say). |
+
+### ScreenInfo
+
+A display, in the same space as window frames.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `number` | The OS's number for it, stable while it stays connected. |
+| `frame` | `Frame` | All of it. |
+| `visible` | `Frame` | The part windows may use: the menu bar and the Dock left out. |
 
 ### MenuItemInfo
 

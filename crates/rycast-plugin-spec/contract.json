@@ -1667,6 +1667,12 @@
           "optional": false
         },
         {
+          "name": "id",
+          "type": "number",
+          "doc": "The window server's number for it, which stays the same while the window lives (its `index` changes as windows come forward). Missing where the OS won't say.",
+          "optional": true
+        },
+        {
           "name": "app",
           "type": "string",
           "doc": "The app's name.",
@@ -1688,6 +1694,89 @@
           "name": "minimized",
           "type": "boolean",
           "doc": "Whether it is minimized.",
+          "optional": false
+        },
+        {
+          "name": "fullscreen",
+          "type": "boolean",
+          "doc": "Whether it is in the OS's own fullscreen.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "WindowRef",
+      "doc": "Which window a `Windows` call acts on: a `WindowInfo` will do. Found by `id` while that still finds it, else by `index`.",
+      "fields": [
+        {
+          "name": "pid",
+          "type": "number",
+          "doc": "Its app's process id.",
+          "optional": false
+        },
+        {
+          "name": "index",
+          "type": "number",
+          "doc": "Its position in that app's window list.",
+          "optional": false
+        },
+        {
+          "name": "id",
+          "type": "number",
+          "doc": "The window server's number for it.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "Anchor",
+      "doc": "Where a window sits in its slot when it keeps a size other than the one asked for (an app with a minimum size): a left half that won't shrink stays flush left.",
+      "alias": "\"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\""
+    },
+    {
+      "name": "MoveOptions",
+      "doc": "How `Windows.Move` places a window.",
+      "fields": [
+        {
+          "name": "anchor",
+          "type": "Anchor",
+          "doc": "Where the window sits in `frame` if it keeps another size. `topLeft` by default.",
+          "optional": true
+        },
+        {
+          "name": "resize",
+          "type": "boolean",
+          "doc": "`false` moves it only, keeping its size, placed in `frame` per `anchor`. `true` by default.",
+          "optional": true
+        },
+        {
+          "name": "within",
+          "type": "Frame",
+          "doc": "Where a window that kept another size must stay (its display's usable area, say).",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ScreenInfo",
+      "doc": "A display, in the same space as window frames.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "number",
+          "doc": "The OS's number for it, stable while it stays connected.",
+          "optional": false
+        },
+        {
+          "name": "frame",
+          "type": "Frame",
+          "doc": "All of it.",
+          "optional": false
+        },
+        {
+          "name": "visible",
+          "type": "Frame",
+          "doc": "The part windows may use: the menu bar and the Dock left out.",
           "optional": false
         }
       ]
@@ -2149,24 +2238,38 @@
           "permission": "accessibility"
         },
         {
+          "name": "Focused",
+          "params": "",
+          "returns": "Promise<WindowInfo | undefined>",
+          "doc": "The window in front: the focused window of the app in front, or of the app Rycast opened over while Rycast is in front. Never a sheet, a popover or a minimized window; `undefined` when there is none.",
+          "permission": "accessibility"
+        },
+        {
           "name": "Focus",
-          "params": "pid: number, index: number",
+          "params": "window: WindowRef",
           "returns": "Promise<void>",
           "doc": "Brings a window forward.",
           "permission": "accessibility"
         },
         {
           "name": "Move",
-          "params": "pid: number, index: number, frame: Frame",
+          "params": "window: WindowRef, frame: Frame, options?: MoveOptions",
+          "returns": "Promise<Frame>",
+          "doc": "Moves and resizes a window, and resolves with where it really landed (apps round sizes to their own grid or keep a minimum size).",
+          "permission": "accessibility"
+        },
+        {
+          "name": "SetFullscreen",
+          "params": "window: WindowRef, on: boolean",
           "returns": "Promise<void>",
-          "doc": "Moves and resizes a window.",
+          "doc": "Enters or leaves the OS's own fullscreen. Resolves once the window says it has switched; the animation runs on for about half a second after.",
           "permission": "accessibility"
         },
         {
           "name": "Screens",
           "params": "",
-          "returns": "Promise<Frame[]>",
-          "doc": "Each display's frame.",
+          "returns": "Promise<ScreenInfo[]>",
+          "doc": "Every display.",
           "permission": "accessibility"
         }
       ]

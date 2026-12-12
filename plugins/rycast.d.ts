@@ -628,6 +628,8 @@ interface WindowInfo {
     pid: number;
     /** Its position in that app's window list. */
     index: number;
+    /** The window server's number for it, which stays the same while the window lives (its `index` changes as windows come forward). Missing where the OS won't say. */
+    id?: number;
     /** The app's name. */
     app: string;
     /** The window's title. */
@@ -636,6 +638,41 @@ interface WindowInfo {
     frame: Frame;
     /** Whether it is minimized. */
     minimized: boolean;
+    /** Whether it is in the OS's own fullscreen. */
+    fullscreen: boolean;
+}
+
+/** Which window a `Windows` call acts on: a `WindowInfo` will do. Found by `id` while that still finds it, else by `index`. */
+interface WindowRef {
+    /** Its app's process id. */
+    pid: number;
+    /** Its position in that app's window list. */
+    index: number;
+    /** The window server's number for it. */
+    id?: number;
+}
+
+/** Where a window sits in its slot when it keeps a size other than the one asked for (an app with a minimum size): a left half that won't shrink stays flush left. */
+type Anchor = "topLeft" | "top" | "topRight" | "left" | "center" | "right" | "bottomLeft" | "bottom" | "bottomRight";
+
+/** How `Windows.Move` places a window. */
+interface MoveOptions {
+    /** Where the window sits in `frame` if it keeps another size. `topLeft` by default. */
+    anchor?: Anchor;
+    /** `false` moves it only, keeping its size, placed in `frame` per `anchor`. `true` by default. */
+    resize?: boolean;
+    /** Where a window that kept another size must stay (its display's usable area, say). */
+    within?: Frame;
+}
+
+/** A display, in the same space as window frames. */
+interface ScreenInfo {
+    /** The OS's number for it, stable while it stays connected. */
+    id: number;
+    /** All of it. */
+    frame: Frame;
+    /** The part windows may use: the menu bar and the Dock left out. */
+    visible: Frame;
 }
 
 /** A menu item of the app the user came from. */
@@ -824,12 +861,16 @@ interface SecretsService {
 interface WindowsService {
     /** The previous app's windows, or every app's with `all`. Needs `accessibility` in `permissions`. */
     List(all?: boolean): Promise<WindowInfo[]>;
+    /** The window in front: the focused window of the app in front, or of the app Rycast opened over while Rycast is in front. Never a sheet, a popover or a minimized window; `undefined` when there is none. Needs `accessibility` in `permissions`. */
+    Focused(): Promise<WindowInfo | undefined>;
     /** Brings a window forward. Needs `accessibility` in `permissions`. */
-    Focus(pid: number, index: number): Promise<void>;
-    /** Moves and resizes a window. Needs `accessibility` in `permissions`. */
-    Move(pid: number, index: number, frame: Frame): Promise<void>;
-    /** Each display's frame. Needs `accessibility` in `permissions`. */
-    Screens(): Promise<Frame[]>;
+    Focus(window: WindowRef): Promise<void>;
+    /** Moves and resizes a window, and resolves with where it really landed (apps round sizes to their own grid or keep a minimum size). Needs `accessibility` in `permissions`. */
+    Move(window: WindowRef, frame: Frame, options?: MoveOptions): Promise<Frame>;
+    /** Enters or leaves the OS's own fullscreen. Resolves once the window says it has switched; the animation runs on for about half a second after. Needs `accessibility` in `permissions`. */
+    SetFullscreen(window: WindowRef, on: boolean): Promise<void>;
+    /** Every display. Needs `accessibility` in `permissions`. */
+    Screens(): Promise<ScreenInfo[]>;
 }
 
 /** The menu bar of the app the user came from. `ctx.GetService("Menus")`. */

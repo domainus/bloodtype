@@ -13,15 +13,110 @@ pub struct Rect {
     pub h: f64,
 }
 
+impl Rect {
+    /// Rounds the four edges, not origin and size, so two tiles sharing a fractional boundary
+    /// round it the same way (`Tinycast/Features/WindowManagement/Model/WindowPlacementEngine.swift`).
+    pub fn rounded(self) -> Rect {
+        let (x0, y0, x1, y1) = (self.x.round(), self.y.round(), (self.x + self.w).round(), (self.y + self.h).round());
+        Rect { x: x0, y: y0, w: (x1 - x0).max(0.0), h: (y1 - y0).max(0.0) }
+    }
+
+    /// Moved, never resized, to lie inside `bounds`; one too big pins its leading edge.
+    pub fn clamped(self, bounds: Rect) -> Rect {
+        let x = self.x.max(bounds.x).min((bounds.x + bounds.w - self.w).max(bounds.x));
+        let y = self.y.max(bounds.y).min((bounds.y + bounds.h - self.h).max(bounds.y));
+        Rect { x, y, ..self }
+    }
+
+    /// Whether every edge is within `tolerance` points of `other`'s.
+    pub fn near(self, other: Rect, tolerance: f64) -> bool {
+        (self.x - other.x).abs() <= tolerance && (self.y - other.y).abs() <= tolerance && (self.w - other.w).abs() <= tolerance && (self.h - other.h).abs() <= tolerance
+    }
+}
+
+/// A display: its whole frame and the part windows may use (menu bar and Dock left out), both
+/// in the same space as window frames (points, origin top-left of the main display, +y down).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Screen {
+    /// The OS's display number, stable while the display stays connected.
+    pub id: u32,
+    pub frame: Rect,
+    pub visible: Rect,
+}
+
 /// A window, addressed by its app's process id and its position in that app's window list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WindowInfo {
     pub pid: i32,
     pub index: usize,
+    /// The window server's number for it, which outlives the window's place in the list
+    /// (macOS); `None` where the OS won't say.
+    pub id: Option<u32>,
     pub app: String,
     pub title: String,
     pub frame: Rect,
     pub minimized: bool,
+    /// In the OS's own fullscreen (its own Space on macOS).
+    pub fullscreen: bool,
+}
+
+impl WindowInfo {
+    pub fn target(&self) -> WindowRef {
+        WindowRef { pid: self.pid, index: self.index, id: self.id }
+    }
+}
+
+/// Which window a call acts on: by `id` when it has one and the window still exists, else by
+/// its place in its app's list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowRef {
+    pub pid: i32,
+    pub index: usize,
+    pub id: Option<u32>,
+}
+
+/// Where along one axis a window sits in its slot when it is smaller or larger than the slot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Align {
+    /// Left, or top.
+    #[default]
+    Start,
+    Center,
+    /// Right, or bottom.
+    End,
+}
+
+/// Where a window that won't take the size asked for sits in its slot, so a left half that
+/// refused to shrink stays flush left (`Tinycast/.../WindowPlacementEngine.swift`'s `Anchor`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Anchor {
+    pub x: Align,
+    pub y: Align,
+}
+
+impl Anchor {
+    /// A box of `w` × `h` inside `slot`, placed per the anchor.
+    pub fn place(self, w: f64, h: f64, slot: Rect) -> Rect {
+        let along = |a: Align, start: f64, room: f64, len: f64| match a {
+            Align::Start => start,
+            Align::Center => start + (room - len) / 2.0,
+            Align::End => start + room - len,
+        };
+        Rect { x: along(self.x, slot.x, slot.w, w), y: along(self.y, slot.y, slot.h, h), w, h }
+    }
+}
+
+/// How [`Accessibility::place`] moves a window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    pub frame: Rect,
+    pub anchor: Anchor,
+    /// False to move it only, keeping its size (a nudge); a window whose size can't be set is
+    /// moved only too.
+    pub resize: bool,
+    /// Where a window that kept a size other than `frame`'s must stay (its display's usable
+    /// area, say), if anywhere.
+    pub within: Option<Rect>,
 }
 
 /// One pressable menu item, by its title path (`["File", "Export", "PDF…"]`).
@@ -137,10 +232,18 @@ pub trait Accessibility: Send + Sync {
     fn trusted(&self, prompt: bool) -> bool;
     /// Every window of the app `pid`, or of every regular app when `pid` is `None`.
     fn windows(&self, pid: Option<i32>) -> OsResult<Vec<WindowInfo>>;
-    fn focus(&self, pid: i32, index: usize) -> OsResult<()>;
-    fn set_frame(&self, pid: i32, index: usize, frame: Rect) -> OsResult<()>;
-    /// The usable area of each display (menu bar and dock left out where the OS says so).
-    fn screens(&self) -> OsResult<Vec<Rect>>;
+    /// The window of the app `pid` that a window command acts on: its focused window, else its
+    /// main one, else its first real one; never a sheet, a popover or a minimized window.
+    fn focused_window(&self, pid: i32) -> OsResult<Option<WindowInfo>>;
+    fn focus(&self, window: WindowRef) -> OsResult<()>;
+    /// Moves (and resizes) a window and returns where it actually landed, read back from it:
+    /// apps round sizes to their own grid or refuse to shrink, and only the read-back knows.
+    fn place(&self, window: WindowRef, placement: Placement) -> OsResult<Rect>;
+    /// Enters or leaves the OS's own fullscreen, and returns once the window says it has
+    /// switched (or a short wait runs out). The switch itself animates on for a while after.
+    fn set_fullscreen(&self, window: WindowRef, on: bool) -> OsResult<()>;
+    /// Every display, in the OS's order.
+    fn screens(&self) -> OsResult<Vec<Screen>>;
     /// Every item in the menu bar of the app `pid` but the Apple menu's, in menu order.
     fn menus(&self, pid: i32) -> OsResult<Vec<MenuItem>>;
     /// Brings the app `pid` forward and presses its menu item at `path` (as [`Self::menus`]

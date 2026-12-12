@@ -10,7 +10,7 @@ use rune::Tx;
 use rune::credentials::Credentials;
 use rycast_os::OsError;
 use rycast_os::input::Quit;
-use rycast_os::ax::{Rect, WindowInfo};
+use rycast_os::ax::{Align, Anchor, Placement, Rect, Screen, WindowInfo, WindowRef};
 use rycast_os::net::{OAuthRequest, Request};
 use rycast_plugin_runtime::{Call, Data};
 
@@ -62,11 +62,45 @@ fn window(w: WindowInfo) -> Data {
     map([
         ("pid", Data::Integer(w.pid.into())),
         ("index", Data::Integer(w.index as i64)),
+        ("id", w.id.map_or(Data::Nil, |id| Data::Integer(id.into()))),
         ("app", Data::String(w.app)),
         ("title", Data::String(w.title)),
         ("frame", frame(w.frame)),
         ("minimized", Data::Bool(w.minimized)),
+        ("fullscreen", Data::Bool(w.fullscreen)),
     ])
+}
+
+/// A `WindowRef` (any `WindowInfo` will do).
+fn window_ref(d: &Data) -> WindowRef {
+    let n = |k: &str| d.get(k).as_f64();
+    WindowRef { pid: n("pid").unwrap_or_default() as i32, index: n("index").unwrap_or_default() as usize, id: n("id").map(|id| id as u32) }
+}
+
+/// `Windows.Move`'s frame and `MoveOptions`, parsed once here.
+fn placement(frame: &Data, options: &Data) -> Placement {
+    let (x, y) = match options.get("anchor").as_str().unwrap_or("topLeft") {
+        "top" => (Align::Center, Align::Start),
+        "topRight" => (Align::End, Align::Start),
+        "left" => (Align::Start, Align::Center),
+        "center" => (Align::Center, Align::Center),
+        "right" => (Align::End, Align::Center),
+        "bottomLeft" => (Align::Start, Align::End),
+        "bottom" => (Align::Center, Align::End),
+        "bottomRight" => (Align::End, Align::End),
+        _ => (Align::Start, Align::Start),
+    };
+    let within = options.get("within");
+    Placement {
+        frame: rect(frame),
+        anchor: Anchor { x, y },
+        resize: options.get("resize").as_bool().unwrap_or(true),
+        within: matches!(within, Data::Map(_)).then(|| rect(within)),
+    }
+}
+
+fn screen(s: Screen) -> Data {
+    map([("id", Data::Integer(s.id.into())), ("frame", frame(s.frame)), ("visible", frame(s.visible))])
 }
 
 /// The keychain entry for a plugin's secret: `rycast/<plugin>/<kind>/<name>`. Each plugin sees
@@ -220,16 +254,29 @@ pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
             let pid = if all { None } else { previous };
             Box::new(move || Ok(Data::List(os.ax.windows(pid).map_err(os_err)?.into_iter().map(window).collect())))
         }
+        Method::WindowsFocused => Box::new(move || {
+            // The app in front now (a hotkey fires over it), unless that is Rycast itself: then
+            // the app it opened over (Tinycast's `WindowTarget`).
+            let own = std::process::id() as i32;
+            let front = os.input.frontmost().map(|(pid, _)| pid).filter(|&pid| pid != own).or(previous);
+            let Some(pid) = front else { return Ok(Data::Nil) };
+            Ok(os.ax.focused_window(pid).map_err(os_err)?.map_or(Data::Nil, window))
+        }),
         Method::WindowsFocus => {
-            let (pid, index) = (arg_num(&call, 0) as i32, arg_num(&call, 1) as usize);
-            Box::new(move || os.ax.focus(pid, index).map(|()| Data::Nil).map_err(os_err))
+            let target = window_ref(call.args.first().unwrap_or(&Data::Nil));
+            Box::new(move || os.ax.focus(target).map(|()| Data::Nil).map_err(os_err))
         }
         Method::WindowsMove => {
-            let (pid, index) = (arg_num(&call, 0) as i32, arg_num(&call, 1) as usize);
-            let r = rect(call.args.get(2).unwrap_or(&Data::Nil));
-            Box::new(move || os.ax.set_frame(pid, index, r).map(|()| Data::Nil).map_err(os_err))
+            let target = window_ref(call.args.first().unwrap_or(&Data::Nil));
+            let how = placement(call.args.get(1).unwrap_or(&Data::Nil), call.args.get(2).unwrap_or(&Data::Nil));
+            Box::new(move || os.ax.place(target, how).map(frame).map_err(os_err))
         }
-        Method::WindowsScreens => Box::new(move || Ok(Data::List(os.ax.screens().map_err(os_err)?.into_iter().map(frame).collect()))),
+        Method::WindowsSetFullscreen => {
+            let target = window_ref(call.args.first().unwrap_or(&Data::Nil));
+            let on = call.args.get(1).and_then(Data::as_bool).unwrap_or(false);
+            Box::new(move || os.ax.set_fullscreen(target, on).map(|()| Data::Nil).map_err(os_err))
+        }
+        Method::WindowsScreens => Box::new(move || Ok(Data::List(os.ax.screens().map_err(os_err)?.into_iter().map(screen).collect()))),
         Method::MenusList => {
             let Some(pid) = previous else { return done.reject("no app was frontmost when Rycast opened") };
             Box::new(move || {
