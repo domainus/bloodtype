@@ -443,8 +443,8 @@ fn extensions<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El
         .background_services()
         .into_iter()
         .map(|(name, st)| match st {
-            crate::Service::Running => setting(name, None, status(&"Running", p.green, p), p),
-            crate::Service::Failed(why) => setting(name, Some(&why), status(&"Off", p.danger, p), p),
+            crate::Service::Running => setting(name, None, status("Running", p.green, p), p),
+            crate::Service::Failed(why) => setting(name, Some(&why), status("Off", p.danger, p), p),
         })
         .collect();
     if !engines.is_empty() {
