@@ -28,6 +28,7 @@ impl App {
         crate::shell::hotkeys::load(&mut app);
         crate::surfaces::quick_ai::load(&mut app);
         crate::theme::load(&mut app);
+        crate::surfaces::welcome::load(&mut app);
         app
     }
 }

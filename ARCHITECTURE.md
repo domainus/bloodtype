@@ -32,6 +32,7 @@ Decoupled Rust feature crates in a flat, parallel layer with zero cross-feature 
 | `features/file-search` | `rycast-feature-file-search` | Root search's file rows (an explicit lookup state machine, asked once typing pauses) and the `Files` service's search, ranked by Rycast's matcher | `rycast-os` `files`, `rycast-search` | `file_search.rs` |
 | `features/quick-ai` | `rycast-feature-quick-ai` | Quick AI: the OpenCode service and the answer in flight (explicit state machine), workers for the event stream and the MCP tool bridge, chats on disk, the model pick, MCP servers, Save as Command, plugins' `MCP.Call`, the transcript and OpenCode's permission card | `rycast-ai` | `quick_ai/` (opening it, `rycast ai`, Chat History, the ⌘P menu, `@` rows, keys and ⌘K actions) |
 | `features/settings` | `rycast-feature-settings` | The Settings window: General (launch at login), Hotkeys (the shortcut editor's recorder), Extensions (permissions, preferences), Aliases | `rycast-kernel` `HotkeyRegistry`, `rycast-catalog` | `settings.rs` (opens the window; the host reaches hotkeys, plugins, catalog and theme) |
+| `features/welcome` | `rycast-feature-welcome` | The first-run card in root search: the tour (explicit state machine, saved), its four lessons (⌘K, aliases, hotkeys, Quick AI) ticking off as they are used | none | `welcome.rs` (what the app shows learned, summon and ⌘K hooks, the saved tour) |
 
 Created by `scripts/new-feature.sh feature <id>`; add a row here. See [`docs/roadmap.md`](docs/roadmap.md) for planned features.
 

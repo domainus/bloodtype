@@ -166,7 +166,15 @@ fn body(s: &App, p: &Palette) -> El {
         return super::peek::view(s, p, area);
     }
     let picked = picked_row(s);
-    let Some(frame) = s.launcher.stack.last() else { return list(s, &items::rows(s), picked, p, area) };
+    let Some(frame) = s.launcher.stack.last() else {
+        // First runs: the welcome card above root search's rows, while nothing is typed.
+        let welcome = s.launcher.query.text.is_empty().then(|| rycast_feature_welcome::card(s, p)).flatten();
+        let area = match welcome {
+            Some(card) => area.child(card.mx(8.0).mt(6.0).mb(4.0)),
+            None => area,
+        };
+        return list(s, &items::rows(s), picked, p, area);
+    };
     match &frame.content {
         // The sweep under the search field says it's loading; the body stays calm.
         Content::Loading => area,
@@ -689,6 +697,7 @@ pub fn dispatch(s: &mut App, ev: Event, tx: &mut Tx) {
             }
             Effect::ShowWindow => {
                 crate::plugin_host::clear_toast(s);
+                crate::surfaces::welcome::summoned(s);
                 crate::shell::window::show(s);
             }
             Effect::HideWindow => {
@@ -733,6 +742,9 @@ pub fn dispatch(s: &mut App, ev: Event, tx: &mut Tx) {
             Effect::RunArguments => super::arguments::run(s, tx),
             Effect::DropArguments => super::arguments::close(s),
         }
+    }
+    if matches!(s.launcher.phase, Phase::Actions { .. }) && !matches!(before.0, Phase::Actions { .. }) {
+        crate::surfaces::welcome::opened_actions(s);
     }
     // A question that was asked while the panel was hidden shows on the next open.
     if matches!(ev, Event::Summon) && matches!(s.launcher.phase, Phase::Open { .. }) && crate::plugin_host::alert::question(s).is_some() {

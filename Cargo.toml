@@ -9,6 +9,7 @@ members = [
     "features/file-search",
     "features/quick-ai",
     "features/settings",
+    "features/welcome",
     "crates/rycast-ai",
     "crates/rycast-calc",
     "crates/rycast-catalog",

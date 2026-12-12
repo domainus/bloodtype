@@ -42,3 +42,8 @@ pub fn veil(el: El) -> El {
 pub fn rise(el: El) -> El {
     el.transition(Transition::offset(0.0, 6.0).combined(Transition::opacity())).transition_motion(ENTER, EXIT)
 }
+
+/// A small mark arriving (a lesson's tick): it grows in from smaller as it fades in.
+pub fn pop(el: El) -> El {
+    el.transition(Transition::scale(0.5).combined(Transition::opacity())).transition_motion(Curve::tween(0.22, Easing::ENTER), Anim::INSTANT)
+}

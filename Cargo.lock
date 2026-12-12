@@ -3851,6 +3851,7 @@ dependencies = [
  "rycast-feature-file-search",
  "rycast-feature-quick-ai",
  "rycast-feature-settings",
+ "rycast-feature-welcome",
  "rycast-kernel",
  "rycast-os",
  "rycast-platform",
@@ -3929,6 +3930,15 @@ dependencies = [
  "rycast-plugin-spec",
  "rycast-ui",
  "serde_json",
+]
+
+[[package]]
+name = "rycast-feature-welcome"
+version = "0.0.1"
+dependencies = [
+ "rune",
+ "rycast-ui",
+ "serde",
 ]
 
 [[package]]

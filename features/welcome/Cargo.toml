@@ -1,0 +1,15 @@
+[package]
+name = "rycast-feature-welcome"
+version = "0.0.1"
+description = "The first-run welcome card in root search: teaches ⌘K, aliases, hotkeys and Quick AI, ticking each off as it is used"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+rune.workspace = true
+rycast-ui = { path = "../../crates/rycast-ui" }
+serde.workspace = true
+
+[lints]
+workspace = true

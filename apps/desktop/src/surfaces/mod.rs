@@ -6,3 +6,4 @@ pub mod camera;
 pub mod file_search;
 pub mod quick_ai;
 pub mod settings;
+pub mod welcome;
