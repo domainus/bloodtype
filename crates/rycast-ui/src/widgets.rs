@@ -403,7 +403,8 @@ pub fn info_mark(p: &Palette) -> El {
 pub fn checkbox(on: bool, p: &Palette) -> El {
     let b = row().size(14.0, 14.0).center().radius(3.5);
     if on {
-        b.fill(p.text).child(rune::icon(&CHECK, 11.0).color(p.raised.alpha(1.0)))
+        // On: filled with the accent and a white tick, as macOS draws a checked box.
+        b.fill(p.accent.alpha(1.0)).child(rune::icon(&CHECK, 11.0).color(Color::WHITE))
     } else {
         b.border(1.0, p.secondary_text.alpha(p.secondary_text.a * 0.8))
     }

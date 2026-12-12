@@ -555,7 +555,9 @@ fn control(i: usize, f: &FormField, input: &Input, p: &Palette) -> El {
             };
             let mut chips = row().w_full().gap(6.0).flex_wrap();
             for (k, (o, on)) in options.iter().zip(on).enumerate() {
-                let (fill, ink) = if *on { (p.selection_text.alpha(0.85), p.raised.alpha(1.0)) } else { (p.control, p.text) };
+                // On: tinted with the accent and edged in it, as a picked token; off: a quiet chip.
+                let (fill, edge) = if *on { (p.accent.alpha(0.22), p.accent.alpha(0.55)) } else { (p.control, rune::Color::TRANSPARENT) };
+                let ink = p.text;
                 chips = chips.child(
                     row()
                         .key(format!("field-{i}-tag-{k}"))
@@ -568,6 +570,9 @@ fn control(i: usize, f: &FormField, input: &Input, p: &Palette) -> El {
                         .radius(7.0)
                         .focus_ring(1.5, 1.0, p.focus)
                         .fill(fill)
+                        .border(1.0, edge)
+                        .hover_brightness(if p.is_dark() { 1.15 } else { 0.96 })
+                        .press_scale(0.96)
                         .child(text(o.as_str()).font(type_::LABEL).color(ink))
                         .on_press(move |s: &mut App| {
                             if let Some(Input::Tags(on)) = input_mut(s, i)
