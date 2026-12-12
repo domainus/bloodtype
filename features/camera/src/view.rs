@@ -48,6 +48,11 @@ fn why(e: &OsError) -> String {
     }
 }
 
+/// The camera outline, `size` points, in the quiet ink: the launcher's foot leads with it.
+pub fn glyph(size: f32, p: &Palette) -> El {
+    rune::icon(&CAMERA, size).color(p.secondary_text)
+}
+
 static CAMERA: rune::Icon = rune::Icon {
     name: "rycast-camera",
     view: 24.0,

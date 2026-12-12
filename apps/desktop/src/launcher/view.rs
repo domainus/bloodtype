@@ -256,6 +256,7 @@ fn foot(s: &App, p: &Palette) -> El {
             (icon != Icon::None).then(|| crate::images::icon(s, &icon, 18.0, false, p))
         }
         super::views::Source::Ai | super::views::Source::AiHistory => Some(rycast_feature_quick_ai::view::sparkle(16.0, p)),
+        super::views::Source::Camera => Some(rycast_feature_camera::glyph(18.0, p)),
         _ => None,
     };
     let left = match (toast, frame) {

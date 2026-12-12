@@ -35,7 +35,7 @@ use rycast_os::image::Rgba;
 use serde::{Deserialize, Serialize};
 
 pub use run::{dispatch, follow, toggle_mirror};
-pub use view::stage;
+pub use view::{glyph, stage};
 
 /// The camera command's kernel id (`cmd:camera.open`).
 pub const OPEN: &str = "camera.open";
