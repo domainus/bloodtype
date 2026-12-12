@@ -30,8 +30,9 @@ pub fn view<H: SettingsHost + 'static>(s: &H, cx: &mut Cx<H>) -> El {
     };
     // The page scrolls (Extensions and Hotkeys outgrow the window); keyed by tab, so each tab
     // opens at its top.
-    let body = col()
-        .key(format!("page-{}", st.tab.title()))
+    // The page a tab opens fades in while the one it replaces is gone at once, as the launcher's
+    // views do: crossfaded, two pages of rows read over each other.
+    let body = rycast_ui::motion::fade(col().key(format!("page-{}", st.tab.title())))
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -43,7 +44,7 @@ pub fn view<H: SettingsHost + 'static>(s: &H, cx: &mut Cx<H>) -> El {
     let mut main = col().grow(1.0).min_w(0.0).h_full().child(toolbar(s, &p));
     // Appearance keeps its preview in view while the colours under it scroll.
     if st.tab == Tab::Appearance {
-        main = main.child(row().w_full().justify_center().child(col().w_full().max_w(ui::PAGE_MAX_W).min_w(0.0).px(24.0).pb(10.0).child(crate::appearance::preview(&p))));
+        main = main.child(rycast_ui::motion::fade(row().key("preview-slot").w_full().justify_center().child(col().w_full().max_w(ui::PAGE_MAX_W).min_w(0.0).px(24.0).pb(10.0).child(crate::appearance::preview(&p)))));
     }
     let main = main.child(body);
     let mut root = row().w_full().h_full().fill(p.background).child(sidebar(s, &p)).child(main);
