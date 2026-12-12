@@ -93,7 +93,8 @@ module.exports = plugin.defineLauncher((ctx) => {
                 icon: e.pinned ? "📌" : fmt.icon(e.text),
                 keywords: fmt.words(e.text),
                 accessories: [{ date: e.at }],
-                detail: fmt.detail(e.text, e.at, now, e.pinned),
+                detail: fmt.detail(e.text),
+                metadata: fmt.facts(e.text, e.at, now, e.pinned),
                 actions: actions(e),
             });
             const entries = load();

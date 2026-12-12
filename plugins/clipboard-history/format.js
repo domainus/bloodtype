@@ -47,20 +47,27 @@ function ago(at, now) {
     return new Date(at).toLocaleDateString();
 }
 
-/** The preview pane: the text verbatim, then what it is. @param {string} text @param {number} at @param {number} now @param {boolean} pinned */
-function detail(text, at, now, pinned) {
+/** The preview pane: the text verbatim. @param {string} text */
+function detail(text) {
     const shown = text.length > 4000 ? `${text.slice(0, 4000)}\n…` : text;
     // A line starting with ``` would end the fence early.
     const body = shown.replace(/\n```/g, "\n ```");
-    const lines = text.split("\n").length;
-    const when = ago(at, now);
-    const facts = [
-        when === "now" ? "Copied just now" : `Copied ${when} ago`,
-        `${text.length} characters`,
-        lines > 1 ? `${lines} lines` : "",
-        pinned ? "Pinned" : "",
-    ].filter(Boolean);
-    return `\`\`\`\n${body}\n\`\`\`\n\n${facts.join(" · ")}`;
+    return `\`\`\`\n${body}\n\`\`\``;
 }
 
-module.exports = { newId, title, icon, words, ago, detail };
+/** What the entry is, as quiet lines under the preview (Raycast's Information).
+ * @param {string} text @param {number} at @param {number} now @param {boolean} pinned @returns {MetadataItem[]} */
+function facts(text, at, now, pinned) {
+    const when = ago(at, now);
+    const lines = text.split("\n").length;
+    /** @type {MetadataItem[]} */
+    const out = [
+        { title: "Copied", text: when === "now" ? "Just now" : /^\d+[mhd]$/.test(when) ? `${when} ago` : when },
+        { title: "Characters", text: text.length.toLocaleString() },
+    ];
+    if (lines > 1) out.push({ title: "Lines", text: String(lines) });
+    if (pinned) out.push({ title: "Pinned", text: "Yes", icon: "📌" });
+    return out;
+}
+
+module.exports = { newId, title, icon, words, ago, detail, facts };
