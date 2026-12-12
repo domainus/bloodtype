@@ -183,8 +183,9 @@ fn line(s: &App, line: Line, rows: &[Row], picked: usize, p: &Palette) -> El {
     }
     // Holding ⌘ shows the chord that runs the row where its kind sits.
     match (super::quick::number(s, i), r.root) {
-        (Some(n), _) => line = line.child(rycast_ui::motion::fade(rycast_ui::widgets::keys(&format!("⌘{n}"), p).key(format!("digit-{i}")))),
-        (None, Some((_, k))) => line = line.child(kind(k.label(), p)),
+        // Both sides fade, so letting go of ⌘ crossfades back as holding it did.
+        (Some(n), _) => line = line.child(rycast_ui::motion::veil(rycast_ui::widgets::keys(&format!("⌘{n}"), p).key(format!("digit-{i}")))),
+        (None, Some((_, k))) => line = line.child(rycast_ui::motion::veil(kind(k.label(), p).key(format!("kind-{i}")))),
         (None, None) => {}
     }
     line.on_press_tx(run)
