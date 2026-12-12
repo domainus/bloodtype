@@ -35,11 +35,6 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
             Some(f) if matches!(f.content, Content::Loading) || f.data().is_some_and(|d| d.loading) => loading_bar(&p),
             _ => el().h(2.0).w_full(),
         });
-    // macOS blurs the desktop behind a translucent theme (Raycast's vibrancy); elsewhere the
-    // fill shows as it is.
-    if p.background.a < 1.0 {
-        panel = panel.system_material(SystemMaterial::Popover);
-    }
     // Lists run under the action bar and fade out there, as Raycast's do; other views stop
     // above it.
     let lists = scrolls_under_bar(s);
@@ -63,6 +58,23 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         Phase::Asking { .. } => panel = super::dialog::over(s, panel, &p),
         _ => {}
     }
+    // macOS blurs the desktop behind a translucent theme (Raycast's vibrancy); elsewhere the
+    // fill shows as it is. The material sits on a wrapper, not the panel: an element hosting a
+    // native material skips its own fill on macOS, which left only the system's stock slate
+    // popover and none of the theme's colour (Ryan's near black read as grey, Dec 12).
+    let panel = if p.background.a < 1.0 {
+        col()
+            .key("panel-material")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .radius(metrics::PANEL_RADIUS)
+            .clip_rounded(metrics::PANEL_RADIUS)
+            .system_material(SystemMaterial::Popover)
+            .child(panel)
+    } else {
+        panel
+    };
     col().w_full().h_full().fill(Color::TRANSPARENT).child(panel)
 }
 
