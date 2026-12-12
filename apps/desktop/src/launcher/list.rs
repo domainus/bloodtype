@@ -536,7 +536,7 @@ fn choice_line(s: &App, line: Choice, picked: usize, p: &Palette) -> El {
     let Some(o) = choices(s).get(k).map(|&n| &d.options[n]) else { return el() };
     let current = Some(&o.value) == frame.live.filter.as_ref();
     let selected = k == picked;
-    let mut r = row().key(format!("choice-{k}")).h(CHOICE_H).mx(6.0).px(8.0).gap(9.0).center_y().radius(metrics::ROW_RADIUS);
+    let mut r = row().key(format!("choice-{k}")).h(CHOICE_H).mx(6.0).px(8.0).gap(9.0).center_y().radius(metrics::ROW_RADIUS).hover_fill(rycast_ui::widgets::hovered(p));
     r = r.child(rycast_ui::widgets::pick_slot("pick-choice", selected, metrics::ROW_RADIUS, p));
     r = r.child(checkbox(current, p));
     if o.icon != Icon::None {

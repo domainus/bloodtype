@@ -263,7 +263,7 @@ fn foot(s: &App, p: &Palette) -> El {
         }
         (None, Some(f)) => status_pill_with(command_icon(f), &f.title, p),
         // Root search names the app at its foot, as Raycast shows its logo; the mark opens Settings.
-        (None, None) => row().key("menu").size(metrics::BAR_H, metrics::BAR_H).center().child(rycast_ui::widgets::mark(20.0)).help("Settings  ⌘,").label("Settings").role("button").on_press_tx(|s: &mut App, tx: &mut Tx| crate::surfaces::settings::open(s, crate::surfaces::settings::Tab::General, tx)),
+        (None, None) => rycast_ui::widgets::clickable(row().key("menu").size(metrics::BAR_H, metrics::BAR_H).center().radius(metrics::BAR_H / 2.0), p).child(rycast_ui::widgets::mark(20.0)).help("Settings  ⌘,").label("Settings").role("button").on_press_tx(|s: &mut App, tx: &mut Tx| crate::surfaces::settings::open(s, crate::surfaces::settings::Tab::General, tx)),
     };
     let primary = actions::for_picked(s, picked_row(s)).into_iter().next().map(|a| a.title);
     let open = primary.as_deref().unwrap_or("Open");

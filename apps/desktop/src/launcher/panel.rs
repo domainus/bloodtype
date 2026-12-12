@@ -172,7 +172,7 @@ fn action_row(s: &App, i: usize, a: &Action, icons: bool, selected: bool, p: &Pa
         (true, Style::Default) => p.selection_text,
         (false, Style::Default) => p.text,
     };
-    let mut r = row().key(format!("action-{i}")).h(ROW_H).px(8.0).gap(10.0).radius(metrics::ROW_RADIUS).center_y();
+    let mut r = row().key(format!("action-{i}")).h(ROW_H).px(8.0).gap(10.0).radius(metrics::ROW_RADIUS).center_y().hover_fill(rycast_ui::widgets::hovered(p));
     r = r.child(rycast_ui::widgets::pick_slot("pick-action", selected, metrics::ROW_RADIUS, p));
     if icons {
         r = r.child(crate::images::icon(s, &a.icon, 18.0, selected, p));

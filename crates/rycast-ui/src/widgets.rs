@@ -33,7 +33,7 @@ pub fn icon(icon: RowIcon<'_>, selected: bool, p: &Palette) -> El {
 /// optional chip (an alias or hotkey). Callers add accessories, then [`kind`] at the end.
 pub fn result_row(key: impl Into<String>, lead: RowIcon<'_>, title: &str, detail: &str, badge: Option<&str>, selected: bool, p: &Palette) -> El {
     let (ink, quiet) = if selected { (p.selection_text, p.secondary_text) } else { (p.text, p.secondary_text) };
-    let r = row().key(key.into()).h(metrics::ROW_H).px(8.0).gap(12.0).radius(metrics::ROW_RADIUS).center_y();
+    let r = row().key(key.into()).h(metrics::ROW_H).px(8.0).gap(12.0).radius(metrics::ROW_RADIUS).center_y().hover_fill(hovered(p));
     let mut r = r
         .child(pick_slot("pick", selected, metrics::ROW_RADIUS, p))
         .child(icon(lead, selected, p))
@@ -52,6 +52,18 @@ pub fn result_row(key: impl Into<String>, lead: RowIcon<'_>, title: &str, detail
 /// the pick; typing, which reorders the rows, lands it at once.
 pub fn pick(id: &str, radius: f32, p: &Palette) -> El {
     el().key("pick").matched(id).motion(crate::motion::GLIDE).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).fill(p.selection)
+}
+
+/// A row's fill under the pointer: a faint neutral wash, untinted, so the pick still reads as
+/// the pick.
+pub fn hovered(p: &Palette) -> Color {
+    p.control.alpha(p.control.a * 0.5)
+}
+
+/// Something clickable that isn't a row (a back button, a hint, a tile): a quiet fill under the
+/// pointer and a slight press.
+pub fn clickable(el: El, p: &Palette) -> El {
+    el.hover_fill(p.control).press_scale(0.96)
 }
 
 /// [`pick`] on the picked row, and an empty stand-in on the others, so a row's other children
@@ -132,7 +144,7 @@ pub fn action_bar_with(hints: &[(&str, &str)], p: &Palette, wrap: impl Fn(usize,
         .shadow(4.0, 16.0, p.shadow.alpha(p.shadow.a * 0.5));
     for (n, (label, chord)) in hints.iter().enumerate() {
         let ink = if n == 0 { p.text } else { p.secondary_text };
-        bar = bar.child(wrap(n, row().key(format!("hint-{n}")).gap(8.0).center_y().child(text(*label).font(type_::BAR).color(ink)).child(keys(chord, p))));
+        bar = bar.child(wrap(n, row().key(format!("hint-{n}")).h(metrics::BAR_H - 8.0).px(6.0).mx(-6.0).radius((metrics::BAR_H - 8.0) / 2.0).hover_fill(p.control).gap(8.0).center_y().child(text(*label).font(type_::BAR).color(ink)).child(keys(chord, p))));
     }
     bar
 }
@@ -237,7 +249,7 @@ pub fn button(key: impl Into<String>, label: &str, style: ButtonStyle, p: &Palet
         // Raycast's destructive button: red text on a dark red tint, not a solid red.
         ButtonStyle::Danger => (p.danger.alpha(0.24), p.danger),
     };
-    row().key(key.into()).h(30.0).px(14.0).center().radius(8.0).fill(fill).child(text(label).font(type_::LABEL).color(ink))
+    row().key(key.into()).h(30.0).px(14.0).center().radius(8.0).fill(fill).hover_brightness(if p.is_dark() { 1.15 } else { 0.95 }).press_scale(0.97).child(text(label).font(type_::LABEL).color(ink))
 }
 
 /// A section heading over a group of rows.
@@ -311,7 +323,7 @@ static CHEVRON_LEFT: rune::Icon = rune::Icon {
 /// The way back out of a pushed view, at the search bar's start: a chevron on a quiet tile, as
 /// Raycast's and Tinycast's back buttons.
 pub fn back_button(p: &Palette) -> El {
-    row().key("back").size(26.0, 26.0).center().radius(7.0).fill(p.control).child(rune::icon(&CHEVRON_LEFT, 14.0).color(p.secondary_text)).help("Back").label("Back").role("button")
+    row().key("back").size(26.0, 26.0).center().radius(7.0).fill(p.control).hover_fill(p.control.alpha((p.control.a * 2.0).min(1.0))).press_scale(0.94).child(rune::icon(&CHEVRON_LEFT, 14.0).color(p.secondary_text)).help("Back").label("Back").role("button")
 }
 
 /// A magnifying glass (Tinycast's and Raycast's search field lead with one).
