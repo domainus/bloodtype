@@ -157,7 +157,7 @@ fn line(s: &App, line: Line, rows: &[Row], picked: usize, p: &Palette) -> El {
         let question = s.launcher.query.text.trim();
         // Under the answer, what ↵ copies when it differs from what shows.
         let copied = (a.copy != a.text).then_some(a.copy.as_str());
-        return answer_card(question, &a.text, (Some(&a.note), copied), selected, p).on_press_tx(run);
+        return answer_card(question, &a.text, (a.note.as_deref(), copied), selected, p).on_press_tx(run);
     }
     let image = row_image(s, &r.icon);
     // An app whose icon hasn't landed (or has none) shows its initial.

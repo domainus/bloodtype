@@ -149,7 +149,7 @@ fn root(s: &App, query: &str) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     // First, as Raycast and Tinycast put the calculator above every other result.
     if let Some(a) = rycast_feature_calculator::answer(s, query) {
-        rows.push(Row { title: a.text.clone(), detail: a.note.clone(), icon: Icon::Glyph("=".into()), badge: None, root: Some((Group::Calculator, Kind::Calculator)), target: Target::Answer(a) });
+        rows.push(Row { title: a.text.clone(), detail: a.note.clone().unwrap_or_else(|| "Calculator".into()), icon: Icon::Glyph("=".into()), badge: None, root: Some((Group::Calculator, Kind::Calculator)), target: Target::Answer(a) });
     }
     let typed = !query.trim().is_empty();
     if let Some((items, text)) = c.catalog.with_argument(query, now) {

@@ -191,12 +191,15 @@ pub fn fade(p: &Palette) -> El {
 /// The calculator's answer as Raycast draws it: the question on the left and the answer on the
 /// right, large, an arrow between, and a caption pill under each (when it has one).
 pub fn answer_card(question: &str, answer: &str, captions: (Option<&str>, Option<&str>), selected: bool, p: &Palette) -> El {
+    let any = captions.0.is_some() || captions.1.is_some();
     let half = |big: El, caption: Option<&str>| {
         let c = col().w_frac(0.5).min_w(0.0).h_full().center().gap(14.0).px(16.0).child(big);
         match caption {
             Some(t) => c.child(row().h(24.0).px(10.0).center_y().radius(12.0).fill(p.control).child(text(t).font(type_::LABEL).color(p.secondary_text).truncate())),
-            // An empty slot of the pill's height, so both halves line up.
-            None => c.child(el().h(24.0)),
+            // An empty slot of the pill's height, so both halves line up; with no captions
+            // at all, none, so the numbers sit in the middle.
+            None if any => c.child(el().h(24.0)),
+            None => c,
         }
     };
     let fill = if selected { p.selection } else { p.control.alpha(p.control.a * 0.5) };

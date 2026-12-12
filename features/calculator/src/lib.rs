@@ -26,8 +26,8 @@ pub struct Shown {
     pub text: String,
     /// What ↵ copies: `1628.89 usd`.
     pub copy: String,
-    /// "Calculator", or the dated tables it used ("fx as of 2026-12-09").
-    pub note: String,
+    /// The dated tables it used ("fx as of 2026-12-09"), if any.
+    pub note: Option<String>,
 }
 
 /// One set as a plugin added it.
@@ -77,7 +77,7 @@ pub fn analyze(h: &dyn CalculatorHost, query: &str) -> Analysis {
 pub fn typed(h: &mut dyn CalculatorHost, query: &str) {
     let answer = match analyze(h, query).outcome {
         Outcome::Answer(a) => {
-            let note = if a.as_of.is_empty() { "Calculator".to_owned() } else { a.as_of.join(" · ") };
+            let note = (!a.as_of.is_empty()).then(|| a.as_of.join(" · "));
             Some((query.to_owned(), Shown { text: a.text, copy: a.copy, note }))
         }
         Outcome::Silent(_) => None,
