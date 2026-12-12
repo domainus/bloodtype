@@ -192,6 +192,35 @@ pub fn dispatch(h: &mut dyn QuickAiHost, ev: Event) {
     }
 }
 
+/// What the transcript holds, coarsely: the run's phase, how many turns, and whether the last
+/// one has ended. Text and tool calls streaming into an answer leave it alone (they land as
+/// they come; animating them slides the status line under the text arriving above it).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Shape {
+    run: std::mem::Discriminant<Run>,
+    turns: usize,
+    open: bool,
+}
+
+pub fn shape(h: &dyn QuickAiHost) -> Shape {
+    let m = &h.quick_ai().m;
+    let last = m.chat.turns.last();
+    Shape {
+        run: std::mem::discriminant(&m.run),
+        turns: m.chat.turns.len(),
+        open: last.is_some_and(|t| t.reply.end == rycast_ai::chat::End::Open),
+    }
+}
+
+/// Runs a service event, and says whether the transcript changed shape: a status line, an
+/// answer's tool line and foot, or the approval card came or went. Rune lands what a server brings
+/// at once; the caller animates these (they fade) and lets streamed text land.
+pub fn dispatch_shaped(h: &mut dyn QuickAiHost, ev: Event) -> bool {
+    let before = shape(h);
+    dispatch(h, ev);
+    shape(h) != before
+}
+
 /// A chat that used Rycast's tools and is waiting on OpenCode's permission request, without a
 /// service (`--scene ai`): what a user sees mid-answer. The app then shows it.
 pub fn scene(h: &mut dyn QuickAiHost) {

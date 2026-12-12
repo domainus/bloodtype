@@ -47,3 +47,15 @@ pub fn rise(el: El) -> El {
 pub fn pop(el: El) -> El {
     el.transition(Transition::scale(0.5).combined(Transition::opacity())).transition_motion(Curve::tween(0.22, Easing::ENTER), Anim::INSTANT)
 }
+
+/// A sent message: its bubble grows out of the corner nearest the field it came from
+/// (`anchor`, as in [`popover`]) as it fades in, and is cut when the chat goes.
+pub fn sent(el: El, anchor: (f32, f32)) -> El {
+    el.transition(Transition::scale_anchor(0.92, Vec2::new(anchor.0, anchor.1)).combined(Transition::opacity())).transition_motion(Curve::tween(0.2, Easing::ENTER), Anim::INSTANT)
+}
+
+/// A line that comes and goes beside steady content (a status line, a finished answer's
+/// foot): a plain fade, so nothing near it moves.
+pub fn fade(el: El) -> El {
+    el.transition(Transition::opacity()).transition_motion(ENTER, Anim::INSTANT)
+}

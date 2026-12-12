@@ -154,7 +154,12 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             Msg::Login(ev) => crate::surfaces::settings::login::dispatch(s, ev),
             Msg::Camera(ev) => rycast_feature_camera::dispatch(s, ev),
             Msg::Files(ev) => rycast_feature_file_search::dispatch(s, ev),
-            Msg::Ai(ev) => rycast_feature_quick_ai::dispatch(s, ev),
+            Msg::Ai(ev) => {
+                // The answer's lines that come and go fade like anything a key brings.
+                if rycast_feature_quick_ai::dispatch_shaped(s, ev) {
+                    tx.animated();
+                }
+            }
             Msg::Image(done) => crate::images::download::landed(s, done),
             Msg::Themes(found) => crate::theme::landed(s, found),
         }

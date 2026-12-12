@@ -75,20 +75,18 @@ pub fn transcript<H: QuickAiHost + 'static>(h: &H, p: &Palette, area: El) -> El 
         let mut answer = col().key(format!("a-{i}")).w_full().gap(8.0);
         // Live while it's the last turn, still open and the run is on it.
         let live = i == last && turn.reply.end == End::Open && m.busy();
-        let mut tools_shown = false;
         for (b, block) in turn.reply.blocks.iter().enumerate() {
-            answer = match block {
-                Block::Text(t) => h.markdown(&format!("a{i}-{b}"), t, live, p, answer),
-                // Live, the status line says which tool runs; done, they fold into one line.
-                Block::Tool { .. } if live || tools_shown => answer,
-                Block::Tool { .. } => {
-                    tools_shown = true;
-                    answer.child(crate::status::tools(format!("tools-{i}"), &turn.reply, p))
-                }
-            };
+            if let Block::Text(t) = block {
+                answer = h.markdown(&format!("a{i}-{b}"), t, live, p, answer);
+            }
         }
+        // Live, the status line under the answer says which tool runs; done, the calls fold
+        // into one line in its place, so nothing above it moves when the answer ends.
+        let used_tools = turn.reply.blocks.iter().any(|b| matches!(b, Block::Tool { .. }));
         if live && let Some(words) = crate::status::doing(&turn.reply, &m.run) {
-            answer = answer.child(crate::status::line(format!("status-{i}"), &words, p));
+            answer = answer.child(rycast_ui::motion::fade(crate::status::line(format!("status-{i}"), &words, p)));
+        } else if !live && used_tools {
+            answer = answer.child(rycast_ui::motion::fade(crate::status::tools(format!("tools-{i}"), &turn.reply, p)));
         }
         let note = match &turn.reply.end {
             End::Failed(e) => Some((e.clone(), p.danger)),
@@ -99,7 +97,7 @@ pub fn transcript<H: QuickAiHost + 'static>(h: &H, p: &Palette, area: El) -> El 
             answer = answer.child(text(line).font(type_::LABEL).color(ink).wrap());
         }
         if turn.reply.end != End::Open {
-            answer = answer.child(answer_foot::<H>(i, turn.asked_ms, m.chat.answer(i).is_some(), p));
+            answer = answer.child(rycast_ui::motion::fade(answer_foot::<H>(i, turn.asked_ms, m.chat.answer(i).is_some(), p)));
         }
         lines = lines.child(answer);
     }
@@ -138,7 +136,8 @@ fn question<H: QuickAiHost + 'static>(i: usize, prompt: &str, unfolded: bool, p:
         let label = if unfolded { "Show less" } else { "Show more" };
         bubble = bubble.child(row().w_full().child(spacer()).child(text(label).key(format!("fold-{i}")).font(type_::LABEL).color(p.secondary_text).on_press(move |s: &mut H| crate::unfold(s, i))).child(spacer()));
     }
-    row().key(format!("qrow-{i}")).w_full().child(spacer()).child(bubble)
+    // It grows out of the field it was typed in (top right), the way it was sent.
+    row().key(format!("qrow-{i}")).w_full().child(spacer()).child(rycast_ui::motion::sent(bubble, (1.0, 0.0)))
 }
 
 /// Under a finished answer: a copy button and when it was asked (Tinycast).
