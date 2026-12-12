@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 108 108" width="18" height="18">
+<!-- Rycast's menu bar glyph: the mascot from icon.svg as a macOS template image (black on clear;
+     macOS tints it for light and dark menu bars). The eye is cut out of the body and the
+     text-cursor pupil put back. Drawn on icon.svg's 100-unit grid; reads at 16 to 22 pt. -->
+<defs>
+  <mask id="eye" maskUnits="userSpaceOnUse" x="-20" y="-20" width="140" height="140">
+    <rect x="-20" y="-20" width="140" height="140" fill="#fff"/>
+    <circle cx="54" cy="46" r="21.5" fill="#000"/>
+  </mask>
+</defs>
+<path mask="url(#eye)" d="M50 8 C74 6 92 22 91 44 C90 60 96 76 83 87 C70 97 57 87 44 92 C28 98 8 88 9 68 C10 54 3 40 13 26 C21 14 34 9 50 8 Z" fill="#000"/>
+<rect x="53.2" y="32.6" width="7.7" height="26.9" rx="3.9" fill="#000"/>
+</svg>

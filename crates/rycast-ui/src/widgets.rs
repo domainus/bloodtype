@@ -458,12 +458,12 @@ pub fn no_results(query: &str, p: &Palette) -> El {
     empty_state(Some(tile), "No Results", Some(&format!("Nothing matches \u{201c}{shown}\u{201d}")), p)
 }
 
-/// Rycast's mark: its app icon (`apps/desktop/assets/icon/icon.svg`) in miniature, a little
-/// brighter so it reads at 20 points: a glass search bar on violet casting a ray to a spark. It
-/// names the app where Raycast shows its own logo, at the foot of root search.
+/// Rycast's mark: its app icon (`apps/desktop/assets/icon/icon.svg`) in miniature: the mascot, a
+/// one-eyed blob whose pupil is a text cursor, on an Iris tile. Drawn on the icon's 100-unit grid
+/// and scaled in, without the icon's soft shadows, which blur away at 20 points.
 static MARK: rune::Icon = rune::Icon::svg(
     "rycast-mark",
-    r##"<svg viewBox="0 0 32 32"><defs><linearGradient id="rycast-mark-bg" x1="0.2" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#6a4dff"/><stop offset="0.6" stop-color="#3a2a9a"/><stop offset="1" stop-color="#1d1560"/></linearGradient><linearGradient id="rycast-mark-ray" x1="18.5" y1="18" x2="24.5" y2="8.5" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ff8fd0" stop-opacity="0"/><stop offset="1" stop-color="#ffffff"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#rycast-mark-bg)"/><path d="M18.5 18L24.5 8.5" stroke="url(#rycast-mark-ray)" stroke-width="1.8" stroke-linecap="round"/><path d="M24.5 5.4C24.7 7.6 25.3 8.2 27.5 8.5C25.3 8.8 24.7 9.4 24.5 11.6C24.3 9.4 23.7 8.8 21.5 8.5C23.7 8.2 24.3 7.6 24.5 5.4Z" fill="#ffffff"/><rect x="4.5" y="17" width="20" height="8.5" rx="4.25" fill="#ffffff" fill-opacity="0.28" stroke="#ffffff" stroke-opacity="0.55" stroke-width="0.6"/><path d="M8 19.3L10.1 21.25L8 23.2" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M12.5 19.1V23.4" stroke="#d6c9ff" stroke-width="1.4" stroke-linecap="round"/></svg>"##,
+    r##"<svg viewBox="0 0 32 32"><defs><linearGradient id="rycast-mark-bg" x1="0.1" y1="0" x2="0.45" y2="1"><stop offset="0" stop-color="#7f89ec"/><stop offset="0.5" stop-color="#5e6ad2"/><stop offset="1" stop-color="#343a8f"/></linearGradient><linearGradient id="rycast-mark-body" x1="20" y1="8" x2="80" y2="96" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c9cdfc"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#rycast-mark-bg)"/><g transform="translate(5 5) scale(0.22)"><path d="M50 8 C74 6 92 22 91 44 C90 60 96 76 83 87 C70 97 57 87 44 92 C28 98 8 88 9 68 C10 54 3 40 13 26 C21 14 34 9 50 8 Z" fill="url(#rycast-mark-body)"/><circle cx="54" cy="46" r="20" fill="#ffffff"/><circle cx="54" cy="46" r="18.5" fill="none" stroke="#9199ec" stroke-width="3" opacity="0.5"/><rect x="53" y="33" width="8" height="26" rx="4" fill="#1b1e4a"/></g></svg>"##,
 );
 
 /// Rycast's mark, `size` points square.
