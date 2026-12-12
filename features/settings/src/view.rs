@@ -579,7 +579,9 @@ fn aliases<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
         );
     }
     if rows.is_empty() {
-        rows.push(note("No aliases yet", p));
+        // An empty page says how to start, after the launcher's empty states.
+        let icon = row().size(52.0, 52.0).radius(14.0).center().fill(p.green).child(rune::icon(&ui::ALIAS, 28.0).color(rune::Color::WHITE));
+        return page.child(rycast_ui::widgets::empty_state(Some(icon), "No Aliases Yet", Some("Pick any app or command in the launcher, press ⌘K and choose “Set Alias…”. Then a few letters open it."), p).min_h(320.0));
     }
     page.child(group(rows, p))
 }
