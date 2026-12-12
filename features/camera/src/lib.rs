@@ -85,13 +85,15 @@ pub struct Camera {
     /// The camera's thread hands its next frame over as a still when this is set: the
     /// one-way handoff of [`Shot::Taking`] to that thread.
     grab: Arc<AtomicBool>,
+    /// Photos taken this run: the shutter's flash is keyed by it, so each shot plays it once.
+    pub shots: u64,
 }
 
 impl Default for Camera {
     fn default() -> Self {
         let surface = NativeSurface::new();
         surface.set_mirrored(true);
-        Self { phase: Phase::Off, surface, last: None, attempts: 0, grab: Arc::new(AtomicBool::new(false)) }
+        Self { phase: Phase::Off, surface, last: None, attempts: 0, grab: Arc::new(AtomicBool::new(false)), shots: 0 }
     }
 }
 
@@ -254,6 +256,7 @@ pub fn step(c: &mut Camera, ev: Event) -> Vec<Effect> {
         }
         (Phase::Live { session, cameras, shot: Shot::Idle }, Event::Shoot { keep, reply }) => {
             c.phase = Phase::Live { session, cameras, shot: Shot::Taking { keep, reply } };
+            c.shots += 1;
             vec![Effect::Grab]
         }
         (phase, Event::Shoot { reply, .. }) => {

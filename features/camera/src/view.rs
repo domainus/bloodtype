@@ -25,7 +25,18 @@ pub fn stage(c: &Camera, p: &Palette, area: El) -> El {
             ),
         ),
         // A framed viewfinder: inset from the panel's edges, its corners rounded like the panel's.
-        None => area.px(10.0).pt(2.0).child(el().key("camera-stage").w_full().grow(1.0).radius(12.0).clip_rounded(12.0).native_surface(&c.surface, SurfaceFit::Fill)),
+        None => {
+            let stage = el().key("camera-stage").w_full().grow(1.0).radius(12.0).clip_rounded(12.0).native_surface(&c.surface, SurfaceFit::Fill);
+            // Each photo flashes the viewfinder white and fades back, like a shutter. Keyed by
+            // the count, so a new photo replays it; at rest it holds at nothing.
+            static FLASH: &[rune::Beat] = &[rune::Beat::new(0.0).opacity(0.85), rune::Beat::new(0.4).opacity(0.0).easing(rune::Easing::EASE_OUT)];
+            let flash = (c.shots > 0).then(|| el().key(format!("flash-{}", c.shots)).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(12.0).fill(rune::Color::WHITE).opacity(1.0).sequence(rune::Sequence::new(FLASH)));
+            let mut frame = col().w_full().grow(1.0).child(stage);
+            if let Some(f) = flash {
+                frame = frame.child(f);
+            }
+            area.px(10.0).pt(2.0).child(frame)
+        }
     }
 }
 

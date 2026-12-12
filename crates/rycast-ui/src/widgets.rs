@@ -277,10 +277,15 @@ pub fn tag(label: &str, tint: Option<Color>, _selected: bool, p: &Palette) -> El
     row().px(8.0).h(22.0).center_y().radius(11.0).fill(base.alpha(0.16)).child(text(label).font(type_::LABEL).color(base))
 }
 
-/// A thin bar under the search field that pulses while a view is still loading.
+/// A thin line under the search field while a view is still loading: a short streak of the
+/// accent sweeping across it, as macOS's indeterminate bars do.
 pub fn loading_bar(p: &Palette) -> El {
-    static PULSE: &[(f32, f32)] = &[(0.0, 0.2), (0.5, 1.0), (1.0, 0.2)];
-    el().key("loading").h(2.0).w_full().fill(p.accent).cycle(rune::Cycle { period: 1.2, phase: 0.0, stops: PULSE, still: 0.7, fps: rune::Cycle::DISPLAY_RATE })
+    let streak = el()
+        .w_frac(0.3)
+        .h_full()
+        .linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, p.accent.alpha(0.0)), (0.5, p.accent), (1.0, p.accent.alpha(0.0))])
+        .looping(rune::LoopSpec::slide(1.1, [-1.0, 0.0], [3.4, 0.0]).easing(rune::Easing::EASE_IN_OUT));
+    row().key("loading").h(2.0).w_full().clip_rounded(0.0).child(streak)
 }
 
 /// What a list or grid shows with no rows: an icon, a title and a quiet description, centred.
