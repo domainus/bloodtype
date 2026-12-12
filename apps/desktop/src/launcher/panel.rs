@@ -143,7 +143,7 @@ pub fn popover_menu(s: &App, row_index: usize, picked: usize, menu: Menu, p: &Pa
         Menu::Sub(_) => "Search…",
     };
     let find = row().h(FIND_H).px(14.0).center_y().child(find_field(s, placeholder, p));
-    popover("actions", WIDTH, p).pin(None, None, Some(INSET), Some(INSET)).child(body).child(popover_rule(p).my(0.0)).child(find)
+    rycast_ui::motion::popover(popover("actions", WIDTH, p), (1.0, 1.0)).pin(None, None, Some(INSET), Some(INSET)).child(body).child(popover_rule(p).my(0.0)).child(find)
 }
 
 /// One line of the menu: a heading, a separator or an action.
@@ -167,13 +167,13 @@ fn menu_line(s: &App, line: Line, list: &[(usize, Action)], (row_index, menu): (
 }
 
 fn action_row(s: &App, i: usize, a: &Action, icons: bool, selected: bool, p: &Palette) -> El {
-    let fill = if selected { p.selection } else { Color::TRANSPARENT };
     let ink = match (selected, a.style) {
         (_, Style::Destructive) => p.danger,
         (true, Style::Default) => p.selection_text,
         (false, Style::Default) => p.text,
     };
-    let mut r = row().key(format!("action-{i}")).h(ROW_H).px(8.0).gap(10.0).radius(metrics::ROW_RADIUS).center_y().fill(fill);
+    let mut r = row().key(format!("action-{i}")).h(ROW_H).px(8.0).gap(10.0).radius(metrics::ROW_RADIUS).center_y();
+    r = r.child(rycast_ui::widgets::pick_slot("pick-action", selected, metrics::ROW_RADIUS, p));
     if icons {
         r = r.child(crate::images::icon(s, &a.icon, 18.0, selected, p));
     }

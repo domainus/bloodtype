@@ -45,7 +45,8 @@ pub fn over(s: &App, panel: El, p: &Palette) -> El {
     }
     card = card.child(el().h(8.0)).child(row().w_full().gap(8.0).child(no.grow(1.0).h(32.0).on_press_tx(reply(false))).child(yes.grow(1.0).h(32.0).on_press_tx(reply(true))));
     // The veil takes clicks, so the rows under it can't be picked while the question shows.
-    let veil = row().key("veil").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(p.dim).center().preserve_focus_on_press(true).on_press(|_s: &mut App| {}).child(card);
+    let card = rycast_ui::motion::dialog(card);
+    let veil = rycast_ui::motion::veil(row().key("veil")).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(p.dim).center().preserve_focus_on_press(true).on_press(|_s: &mut App| {}).child(card);
     panel.child(veil)
 }
 

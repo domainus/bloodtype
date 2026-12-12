@@ -32,15 +32,10 @@ pub fn icon(icon: RowIcon<'_>, selected: bool, p: &Palette) -> El {
 /// One row of results (after Raycast's root search): icon, title, a quieter subtitle, and an
 /// optional chip (an alias or hotkey). Callers add accessories, then [`kind`] at the end.
 pub fn result_row(key: impl Into<String>, lead: RowIcon<'_>, title: &str, detail: &str, badge: Option<&str>, selected: bool, p: &Palette) -> El {
-    let (fill, ink, quiet) = if selected { (p.selection, p.selection_text, p.secondary_text) } else { (Color::TRANSPARENT, p.text, p.secondary_text) };
-    let mut r = row()
-        .key(key.into())
-        .h(metrics::ROW_H)
-        .px(8.0)
-        .gap(12.0)
-        .radius(metrics::ROW_RADIUS)
-        .center_y()
-        .fill(fill)
+    let (ink, quiet) = if selected { (p.selection_text, p.secondary_text) } else { (p.text, p.secondary_text) };
+    let r = row().key(key.into()).h(metrics::ROW_H).px(8.0).gap(12.0).radius(metrics::ROW_RADIUS).center_y();
+    let mut r = r
+        .child(pick_slot("pick", selected, metrics::ROW_RADIUS, p))
         .child(icon(lead, selected, p))
         .child(text(title).font(type_::ROW).color(ink).truncate());
     if !detail.is_empty() {
@@ -50,6 +45,19 @@ pub fn result_row(key: impl Into<String>, lead: RowIcon<'_>, title: &str, detail
         r = r.child(chip(b, p));
     }
     r.child(spacer())
+}
+
+/// The picked row's highlight, laid behind its content. There is one per list (`id`), and
+/// it glides from the row it left to the one picked rather than jumping, so the eye follows
+/// the pick; typing, which reorders the rows, lands it at once.
+pub fn pick(id: &str, radius: f32, p: &Palette) -> El {
+    el().key("pick").matched(id).motion(crate::motion::GLIDE).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).fill(p.selection)
+}
+
+/// [`pick`] on the picked row, and an empty stand-in on the others, so a row's other children
+/// keep their places whether it is picked or not.
+pub fn pick_slot(id: &str, selected: bool, radius: f32, p: &Palette) -> El {
+    if selected { pick(id, radius, p) } else { el().key("unpicked").pin(Some(0.0), Some(0.0), None, None) }
 }
 
 /// What a row is ("Command", "Application"), quiet at its right end, picked or not.

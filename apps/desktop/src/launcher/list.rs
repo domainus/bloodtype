@@ -457,7 +457,7 @@ const CHOICE_H: f32 = 34.0;
 /// headings with a line between. Unlike Raycast's, it stays inside the launcher's border, as ⌘K
 /// does (Ryan, Dec 10: Raycast's spills out of the window).
 pub fn dropdown_popover(s: &App, picked: usize, p: &Palette) -> El {
-    let menu = popover("dropdown-menu", MENU_W, p).pin(None, Some(metrics::SEARCH_H - 6.0), Some(metrics::BAR_INSET), None);
+    let menu = rycast_ui::motion::popover(popover("dropdown-menu", MENU_W, p), (1.0, 0.0)).pin(None, Some(metrics::SEARCH_H - 6.0), Some(metrics::BAR_INSET), None);
     let find = row().h(super::panel::FIND_H).px(14.0).center_y().child(super::panel::find_field(s, "Search…", p));
     let Some((lines, laid)) = choice_layout(s, picked) else { return menu };
     let mut body = col().w_full().py(6.0).gap(0.0);
@@ -536,7 +536,9 @@ fn choice_line(s: &App, line: Choice, picked: usize, p: &Palette) -> El {
     let Some(o) = choices(s).get(k).map(|&n| &d.options[n]) else { return el() };
     let current = Some(&o.value) == frame.live.filter.as_ref();
     let selected = k == picked;
-    let mut r = row().key(format!("choice-{k}")).h(CHOICE_H).mx(6.0).px(8.0).gap(9.0).center_y().radius(metrics::ROW_RADIUS).fill(if selected { p.selection } else { rune::Color::TRANSPARENT }).child(checkbox(current, p));
+    let mut r = row().key(format!("choice-{k}")).h(CHOICE_H).mx(6.0).px(8.0).gap(9.0).center_y().radius(metrics::ROW_RADIUS);
+    r = r.child(rycast_ui::widgets::pick_slot("pick-choice", selected, metrics::ROW_RADIUS, p));
+    r = r.child(checkbox(current, p));
     if o.icon != Icon::None {
         r = r.child(crate::images::icon(s, &o.icon, 16.0, selected, p));
     }

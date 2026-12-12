@@ -94,7 +94,7 @@ fn search_bar(s: &App, p: &Palette) -> El {
         let shown = if q.is_empty() { text(placeholder).color(p.tertiary_text) } else { text(q).color(p.text) };
         let still = shown.key("query").font(type_::SEARCH).grow(1.0).truncate();
         let lead = if frame.is_some() { text("←").font(type_::BODY).color(p.secondary_text) } else { magnifier(p) };
-        return row().h(metrics::SEARCH_H).px(18.0).gap(12.0).center_y().window_drag().child(lead).child(still);
+        return row().h(metrics::SEARCH_H).px(18.0).gap(12.0).center_y().window_drag().instant_changes().child(lead).child(still);
     }
     let field = text_input(&s.launcher.query, type_::SEARCH)
         .key("query")
@@ -111,7 +111,9 @@ fn search_bar(s: &App, p: &Palette) -> El {
         .on_input_change(query_changed)
         .on_input_key(on_key)
         .on_submit(on_enter);
-    let bar = row().h(metrics::SEARCH_H).px(18.0).gap(12.0).center_y().window_drag();
+    // What the bar holds swaps at once with the view (a title for the field, ← for the magnifier):
+    // only the body under it settles in.
+    let bar = row().h(metrics::SEARCH_H).px(18.0).gap(12.0).center_y().window_drag().instant_changes();
     let back = row()
         .key("back")
         .size(28.0, 28.0)
@@ -160,7 +162,9 @@ fn search_bar(s: &App, p: &Palette) -> El {
 fn body(s: &App, p: &Palette) -> El {
     // Clicking a row, cell or choice leaves the search field focused, so the keys keep
     // working after a click; a form's fields still take focus when clicked.
-    let area = col().key("body").w_full().px(metrics::LIST_INSET).gap(0.0).clip_rounded(0.0).preserve_focus_on_press(true);
+    // One body per stack depth: a pushed view (or the one popped back to) settles in while the
+    // one it replaces is gone at once.
+    let area = rycast_ui::motion::view(col().key(format!("body-{}", s.launcher.stack.len()))).w_full().px(metrics::LIST_INSET).gap(0.0).clip_rounded(0.0).preserve_focus_on_press(true);
     if let Phase::Peek { .. } = s.launcher.phase {
         return super::peek::view(s, p, area);
     }
@@ -285,8 +289,10 @@ fn foot(s: &App, p: &Palette) -> El {
         _ if items::rows(s).is_empty() && primary.is_none() => vec![("Actions", "⌘K")],
         _ => vec![(open, "↵"), ("Actions", "⌘K")],
     };
+    // The foot's pills and hints swap at once with what they describe; a toast rises in.
     row()
         .key("foot")
+        .instant_changes()
         .h(metrics::FOOT_H)
         .px(metrics::BAR_INSET)
         .gap(8.0)
@@ -323,7 +329,7 @@ fn toast_pill(t: &crate::plugin_host::toast::Toast, p: &Palette) -> El {
         Style::Failure => Some(("✕", p.danger)),
         Style::Animated => Some(("◌", p.secondary_text)),
     };
-    let mut pill = row().key("status").h(metrics::BAR_H).pl(12.0).pr(4.0).gap(8.0).center_y().radius(metrics::BAR_H / 2.0).fill(p.raised).border(1.0, p.border).min_w(0.0);
+    let mut pill = rycast_ui::motion::rise(row().key("toast")).animated_changes().h(metrics::BAR_H).pl(12.0).pr(4.0).gap(8.0).center_y().radius(metrics::BAR_H / 2.0).fill(p.raised).border(1.0, p.border).min_w(0.0);
     if let Some((glyph, color)) = mark {
         let mut m = text(glyph).key("toast-mark").font(type_::LABEL).color(color);
         if t.style == Style::Animated {
