@@ -152,22 +152,33 @@ fn root(s: &App, query: &str) -> Vec<Row> {
         rows.push(Row { title: a.text.clone(), detail: a.note.clone().unwrap_or_else(|| "Calculator".into()), icon: Icon::Glyph("=".into()), badge: None, root: Some((Group::Calculator, Kind::Calculator)), target: Target::Answer(a) });
     }
     let typed = !query.trim().is_empty();
+    // Rows that take the rest of the query ("gh rycast"). One reached by the user's own alias
+    // leads; one reached by a keyword it shares with others ("ai" for every Ask …) waits under
+    // any item whose title is what was typed ("ai chat history" opens AI Chat History).
+    let mut by_alias: Vec<Row> = Vec::new();
+    let mut by_keyword: Vec<Row> = Vec::new();
     if let Some((items, text)) = c.catalog.with_argument(query, now) {
         let word = query.split_whitespace().next().unwrap_or_default();
-        rows.extend(items.into_iter().filter_map(|item| {
-            let key = item.key.parse::<ActionId>().ok()?;
+        for item in items {
+            let Ok(key) = item.key.parse::<ActionId>() else { continue };
             let name = item.argument.as_deref().unwrap_or("Text");
-            Some(Row {
+            let row = Row {
                 target: Target::Argument { key, word: word.to_owned(), text: text.to_owned() },
                 title: item.title.clone(),
                 detail: if text.is_empty() { format!("Type a {} after “{word}”", name.to_lowercase()) } else { format!("{name}: {text}") },
                 icon: item.icon.clone(),
                 badge: Some(word.to_owned()),
                 root: Some((Group::Results, Kind::of(item.kind))),
-            })
-        }));
+            };
+            if c.catalog.aliases().get(&item.key).is_some_and(|a| a.trim().eq_ignore_ascii_case(word)) {
+                by_alias.push(row);
+            } else {
+                by_keyword.push(row);
+            }
+        }
     }
-    rows.extend(c.catalog.rank(query, now, RANK_LIMIT).into_iter().filter_map(|item| {
+    rows.append(&mut by_alias);
+    let ranked: Vec<Row> = c.catalog.rank(query, now, RANK_LIMIT).into_iter().filter_map(|item| {
             let id = item.key.parse::<ActionId>().ok()?;
             let alias = c.catalog.aliases().get(&item.key).map(str::to_owned);
             let hotkey = s.kernel.hotkeys.chord(&item.key).map(crate::shell::keycaps);
@@ -187,7 +198,13 @@ fn root(s: &App, query: &str) -> Vec<Row> {
                 badge: hotkey.or(alias),
                 root: Some((group, kind)),
             })
-    }));
+    }).collect();
+    let typed_lower = query.trim().to_lowercase();
+    let titled = ranked.iter().take_while(|r| !typed_lower.is_empty() && r.title.to_lowercase().starts_with(&typed_lower)).count();
+    let mut ranked = ranked.into_iter();
+    rows.extend(ranked.by_ref().take(titled));
+    rows.append(&mut by_keyword);
+    rows.extend(ranked);
     // After every catalog row, as Nanolight lists files under apps (`results.zig`).
     rows.extend(rycast_feature_file_search::root_hits(s, query).into_iter().map(|h| Row {
         icon: h.icon(),
