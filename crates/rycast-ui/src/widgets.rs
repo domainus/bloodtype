@@ -370,6 +370,11 @@ pub fn done_mark(color: Color) -> El {
     badge(&TICK, color)
 }
 
+/// An empty state's tile for a failure: a large cross on a soft wash of the danger hue.
+pub fn failure_tile(p: &Palette) -> El {
+    el().size(56.0, 56.0).radius(16.0).fill(p.danger.alpha(p.danger.a * 0.14)).center().child(rune::icon(&CROSS, 30.0).color(p.danger))
+}
+
 /// A round cross on `color`: something failed.
 pub fn failed_mark(color: Color) -> El {
     badge(&CROSS, color)

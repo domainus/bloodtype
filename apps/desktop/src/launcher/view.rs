@@ -5,7 +5,7 @@
 
 use rune::{Color, Cx, El, Key, KeyEvent, ScrollPos, ScrollSpec, SystemMaterial, TextEdit, Tx, col, el, row, spacer, text, text_input};
 use rycast_catalog::Icon;
-use rycast_ui::widgets::{action_bar_with, card, fade, heading, keys, loading_bar, magnifier, status_pill_with};
+use rycast_ui::widgets::{action_bar_with, fade, keys, loading_bar, magnifier, status_pill_with};
 use rycast_ui::{Palette, metrics, type_};
 
 use super::form::{self, FieldKind};
@@ -30,8 +30,9 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         .fill(p.background)
         .border(1.0, p.border)
         .child(search_bar(s, &p))
-        .child(match s.launcher.stack.last().and_then(Frame::data) {
-            Some(d) if d.loading => loading_bar(&p),
+        // The sweep under the field while a view is loading: its first answer, or more.
+        .child(match s.launcher.stack.last() {
+            Some(f) if matches!(f.content, Content::Loading) || f.data().is_some_and(|d| d.loading) => loading_bar(&p),
             _ => el().h(2.0).w_full(),
         });
     // macOS blurs the desktop behind a translucent theme (Raycast's vibrancy); elsewhere the
@@ -167,10 +168,15 @@ fn body(s: &App, p: &Palette) -> El {
     let picked = picked_row(s);
     let Some(frame) = s.launcher.stack.last() else { return list(s, &items::rows(s), picked, p, area) };
     match &frame.content {
-        Content::Loading => area.child(heading("Loading…", p)),
-        Content::Failed(e) => area.child(card(p).child(text("The extension failed").font(type_::BODY).color(p.danger)).child(
-            text(e.as_str()).font(type_::LABEL).color(p.secondary_text).w_full(),
-        )),
+        // The sweep under the search field says it's loading; the body stays calm.
+        Content::Loading => area,
+        // A failure as an empty state in the danger hue, its error under it (⌘K still works).
+        Content::Failed(e) => {
+            let why = e.trim_start_matches("Error: ");
+            let mut c = why.chars();
+            let why: String = c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default();
+            area.child(rycast_ui::widgets::empty_state(Some(rycast_ui::widgets::failure_tile(p)), &format!("{} Couldn't Open", frame.title), Some(&why), p))
+        }
         Content::Ready { data, fields, .. } => match &data.kind {
             ViewKind::Grid { columns, cells } if data.items.iter().any(|it| matches!(it.icon, Icon::Image(_) | Icon::File(_))) => {
                 super::cells::pictures(s, *columns, *cells, picked, p, area)
