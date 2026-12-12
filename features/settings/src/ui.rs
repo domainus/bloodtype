@@ -40,17 +40,11 @@ pub fn tile(icon: &'static rune::Icon, fill: Color) -> El {
 /// A sidebar row: its icon tile and title; the picked one is filled with the accent (as macOS
 /// fills it with the system accent), its text white.
 pub fn side_row(key: String, icon: &'static rune::Icon, tint: Color, title: &str, picked: bool, p: &Palette) -> El {
+    // The pick moves at once, as System Settings' sidebar does: a gliding highlight would
+    // paint over the neighbouring rows' labels on its way (Rune has no z-order to put it under).
     let (fill, ink) = if picked { (accent_fill(p), Color::WHITE) } else { (Color::TRANSPARENT, p.text) };
-    row()
-        .key(key)
-        .h(32.0)
-        .px(6.0)
-        .gap(9.0)
-        .radius(8.0)
-        .center_y()
-        .fill(fill)
-        .child(tile(icon, tint))
-        .child(text(title).font(type_::BODY).color(ink))
+    let r = row().key(key).h(32.0).px(6.0).gap(9.0).radius(8.0).center_y().fill(fill).child(tile(icon, tint)).child(text(title).font(type_::BODY).color(ink));
+    if picked { r } else { r.hover_fill(p.control.alpha(p.control.a * 0.6)) }
 }
 
 /// The quiet heading over a group of sidebar rows.
@@ -139,13 +133,19 @@ pub fn popup(key: impl Into<String>, label: &str, p: &Palette) -> El {
         .gap(8.0)
         .radius(7.0)
         .center_y()
+        .hover_fill(p.control.alpha(p.control.a * 0.6))
         .child(text(label).font(type_::BODY).color(p.text))
         .child(row().size(18.0, 18.0).radius(5.0).center().fill(p.control).child(rune::icon(&UP_DOWN, 12.0).color(p.text)))
 }
 
+/// A control's fill under the pointer: a step stronger than [`Palette::control`].
+fn pressed(p: &Palette) -> Color {
+    p.control.alpha((p.control.a * 1.7).min(1.0))
+}
+
 /// A push button, as System Settings draws one in a row.
 pub fn push(key: impl Into<String>, label: &str, p: &Palette) -> El {
-    row().key(key.into()).h(26.0).px(12.0).radius(7.0).center_y().fill(p.control).child(text(label).font(type_::BODY).color(p.text))
+    row().key(key.into()).h(26.0).px(12.0).radius(7.0).center_y().fill(p.control).hover_fill(pressed(p)).press_scale(0.97).child(text(label).font(type_::BODY).color(p.text))
 }
 
 /// A shortcut field, as macOS's Keyboard Shortcuts draw one: the chord as keycaps, "Record
@@ -178,6 +178,7 @@ pub fn segment(key: String, label: &str, on: bool, p: &Palette) -> El {
         .center_y()
         .radius(6.0)
         .fill(if on { p.raised } else { Color::TRANSPARENT })
+        .hover_fill(if on { p.raised } else { p.control })
         .child(text(label).font(type_::BODY).color(if on { p.text } else { p.secondary_text }))
 }
 

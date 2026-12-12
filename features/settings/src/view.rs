@@ -167,17 +167,34 @@ fn general<H: SettingsHost + 'static>(s: &H, p: &Palette, page: El) -> El {
         ],
         p,
     );
-    let data = s.paths().data.display().to_string();
-    let plugins = s.paths().user_plugins().display().to_string();
+    let data_dir = s.paths().data.clone();
+    let plugins_dir = s.paths().user_plugins();
+    let (data, plugins) = (data_dir.display().to_string(), plugins_dir.display().to_string());
     let folders = section(
         Some("Folders"),
         vec![
-            setting("Data folder", Some(&data), el(), p),
-            setting("Plugins folder", Some(&plugins), push("reload", "Reload Plugins", p).on_press(|s: &mut H| s.reload_plugins()), p),
+            setting("Data folder", Some(&data), open_folder::<H>("open-data", data_dir, p), p),
+            setting(
+                "Plugins folder",
+                Some(&plugins),
+                row().gap(8.0).center_y().child(open_folder::<H>("open-plugins", plugins_dir, p)).child(push("reload", "Reload Plugins", p).on_press(|s: &mut H| s.reload_plugins())),
+                p,
+            ),
         ],
         p,
     );
     page.child(startup).child(search).child(folders)
+}
+
+/// "Open" for a folder row: opens it in the file manager, making it first if it isn't there
+/// yet (a fresh install has no plugins folder).
+fn open_folder<H: SettingsHost + 'static>(key: &str, dir: std::path::PathBuf, p: &Palette) -> El {
+    push(key, "Open", p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+        let opened = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|()| tx.open_path(&dir).map_err(|e| e.to_string()));
+        if let Err(e) = opened {
+            s.settings_mut().notice = Some(format!("Couldn't open {}: {e}", dir.display()));
+        }
+    })
 }
 
 /// The launch-at-login row: a switch showing what the OS says (a press flips it,
