@@ -516,6 +516,12 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         (Some(Nav::Left), Some(_)) => Event::Move { delta: -1, count: count(s) },
         (Some(_), None) => return false,
         (None, _) => match &ev.key {
+            // At root, a first Escape clears what was typed and a second one closes, as in
+            // Raycast's root search: a stray Escape doesn't throw the panel away mid-thought.
+            Key::Escape if depth == 0 && matches!(s.launcher.phase, Phase::Open { .. }) && !s.launcher.query.text.is_empty() => {
+                crate::control::launcher::set_query(s, "", tx);
+                return true;
+            }
             Key::Escape => Event::Escape { depth },
             Key::Backspace if depth > 0 && s.launcher.query.text.is_empty() && matches!(s.launcher.phase, Phase::Open { .. }) => Event::Escape { depth },
             _ => return false,

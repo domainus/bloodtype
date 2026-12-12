@@ -2,7 +2,7 @@
 
 A fast keyboard launcher, in the spirit of Raycast, written in Rust on [Rune](https://github.com/anomalyco/rune) and extended with JavaScript plugins that run on [Psychoscript](https://github.com/anomalyco/psychoscript), a sandboxed JavaScript interpreter written in Rust.
 
-Press **Alt+Space** to summon the panel, type to search, **Enter** to run, **Esc** to dismiss.
+Press **Alt+Space** to summon the panel, type to search, **Enter** to run, **Esc** to clear the search (again to dismiss).
 
 ## Run it
 
