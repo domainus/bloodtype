@@ -133,7 +133,7 @@ fn value(label: &str, p: &Palette) -> El {
 
 fn general<H: SettingsHost + 'static>(s: &H, p: &Palette, page: El) -> El {
     let summon_action = s.summon_action();
-    let record = ui::shortcut_field("summon-record", s.hotkeys().chord(summon_action).as_deref(), false, p).on_press(move |s: &mut H| {
+    let record = ui::shortcut_field("summon-record", s.hotkeys().chord(summon_action), false, p).on_press(move |s: &mut H| {
         crate::go(s, Tab::Hotkeys);
         crate::record(s, RecEvent::Start(summon_action.to_owned()));
     });
