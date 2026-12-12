@@ -59,11 +59,15 @@ pub enum Method {
     SecretsDelete,
     /// `Windows.List`: The previous app's windows, or every app's with `all`.
     WindowsList,
+    /// `Windows.Focused`: The window in front: the focused window of the app in front, or of the app Rycast opened over while Rycast is in front. Never a sheet, a popover or a minimized window; `undefined` when there is none.
+    WindowsFocused,
     /// `Windows.Focus`: Brings a window forward.
     WindowsFocus,
-    /// `Windows.Move`: Moves and resizes a window.
+    /// `Windows.Move`: Moves and resizes a window, and resolves with where it really landed (apps round sizes to their own grid or keep a minimum size).
     WindowsMove,
-    /// `Windows.Screens`: Each display's frame.
+    /// `Windows.SetFullscreen`: Enters or leaves the OS's own fullscreen. Resolves once the window says it has switched; the animation runs on for about half a second after.
+    WindowsSetFullscreen,
+    /// `Windows.Screens`: Every display.
     WindowsScreens,
     /// `Menus.List`: Every menu item of the app the user came from (the Apple menu left out), in menu order. Hidden items, separators and submenus' own rows are left out; disabled items come with `enabled: false`.
     MenusList,
@@ -125,8 +129,10 @@ impl Method {
         Method::SecretsSet,
         Method::SecretsDelete,
         Method::WindowsList,
+        Method::WindowsFocused,
         Method::WindowsFocus,
         Method::WindowsMove,
+        Method::WindowsSetFullscreen,
         Method::WindowsScreens,
         Method::MenusList,
         Method::MenusPress,
@@ -174,8 +180,10 @@ impl Method {
             Method::SecretsSet => "Secrets",
             Method::SecretsDelete => "Secrets",
             Method::WindowsList => "Windows",
+            Method::WindowsFocused => "Windows",
             Method::WindowsFocus => "Windows",
             Method::WindowsMove => "Windows",
+            Method::WindowsSetFullscreen => "Windows",
             Method::WindowsScreens => "Windows",
             Method::MenusList => "Menus",
             Method::MenusPress => "Menus",
@@ -224,8 +232,10 @@ impl Method {
             Method::SecretsSet => "Set",
             Method::SecretsDelete => "Delete",
             Method::WindowsList => "List",
+            Method::WindowsFocused => "Focused",
             Method::WindowsFocus => "Focus",
             Method::WindowsMove => "Move",
+            Method::WindowsSetFullscreen => "SetFullscreen",
             Method::WindowsScreens => "Screens",
             Method::MenusList => "List",
             Method::MenusPress => "Press",
@@ -279,8 +289,10 @@ impl Method {
             Method::SecretsSet => None,
             Method::SecretsDelete => None,
             Method::WindowsList => Some(Need::Permission(Permission::Accessibility)),
+            Method::WindowsFocused => Some(Need::Permission(Permission::Accessibility)),
             Method::WindowsFocus => Some(Need::Permission(Permission::Accessibility)),
             Method::WindowsMove => Some(Need::Permission(Permission::Accessibility)),
+            Method::WindowsSetFullscreen => Some(Need::Permission(Permission::Accessibility)),
             Method::WindowsScreens => Some(Need::Permission(Permission::Accessibility)),
             Method::MenusList => Some(Need::Permission(Permission::Accessibility)),
             Method::MenusPress => Some(Need::Permission(Permission::Accessibility)),

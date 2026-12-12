@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "window-management"
+name = "Window Management"
+version = "0.1.0"
+contract = "0.4"
+description = "Snap the window in front to halves, quarters, thirds and fourths; maximize, center, resize, nudge, move it to another display or fullscreen, and Restore it. Ported from Tinycast (AGPL-3.0-or-later, see LICENSE)."
+permissions = ["accessibility"]
