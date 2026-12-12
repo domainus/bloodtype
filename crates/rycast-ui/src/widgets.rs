@@ -119,13 +119,28 @@ pub fn keys(chord: &str, p: &Palette) -> El {
     for part in chord.split(['+', ' ']).filter(|k| !k.is_empty()) {
         let key = part.trim_start_matches(['⌘', '⌥', '⇧', '⌃']);
         for m in part[..part.len() - key.len()].chars() {
-            caps = caps.child(cap(&m.to_string(), p));
+            caps = caps.child(cap(modifier_label(m), p));
         }
         if !key.is_empty() {
             caps = caps.child(cap(key, p));
         }
     }
     caps
+}
+
+/// A modifier symbol as this platform's keyboard names it: the symbol on macOS; elsewhere the
+/// key's word, with ⌘ (Rycast's primary modifier) as Ctrl, as `keycaps` writes chords there.
+fn modifier_label(m: char) -> &'static str {
+    match (cfg!(target_os = "macos"), m) {
+        (true, '⌘') => "⌘",
+        (true, '⌥') => "⌥",
+        (true, '⇧') => "⇧",
+        (true, '⌃') => "⌃",
+        (false, '⌘' | '⌃') => "Ctrl",
+        (false, '⌥') => "Alt",
+        (false, '⇧') => "Shift",
+        _ => "",
+    }
 }
 
 /// Keys already split into caps (`["⇧", "⌘", "⌫"]`), drawn as [`keys`] draws a chord: a menu
