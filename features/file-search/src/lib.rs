@@ -58,14 +58,31 @@ impl Hit {
         Some(Hit { path, name, entry, place })
     }
 
-    /// The row icon: the file's own icon on macOS, a glyph where the OS gives none.
+    /// The row icon: a picture shows itself, small and rounded (Finder's and Raycast's file
+    /// rows); anything else has the file's own icon on macOS, a glyph where the OS gives none.
     pub fn icon(&self) -> Icon {
-        match self.entry {
+        let plain = match self.entry {
             _ if cfg!(target_os = "macos") => Icon::File(self.path.clone()),
             Entry::Folder => Icon::Glyph("📁".into()),
             Entry::File => Icon::Glyph("📄".into()),
+        };
+        if self.entry == Entry::File && is_picture(&self.path) {
+            return Icon::Image(Box::new(rycast_catalog::Image {
+                source: rycast_catalog::Source::File(self.path.clone()),
+                dark: Icon::None,
+                mask: Some(rycast_catalog::Mask::RoundedRectangle),
+                tint: None,
+                fallback: plain,
+            }));
         }
+        plain
     }
+}
+
+/// Whether `path` names a picture Rycast can draw as a thumbnail.
+fn is_picture(path: &Path) -> bool {
+    let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    matches!(ext.as_deref(), Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg"))
 }
 
 /// File search's settings: the Files plugin's preferences (Settings → Extensions → Files, or

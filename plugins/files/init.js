@@ -55,6 +55,17 @@ module.exports = plugin.defineLauncher((ctx) => {
         ];
     }
 
+    /** A picture shows itself, small and rounded (Finder's and Raycast's file rows); anything
+     * else has the file's own icon (what Finder shows), the glyph until it loads.
+     * @param {FileHit} h @returns {ImageSpec} */
+    function icon(h) {
+        const plain = { fileIcon: h.path, fallback: h.folder ? "📁" : "📄" };
+        if (!h.folder && /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(h.name)) {
+            return { file: h.path, mask: "roundedRectangle", fallback: plain };
+        }
+        return plain;
+    }
+
     /** @param {FileHit[]} hits @returns {ViewData} */
     function list(hits) {
         return {
@@ -65,8 +76,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 id: h.path,
                 title: h.name,
                 subtitle: h.where,
-                // The file's own icon (what Finder shows), the glyph until it loads.
-                icon: { fileIcon: h.path, fallback: h.folder ? "📁" : "📄" },
+                icon: icon(h),
                 quickLook: h.path,
                 actions: actions(h),
             })),
