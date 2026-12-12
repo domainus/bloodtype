@@ -156,6 +156,8 @@ struct Facts {
     /// The best of the title and alternate titles; exact is `i32::MAX`, a miss `i32::MIN`.
     title: i32,
     title_prefix: bool,
+    /// The query starts one of the title's words ("set" in "Open Settings"), not scattered.
+    word_prefix: bool,
     subtitle_exact: bool,
     subtitle: i32,
     term: TermHit,
@@ -191,6 +193,7 @@ impl Facts {
             title: alternates.iter().fold(value(title_match), |best, &o| best.max(value(o))),
             title_prefix: profile.title.units().starts_with(query.latin.units())
                 || alternate_titles().any(|t| t.units().starts_with(query.typed.units())),
+            word_prefix: starts_a_word(&profile.title, &query.latin) || alternate_titles().any(|t| starts_a_word(t, &query.typed)),
             subtitle_exact: subtitle_match == Some(Outcome::Exact),
             subtitle: value(subtitle_match),
             term: term_hit(signals.usage.search_terms, query.latin.units()),
@@ -314,6 +317,9 @@ fn compare(a: &Candidate, b: &Candidate, length: usize) -> Ordering {
         .then(frecency(a, b))
         .then(descending(x.title, y.title))
         .then(descending(x.title_prefix, y.title_prefix))
+        // Not in Tinycast: its alignment scores "set" the same in "Open Settings" and the
+        // scattered "Spreadsheet", leaving the order to the alphabet.
+        .then(descending(x.word_prefix, y.word_prefix))
         .then(descending(a.signals.priority, b.signals.priority))
         .then_with(|| collate(a.signals.title, b.signals.title))
 }
