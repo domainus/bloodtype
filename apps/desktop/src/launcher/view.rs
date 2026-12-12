@@ -292,6 +292,8 @@ fn foot(s: &App, p: &Palette) -> El {
         (_, Some(ViewKind::Form { fields })) if fields.iter().any(|f| f.kind == FieldKind::TextArea) => vec![(primary.as_deref().unwrap_or("Submit"), "⌘↵"), ("Actions", "⌘K")],
         // The form's first action names what Enter does ("Save Alias"), as Raycast's bar does.
         (_, Some(ViewKind::Form { .. })) => vec![(primary.as_deref().unwrap_or("Submit"), "↵"), ("Actions", "⌘K")],
+        // No photo to take while the camera can't show.
+        (_, Some(ViewKind::Camera)) if matches!(crate::surfaces::camera::state(s).phase, rycast_feature_camera::Phase::Unavailable(_)) => vec![("Actions", "⌘K")],
         (_, Some(ViewKind::Camera)) => vec![("Take Photo", "↵"), ("Actions", "⌘K")],
         (_, Some(ViewKind::Ai)) => rycast_feature_quick_ai::view::hints(s).to_vec(),
         _ if items::rows(s).is_empty() && primary.is_none() => vec![("Actions", "⌘K")],

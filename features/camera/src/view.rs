@@ -1,9 +1,9 @@
 //! The camera's look: the live feed filling the panel's body (cropped, as Tinycast's
 //! `resizeAspectFill` stage is), or a line saying why there is none.
 
-use rune::{El, SurfaceFit, col, el, text};
+use rune::{El, SurfaceFit, col, el};
 use rycast_os::OsError;
-use rycast_ui::{Palette, type_};
+use rycast_ui::Palette;
 
 use crate::{Camera, Phase};
 
@@ -11,19 +11,19 @@ use crate::{Camera, Phase};
 pub fn stage(c: &Camera, p: &Palette, area: El) -> El {
     let has_frame = c.surface.latest().is_some();
     let message = match &c.phase {
-        Phase::Unavailable(e) => Some(why(e)),
-        Phase::Starting { .. } | Phase::Off if !has_frame => Some("Starting the camera…".to_owned()),
+        Phase::Unavailable(e) => Some((headline(e), Some(why(e)))),
+        Phase::Starting { .. } | Phase::Off if !has_frame => Some(("Starting the Camera…", None)),
         // Live always draws the surface, frame or not: frames wake the window as they land, and
         // the view isn't built again for each one.
         Phase::Starting { .. } | Phase::Off | Phase::Live { .. } => None,
     };
     let area = area.padding(0.0).gap(0.0);
     match message {
-        Some(m) => area.child(
-            col().key("camera-empty").w_full().grow(1.0).center().gap(10.0).child(rune::icon(&CAMERA, 30.0).color(p.secondary_text)).child(
-                text(m).font(type_::BODY).color(p.secondary_text).wrap().px(40.0),
-            ),
-        ),
+        // As the launcher's other empty states: the outline on a soft tile, a headline, why.
+        Some((title, detail)) => {
+            let tile = rycast_ui::widgets::empty_tile(rune::icon(&CAMERA, 30.0).color(p.secondary_text), p);
+            area.child(rycast_ui::widgets::empty_state(Some(tile), title, detail.as_deref(), p))
+        }
         // A framed viewfinder: inset from the panel's edges, its corners rounded like the panel's.
         None => {
             let stage = el().key("camera-stage").w_full().grow(1.0).radius(12.0).clip_rounded(12.0).native_surface(&c.surface, SurfaceFit::Fill);
@@ -40,11 +40,20 @@ pub fn stage(c: &Camera, p: &Palette, area: El) -> El {
     }
 }
 
+/// The headline over [`why`].
+fn headline(e: &OsError) -> &'static str {
+    match e {
+        OsError::Denied(_) => "Camera Access Is Off",
+        OsError::Failed(_) => "The Camera Didn't Start",
+        OsError::Unsupported(_) => "No Camera Here Yet",
+    }
+}
+
 /// Why the camera can't show, as the panel says it.
 fn why(e: &OsError) -> String {
     match e {
         OsError::Denied(s) | OsError::Failed(s) => s.clone(),
-        OsError::Unsupported(s) => format!("Not available yet: {s}"),
+        OsError::Unsupported(s) => format!("Rycast can't use {s} yet."),
     }
 }
 
