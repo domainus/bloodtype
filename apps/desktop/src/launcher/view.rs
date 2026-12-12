@@ -452,7 +452,7 @@ fn picked_row(s: &App) -> usize {
     }
 }
 
-fn is_grid(s: &App) -> Option<usize> {
+pub(crate) fn is_grid(s: &App) -> Option<usize> {
     let d = s.launcher.stack.last().and_then(Frame::data)?;
     match d.kind {
         ViewKind::Grid { columns, .. } => Some(columns),
@@ -514,6 +514,9 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if crate::shell::actions::dismisses(s, &id) {
             dispatch(s, Event::Dismiss, tx);
         }
+        return true;
+    }
+    if super::quick::run_digit(s, ev, tx) {
         return true;
     }
     if matches!(s.launcher.phase, Phase::Open { .. }) && scroll_detail(s, ev, tx) {

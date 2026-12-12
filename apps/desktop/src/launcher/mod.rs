@@ -15,6 +15,7 @@ pub mod metadata;
 pub mod panel;
 pub mod peek;
 pub mod pickers;
+pub mod quick;
 pub mod scenes;
 pub mod scroll;
 pub mod view;
@@ -162,13 +163,15 @@ pub struct Launcher {
     pub find: TextEdit,
     /// Where each list's viewport is scrolled, as Rune last reported it.
     pub seen: scroll::Seen,
+    /// Whether ⌘ is held long enough that rows show ⌘1 to ⌘9.
+    pub reveal: quick::Reveal,
 }
 
 impl Default for Launcher {
     fn default() -> Self {
         let mut query = TextEdit::new("");
         query.focused = true;
-        Self { phase: Phase::Hidden, query, stack: Vec::new(), scratch: TextEdit::new(""), preview: peek::Preview::Closed, args: arguments::Args::Closed, find: TextEdit::new(""), seen: scroll::Seen::default() }
+        Self { phase: Phase::Hidden, query, stack: Vec::new(), scratch: TextEdit::new(""), preview: peek::Preview::Closed, args: arguments::Args::Closed, find: TextEdit::new(""), seen: scroll::Seen::default(), reveal: quick::Reveal::Idle }
     }
 }
 

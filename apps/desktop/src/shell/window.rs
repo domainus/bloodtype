@@ -89,7 +89,13 @@ pub fn run() {
                 let mut a = App::new(Some(me));
                 crate::shell::hud::install(&mut a, hud.clone());
                 a
-            }).on_key_capture(|s, ev, tx| crate::launcher::arguments::tab(s, ev, tx) || crate::surfaces::quick_ai::keys::tab(s, ev, tx) || crate::surfaces::camera::keys(s, ev, tx) || crate::launcher::view::window_keys(s, ev, tx)).on_focus(|s, focused, tx| {
+            }).on_key_capture(|s, ev, tx| {
+                crate::launcher::quick::key(s, tx);
+                crate::launcher::arguments::tab(s, ev, tx) || crate::surfaces::quick_ai::keys::tab(s, ev, tx) || crate::surfaces::camera::keys(s, ev, tx) || crate::launcher::view::window_keys(s, ev, tx)
+            })
+            // ⌘ held alone shows ⌘1 to ⌘9 on the rows.
+            .on_modifiers(crate::launcher::quick::mods)
+            .on_focus(|s, focused, tx| {
             // macOS's camera prompt takes focus while the camera starts, and a form's open panel
             // while it shows: the panel waits for them.
             if !focused && matches!(s.launcher.phase, Phase::Open { .. } | Phase::Actions { .. } | Phase::Dropdown { .. } | Phase::Arguments { .. }) && !crate::surfaces::camera::starting(s) && !crate::launcher::form::picking(s) {

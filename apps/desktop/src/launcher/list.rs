@@ -181,8 +181,11 @@ fn line(s: &App, line: Line, rows: &[Row], picked: usize, p: &Palette) -> El {
             line = line.help(t.as_str());
         }
     }
-    if let Some((_, k)) = r.root {
-        line = line.child(kind(k.label(), p));
+    // Holding ⌘ shows the chord that runs the row where its kind sits.
+    match (super::quick::number(s, i), r.root) {
+        (Some(n), _) => line = line.child(rycast_ui::motion::fade(rycast_ui::widgets::keys(&format!("⌘{n}"), p).key(format!("digit-{i}")))),
+        (None, Some((_, k))) => line = line.child(kind(k.label(), p)),
+        (None, None) => {}
     }
     line.on_press_tx(run)
 }
