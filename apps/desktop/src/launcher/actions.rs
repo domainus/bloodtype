@@ -94,6 +94,10 @@ impl Action {
             Kind::SetHotkey(_) => Symbol::Command,
             Kind::ResetRanking(_) => Symbol::Reset,
             Kind::PickDate { .. } => Symbol::Calendar,
+            Kind::Ai(rycast_control::proto::AiAction::Copy { .. }) => Symbol::Copy,
+            Kind::Ai(rycast_control::proto::AiAction::Paste) => Symbol::Paste,
+            Kind::Ai(rycast_control::proto::AiAction::Delete { .. }) => Symbol::Trash,
+            Kind::Ai(rycast_control::proto::AiAction::Regenerate) => Symbol::Reset,
             Kind::Service { call, .. } => match call.method {
                 Method::ClipboardWriteText => Symbol::Copy,
                 Method::PasteText => Symbol::Paste,
