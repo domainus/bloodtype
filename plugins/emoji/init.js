@@ -16,6 +16,11 @@ const TONES = { Default: "", Light: "\u{1F3FB}", "Medium-Light": "\u{1F3FC}", Me
  * @typedef {{ id: string, glyph: string, name: string, keywords: string[], group: string, toneable: boolean }} Entry
  */
 
+/** Unicode names are lower case ("red heart"); the foot names the pick as a sentence. @param {string} name */
+function sentence(name) {
+    return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 /** @returns {Entry[]} */
 function parse() {
     /** @type {Entry[]} */
@@ -117,7 +122,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 kind: "grid",
                 columns: 8,
                 placeholder: "Search emoji and symbols",
-                items: ordered.map((e) => ({ id: e.id, title: e.name, icon: glyphOf(e), keywords: e.keywords, actions: ACTIONS })),
+                items: ordered.map((e) => ({ id: e.id, title: sentence(e.name), icon: glyphOf(e), keywords: e.keywords, actions: ACTIONS })),
             };
         },
         onAction(action, id) {
