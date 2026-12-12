@@ -162,7 +162,7 @@ pub fn fade(p: &Palette) -> El {
     let bg = p.background;
     // Clear above the band, then nearly the surface by the time a row reaches the pills, so no
     // half-read line shows between them.
-    el().key("fade").w_full().h(metrics::FOOT_H + 18.0).linear_gradient(std::f32::consts::PI, [(0.0, bg.alpha(0.0)), (0.3, bg.alpha(bg.a * 0.8)), (0.5, bg.alpha(1.0)), (1.0, bg.alpha(1.0))])
+    el().key("fade").w_full().h(metrics::FOOT_H + 18.0).linear_gradient(std::f32::consts::PI, [(0.0, bg.alpha(0.0)), (0.3, bg.alpha(bg.a * 0.8)), (0.5, bg), (1.0, bg)])
 }
 
 /// The calculator's answer as Raycast draws it: the question on the left and the answer on the
@@ -171,13 +171,15 @@ pub fn answer_card(question: &str, answer: &str, captions: (Option<&str>, Option
     let half = |big: El, caption: Option<&str>| {
         let c = col().w_frac(0.5).min_w(0.0).h_full().center().gap(14.0).px(16.0).child(big);
         match caption {
-            Some(t) => c.child(row().h(26.0).px(10.0).center_y().radius(6.0).fill(p.control).child(text(t).font(type_::LABEL).color(p.text).truncate())),
+            Some(t) => c.child(row().h(24.0).px(10.0).center_y().radius(12.0).fill(p.control).child(text(t).font(type_::LABEL).color(p.secondary_text).truncate())),
             // An empty slot of the pill's height, so both halves line up.
-            None => c.child(el().h(26.0)),
+            None => c.child(el().h(24.0)),
         }
     };
     let fill = if selected { p.selection } else { p.control.alpha(p.control.a * 0.5) };
+    // One hairline down the middle, broken by the arrow in a small round badge.
     let divider = || el().w(1.0).grow(1.0).fill(p.separator);
+    let arrow = row().size(26.0, 26.0).center().radius(13.0).fill(p.raised).border(1.0, p.border).child(rune::icon(&ARROW_RIGHT, 14.0).color(p.secondary_text));
     row()
         .key("answer")
         .w_full()
@@ -185,9 +187,15 @@ pub fn answer_card(question: &str, answer: &str, captions: (Option<&str>, Option
         .radius(10.0)
         .fill(fill)
         .child(half(dimmed(question, p).font(type_::HERO).truncate(), captions.0))
-        .child(col().w(28.0).h_full().center().child(divider()).child(text("→").font(type_::TITLE.lh(28.0)).color(p.secondary_text)).child(divider()))
+        .child(col().w(26.0).h_full().py(14.0).center().gap(6.0).child(divider()).child(arrow).child(divider()))
         .child(half(text(answer).font(type_::HERO).color(p.text).truncate(), captions.1))
 }
+
+static ARROW_RIGHT: rune::Icon = rune::Icon {
+    name: "rycast-arrow-right",
+    view: 16.0,
+    body: r#"<path d="M3.5 8H12.5M8.5 4L12.5 8L8.5 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
 
 /// `text` with its operators and joining words dimmed (`2 + 2`, `now in utc`), as Raycast's
 /// calculator shows the question.

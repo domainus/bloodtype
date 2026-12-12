@@ -25,8 +25,9 @@ pub mod type_ {
     pub const ROW_DETAIL: TextStyle = TextStyle::new(14.0, 400.0);
     /// A section's heading over rows.
     pub const HEADING: TextStyle = TextStyle::new(12.5, 450.0);
-    /// The calculator card's question and answer.
-    pub const HERO: TextStyle = TextStyle::new(28.0, 600.0);
+    /// The calculator card's question and answer: large but not heavy (macOS draws heavier
+    /// than headless snaps).
+    pub const HERO: TextStyle = TextStyle::new(28.0, 500.0);
     /// Keycaps and pill captions.
     pub const CAP: TextStyle = TextStyle::new(12.0, 450.0);
     /// The action bar's labels.
