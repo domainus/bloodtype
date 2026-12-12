@@ -321,6 +321,13 @@ impl Accessibility for Ax {
         unsafe { AXIsProcessTrustedWithOptions(Some(dict.as_opaque())) }
     }
 
+    fn open_settings(&self) -> OsResult<()> {
+        // macOS lists an app under Accessibility only once it has asked with the prompt option;
+        // the system's own prompt shows the first time only.
+        self.trusted(true);
+        crate::process::open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+    }
+
     fn windows(&self, pid: Option<i32>) -> OsResult<Vec<WindowInfo>> {
         self.require()?;
         let input = super::Synth;

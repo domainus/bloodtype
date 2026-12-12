@@ -87,6 +87,8 @@ function anchorName(a) {
 
 module.exports = plugin.defineLauncher((ctx) => {
     const Windows = ctx.GetService("Windows");
+    const Accessibility = ctx.GetService("Accessibility");
+    const Alert = ctx.GetService("Alert");
     const Preferences = ctx.GetService("Preferences");
     const HUD = ctx.GetService("HUD");
 
@@ -132,8 +134,25 @@ module.exports = plugin.defineLauncher((ctx) => {
     const pending = new Map();
     let presses = 0;
 
+    /** Without Accessibility access no window can move: ask in the launcher (it opens if a
+     * hotkey fired the command), with a button to the settings pane, rather than fail in a HUD.
+     * Tinycast's `Permissions.ensureAccessibility` shows the system prompt the same way.
+     * @returns {Promise<boolean>} Whether Rycast has the access. */
+    async function allowed() {
+        if (await Accessibility.Granted()) return true;
+        const open = await Alert.Confirm({
+            title: "Allow Accessibility Access",
+            message: "Rycast needs Accessibility access to move and resize other apps' windows. Switch Rycast on in System Settings → Privacy & Security → Accessibility, then run the command again.",
+            primaryAction: { title: "Open System Settings" },
+            dismissAction: { title: "Not Now" },
+        });
+        if (open) await Accessibility.Request();
+        return false;
+    }
+
     /** @param {string} command */
     async function perform(command) {
+        if (!(await allowed())) return;
         const win = await Windows.Focused();
         if (!win) {
             await HUD.Show("No window to move");

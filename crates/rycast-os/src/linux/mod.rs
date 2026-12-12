@@ -157,6 +157,10 @@ impl Accessibility for NoAx {
         false
     }
 
+    fn open_settings(&self) -> OsResult<()> {
+        Err(OsError::Unsupported("accessibility settings on Linux".into()))
+    }
+
     fn windows(&self, _pid: Option<i32>) -> OsResult<Vec<WindowInfo>> {
         Err(OsError::Unsupported("window management on Linux".into()))
     }

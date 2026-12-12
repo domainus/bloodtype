@@ -2227,6 +2227,26 @@
       ]
     },
     {
+      "name": "Accessibility",
+      "doc": "The OS switch that lets Rycast see and drive other apps (macOS: System Settings → Privacy & Security → Accessibility). `Windows`, `Menus` and the selected text need it.",
+      "methods": [
+        {
+          "name": "Granted",
+          "params": "",
+          "returns": "Promise<boolean>",
+          "doc": "Whether Rycast has the access now. Always `true` where the OS has no such switch.",
+          "permission": "accessibility"
+        },
+        {
+          "name": "Request",
+          "params": "",
+          "returns": "Promise<void>",
+          "doc": "Lists Rycast in the OS's Accessibility settings and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only.",
+          "permission": "accessibility"
+        }
+      ]
+    },
+    {
       "name": "Windows",
       "doc": "Other apps' windows (OS accessibility; macOS asks once for Accessibility access).",
       "methods": [

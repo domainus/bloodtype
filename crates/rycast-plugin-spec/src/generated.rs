@@ -57,6 +57,10 @@ pub enum Method {
     SecretsSet,
     /// `Secrets.Delete`: Removes a secret.
     SecretsDelete,
+    /// `Accessibility.Granted`: Whether Rycast has the access now. Always `true` where the OS has no such switch.
+    AccessibilityGranted,
+    /// `Accessibility.Request`: Lists Rycast in the OS's Accessibility settings and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only.
+    AccessibilityRequest,
     /// `Windows.List`: The previous app's windows, or every app's with `all`.
     WindowsList,
     /// `Windows.Focused`: The window in front: the focused window of the app in front, or of the app Rycast opened over while Rycast is in front. Never a sheet, a popover or a minimized window; `undefined` when there is none.
@@ -128,6 +132,8 @@ impl Method {
         Method::SecretsGet,
         Method::SecretsSet,
         Method::SecretsDelete,
+        Method::AccessibilityGranted,
+        Method::AccessibilityRequest,
         Method::WindowsList,
         Method::WindowsFocused,
         Method::WindowsFocus,
@@ -179,6 +185,8 @@ impl Method {
             Method::SecretsGet => "Secrets",
             Method::SecretsSet => "Secrets",
             Method::SecretsDelete => "Secrets",
+            Method::AccessibilityGranted => "Accessibility",
+            Method::AccessibilityRequest => "Accessibility",
             Method::WindowsList => "Windows",
             Method::WindowsFocused => "Windows",
             Method::WindowsFocus => "Windows",
@@ -231,6 +239,8 @@ impl Method {
             Method::SecretsGet => "Get",
             Method::SecretsSet => "Set",
             Method::SecretsDelete => "Delete",
+            Method::AccessibilityGranted => "Granted",
+            Method::AccessibilityRequest => "Request",
             Method::WindowsList => "List",
             Method::WindowsFocused => "Focused",
             Method::WindowsFocus => "Focus",
@@ -288,6 +298,8 @@ impl Method {
             Method::SecretsGet => None,
             Method::SecretsSet => None,
             Method::SecretsDelete => None,
+            Method::AccessibilityGranted => Some(Need::Permission(Permission::Accessibility)),
+            Method::AccessibilityRequest => Some(Need::Permission(Permission::Accessibility)),
             Method::WindowsList => Some(Need::Permission(Permission::Accessibility)),
             Method::WindowsFocused => Some(Need::Permission(Permission::Accessibility)),
             Method::WindowsFocus => Some(Need::Permission(Permission::Accessibility)),

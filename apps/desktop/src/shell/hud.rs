@@ -34,7 +34,8 @@ impl Default for HudView {
 
 fn view(v: &HudView, _cx: &mut Cx<HudView>) -> El {
     // Raycast's HUD: a tall dark pill, a hairline border, and medium-weight text.
-    let pill = row().key("hud").h(46.0).px(22.0).center_y().radius(23.0).fill(v.fill).border(1.0, v.border).shadow(6.0, 20.0, v.shadow).child(text(v.text.as_str()).font(HUD_TEXT).color(v.ink).truncate());
+    // Never wider than the overlay, so a long message truncates instead of being cut at both sides.
+    let pill = row().key("hud").h(46.0).max_w(SIZE.0 - 32.0).px(22.0).center_y().radius(23.0).fill(v.fill).border(1.0, v.border).shadow(6.0, 20.0, v.shadow).child(text(v.text.as_str()).font(HUD_TEXT).color(v.ink).truncate());
     row().w_full().h_full().center().child(pill)
 }
 

@@ -230,6 +230,8 @@ fn char_key(character: &str) -> Option<String> {
 pub trait Accessibility: Send + Sync {
     /// Whether Rycast may use accessibility; with `prompt`, asks the OS to show its prompt.
     fn trusted(&self, prompt: bool) -> bool;
+    /// Lists Rycast in the OS's accessibility settings and opens them there.
+    fn open_settings(&self) -> OsResult<()>;
     /// Every window of the app `pid`, or of every regular app when `pid` is `None`.
     fn windows(&self, pid: Option<i32>) -> OsResult<Vec<WindowInfo>>;
     /// The window of the app `pid` that a window command acts on: its focused window, else its

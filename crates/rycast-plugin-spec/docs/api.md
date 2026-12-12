@@ -186,6 +186,15 @@ The plugin's own secrets in the system keychain.
 | `Secrets.Set(name: string, value: string)` | `Promise<void>` | none | Stores a secret. |
 | `Secrets.Delete(name: string)` | `Promise<void>` | none | Removes a secret. |
 
+### Accessibility
+
+The OS switch that lets Rycast see and drive other apps (macOS: System Settings → Privacy & Security → Accessibility). `Windows`, `Menus` and the selected text need it.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Accessibility.Granted()` | `Promise<boolean>` | `accessibility` | Whether Rycast has the access now. Always `true` where the OS has no such switch. |
+| `Accessibility.Request()` | `Promise<void>` | `accessibility` | Lists Rycast in the OS's Accessibility settings and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only. |
+
 ### Windows
 
 Other apps' windows (OS accessibility; macOS asks once for Accessibility access).

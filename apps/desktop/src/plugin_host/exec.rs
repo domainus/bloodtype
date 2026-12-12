@@ -249,6 +249,9 @@ pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
             let key = secret_key(&plugin, "secret", &arg_str(&call, 0));
             Box::new(move || Credentials::system().delete(&key).map(|()| Data::Nil).map_err(|e| e.to_string()))
         }
+        // Where the OS has no such switch (Linux), there is nothing to grant.
+        Method::AccessibilityGranted => Box::new(move || Ok(Data::Bool(!cfg!(target_os = "macos") || os.ax.trusted(false)))),
+        Method::AccessibilityRequest => Box::new(move || os.ax.open_settings().map(|()| Data::Nil).map_err(os_err)),
         Method::WindowsList => {
             let all = call.args.first().and_then(Data::as_bool).unwrap_or(false);
             let pid = if all { None } else { previous };

@@ -857,6 +857,14 @@ interface SecretsService {
     Delete(name: string): Promise<void>;
 }
 
+/** The OS switch that lets Rycast see and drive other apps (macOS: System Settings → Privacy & Security → Accessibility). `Windows`, `Menus` and the selected text need it. `ctx.GetService("Accessibility")`. */
+interface AccessibilityService {
+    /** Whether Rycast has the access now. Always `true` where the OS has no such switch. Needs `accessibility` in `permissions`. */
+    Granted(): Promise<boolean>;
+    /** Lists Rycast in the OS's Accessibility settings and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only. Needs `accessibility` in `permissions`. */
+    Request(): Promise<void>;
+}
+
 /** Other apps' windows (OS accessibility; macOS asks once for Accessibility access). `ctx.GetService("Windows")`. */
 interface WindowsService {
     /** The previous app's windows, or every app's with `all`. Needs `accessibility` in `permissions`. */
@@ -1279,6 +1287,7 @@ interface Services {
     Http: HttpService;
     OAuth: OAuthService;
     Secrets: SecretsService;
+    Accessibility: AccessibilityService;
     Windows: WindowsService;
     Menus: MenusService;
     Apps: AppsService;
