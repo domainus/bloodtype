@@ -142,9 +142,9 @@ impl SettingsHost for App {
         crate::plugin_host::origin(self, plugin)
     }
 
-    fn background_services(&self) -> Vec<(&'static str, String)> {
+    fn background_services(&self) -> Vec<(&'static str, rycast_feature_settings::Service)> {
         let e = &crate::plugin_host::state(self).engines;
-        [("Clipboard watcher", e.clipboard.status()), ("Text expansion", e.keys.status())].into_iter().filter_map(|(name, st)| st.map(|st| (name, st.to_owned()))).collect()
+        [("Clipboard watcher", e.clipboard.status()), ("Text expansion", e.keys.status())].into_iter().filter_map(|(name, st)| st.map(|st| (name, st))).collect()
     }
 
     fn grant(&self, plugin: &str, permission: &Permission) -> Option<bool> {

@@ -31,6 +31,13 @@ use rycast_plugin_spec::Permission;
 use rycast_ui::{Palette, Token};
 use serde_json::Value as Json;
 
+/// A background engine in use, as Settings → Extensions shows it.
+pub enum Service {
+    Running,
+    /// It could not start, and why.
+    Failed(String),
+}
+
 /// What Settings needs from the app. Object-safe: the state machines take
 /// `&mut dyn SettingsHost`; the views are generic over the host only where Rune's callbacks
 /// need its type.
@@ -75,7 +82,7 @@ pub trait SettingsHost {
     fn plugin_errors(&self) -> Vec<String>;
     fn plugin_origin(&self, plugin: &str) -> PluginOrigin;
     /// The background engines plugins use, and what each is doing (only those in use).
-    fn background_services(&self) -> Vec<(&'static str, String)>;
+    fn background_services(&self) -> Vec<(&'static str, Service)>;
     /// The user's answer to `plugin` asking for `permission`: allowed, denied, or not asked.
     fn grant(&self, plugin: &str, permission: &Permission) -> Option<bool>;
     /// Forgets that answer, so the plugin asks again.

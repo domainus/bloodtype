@@ -48,11 +48,12 @@ pub enum Engine<H> {
 }
 
 impl<H> Engine<H> {
-    pub fn status(&self) -> Option<&str> {
+    /// As Settings → Extensions shows it; nothing while it's off.
+    pub fn status(&self) -> Option<rycast_feature_settings::Service> {
         match self {
             Engine::Off => None,
-            Engine::Running(_) => Some("running"),
-            Engine::Failed(e) => Some(e),
+            Engine::Running(_) => Some(rycast_feature_settings::Service::Running),
+            Engine::Failed(e) => Some(rycast_feature_settings::Service::Failed(e.clone())),
         }
     }
 }

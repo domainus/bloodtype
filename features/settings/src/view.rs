@@ -130,6 +130,11 @@ fn toolbar<H: SettingsHost + 'static>(s: &H, p: &Palette) -> El {
 }
 
 /// Quiet text at a row's right end.
+/// A state in words after a coloured dot (a permission's answer, a service running).
+fn status(label: &str, dot: rune::Color, p: &Palette) -> El {
+    row().gap(6.0).center_y().child(el().size(7.0, 7.0).radius(3.5).fill(dot)).child(value(label, p))
+}
+
 fn value(label: &str, p: &Palette) -> El {
     text(label).font(type_::BODY).color(p.secondary_text)
 }
@@ -434,7 +439,14 @@ fn extensions<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El
     if s.plugins().is_empty() {
         return page.child(group(vec![note("No plugins are loaded", p)], p));
     }
-    let engines: Vec<El> = s.background_services().into_iter().map(|(name, st)| setting(name, None, value(&st, p), p)).collect();
+    let engines: Vec<El> = s
+        .background_services()
+        .into_iter()
+        .map(|(name, st)| match st {
+            crate::Service::Running => setting(name, None, status(&"Running", p.green, p), p),
+            crate::Service::Failed(why) => setting(name, Some(&why), status(&"Off", p.danger, p), p),
+        })
+        .collect();
     if !engines.is_empty() {
         page = page.child(section(Some("Background Services"), engines, p));
     }
@@ -450,7 +462,11 @@ fn extensions<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El
             .child(text(snap.name.as_str()).font(ui::SECTION).color(p.text))
             .child(keycap(origin.name(), p))
             .child(spacer())
-            .child(text(format!("{} commands", snap.commands.len() + snap.views.len())).font(ui::CAPTION).color(p.secondary_text));
+            .child(text(match snap.commands.len() + snap.views.len() {
+                0 => String::new(),
+                1 => "1 command".into(),
+                n => format!("{n} commands"),
+            }).font(ui::CAPTION).color(p.secondary_text));
         let mut rows = Vec::new();
         for (k, perm) in snap.permissions.iter().enumerate() {
             // Built-in plugins are trusted (the header says "built-in"), so they read plainly Allowed.
@@ -463,7 +479,7 @@ fn extensions<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El
                     None => ("Asks first", p.tertiary_text),
                 }
             };
-            let mut control = row().gap(10.0).center_y().child(row().gap(6.0).center_y().child(el().size(7.0, 7.0).radius(3.5).fill(dot)).child(value(state, p)));
+            let mut control = row().gap(10.0).center_y().child(status(state, dot, p));
             if s.grant(&snap.plugin, perm).is_some() {
                 let (plugin, perm) = (snap.plugin.clone(), perm.clone());
                 control = control.child(push(format!("grant-{n}-{k}"), "Reset", p).on_press(move |s: &mut H| {
