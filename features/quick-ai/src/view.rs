@@ -51,13 +51,18 @@ pub fn transcript<H: QuickAiHost + 'static>(h: &H, p: &Palette, area: El) -> El 
     if m.chat.turns.is_empty() {
         // Kept as plain as Tinycast's empty Quick AI chat: a sparkle, what
         // to do, and the key that sends. Only a missing service says more.
-        let (line, ink) = match &m.service {
-            Service::Unavailable(why) => (why.message(), p.danger),
-            Service::Connecting => ("Connecting to OpenCode…".into(), p.secondary_text),
-            Service::Unknown | Service::Ready(_) if !m.chat.scope.is_empty() => (format!("Ask {}", rycast_ai::servers::labels(&m.chat.scope, m.servers.list())), p.secondary_text),
-            Service::Unknown | Service::Ready(_) => ("Ask anything".into(), p.secondary_text),
+        if let Service::Unavailable(why) = &m.service {
+            // A missing service as the launcher's other empty states: a tile, a headline and
+            // what to do, with ↵ (the bar says Try Again) to look again.
+            let tile = rycast_ui::widgets::empty_tile(sparkle(28.0, p), p);
+            return area.child(rycast_ui::widgets::empty_state(Some(tile), why.title(), Some(&why.message()), p));
+        }
+        let line = match &m.service {
+            Service::Connecting => "Connecting to OpenCode…".into(),
+            _ if !m.chat.scope.is_empty() => format!("Ask {}", rycast_ai::servers::labels(&m.chat.scope, m.servers.list())),
+            _ => "Ask anything".into(),
         };
-        let mut empty = col().key("ai-empty").w_full().grow(1.0).center().gap(10.0).child(sparkle(30.0, p)).child(text(line).font(type_::BODY).color(ink).wrap().px(40.0));
+        let mut empty = col().key("ai-empty").w_full().grow(1.0).center().gap(10.0).child(sparkle(30.0, p)).child(text(line).font(type_::BODY).color(p.secondary_text).wrap().px(40.0));
         if let Service::Unknown | Service::Ready(_) = m.service {
             empty = empty.child(row().gap(8.0).center_y().child(text("Send a message").font(type_::LABEL).color(p.tertiary_text)).child(keys("↵", p)));
         }
@@ -210,6 +215,7 @@ pub fn hints(h: &dyn QuickAiHost) -> &'static [(&'static str, &'static str)] {
     match h.quick_ai().m.run {
         Run::Approving { .. } => &[("Allow Once", "↵"), ("Always", "⌘↵"), ("Deny", "esc")],
         Run::Sending | Run::Answering | Run::Queued { .. } => &[("Stop", "⌘."), ("Actions", "⌘K"), ("Back", "esc")],
+        Run::Idle if matches!(h.quick_ai().m.service, Service::Unavailable(_)) => &[("Try Again", "↵"), ("Actions", "⌘K")],
         Run::Idle => &[("Send", "↵"), ("Actions", "⌘K")],
     }
 }

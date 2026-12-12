@@ -30,10 +30,19 @@ pub enum Unavailable {
 }
 
 impl Unavailable {
+    /// The panel's headline for it.
+    pub fn title(&self) -> &'static str {
+        match self {
+            Unavailable::NotInstalled => "OpenCode Isn't Installed",
+            Unavailable::NotStarting(_) => "OpenCode Didn't Start",
+            Unavailable::Refused(_) => "OpenCode Refused Rycast",
+        }
+    }
+
     /// What the panel says.
     pub fn message(&self) -> String {
         match self {
-            Unavailable::NotInstalled => "Quick AI runs on OpenCode, which isn't installed. Install it from opencode.ai, then press ↵ to try again.".into(),
+            Unavailable::NotInstalled => "Quick AI runs on OpenCode. Install it from opencode.ai, then press ↵ to try again.".into(),
             Unavailable::NotStarting(e) => format!("OpenCode didn't start: {e}. Press ↵ to try again."),
             Unavailable::Refused(e) => format!("OpenCode's service refused Rycast: {e}. Press ↵ to try again."),
         }
