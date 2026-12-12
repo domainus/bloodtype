@@ -21,8 +21,8 @@ pub fn over(s: &App, panel: El, p: &Palette) -> El {
     let (icon, title, message, no, yes) = match q {
         Question::Permission { name, icon, permission, doc } => (
             icon,
-            format!("Allow “{name}” to use {permission}?"),
-            Some(format!("{doc} Your answer is remembered; Settings → Extensions changes it.")),
+            format!("“{name}” would like to {}.", wish(&permission, &doc)),
+            Some(format!("{}Your answer is remembered; change it in Settings → Extensions.", aside(&doc))),
             button("deny", "Don't Allow", ButtonStyle::Plain, p),
             button("allow", "Allow", ButtonStyle::Primary, p),
         ),
@@ -57,4 +57,24 @@ fn style(b: &Button, plain: ButtonStyle) -> ButtonStyle {
         Tone::Destructive => ButtonStyle::Danger,
         Tone::Default => plain,
     }
+}
+
+/// What a permission lets a plugin do, as the end of macOS's "“App” would like to …" sentence:
+/// its doc's first clause, lower-cased, with a `net:` permission's host named.
+fn wish(permission: &str, doc: &str) -> String {
+    if let Some(host) = permission.strip_prefix("net:") {
+        return format!("send requests to {host}");
+    }
+    let clause = doc.split([':', '(']).next().unwrap_or(doc).trim().trim_end_matches('.');
+    let mut c = clause.chars();
+    c.next().map_or_else(String::new, |f| f.to_lowercase().chain(c).collect())
+}
+
+/// The rest of a permission's doc past [`wish`]'s clause ("password managers' entries
+/// excluded"), as a sentence to lead the message, or nothing.
+fn aside(doc: &str) -> String {
+    let Some((_, rest)) = doc.split_once(['(', ':']) else { return String::new() };
+    let rest = rest.trim().trim_end_matches(['.', ')']).trim();
+    let mut c = rest.chars();
+    c.next().map_or_else(String::new, |f| format!("{}{}. ", f.to_uppercase(), c.as_str()))
 }
