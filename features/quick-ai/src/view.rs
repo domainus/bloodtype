@@ -64,6 +64,10 @@ pub fn transcript<H: QuickAiHost + 'static>(h: &H, p: &Palette, area: El) -> El 
         };
         let mut empty = col().key("ai-empty").w_full().grow(1.0).center().gap(10.0).child(sparkle(30.0, p)).child(text(line).font(type_::BODY).color(p.secondary_text).wrap().px(40.0));
         if let Service::Unknown | Service::Ready(_) = m.service {
+            // A few questions that show Quick AI can work Rycast, not only answer: one press asks.
+            if m.chat.scope.is_empty() {
+                empty = empty.child(starters::<H>(p));
+            }
             empty = empty.child(row().gap(8.0).center_y().child(text("Send a message").font(type_::LABEL).color(p.tertiary_text)).child(keys("↵", p)));
         }
         return area.pb(metrics::FOOT_H).child(empty);
@@ -113,6 +117,28 @@ pub fn transcript<H: QuickAiHost + 'static>(h: &H, p: &Palette, area: El) -> El 
         changed
     });
     area.padding(0.0).gap(0.0).child(scroller.child(lines))
+}
+
+/// Questions an empty chat offers, each asking Rycast's own tools to do something.
+const STARTERS: [&str; 3] = ["Which hotkeys have I set?", "Give my browser the alias b", "Make a quicklink that searches GitHub"];
+
+fn starters<H: QuickAiHost + 'static>(p: &Palette) -> El {
+    let mut chips = row().key("starters").gap(8.0).center().pt(6.0).pb(4.0);
+    for (n, ask) in STARTERS.iter().enumerate() {
+        let chip = row()
+            .key(format!("starter-{n}"))
+            .h(28.0)
+            .px(12.0)
+            .radius(14.0)
+            .center_y()
+            .border(1.0, p.border)
+            .hover_fill(p.control)
+            .press_scale(0.96)
+            .child(text(*ask).font(type_::LABEL).color(p.secondary_text))
+            .on_press_tx(move |s: &mut H, tx: &mut Tx| s.act(AiAction::Open { prompt: Some((*ask).to_owned()), ask: true }, tx));
+        chips = chips.child(chip);
+    }
+    chips
 }
 
 /// The transcript's scroll viewport.
