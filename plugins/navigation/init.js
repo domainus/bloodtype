@@ -46,21 +46,23 @@ module.exports = plugin.defineLauncher((ctx) => {
                 const row = {
                     id,
                     title: item.path[item.path.length - 1],
-                    subtitle: parents.join(" → "),
+                    // Its section names the top menu; the subtitle is the rest of the way down.
+                    subtitle: parents.slice(1).join(" › "),
                     // The menu path finds a row too ("services trace"), without ranking it.
                     keywords: parents,
                     icon,
                     accessories: item.shortcut ? [{ keys: item.shortcut }] : [],
                     actions: [
-                        { id: "press", title: "Open" },
-                        { kind: "Copy", title: "Copy Menu Path", content: item.path.join(" → ") },
+                        // macOS chooses a menu item (Apple's Human Interface Guidelines).
+                        { id: "press", title: "Choose Menu Item" },
+                        { kind: "Copy", title: "Copy Menu Path", content: item.path.join(" › ") },
                     ],
                 };
                 const menu = menus.get(parents[0]);
                 if (menu) menu.push(row);
                 else menus.set(parents[0], [row]);
             }
-            const sections = [...menus].map(([title, rows]) => ({ title: `${title} (${rows.length} ${rows.length === 1 ? "item" : "items"})`, items: rows }));
+            const sections = [...menus].map(([title, rows]) => ({ title, subtitle: String(rows.length), items: rows }));
             return {
                 kind: "list",
                 placeholder,
