@@ -285,7 +285,10 @@ fn foot(s: &App, p: &Palette) -> El {
         // Root search names the app at its foot, as Raycast shows its logo; the mark opens Settings.
         (None, None) => rycast_ui::widgets::clickable(row().key("menu").size(metrics::BAR_H, metrics::BAR_H).center().radius(metrics::BAR_H / 2.0), p).child(rycast_ui::widgets::mark(20.0)).help("Settings  ⌘,").label("Settings").role("button").on_press_tx(|s: &mut App, tx: &mut Tx| crate::surfaces::settings::open(s, crate::surfaces::settings::Tab::General, tx)),
     };
-    let primary = actions::for_picked(s, picked_row(s)).into_iter().next().map(|a| a.title);
+    // With no rows, ↵ runs only an empty view's own action (on_enter): the view's actions (a
+    // clipboard's Clear Unpinned Entries) stay behind ⌘K rather than reading as ↵'s.
+    let empty_without_action = items::rows(s).is_empty() && frame.and_then(Frame::data).is_some_and(|d| matches!(d.kind, ViewKind::List | ViewKind::Grid { .. }) && d.empty.as_ref().is_none_or(|e| e.actions.is_empty()));
+    let primary = if empty_without_action { None } else { actions::for_picked(s, picked_row(s)).into_iter().next().map(|a| a.title) };
     let open = primary.as_deref().unwrap_or("Open");
     let hints: Vec<(&str, &str)> = match (s.launcher.phase, frame.and_then(Frame::data).map(|d| &d.kind)) {
         (Phase::Asking { .. }, _) => match crate::plugin_host::alert::question(s) {
