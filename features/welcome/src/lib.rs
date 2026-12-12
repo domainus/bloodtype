@@ -158,16 +158,16 @@ pub fn card<H: WelcomeHost + 'static>(h: &H, p: &Palette) -> Option<El> {
         .hover_fill(p.control)
         .press_scale(0.9)
         .help("Hide these tips")
-        .child(text("✕").font(type_::LABEL).color(p.secondary_text))
+        .child(text("✕").font(type_::LABEL()).color(p.secondary_text))
         .on_press_tx(|s: &mut H, _tx: &mut Tx| send(s, WelcomeEvent::Close));
     let head = row()
         .w_full()
         .gap(8.0)
         .center_y()
         .child(mark(18.0))
-        .child(text(if finished { "You know your way around Rycast" } else { "Get to know Rycast" }).font(type_::BODY).color(p.text))
+        .child(text(if finished { "You know your way around Rycast" } else { "Get to know Rycast" }).font(type_::BODY()).color(p.text))
         .child(spacer())
-        .child(text(if finished { "All done".to_owned() } else { format!("{done} of {}", LESSONS.len()) }).font(type_::LABEL).color(if finished { p.accent } else { p.tertiary_text }))
+        .child(text(if finished { "All done".to_owned() } else { format!("{done} of {}", LESSONS.len()) }).font(type_::LABEL()).color(if finished { p.accent } else { p.tertiary_text }))
         .child(close);
     let cell = |l: Lesson| {
         let ok = learned(h, l);
@@ -180,9 +180,9 @@ pub fn card<H: WelcomeHost + 'static>(h: &H, p: &Palette) -> Option<El> {
         let (chord, then) = l.how();
         let mut how = row().gap(5.0).center_y().child(keys(chord, p));
         if let Some(t) = then {
-            how = how.child(text(format!("then {t}")).font(type_::LABEL).color(p.secondary_text));
+            how = how.child(text(format!("then {t}")).font(type_::LABEL()).color(p.secondary_text));
         }
-        let words = col().gap(4.0).min_w(0.0).child(text(l.title()).font(type_::LABEL).color(if ok { p.secondary_text } else { p.text }).truncate()).child(how);
+        let words = col().gap(4.0).min_w(0.0).child(text(l.title()).font(type_::LABEL()).color(if ok { p.secondary_text } else { p.text }).truncate()).child(how);
         row().w_frac(0.5).min_w(0.0).gap(10.0).items_start().child(tick.mt(1.0)).child(words)
     };
     let grid = col().w_full().gap(12.0).child(row().w_full().gap(12.0).child(cell(LESSONS[0])).child(cell(LESSONS[1]))).child(row().w_full().gap(12.0).child(cell(LESSONS[2])).child(cell(LESSONS[3])));

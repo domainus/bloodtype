@@ -76,7 +76,8 @@ pub fn run() {
             // Inbox messages, plugin timers and Promises, background tasks and hotkey
             // registration all run on the frame clock.
             poll: Some(crate::shell::core::poll),
-            ..AppSpec::new("Rycast", (metrics::PANEL.0, metrics::PANEL_OPEN_H), || App::new(None), draw)
+            families: (rycast_ui::look::k().sans, rycast_ui::look::k().mono),
+            ..AppSpec::new("Rycast", (metrics::PANEL().0, metrics::PANEL_OPEN_H()), || App::new(None), draw)
         };
         let mut app = RuneApp::new(spec).windowless();
         // `HUD.Show`'s pill: hidden until a plugin shows one.

@@ -25,15 +25,17 @@ enum Line {
 impl Line {
     fn height(self, rows: &[Row]) -> f32 {
         match self {
-            Line::Heading(_) | Line::Group(_) => HEADING_LINE,
-            Line::Row(n) if matches!(rows[n].target, Target::Answer(_)) => metrics::CARD_H,
-            Line::Row(_) => ROW_LINE,
+            Line::Heading(_) | Line::Group(_) => HEADING_LINE(),
+            Line::Row(n) if matches!(rows[n].target, Target::Answer(_)) => metrics::CARD_H(),
+            Line::Row(_) => ROW_LINE(),
         }
     }
 }
 
-const ROW_LINE: f32 = metrics::ROW_H;
-const HEADING_LINE: f32 = metrics::SECTION_H;
+#[allow(non_snake_case)]
+fn ROW_LINE() -> f32 { metrics::ROW_H() }
+#[allow(non_snake_case)]
+fn HEADING_LINE() -> f32 { metrics::SECTION_H() }
 
 /// The section heading text for section `n` of the top view, when it has a title.
 fn titled(data: &ViewData, n: usize) -> Option<(&str, Option<&str>)> {
@@ -80,7 +82,7 @@ fn lead<'a>(s: &App, icon: &'a Icon, image: Option<&'a Image>, selected: bool, p
     match (icon, image) {
         (_, Some(img)) => RowIcon::Image(img),
         (Icon::Glyph(g), None) => RowIcon::Glyph(g),
-        (Icon::Image(_), None) => RowIcon::Drawn(crate::images::icon(s, icon, metrics::ICON, selected, p)),
+        (Icon::Image(_), None) => RowIcon::Drawn(crate::images::icon(s, icon, metrics::ICON(), selected, p)),
         _ => RowIcon::None,
     }
 }
@@ -106,8 +108,8 @@ fn layout(s: &App, rows: &[Row], picked: usize) -> (Vec<Line>, scroll::Lines) {
     let focus = lines.iter().position(|l| matches!(l, Line::Row(n) if *n == picked)).unwrap_or(0);
     let lead = scroll::lead(focus, |n| !matches!(lines[n], Line::Row(_)));
     // A list that runs under the action bar keeps its pick above it.
-    let cover = if super::view::scrolls_under_bar(s) { metrics::FOOT_H } else { 0.0 };
-    let height = metrics::BODY_H - 2.0 - (metrics::FOOT_H - cover);
+    let cover = if super::view::scrolls_under_bar(s) { metrics::FOOT_H() } else { 0.0 };
+    let height = metrics::BODY_H() - 2.0 - (metrics::FOOT_H() - cover);
     let lines_ = scroll::Lines::new(key(s), keys, heights, focus, lead).cover(cover).height(height);
     (lines, lines_)
 }
@@ -128,7 +130,7 @@ pub fn list(s: &App, rows: &[Row], picked: usize, p: &Palette, area: El) -> El {
     let (rows, p) = (rows.to_vec(), *p);
     let rows_view = scroll::viewport(s, &laid, move |s: &App, n| line(s, lines[n], &rows, picked, &p)).grow(1.0);
     // Scrolled within a few rows of the end, a paged view loads its next page.
-    let rows_view = rows_view.on_scroll_tail_gap_if(3.0 * ROW_LINE, |s: &mut App, far| !far && crate::plugin_host::live::load_more(s));
+    let rows_view = rows_view.on_scroll_tail_gap_if(3.0 * ROW_LINE(), |s: &mut App, far| !far && crate::plugin_host::live::load_more(s));
     area.child(rows_view)
 }
 
@@ -185,7 +187,10 @@ fn line(s: &App, line: Line, rows: &[Row], picked: usize, p: &Palette) -> El {
     match (super::quick::number(s, i), r.root) {
         // Both sides fade, so letting go of ⌘ crossfades back as holding it did.
         (Some(n), _) => line = line.child(rycast_ui::motion::veil(rycast_ui::widgets::keys(&format!("⌘{n}"), p).key(format!("digit-{i}")))),
-        (None, Some((_, k))) => line = line.child(rycast_ui::motion::veil(kind(k.label(), p).key(format!("kind-{i}")))),
+        (None, Some((_, k))) => {
+            let kp = if selected && p.selection.a > 0.9 { rycast_ui::Palette { secondary_text: p.selection_text.alpha(0.7), ..*p } } else { *p };
+            line = line.child(rycast_ui::motion::veil(kind(k.label(), &kp).key(format!("kind-{i}"))))
+        }
         (None, None) => {}
     }
     line.on_press_tx(run)
@@ -200,7 +205,7 @@ fn empty(s: &App, data: Option<&ViewData>, p: &Palette, area: El) -> El {
             let icon = match &e.icon {
                 Icon::None => None,
                 Icon::Glyph(g) if g == rycast_ui::widgets::SPARKLE_GLYPH => Some(rycast_ui::widgets::empty_tile(rycast_ui::widgets::sparkle(28.0, p), p)),
-                Icon::Glyph(g) => Some(rycast_ui::widgets::empty_tile(rune::text(g.as_str()).font(rycast_ui::type_::HERO), p)),
+                Icon::Glyph(g) => Some(rycast_ui::widgets::empty_tile(rune::text(g.as_str()).font(rycast_ui::type_::HERO()), p)),
                 other => Some(crate::images::icon(s, other, 48.0, false, p)),
             };
             area.child(empty_state(icon, e.title.as_deref().unwrap_or("No Results"), e.description.as_deref(), p))
@@ -273,7 +278,7 @@ pub fn split(s: &App, data: &ViewData, picked: usize, p: &Palette, area: El) -> 
         right = super::metadata::panel(s, &it.metadata, p, right.child(el().h(1.0).w_full().fill(p.separator)));
     }
     // ↑/↓ move between rows here, so a long detail scrolls by wheel or trackpad.
-    let right = super::view::scroller("detail").w(metrics::PANEL.0 - 301.0).h_full().child(right);
+    let right = super::view::scroller("detail").w(metrics::PANEL().0 - 301.0).h_full().child(right);
     area.padding(0.0).gap(0.0).child(row().w_full().grow(1.0).child(left).child(el().w(1.0).h_full().fill(p.separator)).child(right))
 }
 
@@ -318,7 +323,7 @@ pub(super) fn grid_heading(data: Option<&ViewData>, sec: usize, p: &Palette) -> 
 /// A grid's lines in their viewport (`key`): each heading, and each line of cells by the first
 /// cell's index; `line_h` is a line of cells' height.
 pub(super) fn grid_laid(s: &App, lines: &[GridLine], picked: usize, line_h: f32) -> scroll::Lines {
-    let heights = lines.iter().map(|l| if let GridLine::Heading(_) = l { HEADING_LINE } else { line_h }).collect();
+    let heights = lines.iter().map(|l| if let GridLine::Heading(_) = l { HEADING_LINE() } else { line_h }).collect();
     let keys = lines
         .iter()
         .enumerate()
@@ -329,12 +334,12 @@ pub(super) fn grid_laid(s: &App, lines: &[GridLine], picked: usize, line_h: f32)
         .collect();
     let focus = lines.iter().position(|l| matches!(l, GridLine::Cells(c) if c.contains(&picked))).unwrap_or(0);
     let lead = scroll::lead(focus, |n| matches!(lines[n], GridLine::Heading(_)));
-    scroll::Lines::new(key(s), keys, heights, focus, lead).cover(metrics::FOOT_H).height(metrics::BODY_H - 2.0)
+    scroll::Lines::new(key(s), keys, heights, focus, lead).cover(metrics::FOOT_H()).height(metrics::BODY_H() - 2.0)
 }
 
 /// How a glyph grid of `cols` columns draws: each cell's width and height.
 fn glyph_cells(cols: usize) -> (f32, f32) {
-    let cell_w = (metrics::PANEL.0 - 2.0 * metrics::LIST_INSET - GLYPH_GAP * (cols - 1) as f32) / cols as f32;
+    let cell_w = (metrics::PANEL().0 - 2.0 * metrics::LIST_INSET() - GLYPH_GAP * (cols - 1) as f32) / cols as f32;
     (cell_w, if cols <= 5 { 84.0 } else { 76.0 })
 }
 
@@ -372,7 +377,7 @@ fn glyph_line(s: &App, line: &GridLine, rows: &[Row], cols: usize, picked: usize
     };
     let (cell_w, cell_h) = glyph_cells(cols);
     let titled_cells = cols <= 5;
-    let glyph_style = rune::tok::TextStyle { size: if titled_cells { 30.0 } else { 34.0 }, ..type_::BODY }.lh(42.0);
+    let glyph_style = rune::tok::TextStyle { size: if titled_cells { 30.0 } else { 34.0 }, ..type_::BODY() }.lh(42.0);
     let mut strip = row().w_full().gap(GLYPH_GAP).pb(GLYPH_GAP);
     for &i in cells {
         let item = &rows[i];
@@ -399,7 +404,7 @@ fn glyph_line(s: &App, line: &GridLine, rows: &[Row], cols: usize, picked: usize
             .child(pick)
             .child(text(glyph).font(glyph_style).color(ink));
         if titled_cells {
-            cell = cell.child(text(item.title.as_str()).font(type_::LABEL).color(ink).truncate().px(6.0));
+            cell = cell.child(text(item.title.as_str()).font(type_::LABEL()).color(ink).truncate().px(6.0));
         }
         let tip = match (&item.target, data) {
             (Target::ViewItem(n), Some(d)) => d.items.get(*n).and_then(|it| it.tooltip.as_deref()),
@@ -425,7 +430,7 @@ pub fn dropdown_button(s: &App, d: &Dropdown, filter: Option<&str>, open: bool, 
     if let Some(o) = picked.filter(|o| o.icon != Icon::None) {
         b = b.child(crate::images::icon(s, &o.icon, 16.0, false, p));
     }
-    b = b.child(text(d.title_of(filter).unwrap_or("All")).font(type_::LABEL).color(p.text).truncate()).child(chevron(open, p));
+    b = b.child(text(d.title_of(filter).unwrap_or("All")).font(type_::LABEL()).color(p.text).truncate()).child(chevron(open, p));
     // A click keeps the search field focused: it owns the arrows and ↵ that drive the open
     // dropdown, so taking focus here left them dead.
     let b = b.preserve_focus_on_press(true).on_press_tx(|s: &mut App, tx: &mut Tx| {
@@ -473,12 +478,12 @@ const CHOICE_H: f32 = 34.0;
 /// headings with a line between. Unlike Raycast's, it stays inside the launcher's border, as ⌘K
 /// does (Ryan, Dec 10: Raycast's spills out of the window).
 pub fn dropdown_popover(s: &App, picked: usize, p: &Palette) -> El {
-    let menu = rycast_ui::motion::popover(popover("dropdown-menu", MENU_W, p), (1.0, 0.0)).pin(None, Some(metrics::SEARCH_H - 6.0), Some(metrics::BAR_INSET), None);
+    let menu = rycast_ui::motion::popover(popover("dropdown-menu", MENU_W, p), (1.0, 0.0)).pin(None, Some(metrics::SEARCH_H() - 6.0), Some(metrics::BAR_INSET()), None);
     let find = row().h(super::panel::FIND_H).px(14.0).center_y().child(super::panel::find_field(s, "Search…", p));
     let Some((lines, laid)) = choice_layout(s, picked) else { return menu };
     let mut body = col().w_full().py(6.0).gap(0.0);
     if lines.is_empty() {
-        body = body.child(row().h(CHOICE_H).px(10.0).mx(6.0).center_y().child(text("No matches").font(type_::BODY).color(p.tertiary_text)));
+        body = body.child(row().h(CHOICE_H).px(10.0).mx(6.0).center_y().child(text("No matches").font(type_::BODY()).color(p.tertiary_text)));
     } else {
         let p = *p;
         let h = laid.total().min(laid.height);
@@ -523,7 +528,7 @@ fn choice_layout(s: &App, picked: usize) -> Option<(Vec<Choice>, scroll::Lines)>
         .collect();
     let focus = lines.iter().position(|l| matches!(l, Choice::Row(k) if *k == picked)).unwrap_or(0);
     let lead = scroll::lead(focus, |n| !matches!(lines[n], Choice::Row(_)));
-    let budget = metrics::BODY_H - metrics::FOOT_H - super::panel::FIND_H - 12.0;
+    let budget = metrics::BODY_H() - metrics::FOOT_H() - super::panel::FIND_H - 12.0;
     let laid = scroll::Lines::new("dropdown-choices".into(), keys, heights, focus, lead).height(budget);
     Some((lines, laid))
 }
@@ -552,14 +557,14 @@ fn choice_line(s: &App, line: Choice, picked: usize, p: &Palette) -> El {
     let Some(o) = choices(s).get(k).map(|&n| &d.options[n]) else { return el() };
     let current = Some(&o.value) == frame.live.filter.as_ref();
     let selected = k == picked;
-    let mut r = row().key(format!("choice-{k}")).h(CHOICE_H).mx(6.0).px(8.0).gap(9.0).center_y().radius(metrics::ROW_RADIUS).hover_fill(rycast_ui::widgets::hovered(p));
-    r = r.child(rycast_ui::widgets::pick_slot("pick-choice", selected, metrics::ROW_RADIUS, p));
+    let mut r = row().key(format!("choice-{k}")).h(CHOICE_H).mx(6.0).px(8.0).gap(9.0).center_y().radius(metrics::ROW_RADIUS()).hover_fill(rycast_ui::widgets::hovered(p));
+    r = r.child(rycast_ui::widgets::pick_slot("pick-choice", selected, metrics::ROW_RADIUS(), p));
     // One choice at a time: a tick, not a checkbox (which reads as many).
     r = r.child(rycast_ui::widgets::chosen_mark(current, p));
     if o.icon != Icon::None {
         r = r.child(crate::images::icon(s, &o.icon, 16.0, selected, p));
     }
-    r = r.child(text(o.title.as_str()).font(type_::BODY).color(if selected { p.selection_text } else { p.text }).truncate());
+    r = r.child(text(o.title.as_str()).font(type_::BODY()).color(if selected { p.selection_text } else { p.text }).truncate());
     r.on_press_tx(move |s: &mut App, tx: &mut Tx| {
         let count = choices(s).len();
         super::view::dispatch(s, Event::Pick { index: k, count }, tx);

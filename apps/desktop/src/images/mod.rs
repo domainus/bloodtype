@@ -109,7 +109,7 @@ fn styled(s: &App, image: &Image, w: f32, h: f32, fit: SurfaceFit, selected: boo
 fn glyph(slot: El, g: &str, side: f32, tint: Option<rune::Color>, selected: bool, p: &Palette) -> El {
     let ink = tint.unwrap_or(if selected { p.selection_text } else { p.text });
     let size = (side * 0.62).round().max(9.0);
-    let style = rune::tok::TextStyle { size, ..type_::LABEL }.lh(side);
+    let style = rune::tok::TextStyle { size, ..type_::LABEL() }.lh(side);
     slot.radius(5.0).fill(p.control).child(text(g).font(style).color(ink))
 }
 
@@ -180,7 +180,7 @@ pub fn paragraph(s: &App, para: &str, p: &Palette, mut area: El) -> El {
         }
         let t = prose.join("\n");
         prose.clear();
-        area.child(text(t).font(type_::BODY).color(p.text).w_full().wrap())
+        area.child(text(t).font(type_::BODY()).color(p.text).w_full().wrap())
     };
     for line in para.lines() {
         match markdown_image(line) {

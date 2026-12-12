@@ -451,14 +451,14 @@ pub fn form(data: &ViewData, fields: &[Field], p: &Palette, mut area: El) -> El 
         let mut stack = col().w(FIELD_W).min_w(0.0).gap(4.0).child(control(i, f, &v.input, p));
         if let (FieldKind::Date(precision), Input::Date { edit, at }) = (&f.kind, &v.input) {
             stack = match at {
-                Some(z) => stack.child(text(spoken(z, *precision)).font(type_::LABEL).color(p.secondary_text)),
-                None if !edit.text.trim().is_empty() => stack.child(text("Not a date: try 2026-12-24, tomorrow or next fri").font(type_::LABEL).color(p.secondary_text)),
+                Some(z) => stack.child(text(spoken(z, *precision)).font(type_::LABEL()).color(p.secondary_text)),
+                None if !edit.text.trim().is_empty() => stack.child(text("Not a date: try 2026-12-24, tomorrow or next fri").font(type_::LABEL()).color(p.secondary_text)),
                 None => stack,
             };
         }
 
         if let Some(e) = &v.error {
-            stack = stack.child(text(e.as_str()).key(format!("field-{i}-error")).font(type_::LABEL).color(p.danger).w_full().wrap());
+            stack = stack.child(text(e.as_str()).key(format!("field-{i}-error")).font(type_::LABEL()).color(p.danger).w_full().wrap());
         }
         // The label right-aligned beside its field, its `info` behind an ⓘ (shown on hover).
         let mut label = row().w(LABEL_W).h(FIELD_H).gap(5.0).justify_end().center_y().child(text(f.title.as_str()).font(LABEL).color(p.text).truncate());
@@ -483,7 +483,7 @@ fn boxed(e: El, p: &Palette) -> El {
 fn control(i: usize, f: &FormField, input: &Input, p: &Palette) -> El {
     match input {
         Input::Text(t) | Input::Date { edit: t, .. } => {
-            let mut input = boxed(text_input(t, type_::BODY.lh(20.0)), p)
+            let mut input = boxed(text_input(t, type_::BODY().lh(20.0)), p)
                 .key(format!("field-{i}"))
                 .label(f.title.as_str())
                 .px(12.0)
@@ -513,7 +513,7 @@ fn control(i: usize, f: &FormField, input: &Input, p: &Palette) -> El {
             .center_y()
             .focus_ring(1.5, 2.0, p.focus)
             .child(checkbox(*on, p))
-            .child(text(f.placeholder.as_deref().unwrap_or_default()).font(type_::BODY).color(p.text))
+            .child(text(f.placeholder.as_deref().unwrap_or_default()).font(type_::BODY()).color(p.text))
             .on_press(move |s: &mut App| {
                 if let Some(Input::Check(b)) = input_mut(s, i) {
                     *b = !*b;
@@ -532,7 +532,7 @@ fn control(i: usize, f: &FormField, input: &Input, p: &Palette) -> El {
                 .px(12.0)
                 .gap(8.0)
                 .center_y()
-                .child(text(options.get(*k).map_or("", String::as_str)).font(type_::BODY).color(p.text).truncate())
+                .child(text(options.get(*k).map_or("", String::as_str)).font(type_::BODY()).color(p.text).truncate())
                 .child(spacer())
                 .child(chevron(false, p))
                 .label(f.title.as_str())
@@ -573,7 +573,7 @@ fn control(i: usize, f: &FormField, input: &Input, p: &Palette) -> El {
                         .border(1.0, edge)
                         .hover_brightness(if p.is_dark() { 1.15 } else { 0.96 })
                         .press_scale(0.96)
-                        .child(text(o.as_str()).font(type_::LABEL).color(ink))
+                        .child(text(o.as_str()).font(type_::LABEL()).color(ink))
                         .on_press(move |s: &mut App| {
                             if let Some(Input::Tags(on)) = input_mut(s, i)
                                 && let Some(b) = on.get_mut(k)
@@ -619,10 +619,10 @@ fn control(i: usize, f: &FormField, input: &Input, p: &Palette) -> El {
                         })
                         .on_press_tx(move |s: &mut App, tx: &mut Tx| choose_paths(s, i, &title, pick, tx)),
                 )
-                .child(text(label).font(type_::LABEL).color(if paths.is_empty() { p.secondary_text } else { p.text }).grow(1.0).min_w(0.0).truncate())
+                .child(text(label).font(type_::LABEL()).color(if paths.is_empty() { p.secondary_text } else { p.text }).grow(1.0).min_w(0.0).truncate())
         }
         Input::Shown => match &f.kind {
-            FieldKind::Description { text: t } => text(t.as_str()).key(format!("field-{i}")).font(type_::BODY).color(p.text).w_full().wrap().pt(4.0),
+            FieldKind::Description { text: t } => text(t.as_str()).key(format!("field-{i}")).font(type_::BODY()).color(p.text).w_full().wrap().pt(4.0),
             _ => el(),
         },
     }

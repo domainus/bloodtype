@@ -32,7 +32,7 @@ pub fn card_for(s: &App, p: &Palette) -> El {
         rows.push(ui::setting(label, None, swatches, p));
     }
     for b in &st.broken {
-        rows.push(row().w_full().px(12.0).py(8.0).child(text(b.to_string()).font(ui::CAPTION).color(p.danger).w_full().wrap()));
+        rows.push(row().w_full().px(12.0).py(8.0).child(text(b.to_string()).font(ui::CAPTION()).color(p.danger).w_full().wrap()));
     }
     // Rune's `open_url` refuses `file:` links (only http, https and mailto open), which left
     // these buttons doing nothing on macOS: local paths go through `open_path`/`reveal_path`.
@@ -78,7 +78,7 @@ fn swatch(t: &Theme, picked: bool, p: &Palette) -> El {
         .gap(4.0)
         .items_center()
         .child(ring)
-        .child(text(t.name.as_str()).font(type_::LABEL).color(if picked { p.text } else { p.secondary_text }))
+        .child(text(t.name.as_str()).font(type_::LABEL()).color(if picked { p.text } else { p.secondary_text }))
         .on_press(move |s: &mut App| {
             super::set_theme(s, &id);
         })

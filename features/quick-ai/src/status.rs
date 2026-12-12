@@ -28,7 +28,7 @@ pub fn doing(reply: &Reply, run: &Run) -> Option<String> {
 
 /// The live answer's status line.
 pub fn line(key: String, words: &str, p: &Palette) -> El {
-    row().key(key).h(20.0).center_y().child(shimmer(words, type_::LABEL, p.tertiary_text, p.text))
+    row().key(key).h(20.0).center_y().child(shimmer(words, type_::LABEL(), p.tertiary_text, p.text))
 }
 
 /// A finished answer's tool calls, in one line where the first one ran.
@@ -47,8 +47,8 @@ pub fn tools(key: String, reply: &Reply, p: &Palette) -> El {
         Some(own) => format!("Used Rycast: {}", own.iter().map(|t| t.replace('_', " ")).collect::<Vec<_>>().join(", ")),
         None => format!("Used {}", names.iter().map(|n| tool_title(n)).collect::<Vec<_>>().join(", ")),
     };
-    let badge = row().size(18.0, 18.0).center().radius(9.0).fill(p.control).child(text(mark).font(type_::CAP).color(ink));
-    row().key(key).gap(8.0).center_y().child(badge).child(text(words).font(type_::LABEL).color(p.secondary_text).truncate())
+    let badge = row().size(18.0, 18.0).center().radius(9.0).fill(p.control).child(text(mark).font(type_::CAP()).color(ink));
+    row().key(key).gap(8.0).center_y().child(badge).child(text(words).font(type_::LABEL()).color(p.secondary_text).truncate())
 }
 
 /// A tool by its command for Rycast's own, else as OpenCode names it.

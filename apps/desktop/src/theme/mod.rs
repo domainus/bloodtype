@@ -130,6 +130,9 @@ pub struct Found {
 
 /// The palette to draw with now. `system_dark` is the system's appearance (`Cx::system_dark`).
 pub fn palette(s: &App, system_dark: bool) -> Palette {
+    if let Some(look) = rycast_ui::look::palette() {
+        return look;
+    }
     let st = state(s);
     st.system_dark.store(system_dark, Ordering::Relaxed);
     let appearance = appearance(st.choice.mode, system_dark);

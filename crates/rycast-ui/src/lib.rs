@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod look;
 pub mod motion;
 pub mod symbols;
 pub mod theme;
@@ -12,55 +13,43 @@ pub mod widgets;
 
 pub use theme::{Appearance, Hue, Palette, Theme, Token};
 
-/// Type styles: Rune's, and the launcher's larger ones (after Raycast's root search).
+/// Type styles (SCRATCH: functions of the look, see [`look`]).
+#[allow(non_snake_case)]
 pub mod type_ {
-    pub use rune::tok::type_::*;
     use rune::tok::TextStyle;
-
-    /// The search field's text and placeholder.
-    pub const SEARCH: TextStyle = TextStyle::new(19.0, 400.0).lh(26.0);
-    /// A result row's title: regular, as Raycast's are (500 drew noticeably heavier than
-    /// Raycast's SF titles).
-    pub const ROW: TextStyle = TextStyle::new(14.0, 400.0);
-    /// A result row's subtitle and kind.
-    pub const ROW_DETAIL: TextStyle = TextStyle::new(14.0, 400.0);
-    /// A section's heading over rows.
-    pub const HEADING: TextStyle = TextStyle::new(12.5, 450.0);
-    /// The calculator card's question and answer: large but not heavy (macOS draws heavier
-    /// than headless snaps).
-    pub const HERO: TextStyle = TextStyle::new(28.0, 500.0);
-    /// Keycaps and pill captions.
-    pub const CAP: TextStyle = TextStyle::new(12.0, 450.0);
-    /// The action bar's labels.
-    pub const BAR: TextStyle = TextStyle::new(12.5, 450.0);
+    use crate::look::k;
+    pub fn SEARCH() -> TextStyle { k().search }
+    pub fn ROW() -> TextStyle { k().row }
+    pub fn ROW_DETAIL() -> TextStyle { k().row_detail }
+    pub fn HEADING() -> TextStyle { k().heading }
+    pub fn HERO() -> TextStyle { k().hero }
+    pub fn CAP() -> TextStyle { k().cap }
+    pub fn BAR() -> TextStyle { k().bar }
+    pub fn BODY() -> TextStyle { k().body }
+    pub fn LABEL() -> TextStyle { k().label }
+    pub fn TITLE() -> TextStyle { k().title }
+    pub fn KIND() -> TextStyle { k().kind }
+    pub fn MONO_CAPTION() -> TextStyle { TextStyle::new(12.0, 500.0) }
 }
 
-/// Launcher geometry, in points.
+/// Launcher geometry, in points (SCRATCH: functions of the look).
+#[allow(non_snake_case)]
 pub mod metrics {
-    /// The launcher panel's width and its height with no results.
-    pub const PANEL: (f32, f32) = (750.0, 64.0);
-    /// The launcher panel's height with results showing.
-    pub const PANEL_OPEN_H: f32 = 475.0;
-    pub const PANEL_RADIUS: f32 = 16.0;
-    pub const SEARCH_H: f32 = 58.0;
-    pub const ROW_H: f32 = 38.0;
-    pub const ROW_RADIUS: f32 = 8.0;
-    /// A section heading over a group of rows.
-    pub const SECTION_H: f32 = 28.0;
-    /// The list's inset from the panel's sides.
-    pub const LIST_INSET: f32 = 8.0;
-    /// The leading icon's side.
-    pub const ICON: f32 = 22.0;
-    /// The floating action bar's height, and its inset from the panel's corner.
-    pub const BAR_H: f32 = 34.0;
-    pub const BAR_INSET: f32 = 10.0;
-    /// The band at the panel's foot that the action bar floats in: rows scroll under it, fading.
-    pub const FOOT_H: f32 = BAR_H + 2.0 * BAR_INSET;
-    /// The body under the search field.
-    pub const BODY_H: f32 = PANEL_OPEN_H - SEARCH_H;
-    /// The calculator card's height.
-    pub const CARD_H: f32 = 124.0;
-    /// The settings window.
+    use crate::look::k;
+    pub fn PANEL() -> (f32, f32) { k().panel }
+    pub fn PANEL_OPEN_H() -> f32 { k().panel_open_h }
+    pub fn PANEL_RADIUS() -> f32 { k().panel_r }
+    pub fn SEARCH_H() -> f32 { k().search_h }
+    pub fn ROW_H() -> f32 { k().row_h }
+    pub fn ROW_RADIUS() -> f32 { k().row_r }
+    pub fn SECTION_H() -> f32 { k().section_h }
+    pub fn LIST_INSET() -> f32 { k().list_inset }
+    pub fn ICON() -> f32 { k().icon.max(1.0) }
+    pub fn BAR_H() -> f32 { k().bar_h }
+    pub fn BAR_INSET() -> f32 { k().bar_inset }
+    pub fn FOOT_H() -> f32 { BAR_H() + 2.0 * BAR_INSET() }
+    pub fn BODY_H() -> f32 { PANEL_OPEN_H() - SEARCH_H() }
+    pub fn CARD_H() -> f32 { k().card_h }
     pub const SETTINGS: (f32, f32) = (880.0, 620.0);
 }
 

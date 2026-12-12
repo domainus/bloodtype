@@ -90,7 +90,7 @@ pub fn panel(s: &App, items: &[Meta], p: &Palette, mut area: El) -> El {
                     if tag.icon != Icon::None {
                         chip = chip.child(crate::images::icon(s, &tag.icon, 12.0, false, p));
                     }
-                    chips = chips.child(chip.child(text(tag.text.as_str()).font(type_::LABEL).color(tint.unwrap_or(p.text))));
+                    chips = chips.child(chip.child(text(tag.text.as_str()).font(type_::LABEL()).color(tint.unwrap_or(p.text))));
                 }
                 (title, chips)
             }
