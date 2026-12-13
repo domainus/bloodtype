@@ -137,7 +137,15 @@ pub fn setting_noted(title: &str, subtitle: Option<&str>, note: Option<(&str, Co
     if let Some((n, ink)) = note {
         words = words.child(text(n).font(type_::caption()).color(ink).wrap().w_full());
     }
-    row().w_full().min_h(44.0).px(12.0).py(8.0).gap(16.0).center_y().child(words).child(control)
+    // Wraps: a control wider than the room beside the words (the appearance segments at the
+    // window's narrowest) drops under them instead of running off the card.
+    row().w_full().min_h(44.0).px(12.0).py(8.0).gap(16.0).flex_wrap().center_y().child(words).child(control)
+}
+
+/// A settings row whose control is too wide to sit beside its title (a grid of choices): the
+/// title on its own line, the control under it at the row's full width.
+pub fn setting_stacked(title: &str, control: El, p: &Palette) -> El {
+    col().w_full().min_w(0.0).px(12.0).pt(10.0).pb(12.0).gap(10.0).child(text(title).font(type_::body()).color(p.text).wrap().w_full()).child(control)
 }
 
 /// A row of anything (lists: hotkeys, aliases), padded like [`setting`].

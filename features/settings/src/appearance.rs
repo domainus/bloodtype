@@ -222,8 +222,7 @@ pub fn preview(p: &Palette) -> El {
         .gap(12.0)
         .center_y()
         .child(magnifier(p))
-        .child(text("Search for apps and commands…").font(type_::search()).color(p.tertiary_text))
-        .child(spacer())
+        .child(text("Search for apps and commands…").font(type_::search()).color(p.tertiary_text).truncate().grow(1.0).min_w(0.0))
         .child(row().gap(8.0).center_y().child(text("Quick AI").font(type_::body()).color(p.tertiary_text)).child(keys("⇥", p)));
     let rows = col()
         .w_full()
@@ -258,10 +257,12 @@ pub fn preview(p: &Palette) -> El {
     for c in [p.red, p.orange, p.yellow, p.green, p.blue, p.purple, p.magenta] {
         hues = hues.child(el().size(12.0, 12.0).radius(6.0).fill(c));
     }
+    // Wraps: at Settings' narrowest the hues ran off the right edge.
     let strip = row()
         .w_full()
         .px(4.0)
         .gap(14.0)
+        .flex_wrap()
         .center_y()
         .child(button("preview-primary", "Primary", ButtonStyle::Primary, p).h(26.0))
         .child(field)

@@ -24,12 +24,15 @@ pub fn card_for(s: &App, p: &Palette) -> El {
             Appearance::Dark => "Dark theme",
             Appearance::Light => "Light theme",
         };
-        let mut swatches = row().gap(10.0).flex_wrap().justify_end().min_w(0.0);
+        // The swatches get the row's whole width under the label and wrap into a grid, like
+        // macOS System Settings' wallpaper picker: beside the label they were one row that ran
+        // off the card's right edge once there were more than three themes.
+        let mut swatches = row().w_full().min_w(0.0).gap(12.0).flex_wrap();
         for t in st.themes.iter().filter(|t| t.appearance == a) {
             let picked = current(st, a).is_some_and(|c| c.id == t.id);
             swatches = swatches.child(swatch(t, picked, p));
         }
-        rows.push(ui::setting(label, None, swatches, p));
+        rows.push(ui::setting_stacked(label, swatches, p));
     }
     for b in &st.broken {
         rows.push(row().w_full().px(12.0).py(8.0).child(text(b.to_string()).font(type_::caption()).color(p.danger).w_full().wrap()));
