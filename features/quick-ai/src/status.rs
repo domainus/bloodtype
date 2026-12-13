@@ -1,4 +1,4 @@
-//! What an answer is doing while it comes in, as ONE line that shimmers (Ryan, Dec 10: a stack
+//! That an answer is still coming in, as ONE line that shimmers (Ryan, Dec 10: a stack
 //! of thinking and tool rows while streaming is janky), and its tool calls folded into one quiet
 //! line once it's done. The shimmer is opencode-rune's (`session-view/src/working.rs`, Desktop's
 //! `TextShimmer`): a soft-edged window of the label in a brighter ink slides over the label,
@@ -9,26 +9,10 @@ use rune::{Color, Easing, El, LoopSpec, el, row, text};
 use rycast_ai::chat::{Block, Reply, ToolState};
 use rycast_ui::{Palette, type_};
 
-use crate::machine::Run;
-
-/// What a live answer is doing now, or `None` while the approval card asks instead.
-pub fn doing(reply: &Reply, run: &Run) -> Option<String> {
-    let running = reply.blocks.iter().rev().find_map(|b| match b {
-        Block::Tool { name, state: ToolState::Running, .. } => Some(name.as_str()),
-        _ => None,
-    });
-    match (run, running, reply.blocks.last()) {
-        (Run::Approving { .. }, ..) => None,
-        (Run::Queued { .. }, ..) => Some("Connecting to OpenCode".into()),
-        (_, Some(tool), _) => Some(format!("Using {}", tool_title(tool))),
-        (_, None, Some(Block::Text(_))) => Some("Writing".into()),
-        (_, None, _) => Some("Thinking".into()),
-    }
-}
-
-/// The live answer's status line.
-pub fn line(key: String, words: &str, p: &Palette) -> El {
-    row().key(key).h(20.0).center_y().child(shimmer(words, type_::label(), p.tertiary_text, p.text))
+/// The live answer's status line: always "Working", whatever the answer is doing (Ryan, Dec 13:
+/// changing labels for tools and phases were noise).
+pub fn line(key: String, p: &Palette) -> El {
+    row().key(key).h(20.0).center_y().child(shimmer("Working", type_::label(), p.tertiary_text, p.text))
 }
 
 /// A finished answer's tool calls, in one line where the first one ran.
@@ -52,7 +36,7 @@ pub fn tools(key: String, reply: &Reply, p: &Palette) -> El {
 }
 
 /// A tool by its command for Rycast's own, else as OpenCode names it.
-pub fn tool_title(name: &str) -> String {
+fn tool_title(name: &str) -> String {
     match name.strip_prefix("rycast_") {
         Some(tool) => format!("Rycast · {}", tool.replace('_', " ")),
         None => name.to_owned(),

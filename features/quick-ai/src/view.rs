@@ -84,11 +84,12 @@ pub fn transcript<H: QuickAiHost + 'static>(h: &H, p: &Palette, area: El) -> El 
                 answer = h.markdown(&format!("a{i}-{b}"), t, live, p, answer);
             }
         }
-        // Live, the status line under the answer says which tool runs; done, the calls fold
-        // into one line in its place, so nothing above it moves when the answer ends.
+        // Live, the status line under the answer shimmers "Working" (hidden while the approval
+        // card asks instead); done, the calls fold into one line in its place, so nothing above
+        // it moves when the answer ends.
         let used_tools = turn.reply.blocks.iter().any(|b| matches!(b, Block::Tool { .. }));
-        if live && let Some(words) = crate::status::doing(&turn.reply, &m.run) {
-            answer = answer.child(rycast_ui::motion::fade(crate::status::line(format!("status-{i}"), &words, p)));
+        if live && !matches!(m.run, Run::Approving { .. }) {
+            answer = answer.child(rycast_ui::motion::fade(crate::status::line(format!("status-{i}"), p)));
         } else if !live && used_tools {
             answer = answer.child(rycast_ui::motion::fade(crate::status::tools(format!("tools-{i}"), &turn.reply, p)));
         }
