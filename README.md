@@ -20,6 +20,8 @@ apps/desktop/scripts/build-app.sh --install
 
 This builds `Rycast.app` (an agent app: no Dock icon), signs it ad hoc, quits any running Rycast, installs it in `/Applications`, links `rycast` onto your `PATH` and opens it. Grant **Rycast** (not your terminal) Accessibility and Input Monitoring in System Settings → Privacy & Security, and turn on **Launch at login** in Settings → General (or `rycast login on`). An ad-hoc signature changes with every build, so macOS forgets those grants after a rebuild: set `RYCAST_SIGN` to a code-signing identity to keep them (`build-app.sh --help`).
 
+Or install the published build from the Homebrew tap: `brew install --cask ryanmiville/tap/rycast` (then `brew upgrade --cask rycast`). Remove a copy from `build-app.sh --install` first (`/Applications/Rycast.app` and the `rycast` link): they share a bundle identifier. A release is manual, with no GitHub Actions: on an Apple Silicon Mac, from a clean, pushed `main`, run `scripts/release.sh`. It builds and zips the app, publishes it as a release of `ryanmiville/homebrew-tap` (this repository is private) and pushes the updated `Casks/rycast.rb`.
+
 Linux needs `clang cmake pkg-config libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libdbus-1-dev` (and a Vulkan driver, `mesa-vulkan-drivers` on a machine without a GPU).
 
 ## Drive it from the command line
