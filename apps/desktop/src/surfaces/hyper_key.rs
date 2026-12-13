@@ -127,14 +127,26 @@ pub fn card(s: &App, p: &Palette) -> El {
     let st = s.hyper_key();
     let c = st.choice;
     let key_title = c.key.map_or("None", HyperKey::title);
-    let picker = ui::popup("hyper-key", key_title, p).on_press(|s: &mut App| {
+    // A native menu (an NSMenu on macOS), as macOS settings pick from a list. Where the platform
+    // has none (Linux), a press steps to the next choice, as Settings' other pop-ups do.
+    let picker = ui::popup("hyper-key", key_title, p).on_press_tx(|s: &mut App, tx: &mut rune::Tx| {
         let c = s.hyper_key().choice;
-        // A press steps to the next choice, as Settings' other pop-ups do: None, then each key.
-        let next = match c.key {
-            None => Some(HyperKey::ALL[0]),
-            Some(k) => HyperKey::ALL.iter().position(|x| *x == k).and_then(|i| HyperKey::ALL.get(i + 1).copied()),
-        };
-        send(s, Event::Chose(c.with_key(next)));
+        if !rune::popup_menu_supported() {
+            let next = match c.key {
+                None => Some(HyperKey::ALL[0]),
+                Some(k) => HyperKey::ALL.iter().position(|x| *x == k).and_then(|i| HyperKey::ALL.get(i + 1).copied()),
+            };
+            send(s, Event::Chose(c.with_key(next)));
+            return;
+        }
+        let ids: Vec<(String, &str)> = std::iter::once(("none".to_owned(), "None")).chain(HyperKey::ALL.iter().map(|k| (k.to_string(), k.title()))).collect();
+        let selected = c.key.map_or_else(|| "none".to_owned(), |k| k.to_string());
+        tx.popup_menu(rune::PopupMenu::picker(ids, &selected), "hyper-key", |s: &mut App, picked, _| {
+            let Some(picked) = picked else { return };
+            let key = if picked == "none" { None } else { picked.parse::<HyperKey>().ok() };
+            let c = s.hyper_key().choice.with_key(key);
+            send(s, Event::Chose(c));
+        });
     });
     let subtitle = match c.key {
         None => format!("Hold one key to press {} together. Hotkeys on that chord then take one finger.", c.glyphs()),
@@ -158,11 +170,21 @@ pub fn card(s: &App, p: &Palette) -> El {
     control = control.child(picker);
     let mut rows = vec![ui::setting_noted("Hyper Key", Some(&subtitle), note.as_ref().map(|(n, ink)| (n.as_str(), *ink)), control, p)];
     if c.key.is_some_and(HyperKey::has_quick_press) {
-        let quick = ui::popup("hyper-quick", c.quick_press.title(), p).on_press(|s: &mut App| {
+        let quick = ui::popup("hyper-quick", c.quick_press.title(), p).on_press_tx(|s: &mut App, tx: &mut rune::Tx| {
             let mut c = s.hyper_key().choice;
-            let i = QuickPress::ALL.iter().position(|q| *q == c.quick_press).unwrap_or(0);
-            c.quick_press = QuickPress::ALL[(i + 1) % QuickPress::ALL.len()];
-            send(s, Event::Chose(c));
+            if !rune::popup_menu_supported() {
+                let i = QuickPress::ALL.iter().position(|q| *q == c.quick_press).unwrap_or(0);
+                c.quick_press = QuickPress::ALL[(i + 1) % QuickPress::ALL.len()];
+                send(s, Event::Chose(c));
+                return;
+            }
+            let ids = QuickPress::ALL.map(|q| (q.to_string(), q.title()));
+            tx.popup_menu(rune::PopupMenu::picker(ids, &c.quick_press.to_string()), "hyper-quick", |s: &mut App, picked, _| {
+                let Some(q) = picked.and_then(|q| q.parse::<QuickPress>().ok()) else { return };
+                let mut c = s.hyper_key().choice;
+                c.quick_press = q;
+                send(s, Event::Chose(c));
+            });
         });
         rows.push(ui::setting("Quick press", Some("What pressing it on its own does."), quick, p));
     }

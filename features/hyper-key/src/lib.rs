@@ -235,6 +235,10 @@ pub fn describe(st: &HyperKeyState) -> String {
     if key.has_quick_press() {
         out.push_str(&format!("; a quick press: {}", c.quick_press));
     }
+    // What the tap has seen, for when the key seems to do nothing.
+    if let Phase::Active { handle, .. } = &st.phase {
+        out.push_str(&format!("\n{}", handle.report()));
+    }
     out
 }
 

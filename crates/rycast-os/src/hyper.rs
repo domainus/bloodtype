@@ -61,7 +61,45 @@ pub struct HyperConfig {
 
 /// A running Hyper key. Dropping it removes the tap and gives Caps Lock back (which may take a
 /// moment: it waits for the remap to be undone, so a new Hyper key started next never races it).
-pub trait HyperHandle: Send {}
+pub trait HyperHandle: Send {
+    /// What the tap has seen, for `rycast hyper` when the key seems to do nothing.
+    fn report(&self) -> String;
+}
+
+/// What the tap has done since it started, counted on its thread, read anywhere.
+#[derive(Debug, Default)]
+pub struct Stats {
+    /// Key downs, key ups and modifier changes that reached the tap.
+    pub events: std::sync::atomic::AtomicU64,
+    /// Presses of the Hyper key itself.
+    pub presses: std::sync::atomic::AtomicU64,
+    /// Other keys sent on with the chord's flags.
+    pub rewritten: std::sync::atomic::AtomicU64,
+    /// Times macOS switched the tap off (too slow, or the user's input) and it was turned back on.
+    pub reenabled: std::sync::atomic::AtomicU64,
+    /// The last rewritten key: its code, and its flags before and after.
+    pub last_code: std::sync::atomic::AtomicU64,
+    pub last_in: std::sync::atomic::AtomicU64,
+    pub last_out: std::sync::atomic::AtomicU64,
+}
+
+impl Stats {
+    /// One line: what reached the tap and what it changed.
+    pub fn describe(&self) -> String {
+        use std::sync::atomic::Ordering::Relaxed;
+        let mut out = format!(
+            "{} key events seen, {} Hyper presses, {} keys rewritten, tap re-enabled {} times",
+            self.events.load(Relaxed),
+            self.presses.load(Relaxed),
+            self.rewritten.load(Relaxed),
+            self.reenabled.load(Relaxed)
+        );
+        if self.rewritten.load(Relaxed) > 0 {
+            out.push_str(&format!("; last: key {} flags {:#x} -> {:#x}", self.last_code.load(Relaxed), self.last_in.load(Relaxed), self.last_out.load(Relaxed)));
+        }
+        out
+    }
+}
 
 /// A platform's Hyper key.
 pub trait HyperKeys: Send + Sync {

@@ -12,13 +12,14 @@
 
 use std::ffi::{c_char, c_void};
 use std::ptr::NonNull;
-use std::sync::{Mutex, Once, PoisonError};
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{Arc, Mutex, Once, PoisonError};
 use std::time::Instant;
 
 use objc2_core_foundation::{CFMachPort, CFRetained, CFRunLoop, kCFRunLoopCommonModes};
 use objc2_core_graphics::{CGEvent, CGEventField, CGEventFlags, CGEventMask, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement, CGEventTapProxy, CGEventType};
 
-use crate::hyper::{Decision, Effect, Engine, HyperConfig, HyperHandle, HyperKey, HyperKeys, Kind, KeyEvent, QuickPress, caps_lock_after, code};
+use crate::hyper::{Decision, Effect, Engine, HyperConfig, HyperHandle, HyperKey, HyperKeys, Kind, KeyEvent, QuickPress, Stats, caps_lock_after, code};
 use crate::{OsError, OsResult};
 
 pub struct Hyper;
@@ -28,13 +29,15 @@ const SYNTHETIC: i64 = 0x5259_4354;
 
 impl HyperKeys for Hyper {
     fn start(&self, config: HyperConfig) -> OsResult<Box<dyn HyperHandle>> {
-        let (tx, rx) = std::sync::mpsc::channel::<OsResult<Loop>>();
+        let (tx, rx) = std::sync::mpsc::channel::<OsResult<(Loop, Port)>>();
+        let stats = Arc::new(Stats::default());
+        let counted = stats.clone();
         let thread = std::thread::Builder::new()
             .name("rycast-hyper-key".into())
-            .spawn(move || serve(config, &tx))
+            .spawn(move || serve(config, counted, &tx))
             .map_err(|e| OsError::Failed(e.to_string()))?;
         match rx.recv() {
-            Ok(Ok(run_loop)) => Ok(Box::new(Running { run_loop, thread: Some(thread) })),
+            Ok(Ok((run_loop, port))) => Ok(Box::new(Running { run_loop, port, stats, thread: Some(thread) })),
             Ok(Err(e)) => {
                 thread.join().ok();
                 Err(e)
@@ -57,27 +60,51 @@ struct Loop(CFRetained<CFRunLoop>);
 // SAFETY: `CFRunLoopStop` may be called from any thread; nothing else touches the run loop.
 unsafe impl Send for Loop {}
 
+/// The tap, to ask whether it is still enabled.
+struct Port(CFRetained<CFMachPort>);
+
+// SAFETY: `CGEventTapIsEnabled` may be called from any thread; nothing else is done with it.
+unsafe impl Send for Port {}
+
 struct Running {
     run_loop: Loop,
+    port: Port,
+    stats: Arc<Stats>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
-impl HyperHandle for Running {}
+impl HyperHandle for Running {
+    fn report(&self) -> String {
+        let yes = |b: bool| if b { "yes" } else { "no" };
+        format!(
+            "tap enabled: {}; Accessibility (post): {}; Input Monitoring (listen): {}; {}",
+            yes(CGEvent::tap_is_enabled(&self.port.0)),
+            yes(objc2_core_graphics::CGPreflightPostEventAccess()),
+            yes(objc2_core_graphics::CGPreflightListenEventAccess()),
+            self.stats.describe()
+        )
+    }
+}
 
 impl Drop for Running {
     /// Stops the tap and waits for its thread to give Caps Lock back, so the next start (on the
     /// same caller's thread) never races the undo.
     fn drop(&mut self) {
-        self.run_loop.0.stop();
-        if let Some(t) = self.thread.take() {
-            t.join().ok();
+        let Some(t) = self.thread.take() else { return };
+        // A stop sent before the thread enters its run loop is lost, so it is sent until the
+        // thread ends (Tinycast queues a block on the run loop for the same reason).
+        while !t.is_finished() {
+            self.run_loop.0.stop();
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        t.join().ok();
     }
 }
 
 /// What the callback owns.
 struct Context {
     engine: Engine,
+    stats: Arc<Stats>,
     port: Option<CFRetained<CFMachPort>>,
     epoch: Instant,
 }
@@ -85,8 +112,8 @@ struct Context {
 const EVENTS: u64 = (1 << CGEventType::KeyDown.0) | (1 << CGEventType::KeyUp.0) | (1 << CGEventType::FlagsChanged.0);
 
 /// The tap thread: installs the tap (then the remap), reports, runs until stopped, undoes both.
-fn serve(config: HyperConfig, tx: &std::sync::mpsc::Sender<OsResult<Loop>>) {
-    let ctx = Box::into_raw(Box::new(Context { engine: Engine::new(config), port: None, epoch: Instant::now() }));
+fn serve(config: HyperConfig, stats: Arc<Stats>, tx: &std::sync::mpsc::Sender<OsResult<(Loop, Port)>>) {
+    let ctx = Box::into_raw(Box::new(Context { engine: Engine::new(config), stats, port: None, epoch: Instant::now() }));
     // SAFETY: `callback` matches `CGEventTapCallBack`; `ctx` stays alive until the run loop below
     // returns, after which no callback can run.
     let port = unsafe {
@@ -120,7 +147,7 @@ fn serve(config: HyperConfig, tx: &std::sync::mpsc::Sender<OsResult<Loop>>) {
     let mode = unsafe { kCFRunLoopCommonModes };
     run_loop.add_source(source.as_deref(), mode);
     CGEvent::tap_enable(&port, true);
-    tx.send(Ok(Loop(run_loop))).ok();
+    tx.send(Ok((Loop(run_loop), Port(port.clone())))).ok();
     CFRunLoop::run();
     CGEvent::tap_enable(&port, false);
     // SAFETY: the run loop has stopped, so no callback holds `ctx` any more.
@@ -145,6 +172,7 @@ unsafe extern "C-unwind" fn callback(_proxy: CGEventTapProxy, kind: CGEventType,
             if let Some(port) = &ctx.port {
                 CGEvent::tap_enable(port, true);
             }
+            ctx.stats.reenabled.fetch_add(1, Relaxed);
             if ctx.engine.reset() {
                 post_command_release();
             }
@@ -165,6 +193,7 @@ unsafe extern "C-unwind" fn callback(_proxy: CGEventTapProxy, kind: CGEventType,
         autorepeat: CGEvent::integer_value_field(Some(ev), CGEventField::KeyboardEventAutorepeat) != 0,
         at: ctx.epoch.elapsed().as_secs_f64(),
     };
+    ctx.stats.events.fetch_add(1, Relaxed);
     let (decision, effect) = ctx.engine.step(key);
     if let Some(effect) = effect {
         let quick = ctx.engine.config.quick_press;
@@ -175,6 +204,16 @@ unsafe extern "C-unwind" fn callback(_proxy: CGEventTapProxy, kind: CGEventType,
         Decision::Pass => event.as_ptr(),
         Decision::Suppress => std::ptr::null_mut(),
         Decision::Rewrite { flags, command_edge } => {
+            if command_edge {
+                if ctx.engine.hold != crate::hyper::Hold::Up {
+                    ctx.stats.presses.fetch_add(1, Relaxed);
+                }
+            } else if key.kind == Kind::KeyDown {
+                ctx.stats.rewritten.fetch_add(1, Relaxed);
+                ctx.stats.last_code.store(u64::from(key.code), Relaxed);
+                ctx.stats.last_in.store(key.flags, Relaxed);
+                ctx.stats.last_out.store(flags, Relaxed);
+            }
             if command_edge {
                 CGEvent::set_type(Some(ev), CGEventType::FlagsChanged);
                 CGEvent::set_integer_value_field(Some(ev), CGEventField::KeyboardEventKeycode, i64::from(code::COMMAND));
