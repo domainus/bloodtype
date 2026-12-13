@@ -220,6 +220,9 @@ fn answer(s: &mut App, command: Command, from: crate::shell::actions::LaunchType
             Some(m) => crate::theme::set_mode(s, m),
             None => Reply::error(ErrorCode::Invalid, format!("no appearance `{mode}` (system, light, dark)")),
         },
+        Command::ThemeShow { theme } => crate::theme::show(s, theme.as_deref()),
+        Command::ThemeChange { set } => crate::theme::change(s, &set),
+        Command::ThemeReset { theme } => crate::theme::reset(s, theme.as_deref()),
         Command::ThemeCustomize { appearance } => {
             let a = match appearance.as_deref().map(str::to_lowercase).as_deref() {
                 None => Ok(crate::theme::showing(s)),

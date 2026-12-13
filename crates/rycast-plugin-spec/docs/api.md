@@ -310,6 +310,9 @@ What `Rycast.Run(command, args)` may send: Rycast's own commands, the same ones 
 | `theme.list` | nothing | `themes` | The appearance (system, light, dark), the theme each uses, and every theme. |
 | `theme.set` | `rycast` | `done`, `unchanged` | Use THEME (an id or name) for its appearance. |
 | `theme.appearance` | `rycast` | `done`, `unchanged` | Follow the system's appearance, or always show light or dark. |
+| `theme.show` | nothing | `theme` | A theme as it draws (the one showing when left out): every colour, style setting and text style, and your changes to it. |
+| `theme.change` | `rycast` | `done`, `unchanged` | Change only what KEY names in the theme showing (a colour like accent, a style setting like row_height, a text style like row); VALUE is JSON, else text. |
+| `theme.reset` | `rycast` | `done`, `unchanged` | Drop every change to a theme (the one showing when left out), so it looks as it comes. |
 | `theme.customize` | `rycast` | `done`, `unchanged` | Copy the theme in use into the themes folder as a file to edit (every colour token), and use it. |
 | `login` | `rycast` | `done`, `unchanged` | Whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off. |
 | `camera.open` | `rycast` | `done`, `unchanged` | Show the camera's live preview. |

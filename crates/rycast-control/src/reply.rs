@@ -151,6 +151,24 @@ pub struct ThemeInfo {
     pub user: bool,
     /// The theme its appearance uses now.
     pub current: bool,
+    /// The user changed it (`theme.change`, Settings): `theme.reset` brings back the original.
+    pub changed: bool,
+}
+
+/// One theme as it draws (`rycast theme show`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct ThemeReport {
+    pub id: String,
+    pub name: String,
+    /// `light` or `dark`.
+    pub appearance: String,
+    /// The theme its appearance uses now.
+    pub current: bool,
+    /// Every colour, style setting and text style it draws with, the user's changes included,
+    /// as a theme file (TOML) with a comment on each.
+    pub theme: String,
+    /// The user's changes to it, as a theme file's tables (TOML); empty when there are none.
+    pub changes: String,
 }
 
 /// The appearance and themes (`rycast theme`).
@@ -474,6 +492,7 @@ pub enum Reply {
     Hotkeys { hotkeys: Vec<HotkeyInfo> },
     Aliases { aliases: Vec<AliasInfo> },
     Themes(Box<ThemesReport>),
+    Theme(Box<ThemeReport>),
     Plugins { plugins: Vec<PluginInfo> },
     Plugin(Box<PluginReport>),
     PluginFiles { id: String, origin: PluginOrigin, files: std::collections::BTreeMap<String, String> },

@@ -50,6 +50,9 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast theme [list]` | the appearance (system, light, dark), the theme each uses, and every theme |
 | `rycast theme set THEME...` | use THEME (an id or name) for its appearance |
 | `rycast theme appearance system\|light\|dark` | follow the system's appearance, or always show light or dark |
+| `rycast theme show [THEME...]` | a theme as it draws (the one showing when left out): every colour, style setting and text style, and your changes to it |
+| `rycast theme change KEY VALUE [KEY VALUE...]` | change only what KEY names in the theme showing (a colour like accent, a style setting like row_height, a text style like row); VALUE is JSON, else text |
+| `rycast theme reset [THEME...]` | drop every change to a theme (the one showing when left out), so it looks as it comes |
 | `rycast theme customize [light\|dark]` | copy the theme in use into the themes folder as a file to edit (every colour token), and use it |
 | `rycast login [on\|off]` | whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off |
 | `rycast hyper [<key>\|off] \| hyper shift on\|off \| hyper quick-press nothing\|escape\|caps-lock` | the Hyper Key: hold one key (caps-lock, or left-/right- control, shift, option, command) for ⌃⌥⇧⌘; or turn it off, leave Shift out, or set what a quick Caps Lock press does |

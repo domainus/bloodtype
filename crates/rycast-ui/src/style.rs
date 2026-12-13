@@ -241,6 +241,18 @@ pub struct TypeFile {
 }
 
 impl TypeFile {
+    /// This style's parts laid over `base`'s.
+    fn layered(self, base: TypeFile) -> TypeFile {
+        TypeFile {
+            size: self.size.or(base.size),
+            weight: self.weight.or(base.weight),
+            font: self.font.or(base.font),
+            tracking: self.tracking.or(base.tracking),
+            line_height: self.line_height.or(base.line_height),
+            italic: self.italic.or(base.italic),
+        }
+    }
+
     fn over(self, t: Type) -> Type {
         Type {
             size: self.size.unwrap_or(t.size),
@@ -316,6 +328,18 @@ macro_rules! types {
             fn over(&self, mut t: Types) -> Types {
                 $(if let Some(f) = self.$name { t.$name = f.over(t.$name); })*
                 t
+            }
+
+            /// These styles laid over `base`'s, part by part.
+            pub fn layered(&self, base: &TypesFile) -> TypesFile {
+                TypesFile { $($name: match (self.$name, base.$name) {
+                    (Some(a), Some(b)) => Some(a.layered(b)),
+                    (a, b) => a.or(b),
+                },)* }
+            }
+
+            pub fn is_empty(&self) -> bool {
+                true $(&& self.$name.is_none())*
             }
 
             pub fn set(&mut self, token: TypeToken, ty: Type) {
@@ -467,6 +491,15 @@ macro_rules! knobs {
             fn over(&self, mut s: Style) -> Style {
                 $(if let Some(v) = self.$name { s.$name = v; })*
                 s
+            }
+
+            /// These settings laid over `base`'s.
+            pub fn layered(&self, base: &StyleFile) -> StyleFile {
+                StyleFile { $($name: self.$name.or(base.$name),)* }
+            }
+
+            pub fn is_empty(&self) -> bool {
+                true $(&& self.$name.is_none())*
             }
 
             /// Sets `knob` to `v`; false if `v` isn't the knob's kind of value.

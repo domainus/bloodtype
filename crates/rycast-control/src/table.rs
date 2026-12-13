@@ -236,6 +236,27 @@ pub const COMMANDS: &[Def] = &[
         .tool("Follow the system's light or dark appearance (`system`), or always show `light` or `dark`.")
         .params(&[p("mode", Text, true, "`system`, `light` or `dark`.")])
         .args(r#"{"mode":"dark"}"#),
+    def("theme.show", "theme show [THEME...]", "a theme as it draws (the one showing when left out): every colour, style setting and text style, and your changes to it", &["theme", "show", "luxe"])
+        .both(Read)
+        .tool("A theme as it draws now (the one showing when `theme` is left out): every colour token, style setting and text style with what each is for, as a TOML theme file, and the user's changes to it. Read it before `theme_change`: people name colours by what they see (\"the green\"), so find the tokens whose values are that colour.")
+        .params(&[p("theme", Text, false, "The theme's id or name, from `theme.list`.")])
+        .args(r#"{"theme":"luxe"}"#)
+        .reply(&["theme"]),
+    def("theme.change", "theme change KEY VALUE [KEY VALUE...]", "change only what KEY names in the theme showing (a colour like accent, a style setting like row_height, a text style like row); VALUE is JSON, else text", &["theme", "change", "accent", "#ff69b4"])
+        .both(Act)
+        .tool("Change only what the user asks for in the theme showing, keeping everything else about it (on Luxe, \"make the green pink\" stays Luxe with pink). Changes add to earlier ones and are kept until `theme_reset`. Never write theme files for this.")
+        .params(&[p(
+            "set",
+            Json,
+            true,
+            "An object of keys to new values: a colour token to sRGB hex (`{\"accent\": \"#ff69b4\", \"selection\": \"#ff69b433\"}`), a style setting to its value (`{\"row_height\": 44}`), a text style to the parts that change (`{\"row\": {\"size\": 15}}`). Keys as `theme_show` lists them; `colors.`, `style.` or `type.` in front is optional.",
+        )])
+        .args(r##"{"set":{"accent":"#ff69b4","row":{"size":15}}}"##),
+    def("theme.reset", "theme reset [THEME...]", "drop every change to a theme (the one showing when left out), so it looks as it comes", &["theme", "reset", "luxe"])
+        .both(Act)
+        .tool("Put a theme back as it comes (the one showing when `theme` is left out), dropping every change the user made to it.")
+        .params(&[p("theme", Text, false, "The theme's id or name, from `theme.list`.")])
+        .args(r#"{"theme":"luxe"}"#),
     def("theme.customize", "theme customize [light|dark]", "copy the theme in use into the themes folder as a file to edit (every colour token), and use it", &["theme", "customize"])
         .plugin(Act)
         .args(r#"{"appearance":"dark"}"#),

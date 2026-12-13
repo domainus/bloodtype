@@ -4,9 +4,11 @@
 //! Every view draws with [`palette`]. The theme files' format is `rycast_ui::theme`'s.
 //!
 //! After Raycast's Settings → Appearance: a light and a dark theme, and "follow system
-//! appearance". Raycast's themes are a store of presets; here a theme is a file to edit, by hand
-//! or in Settings → Appearance's editor ([`set_color`], [`save_edits`], [`revert_edits`]), whose
-//! changes draw at once and reach the file on Save.
+//! appearance". Raycast's themes are a store of presets; here a theme is a file (built in, or the
+//! user's in the themes folder), and the user's changes to a theme are kept apart from it, by
+//! theme id, and laid over it ([`Theme::changed`]): changing Luxe's green to pink, from Settings →
+//! Appearance's editor ([`set_color`], [`save_edits`], [`revert_edits`]) or from Quick AI
+//! ([`change`]), leaves everything else Luxe, and [`reset`] brings Luxe back as it comes.
 
 pub mod view;
 
@@ -81,6 +83,9 @@ impl Choice {
 
 const CHOICE: Doc<Choice> = Doc::new("appearance");
 
+/// The user's changes to each theme, by theme id.
+const CHANGES: Doc<BTreeMap<String, Overrides>> = Doc::new("theme-changes");
+
 /// How often the watcher looks at the themes folder.
 const WATCH_EVERY: Duration = Duration::from_millis(500);
 
@@ -91,9 +96,11 @@ pub struct ThemeState {
     pub themes: Vec<Theme>,
     /// Theme files that could not be read: Settings shows why.
     pub broken: Vec<Broken>,
-    /// Themes edited in Settings and not saved yet, by id, with what their files hold (what
-    /// Revert puts back). Their edits are in `themes`.
-    unsaved: BTreeMap<String, Overrides>,
+    /// The user's changes to each theme, by id (saved), laid over the theme when it draws.
+    changes: BTreeMap<String, Overrides>,
+    /// Changes made in Settings' editor and not saved yet, by theme id: the whole set of
+    /// changes the theme draws with until Save keeps it or Revert drops it.
+    drafts: BTreeMap<String, Overrides>,
     /// Each appearance's palette and style, resolved when the choice or the themes change.
     dark: Option<(Palette, Style)>,
     light: Option<(Palette, Style)>,
@@ -165,8 +172,8 @@ pub fn sync_fonts(s: &mut App, tx: &mut rune::Tx) {
 /// system, which isn't known before a window opens; [`sync_fonts`] corrects it at once).
 pub fn launch_fonts() -> (&'static str, &'static str) {
     let paths = rycast_platform::Paths::resolve();
-    let choice = rycast_store::Store::open(paths.data.clone()).read(&CHOICE);
-    let mut st = ThemeState { choice, ..ThemeState::default() };
+    let store = rycast_store::Store::open(paths.data.clone());
+    let mut st = ThemeState { choice: store.read(&CHOICE), changes: store.read(&CHANGES), ..ThemeState::default() };
     apply(&mut st, read_folder(&paths.config.join("themes")));
     let a = appearance(st.choice.mode, true);
     let (_, style) = resolved(&st, a);
@@ -205,10 +212,11 @@ pub fn folder(s: &App) -> PathBuf {
 
 /// Reads the choice and the themes folder (at startup).
 pub fn load(s: &mut App) {
-    let choice = core(s).store.read(&CHOICE);
+    let (choice, changes) = (core(s).store.read(&CHOICE), core(s).store.read(&CHANGES));
     let found = read_folder(&folder(s));
     let st = state_mut(s);
     st.choice = choice;
+    st.changes = changes;
     apply(st, found);
 }
 
@@ -263,29 +271,36 @@ pub fn landed(s: &mut App, found: Found) {
     apply(state_mut(s), found);
 }
 
-/// The user's themes replace the built-in ones with the same id. A theme with unsaved edits
-/// keeps them: what its file now holds becomes what Revert puts back (and an edited theme whose
-/// file went away drops its edits).
+/// The user's themes replace the built-in ones with the same id. Changes are by id, so they
+/// stay on a theme whose file is rewritten.
 fn apply(st: &mut ThemeState, found: Found) {
     let mut themes: Vec<Theme> = Theme::built_in().into_iter().filter(|b| !found.themes.iter().any(|t| t.id == b.id)).collect();
     themes.extend(found.themes);
-    let unsaved = std::mem::take(&mut st.unsaved);
-    for (id, _) in unsaved {
-        let edited = st.themes.iter().find(|t| t.id == id).map(|t| t.overrides.clone());
-        if let (Some(edited), Some(t)) = (edited, themes.iter_mut().find(|t| t.id == id && t.origin == Origin::User)) {
-            let on_disk = std::mem::replace(&mut t.overrides, edited);
-            st.unsaved.insert(id, on_disk);
-        }
-    }
     st.themes = themes;
     st.broken = found.broken;
     resolve(st);
 }
 
 fn resolve(st: &mut ThemeState) {
-    let pick = |id: &str, a: Appearance| st.themes.iter().find(|t| t.id == id && t.appearance == a).map(|t| (t.palette(), t.style()));
-    st.dark = pick(&st.choice.dark, Appearance::Dark);
-    st.light = pick(&st.choice.light, Appearance::Light);
+    let pick = |id: &str, a: Appearance| st.themes.iter().find(|t| t.id == id && t.appearance == a).map(|t| shown(st, t)).map(|t| (t.palette(), t.style()));
+    let (dark, light) = (pick(&st.choice.dark, Appearance::Dark), pick(&st.choice.light, Appearance::Light));
+    st.dark = dark;
+    st.light = light;
+}
+
+/// The changes theme `id` draws with: Settings' unsaved ones, else the saved ones.
+fn changes_of<'a>(st: &'a ThemeState, id: &str) -> Option<&'a Overrides> {
+    st.drafts.get(id).or_else(|| st.changes.get(id))
+}
+
+/// Theme `t` as it draws: with the user's changes laid over it.
+pub fn shown(st: &ThemeState, t: &Theme) -> Theme {
+    changes_of(st, &t.id).map_or_else(|| t.clone(), |c| t.changed(c))
+}
+
+/// Whether the user changed theme `id` (saved or not).
+pub fn is_changed(st: &ThemeState, id: &str) -> bool {
+    changes_of(st, id).is_some_and(|c| !c.is_empty())
 }
 
 /// The theme an appearance uses now.
@@ -301,6 +316,82 @@ fn save(s: &mut App) {
     resolve(state_mut(s));
     let c = core(s);
     c.store.write(&CHOICE, &state(s).choice);
+}
+
+fn save_changes(s: &mut App) {
+    let st = state_mut(s);
+    st.changes.retain(|_, c| !c.is_empty());
+    resolve(st);
+    core(s).store.write(&CHANGES, &state(s).changes);
+}
+
+/// The theme `id` names (an id or name), or the one showing when it's left out.
+fn find<'a>(s: &'a App, id: Option<&str>) -> Result<&'a Theme, Reply> {
+    let st = state(s);
+    match id.map(str::trim).filter(|id| !id.is_empty()) {
+        None => in_use(st, showing(s)).ok_or_else(|| Reply::error(ErrorCode::NotFound, "no theme showing")),
+        Some(id) => st.themes.iter().find(|t| t.id == id || t.name.eq_ignore_ascii_case(id)).ok_or_else(|| {
+            let ids: Vec<_> = st.themes.iter().map(|t| t.id.as_str()).collect();
+            Reply::error(ErrorCode::NotFound, format!("no theme `{id}` (themes: {})", ids.join(", ")))
+        }),
+    }
+}
+
+/// Changes the theme showing (Quick AI, `rycast theme change`): only what `set` names, laid
+/// over the theme and its earlier changes, and kept at once. Each key is a colour token, a style
+/// setting or a text style ([`Overrides::parse_changes`]).
+pub fn change(s: &mut App, set: &BTreeMap<String, serde_json::Value>) -> Reply {
+    if set.is_empty() {
+        return Reply::error(ErrorCode::Invalid, "nothing to change: name a colour, style setting or text style and its value");
+    }
+    let new = match Overrides::parse_changes(set.iter().map(|(k, v)| (k.clone(), v))) {
+        Ok(o) => o,
+        Err(e) => return Reply::error(ErrorCode::Invalid, e),
+    };
+    let (id, name) = match find(s, None) {
+        Ok(t) => (t.id.clone(), t.name.clone()),
+        Err(r) => return r,
+    };
+    let st = state_mut(s);
+    let saved = st.changes.entry(id.clone()).or_default();
+    *saved = new.layered(saved);
+    if let Some(draft) = st.drafts.get_mut(&id) {
+        *draft = new.layered(draft);
+    }
+    save_changes(s);
+    let what: Vec<_> = set.iter().map(|(k, v)| format!("{k} = {v}")).collect();
+    Reply::done(format!("{name}, with {} (the rest stays {name}; `theme reset` brings back the original)", what.join(", ")))
+}
+
+/// Drops every change to theme `id` (the one showing when left out), saved or not: it draws as
+/// it comes again.
+pub fn reset(s: &mut App, id: Option<&str>) -> Reply {
+    let (id, name) = match find(s, id) {
+        Ok(t) => (t.id.clone(), t.name.clone()),
+        Err(r) => return r,
+    };
+    let st = state_mut(s);
+    let had = st.changes.remove(&id).is_some_and(|c| !c.is_empty()) | st.drafts.remove(&id).is_some();
+    save_changes(s);
+    if had { Reply::done(format!("{name} is back as it comes")) } else { Reply::unchanged(format!("{name} has no changes")) }
+}
+
+/// `rycast theme show`: a theme as it draws (every colour, setting and text style) and the
+/// user's changes to it.
+pub fn show(s: &App, id: Option<&str>) -> Reply {
+    let t = match find(s, id) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let st = state(s);
+    Reply::Theme(Box::new(rycast_control::proto::ThemeReport {
+        id: t.id.clone(),
+        name: t.name.clone(),
+        appearance: t.appearance.word().to_owned(),
+        current: current(st, t.appearance).is_some_and(|c| c.id == t.id),
+        theme: shown(st, t).to_file(&t.name),
+        changes: changes_of(st, &t.id).map(Overrides::to_toml).unwrap_or_default(),
+    }))
 }
 
 /// Shows `mode` from now on (Settings' Appearance switch, `rycast theme appearance`).
@@ -334,7 +425,7 @@ pub fn set_theme(s: &mut App, id: &str) -> Reply {
 /// user to edit; picks the copy. Returns its path. An existing copy is kept and picked.
 pub fn customize(s: &mut App, a: Appearance) -> Result<PathBuf, String> {
     let st = state(s);
-    let base = in_use(st, a).cloned().unwrap_or_else(|| plain(a));
+    let base = in_use(st, a).map(|t| shown(st, t)).unwrap_or_else(|| plain(a));
     let id = match base.origin {
         Origin::User => base.id.clone(),
         Origin::BuiltIn => format!("{}-custom", base.id),
@@ -352,7 +443,7 @@ pub fn customize(s: &mut App, a: Appearance) -> Result<PathBuf, String> {
 }
 
 /// The theme Settings' editor changes: the one the showing appearance uses (or, when that
-/// theme's file went away, the default it falls back to).
+/// theme's file went away, the default it falls back to), as it comes.
 pub fn editing(s: &App) -> Option<&Theme> {
     in_use(state(s), showing(s))
 }
@@ -366,33 +457,23 @@ fn in_use(st: &ThemeState, a: Appearance) -> Option<&Theme> {
     current(st, a).or_else(|| st.themes.iter().find(|t| t.id == default))
 }
 
-/// Whether theme `id` has edits not yet saved to its file.
+/// Whether theme `id` has changes from Settings' editor not saved yet.
 pub fn is_unsaved(s: &App, id: &str) -> bool {
-    state(s).unsaved.contains_key(id)
+    state(s).drafts.contains_key(id)
 }
 
-/// The file theme `id` is (or would be) saved in.
+/// The file theme `id` is read from, if it is one of the user's.
 pub fn path_of(s: &App, id: &str) -> PathBuf {
     folder(s).join(format!("{id}.toml"))
 }
 
-/// Changes the theme showing with `edit`, drawing it at once; Save writes it to the theme's file.
-/// A built-in theme can't change, so the first edit makes it a file of the user's own first
-/// ([`customize`]) and edits that.
+/// Changes the theme showing with `edit`, drawing it at once; Save keeps it, Revert drops it.
+/// The change is laid over the theme like any other ([`change`]).
 fn edit(s: &mut App, edit: impl FnOnce(&mut Overrides) -> Result<(), String>) -> Result<(), String> {
-    let a = showing(s);
-    if editing(s).is_none_or(|t| t.origin == Origin::BuiltIn) {
-        customize(s, a)?;
-    }
+    let Some(id) = editing(s).map(|t| t.id.clone()) else { return Err("no theme to change".into()) };
     let st = state_mut(s);
-    let id = match a {
-        Appearance::Dark => st.choice.dark.clone(),
-        Appearance::Light => st.choice.light.clone(),
-    };
-    let Some(t) = st.themes.iter_mut().find(|t| t.id == id && t.appearance == a) else { return Err(format!("no theme `{id}`")) };
-    let before = t.overrides.clone();
-    edit(&mut t.overrides)?;
-    st.unsaved.entry(id).or_insert(before);
+    let saved = st.changes.get(&id).cloned().unwrap_or_default();
+    edit(st.drafts.entry(id).or_insert(saved))?;
     resolve(st);
     Ok(())
 }
@@ -418,24 +499,21 @@ pub fn set_type(s: &mut App, token: TypeToken, ty: Type) -> Result<(), String> {
     })
 }
 
-/// Writes the theme showing, edits and all, to its file. Returns the file's path.
-pub fn save_edits(s: &mut App) -> Result<PathBuf, String> {
-    let Some(t) = editing(s).cloned() else { return Err("no theme to save".into()) };
-    let path = path_of(s, &t.id);
-    std::fs::create_dir_all(folder(s)).map_err(|e| e.to_string())?;
-    std::fs::write(&path, t.to_file(&t.name)).map_err(|e| e.to_string())?;
-    state_mut(s).unsaved.remove(&t.id);
-    Ok(path)
+/// Keeps the showing theme's unsaved changes from Settings' editor.
+pub fn save_edits(s: &mut App) {
+    let Some(id) = editing(s).map(|t| t.id.clone()) else { return };
+    let st = state_mut(s);
+    if let Some(draft) = st.drafts.remove(&id) {
+        st.changes.insert(id, draft);
+        save_changes(s);
+    }
 }
 
-/// Puts back what the showing theme's file holds, dropping its unsaved edits.
+/// Drops the showing theme's unsaved changes from Settings' editor.
 pub fn revert_edits(s: &mut App) {
     let Some(id) = editing(s).map(|t| t.id.clone()) else { return };
     let st = state_mut(s);
-    if let Some(saved) = st.unsaved.remove(&id) {
-        if let Some(t) = st.themes.iter_mut().find(|t| t.id == id) {
-            t.overrides = saved;
-        }
+    if st.drafts.remove(&id).is_some() {
         resolve(st);
     }
 }
@@ -457,6 +535,7 @@ pub fn report(s: &App) -> Reply {
             appearance: t.appearance.word().to_owned(),
             user: t.origin == Origin::User,
             current: current(st, t.appearance).is_some_and(|c| c.id == t.id),
+            changed: is_changed(st, &t.id),
         })
         .collect();
     Reply::Themes(Box::new(rycast_control::proto::ThemesReport {

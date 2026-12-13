@@ -996,7 +996,7 @@ declare namespace Rycast {
      */
     micros: number, };
     type ChatInfo = { id: string, title: string, updated_ms: number, turns: number, };
-    type Command = { "command": "status" } | { "command": "open", query?: string, } | { "command": "hide" } | { "command": "toggle" } | { "command": "type", text: string, } | { "command": "pick", row: number, } | { "command": "filter", value: string, } | { "command": "submit" } | { "command": "back" } | { "command": "form.set", field: string, value: JsonValue, } | { "command": "panel" } | { "command": "quicklook" } | { "command": "launcher" } | { "command": "search", query: string, limit?: number, } | { "command": "calc", query: string, explain?: boolean, } | { "command": "actions", prefix?: string, } | { "command": "run", action: string, query?: string, argument?: string, arguments?: { [key in string]?: string }, context?: any, } | { "command": "hotkeys.list" } | { "command": "hotkeys.bind", action: string, chord: string, } | { "command": "hotkeys.unbind", action: string, } | { "command": "hotkeys.reset", action: string, } | { "command": "aliases.list" } | { "command": "aliases.set", action: string, alias: string, } | { "command": "usage.reset", action?: string, } | { "command": "plugins.list" } | { "command": "plugins.reload" } | { "command": "plugins.save", id: string, files: { [key in string]?: string }, } | { "command": "plugins.files", id: string, } | { "command": "plugins.delete", id: string, } | { "command": "plugins.log", id: string, } | { "command": "prefs.list" } | { "command": "prefs.set", plugin: string, id: string, value: JsonValue, } | { "command": "permissions.list" } | { "command": "permissions.set", plugin: string, permission: string, grant: GrantChoice, } | { "command": "settings.open", tab?: string, } | { "command": "apps.rescan" } | { "command": "welcome.reset" } | { "command": "theme.list" } | { "command": "theme.set", theme: string, } | { "command": "theme.appearance", mode: string, } | { "command": "theme.customize", appearance?: string, } | { "command": "login", set?: Switch, } | { "command": "hyper", key?: string, shift?: Switch, quick_press?: string, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch", camera?: string, } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, } | { "command": "ai.stop" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.copy", turn?: number, } | { "command": "ai.save", turn?: number, title?: string, } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "ai.models" } | { "command": "ai.model", model: string, } | { "command": "ai.servers" } | { "command": "quit" };
+    type Command = { "command": "status" } | { "command": "open", query?: string, } | { "command": "hide" } | { "command": "toggle" } | { "command": "type", text: string, } | { "command": "pick", row: number, } | { "command": "filter", value: string, } | { "command": "submit" } | { "command": "back" } | { "command": "form.set", field: string, value: JsonValue, } | { "command": "panel" } | { "command": "quicklook" } | { "command": "launcher" } | { "command": "search", query: string, limit?: number, } | { "command": "calc", query: string, explain?: boolean, } | { "command": "actions", prefix?: string, } | { "command": "run", action: string, query?: string, argument?: string, arguments?: { [key in string]?: string }, context?: any, } | { "command": "hotkeys.list" } | { "command": "hotkeys.bind", action: string, chord: string, } | { "command": "hotkeys.unbind", action: string, } | { "command": "hotkeys.reset", action: string, } | { "command": "aliases.list" } | { "command": "aliases.set", action: string, alias: string, } | { "command": "usage.reset", action?: string, } | { "command": "plugins.list" } | { "command": "plugins.reload" } | { "command": "plugins.save", id: string, files: { [key in string]?: string }, } | { "command": "plugins.files", id: string, } | { "command": "plugins.delete", id: string, } | { "command": "plugins.log", id: string, } | { "command": "prefs.list" } | { "command": "prefs.set", plugin: string, id: string, value: JsonValue, } | { "command": "permissions.list" } | { "command": "permissions.set", plugin: string, permission: string, grant: GrantChoice, } | { "command": "settings.open", tab?: string, } | { "command": "apps.rescan" } | { "command": "welcome.reset" } | { "command": "theme.list" } | { "command": "theme.set", theme: string, } | { "command": "theme.appearance", mode: string, } | { "command": "theme.show", theme?: string, } | { "command": "theme.change", set: { [key in string]?: JsonValue }, } | { "command": "theme.reset", theme?: string, } | { "command": "theme.customize", appearance?: string, } | { "command": "login", set?: Switch, } | { "command": "hyper", key?: string, shift?: Switch, quick_press?: string, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch", camera?: string, } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, } | { "command": "ai.stop" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.copy", turn?: number, } | { "command": "ai.save", turn?: number, title?: string, } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "ai.models" } | { "command": "ai.model", model: string, } | { "command": "ai.servers" } | { "command": "quit" };
     type ErrorCode = "not-found" | "invalid" | "busy" | "conflict" | "outdated" | "timeout" | "not-running" | "failed";
     type GrantChoice = "allow" | "deny" | "reset";
     type HotkeyInfo = { action: string, title: string, chord: string | null, default: string | null, 
@@ -1092,7 +1092,7 @@ declare namespace Rycast {
      */
     value: JsonValue | null, };
     type PrefType = "text" | "secret" | "checkbox" | "dropdown";
-    type Reply = { "reply": "done", message: string, } | { "reply": "unchanged", message: string, } | { "reply": "status" } & StatusReport | { "reply": "launcher" } & LauncherReport | { "reply": "items", items: Array<ItemInfo>, micros: number, } | { "reply": "calc" } & CalcReport | { "reply": "hotkeys", hotkeys: Array<HotkeyInfo>, } | { "reply": "aliases", aliases: Array<AliasInfo>, } | { "reply": "themes" } & ThemesReport | { "reply": "plugins", plugins: Array<PluginInfo>, } | { "reply": "plugin" } & PluginReport | { "reply": "plugin-files", id: string, origin: PluginOrigin, files: { [key in string]?: string }, } | { "reply": "plugin-log", id: string, entries: Array<LogEntry>, } | { "reply": "prefs", prefs: Array<PrefInfo>, } | { "reply": "permissions", permissions: Array<PermissionInfo>, } | { "reply": "ai" } & AiReport | { "reply": "chats", chats: Array<ChatInfo>, } | { "reply": "tools", tools: Array<ToolInfo>, } | { "reply": "models", models: Array<ModelInfo>, picked_default: boolean, } | { "reply": "servers", servers: Array<ServerInfo>, error?: string, } | { "reply": "answer", text: string, } | { "reply": "error", code: ErrorCode, message: string, };
+    type Reply = { "reply": "done", message: string, } | { "reply": "unchanged", message: string, } | { "reply": "status" } & StatusReport | { "reply": "launcher" } & LauncherReport | { "reply": "items", items: Array<ItemInfo>, micros: number, } | { "reply": "calc" } & CalcReport | { "reply": "hotkeys", hotkeys: Array<HotkeyInfo>, } | { "reply": "aliases", aliases: Array<AliasInfo>, } | { "reply": "themes" } & ThemesReport | { "reply": "theme" } & ThemeReport | { "reply": "plugins", plugins: Array<PluginInfo>, } | { "reply": "plugin" } & PluginReport | { "reply": "plugin-files", id: string, origin: PluginOrigin, files: { [key in string]?: string }, } | { "reply": "plugin-log", id: string, entries: Array<LogEntry>, } | { "reply": "prefs", prefs: Array<PrefInfo>, } | { "reply": "permissions", permissions: Array<PermissionInfo>, } | { "reply": "ai" } & AiReport | { "reply": "chats", chats: Array<ChatInfo>, } | { "reply": "tools", tools: Array<ToolInfo>, } | { "reply": "models", models: Array<ModelInfo>, picked_default: boolean, } | { "reply": "servers", servers: Array<ServerInfo>, error?: string, } | { "reply": "answer", text: string, } | { "reply": "error", code: ErrorCode, message: string, };
     type Row = { 
     /**
      * What picking it runs: an action id, `fallback:<plugin>.<id>`, or `view-item:<n>`.
@@ -1141,7 +1141,29 @@ declare namespace Rycast {
     /**
      * The theme its appearance uses now.
      */
-    current: boolean, };
+    current: boolean, 
+    /**
+     * The user changed it (`theme.change`, Settings): `theme.reset` brings back the original.
+     */
+    changed: boolean, };
+    type ThemeReport = { id: string, name: string, 
+    /**
+     * `light` or `dark`.
+     */
+    appearance: string, 
+    /**
+     * The theme its appearance uses now.
+     */
+    current: boolean, 
+    /**
+     * Every colour, style setting and text style it draws with, the user's changes included,
+     * as a theme file (TOML) with a comment on each.
+     */
+    theme: string, 
+    /**
+     * The user's changes to it, as a theme file's tables (TOML); empty when there are none.
+     */
+    changes: string, };
     type ThemesReport = { 
     /**
      * `system`, `light` or `dark`.
@@ -1218,6 +1240,12 @@ declare namespace Rycast {
         "theme.set": { args: Args<"theme.set">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Follow the system's appearance, or always show light or dark. Needs `rycast` in `permissions`. */
         "theme.appearance": { args: Args<"theme.appearance">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** A theme as it draws (the one showing when left out): every colour, style setting and text style, and your changes to it. Only reads: needs no permission. */
+        "theme.show": { args: Args<"theme.show">; reply: Extract<Reply, { reply: "theme" }> };
+        /** Change only what KEY names in the theme showing (a colour like accent, a style setting like row_height, a text style like row); VALUE is JSON, else text. Needs `rycast` in `permissions`. */
+        "theme.change": { args: Args<"theme.change">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Drop every change to a theme (the one showing when left out), so it looks as it comes. Needs `rycast` in `permissions`. */
+        "theme.reset": { args: Args<"theme.reset">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Copy the theme in use into the themes folder as a file to edit (every colour token), and use it. Needs `rycast` in `permissions`. */
         "theme.customize": { args: Args<"theme.customize">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off. Needs `rycast` in `permissions`. */

@@ -1,16 +1,14 @@
 //! Settings → Appearance: light or dark and each one's theme (the host's card), a preview of the
 //! launcher in the theme showing, and an editor for every colour a theme file sets. A change draws
-//! at once, in the preview, in Settings and in the launcher; Save (in the toolbar) writes the
-//! theme's file, Revert puts back what the file holds. Editing a built-in theme makes a file of
-//! the user's own from it first, as `rycast theme customize` does.
+//! at once, in the preview, in Settings and in the launcher; Save (in the toolbar) keeps it,
+//! Revert drops it. Changes are laid over the theme, as Quick AI's are (`rycast theme change`):
+//! the rest of the theme stays as it is, and Reset brings the theme back as it comes.
 //!
 //! One colour at a time opens in a picker under its row ([`Picker`], [`step`]): a
 //! saturation-brightness square, a hue strip and a hex field (Rune Kit's `ColorPicker`), and an
 //! opacity slider, since theme colours carry alpha. Under the colours, the theme's style and type
 //! ([`crate::style_editor`]): a font name or a text setting opens a field the same way, a text
 //! style its size, weight and font.
-
-use std::path::PathBuf;
 
 use rune::{Color, El, TextEdit, Tx, col, el, row, spacer, text};
 use rune_kit::{ColorPicker, Hsv, Kit, Slider};
@@ -29,18 +27,16 @@ pub struct Editing {
     pub palette: Palette,
     /// Its resolved style and type, edits included.
     pub style: Style,
-    /// Its file (where Save writes; not there yet for a built-in theme).
-    pub path: PathBuf,
 }
 
 /// Where the theme being edited stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
-    /// Comes with Rycast: the first edit makes a file of the user's own from it.
-    BuiltIn,
-    /// The user's file holds every colour showing.
-    Saved,
-    /// Edited here since its file was last written.
+    /// As it comes: no changes.
+    Original,
+    /// With the user's saved changes (from here or Quick AI).
+    Changed,
+    /// Changed here and not saved yet.
     Unsaved,
 }
 
@@ -113,10 +109,11 @@ fn title(t: Token) -> String {
 pub fn page<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
     page = page.child(s.appearance_card(p));
     let Some(ed) = s.theme_editing() else { return page };
+    let n = &ed.name;
     let about = match ed.status {
-        Status::BuiltIn => format!("{} comes with Rycast: your first change makes your own copy of it to edit.", ed.name),
-        Status::Saved => format!("Editing {}. Changes show at once; Save keeps them.", ed.name),
-        Status::Unsaved => format!("{} has unsaved changes: Save writes them to its file, Revert drops them.", ed.name),
+        Status::Original => format!("{n} as it comes. Your changes show at once and stay on top of {n}; Reset brings back the original."),
+        Status::Changed => format!("{n} with your changes. Everything you haven't changed is still {n}; Reset to {n} brings back the original."),
+        Status::Unsaved => format!("Unsaved changes to {n}: Save keeps them, Revert drops them."),
     };
     page = page.child(caption(&about, p));
     let picker = &s.settings().picker;
@@ -124,8 +121,7 @@ pub fn page<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
         let rows = tokens.iter().map(|&t| token_row::<H>(t, &ed.palette, picker, p)).collect();
         page = page.child(section(Some(name), rows, p));
     }
-    page = crate::style_editor::sections::<H>(page, &ed.style, picker, p);
-    page.child(caption(&format!("Saved in {}", ed.path.display()), p))
+    crate::style_editor::sections::<H>(page, &ed.style, picker, p)
 }
 
 /// One colour: its name and what it colours, its code, and its swatch; the picker under it
@@ -272,13 +268,24 @@ pub fn preview(p: &Palette) -> El {
     col().w_full().gap(10.0).child(panel).child(strip)
 }
 
-/// Save and Revert, for the toolbar's right end while Appearance shows.
+/// Save and Revert, or Reset once changes are kept, for the toolbar's right end while
+/// Appearance shows.
 pub fn toolbar_buttons<H: SettingsHost + 'static>(s: &H, p: &Palette) -> El {
-    let unsaved = s.theme_editing().is_some_and(|ed| ed.status == Status::Unsaved);
+    let Some(ed) = s.theme_editing() else { return row() };
     let revert = ui::push("theme-revert", "Revert", p);
     let save = button("theme-save", "Save", ButtonStyle::Primary, p).h(26.0);
-    if !unsaved {
-        return row().gap(8.0).center_y().child(revert.opacity(0.45)).child(save.opacity(0.45));
+    match ed.status {
+        Status::Original => return row().gap(8.0).center_y().child(revert.opacity(0.45)).child(save.opacity(0.45)),
+        Status::Changed => {
+            let reset = ui::push("theme-reset", &format!("Reset to {}", ed.name), p).on_press(|s: &mut H| {
+                s.reset_theme();
+                let st = s.settings_mut();
+                step(&mut st.picker, PickEvent::Close);
+                st.notice = None;
+            });
+            return row().gap(8.0).center_y().child(reset);
+        }
+        Status::Unsaved => {}
     }
     let revert = revert.on_press(|s: &mut H| {
         s.revert_theme();
@@ -287,11 +294,8 @@ pub fn toolbar_buttons<H: SettingsHost + 'static>(s: &H, p: &Palette) -> El {
         st.notice = None;
     });
     let save = save.on_press(|s: &mut H| {
-        let notice = match s.save_theme() {
-            Ok(_) => None,
-            Err(e) => Some(format!("Couldn't save the theme: {e}")),
-        };
-        s.settings_mut().notice = notice;
+        s.save_theme();
+        s.settings_mut().notice = None;
     });
     row().gap(8.0).center_y().child(text("Unsaved changes").font(type_::caption()).color(p.secondary_text)).child(revert).child(save)
 }

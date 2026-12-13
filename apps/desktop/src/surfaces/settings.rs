@@ -66,12 +66,16 @@ impl SettingsHost for App {
     fn theme_editing(&self) -> Option<rycast_feature_settings::appearance::Editing> {
         use rycast_feature_settings::appearance::{Editing, Status};
         let t = crate::theme::editing(self)?;
-        let status = match t.origin {
-            rycast_ui::theme::Origin::BuiltIn => Status::BuiltIn,
-            rycast_ui::theme::Origin::User if crate::theme::is_unsaved(self, &t.id) => Status::Unsaved,
-            rycast_ui::theme::Origin::User => Status::Saved,
+        let st = crate::theme::state(self);
+        let status = if crate::theme::is_unsaved(self, &t.id) {
+            Status::Unsaved
+        } else if crate::theme::is_changed(st, &t.id) {
+            Status::Changed
+        } else {
+            Status::Original
         };
-        Some(Editing { name: t.name.clone(), status, palette: t.palette(), style: t.style(), path: crate::theme::path_of(self, &t.id) })
+        let shown = crate::theme::shown(st, t);
+        Some(Editing { name: t.name.clone(), status, palette: shown.palette(), style: shown.style() })
     }
 
     fn set_theme_color(&mut self, token: rycast_ui::Token, color: rune::Color) -> Result<(), String> {
@@ -86,12 +90,16 @@ impl SettingsHost for App {
         crate::theme::set_type(self, token, ty)
     }
 
-    fn save_theme(&mut self) -> Result<std::path::PathBuf, String> {
-        crate::theme::save_edits(self)
+    fn save_theme(&mut self) {
+        crate::theme::save_edits(self);
     }
 
     fn revert_theme(&mut self) {
         crate::theme::revert_edits(self);
+    }
+
+    fn reset_theme(&mut self) {
+        crate::theme::reset(self, None);
     }
 
     fn paths(&self) -> &Paths {

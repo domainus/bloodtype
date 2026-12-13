@@ -279,6 +279,23 @@ pub enum Command {
     /// Follow the system's appearance (`system`), or always show `light` or `dark`.
     #[serde(rename = "theme.appearance")]
     ThemeAppearance { mode: String },
+    /// A theme as it draws (the one showing when left out): every colour, style setting and
+    /// text style, and the user's changes to it.
+    #[serde(rename = "theme.show")]
+    ThemeShow {
+        #[ts(optional)]
+        theme: Option<String>,
+    },
+    /// Change only what `set` names in the theme showing (colour tokens, style settings, text
+    /// styles), keeping the rest of the theme as it is. Kept until `theme.reset`.
+    #[serde(rename = "theme.change")]
+    ThemeChange { set: std::collections::BTreeMap<String, serde_json::Value> },
+    /// Drop every change to a theme (the one showing when left out), so it draws as it comes.
+    #[serde(rename = "theme.reset")]
+    ThemeReset {
+        #[ts(optional)]
+        theme: Option<String>,
+    },
     /// Copy the theme an appearance uses (the one showing when left out) into the themes folder
     /// as a file to edit, and use the copy.
     #[serde(rename = "theme.customize")]
@@ -414,6 +431,9 @@ impl Command {
             Command::ThemeList => "theme.list",
             Command::ThemeSet { .. } => "theme.set",
             Command::ThemeAppearance { .. } => "theme.appearance",
+            Command::ThemeShow { .. } => "theme.show",
+            Command::ThemeChange { .. } => "theme.change",
+            Command::ThemeReset { .. } => "theme.reset",
             Command::ThemeCustomize { .. } => "theme.customize",
             Command::Panel => "panel",
             Command::QuickLook => "quicklook",
@@ -561,6 +581,9 @@ pub const COMMAND_NAMES: &[&str] = &[
     "theme.list",
     "theme.set",
     "theme.appearance",
+    "theme.show",
+    "theme.change",
+    "theme.reset",
     "theme.customize",
     "login",
     "hyper",

@@ -46,6 +46,12 @@ impl Appearance {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hex(pub Color);
 
+impl Serialize for Hex {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.0.hex())
+    }
+}
+
 impl<'de> Deserialize<'de> for Hex {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let s = String::deserialize(d)?;
@@ -96,13 +102,22 @@ macro_rules! tokens {
         }
 
         /// A theme file's `[colors]`: any token may be left out.
-        #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+        #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
         #[serde(deny_unknown_fields)]
         pub struct Colors {
-            $(#[serde(default)] pub $name: Option<Hex>,)*
+            $(#[serde(default, skip_serializing_if = "Option::is_none")] pub $name: Option<Hex>,)*
         }
 
         impl Colors {
+            /// These colours laid over `base`'s: each one set here wins.
+            pub fn layered(&self, base: &Colors) -> Colors {
+                Colors { $($name: self.$name.or(base.$name),)* }
+            }
+
+            pub fn is_empty(&self) -> bool {
+                true $(&& self.$name.is_none())*
+            }
+
             /// Sets `token` to `color`.
             pub fn set(&mut self, token: Token, color: Color) {
                 match token {
@@ -268,12 +283,63 @@ pub enum Origin {
     User,
 }
 
-/// What a theme sets over Rycast's own look: colours, style and type.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// What a theme sets over Rycast's own look: colours, style and type. The user's changes to a
+/// theme (from Settings → Appearance or Quick AI) are an `Overrides` too, laid over the theme's
+/// own ([`Theme::changed`]), so a theme with changes still looks like itself.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Overrides {
+    #[serde(skip_serializing_if = "Colors::is_empty")]
     pub colors: Colors,
+    #[serde(skip_serializing_if = "StyleFile::is_empty")]
     pub style: StyleFile,
+    #[serde(rename = "type", skip_serializing_if = "TypesFile::is_empty")]
     pub types: TypesFile,
+}
+
+impl Overrides {
+    /// These overrides laid over `base`: each colour, setting or part of a text style set here
+    /// wins, and `base` keeps the rest.
+    pub fn layered(&self, base: &Overrides) -> Overrides {
+        Overrides { colors: self.colors.layered(&base.colors), style: self.style.layered(&base.style), types: self.types.layered(&base.types) }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.colors.is_empty() && self.style.is_empty() && self.types.is_empty()
+    }
+
+    /// Reads changes as `(key, value)` pairs: a colour token (`accent`, `colors.accent`) to a hex
+    /// string, a style setting (`row_height`, `style.row_height`) to its value, or a text style
+    /// (`row`, `type.row`) to a table of the parts that change (`{ size = 15 }`). The errors are
+    /// a theme file's.
+    pub fn parse_changes<V: Serialize>(changes: impl IntoIterator<Item = (String, V)>) -> Result<Overrides, String> {
+        let mut file = toml::Table::new();
+        for (key, value) in changes {
+            let (section, name) = match key.split_once('.') {
+                Some((section @ ("colors" | "style" | "type"), name)) => (section, name.to_owned()),
+                Some(_) => return Err(unknown(&key)),
+                None if Token::parse(&key).is_some() => ("colors", key.clone()),
+                None if Knob::ALL.iter().any(|k| k.key() == key) => ("style", key.clone()),
+                None if TypeToken::ALL.iter().any(|t| t.key() == key) => ("type", key.clone()),
+                None => return Err(unknown(&key)),
+            };
+            let value = toml::Value::try_from(value).map_err(|e| format!("{key}: {e}"))?;
+            let table = file.entry(section).or_insert_with(|| toml::Value::Table(toml::Table::new()));
+            if let toml::Value::Table(t) = table {
+                t.insert(name, value);
+            }
+        }
+        toml::Value::Table(file).try_into().map_err(|e: toml::de::Error| e.message().to_owned())
+    }
+
+    /// As a theme file writes it (only what is set).
+    pub fn to_toml(&self) -> String {
+        toml::to_string(self).unwrap_or_default()
+    }
+}
+
+fn unknown(key: &str) -> String {
+    format!("no theme setting `{key}`: name a colour (`accent`), a style setting (`row_height`) or a text style (`row`), as `theme.show` lists them")
 }
 
 /// A theme: its id (the file name without `.toml`), name, appearance and overrides.
@@ -319,6 +385,11 @@ impl Theme {
         let file: File = toml::from_str(text).map_err(|e| Broken { id: id.to_owned(), error: e.message().to_owned() })?;
         let overrides = Overrides { colors: file.colors, style: file.style, types: file.types };
         Ok(Theme { id: id.to_owned(), name: file.name.unwrap_or_else(|| id.to_owned()), appearance: file.appearance, overrides, origin: Origin::User })
+    }
+
+    /// This theme with the user's `changes` laid over its own overrides.
+    pub fn changed(&self, changes: &Overrides) -> Theme {
+        Theme { overrides: changes.layered(&self.overrides), ..self.clone() }
     }
 
     /// Its resolved colours.

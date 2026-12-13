@@ -30,7 +30,7 @@ pub fn card_for(s: &App, p: &Palette) -> El {
         let mut swatches = row().w_full().min_w(0.0).gap(12.0).flex_wrap();
         for t in st.themes.iter().filter(|t| t.appearance == a) {
             let picked = current(st, a).is_some_and(|c| c.id == t.id);
-            swatches = swatches.child(swatch(t, picked, p));
+            swatches = swatches.child(swatch(&super::shown(st, t), picked, p));
         }
         rows.push(ui::setting_stacked(label, swatches, p));
     }
@@ -55,7 +55,7 @@ pub fn card_for(s: &App, p: &Palette) -> El {
             crate::surfaces::settings::state_mut(s).notice = Some(format!("Couldn't open the themes folder: {e}"));
         }
     }));
-    rows.push(ui::setting("Theme files", Some("Each theme is a TOML file. Edit the colours below, or the file itself: Rycast picks a change up at once."), buttons, p));
+    rows.push(ui::setting("Theme files", Some("Each theme is a TOML file; write your own in the themes folder. Changes made below or by Quick AI stay on top of a theme until you reset it."), buttons, p));
     ui::section(Some("Appearance"), rows, p)
 }
 

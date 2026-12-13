@@ -20,7 +20,6 @@ pub mod ui;
 pub mod view;
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 use rune::{El, Key, KeyEvent, PhysicalKeyCode, Shortcut, TextEdit, Tx};
 use rycast_catalog::Catalog;
@@ -51,18 +50,20 @@ pub trait SettingsHost {
     fn appearance_card(&self, p: &Palette) -> El;
     /// The theme Appearance's editor changes: the one the showing appearance uses.
     fn theme_editing(&self) -> Option<appearance::Editing>;
-    /// Sets one of its colours, drawn at once everywhere; [`Self::save_theme`] writes it to the
-    /// theme's file. A built-in theme becomes a file of the user's own first.
+    /// Sets one of its colours, drawn at once everywhere, over the theme's own;
+    /// [`Self::save_theme`] keeps it.
     fn set_theme_color(&mut self, token: Token, color: rune::Color) -> Result<(), String>;
     /// Sets one of its style settings (fonts, sizes, corners, borders…), as
     /// [`Self::set_theme_color`] sets a colour.
     fn set_theme_style(&mut self, knob: rycast_ui::style::Knob, value: &rycast_ui::style::Value) -> Result<(), String>;
     /// Sets one of its text styles, as [`Self::set_theme_color`] sets a colour.
     fn set_theme_type(&mut self, token: rycast_ui::style::TypeToken, ty: rycast_ui::style::Type) -> Result<(), String>;
-    /// Writes the theme being edited to its file; returns the path.
-    fn save_theme(&mut self) -> Result<PathBuf, String>;
-    /// Drops the theme's unsaved edits.
+    /// Keeps the theme's unsaved changes.
+    fn save_theme(&mut self);
+    /// Drops the theme's unsaved changes.
     fn revert_theme(&mut self);
+    /// Drops every change to the theme, so it looks as it comes.
+    fn reset_theme(&mut self);
     fn paths(&self) -> &Paths;
     /// Root search's items, aliases and rankings.
     fn catalog(&self) -> &Catalog;

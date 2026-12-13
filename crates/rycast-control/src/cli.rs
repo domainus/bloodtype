@@ -138,6 +138,17 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["theme"] | ["theme", "list"] => Command::ThemeList,
         ["theme", "set", _, ..] => Command::ThemeSet { theme: rest(2) },
         ["theme", "appearance", mode] => Command::ThemeAppearance { mode: (*mode).to_owned() },
+        ["theme", "show"] => Command::ThemeShow { theme: None },
+        ["theme", "show", _, ..] => Command::ThemeShow { theme: Some(rest(2)) },
+        ["theme", "change", pairs @ ..] if !pairs.is_empty() && pairs.len() % 2 == 0 => {
+            let set = pairs
+                .chunks(2)
+                .map(|kv| (kv[0].to_owned(), serde_json::from_str(kv[1]).unwrap_or_else(|_| serde_json::Value::String(kv[1].to_owned()))))
+                .collect();
+            Command::ThemeChange { set }
+        }
+        ["theme", "reset"] => Command::ThemeReset { theme: None },
+        ["theme", "reset", _, ..] => Command::ThemeReset { theme: Some(rest(2)) },
         ["theme", "customize"] => Command::ThemeCustomize { appearance: None },
         ["theme", "customize", a] => Command::ThemeCustomize { appearance: Some((*a).to_owned()) },
         ["login"] => Command::Login { set: None },
@@ -314,12 +325,21 @@ pub fn render(reply: &Reply) -> String {
             for th in &t.themes {
                 let mark = if th.current { "*" } else { " " };
                 let user = if th.user { "  (yours)" } else { "" };
-                writeln!(out, "{mark} {:<5}  {:<16}  {}{user}", th.appearance, th.id, th.name).ok();
+                let changed = if th.changed { "  (changed)" } else { "" };
+                writeln!(out, "{mark} {:<5}  {:<16}  {}{user}{changed}", th.appearance, th.id, th.name).ok();
             }
             for b in &t.broken {
                 writeln!(out, "  BROKEN: {b}").ok();
             }
             write!(out, "themes folder: {}", t.folder).ok();
+        }
+        Reply::Theme(t) => {
+            writeln!(out, "{}", t.theme.trim_end()).ok();
+            if t.changes.is_empty() {
+                write!(out, "\n# {} ({}) has no changes.", t.name, t.id).ok();
+            } else {
+                write!(out, "\n# Your changes to {} ({}); `rycast theme reset` drops them:\n{}", t.name, t.id, t.changes.trim_end()).ok();
+            }
         }
         Reply::Aliases { aliases } => {
             for a in aliases {

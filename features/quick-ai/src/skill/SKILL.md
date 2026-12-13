@@ -1,6 +1,6 @@
 ---
 name: Rycast
-description: Use this skill for any question about Rycast itself, the user's keyboard launcher, and before making or changing a Rycast plugin. That covers plugins that add launcher commands, chains of commands behind one hotkey (selected text to Quick AI, fix grammar in place), list/grid/detail/form views, searchable items, fallbacks, background tasks, notifications, settings, text expansion, and calculator units, functions, phrases and conversions. Also use it for Rycast's hotkeys, aliases, preferences, permissions and the rycast CLI. A "plugin" here means a Rycast plugin, not a Claude Code, OpenCode or editor plugin.
+description: Use this skill for any question about Rycast itself, the user's keyboard launcher, and before making or changing a Rycast plugin. That covers plugins that add launcher commands, chains of commands behind one hotkey (selected text to Quick AI, fix grammar in place), list/grid/detail/form views, searchable items, fallbacks, background tasks, notifications, settings, text expansion, and calculator units, functions, phrases and conversions. Also use it for Rycast's themes, colours and look, hotkeys, aliases, preferences, permissions and the rycast CLI. A "plugin" here means a Rycast plugin, not a Claude Code, OpenCode or editor plugin.
 ---
 
 # Rycast
@@ -96,6 +96,25 @@ Rules that agents get wrong:
   proportional.
 - A phrase or Function body that makes a quantity should end in `to <unit>` (`… to mpg`), or the
   answer shows in base units (`1/m^2`).
+
+## Changing how Rycast looks
+
+A theme is a whole look (colours, fonts, sizes, corners). When the user asks to change something
+about it ("make the green pink", "bigger rows"), change only that, on the theme showing, so it
+still looks like that theme:
+
+1. `theme_show` (`rycast theme show`): every colour token, style setting and text style the theme
+   draws with now, with what each is for, and the user's earlier changes. People name colours by
+   what they see, so find every token whose value is that colour (on Luxe, "the green" is the
+   dark green of `background`, `background_end`, `raised` and more, not only `green`, which is
+   plugins' green). Keep each token's alpha and lightness role: a dark surface stays dark.
+2. `theme_change` (`rycast theme change KEY VALUE…`) with only those keys:
+   `{"set": {"background": "#2a1220", "raised": "#1e0d16"}}`. Colours are hex (`#rrggbb` or
+   `#rrggbbaa`), never names. Changes add to earlier ones and are kept.
+3. Tell the user what changed and that `theme_reset` (`rycast theme reset`, or Reset in Settings →
+   Appearance) brings the theme back as it comes.
+
+Switching to another theme is `theme_set`. Never write theme files to change a theme.
 
 ## Using Rycast
 
