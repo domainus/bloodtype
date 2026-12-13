@@ -223,7 +223,7 @@ fn login_row<H: SettingsHost + 'static>(s: &H, p: &Palette) -> El {
         Login::Known(LoginItemStatus::Enabled) => (None, true, Some(Switch::Off)),
         Login::Known(LoginItemStatus::RequiresApproval) => (Some(("Waiting for you to allow Rycast in System Settings → General → Login Items.", warn)), true, Some(Switch::Off)),
         Login::Known(LoginItemStatus::Disabled) => (None, false, Some(Switch::On)),
-        Login::Known(LoginItemStatus::NotFound) => (Some(("Works only when Rycast runs from Rycast.app (build-app.sh --install).", warn)), false, None),
+        Login::Known(LoginItemStatus::NotFound) => (Some(("Works only when you open Rycast.app, not the rycast command on its own.", warn)), false, None),
         Login::Known(_) => (Some(("Not supported on this system.", warn)), false, None),
     };
     let mut sw = ui::switch("login-toggle", on, flip.is_some(), p);

@@ -53,7 +53,7 @@ pub fn describe(st: LoginItemStatus) -> &'static str {
         LoginItemStatus::Enabled => "on",
         LoginItemStatus::Disabled => "off",
         LoginItemStatus::RequiresApproval => "waiting for you to allow Rycast in System Settings → General → Login Items",
-        LoginItemStatus::NotFound => "unavailable: run Rycast from Rycast.app (apps/desktop/scripts/build-app.sh --install)",
+        LoginItemStatus::NotFound => "unavailable: open Rycast.app (from /Applications), not the bare binary",
         LoginItemStatus::Unsupported => "not supported on this system",
     }
 }
@@ -125,15 +125,30 @@ pub fn dispatch(h: &mut dyn SettingsHost, ev: Event) {
     let effects = step(&mut h.settings_mut().login, ev);
     for effect in effects {
         match effect {
-            Effect::Read => spawn(h, || Event::Read(login_item::status_with(&options())), Event::Read(LoginItemStatus::Unsupported)),
+            Effect::Read => spawn(h, || Event::Read(in_bundle(login_item::status_with(&options()))), Event::Read(LoginItemStatus::Unsupported)),
             Effect::Write(want) => spawn(
                 h,
-                move || Event::Wrote(login_item::set_enabled_with(want == Switch::On, &options()).map_err(|e| e.to_string())),
+                move || Event::Wrote(login_item::set_enabled_with(want == Switch::On, &options()).map(in_bundle).map_err(|e| e.to_string())),
                 Event::Wrote(Err("couldn't start a thread to change the login item".into())),
             ),
             Effect::Reply(r, reply) => r.respond(reply),
             Effect::Notice(n) => h.settings_mut().notice = Some(n),
         }
+    }
+}
+
+/// `NotFound` means two things on macOS: Rune gives it when Rycast isn't running from an `.app`
+/// (nothing to register), and `SMAppService.mainAppService.status` gives it for a bundle it has
+/// no record of yet, which is every ad-hoc-signed build until it registers (the Homebrew cask
+/// is one; see sindresorhus/LaunchAtLogin#100). Registering works in the second case, so from
+/// inside a bundle `NotFound` reads as off, and a failed register says why.
+fn in_bundle(st: LoginItemStatus) -> LoginItemStatus {
+    let bundled = std::env::current_exe()
+        .and_then(|exe| exe.canonicalize())
+        .is_ok_and(|exe| exe.ancestors().any(|dir| dir.extension().is_some_and(|ext| ext == "app")));
+    match st {
+        LoginItemStatus::NotFound if bundled => LoginItemStatus::Disabled,
+        st => st,
     }
 }
 

@@ -52,7 +52,7 @@ impl Camera for AvCamera {
         // macOS kills a process that asks for the camera without saying why in its Info.plist,
         // and a bare binary has no Info.plist.
         if NSBundle::mainBundle().objectForInfoDictionaryKey(ns_string!("NSCameraUsageDescription")).is_none() {
-            return Err(OsError::Unsupported("the camera works from Rycast.app only (apps/desktop/scripts/build-app.sh --install)".into()));
+            return Err(OsError::Unsupported("the camera works only when you open Rycast.app, not the rycast command on its own".into()));
         }
         if !allowed(video) {
             return Err(OsError::Denied("Rycast has no access to the camera. Allow it in System Settings → Privacy & Security → Camera.".into()));
