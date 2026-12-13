@@ -215,6 +215,7 @@ pub fn open(s: &mut App, tab: Tab, tx: &mut Tx) {
             tx.focus_window("settings");
         }
         Display::Closed => {
+            dock_icon(s, true);
             let st = state_mut(s);
             st.tab = tab;
             st.notice = None;
@@ -233,6 +234,7 @@ pub fn open(s: &mut App, tab: Tab, tx: &mut Tx) {
                     let st = state_mut(s);
                     st.display = Display::Closed;
                     st.recorder = Recorder::Idle;
+                    dock_icon(s, false);
                 })
                 // Rycast runs as a menu-bar (accessory) app whose launcher is a non-activating
                 // panel, so a new window opens on top of whatever app was frontmost without
@@ -243,6 +245,16 @@ pub fn open(s: &mut App, tab: Tab, tx: &mut Tx) {
                 .on_created(|handle| handle.focus());
             tx.open_shared_window(spec);
         }
+    }
+}
+
+/// While the Settings window is open Rycast is a regular app: it gets a Dock icon (and the app
+/// menu), shows in ⌘⇥, and the window stays put when another app takes focus, as Raycast's
+/// Settings does. Closing the window makes Rycast a menu-bar (accessory) app again. macOS only;
+/// Rune does nothing elsewhere.
+fn dock_icon(s: &App, visible: bool) {
+    if let Some(me) = &s.me {
+        me.set_dock_icon(visible);
     }
 }
 
