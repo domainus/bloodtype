@@ -77,8 +77,9 @@ impl HyperHandle for Running {
     fn report(&self) -> String {
         let yes = |b: bool| if b { "yes" } else { "no" };
         format!(
-            "tap enabled: {}; Accessibility (post): {}; Input Monitoring (listen): {}; {}",
+            "tap enabled: {}; Accessibility (trusted): {}; post events: {}; Input Monitoring (listen): {}; {}",
             yes(CGEvent::tap_is_enabled(&self.port.0)),
+            yes(crate::ax::Accessibility::trusted(&super::ax::Ax, false)),
             yes(objc2_core_graphics::CGPreflightPostEventAccess()),
             yes(objc2_core_graphics::CGPreflightListenEventAccess()),
             self.stats.describe()
@@ -199,6 +200,11 @@ unsafe extern "C-unwind" fn callback(_proxy: CGEventTapProxy, kind: CGEventType,
         let quick = ctx.engine.config.quick_press;
         // Off the tap's thread: the event goes on first, and typing never waits on this.
         std::thread::spawn(move || perform(effect, quick));
+    }
+    if decision == Decision::Pass && key.kind == Kind::KeyDown {
+        ctx.stats.passed.fetch_add(1, Relaxed);
+        ctx.stats.passed_code.store(u64::from(key.code), Relaxed);
+        ctx.stats.passed_flags.store(key.flags, Relaxed);
     }
     match decision {
         Decision::Pass => event.as_ptr(),

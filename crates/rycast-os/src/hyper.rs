@@ -77,6 +77,11 @@ pub struct Stats {
     pub rewritten: std::sync::atomic::AtomicU64,
     /// Times macOS switched the tap off (too slow, or the user's input) and it was turned back on.
     pub reenabled: std::sync::atomic::AtomicU64,
+    /// The last key down that went on unchanged: its code and flags.
+    pub passed_code: std::sync::atomic::AtomicU64,
+    pub passed_flags: std::sync::atomic::AtomicU64,
+    /// Key downs that went on unchanged.
+    pub passed: std::sync::atomic::AtomicU64,
     /// The last rewritten key: its code, and its flags before and after.
     pub last_code: std::sync::atomic::AtomicU64,
     pub last_in: std::sync::atomic::AtomicU64,
@@ -94,6 +99,9 @@ impl Stats {
             self.rewritten.load(Relaxed),
             self.reenabled.load(Relaxed)
         );
+        if self.passed.load(Relaxed) > 0 {
+            out.push_str(&format!("; {} key downs passed, last: key {} flags {:#x}", self.passed.load(Relaxed), self.passed_code.load(Relaxed), self.passed_flags.load(Relaxed)));
+        }
         if self.rewritten.load(Relaxed) > 0 {
             out.push_str(&format!("; last: key {} flags {:#x} -> {:#x}", self.last_code.load(Relaxed), self.last_in.load(Relaxed), self.last_out.load(Relaxed)));
         }
@@ -363,11 +371,17 @@ impl Engine {
         f
     }
 
-    /// A modifier's device bit says whether it is down; F18 has none, so its hold is tracked.
+    /// Whether the Hyper key is down as `flags` arrive. Its own presses and releases are tracked
+    /// ([`Hold`]). A modifier's device bit also counts, but isn't required: on Ryan's Mac the
+    /// keys typed while Left Control was held reached the tap without it (`rycast hyper` showed
+    /// every Hyper press seen and no key rewritten), so the generic bit (⌃ for either Control)
+    /// with a tracked hold is enough. Tinycast reads the device bit alone
+    /// (`HyperKeyEngine.isHeld`).
     fn held(&self, flags: u64) -> bool {
+        let down = matches!(self.hold, Hold::Down { .. });
         match self.config.key.modifier() {
-            Some(side) => side.held(flags),
-            None => matches!(self.hold, Hold::Down { .. }),
+            Some(side) => side.held(flags) || (down && flags & side.generic != 0),
+            None => down,
         }
     }
 
