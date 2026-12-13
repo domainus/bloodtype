@@ -38,7 +38,8 @@ set may use names from any other set).
 | Save the whole plugin; it reloads and reports | `plugins_save({id, files})` | `rycast plugins save ID DIR` |
 | Try a calculator query | `calc({query, explain})` | `rycast calc QUERY [--explain]` |
 | Find what root search can open for a query (never the calculator row) | `search({query})` | `rycast search QUERY` |
-| Run a command, view or item | `run({action})` | `rycast run ACTION` |
+| Run a command or item (it really runs: a view opens on the user's screen) | `run({action})` | `rycast run ACTION` |
+| Look at a view, or root search for a query, as the user will see it, without touching their launcher | `preview({view, query})`, then read the PNG it names | `rycast preview view ACTION [QUERY]`, `rycast preview search QUERY` |
 | See what it logged, toasted or threw | `plugins_log({id})` | `rycast plugins log ID` |
 | See what the launcher shows: a view's rows, a detail view's text, a permission question | (CLI only) | `rycast launcher` |
 | Set a preference to try it | `prefs_set({plugin, id, value})` | `rycast prefs set PLUGIN ID VALUE` |
@@ -50,6 +51,11 @@ it threw. Errors never show up anywhere else you can see. The log keeps entries 
 so an old warning may be one you have already fixed: check its age. A view's id is its action id
 too (`plugin:<id>.<view>`). In `rycast launcher`, `screen: loading` means `render` hasn't answered
 yet (an `async` one may be fetching), and list rows show as `view-item:N`, by position.
+
+Check views with `preview`, not `run`: it draws the view headless, in the user's theme, after its
+`render` answers (up to 8 seconds), and answers a PNG path for each picture with `problems` beside
+it (a thrown error, a permission question the user will see first). Read the picture: an empty
+title, `undefined`, text cut off or a row that repeats itself is plain there and nowhere else.
 
 `plugins_save` replaces the plugin's whole folder with the files you pass, so always pass every file.
 Its answer says whether the plugin loaded, its load errors, its rejected calculator sets with the

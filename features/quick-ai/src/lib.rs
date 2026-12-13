@@ -167,6 +167,12 @@ pub fn ask_headless(h: &mut dyn QuickAiHost, prompt: String, reply: Responder) {
     dispatch(h, Event::AskHeadless { prompt, reply });
 }
 
+/// The folder Quick AI's sessions run in: files Rycast leaves there for it (`rycast preview`'s
+/// pictures) are read without OpenCode asking the user about a folder outside it.
+pub fn workspace_dir(h: &dyn QuickAiHost) -> std::path::PathBuf {
+    workers::workspace(h)
+}
+
 /// Feeds the machine and runs its effects.
 pub fn dispatch(h: &mut dyn QuickAiHost, ev: Event) {
     for effect in machine::step(&mut h.quick_ai_mut().m, ev) {

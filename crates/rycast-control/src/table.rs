@@ -118,6 +118,19 @@ pub const COMMANDS: &[Def] = &[
         .params(&[p("query", Text, true, "What to calculate, as a person would type it."), p("explain", Bool, false, "true to list every reading.")])
         .args(r#"{"query":"1 m to ft","explain":true}"#)
         .reply(&["calc"]),
+    // Quick AI looks at what it made with it; it never touches the launcher showing.
+    def("preview", "preview [screen NAME... | search QUERY... | view ACTION [QUERY...] [--context JSON]] [--theme THEME]", "draw screens, root search or a plugin view into PNG files, headless, without touching the launcher showing; prints each file", &["preview", "view", "plugin:quicklinks.search", "gh", "--theme", "luxe"])
+        .ai(Read)
+        .tool("Look at what the user would see, without touching the launcher on their screen: draws it headless into PNG files and answers each file's path, which you then read (open) as an image. After saving a plugin, preview each of its views (`view`) or the root search rows it adds (`query`); after a theme change, preview the screens it touches (`screens`, or nothing for search, the action panel, a detail and a form). Look for clipped or overlapping text, unreadable colours, empty or wrong rows, error screens and permission questions, fix, and preview again. Each picture takes a second or two.")
+        .params(&[
+            p("view", Text, false, "An action id that opens a plugin view: `plugin:<id>.<command>` (a command added with AddView), as `actions` lists them."),
+            p("query", Text, false, "Text typed in root search, or with `view` in the view's search bar."),
+            p("screens", Json, false, "Built-in screens to draw, by name: `open` (empty search), `search`, `calc`, `actions` (⌘K panel), `detail`, `form`, `view` (a list view), `permission`, `ai` (Quick AI), `general`, `appearance` (Settings). Left out with `view` and `query`: search, actions, detail and form."),
+            p("theme", Text, false, "Draw with this theme (id or name, with the user's changes to it) instead of the one showing."),
+            p("context", Json, false, "With `view`: the view's props (`props.context`)."),
+        ])
+        .args(r#"{"view":"plugin:quicklinks.search","query":"gh","theme":"luxe"}"#)
+        .reply(&["preview"]),
     def("actions", "actions [PREFIX]", "every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX", &["actions", "cmd:"])
         .both(Read)
         .tool("Every action id Rycast knows (`app:` apps, `cmd:` built-in commands, `plugin:` plugin commands, `item:` plugin items), with its title and the app or file it opens, optionally only those starting with `prefix`.")

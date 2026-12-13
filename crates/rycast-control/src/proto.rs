@@ -183,6 +183,28 @@ pub enum Command {
         #[ts(as = "Option<bool>", optional)]
         explain: bool,
     },
+    /// Draws what the user would see into PNG files, headless, without touching the launcher
+    /// showing: a plugin view (`view`: an action id that opens one, with `context` as its props
+    /// and `query` typed in its search bar), root search with `query` typed, or built-in screens
+    /// (`screens`). `theme` draws with another theme than the one showing, with its changes.
+    #[serde(rename = "preview")]
+    Preview {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        view: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        query: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[ts(as = "Option<Vec<String>>", optional)]
+        screens: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        theme: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "any")]
+        context: Option<Box<serde_json::Value>>,
+    },
     /// Every action id the app knows, optionally only those whose id starts with `prefix`.
     #[serde(rename = "actions")]
     Actions {
@@ -413,6 +435,13 @@ pub enum Command {
 /// How long a headless question may take before the CLI gives up on it.
 pub const ASK_TIMEOUT: Duration = Duration::from_secs(300);
 
+/// How long `preview` may take: it starts a headless Rycast for each picture, which waits up to
+/// [`PREVIEW_SETTLE`] for a plugin view to answer.
+pub const PREVIEW_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long a preview waits for a plugin view's `render` before drawing what shows.
+pub const PREVIEW_SETTLE: Duration = Duration::from_secs(8);
+
 impl Command {
     /// The command's wire name. Exhaustive: adding a [`Command`] forces a name here, and
     /// [`COMMAND_NAMES`] (checked by `--check`) forces a row in [`crate::table::COMMANDS`].
@@ -440,6 +469,7 @@ impl Command {
             Command::Launcher => "launcher",
             Command::Search { .. } => "search",
             Command::Calc { .. } => "calc",
+            Command::Preview { .. } => "preview",
             Command::Actions { .. } => "actions",
             Command::Run { .. } => "run",
             Command::HotkeysList => "hotkeys.list",
@@ -497,6 +527,7 @@ impl Command {
     pub fn timeout(&self) -> Duration {
         match self {
             Command::AiAsk { .. } => ASK_TIMEOUT,
+            Command::Preview { .. } => PREVIEW_TIMEOUT,
             _ => crate::transport::REPLY_TIMEOUT,
         }
     }
@@ -556,6 +587,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "launcher",
     "search",
     "calc",
+    "preview",
     "actions",
     "run",
     "hotkeys.list",

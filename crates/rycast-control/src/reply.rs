@@ -472,6 +472,22 @@ pub struct ToolInfo {
     pub description: String,
 }
 
+/// One picture `preview` drew.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct Shot {
+    /// What it shows: `view plugin:<id>.<view>`, `search "<query>"` or `screen <name>`.
+    pub shows: String,
+    /// The PNG's absolute path; absent when drawing failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub image: Option<String>,
+    /// Why it couldn't be drawn, or what went wrong while it was (a plugin's thrown error, a
+    /// view still loading when the picture was taken).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub problems: Vec<String>,
+}
+
 /// What the app answers.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "reply", rename_all = "kebab-case")]
@@ -513,6 +529,8 @@ pub enum Reply {
     },
     /// A headless question's whole answer (`ai.ask`).
     Answer { text: String },
+    /// The pictures `preview` drew, one per thing asked for.
+    Preview { shots: Vec<Shot> },
     Error { code: ErrorCode, message: String },
 }
 

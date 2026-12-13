@@ -66,10 +66,11 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     let query = take_flag(&mut words, "--query")?;
     let arguments = take_args(&mut words)?;
     let context = take_flag(&mut words, "--context")?.map(|t| Box::new(serde_json::from_str(&t).unwrap_or(serde_json::Value::String(t))));
-    let has_launch = arguments.is_some() || context.is_some();
+    let (has_arguments, has_context) = (arguments.is_some(), context.is_some());
+    let theme = take_flag(&mut words, "--theme")?;
     let explain = take_switch(&mut words, "--explain");
     let ask = take_switch(&mut words, "--ask");
-    let (has_limit, has_query) = (limit.is_some(), query.is_some());
+    let (has_limit, has_query, has_theme) = (limit.is_some(), query.is_some(), theme.is_some());
     let rest = |from: usize| words[from..].join(" ");
     let command = match words.as_slice() {
         ["status"] => Command::Status,
@@ -92,6 +93,15 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["launcher"] => Command::Launcher,
         ["search", _, ..] => Command::Search { query: rest(1), limit },
         ["calc", _, ..] => Command::Calc { query: rest(1), explain },
+        ["preview"] => Command::Preview { view: None, query: None, screens: vec![], theme, context: None },
+        ["preview", "screen", names @ ..] if !names.is_empty() => {
+            Command::Preview { view: None, query: None, screens: names.iter().map(|n| (*n).to_owned()).collect(), theme, context: None }
+        }
+        ["preview", "search", _, ..] => Command::Preview { view: None, query: Some(rest(2)), screens: vec![], theme, context: None },
+        ["preview", "view", action, ..] => {
+            let query = (words.len() > 3).then(|| rest(3));
+            Command::Preview { view: Some((*action).to_owned()), query, screens: vec![], theme, context }
+        }
         ["actions"] => Command::Actions { prefix: None },
         ["actions", prefix] => Command::Actions { prefix: Some((*prefix).to_owned()) },
         ["run", action] => Command::Run { action: (*action).to_owned(), query, argument: None, arguments, context },
@@ -201,8 +211,12 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     if explain && !matches!(command, Command::Calc { .. }) {
         return Err("--explain only goes with calc".into());
     }
-    if (has_query || has_launch) && !matches!(command, Command::Run { .. }) {
-        return Err("--query, --arg and --context only go with run".into());
+    let preview_view = matches!(command, Command::Preview { view: Some(_), .. });
+    if (has_query || has_arguments || (has_context && !preview_view)) && !matches!(command, Command::Run { .. }) {
+        return Err("--query, --arg and --context only go with run (and --context with preview view)".into());
+    }
+    if has_theme && !matches!(command, Command::Preview { .. }) {
+        return Err("--theme only goes with preview".into());
     }
     if ask && !matches!(command, Command::AiOpen { prompt: Some(_), .. }) {
         return Err("--ask only goes with ai open TEXT".into());
@@ -461,6 +475,17 @@ pub fn render(reply: &Reply) -> String {
             write!(out, "\n({:.2} ms)", r.micros as f64 / 1000.0).ok();
         }
         Reply::Answer { text } => out.push_str(text),
+        Reply::Preview { shots } => {
+            for (i, shot) in shots.iter().enumerate() {
+                if i > 0 {
+                    out.push('\n');
+                }
+                write!(out, "{}: {}", shot.shows, shot.image.as_deref().unwrap_or("(not drawn)")).ok();
+                for p in &shot.problems {
+                    write!(out, "\n  ! {p}").ok();
+                }
+            }
+        }
         Reply::Models { models, picked_default } => {
             if *picked_default {
                 writeln!(out, "asking with OpenCode's default (rycast ai model MODEL picks another)").ok();

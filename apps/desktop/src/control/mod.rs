@@ -6,6 +6,7 @@
 
 pub mod launcher;
 pub mod prefs;
+pub mod preview;
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
@@ -144,6 +145,10 @@ pub fn handle(s: &mut App, command: Command, responder: Responder, from: crate::
         }
         // A headless question is answered once its whole answer is in (`ai`).
         Command::AiAsk { prompt } => rycast_feature_quick_ai::ask_headless(s, prompt, responder),
+        // Drawn by headless runs off the UI thread, answered once they're done (`preview`).
+        Command::Preview { view, query, screens, theme, context } => {
+            preview::start(s, preview::Ask { view, query, screens, theme, context: context.map(|c| *c) }, from, responder);
+        }
         command => match command.camera() {
             // A photo is answered once it is saved or copied (`camera`).
             Some(action) => crate::surfaces::camera::act(s, action, Some(responder), tx),
@@ -243,6 +248,7 @@ fn answer(s: &mut App, command: Command, from: crate::shell::actions::LaunchType
         // Launch at login, the camera and headless questions are answered in `handle`.
         Command::Login { .. }
         | Command::AiAsk { .. }
+        | Command::Preview { .. }
         | Command::CameraOpen
         | Command::CameraPhoto
         | Command::CameraCopy

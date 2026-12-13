@@ -94,7 +94,8 @@ pub struct Core {
 impl Default for Core {
     fn default() -> Self {
         let paths = Paths::resolve();
-        let store = Store::open(paths.data.clone());
+        // A preview run reads the user's state and changes none of it.
+        let store = if crate::control::preview::previewing() { Store::read_only(paths.data.clone()) } else { Store::open(paths.data.clone()) };
         let mut visits = store.read(&USAGE);
         visits.prune(rycast_platform::wall_ms());
         let aliases = store.read(&ALIASES).clean();
@@ -171,6 +172,8 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         }
     }
     redraw |= crate::plugin_host::poll(s, now, tx);
+    // After the plugins publish their commands, so a preview's view can be run.
+    redraw |= crate::control::preview::poll(s, tx);
     redraw |= crate::shell::hotkeys::poll(s);
     redraw |= crate::launcher::quick::tick(s, now, tx);
     crate::theme::sync_fonts(s, tx);

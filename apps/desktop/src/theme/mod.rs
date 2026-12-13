@@ -326,7 +326,7 @@ fn save_changes(s: &mut App) {
 }
 
 /// The theme `id` names (an id or name), or the one showing when it's left out.
-fn find<'a>(s: &'a App, id: Option<&str>) -> Result<&'a Theme, Reply> {
+pub fn find<'a>(s: &'a App, id: Option<&str>) -> Result<&'a Theme, Reply> {
     let st = state(s);
     match id.map(str::trim).filter(|id| !id.is_empty()) {
         None => in_use(st, showing(s)).ok_or_else(|| Reply::error(ErrorCode::NotFound, "no theme showing")),

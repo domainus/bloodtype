@@ -17,7 +17,9 @@ path = "src/main.rs"
 
 [dependencies]
 # `native-file-dialog`: a form's file and folder fields open the system's panel.
-rune = { workspace = true, features = ["native-file-dialog"] }
+# `tooling`: release builds keep Rune's headless flags (`--snap --settle --scene`), which
+# `rycast preview` runs to draw what Quick AI made without touching the launcher showing.
+rune = { workspace = true, features = ["native-file-dialog", "tooling"] }
 # System notifications (the `Notify` plugin service, shell/notify.rs).
 rune-kit = { workspace = true, features = ["markdown"] }
 rune-notify.workspace = true

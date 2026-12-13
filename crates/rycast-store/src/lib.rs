@@ -48,11 +48,21 @@ impl<T> Doc<T> {
     }
 }
 
+/// Where a store's writes go.
+#[derive(Clone)]
+enum Writes {
+    /// To disk, through one writer thread (started on the first write) that clones share.
+    Kept(Arc<Mutex<Option<Sender<Job>>>>),
+    /// Nowhere: a run that only looks at the user's state (a headless preview the live app
+    /// started) reads it and must never change it.
+    Dropped,
+}
+
 /// A folder of documents and blobs. Clones share one writer thread.
 #[derive(Clone)]
 pub struct Store {
     dir: PathBuf,
-    writer: Arc<Mutex<Option<Sender<Job>>>>,
+    writes: Writes,
 }
 
 impl std::fmt::Debug for Store {
@@ -64,12 +74,17 @@ impl std::fmt::Debug for Store {
 impl Store {
     /// A store rooted at `dir`. Nothing touches the disk until the first read or write.
     pub fn open(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into(), writer: Arc::default() }
+        Self { dir: dir.into(), writes: Writes::Kept(Arc::default()) }
+    }
+
+    /// A store rooted at `dir` that reads as [`Store::open`] does and drops every write.
+    pub fn read_only(dir: impl Into<PathBuf>) -> Self {
+        Self { dir: dir.into(), writes: Writes::Dropped }
     }
 
     /// A store for a subfolder, sharing this one's writer (a plugin's own data, say).
     pub fn scope(&self, sub: &str) -> Self {
-        Self { dir: self.dir.join(sub), writer: self.writer.clone() }
+        Self { dir: self.dir.join(sub), writes: self.writes.clone() }
     }
 
     pub fn dir(&self) -> &Path {
@@ -131,7 +146,16 @@ impl Store {
     }
 
     fn send(&self, job: Job) {
-        let mut writer = self.writer.lock().unwrap_or_else(PoisonError::into_inner);
+        let writer = match &self.writes {
+            Writes::Kept(writer) => writer,
+            Writes::Dropped => {
+                if let Job::Flush(done) = job {
+                    done.send(()).ok();
+                }
+                return;
+            }
+        };
+        let mut writer = writer.lock().unwrap_or_else(PoisonError::into_inner);
         let tx = writer.get_or_insert_with(|| {
             let (tx, rx) = channel();
             let spawned = std::thread::Builder::new().name("rycast-store".into()).spawn(move || drain(rx));

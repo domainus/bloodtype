@@ -292,8 +292,11 @@ fn sync(s: &mut App) -> bool {
     }
     st.snapshots = snaps;
     st.seen = Some(rev);
-    st.scheduler.sync(&st.snapshots);
-    engines::sync(s);
+    // A preview run only draws: no background tasks, clipboard watcher or key monitor.
+    if !crate::control::preview::previewing() {
+        st.scheduler.sync(&st.snapshots);
+        engines::sync(s);
+    }
     let snaps = std::mem::take(&mut state_mut(s).snapshots);
     crate::surfaces::calculator::sync(s, &snaps);
     state_mut(s).snapshots = snaps;
@@ -420,6 +423,12 @@ pub fn push(s: &mut App, plugin: &str, view: &str, props: Json, tx: &mut Tx) {
     }
     crate::launcher::view::dispatch(s, crate::launcher::Event::Pushed, tx);
     render(s, Ask::Render);
+}
+
+/// Whether `action` is a plugin command that opens a view (one added with `AddView`).
+pub fn opens_view(s: &App, action: &ActionId) -> bool {
+    let ActionId::PluginCommand { id, .. } = action else { return false };
+    state(s).snapshots.iter().flat_map(|p| &p.commands).any(|c| &c.id == id && c.opens_view.is_some())
 }
 
 /// What a render of the top frame asks for.

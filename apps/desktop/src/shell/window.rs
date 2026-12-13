@@ -62,7 +62,18 @@ const SCENES: &[Scene] = &[
         s.launcher.phase = Phase::Open { picked: 0 };
         s.launcher.query.insert("how do I bind a hotkey");
     }),
+    // What `rycast preview` asks a headless run to draw (`control::preview`).
+    ("preview", crate::control::preview::scene),
 ];
+
+/// The scene called `name`: `rycast preview` draws any of them.
+pub fn scene(name: &str) -> Option<fn(&mut App)> {
+    SCENES.iter().find(|(n, _)| *n == name).map(|(_, f)| *f)
+}
+
+pub fn scene_names() -> impl Iterator<Item = &'static str> {
+    SCENES.iter().map(|(n, _)| *n)
+}
 
 fn draw(s: &App, cx: &mut Cx<App>) -> El {
     if crate::surfaces::settings::previewing(s) { crate::surfaces::settings::view::view(s, cx) } else { view::view(s, cx) }
@@ -80,7 +91,8 @@ pub fn run() {
             families: crate::theme::launch_fonts(),
             ..AppSpec::new("Rycast", (metrics::PANEL.0, metrics::PANEL_OPEN_H), || App::new(None), draw)
         };
-        let mut app = RuneApp::new(spec).windowless();
+        // A `--settle` snapshot (`rycast preview`) waits for a plugin view's `render` to answer.
+        let mut app = RuneApp::new(spec).windowless().settle_ready(rycast_control::proto::PREVIEW_SETTLE, crate::control::preview::ready);
         // `HUD.Show`'s pill: hidden until a plugin shows one.
         let hud = app.overlay(crate::shell::hud::spec(), crate::shell::hud::HudView::default());
         let me = app.handle();

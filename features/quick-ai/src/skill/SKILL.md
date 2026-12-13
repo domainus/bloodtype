@@ -28,6 +28,7 @@ commands. Use whichever you have.
 | Ask the calculator (with every reading) | `calc` (`explain: true`) | `rycast calc QUERY --explain` |
 | Search like the launcher, run an action | `search`, `run` | `rycast search QUERY`, `rycast run ACTION` |
 | What a plugin logged, toasted or threw | `plugins_log` | `rycast plugins log ID` |
+| Look at a view, root search or screens as the user would see them, without touching their launcher | `preview`, then read each image file it answers | `rycast preview view ACTION`, `rycast preview search QUERY`, `rycast preview screen NAME…` |
 | Set a plugin preference | `prefs_set` (`plugin`, `id`, `value`) | `rycast prefs set PLUGIN ID VALUE` |
 | What the launcher shows (a view's rows, a detail view's text, a form's values and errors, a permission question) | (CLI only) | `rycast launcher` |
 | Fill in the form showing, as the user would | (CLI only) | `rycast form set FIELD VALUE`, then `rycast submit` |
@@ -56,11 +57,22 @@ calculator's answer row: check calculator plugins with `calc`.
    sets, background tasks and preferences Rycast found. It saves text only: for pictures use
    glyphs, `https://` URLs, `fileIcon`, `app` or `color` images, not `asset` files.
 5. Try it. For calculator plugins, `calc` the queries the user would type (with `explain` when an
-   answer looks wrong). For commands and views, `run` them (`plugin:<id>.<command or view>`), then
-   read `plugins_log` (a command's toasts and errors only show there) and, from the CLI, `rycast
-   launcher` (what a view shows; `screen: loading` means `render` hasn't answered yet, so wait a
-   moment; a view's dropdown shows there too, and `rycast filter VALUE` picks in it). `search` for the titles. Fix and save again until it works, then tell the user what
-   to type and which permissions Rycast will ask them for.
+   answer looks wrong). For commands with no view, `run` them (`plugin:<id>.<command>`), then
+   read `plugins_log` (a command's toasts and errors only show there). `search` for the titles.
+6. Look at it. Never `run` a view to check it: that opens it on the user's screen while they
+   wait. `preview` it instead (`view: "plugin:<id>.<command>"`, and `query` to type in its
+   search bar): Rycast draws it headless, as the user will see it, and answers PNG paths. Read
+   each image (your file-reading tool opens PNGs) and the `problems` beside it, then fix what's
+   plainly wrong and save and preview again. Look for:
+   - rows with no title, `undefined`, `null`, `[object Object]` or `NaN`; the same text twice
+     (a subtitle repeating the title or an accessory); empty sections; a missing icon;
+   - text cut off or running into other text; a detail view that is one unbroken paragraph;
+   - an error screen ("… Couldn't Open"), or a permission question covering the view (say which
+     permission the user will be asked for; never answer it for them);
+   - a dropdown, empty view or form field that isn't what you meant.
+   For items and fallbacks a plugin adds to root search, `preview` with `query` alone. Fix and
+   save until it works and looks right, then tell the user what to type and which permissions
+   Rycast will ask them for.
 
 ## Chains: several steps behind one command or hotkey
 
@@ -111,7 +123,11 @@ still looks like that theme:
 2. `theme_change` (`rycast theme change KEY VALUE…`) with only those keys:
    `{"set": {"background": "#2a1220", "raised": "#1e0d16"}}`. Colours are hex (`#rrggbb` or
    `#rrggbbaa`), never names. Changes add to earlier ones and are kept.
-3. Tell the user what changed and that `theme_reset` (`rycast theme reset`, or Reset in Settings →
+3. `preview` with nothing else (search, the ⌘K panel, a detail and a form, in the theme showing)
+   and read the pictures: text must stay readable on every surface (a colour that lost its
+   contrast, a selection you can't see, a pink that turned the text pink too). Fix with another
+   `theme_change`, and preview again. Previews never touch the launcher on the user's screen.
+4. Tell the user what changed and that `theme_reset` (`rycast theme reset`, or Reset in Settings →
    Appearance) brings the theme back as it comes.
 
 Switching to another theme is `theme_set`. Never write theme files to change a theme.

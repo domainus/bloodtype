@@ -9,6 +9,16 @@ use std::path::PathBuf;
 /// Overrides every folder Rycast reads or writes, for throwaway runs: `RYCAST_HOME=/tmp/x`.
 pub const HOME_ENV: &str = "RYCAST_HOME";
 
+/// Set only on the headless run the live app starts to draw a preview (`rycast preview`): what
+/// to draw, as JSON. A run with it reads the user's state and changes none of it.
+pub const PREVIEW_ENV: &str = "RYCAST_PREVIEW";
+
+/// [`PREVIEW_ENV`]'s value, when this run is a preview.
+#[allow(clippy::disallowed_methods)] // The one startup boundary that reads the environment.
+pub fn preview_spec() -> Option<String> {
+    std::env::var(PREVIEW_ENV).ok().filter(|v| !v.is_empty())
+}
+
 /// Where Rycast keeps its files.
 #[derive(Clone, Debug)]
 pub struct Paths {
