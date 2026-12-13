@@ -1,9 +1,9 @@
 name: CI
 
+# Manual only: Actions minutes are scarce, so CI never runs on push or PR.
+# Run it from the Actions tab (or `gh workflow run ci.yml`) when wanted.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
