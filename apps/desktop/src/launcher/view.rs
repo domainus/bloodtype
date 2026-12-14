@@ -307,6 +307,8 @@ fn foot(s: &App, p: &Palette) -> El {
         (Phase::Peek { .. }, _) if matches!(s.launcher.preview, super::peek::Preview::Nothing) => vec![("Close", "⌘Y")],
         (Phase::Peek { .. }, _) => vec![("Open", "↵"), ("Close", "⌘Y")],
         (Phase::Arguments { .. }, _) => vec![("Run", "↵"), ("Next", "⇥"), ("Back", "esc")],
+        // A chained step (`run`'s `then`) is what ↵ does here.
+        _ if super::then::title(s).is_some() => vec![(super::then::title(s).unwrap_or_default(), "↵"), ("Actions", "⌘K")],
         (_, Some(ViewKind::Form { fields })) if fields.iter().any(|f| f.kind == FieldKind::TextArea) => vec![(primary.as_deref().unwrap_or("Submit"), "⌘↵"), ("Actions", "⌘K")],
         // The form's first action names what Enter does ("Save Alias"), as Raycast's bar does.
         (_, Some(ViewKind::Form { .. })) => vec![(primary.as_deref().unwrap_or("Submit"), "↵"), ("Actions", "⌘K")],
@@ -661,6 +663,7 @@ pub fn on_enter(s: &mut App, tx: &mut Tx) {
         Phase::Open { .. } if items::rows(s).is_empty() && s.launcher.stack.last().and_then(Frame::data).is_some_and(|d| d.empty.as_ref().is_some_and(|e| !e.actions.is_empty())) => {
             actions::run_at(s, 0, super::Menu::Top, 0, tx);
         }
+        _ if super::then::title(s).is_some() => super::then::run(s, tx),
         _ if s.launcher.stack.last().and_then(Frame::data).is_some_and(ViewData::is_form) => actions::submit_form(s, tx),
         _ if crate::surfaces::quick_ai::showing(s) => crate::surfaces::quick_ai::submit(s),
         _ if crate::surfaces::camera::showing(s) => crate::surfaces::camera::act(s, rycast_control::proto::CameraAction::Photo, None, tx),

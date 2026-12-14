@@ -18,7 +18,7 @@ fn frame(s: &App, source: Source, title: &str) -> Frame {
         Phase::Open { picked } | Phase::Actions { row: picked, .. } | Phase::Peek { picked } => picked,
         _ => 0,
     };
-    Frame { source, title: title.to_owned(), props: Json::Null, content: Content::Loading, saved_query: s.launcher.query.text.clone(), saved_picked: picked, generation: 0, live: Default::default() }
+    Frame { source, title: title.to_owned(), props: Json::Null, content: Content::Loading, saved_query: s.launcher.query.text.clone(), saved_picked: picked, generation: 0, live: Default::default(), then: None }
 }
 
 fn push(s: &mut App, mut f: Frame, data: ViewData, tx: &mut Tx) {

@@ -1,8 +1,9 @@
-//! The macOS backend: AppKit for the clipboard and running apps, AVFoundation for the camera, Core Graphics events for the
+//! The macOS backend: AppKit for the clipboard and running apps, AVFoundation for the camera, EventKit for calendars, Core Graphics events for the
 //! key monitor and synthetic keys, and the Accessibility API for windows, menus and selection.
 
 mod apps;
 mod ax;
+mod calendar;
 mod camera;
 mod events;
 mod hyper;
@@ -23,6 +24,7 @@ pub fn os(env: Arc<Env>) -> Os {
         clipboard: Arc::new(Pasteboard),
         ax: Arc::new(ax::Ax),
         camera: Arc::new(camera::AvCamera),
+        calendar: Arc::new(calendar::EventKit::new()),
         input: Arc::new(Synth),
         keys: Arc::new(events::Tap),
         hyper: Arc::new(hyper::Hyper),

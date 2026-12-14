@@ -95,6 +95,12 @@
           "optional": true
         },
         {
+          "name": "hidden",
+          "type": "boolean",
+          "doc": "Left out of root search: the command runs only by its action id (a hotkey, `Rycast.Run(\"run\", …)`, or another command's `then` step).",
+          "optional": true
+        },
+        {
           "name": "arguments",
           "type": "ArgumentSpec[]",
           "doc": "Up to three values the command asks for before it runs, filled in beside the search bar (Raycast's command arguments). The first text argument can also be typed after one of the command's keywords (or its alias) and a space. `run` gets them in `props.arguments`, by name.",
@@ -911,6 +917,18 @@
           "optional": true
         },
         {
+          "name": "lead",
+          "type": "string",
+          "doc": "A fixed-width column between the icon and the title (list views), such as an event's times. The text is quiet; `**…**` spans draw bold in the primary ink.",
+          "optional": true
+        },
+        {
+          "name": "dimmed",
+          "type": "boolean",
+          "doc": "Draws the row faded, for something that is over (a past event). It can still be picked and run.",
+          "optional": true
+        },
+        {
           "name": "accessories",
           "type": "Accessory[]",
           "doc": "Drawn at the right of the row (list views), in order.",
@@ -1195,6 +1213,54 @@
       ]
     },
     {
+      "name": "ListHeader",
+      "doc": "A block above a list's rows (Raycast's My Schedule greeting): a title with a line under it, and an aside at the right. It hides while the search field has text.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The large line.",
+          "optional": false
+        },
+        {
+          "name": "body",
+          "type": "string",
+          "doc": "A line under the title. `**…**` spans draw bold in the primary ink.",
+          "optional": true
+        },
+        {
+          "name": "caption",
+          "type": "string",
+          "doc": "A small line under the body. `**…**` spans draw bold in the primary ink.",
+          "optional": true
+        },
+        {
+          "name": "aside",
+          "type": "ListHeaderAside",
+          "doc": "A labelled note at the right (\"Next Up\").",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ListHeaderAside",
+      "doc": "The note at the right of a `ListHeader`.",
+      "fields": [
+        {
+          "name": "label",
+          "type": "string",
+          "doc": "The small label above it.",
+          "optional": false
+        },
+        {
+          "name": "body",
+          "type": "string",
+          "doc": "The note. `**…**` spans draw bold in the primary ink.",
+          "optional": false
+        }
+      ]
+    },
+    {
       "name": "ViewData",
       "doc": "What a view's `render` returns: data the host draws. The host filters list and grid rows as the user types.",
       "fields": [
@@ -1214,6 +1280,12 @@
           "name": "placeholder",
           "type": "string",
           "doc": "The search field's placeholder (list, grid).",
+          "optional": true
+        },
+        {
+          "name": "header",
+          "type": "ListHeader",
+          "doc": "A block above a list's rows: a greeting and summary, say. Hidden while the search field has text.",
           "optional": true
         },
         {
@@ -1482,8 +1554,8 @@
         },
         {
           "name": "on",
-          "type": "\"clipboard\"",
-          "doc": "Runs on each clipboard change instead (needs `clipboard.read`), with the copied text. Password managers' entries never arrive.",
+          "type": "\"clipboard\" | \"calendar\"",
+          "doc": "Runs on a host event instead of an interval. `clipboard`: on each clipboard change (needs `clipboard.read`), with the copied text; password managers' entries never arrive. `calendar`: once when the plugin loads and again whenever the user's calendars or events change (needs `calendar`); nothing polls.",
           "optional": true
         },
         {
@@ -1996,6 +2068,226 @@
           "optional": false
         }
       ]
+    },
+    {
+      "name": "CalendarAccess",
+      "doc": "Whether Rycast may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: this platform has no calendar store Rycast can read yet.",
+      "alias": "\"granted\" | \"denied\" | \"notDetermined\" | \"unsupported\""
+    },
+    {
+      "name": "CalendarInfo",
+      "doc": "One of the user's calendars.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Stable on this Mac (it differs between Macs).",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Its name (\"Work\").",
+          "optional": false
+        },
+        {
+          "name": "color",
+          "type": "string",
+          "doc": "Its colour as `#rrggbb`.",
+          "optional": false
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "doc": "The account it belongs to (\"iCloud\", an email address).",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "CalendarStatus",
+      "doc": "The user's answer to an event: `organizer` for their own event, `none` for an event with no invitees.",
+      "alias": "\"accepted\" | \"tentative\" | \"pending\" | \"declined\" | \"organizer\" | \"none\""
+    },
+    {
+      "name": "CalendarEvent",
+      "doc": "One occurrence of an event (a recurring event gives one per occurrence). Cancelled events never appear.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Unique per occurrence: a recurring series shares `itemId` but not this.",
+          "optional": false
+        },
+        {
+          "name": "itemId",
+          "type": "string",
+          "doc": "The calendar's own id for the event (`ical://ekevent/<itemId>?method=show` opens it in Calendar on macOS).",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Its title.",
+          "optional": false
+        },
+        {
+          "name": "start",
+          "type": "number",
+          "doc": "When it starts, in milliseconds since 1970.",
+          "optional": false
+        },
+        {
+          "name": "end",
+          "type": "number",
+          "doc": "When it ends, in milliseconds since 1970.",
+          "optional": false
+        },
+        {
+          "name": "allDay",
+          "type": "boolean",
+          "doc": "An all-day event (`start` is midnight local time).",
+          "optional": false
+        },
+        {
+          "name": "calendar",
+          "type": "string",
+          "doc": "The `CalendarInfo.id` it is on.",
+          "optional": false
+        },
+        {
+          "name": "status",
+          "type": "CalendarStatus",
+          "doc": "The user's answer.",
+          "optional": false
+        },
+        {
+          "name": "attendees",
+          "type": "number",
+          "doc": "How many people are invited, the user included (0 without invitees).",
+          "optional": false
+        },
+        {
+          "name": "account",
+          "type": "string",
+          "doc": "The address the user carries in the invite (their own attendee entry, or the organizer's when there are no guests). A Google Meet link opens as this account with `?authuser=`.",
+          "optional": true
+        },
+        {
+          "name": "url",
+          "type": "string",
+          "doc": "The event's URL field.",
+          "optional": true
+        },
+        {
+          "name": "location",
+          "type": "string",
+          "doc": "Its location.",
+          "optional": true
+        },
+        {
+          "name": "notes",
+          "type": "string",
+          "doc": "Its notes as plain text.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "CalendarAttendee",
+      "doc": "Someone invited to an event.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "Their name, or their address when the calendar has no name.",
+          "optional": false
+        },
+        {
+          "name": "email",
+          "type": "string",
+          "doc": "Their address, when the calendar has one.",
+          "optional": true
+        },
+        {
+          "name": "status",
+          "type": "CalendarStatus",
+          "doc": "Their answer.",
+          "optional": false
+        },
+        {
+          "name": "organizer",
+          "type": "boolean",
+          "doc": "They organised it.",
+          "optional": false
+        },
+        {
+          "name": "me",
+          "type": "boolean",
+          "doc": "It is the user.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "BannerAction",
+      "doc": "A button on a banner.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "What `Banner.Show` resolves with when it is pressed.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Its label.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "BannerSpec",
+      "doc": "A banner in the top right corner of the screen.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Showing a banner with the id of one still showing replaces it in place.",
+          "optional": true
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Its first line.",
+          "optional": false
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "doc": "A quieter second line.",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "Drawn at its left (default: the plugin's icon).",
+          "optional": true
+        },
+        {
+          "name": "actions",
+          "type": "BannerAction[]",
+          "doc": "Up to two buttons; the first is the primary one.",
+          "optional": true
+        },
+        {
+          "name": "timeout",
+          "type": "number",
+          "doc": "Seconds before it goes by itself (default 0: it stays until a button or its close button is pressed).",
+          "optional": true
+        }
+      ]
     }
   ],
   "services": [
@@ -2139,6 +2431,67 @@
           "returns": "Promise<void>",
           "doc": "Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Rycast, or no notification service). The first one on macOS may ask the user to allow notifications for Rycast.",
           "permission": "notifications"
+        }
+      ]
+    },
+    {
+      "name": "Banner",
+      "doc": "A banner in the top right corner of the screen, over every app, that never takes focus: the way to offer something while the launcher is closed (\"Your meeting starts in 1 minute. Join?\").",
+      "methods": [
+        {
+          "name": "Show",
+          "params": "spec: BannerSpec",
+          "returns": "Promise<string | null>",
+          "doc": "Shows the banner. Resolves with the id of the button pressed, or null when it was closed, timed out or replaced.",
+          "permission": "notifications"
+        },
+        {
+          "name": "Hide",
+          "params": "id: string",
+          "returns": "Promise<void>",
+          "doc": "Takes down the banner with this id, if it still shows (its `Show` resolves with null).",
+          "permission": "notifications"
+        }
+      ]
+    },
+    {
+      "name": "Calendar",
+      "doc": "The user's calendars and events (EventKit on macOS: every account set up in Calendar.app). Read-only.",
+      "methods": [
+        {
+          "name": "Access",
+          "params": "",
+          "returns": "Promise<CalendarAccess>",
+          "doc": "Whether Rycast may read calendars. Never asks.",
+          "permission": "calendar"
+        },
+        {
+          "name": "RequestAccess",
+          "params": "",
+          "returns": "Promise<CalendarAccess>",
+          "doc": "Asks the system for access if the user hasn't been asked yet, and resolves with the answer. Call it from something the user did (opening a view), never from a background task.",
+          "permission": "calendar"
+        },
+        {
+          "name": "Calendars",
+          "params": "",
+          "returns": "Promise<CalendarInfo[]>",
+          "doc": "Every calendar. Rejects without access.",
+          "permission": "calendar"
+        },
+        {
+          "name": "Events",
+          "params": "start: number, end: number",
+          "returns": "Promise<CalendarEvent[]>",
+          "doc": "The occurrences overlapping `start`..`end` (milliseconds since 1970), recurring ones expanded, in start order. Rejects without access.",
+          "permission": "calendar"
+        },
+        {
+          "name": "Attendees",
+          "params": "id: string",
+          "returns": "Promise<CalendarAttendee[]>",
+          "doc": "Who is invited to the occurrence `id`, the organizer first. Read for one event at a time, so lists stay light.",
+          "permission": "calendar"
         }
       ]
     },
@@ -2535,6 +2888,11 @@
     {
       "name": "selection",
       "doc": "Read what is selected in the app you came from: text, or files in Finder.",
+      "prompt": true
+    },
+    {
+      "name": "calendar",
+      "doc": "Read your calendars and events.",
       "prompt": true
     },
     {

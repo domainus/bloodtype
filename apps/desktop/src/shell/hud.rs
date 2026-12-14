@@ -87,7 +87,7 @@ pub fn install(s: &mut App, overlay: OverlayHandle<HudView>) {
 
 /// Shows `text` for [`SECONDS`], in the theme's colours.
 pub fn show(s: &mut App, text: String) {
-    let p: Palette = crate::theme::palette(s, crate::theme::showing(s) == rycast_ui::Appearance::Dark);
+    let p: Palette = crate::theme::palette_now(s);
     let st = s.kernel.slots.get_mut(&HUD);
     st.phase = Hud::Shown;
     let Some(overlay) = &st.overlay else {

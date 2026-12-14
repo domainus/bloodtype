@@ -23,14 +23,16 @@ notify = "8"
 libc = "0.2"
 plist = { version = "1", default-features = false }
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["std", "NSString", "NSArray", "NSData", "NSBundle", "NSDictionary", "NSValue", "NSError", "NSFileManager", "NSURL", "NSGeometry"] }
+objc2-foundation = { version = "0.3", features = ["std", "NSString", "NSArray", "NSData", "NSBundle", "NSDictionary", "NSValue", "NSError", "NSFileManager", "NSURL", "NSGeometry", "NSDate", "NSPredicate", "NSNotification", "NSOperation", "NSObjCRuntime", "block2"] }
 # The camera (`camera`): a capture session whose delegate copies each frame out.
 block2 = "0.6"
 dispatch2 = "0.3"
 objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVCaptureDevice", "AVCaptureInput", "AVCaptureOutputBase", "AVCaptureSession", "AVCaptureSessionPreset", "AVCaptureVideoDataOutput", "AVMediaFormat", "block2", "dispatch2", "objc2-core-media", "objc2-core-video"] }
 objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMBase", "CMSampleBuffer", "objc2-core-video"] }
 objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSPasteboard", "NSWorkspace", "NSRunningApplication", "NSScreen", "NSAccessibility"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSPasteboard", "NSWorkspace", "NSRunningApplication", "NSScreen", "NSAccessibility", "NSColor", "NSColorSpace", "objc2-core-foundation"] }
+# Calendars and events (`calendar`), after Tinycast's `CalendarStore.swift`.
+objc2-event-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-app-kit", "EKCalendar", "EKCalendarItem", "EKEvent", "EKEventStore", "EKObject", "EKParticipant", "EKSource", "EKTypes", "EKError"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFBase", "CFString", "CFArray", "CFRunLoop", "CFMachPort", "CFNumber", "CFDictionary", "CFCGTypes"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEvent", "CGEventTypes", "CGEventSource", "CGRemoteOperation", "CGDirectDisplay", "CGError"] }
 objc2-application-services = { version = "0.3", default-features = false, features = ["std", "libc", "HIServices", "AXUIElement", "AXError", "AXValue", "AXValueConstants", "AXAttributeConstants", "AXActionConstants"] }

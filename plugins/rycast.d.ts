@@ -16,6 +16,8 @@ interface CommandSpec {
     icon?: Image;
     /** A suggested global chord (`cmd+shift+e`). Never bound until the user accepts it in Settings. */
     hotkey?: string;
+    /** Left out of root search: the command runs only by its action id (a hotkey, `Rycast.Run("run", …)`, or another command's `then` step). */
+    hidden?: boolean;
     /** Up to three values the command asks for before it runs, filled in beside the search bar (Raycast's command arguments). The first text argument can also be typed after one of the command's keywords (or its alias) and a space. `run` gets them in `props.arguments`, by name. */
     arguments?: ArgumentSpec[];
     /** Runs when the command is picked, with its arguments, how it was launched, and any `context` the launcher passed. Return a `Nav` to open a view. */
@@ -338,6 +340,10 @@ interface ViewItem {
     keywords?: string[];
     /** Beside the title in a list; the cell's picture in a grid. */
     icon?: Image;
+    /** A fixed-width column between the icon and the title (list views), such as an event's times. The text is quiet; `**…**` spans draw bold in the primary ink. */
+    lead?: string;
+    /** Draws the row faded, for something that is over (a past event). It can still be picked and run. */
+    dimmed?: boolean;
     /** Drawn at the right of the row (list views), in order. */
     accessories?: Accessory[];
     /** Shown while the pointer rests on the row or cell. */
@@ -450,6 +456,26 @@ interface Pagination {
     pageSize?: number;
 }
 
+/** A block above a list's rows (Raycast's My Schedule greeting): a title with a line under it, and an aside at the right. It hides while the search field has text. */
+interface ListHeader {
+    /** The large line. */
+    title: string;
+    /** A line under the title. `**…**` spans draw bold in the primary ink. */
+    body?: string;
+    /** A small line under the body. `**…**` spans draw bold in the primary ink. */
+    caption?: string;
+    /** A labelled note at the right ("Next Up"). */
+    aside?: ListHeaderAside;
+}
+
+/** The note at the right of a `ListHeader`. */
+interface ListHeaderAside {
+    /** The small label above it. */
+    label: string;
+    /** The note. `**…**` spans draw bold in the primary ink. */
+    body: string;
+}
+
 /** What a view's `render` returns: data the host draws. The host filters list and grid rows as the user types. */
 interface ViewData {
     /** How to draw it. */
@@ -458,6 +484,8 @@ interface ViewData {
     title?: string;
     /** The search field's placeholder (list, grid). */
     placeholder?: string;
+    /** A block above a list's rows: a greeting and summary, say. Hidden while the search field has text. */
+    header?: ListHeader;
     /** Rows (list) or cells (grid), with no section heading. */
     items?: ViewItem[];
     /** Rows (or cells) in titled groups, after any `items`. */
@@ -552,8 +580,8 @@ interface BackgroundTaskSpec {
     id: string;
     /** Seconds between runs. */
     interval?: number;
-    /** Runs on each clipboard change instead (needs `clipboard.read`), with the copied text. Password managers' entries never arrive. */
-    on?: "clipboard";
+    /** Runs on a host event instead of an interval. `clipboard`: on each clipboard change (needs `clipboard.read`), with the copied text; password managers' entries never arrive. `calendar`: once when the plugin loads and again whenever the user's calendars or events change (needs `calendar`); nothing polls. */
+    on?: "clipboard" | "calendar";
     /** The work. */
     run: (event?: string) => void | Promise<void>;
 }
@@ -763,6 +791,92 @@ interface ProcessResult {
     stderr: string;
 }
 
+/** Whether Rycast may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: this platform has no calendar store Rycast can read yet. */
+type CalendarAccess = "granted" | "denied" | "notDetermined" | "unsupported";
+
+/** One of the user's calendars. */
+interface CalendarInfo {
+    /** Stable on this Mac (it differs between Macs). */
+    id: string;
+    /** Its name ("Work"). */
+    title: string;
+    /** Its colour as `#rrggbb`. */
+    color: string;
+    /** The account it belongs to ("iCloud", an email address). */
+    source: string;
+}
+
+/** The user's answer to an event: `organizer` for their own event, `none` for an event with no invitees. */
+type CalendarStatus = "accepted" | "tentative" | "pending" | "declined" | "organizer" | "none";
+
+/** One occurrence of an event (a recurring event gives one per occurrence). Cancelled events never appear. */
+interface CalendarEvent {
+    /** Unique per occurrence: a recurring series shares `itemId` but not this. */
+    id: string;
+    /** The calendar's own id for the event (`ical://ekevent/<itemId>?method=show` opens it in Calendar on macOS). */
+    itemId: string;
+    /** Its title. */
+    title: string;
+    /** When it starts, in milliseconds since 1970. */
+    start: number;
+    /** When it ends, in milliseconds since 1970. */
+    end: number;
+    /** An all-day event (`start` is midnight local time). */
+    allDay: boolean;
+    /** The `CalendarInfo.id` it is on. */
+    calendar: string;
+    /** The user's answer. */
+    status: CalendarStatus;
+    /** How many people are invited, the user included (0 without invitees). */
+    attendees: number;
+    /** The address the user carries in the invite (their own attendee entry, or the organizer's when there are no guests). A Google Meet link opens as this account with `?authuser=`. */
+    account?: string;
+    /** The event's URL field. */
+    url?: string;
+    /** Its location. */
+    location?: string;
+    /** Its notes as plain text. */
+    notes?: string;
+}
+
+/** Someone invited to an event. */
+interface CalendarAttendee {
+    /** Their name, or their address when the calendar has no name. */
+    name: string;
+    /** Their address, when the calendar has one. */
+    email?: string;
+    /** Their answer. */
+    status: CalendarStatus;
+    /** They organised it. */
+    organizer: boolean;
+    /** It is the user. */
+    me: boolean;
+}
+
+/** A button on a banner. */
+interface BannerAction {
+    /** What `Banner.Show` resolves with when it is pressed. */
+    id: string;
+    /** Its label. */
+    title: string;
+}
+
+/** A banner in the top right corner of the screen. */
+interface BannerSpec {
+    /** Showing a banner with the id of one still showing replaces it in place. */
+    id?: string;
+    /** Its first line. */
+    title: string;
+    /** A quieter second line. */
+    message?: string;
+    /** Drawn at its left (default: the plugin's icon). */
+    icon?: Image;
+    /** Up to two buttons; the first is the primary one. */
+    actions?: BannerAction[];
+    /** Seconds before it goes by itself (default 0: it stays until a button or its close button is pressed). */
+    timeout?: number;
+}
+
 /** Writes to the host's log, prefixed with the plugin's id. `ctx.GetService("Log")`. */
 interface LogService {
     /** An informational line. */
@@ -821,6 +935,28 @@ interface AlertService {
 interface NotifyService {
     /** Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Rycast, or no notification service). The first one on macOS may ask the user to allow notifications for Rycast. Needs `notifications` in `permissions`. */
     Show(title: string, body?: string): Promise<void>;
+}
+
+/** A banner in the top right corner of the screen, over every app, that never takes focus: the way to offer something while the launcher is closed ("Your meeting starts in 1 minute. Join?"). `ctx.GetService("Banner")`. */
+interface BannerService {
+    /** Shows the banner. Resolves with the id of the button pressed, or null when it was closed, timed out or replaced. Needs `notifications` in `permissions`. */
+    Show(spec: BannerSpec): Promise<string | null>;
+    /** Takes down the banner with this id, if it still shows (its `Show` resolves with null). Needs `notifications` in `permissions`. */
+    Hide(id: string): Promise<void>;
+}
+
+/** The user's calendars and events (EventKit on macOS: every account set up in Calendar.app). Read-only. `ctx.GetService("Calendar")`. */
+interface CalendarService {
+    /** Whether Rycast may read calendars. Never asks. Needs `calendar` in `permissions`. */
+    Access(): Promise<CalendarAccess>;
+    /** Asks the system for access if the user hasn't been asked yet, and resolves with the answer. Call it from something the user did (opening a view), never from a background task. Needs `calendar` in `permissions`. */
+    RequestAccess(): Promise<CalendarAccess>;
+    /** Every calendar. Rejects without access. Needs `calendar` in `permissions`. */
+    Calendars(): Promise<CalendarInfo[]>;
+    /** The occurrences overlapping `start`..`end` (milliseconds since 1970), recurring ones expanded, in start order. Rejects without access. Needs `calendar` in `permissions`. */
+    Events(start: number, end: number): Promise<CalendarEvent[]>;
+    /** Who is invited to the occurrence `id`, the organizer first. Read for one event at a time, so lists stay light. Needs `calendar` in `permissions`. */
+    Attendees(id: string): Promise<CalendarAttendee[]>;
 }
 
 /** Opens things with the system's default handler. `ctx.GetService("Open")`. */
@@ -1010,7 +1146,7 @@ declare namespace Rycast {
      */
     micros: number, };
     type ChatInfo = { id: string, title: string, updated_ms: number, turns: number, };
-    type Command = { "command": "status" } | { "command": "open", query?: string, } | { "command": "hide" } | { "command": "toggle" } | { "command": "type", text: string, } | { "command": "pick", row: number, } | { "command": "filter", value: string, } | { "command": "submit" } | { "command": "back" } | { "command": "form.set", field: string, value: JsonValue, } | { "command": "panel" } | { "command": "quicklook" } | { "command": "launcher" } | { "command": "search", query: string, limit?: number, } | { "command": "calc", query: string, explain?: boolean, } | { "command": "preview", view?: string, query?: string, screens?: Array<string>, theme?: string, context?: any, } | { "command": "actions", prefix?: string, } | { "command": "run", action: string, query?: string, argument?: string, arguments?: { [key in string]?: string }, context?: any, } | { "command": "hotkeys.list" } | { "command": "hotkeys.bind", action: string, chord: string, } | { "command": "hotkeys.unbind", action: string, } | { "command": "hotkeys.reset", action: string, } | { "command": "aliases.list" } | { "command": "aliases.set", action: string, alias: string, } | { "command": "usage.reset", action?: string, } | { "command": "plugins.list" } | { "command": "plugins.reload" } | { "command": "plugins.save", id: string, files: { [key in string]?: string }, } | { "command": "plugins.files", id: string, } | { "command": "plugins.delete", id: string, } | { "command": "plugins.log", id: string, } | { "command": "prefs.list" } | { "command": "prefs.set", plugin: string, id: string, value: JsonValue, } | { "command": "permissions.list" } | { "command": "permissions.set", plugin: string, permission: string, grant: GrantChoice, } | { "command": "settings.open", tab?: string, } | { "command": "apps.rescan" } | { "command": "welcome.reset" } | { "command": "theme.list" } | { "command": "theme.set", theme: string, } | { "command": "theme.appearance", mode: string, } | { "command": "theme.show", theme?: string, } | { "command": "theme.change", set: { [key in string]?: JsonValue }, } | { "command": "theme.reset", theme?: string, } | { "command": "theme.customize", appearance?: string, } | { "command": "login", set?: Switch, } | { "command": "hyper", key?: string, shift?: Switch, quick_press?: string, 
+    type Command = { "command": "status" } | { "command": "open", query?: string, } | { "command": "hide" } | { "command": "toggle" } | { "command": "type", text: string, } | { "command": "pick", row: number, } | { "command": "filter", value: string, } | { "command": "submit" } | { "command": "back" } | { "command": "form.set", field: string, value: JsonValue, } | { "command": "panel" } | { "command": "quicklook" } | { "command": "launcher" } | { "command": "search", query: string, limit?: number, } | { "command": "calc", query: string, explain?: boolean, } | { "command": "preview", view?: string, query?: string, screens?: Array<string>, theme?: string, context?: any, } | { "command": "actions", prefix?: string, } | { "command": "run", action: string, query?: string, argument?: string, arguments?: { [key in string]?: string }, context?: any, then?: Then, } | { "command": "hotkeys.list" } | { "command": "hotkeys.bind", action: string, chord: string, } | { "command": "hotkeys.unbind", action: string, } | { "command": "hotkeys.reset", action: string, } | { "command": "aliases.list" } | { "command": "aliases.set", action: string, alias: string, } | { "command": "usage.reset", action?: string, } | { "command": "plugins.list" } | { "command": "plugins.reload" } | { "command": "plugins.save", id: string, files: { [key in string]?: string }, } | { "command": "plugins.files", id: string, } | { "command": "plugins.delete", id: string, } | { "command": "plugins.log", id: string, } | { "command": "prefs.list" } | { "command": "prefs.set", plugin: string, id: string, value: JsonValue, } | { "command": "permissions.list" } | { "command": "permissions.set", plugin: string, permission: string, grant: GrantChoice, } | { "command": "settings.open", tab?: string, } | { "command": "apps.rescan" } | { "command": "welcome.reset" } | { "command": "theme.list" } | { "command": "theme.set", theme: string, } | { "command": "theme.appearance", mode: string, } | { "command": "theme.show", theme?: string, } | { "command": "theme.change", set: { [key in string]?: JsonValue }, } | { "command": "theme.reset", theme?: string, } | { "command": "theme.customize", appearance?: string, } | { "command": "login", set?: Switch, } | { "command": "hyper", key?: string, shift?: Switch, quick_press?: string, 
     /**
      * Whether shortcuts draw the chord as ✦.
      */
@@ -1209,6 +1345,19 @@ declare namespace Rycast {
      * Theme files that could not be read, and why.
      */
     broken: Array<string>, };
+    type Then = { 
+    /**
+     * What ↵ reads in the view ("Join Meeting").
+     */
+    title: string, 
+    /**
+     * The action id ↵ runs.
+     */
+    action: string, 
+    /**
+     * Data that action gets as `props.context`.
+     */
+    context?: any, };
     type ToolInfo = { name: string, policy: Policy, description: string, };
     type TurnEnd = "open" | "done" | "stopped" | "failed";
     type TurnInfo = { prompt: string, answer: string, 
@@ -1236,7 +1385,7 @@ declare namespace Rycast {
         "calc": { args: Args<"calc">; reply: Extract<Reply, { reply: "calc" }> };
         /** Every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX. Only reads: needs no permission. */
         "actions": { args: Args<"actions">; reply: Extract<Reply, { reply: "items" }> };
-        /** Run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data. Needs `rycast` in `permissions`. */
+        /** Run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data, --then chains a step: the view ACTION opens offers it as its ↵ action. Needs `rycast` in `permissions`. */
         "run": { args: Args<"run">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Every bound hotkey and default. Only reads: needs no permission. */
         "hotkeys.list": { args: Args<"hotkeys.list">; reply: Extract<Reply, { reply: "hotkeys" }> };
@@ -1341,6 +1490,8 @@ interface Services {
     HUD: HUDService;
     Alert: AlertService;
     Notify: NotifyService;
+    Banner: BannerService;
+    Calendar: CalendarService;
     Open: OpenService;
     Clipboard: ClipboardService;
     Paste: PasteService;

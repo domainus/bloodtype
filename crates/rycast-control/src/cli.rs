@@ -72,6 +72,14 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     let query = take_flag(&mut words, "--query")?;
     let arguments = take_args(&mut words)?;
     let context = take_flag(&mut words, "--context")?.map(|t| Box::new(serde_json::from_str(&t).unwrap_or(serde_json::Value::String(t))));
+    let then_action = take_flag(&mut words, "--then")?;
+    let then_title = take_flag(&mut words, "--then-title")?;
+    let then = match (then_action, then_title) {
+        (Some(action), title) => Some(Box::new(crate::proto::Then { title: title.unwrap_or_else(|| "Continue".to_owned()), action, context: None })),
+        (None, Some(_)) => return Err("--then-title needs --then ACTION".into()),
+        (None, None) => None,
+    };
+    let has_then = then.is_some();
     let (has_arguments, has_context) = (arguments.is_some(), context.is_some());
     let theme = take_flag(&mut words, "--theme")?;
     let explain = take_switch(&mut words, "--explain");
@@ -110,8 +118,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         }
         ["actions"] => Command::Actions { prefix: None },
         ["actions", prefix] => Command::Actions { prefix: Some((*prefix).to_owned()) },
-        ["run", action] => Command::Run { action: (*action).to_owned(), query, argument: None, arguments, context },
-        ["run", action, ..] => Command::Run { action: (*action).to_owned(), query, argument: Some(rest(2)), arguments, context },
+        ["run", action] => Command::Run { action: (*action).to_owned(), query, argument: None, arguments, context, then },
+        ["run", action, ..] => Command::Run { action: (*action).to_owned(), query, argument: Some(rest(2)), arguments, context, then },
         ["hotkeys"] | ["hotkeys", "list"] => Command::HotkeysList,
         ["hotkeys", "bind", action, chord] => Command::HotkeysBind { action: (*action).to_owned(), chord: (*chord).to_owned() },
         ["hotkeys", "unbind", action] => Command::HotkeysUnbind { action: (*action).to_owned() },
@@ -220,7 +228,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         return Err("--explain only goes with calc".into());
     }
     let preview_view = matches!(command, Command::Preview { view: Some(_), .. });
-    if (has_query || has_arguments || (has_context && !preview_view)) && !matches!(command, Command::Run { .. }) {
+    if (has_query || has_arguments || has_then || (has_context && !preview_view)) && !matches!(command, Command::Run { .. }) {
         return Err("--query, --arg and --context only go with run (and --context with preview view)".into());
     }
     if has_theme && !matches!(command, Command::Preview { .. }) {

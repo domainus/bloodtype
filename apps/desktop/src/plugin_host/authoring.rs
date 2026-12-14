@@ -185,6 +185,7 @@ fn report(s: &App, id: &str, files: Vec<String>) -> PluginReport {
         tasks: snap.iter().flat_map(|p| p.tasks.iter().map(|t| match &t.trigger {
             rycast_plugin_runtime::TaskTrigger::Every(secs) => format!("{}: every {secs}s, first run right after load", t.id),
             rycast_plugin_runtime::TaskTrigger::On(rycast_plugin_runtime::HostEvent::Clipboard) => format!("{}: on clipboard change", t.id),
+            rycast_plugin_runtime::TaskTrigger::On(rycast_plugin_runtime::HostEvent::Calendar) => format!("{}: on load and on calendar change", t.id),
         })).collect(),
         prefs: snap.iter().flat_map(|p| p.prefs.iter().map(|f| format!("{} ({}): {}", f.id, f.kind.name(), f.title))).collect(),
         triggers: snap.iter().flat_map(|p| p.triggers.iter().map(|t| t.keyword.clone())).collect(),

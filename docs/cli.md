@@ -27,7 +27,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast calc QUERY... [--explain]` | the calculator's answer to QUERY (root search's first row); --explain lists every reading, ranked |
 | `rycast preview [screen NAME... \| search QUERY... \| view ACTION [QUERY...] [--context JSON]] [--theme THEME]` | draw screens, root search or a plugin view into PNG files, headless, without touching the launcher showing; prints each file |
 | `rycast actions [PREFIX]` | every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX |
-| `rycast run ACTION [TEXT...] [--arg NAME=VALUE]... [--context JSON] [--query TEXT]` | run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data |
+| `rycast run ACTION [TEXT...] [--arg NAME=VALUE]... [--context JSON] [--query TEXT] [--then ACTION [--then-title TEXT]]` | run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data, --then chains a step: the view ACTION opens offers it as its ↵ action |
 | `rycast hotkeys [list]` | every bound hotkey and default |
 | `rycast hotkeys bind ACTION CHORD` | bind CHORD (alt+space, cmd+shift+v) to ACTION |
 | `rycast hotkeys unbind ACTION` | clear ACTION's hotkey |

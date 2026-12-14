@@ -147,6 +147,12 @@ pub fn palette(s: &App, system_dark: bool) -> Palette {
     palette
 }
 
+/// The palette for a surface with no `Cx` of its own (the HUD, the banner): the system's
+/// appearance as the window last saw it.
+pub fn palette_now(s: &App) -> Palette {
+    palette(s, state(s).system_dark.load(Ordering::Relaxed))
+}
+
 fn resolved(st: &ThemeState, a: Appearance) -> (Palette, Style) {
     let cached = match a {
         Appearance::Dark => st.dark,

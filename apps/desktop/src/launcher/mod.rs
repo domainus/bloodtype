@@ -18,6 +18,7 @@ pub mod pickers;
 pub mod quick;
 pub mod scenes;
 pub mod scroll;
+pub mod then;
 pub mod view;
 pub mod views;
 

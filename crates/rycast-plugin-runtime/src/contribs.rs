@@ -19,6 +19,8 @@ pub struct CommandInfo {
     pub arguments: Vec<ArgumentInfo>,
     /// Opens this view instead of running JS (commands added by `AddView`).
     pub opens_view: Option<String>,
+    /// Left out of root search: it runs only by its action id (`hidden`).
+    pub hidden: bool,
 }
 
 /// How many arguments a command may ask for (Raycast's limit too).
@@ -110,6 +112,8 @@ impl Default for TaskTrigger {
 pub enum HostEvent {
     /// The clipboard changed.
     Clipboard,
+    /// The plugin loaded, or the user's calendars or events changed (or the computer woke).
+    Calendar,
 }
 
 /// The shortest interval a background task may ask for, in seconds.

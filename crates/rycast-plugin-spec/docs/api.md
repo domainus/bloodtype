@@ -46,6 +46,7 @@ List them in `plugin.toml` as `permissions = ["clipboard.read", "net:api.github.
 | `notifications` | Show system notifications. | no |
 | `clipboard.read` | Read the clipboard and see every new copy (password managers' entries excluded). | yes |
 | `selection` | Read what is selected in the app you came from: text, or files in Finder. | yes |
+| `calendar` | Read your calendars and events. | yes |
 | `net:<host>` | Send HTTP requests to that host. | yes |
 | `oauth` | Sign in to a web service in the browser and keep its tokens. | yes |
 | `accessibility` | See, move and focus other apps' windows and press their menu items. | yes |
@@ -131,6 +132,27 @@ System notifications (macOS Notification Center, the Linux desktop's notificatio
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `Notify.Show(title: string, body?: string)` | `Promise<void>` | `notifications` | Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Rycast, or no notification service). The first one on macOS may ask the user to allow notifications for Rycast. |
+
+### Banner
+
+A banner in the top right corner of the screen, over every app, that never takes focus: the way to offer something while the launcher is closed ("Your meeting starts in 1 minute. Join?").
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Banner.Show(spec: BannerSpec)` | `Promise<string \| null>` | `notifications` | Shows the banner. Resolves with the id of the button pressed, or null when it was closed, timed out or replaced. |
+| `Banner.Hide(id: string)` | `Promise<void>` | `notifications` | Takes down the banner with this id, if it still shows (its `Show` resolves with null). |
+
+### Calendar
+
+The user's calendars and events (EventKit on macOS: every account set up in Calendar.app). Read-only.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Calendar.Access()` | `Promise<CalendarAccess>` | `calendar` | Whether Rycast may read calendars. Never asks. |
+| `Calendar.RequestAccess()` | `Promise<CalendarAccess>` | `calendar` | Asks the system for access if the user hasn't been asked yet, and resolves with the answer. Call it from something the user did (opening a view), never from a background task. |
+| `Calendar.Calendars()` | `Promise<CalendarInfo[]>` | `calendar` | Every calendar. Rejects without access. |
+| `Calendar.Events(start: number, end: number)` | `Promise<CalendarEvent[]>` | `calendar` | The occurrences overlapping `start`..`end` (milliseconds since 1970), recurring ones expanded, in start order. Rejects without access. |
+| `Calendar.Attendees(id: string)` | `Promise<CalendarAttendee[]>` | `calendar` | Who is invited to the occurrence `id`, the organizer first. Read for one event at a time, so lists stay light. |
 
 ### Open
 
@@ -292,7 +314,7 @@ What `Rycast.Run(command, args)` may send: Rycast's own commands, the same ones 
 | `search` | nothing | `items` | Rank QUERY as one keystroke does, without opening the launcher. |
 | `calc` | nothing | `calc` | The calculator's answer to QUERY (root search's first row); --explain lists every reading, ranked. |
 | `actions` | nothing | `items` | Every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX. |
-| `run` | `rycast` | `done`, `unchanged` | Run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data. |
+| `run` | `rycast` | `done`, `unchanged` | Run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data, --then chains a step: the view ACTION opens offers it as its ↵ action. |
 | `hotkeys.list` | nothing | `hotkeys` | Every bound hotkey and default. |
 | `hotkeys.bind` | `rycast` | `done`, `unchanged` | Bind CHORD (alt+space, cmd+shift+v) to ACTION. |
 | `hotkeys.unbind` | `rycast` | `done`, `unchanged` | Clear ACTION's hotkey. |
@@ -352,6 +374,7 @@ A command the launcher lists and runs.
 | `keywords?` | `string[]` | Extra words the search field matches. |
 | `icon?` | `Image` | The row's icon. |
 | `hotkey?` | `string` | A suggested global chord (`cmd+shift+e`). Never bound until the user accepts it in Settings. |
+| `hidden?` | `boolean` | Left out of root search: the command runs only by its action id (a hotkey, `Rycast.Run("run", …)`, or another command's `then` step). |
 | `arguments?` | `ArgumentSpec[]` | Up to three values the command asks for before it runs, filled in beside the search bar (Raycast's command arguments). The first text argument can also be typed after one of the command's keywords (or its alias) and a space. `run` gets them in `props.arguments`, by name. |
 | `run` | `(props: LaunchProps) => void \| Nav \| Promise<void \| Nav>` | Runs when the command is picked, with its arguments, how it was launched, and any `context` the launcher passed. Return a `Nav` to open a view. |
 
@@ -657,6 +680,8 @@ A row (or grid cell) in a list or grid view.
 | `subtitle?` | `string` | A quiet detail. |
 | `keywords?` | `string[]` | Words the view's search field also matches. |
 | `icon?` | `Image` | Beside the title in a list; the cell's picture in a grid. |
+| `lead?` | `string` | A fixed-width column between the icon and the title (list views), such as an event's times. The text is quiet; `**…**` spans draw bold in the primary ink. |
+| `dimmed?` | `boolean` | Draws the row faded, for something that is over (a past event). It can still be picked and run. |
 | `accessories?` | `Accessory[]` | Drawn at the right of the row (list views), in order. |
 | `tooltip?` | `string` | Shown while the pointer rests on the row or cell. |
 | `detail?` | `string` | Markdown shown in a side panel while the row is selected (list views); images draw as in `ViewData.markdown`. |
@@ -753,6 +778,26 @@ More rows can be loaded: the host calls the view's `onLoadMore` as the pick near
 | `hasMore` | `boolean` | Whether there is another page. |
 | `pageSize?` | `number` | Rows in a page (default 20): the next page loads once the pick is within half a page (at most 10 rows) of the end. |
 
+### ListHeader
+
+A block above a list's rows (Raycast's My Schedule greeting): a title with a line under it, and an aside at the right. It hides while the search field has text.
+
+| Field | Type | Description |
+|---|---|---|
+| `title` | `string` | The large line. |
+| `body?` | `string` | A line under the title. `**…**` spans draw bold in the primary ink. |
+| `caption?` | `string` | A small line under the body. `**…**` spans draw bold in the primary ink. |
+| `aside?` | `ListHeaderAside` | A labelled note at the right ("Next Up"). |
+
+### ListHeaderAside
+
+The note at the right of a `ListHeader`.
+
+| Field | Type | Description |
+|---|---|---|
+| `label` | `string` | The small label above it. |
+| `body` | `string` | The note. `**…**` spans draw bold in the primary ink. |
+
 ### ViewData
 
 What a view's `render` returns: data the host draws. The host filters list and grid rows as the user types.
@@ -762,6 +807,7 @@ What a view's `render` returns: data the host draws. The host filters list and g
 | `kind` | `"list" \| "grid" \| "detail" \| "form"` | How to draw it. |
 | `title?` | `string` | Shown in the search bar's place for detail and form views. |
 | `placeholder?` | `string` | The search field's placeholder (list, grid). |
+| `header?` | `ListHeader` | A block above a list's rows: a greeting and summary, say. Hidden while the search field has text. |
 | `items?` | `ViewItem[]` | Rows (list) or cells (grid), with no section heading. |
 | `sections?` | `Section[]` | Rows (or cells) in titled groups, after any `items`. |
 | `columns?` | `number` | Grid columns (default 6). |
@@ -824,7 +870,7 @@ JavaScript the host runs on a schedule or on a host event. The host enforces a m
 |---|---|---|
 | `id` | `string` | Unique within the plugin. |
 | `interval?` | `number` | Seconds between runs. |
-| `on?` | `"clipboard"` | Runs on each clipboard change instead (needs `clipboard.read`), with the copied text. Password managers' entries never arrive. |
+| `on?` | `"clipboard" \| "calendar"` | Runs on a host event instead of an interval. `clipboard`: on each clipboard change (needs `clipboard.read`), with the copied text; password managers' entries never arrive. `calendar`: once when the plugin loads and again whenever the user's calendars or events change (needs `calendar`); nothing polls. |
 | `run` | `(event?: string) => void \| Promise<void>` | The work. |
 
 ### TextTriggerSpec
@@ -1025,3 +1071,84 @@ A finished program.
 | `status` | `number` | Its exit code. |
 | `stdout` | `string` | Its output. |
 | `stderr` | `string` | Its error output. |
+
+### CalendarAccess
+
+Whether Rycast may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: this platform has no calendar store Rycast can read yet.
+
+```ts
+type CalendarAccess = "granted" | "denied" | "notDetermined" | "unsupported";
+```
+
+### CalendarInfo
+
+One of the user's calendars.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Stable on this Mac (it differs between Macs). |
+| `title` | `string` | Its name ("Work"). |
+| `color` | `string` | Its colour as `#rrggbb`. |
+| `source` | `string` | The account it belongs to ("iCloud", an email address). |
+
+### CalendarStatus
+
+The user's answer to an event: `organizer` for their own event, `none` for an event with no invitees.
+
+```ts
+type CalendarStatus = "accepted" | "tentative" | "pending" | "declined" | "organizer" | "none";
+```
+
+### CalendarEvent
+
+One occurrence of an event (a recurring event gives one per occurrence). Cancelled events never appear.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Unique per occurrence: a recurring series shares `itemId` but not this. |
+| `itemId` | `string` | The calendar's own id for the event (`ical://ekevent/<itemId>?method=show` opens it in Calendar on macOS). |
+| `title` | `string` | Its title. |
+| `start` | `number` | When it starts, in milliseconds since 1970. |
+| `end` | `number` | When it ends, in milliseconds since 1970. |
+| `allDay` | `boolean` | An all-day event (`start` is midnight local time). |
+| `calendar` | `string` | The `CalendarInfo.id` it is on. |
+| `status` | `CalendarStatus` | The user's answer. |
+| `attendees` | `number` | How many people are invited, the user included (0 without invitees). |
+| `account?` | `string` | The address the user carries in the invite (their own attendee entry, or the organizer's when there are no guests). A Google Meet link opens as this account with `?authuser=`. |
+| `url?` | `string` | The event's URL field. |
+| `location?` | `string` | Its location. |
+| `notes?` | `string` | Its notes as plain text. |
+
+### CalendarAttendee
+
+Someone invited to an event.
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | `string` | Their name, or their address when the calendar has no name. |
+| `email?` | `string` | Their address, when the calendar has one. |
+| `status` | `CalendarStatus` | Their answer. |
+| `organizer` | `boolean` | They organised it. |
+| `me` | `boolean` | It is the user. |
+
+### BannerAction
+
+A button on a banner.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | What `Banner.Show` resolves with when it is pressed. |
+| `title` | `string` | Its label. |
+
+### BannerSpec
+
+A banner in the top right corner of the screen.
+
+| Field | Type | Description |
+|---|---|---|
+| `id?` | `string` | Showing a banner with the id of one still showing replaces it in place. |
+| `title` | `string` | Its first line. |
+| `message?` | `string` | A quieter second line. |
+| `icon?` | `Image` | Drawn at its left (default: the plugin's icon). |
+| `actions?` | `BannerAction[]` | Up to two buttons; the first is the primary one. |
+| `timeout?` | `number` | Seconds before it goes by itself (default 0: it stays until a button or its close button is pressed). |

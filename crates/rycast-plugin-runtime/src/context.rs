@@ -124,6 +124,7 @@ fn add_command(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
         hotkey: text(ctx, spec, "hotkey"),
         arguments: arguments(ctx, spec)?,
         opens_view: None,
+        hidden: flag(ctx, spec, "hidden"),
     };
     let run = need_fn(ctx, spec, "AddCommand", "run")?;
     let mut c = sh.contribs.borrow_mut();
@@ -225,6 +226,7 @@ fn add_view(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
                 hotkey: text(ctx, spec, "hotkey"),
                 arguments: Vec::new(),
                 opens_view: Some(id.clone()),
+                hidden: false,
             },
             None,
         ));
@@ -252,6 +254,10 @@ fn add_task(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
             return Err(JsError::runtime("AddBackgroundTask: `on: \"clipboard\"` needs `clipboard.read` in plugin.toml's permissions"));
         }
         (Some("clipboard"), _) => TaskTrigger::On(HostEvent::Clipboard),
+        (Some("calendar"), _) if !sh.manifest.declares(&Need::Permission(Permission::Calendar)) => {
+            return Err(JsError::runtime("AddBackgroundTask: `on: \"calendar\"` needs `calendar` in plugin.toml's permissions"));
+        }
+        (Some("calendar"), _) => TaskTrigger::On(HostEvent::Calendar),
         (Some(ev), _) => return Err(JsError::runtime(format!("AddBackgroundTask: unknown event `{ev}`"))),
         (None, Some(secs)) => TaskTrigger::Every(secs.max(MIN_TASK_INTERVAL)),
         (None, None) => return Err(JsError::runtime("AddBackgroundTask: give an `interval` (seconds) or `on`")),

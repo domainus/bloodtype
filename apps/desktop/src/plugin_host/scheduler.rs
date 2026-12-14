@@ -1,5 +1,6 @@
 //! Runs plugins' background tasks (`AddBackgroundTask`): interval tasks on the frame clock (one
-//! keyed wake for the soonest), and clipboard tasks on each clipboard change. A task never runs
+//! keyed wake for the soonest), clipboard tasks on each clipboard change, and calendar tasks as
+//! their plugin loads and on each calendar change. A task never runs
 //! twice at once: the next interval starts when its run settles.
 
 use rune::{Tx, WakeKey};
@@ -113,6 +114,19 @@ pub fn clipboard(s: &mut App, text: &str) {
         .collect();
     for (plugin, id) in tasks {
         run(s, &plugin, &id, vec![Data::String(text.to_owned())]);
+    }
+}
+
+/// Runs each calendar task: every plugin's after a change, or one plugin's as it loads.
+pub fn calendar(s: &mut App, only: Option<&str>) {
+    let tasks: Vec<(String, String)> = state(s)
+        .snapshots
+        .iter()
+        .filter(|p| only.is_none_or(|o| o == p.plugin))
+        .flat_map(|p| p.tasks.iter().filter(|t| t.trigger == TaskTrigger::On(HostEvent::Calendar)).map(|t| (p.plugin.clone(), t.id.clone())))
+        .collect();
+    for (plugin, id) in tasks {
+        run(s, &plugin, &id, Vec::new());
     }
 }
 

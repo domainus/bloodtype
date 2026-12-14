@@ -29,6 +29,10 @@ pub struct ViewItem {
     /// A file Quick Look previews (⌘Y).
     #[serde(rename = "quickLook")]
     pub quick_look: Option<String>,
+    /// A fixed-width column before the title (an event's times); `**…**` spans draw in the ink.
+    pub lead: Option<String>,
+    /// Drawn faded: something that is over.
+    pub dimmed: bool,
     /// Which of the view's [`ViewData::sections`] holds it (set when the data is read).
     #[serde(skip)]
     pub section: usize,
@@ -253,6 +257,26 @@ pub struct ViewData {
     /// A form keeps what was typed when left unsubmitted (`drafts`).
     pub drafts: bool,
     pub link: Option<LinkSpec>,
+    /// A block above a list's rows, hidden while the search field has text.
+    pub header: Option<ListHeader>,
+}
+
+/// A list's header (`ListHeader`): a title with a line and a caption under it, and an aside at
+/// its right. `**…**` spans in the smaller lines draw bold in the ink.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ListHeader {
+    pub title: String,
+    pub body: Option<String>,
+    pub caption: Option<String>,
+    pub aside: Option<ListHeaderAside>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ListHeaderAside {
+    pub label: String,
+    pub body: String,
 }
 
 /// What a view shows, parsed from its `kind`; each carries only what that kind uses.
@@ -375,6 +399,7 @@ struct ViewSpec {
     is_loading: bool,
     pagination: Option<PaginationSpec>,
     selected_item_id: Option<String>,
+    header: Option<ListHeader>,
 }
 
 impl From<ViewSpec> for ViewData {
@@ -416,6 +441,7 @@ impl From<ViewSpec> for ViewData {
             selected: v.selected_item_id,
             drafts: v.drafts,
             link: v.link,
+            header: v.header,
         }
     }
 }
@@ -526,6 +552,8 @@ pub struct Frame {
     /// Bumped on every render request; a result for an older one is dropped.
     pub generation: u64,
     pub live: Live,
+    /// A step chained after the action that opened this view (`run`'s `then`): ↵ runs it.
+    pub then: Option<rycast_control::proto::Then>,
 }
 
 /// A list or grid's state that outlives each render.
@@ -572,6 +600,7 @@ impl Frame {
             saved_picked,
             generation: 0,
             live: Live::default(),
+            then: None,
         }
     }
 
@@ -608,6 +637,7 @@ impl Frame {
             saved_picked,
             generation: 0,
             live: Live::default(),
+            then: None,
         };
         f.land(data);
         f
@@ -615,21 +645,21 @@ impl Frame {
 
     /// Open Camera's preview.
     pub fn camera(saved_query: String, saved_picked: usize) -> Self {
-        let mut f = Self { source: Source::Camera, title: "Camera".into(), props: Json::Null, content: Content::Loading, saved_query, saved_picked, generation: 0, live: Live::default() };
+        let mut f = Self { source: Source::Camera, title: "Camera".into(), props: Json::Null, content: Content::Loading, saved_query, saved_picked, generation: 0, live: Live::default(), then: None };
         f.land(ViewData { kind: ViewKind::Camera, ..ViewData::default() });
         f
     }
 
     /// Quick AI's transcript; the search field is its composer.
     pub fn ai(saved_query: String, saved_picked: usize) -> Self {
-        let mut f = Self { source: Source::Ai, title: "Quick AI".into(), props: Json::Null, content: Content::Loading, saved_query, saved_picked, generation: 0, live: Live::default() };
+        let mut f = Self { source: Source::Ai, title: "Quick AI".into(), props: Json::Null, content: Content::Loading, saved_query, saved_picked, generation: 0, live: Live::default(), then: None };
         f.land(ViewData { kind: ViewKind::Ai, ..ViewData::default() });
         f
     }
 
     /// Quick AI's Chat History (its rows land from `surfaces::quick_ai::history`).
     pub fn ai_history(saved_query: String, saved_picked: usize) -> Self {
-        Self { source: Source::AiHistory, title: "AI Chat History".into(), props: Json::Null, content: Content::Loading, saved_query, saved_picked, generation: 0, live: Live::default() }
+        Self { source: Source::AiHistory, title: "AI Chat History".into(), props: Json::Null, content: Content::Loading, saved_query, saved_picked, generation: 0, live: Live::default(), then: None }
     }
 
     /// Takes a render's data: builds the row index and the form's controls.

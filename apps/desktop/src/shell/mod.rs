@@ -8,6 +8,7 @@ pub mod commands;
 pub mod core;
 pub mod fonts;
 pub mod hotkeys;
+pub mod banner;
 pub mod hud;
 pub mod notify;
 pub mod window;

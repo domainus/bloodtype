@@ -33,6 +33,20 @@ pub enum Method {
     AlertConfirm,
     /// `Notify.Show`: Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Rycast, or no notification service). The first one on macOS may ask the user to allow notifications for Rycast.
     NotifyShow,
+    /// `Banner.Show`: Shows the banner. Resolves with the id of the button pressed, or null when it was closed, timed out or replaced.
+    BannerShow,
+    /// `Banner.Hide`: Takes down the banner with this id, if it still shows (its `Show` resolves with null).
+    BannerHide,
+    /// `Calendar.Access`: Whether Rycast may read calendars. Never asks.
+    CalendarAccess,
+    /// `Calendar.RequestAccess`: Asks the system for access if the user hasn't been asked yet, and resolves with the answer. Call it from something the user did (opening a view), never from a background task.
+    CalendarRequestAccess,
+    /// `Calendar.Calendars`: Every calendar. Rejects without access.
+    CalendarCalendars,
+    /// `Calendar.Events`: The occurrences overlapping `start`..`end` (milliseconds since 1970), recurring ones expanded, in start order. Rejects without access.
+    CalendarEvents,
+    /// `Calendar.Attendees`: Who is invited to the occurrence `id`, the organizer first. Read for one event at a time, so lists stay light.
+    CalendarAttendees,
     /// `Open.Url`: Opens a URL in the default browser (or its app).
     OpenUrl,
     /// `Open.Path`: Opens a file or folder (`~` is the home folder). Rejects when nothing exists there.
@@ -120,6 +134,13 @@ impl Method {
         Method::HUDShow,
         Method::AlertConfirm,
         Method::NotifyShow,
+        Method::BannerShow,
+        Method::BannerHide,
+        Method::CalendarAccess,
+        Method::CalendarRequestAccess,
+        Method::CalendarCalendars,
+        Method::CalendarEvents,
+        Method::CalendarAttendees,
         Method::OpenUrl,
         Method::OpenPath,
         Method::OpenWith,
@@ -173,6 +194,13 @@ impl Method {
             Method::HUDShow => "HUD",
             Method::AlertConfirm => "Alert",
             Method::NotifyShow => "Notify",
+            Method::BannerShow => "Banner",
+            Method::BannerHide => "Banner",
+            Method::CalendarAccess => "Calendar",
+            Method::CalendarRequestAccess => "Calendar",
+            Method::CalendarCalendars => "Calendar",
+            Method::CalendarEvents => "Calendar",
+            Method::CalendarAttendees => "Calendar",
             Method::OpenUrl => "Open",
             Method::OpenPath => "Open",
             Method::OpenWith => "Open",
@@ -227,6 +255,13 @@ impl Method {
             Method::HUDShow => "Show",
             Method::AlertConfirm => "Confirm",
             Method::NotifyShow => "Show",
+            Method::BannerShow => "Show",
+            Method::BannerHide => "Hide",
+            Method::CalendarAccess => "Access",
+            Method::CalendarRequestAccess => "RequestAccess",
+            Method::CalendarCalendars => "Calendars",
+            Method::CalendarEvents => "Events",
+            Method::CalendarAttendees => "Attendees",
             Method::OpenUrl => "Url",
             Method::OpenPath => "Path",
             Method::OpenWith => "With",
@@ -286,6 +321,13 @@ impl Method {
             Method::HUDShow => None,
             Method::AlertConfirm => None,
             Method::NotifyShow => Some(Need::Permission(Permission::Notifications)),
+            Method::BannerShow => Some(Need::Permission(Permission::Notifications)),
+            Method::BannerHide => Some(Need::Permission(Permission::Notifications)),
+            Method::CalendarAccess => Some(Need::Permission(Permission::Calendar)),
+            Method::CalendarRequestAccess => Some(Need::Permission(Permission::Calendar)),
+            Method::CalendarCalendars => Some(Need::Permission(Permission::Calendar)),
+            Method::CalendarEvents => Some(Need::Permission(Permission::Calendar)),
+            Method::CalendarAttendees => Some(Need::Permission(Permission::Calendar)),
             Method::OpenUrl => None,
             Method::OpenPath => None,
             Method::OpenWith => None,
@@ -335,6 +377,8 @@ pub enum Permission {
     ClipboardRead,
     /// `selection`: Read what is selected in the app you came from: text, or files in Finder.
     Selection,
+    /// `calendar`: Read your calendars and events.
+    Calendar,
     /// `net:<host>`: Send HTTP requests to that host.
     Net(String),
     /// `oauth`: Sign in to a web service in the browser and keep its tokens.
@@ -389,6 +433,7 @@ impl Permission {
             Permission::Notifications => "Show system notifications.",
             Permission::ClipboardRead => "Read the clipboard and see every new copy (password managers' entries excluded).",
             Permission::Selection => "Read what is selected in the app you came from: text, or files in Finder.",
+            Permission::Calendar => "Read your calendars and events.",
             Permission::Net(_) => "Send HTTP requests to that host.",
             Permission::Oauth => "Sign in to a web service in the browser and keep its tokens.",
             Permission::Accessibility => "See, move and focus other apps' windows and press their menu items.",
@@ -410,6 +455,7 @@ impl Permission {
             Permission::Notifications => false,
             Permission::ClipboardRead => true,
             Permission::Selection => true,
+            Permission::Calendar => true,
             Permission::Net(_) => true,
             Permission::Oauth => true,
             Permission::Accessibility => true,
@@ -439,6 +485,7 @@ impl Permission {
             "notifications" => Some(Permission::Notifications),
             "clipboard.read" => Some(Permission::ClipboardRead),
             "selection" => Some(Permission::Selection),
+            "calendar" => Some(Permission::Calendar),
             "oauth" => Some(Permission::Oauth),
             "accessibility" => Some(Permission::Accessibility),
             "apps" => Some(Permission::Apps),
@@ -465,6 +512,7 @@ impl Permission {
             Permission::Notifications => f.write_str("notifications"),
             Permission::ClipboardRead => f.write_str("clipboard.read"),
             Permission::Selection => f.write_str("selection"),
+            Permission::Calendar => f.write_str("calendar"),
             Permission::Net(host) => write!(f, "net:{host}"),
             Permission::Oauth => f.write_str("oauth"),
             Permission::Accessibility => f.write_str("accessibility"),

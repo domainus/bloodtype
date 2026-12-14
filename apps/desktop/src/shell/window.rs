@@ -53,8 +53,14 @@ const SCENES: &[Scene] = &[
     ("extensions", |s| crate::launcher::scenes::settings(s, crate::surfaces::settings::Tab::Extensions)),
     ("hotkey-search", crate::launcher::scenes::hotkey_search),
     ("hotkey-record", crate::launcher::scenes::hotkey_record),
+    // My Schedule over a sample day of meetings (no calendar needed).
+    ("schedule", crate::launcher::scenes::schedule),
+    // My Schedule's "meeting starting" banner, drawn in the launcher's place.
+    ("banner", crate::shell::banner::scene),
     // Open Camera, filming a test card (no camera needed).
     ("camera", crate::launcher::scenes::camera),
+    // Open Camera as a check before joining a meeting: ↵ joins.
+    ("camera-then", crate::launcher::scenes::camera_then),
     // Quick AI mid-answer: a tool row and OpenCode asking permission (no service needed).
     ("ai", crate::surfaces::quick_ai::scene),
     // Root search for a question: the "Ask AI" row at the bottom.
@@ -76,6 +82,9 @@ pub fn scene_names() -> impl Iterator<Item = &'static str> {
 }
 
 fn draw(s: &App, cx: &mut Cx<App>) -> El {
+    if let Some(card) = crate::shell::banner::headless(s, cx.system_dark()) {
+        return card;
+    }
     if crate::surfaces::settings::previewing(s) { crate::surfaces::settings::view::view(s, cx) } else { view::view(s, cx) }
 }
 
@@ -95,6 +104,8 @@ pub fn run() {
         let mut app = RuneApp::new(spec).windowless().settle_ready(rycast_control::proto::PREVIEW_SETTLE, crate::control::preview::ready);
         // `HUD.Show`'s pill: hidden until a plugin shows one.
         let hud = app.overlay(crate::shell::hud::spec(), crate::shell::hud::HudView::default());
+        // `Banner.Show`'s card: hidden until a plugin shows one.
+        let banner = app.overlay(crate::shell::banner::spec(), crate::shell::banner::BannerView::default());
         let me = app.handle();
         // The camera's view and a detail have no text field: their keys come from the window. So does ⇥ for Quick
         // AI, which focus traversal would otherwise take.
@@ -102,6 +113,7 @@ pub fn run() {
             .init(move || {
                 let mut a = App::new(Some(me));
                 crate::shell::hud::install(&mut a, hud.clone());
+                crate::shell::banner::install(&mut a, banner.clone());
                 a
             }).on_key_capture(|s, ev, tx| {
                 crate::launcher::quick::key(s, tx);

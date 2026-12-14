@@ -5,6 +5,7 @@
 //! answers their service calls (`services`, `gate`, `engines`).
 
 pub mod authoring;
+mod calendar;
 pub mod done;
 pub mod engines;
 pub mod exec;
@@ -232,6 +233,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         }
     }
     crate::shell::hud::tick(s, now, tx);
+    crate::shell::banner::tick(s, now, tx);
     redraw | s.plugins.poll(now, tx)
 }
 
@@ -251,6 +253,10 @@ fn sync(s: &mut App) -> bool {
         return false;
     }
     let snaps = s.plugins.snapshots();
+    // Plugins whose calendar task is new run it once now, so they can read the calendar as
+    // they load; later runs follow the calendar's changes.
+    let calendar_task = |p: &rycast_plugin_runtime::Snapshot| p.tasks.iter().any(|t| t.trigger == rycast_plugin_runtime::TaskTrigger::On(rycast_plugin_runtime::HostEvent::Calendar));
+    let fresh: Vec<String> = snaps.iter().filter(|n| calendar_task(n) && !state(s).snapshots.iter().any(|o| o.plugin == n.plugin && calendar_task(o))).map(|n| n.plugin.clone()).collect();
     {
         // Drop only the slices of plugins that went away: `Catalog::set` skips a slice whose
         // items didn't change, so one plugin re-adding its items (a snippet saved) doesn't refold
@@ -264,6 +270,7 @@ fn sync(s: &mut App) -> bool {
             let mut items: Vec<Item> = snap
                 .commands
                 .iter()
+                .filter(|cmd| !cmd.hidden)
                 .map(|cmd| {
                     let mut item = Item::new(ActionId::plugin_command(&cmd.id).to_string(), cmd.title.clone(), Kind::PluginCommand);
                     item.subtitle = Some(cmd.subtitle.clone().unwrap_or_else(|| snap.name.clone()));
@@ -305,11 +312,19 @@ fn sync(s: &mut App) -> bool {
     if !crate::control::preview::previewing() {
         st.scheduler.sync(&st.snapshots);
         engines::sync(s);
+        for plugin in fresh {
+            scheduler::calendar(s, Some(&plugin));
+        }
     }
     let snaps = std::mem::take(&mut state_mut(s).snapshots);
     crate::surfaces::calculator::sync(s, &snaps);
     state_mut(s).snapshots = snaps;
     true
+}
+
+/// Whether a loaded plugin has command `id` (`plugin.local`), hidden ones included.
+pub fn has_command(s: &App, id: &str) -> bool {
+    state(s).snapshots.iter().flat_map(|p| &p.commands).any(|c| c.id == id)
 }
 
 /// A plugin's display name.

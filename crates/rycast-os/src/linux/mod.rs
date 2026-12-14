@@ -25,6 +25,7 @@ pub fn os(env: Arc<Env>) -> Os {
         ax: Arc::new(NoAx),
         // V4L2 comes later, behind the same trait.
         camera: Arc::new(NoCamera("the camera on Linux")),
+        calendar: Arc::new(crate::calendar::NoCalendar("calendars on Linux")),
         input: Arc::new(Synth { display }),
         keys: Arc::new(NoKeys),
         hyper: Arc::new(crate::hyper::NoHyper("Linux")),

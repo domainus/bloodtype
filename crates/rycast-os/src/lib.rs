@@ -10,6 +10,7 @@
 //! Engines:
 //! - [`apps`]: installed-app discovery (a Tinycast-style folder walk) and launching.
 //! - [`camera`]: the live feed behind Open Camera, and stills taken from it.
+//! - [`calendar`]: the user's calendars and events, read-only, with a change watch.
 //! - [`clipboard`]: read and write text (and write images), plus a watcher thread that reports each change and drops
 //!   password-manager ("concealed") entries before anything sees them.
 //! - [`keys`]: the key monitor behind text expansion. Plugins never see keystrokes; the
@@ -30,6 +31,7 @@
 
 pub mod apps;
 pub mod ax;
+pub mod calendar;
 pub mod camera;
 pub mod clipboard;
 pub mod files;
@@ -94,6 +96,7 @@ pub struct Os {
     pub clipboard: Arc<dyn clipboard::Clipboard>,
     pub ax: Arc<dyn ax::Accessibility>,
     pub camera: Arc<dyn camera::Camera>,
+    pub calendar: Arc<dyn calendar::Calendars>,
     pub input: Arc<dyn input::Input>,
     pub keys: Arc<dyn keys::KeyMonitor>,
     pub hyper: Arc<dyn hyper::HyperKeys>,

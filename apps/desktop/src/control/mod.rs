@@ -185,9 +185,17 @@ fn answer(s: &mut App, command: Command, from: crate::shell::actions::LaunchType
         Command::Search { query, limit } => launcher::search(s, &query, limit),
         Command::Calc { query, explain } => rycast_feature_calculator::report(s, &query, explain),
         Command::Actions { prefix } => launcher::actions(s, prefix.as_deref()),
-        Command::Run { action, query, argument, arguments, context } => {
+        Command::Run { action, query, argument, arguments, context, then } => {
             let launch = crate::shell::actions::Launch { how: from, query, text: argument, arguments: arguments.unwrap_or_default(), context: context.map(|c| *c) };
-            launcher::run(s, &action, launch, tx)
+            let depth = s.launcher.stack.len();
+            let reply = launcher::run(s, &action, launch, tx);
+            match (then, matches!(reply, Reply::Error { .. })) {
+                (Some(then), false) => match crate::launcher::then::attach(s, depth, *then, tx) {
+                    Ok(()) => reply,
+                    Err(e) => Reply::error(ErrorCode::NotFound, e),
+                },
+                _ => reply,
+            }
         }
         Command::HotkeysList => prefs::hotkeys(s),
         Command::HotkeysBind { action, chord } => prefs::bind(s, &action, &chord),

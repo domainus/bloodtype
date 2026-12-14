@@ -25,6 +25,10 @@ pub enum EngineEvent {
     Call(Call, Done),
     /// The clipboard changed to this text (concealed entries never get here).
     Clipboard(String),
+    /// The user's calendars or events changed.
+    Calendar,
+    /// A button on the banner was pressed.
+    Banner(crate::shell::banner::Press),
     /// Text trigger `index` (into [`Engines::triggers`]) was just typed; `chars` were typed for it.
     Expand { index: usize, chars: usize },
     /// Something only needs a redraw (a toast).
@@ -103,6 +107,7 @@ pub struct Trigger {
 #[derive(Default)]
 pub struct Engines {
     pub clipboard: Engine<Watch>,
+    pub calendar: Engine<rycast_os::calendar::WatchHandle>,
     pub keys: Engine<Box<dyn MonitorHandle>>,
     pub triggers: Vec<Trigger>,
     expander: Arc<Mutex<Expander>>,
@@ -125,6 +130,21 @@ pub fn sync(s: &mut App) {
             }) {
                 Ok(w) => Engine::Running(w),
                 Err(e) => Engine::Failed(format!("clipboard watcher: {e}")),
+            };
+        }
+        _ => {}
+    }
+
+    let wants_calendar = st.snapshots.iter().flat_map(|p| &p.tasks).any(|t| t.trigger == TaskTrigger::On(HostEvent::Calendar));
+    match (&st.engines.calendar, wants_calendar) {
+        (Engine::Running(_) | Engine::Failed(_), false) => st.engines.calendar = Engine::Off,
+        // Watching needs access; asking is the plugin's job, from something the user did, so
+        // until then the watch waits (a later sync, after a grant, starts it).
+        (Engine::Off | Engine::Failed(_), true) if os.calendar.access() == rycast_os::calendar::Access::Granted => {
+            let inbox = inbox.clone();
+            st.engines.calendar = match os.calendar.watch(Box::new(move || inbox.send(Msg::Engine(EngineEvent::Calendar)))) {
+                Ok(w) => Engine::Running(w),
+                Err(e) => Engine::Failed(format!("calendar watch: {e}")),
             };
         }
         _ => {}
@@ -165,6 +185,12 @@ pub fn handle(s: &mut App, ev: EngineEvent, tx: &mut Tx) {
     match ev {
         EngineEvent::Call(call, done) => gate_call(s, call, done, tx),
         EngineEvent::Clipboard(text) => super::scheduler::clipboard(s, &text),
+        // Access may have just been granted: start the watch, then tell the plugins.
+        EngineEvent::Calendar => {
+            sync(s);
+            super::scheduler::calendar(s, None);
+        }
+        EngineEvent::Banner(press) => crate::shell::banner::handle(s, crate::shell::banner::Event::Pressed(press), tx),
         EngineEvent::Expand { index, chars } => {
             let Some(t) = state(s).engines.triggers.get(index).cloned() else { return };
             match t.text {

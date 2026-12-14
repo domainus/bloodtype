@@ -13,7 +13,7 @@ pub use crate::reply::*;
 
 /// Bumped on any breaking change to [`Command`] or [`Reply`]. An app and a CLI that disagree
 /// answer [`ErrorCode::Outdated`] instead of guessing.
-pub const CONTROL_VERSION: u32 = 9;
+pub const CONTROL_VERSION: u32 = 10;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -119,6 +119,19 @@ pub enum AiAction {
     Servers,
 }
 
+/// A step chained after `run`'s action: the view the action opens offers it as its ↵ action.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct Then {
+    /// What ↵ reads in the view ("Join Meeting").
+    pub title: String,
+    /// The action id ↵ runs.
+    pub action: String,
+    /// Data that action gets as `props.context`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "any")]
+    pub context: Option<serde_json::Value>,
+}
+
 /// Everything the running app can be asked to do. Hand-written per action; [`crate::table`]
 /// gives each one its CLI spelling and who may send it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -215,7 +228,9 @@ pub enum Command {
     /// command that takes one runs with ("gh rycast" runs the `gh` quicklink with `rycast`): an
     /// item's text, or a command's first text argument. `arguments` fills a command's arguments by
     /// name, and `context` is data the command gets as `props.context` (a view command, as its
-    /// view's props).
+    /// view's props). `then` is a step to take after it: the view the action opens shows
+    /// `then.title` as its ↵ action, and pressing it runs `then.action` (check the camera, then
+    /// join the meeting).
     #[serde(rename = "run")]
     Run {
         action: String,
@@ -230,6 +245,9 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional, type = "any")]
         context: Option<Box<serde_json::Value>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        then: Option<Box<Then>>,
     },
     // Hotkeys.
     #[serde(rename = "hotkeys.list")]

@@ -94,6 +94,29 @@ pub fn camera(s: &mut App) {
     crate::surfaces::camera::follow(s);
 }
 
+/// Open Camera as the first step of a chain (`rycast run cmd:camera.open --then …`): ↵ runs
+/// the next step, here My Schedule joining a meeting.
+pub fn camera_then(s: &mut App) {
+    camera(s);
+    if let Some(f) = s.launcher.stack.last_mut() {
+        f.then = Some(rycast_control::proto::Then {
+            title: "Join Google Meet".into(),
+            action: "plugin:my-schedule.join".into(),
+            context: Some(serde_json::json!({ "link": { "provider": "googleMeet", "url": "https://meet.google.com/abc-defg-hij" } })),
+        });
+    }
+}
+
+/// My Schedule over a sample day (`rycast_os::calendar::SampleCalendar`): a cloud machine has
+/// no calendars.
+pub fn schedule(s: &mut App) {
+    let now = rycast_platform::wall_ms() as f64;
+    s.kernel.slots.get_mut(&crate::shell::core::CORE).os.calendar = std::sync::Arc::new(rycast_os::calendar::SampleCalendar { now });
+    s.launcher.stack.push(Frame::plugin("my-schedule", "schedule", "My Schedule".into(), Json::Null, String::new(), 0));
+    s.launcher.phase = Phase::Open { picked: 0 };
+    crate::plugin_host::render(s, crate::plugin_host::Ask::Render);
+}
+
 /// Clipboard History's action panel on its first row: built-in Paste and Copy, a titled
 /// section, and a destructive one (`RYCAST_HOME` seeded with entries shows real rows).
 pub fn history_actions(s: &mut App) {

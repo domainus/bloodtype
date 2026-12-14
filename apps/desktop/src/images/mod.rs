@@ -53,6 +53,20 @@ pub fn state(s: &App) -> &ImageState {
     s.kernel.slots.get(&IMAGES)
 }
 
+/// `icon` as a decoded picture and its tint, for a surface that draws without the app (the
+/// banner's overlay): `None` for a glyph, a colour, or a picture still loading.
+pub fn still(s: &App, icon: &Icon, side: f32, p: &Palette) -> Option<(rune::Image, Option<rune::Color>)> {
+    match icon {
+        Icon::Image(image) if p.appearance == Appearance::Dark && !image.dark.is_none() => still(s, &image.dark, side, p),
+        Icon::Image(image) => loaded(s, &image.source, side).map(|img| (img, image.tint.map(|c| color(&c, p)))),
+        Icon::File(path) => {
+            let c = core(s);
+            c.icons.get(path, &c.inbox).map(|img| (img, None))
+        }
+        _ => None,
+    }
+}
+
 /// A square icon `side` points wide (rows, actions, accessories).
 pub fn icon(s: &App, icon: &Icon, side: f32, selected: bool, p: &Palette) -> El {
     picture(s, icon, side, side, SurfaceFit::Fit, selected, p)

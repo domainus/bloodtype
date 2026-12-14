@@ -139,8 +139,8 @@ pub const COMMANDS: &[Def] = &[
         .reply(&["items"]),
     def(
         "run",
-        "run ACTION [TEXT...] [--arg NAME=VALUE]... [--context JSON] [--query TEXT]",
-        "run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data",
+        "run ACTION [TEXT...] [--arg NAME=VALUE]... [--context JSON] [--query TEXT] [--then ACTION [--then-title TEXT]]",
+        "run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data, --then chains a step: the view ACTION opens offers it as its ↵ action",
         &["run", "cmd:shell.rescan-apps"],
     )
         .both(Act)
@@ -151,6 +151,7 @@ pub const COMMANDS: &[Def] = &[
             p("arguments", Json, false, "A plugin command's arguments, by name: `{\"city\": \"Oslo\"}`."),
             p("context", Json, false, "Data the command receives as `props.context` (a view command, as its view's props)."),
             p("query", Text, false, "The search text the item was found with, for plugins that read it."),
+            p("then", Json, false, "A step after it: `{\"title\": \"Join Meeting\", \"action\": \"plugin:x.join\", \"context\": {}}`. The view the action opens shows `title` as its ↵ action; pressing it runs `action` with `context`."),
         ])
         .args(r#"{"action":"cmd:shell.rescan-apps"}"#),
     def("hotkeys.list", "hotkeys [list]", "every bound hotkey and default", &["hotkeys"]).both(Read).tool("Every hotkey: its chord, the action it runs, and its default.").reply(&["hotkeys"]),

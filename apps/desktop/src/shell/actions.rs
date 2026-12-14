@@ -113,7 +113,9 @@ pub fn exists(s: &App, action: &ActionId) -> bool {
         ActionId::Fallback { .. } => crate::plugin_host::fallbacks(s).iter().any(|f| f.action == *action),
         ActionId::File(path) => path.exists(),
         ActionId::Ask(server) => rycast_feature_quick_ai::servers::exists(s, server),
-        ActionId::App(_) | ActionId::PluginCommand { .. } | ActionId::PluginItem { .. } => core(s).catalog.get(&action.to_string()).is_some(),
+        // A hidden plugin command isn't in the catalog (root search leaves it out) but runs.
+        ActionId::PluginCommand { id, .. } => core(s).catalog.get(&action.to_string()).is_some() || crate::plugin_host::has_command(s, id),
+        ActionId::App(_) | ActionId::PluginItem { .. } => core(s).catalog.get(&action.to_string()).is_some(),
     }
 }
 
