@@ -43,7 +43,7 @@ pub enum Method {
     ClipboardWriteText,
     /// `Clipboard.ReadText`: The clipboard's text.
     ClipboardReadText,
-    /// `Paste.Text`: Hides the launcher and pastes `text` into the previous app (the clipboard keeps it).
+    /// `Paste.Text`: Hides the launcher and pastes `text` into the previous app (the clipboard keeps it); `options.cursor` then moves the caret back into it.
     PasteText,
     /// `Http.Fetch`: Sends a request.
     HttpFetch,

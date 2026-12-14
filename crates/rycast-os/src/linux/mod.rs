@@ -119,6 +119,15 @@ impl Input for Synth {
         self.keys(&["key", "--repeat", &n, "BackSpace"], &wtype)
     }
 
+    fn left(&self, count: usize) -> OsResult<()> {
+        let n = count.to_string();
+        let mut wtype: Vec<&str> = Vec::new();
+        for _ in 0..count {
+            wtype.extend(["-k", "Left"]);
+        }
+        self.keys(&["key", "--repeat", &n, "Left"], &wtype)
+    }
+
     fn frontmost(&self) -> Option<(i32, String)> {
         if self.display == DisplayServer::Wayland {
             return None;

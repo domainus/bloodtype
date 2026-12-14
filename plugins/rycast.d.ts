@@ -564,8 +564,16 @@ interface TextTriggerSpec {
     keyword: string;
     /** The replacement. */
     text?: string;
-    /** Computes the replacement instead (a date, say). */
-    expand?: () => string | Promise<string>;
+    /** Computes the replacement instead (a date, say): text, or `{ text, cursor }` to leave the caret inside it. A `Nav` that pushes a view deletes the typed keyword and opens the launcher on that view instead (to ask for a snippet's arguments, then `Paste.Text`); `undefined` leaves the keyword as typed. */
+    expand?: () => string | TextExpansion | Nav | undefined | Promise<string | TextExpansion | Nav | undefined>;
+}
+
+/** A text trigger's replacement with the caret placed inside it. */
+interface TextExpansion {
+    /** The replacement. */
+    text: string;
+    /** Where the caret ends: this many characters before the end of `text` (a snippet's `{cursor}`). */
+    cursor?: number;
 }
 
 /** Names a text trigger to withdraw. */
@@ -588,6 +596,12 @@ interface PreferenceSpec {
     default?: string | boolean;
     /** A dropdown's choices. */
     options?: string[];
+}
+
+/** How `Paste.Text` leaves the caret. */
+interface PasteOptions {
+    /** Moves the caret this many characters back from the end of the pasted text (a snippet's `{cursor}`). */
+    cursor?: number;
 }
 
 /** An HTTP request's options. */
@@ -829,8 +843,8 @@ interface ClipboardService {
 
 /** Types into the app the user came from. `ctx.GetService("Paste")`. */
 interface PasteService {
-    /** Hides the launcher and pastes `text` into the previous app (the clipboard keeps it). Needs `clipboard.write` in `permissions`. */
-    Text(text: string): Promise<void>;
+    /** Hides the launcher and pastes `text` into the previous app (the clipboard keeps it); `options.cursor` then moves the caret back into it. Needs `clipboard.write` in `permissions`. */
+    Text(text: string, options?: PasteOptions): Promise<void>;
 }
 
 /** HTTP requests, only to hosts the manifest lists as `net:<host>`. `ctx.GetService("Http")`. */

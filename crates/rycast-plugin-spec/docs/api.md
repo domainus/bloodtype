@@ -157,7 +157,7 @@ Types into the app the user came from.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
-| `Paste.Text(text: string)` | `Promise<void>` | `clipboard.write` | Hides the launcher and pastes `text` into the previous app (the clipboard keeps it). |
+| `Paste.Text(text: string, options?: PasteOptions)` | `Promise<void>` | `clipboard.write` | Hides the launcher and pastes `text` into the previous app (the clipboard keeps it); `options.cursor` then moves the caret back into it. |
 
 ### Http
 
@@ -835,7 +835,16 @@ A keyword the host's key monitor expands wherever the user types (needs `text.ex
 |---|---|---|
 | `keyword` | `string` | Typed anywhere, it is replaced (at most 64 characters). |
 | `text?` | `string` | The replacement. |
-| `expand?` | `() => string \| Promise<string>` | Computes the replacement instead (a date, say). |
+| `expand?` | `() => string \| TextExpansion \| Nav \| undefined \| Promise<string \| TextExpansion \| Nav \| undefined>` | Computes the replacement instead (a date, say): text, or `{ text, cursor }` to leave the caret inside it. A `Nav` that pushes a view deletes the typed keyword and opens the launcher on that view instead (to ask for a snippet's arguments, then `Paste.Text`); `undefined` leaves the keyword as typed. |
+
+### TextExpansion
+
+A text trigger's replacement with the caret placed inside it.
+
+| Field | Type | Description |
+|---|---|---|
+| `text` | `string` | The replacement. |
+| `cursor?` | `number` | Where the caret ends: this many characters before the end of `text` (a snippet's `{cursor}`). |
 
 ### TextTriggerRef
 
@@ -857,6 +866,14 @@ A setting the host shows in Settings → Extensions. Secret ones go to the syste
 | `description?` | `string` | One line under the label. |
 | `default?` | `string \| boolean` | The value before the user sets one. |
 | `options?` | `string[]` | A dropdown's choices. |
+
+### PasteOptions
+
+How `Paste.Text` leaves the caret.
+
+| Field | Type | Description |
+|---|---|---|
+| `cursor?` | `number` | Moves the caret this many characters back from the end of the pasted text (a snippet's `{cursor}`). |
 
 ### HttpInit
 

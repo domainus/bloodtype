@@ -110,6 +110,13 @@ impl Input for Synth {
         Ok(())
     }
 
+    fn left(&self, count: usize) -> OsResult<()> {
+        for _ in 0..count {
+            events::chord(events::KEY_LEFT, 0)?;
+        }
+        Ok(())
+    }
+
     fn frontmost(&self) -> Option<(i32, String)> {
         let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
         Some((app.processIdentifier(), app.localizedName().map(|n| n.to_string()).unwrap_or_default()))

@@ -1512,8 +1512,26 @@
         },
         {
           "name": "expand",
-          "type": "() => string | Promise<string>",
-          "doc": "Computes the replacement instead (a date, say).",
+          "type": "() => string | TextExpansion | Nav | undefined | Promise<string | TextExpansion | Nav | undefined>",
+          "doc": "Computes the replacement instead (a date, say): text, or `{ text, cursor }` to leave the caret inside it. A `Nav` that pushes a view deletes the typed keyword and opens the launcher on that view instead (to ask for a snippet's arguments, then `Paste.Text`); `undefined` leaves the keyword as typed.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "TextExpansion",
+      "doc": "A text trigger's replacement with the caret placed inside it.",
+      "fields": [
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "The replacement.",
+          "optional": false
+        },
+        {
+          "name": "cursor",
+          "type": "number",
+          "doc": "Where the caret ends: this many characters before the end of `text` (a snippet's `{cursor}`).",
           "optional": true
         }
       ]
@@ -1568,6 +1586,18 @@
           "name": "options",
           "type": "string[]",
           "doc": "A dropdown's choices.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "PasteOptions",
+      "doc": "How `Paste.Text` leaves the caret.",
+      "fields": [
+        {
+          "name": "cursor",
+          "type": "number",
+          "doc": "Moves the caret this many characters back from the end of the pasted text (a snippet's `{cursor}`).",
           "optional": true
         }
       ]
@@ -2162,9 +2192,9 @@
       "methods": [
         {
           "name": "Text",
-          "params": "text: string",
+          "params": "text: string, options?: PasteOptions",
           "returns": "Promise<void>",
-          "doc": "Hides the launcher and pastes `text` into the previous app (the clipboard keeps it).",
+          "doc": "Hides the launcher and pastes `text` into the previous app (the clipboard keeps it); `options.cursor` then moves the caret back into it.",
           "permission": "clipboard.write"
         }
       ]

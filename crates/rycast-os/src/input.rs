@@ -8,6 +8,9 @@ pub trait Input: Send + Sync {
     fn paste(&self) -> OsResult<()>;
     /// Presses Backspace `count` times.
     fn backspace(&self, count: usize) -> OsResult<()>;
+    /// Presses the Left arrow `count` times: puts the caret back inside pasted text (a
+    /// snippet's `{cursor}`).
+    fn left(&self, count: usize) -> OsResult<()>;
     /// The frontmost app's process id and name, recorded when the launcher opens so commands act
     /// on the app the user came from.
     fn frontmost(&self) -> Option<(i32, String)>;

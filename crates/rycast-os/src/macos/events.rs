@@ -17,6 +17,7 @@ use crate::{OsError, OsResult};
 /// character, by every app, whatever the keyboard layout.
 pub const KEY_V: u16 = 9;
 pub const KEY_DELETE: u16 = 51;
+pub const KEY_LEFT: u16 = 123;
 pub const COMMAND: u64 = CGEventFlags::MaskCommand.0;
 
 /// Presses and releases `key` with `flags` held, through the HID event tap.

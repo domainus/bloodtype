@@ -14,6 +14,7 @@ pub mod live;
 mod launch;
 mod scheduler;
 pub mod services;
+pub mod stored;
 pub mod toast;
 pub mod alert;
 
@@ -56,8 +57,9 @@ pub enum Purpose {
     Render { depth: usize, generation: u64, query: String },
     /// A background task's run.
     Task { plugin: String, id: String },
-    /// A text trigger's `expand()`: delete `chars` typed characters, then paste the result.
-    Expand { chars: usize },
+    /// A text trigger's `expand()`: delete `chars` typed characters, then paste the result (or
+    /// open the view it names).
+    Expand { plugin: String, chars: usize },
 }
 
 pub struct PluginState {
@@ -193,6 +195,10 @@ fn load_builtin(host: &mut PluginHost, times: &mut Vec<(String, f64)>) -> HashSe
 /// Reloads every plugin (the "Reload Plugins" command).
 pub fn reload(s: &mut App) {
     let paths = core(s).paths.clone();
+    // Store data changed outside Rycast (Quick AI editing a plugin's store) loads with it.
+    if let Some(shared) = &state(s).shared {
+        shared.borrow_mut().forget_data();
+    }
     s.launcher.stack.clear();
     s.plugins = load(&mut s.kernel, &paths);
 }
@@ -577,11 +583,7 @@ fn landed(s: &mut App, purpose: Purpose, result: Result<Data, String>, tx: &mut 
             }
             state_mut(s).scheduler.finished(&plugin, &id);
         }
-        (Purpose::Expand { chars }, Ok(data)) => {
-            if let Some(text) = data.as_str() {
-                engines::expand(s, chars, text.to_owned());
-            }
-        }
+        (Purpose::Expand { plugin, chars }, Ok(data)) => engines::expand(s, chars, engines::Expansion::decode(&data), &plugin),
         (_, Err(e)) => toast(s, e),
     }
 }

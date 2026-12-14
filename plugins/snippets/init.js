@@ -2,8 +2,10 @@
 // keyword. The host's key monitor matches keywords (`AddTextTrigger`); this plugin never sees
 // a keystroke.
 //
-// Placeholders, as Raycast's snippets have them: {date}, {time}, {datetime}, {day} and
-// {clipboard} are filled in when the snippet is pasted or expanded.
+// Placeholders are Tinycast's (and Raycast's) set, filled in when the snippet is pasted, copied
+// or expanded: see placeholders.js. A snippet with an `{argument}` asks for its values first, in
+// the launcher, then pastes into the app it was asked from (Tinycast's argument dialog,
+// `Tinycast/Features/Snippets/UI/SnippetArgumentFields.swift`).
 
 const plugin = require("@rycast/plugin");
 const place = require("./placeholders");
@@ -17,20 +19,97 @@ module.exports = plugin.defineLauncher((ctx) => {
     const Paste = ctx.GetService("Paste");
     const Clipboard = ctx.GetService("Clipboard");
     const Toast = ctx.GetService("Toast");
+    const Selection = ctx.GetService("Selection");
 
-    /** @returns {Snippet[]} */
+    /**
+     * Every snippet. The store is a file anyone can edit (Quick AI copying snippets in, say), so
+     * a missing id, keyword or name is filled in rather than trusted.
+     * @returns {Snippet[]}
+     */
     function load() {
         const s = Store.Get("snippets");
-        return Array.isArray(s) ? s : [];
+        if (!Array.isArray(s)) return [];
+        return s
+            .filter((x) => x && typeof x === "object" && typeof x.text === "string")
+            .map((x, i) => ({
+                id: x.id ? String(x.id) : `snippet-${i}`,
+                name: x.name ? String(x.name) : x.text.slice(0, 40),
+                keyword: x.keyword ? String(x.keyword) : "",
+                text: x.text,
+                at: typeof x.at === "number" ? x.at : 0,
+            }));
     }
 
     /** The keywords registered with the host now, so a removed one can be withdrawn. */
     /** @type {string[]} */
     let registered = [];
 
-    /** @param {string} text */
-    function fill(text) {
-        return place.fill(text, new Date(), place.usesClipboard(text) ? Clipboard.ReadText() : undefined);
+    /**
+     * The snippet expanded with `args`: the clipboard and selection are read only when it uses
+     * them, and one clock serves the whole expansion.
+     * @param {Snippet} s
+     * @param {Record<string, string>} args
+     * @returns {Promise<import("./placeholders").Expansion>}
+     */
+    function prepare(s, args) {
+        const all = load();
+        const now = new Date();
+        const probe = place.expand(s, all, { now, clipboard: "", selection: "" }, args);
+        if (probe.missing.length || (!probe.readsClipboard && !probe.readsSelection)) return Promise.resolve(probe);
+        const clipboard = probe.readsClipboard ? Clipboard.ReadText().catch(() => "") : "";
+        const selection = probe.readsSelection ? Selection.Get().catch(() => "") : "";
+        return Promise.all([clipboard, selection]).then(([c, sel]) => place.expand(s, all, { now, clipboard: c, selection: sel }, args));
+    }
+
+    /**
+     * The prompt for a snippet's arguments.
+     * @param {Snippet} s
+     * @param {"paste" | "copy"} how
+     * @returns {Nav}
+     */
+    function ask(s, how) {
+        return { push: "fill", props: { id: s.id, how } };
+    }
+
+    /**
+     * Pastes the snippet into the app the user came from, the caret where `{cursor}` was; asks
+     * for its arguments first when it has any.
+     * @param {Snippet} s
+     * @param {Record<string, string>} [args]
+     * @returns {Promise<Nav | undefined>}
+     */
+    async function paste(s, args) {
+        const e = await prepare(s, args || {});
+        if (e.missing.length) return ask(s, "paste");
+        await Paste.Text(e.text, { cursor: e.cursor });
+        return undefined;
+    }
+
+    /**
+     * Copies the expanded snippet (a `{cursor}` has nowhere to go).
+     * @param {Snippet} s
+     * @param {Record<string, string>} [args]
+     * @returns {Promise<Nav>}
+     */
+    async function copy(s, args) {
+        const e = await prepare(s, args || {});
+        if (e.missing.length) return ask(s, "copy");
+        await Clipboard.WriteText(e.text);
+        Toast.Show(`Copied “${s.name}”`);
+        return { close: true };
+    }
+
+    /**
+     * A keyword's expansion: the text and caret, or the launcher asking for arguments (the
+     * host deletes the keyword first, and the paste lands where it was).
+     * @param {string} id
+     * @returns {Promise<Nav | TextExpansion | undefined>}
+     */
+    async function expandKeyword(id) {
+        const s = load().find((x) => x.id === id);
+        if (!s) return undefined;
+        const e = await prepare(s, {});
+        return e.missing.length ? ask(s, "paste") : { text: e.text, cursor: e.cursor };
     }
 
     /** Hands the host every snippet: root-search rows and text triggers. */
@@ -47,7 +126,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             })),
             run(id) {
                 const s = load().find((x) => x.id === id);
-                return s ? fill(s.text).then((t) => Paste.Text(t)) : undefined;
+                return s ? paste(s) : undefined;
             },
         });
         const now = all.filter((s) => s.keyword);
@@ -55,7 +134,8 @@ module.exports = plugin.defineLauncher((ctx) => {
             if (!now.some((s) => s.keyword === k)) ctx.RemoveTextTrigger({ keyword: k });
         }
         for (const s of now) {
-            if (place.has(s.text)) ctx.AddTextTrigger({ keyword: s.keyword, expand: () => fill(s.text) });
+            const id = s.id;
+            if (place.has(s.text)) ctx.AddTextTrigger({ keyword: s.keyword, expand: () => expandKeyword(id) });
             else ctx.AddTextTrigger({ keyword: s.keyword, text: s.text });
         }
         registered = now.map((s) => s.keyword);
@@ -69,7 +149,7 @@ module.exports = plugin.defineLauncher((ctx) => {
 
     publish();
 
-    // Paste and copy fill in {date}, {time} and {clipboard} first, so they stay this plugin's own.
+    // Paste and copy fill in the placeholders first, so they stay this plugin's own.
     /** @type {(ActionSpec | ActionSection)[]} */
     const ACTIONS = [
         { id: "paste", title: "Paste" },
@@ -116,15 +196,8 @@ module.exports = plugin.defineLauncher((ctx) => {
             const all = load();
             const s = all.find((x) => x.id === id);
             if (!s) return undefined;
-            if (action === "paste") return fill(s.text).then((t) => Paste.Text(t));
-            if (action === "copy") {
-                return fill(s.text)
-                    .then((t) => Clipboard.WriteText(t))
-                    .then(() => {
-                        Toast.Show(`Copied “${s.name}”`);
-                        return { close: true };
-                    });
-            }
+            if (action === "paste") return paste(s);
+            if (action === "copy") return copy(s);
             if (action === "edit") return { push: "edit", props: { id: s.id } };
             if (action === "duplicate") return { push: "edit", props: { name: `${s.name} copy`, text: s.text } };
             if (action === "delete") {
@@ -133,6 +206,41 @@ module.exports = plugin.defineLauncher((ctx) => {
                 return { reload: true };
             }
             return undefined;
+        },
+    });
+
+    // A snippet's arguments, asked before it pastes (or copies): a text field each, or a
+    // dropdown starting on its first option for `options=`.
+    ctx.AddView({
+        id: "fill",
+        title: "Fill Snippet",
+        icon: "✂️",
+        hidden: true,
+        render(props) {
+            const s = load().find((x) => x.id === props.id);
+            if (!s) return { kind: "detail", markdown: "This snippet is gone." };
+            const owed = place.expand(s, load(), { now: new Date(), clipboard: "", selection: "" }, {}).missing;
+            return {
+                kind: "form",
+                title: s.name,
+                fields: owed.map((a, i) =>
+                    a.options.length
+                        ? { id: `arg${i}`, title: a.name, type: "dropdown", options: a.options, value: a.options[0] }
+                        : { id: `arg${i}`, title: a.name, type: "text", placeholder: a.name },
+                ),
+                actions: [{ id: "go", title: props.how === "copy" ? "Copy to Clipboard" : "Paste Snippet" }],
+            };
+        },
+        onSubmit(values, props) {
+            const s = load().find((x) => x.id === props.id);
+            if (!s) return { pop: true };
+            const owed = place.expand(s, load(), { now: new Date(), clipboard: "", selection: "" }, {}).missing;
+            /** @type {Record<string, string>} */
+            const args = {};
+            owed.forEach((a, i) => {
+                args[a.name] = String(values[`arg${i}`] ?? "");
+            });
+            return props.how === "copy" ? copy(s, args) : paste(s, args);
         },
     });
 
@@ -158,7 +266,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 fields: [
                     { id: "name", title: "Name", type: "text", placeholder: "Email sign-off", value: given.name || "", error: shown.name },
                     { id: "keyword", title: "Keyword", type: "text", placeholder: "Optional, like ;sig", value: given.keyword || "", error: shown.keyword },
-                    { id: "text", title: "Snippet", type: "textarea", placeholder: "Text to paste. {date}, {time} and {clipboard} are filled in.", value: given.text || "", error: shown.text },
+                    { id: "text", title: "Snippet", type: "textarea", placeholder: "Text to paste. {date}, {clipboard}, {cursor}, {argument name=\"To\"} and more are filled in.", value: given.text || "", error: shown.text },
                 ],
                 actions: [{ id: "save", title: s ? "Save Snippet" : "Create Snippet" }],
             };

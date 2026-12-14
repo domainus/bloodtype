@@ -27,6 +27,9 @@ pub struct PluginShared {
     pub inbox: Inbox,
     /// Each plugin's `Store` data, read from disk on first use.
     data: HashMap<String, BTreeMap<String, Json>>,
+    /// Hashes of the store files Rycast wrote lately, per plugin, so the watcher can tell them
+    /// from someone else's ([`super::stored`]).
+    written: HashMap<String, std::collections::VecDeque<u64>>,
     /// Each plugin's non-secret preference values (`Settings → Extensions`).
     pub prefs: HashMap<String, BTreeMap<String, Json>>,
     /// Each plugin's preference defaults, from `AddPreference`.
@@ -41,6 +44,26 @@ pub struct PluginShared {
 /// How many journal lines are kept, across all plugins.
 const JOURNAL: usize = 500;
 
+/// How many of its own writes to one store file Rycast remembers: a burst of `Store.Set`s lands
+/// as fewer files than that, so the watcher never mistakes one of them for someone else's.
+const WRITTEN: usize = 16;
+
+/// What a store file the watcher read is to the data Rycast holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outside {
+    /// The same data, or one of Rycast's own writes landing late.
+    Ours,
+    /// Someone else changed it; Rycast holds the new data now.
+    Changed,
+}
+
+fn hash(bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut h);
+    h.finish()
+}
+
 /// What `Environment.Get` reads that only the UI thread knows, refreshed on the frame clock.
 #[derive(Clone, Debug, Default)]
 pub struct Facts {
@@ -54,7 +77,7 @@ pub struct Facts {
 impl PluginShared {
     pub fn new(store: Store, inbox: Inbox) -> Self {
         let prefs = store.read(&PREFS);
-        Self { store, inbox, data: HashMap::new(), prefs, defaults: HashMap::new(), toast: super::toast::Toasts::Hidden, facts: Facts::default(), journal: std::collections::VecDeque::new() }
+        Self { store, inbox, data: HashMap::new(), written: HashMap::new(), prefs, defaults: HashMap::new(), toast: super::toast::Toasts::Hidden, facts: Facts::default(), journal: std::collections::VecDeque::new() }
     }
 
     /// Notes a plugin's log line, toast or error for `rycast plugins log`.
@@ -73,7 +96,39 @@ impl PluginShared {
 
     fn save_data(&mut self, plugin: &str) {
         let data = self.data(plugin).clone();
+        // The bytes `Store::write` puts on disk, remembered so the watcher knows them.
+        if let Ok(bytes) = serde_json::to_vec_pretty(&data) {
+            let written = self.written.entry(plugin.to_owned()).or_default();
+            if written.len() == WRITTEN {
+                written.pop_front();
+            }
+            written.push_back(hash(&bytes));
+        }
         self.store.scope("plugins").scope(plugin).write(&DATA, &data);
+    }
+
+    /// Drops every plugin's `Store` data, so the next read comes from disk (a plugin reload
+    /// picks up a file changed outside Rycast). Waits for pending writes first.
+    pub fn forget_data(&mut self) {
+        self.store.flush();
+        self.data.clear();
+        self.written.clear();
+    }
+
+    /// The watcher read plugin `plugin`'s store file: `bytes`, parsed as `data`. Someone else's
+    /// change replaces what Rycast holds.
+    pub fn outside(&mut self, plugin: &str, bytes: &[u8], data: BTreeMap<String, Json>) -> Outside {
+        if self.written.get(plugin).is_some_and(|w| w.contains(&hash(bytes))) {
+            return Outside::Ours;
+        }
+        // Not loaded yet: the plugin's first read gets the file as it is now.
+        let Some(held) = self.data.get_mut(plugin) else { return Outside::Ours };
+        if *held == data {
+            return Outside::Ours;
+        }
+        *held = data;
+        self.written.remove(plugin);
+        Outside::Changed
     }
 
     /// A preference's value: the user's, else the plugin's default.

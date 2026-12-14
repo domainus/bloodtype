@@ -35,6 +35,39 @@ pub enum EngineEvent {
     Hud(String),
     /// A built-in action worked.
     ActionDone(super::done::After),
+    /// A plugin's store file changed on disk.
+    Stored(super::stored::Changed),
+    /// A text trigger's keyword is erased: open the launcher where its `expand()` asked.
+    Opened { plugin: String, nav: crate::launcher::views::Nav },
+}
+
+/// What a text trigger's `expand()` answered.
+#[derive(Debug)]
+pub enum Expansion {
+    /// Replace the keyword with `text`, then put the caret `cursor` characters before its end.
+    Text { text: String, cursor: usize },
+    /// Erase the keyword and open the launcher on a plugin view (a snippet's argument prompt).
+    Open(crate::launcher::views::Nav),
+    /// Leave the keyword as typed.
+    Keep,
+}
+
+impl Expansion {
+    /// A string, `{ text, cursor }`, or a `Nav` that pushes a view; anything else keeps the keyword.
+    pub fn decode(data: &rycast_plugin_runtime::Data) -> Self {
+        use rycast_plugin_runtime::Data;
+        match data {
+            Data::String(text) => Expansion::Text { text: text.clone(), cursor: 0 },
+            Data::Map(_) => match data.get("text").as_str() {
+                Some(text) => Expansion::Text { text: text.to_owned(), cursor: data.get("cursor").as_f64().map_or(0, |c| c.max(0.0) as usize) },
+                None => match data.decode::<crate::launcher::views::Nav>() {
+                    Ok(nav) if matches!(nav.go, crate::launcher::views::Go::Push { .. }) => Expansion::Open(nav),
+                    _ => Expansion::Keep,
+                },
+            },
+            _ => Expansion::Keep,
+        }
+    }
 }
 
 /// One engine's state: off, running (holding what stops it when dropped), or failed to start.
@@ -135,16 +168,18 @@ pub fn handle(s: &mut App, ev: EngineEvent, tx: &mut Tx) {
         EngineEvent::Expand { index, chars } => {
             let Some(t) = state(s).engines.triggers.get(index).cloned() else { return };
             match t.text {
-                Some(text) => expand(s, chars, text),
+                Some(text) => expand(s, chars, Expansion::Text { text, cursor: 0 }, &t.plugin),
                 None => match s.plugins.invoke(&t.plugin, &Target::Trigger(t.keyword), Vec::new()) {
                     Ok(id) => {
-                        state_mut(s).calls.insert(id, Purpose::Expand { chars });
+                        state_mut(s).calls.insert(id, Purpose::Expand { plugin: t.plugin, chars });
                     }
                     Err(e) => eprintln!("rycast: {e}"),
                 },
             }
         }
         EngineEvent::Redraw => {}
+        EngineEvent::Opened { plugin, nav } => super::navigate(s, &plugin, nav, tx),
+        EngineEvent::Stored(changed) => super::stored::landed(s, changed),
         EngineEvent::Toast(message) => super::toast(s, message),
         EngineEvent::Hud(text) => {
             crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
@@ -164,27 +199,52 @@ pub fn handle(s: &mut App, ev: EngineEvent, tx: &mut Tx) {
 /// Replaces the `chars` just typed with `text`: delete them, paste the text through the
 /// clipboard, then put the clipboard back. Off the UI thread. Both writes are transient, so the
 /// clipboard watcher (and clipboard history) never records them.
-pub fn expand(s: &App, chars: usize, text: String) {
-    let os = core(s).os.clone();
-    let spawned = rune::task::spawn("rycast-expand", move || {
-        let before = os.clipboard.read().ok().and_then(ClipContent::readable_text);
-        let result = os
-            .input
-            .backspace(chars)
-            .and_then(|()| os.clipboard.write_transient(&text))
-            .and_then(|()| os.input.paste());
-        if let Err(e) = result {
-            eprintln!("rycast: text expansion failed: {e}");
-        }
-        // Give the target app time to read the clipboard before restoring it.
-        std::thread::sleep(std::time::Duration::from_millis(250));
-        if let Some(prev) = before {
-            os.clipboard.write_transient(&prev).ok();
+pub fn expand(s: &App, chars: usize, expansion: Expansion, plugin: &str) {
+    let (os, inbox) = {
+        let c = core(s);
+        (c.os.clone(), c.inbox.clone())
+    };
+    let plugin = plugin.to_owned();
+    let spawned = rune::task::spawn("rycast-expand", move || match expansion {
+        Expansion::Keep => {}
+        // The keyword goes first, then the launcher opens over the app it was typed in, so the
+        // view's paste lands where the keyword was.
+        Expansion::Open(nav) => match os.input.backspace(chars) {
+            Ok(()) => inbox.send(Msg::Engine(EngineEvent::Opened { plugin, nav })),
+            Err(e) => eprintln!("rycast: text expansion failed: {e}"),
+        },
+        Expansion::Text { text, cursor } => {
+            let before = os.clipboard.read().ok().and_then(ClipContent::readable_text);
+            let result = os
+                .input
+                .backspace(chars)
+                .and_then(|()| os.clipboard.write_transient(&text))
+                .and_then(|()| os.input.paste())
+                .and_then(|()| caret_back(&*os.input, cursor));
+            if let Err(e) = result {
+                eprintln!("rycast: text expansion failed: {e}");
+            }
+            // Give the target app time to read the clipboard before restoring it.
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            if let Some(prev) = before {
+                os.clipboard.write_transient(&prev).ok();
+            }
         }
     });
     if let Err(e) = spawned {
         eprintln!("rycast: {e}");
     }
+}
+
+/// After a paste, moves the caret `count` characters back (a snippet's `{cursor}`). The target
+/// app handles ⌘V before the arrows that follow it in the event stream, but a short pause keeps
+/// apps that paste asynchronously (Electron) from taking the arrows first.
+pub fn caret_back(input: &dyn rycast_os::input::Input, count: usize) -> rycast_os::OsResult<()> {
+    if count == 0 {
+        return Ok(());
+    }
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    input.left(count)
 }
 
 /// Checks a call against the gate: runs it, refuses it, or parks it behind a question.

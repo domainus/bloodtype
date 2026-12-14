@@ -4,4 +4,4 @@ name = "Snippets"
 version = "0.1.0"
 contract = "0.4"
 description = "Save text to paste by name, or expand anywhere by typing its keyword."
-permissions = ["clipboard.write", "clipboard.read", "text.expand"]
+permissions = ["clipboard.write", "clipboard.read", "selection", "text.expand"]

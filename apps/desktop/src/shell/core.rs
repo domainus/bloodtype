@@ -131,6 +131,7 @@ pub fn setup(s: &mut App, waker: Waker) {
     // The first scan runs at startup too: on a first launch there is no snapshot yet.
     crate::catalog::apps::request(s);
     crate::theme::watch(s);
+    crate::plugin_host::stored::watch(s);
     // Commands can reach the UI thread now.
     crate::control::window_ready(&core(s).inbox);
     if crate::control::live() {

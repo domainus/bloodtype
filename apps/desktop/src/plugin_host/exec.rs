@@ -173,13 +173,14 @@ pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
             // Close the panel and hand focus back first, so ⌘V lands in the user's app.
             crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
             let text = arg_str(&call, 0);
+            let cursor = call.args.get(1).map_or(0, |o| o.get("cursor").as_f64().map_or(0, |c| c.max(0.0) as usize));
             Box::new(move || {
                 if let Some(pid) = previous {
                     os.input.activate(pid).ok();
                     std::thread::sleep(Duration::from_millis(120));
                 }
                 os.clipboard.write_text(&text).map_err(os_err)?;
-                os.input.paste().map(|()| Data::Nil).map_err(os_err)
+                os.input.paste().and_then(|()| super::engines::caret_back(&*os.input, cursor)).map(|()| Data::Nil).map_err(os_err)
             })
         }
         Method::HttpFetch => {
