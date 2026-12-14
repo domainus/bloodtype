@@ -190,7 +190,9 @@ fn from_spec(plugin: &str, item: Option<&str>, a: &ActionSpec) -> Action {
         dismiss,
     };
     let text = |t: &str| Data::String(t.to_owned());
-    let is_url = |t: &str| t.contains("://") || t.starts_with("mailto:");
+    // Any `scheme:` link (`https:`, `mailto:`, `x-apple.systempreferences:`, `ical:`, `zoommtg:`)
+    // opens as a URL; a path never has one (`~/x`, `/x`; a drive letter is one letter).
+    let is_url = |t: &str| t.split_once(':').is_some_and(|(scheme, _)| scheme.len() > 1 && scheme.starts_with(|c: char| c.is_ascii_alphabetic()) && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')));
     let kind = match &a.does {
         Does::Plugin { id } => Kind::Plugin { id: id.clone(), item: item.map(str::to_owned) },
         Does::Copy { content } => service(Method::ClipboardWriteText, vec![text(content)], Some("Copied to Clipboard"), false, false),

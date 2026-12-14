@@ -131,6 +131,9 @@ pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
             let url = arg_str(&call, 0);
             match tx.open_url(&url) {
                 Ok(()) => return done.complete(Data::Nil),
+                // Rune opens only web and mail links; an app's own scheme (System Settings'
+                // `x-apple.systempreferences:`, Calendar's `ical:`, `zoommtg:`) goes to the OS.
+                Err(rune::OpenUrlError::UnsupportedScheme(_)) => Box::new(move || rycast_os::process::open(&url).map(|()| Data::Nil).map_err(os_err)),
                 Err(e) => return done.reject(format!("can't open {url}: {e:?}")),
             }
         }
