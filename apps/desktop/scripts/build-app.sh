@@ -12,7 +12,7 @@
 # name, and can launch at login (Settings > General, or `rycast login on`).
 #
 # Environment:
-#   RYCAST_PROFILE      cargo profile (default: release; release-quick builds in minutes)
+#   RYCAST_PROFILE      cargo profile (default: release)
 #   RYCAST_TARGET       cargo target triple (default: the host's)
 #   RYCAST_BUNDLE_ID    (default: app.rycast.Rycast)
 #   RYCAST_SIGN         codesign identity (default: "Rycast Code Signing" when your keychain has

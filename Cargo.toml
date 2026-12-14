@@ -73,17 +73,14 @@ opt-level = 3
 [profile.dev.package.rycast-calc]
 opt-level = 3
 
-# What ships: the whole program optimised as one (fat LTO, one codegen unit).
+# What ships (Homebrew builds included): rustc's default thin-local LTO with parallel codegen.
+# Fat LTO with one codegen unit made every release relink for 6-11 minutes on the macos-15
+# runner for no measurable gain (first frame 171-174 ms fat vs 161-175 ms here, Linux, Dec 14);
+# the hot crates (rycast-search, rycast-calc) are their own units at opt-level 3 either way.
 [profile.release]
-lto = "fat"
-codegen-units = 1
-incremental = false
-
-# A release build in minutes, for iterating on something you then time with `release`.
-[profile.release-quick]
-inherits = "release"
 lto = false
 codegen-units = 16
+incremental = false
 
 # Fastest edit-compile-run loop (scripts/dev-fast.sh): no debug info, maximum parallel codegen.
 [profile.dev-fast]

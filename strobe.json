@@ -2,13 +2,13 @@
   "$schema": "https://raw.githubusercontent.com/anomalyco/strobe/main/schema/strobe.v1.json",
   "unit": "ms",
   "build": {
-    "command": "cargo build --profile release-quick -p rycast-desktop",
-    "output": "target/release-quick/rycast"
+    "command": "cargo build --release -p rycast-desktop",
+    "output": "target/release/rycast"
   },
   "apps": {
     "rycast": {
       "kind": "native",
-      "exe": "target/release-quick/rycast",
+      "exe": "target/release/rycast",
       "window": false,
       "env": { "RYCAST_HOME": "{home}/rycast" }
     }

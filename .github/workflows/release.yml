@@ -30,7 +30,7 @@ jobs:
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          key: release
+          key: release-thin-local
       - uses: actions/setup-node@v4
         with:
           node-version: 22

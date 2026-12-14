@@ -52,4 +52,4 @@ jobs:
         with:
           key: ${{ matrix.os }}
       - name: Build
-        run: cargo build --locked --profile release-quick -p rycast-desktop
+        run: cargo build --locked --release -p rycast-desktop
