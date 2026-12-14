@@ -30,6 +30,7 @@
 
 pub mod bridge;
 pub mod chats;
+mod instructions;
 pub mod machine;
 pub mod models;
 pub mod report;

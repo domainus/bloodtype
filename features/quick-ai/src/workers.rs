@@ -59,6 +59,9 @@ pub fn connect(h: &dyn QuickAiHost) {
         if let Err(e) = crate::skill::install(&workspace) {
             eprintln!("rycast: Quick AI can't write its rycast skill: {e}");
         }
+        if let Err(e) = crate::instructions::install(&workspace) {
+            eprintln!("rycast: Quick AI can't write its instructions for OpenCode: {e}");
+        }
         if let Err(e) = rycast_ai::bridge::install(&workspace) {
             eprintln!("rycast: Quick AI can't write its MCP bridge for OpenCode: {e}");
         }
