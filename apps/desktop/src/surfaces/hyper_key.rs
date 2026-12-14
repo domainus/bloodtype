@@ -1,5 +1,5 @@
 //! Desktop adapter for `rycast-feature-hyper-key`: its kernel slot, the host impl (the worker
-//! thread that starts and stops the key, the Accessibility watch, the saved choice), `rycast
+//! thread that starts and stops the key, the watch for its grants, the saved choice), `rycast
 //! hyper`, and its card at the top of Settings → Hotkeys (Tinycast puts its own in Settings →
 //! General, `Tinycast/Features/HotKeys/Settings/HyperKeySettingsSection.swift`; here it sits
 //! with the hotkeys it is for).
@@ -29,7 +29,7 @@ type Job = (Option<Box<dyn HyperHandle>>, Option<HyperConfig>);
 /// order, so stopping one key never races starting the next.
 static WORKER: std::sync::Mutex<Option<Sender<Job>>> = std::sync::Mutex::new(None);
 
-/// Whether a thread is already watching for the Accessibility grant.
+/// Whether a thread is already watching for the grants (Accessibility and Input Monitoring).
 static WATCHING: AtomicBool = AtomicBool::new(false);
 
 pub struct HyperKeyFeature;
@@ -80,14 +80,14 @@ impl HyperKeyHost for App {
     fn wait_for_access(&mut self, prompt: bool) {
         let (os, inbox) = (core(self).os.clone(), core(self).inbox.clone());
         if prompt {
-            os.ax.trusted(true);
+            os.hyper.ask();
         }
         if WATCHING.swap(true, Ordering::SeqCst) {
             return;
         }
         // Tinycast retries once a second while it waits (`HyperKeyManager.healthCheck`).
         let spawned = std::thread::Builder::new().name("rycast-hyper-key-access".into()).spawn(move || {
-            while !os.ax.trusted(false) {
+            while !os.hyper.granted() {
                 std::thread::sleep(std::time::Duration::from_secs(1));
             }
             WATCHING.store(false, Ordering::SeqCst);
@@ -157,14 +157,14 @@ pub fn card(s: &App, p: &Palette) -> El {
         Status::Off => None,
         Status::Starting => Some(("Starting…".to_owned(), p.secondary_text)),
         Status::Active => Some(("On".to_owned(), p.green)),
-        Status::NeedsAccess => Some(("Needs Rycast turned on under System Settings → Privacy & Security → Accessibility.".to_owned(), warn)),
+        Status::NeedsAccess => Some(("Needs Rycast turned on under System Settings → Privacy & Security → Accessibility and Input Monitoring. If both are on, quit and reopen Rycast.".to_owned(), warn)),
         Status::Failed(why) => Some((why.to_owned(), p.danger)),
     };
     let mut control = row().gap(8.0).center_y();
     if matches!(status(st), Status::NeedsAccess) {
         // The OS's own prompt, whose button opens the right pane of System Settings.
         control = control.child(ui::push("hyper-access", "Grant Access…", p).on_press(|s: &mut App| {
-            core(s).os.ax.trusted(true);
+            core(s).os.hyper.ask();
         }));
     }
     control = control.child(picker);

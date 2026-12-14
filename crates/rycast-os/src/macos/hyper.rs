@@ -29,6 +29,12 @@ const SYNTHETIC: i64 = 0x5259_4354;
 
 impl HyperKeys for Hyper {
     fn start(&self, config: HyperConfig) -> OsResult<Box<dyn HyperHandle>> {
+        // Without Input Monitoring the tap is still made and still sees modifiers change, but
+        // never a key press, so Hyper silently does nothing (Ryan's Mac, Dec 13: every Hyper
+        // press seen, no key down at all). Tinycast says Accessibility is enough; it wasn't.
+        if !self.granted() {
+            return Err(OsError::Denied("the Hyper Key needs Rycast turned on under System Settings → Privacy & Security → Accessibility and Input Monitoring".into()));
+        }
         let (tx, rx) = std::sync::mpsc::channel::<OsResult<(Loop, Port)>>();
         let stats = Arc::new(Stats::default());
         let counted = stats.clone();
@@ -43,6 +49,19 @@ impl HyperKeys for Hyper {
                 Err(e)
             }
             Err(_) => Err(OsError::Failed("the Hyper Key's thread stopped".into())),
+        }
+    }
+
+    fn granted(&self) -> bool {
+        objc2_core_graphics::CGPreflightPostEventAccess() && objc2_core_graphics::CGPreflightListenEventAccess()
+    }
+
+    fn ask(&self) {
+        if !objc2_core_graphics::CGPreflightPostEventAccess() {
+            objc2_core_graphics::CGRequestPostEventAccess();
+        }
+        if !objc2_core_graphics::CGPreflightListenEventAccess() {
+            objc2_core_graphics::CGRequestListenEventAccess();
         }
     }
 

@@ -112,8 +112,14 @@ impl Stats {
 /// A platform's Hyper key.
 pub trait HyperKeys: Send + Sync {
     /// Installs the tap (and, for Caps Lock, the remap to F18). macOS: needs Rycast trusted
-    /// under Accessibility, or fails with [`crate::OsError::Denied`]. Blocks for the remap.
+    /// under Accessibility and Input Monitoring ([`Self::granted`]), or fails with
+    /// [`crate::OsError::Denied`]. Blocks for the remap.
     fn start(&self, config: HyperConfig) -> OsResult<Box<dyn HyperHandle>>;
+    /// Whether every grant the tap needs is in place (macOS: Accessibility, to change events,
+    /// and Input Monitoring, to see key presses at all).
+    fn granted(&self) -> bool;
+    /// Shows the OS's prompts for the grants that are missing.
+    fn ask(&self);
     /// Removes a Caps Lock → F18 remap left behind by a Rycast that didn't quit cleanly (a
     /// crash). Call once at startup while no Hyper key runs. Blocks.
     fn clear_leftovers(&self);
@@ -128,6 +134,12 @@ impl HyperKeys for NoHyper {
     }
 
     fn clear_leftovers(&self) {}
+
+    fn granted(&self) -> bool {
+        true
+    }
+
+    fn ask(&self) {}
 }
 
 impl HyperKey {

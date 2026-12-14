@@ -69,7 +69,7 @@ pub enum Phase {
     /// the OS's Accessibility prompt.
     Starting { config: HyperConfig, asked: bool },
     Active { config: HyperConfig, handle: Box<dyn HyperHandle> },
-    /// Rycast isn't trusted under Accessibility; waiting for the grant to start `config`.
+    /// Rycast lacks Accessibility or Input Monitoring; waiting for the grants to start `config`.
     NeedsAccess { config: HyperConfig },
     /// It couldn't start `config` (Caps Lock's remap was refused, or the platform has no Hyper
     /// key yet).
@@ -89,7 +89,7 @@ pub enum Event {
     Chose(Choice),
     /// The worker finished starting `config`.
     Started { config: HyperConfig, result: Result<Box<dyn HyperHandle>, OsError> },
-    /// Rycast became trusted under Accessibility.
+    /// Rycast now has Accessibility and Input Monitoring.
     Granted,
 }
 
@@ -98,7 +98,7 @@ pub enum Effect {
     /// On the worker thread, in order: drop `stop` (the key goes back to normal), then start
     /// `start` and send [`Event::Started`].
     Swap { stop: Option<Box<dyn HyperHandle>>, start: Option<HyperConfig> },
-    /// Watch for the Accessibility grant and send [`Event::Granted`]; `prompt` shows the OS's
+    /// Watch for the grants (Accessibility, Input Monitoring) and send [`Event::Granted`]; `prompt` shows the OS's
     /// prompt first.
     WaitForAccess { prompt: bool },
     Save(Choice),
@@ -228,7 +228,7 @@ pub fn describe(st: &HyperKeyState) -> String {
     let state = match status(st) {
         Status::Off | Status::Starting => "starting".to_owned(),
         Status::Active => "on".to_owned(),
-        Status::NeedsAccess => "waiting for Accessibility (System Settings → Privacy & Security → Accessibility)".to_owned(),
+        Status::NeedsAccess => "waiting for Accessibility and Input Monitoring (System Settings → Privacy & Security; if both are on, quit and reopen Rycast)".to_owned(),
         Status::Failed(why) => format!("failed: {why}"),
     };
     let mut out = format!("hyper key: {} sends {} ({state})", key.title(), c.glyphs());
