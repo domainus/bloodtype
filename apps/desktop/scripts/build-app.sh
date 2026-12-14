@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Rycast.app, ad-hoc signed, and optionally installs it and puts `rycast` on your PATH.
+# Builds Rycast.app, signed, and optionally installs it and puts `rycast` on your PATH.
 # Shaped after opencode-rune's apps/desktop/scripts/build-app.sh (its Info.plist and signing),
 # minus its release-only steps (notarizing, symbol splitting, code layers).
 #
@@ -15,10 +15,15 @@
 #   RYCAST_PROFILE      cargo profile (default: release; release-quick builds in minutes)
 #   RYCAST_TARGET       cargo target triple (default: the host's)
 #   RYCAST_BUNDLE_ID    (default: app.rycast.Rycast)
-#   RYCAST_SIGN         codesign identity (default: "-", ad hoc). Ad-hoc grants are tied to this
-#                       exact build, so macOS forgets Accessibility and Input Monitoring after
-#                       every rebuild; a named identity (even a self-signed "Code Signing"
-#                       certificate from Keychain Access) keeps them across rebuilds.
+#   RYCAST_SIGN         codesign identity (default: "Rycast Code Signing" when your keychain has
+#                       it, else "-", ad hoc). macOS ties Accessibility and Input Monitoring
+#                       grants to the signature's designated requirement. Ad hoc, that is this
+#                       exact build's hash, so every rebuild loses them; with the Rycast
+#                       certificate it is the bundle id plus the certificate, the same for every
+#                       build, so grants survive rebuilds and `brew upgrade`. Import the
+#                       certificate with scripts/signing-cert.sh. A named identity that can't
+#                       sign is an error, never a silent ad-hoc build.
+#   RYCAST_SIGN_REQUIRED=1  refuse to build ad hoc (scripts/release.sh sets it)
 #   RYCAST_APPS_DIR     where --install puts the app (default: /Applications)
 #   RYCAST_CLI_DIR      where --install links `rycast` (default: the first writable of
 #                       /opt/homebrew/bin and /usr/local/bin on PATH, else ~/.local/bin)
@@ -32,7 +37,7 @@ OUT=
 for arg in "$@"; do
   case "$arg" in
     --install) INSTALL=1 ;;
-    -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "build-app.sh: unknown flag $arg" >&2; exit 2 ;;
     *) OUT=$arg ;;
   esac
@@ -43,12 +48,24 @@ OUT=${OUT:-$ROOT/target/app}
 APP_NAME=Rycast
 BUNDLE_ID=${RYCAST_BUNDLE_ID:-app.rycast.Rycast}
 PROFILE=${RYCAST_PROFILE:-release}
-SIGN=${RYCAST_SIGN:--}
+# The self-signed certificate every release is signed with (scripts/signing-cert.sh).
+IDENTITY="Rycast Code Signing"
+if [ -n "${RYCAST_SIGN:-}" ]; then
+  SIGN=$RYCAST_SIGN
+elif security find-identity -p codesigning 2>/dev/null | grep -qF "\"$IDENTITY\""; then
+  SIGN=$IDENTITY
+else
+  SIGN=-
+fi
 VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$ROOT/apps/desktop/Cargo.toml" | head -n 1)
 # apps/desktop/build.rs reads the same RYCAST_BUILD, so the binary and Info.plist agree.
 export RYCAST_BUILD=${RYCAST_BUILD:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 0)}
 
 [ "$(uname -s)" = Darwin ] || { echo "build-app.sh: builds a macOS app; run it on a Mac" >&2; exit 1; }
+if [ "$SIGN" = - ] && [ "${RYCAST_SIGN_REQUIRED:-0}" = 1 ]; then
+  echo "build-app.sh: no \"$IDENTITY\" identity in your keychains; import it with scripts/signing-cert.sh" >&2
+  exit 1
+fi
 
 cargo_args=(build --profile "$PROFILE" --locked -p rycast-desktop --manifest-path "$ROOT/Cargo.toml")
 TARGET_DIR=${CARGO_TARGET_DIR:-$ROOT/target}
@@ -100,12 +117,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
-if ! codesign --force --sign "$SIGN" --identifier "$BUNDLE_ID" "$APP" 2>/dev/null; then
-  [ "$SIGN" = - ] && { echo "build-app.sh: ad-hoc signing failed" >&2; exit 1; }
-  echo "build-app.sh: signing as \"$SIGN\" failed; signing ad hoc instead" >&2
-  codesign --force --sign - --identifier "$BUNDLE_ID" "$APP"
-fi
+codesign --force --sign "$SIGN" --identifier "$BUNDLE_ID" "$APP"
 codesign --verify --strict "$APP"
+# With a certificate the designated requirement reads `identifier "app.rycast.Rycast" and
+# certificate leaf/root = H"<certificate hash>"`: no build hash, so it is the same every build.
+codesign --display --requirements - "$APP" 2>/dev/null | sed -n 's/^designated => /designated requirement: /p'
 echo "built $APP ($(du -sh "$APP" | cut -f1), signed ${SIGN/#-/ad hoc})"
 
 [ "$INSTALL" = 1 ] || exit 0

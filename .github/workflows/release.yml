@@ -5,7 +5,9 @@ name: Release
 # Run it from the Actions tab or with `gh workflow run release.yml` when a Homebrew build is wanted.
 # The tap push needs the RYCAST_TAP_TOKEN secret (a fine-grained token with Contents read/write
 # on ryanmiville/homebrew-tap); without it the release is still published and the tap is
-# updated by hand.
+# updated by hand. Signing needs the RYCAST_SIGN_P12 and RYCAST_SIGN_P12_PASSWORD secrets
+# (scripts/signing-cert.sh): without them the run fails rather than publish an ad-hoc build that
+# would make macOS forget Rycast's permissions.
 on:
   workflow_dispatch:
 
@@ -32,6 +34,29 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Signing certificate
+        env:
+          RYCAST_SIGN_P12: ${{ secrets.RYCAST_SIGN_P12 }}
+          RYCAST_SIGN_P12_PASSWORD: ${{ secrets.RYCAST_SIGN_P12_PASSWORD }}
+        run: |
+          if [ -z "$RYCAST_SIGN_P12" ] || [ -z "$RYCAST_SIGN_P12_PASSWORD" ]; then
+            echo "::error::Set the RYCAST_SIGN_P12 and RYCAST_SIGN_P12_PASSWORD secrets (scripts/signing-cert.sh)"
+            exit 1
+          fi
+          # A throwaway keychain, unlocked for the run and first in the search list, so codesign
+          # finds "Rycast Code Signing" without a prompt.
+          KEYCHAIN="$RUNNER_TEMP/rycast-signing.keychain-db"
+          KEYCHAIN_PASS=$(openssl rand -hex 16)
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          printf '%s' "$RYCAST_SIGN_P12" | base64 --decode > "$RUNNER_TEMP/rycast-signing.p12"
+          security import "$RUNNER_TEMP/rycast-signing.p12" -k "$KEYCHAIN" -P "$RYCAST_SIGN_P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/rycast-signing.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          security find-identity -p codesigning "$KEYCHAIN"
+          echo "RYCAST_SIGN=Rycast Code Signing" >> "$GITHUB_ENV"
       - name: Build, publish and update the tap
         env:
           GH_TOKEN: ${{ github.token }}
