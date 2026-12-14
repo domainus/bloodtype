@@ -31,7 +31,8 @@ Contract **0.4**. For a walkthrough, read [writing-a-plugin.md](writing-a-plugin
 | `ctx.AddView(spec)` | [`ViewSpec`](#viewspec) | Adds a List, Grid, Detail or Form screen, and a root-search command that opens it. |
 | `ctx.AddFallback(spec)` | [`FallbackSpec`](#fallbackspec) | Adds a row offered for any query (shown alone when nothing matches). |
 | `ctx.AddCalc(spec)` | [`CalcSetSpec`](#calcsetspec) | Adds (or replaces) a set of calculator names and phrases. Callable any time, not only in setup; the calculator picks it up on the next keystroke. |
-| `ctx.AddBackgroundTask(spec)` | [`BackgroundTaskSpec`](#backgroundtaskspec) | Runs JavaScript on an interval or on each clipboard change. |
+| `ctx.AddBackgroundTask(spec)` | [`BackgroundTaskSpec`](#backgroundtaskspec) | Runs JavaScript in the background when a trigger fires: a time, a clipboard or calendar change, files, apps, wake and sleep, power, the network. Callable any time; an id added twice replaces the first. |
+| `ctx.RemoveBackgroundTask(spec)` | [`BackgroundTaskRef`](#backgroundtaskref) | Withdraws a background task this plugin added. Callable any time; an unknown id is ignored. |
 | `ctx.AddTextTrigger(spec)` | [`TextTriggerSpec`](#texttriggerspec) | Expands a keyword wherever the user types. Callable any time; a keyword added twice replaces the first. |
 | `ctx.RemoveTextTrigger(spec)` | [`TextTriggerRef`](#texttriggerref) | Withdraws a keyword this plugin added (a snippet was deleted or its keyword changed). Callable any time; an unknown keyword is ignored. |
 | `ctx.AddPreference(spec)` | [`PreferenceSpec`](#preferencespec) | Adds a setting to Settings → Extensions. |
@@ -51,8 +52,10 @@ List them in `plugin.toml` as `permissions = ["clipboard.read", "net:api.github.
 | `oauth` | Sign in to a web service in the browser and keep its tokens. | yes |
 | `accessibility` | See, move and focus other apps' windows and press their menu items. | yes |
 | `apps` | Quit running apps. | yes |
+| `apps.watch` | See which apps launch, quit and come to the front. | yes |
 | `files.search` | Search file names and show files in the file manager. | yes |
 | `files.trash` | Move files and folders to the Trash. | yes |
+| `files.watch:<path>` | See which files change in that folder and the folders in it. | yes |
 | `system` | Run named system actions (lock, sleep, dark mode, volume…). | yes |
 | `text.expand` | Expand keywords wherever you type. | yes |
 | `process` | Run programs on this computer. | yes |
@@ -326,6 +329,8 @@ What `Rycast.Run(command, args)` may send: Rycast's own commands, the same ones 
 | `plugins.reload` | `rycast` | `done`, `unchanged` | Reload every plugin. |
 | `plugins.files` | nothing | `plugin-files` | A plugin's source files, built-in or yours. |
 | `plugins.log` | nothing | `plugin-log` | What plugin ID logged, toasted and threw lately (each save clears it). |
+| `tasks.list` | nothing | `tasks` | Every plugin's background tasks: when each runs, whether it is on, its last and next run and last error. |
+| `tasks.run` | `rycast` | `done`, `unchanged` | Run background task ID (`plugin.task`) now; its event is `{ on: "manual", data: JSON }`. |
 | `permissions.list` | nothing | `permissions` | Every plugin permission and its answer. |
 | `settings.open` | `rycast` | `done`, `unchanged` | Open Settings (general, appearance, hotkeys, extensions, aliases). |
 | `apps.rescan` | `rycast` | `done`, `unchanged` | Rescan installed applications. |
@@ -864,14 +869,71 @@ A row shown under the results (and alone when nothing matches): "Search the web 
 
 ### BackgroundTaskSpec
 
-JavaScript the host runs on a schedule or on a host event. The host enforces a minimum interval of 10 seconds.
+JavaScript the host runs when one of its triggers fires (`on`). The host owns every trigger: a task never runs twice at once, a run that takes over 60 seconds counts as failed, failures back off (1, 5, then 30 minutes) and five in a row switch the task off until the user turns it back on. Settings → Extensions lists each task with its last and next run, and `rycast tasks` lists, runs and switches them.
 
 | Field | Type | Description |
 |---|---|---|
-| `id` | `string` | Unique within the plugin. |
-| `interval?` | `number` | Seconds between runs. |
-| `on?` | `"clipboard" \| "calendar"` | Runs on a host event instead of an interval. `clipboard`: on each clipboard change (needs `clipboard.read`), with the copied text; password managers' entries never arrive. `calendar`: once when the plugin loads and again whenever the user's calendars or events change (needs `calendar`); nothing polls. |
-| `run` | `(event?: string) => void \| Promise<void>` | The work. |
+| `id` | `string` | Unique within the plugin. Adding a task with an id already added replaces it. |
+| `on` | `TaskTrigger \| TaskTrigger[]` | When it runs: one trigger or several. Every task can also be run by hand (Settings, `rycast tasks run`), with `{ on: "manual" }`. |
+| `run` | `(event: TaskEvent) => void \| TaskResult \| Promise<void \| TaskResult>` | The work. `event` says which trigger fired. Return `{ next }` to also run at that time. |
+
+### TaskTrigger
+
+When a background task runs. Watchers run only while a task needs them; nothing polls but the clipboard (macOS has no change event).
+
+- `"start"`: once each time the plugin loads.
+- `{ every }`: every interval (at least 10 seconds), counted from the last run, also across restarts. A number is seconds; a string has a unit: `"30s"`, `"10m"`, `"2h"`, `"1d"`.
+- `{ at, days? }`: at local times of day (`"09:00"`, or a list), on `days` (`"daily"`, the default, `"weekdays"`, `"weekends"`, or a list of `"mon"`…`"sun"`).
+- `"clipboard"`: each new copy, with its text (needs `clipboard.read`); password managers' entries never arrive.
+- `"calendar"`: the user's calendars or events changed, or the computer woke (needs `calendar`).
+- `{ files, glob? }`: files changed in a folder (`~` for home; needs `files.watch:<folder>` naming it or a folder above it), optionally only names matching `glob` (`*.pdf`).
+- `{ app, bundle? }`: an app `"launched"`, `"quit"` or was `"activated"` (came to the front), optionally only the app with that bundle id (needs `apps.watch`).
+- `"wake"`, `"sleep"`, `"lock"`, `"unlock"`: the computer woke or is going to sleep; the screen locked or unlocked.
+- `"power"`: the computer was plugged in or unplugged. `{ battery: { below } }`: the battery dropped below that percentage.
+- `"network"`: the computer went online or offline, or changed networks.
+
+Missed times (`every`, `at`, `next` while asleep or quit) run once on wake or start, with `late: true`, never as a burst.
+
+```ts
+type TaskTrigger = "start" | "clipboard" | "calendar" | "wake" | "sleep" | "lock" | "unlock" | "power" | "network" | { every: number | string } | { at: string | string[]; days?: "daily" | "weekdays" | "weekends" | string[] } | { files: string; glob?: string } | { app: "launched" | "quit" | "activated"; bundle?: string } | { battery: { below: number } };
+```
+
+### TaskEvent
+
+What fired a background task's run.
+
+| Field | Type | Description |
+|---|---|---|
+| `on` | `"start" \| "every" \| "at" \| "next" \| "manual" \| "clipboard" \| "calendar" \| "files" \| "app" \| "wake" \| "sleep" \| "lock" \| "unlock" \| "power" \| "battery" \| "network"` | The trigger. |
+| `late?` | `boolean` | `every`, `at` and `next`: the time passed while the computer slept or Rycast was quit, so the run is late. |
+| `scheduled?` | `number` | `every`, `at` and `next`: when the run was due (ms since the epoch). |
+| `text?` | `string` | `clipboard`: the copied text. |
+| `paths?` | `string[]` | `files`: the files that changed (those still waiting while a run went on are gathered into the next run). |
+| `kind?` | `"launched" \| "quit" \| "activated"` | `app`: what happened. |
+| `bundleId?` | `string` | `app`: the app's bundle id. |
+| `name?` | `string` | `app`: the app's name. |
+| `onBattery?` | `boolean` | `power` and `battery`: whether the computer runs on its battery. |
+| `level?` | `number` | `power` and `battery`: the battery's charge in percent, when there is a battery. |
+| `charging?` | `boolean` | `power` and `battery`: whether the battery is charging. |
+| `online?` | `boolean` | `network`: whether the computer is online. |
+| `interface?` | `"wifi" \| "ethernet" \| "cellular" \| "other"` | `network`: how it is connected, when online. |
+| `data?` | `unknown` | `manual`: the JSON given with `rycast tasks run ID --event JSON`, if any. |
+
+### TaskResult
+
+What a background task's run may return.
+
+| Field | Type | Description |
+|---|---|---|
+| `next?` | `number \| null` | Also run at this time (ms since the epoch), with `{ on: "next" }`. The host keeps one such time per task, shows it in Settings, and keeps it across reloads, restarts and sleep. A later return replaces it; `null` clears it; leaving `next` out keeps it. Use it instead of `setTimeout` in background code. |
+
+### BackgroundTaskRef
+
+Names a background task to withdraw.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | The id `AddBackgroundTask` added. |
 
 ### TextTriggerSpec
 

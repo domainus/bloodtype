@@ -23,14 +23,16 @@ mod host;
 mod module;
 mod services;
 mod source;
+pub mod triggers;
 
 pub use assets::qualify as qualify_assets;
 pub use contribs::{
-    ArgumentInfo, ArgumentKind, MAX_ARGUMENTS, CalcInfo, CommandInfo, FallbackInfo, GroupInfo, ItemInfo, HostEvent, MIN_TASK_INTERVAL, PrefKind, PreferenceInfo, Snapshot, Target, TaskInfo, TaskTrigger, TriggerInfo, ViewHook, ViewInfo,
+    ArgumentInfo, ArgumentKind, MAX_ARGUMENTS, CalcInfo, CommandInfo, FallbackInfo, GroupInfo, ItemInfo, PrefKind, PreferenceInfo, Snapshot, Target, TaskInfo, TriggerInfo, ViewHook, ViewInfo,
 };
 pub use host::{CallId, PluginHost};
 pub use rune_psychoscript::{Completer, Data};
 pub use services::{Call, Services};
+pub use triggers::{AppChange, Days, MIN_TASK_INTERVAL, SystemChange, Trigger};
 pub use source::{Asset, EmbeddedAsset, EmbeddedFile, PluginSource, discover, embedded, parse_manifest, read_tree};
 
 /// Something that went wrong loading or running a plugin, with the plugin's id.

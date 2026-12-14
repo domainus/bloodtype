@@ -213,6 +213,15 @@ fn answer(s: &mut App, command: Command, from: crate::shell::actions::LaunchType
         Command::PluginsFiles { id } => crate::plugin_host::authoring::files(s, &id),
         Command::PluginsDelete { id } => crate::plugin_host::authoring::delete(s, &id),
         Command::PluginsLog { id } => crate::plugin_host::authoring::log(s, &id),
+        Command::TasksList => Reply::Tasks { tasks: crate::plugin_host::tasks::rows(s) },
+        Command::TasksRun { id, data } => match crate::plugin_host::tasks::run_now(s, &id, data) {
+            Ok(()) => Reply::done(format!("running {id} (`rycast plugins log` shows what it logged)")),
+            Err(e) => Reply::error(ErrorCode::NotFound, e),
+        },
+        Command::TasksSwitch { id, on } => match crate::plugin_host::tasks::switch(s, &id, on) {
+            Ok(()) => Reply::done(format!("{id} is {}", if on { "on" } else { "off" })),
+            Err(e) => Reply::error(ErrorCode::NotFound, e),
+        },
         Command::PrefsList => prefs::prefs(s),
         Command::PrefsSet { plugin, id, value } => prefs::set_pref(s, &plugin, &id, value),
         Command::PermissionsList => prefs::permissions(s),

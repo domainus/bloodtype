@@ -13,7 +13,7 @@ pub use crate::reply::*;
 
 /// Bumped on any breaking change to [`Command`] or [`Reply`]. An app and a CLI that disagree
 /// answer [`ErrorCode::Outdated`] instead of guessing.
-pub const CONTROL_VERSION: u32 = 10;
+pub const CONTROL_VERSION: u32 = 11;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -288,6 +288,19 @@ pub enum Command {
     /// What a plugin logged, toasted and threw lately (cleared by each save).
     #[serde(rename = "plugins.log")]
     PluginsLog { id: String },
+    /// Every plugin's background tasks: triggers, state, last and next run.
+    #[serde(rename = "tasks.list")]
+    TasksList,
+    /// Run a background task now (`plugin.id`), with `{ on: "manual", data }`.
+    #[serde(rename = "tasks.run")]
+    TasksRun {
+        id: String,
+        #[ts(optional)]
+        data: Option<serde_json::Value>,
+    },
+    /// Switch a background task on or off.
+    #[serde(rename = "tasks.switch")]
+    TasksSwitch { id: String, on: bool },
     #[serde(rename = "prefs.list")]
     PrefsList,
     /// Set a plugin preference (secrets are refused: they go to the keychain from Settings).
@@ -507,6 +520,9 @@ impl Command {
             Command::PluginsFiles { .. } => "plugins.files",
             Command::PluginsDelete { .. } => "plugins.delete",
             Command::PluginsLog { .. } => "plugins.log",
+            Command::TasksList => "tasks.list",
+            Command::TasksRun { .. } => "tasks.run",
+            Command::TasksSwitch { .. } => "tasks.switch",
             Command::PrefsList => "prefs.list",
             Command::PrefsSet { .. } => "prefs.set",
             Command::PermissionsList => "permissions.list",
@@ -625,6 +641,9 @@ pub const COMMAND_NAMES: &[&str] = &[
     "plugins.files",
     "plugins.delete",
     "plugins.log",
+    "tasks.list",
+    "tasks.run",
+    "tasks.switch",
     "prefs.list",
     "prefs.set",
     "permissions.list",

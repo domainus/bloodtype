@@ -120,9 +120,10 @@ fn camel(name: &str) -> String {
         .collect()
 }
 
-/// A permission that carries a host (`net:<host>`): its prefix (`net`).
+/// A permission that carries a value, a host (`net:<host>`) or a folder (`files.watch:<path>`):
+/// its prefix (`net`).
 fn host_prefix(name: &str) -> Option<&str> {
-    name.strip_suffix(":<host>")
+    name.strip_suffix(":<host>").or_else(|| name.strip_suffix(":<path>"))
 }
 
 /// The Rust variant for a permission name.

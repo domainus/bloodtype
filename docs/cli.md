@@ -41,6 +41,9 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast plugins files ID` | a plugin's source files, built-in or yours |
 | `rycast plugins delete ID` | delete your plugin ID and reload; built-in plugins can't be deleted |
 | `rycast plugins log ID` | what plugin ID logged, toasted and threw lately (each save clears it) |
+| `rycast tasks [list]` | every plugin's background tasks: when each runs, whether it is on, its last and next run and last error |
+| `rycast tasks run ID [JSON]` | run background task ID (`plugin.task`) now; its event is `{ on: "manual", data: JSON }` |
+| `rycast tasks on\|off ID` | switch background task ID on or off |
 | `rycast prefs [list]` | every plugin preference and its value (never a secret's) |
 | `rycast prefs set PLUGIN ID VALUE` | set a preference; VALUE is JSON, else text |
 | `rycast permissions [list]` | every plugin permission and its answer |

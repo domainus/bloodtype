@@ -65,7 +65,7 @@ pub fn job(os: &Os, inbox: &crate::shell::core::Inbox, call: &Call) -> Job {
                 let before = cal.access();
                 let after = cal.request().map_err(err)?;
                 if before != after && after == Access::Granted {
-                    inbox.send(Msg::Engine(EngineEvent::Calendar));
+                    inbox.send(Msg::Engine(EngineEvent::Task(super::tasks::sources::Source::Calendar)));
                 }
                 Ok(Data::String(after.name().to_owned()))
             })

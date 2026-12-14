@@ -455,8 +455,8 @@ fn extensions<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El
         .background_services()
         .into_iter()
         .map(|(name, st)| match st {
-            crate::Service::Running => setting(name, None, status("Running", p.green, p), p),
-            crate::Service::Failed(why) => setting(name, Some(&why), status("Off", p.danger, p), p),
+            crate::Service::Running => setting(&name, None, status("Running", p.green, p), p),
+            crate::Service::Failed(why) => setting(&name, Some(&why), status("Off", p.danger, p), p),
         })
         .collect();
     if !engines.is_empty() {
@@ -465,6 +465,7 @@ fn extensions<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El
     for err in s.plugin_errors() {
         page = page.child(row().w_full().px(10.0).child(text(err).font(type_::body()).color(p.danger).wrap().w_full()));
     }
+    let tasks = s.tasks();
     for (n, snap) in s.plugins().iter().enumerate() {
         let origin = s.plugin_origin(&snap.plugin);
         let head = row()
@@ -492,6 +493,12 @@ fn extensions<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El
                 }
             };
             let mut control = row().gap(10.0).center_y().child(status(state, dot, p));
+            if origin != PluginOrigin::BuiltIn && perm.prompt() && s.grant(&snap.plugin, perm).is_none() {
+                let (plugin, perm) = (snap.plugin.clone(), perm.clone());
+                control = control.child(push(format!("allow-{n}-{k}"), "Allow", p).on_press(move |s: &mut H| {
+                    s.allow_grant(&plugin, &perm);
+                }));
+            }
             if s.grant(&snap.plugin, perm).is_some() {
                 let (plugin, perm) = (snap.plugin.clone(), perm.clone());
                 control = control.child(push(format!("grant-{n}-{k}"), "Reset", p).on_press(move |s: &mut H| {
@@ -500,9 +507,10 @@ fn extensions<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El
             }
             // What it allows, in words, over its name in plugin.toml.
             let name = perm.to_string();
-            let what = match name.strip_prefix("net:") {
-                Some(host) => format!("Send HTTP requests to {host}"),
-                None => perm.doc().trim_end_matches('.').to_owned(),
+            let what = match (name.strip_prefix("net:"), name.strip_prefix("files.watch:")) {
+                (Some(host), _) => format!("Send HTTP requests to {host}"),
+                (_, Some(folder)) => format!("See which files change in {folder}"),
+                _ => perm.doc().trim_end_matches('.').to_owned(),
             };
             rows.push(setting(&what, Some(&name), control, p));
         }
@@ -559,6 +567,30 @@ fn extensions<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El
                 }
             };
             rows.push(setting(&pref.title, pref.description.as_deref(), control, p));
+        }
+        let prefix = format!("{}.", snap.plugin);
+        for (k, task) in tasks.iter().filter(|t| t.id.starts_with(&prefix)).enumerate() {
+            let name = task.id.strip_prefix(&prefix).unwrap_or(&task.id);
+            let mut about = format!("Runs {}.", task.triggers.join("; "));
+            let times: Vec<String> = [task.last_run.as_ref().map(|r| format!("Last ran {r}")), task.next_run.as_ref().map(|r| format!("next {r}"))].into_iter().flatten().collect();
+            if !times.is_empty() {
+                about.push_str(&format!(" {}.", upper_first(&times.join(", "))));
+            }
+            if !task.on || task.status.starts_with("failed") {
+                about.push_str(&format!(" {}.", upper_first(&task.status)));
+            }
+            // The first line: a thrown error's stack is in `rycast plugins log`.
+            if let Some(e) = task.last_error.as_deref().and_then(|e| e.lines().next()) {
+                about.push_str(&format!(" Last error: {}", e.strip_prefix("Error: ").unwrap_or(e)));
+            }
+            let (run, flip) = (task.id.clone(), task.id.clone());
+            let on = task.on;
+            let control = row()
+                .gap(10.0)
+                .center_y()
+                .child(push(format!("task-run-{n}-{k}"), "Run Now", p).on_press(move |s: &mut H| s.run_task(&run)))
+                .child(ui::switch(format!("task-on-{n}-{k}"), on, true, p).on_press(move |s: &mut H| s.switch_task(&flip, !on)));
+            rows.push(setting(&format!("Background task: {name}"), Some(&about), control, p));
         }
         if rows.is_empty() {
             rows.push(note("No permissions or preferences", p));
@@ -621,4 +653,10 @@ fn aliases<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
         return page.child(rycast_ui::widgets::empty_state(Some(icon), "No Aliases Yet", Some("Pick any app or command in the launcher, press ⌘K and choose “Set Alias…”. Then a few letters open it."), p).min_h(320.0));
     }
     page.child(group(rows, p))
+}
+
+/// `failed; trying again 14:05` → `Failed; trying again 14:05`.
+fn upper_first(text: &str) -> String {
+    let mut cs = text.chars();
+    cs.next().map(|c| c.to_uppercase().collect::<String>() + cs.as_str()).unwrap_or_default()
 }

@@ -4,8 +4,8 @@
 // one. ↵ joins its meeting.
 //
 // Everything here is built from pieces any plugin has, so each part can be had elsewhere too:
-// - the `Calendar` service reads events, and a background task `on: "calendar"` re-arms the
-//   "meeting starts soon" banner whenever the calendar changes;
+// - the `Calendar` service reads events, and a background task (on start, calendar changes and
+//   wake) works out when the "meeting starts soon" banner is due and returns it as its `next` run;
 // - `Banner.Show` is that prompt, a card in the screen's corner while the launcher is closed;
 // - "check the camera, then join" is `Rycast.Run("run", { action: "cmd:camera.open", then })`:
 //   Open Camera, with this plugin's hidden `join` command as its ↵.
@@ -311,33 +311,25 @@ module.exports = plugin.defineLauncher((ctx) => {
         },
     });
 
-    // The "meeting starts soon" banner. One timer, armed for the next meeting with a link and
-    // re-armed whenever the calendar changes (and as the plugin loads). Each occurrence asks at
+    // The "meeting starts soon" banner, as a background task: it looks for the next meeting with
+    // a link as the plugin loads, whenever the calendar changes and when the Mac wakes, and asks
+    // the host to run it again (`next`) when that meeting's banner is due. Each occurrence asks at
     // most once per launch, as Tinycast's auto join fires at most once per meeting.
-    /** @type {ReturnType<typeof setTimeout> | null} */
-    let timer = null;
     const asked = new Set();
 
-    async function arm() {
-        if (timer) clearTimeout(timer);
-        timer = null;
-        const lead = LEADS[String(Preferences.Get("ask"))];
-        if (lead === undefined) return;
-        if ((await Calendar.Access()) !== "granted") return;
-        const now = Date.now();
+    /** The next meeting to ask about, and when, given the lead. */
+    async function upcoming(lead, now) {
         const events = await Calendar.Events(now - lead * MINUTE, now + DAY);
-        const due = events.find((e) => counts(e) && !asked.has(e.id) && e.start - lead * MINUTE >= now - MINUTE && linkOf(e));
-        // Nothing in the next day: look again in a few hours (the day turns, the Mac sleeps).
-        const at = due ? due.start - lead * MINUTE : now + 6 * 3600e3;
-        timer = setTimeout(() => (due ? ask(due) : arm()), Math.max(0, at - now));
+        return events.find((e) => counts(e) && !asked.has(e.id) && e.start - lead * MINUTE >= now - MINUTE && linkOf(e));
     }
 
-    async function ask(e) {
+    /** Shows the banner; a press of Join joins. Not awaited: the banner may stay up for minutes. */
+    function ask(e) {
         asked.add(e.id);
         const link = linkOf(e);
         const now = Date.now();
         const when = e.start > now ? `Starts in ${duration(minutesUntil(e.start, now))}` : "Starting now";
-        const pressed = await Banner.Show({
+        Banner.Show({
             id: "meeting",
             title: e.title,
             message: `${when} · ${meeting.TITLES[link.provider]}`,
@@ -345,10 +337,23 @@ module.exports = plugin.defineLauncher((ctx) => {
             actions: [{ id: "join", title: "Join" }],
             // Gone five minutes after it starts.
             timeout: Math.max(30, (e.start + 5 * MINUTE - now) / 1000),
-        });
-        if (pressed === "join") await join(e, cameraFirst());
-        await arm();
+        }).then((pressed) => (pressed === "join" ? join(e, cameraFirst()) : undefined));
     }
 
-    ctx.AddBackgroundTask({ id: "banner", on: "calendar", run: arm });
+    ctx.AddBackgroundTask({
+        id: "banner",
+        on: ["start", "calendar", "wake"],
+        async run(event) {
+            const lead = LEADS[String(Preferences.Get("ask"))];
+            if (lead === undefined || (await Calendar.Access()) !== "granted") return { next: null };
+            const now = Date.now();
+            let due = await upcoming(lead, now);
+            if (event.on === "next" && due && due.start - lead * MINUTE <= now + MINUTE) {
+                ask(due);
+                due = await upcoming(lead, now);
+            }
+            // Nothing in the next day: look again in a few hours (the day turns).
+            return { next: due ? due.start - lead * MINUTE : now + 6 * 3600e3 };
+        },
+    });
 });

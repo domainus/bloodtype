@@ -191,7 +191,7 @@ fn query(store: &EKEventStore, start: f64, end: f64, calendars: Option<&NSArray<
 }
 
 /// Observers that stop when dropped.
-struct Observers(Vec<(Retained<NSNotificationCenter>, Retained<ProtocolObject<dyn NSObjectProtocol>>)>);
+pub(crate) struct Observers(pub(crate) Vec<(Retained<NSNotificationCenter>, Retained<ProtocolObject<dyn NSObjectProtocol>>)>);
 
 // SAFETY: the tokens are only handed back to their notification centers, which are thread-safe.
 unsafe impl Send for Observers {}

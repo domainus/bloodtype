@@ -50,7 +50,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     ctx.AddBackgroundTask({
         id: "capture",
         on: "clipboard",
-        run(text) {
+        run({ text }) {
             if (typeof text !== "string" || !text.trim()) return;
             const clipped = text.length > MAX_CHARS ? text.slice(0, MAX_CHARS) : text;
             const entries = load();

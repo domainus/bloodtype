@@ -574,16 +574,74 @@ interface FallbackSpec {
     run: (query: string) => void | Nav | Promise<void | Nav>;
 }
 
-/** JavaScript the host runs on a schedule or on a host event. The host enforces a minimum interval of 10 seconds. */
+/** JavaScript the host runs when one of its triggers fires (`on`). The host owns every trigger: a task never runs twice at once, a run that takes over 60 seconds counts as failed, failures back off (1, 5, then 30 minutes) and five in a row switch the task off until the user turns it back on. Settings → Extensions lists each task with its last and next run, and `rycast tasks` lists, runs and switches them. */
 interface BackgroundTaskSpec {
-    /** Unique within the plugin. */
+    /** Unique within the plugin. Adding a task with an id already added replaces it. */
     id: string;
-    /** Seconds between runs. */
-    interval?: number;
-    /** Runs on a host event instead of an interval. `clipboard`: on each clipboard change (needs `clipboard.read`), with the copied text; password managers' entries never arrive. `calendar`: once when the plugin loads and again whenever the user's calendars or events change (needs `calendar`); nothing polls. */
-    on?: "clipboard" | "calendar";
-    /** The work. */
-    run: (event?: string) => void | Promise<void>;
+    /** When it runs: one trigger or several. Every task can also be run by hand (Settings, `rycast tasks run`), with `{ on: "manual" }`. */
+    on: TaskTrigger | TaskTrigger[];
+    /** The work. `event` says which trigger fired. Return `{ next }` to also run at that time. */
+    run: (event: TaskEvent) => void | TaskResult | Promise<void | TaskResult>;
+}
+
+/** When a background task runs. Watchers run only while a task needs them; nothing polls but the clipboard (macOS has no change event).
+
+- `"start"`: once each time the plugin loads.
+- `{ every }`: every interval (at least 10 seconds), counted from the last run, also across restarts. A number is seconds; a string has a unit: `"30s"`, `"10m"`, `"2h"`, `"1d"`.
+- `{ at, days? }`: at local times of day (`"09:00"`, or a list), on `days` (`"daily"`, the default, `"weekdays"`, `"weekends"`, or a list of `"mon"`…`"sun"`).
+- `"clipboard"`: each new copy, with its text (needs `clipboard.read`); password managers' entries never arrive.
+- `"calendar"`: the user's calendars or events changed, or the computer woke (needs `calendar`).
+- `{ files, glob? }`: files changed in a folder (`~` for home; needs `files.watch:<folder>` naming it or a folder above it), optionally only names matching `glob` (`*.pdf`).
+- `{ app, bundle? }`: an app `"launched"`, `"quit"` or was `"activated"` (came to the front), optionally only the app with that bundle id (needs `apps.watch`).
+- `"wake"`, `"sleep"`, `"lock"`, `"unlock"`: the computer woke or is going to sleep; the screen locked or unlocked.
+- `"power"`: the computer was plugged in or unplugged. `{ battery: { below } }`: the battery dropped below that percentage.
+- `"network"`: the computer went online or offline, or changed networks.
+
+Missed times (`every`, `at`, `next` while asleep or quit) run once on wake or start, with `late: true`, never as a burst. */
+type TaskTrigger = "start" | "clipboard" | "calendar" | "wake" | "sleep" | "lock" | "unlock" | "power" | "network" | { every: number | string } | { at: string | string[]; days?: "daily" | "weekdays" | "weekends" | string[] } | { files: string; glob?: string } | { app: "launched" | "quit" | "activated"; bundle?: string } | { battery: { below: number } };
+
+/** What fired a background task's run. */
+interface TaskEvent {
+    /** The trigger. */
+    on: "start" | "every" | "at" | "next" | "manual" | "clipboard" | "calendar" | "files" | "app" | "wake" | "sleep" | "lock" | "unlock" | "power" | "battery" | "network";
+    /** `every`, `at` and `next`: the time passed while the computer slept or Rycast was quit, so the run is late. */
+    late?: boolean;
+    /** `every`, `at` and `next`: when the run was due (ms since the epoch). */
+    scheduled?: number;
+    /** `clipboard`: the copied text. */
+    text?: string;
+    /** `files`: the files that changed (those still waiting while a run went on are gathered into the next run). */
+    paths?: string[];
+    /** `app`: what happened. */
+    kind?: "launched" | "quit" | "activated";
+    /** `app`: the app's bundle id. */
+    bundleId?: string;
+    /** `app`: the app's name. */
+    name?: string;
+    /** `power` and `battery`: whether the computer runs on its battery. */
+    onBattery?: boolean;
+    /** `power` and `battery`: the battery's charge in percent, when there is a battery. */
+    level?: number;
+    /** `power` and `battery`: whether the battery is charging. */
+    charging?: boolean;
+    /** `network`: whether the computer is online. */
+    online?: boolean;
+    /** `network`: how it is connected, when online. */
+    interface?: "wifi" | "ethernet" | "cellular" | "other";
+    /** `manual`: the JSON given with `rycast tasks run ID --event JSON`, if any. */
+    data?: unknown;
+}
+
+/** What a background task's run may return. */
+interface TaskResult {
+    /** Also run at this time (ms since the epoch), with `{ on: "next" }`. The host keeps one such time per task, shows it in Settings, and keeps it across reloads, restarts and sleep. A later return replaces it; `null` clears it; leaving `next` out keeps it. Use it instead of `setTimeout` in background code. */
+    next?: number | null;
+}
+
+/** Names a background task to withdraw. */
+interface BackgroundTaskRef {
+    /** The id `AddBackgroundTask` added. */
+    id: string;
 }
 
 /** A keyword the host's key monitor expands wherever the user types (needs `text.expand`). The plugin never sees keystrokes. */
@@ -1146,7 +1204,7 @@ declare namespace Rycast {
      */
     micros: number, };
     type ChatInfo = { id: string, title: string, updated_ms: number, turns: number, };
-    type Command = { "command": "status" } | { "command": "open", query?: string, } | { "command": "hide" } | { "command": "toggle" } | { "command": "type", text: string, } | { "command": "pick", row: number, } | { "command": "filter", value: string, } | { "command": "submit" } | { "command": "back" } | { "command": "form.set", field: string, value: JsonValue, } | { "command": "panel" } | { "command": "quicklook" } | { "command": "launcher" } | { "command": "search", query: string, limit?: number, } | { "command": "calc", query: string, explain?: boolean, } | { "command": "preview", view?: string, query?: string, screens?: Array<string>, theme?: string, context?: any, } | { "command": "actions", prefix?: string, } | { "command": "run", action: string, query?: string, argument?: string, arguments?: { [key in string]?: string }, context?: any, then?: Then, } | { "command": "hotkeys.list" } | { "command": "hotkeys.bind", action: string, chord: string, } | { "command": "hotkeys.unbind", action: string, } | { "command": "hotkeys.reset", action: string, } | { "command": "aliases.list" } | { "command": "aliases.set", action: string, alias: string, } | { "command": "usage.reset", action?: string, } | { "command": "plugins.list" } | { "command": "plugins.reload" } | { "command": "plugins.save", id: string, files: { [key in string]?: string }, } | { "command": "plugins.files", id: string, } | { "command": "plugins.delete", id: string, } | { "command": "plugins.log", id: string, } | { "command": "prefs.list" } | { "command": "prefs.set", plugin: string, id: string, value: JsonValue, } | { "command": "permissions.list" } | { "command": "permissions.set", plugin: string, permission: string, grant: GrantChoice, } | { "command": "settings.open", tab?: string, } | { "command": "apps.rescan" } | { "command": "welcome.reset" } | { "command": "theme.list" } | { "command": "theme.set", theme: string, } | { "command": "theme.appearance", mode: string, } | { "command": "theme.show", theme?: string, } | { "command": "theme.change", set: { [key in string]?: JsonValue }, } | { "command": "theme.reset", theme?: string, } | { "command": "theme.customize", appearance?: string, } | { "command": "login", set?: Switch, } | { "command": "hyper", key?: string, shift?: Switch, quick_press?: string, 
+    type Command = { "command": "status" } | { "command": "open", query?: string, } | { "command": "hide" } | { "command": "toggle" } | { "command": "type", text: string, } | { "command": "pick", row: number, } | { "command": "filter", value: string, } | { "command": "submit" } | { "command": "back" } | { "command": "form.set", field: string, value: JsonValue, } | { "command": "panel" } | { "command": "quicklook" } | { "command": "launcher" } | { "command": "search", query: string, limit?: number, } | { "command": "calc", query: string, explain?: boolean, } | { "command": "preview", view?: string, query?: string, screens?: Array<string>, theme?: string, context?: any, } | { "command": "actions", prefix?: string, } | { "command": "run", action: string, query?: string, argument?: string, arguments?: { [key in string]?: string }, context?: any, then?: Then, } | { "command": "hotkeys.list" } | { "command": "hotkeys.bind", action: string, chord: string, } | { "command": "hotkeys.unbind", action: string, } | { "command": "hotkeys.reset", action: string, } | { "command": "aliases.list" } | { "command": "aliases.set", action: string, alias: string, } | { "command": "usage.reset", action?: string, } | { "command": "plugins.list" } | { "command": "plugins.reload" } | { "command": "plugins.save", id: string, files: { [key in string]?: string }, } | { "command": "plugins.files", id: string, } | { "command": "plugins.delete", id: string, } | { "command": "plugins.log", id: string, } | { "command": "tasks.list" } | { "command": "tasks.run", id: string, data?: JsonValue, } | { "command": "tasks.switch", id: string, on: boolean, } | { "command": "prefs.list" } | { "command": "prefs.set", plugin: string, id: string, value: JsonValue, } | { "command": "permissions.list" } | { "command": "permissions.set", plugin: string, permission: string, grant: GrantChoice, } | { "command": "settings.open", tab?: string, } | { "command": "apps.rescan" } | { "command": "welcome.reset" } | { "command": "theme.list" } | { "command": "theme.set", theme: string, } | { "command": "theme.appearance", mode: string, } | { "command": "theme.show", theme?: string, } | { "command": "theme.change", set: { [key in string]?: JsonValue }, } | { "command": "theme.reset", theme?: string, } | { "command": "theme.customize", appearance?: string, } | { "command": "login", set?: Switch, } | { "command": "hyper", key?: string, shift?: Switch, quick_press?: string, 
     /**
      * Whether shortcuts draw the chord as ✦.
      */
@@ -1246,7 +1304,7 @@ declare namespace Rycast {
      */
     value: JsonValue | null, };
     type PrefType = "text" | "secret" | "checkbox" | "dropdown";
-    type Reply = { "reply": "done", message: string, } | { "reply": "unchanged", message: string, } | { "reply": "status" } & StatusReport | { "reply": "launcher" } & LauncherReport | { "reply": "items", items: Array<ItemInfo>, micros: number, } | { "reply": "calc" } & CalcReport | { "reply": "hotkeys", hotkeys: Array<HotkeyInfo>, } | { "reply": "aliases", aliases: Array<AliasInfo>, } | { "reply": "themes" } & ThemesReport | { "reply": "theme" } & ThemeReport | { "reply": "plugins", plugins: Array<PluginInfo>, } | { "reply": "plugin" } & PluginReport | { "reply": "plugin-files", id: string, origin: PluginOrigin, files: { [key in string]?: string }, } | { "reply": "plugin-log", id: string, entries: Array<LogEntry>, } | { "reply": "prefs", prefs: Array<PrefInfo>, } | { "reply": "permissions", permissions: Array<PermissionInfo>, } | { "reply": "ai" } & AiReport | { "reply": "chats", chats: Array<ChatInfo>, } | { "reply": "tools", tools: Array<ToolInfo>, } | { "reply": "models", models: Array<ModelInfo>, picked_default: boolean, } | { "reply": "servers", servers: Array<ServerInfo>, error?: string, } | { "reply": "answer", text: string, } | { "reply": "preview", shots: Array<Shot>, } | { "reply": "error", code: ErrorCode, message: string, };
+    type Reply = { "reply": "done", message: string, } | { "reply": "unchanged", message: string, } | { "reply": "status" } & StatusReport | { "reply": "launcher" } & LauncherReport | { "reply": "items", items: Array<ItemInfo>, micros: number, } | { "reply": "calc" } & CalcReport | { "reply": "hotkeys", hotkeys: Array<HotkeyInfo>, } | { "reply": "aliases", aliases: Array<AliasInfo>, } | { "reply": "themes" } & ThemesReport | { "reply": "theme" } & ThemeReport | { "reply": "plugins", plugins: Array<PluginInfo>, } | { "reply": "plugin" } & PluginReport | { "reply": "plugin-files", id: string, origin: PluginOrigin, files: { [key in string]?: string }, } | { "reply": "plugin-log", id: string, entries: Array<LogEntry>, } | { "reply": "prefs", prefs: Array<PrefInfo>, } | { "reply": "permissions", permissions: Array<PermissionInfo>, } | { "reply": "tasks", tasks: Array<TaskInfo>, } | { "reply": "ai" } & AiReport | { "reply": "chats", chats: Array<ChatInfo>, } | { "reply": "tools", tools: Array<ToolInfo>, } | { "reply": "models", models: Array<ModelInfo>, picked_default: boolean, } | { "reply": "servers", servers: Array<ServerInfo>, error?: string, } | { "reply": "answer", text: string, } | { "reply": "preview", shots: Array<Shot>, } | { "reply": "error", code: ErrorCode, message: string, };
     type Row = { 
     /**
      * What picking it runs: an action id, `fallback:<plugin>.<id>`, or `view-item:<n>`.
@@ -1293,6 +1351,31 @@ declare namespace Rycast {
      */
     uptime_ms: number, };
     type Switch = "on" | "off";
+    type TaskInfo = { 
+    /**
+     * `plugin.id`.
+     */
+    id: string, plugin: string, 
+    /**
+     * When it runs, in words, one per trigger.
+     */
+    triggers: Array<string>, on: boolean, 
+    /**
+     * What it is doing (`waiting`, `running`), or why it is off.
+     */
+    status: string, 
+    /**
+     * When its last run ended, in local time.
+     */
+    last_run?: string, 
+    /**
+     * When it next runs on the clock, if it does.
+     */
+    next_run?: string, 
+    /**
+     * Why its last run failed, if it did.
+     */
+    last_error?: string, };
     type ThemeInfo = { 
     /**
      * What `theme.set` takes: the file name without `.toml`, or a built-in theme's id.
@@ -1409,6 +1492,10 @@ declare namespace Rycast {
         "plugins.files": { args: Args<"plugins.files">; reply: Extract<Reply, { reply: "plugin-files" }> };
         /** What plugin ID logged, toasted and threw lately (each save clears it). Only reads: needs no permission. */
         "plugins.log": { args: Args<"plugins.log">; reply: Extract<Reply, { reply: "plugin-log" }> };
+        /** Every plugin's background tasks: when each runs, whether it is on, its last and next run and last error. Only reads: needs no permission. */
+        "tasks.list": { args: Args<"tasks.list">; reply: Extract<Reply, { reply: "tasks" }> };
+        /** Run background task ID (`plugin.task`) now; its event is `{ on: "manual", data: JSON }`. Needs `rycast` in `permissions`. */
+        "tasks.run": { args: Args<"tasks.run">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Every plugin permission and its answer. Only reads: needs no permission. */
         "permissions.list": { args: Args<"permissions.list">; reply: Extract<Reply, { reply: "permissions" }> };
         /** Open Settings (general, appearance, hotkeys, extensions, aliases). Needs `rycast` in `permissions`. */
@@ -1528,8 +1615,10 @@ interface LauncherContext {
     AddFallback(spec: FallbackSpec): void;
     /** Adds (or replaces) a set of calculator names and phrases. Callable any time, not only in setup; the calculator picks it up on the next keystroke. */
     AddCalc(spec: CalcSetSpec): void;
-    /** Runs JavaScript on an interval or on each clipboard change. */
+    /** Runs JavaScript in the background when a trigger fires: a time, a clipboard or calendar change, files, apps, wake and sleep, power, the network. Callable any time; an id added twice replaces the first. */
     AddBackgroundTask(spec: BackgroundTaskSpec): void;
+    /** Withdraws a background task this plugin added. Callable any time; an unknown id is ignored. */
+    RemoveBackgroundTask(spec: BackgroundTaskRef): void;
     /** Expands a keyword wherever the user types. Callable any time; a keyword added twice replaces the first. */
     AddTextTrigger(spec: TextTriggerSpec): void;
     /** Withdraws a keyword this plugin added (a snippet was deleted or its keyword changed). Callable any time; an unknown keyword is ignored. */

@@ -1538,30 +1538,143 @@
     },
     {
       "name": "BackgroundTaskSpec",
-      "doc": "JavaScript the host runs on a schedule or on a host event. The host enforces a minimum interval of 10 seconds.",
+      "doc": "JavaScript the host runs when one of its triggers fires (`on`). The host owns every trigger: a task never runs twice at once, a run that takes over 60 seconds counts as failed, failures back off (1, 5, then 30 minutes) and five in a row switch the task off until the user turns it back on. Settings → Extensions lists each task with its last and next run, and `rycast tasks` lists, runs and switches them.",
       "fields": [
         {
           "name": "id",
           "type": "string",
-          "doc": "Unique within the plugin.",
+          "doc": "Unique within the plugin. Adding a task with an id already added replaces it.",
           "optional": false
         },
         {
-          "name": "interval",
-          "type": "number",
-          "doc": "Seconds between runs.",
-          "optional": true
-        },
-        {
           "name": "on",
-          "type": "\"clipboard\" | \"calendar\"",
-          "doc": "Runs on a host event instead of an interval. `clipboard`: on each clipboard change (needs `clipboard.read`), with the copied text; password managers' entries never arrive. `calendar`: once when the plugin loads and again whenever the user's calendars or events change (needs `calendar`); nothing polls.",
-          "optional": true
+          "type": "TaskTrigger | TaskTrigger[]",
+          "doc": "When it runs: one trigger or several. Every task can also be run by hand (Settings, `rycast tasks run`), with `{ on: \"manual\" }`.",
+          "optional": false
         },
         {
           "name": "run",
-          "type": "(event?: string) => void | Promise<void>",
-          "doc": "The work.",
+          "type": "(event: TaskEvent) => void | TaskResult | Promise<void | TaskResult>",
+          "doc": "The work. `event` says which trigger fired. Return `{ next }` to also run at that time.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "TaskTrigger",
+      "doc": "When a background task runs. Watchers run only while a task needs them; nothing polls but the clipboard (macOS has no change event).\n\n- `\"start\"`: once each time the plugin loads.\n- `{ every }`: every interval (at least 10 seconds), counted from the last run, also across restarts. A number is seconds; a string has a unit: `\"30s\"`, `\"10m\"`, `\"2h\"`, `\"1d\"`.\n- `{ at, days? }`: at local times of day (`\"09:00\"`, or a list), on `days` (`\"daily\"`, the default, `\"weekdays\"`, `\"weekends\"`, or a list of `\"mon\"`…`\"sun\"`).\n- `\"clipboard\"`: each new copy, with its text (needs `clipboard.read`); password managers' entries never arrive.\n- `\"calendar\"`: the user's calendars or events changed, or the computer woke (needs `calendar`).\n- `{ files, glob? }`: files changed in a folder (`~` for home; needs `files.watch:<folder>` naming it or a folder above it), optionally only names matching `glob` (`*.pdf`).\n- `{ app, bundle? }`: an app `\"launched\"`, `\"quit\"` or was `\"activated\"` (came to the front), optionally only the app with that bundle id (needs `apps.watch`).\n- `\"wake\"`, `\"sleep\"`, `\"lock\"`, `\"unlock\"`: the computer woke or is going to sleep; the screen locked or unlocked.\n- `\"power\"`: the computer was plugged in or unplugged. `{ battery: { below } }`: the battery dropped below that percentage.\n- `\"network\"`: the computer went online or offline, or changed networks.\n\nMissed times (`every`, `at`, `next` while asleep or quit) run once on wake or start, with `late: true`, never as a burst.",
+      "alias": "\"start\" | \"clipboard\" | \"calendar\" | \"wake\" | \"sleep\" | \"lock\" | \"unlock\" | \"power\" | \"network\" | { every: number | string } | { at: string | string[]; days?: \"daily\" | \"weekdays\" | \"weekends\" | string[] } | { files: string; glob?: string } | { app: \"launched\" | \"quit\" | \"activated\"; bundle?: string } | { battery: { below: number } }"
+    },
+    {
+      "name": "TaskEvent",
+      "doc": "What fired a background task's run.",
+      "fields": [
+        {
+          "name": "on",
+          "type": "\"start\" | \"every\" | \"at\" | \"next\" | \"manual\" | \"clipboard\" | \"calendar\" | \"files\" | \"app\" | \"wake\" | \"sleep\" | \"lock\" | \"unlock\" | \"power\" | \"battery\" | \"network\"",
+          "doc": "The trigger.",
+          "optional": false
+        },
+        {
+          "name": "late",
+          "type": "boolean",
+          "doc": "`every`, `at` and `next`: the time passed while the computer slept or Rycast was quit, so the run is late.",
+          "optional": true
+        },
+        {
+          "name": "scheduled",
+          "type": "number",
+          "doc": "`every`, `at` and `next`: when the run was due (ms since the epoch).",
+          "optional": true
+        },
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "`clipboard`: the copied text.",
+          "optional": true
+        },
+        {
+          "name": "paths",
+          "type": "string[]",
+          "doc": "`files`: the files that changed (those still waiting while a run went on are gathered into the next run).",
+          "optional": true
+        },
+        {
+          "name": "kind",
+          "type": "\"launched\" | \"quit\" | \"activated\"",
+          "doc": "`app`: what happened.",
+          "optional": true
+        },
+        {
+          "name": "bundleId",
+          "type": "string",
+          "doc": "`app`: the app's bundle id.",
+          "optional": true
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "`app`: the app's name.",
+          "optional": true
+        },
+        {
+          "name": "onBattery",
+          "type": "boolean",
+          "doc": "`power` and `battery`: whether the computer runs on its battery.",
+          "optional": true
+        },
+        {
+          "name": "level",
+          "type": "number",
+          "doc": "`power` and `battery`: the battery's charge in percent, when there is a battery.",
+          "optional": true
+        },
+        {
+          "name": "charging",
+          "type": "boolean",
+          "doc": "`power` and `battery`: whether the battery is charging.",
+          "optional": true
+        },
+        {
+          "name": "online",
+          "type": "boolean",
+          "doc": "`network`: whether the computer is online.",
+          "optional": true
+        },
+        {
+          "name": "interface",
+          "type": "\"wifi\" | \"ethernet\" | \"cellular\" | \"other\"",
+          "doc": "`network`: how it is connected, when online.",
+          "optional": true
+        },
+        {
+          "name": "data",
+          "type": "unknown",
+          "doc": "`manual`: the JSON given with `rycast tasks run ID --event JSON`, if any.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "TaskResult",
+      "doc": "What a background task's run may return.",
+      "fields": [
+        {
+          "name": "next",
+          "type": "number | null",
+          "doc": "Also run at this time (ms since the epoch), with `{ on: \"next\" }`. The host keeps one such time per task, shows it in Settings, and keeps it across reloads, restarts and sleep. A later return replaces it; `null` clears it; leaving `next` out keeps it. Use it instead of `setTimeout` in background code.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "BackgroundTaskRef",
+      "doc": "Names a background task to withdraw.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The id `AddBackgroundTask` added.",
           "optional": false
         }
       ]
@@ -2851,7 +2964,12 @@
     {
       "name": "AddBackgroundTask",
       "spec": "BackgroundTaskSpec",
-      "doc": "Runs JavaScript on an interval or on each clipboard change."
+      "doc": "Runs JavaScript in the background when a trigger fires: a time, a clipboard or calendar change, files, apps, wake and sleep, power, the network. Callable any time; an id added twice replaces the first."
+    },
+    {
+      "name": "RemoveBackgroundTask",
+      "spec": "BackgroundTaskRef",
+      "doc": "Withdraws a background task this plugin added. Callable any time; an unknown id is ignored."
     },
     {
       "name": "AddTextTrigger",
@@ -2916,6 +3034,11 @@
       "prompt": true
     },
     {
+      "name": "apps.watch",
+      "doc": "See which apps launch, quit and come to the front.",
+      "prompt": true
+    },
+    {
       "name": "files.search",
       "doc": "Search file names and show files in the file manager.",
       "prompt": true
@@ -2923,6 +3046,11 @@
     {
       "name": "files.trash",
       "doc": "Move files and folders to the Trash.",
+      "prompt": true
+    },
+    {
+      "name": "files.watch:<path>",
+      "doc": "See which files change in that folder and the folders in it.",
       "prompt": true
     },
     {

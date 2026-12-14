@@ -13,9 +13,9 @@ mod rycast;
 pub mod gate;
 pub mod live;
 mod launch;
-mod scheduler;
 pub mod services;
 pub mod stored;
+pub mod tasks;
 pub mod toast;
 pub mod alert;
 
@@ -56,8 +56,8 @@ pub enum Purpose {
     /// A view's `render` (or `onSearch`, `onLoadMore`) for the frame at `depth`, generation
     /// `generation`, asked with the search text `query`.
     Render { depth: usize, generation: u64, query: String },
-    /// A background task's run.
-    Task { plugin: String, id: String },
+    /// Run number `run` of a background task.
+    Task { plugin: String, id: String, run: u64 },
     /// A text trigger's `expand()`: delete `chars` typed characters, then paste the result (or
     /// open the view it names).
     Expand { plugin: String, chars: usize },
@@ -75,7 +75,7 @@ pub struct PluginState {
     pub prompt: gate::Prompt,
     /// Plugins' `Alert.Confirm` questions, oldest first.
     pub alerts: alert::Alerts,
-    pub scheduler: scheduler::Scheduler,
+    pub tasks: tasks::Tasks,
     pub engines: engines::Engines,
     pub runs: rycast::RunBudget,
     /// The watch on plugins' store files ([`stored`]), once the window is up.
@@ -93,7 +93,7 @@ impl Default for PluginState {
             grants: gate::Grants::default(),
             prompt: gate::Prompt::Idle,
             alerts: alert::Alerts::default(),
-            scheduler: scheduler::Scheduler::default(),
+            tasks: tasks::Tasks::default(),
             engines: engines::Engines::default(),
             runs: rycast::RunBudget::default(),
             store_watch: None,
@@ -157,6 +157,7 @@ pub fn load(kernel: &mut rycast_kernel::Kernel<App>, paths: &Paths) -> PluginHos
     st.builtin = builtin;
     st.seen = None;
     st.calls.clear();
+    st.tasks.loads += 1;
     host
 }
 
@@ -216,7 +217,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         let Some(purpose) = state_mut(s).calls.remove(&id) else { continue };
         landed(s, purpose, result, tx);
     }
-    redraw |= scheduler::tick(s, now, tx);
+    redraw |= tasks::tick(s, now, tx);
     live::tick(s, now, tx);
     if let Some(shared) = state(s).shared.clone() {
         let out = toast::step(&mut shared.borrow_mut().toast, toast::Event::Tick(now));
@@ -253,10 +254,6 @@ fn sync(s: &mut App) -> bool {
         return false;
     }
     let snaps = s.plugins.snapshots();
-    // Plugins whose calendar task is new run it once now, so they can read the calendar as
-    // they load; later runs follow the calendar's changes.
-    let calendar_task = |p: &rycast_plugin_runtime::Snapshot| p.tasks.iter().any(|t| t.trigger == rycast_plugin_runtime::TaskTrigger::On(rycast_plugin_runtime::HostEvent::Calendar));
-    let fresh: Vec<String> = snaps.iter().filter(|n| calendar_task(n) && !state(s).snapshots.iter().any(|o| o.plugin == n.plugin && calendar_task(o))).map(|n| n.plugin.clone()).collect();
     {
         // Drop only the slices of plugins that went away: `Catalog::set` skips a slice whose
         // items didn't change, so one plugin re-adding its items (a snippet saved) doesn't refold
@@ -308,15 +305,15 @@ fn sync(s: &mut App) -> bool {
     }
     st.snapshots = snaps;
     st.seen = Some(rev);
-    // A preview run only draws: no background tasks, clipboard watcher or key monitor.
-    if !crate::control::preview::previewing() {
-        st.scheduler.sync(&st.snapshots);
+    // A preview run only draws: no background tasks, watchers or key monitor.
+    let live = !crate::control::preview::previewing();
+    if live {
         engines::sync(s);
-        for plugin in fresh {
-            scheduler::calendar(s, Some(&plugin));
-        }
     }
     let snaps = std::mem::take(&mut state_mut(s).snapshots);
+    if live {
+        tasks::sync(s, &snaps);
+    }
     crate::surfaces::calculator::sync(s, &snaps);
     state_mut(s).snapshots = snaps;
     true
@@ -521,7 +518,8 @@ fn landed(s: &mut App, purpose: Purpose, result: Result<Data, String>, tx: &mut 
         // Who failed, and where, for `rycast plugins log`.
         let who: Option<(String, Option<String>)> = match &purpose {
             Purpose::Nav { plugin } | Purpose::Root { plugin } => Some((plugin.clone(), None)),
-            Purpose::Task { plugin, id } => Some((plugin.clone(), Some(format!("background task {id}")))),
+            // The task's own state machine logs its failures, timeouts included.
+            Purpose::Task { .. } => None,
             Purpose::Render { depth, .. } => s.launcher.stack.get(depth.wrapping_sub(1)).and_then(|f| match &f.source {
                 Source::Plugin { plugin, view } => Some((plugin.clone(), Some(format!("view {view}")))),
                 _ => None,
@@ -595,12 +593,7 @@ fn landed(s: &mut App, purpose: Purpose, result: Result<Data, String>, tx: &mut 
                 crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
             }
         }
-        (Purpose::Task { plugin, id }, result) => {
-            if let Err(e) = &result {
-                eprintln!("rycast: {plugin} background task {id}: {e}");
-            }
-            state_mut(s).scheduler.finished(&plugin, &id);
-        }
+        (Purpose::Task { plugin, id, run }, result) => tasks::settled(s, &plugin, &id, run, result),
         (Purpose::Expand { plugin, chars }, Ok(data)) => engines::expand(s, chars, engines::Expansion::decode(&data), &plugin),
         (_, Err(e)) => toast(s, e),
     }

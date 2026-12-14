@@ -93,7 +93,16 @@ pub trait SettingsHost {
     fn plugin_errors(&self) -> Vec<String>;
     fn plugin_origin(&self, plugin: &str) -> PluginOrigin;
     /// The background engines plugins use, and what each is doing (only those in use).
-    fn background_services(&self) -> Vec<(&'static str, Service)>;
+    fn background_services(&self) -> Vec<(String, Service)>;
+    /// Every plugin's background tasks (`plugin.task` ids).
+    fn tasks(&self) -> Vec<rycast_control::proto::TaskInfo>;
+    /// Runs background task `id` now.
+    fn run_task(&mut self, id: &str);
+    /// Switches background task `id` on or off.
+    fn switch_task(&mut self, id: &str, on: bool);
+    /// Allows `plugin` `permission` without waiting for it to ask (a background task's trigger
+    /// never asks).
+    fn allow_grant(&mut self, plugin: &str, permission: &Permission);
     /// The user's answer to `plugin` asking for `permission`: allowed, denied, or not asked.
     fn grant(&self, plugin: &str, permission: &Permission) -> Option<bool>;
     /// Forgets that answer, so the plugin asks again.

@@ -1,5 +1,5 @@
-//! The engines behind plugin services that run on their own: the clipboard watcher (for
-//! `AddBackgroundTask({ on: "clipboard" })`), the key monitor (for `AddTextTrigger`), and the
+//! The engines behind plugin services that run on their own: the key monitor (for
+//! `AddTextTrigger`; background tasks' watchers are in [`super::tasks::sources`]), and the
 //! route every asynchronous service call takes: through the permission gate ([`super::gate`]),
 //! maybe a question to the user, then [`super::exec`].
 //!
@@ -8,9 +8,9 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rune::Tx;
-use rycast_os::clipboard::{ClipContent, Watch};
+use rycast_os::clipboard::ClipContent;
 use rycast_os::keys::{Expander, MonitorHandle};
-use rycast_plugin_runtime::{Call, HostEvent, Target, TaskTrigger};
+use rycast_plugin_runtime::{Call, Target};
 
 use super::done::Done;
 
@@ -23,10 +23,8 @@ use crate::shell::core::{Msg, core};
 pub enum EngineEvent {
     /// An asynchronous service call, to gate and run.
     Call(Call, Done),
-    /// The clipboard changed to this text (concealed entries never get here).
-    Clipboard(String),
-    /// The user's calendars or events changed.
-    Calendar,
+    /// A background task's watcher reported (a copy, the calendar, wake, power, files…).
+    Task(super::tasks::sources::Source),
     /// A button on the banner was pressed.
     Banner(crate::shell::banner::Press),
     /// Text trigger `index` (into [`Engines::triggers`]) was just typed; `chars` were typed for it.
@@ -106,8 +104,6 @@ pub struct Trigger {
 
 #[derive(Default)]
 pub struct Engines {
-    pub clipboard: Engine<Watch>,
-    pub calendar: Engine<rycast_os::calendar::WatchHandle>,
     pub keys: Engine<Box<dyn MonitorHandle>>,
     pub triggers: Vec<Trigger>,
     expander: Arc<Mutex<Expander>>,
@@ -120,36 +116,6 @@ pub fn sync(s: &mut App) {
         (c.os.clone(), c.inbox.clone())
     };
     let st = state_mut(s);
-    let wants_clipboard = st.snapshots.iter().flat_map(|p| &p.tasks).any(|t| t.trigger == TaskTrigger::On(HostEvent::Clipboard));
-    match (&st.engines.clipboard, wants_clipboard) {
-        (Engine::Running(_), false) => st.engines.clipboard = Engine::Off,
-        (Engine::Off, true) => {
-            let inbox = inbox.clone();
-            st.engines.clipboard = match rycast_os::clipboard::watch(os.clipboard.clone(), move |text| {
-                inbox.send(Msg::Engine(EngineEvent::Clipboard(text)));
-            }) {
-                Ok(w) => Engine::Running(w),
-                Err(e) => Engine::Failed(format!("clipboard watcher: {e}")),
-            };
-        }
-        _ => {}
-    }
-
-    let wants_calendar = st.snapshots.iter().flat_map(|p| &p.tasks).any(|t| t.trigger == TaskTrigger::On(HostEvent::Calendar));
-    match (&st.engines.calendar, wants_calendar) {
-        (Engine::Running(_) | Engine::Failed(_), false) => st.engines.calendar = Engine::Off,
-        // Watching needs access; asking is the plugin's job, from something the user did, so
-        // until then the watch waits (a later sync, after a grant, starts it).
-        (Engine::Off | Engine::Failed(_), true) if os.calendar.access() == rycast_os::calendar::Access::Granted => {
-            let inbox = inbox.clone();
-            st.engines.calendar = match os.calendar.watch(Box::new(move || inbox.send(Msg::Engine(EngineEvent::Calendar)))) {
-                Ok(w) => Engine::Running(w),
-                Err(e) => Engine::Failed(format!("calendar watch: {e}")),
-            };
-        }
-        _ => {}
-    }
-
     st.engines.triggers = st
         .snapshots
         .iter()
@@ -184,12 +150,7 @@ pub fn sync(s: &mut App) {
 pub fn handle(s: &mut App, ev: EngineEvent, tx: &mut Tx) {
     match ev {
         EngineEvent::Call(call, done) => gate_call(s, call, done, tx),
-        EngineEvent::Clipboard(text) => super::scheduler::clipboard(s, &text),
-        // Access may have just been granted: start the watch, then tell the plugins.
-        EngineEvent::Calendar => {
-            sync(s);
-            super::scheduler::calendar(s, None);
-        }
+        EngineEvent::Task(src) => super::tasks::reported(s, src, tx),
         EngineEvent::Banner(press) => crate::shell::banner::handle(s, crate::shell::banner::Event::Pressed(press), tx),
         EngineEvent::Expand { index, chars } => {
             let Some(t) = state(s).engines.triggers.get(index).cloned() else { return };
@@ -317,6 +278,7 @@ fn prompt(s: &mut App, ev: PromptEvent, tx: &mut Tx) {
                 let st = state_mut(s);
                 st.grants.set(&plugin, &permission, Some(grant));
                 core(s).store.write(&crate::plugin_host::gate::GRANTS, &state(s).grants);
+                super::tasks::grants_changed(s);
                 for (call, done) in waiting {
                     match grant {
                         gate::Grant::Granted => super::exec::run(s, call, done, tx),

@@ -11,7 +11,7 @@ use rycast_catalog::Icon;
 use rycast_plugin_spec::{Manifest, Method, Need, Permission};
 
 use crate::contribs::{
-    ArgumentInfo, ArgumentKind, MAX_ARGUMENTS, CalcInfo, CommandInfo, Contribs, FallbackInfo, GroupInfo, ItemInfo, HostEvent, MIN_TASK_INTERVAL, PrefKind, PreferenceInfo, TaskInfo, TaskTrigger, TriggerInfo, ViewFns, ViewInfo,
+    ArgumentInfo, ArgumentKind, MAX_ARGUMENTS, CalcInfo, CommandInfo, Contribs, FallbackInfo, GroupInfo, ItemInfo, PrefKind, PreferenceInfo, TaskInfo, TriggerInfo, ViewFns, ViewInfo,
 };
 use crate::services::Services;
 
@@ -91,6 +91,7 @@ pub(crate) fn build(ctx: &mut HostCtx<'_>, sh: &Shared) -> Val {
     add(ctx, obj, sh, "AddFallback", add_fallback);
     add(ctx, obj, sh, "AddCalc", add_calc);
     add(ctx, obj, sh, "AddBackgroundTask", add_task);
+    add(ctx, obj, sh, "RemoveBackgroundTask", remove_task);
     add(ctx, obj, sh, "AddTextTrigger", add_trigger);
     add(ctx, obj, sh, "RemoveTextTrigger", remove_trigger);
     add(ctx, obj, sh, "AddPreference", add_preference);
@@ -246,27 +247,19 @@ fn add_fallback(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
 
 fn add_task(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
     let id = need(ctx, spec, "AddBackgroundTask", "id")?;
-    let on = text(ctx, spec, "on");
-    let interval = ctx.obj_get_str(spec, "interval").and_then(|v| v.as_f64());
-    // An event wins over an interval given with it.
-    let trigger = match (on.as_deref(), interval) {
-        (Some("clipboard"), _) if !sh.manifest.declares(&Need::Permission(Permission::ClipboardRead)) => {
-            return Err(JsError::runtime("AddBackgroundTask: `on: \"clipboard\"` needs `clipboard.read` in plugin.toml's permissions"));
-        }
-        (Some("clipboard"), _) => TaskTrigger::On(HostEvent::Clipboard),
-        (Some("calendar"), _) if !sh.manifest.declares(&Need::Permission(Permission::Calendar)) => {
-            return Err(JsError::runtime("AddBackgroundTask: `on: \"calendar\"` needs `calendar` in plugin.toml's permissions"));
-        }
-        (Some("calendar"), _) => TaskTrigger::On(HostEvent::Calendar),
-        (Some(ev), _) => return Err(JsError::runtime(format!("AddBackgroundTask: unknown event `{ev}`"))),
-        (None, Some(secs)) => TaskTrigger::Every(secs.max(MIN_TASK_INTERVAL)),
-        (None, None) => return Err(JsError::runtime("AddBackgroundTask: give an `interval` (seconds) or `on`")),
-    };
+    let on = ctx.obj_get_str(spec, "on").map_or(Data::Nil, |v| Data::from_val(ctx, v));
+    let triggers = crate::triggers::parse(&on, &sh.manifest).map_err(|e| JsError::runtime(format!("AddBackgroundTask `{id}`: {e}")))?;
     let run = need_fn(ctx, spec, "AddBackgroundTask", "run")?;
-    let info = TaskInfo { id, trigger };
+    let info = TaskInfo { id, triggers };
     let mut c = sh.contribs.borrow_mut();
     c.tasks.retain(|(t, _)| t.id != info.id);
     c.tasks.push((info, run));
+    Ok(())
+}
+
+fn remove_task(ctx: &mut HostCtx<'_>, spec: Val, sh: &Shared) -> JsResult<()> {
+    let id = need(ctx, spec, "RemoveBackgroundTask", "id")?;
+    sh.contribs.borrow_mut().tasks.retain(|(t, _)| t.id != id);
     Ok(())
 }
 

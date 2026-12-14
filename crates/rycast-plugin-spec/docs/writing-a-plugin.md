@@ -129,7 +129,7 @@ module.exports = plugin.defineLauncher((ctx) => {
 | Many searchable rows in root search (bookmarks, emoji) | `AddItems` | data only, ranked by Rycast; `run(itemId, argument)` when picked |
 | A row for any typed text ("Search X for …") | `AddFallback` | `{query}` in the title |
 | Typed math, units, conversions, dates | `AddCalc` | pure data, no JavaScript per keystroke: read [calculator.md](../../../docs/calculator.md) |
-| Work on a timer or on each clipboard copy | `AddBackgroundTask` | `interval` in seconds, 10 at least; it first runs right after the plugin loads, then every `interval`, whether or not the launcher is open |
+| Work in the background: on a timer, at set times, on each copy, when the calendar, files, apps, power or the network change, on wake or lock | `AddBackgroundTask` | `on` names the triggers (`"start"`, `{ every: "10m" }`, `{ at: "09:00", days: "weekdays" }`, `"clipboard"`, `{ files: "~/Downloads", glob: "*.pdf" }`, `{ app: "launched", bundle }`, `"wake"`, `{ battery: { below: 20 } }`, `"network"` …, see [TaskTrigger](api.md#tasktrigger)); `run(event)` may return `{ next: time }` to run again then. It runs whether or not the launcher is open; never poll with a short `every` for something a trigger reports |
 | A setting the user fills in | `AddPreference` | read with `Preferences.Get(id)` (secrets: `GetSecret`); a dropdown's value is one of its `options` strings, and `default` should be one of them; before the user sets it, `Get` returns `default` |
 | Expand a typed keyword anywhere | `AddTextTrigger` | needs `text.expand` |
 
@@ -319,17 +319,31 @@ macOS may ask to allow notifications for Rycast, and `Show` rejects when they're
 fall back to a toast. Never use `Process` (`osascript`, `notify-send`) for notifications. A
 background task is the usual place to notify from: it runs whether or not the launcher is open.
 
+A task that waits for a time returns it as `next` instead of polling or keeping a `setTimeout`:
+the host keeps the time across reloads, restarts and sleep, and shows it in Settings. Something
+else (a command) can run the task at once with `Rycast.Run("tasks.run", { id })` (needs the
+`rycast` permission), so it picks up a new time.
+
 ```js
 const Notify = ctx.GetService("Notify"), Store = ctx.GetService("Store"), Toast = ctx.GetService("Toast");
-ctx.AddBackgroundTask({ id: "watch", interval: 10, run: async () => {
+ctx.AddBackgroundTask({ id: "alarm", on: "start", run: async () => {
     const end = Store.Get("end");
-    if (end && Date.now() >= end) {
-        Store.Delete("end");
-        try { await Notify.Show("Pomodoro done", "Time for a break."); }
-        catch (e) { Toast.Show("Pomodoro done"); }
-    }
+    if (!end) return { next: null };
+    if (Date.now() < end) return { next: end };
+    Store.Delete("end");
+    try { await Notify.Show("Pomodoro done", "Time for a break."); }
+    catch (e) { Toast.Show("Pomodoro done"); }
+    return { next: null };
 } });
+// The command that starts a pomodoro:
+//   Store.Set("end", Date.now() + 25 * 60e3);
+//   await Rycast.Run("tasks.run", { id: `${ctx.id}.alarm` });
 ```
+
+A run gets 60 seconds; failures back off and five in a row switch the task off (Settings and
+`rycast tasks on ID` switch it back). Catch errors you expect (offline) and return a `next` to try
+again later rather than throwing. Don't `await` something that waits on the user, such as a
+banner: let its promise settle after the run returns.
 
 ## 7. Chains: several steps behind one command or hotkey
 

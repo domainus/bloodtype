@@ -140,6 +140,14 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["plugins", "files", id] => Command::PluginsFiles { id: (*id).to_owned() },
         ["plugins", "delete", id] => Command::PluginsDelete { id: (*id).to_owned() },
         ["plugins", "log", id] => Command::PluginsLog { id: (*id).to_owned() },
+        ["tasks"] | ["tasks", "list"] => Command::TasksList,
+        ["tasks", "run", id] => Command::TasksRun { id: (*id).to_owned(), data: None },
+        ["tasks", "run", id, data @ ..] => {
+            let text = data.join(" ");
+            let data = serde_json::from_str(&text).unwrap_or(serde_json::Value::String(text));
+            Command::TasksRun { id: (*id).to_owned(), data: Some(data) }
+        }
+        ["tasks", verb @ ("on" | "off"), id] => Command::TasksSwitch { id: (*id).to_owned(), on: *verb == "on" },
         ["prefs"] | ["prefs", "list"] => Command::PrefsList,
         ["prefs", "set", plugin, id, value @ ..] if !value.is_empty() => {
             let text = value.join(" ");
@@ -535,6 +543,22 @@ pub fn render(reply: &Reply) -> String {
                     crate::proto::Policy::Hidden => "hidden",
                 };
                 writeln!(out, "{:<16} {policy:<5} {}", t.name, t.description).ok();
+            }
+        }
+        Reply::Tasks { tasks } => {
+            if tasks.is_empty() {
+                writeln!(out, "no background tasks").ok();
+            }
+            for t in tasks {
+                writeln!(out, "{}  [{}]  {}", t.id, if t.on { "on" } else { "off" }, t.status).ok();
+                writeln!(out, "    runs {}", t.triggers.join("; ")).ok();
+                let times: Vec<String> = [t.last_run.as_ref().map(|r| format!("last {r}")), t.next_run.as_ref().map(|r| format!("next {r}"))].into_iter().flatten().collect();
+                if !times.is_empty() {
+                    writeln!(out, "    {}", times.join(", ")).ok();
+                }
+                if let Some(e) = &t.last_error {
+                    writeln!(out, "    error: {e}").ok();
+                }
             }
         }
         Reply::Permissions { permissions } => {

@@ -5,6 +5,7 @@ mod apps;
 mod ax;
 mod calendar;
 mod camera;
+mod changes;
 mod events;
 mod hyper;
 
@@ -25,6 +26,7 @@ pub fn os(env: Arc<Env>) -> Os {
         ax: Arc::new(ax::Ax),
         camera: Arc::new(camera::AvCamera),
         calendar: Arc::new(calendar::EventKit::new()),
+        events: Arc::new(changes::MacEvents),
         input: Arc::new(Synth),
         keys: Arc::new(events::Tap),
         hyper: Arc::new(hyper::Hyper),

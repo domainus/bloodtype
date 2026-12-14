@@ -49,7 +49,8 @@ calculator's answer row: check calculator plugins with `calc`.
    sections, date accessories, detail and an empty view, a dropdown preference, action sections with built-in Paste, Copy and Save as
    Snippet), `files` (checkbox and text preferences, file icons as row images, built-in Open, Show
    in Finder, Open With, Trash and Quick Look actions), `units` and `percent` (calculator units and phrases), `dates` (calculator time zones
-   and dates), `currency` (a calculator table refreshed over HTTP).
+   and dates), `currency` (a calculator table refreshed over HTTP by an `every` background task),
+   `my-schedule` (a background task on start, calendar changes and wake that returns its `next` run time, and a `Banner`).
 3. Built-in plugins are read-only. Never try to change one or reuse its id or names. Make a new
    plugin with its own id; calculator sets may use names other plugins define.
 4. Save the whole plugin with `plugins_save` (every file, every time) and read its answer:

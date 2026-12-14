@@ -16,10 +16,6 @@ const URLS = [
     "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/eur.json",
     "https://latest.currency-api.pages.dev/v1/currencies/eur.json",
 ];
-/** Seconds between checks. */
-const INTERVAL = 3600;
-/** The snapshot changes daily: a stored table younger than this isn't fetched again. */
-const FRESH_MS = 6 * 3600 * 1000;
 
 /**
  * @typedef {{ asOf: string, rates: Record<string, unknown>, fetchedAt: number }} Table
@@ -62,13 +58,12 @@ module.exports = plugin.defineLauncher((ctx) => {
     const last = Store.Get("rates");
     if (last && last.rates) apply(last);
 
+    // The snapshot changes daily. The host counts the six hours from the last run across
+    // restarts, so a relaunch doesn't fetch again; a failed fetch (offline) tries again in an hour.
     ctx.AddBackgroundTask({
         id: "refresh",
-        interval: INTERVAL,
+        on: { every: "6h" },
         async run() {
-            /** @type {Table | undefined} */
-            const old = Store.Get("rates");
-            if (old && Date.now() - old.fetchedAt < FRESH_MS) return;
             try {
                 const t = await fetchTable();
                 /** @type {Table} */
@@ -77,6 +72,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 apply(table);
             } catch (e) {
                 Log.Warn(`currency rates not refreshed: ${e}`);
+                return { next: Date.now() + 3600e3 };
             }
         },
     });

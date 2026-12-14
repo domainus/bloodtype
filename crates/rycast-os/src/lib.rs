@@ -13,6 +13,8 @@
 //! - [`calendar`]: the user's calendars and events, read-only, with a change watch.
 //! - [`clipboard`]: read and write text (and write images), plus a watcher thread that reports each change and drops
 //!   password-manager ("concealed") entries before anything sees them.
+//! - [`events`]: the computer's own changes (wake, sleep, lock, apps, power, network) for
+//!   background tasks, reported by the OS.
 //! - [`keys`]: the key monitor behind text expansion. Plugins never see keystrokes; the
 //!   [`keys::Expander`] matches keywords here and only says which one fired.
 //! - [`hyper`]: the Hyper Key (one key held acts as ⌃⌥⇧⌘), an event tap plus Caps Lock's remap.
@@ -34,6 +36,7 @@ pub mod ax;
 pub mod calendar;
 pub mod camera;
 pub mod clipboard;
+pub mod events;
 pub mod files;
 pub mod hyper;
 pub mod image;
@@ -97,6 +100,7 @@ pub struct Os {
     pub ax: Arc<dyn ax::Accessibility>,
     pub camera: Arc<dyn camera::Camera>,
     pub calendar: Arc<dyn calendar::Calendars>,
+    pub events: Arc<dyn events::Events>,
     pub input: Arc<dyn input::Input>,
     pub keys: Arc<dyn keys::KeyMonitor>,
     pub hyper: Arc<dyn hyper::HyperKeys>,

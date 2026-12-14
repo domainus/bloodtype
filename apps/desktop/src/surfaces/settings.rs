@@ -162,9 +162,35 @@ impl SettingsHost for App {
         crate::plugin_host::origin(self, plugin)
     }
 
-    fn background_services(&self) -> Vec<(&'static str, rycast_feature_settings::Service)> {
-        let e = &crate::plugin_host::state(self).engines;
-        [("Clipboard watcher", e.clipboard.status()), ("Text expansion", e.keys.status())].into_iter().filter_map(|(name, st)| st.map(|st| (name, st))).collect()
+    fn background_services(&self) -> Vec<(String, rycast_feature_settings::Service)> {
+        let st = crate::plugin_host::state(self);
+        let mut all = st.tasks.sources.statuses();
+        all.push(("Text expansion".to_owned(), st.engines.keys.status()));
+        all.into_iter().filter_map(|(name, st)| st.map(|st| (name, st))).collect()
+    }
+
+    fn tasks(&self) -> Vec<rycast_control::proto::TaskInfo> {
+        crate::plugin_host::tasks::rows(self)
+    }
+
+    fn run_task(&mut self, id: &str) {
+        if let Err(e) = crate::plugin_host::tasks::run_now(self, id, None) {
+            eprintln!("rycast: {e}");
+        }
+    }
+
+    fn switch_task(&mut self, id: &str, on: bool) {
+        if let Err(e) = crate::plugin_host::tasks::switch(self, id, on) {
+            eprintln!("rycast: {e}");
+        }
+    }
+
+    fn allow_grant(&mut self, plugin: &str, permission: &Permission) {
+        let ps = crate::plugin_host::state_mut(self);
+        ps.grants.set(plugin, permission, Some(Grant::Granted));
+        let grants = ps.grants.clone();
+        core(self).store.write(&crate::plugin_host::gate::GRANTS, &grants);
+        crate::plugin_host::tasks::grants_changed(self);
     }
 
     fn grant(&self, plugin: &str, permission: &Permission) -> Option<bool> {
@@ -176,6 +202,7 @@ impl SettingsHost for App {
         ps.grants.set(plugin, permission, None);
         let grants = ps.grants.clone();
         core(self).store.write(&crate::plugin_host::gate::GRANTS, &grants);
+        crate::plugin_host::tasks::grants_changed(self);
     }
 
     fn pref(&self, plugin: &str, id: &str) -> Option<Json> {

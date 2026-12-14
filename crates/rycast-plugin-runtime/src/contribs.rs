@@ -86,38 +86,12 @@ pub struct FallbackInfo {
     pub icon: Icon,
 }
 
+/// A background task (`AddBackgroundTask`): its id and when it runs.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TaskInfo {
     pub id: String,
-    pub trigger: TaskTrigger,
+    pub triggers: Vec<crate::triggers::Trigger>,
 }
-
-/// When a background task runs.
-#[derive(Clone, Debug, PartialEq)]
-pub enum TaskTrigger {
-    /// Every this many seconds (at least [`MIN_TASK_INTERVAL`]).
-    Every(f64),
-    /// Whenever the host event happens.
-    On(HostEvent),
-}
-
-impl Default for TaskTrigger {
-    fn default() -> Self {
-        TaskTrigger::Every(MIN_TASK_INTERVAL)
-    }
-}
-
-/// A host event a background task can run on (`AddBackgroundTask`'s `on`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HostEvent {
-    /// The clipboard changed.
-    Clipboard,
-    /// The plugin loaded, or the user's calendars or events changed (or the computer woke).
-    Calendar,
-}
-
-/// The shortest interval a background task may ask for, in seconds.
-pub const MIN_TASK_INTERVAL: f64 = 10.0;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TriggerInfo {

@@ -336,6 +336,28 @@ impl PermissionState {
     }
 }
 
+/// One background task (`tasks.list`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct TaskInfo {
+    /// `plugin.id`.
+    pub id: String,
+    pub plugin: String,
+    /// When it runs, in words, one per trigger.
+    pub triggers: Vec<String>,
+    pub on: bool,
+    /// What it is doing (`waiting`, `running`), or why it is off.
+    pub status: String,
+    /// When its last run ended, in local time.
+    #[ts(optional)]
+    pub last_run: Option<String>,
+    /// When it next runs on the clock, if it does.
+    #[ts(optional)]
+    pub next_run: Option<String>,
+    /// Why its last run failed, if it did.
+    #[ts(optional)]
+    pub last_error: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 pub struct PermissionInfo {
     pub plugin: String,
@@ -515,6 +537,7 @@ pub enum Reply {
     PluginLog { id: String, entries: Vec<LogEntry> },
     Prefs { prefs: Vec<PrefInfo> },
     Permissions { permissions: Vec<PermissionInfo> },
+    Tasks { tasks: Vec<TaskInfo> },
     Ai(Box<AiReport>),
     Chats { chats: Vec<ChatInfo> },
     Tools { tools: Vec<ToolInfo> },

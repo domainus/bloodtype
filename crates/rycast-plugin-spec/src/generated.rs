@@ -387,10 +387,14 @@ pub enum Permission {
     Accessibility,
     /// `apps`: Quit running apps.
     Apps,
+    /// `apps.watch`: See which apps launch, quit and come to the front.
+    AppsWatch,
     /// `files.search`: Search file names and show files in the file manager.
     FilesSearch,
     /// `files.trash`: Move files and folders to the Trash.
     FilesTrash,
+    /// `files.watch:<path>`: See which files change in that folder and the folders in it.
+    FilesWatch(String),
     /// `system`: Run named system actions (lock, sleep, dark mode, volume…).
     System,
     /// `text.expand`: Expand keywords wherever you type.
@@ -407,6 +411,7 @@ pub enum Permission {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HostPermission {
     Net,
+    FilesWatch,
 }
 
 impl HostPermission {
@@ -414,6 +419,7 @@ impl HostPermission {
     pub fn prefix(self) -> &'static str {
         match self {
             HostPermission::Net => "net",
+            HostPermission::FilesWatch => "files.watch",
         }
     }
 
@@ -421,6 +427,7 @@ impl HostPermission {
     pub fn with(self, host: String) -> Permission {
         match self {
             HostPermission::Net => Permission::Net(host),
+            HostPermission::FilesWatch => Permission::FilesWatch(host),
         }
     }
 }
@@ -438,8 +445,10 @@ impl Permission {
             Permission::Oauth => "Sign in to a web service in the browser and keep its tokens.",
             Permission::Accessibility => "See, move and focus other apps' windows and press their menu items.",
             Permission::Apps => "Quit running apps.",
+            Permission::AppsWatch => "See which apps launch, quit and come to the front.",
             Permission::FilesSearch => "Search file names and show files in the file manager.",
             Permission::FilesTrash => "Move files and folders to the Trash.",
+            Permission::FilesWatch(_) => "See which files change in that folder and the folders in it.",
             Permission::System => "Run named system actions (lock, sleep, dark mode, volume…).",
             Permission::TextExpand => "Expand keywords wherever you type.",
             Permission::Process => "Run programs on this computer.",
@@ -460,8 +469,10 @@ impl Permission {
             Permission::Oauth => true,
             Permission::Accessibility => true,
             Permission::Apps => true,
+            Permission::AppsWatch => true,
             Permission::FilesSearch => true,
             Permission::FilesTrash => true,
+            Permission::FilesWatch(_) => true,
             Permission::System => true,
             Permission::TextExpand => true,
             Permission::Process => true,
@@ -474,6 +485,7 @@ impl Permission {
     pub fn host_kind(&self) -> Option<HostPermission> {
         match self {
             Permission::Net(_) => Some(HostPermission::Net),
+            Permission::FilesWatch(_) => Some(HostPermission::FilesWatch),
             _ => None,
         }
     }
@@ -489,6 +501,7 @@ impl Permission {
             "oauth" => Some(Permission::Oauth),
             "accessibility" => Some(Permission::Accessibility),
             "apps" => Some(Permission::Apps),
+            "apps.watch" => Some(Permission::AppsWatch),
             "files.search" => Some(Permission::FilesSearch),
             "files.trash" => Some(Permission::FilesTrash),
             "system" => Some(Permission::System),
@@ -500,6 +513,7 @@ impl Permission {
                 let (prefix, host) = text.split_once(':').filter(|(_, h)| !h.is_empty())?;
                 match prefix {
                     "net" => Some(Permission::Net(host.to_owned())),
+                    "files.watch" => Some(Permission::FilesWatch(host.to_owned())),
                     _ => None,
                 }
             }
@@ -517,8 +531,10 @@ impl Permission {
             Permission::Oauth => f.write_str("oauth"),
             Permission::Accessibility => f.write_str("accessibility"),
             Permission::Apps => f.write_str("apps"),
+            Permission::AppsWatch => f.write_str("apps.watch"),
             Permission::FilesSearch => f.write_str("files.search"),
             Permission::FilesTrash => f.write_str("files.trash"),
+            Permission::FilesWatch(host) => write!(f, "files.watch:{host}"),
             Permission::System => f.write_str("system"),
             Permission::TextExpand => f.write_str("text.expand"),
             Permission::Process => f.write_str("process"),

@@ -213,6 +213,20 @@ pub const COMMANDS: &[Def] = &[
         .params(&[p("id", Text, true, "The plugin id.")])
         .args(r#"{"id":"my-plugin"}"#)
         .reply(&["plugin-log"]),
+    def("tasks.list", "tasks [list]", "every plugin's background tasks: when each runs, whether it is on, its last and next run and last error", &["tasks"])
+        .both(Read)
+        .tool("Every plugin's background tasks (`AddBackgroundTask`): when each runs, whether it is on (or why it is off), when it last ran and next runs, and its last error.")
+        .reply(&["tasks"]),
+    def("tasks.run", "tasks run ID [JSON]", "run background task ID (`plugin.task`) now; its event is `{ on: \"manual\", data: JSON }`", &["tasks", "run", "my-plugin.refresh"])
+        .both(Act)
+        .tool("Run a background task now, to try it or to push an event in from outside. Its `run` gets `{ on: \"manual\", data }`. Read `plugins_log` after to see what it did.")
+        .params(&[p("id", Text, true, "The task: `plugin.task`, as `tasks_list` names it."), p("data", Json, false, "Any JSON for the run's `event.data`.")])
+        .args(r#"{"id":"my-plugin.refresh","data":{"status":"failed"}}"#),
+    def("tasks.switch", "tasks on|off ID", "switch background task ID on or off", &["tasks", "off", "my-plugin.refresh"])
+        .ai(Act)
+        .tool("Switch a background task on or off (a task that kept failing switches itself off).")
+        .params(&[p("id", Text, true, "The task: `plugin.task`."), p("on", Bool, true, "On (true) or off (false).")])
+        .args(r#"{"id":"my-plugin.refresh","on":false}"#),
     def("prefs.list", "prefs [list]", "every plugin preference and its value (never a secret's)", &["prefs"])
         .ai(Read)
         .tool("Every plugin preference and its value (secrets are never shown).")
