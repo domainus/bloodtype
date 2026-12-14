@@ -56,13 +56,24 @@ impl HyperKeys for Hyper {
         objc2_core_graphics::CGPreflightPostEventAccess() && objc2_core_graphics::CGPreflightListenEventAccess()
     }
 
+    /// Asks macOS (which adds Rycast to the list, but shows its prompt only once per grant),
+    /// then opens the System Settings pane of the first grant still missing, so a second press
+    /// always shows somewhere to turn it on.
     fn ask(&self) {
-        if !objc2_core_graphics::CGPreflightPostEventAccess() {
+        let pane = if !objc2_core_graphics::CGPreflightPostEventAccess() {
             objc2_core_graphics::CGRequestPostEventAccess();
-        }
-        if !objc2_core_graphics::CGPreflightListenEventAccess() {
+            "Privacy_Accessibility"
+        } else {
             objc2_core_graphics::CGRequestListenEventAccess();
-        }
+            "Privacy_ListenEvent"
+        };
+        let url = format!("x-apple.systempreferences:com.apple.preference.security?{pane}");
+        // Waited on off the caller's thread, so it never blocks and leaves no zombie.
+        std::thread::spawn(move || {
+            if let Err(e) = std::process::Command::new("/usr/bin/open").arg(url).status() {
+                eprintln!("rycast: can't open System Settings: {e}");
+            }
+        });
     }
 
     fn clear_leftovers(&self) {
