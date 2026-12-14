@@ -15,6 +15,7 @@
 #
 # Needs: gh (signed in, or GH_TOKEN), node, git, ruby, and the signing certificate in a keychain
 # (scripts/signing-cert.sh import; the workflow imports it from the RYCAST_SIGN_P12 secret).
+# Without the certificate the build is signed ad hoc, with a warning.
 # Environment:
 #   RYCAST_TAP_DIR    a checkout of ryanmiville/homebrew-tap that can push (default: a fresh clone)
 #   RYCAST_TAP_TOKEN  a token that can push to the tap (the workflow's secret); without it or
@@ -47,7 +48,7 @@ trap 'rm -rf "$OUT"' EXIT
 if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
   echo "release.sh: $TAG is already published; updating the tap only"
 else
-  RYCAST_BUILD=$BUILD RYCAST_SIGN_REQUIRED=1 apps/desktop/scripts/build-app.sh
+  RYCAST_BUILD=$BUILD apps/desktop/scripts/build-app.sh
   /usr/bin/ditto -c -k --sequesterRsrc --keepParent target/app/Rycast.app "$OUT/Rycast.zip"
   SHA=$(shasum -a 256 "$OUT/Rycast.zip" | cut -d' ' -f1)
   printf '{"version": "%s,%s", "tag": "%s", "sha256": "%s", "source": "%s"}\n' \

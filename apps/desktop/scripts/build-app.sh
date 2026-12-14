@@ -23,7 +23,7 @@
 #                       build, so grants survive rebuilds and `brew upgrade`. Import the
 #                       certificate with scripts/signing-cert.sh. A named identity that can't
 #                       sign is an error, never a silent ad-hoc build.
-#   RYCAST_SIGN_REQUIRED=1  refuse to build ad hoc (scripts/release.sh sets it)
+#   RYCAST_SIGN_REQUIRED=1  refuse to build ad hoc instead of warning
 #   RYCAST_APPS_DIR     where --install puts the app (default: /Applications)
 #   RYCAST_CLI_DIR      where --install links `rycast` (default: the first writable of
 #                       /opt/homebrew/bin and /usr/local/bin on PATH, else ~/.local/bin)
@@ -62,9 +62,11 @@ VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$ROOT/apps/desktop/Cargo.toml" |
 export RYCAST_BUILD=${RYCAST_BUILD:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 0)}
 
 [ "$(uname -s)" = Darwin ] || { echo "build-app.sh: builds a macOS app; run it on a Mac" >&2; exit 1; }
-if [ "$SIGN" = - ] && [ "${RYCAST_SIGN_REQUIRED:-0}" = 1 ]; then
+if [ "$SIGN" = - ]; then
   echo "build-app.sh: no \"$IDENTITY\" identity in your keychains; import it with scripts/signing-cert.sh" >&2
-  exit 1
+  [ "${RYCAST_SIGN_REQUIRED:-0}" = 1 ] && exit 1
+  echo "build-app.sh: WARNING: signing AD HOC; macOS forgets Accessibility and Input Monitoring for this build" >&2
+  [ -n "${GITHUB_ACTIONS:-}" ] && echo "::warning::Rycast.app is signed ad hoc; permissions won't survive the upgrade"
 fi
 
 cargo_args=(build --profile "$PROFILE" --locked -p rycast-desktop --manifest-path "$ROOT/Cargo.toml")

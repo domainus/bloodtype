@@ -6,8 +6,8 @@ name: Release
 # The tap push needs the RYCAST_TAP_TOKEN secret (a fine-grained token with Contents read/write
 # on ryanmiville/homebrew-tap); without it the release is still published and the tap is
 # updated by hand. Signing needs the RYCAST_SIGN_P12 and RYCAST_SIGN_P12_PASSWORD secrets
-# (scripts/signing-cert.sh): without them the run fails rather than publish an ad-hoc build that
-# would make macOS forget Rycast's permissions.
+# (scripts/signing-cert.sh): without them the build is signed ad hoc, with a warning, and macOS
+# forgets Rycast's permissions after the upgrade.
 on:
   workflow_dispatch:
 
@@ -40,8 +40,8 @@ jobs:
           RYCAST_SIGN_P12_PASSWORD: ${{ secrets.RYCAST_SIGN_P12_PASSWORD }}
         run: |
           if [ -z "$RYCAST_SIGN_P12" ] || [ -z "$RYCAST_SIGN_P12_PASSWORD" ]; then
-            echo "::error::Set the RYCAST_SIGN_P12 and RYCAST_SIGN_P12_PASSWORD secrets (scripts/signing-cert.sh)"
-            exit 1
+            echo "::warning::No RYCAST_SIGN_P12/RYCAST_SIGN_P12_PASSWORD secrets: signing AD HOC; macOS will forget Rycast's permissions after this upgrade (scripts/signing-cert.sh)"
+            exit 0
           fi
           # A throwaway keychain, unlocked for the run and first in the search list, so codesign
           # finds "Rycast Code Signing" without a prompt.
