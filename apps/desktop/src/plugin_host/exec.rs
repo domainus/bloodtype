@@ -22,6 +22,9 @@ use crate::shell::core::core;
 
 type Job = Box<dyn FnOnce() -> Result<Data, String> + Send>;
 
+/// The longest a plugin's `Process.Run` may ask to wait: ten minutes.
+const MAX_PROCESS_SECS: f64 = 600.0;
+
 /// Settles `done` with `job`'s result, on a worker thread.
 fn work(done: Done, job: Job) {
     let spawned = rune::task::spawn("rycast-service", move || match job() {
@@ -386,9 +389,27 @@ pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
                 Some(Data::List(l)) => l.iter().filter_map(|d| d.as_str().map(str::to_owned)).collect(),
                 _ => Vec::new(),
             };
-            let stdin = call.args.get(2).and_then(Data::as_str).map(|t| t.as_bytes().to_vec());
+            let opts = call.args.get(2).cloned().unwrap_or_default();
+            let mut env: Vec<(String, String)> = match opts.get("env") {
+                Data::Map(m) => m.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned()))).collect(),
+                _ => Vec::new(),
+            };
+            let timeout = opts.get("timeout").as_f64().map_or(rycast_os::process::DEFAULT_TIMEOUT, |t| Duration::from_secs_f64(t.clamp(0.1, MAX_PROCESS_SECS)));
+            let options = rycast_os::process::Options {
+                stdin: opts.get("stdin").as_str().map(|t| t.as_bytes().to_vec()),
+                cwd: opts.get("cwd").as_str().map(|d| PathBuf::from(expand_home(d))),
+                env: Vec::new(),
+                timeout,
+            };
             Box::new(move || {
-                let out = rycast_os::process::run(&program, &args, stdin.as_deref(), rycast_os::process::DEFAULT_TIMEOUT).map_err(os_err)?;
+                // The login shell's PATH, so `cargo` or `brew` are found from an app started by
+                // the Dock; a PATH the plugin gives wins.
+                if !env.iter().any(|(k, _)| k == "PATH")
+                    && let Some(path) = rycast_os::process::login_path()
+                {
+                    env.push(("PATH".to_owned(), path.to_owned()));
+                }
+                let out = rycast_os::process::run_with(&program, &args, &rycast_os::process::Options { env, ..options }).map_err(os_err)?;
                 Ok(map([
                     ("status", Data::Integer(out.status.into())),
                     ("stdout", Data::String(String::from_utf8_lossy(&out.stdout).into_owned())),

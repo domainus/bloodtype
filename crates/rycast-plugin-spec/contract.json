@@ -1788,6 +1788,36 @@
       ]
     },
     {
+      "name": "ProcessOptions",
+      "doc": "How `Process.Run` starts a program.",
+      "fields": [
+        {
+          "name": "stdin",
+          "type": "string",
+          "doc": "Text fed to its input.",
+          "optional": true
+        },
+        {
+          "name": "cwd",
+          "type": "string",
+          "doc": "The folder it runs in (`~` is the home folder).",
+          "optional": true
+        },
+        {
+          "name": "env",
+          "type": "Record<string, string>",
+          "doc": "Environment variables set on top of Rycast's own (with the login shell's `PATH`). A `PATH` here replaces that one.",
+          "optional": true
+        },
+        {
+          "name": "timeout",
+          "type": "number",
+          "doc": "Seconds to wait before stopping it: 30 by default, 600 at most.",
+          "optional": true
+        }
+      ]
+    },
+    {
       "name": "HttpInit",
       "doc": "An HTTP request's options.",
       "fields": [
@@ -2901,9 +2931,9 @@
       "methods": [
         {
           "name": "Run",
-          "params": "program: string, args?: string[], stdin?: string",
+          "params": "program: string, args?: string[], options?: ProcessOptions",
           "returns": "Promise<ProcessResult>",
-          "doc": "Runs and waits (30 s at most).",
+          "doc": "Runs and waits (30 s by default; `options.timeout` changes it). The program is looked up on the `PATH` the user's login shell sets, so tools from Homebrew or rustup are found even when Rycast was started from the Dock. Rejects when it isn't installed, `cwd` isn't a folder or it runs out of time (it is stopped); a non-zero exit resolves, with its `status`.",
           "permission": "process"
         }
       ]

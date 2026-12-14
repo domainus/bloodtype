@@ -67,6 +67,8 @@ pub struct Env {
     pub display: DisplayServer,
     /// Where photos go: `~/Pictures` on macOS, `$XDG_PICTURES_DIR` on Linux.
     pub pictures: Option<PathBuf>,
+    /// The user's shell (`$SHELL`), asked for the `PATH` a terminal would have.
+    pub shell: Option<PathBuf>,
 }
 
 /// Which display server a Linux session runs on: it decides the tools that type and focus.
@@ -91,7 +93,7 @@ impl Env {
         data_dirs.extend(system.split(':').filter(|d| !d.is_empty()).map(PathBuf::from));
         let desktops = var("XDG_CURRENT_DESKTOP").map(|d| d.split(':').map(str::to_owned).collect()).unwrap_or_default();
         let pictures = dirs::picture_dir().or_else(|| home.as_ref().map(|h| h.join("Pictures")));
-        Self { home, data_dirs, desktops, display: if var("WAYLAND_DISPLAY").is_some() { DisplayServer::Wayland } else { DisplayServer::X11 }, pictures }
+        Self { home, data_dirs, desktops, display: if var("WAYLAND_DISPLAY").is_some() { DisplayServer::Wayland } else { DisplayServer::X11 }, pictures, shell: var("SHELL").map(PathBuf::from) }
     }
 }
 

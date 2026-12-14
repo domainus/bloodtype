@@ -690,6 +690,18 @@ interface PasteOptions {
     cursor?: number;
 }
 
+/** How `Process.Run` starts a program. */
+interface ProcessOptions {
+    /** Text fed to its input. */
+    stdin?: string;
+    /** The folder it runs in (`~` is the home folder). */
+    cwd?: string;
+    /** Environment variables set on top of Rycast's own (with the login shell's `PATH`). A `PATH` here replaces that one. */
+    env?: Record<string, string>;
+    /** Seconds to wait before stopping it: 30 by default, 600 at most. */
+    timeout?: number;
+}
+
 /** An HTTP request's options. */
 interface HttpInit {
     /** GET by default. */
@@ -1133,8 +1145,8 @@ interface SystemService {
 
 /** Runs a program. The strongest permission: the user is warned. `ctx.GetService("Process")`. */
 interface ProcessService {
-    /** Runs and waits (30 s at most). Needs `process` in `permissions`. */
-    Run(program: string, args?: string[], stdin?: string): Promise<ProcessResult>;
+    /** Runs and waits (30 s by default; `options.timeout` changes it). The program is looked up on the `PATH` the user's login shell sets, so tools from Homebrew or rustup are found even when Rycast was started from the Dock. Rejects when it isn't installed, `cwd` isn't a folder or it runs out of time (it is stopped); a non-zero exit resolves, with its `status`. Needs `process` in `permissions`. */
+    Run(program: string, args?: string[], options?: ProcessOptions): Promise<ProcessResult>;
 }
 
 /** The MCP servers the user set up in OpenCode, called with no model. OpenCode holds every connection and sign-in; Rycast passes the call through it, so OpenCode's own permission rules still apply. `ctx.GetService("MCP")`. */

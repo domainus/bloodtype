@@ -2,7 +2,9 @@
 //! (`mdfind`, `plocate`, `osascript`, `curl`).
 
 use std::io::{Read, Write};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use crate::{OsError, OsResult};
@@ -29,9 +31,40 @@ impl Output {
 /// The longest a program may run before it is killed.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How to start a program: what it reads, where it runs and how long it may take.
+#[derive(Clone, Debug)]
+pub struct Options {
+    pub stdin: Option<Vec<u8>>,
+    /// Its working folder; the app's own when `None`.
+    pub cwd: Option<PathBuf>,
+    /// Variables set on top of the app's environment.
+    pub env: Vec<(String, String)>,
+    pub timeout: Duration,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { stdin: None, cwd: None, env: Vec::new(), timeout: DEFAULT_TIMEOUT }
+    }
+}
+
 /// Runs `program` with `args`, feeding it `stdin`, and waits up to `timeout`.
 pub fn run(program: &str, args: &[String], stdin: Option<&[u8]>, timeout: Duration) -> OsResult<Output> {
-    let mut child = Command::new(program)
+    run_with(program, args, &Options { stdin: stdin.map(<[u8]>::to_vec), timeout, ..Options::default() })
+}
+
+/// Runs `program` with `args` as `opts` says, and waits up to its timeout.
+pub fn run_with(program: &str, args: &[String], opts: &Options) -> OsResult<Output> {
+    let (stdin, timeout) = (opts.stdin.as_deref(), opts.timeout);
+    let mut cmd = Command::new(program);
+    if let Some(dir) = &opts.cwd {
+        if !dir.is_dir() {
+            return Err(OsError::Failed(format!("{program}: no folder at {}", dir.display())));
+        }
+        cmd.current_dir(dir);
+    }
+    cmd.envs(opts.env.iter().map(|(k, v)| (k, v)));
+    let mut child = cmd
         .args(args)
         .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
@@ -78,6 +111,31 @@ pub fn run(program: &str, args: &[String], stdin: Option<&[u8]>, timeout: Durati
         stdout: reader.join().unwrap_or_default(),
         stderr: err_reader.join().unwrap_or_default(),
     })
+}
+
+/// The `PATH` the user's login shell sets up, read once (off the UI thread: the first caller
+/// waits up to a few seconds). An app started from the Dock or Finder only gets the system's
+/// short `PATH`, so tools installed by Homebrew, rustup or a version manager aren't found
+/// without it. `None` when the shell can't be asked.
+pub fn login_path() -> Option<&'static str> {
+    static PATH: OnceLock<Option<String>> = OnceLock::new();
+    PATH.get_or_init(read_login_path).as_deref()
+}
+
+fn read_login_path() -> Option<String> {
+    const MARK: &str = "__RYCAST_ENV__";
+    let shell = crate::Env::resolve().shell.map_or_else(
+        || if cfg!(target_os = "macos") { "/bin/zsh".to_owned() } else { "/bin/sh".to_owned() },
+        |s| s.to_string_lossy().into_owned(),
+    );
+    // Interactive and login, as a terminal would start it, so PATH set in either kind of rc file
+    // counts. `env` prints PATH `:`-joined whatever the shell (fish keeps it as a list). The mark
+    // skips anything the rc files print.
+    let args = ["-i".to_owned(), "-l".to_owned(), "-c".to_owned(), format!("echo {MARK}; /usr/bin/env")];
+    let out = run(&shell, &args, None, Duration::from_secs(5)).ok()?;
+    let text = out.text();
+    let (_, env) = text.split_once(MARK)?;
+    env.lines().find_map(|l| l.strip_prefix("PATH=")).map(str::to_owned).filter(|p| !p.is_empty())
 }
 
 /// Convenience: run with string args and no input, default timeout, failing on a non-zero exit.
