@@ -2,9 +2,9 @@
 //! and tooltips, the empty view, and the search bar dropdown's choices (⌘P). Each scrolls by
 //! wheel or trackpad in a viewport that builds only the lines in view (`scroll`).
 
-use rune::{El, Image, Tx, col, el, row, text};
+use rune::{El, Image, Span, Tx, col, el, rich, row, spacer, text};
 use rycast_catalog::Icon;
-use rycast_ui::widgets::{RowIcon, accessory_text, answer_card, chevron, empty_state, heading, kind_on, popover, popover_heading, popover_rule, result_row, section_heading, tag};
+use rycast_ui::widgets::{icon as row_icon, pick_slot, quiet_on, RowIcon, accessory_text, answer_card, chevron, empty_state, heading, kind_on, popover, popover_heading, popover_rule, result_row, section_heading, tag};
 use rycast_ui::{Palette, metrics, type_};
 
 use super::items::{self, Group, Row, Target};
@@ -111,7 +111,7 @@ fn layout(s: &App, rows: &[Row], picked: usize) -> (Vec<Line>, scroll::Lines) {
     let lead = scroll::lead(focus, |n| !matches!(lines[n], Line::Row(_)));
     // A list that runs under the action bar keeps its pick above it.
     let cover = if super::view::scrolls_under_bar(s) { metrics::foot_height() } else { 0.0 };
-    let height = metrics::body_height() - 2.0 - (metrics::foot_height() - cover);
+    let height = metrics::body_height() - 2.0 - (metrics::foot_height() - cover) - data.and_then(|d| d.header.as_ref()).map_or(0.0, |_| HEADER_H);
     let lines_ = scroll::Lines::new(key(s), keys, heights, focus, lead).cover(cover).height(height);
     (lines, lines_)
 }
@@ -133,6 +133,10 @@ pub fn list(s: &App, rows: &[Row], picked: usize, p: &Palette, area: El) -> El {
     let rows_view = scroll::viewport(s, &laid, move |s: &App, n| line(s, lines[n], &rows, picked, &p)).grow(1.0);
     // Scrolled within a few rows of the end, a paged view loads its next page.
     let rows_view = rows_view.on_scroll_tail_gap_if(3.0 * row_line(), |s: &mut App, far| !far && crate::plugin_host::live::load_more(s));
+    let area = match data.and_then(|d| d.header.as_ref()) {
+        Some(h) => area.child(header(h, &p)),
+        None => area,
+    };
     area.child(rows_view)
 }
 
@@ -176,7 +180,10 @@ fn line(s: &App, line: Line, rows: &[Row], picked: usize, p: &Palette) -> El {
     };
     // A view row's accessories take the badge's place.
     let badge = if item.is_some() { None } else { r.badge.as_deref() };
-    let mut line = result_row(format!("result-{i}"), icon, &r.title, &r.detail, badge, selected, p);
+    let mut line = match item.and_then(|it| it.lead.as_deref()) {
+        Some(lead) => lead_row(format!("result-{i}"), icon, lead, &r.title, selected, p),
+        None => result_row(format!("result-{i}"), icon, &r.title, &r.detail, badge, selected, p),
+    };
     if let Some(it) = item {
         for (k, a) in it.accessories.iter().enumerate() {
             line = line.child(accessory(s, a, selected, p).key(format!("acc-{i}-{k}")));
@@ -569,4 +576,52 @@ fn choice_line(s: &App, line: Choice, picked: usize, p: &Palette) -> El {
         super::view::dispatch(s, Event::Pick { index: k, count }, tx);
         super::view::dispatch(s, Event::Submit { count }, tx);
     })
+}
+
+/// MOCKUP: the header's height.
+const HEADER_H: f32 = 104.0;
+
+/// MOCKUP: `src` with its `**x**` spans in `strong` at weight 600, the rest in `base`.
+fn marked(src: &str, base: rune::Color, strong: rune::Color) -> El {
+    let mut out = String::new();
+    let mut spans = Vec::new();
+    for (n, part) in src.split("**").enumerate() {
+        let at = out.len();
+        out.push_str(part);
+        if n % 2 == 1 {
+            spans.push(Span::new(at, out.len()).weight(600.0).color(strong));
+        }
+    }
+    rich(&out, spans).color(base)
+}
+
+/// MOCKUP: a list's header block: greeting and summary at the left, the aside at the right.
+fn header(h: &super::views::Header, p: &Palette) -> El {
+    let mut title = type_::hero();
+    title.size = 22.0;
+    title.weight = 700.0;
+    let mut left = col().w(360.0).gap(6.0).child(text(h.title.as_str()).font(title).color(p.text))
+        .child(marked(&h.body, p.secondary_text, p.text).font(type_::row_detail()).wrap().w_full());
+    if let Some(c) = &h.caption {
+        left = left.child(marked(c, p.tertiary_text, p.secondary_text).font(type_::caption()));
+    }
+    let mut r = row().key("schedule-header").h(HEADER_H).px(16.0).pt(8.0).gap(36.0).child(left);
+    if let Some(a) = &h.aside {
+        r = r.child(col().grow(1.0).gap(6.0).pt(6.0)
+            .child(text(a.label.as_str()).font(type_::caption()).color(p.secondary_text))
+            .child(marked(&a.body, p.secondary_text, p.text).font(type_::row_detail()).wrap().w_full()));
+    }
+    r
+}
+
+/// MOCKUP: a row with a fixed-width lead column (an event's times) before its title.
+fn lead_row(key: String, lead: RowIcon<'_>, column: &str, title: &str, selected: bool, p: &Palette) -> El {
+    let ink = if selected { p.selection_text } else { p.text };
+    let quiet = quiet_on(selected, p);
+    row().key(key).h(metrics::row_height()).px(8.0).gap(12.0).radius(metrics::row_radius()).center_y()
+        .child(pick_slot("pick", selected, metrics::row_radius(), p))
+        .child(row_icon(lead, selected, p))
+        .child(marked(column, quiet, ink).font(type_::row_detail()).w(156.0))
+        .child(text(title).font(type_::row()).color(ink).truncate())
+        .child(spacer())
 }

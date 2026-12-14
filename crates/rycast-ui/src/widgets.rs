@@ -207,7 +207,7 @@ pub fn keys(chord: &str, p: &Palette) -> El {
 /// A chord written inside running text ("⌘K"), as this platform spells it: "⌘K" on macOS,
 /// "Ctrl+K" elsewhere, matching the caps [`keys`] draws.
 pub fn chord_text(chord: &str) -> String {
-    if cfg!(target_os = "macos") {
+    if true /* MOCKUP */ {
         return chord.to_owned();
     }
     let key = chord.trim_start_matches(['⌘', '⌥', '⇧', '⌃', '✦']);
@@ -222,7 +222,7 @@ pub fn chord_text(chord: &str) -> String {
 /// A modifier symbol as this platform's keyboard names it: the symbol on macOS; elsewhere the
 /// key's word, with ⌘ (Rycast's primary modifier) as Ctrl, as `keycaps` writes chords there.
 fn modifier_label(m: char) -> &'static str {
-    match (cfg!(target_os = "macos"), m) {
+    match (true /* MOCKUP */, m) {
         (true, '⌘') => "⌘",
         (true, '⌥') => "⌥",
         (true, '⇧') => "⇧",

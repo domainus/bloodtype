@@ -29,6 +29,8 @@ pub struct ViewItem {
     /// A file Quick Look previews (⌘Y).
     #[serde(rename = "quickLook")]
     pub quick_look: Option<String>,
+    /// MOCKUP: a fixed-width column before the title; `**x**` spans draw in the ink.
+    pub lead: Option<String>,
     /// Which of the view's [`ViewData::sections`] holds it (set when the data is read).
     #[serde(skip)]
     pub section: usize,
@@ -253,6 +255,25 @@ pub struct ViewData {
     /// A form keeps what was typed when left unsubmitted (`drafts`).
     pub drafts: bool,
     pub link: Option<LinkSpec>,
+    /// MOCKUP: a block above a list's rows.
+    pub header: Option<Header>,
+}
+
+/// MOCKUP: a list's header: a greeting with a summary, and an aside at its right.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Header {
+    pub title: String,
+    pub body: String,
+    pub caption: Option<String>,
+    pub aside: Option<HeaderAside>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct HeaderAside {
+    pub label: String,
+    pub body: String,
 }
 
 /// What a view shows, parsed from its `kind`; each carries only what that kind uses.
@@ -375,6 +396,7 @@ struct ViewSpec {
     is_loading: bool,
     pagination: Option<PaginationSpec>,
     selected_item_id: Option<String>,
+    header: Option<Header>,
 }
 
 impl From<ViewSpec> for ViewData {
@@ -416,6 +438,7 @@ impl From<ViewSpec> for ViewData {
             selected: v.selected_item_id,
             drafts: v.drafts,
             link: v.link,
+            header: v.header,
         }
     }
 }

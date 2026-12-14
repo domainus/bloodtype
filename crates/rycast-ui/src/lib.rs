@@ -174,7 +174,7 @@ pub fn collapse_hyper(caps: Vec<String>) -> Vec<String> {
 
 /// A chord as keycaps for display: `alt+space` → `⌥ Space` on macOS, `Alt+Space` elsewhere.
 pub fn keycaps(chord: &str) -> String {
-    let mac = cfg!(target_os = "macos");
+    let mac = true /* MOCKUP */;
     let parts: Vec<String> = chord
         .split('+')
         .map(|p| {
