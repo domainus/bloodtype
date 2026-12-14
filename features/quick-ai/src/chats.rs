@@ -56,7 +56,8 @@ pub fn resume(h: &mut dyn QuickAiHost, id: &str) {
 
 /// Deletes chat `id`, or every chat. Deleting the current chat starts a new one.
 pub fn delete(h: &mut dyn QuickAiHost, id: Option<&str>) -> Reply {
-    let st = h.services().store;
+    let services = h.services();
+    let (st, root) = (services.store, rycast_ai::attach::root(&services.data));
     let ai = h.quick_ai_mut();
     let doomed: Vec<ChatId> = ai.chats.iter().filter(|e| id.is_none_or(|id| e.id.0 == id)).map(|e| e.id.clone()).collect();
     if doomed.is_empty() && id.is_some() {
@@ -64,6 +65,12 @@ pub fn delete(h: &mut dyn QuickAiHost, id: Option<&str>) -> Reply {
     }
     ai.chats.retain(|e| !doomed.contains(&e.id));
     for chat in &doomed {
+        // Its files go with it (each turn's copies, in folders of their own).
+        if let Some(c) = st.read_blob(&chat.blob()).and_then(|b| Chat::from_json(&b)) {
+            for file in c.turns.iter().flat_map(|t| &t.files) {
+                rycast_ai::attach::remove(&root, file);
+            }
+        }
         st.remove_blob(&chat.blob());
     }
     st.write(&CHATS, &ai.chats);

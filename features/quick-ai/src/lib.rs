@@ -77,6 +77,11 @@ pub trait QuickAiHost {
     /// An answer's Markdown, drawn as the launcher draws Markdown everywhere (its images, code
     /// blocks with a copy button); `streaming` while the answer is still coming in.
     fn markdown(&self, key: &str, md: &str, streaming: bool, p: &Palette, area: El) -> El;
+    /// A pasted picture filling a `w` × `h` box (cropped to it), drawn as the launcher draws
+    /// pictures (decoded off the UI thread).
+    fn picture(&self, path: &std::path::Path, w: f32, h: f32, p: &Palette) -> El;
+    /// A file's icon as the system draws it, `side` points square.
+    fn file_icon(&self, path: &std::path::Path, side: f32, p: &Palette) -> El;
 }
 
 /// What Quick AI's background work needs, cloned for each job.
@@ -126,6 +131,11 @@ impl Ai {
     pub fn unfolded(&self, i: usize) -> bool {
         self.unfolded.iter().any(|(c, t)| *c == self.m.chat.id && *t == i)
     }
+}
+
+/// Takes a file out of the composer (its ×).
+pub fn unattach(h: &mut dyn QuickAiHost, id: machine::DraftId) {
+    dispatch(h, Event::Unattach(id));
 }
 
 /// Shows turn `i`'s long question in full, or folds it again.
@@ -180,7 +190,9 @@ pub fn dispatch(h: &mut dyn QuickAiHost, ev: Event) {
         match effect {
             Effect::Connect => workers::connect(h),
             Effect::Attach(server) => workers::attach(h, server),
-            Effect::Send { server, chat, session, model, scope, text } => workers::send(h, server, chat, session, model, scope, text),
+            Effect::Send { server, chat, session, model, scope, question } => workers::send(h, server, chat, session, model, scope, question),
+            Effect::Prepare { id, from } => workers::prepare(h, id, from),
+            Effect::Discard(file) => rycast_ai::attach::remove(&rycast_ai::attach::root(&h.services().data), &file),
             Effect::Interrupt { server, session } => workers::interrupt(server, session),
             Effect::Reply { server, session, request, decision } => workers::reply(h, server, session, request, decision),
             Effect::Save => chats::save(h),

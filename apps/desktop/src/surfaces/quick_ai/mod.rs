@@ -83,6 +83,18 @@ impl QuickAiHost for App {
         use crate::launcher::markdown::{Flow, render};
         render(self, key, md, if streaming { Flow::Streaming } else { Flow::Whole }, p, area)
     }
+
+    fn picture(&self, path: &std::path::Path, w: f32, h: f32, p: &Palette) -> El {
+        let image = rycast_catalog::Image::plain(rycast_catalog::Source::File(path.to_owned()));
+        crate::images::picture(self, &rycast_catalog::Icon::Image(Box::new(image)), w, h, rune::SurfaceFit::Fill, false, p)
+    }
+
+    fn file_icon(&self, path: &std::path::Path, side: f32, p: &Palette) -> El {
+        let mut image = rycast_catalog::Image::plain(rycast_catalog::Source::FileIcon(path.to_owned()));
+        // Where the system has no icon for it (Linux), a page.
+        image.fallback = rycast_catalog::Icon::Glyph("📄".into());
+        crate::images::icon(self, &rycast_catalog::Icon::Image(Box::new(image)), side, false, p)
+    }
 }
 
 /// Reads what Quick AI keeps, at startup.
@@ -239,6 +251,20 @@ pub fn act(s: &mut App, action: AiAction, via: Via, tx: &mut Tx) -> Reply {
         AiAction::Status => Reply::Ai(Box::new(AiReport { chat: Some(report::info(&s.quick_ai().m.chat)), ..report::base(s) })),
         AiAction::Models => models::list(s),
         AiAction::Model { model } => models::pick(s, &model),
+        AiAction::Attach { files } => {
+            use rycast_feature_quick_ai::machine::Pasted;
+            let paths: Vec<std::path::PathBuf> = files.iter().map(std::path::PathBuf::from).collect();
+            if let Some(missing) = paths.iter().find(|p| !p.is_absolute() || !p.exists()) {
+                return Reply::error(ErrorCode::NotFound, format!("no file {}", missing.display()));
+            }
+            if via == Via::Panel || !showing(s) {
+                open(s, None, tx);
+            }
+            let n = paths.len();
+            let pasted = paths.into_iter().map(|p| (p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(), Pasted::File(p))).collect();
+            rycast_feature_quick_ai::dispatch(s, Event::Attach(pasted));
+            Reply::done(if n == 1 { "attached 1 file".to_owned() } else { format!("attached {n} files") })
+        }
         AiAction::Servers => servers::list(s),
         AiAction::Save { turn, title } => save_command(s, turn, title, tx),
         AiAction::Tools => Reply::Tools {
@@ -280,6 +306,66 @@ fn save_command(s: &mut App, turn: Option<usize>, title: Option<String>, tx: &mu
     crate::control::launcher::set_query(s, &title, tx);
     crate::plugin_host::toast(s, format!("Saved “{title}” as a command"));
     Reply::done(format!("plugin:{PLUGIN}.{id}"))
+}
+
+/// `--scene ai-files`: a question sent with two pictures and a PDF, and a picture and a file
+/// waiting in the composer. The files are drawn here (`<cache>/scene-files/`).
+pub fn scene_files(s: &mut App) {
+    use rycast_ai::chat::{Chat, End};
+    use rycast_feature_quick_ai::machine::{Draft, DraftId};
+    let dir = core(s).paths.cache.join("scene-files");
+    let files = scene_files_on_disk(&dir);
+    let now = rycast_platform::wall_ms();
+    let mut chat = Chat::new(now);
+    chat.ask_with("Why don't these two match? The spec is attached.", files.iter().take(3).cloned().collect(), now);
+    if let Some(r) = chat.last_reply() {
+        r.push_text("The second one uses the **light** palette: its rows sit on white and the selection is a pale violet. The spec (page 2) asks for the dark surface in both. Switch the theme to *Dark* or set `background` in your theme file.");
+        r.end(End::Done);
+    }
+    let ai = s.quick_ai_mut();
+    ai.m.chat = chat;
+    ai.m.last_ms = now;
+    ai.m.tray = files.iter().skip(3).cloned().enumerate().map(|(n, file)| Draft::Ready { id: DraftId(n as u64), file }).collect();
+    s.launcher.stack.push(Frame::ai(String::new(), 0));
+    menus::show_models(s);
+    s.launcher.query = rune::TextEdit::new("And this one?");
+    s.launcher.query.focused = true;
+    s.launcher.phase = crate::launcher::Phase::Open { picked: 0 };
+}
+
+/// The scene's files: two screenshots-to-be (plain gradients), a PDF, a third picture and a
+/// text file.
+fn scene_files_on_disk(dir: &std::path::Path) -> Vec<rycast_ai::chat::Attachment> {
+    use rycast_ai::chat::Attachment;
+    std::fs::create_dir_all(dir).ok();
+    let picture = |name: &str, from: [u8; 3], to: [u8; 3]| {
+        let path = dir.join(name);
+        let (w, h) = (320u32, 220u32);
+        let mut pixels = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let t = (x + y) as f32 / (w + h) as f32;
+                let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t) as u8;
+                pixels.extend_from_slice(&[mix(from[0], to[0]), mix(from[1], to[1]), mix(from[2], to[2]), 255]);
+            }
+        }
+        if let Some(png) = rune::ClipboardImage::from_rgba(w, h, &pixels) {
+            std::fs::write(&path, png.png()).ok();
+        }
+        Attachment { path, name: name.into(), mime: "image/png".into() }
+    };
+    let file = |name: &str, mime: &str, body: &[u8]| {
+        let path = dir.join(name);
+        std::fs::write(&path, body).ok();
+        Attachment { path, name: name.into(), mime: mime.into() }
+    };
+    vec![
+        picture("Dark.png", [30, 27, 46], [88, 70, 160]),
+        picture("Light.png", [245, 244, 250], [190, 180, 240]),
+        file("Theme spec.pdf", "application/pdf", b"%PDF-1.4\n%scene\n"),
+        picture("Sunset.png", [250, 150, 80], [120, 60, 160]),
+        file("notes.md", "text/markdown", b"# Notes\n"),
+    ]
 }
 
 /// `--scene ai`: a chat mid-answer, waiting on OpenCode's permission card.

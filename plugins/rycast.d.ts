@@ -1208,7 +1208,7 @@ declare namespace Rycast {
     /**
      * Whether shortcuts draw the chord as ✦.
      */
-    glyph?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch", camera?: string, } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, } | { "command": "ai.stop" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.copy", turn?: number, } | { "command": "ai.save", turn?: number, title?: string, } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "ai.models" } | { "command": "ai.model", model: string, } | { "command": "ai.servers" } | { "command": "quit" };
+    glyph?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch", camera?: string, } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, } | { "command": "ai.stop" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.copy", turn?: number, } | { "command": "ai.save", turn?: number, title?: string, } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "ai.models" } | { "command": "ai.model", model: string, } | { "command": "ai.attach", files: Array<string>, } | { "command": "ai.servers" } | { "command": "quit" };
     type ErrorCode = "not-found" | "invalid" | "busy" | "conflict" | "outdated" | "timeout" | "not-running" | "failed";
     type GrantChoice = "allow" | "deny" | "reset";
     type HotkeyInfo = { action: string, title: string, chord: string | null, default: string | null, 
@@ -1568,6 +1568,8 @@ declare namespace Rycast {
         "ai.models": { args: Args<"ai.models">; reply: Extract<Reply, { reply: "models" }> };
         /** Ask with MODEL (provider/model, its id or its name) from the next question on; default follows OpenCode's. Needs `rycast` in `permissions`. */
         "ai.model": { args: Args<"ai.model">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Show Quick AI with FILEs in the composer, sent with the next question (pictures show as thumbnails), as ⌘V of files copied in Finder does. Needs `rycast` in `permissions`. */
+        "ai.attach": { args: Args<"ai.attach">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** The MCP servers set up in OpenCode, which @NAME in root search and the "Ask NAME" commands (run ask:NAME) ask Quick AI with. Only reads: needs no permission. */
         "ai.servers": { args: Args<"ai.servers">; reply: Extract<Reply, { reply: "servers" }> };
     }

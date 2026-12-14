@@ -22,8 +22,14 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     let p = crate::theme::palette(s, cx.system_dark());
     let rule = rycast_ui::style::with(|st| st.search_rule);
     let bar = if rule > 0.0 { search_bar(s, &p).border_sides([0.0, 0.0, rule, 0.0], p.border) } else { search_bar(s, &p) };
-    let mut panel = panel_surface(col().key("panel").w_full().grow(1.0).min_h(0.0), &p)
-        .child(bar)
+    let mut panel = panel_surface(col().key("panel").w_full().grow(1.0).min_h(0.0), &p).child(bar);
+    // Pictures pasted into Quick AI's composer wait in a tray under the field.
+    if s.launcher.stack.last().is_some_and(|f| f.source == super::views::Source::Ai)
+        && let Some(tray) = rycast_feature_quick_ai::view::tray(s, search_px(), &p)
+    {
+        panel = panel.child(tray);
+    }
+    panel = panel
         // The sweep under the field while a view is loading: its first answer, or more.
         .child(match s.launcher.stack.last() {
             Some(f) if matches!(f.content, Content::Loading) || f.data().is_some_and(|d| d.loading) => loading_bar(&p),
@@ -118,6 +124,8 @@ fn search_bar(s: &App, p: &Palette) -> El {
         .on_edit(|s: &mut App| &mut s.launcher.query)
         .on_input_change(query_changed)
         .on_input_key(on_key)
+        // Quick AI takes pasted files and pictures into its tray; elsewhere a paste is text.
+        .on_input_paste(crate::surfaces::quick_ai::keys::paste)
         .on_submit(on_enter);
     // What the bar holds swaps at once with the view (a title for the field, ← for the magnifier):
     // only the body under it settles in.

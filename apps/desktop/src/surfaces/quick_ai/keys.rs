@@ -53,12 +53,43 @@ pub fn tab(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// Keys Quick AI takes before the launcher's own: the approval card's. `None` leaves the key to
+/// ⌘V in the composer: files copied in Finder, or a picture alone (a screenshot), go into the
+/// tray; text pastes as usual (it wins over the picture of itself a document's copy carries).
+/// Rune reads the clipboard (`ClipboardContent`); `false` leaves the paste to the field.
+pub fn paste(s: &mut App, content: &rune::ClipboardContent, _tx: &mut Tx) -> bool {
+    use rycast_feature_quick_ai::machine::{Event, Pasted};
+    if !super::showing(s) {
+        return false;
+    }
+    let pasted: Vec<(String, Pasted)> = if !content.files().is_empty() {
+        content.files().iter().map(|f| (f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), Pasted::File(f.clone()))).collect()
+    } else if !content.text().is_empty() {
+        return false;
+    } else if let Some(image) = content.image() {
+        vec![("Image".to_owned(), Pasted::Image(std::sync::Arc::from(image.png())))]
+    } else {
+        return false;
+    };
+    rycast_feature_quick_ai::dispatch(s, Event::Attach(pasted));
+    true
+}
+
+/// Keys Quick AI takes before the launcher's own: ⌫ in an empty field takes the last file out of
+/// the tray (before it would go back), and the approval card's keys. `None` leaves the key to
 /// the launcher.
 pub fn key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> Option<bool> {
     use crate::launcher::Phase;
     let m = ev.mods;
-    if !super::showing(s) || !matches!(s.launcher.phase, Phase::Open { .. }) || !matches!(s.quick_ai().m.run, Run::Approving { .. }) {
+    if !super::showing(s) || !matches!(s.launcher.phase, Phase::Open { .. }) {
+        return None;
+    }
+    if ev.key == Key::Backspace && s.launcher.query.text.is_empty()
+        && let Some(last) = s.quick_ai().m.tray.last().map(|d| d.id())
+    {
+        rycast_feature_quick_ai::dispatch(s, rycast_feature_quick_ai::machine::Event::Unattach(last));
+        return Some(true);
+    }
+    if !matches!(s.quick_ai().m.run, Run::Approving { .. }) {
         return None;
     }
     let decision = match ev.key {

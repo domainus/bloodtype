@@ -78,10 +78,18 @@ impl Chat {
 
     /// Starts a turn for `prompt`. The first prompt names the chat.
     pub fn ask(&mut self, prompt: &str, now_ms: u64) {
+        self.ask_with(prompt, Vec::new(), now_ms);
+    }
+
+    /// Starts a turn for `prompt` with the files pasted in with it.
+    pub fn ask_with(&mut self, prompt: &str, files: Vec<Attachment>, now_ms: u64) {
         if self.title.is_empty() {
-            self.title = title_of(prompt);
+            self.title = match (prompt.trim().is_empty(), files.first()) {
+                (true, Some(file)) => file.name.clone(),
+                _ => title_of(prompt),
+            };
         }
-        self.turns.push(Turn { prompt: prompt.to_owned(), reply: Reply::default(), asked_ms: now_ms });
+        self.turns.push(Turn { prompt: prompt.to_owned(), files, reply: Reply::default(), asked_ms: now_ms });
         self.updated_ms = now_ms;
     }
 
@@ -114,10 +122,32 @@ impl Chat {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Turn {
     pub prompt: String,
+    /// The files asked with it, in the order they were added.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<Attachment>,
     pub reply: Reply,
     /// When it was asked (Unix ms), shown under the answer. 0 in chats saved before it was kept.
     #[serde(default)]
     pub asked_ms: u64,
+}
+
+/// A file pasted into the composer, sent with a question (`crate::attach`). Rycast keeps its
+/// own copy, so the chat still shows it after the original moves.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
+pub struct Attachment {
+    /// Rycast's copy, in `<data>/ai/attachments/<id>/`.
+    pub path: std::path::PathBuf,
+    /// The name it had (a pasted picture: "Image.png").
+    pub name: String,
+    /// Its type (`image/png`, `application/pdf`, `text/plain`…).
+    pub mime: String,
+}
+
+impl Attachment {
+    /// A picture: it shows as a thumbnail.
+    pub fn is_image(&self) -> bool {
+        self.mime.starts_with("image/")
+    }
 }
 
 /// An answer: text and tool calls, in the order they happened.

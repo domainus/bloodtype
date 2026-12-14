@@ -117,6 +117,9 @@ pub enum AiAction {
     Model { model: String },
     /// The MCP servers set up in OpenCode ("Ask Linear", `@linear`).
     Servers,
+    /// Show Quick AI with `files` (absolute paths) in the composer, sent with the next question
+    /// (as ⌘V of files copied in Finder).
+    Attach { files: Vec<String> },
 }
 
 /// A step chained after `run`'s action: the view the action opens offers it as its ↵ action.
@@ -471,6 +474,10 @@ pub enum Command {
     /// follows OpenCode's own default.
     #[serde(rename = "ai.model")]
     AiModel { model: String },
+    /// Show Quick AI with these files (absolute paths) in the composer, sent with the next
+    /// question.
+    #[serde(rename = "ai.attach")]
+    AiAttach { files: Vec<String> },
     /// The MCP servers set up in OpenCode, which `@name` and "Ask <name>" ask with.
     #[serde(rename = "ai.servers")]
     AiServers,
@@ -571,6 +578,7 @@ impl Command {
             Command::AiSave { .. } => "ai.save",
             Command::AiServers => "ai.servers",
             Command::AiModel { .. } => "ai.model",
+            Command::AiAttach { .. } => "ai.attach",
             Command::Quit => "quit",
         }
     }
@@ -618,6 +626,7 @@ impl Command {
             Command::AiSave { turn, title } => AiAction::Save { turn, title },
             Command::AiServers => AiAction::Servers,
             Command::AiModel { model } => AiAction::Model { model },
+            Command::AiAttach { files } => AiAction::Attach { files },
             other => return Err(other),
         })
     }
@@ -703,5 +712,6 @@ pub const COMMAND_NAMES: &[&str] = &[
     "ai.servers",
     "ai.save",
     "ai.model",
+    "ai.attach",
     "quit",
 ];

@@ -1,12 +1,13 @@
 //! Quick AI's state machine: the OpenCode service ([`Service`]), the question being answered
 //! ([`Run`]), the models OpenCode offers ([`Models`]), the MCP servers set up in it
-//! ([`Servers`]) and the headless questions plugins and the CLI ask ([`Asking`]), changed only by
+//! ([`Servers`]), the files waiting in the composer ([`Draft`]) and the headless questions
+//! plugins and the CLI ask ([`Asking`]), changed only by
 //! [`step`]. Effects (requests, threads, saving, replies) are returned for `ai::dispatch` to run;
 //! nothing here touches the network or the disk.
 
 use std::collections::BTreeMap;
 
-use rycast_ai::chat::{Chat, End};
+use rycast_ai::chat::{Attachment, Chat, End};
 use rycast_ai::http::Server;
 use rycast_ai::models::{Catalog, ModelRef, Pick};
 use rycast_ai::opencode::{AiEvent, Decision, Outcome, PermissionAsk, SessionEvent};
@@ -61,12 +62,47 @@ impl Servers {
     }
 }
 
+/// What a question sends: its words and the files pasted with it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Question {
+    pub text: String,
+    pub files: Vec<Attachment>,
+}
+
+/// Names a file in the composer while it's there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DraftId(pub u64);
+
+/// Where a pasted file comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pasted {
+    /// A file copied in Finder.
+    File(std::path::PathBuf),
+    /// A picture pasted from the clipboard, as PNG.
+    Image(std::sync::Arc<[u8]>),
+}
+
+/// A file in the composer's tray, sent with the next question.
+pub enum Draft {
+    /// Being copied (a picture scaled down) off the UI thread.
+    Preparing { id: DraftId, name: String },
+    Ready { id: DraftId, file: Attachment },
+}
+
+impl Draft {
+    pub fn id(&self) -> DraftId {
+        match self {
+            Draft::Preparing { id, .. } | Draft::Ready { id, .. } => *id,
+        }
+    }
+}
+
 /// The current chat's last question.
 pub enum Run {
     /// Nothing in flight: ready for a question.
     Idle,
     /// Asked before the service was found: sent once it is.
-    Queued { prompt: String },
+    Queued { question: Question },
     /// Creating the session or posting the question.
     Sending,
     /// The answer is coming in.
@@ -111,6 +147,10 @@ pub struct Machine {
     pub asks: BTreeMap<AskId, Headless>,
     /// The id the next headless question gets.
     next_ask: u64,
+    /// The files pasted into the composer, in order.
+    pub tray: Vec<Draft>,
+    /// The id the next pasted file gets.
+    next_draft: u64,
 }
 
 impl Machine {
@@ -126,6 +166,8 @@ impl Machine {
             last_ms: 0,
             asks: BTreeMap::new(),
             next_ask: 0,
+            tray: Vec::new(),
+            next_draft: 0,
         }
     }
 
@@ -157,7 +199,15 @@ pub enum Event {
     /// ↵ on the "OpenCode isn't available" line.
     Retry,
     Connected(Result<Server, Unavailable>),
+    /// ↵ in the composer: its text and the files in its tray.
     Ask { text: String, now_ms: u64 },
+    /// Files pasted into the composer (⌘V, `rycast ai attach`), each with the name it shows
+    /// while it's prepared.
+    Attach(Vec<(String, Pasted)>),
+    /// A pasted file is ready, or couldn't be kept.
+    Prepared { id: DraftId, result: Result<Attachment, String> },
+    /// Take a file out of the tray (its ×, or ⌫ in an empty field).
+    Unattach(DraftId),
     /// Ask in a new chat, whatever the current one is doing (⇥ or "Ask AI" from root search).
     /// Leading `@server` words scope it (see [`ask`]).
     AskFresh { text: String, now_ms: u64 },
@@ -203,7 +253,11 @@ pub enum Effect {
     /// Create the session if there is none, then post the question. With `model`, the session
     /// is created with it, or switched to it first.
     /// A new session gets only `scope`'s MCP servers (all of them when it's empty).
-    Send { server: Server, chat: rycast_ai::chat::ChatId, session: Option<String>, model: Option<ModelRef>, scope: Vec<String>, text: String },
+    Send { server: Server, chat: rycast_ai::chat::ChatId, session: Option<String>, model: Option<ModelRef>, scope: Vec<String>, question: Question },
+    /// Keep Rycast's copy of a pasted file off the UI thread; [`Event::Prepared`] follows.
+    Prepare { id: DraftId, from: Pasted },
+    /// Delete Rycast's copy of a file taken out of the tray.
+    Discard(Attachment),
     Interrupt { server: Server, session: String },
     Reply { server: Server, session: String, request: String, decision: Decision },
     /// Save the current chat and the index.
@@ -260,10 +314,10 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
                     effects.push(Effect::SendHeadless { server: server.clone(), id: *id, model: model.clone(), prompt });
                 }
             }
-            if let Run::Queued { prompt } = std::mem::replace(&mut m.run, Run::Idle) {
+            if let Run::Queued { question } = std::mem::replace(&mut m.run, Run::Idle) {
                 m.run = Run::Sending;
                 let model = model_change(m);
-                effects.push(Effect::Send { server, chat: m.chat.id.clone(), session: m.chat.session.clone(), model, scope: m.chat.scope.clone(), text: prompt });
+                effects.push(Effect::Send { server, chat: m.chat.id.clone(), session: m.chat.session.clone(), model, scope: m.chat.scope.clone(), question });
             }
             effects
         }
@@ -278,13 +332,49 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
             }
             effects
         }
-        Event::Ask { text, now_ms } => ask(m, text, now_ms),
+        Event::Ask { text, now_ms } => {
+            if m.tray.iter().any(|d| matches!(d, Draft::Preparing { .. })) {
+                return vec![Effect::Toast("Still adding the files…".into())];
+            }
+            if m.busy() {
+                return vec![Effect::Toast("Still answering: ⌘. stops it".into())];
+            }
+            let files = take_tray(m);
+            ask(m, text, files, now_ms)
+        }
+        Event::Attach(pasted) => {
+            let mut effects = Vec::new();
+            for (name, from) in pasted {
+                let id = DraftId(m.next_draft);
+                m.next_draft += 1;
+                m.tray.push(Draft::Preparing { id, name });
+                effects.push(Effect::Prepare { id, from });
+            }
+            effects
+        }
+        Event::Prepared { id, result } => match (m.tray.iter().position(|d| d.id() == id), result) {
+            (Some(n), Ok(file)) => {
+                m.tray[n] = Draft::Ready { id, file };
+                vec![]
+            }
+            (Some(n), Err(e)) => {
+                m.tray.remove(n);
+                vec![Effect::Toast(e)]
+            }
+            // Taken out while it was being prepared: drop the copy.
+            (None, Ok(file)) => vec![Effect::Discard(file)],
+            (None, Err(_)) => vec![],
+        },
+        Event::Unattach(id) => match m.tray.iter().position(|d| d.id() == id).map(|n| m.tray.remove(n)) {
+            Some(Draft::Ready { file, .. }) => vec![Effect::Discard(file)],
+            Some(Draft::Preparing { .. }) | None => vec![],
+        },
         Event::AskFresh { text, now_ms } => {
             let mut effects = stop(m);
             if !m.chat.turns.is_empty() {
                 m.chat = Chat::new(now_ms);
             }
-            effects.extend(ask(m, text, now_ms));
+            effects.extend(ask(m, text, Vec::new(), now_ms));
             effects
         }
         Event::Scope { scope, now_ms } => {
@@ -361,7 +451,7 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
                 return vec![Effect::Toast("Still answering: ⌘. stops it".into())];
             }
             let Some(turn) = m.chat.turns.pop() else { return vec![Effect::Toast("Nothing to ask again".into())] };
-            ask(m, turn.prompt, now_ms)
+            ask(m, turn.prompt, turn.files, now_ms)
         }
         Event::Resume(chat) => {
             let effects = stop(m);
@@ -499,7 +589,7 @@ fn settle(m: &mut Machine, id: AskId, result: Result<String, String>) -> Option<
 /// Asks `text` in the current chat. In a chat that hasn't begun, leading `@server` words name
 /// the MCP servers it asks with (Raycast's `@` mentions): they scope the chat's session and
 /// aren't sent. A mention alone scopes the chat and asks nothing.
-fn ask(m: &mut Machine, text: String, now_ms: u64) -> Vec<Effect> {
+fn ask(m: &mut Machine, text: String, files: Vec<Attachment>, now_ms: u64) -> Vec<Effect> {
     let mut text = text.trim().to_owned();
     if m.chat.turns.is_empty() && m.chat.session.is_none() {
         let (scope, rest) = servers::mentions(&text, m.servers.list());
@@ -512,31 +602,43 @@ fn ask(m: &mut Machine, text: String, now_ms: u64) -> Vec<Effect> {
             text = rest.to_owned();
         }
     }
-    if text.is_empty() {
+    if text.is_empty() && files.is_empty() {
         return vec![];
     }
     if m.busy() {
         return vec![Effect::Toast("Still answering: ⌘. stops it".into())];
     }
-    m.chat.ask(&text, now_ms);
+    m.chat.ask_with(&text, files.clone(), now_ms);
     m.last_ms = now_ms;
+    let question = Question { text, files };
     match &m.service {
         Service::Ready(server) => {
             let server = server.clone();
             m.run = Run::Sending;
             let model = model_change(m);
-            vec![Effect::Send { server, chat: m.chat.id.clone(), session: m.chat.session.clone(), model, scope: m.chat.scope.clone(), text }, Effect::Save]
+            vec![Effect::Send { server, chat: m.chat.id.clone(), session: m.chat.session.clone(), model, scope: m.chat.scope.clone(), question }, Effect::Save]
         }
         Service::Connecting => {
-            m.run = Run::Queued { prompt: text };
+            m.run = Run::Queued { question };
             vec![Effect::Save]
         }
         Service::Unknown | Service::Unavailable(_) => {
             m.service = Service::Connecting;
-            m.run = Run::Queued { prompt: text };
+            m.run = Run::Queued { question };
             vec![Effect::Connect, Effect::Save]
         }
     }
+}
+
+/// Empties the tray into a question: the files it held, in order (none are still preparing).
+fn take_tray(m: &mut Machine) -> Vec<Attachment> {
+    std::mem::take(&mut m.tray)
+        .into_iter()
+        .filter_map(|d| match d {
+            Draft::Ready { file, .. } => Some(file),
+            Draft::Preparing { .. } => None,
+        })
+        .collect()
 }
 
 fn session_event(m: &mut Machine, ev: AiEvent) -> Vec<Effect> {

@@ -12,11 +12,13 @@
 //! - [`servers`]: the MCP servers set up in OpenCode, and scoping a chat to some of them.
 //! - [`bridge`]: calling one MCP tool with no model, through a small OpenCode plugin.
 //! - [`chat`]: the chats Rycast keeps, and when a summon starts a new one.
+//! - [`attach`]: files pasted into a question, and how they go to OpenCode.
 //!
 //! Headless: no Rune. Every call here may block: callers run it off the UI thread.
 
 #![forbid(unsafe_code)]
 
+pub mod attach;
 pub mod bridge;
 pub mod chat;
 pub mod http;

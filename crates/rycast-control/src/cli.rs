@@ -230,6 +230,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["ai", "save", n, ..] if n.parse::<usize>().is_ok() => Command::AiSave { turn: n.parse().ok(), title: (words.len() > 3).then(|| rest(3)) },
         ["ai", "save", ..] => Command::AiSave { turn: None, title: Some(rest(2)) },
         ["ai", "model", _, ..] => Command::AiModel { model: rest(2) },
+        // Paths are the shell's: made absolute here, where its folder is known.
+        ["ai", "attach", files @ ..] if !files.is_empty() => Command::AiAttach { files: files.iter().map(|f| std::path::absolute(f).map_or_else(|_| (*f).to_owned(), |p| p.to_string_lossy().into_owned())).collect() },
         ["quit"] => Command::Quit,
         _ => return Err(format!("unknown command `{}`", words.join(" "))),
     };

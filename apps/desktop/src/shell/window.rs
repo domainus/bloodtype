@@ -63,6 +63,8 @@ const SCENES: &[Scene] = &[
     ("camera-then", crate::launcher::scenes::camera_then),
     // Quick AI mid-answer: a tool row and OpenCode asking permission (no service needed).
     ("ai", crate::surfaces::quick_ai::scene),
+    // Quick AI with files: a question sent with pictures and a PDF, more waiting in the tray.
+    ("ai-files", crate::surfaces::quick_ai::scene_files),
     // Root search for a question: the "Ask AI" row at the bottom.
     ("ask", |s| {
         s.launcher.phase = Phase::Open { picked: 0 };

@@ -245,6 +245,19 @@ async function program(session, code) {
   emit("session.tool.success", { sessionID: session, id: call });
 }
 
+/// A question with files: says what came, as a model that can see them would start.
+async function describe(session, run, files) {
+  emit("session.execution.started", { sessionID: session });
+  await sleep(300);
+  const size = (f) => {
+    const bytes = Buffer.from(f.data, "base64");
+    if (f.mime === "image/png" && bytes.length > 24) return ` ${bytes.readUInt32BE(16)}×${bytes.readUInt32BE(20)} px`;
+    return ` ${(bytes.length / 1024).toFixed(1)} KB`;
+  };
+  const lines = files.map((f) => `- **${f.name}** (${f.mime},${size(f)})`).join("\n");
+  if (await stream(session, run, `I got ${files.length === 1 ? "one file" : `${files.length} files`}:\n\n${lines}`)) emit("session.execution.succeeded", { sessionID: session });
+}
+
 async function play(session, run, text) {
   emit("session.execution.started", { sessionID: session });
   emit("session.reasoning.started", { sessionID: session });
@@ -404,10 +417,17 @@ const server = createServer(async (req, res) => {
     if (parts[3] === "prompt") {
       const body = await readBody(req);
       log(`prompt in ${sid}: ${body.text}`);
+      // Files ride inline (`Prompt.files`): checked as OpenCode checks them, then described.
+      const files = body.files ?? [];
+      for (const f of files) {
+        if (typeof f.data !== "string" || f.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(f.data) || f.source?.type !== "inline" || !f.mime)
+          return json(res, 400, { message: `bad file attachment ${f.name ?? ""}` });
+        log(`  file ${f.name} (${f.mime}, ${Buffer.from(f.data, "base64").length} bytes)`);
+      }
       const run = { cancelled: false, waiting: null };
       s.run = run;
       json(res, 200, { data: {} });
-      play(sid, run, body.text ?? "").catch((e) => emit("session.execution.failed", { sessionID: sid, error: { message: e.message } }));
+      (files.length ? describe(sid, run, files) : play(sid, run, body.text ?? "")).catch((e) => emit("session.execution.failed", { sessionID: sid, error: { message: e.message } }));
       return;
     }
     if (parts[3] === "model") {

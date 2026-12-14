@@ -221,7 +221,7 @@ fn scope_rules(client: &Client, directory: &str, scope: &[String]) -> Result<Opt
 
 /// Creates the chat's session if it has none (with `model`, and only `scope`'s MCP servers), or
 /// switches it to `model`, then posts the question.
-pub fn send(h: &dyn QuickAiHost, server: Server, chat: ChatId, session: Option<String>, model: Option<ModelRef>, scope: Vec<String>, text: String) {
+pub fn send(h: &dyn QuickAiHost, server: Server, chat: ChatId, session: Option<String>, model: Option<ModelRef>, scope: Vec<String>, question: crate::machine::Question) {
     let (inbox, directory) = (h.services().post, workspace(h));
     spawn("rycast-ai-send", move || {
         let client = Client::new(server);
@@ -249,7 +249,29 @@ pub fn send(h: &dyn QuickAiHost, server: Server, chat: ChatId, session: Option<S
                 }
             }
         };
-        post(&inbox, Event::Sent(client.prompt(&session, &text).map_err(|e| format!("OpenCode didn't take the question: {e}"))));
+        let files: Result<Vec<_>, String> = question.files.iter().map(rycast_ai::attach::wire).collect();
+        let sent = match files {
+            Ok(files) => client.prompt_with(&session, &question.text, files).map_err(|e| format!("OpenCode didn't take the question: {e}")),
+            Err(e) => Err(e),
+        };
+        post(&inbox, Event::Sent(sent));
+    });
+}
+
+/// Keeps Rycast's copy of a pasted file (a picture scaled down), in a folder of its own.
+pub fn prepare(h: &dyn QuickAiHost, id: crate::machine::DraftId, from: crate::machine::Pasted) {
+    use rycast_ai::attach::{self, Incoming};
+    let services = h.services();
+    let (inbox, root) = (services.post, attach::root(&services.data));
+    // Unique for the run and across runs: the time, then the draft.
+    let key = format!("{}-{}", rycast_platform::wall_ms(), id.0);
+    spawn("rycast-ai-attach", move || {
+        let incoming = match from {
+            crate::machine::Pasted::File(path) => Incoming::File(path),
+            crate::machine::Pasted::Image(png) => Incoming::Image(png.to_vec()),
+        };
+        let result = attach::prepare(&root, &key, incoming);
+        post(&inbox, Event::Prepared { id, result });
     });
 }
 

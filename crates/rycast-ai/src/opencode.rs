@@ -146,7 +146,16 @@ impl Client {
 
     /// Asks `text` in `session`.
     pub fn prompt(&self, session: &str, text: &str) -> Result<(), WireError> {
-        self.server.json(Method::Post, &format!("/api/session/{}/prompt", encode(session)), Some(&json!({ "text": text })), TIMEOUT).map(|_| ())
+        self.prompt_with(session, text, Vec::new())
+    }
+
+    /// Asks `text` in `session` with `files` (each as [`crate::attach::wire`] gives it).
+    pub fn prompt_with(&self, session: &str, text: &str, files: Vec<Value>) -> Result<(), WireError> {
+        let mut body = json!({ "text": text });
+        if !files.is_empty() {
+            body["files"] = Value::Array(files);
+        }
+        self.server.json(Method::Post, &format!("/api/session/{}/prompt", encode(session)), Some(&body), TIMEOUT).map(|_| ())
     }
 
     /// Switches `session` to `model` from its next question on.

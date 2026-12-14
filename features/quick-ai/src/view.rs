@@ -3,14 +3,14 @@
 //! (`apps/desktop/src/surfaces/quick_ai`), which also owns Quick AI's keys and ⌘K actions.
 
 use rune::{El, ScrollSpec, Tx, col, el, row, spacer, text};
-use rycast_ai::chat::{Block, End};
+use rycast_ai::chat::{Attachment, Block, End};
 use rycast_ai::opencode::PermissionAsk;
 use rycast_control::proto::{AiAction, AiDecision};
 use rycast_ui::widgets::{ButtonStyle, button, card, copy_glyph, keys};
 use rycast_ui::{Palette, metrics, type_};
 
 use crate::QuickAiHost;
-use crate::machine::{Run, Service};
+use crate::machine::{Draft, Run, Service};
 
 /// What OpenCode is asking to do, in a line.
 pub fn asking(ask: &PermissionAsk) -> String {
@@ -75,7 +75,7 @@ pub fn transcript<H: QuickAiHost + 'static>(h: &H, p: &Palette, area: El) -> El 
     let mut lines = col().key("transcript-lines").w_full().gap(14.0).px(24.0).pt(12.0).pb(metrics::foot_height() + 16.0);
     let last = m.chat.turns.len() - 1;
     for (i, turn) in m.chat.turns.iter().enumerate() {
-        lines = lines.child(question::<H>(i, &turn.prompt, ai.unfolded(i), p));
+        lines = lines.child(question::<H>(h, i, turn, ai.unfolded(i), p));
         let mut answer = col().key(format!("a-{i}")).w_full().gap(8.0);
         // Live while it's the last turn, still open and the run is on it.
         let live = i == last && turn.reply.end == End::Open && m.busy();
@@ -151,7 +151,8 @@ const TRANSCRIPT: &str = "transcript";
 const FOLD_AT: usize = 280;
 
 /// A question in a bubble at the right, as wide as its text up to two thirds of the panel.
-fn question<H: QuickAiHost + 'static>(i: usize, prompt: &str, unfolded: bool, p: &Palette) -> El {
+fn question<H: QuickAiHost + 'static>(h: &H, i: usize, turn: &rycast_ai::chat::Turn, unfolded: bool, p: &Palette) -> El {
+    let prompt = turn.prompt.as_str();
     let folds = prompt.chars().count() > FOLD_AT || prompt.lines().count() > 6;
     let shown = match folds && !unfolded {
         true => {
@@ -165,8 +166,97 @@ fn question<H: QuickAiHost + 'static>(i: usize, prompt: &str, unfolded: bool, p:
         let label = if unfolded { "Show less" } else { "Show more" };
         bubble = bubble.child(row().w_full().child(spacer()).child(text(label).key(format!("fold-{i}")).font(type_::label()).color(p.secondary_text).on_press(move |s: &mut H| crate::unfold(s, i))).child(spacer()));
     }
+    // The files sent with it sit over the bubble at the right, as they sat in the composer
+    // (ChatGPT's and Claude's apps); a question of only files has no bubble.
+    let mut sent = col().key(format!("qcol-{i}")).gap(6.0).items_end();
+    if !turn.files.is_empty() {
+        let mut strip = row().key(format!("qfiles-{i}")).gap(6.0);
+        for (n, file) in turn.files.iter().enumerate() {
+            strip = strip.child(tile(h, file, SENT_THUMB, p).key(format!("qfile-{i}-{n}")));
+        }
+        sent = sent.child(strip);
+    }
+    if !prompt.trim().is_empty() {
+        sent = sent.child(bubble);
+    }
     // It grows out of the field it was typed in (top right), the way it was sent.
-    row().key(format!("qrow-{i}")).w_full().child(spacer()).child(rycast_ui::motion::sent(bubble, (1.0, 0.0)))
+    row().key(format!("qrow-{i}")).w_full().child(spacer()).child(rycast_ui::motion::sent(sent, (1.0, 0.0)))
+}
+
+/// How tall a file's tile is over a sent question, and in the composer's tray.
+const SENT_THUMB: f32 = 88.0;
+const DRAFT_THUMB: f32 = 48.0;
+
+/// A file as a tile `side` tall: a picture as a rounded square thumbnail, cropped to fill it,
+/// with a hairline so a white screenshot still reads as a tile on a light panel; any other file
+/// as its icon, its name and its kind.
+fn tile(h: &dyn QuickAiHost, file: &Attachment, side: f32, p: &Palette) -> El {
+    let r = (side * 0.18).round().min(12.0);
+    let frame = el().h(side).radius(r).clip_rounded(r).fill(p.control).border(1.0, p.border);
+    if file.is_image() {
+        // The hairline over the picture, or a picture as dark as the panel loses its edge.
+        let edge = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(r).border(1.0, p.border);
+        return el().size(side, side).radius(r).clip_rounded(r).fill(p.control).child(h.picture(&file.path, side, side, p)).child(edge);
+    }
+    let icon = (side * 0.5).round();
+    let words = col().gap(2.0).min_w(0.0).child(text(file.name.as_str()).font(type_::label()).color(p.text).truncate()).child(text(kind(file)).font(type_::cap()).color(p.tertiary_text).truncate());
+    let chip = row().h(side).px(10.0).gap(8.0).center_y().max_w(220.0).child(h.file_icon(&file.path, icon, p)).child(words);
+    frame.child(chip)
+}
+
+/// A file's kind in a word or two: its extension, or what its type says.
+fn kind(file: &Attachment) -> String {
+    match std::path::Path::new(&file.name).extension() {
+        Some(ext) => ext.to_string_lossy().to_uppercase(),
+        None if file.mime.starts_with("text/") => "Text".into(),
+        None => "File".into(),
+    }
+}
+
+/// The composer's tray under the search field: a tile per file waiting to be sent, each with
+/// an × to take it out (Raycast's AI Chat attachments; Tinycast has none). `None` with nothing
+/// attached, so the field sits as it always has.
+pub fn tray<H: QuickAiHost + 'static>(h: &H, px: f32, p: &Palette) -> Option<El> {
+    let drafts = &h.quick_ai().m.tray;
+    if drafts.is_empty() {
+        return None;
+    }
+    let mut strip = row().key("ai-tray").w_full().px(px).pb(10.0).gap(8.0).center_y();
+    for draft in drafts {
+        let id = draft.id();
+        let shown = match draft {
+            Draft::Ready { file, .. } => tile(h, file, DRAFT_THUMB, p),
+            // Being copied (a big picture scaled down): a quiet tile until it lands.
+            Draft::Preparing { name, .. } => el()
+                .size(DRAFT_THUMB, DRAFT_THUMB)
+                .radius(9.0)
+                .fill(p.control)
+                .border(1.0, p.border)
+                .center()
+                .help(name.as_str())
+                .child(text("…").font(type_::label()).color(p.tertiary_text)),
+        };
+        let close = row()
+            .key(format!("unattach-{}", id.0))
+            .size(18.0, 18.0)
+            .center()
+            .radius(9.0)
+            .fill(p.raised)
+            .border(1.0, p.border)
+            .shadow(1.0, 4.0, p.shadow)
+            .help("Remove")
+            .child(text("×").font(type_::cap()).color(p.secondary_text))
+            .pin(None, Some(-6.0), Some(-6.0), None)
+            .on_press(move |s: &mut H| crate::unattach(s, id));
+        strip = strip.child(rycast_ui::motion::fade(row().key(format!("draft-{}", id.0)).child(shown).child(close)));
+    }
+    let count = match (drafts.len(), drafts.iter().all(|d| matches!(d, Draft::Ready { file, .. } if file.is_image()))) {
+        (1, true) => "1 image".to_owned(),
+        (n, true) => format!("{n} images"),
+        (1, false) => "1 file".to_owned(),
+        (n, false) => format!("{n} files"),
+    };
+    Some(strip.child(text(count).font(type_::label()).color(p.tertiary_text).ml(4.0)))
 }
 
 /// Under a finished answer: a copy button and when it was asked (Tinycast).
