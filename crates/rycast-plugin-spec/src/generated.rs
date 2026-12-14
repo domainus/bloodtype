@@ -77,7 +77,7 @@ pub enum Method {
     AccessibilityRequest,
     /// `Windows.List`: The previous app's windows, or every app's with `all`.
     WindowsList,
-    /// `Windows.Focused`: The window in front: the focused window of the app in front, or of the app Rycast opened over while Rycast is in front. Never a sheet, a popover or a minimized window; `undefined` when there is none.
+    /// `Windows.Focused`: The window in front: the focused window of the app in front, or of the app Rycast opened over while Rycast is in front. With `pid` (from `Apps.Running`), that app's window instead, in front or not: its focused window, else its main one, else its first. Never a sheet, a popover or a minimized window; `undefined` when there is none (an app still starting up has none yet).
     WindowsFocused,
     /// `Windows.Focus`: Brings a window forward.
     WindowsFocus,

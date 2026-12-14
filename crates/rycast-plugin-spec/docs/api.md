@@ -227,7 +227,7 @@ Other apps' windows (OS accessibility; macOS asks once for Accessibility access)
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `Windows.List(all?: boolean)` | `Promise<WindowInfo[]>` | `accessibility` | The previous app's windows, or every app's with `all`. |
-| `Windows.Focused()` | `Promise<WindowInfo \| undefined>` | `accessibility` | The window in front: the focused window of the app in front, or of the app Rycast opened over while Rycast is in front. Never a sheet, a popover or a minimized window; `undefined` when there is none. |
+| `Windows.Focused(pid?: number)` | `Promise<WindowInfo \| undefined>` | `accessibility` | The window in front: the focused window of the app in front, or of the app Rycast opened over while Rycast is in front. With `pid` (from `Apps.Running`), that app's window instead, in front or not: its focused window, else its main one, else its first. Never a sheet, a popover or a minimized window; `undefined` when there is none (an app still starting up has none yet). |
 | `Windows.Focus(window: WindowRef)` | `Promise<void>` | `accessibility` | Brings a window forward. |
 | `Windows.Move(window: WindowRef, frame: Frame, options?: MoveOptions)` | `Promise<Frame>` | `accessibility` | Moves and resizes a window, and resolves with where it really landed (apps round sizes to their own grid or keep a minimum size). |
 | `Windows.SetFullscreen(window: WindowRef, on: boolean)` | `Promise<void>` | `accessibility` | Enters or leaves the OS's own fullscreen. Resolves once the window says it has switched; the animation runs on for about half a second after. |

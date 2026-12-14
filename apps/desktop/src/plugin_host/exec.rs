@@ -264,14 +264,18 @@ pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
             let pid = if all { None } else { previous };
             Box::new(move || Ok(Data::List(os.ax.windows(pid).map_err(os_err)?.into_iter().map(window).collect())))
         }
-        Method::WindowsFocused => Box::new(move || {
-            // The app in front now (a hotkey fires over it), unless that is Rycast itself: then
-            // the app it opened over (Tinycast's `WindowTarget`).
-            let own = std::process::id() as i32;
-            let front = os.input.frontmost().map(|(pid, _)| pid).filter(|&pid| pid != own).or(previous);
-            let Some(pid) = front else { return Ok(Data::Nil) };
-            Ok(os.ax.focused_window(pid).map_err(os_err)?.map_or(Data::Nil, window))
-        }),
+        Method::WindowsFocused => {
+            // A named app (a layout placing the apps it opened), else the app in front now (a
+            // hotkey fires over it), unless that is Rycast itself: then the app it opened over
+            // (Tinycast's `WindowTarget`).
+            let named = call.args.first().and_then(Data::as_f64).map(|pid| pid as i32);
+            Box::new(move || {
+                let own = std::process::id() as i32;
+                let target = named.or_else(|| os.input.frontmost().map(|(pid, _)| pid).filter(|&pid| pid != own).or(previous));
+                let Some(pid) = target else { return Ok(Data::Nil) };
+                Ok(os.ax.focused_window(pid).map_err(os_err)?.map_or(Data::Nil, window))
+            })
+        }
         Method::WindowsFocus => {
             let target = window_ref(call.args.first().unwrap_or(&Data::Nil));
             Box::new(move || os.ax.focus(target).map(|()| Data::Nil).map_err(os_err))
