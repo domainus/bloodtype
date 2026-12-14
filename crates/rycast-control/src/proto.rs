@@ -333,7 +333,8 @@ pub enum Command {
     },
     /// The Hyper Key (one key held acts as ⌃⌥⇧⌘): with nothing, how it is; else choose the key
     /// (`caps-lock`, `left-command`, …, or `off`), whether it includes Shift, and what a quick
-    /// press of Caps Lock does (`nothing`, `escape`, `caps-lock`). Settings → Hotkeys.
+    /// press of Caps Lock does (`nothing`, `escape`, `caps-lock`), and whether shortcuts show the chord
+    /// as ✦. Settings → Hotkeys.
     #[serde(rename = "hyper")]
     Hyper {
         #[ts(optional)]
@@ -342,6 +343,9 @@ pub enum Command {
         shift: Option<Switch>,
         #[ts(optional)]
         quick_press: Option<String>,
+        /// Whether shortcuts draw the chord as ✦.
+        #[ts(optional)]
+        glyph: Option<Switch>,
     },
     // Open Camera.
     #[serde(rename = "camera.open")]

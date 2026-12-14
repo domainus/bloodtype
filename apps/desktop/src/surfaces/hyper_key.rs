@@ -99,13 +99,15 @@ impl HyperKeyHost for App {
     }
 
     fn save_hyper_key(&mut self, choice: Choice) {
+        rycast_ui::set_hyper_glyph(choice.glyph_chord());
         core(self).store.write(&CHOICE, &choice);
     }
 }
 
 /// Reads the saved choice (at startup; headless runs stop here, so they never touch the keyboard).
 pub fn load(s: &mut App) {
-    let choice = core(s).store.read(&CHOICE);
+    let choice: Choice = core(s).store.read(&CHOICE);
+    rycast_ui::set_hyper_glyph(choice.glyph_chord());
     s.hyper_key_mut().choice = choice;
 }
 
@@ -118,8 +120,8 @@ pub fn start(s: &mut App) {
 }
 
 /// `rycast hyper …`.
-pub fn control(s: &mut App, key: Option<&str>, shift: Option<rycast_control::proto::Switch>, quick_press: Option<&str>) -> rycast_control::Reply {
-    rycast_feature_hyper_key::control(s, key, shift, quick_press)
+pub fn control(s: &mut App, key: Option<&str>, shift: Option<rycast_control::proto::Switch>, quick_press: Option<&str>, glyph: Option<rycast_control::proto::Switch>) -> rycast_control::Reply {
+    rycast_feature_hyper_key::control(s, key, shift, quick_press, glyph)
 }
 
 /// The card at the top of Settings → Hotkeys.
@@ -199,5 +201,17 @@ pub fn card(s: &App, p: &Palette) -> El {
         shift
     };
     rows.push(ui::setting("Include Shift (⇧)", Some("Off: Hyper is ⌃⌥⌘, and Hyper with Shift is a chord of its own."), shift, p));
+    let glyph = ui::switch("hyper-glyph", c.glyph, c.key.is_some(), p);
+    let glyph = if c.key.is_some() {
+        glyph.on_press(|s: &mut App| {
+            let mut c = s.hyper_key().choice;
+            c.glyph = !c.glyph;
+            send(s, Event::Chose(c));
+        })
+    } else {
+        glyph
+    };
+    // Raycast's own wording (Settings → Advanced → Hyper Key).
+    rows.push(ui::setting(&format!("Replace occurrences of {} with {}", c.glyphs(), rycast_ui::HYPER), None, glyph, p));
     ui::section(None, rows, p)
 }

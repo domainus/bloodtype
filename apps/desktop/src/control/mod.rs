@@ -214,7 +214,7 @@ fn answer(s: &mut App, command: Command, from: crate::shell::actions::LaunchType
             crate::catalog::apps::request(s);
             Reply::done("rescanning applications")
         }
-        Command::Hyper { key, shift, quick_press } => crate::surfaces::hyper_key::control(s, key.as_deref(), shift, quick_press.as_deref()),
+        Command::Hyper { key, shift, quick_press, glyph } => crate::surfaces::hyper_key::control(s, key.as_deref(), shift, quick_press.as_deref(), glyph),
         Command::WelcomeReset => {
             crate::surfaces::welcome::reset(s);
             Reply::done("the welcome card shows on the next summon")

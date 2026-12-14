@@ -33,11 +33,13 @@ pub struct Choice {
     pub key: Option<HyperKey>,
     pub include_shift: bool,
     pub quick_press: QuickPress,
+    /// Shortcuts everywhere draw the chord as ✦ (Raycast's "Replace occurrences of ⌃⌥⇧⌘ with ✦").
+    pub glyph: bool,
 }
 
 impl Default for Choice {
     fn default() -> Self {
-        Choice { key: None, include_shift: true, quick_press: QuickPress::Nothing }
+        Choice { key: None, include_shift: true, quick_press: QuickPress::Nothing, glyph: true }
     }
 }
 
@@ -51,6 +53,11 @@ impl Choice {
     /// The chord Hyper sends, as glyphs.
     pub fn glyphs(&self) -> &'static str {
         if self.include_shift { "⌃⌥⇧⌘" } else { "⌃⌥⌘" }
+    }
+
+    /// What shortcuts draw as ✦: `Some(include_shift)` while a key is chosen and the glyph is on.
+    pub fn glyph_chord(&self) -> Option<bool> {
+        (self.key.is_some() && self.glyph).then_some(self.include_shift)
     }
 
     /// The same choice with another key. A quick press means nothing for a different key, so it
@@ -235,6 +242,9 @@ pub fn describe(st: &HyperKeyState) -> String {
     if key.has_quick_press() {
         out.push_str(&format!("; a quick press: {}", c.quick_press));
     }
+    if c.glyph {
+        out.push_str("; shown as ✦");
+    }
     // What the tap has seen, for when the key seems to do nothing.
     if let Phase::Active { handle, .. } = &st.phase {
         out.push_str(&format!("\n{}", handle.report()));
@@ -242,8 +252,8 @@ pub fn describe(st: &HyperKeyState) -> String {
     out
 }
 
-/// `rycast hyper [<key>|off] [shift on|off] [quick-press <what>]`: the same change Settings makes.
-pub fn control(h: &mut dyn HyperKeyHost, key: Option<&str>, shift: Option<Switch>, quick_press: Option<&str>) -> Reply {
+/// `rycast hyper [<key>|off] [shift on|off] [quick-press <what>] [glyph on|off]`: the same change Settings makes.
+pub fn control(h: &mut dyn HyperKeyHost, key: Option<&str>, shift: Option<Switch>, quick_press: Option<&str>, glyph: Option<Switch>) -> Reply {
     let mut choice = h.hyper_key().choice;
     if let Some(key) = key {
         let key = match key {
@@ -257,6 +267,9 @@ pub fn control(h: &mut dyn HyperKeyHost, key: Option<&str>, shift: Option<Switch
     }
     if let Some(shift) = shift {
         choice.include_shift = shift == Switch::On;
+    }
+    if let Some(glyph) = glyph {
+        choice.glyph = glyph == Switch::On;
     }
     if let Some(q) = quick_press {
         match q.parse::<QuickPress>() {

@@ -187,21 +187,21 @@ fn keycap_in(label: &str, fill: Color, ink: Color, p: &Palette) -> El {
 /// `Ctrl` `↵`). Return is always the ↵ glyph, whatever spelled it ("Enter" from Rune's chord
 /// labels off macOS), so every hint draws it alike.
 pub fn keys(chord: &str, p: &Palette) -> El {
-    let mut caps = row().gap(3.0).center_y();
+    let mut labels = Vec::new();
     for part in chord.split(['+', ' ']).filter(|k| !k.is_empty()) {
-        let key = part.trim_start_matches(['⌘', '⌥', '⇧', '⌃']);
+        let key = part.trim_start_matches(['⌘', '⌥', '⇧', '⌃', '✦']);
         for m in part[..part.len() - key.len()].chars() {
-            caps = caps.child(cap(modifier_label(m), p));
+            labels.push(modifier_label(m).to_owned());
         }
         let key = match key {
             "Enter" | "Return" | "↩" => "↵",
             k => k,
         };
         if !key.is_empty() {
-            caps = caps.child(cap(key, p));
+            labels.push(key.to_owned());
         }
     }
-    caps
+    crate::collapse_hyper(labels).iter().fold(row().gap(3.0).center_y(), |r, k| r.child(cap(k, p)))
 }
 
 /// A chord written inside running text ("⌘K"), as this platform spells it: "⌘K" on macOS,
@@ -210,7 +210,7 @@ pub fn chord_text(chord: &str) -> String {
     if cfg!(target_os = "macos") {
         return chord.to_owned();
     }
-    let key = chord.trim_start_matches(['⌘', '⌥', '⇧', '⌃']);
+    let key = chord.trim_start_matches(['⌘', '⌥', '⇧', '⌃', '✦']);
     let mut words: Vec<&str> = chord[..chord.len() - key.len()].chars().map(modifier_label).collect();
     words.dedup();
     if !key.is_empty() {
@@ -227,6 +227,7 @@ fn modifier_label(m: char) -> &'static str {
         (true, '⌥') => "⌥",
         (true, '⇧') => "⇧",
         (true, '⌃') => "⌃",
+        (_, '✦') => crate::HYPER,
         (false, '⌘' | '⌃') => "Ctrl",
         (false, '⌥') => "Alt",
         (false, '⇧') => "Shift",
@@ -237,7 +238,7 @@ fn modifier_label(m: char) -> &'static str {
 /// Keys already split into caps (`["⇧", "⌘", "⌫"]`), drawn as [`keys`] draws a chord: a menu
 /// item's shortcut at the right of its row, as Raycast's Search Menu Bar Items shows it.
 pub fn shortcut(caps: &[String], p: &Palette) -> El {
-    caps.iter().fold(row().gap(3.0).center_y(), |r, k| r.child(cap(k, p)))
+    crate::collapse_hyper(caps.to_vec()).iter().fold(row().gap(3.0).center_y(), |r, k| r.child(cap(k, p)))
 }
 
 fn cap(label: &str, p: &Palette) -> El {

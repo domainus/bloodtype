@@ -136,6 +136,42 @@ pub mod metrics {
     }
 }
 
+/// What the Hyper Key's chord is drawn as: nothing (off), or ✦ in place of ⌃⌥⌘ (or ⌃⌥⇧⌘), as
+/// Raycast's "Replace occurrences of ⌃⌥⇧⌘ with ✦". 0 off, 1 ⌃⌥⌘, 2 ⌃⌥⇧⌘. Set by the Hyper Key
+/// feature; every keycap below reads it.
+static HYPER_GLYPH: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The glyph that stands for the Hyper Key's chord.
+pub const HYPER: &str = "✦";
+
+/// Draw the Hyper Key's chord as [`HYPER`]: `Some(include_shift)` for ⌃⌥⇧⌘ (or ⌃⌥⌘ without
+/// Shift), `None` to draw every modifier.
+pub fn set_hyper_glyph(chord: Option<bool>) {
+    let v = match chord {
+        None => 0,
+        Some(false) => 1,
+        Some(true) => 2,
+    };
+    HYPER_GLYPH.store(v, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Replaces the Hyper chord's modifier caps (`⌃` `⌥` `⇧` `⌘`) with one [`HYPER`] cap where it
+/// is on and every one of them is there; other caps stay (⌃⌥⇧⌘K with ⌃⌥⌘ as Hyper is ✦ ⇧ K).
+pub fn collapse_hyper(caps: Vec<String>) -> Vec<String> {
+    let chord: &[&str] = match HYPER_GLYPH.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => &["⌃", "⌥", "⌘"],
+        2 => &["⌃", "⌥", "⇧", "⌘"],
+        _ => return caps,
+    };
+    if !chord.iter().all(|m| caps.iter().any(|c| c == m)) {
+        return caps;
+    }
+    let first = caps.iter().position(|c| chord.contains(&c.as_str())).unwrap_or(0);
+    let mut out: Vec<String> = caps.into_iter().filter(|c| !chord.contains(&c.as_str())).collect();
+    out.insert(first.min(out.len()), HYPER.to_owned());
+    out
+}
+
 /// A chord as keycaps for display: `alt+space` → `⌥ Space` on macOS, `Alt+Space` elsewhere.
 pub fn keycaps(chord: &str) -> String {
     let mac = cfg!(target_os = "macos");
@@ -178,5 +214,6 @@ pub fn keycaps(chord: &str) -> String {
             }
         })
         .collect();
+    let parts = collapse_hyper(parts);
     if mac { parts.join(" ") } else { parts.join("+") }
 }
