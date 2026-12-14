@@ -23,6 +23,8 @@
 #   RYCAST_CLI_DIR      where --install links `rycast` (default: the first writable of
 #                       /opt/homebrew/bin and /usr/local/bin on PATH, else ~/.local/bin)
 #   RYCAST_SKIP_BUILD=1 bundle the binary cargo already built
+#   RYCAST_BUILD        the build number (default: the commit count of HEAD, as scripts/release.sh
+#                       tags it); baked into the binary (`rycast --version`) and CFBundleVersion
 set -euo pipefail
 
 INSTALL=0
@@ -43,6 +45,8 @@ BUNDLE_ID=${RYCAST_BUNDLE_ID:-app.rycast.Rycast}
 PROFILE=${RYCAST_PROFILE:-release}
 SIGN=${RYCAST_SIGN:--}
 VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$ROOT/apps/desktop/Cargo.toml" | head -n 1)
+# apps/desktop/build.rs reads the same RYCAST_BUILD, so the binary and Info.plist agree.
+export RYCAST_BUILD=${RYCAST_BUILD:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 0)}
 
 [ "$(uname -s)" = Darwin ] || { echo "build-app.sh: builds a macOS app; run it on a Mac" >&2; exit 1; }
 
@@ -82,7 +86,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$RYCAST_BUILD</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>

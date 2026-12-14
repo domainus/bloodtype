@@ -27,7 +27,7 @@ fn phase_name(p: Phase) -> &'static str {
 pub fn status(s: &App, uptime_ms: u64) -> Reply {
     let refused = s.kernel.slots.get(&crate::shell::hotkeys::HOTKEYS).refused.iter().map(|(a, r)| format!("{a}: {r}")).collect();
     Reply::Status(Box::new(StatusReport {
-        version: env!("CARGO_PKG_VERSION").to_owned(),
+        version: crate::VERSION.to_owned(),
         protocol: CONTROL_VERSION,
         pid: std::process::id(),
         launcher: phase_name(s.launcher.phase).to_owned(),

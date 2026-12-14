@@ -32,6 +32,10 @@ mod theme;
 
 pub use app::App;
 
+/// This build's version: the Cargo version and the build number (the commit count it was built
+/// from, as the Homebrew cask and the release tag spell it), `0.0.1-188`. Set by `build.rs`.
+pub const VERSION: &str = env!("RYCAST_VERSION");
+
 /// Starts Rycast and runs until it quits. With no arguments it also serves the command line
 /// (`control`), unless another Rycast already does: then that one summons its launcher and this
 /// one exits. Runs with Rune's own flags (`--snap`, `--script`) are headless tools: no socket.

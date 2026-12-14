@@ -16,10 +16,11 @@ pub mod transport;
 pub use proto::{CONTROL_VERSION, Command, ErrorCode, Reply};
 
 /// `rycast <args>`: returns `Some(exit code)` when the arguments are a CLI command, `None`
-/// when the app should start (no arguments, or Rune's own flags such as `--snap`).
-pub fn main(args: &[String]) -> Option<i32> {
+/// when the app should start (no arguments, or Rune's own flags such as `--snap`). `version` is
+/// the binary's own (`0.0.1-188`), for `rycast --version`.
+pub fn main(args: &[String], version: &str) -> Option<i32> {
     if !cli::is_command(args) {
         return None;
     }
-    Some(cli::run(args, &rycast_platform::Paths::resolve().data))
+    Some(cli::run(args, version, &rycast_platform::Paths::resolve().data))
 }

@@ -3,7 +3,7 @@
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(code) = rycast_control::main(&args) {
+    if let Some(code) = rycast_control::main(&args, rycast_desktop::VERSION) {
         std::process::exit(code);
     }
     rycast_desktop::run();

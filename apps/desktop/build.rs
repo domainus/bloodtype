@@ -3,12 +3,19 @@
 //! (the source rides along as the fallback for a bytecode version mismatch), and its pictures
 //! (image `asset`s). Debug builds load the repository's `plugins/` folder from disk
 //! instead (`src/plugin_host/mod.rs`), so editing a plugin needs no Rust build.
+//!
+//! It also stamps the build number into `RYCAST_VERSION` (`0.0.1-188`: see [`build_number`]).
 
 #![allow(clippy::disallowed_methods)] // Build scripts read cargo's environment by design.
 
 use std::path::{Path, PathBuf};
 
 fn main() {
+    let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
+    match build_number() {
+        Some(build) => println!("cargo:rustc-env=RYCAST_VERSION={version}-{build}"),
+        None => println!("cargo:rustc-env=RYCAST_VERSION={version}"),
+    }
     let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join("../../plugins");
     println!("cargo:rerun-if-changed={}", root.display());
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default());
@@ -56,6 +63,28 @@ fn main() {
     if let Err(e) = std::fs::write(&dest, out) {
         panic!("write {}: {e}", dest.display());
     }
+}
+
+/// The build number: `RYCAST_BUILD` when the release scripts set it, else the commit count of
+/// HEAD, which is what `scripts/release.sh` tags releases with (`v0.0.1-188`, the cask's
+/// `version "0.0.1,188"`), so `rycast --version` names the Homebrew build it is. Reruns when HEAD
+/// moves. `None` without git (a source tarball).
+fn build_number() -> Option<String> {
+    println!("cargo:rerun-if-env-changed=RYCAST_BUILD");
+    if let Some(build) = std::env::var("RYCAST_BUILD").ok().filter(|b| !b.is_empty()) {
+        return Some(build);
+    }
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git").args(args).current_dir(env!("CARGO_MANIFEST_DIR")).output().ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    let git_dir = PathBuf::from(git(&["rev-parse", "--absolute-git-dir"])?);
+    println!("cargo:rerun-if-changed={}", git_dir.join("HEAD").display());
+    println!("cargo:rerun-if-changed={}", git_dir.join("packed-refs").display());
+    if let Some(branch) = git(&["symbolic-ref", "-q", "HEAD"]) {
+        println!("cargo:rerun-if-changed={}", git_dir.join(branch).display());
+    }
+    git(&["rev-list", "--count", "HEAD"]).filter(|n| !n.is_empty())
 }
 
 /// Picture files a plugin can name as an image `asset`.

@@ -45,7 +45,7 @@ trap 'rm -rf "$OUT"' EXIT
 if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
   echo "release.sh: $TAG is already published; updating the tap only"
 else
-  apps/desktop/scripts/build-app.sh
+  RYCAST_BUILD=$BUILD apps/desktop/scripts/build-app.sh
   /usr/bin/ditto -c -k --sequesterRsrc --keepParent target/app/Rycast.app "$OUT/Rycast.zip"
   SHA=$(shasum -a 256 "$OUT/Rycast.zip" | cut -d' ' -f1)
   printf '{"version": "%s,%s", "tag": "%s", "sha256": "%s", "source": "%s"}\n' \

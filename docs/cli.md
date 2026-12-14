@@ -82,6 +82,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast ai servers` | the MCP servers set up in OpenCode, which @NAME in root search and the "Ask NAME" commands (run ask:NAME) ask Quick AI with |
 | `rycast ai save [N] [TITLE...]` | save the Code Mode program answer N ran (the last one that ran one) as a command called TITLE that reruns it with no model |
 | `rycast quit` | quit Rycast |
+| `rycast version` | this build's version (also --version): 0.0.1-188 is Cargo version 0.0.1, build 188 (the commit count, as the release tag and Homebrew cask spell it); also the running Rycast's when it's another build |
 
 ## Exit codes
 

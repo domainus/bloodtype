@@ -22,16 +22,19 @@ pub mod exit {
 #[derive(Debug, PartialEq)]
 pub enum Parsed {
     Help,
+    /// `rycast version` / `--version`: answered by the CLI itself, not a [`Command`].
+    Version { json: bool },
     Send { command: Command, json: bool },
 }
 
 /// Whether these arguments are a CLI command (otherwise the app runs, with Rune's own flags).
 /// Any first word that isn't a flag is a command, so a typo is a usage error rather than a
-/// second app. `--json` and `-h` are ours too; every other flag (`--snap`, `--help`) is Rune's.
+/// second app. `--json`, `-h`, `--version` and `-V` are ours too; every other flag (`--snap`,
+/// `--help`) is Rune's.
 pub fn is_command(args: &[String]) -> bool {
     match args.first().map(String::as_str) {
         None => false,
-        Some("-h" | "--json") => true,
+        Some("-h" | "--json" | "--version" | "-V") => true,
         Some(first) => !first.starts_with('-'),
     }
 }
@@ -61,6 +64,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     let mut words: Vec<&str> = args.iter().map(String::as_str).filter(|a| *a != "--json").collect();
     if matches!(words.first(), Some(&("help" | "-h"))) {
         return Ok(Parsed::Help);
+    }
+    if matches!(words.as_slice(), ["version" | "--version" | "-V"]) {
+        return Ok(Parsed::Version { json });
     }
     let limit = take_flag(&mut words, "--limit")?.map(|n| n.parse::<usize>().map_err(|_| format!("--limit wants a number, not `{n}`"))).transpose()?;
     let query = take_flag(&mut words, "--query")?;
@@ -249,6 +255,9 @@ fn take_flag(words: &mut Vec<&str>, flag: &str) -> Result<Option<String>, String
     Ok(Some(value))
 }
 
+/// What `rycast version` does, for `rycast help` and `docs/cli.md`.
+const VERSION_ABOUT: &str = "this build's version (also --version): 0.0.1-188 is Cargo version 0.0.1, build 188 (the commit count, as the release tag and Homebrew cask spell it); also the running Rycast's when it's another build";
+
 /// `rycast help`.
 pub fn usage() -> String {
     let mut out = String::from(
@@ -258,6 +267,7 @@ pub fn usage() -> String {
     for c in COMMANDS {
         writeln!(out, "  {:width$}  {}", c.usage, c.about).ok();
     }
+    writeln!(out, "  {:width$}  {}", "version", VERSION_ABOUT).ok();
     out.push_str("\n--json prints the reply as one JSON object.\nExit codes: 0 done, 1 refused or failed, 2 usage, 3 Rycast isn't running.\n");
     out
 }
@@ -555,6 +565,7 @@ Add `--json` to any command for its reply as one JSON object.\n\n## Commands\n\n
     for c in COMMANDS {
         writeln!(out, "| `rycast {}` | {} |", c.usage.replace('|', "\\|"), c.about).ok();
     }
+    writeln!(out, "| `rycast version` | {VERSION_ABOUT} |").ok();
     out.push_str(
         "\n## Exit codes\n\n| Code | Meaning |\n| --- | --- |\n| 0 | done, or nothing to change |\n| 1 | Rycast refused or failed it (the reply's `code` says why) |\n| 2 | usage error |\n| 3 | Rycast isn't running |\n\n\
 ## Error codes\n\n`not-found`, `invalid`, `busy`, `conflict`, `outdated`, `timeout`, `not-running`, `failed`.\n",
@@ -562,11 +573,48 @@ Add `--json` to any command for its reply as one JSON object.\n\n## Commands\n\n
     out
 }
 
+/// `rycast version`: this binary's version, and the running app's when it's another build (a
+/// Homebrew upgrade replaces the app on disk, not the one running). Never fails: with no app
+/// running it's just this build.
+fn version_report(version: &str, data_dir: &std::path::Path, json: bool) -> String {
+    let running = match crate::transport::send(&crate::transport::socket_path(data_dir), Command::Status) {
+        Reply::Status(st) => Running::Build(st.version),
+        // It speaks another protocol: some other build, which one we can't read.
+        Reply::Error { code: ErrorCode::Outdated, .. } => Running::Unreadable,
+        _ => Running::Nothing,
+    };
+    if json {
+        let running = match &running {
+            Running::Build(v) => serde_json::Value::String(v.clone()),
+            Running::Unreadable => serde_json::Value::String("unknown".into()),
+            Running::Nothing => serde_json::Value::Null,
+        };
+        return serde_json::json!({ "version": version, "running": running }).to_string();
+    }
+    let restart = format!("quit and reopen Rycast to run {version}");
+    match running {
+        Running::Build(r) if r != version => format!("Rycast {version}\nrunning: Rycast {r} ({restart})"),
+        Running::Unreadable => format!("Rycast {version}\nrunning: another Rycast build ({restart})"),
+        _ => format!("Rycast {version}"),
+    }
+}
+
+/// What `rycast version` found running.
+enum Running {
+    Build(String),
+    Unreadable,
+    Nothing,
+}
+
 /// The CLI's whole run: parse, send, print. Returns the exit code.
-pub fn run(args: &[String], data_dir: &std::path::Path) -> i32 {
+pub fn run(args: &[String], version: &str, data_dir: &std::path::Path) -> i32 {
     let (command, json) = match parse(args) {
         Ok(Parsed::Help) => {
             write!(std::io::stdout(), "{}", usage()).ok();
+            return exit::OK;
+        }
+        Ok(Parsed::Version { json }) => {
+            writeln!(std::io::stdout(), "{}", version_report(version, data_dir, json)).ok();
             return exit::OK;
         }
         Ok(Parsed::Send { command, json }) => (command, json),
