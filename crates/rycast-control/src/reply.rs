@@ -529,6 +529,8 @@ pub enum Reply {
     Calc(Box<CalcReport>),
     Hotkeys { hotkeys: Vec<HotkeyInfo> },
     Aliases { aliases: Vec<AliasInfo> },
+    /// The favorites, top first.
+    Favorites { favorites: Vec<ItemInfo> },
     Themes(Box<ThemesReport>),
     Theme(Box<ThemeReport>),
     Plugins { plugins: Vec<PluginInfo> },

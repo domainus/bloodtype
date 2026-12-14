@@ -203,6 +203,10 @@ fn answer(s: &mut App, command: Command, from: crate::shell::actions::LaunchType
         Command::HotkeysReset { action } => prefs::reset(s, &action),
         Command::AliasesList => prefs::aliases(s),
         Command::AliasesSet { action, alias } => prefs::set_alias(s, &action, &alias),
+        Command::FavoritesList => prefs::favorites(s),
+        Command::FavoritesAdd { action } => prefs::add_favorite(s, &action),
+        Command::FavoritesRemove { action } => prefs::remove_favorite(s, &action),
+        Command::FavoritesMove { action, position } => prefs::move_favorite(s, &action, position),
         Command::UsageReset { action } => prefs::reset_usage(s, action.as_deref()),
         Command::PluginsList => prefs::plugins(s),
         Command::PluginsReload => {

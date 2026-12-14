@@ -45,6 +45,8 @@ pub struct Row {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
     Calculator,
+    /// With nothing typed: what the user pinned, in their order (Raycast's Favorites).
+    Favorites,
     /// With nothing typed: what the user opens most.
     Suggestions,
     /// With nothing typed: the rest, by kind.
@@ -64,6 +66,7 @@ impl Group {
     pub fn heading(self, query: &str) -> String {
         match self {
             Group::Calculator => "Calculator".into(),
+            Group::Favorites => "Favorites".into(),
             Group::Suggestions => "Suggestions".into(),
             Group::Applications => "Applications".into(),
             Group::Commands => "Commands".into(),
@@ -178,10 +181,27 @@ fn root(s: &App, query: &str) -> Vec<Row> {
         }
     }
     rows.append(&mut by_alias);
-    let ranked: Vec<Row> = c.catalog.rank(query, now, RANK_LIMIT).into_iter().filter_map(|item| {
-            let id = item.key.parse::<ActionId>().ok()?;
-            let alias = c.catalog.aliases().get(&item.key).map(str::to_owned);
-            let hotkey = s.kernel.hotkeys.chord(&item.key).map(crate::shell::keycaps);
+    let row = |item: &rycast_catalog::Item, group: Group| -> Option<Row> {
+        let id = item.key.parse::<ActionId>().ok()?;
+        let alias = c.catalog.aliases().get(&item.key).map(str::to_owned);
+        let hotkey = s.kernel.hotkeys.chord(&item.key).map(crate::shell::keycaps);
+        Some(Row {
+            target: Target::Action(id),
+            title: item.title.clone(),
+            detail: item.subtitle.clone().unwrap_or_default(),
+            icon: item.icon.clone(),
+            badge: hotkey.or(alias),
+            root: Some((group, Kind::of(item.kind))),
+        })
+    };
+    // With nothing typed, the user's favorites lead in their own order, as in Raycast's root
+    // search; a favorite whose item is gone (an uninstalled app) waits unseen until it returns.
+    // Typed, a favorite ranks like anything else.
+    let favorites = c.catalog.favorites();
+    if !typed {
+        rows.extend(favorites.iter().filter_map(|key| c.catalog.get(key)).filter_map(|item| row(item, Group::Favorites)));
+    }
+    let ranked: Vec<Row> = c.catalog.rank(query, now, RANK_LIMIT).into_iter().filter(|item| typed || !favorites.contains(&item.key)).filter_map(|item| {
             let kind = Kind::of(item.kind);
             let group = match (typed, kind) {
                 (true, _) => Group::Results,
@@ -190,14 +210,7 @@ fn root(s: &App, query: &str) -> Vec<Row> {
                 (false, Kind::Item) => Group::Items,
                 (false, _) => Group::Commands,
             };
-            Some(Row {
-                target: Target::Action(id),
-                title: item.title.clone(),
-                detail: item.subtitle.clone().unwrap_or_default(),
-                icon: item.icon.clone(),
-                badge: hotkey.or(alias),
-                root: Some((group, kind)),
-            })
+            row(item, group)
     }).collect();
     let typed_lower = query.trim().to_lowercase();
     let titled = ranked.iter().take_while(|r| !typed_lower.is_empty() && r.title.to_lowercase().starts_with(&typed_lower)).count();

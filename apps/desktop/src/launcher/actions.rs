@@ -50,6 +50,8 @@ pub enum Kind {
     SetHotkey(String),
     /// Forget the item's usage history.
     ResetRanking(String),
+    /// Pin, unpin or reorder a catalog item in root search's Favorites.
+    Favorite(Favorite),
     /// A plugin action: `onAction(id, itemId)`.
     Plugin { id: String, item: Option<String> },
     /// A plugin's built-in action, run as this service call on its behalf.
@@ -64,6 +66,16 @@ pub enum Kind {
     Camera(rycast_control::proto::CameraAction),
     /// Stop, paste, copy, ask again, new chat, Chat History, open or delete a chat (Quick AI).
     Ai(rycast_control::proto::AiAction),
+}
+
+/// What a Favorites action does to the item with this key (after Raycast's root actions).
+#[derive(Clone, Debug)]
+pub enum Favorite {
+    Add(String),
+    Remove(String),
+    /// One place toward the top.
+    Up(String),
+    Down(String),
 }
 
 #[derive(Clone, Debug)]
@@ -93,6 +105,10 @@ impl Action {
             Kind::SetAlias(_) => Symbol::Tag,
             Kind::SetHotkey(_) => Symbol::Command,
             Kind::ResetRanking(_) => Symbol::Reset,
+            Kind::Favorite(Favorite::Add(_)) => Symbol::Star,
+            Kind::Favorite(Favorite::Remove(_)) => Symbol::Unstar,
+            Kind::Favorite(Favorite::Up(_)) => Symbol::Up,
+            Kind::Favorite(Favorite::Down(_)) => Symbol::Down,
             Kind::PickDate { .. } => Symbol::Calendar,
             Kind::Ai(rycast_control::proto::AiAction::Copy { .. }) => Symbol::Copy,
             Kind::Ai(rycast_control::proto::AiAction::Paste) => Symbol::Paste,
@@ -249,11 +265,27 @@ pub fn for_row(s: &App, row: &Row) -> Vec<Action> {
             if is_app {
                 open.push(action(reveal_label(), Some("cmd+enter"), Kind::Reveal(key.clone())));
             }
+            // Raycast's favorites actions and their chords: ⇧⌘F pins, ⌃⌘↑/↓ reorder.
+            let favorites = core(s).catalog.favorites();
+            let favorite = match favorites.position(&key) {
+                None => vec![action("Add to Favorites", Some("cmd+shift+f"), Kind::Favorite(Favorite::Add(key.clone())))],
+                Some(at) => {
+                    let mut list = Vec::new();
+                    if at > 0 {
+                        list.push(action("Move Up in Favorites", Some("ctrl+cmd+up"), Kind::Favorite(Favorite::Up(key.clone()))));
+                    }
+                    if at + 1 < favorites.len() {
+                        list.push(action("Move Down in Favorites", Some("ctrl+cmd+down"), Kind::Favorite(Favorite::Down(key.clone()))));
+                    }
+                    list.push(action("Remove from Favorites", Some("cmd+shift+f"), Kind::Favorite(Favorite::Remove(key.clone()))));
+                    list
+                }
+            };
             let mut rycast = vec![action("Set Alias…", None, Kind::SetAlias(key.clone())), action("Set Hotkey…", None, Kind::SetHotkey(key.clone()))];
             if core(s).catalog.visits().has(&key) {
                 rycast.push(action("Reset Ranking", None, Kind::ResetRanking(key)));
             }
-            sections(vec![(None, open), (None, rycast)])
+            sections(vec![(None, open), (None, favorite), (None, rycast)])
         }
         Target::Fallback(_) | Target::Argument { .. } => vec![action("Run", Some("↵"), Kind::Primary)],
         Target::AskAi => vec![action("Ask AI", Some("↵"), Kind::Primary)],
@@ -487,6 +519,24 @@ fn run(s: &mut App, a: Action, tx: &mut Tx) {
             crate::shell::core::save_catalog(c);
             crate::plugin_host::toast(s, "Ranking reset".into());
         }
+        Kind::Favorite(f) => {
+            // Places count from 1 for `rycast favorites move`: Up is the place above (the
+            // item's index), Down the one below.
+            let at = |s: &App, key: &str| core(s).catalog.favorites().position(key).unwrap_or(0);
+            let (reply, key) = match f {
+                Favorite::Add(key) => (crate::control::prefs::add_favorite(s, &key), key),
+                Favorite::Remove(key) => (crate::control::prefs::remove_favorite(s, &key), key),
+                Favorite::Up(key) => (crate::control::prefs::move_favorite(s, &key, at(s, &key).max(1)), key),
+                Favorite::Down(key) => (crate::control::prefs::move_favorite(s, &key, at(s, &key) + 2), key),
+            };
+            // The row moves with its item, so the pick follows it (into Favorites, back down to
+            // where it ranks, or one place over).
+            follow(s, &key, tx);
+            match reply {
+                rycast_control::Reply::Done { message } | rycast_control::Reply::Unchanged { message } | rycast_control::Reply::Error { message, .. } => crate::plugin_host::toast(s, message),
+                _ => {}
+            }
+        }
         Kind::Plugin { id, item } => crate::plugin_host::view_action(s, &id, item, None),
         Kind::Camera(action) => crate::surfaces::camera::act(s, action, None, tx),
         Kind::Ai(action) => {
@@ -494,6 +544,16 @@ fn run(s: &mut App, a: Action, tx: &mut Tx) {
                 crate::plugin_host::toast(s, message);
             }
         }
+    }
+}
+
+/// Picks the row of catalog item `key` again after it moved (in or out of Favorites, or one
+/// place over), so ⌃⌘↑ pressed twice moves the same item twice.
+fn follow(s: &mut App, key: &str, tx: &mut Tx) {
+    let rows = super::items::rows(s);
+    let found = rows.iter().position(|r| matches!(&r.target, Target::Action(id) if id.to_string() == key));
+    if let Some(index) = found {
+        super::view::dispatch(s, super::Event::Pick { index, count: rows.len() }, tx);
     }
 }
 

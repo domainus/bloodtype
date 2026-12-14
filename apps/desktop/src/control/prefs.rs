@@ -1,5 +1,5 @@
-//! Answers for what Settings edits: hotkeys, aliases, usage, plugins, their preferences and
-//! permissions. Each saves exactly as the Settings window does.
+//! Answers for what Settings edits: hotkeys, aliases, favorites, usage, plugins, their
+//! preferences and permissions. Each saves exactly as the Settings window does.
 
 use rune::{Shortcut, Tx};
 use rycast_control::proto::{AliasInfo, GrantChoice, HotkeyInfo, PermissionInfo, PermissionState, PluginInfo, PluginOrigin, PrefInfo, PrefType};
@@ -100,6 +100,54 @@ pub fn set_alias(s: &mut App, action: &str, alias: &str) -> Reply {
     }
     crate::shell::core::save_catalog(c);
     if alias.trim().is_empty() { Reply::done(format!("removed {action}'s alias")) } else { Reply::done(format!("{action} is now `{}`", alias.trim())) }
+}
+
+/// The favorites, top first. A favorite whose item is gone (an uninstalled app) is left out, as
+/// the launcher leaves it out, and comes back with its item.
+pub fn favorites(s: &App) -> Reply {
+    let c = core(s);
+    let favorites = c.catalog.favorites().iter().filter_map(|key| c.catalog.get(key)).map(|item| super::launcher::info(s, item)).collect();
+    Reply::Favorites { favorites }
+}
+
+/// Pins `action` to the end of Favorites (the ⌘K action does the same).
+pub fn add_favorite(s: &mut App, action: &str) -> Reply {
+    let Some(title) = core(s).catalog.get(action).map(|i| i.title.clone()) else {
+        return Reply::error(ErrorCode::NotFound, format!("no item `{action}` (rycast actions lists them)"));
+    };
+    let c = core_mut(s);
+    if !c.catalog.favorites_mut().add(action) {
+        return Reply::unchanged(format!("{title} is already a favorite"));
+    }
+    crate::shell::core::save_catalog(c);
+    Reply::done(format!("Added {title} to Favorites"))
+}
+
+pub fn remove_favorite(s: &mut App, action: &str) -> Reply {
+    let title = title(s, action);
+    let c = core_mut(s);
+    if !c.catalog.favorites_mut().remove(action) {
+        return Reply::unchanged(format!("{title} isn't a favorite"));
+    }
+    crate::shell::core::save_catalog(c);
+    Reply::done(format!("Removed {title} from Favorites"))
+}
+
+/// Moves favorite `action` to `position` (1 is the top; past the end means the end). The ⌘K
+/// panel's Move Up and Move Down call this with the next place over.
+pub fn move_favorite(s: &mut App, action: &str, position: usize) -> Reply {
+    let title = title(s, action);
+    let c = core_mut(s);
+    let Some(from) = c.catalog.favorites().position(action) else {
+        return Reply::error(ErrorCode::NotFound, format!("{title} isn't a favorite"));
+    };
+    let to = position.max(1) - 1;
+    if !c.catalog.favorites_mut().move_to(action, to) {
+        return Reply::unchanged(format!("{title} is already there"));
+    }
+    crate::shell::core::save_catalog(c);
+    let now = c.catalog.favorites().position(action).unwrap_or(from) + 1;
+    Reply::done(format!("Moved {title} to place {now} in Favorites"))
 }
 
 pub fn reset_usage(s: &mut App, action: Option<&str>) -> Reply {

@@ -27,6 +27,14 @@ pub enum Symbol {
     Reset,
     /// Pick Date (a calendar).
     Calendar,
+    /// Add to Favorites (a star).
+    Star,
+    /// Remove from Favorites (a star struck through).
+    Unstar,
+    /// Move Up in Favorites.
+    Up,
+    /// Move Down in Favorites.
+    Down,
 }
 
 macro_rules! icons {
@@ -46,6 +54,10 @@ icons! {
     TAG "rycast-sym-tag" r#"<path d="M2.5 3.5V7.4C2.5 7.65 2.6 7.9 2.8 8.1L8.4 13.7C8.8 14.1 9.4 14.1 9.8 13.7L13.7 9.8C14.1 9.4 14.1 8.8 13.7 8.4L8.1 2.8C7.9 2.6 7.65 2.5 7.4 2.5H3.5C2.95 2.5 2.5 2.95 2.5 3.5Z"/><circle cx="5.5" cy="5.5" r="0.9" fill="currentColor" stroke="none"/>"#;
     COMMAND "rycast-sym-command" r#"<path d="M6 6V4.5A1.75 1.75 0 1 0 4.25 6.25H11.75A1.75 1.75 0 1 0 10 4.5V11.5A1.75 1.75 0 1 0 11.75 9.75H4.25A1.75 1.75 0 1 0 6 11.5Z"/>"#;
     RESET "rycast-sym-reset" r#"<path d="M3 3.5V6.5H6"/><path d="M3.4 6.4A5 5 0 1 1 3.25 9.5"/>"#;
+    STAR "rycast-sym-star" r#"<path d="M8.00 2.40 L9.59 6.22 L13.71 6.55 L10.57 9.23 L11.53 13.25 L8.00 11.10 L4.47 13.25 L5.43 9.23 L2.29 6.55 L6.41 6.22Z"/>"#;
+    UNSTAR "rycast-sym-unstar" r#"<path d="M8.00 2.40 L9.59 6.22 L13.71 6.55 L10.57 9.23 L11.53 13.25 L8.00 11.10 L4.47 13.25 L5.43 9.23 L2.29 6.55 L6.41 6.22Z"/><path d="M2.5 2.5L13.5 13.5"/>"#;
+    UP "rycast-sym-up" r#"<path d="M8 13.25V2.75M3.75 7L8 2.75L12.25 7"/>"#;
+    DOWN "rycast-sym-down" r#"<path d="M8 2.75V13.25M3.75 9L8 13.25L12.25 9"/>"#;
     CALENDAR "rycast-sym-calendar" r#"<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.75H13.5M5.5 2.25V4.5M10.5 2.25V4.5"/>"#;
 }
 
@@ -63,6 +75,10 @@ pub fn draw(symbol: Symbol, size: f32, ink: Color) -> El {
         Symbol::Command => &COMMAND,
         Symbol::Reset => &RESET,
         Symbol::Calendar => &CALENDAR,
+        Symbol::Star => &STAR,
+        Symbol::Unstar => &UNSTAR,
+        Symbol::Up => &UP,
+        Symbol::Down => &DOWN,
     };
     rune::icon(icon, size).color(ink)
 }

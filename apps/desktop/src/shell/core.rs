@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rune::{ImageCache, Tx, Waker};
-use rycast_catalog::{Aliases, Catalog};
+use rycast_catalog::{Aliases, Catalog, Favorites};
 use rycast_kernel::Slot;
 use rycast_os::Os;
 use rycast_platform::{Env, Paths};
@@ -16,6 +16,8 @@ use rycast_store::{Doc, Store};
 const USAGE: Doc<Visits> = Doc::new("usage");
 /// The user's aliases.
 const ALIASES: Doc<Aliases> = Doc::new("aliases");
+/// The items pinned to the top of root search, in order.
+const FAVORITES: Doc<Favorites> = Doc::new("favorites");
 
 use crate::App;
 use crate::catalog::apps::ScanResult;
@@ -99,9 +101,11 @@ impl Default for Core {
         let mut visits = store.read(&USAGE);
         visits.prune(rycast_platform::wall_ms());
         let aliases = store.read(&ALIASES).clean();
+        let mut catalog = Catalog::new(visits, aliases);
+        *catalog.favorites_mut() = store.read(&FAVORITES).clean();
         Self {
             os: Os::native(Env::resolve()),
-            catalog: Catalog::new(visits, aliases),
+            catalog,
             icons: Icons::new(paths.cache.join("icons")),
             paths,
             store,
@@ -181,8 +185,9 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     redraw
 }
 
-/// Saves usage and aliases (off the UI thread).
+/// Saves usage, aliases and favorites (off the UI thread).
 pub fn save_catalog(c: &Core) {
     c.store.write(&USAGE, c.catalog.visits());
     c.store.write(&ALIASES, c.catalog.aliases());
+    c.store.write(&FAVORITES, c.catalog.favorites());
 }

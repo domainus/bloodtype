@@ -13,11 +13,13 @@
 #![forbid(unsafe_code)]
 
 mod aliases;
+mod favorites;
 mod image;
 
 use std::path::PathBuf;
 
 pub use aliases::Aliases;
+pub use favorites::Favorites;
 pub use image::{Color, Hue, Icon, Image, Mask, Source};
 use rycast_search::{Entry, Naming, Profile, Query, SearchText, Sensitivity, Signals, Usage, Visits};
 
@@ -131,6 +133,8 @@ pub struct Catalog {
     /// `aliases`, folded, per flat index.
     folded_aliases: Vec<Option<SearchText>>,
     visits: Visits,
+    /// The items pinned above Suggestions, in the user's order.
+    favorites: Favorites,
     /// Flat indices of the items that take an argument, so a query with a space checks only them.
     takes_argument: Vec<usize>,
     revision: u64,
@@ -309,6 +313,16 @@ impl Catalog {
     pub fn reset_all_usage(&mut self) {
         self.visits.reset_all();
         self.revision = self.revision.wrapping_add(1);
+    }
+
+    pub fn favorites(&self) -> &Favorites {
+        &self.favorites
+    }
+
+    /// Adding, removing and reordering favorites changes no ranking, so nothing is rebuilt.
+    pub fn favorites_mut(&mut self) -> &mut Favorites {
+        self.revision = self.revision.wrapping_add(1);
+        &mut self.favorites
     }
 
     pub fn aliases(&self) -> &Aliases {

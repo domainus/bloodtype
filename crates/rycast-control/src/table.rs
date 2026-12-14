@@ -176,6 +176,25 @@ pub const COMMANDS: &[Def] = &[
         .tool("Give an action an alias; an empty alias removes it.")
         .params(&[p("action", Text, true, "The action id."), p("alias", Text, true, "The alias, or empty to remove it.")])
         .args(r#"{"action":"cmd:settings.open","alias":"se"}"#),
+    def("favorites.list", "favorites [list]", "the favorites, top first", &["favorites"])
+        .both(Read)
+        .tool("The user's favorites: the items pinned above Suggestions in the launcher, top first.")
+        .reply(&["favorites"]),
+    def("favorites.add", "favorites add ACTION", "pin ACTION to the end of Favorites", &["favorites", "add", "cmd:settings.open"])
+        .both(Act)
+        .tool("Pin an item (app, command or plugin command, by action id) to the end of the launcher's Favorites.")
+        .params(&[p("action", Text, true, "The action id.")])
+        .args(r#"{"action":"cmd:settings.open"}"#),
+    def("favorites.remove", "favorites remove ACTION", "unpin ACTION from Favorites", &["favorites", "remove", "cmd:settings.open"])
+        .both(Act)
+        .tool("Remove an item from the launcher's Favorites.")
+        .params(&[p("action", Text, true, "The action id.")])
+        .args(r#"{"action":"cmd:settings.open"}"#),
+    def("favorites.move", "favorites move ACTION POSITION", "move favorite ACTION to POSITION (1 is the top)", &["favorites", "move", "cmd:settings.open", "1"])
+        .both(Act)
+        .tool("Reorder the launcher's Favorites: move one to a position, 1 being the top.")
+        .params(&[p("action", Text, true, "The action id."), p("position", Number, true, "1 for the top; past the end means the end.")])
+        .args(r#"{"action":"cmd:settings.open","position":1}"#),
     def("usage.reset", "usage reset [ACTION]", "forget ACTION's usage history, or everything's", &["usage", "reset"])
         .both(Act)
         .tool("Forget how often an action was used (its ranking boost), or every action's.")

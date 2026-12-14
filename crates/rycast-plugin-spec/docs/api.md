@@ -324,6 +324,10 @@ What `Rycast.Run(command, args)` may send: Rycast's own commands, the same ones 
 | `hotkeys.reset` | `rycast` | `done`, `unchanged` | Restore ACTION's default hotkey. |
 | `aliases.list` | nothing | `aliases` | Every alias. |
 | `aliases.set` | `rycast` | `done`, `unchanged` | Give ACTION an alias, or remove it. |
+| `favorites.list` | nothing | `favorites` | The favorites, top first. |
+| `favorites.add` | `rycast` | `done`, `unchanged` | Pin ACTION to the end of Favorites. |
+| `favorites.remove` | `rycast` | `done`, `unchanged` | Unpin ACTION from Favorites. |
+| `favorites.move` | `rycast` | `done`, `unchanged` | Move favorite ACTION to POSITION (1 is the top). |
 | `usage.reset` | `rycast` | `done`, `unchanged` | Forget ACTION's usage history, or everything's. |
 | `plugins.list` | nothing | `plugins` | Loaded plugins, their commands and permissions. |
 | `plugins.reload` | `rycast` | `done`, `unchanged` | Reload every plugin. |

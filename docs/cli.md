@@ -34,6 +34,10 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast hotkeys reset ACTION` | restore ACTION's default hotkey |
 | `rycast aliases [list]` | every alias |
 | `rycast aliases set ACTION ALIAS \| aliases remove ACTION` | give ACTION an alias, or remove it |
+| `rycast favorites [list]` | the favorites, top first |
+| `rycast favorites add ACTION` | pin ACTION to the end of Favorites |
+| `rycast favorites remove ACTION` | unpin ACTION from Favorites |
+| `rycast favorites move ACTION POSITION` | move favorite ACTION to POSITION (1 is the top) |
 | `rycast usage reset [ACTION]` | forget ACTION's usage history, or everything's |
 | `rycast plugins [list]` | loaded plugins, their commands and permissions |
 | `rycast plugins reload` | reload every plugin |

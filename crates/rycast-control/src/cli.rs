@@ -129,6 +129,10 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             Command::AliasesSet { action: (*action).to_owned(), alias: alias.join(" ") }
         }
         ["aliases", "remove", action] => Command::AliasesSet { action: (*action).to_owned(), alias: String::new() },
+        ["favorites"] | ["favorites", "list"] => Command::FavoritesList,
+        ["favorites", "add", action] => Command::FavoritesAdd { action: (*action).to_owned() },
+        ["favorites", "remove", action] => Command::FavoritesRemove { action: (*action).to_owned() },
+        ["favorites", "move", action, position] => Command::FavoritesMove { action: (*action).to_owned(), position: position.parse().map_err(|_| format!("favorites move wants a position number, not `{position}`"))? },
         ["usage", "reset"] => Command::UsageReset { action: None },
         ["usage", "reset", action] => Command::UsageReset { action: Some((*action).to_owned()) },
         ["plugins"] | ["plugins", "list"] => Command::PluginsList,
@@ -386,6 +390,11 @@ pub fn render(reply: &Reply) -> String {
         Reply::Aliases { aliases } => {
             for a in aliases {
                 writeln!(out, "{:<12}  {}", a.alias, a.action).ok();
+            }
+        }
+        Reply::Favorites { favorites } => {
+            for (n, f) in favorites.iter().enumerate() {
+                writeln!(out, "{:>2}  {:<32}  {:<12}  {}", n + 1, f.title, f.kind, f.action).ok();
             }
         }
         Reply::Plugins { plugins } => {

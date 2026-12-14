@@ -297,7 +297,7 @@ fn screen(f: &crate::launcher::views::Frame, query: &str) -> Option<String> {
     }
 }
 
-fn info(s: &App, item: &rycast_catalog::Item) -> ItemInfo {
+pub(crate) fn info(s: &App, item: &rycast_catalog::Item) -> ItemInfo {
     let c = core(s);
     ItemInfo {
         action: item.key.clone(),

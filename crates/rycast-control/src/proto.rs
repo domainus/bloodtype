@@ -13,7 +13,7 @@ pub use crate::reply::*;
 
 /// Bumped on any breaking change to [`Command`] or [`Reply`]. An app and a CLI that disagree
 /// answer [`ErrorCode::Outdated`] instead of guessing.
-pub const CONTROL_VERSION: u32 = 11;
+pub const CONTROL_VERSION: u32 = 12;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -264,6 +264,17 @@ pub enum Command {
     /// Set an alias; an empty alias removes it.
     #[serde(rename = "aliases.set")]
     AliasesSet { action: String, alias: String },
+    // Favorites: the items pinned above Suggestions in root search.
+    #[serde(rename = "favorites.list")]
+    FavoritesList,
+    /// Pin an item to the end of Favorites.
+    #[serde(rename = "favorites.add")]
+    FavoritesAdd { action: String },
+    #[serde(rename = "favorites.remove")]
+    FavoritesRemove { action: String },
+    /// Move a favorite to `position` (1 is the top).
+    #[serde(rename = "favorites.move")]
+    FavoritesMove { action: String, position: usize },
     /// Forget usage history for one action, or for all.
     #[serde(rename = "usage.reset")]
     UsageReset {
@@ -513,6 +524,10 @@ impl Command {
             Command::HotkeysReset { .. } => "hotkeys.reset",
             Command::AliasesList => "aliases.list",
             Command::AliasesSet { .. } => "aliases.set",
+            Command::FavoritesList => "favorites.list",
+            Command::FavoritesAdd { .. } => "favorites.add",
+            Command::FavoritesRemove { .. } => "favorites.remove",
+            Command::FavoritesMove { .. } => "favorites.move",
             Command::UsageReset { .. } => "usage.reset",
             Command::PluginsList => "plugins.list",
             Command::PluginsReload => "plugins.reload",
@@ -634,6 +649,10 @@ pub const COMMAND_NAMES: &[&str] = &[
     "hotkeys.reset",
     "aliases.list",
     "aliases.set",
+    "favorites.list",
+    "favorites.add",
+    "favorites.remove",
+    "favorites.move",
     "usage.reset",
     "plugins.list",
     "plugins.reload",
