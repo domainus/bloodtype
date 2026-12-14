@@ -1,6 +1,6 @@
 //! Themes: which appearance shows (follow the system, or always light or dark), the theme each
 //! appearance uses, and the user's own themes, read from `<config>/themes/*.toml` and read again
-//! whenever one changes (a watcher thread compares the folder's files every [`WATCH_EVERY`]).
+//! whenever one changes (the OS reports changes to the folder: [`rycast_os::watch`]).
 //! Every view draws with [`palette`]. The theme files' format is `rycast_ui::theme`'s.
 //!
 //! After Raycast's Settings → Appearance: a light and a dark theme, and "follow system
@@ -15,7 +15,7 @@ pub mod view;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use rycast_control::{ErrorCode, Reply};
 use rycast_kernel::{Feature, KernelBuilder, Slot};
@@ -26,7 +26,7 @@ use rycast_ui::{Appearance, Palette, Style, Theme, Token};
 use serde::{Deserialize, Serialize};
 
 use crate::App;
-use crate::shell::core::{Inbox, Msg, core};
+use crate::shell::core::{Msg, core};
 
 /// Which appearance the launcher and Settings show.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,9 +86,6 @@ const CHOICE: Doc<Choice> = Doc::new("appearance");
 /// The user's changes to each theme, by theme id.
 const CHANGES: Doc<BTreeMap<String, Overrides>> = Doc::new("theme-changes");
 
-/// How often the watcher looks at the themes folder.
-const WATCH_EVERY: Duration = Duration::from_millis(500);
-
 #[derive(Default)]
 pub struct ThemeState {
     pub choice: Choice,
@@ -98,6 +95,8 @@ pub struct ThemeState {
     pub broken: Vec<Broken>,
     /// The user's changes to each theme, by id (saved), laid over the theme when it draws.
     changes: BTreeMap<String, Overrides>,
+    /// The watch on the themes folder, once the window is up.
+    watch: Option<rycast_os::watch::FolderWatch>,
     /// Changes made in Settings' editor and not saved yet, by theme id: the whole set of
     /// changes the theme draws with until Save keeps it or Revert drops it.
     drafts: BTreeMap<String, Overrides>,
@@ -220,24 +219,23 @@ pub fn load(s: &mut App) {
     apply(st, found);
 }
 
-/// Starts the watcher (once the window exists, so its messages wake it).
-pub fn watch(s: &App) {
+/// Starts the watch on the themes folder (once the window exists, so its messages wake it).
+pub fn watch(s: &mut App) {
     let (dir, inbox) = (folder(s), core(s).inbox.clone());
-    let spawned = std::thread::Builder::new().name("rycast-themes".into()).spawn(move || watcher(&dir, &inbox));
-    if let Err(e) = spawned {
-        eprintln!("rycast: theme watcher: {e}");
-    }
-}
-
-fn watcher(dir: &Path, inbox: &Inbox) {
-    let mut seen = stamp(dir);
-    loop {
-        std::thread::sleep(WATCH_EVERY);
-        let now = stamp(dir);
+    let watched = dir.clone();
+    let mut seen = stamp(&dir);
+    // Saving a file reports several changes (a temporary file, a rename): read the folder only
+    // when a theme file really differs.
+    let started = rycast_os::watch::folder(&dir, false, move |_| {
+        let now = stamp(&watched);
         if now != seen {
             seen = now;
-            inbox.send(Msg::Themes(read_folder(dir)));
+            inbox.send(Msg::Themes(read_folder(&watched)));
         }
+    });
+    match started {
+        Ok(w) => state_mut(s).watch = Some(w),
+        Err(e) => eprintln!("rycast: can't watch the themes folder: {e}"),
     }
 }
 

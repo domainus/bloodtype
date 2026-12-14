@@ -1,5 +1,5 @@
 //! Plugins' `Store` data changed outside Rycast (Quick AI, or the user, editing
-//! `plugins/<id>/store.json`): a watcher thread notices, and the plugin is loaded again over the
+//! `plugins/<id>/store.json`): the OS reports the change ([`rycast_os::watch`]), and the plugin is loaded again over the
 //! new data, so what it published (snippet rows, text triggers) follows without a restart.
 //!
 //! Rycast's own writes land on disk a moment after `Store.Set`, and the watcher sees those too.
@@ -8,19 +8,15 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
 
 use serde_json::Value as Json;
 
 use super::engines::EngineEvent;
 use super::services::Outside;
-use super::{render, state, Ask};
+use super::{render, state, state_mut, Ask};
 use crate::App;
 use crate::launcher::views::Source;
 use crate::shell::core::{core, Inbox, Msg};
-
-/// How often the watcher looks (the theme folder's pace).
-const WATCH_EVERY: Duration = Duration::from_millis(500);
 
 /// One plugin's store file as it is on disk now.
 pub struct Changed {
@@ -30,45 +26,31 @@ pub struct Changed {
     pub data: BTreeMap<String, Json>,
 }
 
-/// Starts the watcher (once the window exists, so its messages wake it).
-pub fn watch(s: &App) {
+/// Starts the watch on `<data>/plugins` (once the window exists, so its messages wake it). The OS
+/// reports changes; nothing polls.
+pub fn watch(s: &mut App) {
     let (dir, inbox) = (core(s).store.scope("plugins").dir().to_path_buf(), core(s).inbox.clone());
-    let spawned = std::thread::Builder::new().name("rycast-plugin-store".into()).spawn(move || watcher(&dir, &inbox));
-    if let Err(e) = spawned {
-        eprintln!("rycast: plugin store watcher: {e}");
+    match rycast_os::watch::folder(&dir, true, move |paths| changed(&paths, &inbox)) {
+        Ok(w) => state_mut(s).store_watch = Some(w),
+        Err(e) => eprintln!("rycast: can't watch plugins' store files: {e}"),
     }
 }
 
-fn watcher(dir: &Path, inbox: &Inbox) {
-    let mut seen = stamp(dir);
-    loop {
-        std::thread::sleep(WATCH_EVERY);
-        let now = stamp(dir);
-        for (plugin, (path, len, modified)) in &now {
-            if seen.get(plugin).is_some_and(|(_, l, m)| l == len && m == modified) {
-                continue;
-            }
-            let Ok(bytes) = std::fs::read(path) else { continue };
-            // A file caught half-written, or broken by hand, waits for the next good save.
-            let Ok(data) = serde_json::from_slice(&bytes) else { continue };
-            inbox.send(Msg::Engine(EngineEvent::Stored(Changed { plugin: plugin.clone(), bytes, data })));
+/// On the watcher's thread: reads each store file named in a batch of changes and hands it to
+/// the UI thread.
+fn changed(paths: &[PathBuf], inbox: &Inbox) {
+    let mut seen: Vec<&PathBuf> = Vec::new();
+    for path in paths.iter().filter(|p| p.file_name().is_some_and(|n| n == "store.json")) {
+        if seen.contains(&path) {
+            continue;
         }
-        seen = now;
+        seen.push(path);
+        let Some(plugin) = path.parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()) else { continue };
+        let Ok(bytes) = std::fs::read(path) else { continue };
+        // A file broken by hand waits for the next good save.
+        let Ok(data) = serde_json::from_slice(&bytes) else { continue };
+        inbox.send(Msg::Engine(EngineEvent::Stored(Changed { plugin, bytes, data })));
     }
-}
-
-/// Each plugin's store file, size and modified time.
-fn stamp(dir: &Path) -> BTreeMap<String, (PathBuf, u64, Option<SystemTime>)> {
-    std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let path = e.path().join("store.json");
-            let meta = path.metadata().ok()?;
-            Some((e.file_name().to_string_lossy().into_owned(), (path, meta.len(), meta.modified().ok())))
-        })
-        .collect()
 }
 
 /// The watcher saw a store file change: if someone else changed it, reload that plugin over it.

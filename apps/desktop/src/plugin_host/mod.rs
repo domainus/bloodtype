@@ -77,6 +77,8 @@ pub struct PluginState {
     pub scheduler: scheduler::Scheduler,
     pub engines: engines::Engines,
     pub runs: rycast::RunBudget,
+    /// The watch on plugins' store files ([`stored`]), once the window is up.
+    pub store_watch: Option<rycast_os::watch::FolderWatch>,
 }
 
 impl Default for PluginState {
@@ -93,6 +95,7 @@ impl Default for PluginState {
             scheduler: scheduler::Scheduler::default(),
             engines: engines::Engines::default(),
             runs: rycast::RunBudget::default(),
+            store_watch: None,
         }
     }
 }

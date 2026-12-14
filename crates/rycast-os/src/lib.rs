@@ -18,6 +18,7 @@
 //! - [`ax`]: accessibility: windows (list, focus, move, resize), menus (list, press) and the
 //!   selected text.
 //! - [`input`]: synthetic keys: paste into the frontmost app, delete typed characters.
+//! - [`watch`]: folder watches the OS reports (theme files, plugins' store files), never polled.
 //! - [`files`], [`system`], [`process`], [`net`]: the OS file index, named system actions,
 //!   running programs, HTTP and the OAuth loopback.
 //!
@@ -40,6 +41,7 @@ pub mod net;
 pub mod process;
 pub mod system;
 pub mod trash;
+pub mod watch;
 
 #[cfg(target_os = "linux")]
 mod linux;
