@@ -21,6 +21,7 @@
 //! - [`ax`]: accessibility: windows (list, focus, move, resize), menus (list, press) and the
 //!   selected text.
 //! - [`input`]: synthetic keys: paste into the frontmost app, delete typed characters.
+//! - [`pointer`]: where the mouse pointer is, for a window dragged by Rycast itself.
 //! - [`watch`]: folder watches the OS reports (theme files, plugins' store files), never polled.
 //! - [`files`], [`system`], [`process`], [`net`]: the OS file index, named system actions,
 //!   running programs, HTTP and the OAuth loopback.
@@ -43,6 +44,7 @@ pub mod image;
 pub mod input;
 pub mod keys;
 pub mod net;
+pub mod pointer;
 pub mod process;
 pub mod system;
 pub mod trash;

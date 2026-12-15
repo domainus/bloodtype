@@ -11,6 +11,7 @@ members = [
     "features/settings",
     "features/welcome",
     "features/hyper-key",
+    "features/window-position",
     "crates/rycast-ai",
     "crates/rycast-calc",
     "crates/rycast-catalog",

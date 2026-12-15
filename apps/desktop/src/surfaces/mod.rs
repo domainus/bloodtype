@@ -8,3 +8,4 @@ pub mod quick_ai;
 pub mod settings;
 pub mod welcome;
 pub mod hyper_key;
+pub mod window_position;

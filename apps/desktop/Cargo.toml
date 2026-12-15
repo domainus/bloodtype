@@ -36,6 +36,7 @@ rycast-feature-quick-ai = { path = "../../features/quick-ai" }
 rycast-feature-settings = { path = "../../features/settings" }
 rycast-feature-welcome = { path = "../../features/welcome" }
 rycast-feature-hyper-key = { path = "../../features/hyper-key" }
+rycast-feature-window-position = { path = "../../features/window-position" }
 rycast-kernel = { path = "../../crates/rycast-kernel" }
 rycast-os = { path = "../../crates/rycast-os" }
 rycast-platform = { path = "../../crates/rycast-platform" }

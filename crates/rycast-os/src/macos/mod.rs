@@ -157,6 +157,14 @@ impl Input for Synth {
 }
 
 /// Moves `path` to the Trash through `NSFileManager`, so Finder's Put Back knows where it was.
+/// The pointer in global points from the main display's top-left: a null event's location
+/// (`CGEventCreate(NULL)` + `CGEventGetLocation`).
+pub fn pointer_location() -> Option<(f64, f64)> {
+    let event = objc2_core_graphics::CGEvent::new(None)?;
+    let at = objc2_core_graphics::CGEvent::location(Some(&event));
+    Some((at.x, at.y))
+}
+
 pub fn trash(path: &std::path::Path) -> OsResult<()> {
     let url = objc2_foundation::NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
     let fm = objc2_foundation::NSFileManager::defaultManager();

@@ -173,6 +173,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["settings", tab] => Command::SettingsOpen { tab: Some((*tab).to_owned()) },
         ["apps", "rescan"] => Command::AppsRescan,
         ["welcome", "reset"] => Command::WelcomeReset,
+        ["window", "reset"] => Command::WindowReset,
         ["theme"] | ["theme", "list"] => Command::ThemeList,
         ["theme", "set", _, ..] => Command::ThemeSet { theme: rest(2) },
         ["theme", "appearance", mode] => Command::ThemeAppearance { mode: (*mode).to_owned() },

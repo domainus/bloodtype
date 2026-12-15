@@ -2,7 +2,7 @@
 //! come from the kernel's registry (`shell::hotkeys`), registered once the window exists.
 
 use rune::{
-    Align, App as RuneApp, AppSpec, Cx, DisplayTarget, El, OverlayPlacement, ScreenEdge, WindowOptions, WindowSpec,
+    App as RuneApp, AppSpec, Cx, El, WindowOptions, WindowSpec,
 };
 use rycast_ui::metrics;
 
@@ -111,6 +111,8 @@ pub fn run() {
         let hud = app.overlay(crate::shell::hud::spec(), crate::shell::hud::HudView::default());
         // `Banner.Show`'s card: hidden until a plugin shows one.
         let banner = app.overlay(crate::shell::banner::spec(), crate::shell::banner::BannerView::default());
+        // The dotted guides a drag of the launcher snaps to: hidden until a drag.
+        let guides = app.overlay(crate::surfaces::window_position::spec(), Default::default());
         let me = app.handle();
         // The camera's view and a detail have no text field: their keys come from the window. So does ⇥ for Quick
         // AI, which focus traversal would otherwise take.
@@ -119,6 +121,7 @@ pub fn run() {
                 let mut a = App::new(Some(me));
                 crate::shell::hud::install(&mut a, hud.clone());
                 crate::shell::banner::install(&mut a, banner.clone());
+                crate::surfaces::window_position::install(&mut a, guides.clone());
                 a
             }).on_key_capture(|s, ev, tx| {
                 crate::launcher::quick::key(s, tx);
@@ -142,10 +145,10 @@ pub fn run() {
     });
 }
 
-/// Places the panel near the top of the primary display and shows it.
+/// Places the panel where it opens on the primary display (`surfaces::window_position`) and shows it.
 pub fn show(s: &App) {
     if let Some(me) = &s.me {
-        me.place(DisplayTarget::Primary, OverlayPlacement::Edge { edge: ScreenEdge::Top, margin: 180.0, align: Align::Center, inset: 0.0 });
+        crate::surfaces::window_position::place_for_show(s);
         me.show();
         me.focus();
     }

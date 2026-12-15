@@ -110,7 +110,7 @@ fn search_bar(s: &App, p: &Palette) -> El {
         let shown = if q.is_empty() { text(placeholder).color(p.tertiary_text) } else { text(q).color(p.text) };
         let still = shown.key("query").font(type_::search()).grow(1.0).truncate();
         let lead = if frame.is_some() { rycast_ui::widgets::back_button(p) } else { magnifier(p) };
-        return row().h(metrics::search_height()).px(search_px()).gap(12.0).center_y().window_drag().instant_changes().child(lead).child(still);
+        return row().h(metrics::search_height()).px(search_px()).gap(12.0).center_y().on_drag(crate::surfaces::window_position::drag).instant_changes().child(lead).child(still);
     }
     let field = text_input(&s.launcher.query, type_::search())
         .key("query")
@@ -131,7 +131,7 @@ fn search_bar(s: &App, p: &Palette) -> El {
         .on_submit(on_enter);
     // What the bar holds swaps at once with the view (a title for the field, ← for the magnifier):
     // only the body under it settles in.
-    let bar = row().h(metrics::search_height()).px(search_px()).gap(12.0).center_y().window_drag().instant_changes();
+    let bar = row().h(metrics::search_height()).px(search_px()).gap(12.0).center_y().on_drag(crate::surfaces::window_position::drag).instant_changes();
     let back = rycast_ui::widgets::back_button(p).on_press_tx(|s: &mut App, tx: &mut Tx| pop(s, tx));
     if let Phase::Arguments { .. } = s.launcher.phase {
         return super::arguments::bar(s, bar, p);
@@ -339,6 +339,8 @@ fn foot(s: &App, p: &Palette) -> El {
         .center_y()
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
         .preserve_focus_on_press(true)
+        // The foot's free space moves the window too, as Raycast's does.
+        .on_drag(crate::surfaces::window_position::drag)
         // Quick AI's ↓ to the newest line, centred under the pills so they draw over it.
         .child(match frame.map(|f| &f.source) {
             Some(super::views::Source::Ai) => rycast_feature_quick_ai::view::to_bottom::<App>(s, p),

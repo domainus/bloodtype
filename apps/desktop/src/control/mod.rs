@@ -238,6 +238,10 @@ fn answer(s: &mut App, command: Command, from: crate::shell::actions::LaunchType
             Reply::done("rescanning applications")
         }
         Command::Hyper { key, shift, quick_press, glyph } => crate::surfaces::hyper_key::control(s, key.as_deref(), shift, quick_press.as_deref(), glyph),
+        Command::WindowReset => {
+            crate::surfaces::window_position::reset(s, tx);
+            Reply::done("the launcher opens at its default spot")
+        }
         Command::WelcomeReset => {
             crate::surfaces::welcome::reset(s);
             Reply::done("the welcome card shows on the next summon")

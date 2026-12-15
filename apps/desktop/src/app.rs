@@ -30,6 +30,7 @@ impl App {
         crate::theme::load(&mut app);
         crate::surfaces::welcome::load(&mut app);
         crate::surfaces::hyper_key::load(&mut app);
+        crate::surfaces::window_position::load(&mut app);
         app
     }
 }

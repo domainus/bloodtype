@@ -277,6 +277,9 @@ pub const COMMANDS: &[Def] = &[
         .params(&[p("tab", Text, false, "`general`, `hotkeys`, `extensions` or `aliases`.")])
         .args(r#"{"tab":"hotkeys"}"#),
     def("welcome.reset", "welcome reset", "show the first-run welcome card again", &["welcome", "reset"]),
+    def("window.reset", "window reset", "put the launcher back at its default spot (forget where it was dragged)", &["window", "reset"])
+        .both(Act)
+        .tool("Move Rycast's launcher window back to its default spot on every display, forgetting where it was dragged."),
     def("apps.rescan", "apps rescan", "rescan installed applications", &["apps", "rescan"]).both(Act).tool("Rescan installed applications."),
     def("theme.list", "theme [list]", "the appearance (system, light, dark), the theme each uses, and every theme", &["theme"])
         .both(Read)

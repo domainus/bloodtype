@@ -3879,6 +3879,7 @@ dependencies = [
  "rycast-feature-quick-ai",
  "rycast-feature-settings",
  "rycast-feature-welcome",
+ "rycast-feature-window-position",
  "rycast-kernel",
  "rycast-os",
  "rycast-platform",
@@ -3974,6 +3975,14 @@ version = "0.0.1"
 dependencies = [
  "rune",
  "rycast-ui",
+ "serde",
+]
+
+[[package]]
+name = "rycast-feature-window-position"
+version = "0.0.1"
+dependencies = [
+ "rune",
  "serde",
 ]
 

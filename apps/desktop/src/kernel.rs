@@ -20,5 +20,6 @@ pub fn build() -> Kernel<App> {
     b.with_feature(&crate::shell::banner::BannerFeature);
     b.with_feature(&crate::surfaces::welcome::WelcomeFeature);
     b.with_feature(&crate::surfaces::hyper_key::HyperKeyFeature);
+    b.with_feature(&crate::surfaces::window_position::WindowPositionFeature);
     b.build()
 }

@@ -259,6 +259,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     }
     crate::shell::hud::tick(s, now, tx);
     crate::shell::banner::tick(s, now, tx);
+    crate::surfaces::window_position::tick(s, now, tx);
     redraw | s.plugins.poll(now, tx)
 }
 

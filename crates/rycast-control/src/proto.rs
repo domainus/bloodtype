@@ -349,6 +349,10 @@ pub enum Command {
     /// Show the first-run welcome card again, from its first lesson.
     #[serde(rename = "welcome.reset")]
     WelcomeReset,
+    /// Put the launcher back at its default spot on every display (Raycast's Reset Window
+    /// Position): forget where it was dragged.
+    #[serde(rename = "window.reset")]
+    WindowReset,
     // Appearance.
     /// The appearance (system, light or dark), the theme each appearance uses, and every theme.
     #[serde(rename = "theme.list")]
@@ -573,6 +577,7 @@ impl Command {
             Command::SettingsOpen { .. } => "settings.open",
             Command::AppsRescan => "apps.rescan",
             Command::WelcomeReset => "welcome.reset",
+            Command::WindowReset => "window.reset",
             Command::Login { .. } => "login",
             Command::Hyper { .. } => "hyper",
             Command::CameraOpen => "camera.open",
@@ -706,6 +711,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "settings.open",
     "apps.rescan",
     "welcome.reset",
+    "window.reset",
     "theme.list",
     "theme.set",
     "theme.appearance",

@@ -337,6 +337,7 @@ What `Rycast.Run(command, args)` may send: Rycast's own commands, the same ones 
 | `tasks.run` | `rycast` | `done`, `unchanged` | Run background task ID (`plugin.task`) now; its event is `{ on: "manual", data: JSON }`. |
 | `permissions.list` | nothing | `permissions` | Every plugin permission and its answer. |
 | `settings.open` | `rycast` | `done`, `unchanged` | Open Settings (general, appearance, hotkeys, extensions, aliases). |
+| `window.reset` | `rycast` | `done`, `unchanged` | Put the launcher back at its default spot (forget where it was dragged). |
 | `apps.rescan` | `rycast` | `done`, `unchanged` | Rescan installed applications. |
 | `theme.list` | nothing | `themes` | The appearance (system, light, dark), the theme each uses, and every theme. |
 | `theme.set` | `rycast` | `done`, `unchanged` | Use THEME (an id or name) for its appearance. |
