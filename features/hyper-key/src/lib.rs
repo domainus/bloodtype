@@ -22,7 +22,7 @@
 use rycast_control::proto::Switch;
 use rycast_control::{ErrorCode, Reply};
 use rycast_os::OsError;
-use rycast_os::hyper::{HyperConfig, HyperHandle, HyperKey, QuickPress};
+use rycast_os::hyper::{Grants, HyperConfig, HyperHandle, HyperKey, QuickPress};
 use serde::{Deserialize, Serialize};
 
 /// What the user chose, saved as it is.
@@ -77,7 +77,8 @@ pub enum Phase {
     Starting { config: HyperConfig, asked: bool },
     Active { config: HyperConfig, handle: Box<dyn HyperHandle> },
     /// Rycast lacks Accessibility or Input Monitoring; waiting for the grants to start `config`.
-    NeedsAccess { config: HyperConfig },
+    /// `grants`: which it has, as the watcher last saw them (none until its first look).
+    NeedsAccess { config: HyperConfig, grants: Grants },
     /// It couldn't start `config` (Caps Lock's remap was refused, or the platform has no Hyper
     /// key yet).
     Failed { config: HyperConfig, why: String },
@@ -96,8 +97,8 @@ pub enum Event {
     Chose(Choice),
     /// The worker finished starting `config`.
     Started { config: HyperConfig, result: Result<Box<dyn HyperHandle>, OsError> },
-    /// Rycast now has Accessibility and Input Monitoring.
-    Granted,
+    /// The watcher saw the grants change (its first look counts as a change).
+    Grants(Grants),
 }
 
 /// What the caller does after a transition. [`step`] performs no I/O.
@@ -105,8 +106,8 @@ pub enum Effect {
     /// On the worker thread, in order: drop `stop` (the key goes back to normal), then start
     /// `start` and send [`Event::Started`].
     Swap { stop: Option<Box<dyn HyperHandle>>, start: Option<HyperConfig> },
-    /// Watch for the grants (Accessibility, Input Monitoring) and send [`Event::Granted`]; `prompt` shows the OS's
-    /// prompt first.
+    /// Watch the grants (Accessibility, Input Monitoring) and send [`Event::Grants`] when they
+    /// change, until all are in; `prompt` shows the OS's prompt for the first one missing.
     WaitForAccess { prompt: bool },
     Save(Choice),
 }
@@ -139,7 +140,7 @@ pub fn step(st: &mut HyperKeyState, ev: Event) -> Vec<Effect> {
                 Ok(handle) => st.phase = Phase::Active { config, handle },
                 Err(_) if !wanted => {}
                 Err(OsError::Denied(_)) => {
-                    st.phase = Phase::NeedsAccess { config };
+                    st.phase = Phase::NeedsAccess { config, grants: Grants::default() };
                     return vec![Effect::WaitForAccess { prompt: asked }];
                 }
                 Err(e) => {
@@ -150,10 +151,14 @@ pub fn step(st: &mut HyperKeyState, ev: Event) -> Vec<Effect> {
             // The user may have changed it while it started.
             converge(st, asked)
         }
-        Event::Granted => match st.phase {
-            Phase::NeedsAccess { .. } => {
+        Event::Grants(now) => match &mut st.phase {
+            Phase::NeedsAccess { .. } if now.all() => {
                 st.phase = Phase::Off;
                 converge(st, false)
+            }
+            Phase::NeedsAccess { grants, .. } => {
+                *grants = now;
+                vec![]
             }
             _ => vec![],
         },
@@ -174,8 +179,8 @@ fn converge(st: &mut HyperKeyState, asked: bool) -> Vec<Effect> {
             return vec![];
         }
         // Still waiting for the grant for the same thing: the watcher will say.
-        Phase::NeedsAccess { config } if Some(config) == want && !asked => {
-            st.phase = Phase::NeedsAccess { config };
+        Phase::NeedsAccess { config, grants } if Some(config) == want && !asked => {
+            st.phase = Phase::NeedsAccess { config, grants };
             return vec![];
         }
         Phase::Active { handle, .. } => Some(handle),
@@ -214,7 +219,8 @@ pub enum Status<'a> {
     Off,
     Starting,
     Active,
-    NeedsAccess,
+    /// Which grants Rycast has so far.
+    NeedsAccess(Grants),
     Failed(&'a str),
 }
 
@@ -223,7 +229,7 @@ pub fn status(st: &HyperKeyState) -> Status<'_> {
         Phase::Off => Status::Off,
         Phase::Starting { .. } => Status::Starting,
         Phase::Active { .. } => Status::Active,
-        Phase::NeedsAccess { .. } => Status::NeedsAccess,
+        Phase::NeedsAccess { grants, .. } => Status::NeedsAccess(*grants),
         Phase::Failed { why, .. } => Status::Failed(why),
     }
 }
@@ -235,7 +241,14 @@ pub fn describe(st: &HyperKeyState) -> String {
     let state = match status(st) {
         Status::Off | Status::Starting => "starting".to_owned(),
         Status::Active => "on".to_owned(),
-        Status::NeedsAccess => "waiting for Accessibility and Input Monitoring (System Settings → Privacy & Security; if both are on, quit and reopen Rycast)".to_owned(),
+        Status::NeedsAccess(g) => {
+            let mark = |on: bool| if on { "granted" } else { "missing" };
+            format!(
+                "Rycast requires Accessibility ({}) and Input Monitoring ({}): System Settings → Privacy & Security; if both are on, quit and reopen Rycast",
+                mark(g.accessibility),
+                mark(g.input_monitoring)
+            )
+        }
         Status::Failed(why) => format!("failed: {why}"),
     };
     let mut out = format!("hyper key: {} sends {} ({state})", key.title(), c.glyphs());

@@ -19,7 +19,7 @@ use std::time::Instant;
 use objc2_core_foundation::{CFMachPort, CFRetained, CFRunLoop, kCFRunLoopCommonModes};
 use objc2_core_graphics::{CGEvent, CGEventField, CGEventFlags, CGEventMask, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement, CGEventTapProxy, CGEventType};
 
-use crate::hyper::{Decision, Effect, Engine, HyperConfig, HyperHandle, HyperKey, HyperKeys, Kind, KeyEvent, QuickPress, Stats, caps_lock_after, code};
+use crate::hyper::{Decision, Effect, Engine, Grant, Grants, HyperConfig, HyperHandle, HyperKey, HyperKeys, Kind, KeyEvent, QuickPress, Stats, caps_lock_after, code};
 use crate::{OsError, OsResult};
 
 pub struct Hyper;
@@ -32,7 +32,7 @@ impl HyperKeys for Hyper {
         // Without Input Monitoring the tap is still made and still sees modifiers change, but
         // never a key press, so Hyper silently does nothing (Ryan's Mac, Dec 13: every Hyper
         // press seen, no key down at all). Tinycast says Accessibility is enough; it wasn't.
-        if !self.granted() {
+        if !self.grants().all() {
             return Err(OsError::Denied("the Hyper Key needs Rycast turned on under System Settings → Privacy & Security → Accessibility and Input Monitoring".into()));
         }
         let (tx, rx) = std::sync::mpsc::channel::<OsResult<(Loop, Port)>>();
@@ -52,20 +52,24 @@ impl HyperKeys for Hyper {
         }
     }
 
-    fn granted(&self) -> bool {
-        objc2_core_graphics::CGPreflightPostEventAccess() && objc2_core_graphics::CGPreflightListenEventAccess()
+    fn grants(&self) -> Grants {
+        Grants { accessibility: objc2_core_graphics::CGPreflightPostEventAccess(), input_monitoring: objc2_core_graphics::CGPreflightListenEventAccess() }
     }
 
     /// Asks macOS (which adds Rycast to the list, but shows its prompt only once per grant),
-    /// then opens the System Settings pane of the first grant still missing, so a second press
-    /// always shows somewhere to turn it on.
-    fn ask(&self) {
-        let pane = if !objc2_core_graphics::CGPreflightPostEventAccess() {
-            objc2_core_graphics::CGRequestPostEventAccess();
-            "Privacy_Accessibility"
-        } else {
-            objc2_core_graphics::CGRequestListenEventAccess();
-            "Privacy_ListenEvent"
+    /// then opens that grant's pane of System Settings, so a second press always shows
+    /// somewhere to turn it on (Hex's "Open Input Monitoring Settings" does the same,
+    /// `Hex/Features/Settings/PermissionsSectionView.swift`).
+    fn ask(&self, grant: Grant) {
+        let pane = match grant {
+            Grant::Accessibility => {
+                objc2_core_graphics::CGRequestPostEventAccess();
+                "Privacy_Accessibility"
+            }
+            Grant::InputMonitoring => {
+                objc2_core_graphics::CGRequestListenEventAccess();
+                "Privacy_ListenEvent"
+            }
         };
         let url = format!("x-apple.systempreferences:com.apple.preference.security?{pane}");
         // Waited on off the caller's thread, so it never blocks and leaves no zombie.

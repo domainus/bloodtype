@@ -10,7 +10,7 @@ use std::sync::mpsc::Sender;
 use rune::{El, row};
 use rycast_feature_hyper_key::{Choice, Event, HyperKeyHost, HyperKeyState, Status, send, status};
 use rycast_kernel::{Feature, KernelBuilder, Slot};
-use rycast_os::hyper::{HyperConfig, HyperHandle, HyperKey, QuickPress};
+use rycast_os::hyper::{Grant, Grants, HyperConfig, HyperHandle, HyperKey, QuickPress};
 use rycast_store::Doc;
 use rycast_ui::Palette;
 
@@ -79,19 +79,30 @@ impl HyperKeyHost for App {
 
     fn wait_for_access(&mut self, prompt: bool) {
         let (os, inbox) = (core(self).os.clone(), core(self).inbox.clone());
-        if prompt {
-            os.hyper.ask();
+        if prompt && let Some(missing) = os.hyper.grants().missing() {
+            os.hyper.ask(missing);
         }
         if WATCHING.swap(true, Ordering::SeqCst) {
             return;
         }
         // Tinycast retries once a second while it waits (`HyperKeyManager.healthCheck`).
         let spawned = std::thread::Builder::new().name("rycast-hyper-key-access".into()).spawn(move || {
-            while !os.hyper.granted() {
+            // Each change goes to Settings, so each permission's row turns to Granted on its own.
+            let mut seen = None;
+            loop {
+                let now = os.hyper.grants();
+                if seen != Some(now) {
+                    seen = Some(now);
+                    if now.all() {
+                        WATCHING.store(false, Ordering::SeqCst);
+                    }
+                    inbox.send(Msg::HyperKey(Event::Grants(now)));
+                }
+                if now.all() {
+                    break;
+                }
                 std::thread::sleep(std::time::Duration::from_secs(1));
             }
-            WATCHING.store(false, Ordering::SeqCst);
-            inbox.send(Msg::HyperKey(Event::Granted));
         });
         if spawned.is_err() {
             WATCHING.store(false, Ordering::SeqCst);
@@ -117,6 +128,17 @@ pub fn start(s: &mut App) {
     s.swap_hyper_key(None, None);
     let choice = s.hyper_key().choice;
     send(s, Event::Loaded(choice));
+}
+
+/// Scene `hyper-access`: Settings → Hotkeys with Left Control chosen, Accessibility granted and
+/// Input Monitoring still missing (no keyboard touched).
+pub fn scene_access(s: &mut App) {
+    crate::launcher::scenes::settings(s, crate::surfaces::settings::Tab::Hotkeys);
+    let st = s.hyper_key_mut();
+    st.choice = st.choice.with_key(Some(HyperKey::LeftControl));
+    if let Some(config) = st.choice.config() {
+        st.phase = rycast_feature_hyper_key::Phase::NeedsAccess { config, grants: Grants { accessibility: true, input_monitoring: false } };
+    }
 }
 
 /// `rycast hyper …`.
@@ -159,18 +181,14 @@ pub fn card(s: &App, p: &Palette) -> El {
         Status::Off => None,
         Status::Starting => Some(("Starting…".to_owned(), p.secondary_text)),
         Status::Active => Some(("On".to_owned(), p.green)),
-        Status::NeedsAccess => Some(("Needs Rycast turned on under System Settings → Privacy & Security → Accessibility and Input Monitoring. If both are on, quit and reopen Rycast.".to_owned(), warn)),
+        Status::NeedsAccess(_) => Some(("Rycast requires the two permissions below. If they're already on, quit and reopen Rycast.".to_owned(), warn)),
         Status::Failed(why) => Some((why.to_owned(), p.danger)),
     };
-    let mut control = row().gap(8.0).center_y();
-    if matches!(status(st), Status::NeedsAccess) {
-        // The OS's own prompt, whose button opens the right pane of System Settings.
-        control = control.child(ui::push("hyper-access", "Grant Access…", p).on_press(|s: &mut App| {
-            core(s).os.hyper.ask();
-        }));
+    let mut rows = vec![ui::setting_noted("Hyper Key", Some(&subtitle), note.as_ref().map(|(n, ink)| (n.as_str(), *ink)), picker, p)];
+    if let Status::NeedsAccess(grants) = status(st) {
+        rows.push(permission(grants, Grant::Accessibility, p));
+        rows.push(permission(grants, Grant::InputMonitoring, p));
     }
-    control = control.child(picker);
-    let mut rows = vec![ui::setting_noted("Hyper Key", Some(&subtitle), note.as_ref().map(|(n, ink)| (n.as_str(), *ink)), control, p)];
     if c.key.is_some_and(HyperKey::has_quick_press) {
         let quick = ui::popup("hyper-quick", c.quick_press.title(), p).on_press_tx(|s: &mut App, tx: &mut rune::Tx| {
             let mut c = s.hyper_key().choice;
@@ -214,4 +232,21 @@ pub fn card(s: &App, p: &Palette) -> El {
     // Raycast's own wording (Settings → Advanced → Hyper Key).
     rows.push(ui::setting(&format!("Replace occurrences of {} with {}", c.glyphs(), rycast_ui::HYPER), None, glyph, p));
     ui::section(None, rows, p)
+}
+
+/// One permission's row, each with its own status and button, as Hex lists them
+/// (`Hex/Features/Settings/PermissionsSectionView.swift`: a title, then Grant or a green check)
+/// with Hex's wording ("Input Monitoring is required so Hex can listen for your hotkey.").
+fn permission(grants: Grants, grant: Grant, p: &Palette) -> El {
+    let (key, title, why) = match grant {
+        Grant::Accessibility => ("hyper-grant-accessibility", "Accessibility", "Accessibility is required so Rycast can turn the keys you press into Hyper."),
+        Grant::InputMonitoring => ("hyper-grant-input-monitoring", "Input Monitoring", "Input Monitoring is required so Rycast can listen for your Hyper Key."),
+    };
+    let control = if grants.has(grant) {
+        row().gap(6.0).center_y().child(rune::text("✓ Granted").font(rycast_ui::type_::body()).color(p.green))
+    } else {
+        // The OS's own prompt, then that permission's pane of System Settings.
+        ui::push(key, "Grant", p).on_press(move |s: &mut App| core(s).os.hyper.ask(grant))
+    };
+    ui::setting(title, Some(why), control, p)
 }

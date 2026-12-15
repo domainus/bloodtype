@@ -109,17 +109,53 @@ impl Stats {
     }
 }
 
+/// One OS permission the Hyper key needs (macOS's Privacy & Security lists).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Grant {
+    /// To change the keys pressed (post events).
+    Accessibility,
+    /// To see key presses at all (listen to events).
+    InputMonitoring,
+}
+
+/// Which of the [`Grant`]s Rycast has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Grants {
+    pub accessibility: bool,
+    pub input_monitoring: bool,
+}
+
+impl Grants {
+    pub const ALL: Grants = Grants { accessibility: true, input_monitoring: true };
+
+    pub fn has(&self, grant: Grant) -> bool {
+        match grant {
+            Grant::Accessibility => self.accessibility,
+            Grant::InputMonitoring => self.input_monitoring,
+        }
+    }
+
+    pub fn all(&self) -> bool {
+        self.accessibility && self.input_monitoring
+    }
+
+    /// The first grant still missing, in the order macOS asks for them.
+    pub fn missing(&self) -> Option<Grant> {
+        [Grant::Accessibility, Grant::InputMonitoring].into_iter().find(|g| !self.has(*g))
+    }
+}
+
 /// A platform's Hyper key.
 pub trait HyperKeys: Send + Sync {
     /// Installs the tap (and, for Caps Lock, the remap to F18). macOS: needs Rycast trusted
-    /// under Accessibility and Input Monitoring ([`Self::granted`]), or fails with
+    /// under Accessibility and Input Monitoring ([`Self::grants`]), or fails with
     /// [`crate::OsError::Denied`]. Blocks for the remap.
     fn start(&self, config: HyperConfig) -> OsResult<Box<dyn HyperHandle>>;
-    /// Whether every grant the tap needs is in place (macOS: Accessibility, to change events,
-    /// and Input Monitoring, to see key presses at all).
-    fn granted(&self) -> bool;
-    /// Shows the OS's prompts for the grants that are missing.
-    fn ask(&self);
+    /// Which grants the tap needs are in place (macOS: Accessibility, to change events, and
+    /// Input Monitoring, to see key presses at all).
+    fn grants(&self) -> Grants;
+    /// Shows the OS's prompt for `grant` and opens its pane of the OS's settings.
+    fn ask(&self, grant: Grant);
     /// Removes a Caps Lock → F18 remap left behind by a Rycast that didn't quit cleanly (a
     /// crash). Call once at startup while no Hyper key runs. Blocks.
     fn clear_leftovers(&self);
@@ -135,11 +171,11 @@ impl HyperKeys for NoHyper {
 
     fn clear_leftovers(&self) {}
 
-    fn granted(&self) -> bool {
-        true
+    fn grants(&self) -> Grants {
+        Grants::ALL
     }
 
-    fn ask(&self) {}
+    fn ask(&self, _grant: Grant) {}
 }
 
 impl HyperKey {

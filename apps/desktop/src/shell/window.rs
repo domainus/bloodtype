@@ -48,6 +48,8 @@ const SCENES: &[Scene] = &[
     ("permission", crate::launcher::scenes::permission),
     // Settings → Hotkeys, drawn inside the launcher's window.
     ("settings", |s| crate::launcher::scenes::settings(s, crate::surfaces::settings::Tab::Hotkeys)),
+    // Settings → Hotkeys with the Hyper Key waiting for Input Monitoring (Accessibility granted).
+    ("hyper-access", crate::surfaces::hyper_key::scene_access),
     ("general", crate::launcher::scenes::general),
     ("appearance", crate::launcher::scenes::appearance),
     ("extensions", |s| crate::launcher::scenes::settings(s, crate::surfaces::settings::Tab::Extensions)),
