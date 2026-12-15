@@ -204,7 +204,10 @@ pub fn reload(s: &mut App) {
     if let Some(shared) = &state(s).shared {
         shared.borrow_mut().forget_data();
     }
-    s.launcher.stack.clear();
+    // Plugin views can't outlive their VMs: drop the first one and everything over it. Views the
+    // host owns stay, so Quick AI saving a plugin keeps its chat on screen.
+    let keep = s.launcher.stack.iter().position(|f| matches!(f.source, crate::launcher::views::Source::Plugin { .. })).unwrap_or(s.launcher.stack.len());
+    s.launcher.stack.truncate(keep);
     s.plugins = load(&mut s.kernel, &paths);
 }
 
