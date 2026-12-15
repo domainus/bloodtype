@@ -109,8 +109,8 @@ impl Chat {
         (!text.trim().is_empty()).then_some(text)
     }
 
-    pub fn to_json(&self) -> Vec<u8> {
-        serde_json::to_vec_pretty(self).unwrap_or_default()
+    pub fn to_json(&self) -> Result<Vec<u8>, serde_json::Error> {
+        serde_json::to_vec_pretty(self)
     }
 
     pub fn from_json(bytes: &[u8]) -> Option<Self> {
@@ -218,7 +218,9 @@ impl Reply {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
+// Adjacently tagged: an internally tagged enum can't hold `Text(String)` and fails to
+// serialize, which left every saved chat empty and Chat History unable to open any of them.
+#[serde(tag = "kind", content = "value", rename_all = "kebab-case")]
 pub enum Block {
     Text(String),
     Tool {

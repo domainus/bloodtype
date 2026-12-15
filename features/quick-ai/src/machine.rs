@@ -257,8 +257,8 @@ pub enum Event {
     New { now_ms: u64 },
     /// Ask the last question again.
     Regenerate { now_ms: u64 },
-    /// Make this chat the current one (Chat History).
-    Resume(Box<Chat>),
+    /// Make this chat the current one (Chat History), or say why it couldn't be read.
+    Resume(Result<Box<Chat>, String>),
     Bridge(AiBridge),
     /// OpenCode's model list came in, or didn't.
     Models(Result<Catalog, String>),
@@ -496,7 +496,8 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
             let Some(turn) = m.chat.turns.pop() else { return vec![Effect::Toast("Nothing to ask again".into())] };
             ask(m, turn.prompt, turn.files, now_ms)
         }
-        Event::Resume(chat) => {
+        Event::Resume(Err(why)) => vec![Effect::Toast(why)],
+        Event::Resume(Ok(chat)) => {
             let effects = stop(m);
             m.chat = *chat;
             m.last_ms = m.chat.updated_ms;

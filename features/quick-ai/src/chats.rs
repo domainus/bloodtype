@@ -25,7 +25,11 @@ pub fn save(h: &mut dyn QuickAiHost) {
             turn.reply.end(rycast_ai::chat::End::Stopped);
         }
     }
-    st.write_blob(&chat.id.blob(), saved.to_json());
+    match saved.to_json() {
+        Ok(bytes) => st.write_blob(&chat.id.blob(), bytes),
+        // Never write an empty blob over the chat: it couldn't be opened again.
+        Err(e) => eprintln!("rycast: couldn't save Quick AI chat {}: {e}", chat.id),
+    }
     let entry = chat.entry();
     ai.chats.retain(|e| e.id != entry.id);
     ai.chats.insert(0, entry);
@@ -46,8 +50,12 @@ pub fn resume(h: &mut dyn QuickAiHost, id: &str) {
     let services = h.services();
     let (st, post, id) = (services.store, services.post, ChatId(id.to_owned()));
     let job = move || match st.read_blob(&id.blob()).and_then(|b| Chat::from_json(&b)) {
-        Some(chat) => post(Event::Resume(Box::new(chat))),
-        None => eprintln!("rycast: Quick AI chat {id} is missing or unreadable"),
+        Some(chat) => post(Event::Resume(Ok(Box::new(chat)))),
+        None => {
+            eprintln!("rycast: Quick AI chat {id} is missing or unreadable");
+            // Chats saved before 0.0.1-214 are empty files (their text blocks didn't serialize).
+            post(Event::Resume(Err("This chat wasn't saved, so it can't be opened".into())));
+        }
     };
     if let Err(e) = rune::task::spawn("rycast-ai-chat", job) {
         h.toast(format!("Couldn't open the chat: {e}"));
