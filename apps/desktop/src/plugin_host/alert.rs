@@ -36,7 +36,15 @@ pub struct Alert {
     pub message: Option<String>,
     pub primary: Button,
     pub dismiss: Button,
-    done: Done,
+    then: Then,
+}
+
+/// Who hears the answer.
+enum Then {
+    /// A plugin's `Alert.Confirm`: its Promise resolves with the answer.
+    Plugin(Done),
+    /// The host's "Uninstall Plugin…": yes uninstalls this plugin.
+    Uninstall(String),
 }
 
 impl Alert {
@@ -57,7 +65,20 @@ impl Alert {
             (Ok(p), Ok(d)) => (p, d),
             (Err(e), _) | (_, Err(e)) => return Err((done, e)),
         };
-        Ok(Alert { name, icon, title, message: text(spec, "message"), primary, dismiss, done })
+        Ok(Alert { name, icon, title, message: text(spec, "message"), primary, dismiss, then: Then::Plugin(done) })
+    }
+
+    /// Rycast's own question before uninstalling plugin `id` (named `name`).
+    pub fn uninstall(name: String, icon: Icon, id: String) -> Self {
+        Alert {
+            title: format!("Uninstall {name}?"),
+            message: Some("Its commands go, along with its saved data, preferences and permissions. This can't be undone.".into()),
+            primary: Button { title: "Uninstall".into(), tone: Tone::Destructive },
+            dismiss: Button { title: "Cancel".into(), tone: Tone::Default },
+            name,
+            icon,
+            then: Then::Uninstall(id),
+        }
     }
 }
 
@@ -79,12 +100,15 @@ pub fn confirm(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
     let icon = asking_icon(s, &call.plugin);
     let spec = call.args.first().cloned().unwrap_or_default();
     match Alert::read(name, icon, &spec, done) {
-        Ok(alert) => {
-            state_mut(s).alerts.0.push_back(alert);
-            crate::launcher::view::dispatch(s, crate::launcher::Event::Ask, tx);
-        }
+        Ok(alert) => ask(s, alert, tx),
         Err((done, e)) => done.reject(e),
     }
+}
+
+/// Queues `alert` and shows it (opening the launcher if it is hidden).
+pub fn ask(s: &mut App, alert: Alert, tx: &mut Tx) {
+    state_mut(s).alerts.0.push_back(alert);
+    crate::launcher::view::dispatch(s, crate::launcher::Event::Ask, tx);
 }
 
 /// The question showing now: a permission first, then the oldest plugin question.
@@ -119,10 +143,16 @@ pub fn answer(s: &mut App, yes: bool, tx: &mut Tx) {
     match question(s) {
         Some(Question::Permission { .. }) => super::engines::answer(s, if yes { gate::Grant::Granted } else { gate::Grant::Denied }, tx),
         Some(Question::Confirm(_)) => {
-            if let Some(alert) = state_mut(s).alerts.0.pop_front() {
-                alert.done.complete(Data::Bool(yes));
-            }
+            let then = state_mut(s).alerts.0.pop_front().map(|a| a.then);
             answered(s, tx);
+            match then {
+                Some(Then::Plugin(done)) => done.complete(Data::Bool(yes)),
+                Some(Then::Uninstall(id)) if yes => {
+                    let reply = super::install::uninstall(s, &id);
+                    super::install::toast(s, reply, false);
+                }
+                Some(Then::Uninstall(_)) | None => {}
+            }
         }
         None => {}
     }

@@ -142,7 +142,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             Command::PluginsSave { id: (*id).to_owned(), files }
         }
         ["plugins", "files", id] => Command::PluginsFiles { id: (*id).to_owned() },
-        ["plugins", "delete", id] => Command::PluginsDelete { id: (*id).to_owned() },
+        ["plugins", "uninstall", id] => Command::PluginsUninstall { id: (*id).to_owned() },
+        ["plugins", "disable", id] => Command::PluginsDisable { id: (*id).to_owned() },
+        ["plugins", "enable", id] => Command::PluginsEnable { id: (*id).to_owned() },
         ["plugins", "log", id] => Command::PluginsLog { id: (*id).to_owned() },
         ["tasks"] | ["tasks", "list"] => Command::TasksList,
         ["tasks", "run", id] => Command::TasksRun { id: (*id).to_owned(), data: None },
@@ -403,7 +405,7 @@ pub fn render(reply: &Reply) -> String {
         }
         Reply::Plugins { plugins } => {
             for p in plugins {
-                writeln!(out, "{} ({}, {})", p.name, p.id, p.origin.name()).ok();
+                writeln!(out, "{} ({}, {}{})", p.name, p.id, p.origin.name(), if p.enabled { "" } else { ", disabled" }).ok();
                 for c in &p.commands {
                     writeln!(out, "  command    {c}").ok();
                 }

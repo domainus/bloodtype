@@ -136,6 +136,17 @@ impl PluginShared {
         self.prefs.get(plugin).and_then(|m| m.get(id)).or_else(|| self.defaults.get(plugin).and_then(|m| m.get(id))).cloned()
     }
 
+    /// Forgets an uninstalled plugin: its preferences, held data and log.
+    pub fn forget_plugin(&mut self, plugin: &str) {
+        if self.prefs.remove(plugin).is_some() {
+            self.store.write(&PREFS, &self.prefs);
+        }
+        self.data.remove(plugin);
+        self.written.remove(plugin);
+        self.defaults.remove(plugin);
+        self.journal.retain(|(p, _)| p != plugin);
+    }
+
     pub fn set_pref(&mut self, plugin: &str, id: &str, value: Json) {
         self.prefs.entry(plugin.to_owned()).or_default().insert(id.to_owned(), value);
         self.store.write(&PREFS, &self.prefs);

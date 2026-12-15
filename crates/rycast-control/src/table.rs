@@ -220,12 +220,21 @@ pub const COMMANDS: &[Def] = &[
         .params(&[p("id", Text, true, "The plugin id.")])
         .args(r#"{"id":"units"}"#)
         .reply(&["plugin-files"]),
-    def("plugins.delete", "plugins delete ID", "delete your plugin ID and reload; built-in plugins can't be deleted", &["plugins", "delete", "my-plugin"])
+    def("plugins.uninstall", "plugins uninstall ID", "uninstall your plugin ID: its folder, saved data, preferences and permissions; built-in plugins can't be uninstalled", &["plugins", "uninstall", "my-plugin"])
         .ai(Act)
-        .tool("Delete one of the user's plugins and reload. Built-in plugins can't be deleted.")
+        .tool("Uninstall one of the user's plugins: deletes its folder, its saved data, preferences and permission answers, and reloads. Built-in plugins can't be uninstalled (disable them instead). Only when the user asks for it.")
         .params(&[p("id", Text, true, "The plugin id.")])
-        .args(r#"{"id":"kitchen"}"#)
-        .reply(&["plugin"]),
+        .args(r#"{"id":"kitchen"}"#),
+    def("plugins.disable", "plugins disable ID", "turn plugin ID off (built-in or yours): its commands, items, tasks and calculator sets go until it's enabled", &["plugins", "disable", "emoji"])
+        .ai(Act)
+        .tool("Turn a plugin off (built-in or the user's): it stops loading, so its commands, items, background tasks and calculator sets disappear until it is enabled again. Its files and data stay.")
+        .params(&[p("id", Text, true, "The plugin id.")])
+        .args(r#"{"id":"emoji"}"#),
+    def("plugins.enable", "plugins enable ID", "turn a disabled plugin back on", &["plugins", "enable", "emoji"])
+        .ai(Act)
+        .tool("Turn a disabled plugin back on.")
+        .params(&[p("id", Text, true, "The plugin id.")])
+        .args(r#"{"id":"emoji"}"#),
     def("plugins.log", "plugins log ID", "what plugin ID logged, toasted and threw lately (each save clears it)", &["plugins", "log", "my-plugin"])
         .both(Read)
         .tool("What a plugin logged (Log.Info/Warn), toasted and threw lately, oldest first; each plugins_save clears it. Read it after `run` to see what a command did or why it failed.")

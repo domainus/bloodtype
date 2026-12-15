@@ -43,7 +43,7 @@ set may use names from any other set).
 | See what it logged, toasted or threw | `plugins_log({id})` | `rycast plugins log ID` |
 | See what the launcher shows: a view's rows, a detail view's text, a permission question | (CLI only) | `rycast launcher` |
 | Set a preference to try it | `prefs_set({plugin, id, value})` | `rycast prefs set PLUGIN ID VALUE` |
-| Delete one of your plugins | `plugins_delete({id})` | `rycast plugins delete ID` |
+| Uninstall one of your plugins | `plugins_uninstall({id})` | `rycast plugins uninstall ID` |
 
 `rycast help` lists every CLI command (`--help` is something else). `run` starts a command and
 returns at once: wait a moment, then read `plugins_log` to see its toasts, `Log` lines and any error

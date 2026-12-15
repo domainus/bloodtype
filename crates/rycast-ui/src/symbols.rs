@@ -35,6 +35,8 @@ pub enum Symbol {
     Up,
     /// Move Down in Favorites.
     Down,
+    /// Disable Plugin (a circle struck through).
+    Disable,
 }
 
 macro_rules! icons {
@@ -58,6 +60,7 @@ icons! {
     UNSTAR "rycast-sym-unstar" r#"<path d="M8.00 2.40 L9.59 6.22 L13.71 6.55 L10.57 9.23 L11.53 13.25 L8.00 11.10 L4.47 13.25 L5.43 9.23 L2.29 6.55 L6.41 6.22Z"/><path d="M2.5 2.5L13.5 13.5"/>"#;
     UP "rycast-sym-up" r#"<path d="M8 13.25V2.75M3.75 7L8 2.75L12.25 7"/>"#;
     DOWN "rycast-sym-down" r#"<path d="M8 2.75V13.25M3.75 9L8 13.25L12.25 9"/>"#;
+    DISABLE "rycast-sym-disable" r#"<circle cx="8" cy="8" r="5.5"/><path d="M4.1 11.9L11.9 4.1"/>"#;
     CALENDAR "rycast-sym-calendar" r#"<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.75H13.5M5.5 2.25V4.5M10.5 2.25V4.5"/>"#;
 }
 
@@ -79,6 +82,7 @@ pub fn draw(symbol: Symbol, size: f32, ink: Color) -> El {
         Symbol::Unstar => &UNSTAR,
         Symbol::Up => &UP,
         Symbol::Down => &DOWN,
+        Symbol::Disable => &DISABLE,
     };
     rune::icon(icon, size).color(ink)
 }

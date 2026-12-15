@@ -162,6 +162,18 @@ impl SettingsHost for App {
         crate::plugin_host::origin(self, plugin)
     }
 
+    fn off_plugins(&self) -> Vec<(String, String, PluginOrigin)> {
+        crate::plugin_host::state(self).off.iter().map(|o| (o.id.clone(), o.name.clone(), o.origin)).collect()
+    }
+
+    fn set_plugin_enabled(&mut self, id: &str, on: bool) -> String {
+        reply_words(crate::plugin_host::install::set_enabled(self, id, on))
+    }
+
+    fn uninstall_plugin(&mut self, id: &str) -> String {
+        reply_words(crate::plugin_host::install::uninstall(self, id))
+    }
+
     fn background_services(&self) -> Vec<(String, rycast_feature_settings::Service)> {
         let st = crate::plugin_host::state(self);
         let mut all = st.tasks.sources.statuses();
@@ -293,3 +305,11 @@ pub fn open_hotkey(s: &mut App, action: &str, tx: &mut Tx) {
     record(s, RecEvent::Start(action.to_owned()));
 }
 
+
+/// A control reply's words, for Settings' notice line.
+fn reply_words(reply: rycast_control::Reply) -> String {
+    match reply {
+        rycast_control::Reply::Done { message } | rycast_control::Reply::Unchanged { message } | rycast_control::Reply::Error { message, .. } => message,
+        _ => String::new(),
+    }
+}

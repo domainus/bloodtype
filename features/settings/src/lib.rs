@@ -110,6 +110,12 @@ pub trait SettingsHost {
     fn pref(&self, plugin: &str, id: &str) -> Option<Json>;
     fn set_pref(&mut self, plugin: &str, id: &str, value: Json);
     fn reload_plugins(&mut self);
+    /// Installed plugins that are off (not loaded): (id, name, origin).
+    fn off_plugins(&self) -> Vec<(String, String, PluginOrigin)>;
+    /// Turns a plugin on or off; the reply's words for the notice line.
+    fn set_plugin_enabled(&mut self, id: &str, on: bool) -> String;
+    /// Uninstalls one of the user's plugins; the reply's words for the notice line.
+    fn uninstall_plugin(&mut self, id: &str) -> String;
     /// Hands a launch-at-login event back to the UI thread, which feeds it to
     /// [`login::dispatch`].
     fn post_login(&self) -> login::Post;
@@ -293,6 +299,18 @@ pub struct SettingsState {
     pub login: login::Login,
     /// The theme editor's colour picker.
     pub picker: appearance::Picker,
+    /// Extensions' "Uninstall…" button, which asks once more in place before it acts.
+    pub uninstall: Uninstall,
+}
+
+/// Uninstalling from Extensions: a press on "Uninstall…" turns that plugin's buttons into
+/// "Uninstall" and "Cancel"; only the second press uninstalls.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Uninstall {
+    #[default]
+    Idle,
+    /// Waiting for the user to confirm uninstalling this plugin.
+    Confirming(String),
 }
 
 /// Creates an editor for each text preference, filled with its current value.

@@ -215,7 +215,9 @@ fn answer(s: &mut App, command: Command, from: crate::shell::actions::LaunchType
         }
         Command::PluginsSave { id, files } => crate::plugin_host::authoring::save(s, &id, files),
         Command::PluginsFiles { id } => crate::plugin_host::authoring::files(s, &id),
-        Command::PluginsDelete { id } => crate::plugin_host::authoring::delete(s, &id),
+        Command::PluginsUninstall { id } => crate::plugin_host::install::uninstall(s, &id),
+        Command::PluginsDisable { id } => crate::plugin_host::install::set_enabled(s, &id, false),
+        Command::PluginsEnable { id } => crate::plugin_host::install::set_enabled(s, &id, true),
         Command::PluginsLog { id } => crate::plugin_host::authoring::log(s, &id),
         Command::TasksList => Reply::Tasks { tasks: crate::plugin_host::tasks::rows(s) },
         Command::TasksRun { id, data } => match crate::plugin_host::tasks::run_now(s, &id, data) {

@@ -11,6 +11,7 @@ pub mod engines;
 pub mod exec;
 mod rycast;
 pub mod gate;
+pub mod install;
 pub mod live;
 mod launch;
 pub mod services;
@@ -71,6 +72,8 @@ pub struct PluginState {
     pub snapshots: Vec<Snapshot>,
     /// Plugins loaded from the built-in set: pre-granted what they list.
     pub builtin: HashSet<String>,
+    /// Installed plugins that are off, so not loaded ([`install`]).
+    pub off: Vec<install::Off>,
     pub grants: gate::Grants,
     pub prompt: gate::Prompt,
     /// Plugins' `Alert.Confirm` questions, oldest first.
@@ -90,6 +93,7 @@ impl Default for PluginState {
             seen: None,
             snapshots: Vec::new(),
             builtin: HashSet::new(),
+            off: Vec::new(),
             grants: gate::Grants::default(),
             prompt: gate::Prompt::Idle,
             alerts: alert::Alerts::default(),
@@ -125,9 +129,11 @@ pub fn load(kernel: &mut rycast_kernel::Kernel<App>, paths: &Paths) -> PluginHos
     let st = kernel.slots.get_mut(&PLUGINS);
     let shared = st.shared.get_or_insert_with(|| Rc::new(RefCell::new(PluginShared::new(store.clone(), inbox)))).clone();
     st.grants = store.read(&crate::plugin_host::gate::GRANTS);
+    let disabled = store.read(&install::DISABLED);
     let mut host = PluginHost::new(Rc::new(HostServices(shared)));
     let mut times = Vec::new();
-    let builtin = load_builtin(&mut host, &mut times);
+    let mut off = Vec::new();
+    let builtin = load_builtin(&mut host, &disabled, &mut off, &mut times);
     let (user, errors) = rycast_plugin_runtime::discover(&paths.user_plugins());
     host.record_errors(errors);
     for source in user {
@@ -136,6 +142,10 @@ pub fn load(kernel: &mut rycast_kernel::Kernel<App>, paths: &Paths) -> PluginHos
         if builtin.contains(&source.manifest.id) {
             let message = "a built-in plugin has this id; built-in plugins can't be replaced, so rename this plugin".to_owned();
             host.record_errors([rycast_plugin_runtime::PluginError { plugin: source.manifest.id.clone(), message }]);
+            continue;
+        }
+        if disabled.contains(&source.manifest.id) {
+            off.push(install::Off { id: source.manifest.id.clone(), name: source.manifest.name.clone(), origin: PluginOrigin::User });
             continue;
         }
         timed(&mut host, source, &mut times);
@@ -155,10 +165,21 @@ pub fn load(kernel: &mut rycast_kernel::Kernel<App>, paths: &Paths) -> PluginHos
         sh.facts.builtin = builtin.clone();
     }
     st.builtin = builtin;
+    off.sort_by_key(|a| a.name.to_lowercase());
+    st.off = off;
     st.seen = None;
     st.calls.clear();
     st.tasks.loads += 1;
     host
+}
+
+/// Loads built-in plugin `source`, or notes it in `off` when it is `disabled`.
+fn builtin_one(host: &mut PluginHost, source: rycast_plugin_runtime::PluginSource, disabled: &std::collections::BTreeSet<String>, off: &mut Vec<install::Off>, times: &mut Vec<(String, f64)>) {
+    if disabled.contains(&source.manifest.id) {
+        off.push(install::Off { id: source.manifest.id.clone(), name: source.manifest.name.clone(), origin: PluginOrigin::BuiltIn });
+    } else {
+        timed(host, source, times);
+    }
 }
 
 /// Loads one plugin (runs its setup), noting how long it took.
@@ -171,25 +192,25 @@ fn timed(host: &mut PluginHost, source: rycast_plugin_runtime::PluginSource, tim
 
 /// Debug builds read the repository's `plugins/` so a plugin edit needs no Rust build.
 #[cfg(debug_assertions)]
-fn load_builtin(host: &mut PluginHost, times: &mut Vec<(String, f64)>) -> HashSet<String> {
+fn load_builtin(host: &mut PluginHost, disabled: &std::collections::BTreeSet<String>, off: &mut Vec<install::Off>, times: &mut Vec<(String, f64)>) -> HashSet<String> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
     let (found, errors) = rycast_plugin_runtime::discover(&dir);
     host.record_errors(errors);
     let ids = found.iter().map(|s| s.manifest.id.clone()).collect();
     for source in found {
-        timed(host, source, times);
+        builtin_one(host, source, disabled, off, times);
     }
     ids
 }
 
 #[cfg(not(debug_assertions))]
-fn load_builtin(host: &mut PluginHost, times: &mut Vec<(String, f64)>) -> HashSet<String> {
+fn load_builtin(host: &mut PluginHost, disabled: &std::collections::BTreeSet<String>, off: &mut Vec<install::Off>, times: &mut Vec<(String, f64)>) -> HashSet<String> {
     let mut ids = HashSet::new();
     for (manifest, files, assets) in builtin::BUILTIN {
         match rycast_plugin_runtime::embedded(manifest, files, assets) {
             Ok(source) => {
                 ids.insert(source.manifest.id.clone());
-                timed(host, source, times);
+                builtin_one(host, source, disabled, off, times);
             }
             Err(message) => host.record_errors([rycast_plugin_runtime::PluginError { plugin: "<embedded>".into(), message }]),
         }

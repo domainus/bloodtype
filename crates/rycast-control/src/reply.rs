@@ -213,6 +213,8 @@ pub struct PluginInfo {
     pub id: String,
     pub name: String,
     pub origin: PluginOrigin,
+    /// Off plugins aren't loaded: they list no commands.
+    pub enabled: bool,
     pub commands: Vec<String>,
     pub permissions: Vec<String>,
 }

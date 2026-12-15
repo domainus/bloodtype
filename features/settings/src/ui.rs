@@ -194,8 +194,17 @@ fn pressed(p: &Palette) -> Color {
 
 /// A push button, as System Settings draws one in a row.
 pub fn push(key: impl Into<String>, label: &str, p: &Palette) -> El {
+    push_inked(key, label, p.text, p)
+}
+
+/// A push button that deletes something for good: its label in the danger colour.
+pub fn push_destructive(key: impl Into<String>, label: &str, p: &Palette) -> El {
+    push_inked(key, label, p.danger, p)
+}
+
+fn push_inked(key: impl Into<String>, label: &str, ink: Color, p: &Palette) -> El {
     let (case, raised) = style::with(|s| (s.button_case, s.button_shadow));
-    let b = row().key(key.into()).h(26.0).px(12.0).radius(rounder(26.0, 2.0)).center_y().fill(p.control).hover_fill(pressed(p)).press_scale(0.97).child(text(case.apply(label)).font(type_::button()).color(p.text));
+    let b = row().key(key.into()).h(26.0).px(12.0).radius(rounder(26.0, 2.0)).center_y().fill(p.control).hover_fill(pressed(p)).press_scale(0.97).child(text(case.apply(label)).font(type_::button()).color(ink));
     // Standing on the raised colour with a small hard shadow, in themes that build that way.
     let b = match style::with(|s| s.hard(0.3, p.shadow)) {
         Some(h) if raised => b.fill(p.raised).box_shadow(h),

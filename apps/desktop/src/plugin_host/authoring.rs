@@ -1,4 +1,4 @@
-//! Writing, reading and deleting the user's own plugins from the control socket, so an agent
+//! Writing and reading the user's own plugins (uninstalling is [`super::install`]) from the control socket, so an agent
 //! (Quick AI's `plugin_save` tool, or `rycast plugins save`) gets OpenCode's and pi's
 //! write → reload → check loop in one call. Built-in plugins are read-only (Ryan, Dec 9): their
 //! ids are refused here and when the user's folder is loaded, so a user plugin never replaces one.
@@ -26,6 +26,12 @@ pub fn save(s: &mut App, id: &str, files: BTreeMap<String, String>) -> Reply {
     }
     if let Some(shared) = &super::state(s).shared {
         shared.borrow_mut().journal.retain(|(p, _)| p != id);
+    }
+    // Saving a plugin means using it: a disabled one comes back on.
+    let store = core(s).store.clone();
+    let mut off = store.read(&super::install::DISABLED);
+    if off.remove(id) {
+        store.write(&super::install::DISABLED, &off);
     }
     super::reload(s);
     super::sync_now(s);
@@ -59,24 +65,7 @@ pub fn files(s: &App, id: &str) -> Reply {
     }
 }
 
-/// Deletes the user plugin `id` and reloads.
-pub fn delete(s: &mut App, id: &str) -> Reply {
-    if super::state(s).builtin.contains(id) {
-        return Reply::error(ErrorCode::Invalid, format!("`{id}` is a built-in plugin: built-in plugins can't be changed or deleted"));
-    }
-    let dir = core(s).paths.user_plugins().join(id);
-    if !valid_id(id) || !dir.is_dir() {
-        return Reply::error(ErrorCode::NotFound, format!("no user plugin `{id}`"));
-    }
-    if let Err(e) = std::fs::remove_dir_all(&dir) {
-        return Reply::error(ErrorCode::Failed, format!("deleting {id}: {e}"));
-    }
-    super::reload(s);
-    super::sync_now(s);
-    Reply::done(format!("deleted plugin {id}"))
-}
-
-fn valid_id(id: &str) -> bool {
+pub(super) fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.split('-').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()))
         && id.starts_with(|c: char| c.is_ascii_lowercase())

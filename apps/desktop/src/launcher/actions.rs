@@ -52,6 +52,10 @@ pub enum Kind {
     ResetRanking(String),
     /// Pin, unpin or reorder a catalog item in root search's Favorites.
     Favorite(Favorite),
+    /// Turn this plugin off (Settings → Extensions turns it back on).
+    DisablePlugin(String),
+    /// Ask, then uninstall this user plugin.
+    UninstallPlugin(String),
     /// A plugin action: `onAction(id, itemId)`.
     Plugin { id: String, item: Option<String> },
     /// A plugin's built-in action, run as this service call on its behalf.
@@ -109,6 +113,8 @@ impl Action {
             Kind::Favorite(Favorite::Remove(_)) => Symbol::Unstar,
             Kind::Favorite(Favorite::Up(_)) => Symbol::Up,
             Kind::Favorite(Favorite::Down(_)) => Symbol::Down,
+            Kind::DisablePlugin(_) => Symbol::Disable,
+            Kind::UninstallPlugin(_) => Symbol::Trash,
             Kind::PickDate { .. } => Symbol::Calendar,
             Kind::Ai(rycast_control::proto::AiAction::Copy { .. }) => Symbol::Copy,
             Kind::Ai(rycast_control::proto::AiAction::Paste) => Symbol::Paste,
@@ -285,7 +291,17 @@ pub fn for_row(s: &App, row: &Row) -> Vec<Action> {
             if core(s).catalog.visits().has(&key) {
                 rycast.push(action("Reset Ranking", None, Kind::ResetRanking(key)));
             }
-            sections(vec![(None, open), (None, favorite), (None, rycast)])
+            let mut groups = vec![(None, open), (None, favorite), (None, rycast)];
+            // After Raycast's "Disable Command" and "Uninstall Extension" on a root command:
+            // any plugin can be turned off; only the user's own can be uninstalled.
+            if let ActionId::PluginCommand { plugin, .. } = id {
+                let mut manage = vec![action("Disable Plugin", None, Kind::DisablePlugin(plugin.clone()))];
+                if crate::plugin_host::origin(s, plugin) == rycast_control::proto::PluginOrigin::User {
+                    manage.push(action("Uninstall Plugin…", None, Kind::UninstallPlugin(plugin.clone())).destructive());
+                }
+                groups.push((None, manage));
+            }
+            sections(groups)
         }
         Target::Fallback(_) | Target::Argument { .. } => vec![action("Run", Some("↵"), Kind::Primary)],
         Target::AskAi => vec![action("Ask AI", Some("↵"), Kind::Primary)],
@@ -537,6 +553,11 @@ fn run(s: &mut App, a: Action, tx: &mut Tx) {
                 _ => {}
             }
         }
+        Kind::DisablePlugin(plugin) => {
+            let reply = crate::plugin_host::install::set_enabled(s, &plugin, false);
+            crate::plugin_host::install::toast(s, reply, true);
+        }
+        Kind::UninstallPlugin(plugin) => crate::plugin_host::install::ask_uninstall(s, &plugin, tx),
         Kind::Plugin { id, item } => crate::plugin_host::view_action(s, &id, item, None),
         Kind::Camera(action) => crate::surfaces::camera::act(s, action, None, tx),
         Kind::Ai(action) => {

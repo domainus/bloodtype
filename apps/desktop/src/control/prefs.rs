@@ -163,17 +163,16 @@ pub fn reset_usage(s: &mut App, action: Option<&str>) -> Reply {
 
 pub fn plugins(s: &App) -> Reply {
     let st = crate::plugin_host::state(s);
-    let plugins = st
-        .snapshots
-        .iter()
-        .map(|p| PluginInfo {
-            id: p.plugin.clone(),
-            name: p.name.clone(),
-            origin: crate::plugin_host::origin(s, &p.plugin),
-            commands: p.commands.iter().map(|c| crate::shell::actions::ActionId::plugin_command(&c.id).to_string()).collect(),
-            permissions: p.permissions.iter().map(ToString::to_string).collect(),
-        })
-        .collect();
+    let on = st.snapshots.iter().map(|p| PluginInfo {
+        id: p.plugin.clone(),
+        name: p.name.clone(),
+        origin: crate::plugin_host::origin(s, &p.plugin),
+        enabled: true,
+        commands: p.commands.iter().map(|c| crate::shell::actions::ActionId::plugin_command(&c.id).to_string()).collect(),
+        permissions: p.permissions.iter().map(ToString::to_string).collect(),
+    });
+    let off = st.off.iter().map(|o| PluginInfo { id: o.id.clone(), name: o.name.clone(), origin: o.origin, enabled: false, commands: Vec::new(), permissions: Vec::new() });
+    let plugins = on.chain(off).collect();
     Reply::Plugins { plugins }
 }
 

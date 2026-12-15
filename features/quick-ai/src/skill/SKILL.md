@@ -24,7 +24,7 @@ commands. Use whichever you have.
 | What's loaded, and plugin errors | `status`, `plugins_list` | `rycast status`, `rycast plugins` |
 | Read a plugin's files | `plugins_files` | `rycast plugins files ID` |
 | Create or replace one of the user's plugins | `plugins_save` | `rycast plugins save ID DIR` |
-| Delete one of the user's plugins | `plugins_delete` | `rycast plugins delete ID` |
+| Uninstall one of the user's plugins (only when asked) | `plugins_uninstall` | `rycast plugins uninstall ID` |
 | Ask the calculator (with every reading) | `calc` (`explain: true`) | `rycast calc QUERY --explain` |
 | Search like the launcher, run an action | `search`, `run` | `rycast search QUERY`, `rycast run ACTION` |
 | What a plugin logged, toasted or threw | `plugins_log` | `rycast plugins log ID` |

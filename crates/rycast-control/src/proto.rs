@@ -13,7 +13,7 @@ pub use crate::reply::*;
 
 /// Bumped on any breaking change to [`Command`] or [`Reply`]. An app and a CLI that disagree
 /// answer [`ErrorCode::Outdated`] instead of guessing.
-pub const CONTROL_VERSION: u32 = 13;
+pub const CONTROL_VERSION: u32 = 14;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -301,9 +301,17 @@ pub enum Command {
     /// A plugin's text files, built-in or the user's.
     #[serde(rename = "plugins.files")]
     PluginsFiles { id: String },
-    /// Delete a user plugin's folder and reload. Refused for a built-in plugin.
-    #[serde(rename = "plugins.delete")]
-    PluginsDelete { id: String },
+    /// Uninstall a user plugin: delete its folder, its stored data, preferences and grants, and
+    /// reload. Refused for a built-in plugin.
+    #[serde(rename = "plugins.uninstall")]
+    PluginsUninstall { id: String },
+    /// Stop loading a plugin (built-in or the user's), so its commands, items, tasks and
+    /// calculator sets go until it is enabled again.
+    #[serde(rename = "plugins.disable")]
+    PluginsDisable { id: String },
+    /// Load a disabled plugin again.
+    #[serde(rename = "plugins.enable")]
+    PluginsEnable { id: String },
     /// What a plugin logged, toasted and threw lately (cleared by each save).
     #[serde(rename = "plugins.log")]
     PluginsLog { id: String },
@@ -551,7 +559,9 @@ impl Command {
             Command::PluginsReload => "plugins.reload",
             Command::PluginsSave { .. } => "plugins.save",
             Command::PluginsFiles { .. } => "plugins.files",
-            Command::PluginsDelete { .. } => "plugins.delete",
+            Command::PluginsUninstall { .. } => "plugins.uninstall",
+            Command::PluginsDisable { .. } => "plugins.disable",
+            Command::PluginsEnable { .. } => "plugins.enable",
             Command::PluginsLog { .. } => "plugins.log",
             Command::TasksList => "tasks.list",
             Command::TasksRun { .. } => "tasks.run",
@@ -682,7 +692,9 @@ pub const COMMAND_NAMES: &[&str] = &[
     "plugins.reload",
     "plugins.save",
     "plugins.files",
-    "plugins.delete",
+    "plugins.uninstall",
+    "plugins.disable",
+    "plugins.enable",
     "plugins.log",
     "tasks.list",
     "tasks.run",

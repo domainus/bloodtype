@@ -447,9 +447,38 @@ fn pref_edit<'a, H: SettingsHost>(s: &'a mut H, key: &(String, String)) -> &'a m
     &mut st.scratch
 }
 
+/// A plugin's on/off switch, and for the user's own plugins "Uninstall…" (which asks again in
+/// place: [`crate::Uninstall`]).
+fn manage<H: SettingsHost + 'static>(s: &H, id: &str, origin: PluginOrigin, on: bool, p: &Palette) -> El {
+    let mut controls = row().gap(10.0).center_y();
+    if origin == PluginOrigin::User {
+        let confirming = s.settings().uninstall == crate::Uninstall::Confirming(id.to_owned());
+        if confirming {
+            let yes = id.to_owned();
+            controls = controls
+                .child(push(format!("uninstall-no-{id}"), "Cancel", p).on_press(|s: &mut H| s.settings_mut().uninstall = crate::Uninstall::Idle))
+                .child(ui::push_destructive(format!("uninstall-yes-{id}"), "Uninstall", p).on_press(move |s: &mut H| {
+                    let words = s.uninstall_plugin(&yes);
+                    let st = s.settings_mut();
+                    st.uninstall = crate::Uninstall::Idle;
+                    st.notice = Some(words);
+                }));
+        } else {
+            let ask = id.to_owned();
+            controls = controls.child(push(format!("uninstall-{id}"), "Uninstall…", p).on_press(move |s: &mut H| s.settings_mut().uninstall = crate::Uninstall::Confirming(ask.clone())));
+        }
+    }
+    let flip = id.to_owned();
+    controls.child(ui::switch(format!("plugin-on-{id}"), on, true, p).help(if on { "Turn this plugin off" } else { "Turn this plugin on" }).on_press(move |s: &mut H| {
+        let words = s.set_plugin_enabled(&flip, !on);
+        s.settings_mut().notice = Some(words);
+    }))
+}
+
 fn extensions<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El {
-    if s.plugins().is_empty() {
-        return page.child(group(vec![note("No plugins are loaded", p)], p));
+    let off = s.off_plugins();
+    if s.plugins().is_empty() && off.is_empty() {
+        return page.child(group(vec![note("No plugins are installed", p)], p));
     }
     let engines: Vec<El> = s
         .background_services()
@@ -479,7 +508,8 @@ fn extensions<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El
                 0 => String::new(),
                 1 => "1 command".into(),
                 n => format!("{n} commands"),
-            }).font(type_::caption()).color(p.secondary_text));
+            }).font(type_::caption()).color(p.secondary_text))
+            .child(manage::<H>(s, &snap.plugin, origin, true, p));
         let mut rows = Vec::new();
         for (k, perm) in snap.permissions.iter().enumerate() {
             // Built-in plugins are trusted (the header says "built-in"), so they read plainly Allowed.
@@ -596,6 +626,11 @@ fn extensions<H: SettingsHost + 'static>(s: &H, p: &Palette, mut page: El) -> El
             rows.push(note("No permissions or preferences", p));
         }
         page = page.child(section_with(head, rows, p));
+    }
+    // Off plugins aren't loaded, so all that is known of them is their name.
+    let rows: Vec<El> = off.iter().map(|(id, name, origin)| setting(name, Some(origin.name()), manage::<H>(s, id, *origin, false, p), p)).collect();
+    if !rows.is_empty() {
+        page = page.child(section(Some("Disabled"), rows, p));
     }
     page
 }
