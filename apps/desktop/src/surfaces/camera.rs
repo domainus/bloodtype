@@ -28,7 +28,7 @@ impl Feature<App> for CameraFeature {
         b.add_command(
             CommandEntry::new(OPEN, "Open Camera", |s: &mut App, tx| open(s, tx))
                 .keywords(&["photo", "selfie", "webcam", "facetime", "mirror"])
-                .glyph("◉")
+                .symbol("camera")
                 .stays_open(),
         );
     }

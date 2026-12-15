@@ -21,8 +21,8 @@ const memory = require("./memory");
 
 /** @param {string} name @returns {Image} A window diagram from `assets/`, drawn in the text colour. */
 const pic = (name) => ({ asset: `assets/${name}.png`, tint: "primaryText", fallback: "▢" });
-/** @param {string} glyph @returns {Image} */
-const sym = (glyph) => ({ glyph, tint: "primaryText" });
+/** @param {string} symbol A Lucide icon. @returns {Image} */
+const sym = (symbol) => ({ symbol });
 
 /** Tinycast's catalog (`Model/WindowCommand.swift`), in its group order, without Spaces. @type {Command[]} */
 const COMMANDS = [
@@ -49,20 +49,20 @@ const COMMANDS = [
     { id: "center", title: "Center", icon: pic("center"), group: "Sizing", hotkey: "ctrl+alt+c" },
     { id: "center-half", title: "Center Half", icon: pic("center-half"), group: "Sizing" },
     { id: "center-two-thirds", title: "Center Two Thirds", icon: pic("center-two-thirds"), group: "Sizing", hotkey: "ctrl+alt+r" },
-    { id: "make-larger", title: "Make Larger", icon: sym("+"), group: "Sizing", hotkey: "ctrl+alt+equal", keywords: ["bigger", "grow"] },
-    { id: "make-smaller", title: "Make Smaller", icon: sym("−"), group: "Sizing", hotkey: "ctrl+alt+minus", keywords: ["shrink"] },
-    { id: "restore", title: "Restore Window", icon: sym("↺"), group: "Sizing", hotkey: "ctrl+alt+backspace", keywords: ["undo", "back"] },
-    { id: "move-left", title: "Move Left", icon: sym("←"), group: "Moving", keywords: ["nudge"] },
-    { id: "move-right", title: "Move Right", icon: sym("→"), group: "Moving", keywords: ["nudge"] },
-    { id: "move-up", title: "Move Up", icon: sym("↑"), group: "Moving", keywords: ["nudge"] },
-    { id: "move-down", title: "Move Down", icon: sym("↓"), group: "Moving", keywords: ["nudge"] },
-    { id: "move-to-left-edge", title: "Move to Left Edge", icon: sym("⇤"), group: "Moving" },
-    { id: "move-to-right-edge", title: "Move to Right Edge", icon: sym("⇥"), group: "Moving" },
-    { id: "move-to-top-edge", title: "Move to Top Edge", icon: sym("⤒"), group: "Moving" },
-    { id: "move-to-bottom-edge", title: "Move to Bottom Edge", icon: sym("⤓"), group: "Moving" },
+    { id: "make-larger", title: "Make Larger", icon: sym("plus"), group: "Sizing", hotkey: "ctrl+alt+equal", keywords: ["bigger", "grow"] },
+    { id: "make-smaller", title: "Make Smaller", icon: sym("minus"), group: "Sizing", hotkey: "ctrl+alt+minus", keywords: ["shrink"] },
+    { id: "restore", title: "Restore Window", icon: sym("undo-2"), group: "Sizing", hotkey: "ctrl+alt+backspace", keywords: ["undo", "back"] },
+    { id: "move-left", title: "Move Left", icon: sym("arrow-left"), group: "Moving", keywords: ["nudge"] },
+    { id: "move-right", title: "Move Right", icon: sym("arrow-right"), group: "Moving", keywords: ["nudge"] },
+    { id: "move-up", title: "Move Up", icon: sym("arrow-up"), group: "Moving", keywords: ["nudge"] },
+    { id: "move-down", title: "Move Down", icon: sym("arrow-down"), group: "Moving", keywords: ["nudge"] },
+    { id: "move-to-left-edge", title: "Move to Left Edge", icon: sym("arrow-left-to-line"), group: "Moving" },
+    { id: "move-to-right-edge", title: "Move to Right Edge", icon: sym("arrow-right-to-line"), group: "Moving" },
+    { id: "move-to-top-edge", title: "Move to Top Edge", icon: sym("arrow-up-to-line"), group: "Moving" },
+    { id: "move-to-bottom-edge", title: "Move to Bottom Edge", icon: sym("arrow-down-to-line"), group: "Moving" },
     { id: "next-display", title: "Move to Next Display", icon: pic("next-display"), group: "Moving", hotkey: "cmd+ctrl+alt+right", keywords: ["screen", "monitor"] },
     { id: "previous-display", title: "Move to Previous Display", icon: pic("previous-display"), group: "Moving", hotkey: "cmd+ctrl+alt+left", keywords: ["screen", "monitor"] },
-    { id: "toggle-fullscreen", title: "Toggle Fullscreen", icon: pic("fullscreen"), group: "Fullscreen", keywords: ["full screen"] },
+    { id: "toggle-fullscreen", title: "Toggle Fullscreen", icon: sym("fullscreen"), group: "Fullscreen", keywords: ["full screen"] },
 ];
 
 /** @type {Record<string, import("./engine").Cycle>} */

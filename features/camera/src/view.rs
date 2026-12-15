@@ -21,7 +21,7 @@ pub fn stage(c: &Camera, p: &Palette, area: El) -> El {
     match message {
         // As the launcher's other empty states: the outline on a soft tile, a headline, why.
         Some((title, detail)) => {
-            let tile = rycast_ui::widgets::empty_tile(rune::icon(&CAMERA, 30.0).color(p.secondary_text), p);
+            let tile = rycast_ui::widgets::empty_tile(glyph(30.0, p), p);
             area.child(rycast_ui::widgets::empty_state(Some(tile), title, detail.as_deref(), p))
         }
         // A framed viewfinder: inset from the panel's edges, its corners rounded like the panel's.
@@ -59,11 +59,6 @@ fn why(e: &OsError) -> String {
 
 /// The camera outline, `size` points, in the quiet ink: the launcher's foot leads with it.
 pub fn glyph(size: f32, p: &Palette) -> El {
-    rune::icon(&CAMERA, size).color(p.secondary_text)
+    rycast_ui::lucide::draw("camera", size, p.secondary_text).unwrap_or_else(|| rune::el().size(size, size))
 }
 
-static CAMERA: rune::Icon = rune::Icon {
-    name: "rycast-camera",
-    view: 24.0,
-    body: r#"<path d="M4 8.5C4 7.4 4.9 6.5 6 6.5H7.6L9 4.5H15L16.4 6.5H18C19.1 6.5 20 7.4 20 8.5V17C20 18.1 19.1 19 18 19H6C4.9 19 4 18.1 4 17V8.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" fill="none"/><circle cx="12" cy="12.5" r="3.5" stroke="currentColor" stroke-width="1.5" fill="none"/>"#,
-};

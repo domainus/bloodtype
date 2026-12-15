@@ -39,6 +39,9 @@ pub struct Image {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
     Glyph(String),
+    /// A Lucide line icon by name (`camera`), from the set the desktop bundles; one it doesn't
+    /// have draws the image's fallback.
+    Symbol(String),
     /// `http(s)://`, downloaded once and cached on disk.
     Url(String),
     /// A file inside a plugin's folder. Plugin data names it relative to the plugin; the host
@@ -100,6 +103,11 @@ impl Icon {
         }
     }
 
+    /// A Lucide icon by name, drawn plain.
+    pub fn symbol(name: &str) -> Icon {
+        Icon::Image(Box::new(Image::plain(Source::Symbol(name.to_owned()))))
+    }
+
     pub fn is_none(&self) -> bool {
         *self == Icon::None
     }
@@ -127,6 +135,7 @@ enum ImageSpec {
 #[serde(default, rename_all = "camelCase")]
 struct SpecFields {
     glyph: Option<String>,
+    symbol: Option<String>,
     url: Option<String>,
     asset: Option<String>,
     file: Option<String>,
@@ -150,6 +159,9 @@ impl TryFrom<ImageSpec> for Icon {
         let mut sources = Vec::new();
         if let Some(g) = f.glyph {
             sources.push(Source::Glyph(g));
+        }
+        if let Some(n) = f.symbol {
+            sources.push(Source::Symbol(n));
         }
         if let Some(u) = f.url {
             if !is_url(&u) {
@@ -175,8 +187,8 @@ impl TryFrom<ImageSpec> for Icon {
         }
         let source = match sources.len() {
             1 => sources.remove(0),
-            0 => return Err("an image needs one of glyph, url, asset, file, fileIcon, app or color".into()),
-            _ => return Err("an image takes only one of glyph, url, asset, file, fileIcon, app or color".into()),
+            0 => return Err("an image needs one of glyph, symbol, url, asset, file, fileIcon, app or color".into()),
+            _ => return Err("an image takes only one of glyph, symbol, url, asset, file, fileIcon, app or color".into()),
         };
         let mask = match f.mask.as_deref() {
             None => None,

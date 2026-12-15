@@ -39,7 +39,7 @@ impl Feature<App> for SettingsFeature {
         b.add_command(
             CommandEntry::new("settings.open", "Open Settings", |s: &mut App, tx| open(s, Tab::General, tx))
                 .keywords(&["preferences", "hotkeys", "shortcuts", "extensions", "aliases"])
-                .glyph("⚙"),
+                .symbol("settings"),
         );
         // ⌘, opens an app's settings on macOS; the launcher's too, as in Raycast.
         b.add_window_key("cmd:settings.open", "mod+comma");

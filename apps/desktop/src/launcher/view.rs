@@ -285,8 +285,8 @@ fn foot(s: &App, p: &Palette) -> El {
         }
         super::views::Source::Ai | super::views::Source::AiHistory => Some(rycast_feature_quick_ai::view::sparkle(16.0, p)),
         super::views::Source::Camera => Some(rycast_feature_camera::glyph(18.0, p)),
-        super::views::Source::PickDate { .. } => Some(rycast_ui::widgets::icon(rycast_ui::widgets::RowIcon::Glyph("📅"), false, p)),
-        super::views::Source::OpenWith { .. } => Some(rycast_ui::widgets::icon(rycast_ui::widgets::RowIcon::Glyph("📂"), false, p)),
+        super::views::Source::PickDate { .. } => Some(rycast_ui::widgets::icon(rycast_ui::widgets::RowIcon::Symbol("calendar"), false, p)),
+        super::views::Source::OpenWith { .. } => Some(rycast_ui::widgets::icon(rycast_ui::widgets::RowIcon::Symbol("folder-open"), false, p)),
         _ => None,
     };
     let left = match (toast, frame) {

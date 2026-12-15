@@ -82,7 +82,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     ctx.AddView({
         id: "history",
         title: "Clipboard History",
-        icon: "📋",
+        icon: { symbol: "clipboard-list" },
         keywords: ["clipboard", "paste", "copy", "history"],
         hotkey: "cmd+shift+v",
         render() {

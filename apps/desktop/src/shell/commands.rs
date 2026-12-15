@@ -22,13 +22,13 @@ impl Feature<App> for ShellFeature {
         b.add_command(
             CommandEntry::new("shell.reload-plugins", "Reload Plugins", |s: &mut App, _| crate::plugin_host::reload(s))
                 .keywords(&["javascript", "refresh", "extensions"])
-                .glyph("↻"),
+                .symbol("refresh-cw"),
         );
         b.add_command(
             CommandEntry::new("shell.rescan-apps", "Rescan Applications", |s: &mut App, _| crate::catalog::apps::request(s))
                 .keywords(&["refresh", "index", "apps"])
-                .glyph("⟳"),
+                .symbol("layout-grid"),
         );
-        b.add_command(CommandEntry::new("shell.quit", "Quit Rycast", |_, tx| tx.quit()).keywords(&["exit"]).glyph("✕"));
+        b.add_command(CommandEntry::new("shell.quit", "Quit Rycast", |_, tx| tx.quit()).keywords(&["exit"]).symbol("power"));
     }
 }

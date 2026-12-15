@@ -121,7 +121,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 id: s.id,
                 title: s.name,
                 subtitle: s.keyword ? `Snippet · ${s.keyword}` : "Snippet",
-                icon: "✂️",
+                icon: { symbol: "scissors" },
                 keywords: [s.keyword].filter(Boolean),
             })),
             run(id) {
@@ -167,7 +167,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     ctx.AddView({
         id: "search",
         title: "Search Snippets",
-        icon: "✂️",
+        icon: { symbol: "scissors" },
         keywords: ["snippets", "text", "expand", "expansion"],
         render() {
             return {
@@ -176,7 +176,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 items: load().map((s) => ({
                     id: s.id,
                     title: s.name,
-                    icon: "✂️",
+                    icon: { symbol: "scissors" },
                     keywords: [s.keyword].filter(Boolean).concat(s.text.slice(0, 500).split(/\s+/).slice(0, 30)),
                     accessories: s.keyword ? [{ tag: s.keyword, color: "purple", tooltip: `Type “${s.keyword}” anywhere to expand` }] : [],
                     detail: place.preview(s),
@@ -184,7 +184,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 })),
                 actions: [{ id: "new", title: "Create Snippet", shortcut: "cmd+n" }],
                 emptyView: {
-                    icon: "✂️",
+                    icon: { symbol: "scissors" },
                     title: "No Snippets Yet",
                     description: "Save text you type often, and expand it with a keyword.",
                     actions: [{ id: "new", title: "Create Snippet", shortcut: "cmd+n" }],
@@ -214,7 +214,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     ctx.AddView({
         id: "fill",
         title: "Fill Snippet",
-        icon: "✂️",
+        icon: { symbol: "scissors" },
         hidden: true,
         render(props) {
             const s = load().find((x) => x.id === props.id);
@@ -251,7 +251,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     ctx.AddView({
         id: "edit",
         title: "Create Snippet",
-        icon: "✂️",
+        icon: { symbol: "file-plus" },
         keywords: ["new snippet", "add snippet", "text expansion"],
         // `props.id` edits that snippet; otherwise `props.name`, `props.keyword` and `props.text`
         // fill in a new one (another plugin's CreateSnippet action).

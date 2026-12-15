@@ -381,12 +381,18 @@
     },
     {
       "name": "ImageSpec",
-      "doc": "An image with its source and how to draw it. Give exactly one source: `glyph`, `url`, `asset`, `file`, `fileIcon`, `app` or `color`. Pictures load off the UI thread; the row draws `fallback` (else nothing) until one lands or when it fails.",
+      "doc": "An image with its source and how to draw it. Give exactly one source: `glyph`, `symbol`, `url`, `asset`, `file`, `fileIcon`, `app` or `color`. Pictures load off the UI thread; the row draws `fallback` (else nothing) until one lands or when it fails.",
       "fields": [
         {
           "name": "glyph",
           "type": "string",
           "doc": "A short text glyph (an emoji or symbol).",
+          "optional": true
+        },
+        {
+          "name": "symbol",
+          "type": "string",
+          "doc": "A Lucide line icon by name (`camera`, `folder-open`; every icon at https://lucide.dev/icons), drawn in the text's colour or `tint`. Rycast bundles the whole set, so it draws the same on every OS; an unknown name draws `fallback`.",
           "optional": true
         },
         {
@@ -440,7 +446,7 @@
         {
           "name": "tint",
           "type": "Color",
-          "doc": "Recolours a glyph, or every opaque pixel of a picture (single-colour icons).",
+          "doc": "Recolours a glyph or symbol, or every opaque pixel of a picture (single-colour icons).",
           "optional": true
         },
         {

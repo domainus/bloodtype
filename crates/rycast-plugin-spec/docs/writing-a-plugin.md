@@ -180,12 +180,13 @@ Every `icon` takes an [Image](api.md#image): a string is a glyph (`"📅"`), or 
 starts `https://`; an [ImageSpec](api.md#imagespec) object names anything else. Give one source:
 
 ```js
+icon: { symbol: "calendar" }                          // a Lucide line icon (lucide.dev/icons), bundled: the built-ins' look
 icon: "https://example.com/logo.png"                  // downloaded once, cached on disk; no permission
 icon: { asset: "assets/logo.png" }                    // a file in your plugin's folder
 icon: { file: "~/Pictures/me.jpg", mask: "circle" }   // a picture file; masks: circle, roundedRectangle
 icon: { fileIcon: hit.path, fallback: "📄" }           // what Finder shows for that file or folder
 icon: { app: "com.apple.Safari" }                     // an app's icon, by bundle id, name or path
-icon: { asset: "assets/mono.png", tint: "blue" }      // recolour a one-colour picture (or a symbol glyph)
+icon: { asset: "assets/mono.png", tint: "blue" }      // recolour a one-colour picture, a glyph or a symbol
 icon: { color: "#ff8800" }                            // a swatch
 icon: { url: lightLogo, dark: { url: darkLogo } }     // drawn instead on the dark panel
 ```

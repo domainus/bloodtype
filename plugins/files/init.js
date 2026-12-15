@@ -92,7 +92,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     ctx.AddView({
         id: "search",
         title: "Search Files",
-        icon: "🔎",
+        icon: { symbol: "file-search" },
         keywords: ["find", "files", "folders", "documents", "spotlight"],
         render(_props, query) {
             return search(query || "");

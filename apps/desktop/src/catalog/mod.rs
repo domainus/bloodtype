@@ -19,7 +19,7 @@ pub fn publish_commands(s: &mut App) {
             let mut item = Item::new(crate::shell::actions::ActionId::Command(c.id.to_owned()).to_string(), c.title, Kind::Command);
             item.subtitle = Some("Rycast".into());
             item.keywords = c.keywords.iter().map(|k| (*k).to_owned()).collect();
-            item.icon = Icon::Glyph(c.glyph.to_owned());
+            item.icon = Icon::symbol(c.symbol);
             item
         })
         .collect();

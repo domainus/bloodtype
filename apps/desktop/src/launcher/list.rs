@@ -216,6 +216,8 @@ fn empty(s: &App, data: Option<&ViewData>, p: &Palette, area: El) -> El {
                 Icon::None => None,
                 Icon::Glyph(g) if g == rycast_ui::widgets::SPARKLE_GLYPH => Some(rycast_ui::widgets::empty_tile(rycast_ui::widgets::sparkle(28.0, p), p)),
                 Icon::Glyph(g) => Some(rycast_ui::widgets::empty_tile(rune::text(g.as_str()).font(rycast_ui::type_::hero()), p)),
+                // A plain symbol sits on the tile too, like a glyph.
+                Icon::Image(img) if matches!(img.source, rycast_catalog::Source::Symbol(_)) && img.tint.is_none() => Some(rycast_ui::widgets::empty_tile(crate::images::icon(s, &e.icon, 28.0, false, p), p)),
                 other => Some(crate::images::icon(s, other, 48.0, false, p)),
             };
             area.child(empty_state(icon, e.title.as_deref().unwrap_or("No Results"), e.description.as_deref(), p))

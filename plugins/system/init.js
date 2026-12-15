@@ -39,7 +39,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             id: c.id,
             title: c.title,
             subtitle: "System",
-            icon: c.icon,
+            icon: { symbol: c.icon },
             keywords: c.keywords,
             async run() {
                 if (c.confirm && Preferences.Get("confirm") !== false) {

@@ -99,7 +99,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     ctx.AddView({
         id: "search",
         title: "Search Quicklinks",
-        icon: "🔗",
+        icon: { symbol: "link" },
         keywords: ["quicklinks", "links", "bookmarks"],
         render() {
             const all = load().slice().sort((a, b) => a.name.localeCompare(b.name));
@@ -118,7 +118,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 })),
                 actions: [{ id: "new", title: "Create Quicklink", shortcut: "cmd+n" }],
                 emptyView: {
-                    icon: "🔗",
+                    icon: { symbol: "link" },
                     title: "No Quicklinks Yet",
                     description: "A quicklink opens a URL with what you type: ↵ makes one.",
                     actions: [{ id: "new", title: "Create Quicklink", shortcut: "cmd+n" }],
@@ -160,7 +160,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     ctx.AddView({
         id: "edit",
         title: "Create Quicklink",
-        icon: "🔗",
+        icon: { symbol: "link-2" },
         keywords: ["new quicklink", "add quicklink", "bookmark"],
         // `props.id` edits that quicklink; otherwise `props.name`, `props.link` and `props.keyword`
         // fill in a new one (another plugin's CreateQuicklink action).

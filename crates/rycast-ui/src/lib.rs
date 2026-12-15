@@ -7,6 +7,7 @@
 
 pub mod effects;
 pub mod looks;
+pub mod lucide;
 pub mod motion;
 pub mod style;
 pub mod symbols;

@@ -112,7 +112,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     ctx.AddView({
         id: "search",
         title: "Search Emoji & Symbols",
-        icon: "😀",
+        icon: { symbol: "smile" },
         keywords: ["emoji", "symbols", "unicode", "characters"],
         render() {
             const seen = recent();

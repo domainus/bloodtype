@@ -518,11 +518,12 @@ type ImageMask = "circle" | "roundedRectangle";
 
 ### ImageSpec
 
-An image with its source and how to draw it. Give exactly one source: `glyph`, `url`, `asset`, `file`, `fileIcon`, `app` or `color`. Pictures load off the UI thread; the row draws `fallback` (else nothing) until one lands or when it fails.
+An image with its source and how to draw it. Give exactly one source: `glyph`, `symbol`, `url`, `asset`, `file`, `fileIcon`, `app` or `color`. Pictures load off the UI thread; the row draws `fallback` (else nothing) until one lands or when it fails.
 
 | Field | Type | Description |
 |---|---|---|
 | `glyph?` | `string` | A short text glyph (an emoji or symbol). |
+| `symbol?` | `string` | A Lucide line icon by name (`camera`, `folder-open`; every icon at https://lucide.dev/icons), drawn in the text's colour or `tint`. Rycast bundles the whole set, so it draws the same on every OS; an unknown name draws `fallback`. |
 | `url?` | `string` | An `https://` (or `http://`) PNG, JPEG, GIF, WebP or ICO. Downloaded once and cached on disk; needs no permission. |
 | `asset?` | `string` | A picture file inside the plugin's folder, relative to it (`assets/logo.png`). |
 | `file?` | `string` | A picture file by absolute path (`~/` allowed): PNG, JPEG, GIF, WebP or ICO. |
@@ -531,7 +532,7 @@ An image with its source and how to draw it. Give exactly one source: `glyph`, `
 | `color?` | `Color` | A swatch filled with this colour (a grid of colours, a status dot). |
 | `dark?` | `Image` | Drawn instead in dark appearance (a light logo on a dark panel). |
 | `mask?` | `ImageMask` | Clips the picture: `circle` for avatars, `roundedRectangle` for tiles. |
-| `tint?` | `Color` | Recolours a glyph, or every opaque pixel of a picture (single-colour icons). |
+| `tint?` | `Color` | Recolours a glyph or symbol, or every opaque pixel of a picture (single-colour icons). |
 | `fallback?` | `Image` | Drawn while the picture loads, and when it can't load. |
 
 ### Image

@@ -24,15 +24,15 @@ pub struct CommandEntry<S> {
     pub title: &'static str,
     /// Extra words the search field matches (aliases, keywords).
     pub keywords: &'static [&'static str],
-    /// A short glyph the row draws as its icon.
-    pub glyph: &'static str,
+    /// The Lucide icon (by name, `camera`) the row draws.
+    pub symbol: &'static str,
     pub run: RunFn<S>,
     pub after: After,
 }
 
 impl<S> CommandEntry<S> {
     pub fn new(id: &'static str, title: &'static str, run: RunFn<S>) -> Self {
-        Self { id, title, keywords: &[], glyph: "›", run, after: After::Close }
+        Self { id, title, keywords: &[], symbol: "command", run, after: After::Close }
     }
 
     pub fn keywords(mut self, keywords: &'static [&'static str]) -> Self {
@@ -40,8 +40,8 @@ impl<S> CommandEntry<S> {
         self
     }
 
-    pub fn glyph(mut self, glyph: &'static str) -> Self {
-        self.glyph = glyph;
+    pub fn symbol(mut self, symbol: &'static str) -> Self {
+        self.symbol = symbol;
         self
     }
 

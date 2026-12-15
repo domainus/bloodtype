@@ -224,8 +224,8 @@ pub fn preview(p: &Palette) -> El {
         .w_full()
         .px(metrics::list_inset())
         .py(6.0)
-        .child(result_row("preview-1", RowIcon::Glyph("⚙"), "Open Settings", "Rycast", Some("set"), true, p).child(kind("Command", p)))
-        .child(result_row("preview-2", RowIcon::Glyph("📷"), "Open Camera", "Camera", None, false, p).child(tag("New", Some(p.green), false, p)).child(kind("Command", p)));
+        .child(result_row("preview-1", RowIcon::Symbol("settings"), "Open Settings", "Rycast", Some("set"), true, p).child(kind("Command", p)))
+        .child(result_row("preview-2", RowIcon::Symbol("camera"), "Open Camera", "Camera", None, false, p).child(tag("New", Some(p.green), false, p)).child(kind("Command", p)));
     let foot = row()
         .w_full()
         .h(metrics::foot_height())

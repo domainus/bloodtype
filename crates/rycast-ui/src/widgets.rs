@@ -13,8 +13,10 @@ pub enum RowIcon<'a> {
     Drawn(El),
     /// A decoded app icon.
     Image(&'a Image),
-    /// A glyph or emoji drawn on a quiet tile (commands, plugin items).
+    /// A glyph or emoji drawn on a quiet tile (plugin items).
     Glyph(&'a str),
+    /// A [Lucide](crate::lucide) icon by name, in the row's ink (built-in commands).
+    Symbol(&'a str),
 }
 
 /// The glyph Quick AI's rows name for their icon; [`icon`] draws it as the [`sparkle`].
@@ -52,6 +54,10 @@ pub fn icon(icon: RowIcon<'_>, selected: bool, p: &Palette) -> El {
         RowIcon::Glyph(g) => {
             let ink = if selected { p.selection_text } else { p.text };
             slot.fill(p.control).child(text(g).font(type_::label()).color(ink))
+        }
+        RowIcon::Symbol(name) => {
+            let ink = if selected { p.selection_text } else { p.text };
+            slot.children(crate::lucide::draw(name, (side * crate::lucide::IN_BOX).round(), ink))
         }
     }
 }

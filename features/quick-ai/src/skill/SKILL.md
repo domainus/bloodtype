@@ -56,7 +56,8 @@ calculator's answer row: check calculator plugins with `calc`.
 4. Save the whole plugin with `plugins_save` (every file, every time) and read its answer:
    `loaded`, `errors` and `calc_errors` must be clean, and it lists the commands, calculator
    sets, background tasks and preferences Rycast found. It saves text only: for pictures use
-   glyphs, `https://` URLs, `fileIcon`, `app` or `color` images, not `asset` files.
+   `{ symbol }` Lucide icons (the built-ins' look), glyphs, `https://` URLs, `fileIcon`, `app` or
+   `color` images, not `asset` files.
 5. Try it. For calculator plugins, `calc` the queries the user would type (with `explain` when an
    answer looks wrong). For commands with no view, `run` them (`plugin:<id>.<command>`), then
    read `plugins_log` (a command's toasts and errors only show there). `search` for the titles.

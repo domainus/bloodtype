@@ -105,6 +105,10 @@ fn styled(s: &App, image: &Image, w: f32, h: f32, fit: SurfaceFit, selected: boo
     let fit = if image.mask.is_some() { SurfaceFit::Fill } else { fit };
     match &image.source {
         Source::Glyph(g) => glyph(slot, g, side, tint, selected, p),
+        Source::Symbol(name) => match symbol(name, side, tint, selected, p) {
+            Some(drawn) => slot.child(drawn),
+            None => picture(s, &image.fallback, w, h, fit, selected, p),
+        },
         Source::Color(c) => slot.fill(color(c, p)),
         source => match loaded(s, source, w.max(h)) {
             Some(img) => {
@@ -125,6 +129,13 @@ fn glyph(slot: El, g: &str, side: f32, tint: Option<rune::Color>, selected: bool
     let size = (side * 0.62).round().max(9.0);
     let style = rune::tok::TextStyle { size, ..type_::label() }.lh(side);
     slot.radius(5.0).fill(p.control).child(text(g).font(style).color(ink))
+}
+
+/// A Lucide icon in the text's ink (or `tint`), a little inside the box. `None` when Lucide has
+/// no icon by that name.
+fn symbol(name: &str, side: f32, tint: Option<rune::Color>, selected: bool, p: &Palette) -> Option<El> {
+    let ink = tint.unwrap_or(if selected { p.selection_text } else { p.text });
+    rycast_ui::lucide::draw(name, (side * rycast_ui::lucide::IN_BOX).round(), ink)
 }
 
 /// The picture for `source`, still decoding or decoded (it paints once it has, without the view
@@ -151,7 +162,7 @@ fn loaded(s: &App, source: &Source, box_pt: f32) -> Option<rune::Image> {
             Asset::Path(file) => cache.file_scaled(file, box_pt, SCALE),
             Asset::Bytes(bytes) => scaled_bytes(cache, bytes, box_pt),
         },
-        Source::Glyph(_) | Source::Color(_) => return None,
+        Source::Glyph(_) | Source::Symbol(_) | Source::Color(_) => return None,
     };
     let mut held = st.held.borrow_mut();
     if held.len() >= HELD_LIMIT {

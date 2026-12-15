@@ -19,7 +19,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         id: "search-menu-items",
         title: "Search Menu Bar Items",
         keywords: ["menu", "menubar", "menu bar", "commands"],
-        icon: "☰",
+        icon: { symbol: "menu" },
         async render() {
             const app = await Apps.Frontmost();
             const placeholder = "Filter by menu item title…";

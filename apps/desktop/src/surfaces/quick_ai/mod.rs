@@ -33,9 +33,9 @@ impl Feature<App> for AiFeature {
     fn register(&self, b: &mut KernelBuilder<App>) {
         b.register_slot(&AI);
         b.add_command(
-            CommandEntry::new(QUICK, "Quick AI", |s: &mut App, tx| open(s, None, tx)).keywords(&["ask", "chat", "opencode", "assistant", "llm", "gpt", "claude"]).glyph("✦").stays_open(),
+            CommandEntry::new(QUICK, "Quick AI", |s: &mut App, tx| open(s, None, tx)).keywords(&["ask", "chat", "opencode", "assistant", "llm", "gpt", "claude"]).symbol("sparkles").stays_open(),
         );
-        b.add_command(CommandEntry::new(HISTORY, "AI Chat History", |s: &mut App, tx| history::open(s, tx)).keywords(&["ask", "chats", "opencode", "previous"]).glyph("✦").stays_open());
+        b.add_command(CommandEntry::new(HISTORY, "AI Chat History", |s: &mut App, tx| history::open(s, tx)).keywords(&["ask", "chats", "opencode", "previous"]).symbol("message-square-text").stays_open());
     }
 }
 

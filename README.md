@@ -52,4 +52,4 @@ Read [`AGENTS.md`](AGENTS.md) (rules) and [`ARCHITECTURE.md`](ARCHITECTURE.md) (
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE), except `crates/rycast-search` (AGPL-3.0-or-later, its own `LICENSE`). Bundled icons are [Lucide](https://lucide.dev) under the ISC license (some MIT, from Feather): [`crates/rycast-ui/assets/lucide/LICENSE`](crates/rycast-ui/assets/lucide/LICENSE).
