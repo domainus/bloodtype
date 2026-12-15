@@ -118,6 +118,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3ca8d1551af9c10613a1d38022524dc2ea76206f87b36e9d273bbe8e3e8d05"
 dependencies = [
  "cfg-if",
+ "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -3510,6 +3511,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-fx"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=fe22426abc9137b44d46fbe3c12d5a480f533595#fe22426abc9137b44d46fbe3c12d5a480f533595"
+dependencies = [
+ "bytemuck",
+ "rune-motion",
+ "rune-staging",
+ "wgpu",
+]
+
+[[package]]
 name = "rune-gpu"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=fe22426abc9137b44d46fbe3c12d5a480f533595#fe22426abc9137b44d46fbe3c12d5a480f533595"
@@ -3852,6 +3864,7 @@ version = "0.0.1"
 dependencies = [
  "jiff",
  "rune",
+ "rune-fx",
  "rune-kit",
  "rune-notify",
  "rune-psychoscript",
@@ -4047,7 +4060,9 @@ dependencies = [
 name = "rycast-ui"
 version = "0.0.1"
 dependencies = [
+ "naga",
  "rune",
+ "rune-fx",
  "serde",
  "toml",
 ]
@@ -4581,7 +4596,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",

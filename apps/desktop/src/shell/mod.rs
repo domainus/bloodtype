@@ -7,6 +7,7 @@ pub mod bundle;
 pub mod commands;
 pub mod core;
 pub mod fonts;
+pub mod fx;
 pub mod hotkeys;
 pub mod banner;
 pub mod hud;

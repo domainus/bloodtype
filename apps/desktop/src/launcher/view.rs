@@ -5,6 +5,7 @@
 
 use rune::{Cx, El, Key, KeyEvent, ScrollPos, ScrollSpec, SystemMaterial, TextEdit, Tx, col, el, row, spacer, text, text_input};
 use rycast_catalog::Icon;
+use rycast_ui::looks::{Surface, dress};
 use rycast_ui::widgets::{action_bar_with, fade, keys, loading_bar, magnifier, panel_backing, panel_surface, status_pill_with};
 use rycast_ui::{Palette, metrics, type_};
 
@@ -22,6 +23,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     let p = crate::theme::palette(s, cx.system_dark());
     let rule = rycast_ui::style::with(|st| st.search_rule);
     let bar = if rule > 0.0 { search_bar(s, &p).border_sides([0.0, 0.0, rule, 0.0], p.border) } else { search_bar(s, &p) };
+    let bar = dress(bar, Surface::Search);
     let mut panel = panel_surface(col().key("panel").w_full().grow(1.0).min_h(0.0), &p).child(bar);
     // Pictures pasted into Quick AI's composer wait in a tray under the field.
     if s.launcher.stack.last().is_some_and(|f| f.source == super::views::Source::Ai)
@@ -38,7 +40,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     // Lists run under the action bar and fade out there, as Raycast's do; other views stop
     // above it.
     let lists = scrolls_under_bar(s);
-    let body = body(s, &p).grow(1.0).min_h(0.0);
+    let body = dress(body(s, &p).grow(1.0).min_h(0.0), Surface::List);
     // Under the bar the rows are masked out as well as veiled: the veil alone leaves a bright
     // row (a colour tile) faintly showing between the pills on a translucent panel.
     panel = panel.child(if lists { body.clip_fade(0.0, 0.0, 0.0, metrics::foot_height()) } else { body.pb(metrics::foot_height()) });
@@ -68,7 +70,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     } else {
         panel
     };
-    panel_backing(panel, &p)
+    panel_backing(panel, &p, Surface::Panel)
 }
 
 /// Whether the body runs under the action bar, fading there: a list or grid of rows, a detail,

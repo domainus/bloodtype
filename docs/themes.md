@@ -1,0 +1,80 @@
+# Theme shaders and effects
+
+A theme file (`<config>/themes/<id>.toml`, or a built-in look in `crates/rycast-ui/themes/`) sets
+colours (`[colors]`), shape (`[style]`) and type (`[type]`). Two more tables let it draw anything
+Rune can: a WGSL shader over a surface, and Rune's effects on a surface. `rycast theme show` prints
+every surface, built-in shader (with its params) and effect at the end of the theme.
+
+Code: `crates/rycast-ui/src/looks.rs` (format, checking, putting them on surfaces),
+`crates/rycast-ui/src/effects.rs` (effects by name), `apps/desktop/src/shell/fx.rs` (the
+compositor that draws effects).
+
+## Surfaces
+
+`panel` (the launcher's whole panel), `settings` (the Settings window), `search` (the field's
+band), `list` (the list or view under the field), `picked` (the picked row's highlight), `card`
+(the calculator's answer) and `bar` (the action bar).
+
+## `[shaders.<surface>]`
+
+A WGSL fragment shader over a surface (Rune's `El::shader`): the surface draws into its own texture
+and the shader decides each of its pixels. One shader per surface.
+
+```toml
+[shaders.panel]
+builtin = "vhs"          # or file = "mine.wgsl" (beside the theme), or wgsl = '''...'''
+clock = true             # redraw every frame, with u_rune.time in seconds
+params = { noise = 0.12, tint = [1.0, 0.9, 0.9, 0.35], glow = "accent" }
+```
+
+Built in: `vhs`, `crt`, `dither`, `hologram` (`crates/rycast-ui/themes/shaders/`).
+
+Writing one: `@fragment fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32>`. Rune's prelude
+gives `in.uv` (0..1 over the surface), `in.pos` (pixels), `u_rune.size` (points), `u_rune.scale`,
+`u_rune.time`, `rune_sample_srgb(uv)` (the surface's pixels as straight sRGB; transparent outside
+0..1) and `rune_from_srgb(c)` (what to return). Each param is a function `p_<name>()`: a number is
+`f32`, `[x, y]` a `vec2<f32>` (up to `vec4`), and a colour (`"#rrggbb"`, or a theme colour's name
+like `"accent"`) a `vec4<f32>` in sRGB with straight alpha. A shader declares its params' defaults
+in comments, `// @param noise = 0.1`, so a theme sets only what it changes. At most 64 numbers.
+
+Rycast checks the WGSL with naga when the theme loads. A mistake shows under Settings →
+Appearance, in `rycast theme`, on stderr, and as `theme change`'s answer; the surface then draws
+without the shader.
+
+## `[effects.<id>]`
+
+One of Rune's effects (`rune-fx`) on a surface, drawn by Rycast's compositor. Keys other than
+these four are the effect's params, by their field names in `rune_fx` (`style` picks a variant):
+
+```toml
+[effects.screen]
+fx = "crt"               # which effect
+on = "panel"             # which surface (default panel)
+place = "over"           # under or over the surface (each effect has a default)
+scanline = 2.0           # params
+roll = 1.0
+```
+
+Effects: `glow` (soft, neon, aura, mask), `pulse` (radar, breathe, heartbeat), `electric` (border,
+charged), `fire` (top, border, heat, embers), `aurora`, `grain`, `shimmer`, `sparkles`, `crt`,
+`chroma_split`, `heat_haze`, and `fill` with `style` one of rune-fx's fills (`liquid_metal`,
+`mesh_gradient`, `dither`, `grain_gradient`, `fluted_glass`, `metaballs`, `swirl`, `voronoi`,
+`waves`, `halftone`, `plastic`) and `preset`.
+
+The launcher's window ends where its panel does, so light drawn outside the panel (a glow or fire
+under it) doesn't show there: put those effects `over`, inside the panel. An effect inside a
+surface with a shader goes through the shader too.
+
+## Changing them
+
+`rycast theme change` (and Quick AI's `theme_change`) takes paths:
+`shaders.panel.params.noise 0.2`, `effects.screen.roll 0.5`, `effects.screen.off true`, or a whole
+table, `{"set": {"effects.sparks": {"fx": "sparkles", "on": "picked"}}}`. Changes lay over the
+theme's own, param by param, and `theme reset` takes them away.
+
+## Cost
+
+A theme without shaders or effects draws exactly as before: no compositor work and no extra
+frames. A shader isolates its surface into a texture and runs once per pixel per frame. With
+`clock = true`, or any effect, the launcher redraws every frame while it is open (never while it is
+hidden).

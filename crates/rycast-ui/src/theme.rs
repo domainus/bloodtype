@@ -16,11 +16,13 @@
 //! a whole look and not only colours: the built-in looks (Brutalist, Minimal, Luxe…) are theme
 //! files in `crates/rycast-ui/themes/`.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use rune::Color;
 use serde::{Deserialize, Serialize};
 
+use crate::looks::{self, EffectDef, ShaderDef};
 use crate::style::{Knob, Style, StyleFile, TypeToken, TypesFile};
 
 /// Light or dark appearance.
@@ -295,26 +297,53 @@ pub struct Overrides {
     pub style: StyleFile,
     #[serde(rename = "type", skip_serializing_if = "TypesFile::is_empty")]
     pub types: TypesFile,
+    /// Shaders by surface (`[shaders.panel]`): see [`crate::looks`].
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub shaders: BTreeMap<String, ShaderDef>,
+    /// Effects by id (`[effects.scan]`): see [`crate::looks`].
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub effects: BTreeMap<String, EffectDef>,
 }
 
 impl Overrides {
     /// These overrides laid over `base`: each colour, setting or part of a text style set here
     /// wins, and `base` keeps the rest.
     pub fn layered(&self, base: &Overrides) -> Overrides {
-        Overrides { colors: self.colors.layered(&base.colors), style: self.style.layered(&base.style), types: self.types.layered(&base.types) }
+        Overrides {
+            colors: self.colors.layered(&base.colors),
+            style: self.style.layered(&base.style),
+            types: self.types.layered(&base.types),
+            shaders: looks::layer_map(&self.shaders, &base.shaders, ShaderDef::layered),
+            effects: looks::layer_map(&self.effects, &base.effects, EffectDef::layered),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.colors.is_empty() && self.style.is_empty() && self.types.is_empty()
+        self.colors.is_empty() && self.style.is_empty() && self.types.is_empty() && self.shaders.is_empty() && self.effects.is_empty()
     }
 
     /// Reads changes as `(key, value)` pairs: a colour token (`accent`, `colors.accent`) to a hex
     /// string, a style setting (`row_height`, `style.row_height`) to its value, or a text style
-    /// (`row`, `type.row`) to a table of the parts that change (`{ size = 15 }`). The errors are
-    /// a theme file's.
+    /// (`row`, `type.row`) to a table of the parts that change (`{ size = 15 }`), or any part of a
+    /// shader or effect by its path (`shaders.panel.params.roll`, `effects.scan.scanline`,
+    /// `effects.glow` to a whole table). The errors are a theme file's.
     pub fn parse_changes<V: Serialize>(changes: impl IntoIterator<Item = (String, V)>) -> Result<Overrides, String> {
         let mut file = toml::Table::new();
         for (key, value) in changes {
+            if let Some((section @ ("shaders" | "effects"), path)) = key.split_once('.') {
+                let value = toml::Value::try_from(value).map_err(|e| format!("{key}: {e}"))?;
+                let mut at = file.entry(section).or_insert_with(|| toml::Value::Table(toml::Table::new()));
+                let parts: Vec<&str> = path.split('.').collect();
+                for (i, part) in parts.iter().enumerate() {
+                    let toml::Value::Table(t) = at else { return Err(format!("{key}: {} is not a table", parts[..i].join("."))) };
+                    if i + 1 == parts.len() {
+                        t.insert((*part).to_owned(), value);
+                        break;
+                    }
+                    at = t.entry(*part).or_insert_with(|| toml::Value::Table(toml::Table::new()));
+                }
+                continue;
+            }
             let (section, name) = match key.split_once('.') {
                 Some((section @ ("colors" | "style" | "type"), name)) => (section, name.to_owned()),
                 Some(_) => return Err(unknown(&key)),
@@ -339,7 +368,7 @@ impl Overrides {
 }
 
 fn unknown(key: &str) -> String {
-    format!("no theme setting `{key}`: name a colour (`accent`), a style setting (`row_height`) or a text style (`row`), as `theme.show` lists them")
+    format!("no theme setting `{key}`: name a colour (`accent`), a style setting (`row_height`), a text style (`row`), or a shader or effect's part (`shaders.panel.params.roll`, `effects.scan.scanline`), as `theme.show` lists them")
 }
 
 /// A theme: its id (the file name without `.toml`), name, appearance and overrides.
@@ -364,6 +393,10 @@ struct File {
     style: StyleFile,
     #[serde(default, rename = "type")]
     types: TypesFile,
+    #[serde(default)]
+    shaders: BTreeMap<String, ShaderDef>,
+    #[serde(default)]
+    effects: BTreeMap<String, EffectDef>,
 }
 
 /// A theme file that could not be read.
@@ -383,7 +416,7 @@ impl Theme {
     /// Reads a theme file's text. `id` is its file name without `.toml`.
     pub fn parse(id: &str, text: &str) -> Result<Theme, Broken> {
         let file: File = toml::from_str(text).map_err(|e| Broken { id: id.to_owned(), error: e.message().to_owned() })?;
-        let overrides = Overrides { colors: file.colors, style: file.style, types: file.types };
+        let overrides = Overrides { colors: file.colors, style: file.style, types: file.types, shaders: file.shaders, effects: file.effects };
         Ok(Theme { id: id.to_owned(), name: file.name.unwrap_or_else(|| id.to_owned()), appearance: file.appearance, overrides, origin: Origin::User })
     }
 
@@ -471,6 +504,9 @@ impl Theme {
         for &t in TypeToken::ALL {
             out.push_str(&format!("# {}\n{} = {}\n", t.doc(), t.key(), style.types.get(t).toml()));
         }
+        let looks = Overrides { shaders: self.overrides.shaders.clone(), effects: self.overrides.effects.clone(), ..Overrides::default() };
+        out.push_str(&looks::help());
+        out.push_str(&looks.to_toml());
         out
     }
 }
@@ -484,6 +520,7 @@ const LOOKS: &[(&str, &str)] = &[
     ("terminal", include_str!("../themes/terminal.toml")),
     ("candy", include_str!("../themes/candy.toml")),
     ("editorial", include_str!("../themes/editorial.toml")),
+    ("dead-air", include_str!("../themes/dead-air.toml")),
 ];
 
 /// The default theme for each appearance.

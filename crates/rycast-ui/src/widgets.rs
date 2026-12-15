@@ -2,6 +2,7 @@
 
 use rune::{Color, El, Image, Span, SurfaceFit, col, el, rich, row, spacer, text};
 
+use crate::looks::{self, Surface};
 use crate::style::{self, Icons, Pick, Shadow};
 use crate::{Palette, metrics, type_};
 
@@ -91,7 +92,7 @@ pub fn result_row(key: impl Into<String>, lead: RowIcon<'_>, title: &str, detail
 /// the pick; typing, which reorders the rows, lands it at once.
 pub fn pick(id: &str, radius: f32, p: &Palette) -> El {
     let e = el().key("pick").matched(id).motion(crate::motion::GLIDE).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).fill(p.selection);
-    mark_pick(e, p)
+    looks::dress(mark_pick(e, p), Surface::Picked)
 }
 
 /// The theme's mark on a picked row's (or tab's) fill: an outline, a bar, a glow or a raise.
@@ -272,7 +273,7 @@ pub fn action_bar_with(hints: &[(&str, &str)], p: &Palette, wrap: impl Fn(usize,
         let ink = if n == 0 { p.text } else { p.secondary_text };
         bar = bar.child(wrap(n, row().key(format!("hint-{n}")).h(metrics::bar_height() - 8.0).px(6.0).mx(-6.0).radius(pill_radius().min((metrics::bar_height() - 8.0) / 2.0)).hover_fill(p.control).press_scale(0.96).gap(8.0).center_y().child(text(*label).font(type_::bar()).color(ink)).child(keys(chord, p))));
     }
-    bar
+    looks::dress(bar, Surface::Bar)
 }
 
 /// The action bar's and status pills' corner.
@@ -321,7 +322,7 @@ pub fn answer_card(question: &str, answer: &str, captions: (Option<&str>, Option
     // One hairline down the middle, broken by the arrow in a small round badge.
     let divider = || el().w(1.0).grow(1.0).fill(p.separator);
     let arrow = row().size(26.0, 26.0).center().radius(13.0).fill(p.raised).border(1.0, p.border).child(rune::icon(&ARROW_RIGHT, 14.0).color(p.secondary_text));
-    row()
+    let card = row()
         .key("answer")
         .w_full()
         .h(metrics::card_height())
@@ -329,7 +330,8 @@ pub fn answer_card(question: &str, answer: &str, captions: (Option<&str>, Option
         .fill(fill)
         .child(half(dimmed(question, p).font(type_::hero()).truncate(), captions.0))
         .child(col().w(26.0).h_full().py(14.0).center().gap(6.0).child(divider()).child(arrow).child(divider()))
-        .child(half(text(answer).font(type_::hero()).color(p.text).truncate(), captions.1))
+        .child(half(text(answer).font(type_::hero()).color(p.text).truncate(), captions.1));
+    looks::dress(card, Surface::Card)
 }
 
 static ARROW_RIGHT: rune::Icon = rune::Icon {
@@ -640,10 +642,22 @@ pub fn panel_surface(el: El, p: &Palette) -> El {
 }
 
 /// The window around the panel: room for the theme's panel shadow, and the shadow itself under
-/// it (a hard one is a solid copy of the panel, offset, glowing when the theme says).
-pub fn panel_backing(panel: El, p: &Palette) -> El {
+/// it (a hard one is a solid copy of the panel, offset, glowing when the theme says). `surface`
+/// is which window's panel it is ([`Surface::Panel`] or [`Surface::Settings`]): the theme's shader
+/// and effects for it go on here.
+pub fn panel_backing(panel: El, p: &Palette, surface: Surface) -> El {
     let (shadow, offset, glow, r) = style::with(|s| (s.panel_shadow, s.shadow_offset, s.glow, s.panel_radius));
-    let outer = col().w_full().h_full().fill(Color::TRANSPARENT);
+    let panel = looks::dress(panel, surface);
+    let mut outer = col().w_full().h_full().fill(Color::TRANSPARENT);
+    // Effects under the panel (a glow, fire) sit where it does, before it.
+    let inset = match shadow {
+        Shadow::None => [0.0; 4],
+        Shadow::Hard => [0.0, 0.0, offset, offset],
+        Shadow::Soft => [10.0; 4],
+    };
+    for slot in looks::under(surface, inset) {
+        outer = outer.child(slot);
+    }
     match shadow {
         Shadow::None => outer.child(panel),
         Shadow::Hard => {

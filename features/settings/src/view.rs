@@ -51,7 +51,7 @@ pub fn view<H: SettingsHost + 'static>(s: &H, cx: &mut Cx<H>) -> El {
     let root = if p.background_end != p.background { root.gradient(p.background, p.background_end) } else { root };
     let root = root.child(sidebar(s, &p)).child(main);
     if st.display == Display::InLauncher {
-        return rycast_ui::widgets::panel_backing(rycast_ui::widgets::panel_surface(root.grow(1.0).min_h(0.0), &p), &p);
+        return rycast_ui::widgets::panel_backing(rycast_ui::widgets::panel_surface(root.grow(1.0).min_h(0.0), &p), &p, rycast_ui::looks::Surface::Settings);
     }
     root
 }

@@ -5,6 +5,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod effects;
+pub mod looks;
 pub mod motion;
 pub mod style;
 pub mod symbols;

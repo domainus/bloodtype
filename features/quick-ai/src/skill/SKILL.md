@@ -133,6 +133,28 @@ still looks like that theme:
 
 Switching to another theme is `theme_set`. Never write theme files to change a theme.
 
+### Shaders and effects
+
+A theme can also put a WGSL shader and Rune's effects on Rycast's surfaces (panel, settings,
+search, list, picked, card, bar). `theme_show` ends with the surfaces, the built-in shaders and
+their params, and every effect. Change them with `theme_change` by path, like any other key:
+
+- A built-in shader on a surface: `{"set": {"shaders.panel": {"builtin": "vhs", "clock": true}}}`;
+  one of its params: `{"set": {"shaders.panel.params.noise": 0.2}}`.
+- Your own shader: `{"set": {"shaders.panel": {"wgsl": "...", "clock": true, "params": {"tint": "#ff2020"}}}}`.
+  Write `@fragment fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32>`; Rune gives
+  `rune_sample_srgb(uv)` (the surface's own pixels, straight sRGB), `rune_from_srgb(c)` (what to
+  return), `in.uv` (0..1 over the surface), `u_rune.size` (points), `u_rune.time` (seconds, with
+  `clock`) and each param as `p_<name>()` (a number is f32, `[x, y]` vec2, a colour vec4).
+  Sample outside 0..1 and you get transparent. Defaults go in the WGSL as `// @param name = 1.0`.
+- An effect: `{"set": {"effects.scan": {"fx": "crt", "on": "panel", "scanline": 2.0}}}`, one of
+  its params: `{"set": {"effects.scan.roll": 0.5}}`.
+- Take one away: `{"set": {"effects.scan.off": true}}` or `{"set": {"shaders.panel.off": true}}`.
+
+`theme_change` answers with an error when WGSL doesn't compile or an effect or param doesn't
+exist (the change is kept so the next one can fix it). Animated looks don't show in a single
+preview frame's motion, so check the colours and readability there and say it moves.
+
 ## Using Rycast
 
 Hotkeys, aliases, preferences and permissions: `hotkeys_list`/`hotkeys_bind`, `aliases_set`,

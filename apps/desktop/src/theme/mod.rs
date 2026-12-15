@@ -15,6 +15,7 @@ pub mod view;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use rycast_control::{ErrorCode, Reply};
@@ -22,6 +23,7 @@ use rycast_kernel::{Feature, KernelBuilder, Slot};
 use rycast_store::Doc;
 use rycast_ui::style::{Knob, Name, Type, TypeToken, Value};
 use rycast_ui::theme::{Broken, DEFAULT_DARK, DEFAULT_LIGHT, Origin, Overrides};
+use rycast_ui::looks::Looks;
 use rycast_ui::{Appearance, Palette, Style, Theme, Token};
 use serde::{Deserialize, Serialize};
 
@@ -103,6 +105,13 @@ pub struct ThemeState {
     /// Each appearance's palette and style, resolved when the choice or the themes change.
     dark: Option<(Palette, Style)>,
     light: Option<(Palette, Style)>,
+    /// Each appearance's shaders and effects (`rycast_ui::looks`), resolved with the palette.
+    looks_dark: Arc<Looks>,
+    looks_light: Arc<Looks>,
+    /// Why a shader or effect of a theme in use can't draw (shown with the broken files).
+    pub look_errors: Vec<String>,
+    /// The themes folder, where a theme's `.wgsl` files are.
+    dir: PathBuf,
     /// The UI and mono fonts Rune's slots hold (set at launch, then by [`sync_fonts`]).
     fonts: Option<(Name, Name)>,
     /// The system's appearance when the last frame drew (for `showing` outside a frame).
@@ -142,8 +151,13 @@ pub struct Found {
 pub fn palette(s: &App, system_dark: bool) -> Palette {
     let st = state(s);
     st.system_dark.store(system_dark, Ordering::Relaxed);
-    let (palette, style) = resolved(st, appearance(st.choice.mode, system_dark));
+    let a = appearance(st.choice.mode, system_dark);
+    let (palette, style) = resolved(st, a);
     rycast_ui::style::install(&style);
+    rycast_ui::looks::install(match a {
+        Appearance::Dark => &st.looks_dark,
+        Appearance::Light => &st.looks_light,
+    });
     palette
 }
 
@@ -178,7 +192,7 @@ pub fn sync_fonts(s: &mut App, tx: &mut rune::Tx) {
 pub fn launch_fonts() -> (&'static str, &'static str) {
     let paths = rycast_platform::Paths::resolve();
     let store = rycast_store::Store::open(paths.data.clone());
-    let mut st = ThemeState { choice: store.read(&CHOICE), changes: store.read(&CHANGES), ..ThemeState::default() };
+    let mut st = ThemeState { choice: store.read(&CHOICE), changes: store.read(&CHANGES), dir: paths.config.join("themes"), ..ThemeState::default() };
     apply(&mut st, read_folder(&paths.config.join("themes")));
     let a = appearance(st.choice.mode, true);
     let (_, style) = resolved(&st, a);
@@ -218,8 +232,10 @@ pub fn folder(s: &App) -> PathBuf {
 /// Reads the choice and the themes folder (at startup).
 pub fn load(s: &mut App) {
     let (choice, changes) = (core(s).store.read(&CHOICE), core(s).store.read(&CHANGES));
-    let found = read_folder(&folder(s));
+    let dir = folder(s);
+    let found = read_folder(&dir);
     let st = state_mut(s);
+    st.dir = dir;
     st.choice = choice;
     st.changes = changes;
     apply(st, found);
@@ -245,9 +261,11 @@ pub fn watch(s: &mut App) {
     }
 }
 
-/// Each theme file's name, size and modified time: what changes when one is saved.
+/// Each theme file's (and shader file's) name, size and modified time: what changes when one is
+/// saved.
 fn stamp(dir: &Path) -> Vec<(PathBuf, u64, Option<SystemTime>)> {
-    let mut out: Vec<_> = theme_files(dir).filter_map(|p| p.metadata().ok().map(|m| (p, m.len(), m.modified().ok()))).collect();
+    let files = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "toml" || x == "wgsl"));
+    let mut out: Vec<_> = files.filter_map(|p| p.metadata().ok().map(|m| (p, m.len(), m.modified().ok()))).collect();
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
 }
@@ -286,11 +304,40 @@ fn apply(st: &mut ThemeState, found: Found) {
 }
 
 fn resolve(st: &mut ThemeState) {
-    let pick = |id: &str, a: Appearance| st.themes.iter().find(|t| t.id == id && t.appearance == a).map(|t| shown(st, t)).map(|t| (t.palette(), t.style()));
+    let mut errors = Vec::new();
+    let mut pick = |id: &str, a: Appearance| {
+        let t = st.themes.iter().find(|t| t.id == id && t.appearance == a).map(|t| shown(st, t))?;
+        let palette = t.palette();
+        let (looks, problems) = looks_of(&t, &palette, &st.dir);
+        errors.extend(problems.into_iter().map(|e| format!("{}: {e}", t.id)));
+        Some((palette, t.style(), Arc::new(looks)))
+    };
     let (dark, light) = (pick(&st.choice.dark, Appearance::Dark), pick(&st.choice.light, Appearance::Light));
-    st.dark = dark;
-    st.light = light;
+    st.looks_dark = dark.as_ref().map(|d| d.2.clone()).unwrap_or_default();
+    st.looks_light = light.as_ref().map(|l| l.2.clone()).unwrap_or_default();
+    st.dark = dark.map(|(p, s, _)| (p, s));
+    st.light = light.map(|(p, s, _)| (p, s));
+    errors.dedup();
+    if errors != st.look_errors {
+        for e in &errors {
+            eprintln!("rycast: theme {e}");
+        }
+    }
+    st.look_errors = errors;
 }
+
+/// Theme `t`'s shaders and effects, its `.wgsl` files read from the themes folder (only the
+/// themes in use, when they change).
+fn looks_of(t: &Theme, palette: &Palette, dir: &Path) -> (Looks, Vec<String>) {
+    let mut shaders = t.overrides.shaders.clone();
+    for def in shaders.values_mut() {
+        if let (Some(file), None) = (&def.file, &def.loaded) {
+            def.loaded = std::fs::read_to_string(dir.join(file)).ok().map(Arc::from);
+        }
+    }
+    rycast_ui::looks::resolve(&shaders, &t.overrides.effects, palette)
+}
+
 
 /// The changes theme `id` draws with: Settings' unsaved ones, else the saved ones.
 fn changes_of<'a>(st: &'a ThemeState, id: &str) -> Option<&'a Overrides> {
@@ -364,7 +411,12 @@ pub fn change(s: &mut App, set: &BTreeMap<String, serde_json::Value>) -> Reply {
     }
     save_changes(s);
     let what: Vec<_> = set.iter().map(|(k, v)| format!("{k} = {v}")).collect();
-    Reply::done(format!("{name}, with {} (the rest stays {name}; `theme reset` brings back the original)", what.join(", ")))
+    let done = format!("{name}, with {} (the rest stays {name}; `theme reset` brings back the original)", what.join(", "));
+    // A shader that doesn't compile or an effect that doesn't exist is kept (to fix with the
+    // next change) but can't draw: say why.
+    let prefix = format!("{id}: ");
+    let problems: Vec<_> = state(s).look_errors.iter().filter_map(|e| e.strip_prefix(&prefix)).collect();
+    if problems.is_empty() { Reply::done(done) } else { Reply::error(ErrorCode::Invalid, format!("{done}; but these can't draw: {}", problems.join("; "))) }
 }
 
 /// Drops every change to theme `id` (the one showing when left out), saved or not: it draws as
@@ -546,6 +598,6 @@ pub fn report(s: &App) -> Reply {
         appearance: st.choice.mode.title().to_lowercase(),
         folder: folder(s).display().to_string(),
         themes,
-        broken: st.broken.iter().map(ToString::to_string).collect(),
+        broken: st.broken.iter().map(ToString::to_string).chain(st.look_errors.iter().cloned()).collect(),
     }))
 }

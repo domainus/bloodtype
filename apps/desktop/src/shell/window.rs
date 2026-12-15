@@ -103,7 +103,8 @@ pub fn run() {
             ..AppSpec::new("Rycast", (metrics::PANEL.0, metrics::PANEL_OPEN_H), || App::new(None), draw)
         };
         // A `--settle` snapshot (`rycast preview`) waits for a plugin view's `render` to answer.
-        let mut app = RuneApp::new(spec).windowless().settle_ready(rycast_control::proto::PREVIEW_SETTLE, crate::control::preview::ready);
+        // A theme's effects draw through Rycast's compositor (`shell::fx`).
+        let mut app = RuneApp::new(spec).windowless().settle_ready(rycast_control::proto::PREVIEW_SETTLE, crate::control::preview::ready).compositor(crate::shell::fx::Effects::default());
         // `HUD.Show`'s pill: hidden until a plugin shows one.
         let hud = app.overlay(crate::shell::hud::spec(), crate::shell::hud::HudView::default());
         // `Banner.Show`'s card: hidden until a plugin shows one.

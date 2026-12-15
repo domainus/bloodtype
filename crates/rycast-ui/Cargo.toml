@@ -8,6 +8,9 @@ publish = false
 
 [dependencies]
 rune.workspace = true
+rune-fx.workspace = true
+# Checks theme shaders' WGSL as Rune will compile it (the copy Rune patches in, through wgpu).
+naga = { version = "30.0.1", default-features = false, features = ["wgsl-in"] }
 serde.workspace = true
 toml.workspace = true
 

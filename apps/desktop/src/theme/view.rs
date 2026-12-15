@@ -34,8 +34,8 @@ pub fn card_for(s: &App, p: &Palette) -> El {
         }
         rows.push(ui::setting_stacked(label, swatches, p));
     }
-    for b in &st.broken {
-        rows.push(row().w_full().px(12.0).py(8.0).child(text(b.to_string()).font(type_::caption()).color(p.danger).w_full().wrap()));
+    for b in st.broken.iter().map(ToString::to_string).chain(st.look_errors.iter().cloned()) {
+        rows.push(row().w_full().px(12.0).py(8.0).child(text(b).font(type_::caption()).color(p.danger).w_full().wrap()));
     }
     // Rune's `open_url` refuses `file:` links (only http, https and mailto open), which left
     // these buttons doing nothing on macOS: local paths go through `open_path`/`reveal_path`.
