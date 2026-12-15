@@ -462,11 +462,11 @@ pub fn no_results(query: &str, p: &Palette) -> El {
 }
 
 /// Rycast's mark: its app icon (`apps/desktop/assets/icon/icon.svg`) in miniature: the mascot, a
-/// one-eyed blob whose pupil is a text cursor, on an Iris tile. Drawn on the icon's 100-unit grid
+/// one-eyed blob whose black eye holds a glowing text cursor, on an Iris tile. Drawn on the icon's 100-unit grid
 /// and scaled in, without the icon's soft shadows, which blur away at 20 points.
 static MARK: rune::Icon = rune::Icon::svg(
     "rycast-mark",
-    r##"<svg viewBox="0 0 32 32"><defs><linearGradient id="rycast-mark-bg" x1="0.1" y1="0" x2="0.45" y2="1"><stop offset="0" stop-color="#7f89ec"/><stop offset="0.5" stop-color="#5e6ad2"/><stop offset="1" stop-color="#343a8f"/></linearGradient><linearGradient id="rycast-mark-body" x1="20" y1="8" x2="80" y2="96" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c9cdfc"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#rycast-mark-bg)"/><g transform="translate(3.1 2.6) scale(0.26)"><path d="M50 8 C74 6 92 22 91 44 C90 60 96 76 83 87 C70 97 57 87 44 92 C28 98 8 88 9 68 C10 54 3 40 13 26 C21 14 34 9 50 8 Z" fill="url(#rycast-mark-body)"/><circle cx="54" cy="46" r="20" fill="#ffffff"/><circle cx="54" cy="46" r="18.5" fill="none" stroke="#9199ec" stroke-width="3" opacity="0.5"/><rect x="53" y="33" width="8" height="26" rx="4" fill="#1b1e4a"/></g></svg>"##,
+    r##"<svg viewBox="0 0 32 32"><defs><linearGradient id="rycast-mark-bg" x1="0.1" y1="0" x2="0.45" y2="1"><stop offset="0" stop-color="#7f89ec"/><stop offset="0.5" stop-color="#5e6ad2"/><stop offset="1" stop-color="#343a8f"/></linearGradient><linearGradient id="rycast-mark-body" x1="20" y1="8" x2="80" y2="96" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c9cdfc"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#rycast-mark-bg)"/><g transform="translate(3.1 2.6) scale(0.26)"><path d="M50 8 C74 6 92 22 91 44 C90 60 96 76 83 87 C70 97 57 87 44 92 C28 98 8 88 9 68 C10 54 3 40 13 26 C21 14 34 9 50 8 Z" fill="url(#rycast-mark-body)"/><circle cx="53" cy="48.5" r="26.5" fill="#a4abf2" opacity="0.6"/><circle cx="53" cy="48.5" r="25" fill="#0e1030"/><rect x="52.4" y="33" width="8.8" height="31" rx="4.4" fill="#e9ecff"/></g></svg>"##,
 );
 
 /// Rycast's mark, `size` points square.
