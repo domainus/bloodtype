@@ -132,16 +132,27 @@ module.exports = plugin.defineLauncher((ctx) => {
             ...TWO_WORD_PLACES.map(([pattern, id]) => ({ pattern, body: zone(id) })),
 
             // A date without a year is the nearest one, so `days until jul 1` in December would be
-            // last July's: "until" looks ahead and "since" looks back (see `ahead_date`). Whole days
-            // are rounded, because a span across a daylight saving change is an hour off a day.
-            { pattern: "days until {m:Moment}", body: "round(ahead_date(m) - today, 1 day) to days" },
+            // last July's: "until" (or "to") looks ahead and "since" looks back (see `ahead_date`).
+            // Whole days are rounded, because a span across a daylight saving change is an hour off a day.
+            ...["until", "to"].flatMap((w) => [
+                { pattern: `days ${w} {m:Moment}`, body: "round(ahead_date(m) - today, 1 day) to days" },
+                { pattern: `weeks ${w} {m:Moment}`, body: "round(ahead_date(m) - today, 1 day) to weeks" },
+                { pattern: `months ${w} {m:Moment}`, body: "round(ahead_date(m) - today, 1 day) to months" },
+                { pattern: `years ${w} {m:Moment}`, body: "round(ahead_date(m) - today, 1 day) to years" },
+                { pattern: `hours ${w} {m:Moment}`, body: "(ahead(m) - now) to h" },
+                { pattern: `time ${w} {m:Moment}`, body: "timespan(ahead(m) - now)" },
+                // Any other time unit, a plugin's included (`seconds until jan 1`, `heartbeats to
+                // jan 1`), in whole units: dividing and multiplying by the unit keeps it as the unit
+                // the answer is shown in. The named units above win a tie because they come first.
+                { pattern: `{u:Quantity} ${w} {m:Moment}`, body: "round((ahead(m) - now) / u, 1) * u" },
+            ]),
             { pattern: "days since {m:Moment}", body: "round(today - behind_date(m), 1 day) to days" },
-            { pattern: "weeks until {m:Moment}", body: "round(ahead_date(m) - today, 1 day) to weeks" },
             { pattern: "weeks since {m:Moment}", body: "round(today - behind_date(m), 1 day) to weeks" },
-            { pattern: "hours until {m:Moment}", body: "(ahead(m) - now) to h" },
+            { pattern: "months since {m:Moment}", body: "round(today - behind_date(m), 1 day) to months" },
+            { pattern: "years since {m:Moment}", body: "round(today - behind_date(m), 1 day) to years" },
             { pattern: "hours since {m:Moment}", body: "(now - behind(m)) to h" },
-            { pattern: "time until {m:Moment}", body: "timespan(ahead(m) - now)" },
             { pattern: "time since {m:Moment}", body: "timespan(now - behind(m))" },
+            { pattern: "{u:Quantity} since {m:Moment}", body: "round((now - behind(m)) / u, 1) * u" },
 
             // Calendar periods land on a date; exact times land on a moment.
             { pattern: "{d:Period} ago", body: "today - d" },
