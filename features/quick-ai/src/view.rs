@@ -335,7 +335,7 @@ fn approval<H: QuickAiHost + 'static>(ask: &PermissionAsk, p: &Palette) -> El {
 /// press (1–9 pick them), Yes/No, or a link to finish outside; typed answers go in the composer.
 /// Styled as the approval card: the one other place the chat waits on the user.
 fn question_card<H: QuickAiHost + 'static>(h: &H, asked: &crate::asked::Asked, p: &Palette) -> El {
-    use crate::asked::Input;
+    use crate::asked::{Choosable, Input};
     use rycast_ai::forms::Kind;
     let Some(field) = asked.field() else { return el() };
     let mut words = col().grow(1.0).min_w(0.0).gap(2.0);
@@ -348,58 +348,53 @@ fn question_card<H: QuickAiHost + 'static>(h: &H, asked: &crate::asked::Asked, p
     let head = row().w_full().gap(10.0).items_start().child(sparkle(16.0, p).mt(1.0)).child(words);
     let mut c = card(p).key("question").fill(p.accent.alpha(p.accent.a * 0.07)).border(1.0, p.accent.alpha(p.accent.a * 0.45)).child(head);
     let several = matches!(field.kind, Kind::Several { .. });
-    let mut options = col().w_full().gap(4.0).pl(26.0);
-    for (n, choice) in field.options().iter().enumerate() {
-        let ticked = several && asked.picked.contains(&choice.value);
-        let mark = match (several, ticked) {
-            (true, true) => text("✓").font(type_::label()).color(p.accent),
-            (true, false) => text("○").font(type_::label()).color(p.tertiary_text),
-            (false, _) => keys(&(n + 1).to_string(), p),
+    // Every row is reachable from the keyboard: ↑↓ highlight, ↵ (nothing typed) chooses, 1–9
+    // pick an option. A click chooses too.
+    let mut rows = col().w_full().gap(2.0).pl(26.0);
+    for (r, row_kind) in asked.rows().into_iter().enumerate() {
+        let lit = r == asked.cursor;
+        let (mark, label, about, input) = match &row_kind {
+            Choosable::Option(n) => {
+                let choice = &field.options()[*n];
+                let mark = match (several, asked.picked.contains(&choice.value)) {
+                    (true, true) => text("✓").font(type_::label()).color(p.accent),
+                    (true, false) => text("○").font(type_::label()).color(p.tertiary_text),
+                    (false, _) => keys(&(n + 1).to_string(), p),
+                };
+                let input = if several { Input::Toggle(choice.value.clone()) } else { Input::Pick(choice.value.clone()) };
+                (mark, choice.label.clone(), choice.description.clone(), input)
+            }
+            Choosable::Yes(true) => (text("✓").font(type_::label()).color(p.secondary_text), "Yes".to_owned(), None, Input::Yes(true)),
+            Choosable::Yes(false) => (text("✕").font(type_::label()).color(p.secondary_text), "No".to_owned(), None, Input::Yes(false)),
+            Choosable::Done => (text("→").font(type_::label()).color(p.accent), "Done".to_owned(), several.then(|| format!("{} picked", asked.picked.len())), Input::Done),
+            Choosable::Skip => (text("↷").font(type_::label()).color(p.tertiary_text), "Skip".to_owned(), Some("Leave this one unanswered".to_owned()), Input::Skip),
         };
-        let mut label = col().grow(1.0).min_w(0.0).gap(1.0).child(text(choice.label.as_str()).font(type_::body()).color(p.text).w_full().wrap());
-        if let Some(d) = &choice.description {
-            label = label.child(text(d.as_str()).font(type_::label()).color(p.secondary_text).w_full().wrap());
+        let mut words = col().grow(1.0).min_w(0.0).gap(1.0).child(text(label).font(type_::body()).color(p.text).w_full().wrap());
+        if let Some(d) = about {
+            words = words.child(text(d).font(type_::label()).color(p.secondary_text).w_full().wrap());
         }
-        let value = choice.value.clone();
-        let option = row().key(format!("option-{n}")).w_full().px(8.0).py(6.0).gap(10.0).items_start().radius(8.0).hover_fill(p.control).press_scale(0.98).child(mark.mt(1.0)).child(label);
-        let option = match several {
-            true => option.on_press(move |s: &mut H| crate::answer(s, Input::Toggle(value.clone()))),
-            false => option.on_press(move |s: &mut H| crate::answer(s, Input::Pick(value.clone()))),
-        };
-        options = options.child(option);
+        let mut line = row().key(format!("choose-{r}")).w_full().px(8.0).py(6.0).gap(10.0).items_start().radius(8.0).hover_fill(p.control).press_scale(0.98).child(el().w(18.0).child(mark).mt(1.0)).child(words);
+        if lit {
+            line = line.fill(p.selection).child(keys("↵", p));
+        }
+        rows = rows.child(line.on_press(move |s: &mut H| crate::answer(s, input.clone())));
     }
-    if !field.options().is_empty() {
-        c = c.child(options);
-    }
+    c = c.child(rows);
     if let Kind::Link { url } = &field.kind {
         c = h.markdown("question-link", &format!("[{url}]({url})"), false, p, c);
     }
-    let mut buttons = row().w_full().gap(8.0).center_y();
     if field.typed() {
-        let hint = if field.options().is_empty() { "Type your answer below and press ↵" } else { "Or type your own answer below" };
-        buttons = buttons.child(text(hint).font(type_::label()).color(p.tertiary_text).pl(26.0));
+        let hint = if field.options().is_empty() { "Type your answer in the field above and press ↵" } else { "Or type your own answer in the field above" };
+        c = c.child(row().w_full().pl(26.0).child(text(hint).font(type_::label()).color(p.tertiary_text)));
     }
-    buttons = buttons.child(spacer());
-    if !field.required && !several {
-        buttons = buttons.child(button("skip", "Skip", ButtonStyle::Plain, p).on_press(|s: &mut H| crate::answer(s, Input::Skip)));
-    }
-    match &field.kind {
-        Kind::Yes => {
-            buttons = buttons
-                .child(button("no", "No", ButtonStyle::Plain, p).on_press(|s: &mut H| crate::answer(s, Input::Yes(false))))
-                .child(button("yes", "Yes", ButtonStyle::Primary, p).on_press(|s: &mut H| crate::answer(s, Input::Yes(true))));
-        }
-        Kind::Several { .. } | Kind::Link { .. } => buttons = buttons.child(button("done", "Done", ButtonStyle::Primary, p).on_press(|s: &mut H| crate::answer(s, Input::Done))),
-        Kind::Text { .. } | Kind::Number { .. } => {}
-    }
-    c.child(buttons)
+    c
 }
 
 /// The footer's key hints.
 pub fn hints(h: &dyn QuickAiHost) -> &'static [(&'static str, &'static str)] {
     match h.quick_ai().m.run {
         Run::Approving { .. } => &[("Allow Once", "↵"), ("Always", "⌘↵"), ("Deny", "esc")],
-        Run::Asked(_) => &[("Answer", "↵"), ("Dismiss", "esc")],
+        Run::Asked(_) => &[("Choose", "↵"), ("Move", "↑↓"), ("Dismiss", "esc")],
         Run::Sending | Run::Answering | Run::Queued { .. } => &[("Stop", "⌘."), ("Actions", "⌘K"), ("Back", "esc")],
         Run::Idle if matches!(h.quick_ai().m.service, Service::Unavailable(_)) => &[("Try Again", "↵"), ("Actions", "⌘K")],
         Run::Idle => &[("Send", "↵"), ("Actions", "⌘K")],

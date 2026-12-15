@@ -365,7 +365,7 @@ async function play(session, run, text) {
       emit("session.execution.failed", { sessionID: session, error: { message: "The user dismissed this question" } });
       return;
     }
-    const text = answer.cancelled ? `Nobody answered (“${answer.message}”), so I'll assume **Violet** with **Glow**.` : `You picked **${answer.answer.q0}**${answer.answer.q1?.length ? ` with ${answer.answer.q1.map((x) => `**${x}**`).join(", ")}` : " and no extras"}.`;
+    const text = answer.cancelled ? `Nobody answered (“${answer.message}”), so I'll assume **Violet** with **Glow**.` : `You picked ${answer.answer.q0 ? `**${answer.answer.q0}**` : "no color"}${answer.answer.q1?.length ? ` with ${answer.answer.q1.map((x) => `**${x}**`).join(", ")}` : " and no extras"}.`;
     if (await stream(session, run, text)) done();
     return;
   }

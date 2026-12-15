@@ -103,6 +103,8 @@ pub fn key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> Option<bool> {
             (_, Some(choice)) if matches!(field.map(|f| &f.kind), Some(rycast_ai::forms::Kind::Several { .. })) => Event::Answer(Input::Toggle(choice.value.clone())),
             (_, Some(choice)) => Event::Answer(Input::Pick(choice.value.clone())),
             (Key::Escape, None) => Event::Dismiss,
+            (Key::Up, None) if plain => Event::Answer(Input::Move(-1)),
+            (Key::Down, None) if plain => Event::Answer(Input::Move(1)),
             _ => return None,
         };
         rycast_feature_quick_ai::dispatch(s, input);
