@@ -76,6 +76,8 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast ai new` | start a new, empty chat |
 | `rycast ai regenerate` | ask the last question again |
 | `rycast ai allow once\|always\|deny` | answer OpenCode's permission request |
+| `rycast ai answer TEXT...` | answer the question OpenCode is asking: an option's label (comma separated for several) or your own words |
+| `rycast ai dismiss` | close the question OpenCode is asking without answering it |
 | `rycast ai copy [N]` | copy answer N (from 1), or the last answer |
 | `rycast ai paste` | paste the last answer into the app in front |
 | `rycast ai history` | every chat, newest first |

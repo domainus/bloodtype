@@ -20,11 +20,23 @@
 //   - "Fix … grammar…: <text>"  answers with <text> tidied (a headless `ai.ask` chain).
 //   - "Explain this: <text>"    explains <text> in a few lines (the Explain Selection demo).
 //   - "which model"  says which model the session is on (to check ⌘P's pick reached it).
+//   - "ask me"       asks a form of two questions (the `question` tool: one pick, one
+//                    multiselect, both taking your own words), then says what was answered.
+//                    Cancelled with a message (a headless ask), it goes on and assumes.
+//   - "drop"         streams a little, then closes every event stream and keeps answering:
+//                    Rycast must reconnect and fill the hole from GET …/message once it ends.
+//                    "drop and finish" ends before Rycast is back (it must notice it ended).
 //   - "my linear issues" / "open issues"  runs a Code Mode program (`execute`) that calls tools.linear.list_issues,
 //                    then lists them (an answer ⌘K → Save as Command can keep).
 //   - in a session scoped to MCP servers ("@linear …", "Ask Linear"), any question first says
 //     which servers' tools the session was given (from its permission rules), as OpenCode
 //     would only show those.
+//
+// Every session keeps its messages as OpenCode stores them (`GET /api/session/:id/message`,
+// newest first with `order=desc`), built from the events it sends, so a client that missed
+// events can read them back; `GET /api/session/active`, `…/permission` and `…/form` list what
+// runs and waits. `POST /api/session` and `…/prompt` take the client's own `id` and return
+// the first one again for a repeated id. `GET /api/event?types=…` sends only those types.
 //
 // `GET /api/mcp` lists three MCP servers: linear and github connected, sentry needing sign-in.
 // `POST /api/rpc/rycast.mcp/call` plays Rycast's bridge plugin (crates/rycast-ai/opencode/):
@@ -88,9 +100,64 @@ let mcpId = 0;
 const mcpWaiting = new Map();
 
 const emit = (type, data) => {
+  record(type, data);
   const line = `data: ${JSON.stringify({ type, data, id: randomUUID(), created: Date.now() })}\n\n`;
-  for (const res of streams) res.write(line);
+  for (const res of streams) if (!res.types || res.types.has(type)) res.write(line);
 };
+
+// The session's stored messages, as the events it sends build them.
+function record(type, data) {
+  const s = sessions.get(data?.sessionID);
+  if (!s) return;
+  const now = Date.now();
+  const assistant = () => {
+    const last = s.messages.at(-1);
+    if (last?.type === "assistant") return last;
+    const m = { id: "msg_" + randomUUID().slice(0, 12), type: "assistant", time: { created: now }, content: [] };
+    s.messages.push(m);
+    return m;
+  };
+  const toolPart = (id) => s.messages.flatMap((m) => m.content ?? []).find((c) => c.type === "tool" && c.id === id);
+  switch (type) {
+    case "session.text.delta": {
+      const m = assistant();
+      const last = m.content.at(-1);
+      if (last?.type === "text") last.text += data.delta;
+      else m.content.push({ type: "text", text: data.delta });
+      break;
+    }
+    case "session.tool.input.started":
+      assistant().content.push({ type: "tool", id: data.id, name: data.name, state: { status: "running", input: {}, metadata: {} }, time: { created: now } });
+      break;
+    case "session.tool.called": {
+      const t = toolPart(data.id);
+      if (t) t.state.input = data.input;
+      break;
+    }
+    case "session.tool.success":
+    case "session.tool.failed": {
+      const t = toolPart(data.id);
+      if (t) t.state = type.endsWith("success") ? { status: "completed", input: t.state.input, content: [{ type: "text", text: "ok" }] } : { status: "error", input: t.state.input, error: { message: "failed" } };
+      break;
+    }
+    case "session.execution.succeeded":
+    case "session.execution.failed":
+    case "session.execution.interrupted":
+      s.active = false;
+      s.messages.push({ id: "msg_" + randomUUID().slice(0, 12), type: "idle", time: { created: now }, outcome: type.split(".").at(-1), ...(data.error ? { error: data.error } : {}) });
+      break;
+    case "session.execution.started":
+      s.active = true;
+      break;
+  }
+}
+
+// Closes every event stream (a dropped connection): what's sent until a client is back is lost.
+function dropStreams() {
+  for (const res of streams) res.end();
+  streams.clear();
+  log("dropped every event stream");
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function authorized(req) {
@@ -204,8 +271,29 @@ async function stream(session, run, text) {
 
 function permission(session, run, action, resources, message) {
   const id = "per_" + randomUUID().slice(0, 8);
-  emit("permission.asked", { id, sessionID: session, action, resources, message });
+  const request = { id, sessionID: session, action, resources, message };
+  sessions.get(session).pending = request;
+  emit("permission.asked", request);
   return new Promise((resolve) => (run.waiting = { id, resolve }));
+}
+
+// The `question` tool's form (`packages/core/src/tool/plugin/question.ts` toField): resolves
+// with the answer, or `{ cancelled, message }`.
+function form(session, run) {
+  const info = {
+    id: "frm_" + randomUUID().slice(0, 8),
+    sessionID: session,
+    title: "Questions",
+    metadata: { kind: "question" },
+    fields: [
+      { key: "q0", title: "Color", description: "Which color should the theme lean on?", type: "string", custom: true, options: [{ value: "Violet (Recommended)", label: "Violet (Recommended)", description: "Rycast's own accent" }, { value: "Teal", label: "Teal" }, { value: "Amber", label: "Amber", description: "warm, a little retro" }] },
+      { key: "q1", title: "Extras", description: "Which extras should it have?", type: "multiselect", custom: true, options: [{ value: "Scanlines", label: "Scanlines" }, { value: "Grain", label: "Grain" }, { value: "Glow", label: "Glow" }] },
+    ],
+  };
+  const s = sessions.get(session);
+  s.form = info;
+  emit("form.created", { form: info });
+  return new Promise((resolve) => (run.waiting = { id: info.id, resolve }));
 }
 
 async function tool(session, name, args, slow = 0) {
@@ -268,6 +356,30 @@ async function play(session, run, text) {
   if (rules?.length) {
     const seen = visible(rules).filter((n) => n !== "rycast");
     if (!(await stream(session, run, `*This chat can use ${seen.map((n) => "`" + n + "`").join(", ")} (and Rycast); your other MCP servers are hidden from it.*\n\n`))) return;
+  }
+  if (q.includes("ask me")) {
+    if (!(await stream(session, run, "Let me ask first.\n\n"))) return;
+    const answer = await form(session, run);
+    if (run.cancelled) return;
+    if (answer.cancelled && !answer.message) {
+      emit("session.execution.failed", { sessionID: session, error: { message: "The user dismissed this question" } });
+      return;
+    }
+    const text = answer.cancelled ? `Nobody answered (“${answer.message}”), so I'll assume **Violet** with **Glow**.` : `You picked **${answer.answer.q0}**${answer.answer.q1?.length ? ` with ${answer.answer.q1.map((x) => `**${x}**`).join(", ")}` : " and no extras"}.`;
+    if (await stream(session, run, text)) done();
+    return;
+  }
+  if (q.includes("drop")) {
+    if (!(await stream(session, run, "Before the drop, a few words arrive live. "))) return;
+    dropStreams();
+    if (q.includes("finish")) {
+      emit("session.text.delta", { sessionID: session, delta: "These words came while the stream was closed, and the run ended." });
+      return done();
+    }
+    if (!(await stream(session, run, "These words were sent while Rycast's stream was closed, so it only gets them by reading the session back. "))) return;
+    await sleep(1500);
+    if (await stream(session, run, "And these arrive live again.")) done();
+    return;
   }
   if (q.includes("fail")) {
     await stream(session, run, "Let me try… ");
@@ -388,7 +500,10 @@ const server = createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/api/event") {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
     res.write(`data: ${JSON.stringify({ type: "server.connected", data: {} })}\n\n`);
+    const types = url.searchParams.getAll("types");
+    if (types.length) res.types = new Set(types);
     streams.add(res);
+    log(`event stream opened${types.length ? ` for ${types.length} types` : ""}`);
     const beat = setInterval(() => res.write(`data: ${JSON.stringify({ type: "server.heartbeat", data: {} })}\n\n`), 15000);
     req.on("close", () => { clearInterval(beat); streams.delete(res); });
     return;
@@ -405,10 +520,42 @@ const server = createServer(async (req, res) => {
   }
   if (req.method === "POST" && url.pathname === "/api/session") {
     const body = await readBody(req);
-    const id = "ses_" + randomUUID().slice(0, 12);
-    sessions.set(id, { directory: body?.location?.directory, model: body?.model, permissions: body?.permissions, run: null });
-    log(`session ${id} in ${body?.location?.directory}${body?.model ? ` on ${body.model.providerID}/${body.model.id}` : ""}${body?.permissions ? ` with rules ${JSON.stringify(body.permissions)}` : ""}`);
-    return json(res, 200, { data: { id } });
+    const id = body?.id ?? "ses_" + randomUUID().slice(0, 12);
+    if (sessions.has(id)) {
+      log(`session ${id} again: the same one`);
+      return json(res, 200, { data: { id, title: sessions.get(id).title } });
+    }
+    sessions.set(id, { directory: body?.location?.directory, title: body?.title ?? "", model: body?.model, permissions: body?.permissions, run: null, messages: [], prompts: new Set(), active: false });
+    log(`session ${id} “${body?.title ?? ""}” in ${body?.location?.directory}${body?.model ? ` on ${body.model.providerID}/${body.model.id}` : ""}${body?.permissions ? ` with rules ${JSON.stringify(body.permissions)}` : ""}`);
+    return json(res, 200, { data: { id, title: body?.title ?? "" } });
+  }
+  if (req.method === "GET" && url.pathname === "/api/session/active") {
+    return json(res, 200, { data: Object.fromEntries([...sessions].filter(([, s]) => s.active).map(([id]) => [id, { type: "running" }])) });
+  }
+  if (req.method === "GET" && parts[0] === "api" && parts[1] === "session" && parts.length === 4) {
+    const s = sessions.get(parts[2]);
+    if (!s) return json(res, 404, { message: `no session ${parts[2]}` });
+    if (parts[3] === "message") {
+      const list = url.searchParams.get("order") === "desc" ? [...s.messages].reverse() : s.messages;
+      const limit = Number(url.searchParams.get("limit") ?? 50);
+      log(`messages of ${parts[2]} read back (${s.messages.length})`);
+      return json(res, 200, { data: list.slice(0, limit), cursor: { previous: null, next: null } });
+    }
+    if (parts[3] === "permission") return json(res, 200, { data: s.pending ? [s.pending] : [] });
+    if (parts[3] === "form") return json(res, 200, { data: s.form ? [s.form] : [] });
+  }
+  if (req.method === "DELETE" && parts[0] === "api" && parts[1] === "session" && parts[3] === "form" && parts.length === 5) {
+    const s = sessions.get(parts[2]);
+    const waiting = s?.run?.waiting;
+    if (!s?.form || s.form.id !== parts[4] || !waiting) return json(res, 404, { message: "no such form" });
+    s.form = null;
+    s.run.waiting = null;
+    const message = url.searchParams.get("message");
+    emit("form.cancelled", { id: parts[4], sessionID: parts[2] });
+    log(`form ${parts[4]} cancelled${message ? `: ${message}` : ""}`);
+    waiting.resolve({ cancelled: true, message });
+    res.writeHead(204);
+    return res.end();
   }
   if (req.method === "POST" && parts[0] === "api" && parts[1] === "session" && parts.length >= 4) {
     const s = sessions.get(parts[2]);
@@ -416,7 +563,13 @@ const server = createServer(async (req, res) => {
     const sid = parts[2];
     if (parts[3] === "prompt") {
       const body = await readBody(req);
-      log(`prompt in ${sid}: ${body.text}`);
+      if (body.id && s.prompts.has(body.id)) {
+        log(`prompt ${body.id} again: already asked`);
+        return json(res, 200, { data: {} });
+      }
+      if (body.id) s.prompts.add(body.id);
+      s.messages.push({ id: body.id ?? "msg_" + randomUUID().slice(0, 12), type: "user", time: { created: Date.now() }, text: body.text ?? "" });
+      log(`prompt ${body.id ?? ""} in ${sid}: ${body.text}`);
       // Files ride inline (`Prompt.files`): checked as OpenCode checks them, then described.
       const files = body.files ?? [];
       for (const f of files) {
@@ -445,11 +598,23 @@ const server = createServer(async (req, res) => {
       emit("session.execution.interrupted", { sessionID: sid, reason: "user" });
       return json(res, 200, { data: {} });
     }
+    if (parts[3] === "form" && parts[5] === "reply") {
+      const body = await readBody(req);
+      const waiting = s.run?.waiting;
+      if (!s.form || s.form.id !== parts[4] || !waiting) return json(res, 404, { message: "no such form" });
+      s.form = null;
+      s.run.waiting = null;
+      emit("form.replied", { id: parts[4], sessionID: sid, answer: body.answer });
+      log(`form ${parts[4]} answered: ${JSON.stringify(body.answer)}`);
+      waiting.resolve({ answer: body.answer ?? {} });
+      return json(res, 200, { data: {} });
+    }
     if (parts[3] === "permission" && parts[5] === "reply") {
       const body = await readBody(req);
       const waiting = s.run?.waiting;
       if (!waiting || waiting.id !== parts[4]) return json(res, 404, { message: "no such request" });
       s.run.waiting = null;
+      s.pending = null;
       emit("permission.replied", { sessionID: sid, requestID: parts[4], reply: body.decision });
       log(`permission ${parts[4]}: ${body.decision}`);
       waiting.resolve(body.decision);

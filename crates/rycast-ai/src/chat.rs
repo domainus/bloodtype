@@ -267,7 +267,7 @@ pub fn on_summon(last_ms: u64, now_ms: u64, answering: bool) -> Resume {
 }
 
 /// A chat's title: its first question, on one line, cut at about 60 characters.
-fn title_of(prompt: &str) -> String {
+pub fn title_of(prompt: &str) -> String {
     let line = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() <= 60 {
         return line;

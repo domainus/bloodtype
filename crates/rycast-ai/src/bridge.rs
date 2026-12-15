@@ -54,7 +54,9 @@ impl std::fmt::Display for CallError {
 
 /// A session to call tools in, in `directory`. Returns its id.
 pub fn session(server: &Server, directory: &str) -> Result<String, String> {
-    Client::new(server.clone()).create_session(directory, None, None).map_err(|e| format!("OpenCode couldn't start a session for tool calls: {e}"))
+    let id = crate::opencode::new_id("ses_", crate::opencode::Order::Descending);
+    Client::new(server.clone()).create_session(directory, &id, "Rycast tool calls", None, None).map_err(|e| format!("OpenCode couldn't start a session for tool calls: {e}"))?;
+    Ok(id)
 }
 
 /// Calls `tool` of MCP server `namespace` (`tools.<namespace>.<tool>` in Code Mode) with `args`.

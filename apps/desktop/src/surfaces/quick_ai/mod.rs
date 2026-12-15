@@ -159,6 +159,12 @@ pub fn from_root(s: &mut App, query: &str, tx: &mut Tx) {
 /// ↵ in Quick AI: asks what's in the composer (or tries the service again).
 pub fn submit(s: &mut App) {
     let text = s.launcher.query.text.trim().to_owned();
+    // OpenCode asked a question: what's typed answers it (↵ alone ticks off a list's choices).
+    if let Run::Asked(_) = s.quick_ai().m.run {
+        s.launcher.query.clear();
+        rycast_feature_quick_ai::dispatch(s, Event::Answer(rycast_feature_quick_ai::asked::Input::Text(text)));
+        return;
+    }
     if text.is_empty() {
         rycast_feature_quick_ai::dispatch(s, Event::Retry);
         return;
@@ -210,6 +216,23 @@ pub fn act(s: &mut App, action: AiAction, via: Via, tx: &mut Tx) -> Reply {
             };
             rycast_feature_quick_ai::dispatch(s, Event::Decide(decision));
             Reply::done("answered")
+        }
+        AiAction::Answer { text } => {
+            if !matches!(s.quick_ai().m.run, Run::Asked(_)) {
+                return Reply::error(ErrorCode::Busy, "OpenCode isn't asking anything");
+            }
+            rycast_feature_quick_ai::dispatch(s, Event::Answer(rycast_feature_quick_ai::asked::Input::Text(text)));
+            match &s.quick_ai().m.run {
+                Run::Asked(a) => Reply::done(format!("answered; next: {}", a.summary())),
+                _ => Reply::done("answered"),
+            }
+        }
+        AiAction::Dismiss => {
+            if !matches!(s.quick_ai().m.run, Run::Asked(_)) {
+                return Reply::error(ErrorCode::Busy, "OpenCode isn't asking anything");
+            }
+            rycast_feature_quick_ai::dispatch(s, Event::Dismiss);
+            Reply::done("dismissed")
         }
         AiAction::Copy { turn } => match turn.map_or_else(|| s.quick_ai().m.chat.last_answer(), |n| n.checked_sub(1).and_then(|i| s.quick_ai().m.chat.answer(i))) {
             Some(text) => {

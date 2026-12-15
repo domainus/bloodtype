@@ -216,6 +216,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["ai", "allow", "once"] => Command::AiAllow { decision: AiDecision::Once },
         ["ai", "allow", "always"] => Command::AiAllow { decision: AiDecision::Always },
         ["ai", "allow", "deny"] => Command::AiAllow { decision: AiDecision::Deny },
+        ["ai", "answer", _, ..] => Command::AiAnswer { text: rest(2) },
+        ["ai", "dismiss"] => Command::AiDismiss,
         ["ai", "history"] => Command::AiHistory,
         ["ai", "show"] => Command::AiShow { chat: None },
         ["ai", "show", chat] => Command::AiShow { chat: Some((*chat).to_owned()) },
@@ -464,6 +466,9 @@ pub fn render(reply: &Reply) -> String {
             }
             if let Some(p) = &ai.permission {
                 writeln!(out, "asking: {p}").ok();
+            }
+            if let Some(q) = &ai.question {
+                writeln!(out, "question: {q}\n  (answer with `rycast ai answer TEXT`, or `rycast ai dismiss`)").ok();
             }
             if let Some(model) = &ai.model {
                 writeln!(out, "model: {model}").ok();

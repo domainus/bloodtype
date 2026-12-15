@@ -2,7 +2,8 @@
 //! ([`Run`]), the models OpenCode offers ([`Models`]), the MCP servers set up in it
 //! ([`Servers`]), the files waiting in the composer ([`Draft`]) and the headless questions
 //! plugins and the CLI ask ([`Asking`]), changed only by
-//! [`step`]. Effects (requests, threads, saving, replies) are returned for `ai::dispatch` to run;
+//! [`step`] (with its parts for questions OpenCode asks, [`crate::asked`], and for catching up
+//! after the event stream dropped, [`crate::catchup`]). Effects (requests, threads, saving, replies) are returned for `ai::dispatch` to run;
 //! nothing here touches the network or the disk.
 
 use std::collections::BTreeMap;
@@ -10,11 +11,18 @@ use std::collections::BTreeMap;
 use rycast_ai::chat::{Attachment, Chat, End};
 use rycast_ai::http::Server;
 use rycast_ai::models::{Catalog, ModelRef, Pick};
-use rycast_ai::opencode::{AiEvent, Decision, Outcome, PermissionAsk, SessionEvent};
+use rycast_ai::opencode::{AiEvent, Decision, Outcome, PermissionAsk, SessionEvent, Snapshot};
 use rycast_ai::servers::{self, McpServer};
 use rycast_ai::service::Unavailable;
 use rycast_control::proto::AiBridge;
 use rycast_control::transport::Responder;
+
+use crate::asked::{Asked, Input};
+use crate::catchup::{Stream, Whom};
+
+/// What a headless question's session hears when it asks the user something: nobody is there
+/// to answer, and with a message OpenCode lets the model go on instead of ending its step.
+pub const HEADLESS_FORM: &str = "Nobody can answer questions here. Go on with your best judgment, and say what you assumed.";
 
 /// The OpenCode service, as far as Quick AI knows.
 pub enum Service {
@@ -69,6 +77,17 @@ pub struct Question {
     pub files: Vec<Attachment>,
 }
 
+/// A chat's question on its way, and what its session needs.
+pub struct Outgoing {
+    pub chat: rycast_ai::chat::ChatId,
+    /// The chat's title, for a new session.
+    pub title: String,
+    pub session: Option<String>,
+    pub model: Option<ModelRef>,
+    pub scope: Vec<String>,
+    pub question: Question,
+}
+
 /// Names a file in the composer while it's there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DraftId(pub u64);
@@ -109,6 +128,8 @@ pub enum Run {
     Answering,
     /// OpenCode's own permission request is showing.
     Approving { ask: PermissionAsk },
+    /// OpenCode asks the user a question (its `question` tool, an MCP form), on a card.
+    Asked(Asked),
 }
 
 /// A headless question (`ai.ask`): asked in an OpenCode session of its own that never shows and
@@ -120,6 +141,9 @@ pub enum Asking {
     Creating,
     /// Its session exists; the question is posted and the answer comes in.
     Answering { session: String, text: String },
+    /// Its run ended well: reading the stored answer back (`text` is what streamed in, kept
+    /// if it can't be read).
+    Reading { text: String },
 }
 
 /// One headless question and who waits for its answer.
@@ -143,6 +167,8 @@ pub struct Machine {
     pub pick: Pick,
     /// When the last question was asked (for the 5-minute new-chat rule).
     pub last_ms: u64,
+    /// Whether the current answer streamed in whole.
+    pub stream: Stream,
     /// Headless questions in flight.
     pub asks: BTreeMap<AskId, Headless>,
     /// The id the next headless question gets.
@@ -164,6 +190,7 @@ impl Machine {
             servers: Servers::Cached(Vec::new()),
             pick: Pick::Default,
             last_ms: 0,
+            stream: Stream::Whole,
             asks: BTreeMap::new(),
             next_ask: 0,
             tray: Vec::new(),
@@ -243,6 +270,16 @@ pub enum Event {
     HeadlessCreated { id: AskId, session: String },
     /// A headless question was posted, or wasn't (or its session couldn't be made).
     HeadlessSent { id: AskId, result: Result<(), String> },
+    /// The event stream (re)opened: events may have been missed.
+    Resync,
+    /// OpenCode's stored copy of an answer came in, or couldn't be read.
+    CaughtUp { whom: Whom, result: Result<Snapshot, String> },
+    /// The service stopped answering at its address and none took its place.
+    Lost(Unavailable),
+    /// An answer to the question OpenCode is asking.
+    Answer(Input),
+    /// Close the question without answering it.
+    Dismiss,
 }
 
 pub enum Effect {
@@ -253,13 +290,19 @@ pub enum Effect {
     /// Create the session if there is none, then post the question. With `model`, the session
     /// is created with it, or switched to it first.
     /// A new session gets only `scope`'s MCP servers (all of them when it's empty).
-    Send { server: Server, chat: rycast_ai::chat::ChatId, session: Option<String>, model: Option<ModelRef>, scope: Vec<String>, question: Question },
+    Send { server: Server, out: Outgoing },
     /// Keep Rycast's copy of a pasted file off the UI thread; [`Event::Prepared`] follows.
     Prepare { id: DraftId, from: Pasted },
     /// Delete Rycast's copy of a file taken out of the tray.
     Discard(Attachment),
     Interrupt { server: Server, session: String },
     Reply { server: Server, session: String, request: String, decision: Decision },
+    /// Answer a form.
+    ReplyForm { server: Server, session: String, form: String, answer: serde_json::Value },
+    /// Cancel a form; with `message`, the model reads it and goes on.
+    CancelForm { server: Server, session: String, form: String, message: Option<String> },
+    /// Read a session's stored answer; [`Event::CaughtUp`] follows.
+    CatchUp { server: Server, session: String, whom: Whom },
     /// Save the current chat and the index.
     Save,
     Toast(String),
@@ -317,7 +360,7 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
             if let Run::Queued { question } = std::mem::replace(&mut m.run, Run::Idle) {
                 m.run = Run::Sending;
                 let model = model_change(m);
-                effects.push(Effect::Send { server, chat: m.chat.id.clone(), session: m.chat.session.clone(), model, scope: m.chat.scope.clone(), question });
+                effects.push(Effect::Send { server, out: Outgoing { chat: m.chat.id.clone(), title: m.chat.title.clone(), session: m.chat.session.clone(), model, scope: m.chat.scope.clone(), question } });
             }
             effects
         }
@@ -515,6 +558,11 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
         }
         Event::HeadlessSent { result: Ok(()), .. } => vec![],
         Event::HeadlessSent { id, result: Err(e) } => settle(m, id, Err(e)).into_iter().collect(),
+        Event::Resync => crate::catchup::resync(m),
+        Event::CaughtUp { whom, result } => crate::catchup::caught_up(m, whom, result),
+        Event::Lost(why) => crate::catchup::lost(m, why),
+        Event::Answer(input) => crate::asked::answer(m, input),
+        Event::Dismiss => crate::asked::dismiss(m),
     }
 }
 
@@ -565,24 +613,34 @@ fn headless_event(m: &mut Machine, se: SessionEvent) -> Vec<Effect> {
             Service::Ready(server) => vec![Effect::Reply { server: server.clone(), session: se.session, request: ask.request, decision: Decision::Reject }],
             _ => vec![],
         },
-        AiEvent::Finished(outcome) => {
-            let answer = match m.asks.get(&id) {
-                Some(Headless { asking: Asking::Answering { text, .. }, .. }) => text.trim().to_owned(),
+        AiEvent::Form(form) => match &m.service {
+            Service::Ready(server) => vec![Effect::CancelForm { server: server.clone(), session: se.session, form: form.id, message: Some(HEADLESS_FORM.into()) }],
+            _ => vec![],
+        },
+        // Read back once it's done: the stored answer is whole even if the stream dropped.
+        AiEvent::Finished(Outcome::Succeeded) => {
+            let (Some(h), Service::Ready(server)) = (m.asks.get_mut(&id), &m.service) else { return vec![] };
+            let text = match &mut h.asking {
+                Asking::Answering { text, .. } => std::mem::take(text),
                 _ => String::new(),
             };
-            let result = match outcome {
-                Outcome::Succeeded => Ok(answer),
-                Outcome::Failed(e) => Err(e),
-                Outcome::Interrupted => Err("the answer was stopped".into()),
-            };
-            settle(m, id, result).into_iter().collect()
+            h.asking = Asking::Reading { text };
+            vec![Effect::CatchUp { server: server.clone(), session: se.session, whom: Whom::Ask(id) }]
         }
-        AiEvent::Started | AiEvent::Thinking | AiEvent::ToolStarted { .. } | AiEvent::ToolCalled { .. } | AiEvent::ToolEnded { .. } | AiEvent::PermissionSettled { .. } => vec![],
+        AiEvent::Finished(Outcome::Failed(e)) => settle(m, id, Err(e)).into_iter().collect(),
+        AiEvent::Finished(Outcome::Interrupted) => settle(m, id, Err("the answer was stopped".into())).into_iter().collect(),
+        AiEvent::Started
+        | AiEvent::Thinking
+        | AiEvent::ToolStarted { .. }
+        | AiEvent::ToolCalled { .. }
+        | AiEvent::ToolEnded { .. }
+        | AiEvent::PermissionSettled { .. }
+        | AiEvent::FormSettled { .. } => vec![],
     }
 }
 
 /// Ends headless question `id`, answering whoever asked.
-fn settle(m: &mut Machine, id: AskId, result: Result<String, String>) -> Option<Effect> {
+pub(crate) fn settle(m: &mut Machine, id: AskId, result: Result<String, String>) -> Option<Effect> {
     m.asks.remove(&id).map(|h| Effect::Settle { reply: h.reply, result })
 }
 
@@ -610,13 +668,14 @@ fn ask(m: &mut Machine, text: String, files: Vec<Attachment>, now_ms: u64) -> Ve
     }
     m.chat.ask_with(&text, files.clone(), now_ms);
     m.last_ms = now_ms;
+    m.stream = Stream::Whole;
     let question = Question { text, files };
     match &m.service {
         Service::Ready(server) => {
             let server = server.clone();
             m.run = Run::Sending;
             let model = model_change(m);
-            vec![Effect::Send { server, chat: m.chat.id.clone(), session: m.chat.session.clone(), model, scope: m.chat.scope.clone(), question }, Effect::Save]
+            vec![Effect::Send { server, out: Outgoing { chat: m.chat.id.clone(), title: m.chat.title.clone(), session: m.chat.session.clone(), model, scope: m.chat.scope.clone(), question } }, Effect::Save]
         }
         Service::Connecting => {
             m.run = Run::Queued { question };
@@ -663,9 +722,22 @@ fn session_event(m: &mut Machine, ev: AiEvent) -> Vec<Effect> {
             }
             return vec![];
         }
+        AiEvent::Form(form) => {
+            if let Run::Answering | Run::Sending = m.run {
+                return crate::asked::start_in_chat(m, form);
+            }
+            return vec![];
+        }
+        // Answered here, in another OpenCode client, or cancelled by the run stopping.
+        AiEvent::FormSettled { form } => {
+            if matches!(&m.run, Run::Asked(a) if a.form.id == form) {
+                m.run = Run::Answering;
+            }
+            return vec![];
+        }
         AiEvent::Finished(outcome) => {
             m.run = Run::Idle;
-            return end(
+            let mut effects = end(
                 m,
                 match outcome {
                     Outcome::Succeeded => End::Done,
@@ -673,6 +745,11 @@ fn session_event(m: &mut Machine, ev: AiEvent) -> Vec<Effect> {
                     Outcome::Interrupted => End::Stopped,
                 },
             );
+            // The stream dropped while it answered: fill what it missed from the stored copy.
+            if let (Stream::Gapped, Service::Ready(server), Some(session)) = (m.stream, &m.service, &m.chat.session) {
+                effects.push(Effect::CatchUp { server: server.clone(), session: session.clone(), whom: crate::catchup::chat_turn(m) });
+            }
+            return effects;
         }
     }
     if let Run::Sending = m.run {
@@ -686,7 +763,7 @@ fn session_event(m: &mut Machine, ev: AiEvent) -> Vec<Effect> {
 fn stop(m: &mut Machine) -> Vec<Effect> {
     let was = std::mem::replace(&mut m.run, Run::Idle);
     let mut effects = match (&was, &m.service, &m.chat.session) {
-        (Run::Sending | Run::Answering | Run::Approving { .. }, Service::Ready(server), Some(session)) => {
+        (Run::Sending | Run::Answering | Run::Approving { .. } | Run::Asked(_), Service::Ready(server), Some(session)) => {
             vec![Effect::Interrupt { server: server.clone(), session: session.clone() }]
         }
         _ => vec![],
@@ -698,7 +775,7 @@ fn stop(m: &mut Machine) -> Vec<Effect> {
 }
 
 /// Ends the last reply and saves.
-fn end(m: &mut Machine, how: End) -> Vec<Effect> {
+pub(crate) fn end(m: &mut Machine, how: End) -> Vec<Effect> {
     if let Some(reply) = m.chat.last_reply()
         && reply.end == End::Open
     {

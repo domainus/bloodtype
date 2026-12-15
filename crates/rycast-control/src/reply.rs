@@ -381,6 +381,8 @@ pub enum AiState {
     Answering,
     /// OpenCode is asking permission (`permission` says for what).
     Approving,
+    /// OpenCode is asking the user a question (`question` says what).
+    Asking,
     /// The last question failed (`message` says why).
     Failed,
 }
@@ -394,6 +396,7 @@ impl AiState {
             AiState::Sending => "sending",
             AiState::Answering => "answering",
             AiState::Approving => "approving",
+            AiState::Asking => "asking",
             AiState::Failed => "failed",
         }
     }
@@ -423,6 +426,9 @@ pub struct AiReport {
     pub turns: Vec<TurnInfo>,
     /// What OpenCode is asking to do, while [`AiState::Approving`].
     pub permission: Option<String>,
+    /// The question OpenCode is asking and its options, while [`AiState::Asking`].
+    #[serde(default)]
+    pub question: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]

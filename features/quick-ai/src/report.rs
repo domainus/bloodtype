@@ -10,6 +10,7 @@ use crate::machine::{Machine, Run, Service};
 pub fn state(m: &Machine) -> AiState {
     match (&m.service, &m.run) {
         (_, Run::Approving { .. }) => AiState::Approving,
+        (_, Run::Asked(_)) => AiState::Asking,
         (_, Run::Answering) => AiState::Answering,
         (_, Run::Sending) => AiState::Sending,
         (Service::Connecting | Service::Unknown, Run::Queued { .. }) | (Service::Connecting, Run::Idle) => AiState::Connecting,
@@ -34,8 +35,12 @@ pub fn base(h: &dyn QuickAiHost) -> AiReport {
         Run::Approving { ask } => Some(crate::view::asking(ask)),
         _ => None,
     };
+    let question = match &m.run {
+        Run::Asked(a) => Some(a.summary()),
+        _ => None,
+    };
     let model = m.wanted().map(|x| x.to_string());
-    AiReport { state: state(m), message, service, bridge: m.bridge, chat: None, model, turns: Vec::new(), permission }
+    AiReport { state: state(m), message, service, bridge: m.bridge, chat: None, model, turns: Vec::new(), permission, question }
 }
 
 /// The current chat, in full (`rycast ai show`).

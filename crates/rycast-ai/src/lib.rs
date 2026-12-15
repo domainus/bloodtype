@@ -11,6 +11,7 @@
 //! - [`mcp`]: Rycast as a client-hosted MCP server, answering OpenCode over that WebSocket.
 //! - [`servers`]: the MCP servers set up in OpenCode, and scoping a chat to some of them.
 //! - [`bridge`]: calling one MCP tool with no model, through a small OpenCode plugin.
+//! - [`forms`]: the questions a session asks the user (the `question` tool, MCP forms).
 //! - [`chat`]: the chats Rycast keeps, and when a summon starts a new one.
 //! - [`attach`]: files pasted into a question, and how they go to OpenCode.
 //!
@@ -21,6 +22,7 @@
 pub mod attach;
 pub mod bridge;
 pub mod chat;
+pub mod forms;
 pub mod http;
 pub mod mcp;
 pub mod models;

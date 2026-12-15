@@ -330,6 +330,9 @@ pub const COMMANDS: &[Def] = &[
     def("ai.regenerate", "ai regenerate", "ask the last question again", &["ai", "regenerate"]).plugin(Act),
     // OpenCode's permission requests are the user's to answer.
     def("ai.allow", "ai allow once|always|deny", "answer OpenCode's permission request", &["ai", "allow", "once"]).args(r#"{"decision":"once"}"#),
+    // So are its questions (the `question` tool, an MCP server's form).
+    def("ai.answer", "ai answer TEXT...", "answer the question OpenCode is asking: an option's label (comma separated for several) or your own words", &["ai", "answer", "Blue"]).args(r#"{"text":"Blue"}"#),
+    def("ai.dismiss", "ai dismiss", "close the question OpenCode is asking without answering it", &["ai", "dismiss"]),
     def("ai.copy", "ai copy [N]", "copy answer N (from 1), or the last answer", &["ai", "copy", "2"]).plugin(Act),
     def("ai.paste", "ai paste", "paste the last answer into the app in front", &["ai", "paste"]).plugin(Act),
     def("ai.history", "ai history", "every chat, newest first", &["ai", "history"]).plugin(Read).reply(&["chats"]),

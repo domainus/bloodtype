@@ -27,6 +27,8 @@ pub enum Unavailable {
     NotStarting(String),
     /// The registered service answered something other than OpenCode, or refused the password.
     Refused(String),
+    /// The service Quick AI was using went away and none took its place.
+    Stopped,
 }
 
 impl Unavailable {
@@ -36,6 +38,7 @@ impl Unavailable {
             Unavailable::NotInstalled => "OpenCode Isn't Installed",
             Unavailable::NotStarting(_) => "OpenCode Didn't Start",
             Unavailable::Refused(_) => "OpenCode Refused Rycast",
+            Unavailable::Stopped => "OpenCode Stopped",
         }
     }
 
@@ -45,6 +48,7 @@ impl Unavailable {
             Unavailable::NotInstalled => "Quick AI runs on OpenCode. Install it from opencode.ai, then press ↵ to try again.".into(),
             Unavailable::NotStarting(e) => format!("OpenCode didn't start: {e}. Press ↵ to try again."),
             Unavailable::Refused(e) => format!("OpenCode's service refused Rycast: {e}. Press ↵ to try again."),
+            Unavailable::Stopped => "OpenCode's service stopped. Quick AI picks it up again when it's back, or press ↵ to start it.".into(),
         }
     }
 }

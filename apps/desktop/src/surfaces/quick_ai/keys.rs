@@ -89,6 +89,25 @@ pub fn key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> Option<bool> {
         rycast_feature_quick_ai::dispatch(s, rycast_feature_quick_ai::machine::Event::Unattach(last));
         return Some(true);
     }
+    if let Run::Asked(asked) = &s.quick_ai().m.run {
+        use rycast_feature_quick_ai::asked::Input;
+        use rycast_feature_quick_ai::machine::Event;
+        let plain = !m.cmd && !m.ctrl && !m.alt;
+        // 1–9 pick an option while nothing is typed (typed digits are an answer).
+        let digit = match &ev.key {
+            Key::Text(t) if plain && s.launcher.query.text.is_empty() && t.chars().count() == 1 => t.chars().next().and_then(|c| c.to_digit(10)).filter(|d| *d >= 1).map(|d| d as usize - 1),
+            _ => None,
+        };
+        let field = asked.field();
+        let input = match (ev.key.clone(), digit.and_then(|d| field.and_then(|f| f.options().get(d)))) {
+            (_, Some(choice)) if matches!(field.map(|f| &f.kind), Some(rycast_ai::forms::Kind::Several { .. })) => Event::Answer(Input::Toggle(choice.value.clone())),
+            (_, Some(choice)) => Event::Answer(Input::Pick(choice.value.clone())),
+            (Key::Escape, None) => Event::Dismiss,
+            _ => return None,
+        };
+        rycast_feature_quick_ai::dispatch(s, input);
+        return Some(true);
+    }
     if !matches!(s.quick_ai().m.run, Run::Approving { .. }) {
         return None;
     }

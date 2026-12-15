@@ -9,9 +9,13 @@
 //! ⇥ just opens it), ↵ sends, ⌘↵ pastes the last answer into the app in front, and a summon
 //! more than 5 minutes after the last question starts a new chat
 //! (`AIConversationOpenPolicy.swift`). Unlike Tinycast, Rycast adds no approvals of its own:
-//! only OpenCode's own permission requests show, as a card (↵ once, ⌘↵ always, esc deny).
+//! only OpenCode's own permission requests show, as a card (↵ once, ⌘↵ always, esc deny), and
+//! the questions it asks the user (its `question` tool, MCP forms), as a card of options
+//! (1–9 or a click picks, a typed answer goes in the composer, esc dismisses).
 //!
-//! - [`machine`]: the service and the run, an explicit state machine.
+//! - [`machine`]: the service and the run, an explicit state machine; [`asked`] is its part for
+//!   questions OpenCode asks the user (its `question` tool, MCP forms), [`catchup`] its part for
+//!   reading back what the event stream missed.
 //! - [`workers`]: everything that blocks (finding the service, requests, the event stream, the
 //!   tool bridge), off the UI thread, reporting back through [`Services::post`].
 //! - [`chats`]: the chats on disk.
@@ -28,7 +32,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod asked;
 pub mod bridge;
+pub mod catchup;
 pub mod chats;
 mod instructions;
 pub mod machine;
@@ -133,6 +139,11 @@ impl Ai {
     }
 }
 
+/// An answer to the question OpenCode is asking, from its card.
+pub fn answer(h: &mut dyn QuickAiHost, input: asked::Input) {
+    dispatch(h, Event::Answer(input));
+}
+
 /// Takes a file out of the composer (its ×).
 pub fn unattach(h: &mut dyn QuickAiHost, id: machine::DraftId) {
     dispatch(h, Event::Unattach(id));
@@ -190,11 +201,14 @@ pub fn dispatch(h: &mut dyn QuickAiHost, ev: Event) {
         match effect {
             Effect::Connect => workers::connect(h),
             Effect::Attach(server) => workers::attach(h, server),
-            Effect::Send { server, chat, session, model, scope, question } => workers::send(h, server, chat, session, model, scope, question),
+            Effect::Send { server, out } => workers::send(h, server, out),
             Effect::Prepare { id, from } => workers::prepare(h, id, from),
             Effect::Discard(file) => rycast_ai::attach::remove(&rycast_ai::attach::root(&h.services().data), &file),
             Effect::Interrupt { server, session } => workers::interrupt(server, session),
             Effect::Reply { server, session, request, decision } => workers::reply(h, server, session, request, decision),
+            Effect::ReplyForm { server, session, form, answer } => workers::reply_form(h, server, session, form, answer),
+            Effect::CancelForm { server, session, form, message } => workers::cancel_form(server, session, form, message),
+            Effect::CatchUp { server, session, whom } => workers::catch_up(h, server, session, whom),
             Effect::Save => chats::save(h),
             Effect::Toast(message) => h.toast(message),
             Effect::SendHeadless { server, id, model, prompt } => workers::send_headless(h, server, id, model, prompt),

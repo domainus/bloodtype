@@ -13,7 +13,7 @@ pub use crate::reply::*;
 
 /// Bumped on any breaking change to [`Command`] or [`Reply`]. An app and a CLI that disagree
 /// answer [`ErrorCode::Outdated`] instead of guessing.
-pub const CONTROL_VERSION: u32 = 12;
+pub const CONTROL_VERSION: u32 = 13;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -91,6 +91,11 @@ pub enum AiAction {
     Regenerate,
     /// Answer the approval card showing.
     Allow { decision: AiDecision },
+    /// Answer the question OpenCode is asking (its `question` tool, an MCP server's form): an
+    /// option's label, or the user's own words.
+    Answer { text: String },
+    /// Close the question without answering it (Escape).
+    Dismiss,
     /// Copy answer `turn` (counted from 1; the last when `None`, ⇧⌘C), as each answer's copy
     /// button does.
     Copy { turn: Option<usize> },
@@ -431,6 +436,12 @@ pub enum Command {
     AiRegenerate,
     #[serde(rename = "ai.allow")]
     AiAllow { decision: AiDecision },
+    /// Answer the question OpenCode is asking with `text`: an option's label (several, comma
+    /// separated, where it takes more than one) or the user's own words.
+    #[serde(rename = "ai.answer")]
+    AiAnswer { text: String },
+    #[serde(rename = "ai.dismiss")]
+    AiDismiss,
     /// Copy answer `turn` (counted from 1), or the last one when it's left out.
     #[serde(rename = "ai.copy")]
     AiCopy {
@@ -566,6 +577,8 @@ impl Command {
             Command::AiNew => "ai.new",
             Command::AiRegenerate => "ai.regenerate",
             Command::AiAllow { .. } => "ai.allow",
+            Command::AiAnswer { .. } => "ai.answer",
+            Command::AiDismiss => "ai.dismiss",
             Command::AiCopy { .. } => "ai.copy",
             Command::AiPaste => "ai.paste",
             Command::AiHistory => "ai.history",
@@ -614,6 +627,8 @@ impl Command {
             Command::AiNew => AiAction::New,
             Command::AiRegenerate => AiAction::Regenerate,
             Command::AiAllow { decision } => AiAction::Allow { decision },
+            Command::AiAnswer { text } => AiAction::Answer { text },
+            Command::AiDismiss => AiAction::Dismiss,
             Command::AiCopy { turn } => AiAction::Copy { turn },
             Command::AiPaste => AiAction::Paste,
             Command::AiHistory => AiAction::History,
@@ -700,6 +715,8 @@ pub const COMMAND_NAMES: &[&str] = &[
     "ai.new",
     "ai.regenerate",
     "ai.allow",
+    "ai.answer",
+    "ai.dismiss",
     "ai.copy",
     "ai.paste",
     "ai.history",
