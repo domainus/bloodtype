@@ -9,6 +9,8 @@ use std::io::Write as _;
 use crate::proto::{AiDecision, Command, ErrorCode, GrantChoice, PrefType, Reply, Switch};
 use crate::table::COMMANDS;
 
+mod version;
+
 /// Exit codes, as Hex's: scripts branch on them.
 pub mod exit {
     pub const OK: i32 = 0;
@@ -174,6 +176,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["apps", "rescan"] => Command::AppsRescan,
         ["welcome", "reset"] => Command::WelcomeReset,
         ["window", "reset"] => Command::WindowReset,
+        ["diag", "capture"] => Command::DiagCapture { path: None },
+        // The app runs elsewhere: a relative path is the shell's, made whole here.
+        ["diag", "capture", path] => Command::DiagCapture { path: Some(std::path::absolute(path).map_or_else(|_| (*path).to_owned(), |p| p.display().to_string())) },
         ["theme"] | ["theme", "list"] => Command::ThemeList,
         ["theme", "set", _, ..] => Command::ThemeSet { theme: rest(2) },
         ["theme", "appearance", mode] => Command::ThemeAppearance { mode: (*mode).to_owned() },
@@ -632,39 +637,6 @@ Add `--json` to any command for its reply as one JSON object.\n\n## Commands\n\n
     out
 }
 
-/// `rycast version`: this binary's version, and the running app's when it's another build (a
-/// Homebrew upgrade replaces the app on disk, not the one running). Never fails: with no app
-/// running it's just this build.
-fn version_report(version: &str, data_dir: &std::path::Path, json: bool) -> String {
-    let running = match crate::transport::send(&crate::transport::socket_path(data_dir), Command::Status) {
-        Reply::Status(st) => Running::Build(st.version),
-        // It speaks another protocol: some other build, which one we can't read.
-        Reply::Error { code: ErrorCode::Outdated, .. } => Running::Unreadable,
-        _ => Running::Nothing,
-    };
-    if json {
-        let running = match &running {
-            Running::Build(v) => serde_json::Value::String(v.clone()),
-            Running::Unreadable => serde_json::Value::String("unknown".into()),
-            Running::Nothing => serde_json::Value::Null,
-        };
-        return serde_json::json!({ "version": version, "running": running }).to_string();
-    }
-    let restart = format!("quit and reopen Rycast to run {version}");
-    match running {
-        Running::Build(r) if r != version => format!("Rycast {version}\nrunning: Rycast {r} ({restart})"),
-        Running::Unreadable => format!("Rycast {version}\nrunning: another Rycast build ({restart})"),
-        _ => format!("Rycast {version}"),
-    }
-}
-
-/// What `rycast version` found running.
-enum Running {
-    Build(String),
-    Unreadable,
-    Nothing,
-}
-
 /// The CLI's whole run: parse, send, print. Returns the exit code.
 pub fn run(args: &[String], version: &str, data_dir: &std::path::Path) -> i32 {
     let (command, json) = match parse(args) {
@@ -673,7 +645,7 @@ pub fn run(args: &[String], version: &str, data_dir: &std::path::Path) -> i32 {
             return exit::OK;
         }
         Ok(Parsed::Version { json }) => {
-            writeln!(std::io::stdout(), "{}", version_report(version, data_dir, json)).ok();
+            writeln!(std::io::stdout(), "{}", version::report(version, data_dir, json)).ok();
             return exit::OK;
         }
         Ok(Parsed::Send { command, json }) => (command, json),

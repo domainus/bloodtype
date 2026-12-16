@@ -55,6 +55,8 @@ pub enum Msg {
     Themes(crate::theme::Found),
     /// The Hyper Key started (or couldn't), or Accessibility was granted.
     HyperKey(rycast_feature_hyper_key::Event),
+    /// A diagnostic capture was written, or failed.
+    Diag(crate::shell::diag::Saved),
 }
 
 /// A mailbox the UI thread drains on its frame clock; senders wake the window.
@@ -174,12 +176,14 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             Msg::Image(done) => crate::images::download::landed(s, done),
             Msg::Themes(found) => crate::theme::landed(s, found),
             Msg::HyperKey(ev) => rycast_feature_hyper_key::send(s, ev),
+            Msg::Diag(done) => crate::shell::diag::saved(s, done, tx),
         }
     }
     redraw |= crate::plugin_host::poll(s, now, tx);
     // After the plugins publish their commands, so a preview's view can be run.
     redraw |= crate::control::preview::poll(s, tx);
     redraw |= crate::shell::hotkeys::poll(s);
+    redraw |= crate::shell::diag::poll(tx);
     redraw |= crate::launcher::quick::tick(s, now, tx);
     crate::theme::sync_fonts(s, tx);
     redraw

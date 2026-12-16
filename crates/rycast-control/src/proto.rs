@@ -10,6 +10,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 pub use crate::reply::*;
+pub use names::COMMAND_NAMES;
+
+mod names;
 
 /// Bumped on any breaking change to [`Command`] or [`Reply`]. An app and a CLI that disagree
 /// answer [`ErrorCode::Outdated`] instead of guessing.
@@ -355,6 +358,12 @@ pub enum Command {
     /// Position): forget where it was dragged.
     #[serde(rename = "window.reset")]
     WindowReset,
+    /// Save a diagnostic capture (`.runecap`): the launcher's last 30 s on screen, no text.
+    #[serde(rename = "diag.capture")]
+    DiagCapture {
+        #[ts(optional)]
+        path: Option<String>,
+    },
     // Appearance.
     /// The appearance (system, light or dark), the theme each appearance uses, and every theme.
     #[serde(rename = "theme.list")]
@@ -589,6 +598,7 @@ impl Command {
             Command::AppsRescan => "apps.rescan",
             Command::WelcomeReset => "welcome.reset",
             Command::WindowReset => "window.reset",
+            Command::DiagCapture { .. } => "diag.capture",
             Command::Login { .. } => "login",
             Command::Hyper { .. } => "hyper",
             Command::CameraOpen => "camera.open",
@@ -674,93 +684,3 @@ impl Command {
         })
     }
 }
-
-/// Every [`Command::name`], for the `--check` that keeps [`crate::table::COMMANDS`] complete.
-pub const COMMAND_NAMES: &[&str] = &[
-    "status",
-    "open",
-    "hide",
-    "toggle",
-    "type",
-    "pick",
-    "filter",
-    "submit",
-    "back",
-    "form.set",
-    "panel",
-    "quicklook",
-    "launcher",
-    "search",
-    "calc",
-    "preview",
-    "actions",
-    "run",
-    "hotkeys.list",
-    "hotkeys.bind",
-    "hotkeys.unbind",
-    "hotkeys.reset",
-    "aliases.list",
-    "aliases.set",
-    "favorites.list",
-    "favorites.add",
-    "favorites.remove",
-    "favorites.move",
-    "usage.reset",
-    "plugins.list",
-    "plugins.reload",
-    "plugins.save",
-    "plugins.files",
-    "plugins.uninstall",
-    "plugins.disable",
-    "plugins.enable",
-    "plugins.log",
-    "tasks.list",
-    "tasks.run",
-    "tasks.switch",
-    "prefs.list",
-    "prefs.set",
-    "permissions.list",
-    "permissions.set",
-    "settings.open",
-    "apps.rescan",
-    "welcome.reset",
-    "window.reset",
-    "theme.list",
-    "theme.set",
-    "theme.appearance",
-    "theme.show",
-    "theme.change",
-    "theme.reset",
-    "theme.customize",
-    "login",
-    "hyper",
-    "camera.open",
-    "camera.photo",
-    "camera.copy",
-    "camera.switch",
-    "camera.mirror",
-    "camera.close",
-    "ai.open",
-    "ai.ask",
-    "ai.stop",
-    "ai.switch",
-    "ai.new",
-    "ai.regenerate",
-    "ai.allow",
-    "ai.answer",
-    "ai.dismiss",
-    "ai.copy",
-    "ai.paste",
-    "ai.history",
-    "ai.show",
-    "ai.resume",
-    "ai.delete",
-    "ai.status",
-    "ai.tools",
-    "ai.models",
-    "ai.servers",
-    "ai.save",
-    "ai.model",
-    "ai.attach",
-    "quit",
-];

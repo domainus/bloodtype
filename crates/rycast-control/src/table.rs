@@ -280,6 +280,7 @@ pub const COMMANDS: &[Def] = &[
     def("window.reset", "window reset", "put the launcher back at its default spot (forget where it was dragged)", &["window", "reset"])
         .both(Act)
         .tool("Move Rycast's launcher window back to its default spot on every display, forgetting where it was dragged."),
+    def("diag.capture", "diag capture [PATH]", "save a diagnostic capture (.runecap) of the launcher's last 30 s on screen, without text; opens the launcher", &["diag", "capture"]),
     def("apps.rescan", "apps rescan", "rescan installed applications", &["apps", "rescan"]).both(Act).tool("Rescan installed applications."),
     def("theme.list", "theme [list]", "the appearance (system, light, dark), the theme each uses, and every theme", &["theme"])
         .both(Read)

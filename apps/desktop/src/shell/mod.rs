@@ -6,6 +6,7 @@ pub mod actions;
 pub mod bundle;
 pub mod commands;
 pub mod core;
+pub mod diag;
 pub mod fonts;
 pub mod fx;
 pub mod hotkeys;

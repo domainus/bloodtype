@@ -144,7 +144,10 @@ pub fn run() {
                 crate::shell::banner::install(&mut a, banner.clone());
                 crate::surfaces::window_position::install(&mut a, guides.clone());
                 a
-            }).on_frame_drawn(|_| drawn()).on_key_capture(|s, ev, tx| {
+            }).on_frame_drawn(|rt| {
+                drawn();
+                crate::shell::diag::drawn(rt);
+            }).on_key_capture(|s, ev, tx| {
                 crate::launcher::quick::key(s, tx);
                 crate::launcher::arguments::tab(s, ev, tx) || crate::surfaces::quick_ai::keys::tab(s, ev, tx) || crate::surfaces::camera::keys(s, ev, tx) || crate::launcher::view::window_keys(s, ev, tx)
             })

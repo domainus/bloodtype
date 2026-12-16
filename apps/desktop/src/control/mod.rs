@@ -146,6 +146,7 @@ pub fn handle(s: &mut App, command: Command, responder: Responder, from: crate::
         // A headless question is answered once its whole answer is in (`ai`).
         Command::AiAsk { prompt } => rycast_feature_quick_ai::ask_headless(s, prompt, responder),
         // Drawn by headless runs off the UI thread, answered once they're done (`preview`).
+        Command::DiagCapture { path } => crate::shell::diag::ask(s, path.map(std::path::PathBuf::from), crate::shell::diag::Answer::Cli(responder), tx),
         Command::Preview { view, query, screens, theme, context } => {
             preview::start(s, preview::Ask { view, query, screens, theme, context: context.map(|c| *c) }, from, responder);
         }
@@ -276,6 +277,7 @@ fn answer(s: &mut App, command: Command, from: crate::shell::actions::LaunchType
         Command::Login { .. }
         | Command::AiAsk { .. }
         | Command::Preview { .. }
+        | Command::DiagCapture { .. }
         | Command::CameraOpen
         | Command::CameraPhoto
         | Command::CameraCopy

@@ -29,6 +29,13 @@ impl Feature<App> for ShellFeature {
                 .keywords(&["refresh", "index", "apps"])
                 .symbol("layout-grid"),
         );
+        // Something looks wrong: a file of the last 30 s on screen to send along (`shell::diag`).
+        b.add_command(
+            CommandEntry::new("diag.capture", "Save Diagnostic Capture", |s: &mut App, tx| crate::shell::diag::ask(s, None, crate::shell::diag::Answer::Launcher, tx))
+                .keywords(&["bug", "glitch", "report", "rewind", "runecap"])
+                .symbol("bug")
+                .stays_open(),
+        );
         b.add_command(CommandEntry::new("shell.quit", "Quit Rycast", |_, tx| tx.quit()).keywords(&["exit"]).symbol("power"));
     }
 }

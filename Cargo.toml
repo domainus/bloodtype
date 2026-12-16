@@ -31,7 +31,7 @@ edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
-# Rune comes from anomalyco/rune's `dev` branch. Every anomalyco/rune dependency and patch stays on
+# Rune comes from anomalyco/rune's `dev` branch. Every anomalyco/rune dependency stays on
 # the same rev (scripts/arch-check.sh). Bump them together.
 rune = { git = "https://github.com/anomalyco/rune", rev = "0fcc146b31a428d2c8cae604830141735214be5a" }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "0fcc146b31a428d2c8cae604830141735214be5a" }

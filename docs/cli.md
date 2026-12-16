@@ -57,6 +57,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast settings [TAB]` | open Settings (general, appearance, hotkeys, extensions, aliases) |
 | `rycast welcome reset` | show the first-run welcome card again |
 | `rycast window reset` | put the launcher back at its default spot (forget where it was dragged) |
+| `rycast diag capture [PATH]` | save a diagnostic capture (.runecap) of the launcher's last 30 s on screen, without text; opens the launcher |
 | `rycast apps rescan` | rescan installed applications |
 | `rycast theme [list]` | the appearance (system, light, dark), the theme each uses, and every theme |
 | `rycast theme set THEME...` | use THEME (an id or name) for its appearance |
