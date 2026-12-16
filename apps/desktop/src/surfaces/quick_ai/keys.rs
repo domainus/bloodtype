@@ -14,7 +14,12 @@ pub fn actions(s: &App) -> Vec<Action> {
     let action = |title: &str, shortcut: &str, a: AiAction| crate::launcher::actions::action(title, Some(shortcut), Kind::Ai(a));
     let mut list = Vec::new();
     if m.busy() {
-        list.push(action("Stop", "cmd+.", AiAction::Stop));
+        list.push(action("Stop", "cmd+.", AiAction::Stop { chat: None }));
+    }
+    // Chats still answering behind this one (⌘N, ⇥ and Chat History leave them running).
+    if let Some(i) = rycast_feature_quick_ai::background::next(m) {
+        let title = rycast_feature_quick_ai::background::short(&m.background[i].chat.title);
+        list.push(action(&format!("Go to “{title}”"), "cmd+j", AiAction::Switch));
     }
     if m.chat.last_answer().is_some() {
         list.push(action("Paste Answer", "cmd+enter", AiAction::Paste));

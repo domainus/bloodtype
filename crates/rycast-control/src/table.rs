@@ -337,7 +337,8 @@ pub const COMMANDS: &[Def] = &[
         .plugin(Act)
         .args(r#"{"prompt":"Fix the grammar: me and him goes"}"#)
         .reply(&["answer"]),
-    def("ai.stop", "ai stop", "stop the answer coming in", &["ai", "stop"]).plugin(Act),
+    def("ai.stop", "ai stop [CHAT]", "stop the answer coming in: the chat showing's, or CHAT's (showing or running in the background)", &["ai", "stop"]).plugin(Act),
+    def("ai.switch", "ai switch", "show the chat running in the background that most needs a look (⌘J): one waiting on you, then one that ended, then the one running longest", &["ai", "switch"]).plugin(Act),
     def("ai.new", "ai new", "start a new, empty chat", &["ai", "new"]).plugin(Act),
     def("ai.regenerate", "ai regenerate", "ask the last question again", &["ai", "regenerate"]).plugin(Act),
     // OpenCode's permission requests are the user's to answer.

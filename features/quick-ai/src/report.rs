@@ -8,14 +8,19 @@ use crate::machine::{Machine, Run, Service};
 
 /// Where Quick AI is, as `rycast ai status` and `rycast ai show` report it.
 pub fn state(m: &Machine) -> AiState {
-    match (&m.service, &m.run) {
+    state_of(&m.service, &m.run, &m.chat)
+}
+
+/// Where a chat with `run` is (the one showing, or one in the background).
+fn state_of(service: &Service, run: &Run, chat: &rycast_ai::chat::Chat) -> AiState {
+    match (service, run) {
         (_, Run::Approving { .. }) => AiState::Approving,
         (_, Run::Asked(_)) => AiState::Asking,
         (_, Run::Answering) => AiState::Answering,
         (_, Run::Sending) => AiState::Sending,
         (Service::Connecting | Service::Unknown, Run::Queued { .. }) | (Service::Connecting, Run::Idle) => AiState::Connecting,
         (Service::Unavailable(_), _) => AiState::Unavailable,
-        _ if m.chat.turns.last().is_some_and(|t| matches!(t.reply.end, rycast_ai::chat::End::Failed(_))) => AiState::Failed,
+        _ if chat.turns.last().is_some_and(|t| matches!(t.reply.end, rycast_ai::chat::End::Failed(_))) => AiState::Failed,
         _ => AiState::Idle,
     }
 }
@@ -40,7 +45,22 @@ pub fn base(h: &dyn QuickAiHost) -> AiReport {
         _ => None,
     };
     let model = m.wanted().map(|x| x.to_string());
-    AiReport { state: state(m), message, service, bridge: m.bridge, chat: None, model, turns: Vec::new(), permission, question }
+    AiReport { state: state(m), message, service, bridge: m.bridge, chat: None, model, turns: Vec::new(), permission, question, background: background(m) }
+}
+
+/// The chats in the background, in the order ⌘J visits them.
+pub fn background(m: &Machine) -> Vec<ChatInfo> {
+    let mut lives: Vec<(usize, &crate::background::Live)> = m.background.iter().enumerate().collect();
+    lives.sort_by_key(|(i, l)| (l.standing(), *i));
+    lives.into_iter().map(|(_, l)| ChatInfo { state: Some(state_of(&m.service, &l.run, &l.chat)), ..info(&l.chat) }).collect()
+}
+
+/// Where chat `id` is, while it's answering or ended in the background unseen.
+pub fn chat_state(m: &Machine, id: &rycast_ai::chat::ChatId) -> Option<AiState> {
+    if m.chat.id == *id {
+        return m.busy().then(|| state(m));
+    }
+    m.background.iter().find(|l| l.chat.id == *id).map(|l| state_of(&m.service, &l.run, &l.chat))
 }
 
 /// The current chat, in full (`rycast ai show`).
@@ -50,7 +70,7 @@ pub fn current(h: &dyn QuickAiHost) -> Reply {
 }
 
 pub fn info(c: &rycast_ai::chat::Chat) -> ChatInfo {
-    ChatInfo { id: c.id.to_string(), title: c.title.clone(), updated_ms: c.updated_ms, turns: c.turns.len() }
+    ChatInfo { id: c.id.to_string(), title: c.title.clone(), updated_ms: c.updated_ms, turns: c.turns.len(), state: None }
 }
 
 pub fn turns(c: &rycast_ai::chat::Chat) -> Vec<TurnInfo> {

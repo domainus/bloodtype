@@ -75,7 +75,8 @@ Add `--json` to any command for its reply as one JSON object.
 | `rycast camera close` | leave the camera preview |
 | `rycast ai [open [TEXT...] [--ask]]` | show Quick AI; with TEXT, ask it in a new chat (--ask), or leave it typed in |
 | `rycast ai ask TEXT...` | ask TEXT in a session of its own that never shows, and print the whole answer once it's done |
-| `rycast ai stop` | stop the answer coming in |
+| `rycast ai stop [CHAT]` | stop the answer coming in: the chat showing's, or CHAT's (showing or running in the background) |
+| `rycast ai switch` | show the chat running in the background that most needs a look (⌘J): one waiting on you, then one that ended, then the one running longest |
 | `rycast ai new` | start a new, empty chat |
 | `rycast ai regenerate` | ask the last question again |
 | `rycast ai allow once\|always\|deny` | answer OpenCode's permission request |

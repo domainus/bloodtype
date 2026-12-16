@@ -13,7 +13,8 @@
 //! the questions it asks the user (its `question` tool, MCP forms), as a card of options
 //! (1–9 or a click picks, a typed answer goes in the composer, esc dismisses).
 //!
-//! - [`machine`]: the service and the run, an explicit state machine; [`asked`] is its part for
+//! - [`machine`]: the service and the run, an explicit state machine; [`background`] is its
+//!   part for chats that keep answering while another shows; [`asked`] is its part for
 //!   questions OpenCode asks the user (its `question` tool, MCP forms), [`catchup`] its part for
 //!   reading back what the event stream missed.
 //! - [`workers`]: everything that blocks (finding the service, requests, the event stream, the
@@ -33,9 +34,11 @@
 #![forbid(unsafe_code)]
 
 pub mod asked;
+pub mod background;
 pub mod bridge;
 pub mod catchup;
 pub mod chats;
+mod headless;
 mod instructions;
 pub mod machine;
 pub mod models;
@@ -74,6 +77,8 @@ pub trait QuickAiHost {
     /// Runs a Quick AI action from the transcript's buttons (copy an answer, answer OpenCode's
     /// permission card), as ⌘K does.
     fn act(&mut self, action: AiAction, tx: &mut Tx);
+    /// A chat running in the background needs the user, or ended: say so where they'll see it.
+    fn notice(&mut self, notice: background::Notice);
     /// The chat list changed: Chat History redraws if it shows.
     fn chats_changed(&mut self);
     /// OpenCode's models or the pick changed: the ⌘P menu follows.
@@ -209,7 +214,8 @@ pub fn dispatch(h: &mut dyn QuickAiHost, ev: Event) {
             Effect::ReplyForm { server, session, form, answer } => workers::reply_form(h, server, session, form, answer),
             Effect::CancelForm { server, session, form, message } => workers::cancel_form(server, session, form, message),
             Effect::CatchUp { server, session, whom } => workers::catch_up(h, server, session, whom),
-            Effect::Save => chats::save(h),
+            Effect::Save(chat) => chats::save(h, *chat),
+            Effect::Notice(notice) => h.notice(notice),
             Effect::Toast(message) => h.toast(message),
             Effect::SendHeadless { server, id, model, prompt } => workers::send_headless(h, server, id, model, prompt),
             Effect::LoadModels(server) => workers::load_models(h, server),
@@ -254,8 +260,9 @@ pub fn dispatch_shaped(h: &mut dyn QuickAiHost, ev: Event) -> bool {
     shape(h) != before
 }
 
-/// A chat that used Rycast's tools and is waiting on OpenCode's permission request, without a
-/// service (`--scene ai`): what a user sees mid-answer. The app then shows it.
+/// A chat that used Rycast's tools and is waiting on OpenCode's permission request, with a
+/// long job running behind it, without a service (`--scene ai`): what a user sees mid-answer.
+/// The app then shows it.
 pub fn scene(h: &mut dyn QuickAiHost) {
     use rycast_ai::chat::{Chat, End};
     use rycast_ai::opencode::PermissionAsk;
@@ -272,7 +279,14 @@ pub fn scene(h: &mut dyn QuickAiHost) {
         r.tool_started("call_1", "rycast_search");
         r.tool_ended("call_1", false);
     }
+    // A long job left running behind it (⌘N), which the line over the transcript names.
+    let mut job = Chat::new(now - 60_000);
+    job.ask("Make a plugin that counts the words in my selection", now - 60_000);
+    if let Some(r) = job.last_reply() {
+        r.push_text("I'll build it step by step.");
+    }
     let ai = h.quick_ai_mut();
+    ai.m.background.push(background::Live { chat: job, run: Run::Answering, stream: catchup::Stream::Whole });
     ai.m.chat = chat;
     ai.m.last_ms = now;
     ai.m.run = Run::Approving { ask: PermissionAsk { request: "per_scene".into(), action: "rycast_hotkeys_bind".into(), resources: vec!["app:Safari → alt+s".into()], message: None } };

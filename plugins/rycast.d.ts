@@ -1184,7 +1184,12 @@ declare namespace Rycast {
     /**
      * The question OpenCode is asking and its options, while [`AiState::Asking`].
      */
-    question: string | null, };
+    question: string | null, 
+    /**
+     * Chats answering in the background, or that ended there unseen (each with its `state`),
+     * in the order `ai switch` visits them.
+     */
+    background: Array<ChatInfo>, };
     type AiState = "connecting" | "unavailable" | "idle" | "sending" | "answering" | "approving" | "asking" | "failed";
     type AliasInfo = { action: string, alias: string, };
     type CalcReading = { 
@@ -1221,12 +1226,17 @@ declare namespace Rycast {
      * How long the answer took inside the app.
      */
     micros: number, };
-    type ChatInfo = { id: string, title: string, updated_ms: number, turns: number, };
+    type ChatInfo = { id: string, title: string, updated_ms: number, turns: number, 
+    /**
+     * Where a chat still answering, or one that ended in the background unseen, is; none for
+     * the rest.
+     */
+    state?: AiState, };
     type Command = { "command": "status" } | { "command": "open", query?: string, } | { "command": "hide" } | { "command": "toggle" } | { "command": "type", text: string, } | { "command": "pick", row: number, } | { "command": "filter", value: string, } | { "command": "submit" } | { "command": "back" } | { "command": "form.set", field: string, value: JsonValue, } | { "command": "panel" } | { "command": "quicklook" } | { "command": "launcher" } | { "command": "search", query: string, limit?: number, } | { "command": "calc", query: string, explain?: boolean, } | { "command": "preview", view?: string, query?: string, screens?: Array<string>, theme?: string, context?: any, } | { "command": "actions", prefix?: string, } | { "command": "run", action: string, query?: string, argument?: string, arguments?: { [key in string]?: string }, context?: any, then?: Then, } | { "command": "hotkeys.list" } | { "command": "hotkeys.bind", action: string, chord: string, } | { "command": "hotkeys.unbind", action: string, } | { "command": "hotkeys.reset", action: string, } | { "command": "aliases.list" } | { "command": "aliases.set", action: string, alias: string, } | { "command": "favorites.list" } | { "command": "favorites.add", action: string, } | { "command": "favorites.remove", action: string, } | { "command": "favorites.move", action: string, position: number, } | { "command": "usage.reset", action?: string, } | { "command": "plugins.list" } | { "command": "plugins.reload" } | { "command": "plugins.save", id: string, files: { [key in string]?: string }, } | { "command": "plugins.files", id: string, } | { "command": "plugins.uninstall", id: string, } | { "command": "plugins.disable", id: string, } | { "command": "plugins.enable", id: string, } | { "command": "plugins.log", id: string, } | { "command": "tasks.list" } | { "command": "tasks.run", id: string, data?: JsonValue, } | { "command": "tasks.switch", id: string, on: boolean, } | { "command": "prefs.list" } | { "command": "prefs.set", plugin: string, id: string, value: JsonValue, } | { "command": "permissions.list" } | { "command": "permissions.set", plugin: string, permission: string, grant: GrantChoice, } | { "command": "settings.open", tab?: string, } | { "command": "apps.rescan" } | { "command": "welcome.reset" } | { "command": "window.reset" } | { "command": "theme.list" } | { "command": "theme.set", theme: string, } | { "command": "theme.appearance", mode: string, } | { "command": "theme.show", theme?: string, } | { "command": "theme.change", set: { [key in string]?: JsonValue }, } | { "command": "theme.reset", theme?: string, } | { "command": "theme.customize", appearance?: string, } | { "command": "login", set?: Switch, } | { "command": "hyper", key?: string, shift?: Switch, quick_press?: string, 
     /**
      * Whether shortcuts draw the chord as ✦.
      */
-    glyph?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch", camera?: string, } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, } | { "command": "ai.stop" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.answer", text: string, } | { "command": "ai.dismiss" } | { "command": "ai.copy", turn?: number, } | { "command": "ai.save", turn?: number, title?: string, } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "ai.models" } | { "command": "ai.model", model: string, } | { "command": "ai.attach", files: Array<string>, } | { "command": "ai.servers" } | { "command": "quit" };
+    glyph?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch", camera?: string, } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, } | { "command": "ai.stop", chat?: string, } | { "command": "ai.switch" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.answer", text: string, } | { "command": "ai.dismiss" } | { "command": "ai.copy", turn?: number, } | { "command": "ai.save", turn?: number, title?: string, } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "ai.models" } | { "command": "ai.model", model: string, } | { "command": "ai.attach", files: Array<string>, } | { "command": "ai.servers" } | { "command": "quit" };
     type ErrorCode = "not-found" | "invalid" | "busy" | "conflict" | "outdated" | "timeout" | "not-running" | "failed";
     type GrantChoice = "allow" | "deny" | "reset";
     type HotkeyInfo = { action: string, title: string, chord: string | null, default: string | null, 
@@ -1566,8 +1576,10 @@ declare namespace Rycast {
         "ai.open": { args: Args<"ai.open">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Ask TEXT in a session of its own that never shows, and print the whole answer once it's done. Needs `rycast` in `permissions`. */
         "ai.ask": { args: Args<"ai.ask">; reply: Extract<Reply, { reply: "answer" }> };
-        /** Stop the answer coming in. Needs `rycast` in `permissions`. */
+        /** Stop the answer coming in: the chat showing's, or CHAT's (showing or running in the background). Needs `rycast` in `permissions`. */
         "ai.stop": { args: Args<"ai.stop">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Show the chat running in the background that most needs a look (⌘J): one waiting on you, then one that ended, then the one running longest. Needs `rycast` in `permissions`. */
+        "ai.switch": { args: Args<"ai.switch">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Start a new, empty chat. Needs `rycast` in `permissions`. */
         "ai.new": { args: Args<"ai.new">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Ask the last question again. Needs `rycast` in `permissions`. */

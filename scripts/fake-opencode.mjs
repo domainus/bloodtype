@@ -15,6 +15,8 @@
 //   - "give <app> the alias <word>"  searches, asks permission for rycast_aliases_set, sets it.
 //   - "hotkeys"      lists hotkeys with tools.rycast.hotkeys_list and summarizes them.
 //   - "fail"         ends the run with an error.
+//   - "make a plugin"  works for about 10 s, asks permission for rycast_plugins_save, then
+//                    works a few seconds more (to try chats running in the background).
 //   - "look around"  thinks, runs three slow tools in a row, then answers with a code block (to
 //                    watch the status line).
 //   - "Fix … grammar…: <text>"  answers with <text> tidied (a headless `ai.ask` chain).
@@ -432,6 +434,25 @@ async function play(session, run, text) {
     const set = await tool(session, "aliases_set", { action: hit.action, alias: word });
     await stream(session, run, set.failed ? `That didn't work: ${set.json?.message ?? set.text}` : `Done. Type **${word}** in Rycast to open ${hit.title}.`);
     return done();
+  }
+  if (q.includes("make a plugin")) {
+    // A long job, to try chats running in the background: it works for a while, stops to ask
+    // permission, then works some more.
+    if (!(await stream(session, run, "I'll build it step by step.\n\n"))) return;
+    for (const step of ["Reading the plugin contract… ", "Writing `init.js`… ", "Writing `plugin.toml`… "]) {
+      await sleep(2500);
+      if (run.cancelled || !(await stream(session, run, step))) return;
+    }
+    const answer = await permission(session, run, "rycast_plugins_save", ["plugins/word-count"], "Save the plugin “Word Count”");
+    if (run.cancelled) return;
+    if (answer === "reject") {
+      await stream(session, run, "\n\nOK, I didn't save it.");
+      return done();
+    }
+    await sleep(2500);
+    if (run.cancelled) return;
+    if (await stream(session, run, "\n\nSaved **Word Count**. Type *word count* in Rycast to try it.")) done();
+    return;
   }
   if (q.includes("look around")) {
     await sleep(1200);

@@ -273,7 +273,7 @@ pub fn send(h: &dyn QuickAiHost, server: Server, out: crate::machine::Outgoing) 
                 if let Some(m) = &model
                     && let Err(e) = client.switch_model(&id, m)
                 {
-                    return post(&inbox, Event::Sent(Err(format!("OpenCode couldn't switch to {m}: {e}"))));
+                    return post(&inbox, Event::Sent { chat, result: Err(format!("OpenCode couldn't switch to {m}: {e}")) });
                 }
                 id
             }
@@ -286,10 +286,10 @@ pub fn send(h: &dyn QuickAiHost, server: Server, out: crate::machine::Outgoing) 
                     .and_then(|rules| client.create_session(&dir, &id, &title, model.as_ref(), rules.as_ref()).map_err(|e| e.to_string()));
                 match made {
                     Ok(()) => {
-                        post(&inbox, Event::SessionCreated { chat, session: id.clone() });
+                        post(&inbox, Event::SessionCreated { chat: chat.clone(), session: id.clone() });
                         id
                     }
-                    Err(e) => return post(&inbox, Event::Sent(Err(format!("OpenCode couldn't start a chat: {e}")))),
+                    Err(e) => return post(&inbox, Event::Sent { chat, result: Err(format!("OpenCode couldn't start a chat: {e}")) }),
                 }
             }
         };
@@ -298,7 +298,7 @@ pub fn send(h: &dyn QuickAiHost, server: Server, out: crate::machine::Outgoing) 
             Ok(files) => client.prompt_with(&session, &question.text, files).map_err(|e| format!("OpenCode didn't take the question: {e}")),
             Err(e) => Err(e),
         };
-        post(&inbox, Event::Sent(sent));
+        post(&inbox, Event::Sent { chat, result: sent });
     });
 }
 
@@ -331,7 +331,7 @@ pub fn reply(h: &dyn QuickAiHost, server: Server, session: String, request: Stri
     let inbox = h.services().post;
     spawn("rycast-ai-permission", move || {
         if let Err(e) = Client::new(server).reply_permission(&session, &request, decision) {
-            post(&inbox, Event::Sent(Err(format!("OpenCode didn't take the answer: {e}"))));
+            post(&inbox, Event::Unanswered { session, error: format!("OpenCode didn't take the answer: {e}") });
         }
     });
 }
@@ -364,7 +364,7 @@ pub fn reply_form(h: &dyn QuickAiHost, server: Server, session: String, form: St
     let inbox = h.services().post;
     spawn("rycast-ai-form", move || {
         if let Err(e) = Client::new(server).reply_form(&session, &form, &answer) {
-            post(&inbox, Event::Sent(Err(format!("OpenCode didn't take the answer: {e}"))));
+            post(&inbox, Event::Unanswered { session, error: format!("OpenCode didn't take the answer: {e}") });
         }
     });
 }

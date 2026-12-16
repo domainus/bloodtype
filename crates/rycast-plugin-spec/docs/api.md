@@ -355,7 +355,8 @@ What `Rycast.Run(command, args)` may send: Rycast's own commands, the same ones 
 | `camera.close` | `rycast` | `done`, `unchanged` | Leave the camera preview. |
 | `ai.open` | `rycast` | `done`, `unchanged` | Show Quick AI; with TEXT, ask it in a new chat (--ask), or leave it typed in. |
 | `ai.ask` | `rycast` | `answer` | Ask TEXT in a session of its own that never shows, and print the whole answer once it's done. |
-| `ai.stop` | `rycast` | `done`, `unchanged` | Stop the answer coming in. |
+| `ai.stop` | `rycast` | `done`, `unchanged` | Stop the answer coming in: the chat showing's, or CHAT's (showing or running in the background). |
+| `ai.switch` | `rycast` | `done`, `unchanged` | Show the chat running in the background that most needs a look (⌘J): one waiting on you, then one that ended, then the one running longest. |
 | `ai.new` | `rycast` | `done`, `unchanged` | Start a new, empty chat. |
 | `ai.regenerate` | `rycast` | `done`, `unchanged` | Ask the last question again. |
 | `ai.copy` | `rycast` | `done`, `unchanged` | Copy answer N (from 1), or the last answer. |

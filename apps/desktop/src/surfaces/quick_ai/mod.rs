@@ -6,12 +6,14 @@
 pub mod history;
 pub mod keys;
 pub mod menus;
+pub mod notice;
 
 use rune::{El, TextEdit, Tx};
 use rycast_ai::chat::{self, Resume};
 use rycast_ai::opencode::Decision;
-use rycast_control::proto::{AiAction, AiDecision, AiReport, ChatInfo, ToolInfo};
+use rycast_control::proto::{AiAction, AiDecision, AiReport, AiState, ChatInfo, ToolInfo};
 use rycast_control::{ErrorCode, Reply};
+use rycast_feature_quick_ai::background::Notice;
 use rycast_feature_quick_ai::machine::{Event, Run};
 use rycast_feature_quick_ai::{Ai, HISTORY, QUICK, QuickAiHost, Services, Via, chats, models, report, servers};
 use rycast_kernel::{CommandEntry, Feature, KernelBuilder, Slot};
@@ -65,6 +67,10 @@ impl QuickAiHost for App {
 
     fn act(&mut self, action: AiAction, tx: &mut Tx) {
         act(self, action, Via::Panel, tx);
+    }
+
+    fn notice(&mut self, notice: Notice) {
+        notice::show(self, notice);
     }
 
     fn chats_changed(&mut self) {
@@ -190,12 +196,38 @@ pub fn act(s: &mut App, action: AiAction, via: Via, tx: &mut Tx) -> Reply {
             open(s, prompt, tx);
             Reply::done("quick ai open")
         }
-        AiAction::Stop => {
+        AiAction::Stop { chat: None } => {
             if !s.quick_ai().m.busy() {
                 return Reply::unchanged("nothing to stop");
             }
             rycast_feature_quick_ai::dispatch(s, Event::Stop);
             Reply::done("stopped")
+        }
+        AiAction::Stop { chat: Some(id) } => {
+            let id = rycast_ai::chat::ChatId(id);
+            let ai = s.quick_ai();
+            if ai.m.chat.id != id && !ai.chats.iter().any(|e| e.id == id) && !ai.m.background.iter().any(|l| l.chat.id == id) {
+                return Reply::error(ErrorCode::NotFound, format!("no chat {id}"));
+            }
+            match report::chat_state(&ai.m, &id) {
+                None | Some(AiState::Idle | AiState::Failed) => Reply::unchanged("that chat isn't answering"),
+                Some(_) => {
+                    rycast_feature_quick_ai::dispatch(s, Event::StopChat(id));
+                    history::refresh(s);
+                    Reply::done("stopped")
+                }
+            }
+        }
+        AiAction::Switch => {
+            if s.quick_ai().m.background.is_empty() {
+                return nothing(s, via, "No other chats are running");
+            }
+            if via == Via::Panel || !showing(s) {
+                open(s, None, tx);
+            }
+            rycast_feature_quick_ai::dispatch(s, Event::Focus(None));
+            history::refresh(s);
+            Reply::done(format!("showing {}", s.quick_ai().m.chat.id))
         }
         AiAction::New => {
             rycast_feature_quick_ai::dispatch(s, Event::New { now_ms });
@@ -253,7 +285,8 @@ pub fn act(s: &mut App, action: AiAction, via: Via, tx: &mut Tx) -> Reply {
             if via == Via::Panel {
                 history::open(s, tx);
             }
-            Reply::Chats { chats: s.quick_ai().chats.iter().map(|e| ChatInfo { id: e.id.to_string(), title: e.title.clone(), updated_ms: e.updated_ms, turns: e.turns }).collect() }
+            let m = &s.quick_ai().m;
+            Reply::Chats { chats: s.quick_ai().chats.iter().map(|e| ChatInfo { id: e.id.to_string(), title: e.title.clone(), updated_ms: e.updated_ms, turns: e.turns, state: report::chat_state(m, &e.id) }).collect() }
         }
         AiAction::Show { chat } => match chat {
             None => report::current(s),

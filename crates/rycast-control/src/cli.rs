@@ -210,7 +210,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         ["ai"] | ["ai", "open"] => Command::AiOpen { prompt: None, ask },
         ["ai", "open", ..] => Command::AiOpen { prompt: Some(rest(2)), ask },
         ["ai", "ask", _, ..] => Command::AiAsk { prompt: rest(2) },
-        ["ai", "stop"] => Command::AiStop,
+        ["ai", "stop"] => Command::AiStop { chat: None },
+        ["ai", "stop", chat] => Command::AiStop { chat: Some((*chat).to_owned()) },
+        ["ai", "switch"] => Command::AiSwitch,
         ["ai", "new"] => Command::AiNew,
         ["ai", "regenerate"] => Command::AiRegenerate,
         ["ai", "copy"] => Command::AiCopy { turn: None },
@@ -479,6 +481,9 @@ pub fn render(reply: &Reply) -> String {
             if let Some(chat) = &ai.chat {
                 writeln!(out, "chat {}: {}", chat.id, chat.title).ok();
             }
+            for c in &ai.background {
+                writeln!(out, "background chat {}: {} ({})", c.id, c.title, c.state.map_or("idle", |s| s.name())).ok();
+            }
             for t in &ai.turns {
                 writeln!(out, "\n> {}", t.prompt).ok();
                 for tool in &t.tools {
@@ -497,7 +502,8 @@ pub fn render(reply: &Reply) -> String {
         }
         Reply::Chats { chats } => {
             for c in chats {
-                writeln!(out, "{}  {:>3} turns  {}", c.id, c.turns, c.title).ok();
+                let state = c.state.map(|s| format!("  ({})", s.name())).unwrap_or_default();
+                writeln!(out, "{}  {:>3} turns  {}{state}", c.id, c.turns, c.title).ok();
             }
         }
         Reply::Calc(r) => {

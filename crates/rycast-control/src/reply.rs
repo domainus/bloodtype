@@ -431,6 +431,10 @@ pub struct AiReport {
     /// The question OpenCode is asking and its options, while [`AiState::Asking`].
     #[serde(default)]
     pub question: Option<String>,
+    /// Chats answering in the background, or that ended there unseen (each with its `state`),
+    /// in the order `ai switch` visits them.
+    #[serde(default)]
+    pub background: Vec<ChatInfo>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -440,6 +444,11 @@ pub struct ChatInfo {
     #[ts(type = "number")]
     pub updated_ms: u64,
     pub turns: usize,
+    /// Where a chat still answering, or one that ended in the background unseen, is; none for
+    /// the rest.
+    #[serde(default)]
+    #[ts(optional)]
+    pub state: Option<AiState>,
 }
 
 /// How a turn's answer ended.

@@ -10,26 +10,25 @@ use rycast_control::{ErrorCode, Reply};
 use crate::machine::Event;
 use crate::{QuickAiHost, dispatch};
 
-/// Saves the current chat and moves it to the top of the index. An empty chat isn't saved.
-pub fn save(h: &mut dyn QuickAiHost) {
-    let st = h.services().store;
-    let ai = h.quick_ai_mut();
-    let chat = &ai.m.chat;
+/// Saves a chat (the one showing, or one answering in the background) and moves it to the top
+/// of the index. An empty chat isn't saved.
+pub fn save(h: &mut dyn QuickAiHost, mut chat: Chat) {
     if chat.turns.is_empty() {
         return;
     }
+    let st = h.services().store;
     // A reply still coming in is saved as it stands; read back later it shows as stopped.
-    let mut saved = chat.clone();
-    for turn in &mut saved.turns {
+    for turn in &mut chat.turns {
         if turn.reply.end == rycast_ai::chat::End::Open {
             turn.reply.end(rycast_ai::chat::End::Stopped);
         }
     }
-    match saved.to_json() {
+    match chat.to_json() {
         Ok(bytes) => st.write_blob(&chat.id.blob(), bytes),
         // Never write an empty blob over the chat: it couldn't be opened again.
         Err(e) => eprintln!("rycast: couldn't save Quick AI chat {}: {e}", chat.id),
     }
+    let ai = h.quick_ai_mut();
     let entry = chat.entry();
     ai.chats.retain(|e| e.id != entry.id);
     ai.chats.insert(0, entry);
@@ -44,8 +43,14 @@ pub fn read(h: &dyn QuickAiHost, id: &str) -> Option<Chat> {
 
 /// Makes chat `id` the current chat, read off the UI thread. Nothing when it already is.
 pub fn resume(h: &mut dyn QuickAiHost, id: &str) {
-    if h.quick_ai().m.chat.id.0 == id {
+    let m = &h.quick_ai().m;
+    if m.chat.id.0 == id {
         return;
+    }
+    // Still answering in the background: it's here, as it is now.
+    if let Some(live) = m.background.iter().find(|l| l.chat.id.0 == id) {
+        let chat = live.chat.id.clone();
+        return dispatch(h, Event::Focus(Some(chat)));
     }
     let services = h.services();
     let (st, post, id) = (services.store, services.post, ChatId(id.to_owned()));
@@ -66,6 +71,11 @@ pub fn resume(h: &mut dyn QuickAiHost, id: &str) {
 pub fn delete(h: &mut dyn QuickAiHost, id: Option<&str>) -> Reply {
     let services = h.services();
     let (st, root) = (services.store, rycast_ai::attach::root(&services.data));
+    // One still answering stops first (its interrupt goes out; its last save lands before the delete).
+    let running: Vec<ChatId> = h.quick_ai().m.background.iter().map(|l| l.chat.id.clone()).chain(h.quick_ai().m.busy().then(|| h.quick_ai().m.chat.id.clone())).filter(|c| id.is_none_or(|id| c.0 == id)).collect();
+    for chat in running {
+        dispatch(h, Event::StopChat(chat));
+    }
     let ai = h.quick_ai_mut();
     let doomed: Vec<ChatId> = ai.chats.iter().filter(|e| id.is_none_or(|id| e.id.0 == id)).map(|e| e.id.clone()).collect();
     if doomed.is_empty() && id.is_some() {

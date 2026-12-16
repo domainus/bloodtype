@@ -13,7 +13,7 @@ pub use crate::reply::*;
 
 /// Bumped on any breaking change to [`Command`] or [`Reply`]. An app and a CLI that disagree
 /// answer [`ErrorCode::Outdated`] instead of guessing.
-pub const CONTROL_VERSION: u32 = 14;
+pub const CONTROL_VERSION: u32 = 15;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -83,8 +83,10 @@ pub enum AiAction {
     /// Show Quick AI (summoning the launcher). With `prompt`, a new chat asks it (`ask`), or
     /// it's left typed in.
     Open { prompt: Option<String>, ask: bool },
-    /// Stop the answer coming in (⌘.).
-    Stop,
+    /// Stop the answer coming in (⌘.): the chat showing's, or chat `chat`'s.
+    Stop { chat: Option<String> },
+    /// Show the chat running in the background that most needs a look (⌘J).
+    Switch,
     /// Start a new, empty chat (⌘N).
     New,
     /// Ask the last question again (⌘R).
@@ -440,8 +442,17 @@ pub enum Command {
     /// ([`Reply::Answer`]) once it's done.
     #[serde(rename = "ai.ask")]
     AiAsk { prompt: String },
+    /// Stop the answer coming in: the chat showing's, or chat `chat`'s (showing or running in
+    /// the background).
     #[serde(rename = "ai.stop")]
-    AiStop,
+    AiStop {
+        #[ts(optional)]
+        chat: Option<String>,
+    },
+    /// Show the chat running in the background that most needs a look (⌘J): one waiting on
+    /// the user, then one that ended, then the one running longest.
+    #[serde(rename = "ai.switch")]
+    AiSwitch,
     #[serde(rename = "ai.new")]
     AiNew,
     #[serde(rename = "ai.regenerate")]
@@ -588,7 +599,8 @@ impl Command {
             Command::CameraClose => "camera.close",
             Command::AiOpen { .. } => "ai.open",
             Command::AiAsk { .. } => "ai.ask",
-            Command::AiStop => "ai.stop",
+            Command::AiStop { .. } => "ai.stop",
+            Command::AiSwitch => "ai.switch",
             Command::AiNew => "ai.new",
             Command::AiRegenerate => "ai.regenerate",
             Command::AiAllow { .. } => "ai.allow",
@@ -638,7 +650,8 @@ impl Command {
     pub fn ai(self) -> Result<AiAction, Command> {
         Ok(match self {
             Command::AiOpen { prompt, ask } => AiAction::Open { prompt, ask },
-            Command::AiStop => AiAction::Stop,
+            Command::AiStop { chat } => AiAction::Stop { chat },
+            Command::AiSwitch => AiAction::Switch,
             Command::AiNew => AiAction::New,
             Command::AiRegenerate => AiAction::Regenerate,
             Command::AiAllow { decision } => AiAction::Allow { decision },
@@ -730,6 +743,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "ai.open",
     "ai.ask",
     "ai.stop",
+    "ai.switch",
     "ai.new",
     "ai.regenerate",
     "ai.allow",

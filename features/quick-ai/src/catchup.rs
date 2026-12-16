@@ -11,6 +11,8 @@
 //! A headless question (`ai.ask`) always reads its answer back once its run ends: nobody
 //! watched it stream, and the stored copy is whole.
 //!
+//! Chats running in the background catch up as the one showing does.
+//!
 //! When the stream closed because the service went away and none took its place, [`lost`]
 //! ends what was in flight.
 //!
@@ -20,7 +22,8 @@ use rycast_ai::chat::{ChatId, End};
 use rycast_ai::opencode::{Decision, Outcome, Snapshot};
 use rycast_ai::service::Unavailable;
 
-use crate::machine::{AskId, Asking, Effect, Machine, Run, Service, end, settle};
+use crate::headless::settle;
+use crate::machine::{AskId, Asking, Effect, Machine, Run, Service, end};
 
 /// Whether the current chat's answer streamed in whole.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -42,12 +45,18 @@ pub enum Whom {
 /// The stream (re)opened: read whatever is in flight.
 pub fn resync(m: &mut Machine) -> Vec<Effect> {
     let Service::Ready(server) = &m.service else { return vec![] };
-    let mut effects = Vec::new();
+    let server = server.clone();
     // Sending: the question may not be in yet, and the stored "last answer" would be the one before.
-    if let (Run::Answering | Run::Approving { .. } | Run::Asked(_), Some(session)) = (&m.run, &m.chat.session) {
-        m.stream = Stream::Gapped;
-        effects.push(Effect::CatchUp { server: server.clone(), session: session.clone(), whom: chat_turn(m) });
-    }
+    let chat = |m: &mut Machine| match (&m.run, &m.chat.session) {
+        (Run::Answering | Run::Approving { .. } | Run::Asked(_), Some(session)) => {
+            let session = session.clone();
+            m.stream = Stream::Gapped;
+            vec![Effect::CatchUp { server: server.clone(), session, whom: chat_turn(m) }]
+        }
+        _ => vec![],
+    };
+    let mut effects = chat(m);
+    effects.extend(crate::background::each(m, chat));
     for (id, h) in &m.asks {
         if let Asking::Answering { session, .. } = &h.asking {
             effects.push(Effect::CatchUp { server: server.clone(), session: session.clone(), whom: Whom::Ask(*id) });
@@ -65,11 +74,10 @@ pub fn chat_turn(m: &Machine) -> Whom {
 pub fn caught_up(m: &mut Machine, whom: Whom, result: Result<Snapshot, String>) -> Vec<Effect> {
     match whom {
         Whom::Ask(id) => ask(m, id, result),
-        Whom::Chat { chat, turn } if chat == m.chat.id => match result {
-            Ok(snap) => chat_turn_caught_up(m, turn, snap),
-            Err(_) => vec![],
+        Whom::Chat { chat, turn } => match (crate::background::find(m, |c| c.id == chat), result) {
+            (Some(at), Ok(snap)) => crate::background::on(m, at, |m| chat_turn_caught_up(m, turn, snap)),
+            (_, _) => vec![],
         },
-        Whom::Chat { .. } => vec![],
     }
 }
 
@@ -105,7 +113,7 @@ fn chat_turn_caught_up(m: &mut Machine, turn: usize, snap: Snapshot) -> Vec<Effe
     // It ended live; the stored copy fills what the stream missed.
     let ended = t.reply.end.clone();
     t.reply.end(if ended == End::Open { how } else { ended });
-    vec![Effect::Save]
+    vec![crate::machine::save(m)]
 }
 
 fn ask(m: &mut Machine, id: AskId, result: Result<Snapshot, String>) -> Vec<Effect> {
@@ -153,9 +161,14 @@ pub fn lost(m: &mut Machine, why: Unavailable) -> Vec<Effect> {
     m.service = Service::Unavailable(why);
     let asks: Vec<AskId> = m.asks.keys().copied().collect();
     let mut effects: Vec<Effect> = asks.into_iter().filter_map(|id| settle(m, id, Err(message.clone()))).collect();
-    if m.busy() {
+    let fail = |m: &mut Machine| {
+        if !m.busy() {
+            return vec![];
+        }
         m.run = Run::Idle;
-        effects.extend(end(m, End::Failed(message)));
-    }
+        end(m, End::Failed(message.clone()))
+    };
+    effects.extend(fail(m));
+    effects.extend(crate::background::each(m, fail));
     effects
 }

@@ -71,7 +71,7 @@ pub fn transcript<H: QuickAiHost + 'static>(h: &H, p: &Palette, area: El) -> El 
             }
             empty = empty.child(row().gap(8.0).center_y().child(text("Send a message").font(type_::label()).color(p.tertiary_text)).child(keys("↵", p)));
         }
-        return area.pb(metrics::foot_height()).child(empty);
+        return area.pb(metrics::foot_height()).children(behind::<H>(h, p)).child(empty);
     }
     let mut lines = col().key("transcript-lines").w_full().gap(14.0).px(24.0).pt(12.0).pb(metrics::foot_height() + 16.0);
     let last = m.chat.turns.len() - 1;
@@ -122,7 +122,50 @@ pub fn transcript<H: QuickAiHost + 'static>(h: &H, p: &Palette, area: El) -> El 
         ai.tail = tail;
         changed
     });
-    area.padding(0.0).gap(0.0).child(scroller.child(lines))
+    area.padding(0.0).gap(0.0).children(behind::<H>(h, p)).child(scroller.child(lines))
+}
+
+/// The chats running behind this one, in a line over the transcript: the one ⌘J goes to (one
+/// waiting on the user first) and how many more. A press goes there too.
+fn behind<H: QuickAiHost + 'static>(h: &H, p: &Palette) -> Option<El> {
+    use crate::background::Standing;
+    let m = &h.quick_ai().m;
+    let live = &m.background[crate::background::next(m)?];
+    let (word, ink) = match (live.standing(), live.end()) {
+        (Standing::Waiting, _) => ("needs you", p.accent),
+        (Standing::Running, _) => ("is still working", p.secondary_text),
+        (Standing::Ended, End::Failed(_)) => ("failed", p.danger),
+        (Standing::Ended, End::Stopped) => ("stopped", p.secondary_text),
+        (Standing::Ended, End::Done | End::Open) => ("is done", p.green),
+    };
+    let more = match m.background.len() - 1 {
+        0 => String::new(),
+        n => format!("  ·  {n} more"),
+    };
+    let dot = el().size(7.0, 7.0).radius(3.5).fill(ink);
+    // The title gives way first, so what it's doing always shows.
+    let title = if live.chat.title.is_empty() { "Untitled chat" } else { live.chat.title.as_str() };
+    let words = row()
+        .grow(1.0)
+        .min_w(0.0)
+        .child(text(format!("“{title}")).font(type_::label()).color(p.text).truncate().min_w(0.0))
+        .child(text(format!("” {word}{more}")).font(type_::label()).color(p.secondary_text));
+    let line = row()
+        .key("background-chats")
+        .w_full()
+        .h(30.0)
+        .px(12.0)
+        .gap(8.0)
+        .center_y()
+        .radius(8.0)
+        .fill(p.control)
+        .hover_fill(p.selection)
+        .help("Go to that chat")
+        .child(dot)
+        .child(words)
+        .child(keys("⌘J", p))
+        .on_press_tx(|s: &mut H, tx: &mut Tx| s.act(AiAction::Switch, tx));
+    Some(row().w_full().px(16.0).pt(8.0).child(rycast_ui::motion::fade(line)))
 }
 
 /// Questions an empty chat offers, each asking Rycast's own tools to do something.
