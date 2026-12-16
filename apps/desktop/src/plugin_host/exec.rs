@@ -179,6 +179,9 @@ pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
             // Close the panel and hand focus back first, so ⌘V lands in the user's app.
             crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
             let text = arg_str(&call, 0);
+            if !crate::shell::can_paste(s, &text) {
+                return done.complete(Data::Nil);
+            }
             let cursor = call.args.get(1).map_or(0, |o| o.get("cursor").as_f64().map_or(0, |c| c.max(0.0) as usize));
             Box::new(move || {
                 if let Some(pid) = previous {

@@ -28,9 +28,29 @@ pub fn copy(s: &crate::App, text: String) {
     }
 }
 
+/// Whether Rycast may type ⌘V into another app. macOS drops synthetic key events without a word
+/// unless Rycast is trusted under Accessibility, and an ad-hoc signed upgrade loses that grant
+/// while System Settings still shows the switch on. So when it is missing, `text` is copied
+/// instead, the HUD says why, and Rycast is listed in Accessibility settings to switch on.
+pub fn can_paste(s: &mut crate::App, text: &str) -> bool {
+    let os = core::core(s).os.clone();
+    if !cfg!(target_os = "macos") || os.ax.trusted(false) {
+        return true;
+    }
+    copy(s, text.to_owned());
+    hud::show(s, "Copied. To paste, allow Rycast in Accessibility".to_owned());
+    if let Err(e) = os.ax.open_settings() {
+        eprintln!("rycast: can't open Accessibility settings: {e}");
+    }
+    false
+}
+
 /// Closes the panel, hands focus back to the app in front and pastes `text` there.
 pub fn paste(s: &mut crate::App, text: String, tx: &mut rune::Tx) {
     crate::launcher::view::dispatch(s, crate::launcher::Event::Dismiss, tx);
+    if !can_paste(s, &text) {
+        return;
+    }
     let c = core::core(s);
     let (os, previous) = (c.os.clone(), c.previous_app.clone().map(|(pid, _)| pid));
     let spawned = rune::task::spawn("rycast-paste", move || {
