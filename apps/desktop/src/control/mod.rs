@@ -169,7 +169,7 @@ fn answer(s: &mut App, command: Command, from: crate::shell::actions::LaunchType
         Command::Submit => launcher::submit(s, tx),
         Command::Back => launcher::back(s, tx),
         // While a command's argument fields show, `form set` fills them.
-        Command::FormSet { field, value } if matches!(s.launcher.phase, crate::launcher::Phase::Arguments { .. }) => {
+        Command::FormSet { field, value } if crate::launcher::arguments::showing(s) => {
             match crate::launcher::arguments::set(s, &field, value.as_str().map_or_else(|| value.to_string(), str::to_owned).as_str()) {
                 Ok(()) => Reply::done(format!("set {field}")),
                 Err(e) => Reply::error(rycast_control::ErrorCode::NotFound, e),

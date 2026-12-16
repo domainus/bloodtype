@@ -39,8 +39,8 @@ pub enum Phase {
     Asking { picked: usize },
     /// The search bar's dropdown (⌘P) is open over row `row`; `picked` indexes its choices.
     Dropdown { row: usize, picked: usize },
-    /// A command's argument fields show in the search bar ([`arguments`]); `picked` is the row
-    /// to come back to.
+    /// The keyboard is in a command's argument fields ([`arguments`]): the picked row's, after
+    /// the query, or a launch's in the search field's place. `picked` is the row to come back to.
     Arguments { picked: usize },
 }
 
@@ -117,6 +117,8 @@ pub enum Effect {
     RunArguments,
     /// Drop the argument fields.
     DropArguments,
+    /// Give the keyboard back to the search field: the picked row's fields stay, a launch's go.
+    LeaveArguments,
     /// Empty the menu's search field (a menu opened, or another took its place).
     ClearFind,
     /// Put the keyboard where the phase types: the menu's search field while ⌘K or ⌘P shows,
@@ -216,7 +218,16 @@ fn transition(l: &mut Launcher, ev: Event) -> Vec<Effect> {
         }
         (Arguments { picked }, Event::Escape { .. }) => {
             l.phase = Open { picked };
-            vec![Effect::DropArguments]
+            vec![Effect::LeaveArguments]
+        }
+        // Moving the pick takes the row's fields with it (Tinycast's `moveVertically`).
+        (Arguments { picked }, Event::Move { delta, count }) if count > 0 => {
+            l.phase = Open { picked: wrap(picked, delta, count) };
+            vec![Effect::LeaveArguments]
+        }
+        (Arguments { .. }, Event::QueryEdited) => {
+            l.phase = Open { picked: 0 };
+            vec![Effect::LeaveArguments]
         }
         (Arguments { .. }, Event::Summon | Event::Dismiss) => {
             l.phase = Hidden;

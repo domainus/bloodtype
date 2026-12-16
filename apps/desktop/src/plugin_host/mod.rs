@@ -37,7 +37,7 @@ use crate::launcher::views::{Frame, Go, Nav, Source, ViewData};
 use crate::shell::actions::ActionId;
 use crate::shell::core::{core, core_mut};
 use services::{HostServices, PluginShared};
-pub use launch::{ask_arguments, run_command};
+pub use launch::{any_arguments, arguments_of, run_command};
 
 #[cfg_attr(debug_assertions, allow(dead_code))] // Debug builds read plugins/ from disk.
 mod builtin {

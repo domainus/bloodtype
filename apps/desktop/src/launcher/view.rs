@@ -116,13 +116,7 @@ fn search_bar(s: &App, p: &Palette) -> El {
         .key("query")
         .label("Search")
         .single_line()
-        // Grows into the bar's free space but never past it: a long query scrolls inside the
-        // field to keep the caret in view, and whatever sits at the bar's right (Quick AI's model
-        // picker, a list's dropdown, a link) stays put, as in Tinycast's Quick AI field.
-        .grow(1.0)
-        .min_w(0.0)
         .color(p.text)
-        .placeholder(placeholder, p.tertiary_text)
         .on_edit(|s: &mut App| &mut s.launcher.query)
         .on_input_change(query_changed)
         .on_input_key(on_key)
@@ -132,10 +126,20 @@ fn search_bar(s: &App, p: &Palette) -> El {
     // What the bar holds swaps at once with the view (a title for the field, ← for the magnifier):
     // only the body under it settles in.
     let bar = row().h(metrics::search_height()).px(search_px()).gap(12.0).center_y().on_drag(crate::surfaces::window_position::drag).instant_changes();
-    let back = rycast_ui::widgets::back_button(p).on_press_tx(|s: &mut App, tx: &mut Tx| pop(s, tx));
+    // The picked row's argument fields follow what was typed, the field hugging it.
+    if frame.is_none()
+        && let Some(f) = super::arguments::inline(s)
+    {
+        return super::arguments::beside(s, f, bar, field.w_fit().min_w(2.0).shrink(), p);
+    }
     if let Phase::Arguments { .. } = s.launcher.phase {
         return super::arguments::bar(s, bar, p);
     }
+    // Grows into the bar's free space but never past it: a long query scrolls inside the
+    // field to keep the caret in view, and whatever sits at the bar's right (Quick AI's model
+    // picker, a list's dropdown, a link) stays put, as in Tinycast's Quick AI field.
+    let field = field.grow(1.0).min_w(0.0).placeholder(placeholder, p.tertiary_text);
+    let back = rycast_ui::widgets::back_button(p).on_press_tx(|s: &mut App, tx: &mut Tx| pop(s, tx));
     let bar = match frame {
         // Nothing to type into (a detail, a failure): only the way back, as in Raycast and
         // Tinycast. The keys come from the window (`window_keys`).
@@ -538,7 +542,8 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    if super::quick::run_digit(s, ev, tx) {
+    // → at the query's end walks into the picked row's argument fields.
+    if super::quick::run_digit(s, ev, tx) || super::arguments::arrow(s, ev, tx) {
         return true;
     }
     if matches!(s.launcher.phase, Phase::Open { .. }) && scroll_detail(s, ev, tx) {
@@ -667,6 +672,7 @@ pub fn on_enter(s: &mut App, tx: &mut Tx) {
     match s.launcher.phase {
         Phase::Asking { .. } => crate::plugin_host::alert::answer(s, true, tx),
         Phase::Arguments { .. } => super::arguments::submit(s, tx),
+        Phase::Open { .. } if super::arguments::inline(s).is_some() => super::arguments::submit(s, tx),
         Phase::Actions { .. } | Phase::Dropdown { .. } => {
             let count = count(s);
             dispatch(s, Event::Submit { count }, tx);
@@ -775,6 +781,7 @@ pub fn dispatch(s: &mut App, ev: Event, tx: &mut Tx) {
             }
             Effect::RunArguments => super::arguments::run(s, tx),
             Effect::DropArguments => super::arguments::close(s),
+            Effect::LeaveArguments => super::arguments::leave(s, tx),
         }
     }
     if matches!(s.launcher.phase, Phase::Actions { .. }) && !matches!(before.0, Phase::Actions { .. }) {
@@ -788,4 +795,5 @@ pub fn dispatch(s: &mut App, ev: Event, tx: &mut Tx) {
     // The camera runs only while its preview shows.
     crate::surfaces::camera::follow(s);
     crate::plugin_host::live::follow(s);
+    super::arguments::follow(s);
 }

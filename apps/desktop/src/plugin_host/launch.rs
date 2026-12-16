@@ -83,15 +83,17 @@ pub fn run_command(s: &mut App, plugin: &str, id: &str, launch: Launch, tx: &mut
 
 fn open(s: &mut App, info: CommandInfo, launch: Launch, tx: &mut Tx) -> Result<(), String> {
     let action = ActionId::plugin_command(&info.id);
-    crate::launcher::arguments::open(s, action, info.title, info.icon, info.arguments, launch, tx);
+    crate::launcher::arguments::open(s, action, info, launch, tx);
     Ok(())
 }
 
-/// ⇥ on a root row: opens command `action`'s argument fields, when it has any.
-pub fn ask_arguments(s: &mut App, action: &ActionId, launch: Launch, tx: &mut Tx) -> bool {
-    let ActionId::PluginCommand { id, .. } = action else { return false };
-    match command(s, id) {
-        Some(info) if !info.arguments.is_empty() && info.opens_view.is_none() => open(s, info, launch, tx).is_ok(),
-        _ => false,
-    }
+/// Command `action`, when it runs with arguments to fill (the launcher shows them inline).
+pub fn arguments_of(s: &App, action: &ActionId) -> Option<CommandInfo> {
+    let ActionId::PluginCommand { id, .. } = action else { return None };
+    command(s, id).filter(|info| !info.arguments.is_empty() && info.opens_view.is_none())
+}
+
+/// Whether any plugin command takes arguments: root search looks for them only then.
+pub fn any_arguments(s: &App) -> bool {
+    state(s).snapshots.iter().flat_map(|p| &p.commands).any(|c| !c.arguments.is_empty())
 }
