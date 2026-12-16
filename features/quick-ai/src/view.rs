@@ -164,7 +164,7 @@ fn behind<H: QuickAiHost + 'static>(h: &H, p: &Palette) -> Option<El> {
         .child(dot)
         .child(words)
         .child(keys("⌘J", p))
-        .on_press_tx(|s: &mut H, tx: &mut Tx| s.act(AiAction::Switch, tx));
+        .on_press(|s: &mut H, tx: &mut Tx| s.act(AiAction::Switch, tx));
     Some(row().w_full().px(16.0).pt(8.0).child(rycast_ui::motion::fade(line)))
 }
 
@@ -184,7 +184,7 @@ fn starters<H: QuickAiHost + 'static>(p: &Palette) -> El {
             .hover_fill(p.control)
             .press_scale(0.96)
             .child(text(*ask).font(type_::label()).color(p.secondary_text))
-            .on_press_tx(move |s: &mut H, tx: &mut Tx| s.act(AiAction::Open { prompt: Some((*ask).to_owned()), ask: true }, tx));
+            .on_press(move |s: &mut H, tx: &mut Tx| s.act(AiAction::Open { prompt: Some((*ask).to_owned()), ask: true }, tx));
         chips = chips.child(chip);
     }
     chips
@@ -310,7 +310,7 @@ fn answer_foot<H: QuickAiHost + 'static>(i: usize, asked_ms: u64, copyable: bool
     let mut foot = row().key(format!("foot-{i}")).gap(8.0).center_y();
     if copyable {
         let copy = row().key(format!("copy-{i}")).size(24.0, 24.0).center().radius(6.0).help("Copy Answer").child(copy_glyph(p.secondary_text));
-        foot = foot.child(copy.on_press_tx(move |s: &mut H, tx: &mut Tx| s.act(AiAction::Copy { turn: Some(i + 1) }, tx)));
+        foot = foot.child(copy.on_press(move |s: &mut H, tx: &mut Tx| s.act(AiAction::Copy { turn: Some(i + 1) }, tx)));
     }
     match clock(asked_ms) {
         Some(at) => foot.child(text(at).font(type_::cap()).color(p.tertiary_text)),
@@ -345,7 +345,7 @@ pub fn to_bottom<H: QuickAiHost + 'static>(h: &dyn QuickAiHost, p: &Palette) -> 
         return el().key("to-bottom-band");
     }
     let button = row().key("to-bottom").size(28.0, 28.0).center().radius(14.0).fill(p.raised).border(1.0, p.border).shadow(2.0, 8.0, p.shadow).help("Scroll to Bottom").child(rune::icon(&ARROW_DOWN, 14.0).color(p.secondary_text));
-    let button = rycast_ui::motion::veil(button).on_press_tx(|_: &mut H, tx: &mut Tx| tx.scroll_to_bottom(TRANSCRIPT));
+    let button = rycast_ui::motion::veil(button).on_press(|_: &mut H, tx: &mut Tx| tx.scroll_to_bottom(TRANSCRIPT));
     row().key("to-bottom-band").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().child(button)
 }
 
@@ -368,9 +368,9 @@ fn approval<H: QuickAiHost + 'static>(ask: &PermissionAsk, p: &Palette) -> El {
             .w_full()
             .gap(8.0)
             .child(spacer())
-            .child(button("deny", "Deny", ButtonStyle::Plain, p).on_press_tx(decide(AiDecision::Deny)))
-            .child(button("always", "Always Allow", ButtonStyle::Plain, p).on_press_tx(decide(AiDecision::Always)))
-            .child(button("once", "Allow Once", ButtonStyle::Primary, p).on_press_tx(decide(AiDecision::Once))),
+            .child(button("deny", "Deny", ButtonStyle::Plain, p).on_press(decide(AiDecision::Deny)))
+            .child(button("always", "Always Allow", ButtonStyle::Plain, p).on_press(decide(AiDecision::Always)))
+            .child(button("once", "Allow Once", ButtonStyle::Primary, p).on_press(decide(AiDecision::Once))),
     )
 }
 

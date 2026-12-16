@@ -70,16 +70,9 @@ fn window() -> Window {
 /// The overlay's spec, for `shell::window` to create once with the window. Click-through; it is
 /// placed over the whole display a drag is on.
 pub fn spec() -> OverlaySpec<GuideView> {
-    OverlaySpec {
-        name: "Rycast Guides",
-        size: (1.0, 1.0),
-        edge: ScreenEdge::Top,
-        margin: 0.0,
-        align: rune::Align::Center,
-        inset: 0.0,
-        interactive: false,
-        view: rycast_feature_window_position::view,
-    }
+    let mut o = OverlaySpec::new("Rycast Guides", (1.0, 1.0), rycast_feature_window_position::view);
+    (o.edge, o.margin, o.align, o.inset, o.interactive) = (ScreenEdge::Top, 0.0, rune::Align::Center, 0.0, false);
+    o
 }
 
 /// Hands the feature its overlay (at startup).

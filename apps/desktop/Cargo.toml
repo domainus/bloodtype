@@ -51,7 +51,7 @@ serde_json.workspace = true
 
 [build-dependencies]
 # Precompiles built-in plugins to `.psbc` bytecode without pulling Rune into the build script.
-rune-psychoscript = { workspace = true, default-features = false }
+rune-psychoscript = { workspace = true, default-features = false, features = ["compiler"] }
 
 [lints]
 workspace = true

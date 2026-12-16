@@ -139,7 +139,7 @@ fn search_bar(s: &App, p: &Palette) -> El {
     // field to keep the caret in view, and whatever sits at the bar's right (Quick AI's model
     // picker, a list's dropdown, a link) stays put, as in Tinycast's Quick AI field.
     let field = field.grow(1.0).min_w(0.0).placeholder(placeholder, p.tertiary_text);
-    let back = rycast_ui::widgets::back_button(p).on_press_tx(|s: &mut App, tx: &mut Tx| pop(s, tx));
+    let back = rycast_ui::widgets::back_button(p).on_press(|s: &mut App, tx: &mut Tx| pop(s, tx));
     let bar = match frame {
         // Nothing to type into (a detail, a failure): only the way back, as in Raycast and
         // Tinycast. The keys come from the window (`window_keys`).
@@ -164,9 +164,9 @@ fn search_bar(s: &App, p: &Palette) -> El {
     // A view's link (Raycast's `Form.LinkAccessory`) at the bar's right.
     match frame.and_then(Frame::data).and_then(|d| d.link.clone()) {
         Some(l) => bar.child(
-            text(format!("{} ↗", l.title)).key("link").role("link").label(l.title.as_str()).font(type_::label()).color(p.accent).focusable(true).on_press_tx(
+            text(format!("{} ↗", l.title)).key("link").role("link").label(l.title.as_str()).font(type_::label()).color(p.accent).focusable(true).on_press(
                 move |_s: &mut App, tx: &mut Tx| {
-                    tx.open_url(&l.url).ok();
+                    crate::shell::opens::url(tx, &l.url).ok();
                 },
             ),
         ),
@@ -224,7 +224,7 @@ pub fn markdown(s: &App, md: &str, p: &Palette, area: El) -> El {
 }
 
 /// A scroll viewport for text taller than the panel: a detail's markdown or metadata.
-pub fn scroller(key: impl Into<String>) -> El {
+pub fn scroller(key: impl rune::IntoMemoKey) -> El {
     col().key(key).min_w(0.0).min_h(0.0).clip_rounded(0.0).scroll(ScrollSpec::default()).scroll_edge_fade(20.0)
 }
 
@@ -364,7 +364,7 @@ fn foot(s: &App, p: &Palette) -> El {
                 _ => None,
             };
             match does {
-                Some(f) => hint.on_press_tx(f),
+                Some(f) => hint.on_press(f),
                 None => hint,
             }
         }))

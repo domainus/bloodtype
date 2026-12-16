@@ -502,7 +502,7 @@ fn run(s: &mut App, a: Action, tx: &mut Tx) {
             super::view::dispatch(s, super::Event::Dismiss, tx);
         }
         Kind::RevealFile(path) => {
-            if let Err(e) = tx.reveal_path(&path) {
+            if let Err(e) = crate::shell::opens::reveal(tx, &path) {
                 crate::plugin_host::toast(s, format!("can't show {}: {e:?}", path.display()));
             }
             super::view::dispatch(s, super::Event::Dismiss, tx);

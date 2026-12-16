@@ -617,7 +617,7 @@ fn control(i: usize, f: &FormField, input: &Input, p: &Palette) -> El {
                             }
                             true
                         })
-                        .on_press_tx(move |s: &mut App, tx: &mut Tx| choose_paths(s, i, &title, pick, tx)),
+                        .on_press(move |s: &mut App, tx: &mut Tx| choose_paths(s, i, &title, pick, tx)),
                 )
                 .child(text(label).font(type_::label()).color(if paths.is_empty() { p.secondary_text } else { p.text }).grow(1.0).min_w(0.0).truncate())
         }

@@ -6,7 +6,7 @@
 //   4. apps/desktop/src/ root holds <= 10 .rs files; domains live in folders.
 //   5. `pub struct App` in apps/desktop/src/app.rs has <= APP_FIELD_CEILING fields (only goes down).
 //   6. No automated tests (#[test], #[cfg(test)], tests.rs, *_tests.rs, tests/): see AGENTS.md.
-//   7. Every .rs file in apps/, crates/, features/ is <= 800 lines.
+//   7. (Line caps moved to file-size.mjs: a 600-line limit with a ratchet.)
 //   8. Zero `use crate::*;` wildcards in apps/desktop/src/.
 //   9. features/<id> is named rycast-feature-<id>; every {apps,crates,features}/*/Cargo.toml is a
 //      workspace member; every anomalyco/rune dependency and patch pins the same rev.
@@ -15,7 +15,6 @@ import { existsSync } from "node:fs";
 import { ROOT, Report, files, read, stripRust } from "./lib.mjs";
 
 const APP_FIELD_CEILING = 6;
-const MAX_LINES = 800;
 const ROOT_RS_MAX = 10;
 // Crates allowed to use unsafe (OS FFI). Each entry needs a reason.
 const UNSAFE_ALLOW = new Set([
@@ -124,9 +123,6 @@ export function archCheck() {
     const code = stripRust(src);
     // Rule 6: no tests.
     if (/#\[test\]|#\[cfg\([^\]]*\btest\b/.test(code) || /(^|\/)(tests\.rs|[^/]*_tests?\.rs)$|(^|\/)tests\//.test(f)) r.error(`rule 6: ${f} holds tests (AGENTS.md: no tests)`);
-    // Rule 7: line cap.
-    const lines = src.split("\n").length - (src.endsWith("\n") ? 1 : 0);
-    if (lines > MAX_LINES) r.error(`rule 7: ${f} has ${lines} lines (max ${MAX_LINES}): split it`);
     // Rule 8: no crate-root wildcards in the desktop app.
     if (f.startsWith("apps/desktop/src/") && /\buse\s+crate::\*\s*;/.test(code)) r.error(`rule 8: ${f} uses \`use crate::*;\``);
   }

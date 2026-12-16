@@ -104,7 +104,7 @@ impl Default for Core {
         let mut catalog = Catalog::new(visits, aliases);
         *catalog.favorites_mut() = store.read(&FAVORITES).clean();
         Self {
-            os: Os::native(Env::resolve()),
+            os: { let mut os = Os::native(Env::resolve()); os.apps = crate::shell::opens::apps(os.apps); os },
             catalog,
             icons: Icons::new(paths.cache.join("icons")),
             paths,

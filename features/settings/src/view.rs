@@ -200,8 +200,8 @@ fn general<H: SettingsHost + 'static>(s: &H, p: &Palette, page: El) -> El {
 /// "Open" for a folder row: opens it in the file manager, making it first if it isn't there
 /// yet (a fresh install has no plugins folder).
 fn open_folder<H: SettingsHost + 'static>(key: &str, dir: std::path::PathBuf, p: &Palette) -> El {
-    push(key, "Open", p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
-        let opened = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|()| tx.open_path(&dir).map_err(|e| e.to_string()));
+    push(key, "Open", p).on_press(move |s: &mut H, tx: &mut Tx| {
+        let opened = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|()| s.show_folder(tx, &dir));
         if let Err(e) = opened {
             s.settings_mut().notice = Some(format!("Couldn't open {}: {e}", dir.display()));
         }

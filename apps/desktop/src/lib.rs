@@ -40,6 +40,7 @@ pub const VERSION: &str = env!("RYCAST_VERSION");
 /// (`control`), unless another Rycast already does: then that one summons its launcher and this
 /// one exits. Runs with Rune's own flags (`--snap`, `--script`) are headless tools: no socket.
 pub fn run() {
+    shell::window::started();
     let tooling = std::env::args().skip(1).any(|a| a.starts_with("--"));
     if !tooling && shell::bundle::hand_off() {
         return;

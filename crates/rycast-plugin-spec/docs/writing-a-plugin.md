@@ -204,6 +204,11 @@ Detail markdown (and a row's `detail`) draws an image that sits alone on its lin
 `![alt](https://…)`, `![alt](asset:logo.png)` or `![alt](file:~/Pictures/a.png)`, fitted into
 320×180 points unless the address ends `?w=120&h=80`.
 
+A ```` ```ui ```` fence in detail markdown is drawn as UI: frames, status rows, facts, toggles and
+buttons in Rycast's theme (a picture of a UI, nothing in it presses). The grammar is in
+`features/quick-ai/src/skill/ui/SKILL.md` (Quick AI's `rycast-ui` skill); one that doesn't parse
+shows as code.
+
 ### Forms
 
 A form's `fields` are [FormField](api.md#formfield)s: `text`, `textarea`, `password`, `checkbox`,

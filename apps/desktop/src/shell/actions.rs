@@ -204,7 +204,7 @@ pub fn run(s: &mut App, action: &ActionId, launch: Launch, tx: &mut Tx) -> Resul
         ActionId::PluginCommand { plugin, id } => crate::plugin_host::run_command(s, plugin, id, launch, tx)?,
         ActionId::PluginItem { plugin, group, item } => crate::plugin_host::run_item(s, plugin, group, item, argument),
         ActionId::Fallback { plugin, fallback } => crate::plugin_host::run_fallback(s, plugin, fallback, query.unwrap_or_default()),
-        ActionId::File(path) => tx.open_path(path).map_err(|e| format!("can't open {}: {e:?}", path.display()))?,
+        ActionId::File(path) => crate::shell::opens::path(tx, path).map_err(|e| format!("can't open {}: {e:?}", path.display()))?,
         ActionId::Ask(server) => crate::surfaces::quick_ai::menus::ask(s, server, argument, tx),
     }
     Ok(())

@@ -6,12 +6,13 @@
 #   scripts/release.sh
 #
 # Builds Rycast.app with apps/desktop/scripts/build-app.sh (release profile, signed with the
-# "Rycast Code Signing" certificate so macOS keeps Rycast's permissions across upgrades), zips
-# it, and publishes Rycast.zip and release.json as release v<version>-<build> of
-# ryanmiville/rycast, then runs ryanmiville/homebrew-tap's Scripts/update-rycast.mjs and pushes
-# Casks/rycast.rb. The version comes from apps/desktop/Cargo.toml; the build number is the commit
-# count of HEAD, so it only grows. Same shape as the tap's other casks (version "x.y.z,build",
-# release.json with version/tag/sha256/source).
+# "Rycast Code Signing" certificate so macOS keeps Rycast's permissions across upgrades), checks it
+# starts and draws with apps/desktop/scripts/smoke-app.sh, zips it, and publishes Rycast.zip and
+# release.json as release v<version>-<build> of ryanmiville/rycast, then runs
+# ryanmiville/homebrew-tap's Scripts/update-rycast.mjs and pushes Casks/rycast.rb. The version
+# comes from apps/desktop/Cargo.toml; the build number is the commit count of HEAD, so it only
+# grows. Same shape as the tap's other casks (version "x.y.z,build", release.json with
+# version/tag/sha256/source).
 #
 # Needs: gh (signed in, or GH_TOKEN), node, git, ruby, and the signing certificate in a keychain
 # (scripts/signing-cert.sh import; the workflow imports it from the RYCAST_SIGN_P12 secret).
@@ -49,6 +50,7 @@ if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
   echo "release.sh: $TAG is already published; updating the tap only"
 else
   RYCAST_BUILD=$BUILD apps/desktop/scripts/build-app.sh
+  apps/desktop/scripts/smoke-app.sh target/app/Rycast.app
   /usr/bin/ditto -c -k --sequesterRsrc --keepParent target/app/Rycast.app "$OUT/Rycast.zip"
   SHA=$(shasum -a 256 "$OUT/Rycast.zip" | cut -d' ' -f1)
   printf '{"version": "%s,%s", "tag": "%s", "sha256": "%s", "source": "%s"}\n' \

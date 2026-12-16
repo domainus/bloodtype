@@ -161,12 +161,15 @@ scripts/clippy.sh       # slow: zero clippy diagnostics, -D warnings
 4. **`apps/desktop/src/` root breadth:** at most 10 `.rs` files; domains live in folders.
 5. **`struct App` field ceiling:** at most `APP_FIELD_CEILING` (6) fields. Ceilings only go down. Feature state goes in `StateSlots`.
 6. **Zero automated tests** (see `AGENTS.md`).
-7. **Hard 800-line cap** on every `.rs` file under `apps/`, `crates/`, `features/`.
+7. *(Moved to `file-size.mjs`, below.)*
 8. **No `use crate::*;`** in `apps/desktop/src/`.
 9. **Structure:** `features/<id>` is named `rycast-feature-<id>`; every `{apps,crates,features}/*/Cargo.toml` is a workspace member; every `anomalyco/rune` dependency and patch pins the same rev.
 
 ### Other guardrails
 
+- **`scripts/guardrails/file-size.mjs`:** every `.rs` file under `apps/`, `crates/`, `features/` stays `<= 600` lines, and never past 800. Files that were already over 600 are listed in `scripts/file-size-exceptions.txt` with their size then: they may shrink, never grow. When one shrinks the check lowers its entry itself (and drops it under 600): commit the list with the change.
+- **`scripts/guardrails/external-open.mjs`:** every outside open (link, file, app, Open With, reveal) goes through `apps/desktop/src/shell/opens.rs`, which records instead of opening in runs that only look at the app (`--snap`, `--script`, `--video`, `rycast preview`, `RYCAST_OPENS=FILE`). Also in `clippy.toml`'s `disallowed-methods`.
+- **`scripts/guardrails/private-strings.mjs`:** no personal home folders (`/Users/<name>`, `/home/<name>`), tailnet hostnames, CGNAT IPs or personal email addresses in any tracked text file.
 - **`scripts/guardrails/plugin-check.mjs`:** plugin `id` equals its folder; `contract = "MAJOR.MINOR"`; the entry exists; every `.js` module is CommonJS (no ESM `import`/`export`); `require` names only `@rycast/*`, `@rune/*`, `@self/*` or `./*`.
 - **`scripts/guardrails/tables-check.mjs`:** `cargo run -q -p rycast-plugin-spec -- --check` and `cargo run -q -p rycast-control -- --check` (every control `Command` has a CLI spelling whose example parses back to it, and `docs/cli.md` is current). `RYCAST_GUARDRAILS_NO_CARGO=1` skips it and says so; CI never sets it.
 - **`clippy.toml`:** `std::env::var`, `std::env::var_os` and `SystemTime::now` are disallowed outside `rycast-platform` (and `build.rs`).

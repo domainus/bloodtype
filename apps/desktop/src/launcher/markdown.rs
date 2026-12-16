@@ -5,7 +5,8 @@
 //! once a row is finished.
 //!
 //! An image alone on a line (`![alt](address)`) is drawn by `crate::images`, which knows plugin
-//! assets, files and the download cache; the text around it goes to the renderer.
+//! assets, files and the download cache; the text around it goes to the renderer. A ```` ```ui ````
+//! fence is drawn as a UI outline (`rycast_ui::outline`); one that doesn't parse stays code.
 
 use rune::{Color, El, Tx, col, row};
 use rune_kit::{CodeFrame, Markdown, MarkdownStyle};
@@ -91,6 +92,7 @@ const BODY: TextStyle = TextStyle::new(15.0, 400.0).lh(21.0);
 pub fn render(s: &App, key: &str, md: &str, flow: Flow, p: &Palette, mut area: El) -> El {
     let look = style(p);
     let ink = p.secondary_text;
+    let pal = *p;
     let mut chunk = String::new();
     let mut fenced = false;
     let mut part = 0usize;
@@ -103,9 +105,10 @@ pub fn render(s: &App, key: &str, md: &str, flow: Flow, p: &Palette, mut area: E
             .streaming(flow == Flow::Streaming)
             .selectable(true)
             .on_link_tx(|_: &mut App, url: &str, tx: &mut Tx| {
-                tx.open_url(url).ok();
+                crate::shell::opens::url(tx, url).ok();
             })
             .code_frame(move |card, c| code_frame(card, c, ink))
+            .fence_renderer("ui", move |src, c| rycast_ui::outline::parse(src, c.open).ok().map(|parts| rycast_ui::outline::view(&parts, &pal)))
             .code_frame_key([ink.r, ink.g, ink.b, ink.a].map(f32::to_bits));
         *part += 1;
         area.child(col().key(format!("{key}-md{part}")).w_full().min_w(0.0).child(built.render(&look)))

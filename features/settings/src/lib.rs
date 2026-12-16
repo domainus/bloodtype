@@ -65,6 +65,8 @@ pub trait SettingsHost {
     /// Drops every change to the theme, so it looks as it comes.
     fn reset_theme(&mut self);
     fn paths(&self) -> &Paths;
+    /// Opens a folder in the file manager (or records it, in a run that only looks at the app).
+    fn show_folder(&mut self, tx: &mut rune::Tx, path: &std::path::Path) -> Result<(), String>;
     /// Root search's items, aliases and rankings.
     fn catalog(&self) -> &Catalog;
     fn catalog_mut(&mut self) -> &mut Catalog;

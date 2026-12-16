@@ -67,6 +67,8 @@ const SCENES: &[Scene] = &[
     ("ai", crate::surfaces::quick_ai::scene),
     // Quick AI with files: a question sent with pictures and a PDF, more waiting in the tray.
     ("ai-files", crate::surfaces::quick_ai::scene_files),
+    // A Quick AI answer drawing ```ui outlines: a settings mockup and a status board.
+    ("ai-ui", crate::surfaces::quick_ai::scene_ui),
     // Root search for a question: the "Ask AI" row at the bottom.
     ("ask", |s| {
         s.launcher.phase = Phase::Open { picked: 0 };
@@ -90,6 +92,25 @@ fn draw(s: &App, cx: &mut Cx<App>) -> El {
         return card;
     }
     if crate::surfaces::settings::previewing(s) { crate::surfaces::settings::view::view(s, cx) } else { view::view(s, cx) }
+}
+
+/// When the process started, for the launch marks.
+static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// Notes the process's start: `lib::run`'s first step.
+pub fn started() {
+    STARTED.get_or_init(std::time::Instant::now);
+}
+
+/// After each drawn frame: the first one says when it came (`perf/rycast.bench.ts`'s `frame`
+/// milestone, the end of a launch the way a person sees it, after anomalyco/opencode
+/// packages/desktop's `frame.first.presented` launch mark).
+fn drawn() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let ms = STARTED.get().map_or(0.0, |t| t.elapsed().as_secs_f64() * 1e3);
+        eprintln!("rycast: first frame drawn {ms:.1} ms after start");
+    });
 }
 
 pub fn run() {
@@ -123,7 +144,7 @@ pub fn run() {
                 crate::shell::banner::install(&mut a, banner.clone());
                 crate::surfaces::window_position::install(&mut a, guides.clone());
                 a
-            }).on_key_capture(|s, ev, tx| {
+            }).on_frame_drawn(|_| drawn()).on_key_capture(|s, ev, tx| {
                 crate::launcher::quick::key(s, tx);
                 crate::launcher::arguments::tab(s, ev, tx) || crate::surfaces::quick_ai::keys::tab(s, ev, tx) || crate::surfaces::camera::keys(s, ev, tx) || crate::launcher::view::window_keys(s, ev, tx)
             })
@@ -139,9 +160,9 @@ pub fn run() {
         let options = if cfg!(target_os = "macos") {
             WindowOptions::launcher_panel()
         } else {
-            WindowOptions { visible: false, borderless: true, transparent: true, resizable: false, ..Default::default() }.into()
+            WindowOptions::default().visible(false).borderless(true).transparent(true).resizable(false)
         };
-        vec![WindowSpec::from_app("launcher", app).configured_options(options)]
+        vec![WindowSpec::from_app("launcher", app).options(options)]
     });
 }
 

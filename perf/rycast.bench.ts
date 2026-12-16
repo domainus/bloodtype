@@ -36,6 +36,10 @@ export default bench({
           socket: { match: /control socket bound/ },
           plugins: { match: /loaded \d+ plugins/ },
           apps: { match: /scanned \d+ apps/ },
+          // The launcher's first drawn frame. On macOS the hidden panel prepares it at launch
+          // (Rune's `launcher_panel`); on Linux a hidden window draws nothing until it is first
+          // summoned, so the milestone would never come there.
+          ...(process.platform === "darwin" ? { frame: { match: /first frame drawn/ } } : {}),
         },
       },
     },

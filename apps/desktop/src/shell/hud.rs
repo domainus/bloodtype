@@ -41,7 +41,9 @@ fn view(v: &HudView, _cx: &mut Cx<HudView>) -> El {
 
 /// The overlay's spec, for `shell::window` to create once with the window.
 pub fn spec() -> OverlaySpec<HudView> {
-    OverlaySpec { name: "Rycast HUD", size: SIZE, edge: ScreenEdge::Bottom, margin: 140.0, align: Align::Center, inset: 0.0, interactive: false, view }
+    let mut o = OverlaySpec::new("Rycast HUD", SIZE, view);
+    (o.edge, o.margin, o.align, o.inset, o.interactive) = (ScreenEdge::Bottom, 140.0, Align::Center, 0.0, false);
+    o
 }
 
 /// The HUD's timer.

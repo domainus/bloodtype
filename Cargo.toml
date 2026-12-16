@@ -33,31 +33,18 @@ license = "MIT"
 [workspace.dependencies]
 # Rune comes from anomalyco/rune's `dev` branch. Every anomalyco/rune dependency and patch stays on
 # the same rev (scripts/arch-check.sh). Bump them together.
-rune = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
-rune-fx = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "0fcc146b31a428d2c8cae604830141735214be5a" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "0fcc146b31a428d2c8cae604830141735214be5a" }
+rune-fx = { git = "https://github.com/anomalyco/rune", rev = "0fcc146b31a428d2c8cae604830141735214be5a" }
 # Plugins run on Psychoscript (anomalyco/psychoscript, a sandboxed pure-Rust JavaScript interpreter)
 # through Rune's bridge: host modules, native Promises, timers, hot reload, `.psbc` bytecode.
-rune-psychoscript = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
+rune-psychoscript = { git = "https://github.com/anomalyco/rune", rev = "0fcc146b31a428d2c8cae604830141735214be5a" }
 # System notifications (the `Notify` plugin service): Notification Center on macOS,
 # org.freedesktop.Notifications on Linux.
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "0fcc146b31a428d2c8cae604830141735214be5a" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "display"] }
-
-# Rune's patched copies of these crates (anomalyco/rune `vendor/`), which Rune needs to build.
-# Mirror Rune's own `[patch.crates-io]` and keep every rev equal to the `rune` rev above.
-[patch.crates-io]
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
-accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "fe22426abc9137b44d46fbe3c12d5a480f533595" }
 
 # Keep dependencies lean in dev (opt-level 1 cuts cold build time and target/ size) while keeping
 # full -O3 on the crates that draw glyphs or score search results every keystroke.

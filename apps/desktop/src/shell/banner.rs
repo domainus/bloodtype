@@ -150,7 +150,9 @@ fn view(v: &BannerView, _cx: &mut Cx<BannerView>) -> El {
 
 /// The overlay's spec, for `shell::window` to create once with the window.
 pub fn spec() -> OverlaySpec<BannerView> {
-    OverlaySpec { name: "Rycast Banner", size: SIZE, edge: ScreenEdge::Top, margin: 8.0, align: Align::End, inset: 8.0, interactive: true, view }
+    let mut o = OverlaySpec::new("Rycast Banner", SIZE, view);
+    (o.edge, o.margin, o.align, o.inset, o.interactive) = (ScreenEdge::Top, 8.0, Align::End, 8.0, true);
+    o
 }
 
 /// Where the banner is.

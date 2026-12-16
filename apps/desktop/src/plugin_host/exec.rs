@@ -132,11 +132,11 @@ pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
         }
         Method::OpenUrl => {
             let url = arg_str(&call, 0);
-            match tx.open_url(&url) {
+            match crate::shell::opens::url(tx, &url) {
                 Ok(()) => return done.complete(Data::Nil),
                 // Rune opens only web and mail links; an app's own scheme (System Settings'
                 // `x-apple.systempreferences:`, Calendar's `ical:`, `zoommtg:`) goes to the OS.
-                Err(rune::OpenUrlError::UnsupportedScheme(_)) => Box::new(move || rycast_os::process::open(&url).map(|()| Data::Nil).map_err(os_err)),
+                Err(rune::OpenUrlError::UnsupportedScheme(_)) => Box::new(move || crate::shell::opens::external(&url).map(|()| Data::Nil).map_err(os_err)),
                 Err(e) => return done.reject(format!("can't open {url}: {e:?}")),
             }
         }
@@ -162,7 +162,7 @@ pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
             if !std::path::Path::new(&path).exists() {
                 return done.reject(format!("nothing exists at {path}"));
             }
-            match tx.open_path(&path) {
+            match crate::shell::opens::path(tx, std::path::Path::new(&path)) {
                 Ok(()) => return done.complete(Data::Nil),
                 Err(e) => return done.reject(format!("can't open {path}: {e:?}")),
             }
@@ -236,7 +236,7 @@ pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
                 {
                     return Ok(Data::from_json(&json));
                 }
-                let body = rycast_os::net::sign_in(&req, rycast_os::process::open).map_err(os_err)?;
+                let body = rycast_os::net::sign_in(&req, crate::shell::opens::external).map_err(os_err)?;
                 Credentials::system().write(&key, &provider, body.as_bytes()).map_err(|e| e.to_string())?;
                 let json: serde_json::Value = serde_json::from_str(&body).map_err(|e| format!("token response: {e}"))?;
                 Ok(Data::from_json(&json))
@@ -244,7 +244,7 @@ pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
         }
         Method::OAuthSignOut => {
             let key = secret_key(&plugin, "oauth", &arg_str(&call, 0));
-            Box::new(move || Credentials::system().delete(&key).map(|()| Data::Nil).map_err(|e| e.to_string()))
+            Box::new(move || Credentials::system().delete(&key).map(|_| Data::Nil).map_err(|e| e.to_string()))
         }
         Method::SecretsGet => {
             let key = secret_key(&plugin, "secret", &arg_str(&call, 0));
@@ -257,7 +257,7 @@ pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
         }
         Method::SecretsDelete => {
             let key = secret_key(&plugin, "secret", &arg_str(&call, 0));
-            Box::new(move || Credentials::system().delete(&key).map(|()| Data::Nil).map_err(|e| e.to_string()))
+            Box::new(move || Credentials::system().delete(&key).map(|_| Data::Nil).map_err(|e| e.to_string()))
         }
         // Where the OS has no such switch (Linux), there is nothing to grant.
         Method::AccessibilityGranted => Box::new(move || Ok(Data::Bool(!cfg!(target_os = "macos") || os.ax.trusted(false)))),

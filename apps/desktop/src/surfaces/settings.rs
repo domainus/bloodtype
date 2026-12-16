@@ -105,6 +105,9 @@ impl SettingsHost for App {
     fn paths(&self) -> &Paths {
         &core(self).paths
     }
+    fn show_folder(&mut self, tx: &mut Tx, path: &std::path::Path) -> Result<(), String> {
+        crate::shell::opens::path(tx, path).map_err(|e| e.to_string())
+    }
 
     fn catalog(&self) -> &Catalog {
         &core(self).catalog

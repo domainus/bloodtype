@@ -159,7 +159,7 @@ pub fn card<H: WelcomeHost + 'static>(h: &H, p: &Palette) -> Option<El> {
         .press_scale(0.9)
         .help("Hide these tips")
         .child(text("✕").font(type_::label()).color(p.secondary_text))
-        .on_press_tx(|s: &mut H, _tx: &mut Tx| send(s, WelcomeEvent::Close));
+        .on_press(|s: &mut H, _tx: &mut Tx| send(s, WelcomeEvent::Close));
     let head = row()
         .w_full()
         .gap(8.0)

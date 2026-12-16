@@ -84,7 +84,7 @@ fn line(s: &App, line: &GridLine, rows: &[items::Row], (cols, cells): (usize, Ce
             .gap(5.0)
             .child(tile)
             .child(text(item.title.as_str()).font(TITLE.lh(TITLE_H - 6.0)).color(if selected { p.text } else { p.text.alpha(p.text.a * 0.85) }).truncate().w(cell_w))
-            .on_press_tx(move |s: &mut App, tx: &mut Tx| {
+            .on_press(move |s: &mut App, tx: &mut Tx| {
                 if let Some(r) = items::rows(s).into_iter().nth(i) {
                     actions::run_row(s, &r, tx);
                 }

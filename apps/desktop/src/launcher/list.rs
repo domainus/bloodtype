@@ -165,7 +165,7 @@ fn line(s: &App, line: Line, rows: &[Row], picked: usize, p: &Palette) -> El {
         let question = s.launcher.query.text.trim();
         // Under the answer, what ↵ copies when it differs from what shows.
         let copied = (a.copy != a.text).then_some(a.copy.as_str());
-        return answer_card(question, &a.text, (a.note.as_deref(), copied), selected, p).on_press_tx(run);
+        return answer_card(question, &a.text, (a.note.as_deref(), copied), selected, p).on_press(run);
     }
     let image = row_image(s, &r.icon);
     // An app whose icon hasn't landed (or has none) shows its initial.
@@ -203,7 +203,7 @@ fn line(s: &App, line: Line, rows: &[Row], picked: usize, p: &Palette) -> El {
         (None, Some((_, k))) => line = line.child(rycast_ui::motion::veil(kind_on(k.label(), selected, p).key(format!("kind-{i}")))),
         (None, None) => {}
     }
-    line.on_press_tx(run)
+    line.on_press(run)
 }
 
 /// What shows with no rows: nothing while the plugin is loading, its empty view, or a word.
@@ -425,7 +425,7 @@ fn glyph_line(s: &App, line: &GridLine, rows: &[Row], cols: usize, picked: usize
         if let Some(t) = tip {
             cell = cell.help(t);
         }
-        strip = strip.child(cell.on_press_tx(move |s: &mut App, tx: &mut Tx| {
+        strip = strip.child(cell.on_press(move |s: &mut App, tx: &mut Tx| {
             if let Some(r) = items::rows(s).into_iter().nth(i) {
                 actions::run_row(s, &r, tx);
             }
@@ -445,7 +445,7 @@ pub fn dropdown_button(s: &App, d: &Dropdown, filter: Option<&str>, open: bool, 
     b = b.child(text(d.title_of(filter).unwrap_or("All")).font(type_::label()).color(p.text).truncate()).child(chevron(open, p));
     // A click keeps the search field focused: it owns the arrows and ↵ that drive the open
     // dropdown, so taking focus here left them dead.
-    let b = b.preserve_focus_on_press(true).on_press_tx(|s: &mut App, tx: &mut Tx| {
+    let b = b.preserve_focus_on_press(true).on_press(|s: &mut App, tx: &mut Tx| {
         toggle_dropdown(s, tx);
     });
     match &d.tooltip {
@@ -577,7 +577,7 @@ fn choice_line(s: &App, line: Choice, picked: usize, p: &Palette) -> El {
         r = r.child(crate::images::icon(s, &o.icon, 16.0, selected, p));
     }
     r = r.child(text(o.title.as_str()).font(type_::body()).color(if selected { p.selection_text } else { p.text }).truncate());
-    r.on_press_tx(move |s: &mut App, tx: &mut Tx| {
+    r.on_press(move |s: &mut App, tx: &mut Tx| {
         let count = choices(s).len();
         super::view::dispatch(s, Event::Pick { index: k, count }, tx);
         super::view::dispatch(s, Event::Submit { count }, tx);

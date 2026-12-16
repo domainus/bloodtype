@@ -42,15 +42,15 @@ pub fn card_for(s: &App, p: &Palette) -> El {
     let file = super::editing(s).filter(|t| t.origin == Origin::User).map(|t| super::path_of(s, &t.id));
     let mut buttons = row().gap(8.0).center_y();
     if let Some(file) = file {
-        buttons = buttons.child(ui::push("theme-reveal", crate::launcher::actions::reveal_label(), p).on_press_tx(move |s: &mut App, tx: &mut Tx| {
-            if let Err(e) = tx.reveal_path(&file) {
+        buttons = buttons.child(ui::push("theme-reveal", crate::launcher::actions::reveal_label(), p).on_press(move |s: &mut App, tx: &mut Tx| {
+            if let Err(e) = crate::shell::opens::reveal(tx, &file) {
                 crate::surfaces::settings::state_mut(s).notice = Some(format!("Couldn't show the theme file: {e}"));
             }
         }));
     }
-    buttons = buttons.child(ui::push("theme-folder", "Open Folder", p).on_press_tx(|s: &mut App, tx: &mut Tx| {
+    buttons = buttons.child(ui::push("theme-folder", "Open Folder", p).on_press(|s: &mut App, tx: &mut Tx| {
         let dir = super::folder(s);
-        let opened = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|()| tx.open_path(&dir).map_err(|e| e.to_string()));
+        let opened = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|()| crate::shell::opens::path(tx, &dir).map_err(|e| e.to_string()));
         if let Err(e) = opened {
             crate::surfaces::settings::state_mut(s).notice = Some(format!("Couldn't open the themes folder: {e}"));
         }

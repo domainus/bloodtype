@@ -75,9 +75,9 @@ pub fn panel(s: &App, items: &[Meta], p: &Palette, mut area: El) -> El {
             }
             Meta::Link { title, text: t, url } => {
                 let url = url.clone();
-                let link = text(format!("{t} ↗")).role("link").label(t.as_str()).font(VALUE).color(p.accent).focusable(true).wrap().on_press_tx(
+                let link = text(format!("{t} ↗")).role("link").label(t.as_str()).font(VALUE).color(p.accent).focusable(true).wrap().on_press(
                     move |_s: &mut App, tx: &mut Tx| {
-                        tx.open_url(&url).ok();
+                        crate::shell::opens::url(tx, &url).ok();
                     },
                 );
                 (title, row().min_w(0.0).child(link))

@@ -19,6 +19,17 @@ pub fn preview_spec() -> Option<String> {
     std::env::var(PREVIEW_ENV).ok().filter(|v| !v.is_empty())
 }
 
+/// A file that records every outside open (URL, file, app launch, Open With, reveal) instead of
+/// performing it, one JSON line each: `RYCAST_OPENS=/tmp/opens.jsonl`. Headless runs record
+/// anyway (to stderr); this also makes a live run record, and gives a script a file to read.
+pub const OPENS_ENV: &str = "RYCAST_OPENS";
+
+/// [`OPENS_ENV`]'s file, when set.
+#[allow(clippy::disallowed_methods)] // The one startup boundary that reads the environment.
+pub fn opens_log() -> Option<PathBuf> {
+    std::env::var_os(OPENS_ENV).filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
 /// Where Rycast keeps its files.
 #[derive(Clone, Debug)]
 pub struct Paths {

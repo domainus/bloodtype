@@ -153,7 +153,7 @@ pub fn card(s: &App, p: &Palette) -> El {
     let key_title = c.key.map_or("None", HyperKey::title);
     // A native menu (an NSMenu on macOS), as macOS settings pick from a list. Where the platform
     // has none (Linux), a press steps to the next choice, as Settings' other pop-ups do.
-    let picker = ui::popup("hyper-key", key_title, p).on_press_tx(|s: &mut App, tx: &mut rune::Tx| {
+    let picker = ui::popup("hyper-key", key_title, p).on_press(|s: &mut App, tx: &mut rune::Tx| {
         let c = s.hyper_key().choice;
         if !rune::popup_menu_supported() {
             let next = match c.key {
@@ -190,7 +190,7 @@ pub fn card(s: &App, p: &Palette) -> El {
         rows.push(permission(grants, Grant::InputMonitoring, p));
     }
     if c.key.is_some_and(HyperKey::has_quick_press) {
-        let quick = ui::popup("hyper-quick", c.quick_press.title(), p).on_press_tx(|s: &mut App, tx: &mut rune::Tx| {
+        let quick = ui::popup("hyper-quick", c.quick_press.title(), p).on_press(|s: &mut App, tx: &mut rune::Tx| {
             let mut c = s.hyper_key().choice;
             if !rune::popup_menu_supported() {
                 let i = QuickPress::ALL.iter().position(|q| *q == c.quick_press).unwrap_or(0);

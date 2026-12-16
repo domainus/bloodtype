@@ -46,7 +46,7 @@ pub fn over(s: &App, panel: El, p: &Palette) -> El {
     if let Some(m) = message {
         card = card.child(text(m).font(type_::label()).color(p.secondary_text).w_full().wrap().align(rune::Align::Center));
     }
-    card = card.child(el().h(10.0)).child(row().w_full().gap(8.0).child(no.grow(1.0).h(30.0).on_press_tx(reply(false))).child(yes.grow(1.0).h(30.0).on_press_tx(reply(true))));
+    card = card.child(el().h(10.0)).child(row().w_full().gap(8.0).child(no.grow(1.0).h(30.0).on_press(reply(false))).child(yes.grow(1.0).h(30.0).on_press(reply(true))));
     let card = rycast_ui::motion::dialog(card);
     let veil = rycast_ui::motion::veil(row().key("veil")).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(p.dim).center().preserve_focus_on_press(true).on_press(|_s: &mut App| {}).child(card);
     panel.child(veil)

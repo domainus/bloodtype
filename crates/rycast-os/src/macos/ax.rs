@@ -321,6 +321,7 @@ impl Accessibility for Ax {
         unsafe { AXIsProcessTrustedWithOptions(Some(dict.as_opaque())) }
     }
 
+    #[allow(clippy::disallowed_methods)] // Below the app's door (shell/opens.rs): only the Accessibility notice's own button reaches it.
     fn open_settings(&self) -> OsResult<()> {
         // macOS lists an app under Accessibility only once it has asked with the prompt option;
         // the system's own prompt shows the first time only.

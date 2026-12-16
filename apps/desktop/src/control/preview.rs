@@ -234,7 +234,7 @@ fn shoot(exe: &Path, out: &Path, spec: &Spec) -> Shot {
 }
 
 /// Lines every run prints that say nothing about what it drew.
-const ROUTINE: &[&str] = &["rycast: loaded ", "rycast: scanned ", "rycast: calculator: ", DRAWN];
+const ROUTINE: &[&str] = &["rycast: loaded ", "rycast: scanned ", "rycast: calculator: ", "rycast: first frame drawn", DRAWN];
 
 /// A line a plugin or Rycast printed about what it drew (not Rune's frame timings, nor the
 /// startup lines every run prints).

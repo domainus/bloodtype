@@ -12,6 +12,7 @@ pub mod hotkeys;
 pub mod banner;
 pub mod hud;
 pub mod notify;
+pub mod opens;
 pub mod window;
 
 pub use rycast_ui::keycaps;

@@ -37,7 +37,7 @@ impl Compositor<App> for Effects {
         f.ui.prepare(device, queue, &mut f.rt.text.atlas, &f.rt.instances, f.size);
         let looks = looks::current();
         // Each effect slot becomes a layer, in painter order, by its index in the frame.
-        let (t, reduced) = (f.rt.t as f32, f.rt.reduced_motion);
+        let (t, reduced) = (f.rt.t as f32, f.rt.reduced_motion());
         let mut layers = Vec::new();
         let mut slots = Vec::new();
         let mut at: HashMap<u32, usize> = HashMap::new();

@@ -425,6 +425,26 @@ fn scene_files_on_disk(dir: &std::path::Path) -> Vec<rycast_ai::chat::Attachment
 }
 
 /// `--scene ai`: a chat mid-answer, waiting on OpenCode's permission card.
+/// `--scene ai-ui`: an answer that draws a ```` ```ui ```` outline (`rycast_ui::outline`).
+pub fn scene_ui(s: &mut App) {
+    use rycast_ai::chat::{Chat, End};
+    let now = rycast_platform::wall_ms();
+    let mut chat = Chat::new(now);
+    chat.ask_with("Sketch a settings page for Hyper Key, and where the work stands", Vec::new(), now);
+    if let Some(r) = chat.last_reply() {
+        r.push_text(SCENE_UI);
+        r.end(End::Done);
+    }
+    let ai = s.quick_ai_mut();
+    ai.m.chat = chat;
+    ai.m.last_ms = now;
+    s.launcher.stack.push(Frame::ai(String::new(), 0));
+    menus::show_models(s);
+    s.launcher.phase = crate::launcher::Phase::Open { picked: 0 };
+}
+
+const SCENE_UI: &str = "Here's a first pass:\n\n```ui\nscreen Hyper Key\n  title Caps Lock as Hyper\n  toggle {on} Hold Caps Lock for ⌃⌥⇧⌘\n  toggle {off} Tap it for Escape\n  field Pick a key…\n  row\n    button {primary} Save\n    button Cancel\n```\n\n```ui\nrow\n  box Built\n    item {done} Key remap · 93ced98\n    item {working} Mac test · waiting\n  arrow\n  box Next\n    kv Owner: Ryan\n    kv Status: {proposal} Pick a default · today\n    chips hotkeys, settings\n```\n";
+
 pub fn scene(s: &mut App) {
     rycast_feature_quick_ai::scene(s);
     s.launcher.stack.push(Frame::ai(String::new(), 0));

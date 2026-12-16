@@ -60,7 +60,7 @@ impl Line {
 /// A clear layer over the whole launcher under a menu: a click on it closes the menu (as a
 /// click outside Raycast's does), rather than reaching the rows beneath. Also under ⌘P's.
 pub fn scrim(close: fn(&mut App, &mut Tx)) -> El {
-    el().key("menu-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(Color::TRANSPARENT).preserve_focus_on_press(true).on_press_tx(close)
+    el().key("menu-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(Color::TRANSPARENT).preserve_focus_on_press(true).on_press(close)
 }
 
 /// Closes ⌘K (a click outside it).
@@ -140,7 +140,7 @@ pub fn popover_menu(s: &App, row_index: usize, picked: usize, menu: Menu, p: &Pa
             .radius(6.0)
             .hover_fill(rycast_ui::widgets::hovered(p))
             .help("Back  esc")
-            .on_press_tx(|s: &mut App, tx: &mut Tx| super::view::escape(s, tx)),
+            .on_press(|s: &mut App, tx: &mut Tx| super::view::escape(s, tx)),
     };
     let mut body = rune::col().w_full().py(PAD).gap(0.0).child(head.mx(PAD));
     if lines.is_empty() {
@@ -167,7 +167,7 @@ fn menu_line(s: &App, line: Line, list: &[(usize, Action)], (row_index, menu): (
         // Padded rather than margined: a virtual row's height leaves its margins out.
         Line::Separator => rune::col().w_full().py(4.0).child(popover_rule(p).my(0.0)),
         Line::Action(i) => match list.get(i) {
-            Some((_, a)) => action_row(s, i, a, icons, i == picked, p).mx(PAD).on_press_tx(move |s: &mut App, tx: &mut Tx| {
+            Some((_, a)) => action_row(s, i, a, icons, i == picked, p).mx(PAD).on_press(move |s: &mut App, tx: &mut Tx| {
                 // Clicking runs the action as ↵ would: pick it, then submit.
                 let count = actions::shown(s, row_index, menu).len();
                 dispatch(s, Event::Pick { index: i, count }, tx);
