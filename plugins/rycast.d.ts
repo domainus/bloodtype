@@ -933,7 +933,7 @@ interface BannerAction {
     title: string;
 }
 
-/** A banner in the top right corner of the screen. */
+/** A small alert in the middle of the screen, drawn like a macOS alert: the icon (or a date tile) at the top left, the title in bold, the message under it, then Cancel and the buttons. */
 interface BannerSpec {
     /** Showing a banner with the id of one still showing replaces it in place. */
     id?: string;
@@ -941,11 +941,13 @@ interface BannerSpec {
     title: string;
     /** A quieter second line. */
     message?: string;
-    /** Drawn at its left (default: the plugin's icon). */
+    /** Drawn at its top left (default: the plugin's icon). */
     icon?: Image;
-    /** Up to two buttons; the first is the primary one. */
+    /** A moment (ms since the epoch) whose day is drawn as a calendar tile ("DEC 17") in the icon's place, as Raycast's meeting prompt does. */
+    date?: number;
+    /** Up to two buttons beside its Cancel button; the first is the primary one. With two, all three stack. */
     actions?: BannerAction[];
-    /** Seconds before it goes by itself (default 0: it stays until a button or its close button is pressed). */
+    /** Seconds before it goes by itself (default 0: it stays until a button or Cancel is pressed). */
     timeout?: number;
 }
 
@@ -1009,9 +1011,9 @@ interface NotifyService {
     Show(title: string, body?: string): Promise<void>;
 }
 
-/** A banner in the top right corner of the screen, over every app, that never takes focus: the way to offer something while the launcher is closed ("Your meeting starts in 1 minute. Join?"). `ctx.GetService("Banner")`. */
+/** A small alert in the middle of the screen, over every app, that never takes focus: the way to offer something while the launcher is closed ("Do you want to join the Zoom event?"). `ctx.GetService("Banner")`. */
 interface BannerService {
-    /** Shows the banner. Resolves with the id of the button pressed, or null when it was closed, timed out or replaced. Needs `notifications` in `permissions`. */
+    /** Shows the banner. Resolves with the id of the button pressed, or null when Cancel was pressed or it timed out or was replaced. Needs `notifications` in `permissions`. */
     Show(spec: BannerSpec): Promise<string | null>;
     /** Takes down the banner with this id, if it still shows (its `Show` resolves with null). Needs `notifications` in `permissions`. */
     Hide(id: string): Promise<void>;

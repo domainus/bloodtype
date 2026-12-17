@@ -1,12 +1,14 @@
-//! The banner (`Banner.Show`): a card in the top right corner of the screen, over every app,
-//! that never takes focus, with up to two buttons whose press settles the plugin's Promise. It
-//! is how a plugin offers something while the launcher is closed: Raycast's "your meeting is
-//! starting" prompt is a banner a calendar plugin shows, not a feature of its own. A Rune
-//! overlay like the HUD, but interactive. Its phases are one explicit state ([`Phase`]) with one
+//! The banner (`Banner.Show`): a small alert in the middle of the screen, over every app, that
+//! never takes focus, with a Cancel button and up to two more whose press settles the plugin's
+//! Promise. It is how a plugin offers something while the launcher is closed: Raycast's "Do you
+//! want to join the Zoom event?" prompt is a banner a calendar plugin shows, not a feature of its
+//! own, and it is drawn the way Raycast draws that prompt (a macOS alert: the icon or a calendar
+//! date tile at the top left, a bold title, the question under it, then capsule buttons side by
+//! side). A Rune overlay like the HUD, but interactive. Its phases are one explicit state ([`Phase`]) with one
 //! transition function ([`step`]); its timeout runs on the frame clock. Headless runs draw no
 //! overlays: `--scene banner` draws the card in the launcher's place instead.
 
-use rune::{Align, Color, Cx, El, Image, OverlayHandle, OverlaySpec, ScreenEdge, Tx, col, el, row, spacer, text};
+use rune::{Align, Color, Cx, El, Image, OverlayHandle, OverlaySpec, ScreenEdge, Tx, col, el, row, text};
 use rycast_catalog::Icon;
 use rycast_kernel::{Feature, KernelBuilder, Slot};
 use rycast_plugin_runtime::Data;
@@ -16,11 +18,17 @@ use crate::App;
 use crate::plugin_host::done::Done;
 use crate::shell::core::{Inbox, Msg};
 
-/// The overlay's size; the card fills it less a margin for its shadow.
-const SIZE: (f32, f32) = (400.0, 132.0);
-const TITLE: rune::tok::TextStyle = rune::tok::TextStyle::new(14.0, 600.0);
-const BODY: rune::tok::TextStyle = rune::tok::TextStyle::new(13.0, 400.0);
+/// The card's width (Raycast's meeting prompt is about this wide); the overlay is the card plus
+/// [`MARGIN`] around it for the shadow, and as tall as its words need.
+const WIDTH: f32 = 260.0;
+const MARGIN: f32 = 24.0;
+/// The icon's (or date tile's) side.
+const ICON: f32 = 52.0;
+const TITLE: rune::tok::TextStyle = rune::tok::TextStyle::new(13.0, 600.0);
+const BODY: rune::tok::TextStyle = rune::tok::TextStyle::new(12.0, 400.0);
 const BUTTON: rune::tok::TextStyle = rune::tok::TextStyle::new(13.0, 500.0);
+const MONTH: rune::tok::TextStyle = rune::tok::TextStyle::new(10.0, 700.0);
+const DAY: rune::tok::TextStyle = rune::tok::TextStyle::new(26.0, 600.0);
 const WAKE: rune::WakeKey = rune::WakeKey::new(0x0000_6261_6e6e_6572); // "banner"
 
 /// A banner as a plugin asked for it (`BannerSpec`), read once here.
@@ -31,6 +39,8 @@ pub struct Spec {
     pub title: String,
     pub message: Option<String>,
     pub icon: Icon,
+    /// A day to draw as a calendar tile in the icon's place: (month, day of month), "DEC", 17.
+    pub date: Option<(String, i8)>,
     /// (id, title), at most two; the first is the primary one.
     pub buttons: Vec<(String, String)>,
     /// Seconds before it goes by itself; `None` stays until pressed.
@@ -54,7 +64,26 @@ impl Spec {
             }
         };
         let timeout = arg.get("timeout").as_f64().filter(|t| *t > 0.0);
-        Ok(Spec { plugin: plugin.to_owned(), id: text("id"), title, message: text("message"), icon, buttons, timeout })
+        let date = arg.get("date").as_f64().and_then(|ms| day(ms as i64));
+        Ok(Spec { plugin: plugin.to_owned(), id: text("id"), title, message: text("message"), icon, date, buttons, timeout })
+    }
+}
+
+/// A moment (ms since the epoch) as the local day's tile: its month, short and upper-cased, and
+/// its day of the month.
+fn day(ms: i64) -> Option<(String, i8)> {
+    let at = jiff::Timestamp::from_millisecond(ms).ok()?.to_zoned(jiff::tz::TimeZone::system());
+    Some((at.strftime("%b").to_string().to_uppercase(), at.day()))
+}
+
+impl Spec {
+    /// The overlay's height for this banner's words: wrapped title and message, measured roughly
+    /// (Rune fits the height to the content; this only centres it on the screen).
+    fn height(&self) -> f32 {
+        let lines = |s: &str, per: usize| s.chars().count().div_ceil(per).max(1) as f32;
+        let words = lines(&self.title, 30).min(3.0) * 17.0 + self.message.as_deref().map_or(0.0, |m| 6.0 + lines(m, 36).min(4.0) * 16.0);
+        let buttons = if self.buttons.len() > 1 { 3.0 * 36.0 } else { 36.0 };
+        2.0 * MARGIN + 32.0 + ICON + 14.0 + words + 16.0 + buttons
     }
 }
 
@@ -68,6 +97,7 @@ pub struct BannerView {
     /// The icon asked for, kept to decode again once its picture has loaded.
     pub source: Icon,
     pub glyph: Option<String>,
+    pub date: Option<(String, i8)>,
     pub buttons: Vec<(String, String)>,
     /// Which showing this is, so a press on a replaced banner is ignored.
     pub generation: u64,
@@ -77,11 +107,11 @@ pub struct BannerView {
 
 impl Default for BannerView {
     fn default() -> Self {
-        Self { title: String::new(), message: None, icon: None, source: Icon::None, glyph: None, buttons: Vec::new(), generation: 0, inbox: None, palette: Palette::base(rycast_ui::Appearance::Dark) }
+        Self { title: String::new(), message: None, icon: None, source: Icon::None, glyph: None, date: None, buttons: Vec::new(), generation: 0, inbox: None, palette: Palette::base(rycast_ui::Appearance::Dark) }
     }
 }
 
-/// A press on the card: a button's id, or `None` for its close button.
+/// A press on the card: a button's id, or `None` for Cancel.
 #[derive(Debug)]
 pub struct Press {
     pub generation: u64,
@@ -94,65 +124,69 @@ fn press(v: &BannerView, action: Option<String>) {
     }
 }
 
-/// The card: icon, title and message, a close button, and the buttons along the bottom.
+/// The card, as Raycast's meeting prompt (a macOS alert): the icon or date tile at the top left,
+/// the title in bold and the message under it, both wrapping, then the buttons. Cancel and one
+/// button sit side by side as equal capsules, Cancel first; with two buttons all three stack,
+/// the primary on top, as macOS stacks an alert's buttons when there are more than two.
 pub fn card(v: &BannerView) -> El {
     let p = &v.palette;
-    let icon = match (&v.icon, &v.glyph) {
-        (Some((img, tint)), _) => {
-            let e = el().size(32.0, 32.0).pixels_fit(img.pixels(), rune::SurfaceFit::Fit);
+    let icon = match (&v.date, &v.icon, &v.glyph) {
+        (Some((month, day)), _, _) => date_tile(month, *day, p),
+        (None, Some((img, tint)), _) => {
+            let e = el().size(ICON, ICON).pixels_fit(img.pixels(), rune::SurfaceFit::Fit);
             match tint {
                 Some(t) => e.pixels_tint(*t),
                 None => e,
             }
         }
-        (None, Some(g)) => el().size(32.0, 32.0).center().radius(8.0).fill(p.control).child(text(g.as_str()).font(TITLE).color(p.text)),
-        (None, None) => el().size(0.0, 32.0),
+        (None, None, Some(g)) => el().size(ICON, ICON).center().radius(12.0).fill(p.control).child(text(g.as_str()).font(DAY).color(p.text)),
+        (None, None, None) => el().size(0.0, 0.0),
     };
-    let mut words = col().gap(2.0).grow(1.0).min_w(0.0).child(text(v.title.as_str()).font(TITLE).color(p.text).truncate());
+    let mut card = col().key("banner").w(WIDTH).padding(16.0).gap(6.0).radius(22.0).fill(p.raised.alpha(0.98)).border(1.0, p.border).shadow(10.0, 30.0, p.shadow);
+    card = card.child(icon).child(el().h(8.0)).child(text(v.title.as_str()).font(TITLE).color(p.text).w_full().wrap().max_lines(3));
     if let Some(m) = &v.message {
-        words = words.child(text(m.as_str()).font(BODY).color(p.secondary_text).truncate());
+        card = card.child(text(m.as_str()).font(BODY).color(p.text.alpha(0.85)).w_full().wrap().max_lines(4));
     }
-    let close = el()
-        .key("banner-close")
-        .size(22.0, 22.0)
-        .center()
-        .radius(11.0)
-        .hover_fill(p.control)
-        .child(text("✕").font(BODY).color(p.secondary_text))
-        .on_press(|v: &mut BannerView| press(v, None));
-    let mut buttons = row().gap(8.0).child(spacer());
-    for (n, (id, title)) in v.buttons.iter().enumerate() {
-        let (fill, ink) = if n == 0 { (p.accent, Color::WHITE) } else { (p.control, p.text) };
+    let cancel = capsule("banner-cancel", "Cancel", p.secondary_text, p).on_press(|v: &mut BannerView| press(v, None));
+    let actions = v.buttons.iter().enumerate().map(|(n, (id, title))| {
         let id = id.clone();
-        buttons = buttons.child(
-            row()
-                .key(format!("banner-button-{n}"))
-                .h(28.0)
-                .px(14.0)
-                .center_y()
-                .radius(7.0)
-                .fill(fill)
-                .child(text(title.as_str()).font(BUTTON).color(ink))
-                .on_press(move |v: &mut BannerView| press(v, Some(id.clone()))),
-        );
-    }
-    let top = row().gap(12.0).center_y().child(icon).child(words).child(close);
-    let mut card = col().key("banner").w_full().padding(14.0).gap(12.0).radius(14.0).fill(p.raised.alpha(0.97)).border(1.0, p.border).shadow(8.0, 24.0, p.shadow).child(top);
-    if !v.buttons.is_empty() {
-        card = card.child(buttons);
-    }
-    card
+        capsule(format!("banner-button-{n}"), title, p.text, p).on_press(move |v: &mut BannerView| press(v, Some(id.clone())))
+    });
+    let buttons = if v.buttons.len() > 1 {
+        col().w_full().gap(8.0).children(actions.chain([cancel]).map(|b| b.w_full()))
+    } else {
+        row().w_full().gap(8.0).child(cancel.grow(1.0)).children(actions.map(|b| b.grow(1.0)))
+    };
+    card.child(el().h(10.0)).child(buttons)
+}
+
+/// One of the card's buttons: a grey capsule, its label in `ink` (Cancel's quieter).
+fn capsule(key: impl Into<String>, label: &str, ink: Color, p: &Palette) -> El {
+    row().key(key.into()).h(28.0).px(12.0).center().radius(14.0).fill(p.control).hover_brightness(if p.is_dark() { 1.2 } else { 0.94 }).press_scale(0.97).child(text(label).font(BUTTON).color(ink).truncate())
+}
+
+/// A day as Calendar's tile: the month in a darker band along the top, the day large under it.
+fn date_tile(month: &str, day: i8, p: &Palette) -> El {
+    let band = if p.is_dark() { Color::BLACK.alpha(0.28) } else { Color::BLACK.alpha(0.08) };
+    col()
+        .size(ICON, ICON)
+        .radius(12.0)
+        .clip_rounded(12.0)
+        .fill(p.control)
+        .border(1.0, p.border)
+        .child(row().w_full().h(17.0).center().fill(band).child(text(month).font(MONTH).color(p.text)))
+        .child(row().w_full().grow(1.0).center().child(text(day.to_string()).font(DAY).color(p.text)))
 }
 
 fn view(v: &BannerView, _cx: &mut Cx<BannerView>) -> El {
-    row().w_full().h_full().padding(10.0).items_start().child(card(v))
+    row().w_full().padding(MARGIN).justify_center().child(card(v))
 }
 
 /// The overlay's spec, for `shell::window` to create once with the window.
 pub fn spec() -> OverlaySpec<BannerView> {
-    let mut o = OverlaySpec::new("Rycast Banner", SIZE, view);
-    (o.edge, o.margin, o.align, o.inset, o.interactive) = (ScreenEdge::Top, 8.0, Align::End, 8.0, true);
-    o
+    let mut o = OverlaySpec::new("Rycast Banner", (WIDTH + 2.0 * MARGIN, 0.0), view);
+    (o.edge, o.margin, o.align, o.inset, o.interactive) = (ScreenEdge::Top, 200.0, Align::Center, 0.0, true);
+    o.fit_content_height()
 }
 
 /// Where the banner is.
@@ -302,7 +336,7 @@ pub fn headless(s: &App, system_dark: bool) -> Option<El> {
     }
     let mut v = st.shown.clone()?;
     refresh(s, &mut v, crate::theme::palette(s, system_dark));
-    Some(row().w_full().h_full().padding(24.0).items_start().child(el().w(SIZE.0).child(card(&v))))
+    Some(row().w_full().h_full().center().child(card(&v)))
 }
 
 /// Brings a drawn card up to date: the theme's colours now, and its icon once the picture
@@ -314,7 +348,7 @@ fn refresh(s: &App, v: &mut BannerView, palette: Palette) -> bool {
         v.icon = None;
         changed = true;
     }
-    if v.icon.is_none() && let Some(icon) = crate::images::still(s, &v.source, 32.0, &v.palette) {
+    if v.icon.is_none() && let Some(icon) = crate::images::still(s, &v.source, ICON, &v.palette) {
         v.icon = Some(icon);
         changed = true;
     }
@@ -327,10 +361,11 @@ pub fn scene(s: &mut App) {
     let spec = Spec {
         plugin: "my-schedule".into(),
         id: Some("meeting".into()),
-        title: "Design Review: Launcher v2".into(),
-        message: Some("Starts in 1 min · Google Meet".into()),
-        icon: serde_json::from_value(serde_json::json!({ "asset": "my-schedule/assets/video.png", "tint": "#34A853" })).unwrap_or_default(),
-        buttons: vec![("join".into(), "Join".into())],
+        title: "Eng Demos + Customer Stories (Bi-Weekly)".into(),
+        message: Some("Starts in 1 min. Do you want to join the Google Meet event?".into()),
+        icon: Icon::None,
+        date: day(rycast_platform::wall_ms() as i64),
+        buttons: vec![("join".into(), "Join Event".into())],
         timeout: None,
     };
     draw(s, spec, 1);
@@ -346,13 +381,15 @@ fn draw(s: &mut App, spec: Spec, generation: u64) {
         Icon::Glyph(g) => Some(g.clone()),
         _ => None,
     };
+    let margin = centred(spec.height());
     let v = BannerView {
         title: spec.title,
         message: spec.message,
-        icon: crate::images::still(s, &icon, 32.0, &palette),
+        icon: crate::images::still(s, &icon, ICON, &palette),
         source: icon,
         glyph,
-        buttons: spec.buttons,
+        date: spec.date.clone(),
+        buttons: spec.buttons.clone(),
         generation,
         inbox: Some(crate::shell::core::core(s).inbox.clone()),
         palette,
@@ -363,6 +400,17 @@ fn draw(s: &mut App, spec: Spec, generation: u64) {
         eprintln!("rycast: banner: {}", v.title);
         return;
     };
+    overlay.place(ScreenEdge::Top, margin);
     overlay.update(move |hv, _tx| *hv = v);
     overlay.fade_in(std::time::Duration::from_millis(160));
+}
+
+/// How far from the top of the main screen a card this tall sits to be in its middle: a little
+/// above the true middle, where macOS puts its alerts and Raycast its window.
+fn centred(height: f32) -> f32 {
+    let displays = rune::displays();
+    let Some(d) = displays.iter().find(|d| d.primary).or(displays.first()) else { return 200.0 };
+    let scale = if d.scale > 0.0 { d.scale } else { 1.0 };
+    let screen = (f64::from(d.size.1) / scale) as f32;
+    (screen * 0.45 - height / 2.0).max(MARGIN)
 }

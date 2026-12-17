@@ -138,11 +138,11 @@ System notifications (macOS Notification Center, the Linux desktop's notificatio
 
 ### Banner
 
-A banner in the top right corner of the screen, over every app, that never takes focus: the way to offer something while the launcher is closed ("Your meeting starts in 1 minute. Join?").
+A small alert in the middle of the screen, over every app, that never takes focus: the way to offer something while the launcher is closed ("Do you want to join the Zoom event?").
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
-| `Banner.Show(spec: BannerSpec)` | `Promise<string \| null>` | `notifications` | Shows the banner. Resolves with the id of the button pressed, or null when it was closed, timed out or replaced. |
+| `Banner.Show(spec: BannerSpec)` | `Promise<string \| null>` | `notifications` | Shows the banner. Resolves with the id of the button pressed, or null when Cancel was pressed or it timed out or was replaced. |
 | `Banner.Hide(id: string)` | `Promise<void>` | `notifications` | Takes down the banner with this id, if it still shows (its `Show` resolves with null). |
 
 ### Calendar
@@ -1223,13 +1223,14 @@ A button on a banner.
 
 ### BannerSpec
 
-A banner in the top right corner of the screen.
+A small alert in the middle of the screen, drawn like a macOS alert: the icon (or a date tile) at the top left, the title in bold, the message under it, then Cancel and the buttons.
 
 | Field | Type | Description |
 |---|---|---|
 | `id?` | `string` | Showing a banner with the id of one still showing replaces it in place. |
 | `title` | `string` | Its first line. |
 | `message?` | `string` | A quieter second line. |
-| `icon?` | `Image` | Drawn at its left (default: the plugin's icon). |
-| `actions?` | `BannerAction[]` | Up to two buttons; the first is the primary one. |
-| `timeout?` | `number` | Seconds before it goes by itself (default 0: it stays until a button or its close button is pressed). |
+| `icon?` | `Image` | Drawn at its top left (default: the plugin's icon). |
+| `date?` | `number` | A moment (ms since the epoch) whose day is drawn as a calendar tile ("DEC 17") in the icon's place, as Raycast's meeting prompt does. |
+| `actions?` | `BannerAction[]` | Up to two buttons beside its Cancel button; the first is the primary one. With two, all three stack. |
+| `timeout?` | `number` | Seconds before it goes by itself (default 0: it stays until a button or Cancel is pressed). |

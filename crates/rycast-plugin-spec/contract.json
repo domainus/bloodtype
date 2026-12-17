@@ -2398,7 +2398,7 @@
     },
     {
       "name": "BannerSpec",
-      "doc": "A banner in the top right corner of the screen.",
+      "doc": "A small alert in the middle of the screen, drawn like a macOS alert: the icon (or a date tile) at the top left, the title in bold, the message under it, then Cancel and the buttons.",
       "fields": [
         {
           "name": "id",
@@ -2421,19 +2421,25 @@
         {
           "name": "icon",
           "type": "Image",
-          "doc": "Drawn at its left (default: the plugin's icon).",
+          "doc": "Drawn at its top left (default: the plugin's icon).",
+          "optional": true
+        },
+        {
+          "name": "date",
+          "type": "number",
+          "doc": "A moment (ms since the epoch) whose day is drawn as a calendar tile (\"DEC 17\") in the icon's place, as Raycast's meeting prompt does.",
           "optional": true
         },
         {
           "name": "actions",
           "type": "BannerAction[]",
-          "doc": "Up to two buttons; the first is the primary one.",
+          "doc": "Up to two buttons beside its Cancel button; the first is the primary one. With two, all three stack.",
           "optional": true
         },
         {
           "name": "timeout",
           "type": "number",
-          "doc": "Seconds before it goes by itself (default 0: it stays until a button or its close button is pressed).",
+          "doc": "Seconds before it goes by itself (default 0: it stays until a button or Cancel is pressed).",
           "optional": true
         }
       ]
@@ -2585,13 +2591,13 @@
     },
     {
       "name": "Banner",
-      "doc": "A banner in the top right corner of the screen, over every app, that never takes focus: the way to offer something while the launcher is closed (\"Your meeting starts in 1 minute. Join?\").",
+      "doc": "A small alert in the middle of the screen, over every app, that never takes focus: the way to offer something while the launcher is closed (\"Do you want to join the Zoom event?\").",
       "methods": [
         {
           "name": "Show",
           "params": "spec: BannerSpec",
           "returns": "Promise<string | null>",
-          "doc": "Shows the banner. Resolves with the id of the button pressed, or null when it was closed, timed out or replaced.",
+          "doc": "Shows the banner. Resolves with the id of the button pressed, or null when Cancel was pressed or it timed out or was replaced.",
           "permission": "notifications"
         },
         {

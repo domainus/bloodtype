@@ -6,7 +6,7 @@
 // Everything here is built from pieces any plugin has, so each part can be had elsewhere too:
 // - the `Calendar` service reads events, and a background task (on start, calendar changes and
 //   wake) works out when the "meeting starts soon" banner is due and returns it as its `next` run;
-// - `Banner.Show` is that prompt, a card in the screen's corner while the launcher is closed;
+// - `Banner.Show` is that prompt, an alert in the middle of the screen while the launcher is closed;
 // - "check the camera, then join" is `Rycast.Run("run", { action: "cmd:camera.open", then })`:
 //   Open Camera, with this plugin's hidden `join` command as its ↵.
 const plugin = require("@rycast/plugin");
@@ -118,7 +118,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         id: "ask",
         title: "Ask to join",
         type: "dropdown",
-        description: "Show a banner in the corner of the screen when a meeting with a link is about to start.",
+        description: "Ask in the middle of the screen when a meeting with a link is about to start.",
         options: ["Never", ...Object.keys(LEADS)],
         default: "1 minute before",
     });
@@ -329,12 +329,13 @@ module.exports = plugin.defineLauncher((ctx) => {
         const link = linkOf(e);
         const now = Date.now();
         const when = e.start > now ? `Starts in ${duration(minutesUntil(e.start, now))}` : "Starting now";
+        // Worded and drawn as Raycast's prompt: the day's tile, the title, then the question.
         Banner.Show({
             id: "meeting",
             title: e.title,
-            message: `${when} · ${meeting.TITLES[link.provider]}`,
-            icon: { asset: "assets/video.png", tint: meeting.COLORS[link.provider] },
-            actions: [{ id: "join", title: "Join" }],
+            message: `${when}. Do you want to join the ${meeting.TITLES[link.provider]} event?`,
+            date: e.start,
+            actions: [{ id: "join", title: "Join Event" }],
             // Gone five minutes after it starts.
             timeout: Math.max(30, (e.start + 5 * MINUTE - now) / 1000),
         }).then((pressed) => (pressed === "join" ? join(e, cameraFirst()) : undefined));

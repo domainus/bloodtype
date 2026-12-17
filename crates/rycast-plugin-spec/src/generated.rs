@@ -33,7 +33,7 @@ pub enum Method {
     AlertConfirm,
     /// `Notify.Show`: Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Rycast, or no notification service). The first one on macOS may ask the user to allow notifications for Rycast.
     NotifyShow,
-    /// `Banner.Show`: Shows the banner. Resolves with the id of the button pressed, or null when it was closed, timed out or replaced.
+    /// `Banner.Show`: Shows the banner. Resolves with the id of the button pressed, or null when Cancel was pressed or it timed out or was replaced.
     BannerShow,
     /// `Banner.Hide`: Takes down the banner with this id, if it still shows (its `Show` resolves with null).
     BannerHide,
