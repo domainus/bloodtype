@@ -20,6 +20,7 @@
 //! - [`hyper`]: the Hyper Key (one key held acts as ⌃⌥⇧⌘), an event tap plus Caps Lock's remap.
 //! - [`ax`]: accessibility: windows (list, focus, move, resize), menus (list, press) and the
 //!   selected text.
+//! - [`nap`]: keeps macOS's App Nap off, so hotkeys answer while Rycast is hidden.
 //! - [`input`]: synthetic keys: paste into the frontmost app, delete typed characters.
 //! - [`pointer`]: where the mouse pointer is, for a window dragged by Rycast itself.
 //! - [`watch`]: folder watches the OS reports (theme files, plugins' store files), never polled.
@@ -43,6 +44,7 @@ pub mod hyper;
 pub mod image;
 pub mod input;
 pub mod keys;
+pub mod nap;
 pub mod net;
 pub mod pointer;
 pub mod process;

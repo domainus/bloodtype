@@ -91,6 +91,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     const Alert = ctx.GetService("Alert");
     const Preferences = ctx.GetService("Preferences");
     const HUD = ctx.GetService("HUD");
+    const Log = ctx.GetService("Log");
 
     ctx.AddPreference({
         id: "gap",
@@ -225,11 +226,14 @@ module.exports = plugin.defineLauncher((ctx) => {
             hotkey: c.hotkey,
             keywords: ["window", c.group.toLowerCase(), ...(c.keywords || [])],
             async run() {
+                const started = Date.now();
                 try {
                     await perform(c.id);
                 } catch (e) {
                     await HUD.Show(`${c.title}: ${e}`);
                 }
+                // From the press to the window landing: `rycast plugins log window-management`.
+                Log.Info(`${c.title}: ${Date.now() - started} ms`);
             },
         });
     }

@@ -141,6 +141,8 @@ pub fn setup(s: &mut App, waker: Waker) {
     // Commands can reach the UI thread now.
     crate::control::window_ready(&core(s).inbox);
     if crate::control::live() {
+        // Hotkeys fire while the launcher is hidden: App Nap would make them lag (`rycast_os::nap`).
+        rycast_os::nap::stay_responsive();
         crate::surfaces::hyper_key::start(s);
     }
 }
