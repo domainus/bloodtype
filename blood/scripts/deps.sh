@@ -9,9 +9,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 tag=v0.0.19
-packages=(abi color image regex svg ui verify xml)
+packages=(abi color image regex svg toml ui verify xml)
+# The JavaScript engine plugins run on: anomalyco/psychoscript's Blood version. A commit whose
+# `rt_*` sessions are public, which the one anomalyco/thorn pins lacks.
+engine=02a954549d25e0fe9feaaa66fe1cdd1566300155
 
-stamp="$tag $(cat patches/*.patch | cksum)"
+stamp="$tag $engine $(cat patches/*.patch | cksum)"
 if [[ "$(cat pkg/.tag 2>/dev/null)" == "$stamp" ]]; then exit 0; fi
 source=$(mktemp -d)
 trap 'rm -rf "$source"' EXIT
@@ -19,6 +22,11 @@ git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$tag" https:/
 rm -rf pkg
 mkdir pkg
 for package in "${packages[@]}"; do cp -R "$source/pkg/$package" "pkg/$package"; done
+git init --quiet "$source/engine"
+git -C "$source/engine" fetch --quiet --depth 1 https://github.com/anomalyco/psychoscript "$engine"
+git -C "$source/engine" archive FETCH_HEAD blood/psychoscript/package.blood blood/psychoscript/src | tar xf - -C "$source"
+mv "$source/blood/psychoscript" pkg/psychoscript
+find pkg/psychoscript -name '*_tests.blood' -delete
 # Platforms and programs Rycast has no use for.
 rm -rf pkg/ui/{android,web,terminal,examples,inbox}
 # `ui.app`'s own tests need capabilities its manifest doesn't declare, and would be ours to check.

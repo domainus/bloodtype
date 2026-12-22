@@ -1,0 +1,107 @@
+namespace rycast.plugins
+
+priv const RUNTIME: str = "resources/runtime.js"
+
+priv fn empty() -> std.json.Value { std.json.ObjectBuilder.finish(std.json.object()) }
+
+/// Every built-in plugin's files, by folder.
+priv fn folder(id: str) -> (Manifest, Vec<Module>) needs { std.sys.Fs } fails { BadPlugin, std.sys.IoError, std.Malformed } {
+    let dir = "../plugins/${id}"
+    let modules: Vec<Module> = []
+    for f in std.sys.Fs.list(dir)? {
+        let e = f.name.clone()
+        if e.ends_with(".js") { modules.push(Module { path: e.clone(), text: std.sys.Fs.read_text("${dir}/${e}")? }) }
+    }
+    (Manifest.read(std.sys.Fs.read_text("${dir}/plugin.toml")?)?, move modules)
+}
+
+test "every built-in plugin starts" {
+    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.Clock.Live } {
+        let runtime = std.sys.Fs.read_text(RUNTIME)?
+        let failed: u64 = 0
+        for f in std.sys.Fs.list("../plugins")? {
+            let e = f.name.clone()
+            if !std.sys.Fs.exists("../plugins/${e}/plugin.toml")? { continue }
+            let (manifest, modules) = folder(e)?
+            let at = std.sys.Clock.now()
+            let (_, step) = try { Sandbox.start(move manifest, runtime, modules.view_of(), World { store: empty(), prefs: empty(), environment: empty() })? } catch {
+                BadPlugin { why } => { std.sys.Stdio.eprintln("${e}: ${why}"); failed += 1; continue }
+            }
+            let ms = (std.sys.Clock.now() - at) / 1_000_000
+            let c = step.contributions ?? Contributions {}
+            std.sys.Stdio.eprintln("${e}: ${ms} ms, ${c.commands.len()} commands, ${c.groups.len()} groups, ${c.views.len()} views")
+        }
+        assert(failed == 0)
+    }
+}
+
+priv const DEMO: str = """
+const plugin = require("@rycast/plugin");
+const { twice } = require("./lib/math");
+module.exports = plugin.defineLauncher(function (ctx) {
+  const store = ctx.GetService("Store");
+  const http = ctx.GetService("Http");
+  const board = ctx.GetService("Clipboard");
+  ctx.AddCommand({ id: "count", title: "Count", async run() {
+    const page = await http.Fetch("https://example.com");
+    store.Set("n", twice(page.status));
+    return { push: "list", props: { n: store.Get("n") } };
+  } });
+  ctx.AddCommand({ id: "copy", title: "Copy", run() { return board.WriteText("x"); } });
+  ctx.AddCommand({ id: "later", title: "Later", run() { return new Promise((done) => setTimeout(() => done("rang"), 5)); } });
+  ctx.AddCommand({ id: "broken", title: "Broken", run() {
+    return null.missing;
+  } });
+  ctx.AddCommand({ id: "stuck", title: "Stuck", run() { while (true) {} } });
+});
+"""
+
+priv fn demo() -> Sandbox needs { std.sys.Fs, std.sys.Clock } fails { BadPlugin, std.sys.IoError, std.Malformed } {
+    let manifest = Manifest.read("id = \"demo\"\nname = \"Demo\"\nversion = \"1\"\ncontract = \"0.4\"\npermissions = [\"net:example.com\"]")?
+    let modules = [Module { path: "init.js", text: DEMO }, Module { path: "lib/math.js", text: "exports.twice = (n) => n * 2;" }]
+    let (box, step) = Sandbox.start(move manifest, std.sys.Fs.read_text(RUNTIME)?, modules, World { store: empty(), prefs: empty(), environment: empty() })?
+    let c = step.contributions ?? Contributions {}
+    assert(c.commands.len() == 5)
+    assert(c.commands[0].id == "demo.count")
+    move box
+}
+
+test "a command waits for its service call and says where to go" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live } {
+        let box = demo()?
+        let step = box.invoke(7, .Command("demo.count"), [])?
+        assert(step.results.is_empty())
+        assert(step.calls.len() == 1)
+        assert(step.calls[0].method == "Http.Fetch")
+        let after = box.settle(step.calls[0].id, true, std.json.Value.parse("{\"status\":21}")?)?
+        assert(after.results.len() == 1)
+        assert(after.results[0].id == 7)
+        assert(std.json.encode(after.results[0].value) == "{\"push\":\"list\",\"props\":{\"n\":42}}")
+        assert(after.store is .Some(_))
+    }
+}
+
+test "a refused call and an error end as failures" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live } {
+        let box = demo()?
+        let refused = box.invoke(1, .Command("demo.copy"), [])?
+        assert(refused.calls.is_empty())
+        assert(refused.results[0].error.contains("Clipboard.WriteText needs `clipboard.write` in plugin.toml's permissions"))
+        let broken = box.invoke(2, .Command("demo.broken"), [])?
+        assert(broken.results[0].error.contains("init.js:15"))
+        assert(!broken.results[0].error.contains("<program>"))
+    }
+}
+
+test "a timer rings when the host ticks" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live } {
+        let box = demo()?
+        let step = box.invoke(1, .Command("demo.later"), [])?
+        assert(step.results.is_empty())
+        assert((step.wake_in ?? 99.0) <= 5.0)
+        std.sys.Clock.sleep(std.time.Duration { ns: 10_000_000 })
+        let rang = box.tick()?
+        assert(std.json.encode(rang.results[0].value) == "\"rang\"")
+        assert(rang.wake_in is .None)
+    }
+}

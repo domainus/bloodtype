@@ -1,0 +1,12 @@
+/// `rycast.plugins`: JavaScript plugins in sandboxes that can reach nothing. What a plugin adds and
+/// what it asks for come out as data; whoever holds the capability does it and settles the call.
+Package {
+    name: "rycast.plugins"
+    caps: []
+    deps: [
+        Dep { name: "psychoscript", caps: [] }
+        Dep { name: "rycast.catalog" }
+        Dep { name: "toml", caps: [] }
+    ]
+    test_caps: [.Fs, .Clock, .Stdio]
+}

@@ -1,0 +1,332 @@
+/// Every service method of the plugin contract. Written by scripts/gen-plugin-methods.py from
+/// contract.json: don't edit it by hand.
+namespace rycast.plugins
+
+pub const CONTRACT: str = "0.4"
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Method {
+    LogInfo
+    LogWarn
+    EnvironmentGet
+    StoreGet
+    StoreSet
+    StoreDelete
+    StoreKeys
+    PreferencesGet
+    PreferencesGetSecret
+    ToastShow
+    ToastHide
+    HUDShow
+    AlertConfirm
+    NotifyShow
+    BannerShow
+    BannerHide
+    CalendarAccess
+    CalendarRequestAccess
+    CalendarCalendars
+    CalendarEvents
+    CalendarAttendees
+    OpenUrl
+    OpenPath
+    OpenWith
+    ClipboardWriteText
+    ClipboardReadText
+    PasteText
+    HttpFetch
+    OAuthSignIn
+    OAuthSignOut
+    SecretsGet
+    SecretsSet
+    SecretsDelete
+    AccessibilityGranted
+    AccessibilityRequest
+    WindowsList
+    WindowsFocused
+    WindowsFocus
+    WindowsMove
+    WindowsSetFullscreen
+    WindowsScreens
+    MenusList
+    MenusPress
+    AppsRunning
+    AppsFrontmost
+    AppsQuit
+    FilesSearch
+    FilesReveal
+    FilesTrash
+    SelectionGet
+    SelectionFiles
+    SystemRun
+    ProcessRun
+    MCPCall
+    RycastRun
+}
+
+pub const METHODS: [Method; 55] = [
+    .LogInfo
+    .LogWarn
+    .EnvironmentGet
+    .StoreGet
+    .StoreSet
+    .StoreDelete
+    .StoreKeys
+    .PreferencesGet
+    .PreferencesGetSecret
+    .ToastShow
+    .ToastHide
+    .HUDShow
+    .AlertConfirm
+    .NotifyShow
+    .BannerShow
+    .BannerHide
+    .CalendarAccess
+    .CalendarRequestAccess
+    .CalendarCalendars
+    .CalendarEvents
+    .CalendarAttendees
+    .OpenUrl
+    .OpenPath
+    .OpenWith
+    .ClipboardWriteText
+    .ClipboardReadText
+    .PasteText
+    .HttpFetch
+    .OAuthSignIn
+    .OAuthSignOut
+    .SecretsGet
+    .SecretsSet
+    .SecretsDelete
+    .AccessibilityGranted
+    .AccessibilityRequest
+    .WindowsList
+    .WindowsFocused
+    .WindowsFocus
+    .WindowsMove
+    .WindowsSetFullscreen
+    .WindowsScreens
+    .MenusList
+    .MenusPress
+    .AppsRunning
+    .AppsFrontmost
+    .AppsQuit
+    .FilesSearch
+    .FilesReveal
+    .FilesTrash
+    .SelectionGet
+    .SelectionFiles
+    .SystemRun
+    .ProcessRun
+    .MCPCall
+    .RycastRun
+]
+
+pub fn Method.service(m: Method) -> str {
+    match m {
+        .LogInfo => "Log"
+        .LogWarn => "Log"
+        .EnvironmentGet => "Environment"
+        .StoreGet => "Store"
+        .StoreSet => "Store"
+        .StoreDelete => "Store"
+        .StoreKeys => "Store"
+        .PreferencesGet => "Preferences"
+        .PreferencesGetSecret => "Preferences"
+        .ToastShow => "Toast"
+        .ToastHide => "Toast"
+        .HUDShow => "HUD"
+        .AlertConfirm => "Alert"
+        .NotifyShow => "Notify"
+        .BannerShow => "Banner"
+        .BannerHide => "Banner"
+        .CalendarAccess => "Calendar"
+        .CalendarRequestAccess => "Calendar"
+        .CalendarCalendars => "Calendar"
+        .CalendarEvents => "Calendar"
+        .CalendarAttendees => "Calendar"
+        .OpenUrl => "Open"
+        .OpenPath => "Open"
+        .OpenWith => "Open"
+        .ClipboardWriteText => "Clipboard"
+        .ClipboardReadText => "Clipboard"
+        .PasteText => "Paste"
+        .HttpFetch => "Http"
+        .OAuthSignIn => "OAuth"
+        .OAuthSignOut => "OAuth"
+        .SecretsGet => "Secrets"
+        .SecretsSet => "Secrets"
+        .SecretsDelete => "Secrets"
+        .AccessibilityGranted => "Accessibility"
+        .AccessibilityRequest => "Accessibility"
+        .WindowsList => "Windows"
+        .WindowsFocused => "Windows"
+        .WindowsFocus => "Windows"
+        .WindowsMove => "Windows"
+        .WindowsSetFullscreen => "Windows"
+        .WindowsScreens => "Windows"
+        .MenusList => "Menus"
+        .MenusPress => "Menus"
+        .AppsRunning => "Apps"
+        .AppsFrontmost => "Apps"
+        .AppsQuit => "Apps"
+        .FilesSearch => "Files"
+        .FilesReveal => "Files"
+        .FilesTrash => "Files"
+        .SelectionGet => "Selection"
+        .SelectionFiles => "Selection"
+        .SystemRun => "System"
+        .ProcessRun => "Process"
+        .MCPCall => "MCP"
+        .RycastRun => "Rycast"
+    }
+}
+
+pub fn Method.name(m: Method) -> str {
+    match m {
+        .LogInfo => "Info"
+        .LogWarn => "Warn"
+        .EnvironmentGet => "Get"
+        .StoreGet => "Get"
+        .StoreSet => "Set"
+        .StoreDelete => "Delete"
+        .StoreKeys => "Keys"
+        .PreferencesGet => "Get"
+        .PreferencesGetSecret => "GetSecret"
+        .ToastShow => "Show"
+        .ToastHide => "Hide"
+        .HUDShow => "Show"
+        .AlertConfirm => "Confirm"
+        .NotifyShow => "Show"
+        .BannerShow => "Show"
+        .BannerHide => "Hide"
+        .CalendarAccess => "Access"
+        .CalendarRequestAccess => "RequestAccess"
+        .CalendarCalendars => "Calendars"
+        .CalendarEvents => "Events"
+        .CalendarAttendees => "Attendees"
+        .OpenUrl => "Url"
+        .OpenPath => "Path"
+        .OpenWith => "With"
+        .ClipboardWriteText => "WriteText"
+        .ClipboardReadText => "ReadText"
+        .PasteText => "Text"
+        .HttpFetch => "Fetch"
+        .OAuthSignIn => "SignIn"
+        .OAuthSignOut => "SignOut"
+        .SecretsGet => "Get"
+        .SecretsSet => "Set"
+        .SecretsDelete => "Delete"
+        .AccessibilityGranted => "Granted"
+        .AccessibilityRequest => "Request"
+        .WindowsList => "List"
+        .WindowsFocused => "Focused"
+        .WindowsFocus => "Focus"
+        .WindowsMove => "Move"
+        .WindowsSetFullscreen => "SetFullscreen"
+        .WindowsScreens => "Screens"
+        .MenusList => "List"
+        .MenusPress => "Press"
+        .AppsRunning => "Running"
+        .AppsFrontmost => "Frontmost"
+        .AppsQuit => "Quit"
+        .FilesSearch => "Search"
+        .FilesReveal => "Reveal"
+        .FilesTrash => "Trash"
+        .SelectionGet => "Get"
+        .SelectionFiles => "Files"
+        .SystemRun => "Run"
+        .ProcessRun => "Run"
+        .MCPCall => "Call"
+        .RycastRun => "Run"
+    }
+}
+
+/// The permission it needs, as `plugin.toml` writes it (`net:<host>` for whichever host is called).
+pub fn Method.need(m: Method) -> Option<str> {
+    match m {
+        .LogInfo => .None
+        .LogWarn => .None
+        .EnvironmentGet => .None
+        .StoreGet => .None
+        .StoreSet => .None
+        .StoreDelete => .None
+        .StoreKeys => .None
+        .PreferencesGet => .None
+        .PreferencesGetSecret => .None
+        .ToastShow => .None
+        .ToastHide => .None
+        .HUDShow => .None
+        .AlertConfirm => .None
+        .NotifyShow => .Some("notifications")
+        .BannerShow => .Some("notifications")
+        .BannerHide => .Some("notifications")
+        .CalendarAccess => .Some("calendar")
+        .CalendarRequestAccess => .Some("calendar")
+        .CalendarCalendars => .Some("calendar")
+        .CalendarEvents => .Some("calendar")
+        .CalendarAttendees => .Some("calendar")
+        .OpenUrl => .None
+        .OpenPath => .None
+        .OpenWith => .None
+        .ClipboardWriteText => .Some("clipboard.write")
+        .ClipboardReadText => .Some("clipboard.read")
+        .PasteText => .Some("clipboard.write")
+        .HttpFetch => .Some("net:<host>")
+        .OAuthSignIn => .Some("oauth")
+        .OAuthSignOut => .Some("oauth")
+        .SecretsGet => .None
+        .SecretsSet => .None
+        .SecretsDelete => .None
+        .AccessibilityGranted => .Some("accessibility")
+        .AccessibilityRequest => .Some("accessibility")
+        .WindowsList => .Some("accessibility")
+        .WindowsFocused => .Some("accessibility")
+        .WindowsFocus => .Some("accessibility")
+        .WindowsMove => .Some("accessibility")
+        .WindowsSetFullscreen => .Some("accessibility")
+        .WindowsScreens => .Some("accessibility")
+        .MenusList => .Some("accessibility")
+        .MenusPress => .Some("accessibility")
+        .AppsRunning => .None
+        .AppsFrontmost => .None
+        .AppsQuit => .Some("apps")
+        .FilesSearch => .Some("files.search")
+        .FilesReveal => .Some("files.search")
+        .FilesTrash => .Some("files.trash")
+        .SelectionGet => .Some("selection")
+        .SelectionFiles => .Some("selection")
+        .SystemRun => .Some("system")
+        .ProcessRun => .Some("process")
+        .MCPCall => .Some("mcp")
+        .RycastRun => .None
+    }
+}
+
+/// What a permission allows, and whether a plugin of the user's own must ask first.
+pub struct Permission { pub doc: str, pub asks: bool }
+
+/// By its name, a host's or folder's without it (`net:`).
+pub fn permission(name: str) -> Option<Permission> {
+    let kind: str = try { "${name.split_once(":")?.before}:" } catch { std.NotFound { .. } => name.clone() }
+    match kind {
+        "clipboard.write" => .Some(Permission { doc: "Copy text and paste it into the previous app.", asks: false })
+        "notifications" => .Some(Permission { doc: "Show system notifications.", asks: false })
+        "clipboard.read" => .Some(Permission { doc: "Read the clipboard and see every new copy (password managers' entries excluded).", asks: true })
+        "selection" => .Some(Permission { doc: "Read what is selected in the app you came from: text, or files in Finder.", asks: true })
+        "calendar" => .Some(Permission { doc: "Read your calendars and events.", asks: true })
+        "net:" => .Some(Permission { doc: "Send HTTP requests to that host.", asks: true })
+        "oauth" => .Some(Permission { doc: "Sign in to a web service in the browser and keep its tokens.", asks: true })
+        "accessibility" => .Some(Permission { doc: "See, move and focus other apps' windows and press their menu items.", asks: true })
+        "apps" => .Some(Permission { doc: "Quit running apps.", asks: true })
+        "apps.watch" => .Some(Permission { doc: "See which apps launch, quit and come to the front.", asks: true })
+        "files.search" => .Some(Permission { doc: "Search file names and show files in the file manager.", asks: true })
+        "files.trash" => .Some(Permission { doc: "Move files and folders to the Trash.", asks: true })
+        "files.watch:" => .Some(Permission { doc: "See which files change in that folder and the folders in it.", asks: true })
+        "system" => .Some(Permission { doc: "Run named system actions (lock, sleep, dark mode, volume…).", asks: true })
+        "text.expand" => .Some(Permission { doc: "Expand keywords wherever you type.", asks: true })
+        "process" => .Some(Permission { doc: "Run programs on this computer.", asks: true })
+        "mcp" => .Some(Permission { doc: "Call tools of the MCP servers set up in OpenCode.", asks: true })
+        "rycast" => .Some(Permission { doc: "Run Rycast's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.", asks: true })
+        _ => .None
+    }
+}

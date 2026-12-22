@@ -1,0 +1,154 @@
+/// What a plugin adds to Rycast, without its functions: those stay in its sandbox and are called
+/// by name (`Target`).
+namespace rycast.plugins
+
+@derive(Eq, std.Json)
+pub struct Contributions {
+    pub commands: Vec<Command> = []
+    pub groups: Vec<Group> = []
+    pub views: Vec<ViewInfo> = []
+    pub fallbacks: Vec<Fallback> = []
+    pub calcs: Vec<Calc> = []
+    pub tasks: Vec<Task> = []
+    pub triggers: Vec<TextTrigger> = []
+    pub prefs: Vec<Preference> = []
+}
+
+/// A command in root search.
+@derive(Eq, std.Json)
+pub struct Command {
+    /// `<plugin>.<command>`.
+    pub id: str
+    pub title: str
+    pub subtitle: Option<str>
+    pub keywords: Vec<str>
+    /// An `Image`, as the plugin wrote it (`rycast.catalog.Icon.from_json`).
+    pub icon: std.json.Value
+    pub hotkey: Option<str>
+    pub arguments: Vec<Argument>
+    /// The view it opens, for a command that came with `AddView`.
+    pub opens_view: Option<str>
+    /// Runs by id, never listed.
+    pub hidden: bool
+}
+
+@derive(Eq, std.Json)
+pub struct Argument {
+    pub name: str
+    pub placeholder: str
+    /// `text`, `password` or `dropdown`.
+    pub kind: str
+    pub choices: Vec<ArgumentChoice>
+    pub required: bool
+}
+
+@derive(Eq, std.Json)
+pub struct ArgumentChoice { pub title: str, pub value: str }
+
+/// A list of items in root search, all run by one function.
+@derive(Eq, std.Json)
+pub struct Group { pub id: str, pub items: Vec<GroupItem> }
+
+@derive(Eq, std.Json)
+pub struct GroupItem {
+    pub id: str
+    pub title: str
+    pub subtitle: Option<str>
+    pub keywords: Vec<str>
+    pub icon: std.json.Value
+    pub argument: Option<str>
+}
+
+@derive(Eq, std.Json)
+pub struct ViewInfo { pub id: str, pub title: str, pub hooks: Vec<str> }
+
+/// Offered for text that found nothing.
+@derive(Eq, std.Json)
+pub struct Fallback { pub id: str, pub title: str, pub icon: std.json.Value }
+
+/// Units, constants or phrases for the calculator, which reads them.
+@derive(Eq, std.Json)
+pub struct Calc { pub id: str, pub spec: std.json.Value }
+
+@derive(Eq, std.Json)
+pub struct Task { pub id: str, pub triggers: Vec<Trigger> }
+
+/// When a background task runs.
+@derive(Eq, std.Json)
+pub struct Trigger {
+    /// `start`, `clipboard`, `calendar`, `wake`, `sleep`, `lock`, `unlock`, `power`, `network`,
+    /// `every`, `at`, `files`, `app` or `battery`; the fields below go with the last five.
+    pub kind: str
+    pub seconds: f64 = 0.0
+    /// Minutes after midnight, on `days` (bit 0 is Monday).
+    pub times: Vec<u32> = []
+    pub days: u32 = 0
+    pub folder: str = ""
+    pub glob: Option<str> = .None
+    pub change: str = ""
+    pub bundle: Option<str> = .None
+    pub below: f64 = 0.0
+}
+
+/// A keyword that expands wherever the user types.
+@derive(Eq, std.Json)
+pub struct TextTrigger { pub keyword: str, pub text: Option<str> }
+
+@derive(Eq, std.Json)
+pub struct Preference {
+    pub id: str
+    pub title: str
+    /// `text`, `secret`, `checkbox` or `dropdown` (one of `options`).
+    pub kind: str
+    pub options: Vec<str>
+    pub description: Option<str>
+    pub fallback: std.json.Value
+}
+
+/// Which of a plugin's functions to call.
+@derive(Eq, Hash, Show)
+pub enum Target {
+    Command { id: str }
+    Group { id: str }
+    View { id: str, hook: Hook }
+    Fallback { id: str }
+    Task { id: str }
+    /// A text trigger's `expand()`, by keyword.
+    Trigger { keyword: str }
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Hook { Render, Action, Submit, Change, Search, SelectionChange, DropdownChange, LoadMore }
+
+/// The function's name in `AddView`'s spec.
+pub fn Hook.name(h: Hook) -> str {
+    match h {
+        .Render => "render"
+        .Action => "onAction"
+        .Submit => "onSubmit"
+        .Change => "onChange"
+        .Search => "onSearch"
+        .SelectionChange => "onSelectionChange"
+        .DropdownChange => "onDropdownChange"
+        .LoadMore => "onLoadMore"
+    }
+}
+
+pub fn ViewInfo.has(v: ViewInfo, h: Hook) -> bool { v.hooks.contains(h.name()) }
+
+/// As the sandbox's `invoke` reads it.
+pub fn Target.to_json(t: Target) -> std.json.Value {
+    let (kind, id, hook) = match t {
+        .Command(id) => ("command", id.clone(), "")
+        .Group(id) => ("group", id.clone(), "")
+        .View { id, hook } => ("view", id.clone(), hook.name())
+        .Fallback(id) => ("fallback", id.clone(), "")
+        .Task(id) => ("task", id.clone(), "")
+        .Trigger(keyword) => ("trigger", keyword.clone(), "")
+    }
+    let o = std.json.object()
+    o.push("kind", .Str(kind))
+    o.push("id", .Str(id))
+    o.push("hook", .Str(hook))
+    std.json.ObjectBuilder.finish(move o)
+}

@@ -1,0 +1,69 @@
+namespace rycast.plugins
+
+/// A plugin's `plugin.toml`.
+@derive(Eq, Show)
+pub struct Manifest {
+    pub id: str
+    pub name: str
+    pub version: str
+    pub contract: str
+    pub description: Option<str> = .None
+    /// The entry module, from the plugin's folder.
+    pub entry: str = "init.js"
+    /// What the plugin may ask for (`clipboard.read`, `net:api.github.com`).
+    pub permissions: Vec<str> = []
+}
+
+/// Why a plugin can't run, worded for its author.
+@derive(Eq, Show)
+pub struct BadPlugin { pub why: str }
+
+/// Reads a `plugin.toml`. A field or permission the contract doesn't have fails it.
+pub fn Manifest.read(text: str) -> Manifest fails { BadPlugin } {
+    let doc = try { toml.parse(text)? } catch { toml.Error { line, msg, .. } => fail BadPlugin { why: "line ${line}: ${msg}" } }
+    if doc is .Table(entries) {
+        for e in entries {
+            match e.key {
+                "id" | "name" | "version" | "contract" | "description" | "entry" | "permissions" => {}
+                other => fail BadPlugin { why: "unknown field `${other}`" }
+            }
+        }
+    }
+    let permissions: Vec<str> = []
+    for p in doc.get_array("permissions") ?? [] {
+        let .Str(name) = p else { fail BadPlugin { why: "`permissions` must be a list of names" } }
+        if permission(name) is .None { fail BadPlugin { why: "unknown permission `${name}`" } }
+        permissions.push(name.clone())
+    }
+    Manifest {
+        id: field(doc, "id")?
+        name: field(doc, "name")?
+        version: field(doc, "version")?
+        contract: field(doc, "contract")?
+        description: doc.get_str("description")
+        entry: doc.get_str("entry") ?? "init.js"
+        permissions: move permissions
+    }
+}
+
+priv fn field(doc: toml.Value, key: str) -> str fails { BadPlugin } {
+    let .Some(v) = doc.get_str(key) else { fail BadPlugin { why: "missing field `${key}`" } }
+    v
+}
+
+/// Whether this host runs a plugin written for `contract`: the same major version, and for 0.x
+/// the same minor version too.
+pub fn compatible(contract: str) -> bool {
+    let theirs = version(contract)
+    let ours = version(CONTRACT)
+    match (theirs, ours) {
+        (.Some(t), .Some(o)) => t.0 == o.0 && (t.0 != 0 || t.1 == o.1)
+        _ => false
+    }
+}
+
+priv fn version(text: str) -> Option<(u64, u64)> {
+    let parts = text.split(".")
+    if parts.len() != 2 { return .None }
+    try { Option.Some((std.num.parse_u64(parts[0])?, std.num.parse_u64(parts[1])?)) } catch { _ => .None }
+}

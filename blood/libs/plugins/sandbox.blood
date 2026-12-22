@@ -1,0 +1,192 @@
+/// One plugin's sandbox: a JavaScript engine that is given no host functions, no files, no network
+/// and no clock but the time. `resources/runtime.js` runs in front of the plugin's own modules and
+/// writes down whatever they ask for; every call into the sandbox returns that as a `Step`.
+///
+/// The type says it: the only capability any function here needs is `std.sys.Clock`.
+namespace rycast.plugins
+
+/// One file of a plugin's folder.
+@derive(Eq)
+pub struct Module { pub path: str, pub text: str }
+
+/// What a plugin's synchronous services answer from (`Store`, `Preferences.Get`, `Environment.Get`).
+pub struct World {
+    pub store: std.json.Value
+    pub prefs: std.json.Value
+    pub environment: std.json.Value
+}
+
+pub struct Sandbox {
+    pub manifest: Manifest
+    priv engine: ps.Runtime
+    priv places: Places
+}
+
+/// Which line of the engine's one program each module starts on.
+priv struct Places { paths: Vec<str> = [], starts: Vec<u64> = [] }
+
+/// What came of one call into a sandbox.
+@derive(std.Json)
+pub struct Step {
+    /// Everything the plugin adds, when that changed.
+    pub contributions: Option<Contributions>
+    /// Finished `invoke`s, by the number they were given.
+    pub results: Vec<Outcome>
+    pub calls: Vec<Call>
+    pub logs: Vec<Line>
+    /// The plugin's whole `Store`, when it wrote to it.
+    pub store: Option<std.json.Value>
+    /// Milliseconds until its first timer wants a `tick`.
+    pub wake_in: Option<f64>
+}
+
+@derive(Eq, std.Json)
+pub struct Outcome { pub id: u64, pub ok: bool, pub value: std.json.Value, pub error: str }
+
+/// A service call. `settle` answers one whose `id` isn't 0.
+@derive(Eq, std.Json)
+pub struct Call { pub id: u64, pub method: str, pub args: Vec<std.json.Value> }
+
+@derive(Eq, std.Json)
+pub struct Line { pub level: str, pub text: str }
+
+pub fn Step.nothing() -> Step { Step { contributions: .None, results: [], calls: [], logs: [], store: .None, wake_in: .None } }
+
+/// How long one call may run before the engine stops it, so a plugin stuck in a loop ends.
+priv const CALL_MS: u64 = 10_000
+/// Emoji's names alone are 400 KB of source.
+priv const SOURCE_BYTES: u64 = 16_000_000
+
+/// Runs a plugin's setup. `runtime` is `runtime.js`'s text.
+pub fn Sandbox.start(move manifest: Manifest, runtime: str, modules: [Module], move world: World) -> (Sandbox, Step) needs { std.sys.Clock } fails { BadPlugin } {
+    if !compatible(manifest.contract) { fail BadPlugin { why: "targets contract ${manifest.contract}, this host implements ${CONTRACT}" } }
+    let source = std.bytes.Bytes.with_capacity(runtime.len() + 1024)
+    source.push_str(runtime)
+    let places = Places {}
+    let line = newlines(runtime) + 1
+    for m in modules {
+        // On the module's own first line, so its lines count from there.
+        let head = "\n$$rycast.modules[${quoted(m.path)}] = function (module, exports, require) {"
+        source.push_str(head)
+        line += 1
+        places.paths.push(m.path.clone())
+        places.starts.push(line)
+        source.push_str(m.text)
+        source.push_str("\n};")
+        line += newlines(m.text) + 1
+    }
+    source.push_str("\n$$rycast.host;")
+    let engine = ps.rt_new()
+    let limits = ps.diag_limits_default()
+    limits.max_source_bytes = SOURCE_BYTES
+    limits.has_timeout_ms = true
+    limits.timeout_ms = CALL_MS
+    if ps.rt_set_limits(mut engine, limits) is .Some(why) { fail BadPlugin { why } }
+    let out = provide { ps.NoHost, ps.InternalSecrets, ps.NoOs, ps.NoCodeStore } { ps.rt_session_start(mut engine, source.to_str() ?? "") }
+    if !out.ok { fail BadPlugin { why: places.said(out.error) } }
+    let given = std.json.object()
+    given.push("id", .Str(manifest.id.clone()))
+    given.push("contract", .Str(CONTRACT))
+    given.push("entry", .Str(manifest.entry.clone()))
+    let permissions = std.buf.new<std.json.Value>()
+    for p in manifest.permissions { permissions.push(.Str(p.clone())) }
+    given.push("permissions", .List(permissions))
+    given.push("methods", methods())
+    given.push("defaults", std.json.ObjectBuilder.finish(std.json.object()))
+    let World { store, prefs, environment } = move world
+    given.push("store", store)
+    given.push("prefs", prefs)
+    given.push("environment", environment)
+    let box = Sandbox { manifest: move manifest, engine: move engine, places: move places }
+    let step = box.call("start", [std.json.ObjectBuilder.finish(move given)])?
+    (move box, move step)
+}
+
+/// Calls one of the plugin's functions. What it returns, or its promise settles with, comes in some
+/// step's `results` under `id`.
+pub fn Sandbox.invoke(mut b: Sandbox, id: u64, target: Target, move args: Vec<std.json.Value>) -> Step needs { std.sys.Clock } fails { BadPlugin } {
+    let list = std.buf.new<std.json.Value>()
+    for a in move args { list.push(move a) }
+    b.call("invoke", [number(id), target.to_json(), .List(list)])?
+}
+
+/// Answers service call `id`: `value` is its result, or the text of what went wrong.
+pub fn Sandbox.settle(mut b: Sandbox, id: u64, ok: bool, move value: std.json.Value) -> Step needs { std.sys.Clock } fails { BadPlugin } {
+    b.call("settle", [number(id), .Bool(ok), move value])?
+}
+
+/// Changes what the synchronous services answer from: any of `store`, `prefs`, `environment`.
+pub fn Sandbox.update(mut b: Sandbox, move world: std.json.Value) -> Step needs { std.sys.Clock } fails { BadPlugin } { b.call("update", [move world])? }
+
+/// Runs the timers that are due.
+pub fn Sandbox.tick(mut b: Sandbox) -> Step needs { std.sys.Clock } fails { BadPlugin } { b.call("tick", [])? }
+
+priv fn Sandbox.call(mut b: Sandbox, name: str, move args: Vec<std.json.Value>) -> Step needs { std.sys.Clock } fails { BadPlugin } {
+    provide { ps.NoHost, ps.InternalSecrets, ps.NoOs, ps.NoCodeStore } {
+        let list = std.buf.new<std.json.Value>()
+        for a in move args { list.push(move a) }
+        let given: std.json.Value = .List(list)
+        let ran = ps.rt_session_call(mut b.engine, name, std.json.encode(given))
+        if !ran.ok { fail BadPlugin { why: b.places.said(ran.error) } }
+        let took = ps.rt_session_call(mut b.engine, "take", "[]")
+        if !took.ok { fail BadPlugin { why: took.error.message.clone() } }
+        let step = try { std.json.decode<Step>(took.value_json)? } catch { std.json.Bad { .. } => fail BadPlugin { why: "the plugin's answer didn't read" } }
+        for i in 0..step.results.len() {
+            if !step.results[i].ok { step.results[i].error = b.places.relocate(step.results[i].error) }
+        }
+        step
+    }
+}
+
+priv fn number(n: u64) -> std.json.Value { std.json.Value.from_u64(n) }
+priv fn newlines(text: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len() { if text.byte(i) == '\n' { n += 1 } }
+    n
+}
+priv fn quoted(text: str) -> str { std.json.encode(text) }
+
+/// Line `line` of the program as its module and the line there. `runtime.js`'s own have none.
+priv fn Places.find(p: Places, line: u64) -> Option<(str, u64)> {
+    let i = p.starts.len()
+    while i > 0 {
+        i -= 1
+        if p.starts[i] <= line { return .Some((p.paths[i].clone(), line - p.starts[i] + 1)) }
+    }
+    .None
+}
+
+/// What went wrong, and where in the plugin's own files.
+priv fn Places.said(p: Places, e: ps.Diagnostic) -> str {
+    if e.has_loc {
+        if p.find(e.line.to_u64()) is .Some(at) { return "${at.0}:${at.1}: ${e.message}" }
+    }
+    p.relocate(e.message)
+}
+
+/// Names the plugin's files in a stack trace, and leaves out `runtime.js`'s lines.
+priv fn Places.relocate(p: Places, trace: str) -> str {
+    let kept: Vec<str> = []
+    for line in trace.split("\n") {
+        let cut = try { line.split_once("<program>:")? } catch { std.NotFound { .. } => { kept.push(line.clone()); continue } }
+        let rest = cut.after.split(":")
+        if p.find(std.num.parse_u64(rest[0]) ?? 0) is .Some(at) {
+            let tail = if rest.len() > 1 { ":${rest[1]}" } else { "" }
+            kept.push("${cut.before}${at.0}:${at.1}${tail}")
+        }
+    }
+    std.text.join(kept, "\n")
+}
+
+/// The contract's methods, as `runtime.js` builds service objects from.
+priv fn methods() -> std.json.Value {
+    let all = std.buf.new<std.json.Value>()
+    for m in METHODS {
+        let o = std.json.object()
+        o.push("service", .Str(m.service()))
+        o.push("name", .Str(m.name()))
+        o.push("need", match m.need() { .Some(n) => .Str(n), .None => .Null })
+        all.push(std.json.ObjectBuilder.finish(move o))
+    }
+    .List(all)
+}
