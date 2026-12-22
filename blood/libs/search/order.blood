@@ -1,0 +1,336 @@
+/// The launcher's two orderings: `rank` for a query, rule by rule, and `by_usage` for the empty
+/// field.
+///
+/// Ports `LauncherOrder` (`Tinycast/Features/Launcher/Model/LauncherOrder.swift`). The first rule
+/// that separates two entries decides: exact alias, exact title (queries over 3 characters), past
+/// query, exact subtitle, alias and past-query prefixes, match quality, usage, title, kind
+/// priority, and last a natural-order name.
+namespace rycast.search
+
+/// A query folded once per pass, in both forms the fields compare against.
+pub struct Query {
+    /// Titles, subtitles, keywords and past queries compare against the Latin reading.
+    priv latin: SearchText
+    /// Alternate titles and aliases compare against the text as typed.
+    priv typed: SearchText
+}
+
+pub fn Query.new(raw: str) -> Query {
+    let text = raw.trim()
+    Query { latin: SearchText.romanized(text), typed: SearchText.as_typed(text) }
+}
+
+pub fn Query.is_empty(q: Query) -> bool { q.typed.is_empty() }
+
+/// One entry as a ranking pass sees it.
+pub struct Entry {
+    /// The entry's stable identity, which its usage is kept under.
+    pub key: str
+    /// The display title, for the last, natural-order tiebreak.
+    pub title: str
+    pub profile: Profile
+    /// A short name the user gave the entry, folded.
+    pub alias: Option<SearchText> = .None
+    /// Which kind wins a full tie; higher first.
+    pub priority: i32 = 0
+}
+
+@derive(Copy, Eq)
+priv enum AliasHit { None, Prefix, Exact }
+
+/// How a past query relates to this one; `len` is the stored one's.
+@derive(Copy, Eq)
+priv enum TermHit {
+    None
+    /// The query runs a few characters past the stored one.
+    Past { len: u64 }
+    Prefix { len: u64 }
+    Exact { len: u64 }
+}
+
+/// How many characters a query may run past a stored one and still be read as it.
+priv const PAST_REACH: u64 = 3
+/// A stored query this long is specific enough to reorder a longer one.
+priv const PAST_FLOOR: u64 = 3
+
+priv fn TermHit.strength(t: TermHit) -> u64 {
+    match t { .None => 0, .Past(_) => 1, .Prefix(_) => 2, .Exact(_) => 3 }
+}
+
+priv fn TermHit.is_long_past(t: TermHit) -> bool { t is .Past(len) && len >= PAST_FLOOR }
+
+/// What a query found in one entry. Built only when the entry matches at all.
+@derive(Copy)
+priv struct Hit {
+    at: u64
+    frecency: f64
+    aliased: bool
+    priority: i32
+    alias: AliasHit = .None
+    title_exact: bool = false
+    /// The best of the title and alternate titles.
+    title: i32 = MISS
+    title_prefix: bool = false
+    /// The query starts one of the title's words ("set" in "Open Settings"), not scattered.
+    word_prefix: bool = false
+    subtitle_exact: bool = false
+    subtitle: i32 = MISS
+    term: TermHit = .None
+}
+
+/// The indices of `entries` that match `query`, best first, at most `limit`. Empty for an empty
+/// query: show `by_usage` then.
+pub fn rank(entries: [Entry], visits: Visits, query: Query, how: Sensitivity, now_ms: u64, limit: u64) -> Vec<u64> {
+    if query.is_empty() { return [] }
+    let matcher = Matcher.new()
+    let hits: Vec<Hit> = []
+    for i in 0..entries.len() {
+        if hit(mut matcher, i, entries[i], visits, query, how, now_ms) is .Some(h) { hits.push(h) }
+    }
+    let length = query.latin.len()
+    let order = merge_sorted(hits.len(), { (a: u64, b: u64) -> Ordering => compare(hits[a], hits[b], length, entries) })
+    order.truncate(limit)
+    [hits[i].at for i in order]
+}
+
+/// The empty list: most used first, then aliased entries, then by kind and name.
+pub fn by_usage(entries: [Entry], visits: Visits, now_ms: u64) -> Vec<u64> {
+    let hits: Vec<Hit> = []
+    for i in 0..entries.len() {
+        let e = entries[i]
+        hits.push(Hit { at: i, frecency: visits.frecency(e.key, now_ms), aliased: e.alias.is_some(), priority: e.priority })
+    }
+    merge_sorted(hits.len(), { (a: u64, b: u64) -> Ordering => tiebreak(hits[a], hits[b], entries) })
+}
+
+priv fn hit(mut m: Matcher, at: u64, e: Entry, visits: Visits, query: Query, how: Sensitivity, now_ms: u64) -> Option<Hit> {
+    let latin_len = query.latin.len()
+    let p = e.profile
+    let out = Hit { at, frecency: 1.0, aliased: e.alias.is_some(), priority: e.priority }
+    let matching = false
+    if e.alias is .Some(a) {
+        out.alias = alias_hit(a.units(), query.typed.units())
+        matching = !(out.alias is .None)
+        // An alias that didn't hit as an alias still ranks like an alternate title.
+        if out.alias is .None { matching = alternate(mut m, mut out, a, query.typed, how) }
+    }
+    if m.fit(query.latin, p.title) is .Some(o) {
+        out.title = std.num.max(out.title, o.value())
+        out.title_exact = out.title_exact || o is .Exact
+        matching = matching || how.accepts(o, latin_len)
+    }
+    out.title_prefix = out.title_prefix || starts_with(p.title.units(), query.latin.units())
+    for t in p.alternates { if alternate(mut m, mut out, t, query.typed, how) { matching = true } }
+    if p.subtitle is .Some(s) {
+        if m.fit(query.latin, s) is .Some(o) {
+            out.subtitle = o.value()
+            out.subtitle_exact = o is .Exact
+            matching = matching || how.accepts(o, latin_len)
+        }
+    }
+    if !matching {
+        matching = p.keywords.view_of().any { k => starts_a_word(k, query.latin) }
+        for phrase in p.phrases {
+            if matching { break }
+            if m.fit(query.latin, phrase) is .Some(o) { matching = how.accepts(o, latin_len) }
+        }
+        if !matching { return .None }
+    }
+    out.word_prefix = out.word_prefix || starts_a_word(p.title, query.latin)
+    if visits.visits.get_view_str(e.key) is .Some(visit) {
+        out.frecency = score_at(visit.anchor_ms, now_ms)
+        let recent = now_ms < visit.opened_ms || now_ms - visit.opened_ms < TERM_WINDOW_MS
+        if out.frecency > 1.0 && recent { out.term = term_hit(visit.search_terms, query.latin.units()) }
+    }
+    .Some(out)
+}
+
+/// Folds one alternate title into `h`; whether it is close enough to show the entry.
+priv fn alternate(mut m: Matcher, mut h: Hit, title: SearchText, typed: SearchText, how: Sensitivity) -> bool {
+    h.title_prefix = h.title_prefix || starts_with(title.units(), typed.units())
+    h.word_prefix = h.word_prefix || starts_a_word(title, typed)
+    let .Some(o) = m.fit(typed, title) else { return false }
+    h.title = std.num.max(h.title, o.value())
+    h.title_exact = h.title_exact || o is .Exact
+    how.accepts(o, typed.len())
+}
+
+@inline
+priv fn starts_with(text: [u32], prefix: [u32]) -> bool {
+    text.len() >= prefix.len() && text[0..prefix.len()].eq(prefix)
+}
+
+/// Whether `query` is the beginning of one of `text`'s words, or the whole of it.
+priv fn starts_a_word(text: SearchText, query: SearchText) -> bool {
+    let t = text.units()
+    let q = query.units()
+    if q.is_empty() || q.len() > t.len() { return false }
+    let starts = text.starts()
+    for i in 0..=t.len() - q.len() {
+        if (i == 0 || starts[i]) && starts_with(t[i..], q) { return true }
+    }
+    false
+}
+
+priv fn alias_hit(alias: [u32], query: [u32]) -> AliasHit {
+    if !starts_with(alias, query) { .None } else if alias.len() == query.len() { .Exact } else { .Prefix }
+}
+
+/// Newest first: an exact one wins outright, then the newest prefix, then the longest stored query
+/// this one runs a little past.
+priv fn term_hit(terms: [str], query: [u32]) -> TermHit {
+    let best: TermHit = .None
+    for back in 0..terms.len() {
+        let term = scalars(terms[terms.len() - 1 - back])
+        let len = term.len()
+        if len == 0 { continue }
+        if len > query.len() {
+            if starts_with(term, query) && !(best is .Prefix(_)) { best = .Prefix(len) }
+        } else if starts_with(query, term) {
+            if len == query.len() { return .Exact(len) }
+            if query.len() - len <= PAST_REACH {
+                match best {
+                    .None => best = .Past(len)
+                    .Past(held) if len > held => best = .Past(len)
+                    _ => {}
+                }
+            }
+        }
+    }
+    best
+}
+
+/// `.Less` puts `a` first; the first rule that separates the two decides.
+priv fn compare(a: Hit, b: Hit, length: u64, entries: [Entry]) -> Ordering {
+    let exact_alias = first(a.alias is .Exact, b.alias is .Exact)
+    if !(exact_alias is .Equal) { return exact_alias }
+    if length > 3 && (a.title_exact || b.title_exact) {
+        return first(a.title_exact, b.title_exact)
+            .then(by_term(a.term, b.term))
+            .then(by_frecency(a, b))
+            .then_with({ => tiebreak(a, b, entries) })
+    }
+    if a.term is .Exact(_) || b.term is .Exact(_) {
+        return first(a.term is .Exact(_), b.term is .Exact(_)).then_with({ => tiebreak(a, b, entries) })
+    }
+    if a.subtitle_exact || b.subtitle_exact {
+        return first(a.subtitle_exact, b.subtitle_exact)
+            .then(by_frecency(a, b))
+            .then(b.title.cmp(a.title))
+            .then_with({ => tiebreak(a, b, entries) })
+    }
+    let started = first(a.alias is .Prefix, b.alias is .Prefix).then(first(a.term is .Prefix(_), b.term is .Prefix(_)))
+    if !(started is .Equal) { return started }
+    if a.term is .Prefix(_) && b.term is .Prefix(_) {
+        let used = by_frecency(a, b)
+        if !(used is .Equal) { return used }
+    }
+    let long_past = first(a.term.is_long_past(), b.term.is_long_past())
+    if a.term is .Past(l) {
+        if b.term is .Past(r) {
+            if l != r && (l >= PAST_FLOOR || r >= PAST_FLOOR) { return r.cmp(l) }
+        }
+    }
+    if !(long_past is .Equal) { return long_past }
+    std.num.max(b.title, b.subtitle).cmp(std.num.max(a.title, a.subtitle))
+        .then(by_frecency(a, b))
+        .then(b.title.cmp(a.title))
+        .then(first(a.title_prefix, b.title_prefix))
+        // Not in Tinycast: its alignment scores "set" the same in "Open Settings" and the
+        // scattered "Spreadsheet", leaving the order to the alphabet.
+        .then(first(a.word_prefix, b.word_prefix))
+        .then(b.priority.cmp(a.priority))
+        .then_with({ => collate(entries[a.at].title, entries[b.at].title) })
+}
+
+/// What decides two entries the query can't tell apart.
+priv fn tiebreak(a: Hit, b: Hit, entries: [Entry]) -> Ordering {
+    by_frecency(a, b)
+        .then(first(a.aliased, b.aliased))
+        .then(b.priority.cmp(a.priority))
+        .then_with({ => collate(entries[a.at].title, entries[b.at].title) })
+}
+
+priv fn by_term(a: TermHit, b: TermHit) -> Ordering {
+    let by_strength = b.strength().cmp(a.strength())
+    if a is .Past(l) { if b is .Past(r) { return r.cmp(l) } }
+    by_strength
+}
+
+priv fn by_frecency(a: Hit, b: Hit) -> Ordering {
+    if a.frecency > b.frecency { .Less } else if a.frecency < b.frecency { .Greater } else { .Equal }
+}
+
+/// `.Less` when the rule holds for `a` alone.
+priv fn first(a: bool, b: bool) -> Ordering {
+    if a == b { .Equal } else if a { .Less } else { .Greater }
+}
+
+/// Numeric and case-blind, like Foundation's `localizedStandardCompare`: `Item 2` before
+/// `Item 10`.
+pub fn collate(a: str, b: str) -> Ordering {
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < a.len() && j < b.len() {
+        if std.text.is_ascii_digit(a.byte(i)) && std.text.is_ascii_digit(b.byte(j)) {
+            let x = digit_run(a, mut i)
+            let y = digit_run(b, mut j)
+            let order = (x.1 - x.0).cmp(y.1 - y.0)
+            if !(order is .Equal) { return order }
+            for k in 0..x.1 - x.0 {
+                let digits = a.byte(x.0 + k).cmp(b.byte(y.0 + k))
+                if !(digits is .Equal) { return digits }
+            }
+            continue
+        }
+        let c = std.text.decode_char(a, i)
+        let d = std.text.decode_char(b, j)
+        let left: u32 = std.text.lower_char(c.c)
+        let right: u32 = std.text.lower_char(d.c)
+        if left != right { return left.cmp(right) }
+        i += c.len
+        j += d.len
+    }
+    // The one that ran out first is the shorter name.
+    first(i >= a.len(), j >= b.len())
+}
+
+/// The digit run at `at` without its leading zeros, as `from..to`; moves `at` past it.
+priv fn digit_run(s: str, mut at: u64) -> (u64, u64) {
+    let from = at
+    while at < s.len() && std.text.is_ascii_digit(s.byte(at)) { at += 1 }
+    while from + 1 < at && s.byte(from) == '0' { from += 1 }
+    (from, at)
+}
+
+/// Sorts `0..n` with a rule-by-rule comparator. A merge sort of our own, because rules that consult
+/// usage pairwise aren't guaranteed transitive, and a standard sort may assume they are. Ties keep
+/// their order.
+priv fn merge_sorted(n: u64, cmp: (u64, u64) -> Ordering) -> Vec<u64> {
+    let order = [i for i in 0..n]
+    let scratch = order.clone()
+    let width: u64 = 1
+    while width < n {
+        let start: u64 = 0
+        while start < n {
+            let mid = std.num.min(start + width, n)
+            let end = std.num.min(start + 2 * width, n)
+            let i = start
+            let j = mid
+            for slot in start..end {
+                // Take from the right run only when it is strictly better: that is what keeps ties.
+                if j < end && (i >= mid || cmp(order[j], order[i]) is .Less) {
+                    scratch[slot] = order[j]
+                    j += 1
+                } else {
+                    scratch[slot] = order[i]
+                    i += 1
+                }
+            }
+            start = end
+        }
+        std.mem.swap(mut order, mut scratch)
+        width *= 2
+    }
+    order
+}

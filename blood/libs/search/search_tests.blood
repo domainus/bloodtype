@@ -1,0 +1,142 @@
+/// What the ranking promises, stated once as examples and once as laws over random input.
+namespace rycast.search
+
+
+priv const NOW: u64 = 1_800_000_000_000
+priv const DAY: u64 = 86_400_000
+
+/// An entry to rank, by its title and whatever else finds it.
+priv struct Given {
+    subtitle: str = ""
+    keywords: Vec<str> = []
+    alias: str = ""
+}
+
+priv fn entry(title: str, given: Given = Given {}) -> Entry {
+    let names = Names { keywords: given.keywords.clone() }
+    if !given.subtitle.is_empty() { names.subtitle = .Some(given.subtitle.clone()) }
+    let short: Option<SearchText> = .None
+    if !given.alias.is_empty() { short = .Some(SearchText.as_typed(given.alias)) }
+    Entry { key: title.clone(), title: title.clone(), profile: Profile.of(title, names), alias: move short }
+}
+
+priv fn found_after(entries: [Entry], raw: str, visits: Visits) -> Vec<str> {
+    [entries[i].title.clone() for i in rank(entries, visits, Query.new(raw), .Medium, NOW, 50)]
+}
+
+priv fn found(entries: [Entry], raw: str) -> Vec<str> { found_after(entries, raw, Visits { visits: [] }) }
+
+test "folding drops case, accents and width" {
+    assert(fold("Café ＡＢＣ") == "cafe abc")
+    assert(fold("İstanbul") == "istanbul")
+}
+
+test "another script is found by its Latin reading" {
+    assert(SearchText.romanized("微信").to_str() == "wei xin")
+    assert(found([entry("Safari"), entry("微信")], "weixin") == ["微信"])
+}
+
+test "word starts beat scattered letters" {
+    let all = [entry("Spreadsheet"), entry("Open Settings"), entry("Safari")]
+    assert(found(all, "set")[0] == "Open Settings")
+    assert(found(all, "saf") == ["Safari"])
+}
+
+test "an exact alias wins over any title" {
+    let all = [entry("Gh"), entry("GitHub", alias: "gh")]
+    assert(found(all, "gh")[0] == "GitHub")
+}
+
+test "a keyword matches only from a word start" {
+    let all = [entry("Emoji", keywords: ["characters"])]
+    assert(found(all, "char") == ["Emoji"])
+    assert(found(all, "arac").is_empty())
+}
+
+test "title and subtitle are found together, either way round" {
+    let all = [entry("Spotify", subtitle: "Music")]
+    assert(found(all, "spotify music") == ["Spotify"])
+    assert(found(all, "music spotify") == ["Spotify"])
+}
+
+test "the query an entry was opened by brings it back first" {
+    let all = [entry("Screen Saver"), entry("Screenshot")]
+    let visits = Visits { visits: [] }
+    visits.visit("Screenshot", .Some("sc"), NOW - DAY)
+    assert(found_after(all, "sc", visits)[0] == "Screenshot")
+}
+
+test "natural order counts numbers" {
+    assert(collate("Item 2", "Item 10") is .Less)
+    assert(collate("Item 02", "item 2") is .Equal)
+    assert(collate("a", "ab") is .Less)
+}
+
+test "a score halves in ten days and ends at one" {
+    let visits = Visits { visits: [] }
+    visits.visit("a", .None, NOW)
+    let fresh = visits.frecency("a", NOW)
+    assert(std.f64.abs(fresh - 101.0) < 0.001)
+    assert(std.f64.abs(visits.frecency("a", NOW + 10 * DAY) - 50.5) < 0.001)
+    assert(visits.frecency("a", NOW + 400 * DAY) == 1.0)
+    visits.prune(NOW + 400 * DAY)
+    assert(!visits.contains("a"))
+}
+
+test "usage remembers three distinct queries, newest last" {
+    let visits = Visits { visits: [] }
+    for q in ["one", "two", "One", "three", "four"] { visits.visit("a", .Some(q.clone()), NOW) }
+    assert(visits.visits.get("a")?.search_terms == ["one", "three", "four"])
+}
+
+/// A word over few letters, so random queries hit random texts often.
+priv fn word(mut t: std.Tape, longest: u64) -> str {
+    let out = ""
+    for _ in 0..t.uint_span(0, longest) {
+        out.push(match t.uint_span(0, 5) { 0 => "a", 1 => "b", 2 => "c", 3 => " ", 4 => "-", _ => "B" })
+    }
+    out
+}
+
+/// Whether `q`'s letters appear in `t` in order: the slow, obvious reading of "matches".
+priv fn in_order(q: [u32], t: [u32]) -> bool {
+    let at: u64 = 0
+    for unit in q {
+        if is_separator(unit) { continue }
+        while at < t.len() && t[at] != unit { at += 1 }
+        if at == t.len() { return false }
+        at += 1
+    }
+    true
+}
+
+test "a fit is exactly the query's letters in order" {
+    verify.property(seed: 1, trials: 4000) { mut t =>
+        let q = SearchText.as_typed(word(mut t, 5))
+        let text = SearchText.as_typed(word(mut t, 12))
+        let m = Matcher.new()
+        m.fit(q, text).is_none() || in_order(q.units(), text.units())
+    }
+}
+
+test "folding twice changes nothing" {
+    verify.property(seed: 2, trials: 2000) { mut t =>
+        let raw = std.bytes.Bytes.with_capacity(16)
+        for _ in 0..t.uint_span(0, 6) { let _ = raw.push_scalar(t.uint_span(0, 0x2FFF).to_u32()) }
+        let once = fold(raw.into_str_lossy())
+        fold(once) == once
+    }
+}
+
+test "the sort is a stable permutation" {
+    verify.property(seed: 3, trials: 2000) { mut t =>
+        let keys: Vec<u64> = [t.uint_span(0, 4) for _ in 0..t.uint_span(0, 20)]
+        let order = merge_sorted(keys.len(), { (a: u64, b: u64) -> Ordering => keys[a].cmp(keys[b]) })
+        let held = order.len() == keys.len()
+        for i in 1..order.len() {
+            let (a, b) = (order[i - 1], order[i])
+            held = held && (keys[a] < keys[b] || (keys[a] == keys[b] && a < b))
+        }
+        held
+    }
+}
