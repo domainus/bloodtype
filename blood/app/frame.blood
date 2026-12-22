@@ -1,0 +1,102 @@
+/// The views pushed over root search: what each shows, and what comes back when it is popped.
+namespace rycast
+
+/// Where a frame's content comes from.
+@derive(Eq)
+pub enum Source {
+    Plugin { plugin: str, view_id: str }
+    /// The host's "Set Alias" form for a catalog item.
+    Alias { key: str, title: str }
+}
+
+/// Never "ready" with stale data or "loading" with none.
+pub enum Content {
+    Loading
+    Ready { page: Page }
+    Failed { why: str }
+}
+
+/// A view that landed, with its row index and its form's controls.
+pub struct Page {
+    pub shows: rycast.views.View
+    pub fields: Vec<Field> = []
+    /// Its rows, each keyed by its place among them, for the host's own ranking.
+    priv index: rycast.catalog.Catalog
+}
+
+pub struct Frame {
+    pub source: Source
+    pub title: str
+    pub props: std.json.Value = .Null
+    pub content: Content = .Loading
+    /// The query and pick of the screen below, restored on pop.
+    pub saved_query: str
+    pub saved_row: u64
+    /// Bumped on every render request; a result for an older one is dropped.
+    pub generation: u64 = 0
+    /// The dropdown's pick.
+    pub filter: Option<str> = .None
+}
+
+pub fn Frame.is_form(f: Frame) -> bool { match f.content { .Ready(page) => page.shows.is_form(), _ => false } }
+
+/// Takes a render's view. A form's first starts from `seeds`; a later one keeps what was typed.
+pub fn Frame.land(mut f: Frame, move shows: rycast.views.View, seeds: Map<str, std.json.Value>) {
+    let items: Vec<rycast.catalog.Item> = [rycast.catalog.Item {
+        key: "${i}"
+        title: shows.items[i].title.clone()
+        kind: .PluginItem
+        subtitle: shows.items[i].subtitle.clone()
+        keywords: shows.items[i].keywords.clone()
+    } for i in 0..shows.items.len()]
+    let index = rycast.catalog.Catalog.new(rycast.search.Visits { visits: [] }, rycast.catalog.Aliases.new(), rycast.catalog.Favorites.new())
+    let _ = index.publish("view", rycast.catalog.prepare(move items))
+    if shows.title is .Some(t) { f.title = t.clone() }
+    if shows.dropdown is .Some(d) { f.filter = d.settle(f.filter) }
+    let fields: Vec<Field> = match move std.mem.replace(mut f.content, .Loading) {
+        .Ready(old) if old.shows.is_form() => {
+            let before = std.mem.replace(mut old.fields, [])
+            carry_fields(shows.fields, old.shows.fields, move before)
+        }
+        _ => seed_fields(shows.fields, seeds)
+    }
+    f.content = .Ready(Page { shows: move shows, fields: move fields, index: move index })
+}
+
+/// The rows matching `query`. A plugin that searches for itself sends them already filtered; ranked
+/// ones stay in their sections, best first in each, as Raycast's filtered lists keep theirs.
+pub fn Page.rows(p: Page, query: str, now_ms: u64) -> Vec<rycast.launcher.Row> {
+    if !p.shows.has_rows() { return [] }
+    let items = p.shows.items.view_of()
+    let order: Vec<u64> = [i for i in 0..items.len()]
+    if p.shows.searching is .Host && !query.trim().is_empty() {
+        let ranked: Vec<u64> = [std.num.parse_u64(p.index.items()[i].key) ?? 0 for i in p.index.rank(query, now_ms, items.len())]
+        let grouped: Vec<u64> = []
+        for at in 0..std.num.max(p.shows.sections.len(), 1) { for i in ranked { if items[i].section == at { grouped.push(i) } } }
+        order = move grouped
+    }
+    [rycast.launcher.Row {
+        target: .ViewItem(i)
+        title: items[i].title.clone()
+        detail: items[i].subtitle.clone() ?? ""
+        icon: items[i].icon.clone()
+        group: .Section(items[i].section)
+        kind: ""
+    } for i in order]
+}
+
+/// "Set Alias" for the item `key`, called `title`, whose alias is `current` now.
+pub fn Frame.alias(key: str, title: str, current: str, saved_query: str, saved_row: u64) -> Frame {
+    let form = rycast.views.View {
+        kind: .Form
+        fields: [
+            rycast.views.FormField { id: "about", kind: .Description("Type the alias in root search and ${title} comes first.") }
+            rycast.views.FormField { id: "alias", title: "Alias", placeholder: .Some("A short name, like vs"), value: .Some(.Str(current.clone())), auto_focus: true }
+        ]
+        title: .Some("Alias for ${title}")
+        actions: [rycast.views.ActionGroup { actions: [rycast.views.ActionSpec.plugin("save", "Save Alias")] }]
+    }
+    let f = Frame { source: .Alias { key: key.clone(), title: title.clone() }, title: "Alias for ${title}", saved_query: saved_query.clone(), saved_row }
+    f.land(move form, [])
+    f
+}

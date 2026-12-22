@@ -106,6 +106,8 @@ pub struct Aside { pub label: str, pub body: str }
 
 pub struct View {
     pub kind: ViewKind = .List
+    /// A form's fields; none for any other kind.
+    pub fields: Vec<FormField> = []
     pub title: Option<str> = .None
     pub placeholder: Option<str> = .None
     /// The rows of a list or grid, section by section.
@@ -135,7 +137,7 @@ pub enum ViewKind {
     /// `columns` is already what the panel fits.
     Grid { columns: u64, cells: Cells }
     Detail { markdown: str, metadata: Vec<Meta> }
-    Form { fields: Vec<FormField> }
+    Form
 }
 
 /// How a grid draws its cells' pictures (Raycast's `Grid` `aspectRatio`, `fit` and `inset`).
@@ -149,12 +151,7 @@ pub struct Cells {
     pub inset: f32 = 0.1
 }
 
-/// A form's fields; none for any other kind.
-pub fn View.fields(v: View) -> [FormField] {
-    match v.kind { .Form { fields } => fields.view_of(), _ => [] }
-}
-
-pub fn View.is_form(v: View) -> bool { v.kind is .Form(_) }
+pub fn View.is_form(v: View) -> bool { v.kind is .Form }
 
 /// Lists and grids have rows; details and forms don't.
 pub fn View.has_rows(v: View) -> bool { v.kind is .List | .Grid { .. } }
@@ -171,7 +168,7 @@ pub fn View.from_json(v: std.json.Value) -> View fails { BadView } {
     let kind: ViewKind = match text_or(v, "kind")? {
         "grid" => .Grid { columns: std.num.clamp(count(v, "columns")? ?? 5, 2, 8), cells: read_cells(v)? }
         "detail" => .Detail { markdown: text_or(v, "markdown")?, metadata: metadata(v)? }
-        "form" => .Form([read_field(nth(v, "fields", i))? for i in 0..size(v, "fields")?])
+        "form" => .Form
         _ => .List
     }
     let searching: Searching = if !flag(v, "searchable")? { .Host } else if flag(v, "throttle")? { .PluginThrottled } else { .Plugin }
@@ -180,6 +177,7 @@ pub fn View.from_json(v: std.json.Value) -> View fails { BadView } {
         if flag(p, "hasMore")? { pagination = .More(std.num.clamp((count(p, "pageSize")? ?? 20) / 2, 1, 10)) }
     }
     View {
+        fields: if kind is .Form { [read_field(nth(v, "fields", i))? for i in 0..size(v, "fields")?] } else { [] }
         kind: move kind
         title: text(v, "title")?
         placeholder: text(v, "placeholder")?

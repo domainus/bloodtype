@@ -16,7 +16,7 @@ pub fn draw_launcher(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
         v.col("content", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             search_bar(s, mut look, mut v)
             v.spacer("sweep", .Fill, .Fixed(2.0))
-            rows(s, mut look, mut v)
+            body(s, mut look, mut v)
         }
         foot(s, mut look, mut v)
         if s.phase is .Actions { picked, .. } { menu(s, mut look, mut v, picked) }
@@ -25,8 +25,13 @@ pub fn draw_launcher(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 
 /// The keys the panel takes before the field that is being typed in.
 priv fn keys(s: State, mut v: ui.View<Msg>) {
-    v.key(.Down, ui.Mods {}, .Key(.Down))
-    v.key(.Up, ui.Mods {}, .Key(.Up))
+    // A form's own controls take the arrows.
+    if !(s.phase is .Open(_)) || !in_form(s) {
+        v.key(.Down, ui.Mods {}, .Key(.Down))
+        v.key(.Up, ui.Mods {}, .Key(.Up))
+    }
+    if s.phase is .Open(_) && !s.stack.is_empty() && !in_form(s) && s.query.value.is_empty() { v.key(.Backspace, ui.Mods {}, .Key(.Backspace)) }
+    if in_form(s) { v.key(.Enter, kit.primary(), .Key(.Enter)) }
     v.key(.Enter, ui.Mods {}, .Key(.Enter))
     v.key(.Escape, ui.Mods {}, .Key(.Escape))
     // The Emacs keys every macOS field and Raycast know.
@@ -51,6 +56,7 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
 priv fn search_bar(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let st = look.style
     v.row("search", ui.Box { h: .Fixed(st.search_height), gap: 12.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+        if !s.stack.is_empty() { view_bar(s, s.stack[s.stack.len() - 1], mut look, mut v); return }
         look.icons.draw(mut v, "glass", "rycast-magnifier", 22.0, look.palette.rgba(.SecondaryText))
         kit.field(look, mut v, "query", "Search for apps and commands…", s.query, st.types.search, { move change => .Typed(change) })
         v.row("ask", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
@@ -60,7 +66,31 @@ priv fn search_bar(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     }
 }
 
-/// Root search's rows under their headings; only those in view.
+/// The bar over a pushed view: the way back, then its search field, or its title when the view has
+/// nothing to search.
+priv fn view_bar(s: State, frame: Frame, mut look: kit.Look, mut v: ui.View<Msg>) {
+    kit.back(mut look, mut v, .Key(.Escape))
+    let hint = "Search ${frame.title}…"
+    if frame.content is .Ready(page) {
+        if page.shows.is_form() { kit.label(look, mut v, "title", frame.title, look.style.types.search, .Text); return }
+        if !page.shows.has_rows() { return }
+        if page.shows.placeholder is .Some(own) { hint = own.clone() }
+    }
+    kit.field(look, mut v, "query", hint, s.query, look.style.types.search, { move change => .Typed(change) })
+}
+
+priv fn body(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    if s.stack.is_empty() { rows(s, mut look, mut v); return }
+    let frame = s.stack[s.stack.len() - 1]
+    match frame.content {
+        // The sweep under the search field says it's loading; the body stays calm.
+        .Loading => {}
+        .Failed(why) => kit.empty_state(mut look, mut v, "rycast-cross", true, "${frame.title} Couldn't Open", why)
+        .Ready(page) => if page.shows.is_form() { form(page, mut look, mut v) } else { rows(s, mut look, mut v) }
+    }
+}
+
+/// The rows under their headings; only those in view.
 priv fn rows(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     v.stack("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("wheel", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -77,7 +107,7 @@ priv fn rows(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 
 priv fn line(s: State, mut look: kit.Look, mut v: ui.View<Msg>, i: u64) {
     match s.list.lines[i] {
-        .Heading(n) => v.col_at("line", i, ui.Box {}) { mut v => kit.heading(look, mut v, "heading", s.rows[n].group.heading(s.query.value)) }
+        .Heading(n) => v.col_at("line", i, ui.Box {}) { mut v => kit.heading(look, mut v, "heading", heading_of(s, s.rows[n])) }
         .Row(n) => {
             let r = s.rows[n]
             let row = kit.Row { lead: lead(s, r.icon, r.title), title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone(), kind: r.kind.clone() }
@@ -115,6 +145,7 @@ priv fn foot(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
             kit.fade(look, mut v, "fade", st.foot_height() + 12.0, false)
             v.row("bar", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets.all(st.bar_inset) }) { mut v =>
                 if s.toast is .Some(text) { kit.status_pill(look, mut v, text) }
+                else if !s.stack.is_empty() { v.spacer("in", .Fixed(8.0), .Fixed(1.0)); kit.status_pill(look, mut v, s.stack[s.stack.len() - 1].title) }
                 v.spacer("space", .Fill, .Fixed(1.0))
                 kit.action_bar(mut look, mut v, hints(s), { i => .ClickHint(i) })
             }

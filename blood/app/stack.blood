@@ -1,0 +1,102 @@
+/// The views over root search: pushing and popping them, and what a form does.
+namespace rycast
+
+fn in_form(s: State) -> bool { !s.stack.is_empty() && s.stack[s.stack.len() - 1].is_form() }
+
+/// What has the keyboard while no menu does: the form's first field, else the search field.
+fn home_id(s: State) -> ui.Id {
+    if !s.stack.is_empty() {
+        if s.stack[s.stack.len() - 1].content is .Ready(page) {
+            if page.shows.is_form() { return field_id(first_field(page.shows.fields) ?? 0) }
+        }
+    }
+    query_id()
+}
+
+/// A row's heading: root search's groups name themselves, a view's sections are its own.
+pub fn heading_of(s: State, row: rycast.launcher.Row) -> str {
+    let .Section(at) = row.group else { return row.group.heading(s.query.value) }
+    if s.stack.is_empty() { return "" }
+    match s.stack[s.stack.len() - 1].content {
+        .Ready(page) if at < page.shows.sections.len() => page.shows.sections[at].title.clone() ?? ""
+        _ => ""
+    }
+}
+
+/// Shows `frame` over what shows now, with an empty search field.
+pub fn push(mut s: State, move frame: Frame, mut cmds: ui.Cmds<Msg>) {
+    s.stack.push(move frame)
+    s.query.set("")
+    dispatch(mut s, .Pushed, mut cmds)
+    cmds.focus(home_id(s))
+}
+
+/// Back to the screen below, with its query and pick.
+pub fn pop(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let gone = try { s.stack.pop()? } catch { std.NotFound { .. } => return }
+    s.query.set(gone.saved_query)
+    dispatch(mut s, .Popped(gone.saved_row), mut cmds)
+    cmds.focus(home_id(s))
+}
+
+/// Changes a control of the form showing; a change drops the error the plugin gave it.
+pub fn edit_field(mut s: State, at: u64, change: |mut Input| -> bool) {
+    if s.stack.is_empty() { return }
+    let top = s.stack.len() - 1
+    // A pattern hands out a copy, so the view is taken out, changed and put back.
+    s.stack[top].content = match move std.mem.replace(mut s.stack[top].content, .Loading) {
+        .Ready(page) => {
+            if at < page.fields.len() && change(mut page.fields[at].input) { page.fields[at].error = .None }
+            .Ready(move page)
+        }
+        .Failed(why) => .Failed(move why)
+        .Loading => .Loading
+    }
+}
+
+/// Types into a text field.
+fn type_into(mut input: Input, change: ui.FieldChange) -> bool {
+    let changed = false
+    input = match move std.mem.replace(mut input, .Shown) {
+        .Text(edit) => { changed = edit.apply_change(change) is .Changed; .Text(move edit) }
+        other => move other
+    }
+    changed
+}
+
+/// Switches a checkbox, or choice `part` of a tag field.
+fn flip(mut input: Input, part: u64) -> bool {
+    match input {
+        .Check(on) => input = .Check(!on)
+        .Tags(on) => input = .Tags([on[k] != (k == part) for k in 0..on.len()])
+        _ => return false
+    }
+    true
+}
+
+/// Moves a dropdown field to its next choice, or back, wrapping.
+fn choose(mut s: State, at: u64, way: rycast.launcher.Move) {
+    let count: u64 = 0
+    if !s.stack.is_empty() {
+        if s.stack[s.stack.len() - 1].content is .Ready(page) {
+            if page.shows.fields[at].kind is .Dropdown(options) { count = options.len() }
+        }
+    }
+    if count == 0 { return }
+    edit_field(mut s, at) { mut input => if input is .Choice(k) { input = .Choice(rycast.launcher.wrap(k, way, count)); true } else { false } }
+}
+
+pub fn submit_form(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let frame = s.stack[s.stack.len() - 1]
+    let .Ready(page) = frame.content else { return }
+    let values = form_values(page.shows.fields, page.fields)
+    match frame.source.clone() {
+        .Alias { key, title } => {
+            let alias = if values.get_view("alias") is .Some(v) { (v.as_str() ?? "").trim().clone() } else { "" }
+            pop(mut s, mut cmds)
+            let _ = set_alias(mut s, key, alias)
+            s.toast = .Some(if alias.is_empty() { "Removed the alias for ${title}" } else { "“${alias}” now opens ${title}" })
+        }
+        .Plugin { .. } => s.toast = .Some("Plugins aren't here yet")
+    }
+}

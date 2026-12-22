@@ -4,6 +4,6 @@
 Package {
     name: "rycast.launcher"
     caps: []
-    deps: [Dep { name: "rycast.catalog" }, Dep { name: "rycast.search" }]
+    deps: [Dep { name: "rycast.catalog" }, Dep { name: "rycast.search" }, Dep { name: "rycast.views" }]
     test_deps: [Dep { name: "verify" }]
 }

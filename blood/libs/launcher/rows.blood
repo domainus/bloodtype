@@ -10,6 +10,8 @@ pub enum Target {
     Argument { id: ActionId, word: str, text: str }
     /// Asks Quick AI the query.
     AskAi
+    /// Item `index` of the top view.
+    ViewItem { index: u64 }
 }
 
 /// Root search's groups, each under its heading (after Raycast's root search).
@@ -27,6 +29,8 @@ pub enum Group {
     Results
     /// What runs with the text typed.
     UseWith
+    /// Section `at` of the top view, whose heading the view holds.
+    Section { at: u64 }
 }
 
 pub fn Group.heading(g: Group, query: str) -> str {
@@ -38,6 +42,7 @@ pub fn Group.heading(g: Group, query: str) -> str {
         .Items => "Items"
         .Results => "Results"
         .UseWith => "Use “${query.trim()}” with…"
+        .Section(_) => ""
     }
 }
 

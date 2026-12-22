@@ -68,6 +68,7 @@ priv fn panel_answer(mut s: State, command: rycast.control.PanelCommand, mut cmd
             dispatch(mut s, .Pick { index: row, count: n }, mut cmds)
             .Done("picked row ${row}")
         }
+        .FormSet { field, value } => set_field(mut s, field, value)
         .Submit => { press(mut s, .Enter, mut cmds); .Done("submitted; the launcher is ${phase_name(s.phase)}") }
         .Back => { press(mut s, .Escape, mut cmds); .Done("the launcher is ${phase_name(s.phase)}") }
         // ⌘K, as the keyboard sends it.
@@ -83,7 +84,31 @@ priv fn panel_answer(mut s: State, command: rycast.control.PanelCommand, mut cmd
     }
 }
 
-priv fn item_answer(mut s: State, command: rycast.control.ItemCommand) -> rycast.control.Reply {
+/// Sets field `id` of the form showing, as the user would.
+priv fn set_field(mut s: State, id: str, value: std.json.Value) -> rycast.control.Reply {
+    if !in_form(s) { return .Error { code: .Busy, message: "no form is showing" } }
+    let specs = match s.stack[s.stack.len() - 1].content { .Ready(page) => page.shows.fields.clone(), _ => [] }
+    for at in 0..specs.len() {
+        let f = specs[at]
+        if f.id != id { continue }
+        if f.kind.is_shown_only() { return .Error { code: .Invalid, message: "`${id}` only shows something; it holds no value" } }
+        let given = value.clone()
+        if value.as_str() is .Some(text) {
+            if f.kind is .Checkbox { given = .Bool(text == "true" || text == "on" || text == "yes" || text == "1") }
+            if f.kind is .Tags(_) | .Paths { .. } {
+                let items = std.buf.new<std.json.Value>()
+                for word in text.split(",") { if !word.trim().is_empty() { items.push(.Str(word.trim().clone())) } }
+                given = .List { items: move items }
+            }
+        }
+        edit_field(mut s, at) { mut input => input = seed(f, given); true }
+        return .Done("set ${id}")
+    }
+    let ids = [f.id.clone() for f in specs if !f.kind.is_shown_only()]
+    .Error { code: .NotFound, message: "the form has no field `${id}` (fields: ${std.text.join(ids, ", ")})" }
+}
+
+fn item_answer(mut s: State, command: rycast.control.ItemCommand) -> rycast.control.Reply {
     match command {
         .AliasesList => .Aliases([rycast.control.AliasInfo { action: a.0.clone(), alias: a.1.clone() } for a in s.catalog.aliases().entries()])
         .AliasesSet { action, alias } => {
@@ -102,11 +127,11 @@ priv fn item_answer(mut s: State, command: rycast.control.ItemCommand) -> rycast
         .FavoritesAdd { action } => {
             if s.catalog.get(action) is .None { return missing(action) }
             let title = title_of(s, action)
-            if pin(mut s, action, .Add) { .Done("Added ${title} to Favorites") } else { .Unchanged("${title} is already a favorite") }
+            if pin(mut s, action, true) { .Done("Added ${title} to Favorites") } else { .Unchanged("${title} is already a favorite") }
         }
         .FavoritesRemove { action } => {
             let title = title_of(s, action)
-            if pin(mut s, action, .Remove) { .Done("Removed ${title} from Favorites") } else { .Unchanged("${title} isn't a favorite") }
+            if pin(mut s, action, false) { .Done("Removed ${title} from Favorites") } else { .Unchanged("${title} isn't a favorite") }
         }
         // 1 is the top; past the end means the end.
         .FavoritesMove { action, position } => {
@@ -194,7 +219,8 @@ priv fn report(s: State) -> rycast.control.LauncherReport {
         phase: phase_name(s.phase)
         picked: match s.phase { .Actions { picked, .. } | .Dropdown { picked, .. } => picked, other => other.row() }
         query: s.query.value.clone()
-        depth: 0
+        depth: s.stack.len()
+        view: if s.stack.is_empty() { .None } else { .Some(s.stack[s.stack.len() - 1].title.clone()) }
         rows: if hidden { [] } else { [rycast.control.Row { target: target(r.target), title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone() } for r in s.rows] }
         actions: move actions
     }
@@ -205,5 +231,6 @@ priv fn target(t: rycast.launcher.Target) -> str {
         .Action(id) => id.text()
         .Argument { id, text, .. } => "${id.text()} ${text}".trim_end().clone()
         .AskAi => "ask-ai"
+        .ViewItem(i) => "view-item:${i}"
     }
 }

@@ -19,6 +19,11 @@ pub enum Msg {
     ClickHint { at: u64 }
     /// A row's own shortcut: action `at` of the picked row.
     Shortcut { at: u64 }
+    /// Field `at` of the form was typed in; one was switched (a tag field's choice `part`); a
+    /// dropdown moved.
+    Field { at: u64, change: ui.FieldChange }
+    Toggle { at: u64, part: u64 }
+    Choose { at: u64, way: rycast.launcher.Move }
     /// A click outside the floating menu.
     ClickAway
     Scroll { dy: f32 }
@@ -63,6 +68,10 @@ pub struct State {
     /// Root search for `query`, and the actions of the picked row that `find` leaves.
     pub rows: Vec<rycast.launcher.Row> = []
     pub actions: Vec<rycast.launcher.Action> = []
+    /// Each one's place in the menu before `find` narrowed it.
+    pub places: Vec<u64> = []
+    /// The views pushed over root search, the one showing last.
+    pub stack: Vec<Frame> = []
     pub list: Lines
     pub menu: Lines
     pub scan: rycast.os.Scan = .Idle

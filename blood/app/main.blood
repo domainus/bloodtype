@@ -163,9 +163,12 @@ fn play(scene: str) -> Vec<Msg> {
     match scene {
         "open" => []
         "actions" => [.Key(.Down), .Key(.Actions)]
-        typed => [.Typed(ui.FieldChange { operation: .Type, selection: ui.FieldSelection {}, text: typed.clone() })]
+        "alias" => [.Key(.Down), .Key(.Actions), .Found(typing("set alias")), .Key(.Enter)]
+        typed => [.Typed(typing(typed))]
     }
 }
+
+priv fn typing(text: str) -> ui.FieldChange { ui.FieldChange { operation: .Type, selection: ui.FieldSelection {}, text: text.clone() } }
 
 /// Runs the one live Rycast and its command line, or summons the one already running.
 fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8

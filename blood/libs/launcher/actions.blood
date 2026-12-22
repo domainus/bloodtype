@@ -2,7 +2,7 @@
 namespace rycast.launcher
 
 /// What an action does.
-@derive(Eq, Show)
+@derive(Eq)
 pub enum Does {
     /// The row's own primary action (what Enter does).
     Primary
@@ -17,6 +17,8 @@ pub enum Does {
     /// Forgets the item's usage.
     ResetRanking { key: str }
     Favorite { key: str, how: Pin }
+    /// What the top view listed, for its item `item` when the row is one.
+    View { does: rycast.views.Does, item: Option<str> }
 }
 
 /// What a favorites action does with its item (after Raycast's root actions).
@@ -30,6 +32,10 @@ pub struct Action {
     pub destructive: bool = false
     /// Which section of the panel it is in, counted from 0.
     pub section: u64 = 0
+    /// That section's heading.
+    pub heading: Option<str> = .None
+    /// The plugin's own icon; without one its symbol draws.
+    pub icon: rycast.catalog.Icon = .None
     pub does: Does
 }
 
@@ -44,6 +50,17 @@ pub fn Does.symbol(d: Does) -> str {
         .SetHotkey(_) => "command"
         .ResetRanking(_) => "rotate-ccw"
         .Favorite { how, .. } => match how { .Add => "star", .Remove => "star-off", .Up => "arrow-up", .Down => "arrow-down" }
+        .View { does, .. } => match does {
+            .Copy(_) => "copy"
+            .Paste(_) => "clipboard-paste"
+            .Open { .. } | .OpenInBrowser(_) => "square-arrow-out-up-right"
+            .OpenWith(_) => "layout-grid"
+            .ShowInFinder(_) => "folder"
+            .Trash(_) => "trash-2"
+            .PickDate(_) => "calendar"
+            .ToggleQuickLook => "eye"
+            _ => ""
+        }
     }
 }
 
@@ -57,6 +74,7 @@ pub fn for_row(catalog: rycast.catalog.Catalog, row: Row, macos: bool) -> Vec<Ac
     match row.target {
         .AskAi => groups.push([act("Ask AI", "enter", .Primary)])
         .Argument { .. } => groups.push([act("Run", "enter", .Primary)])
+        .ViewItem(_) => {}
         .Action(id) => {
             let key = id.text()
             let item = catalog.get(key)
@@ -99,3 +117,54 @@ priv fn favorite_actions(catalog: rycast.catalog.Catalog, key: str) -> Vec<Actio
 
 /// The label for showing a path in the file manager here.
 pub fn reveal_label(macos: bool) -> str { if macos { "Show in Finder" } else { "Show in Folder" } }
+
+/// What the top view offers for its item `at`: the item's actions, then the view's own. Without one
+/// (a detail, a form, an empty list) only the view's, an empty list's empty view's first of all.
+pub fn view_actions(v: rycast.views.View, at: Option<u64>) -> Vec<Action> {
+    let out: Vec<Action> = []
+    let id: Option<str> = .None
+    let previews = false
+    if at is .Some(i) {
+        let item = v.items[i]
+        id = .Some(item.id.clone())
+        previews = item.quick_look is .Some(_)
+        list_groups(mut out, item.actions, id)
+        list_groups(mut out, v.actions, id)
+    } else {
+        let empty: Vec<rycast.views.ActionGroup> = if v.empty is .Some(e) { e.actions.clone() } else { [] }
+        if v.has_rows() && rycast.views.first_action(empty) is .Some(_) { list_groups(mut out, empty, id) } else { list_groups(mut out, v.actions, id) }
+    }
+    // A row with a file to preview gets Quick Look even when the plugin didn't list it.
+    if previews && !out.any({ a => a.does is .View { does: .ToggleQuickLook, .. } }) {
+        let section = if out.is_empty() { 0 } else { out[out.len() - 1].section + 1 }
+        out.push(Action { title: "Quick Look", shortcut: Chord.parse("cmd+y"), section, does: .View { does: .ToggleQuickLook, item: id } })
+    }
+    if !out.is_empty() { out[0].shortcut = Chord.parse("enter") }
+    out
+}
+
+/// The actions of the submenu `does`, if it is one.
+pub fn submenu(does: Does) -> Vec<Action> {
+    let out: Vec<Action> = []
+    if does is .View { does: inner, item } { if inner is .Submenu(groups) { list_groups(mut out, groups, item) } }
+    out
+}
+
+priv fn list_groups(mut out: Vec<Action>, groups: [rycast.views.ActionGroup], item: Option<str>) {
+    let section = if out.is_empty() { 0 } else { out[out.len() - 1].section + 1 }
+    for g in groups {
+        if g.actions.is_empty() { continue }
+        for a in g.actions {
+            out.push(Action {
+                title: a.title.clone()
+                shortcut: if a.shortcut is .Some(text) { Chord.parse(text) } else { .None }
+                destructive: a.destructive
+                section
+                heading: g.title.clone()
+                icon: a.icon.clone()
+                does: .View { does: a.does.clone(), item: item.clone() }
+            })
+        }
+        section += 1
+    }
+}

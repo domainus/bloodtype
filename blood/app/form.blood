@@ -1,0 +1,117 @@
+/// A form's controls: where each starts (a re-render keeps what the user changed; a draft or a
+/// stored value beats the plugin's `value`) and the value it hands over.
+namespace rycast
+
+/// One control's state.
+pub enum Input {
+    Text { edit: ui.TextField }
+    Check { on: bool }
+    Choice { at: u64 }
+    /// Which of the field's options are on.
+    Tags { on: Vec<bool> }
+    Paths { paths: Vec<str> }
+    /// A separator or description.
+    Shown
+}
+
+/// A control, and the error the plugin gave it (dropped once the user changes the control).
+pub struct Field { pub input: Input, pub error: Option<str> = .None }
+
+/// The controls for `specs`, starting from `seeds` (a draft or stored values, by field id), else
+/// from each field's own `value`.
+pub fn seed_fields(specs: [rycast.views.FormField], seeds: Map<str, std.json.Value>) -> Vec<Field> {
+    let out: Vec<Field> = []
+    for f in specs {
+        let start: std.json.Value = if seeds.get_view_str(f.id) is .Some(v) { v.to_owned() } else { f.value.clone() ?? .Null }
+        out.push(Field { input: seed(f, start), error: f.error.clone() })
+    }
+    out
+}
+
+/// A re-render's controls: each keeps what the user may have changed, and a text field its caret,
+/// unless the plugin changed that field's `value`.
+pub fn carry_fields(specs: [rycast.views.FormField], was: [rycast.views.FormField], move before: Vec<Field>) -> Vec<Field> {
+    let kept: Map<str, Field> = []
+    let i: u64 = 0
+    for field in move before {
+        kept.insert(was[i].id.clone(), move field)
+        i += 1
+    }
+    let out: Vec<Field> = []
+    for f in specs {
+        let next: Option<Input> = .None
+        for old in was {
+            if old.id != f.id || old.value != f.value { continue }
+            if move kept.remove(f.id.clone()) is .Some(field) {
+                next = .Some(if same_control(old.kind, f.kind) { std.mem.replace(mut field.input, .Shown) } else { seed(f, value_of(old, field.input) ?? .Null) })
+            }
+        }
+        out.push(Field { input: match move next { .Some(input) => input, .None => seed(f, f.value.clone() ?? .Null) }, error: f.error.clone() })
+    }
+    out
+}
+
+/// Whether both kinds are typed into, so the editor itself can stay.
+priv fn same_control(a: rycast.views.FieldKind, b: rycast.views.FieldKind) -> bool { is_typed(a) && is_typed(b) }
+
+/// Typed into, rather than picked or shown.
+pub fn is_typed(k: rycast.views.FieldKind) -> bool { k is .Text | .TextArea | .Password | .Date(_) }
+
+/// A control starting at `v`.
+pub fn seed(f: rycast.views.FormField, v: std.json.Value) -> Input {
+    let word = v.as_str() ?? ""
+    let words: Vec<str> = if word.is_empty() { [] } else { [word.clone()] }
+    if v is .List { items } { for i in 0..items.len() { if items[i].as_str() is .Some(t) { words.push(t) } } }
+    match f.kind {
+        .Checkbox => .Check(v.as_bool() ?? false)
+        .Dropdown(options) => {
+            let at: u64 = 0
+            for i in 0..options.len() { if options[i] == word { at = i } }
+            .Choice(at)
+        }
+        .Tags(options) => .Tags([words.contains(o) for o in options])
+        .Paths { .. } => .Paths(words)
+        .Separator | .Description(_) => .Shown
+        _ => {
+            let edit = ui.TextField {}
+            edit.set(word)
+            .Text(move edit)
+        }
+    }
+}
+
+/// A field's value as `onSubmit` and `onChange` receive it; none for a separator or description.
+pub fn value_of(f: rycast.views.FormField, input: Input) -> Option<std.json.Value> {
+    match input {
+        .Shown => .None
+        .Text(edit) => if f.kind is .Date(_) && edit.value.trim().is_empty() { .Some(.Null) } else { .Some(.Str(edit.value.clone())) }
+        .Check(on) => .Some(.Bool(on))
+        .Choice(at) => match f.kind { .Dropdown(options) if at < options.len() => .Some(.Str(options[at].clone())), _ => .Some(.Str("")) }
+        .Tags(on) => {
+            let picked: Vec<str> = []
+            if f.kind is .Tags(options) { for i in 0..options.len() { if i < on.len() && on[i] { picked.push(options[i].clone()) } } }
+            .Some(strings(picked))
+        }
+        .Paths(paths) => .Some(strings(paths))
+    }
+}
+
+priv fn strings(words: [str]) -> std.json.Value {
+    let items = std.buf.new<std.json.Value>()
+    for w in words { items.push(.Str(w.clone())) }
+    .List { items: move items }
+}
+
+/// Every value of a form, by field id.
+pub fn form_values(specs: [rycast.views.FormField], fields: [Field]) -> std.json.Value {
+    let out = std.json.object()
+    for i in 0..specs.len() { if value_of(specs[i], fields[i].input) is .Some(v) { out.push(specs[i].id, v) } }
+    std.json.ObjectBuilder.finish(move out)
+}
+
+/// The field the keyboard starts in: an `autoFocus` one, else the first typed into.
+pub fn first_field(specs: [rycast.views.FormField]) -> Option<u64> {
+    for i in 0..specs.len() { if specs[i].auto_focus { return .Some(i) } }
+    for i in 0..specs.len() { if is_typed(specs[i].kind) { return .Some(i) } }
+    .None
+}

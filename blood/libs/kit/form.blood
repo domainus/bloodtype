@@ -1,0 +1,122 @@
+/// A form's pieces, after Raycast's: labels right-aligned in a column beside their fields, a
+/// centred pair of columns rather than a full-width sheet.
+namespace rycast.kit
+
+pub const LABEL_W: f32 = 150.0
+pub const FIELD_W: f32 = 362.0
+/// A one-line field's height.
+pub const FIELD_H: f32 = 34.0
+priv const LABEL: Type = Type { size: 12.5, weight: 500.0 }
+
+/// Text that wraps to the width it is given.
+pub fn paragraph<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, type_: Type, ink: Token, align: ui.TextAlign = .Left) {
+    v.text_box(key, text, .Fill, .Hug, v.style(ui.Style { font: type_.face(align), color: .Some(look.palette.of(ink)) }))
+}
+
+/// One field: its label, and `body` beside it.
+pub fn labelled<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, title: str, body: |mut Look, mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { w: .Hug, gap: 20.0, align: .Start }) { mut v =>
+        v.row("label", ui.Box { w: .Fixed(LABEL_W), h: .Fixed(FIELD_H), align: .Center, justify: .End }) { mut v => label(look, mut v, "text", title, LABEL, .Text) }
+        v.col("control", ui.Box { w: .Fixed(FIELD_W), gap: 4.0 }) { mut v => body(mut look, mut v) }
+    }
+}
+
+/// The rounded box a text field, a dropdown or a file chooser sits in; its outline brightens while
+/// it has the keyboard.
+priv fn boxed(look: Look, type_: Type, ink: Token) -> ui.Style {
+    let ground = look.palette.of(.Background)
+    let fill = look.palette.over(ground, .Control, 0.6)
+    ui.Style {
+        font: type_.face()
+        color: .Some(look.palette.of(ink))
+        caret_ink: .Some(look.palette.of(.Text))
+        radius: 8.0
+        corners: look.style.corners
+        pad: ui.Insets.xy(12.0, 0.0)
+        bg: .Some(fill)
+        hover_bg: .Some(fill)
+        pressed_bg: .Some(fill)
+        border_w: 1.0
+        border: .Some(look.palette.over(ground, .Border))
+        hover_border: .Some(look.palette.over(ground, .Border))
+        pressed_border: .Some(look.palette.over(ground, .Focus))
+    }
+}
+
+pub fn form_field<Msg>(look: Look, mut v: ui.View<Msg>, key: str, hint: str, f: ui.TextField, send: |move ui.FieldChange| -> Msg) {
+    let type_ = look.style.types.body
+    // The toolkit draws the text at the box's top.
+    let above = std.f32.floor((FIELD_H - std.f32.ceil(type_.size * 1.25)) / 2.0)
+    let box = boxed(look, type_, if f.value.is_empty() { .SecondaryText } else { .Text })
+    box.pad = ui.Insets.xy(12.0, above)
+    let style = v.style(box)
+    v.text_field(key, hint, f, ui.FieldSpec { h: .Fixed(FIELD_H), style }, send)
+}
+
+/// A dropdown field: a press moves on to the next choice.
+pub fn choice<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, text: str, move press: Msg) {
+    let style = v.style(boxed(look, look.style.types.body, .Text))
+    v.row(key, ui.Box { style, h: .Fixed(FIELD_H), gap: 8.0, align: .Center }) { mut v =>
+        v.on_click(move press)
+        label(look, mut v, "text", text, look.style.types.body, .Text, .Fill)
+        look.icons.draw(mut v, "chevron", "rycast-chevron-down", 14.0, look.palette.rgba(.SecondaryText))
+    }
+}
+
+/// A tick box and its words.
+pub fn check<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, on: bool, text: str, move press: Msg) {
+    let ground = look.palette.of(.Background)
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(FIELD_H), gap: 8.0, align: .Center }) { mut v =>
+        v.on_click(move press)
+        let box = if on { ui.Style { radius: 3.5, bg: .Some(look.palette.of(.Accent)) } }
+            else { ui.Style { radius: 3.5, border_w: 1.0, border: .Some(look.palette.over(ground, .SecondaryText, 0.8)) } }
+        v.row("box", ui.Box { style: v.style(box), w: .Fixed(14.0), h: .Fixed(14.0), align: .Center, justify: .Center }) { mut v =>
+            if on { look.icons.draw(mut v, "tick", "rycast-check", 11.0, 0xffffffff) }
+        }
+        if !text.is_empty() { label(look, mut v, "text", text, look.style.types.body, .Text) }
+    }
+}
+
+/// One of a tag field's choices: tinted with the accent while it is on.
+pub fn token<Msg>(look: Look, mut v: ui.View<Msg>, at: u64, text: str, on: bool, move press: Msg) {
+    let ground = look.palette.of(.Background)
+    let fill = if on { look.palette.over(ground, .Accent, 0.22) } else { look.palette.over(ground, .Control) }
+    let style = v.style(ui.Style {
+        radius: 7.0
+        pad: ui.Insets.xy(10.0, 0.0)
+        bg: .Some(fill)
+        border_w: 1.0
+        border: .Some(if on { look.palette.over(ground, .Accent, 0.55) } else { ui.Color.clear() })
+    })
+    v.row_ix(at, ui.Box { style, w: .Hug, h: .Fixed(26.0), align: .Center }) { mut v =>
+        v.on_click(move press)
+        label(look, mut v, "text", text, look.style.types.label, .Text)
+    }
+}
+
+/// The way back out of a pushed view, at the search bar's start.
+pub fn back<Msg>(mut look: Look, mut v: ui.View<Msg>, move press: Msg) {
+    let ground = look.palette.of(.Background)
+    let style = v.style(ui.Style { radius: std.num.min(look.style.control_radius + 2.0, 13.0), bg: .Some(look.palette.over(ground, .Control)), hover_bg: .Some(look.palette.over(ground, .Control, 2.0)) })
+    v.row("back", ui.Box { style, w: .Fixed(26.0), h: .Fixed(26.0), align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move press)
+        look.icons.draw(mut v, "chevron", "rycast-chevron-left", 14.0, look.palette.rgba(.SecondaryText))
+    }
+}
+
+/// What a list shows with no rows, and what a view that failed shows: a mark on a soft tile, a
+/// title and a quiet line, centred.
+pub fn empty_state<Msg>(mut look: Look, mut v: ui.View<Msg>, symbol: str, failed: bool, title: str, text: str) {
+    let ground = look.palette.of(.Background)
+    v.col("empty", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, justify: .Center, pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: look.style.foot_height() * 0.5, specified: true } }) { mut v =>
+        let fill = if failed { look.palette.over(ground, .Danger, 0.14) } else { look.palette.over(ground, .Control, 0.6) }
+        v.row("tile", ui.Box { style: v.style(ui.Style { radius: 16.0, bg: .Some(fill) }), w: .Fixed(56.0), h: .Fixed(56.0), align: .Center, justify: .Center }) { mut v =>
+            look.icons.draw(mut v, "mark", symbol, 28.0, look.palette.rgba(if failed { .Danger } else { .SecondaryText }))
+        }
+        v.spacer("gap", .Fixed(1.0), .Fixed(2.0))
+        label(look, mut v, "title", title, look.style.types.title, .Text)
+        if !text.is_empty() {
+            v.col("about", ui.Box { w: .Fixed(420.0) }) { mut v => paragraph(look, mut v, "text", text, look.style.types.label, .SecondaryText, .Center) }
+        }
+    }
+}
