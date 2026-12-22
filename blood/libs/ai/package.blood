@@ -1,0 +1,16 @@
+/// `rycast.ai`: Quick AI without its look. The chat as a state machine, the client of the local
+/// OpenCode service, the files chats are kept in, and Rycast's own commands as the model's tools.
+Package {
+    name: "rycast.ai"
+    caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "http", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "image" }
+        Dep { name: "rycast.control" }
+        Dep { name: "rycast.platform" }
+        Dep { name: "rycast.store" }
+        Dep { name: "tls", caps: [.Fs] }
+    ]
+    test_deps: [Dep { name: "verify" }]
+    test_caps: [.Fs, .Net, .Clock, .Random, .Scheduler, .Env, .Process]
+}

@@ -1,0 +1,2 @@
+namespace rycast.ai
+pub fn rycast.ai.x() -> u64 { 1 }
