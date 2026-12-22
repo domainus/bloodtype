@@ -1,0 +1,139 @@
+/// Widgets shared by the shell, the features and the plugin host.
+namespace rycast.kit
+
+/// What everything draws with: the theme showing, and the icons drawn so far.
+pub struct Look {
+    pub palette: Palette
+    pub style: Style = Style {}
+    pub icons: Icons
+}
+
+/// Text in one of the theme's styles, on one line.
+pub fn label<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, type_: Type, ink: Token, w: ui.Sizing = .Hug) {
+    v.text_box(key, text, w, .Hug, v.style(ui.Style { font: type_.face(), color: .Some(look.palette.of(ink)) }))
+}
+
+/// What sits at the start of a row.
+pub enum Lead {
+    None
+    /// A decoded picture (an app's icon, a plugin's image).
+    Picture { image: ui.ImageId }
+    /// A glyph or emoji on a quiet tile.
+    Glyph { text: str }
+    /// A Lucide icon by name, in the row's ink.
+    Symbol { name: str }
+    /// Quick AI's sparkle on an accent-tinted tile.
+    Sparkle
+}
+
+/// One row of results: icon, title, a quieter subtitle, an optional chip (an alias or hotkey), and
+/// what the row is, at its right end.
+pub struct Row {
+    pub lead: Lead = .None
+    pub title: str
+    pub detail: str = ""
+    pub badge: Option<str> = .None
+    pub kind: str = ""
+}
+
+/// The leading icon slot, always the same size so titles line up.
+pub fn lead<Msg>(mut look: Look, mut v: ui.View<Msg>, lead: Lead, selected: bool, ground: ui.Color) {
+    let side = look.style.icon_size
+    let ink: Token = if selected { .SelectionText } else { .Text }
+    let tile = ui.Style { radius: look.style.icon_radius }
+    let box = ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center }
+    match lead {
+        .None => v.rect("lead", box)
+        .Picture { image } => v.image("lead", ui.Size { w: side, h: side }, image)
+        .Glyph { text } => {
+            let style = v.style(tile.with_bg(look.palette.over(ground, .Control)))
+            v.row("lead", ui.Box { style, ..box }) { mut v => label(look, mut v, "glyph", text, look.style.types.label, ink) }
+        }
+        .Symbol { name } => {
+            v.row("lead", box) { mut v => look.icons.draw(mut v, "icon", name, std.f32.round(side * IN_BOX), look.palette.rgba(ink)) }
+        }
+        .Sparkle => {
+            let style = v.style(tile.with_bg(look.palette.over(ground, .Accent, 0.16)))
+            v.row("lead", ui.Box { style, ..box }) { mut v => look.icons.draw(mut v, "icon", "rycast-sparkle", 15.0, look.palette.rgba(.Accent)) }
+        }
+    }
+}
+
+pub fn result_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, row: Row, selected: bool, move press: Msg) {
+    let s = look.style
+    let ink: Token = if selected { .SelectionText } else { .Text }
+    let panel = look.palette.of(.Background)
+    let ground = if selected { look.palette.over(panel, .Selection) } else { panel }
+    let fill = ui.Style {
+        radius: s.row_radius
+        pad: ui.Insets.xy(8.0, 0.0)
+        bg: if selected { .Some(ground) } else { .None }
+        hover_bg: .Some(if selected { ground } else { look.palette.over(panel, .Control, 0.5) })
+    }
+    v.row_ix(ix, ui.Box { style: v.style(fill), h: .Fixed(s.row_height), gap: 12.0, align: .Center }) { mut v =>
+        v.on_click(move press)
+        lead(mut look, mut v, row.lead, selected, ground)
+        label(look, mut v, "title", row.title, s.types.row, ink)
+        if !row.detail.is_empty() { label(look, mut v, "detail", row.detail, s.types.row_detail, .SecondaryText) }
+        if row.badge is .Some(b) { chip(look, mut v, b, ground) }
+        v.spacer("space", .Fill, .Fixed(1.0))
+        if !row.kind.is_empty() { label(look, mut v, "kind", row.kind, s.types.kind, .SecondaryText) }
+    }
+}
+
+/// A small rounded label beside a title: an alias, a hotkey.
+pub fn chip<Msg>(look: Look, mut v: ui.View<Msg>, text: str, ground: ui.Color) {
+    let style = v.style(ui.Style { radius: look.style.control_radius, pad: ui.Insets.xy(7.0, 0.0), bg: .Some(look.palette.over(ground, .Control)) })
+    v.row("chip", ui.Box { style, w: .Hug, h: .Fixed(22.0), align: .Center }) { mut v =>
+        label(look, mut v, "label", text, look.style.types.row_detail, .SecondaryText)
+    }
+}
+
+/// A section heading over a group of rows.
+pub fn heading<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str) {
+    v.row(key, ui.Box { h: .Fixed(look.style.section_height), align: .End, pad: ui.Insets { left: 8.0, right: 8.0, bottom: 4.0, top: 0.0, specified: true } }) { mut v =>
+        label(look, mut v, "text", text, look.style.types.heading, .SecondaryText)
+    }
+}
+
+/// A shortcut as one small square cap per key (`⌘` `K`, `Ctrl` `↵`).
+pub fn keys<Msg>(mut look: Look, mut v: ui.View<Msg>, caps: [str], ground: ui.Color) {
+    v.row("keys", ui.Box { w: .Hug, gap: 3.0, align: .Center }) { mut v =>
+        for i in 0..caps.len() {
+            let style = v.style(ui.Style { radius: 4.0, pad: ui.Insets.xy(5.0, 0.0), bg: .Some(look.palette.over(ground, .Control)) })
+            v.row_ix(i, ui.Box { style, w: .Hug, min_w: 20.0, h: .Fixed(20.0), align: .Center, justify: .Center }) { mut v =>
+                label(look, mut v, "cap", caps[i], look.style.types.cap, .SecondaryText)
+            }
+        }
+    }
+}
+
+/// One hint of the action bar: what its keys do.
+pub struct Hint { pub title: str, pub caps: Vec<str> }
+
+/// The floating bar at the launcher's bottom-right: the primary action and its keys, then the
+/// others quieter (`Actions ⌘K`). `press` is what clicking hint `i` sends.
+pub fn action_bar<Msg>(mut look: Look, mut v: ui.View<Msg>, hints: [Hint], press: |u64| -> Msg) {
+    let s = look.style
+    let raised = look.palette.of(.Raised)
+    let bar = v.style(ui.Style {
+        radius: s.pill_radius
+        pad: ui.Insets { left: 8.0, right: 4.0, top: 0.0, bottom: 0.0, specified: true }
+        bg: .Some(raised)
+        border_w: s.border_width
+        border: .Some(look.palette.over(raised, .Border))
+        shadow_blur: 16.0
+        shadow_dy: 4.0
+        shadow_alpha: look.palette.of(.Shadow).a * 0.5
+    })
+    v.row("action-bar", ui.Box { style: bar, w: .Hug, h: .Fixed(s.bar_height), gap: 2.0, align: .Center }) { mut v =>
+        for i in 0..hints.len() {
+            let style = v.style(ui.Style { radius: (s.bar_height - 8.0) / 2.0, pad: ui.Insets.xy(6.0, 0.0), hover_bg: .Some(look.palette.over(raised, .Control)) })
+            v.row_ix(i, ui.Box { style, w: .Hug, h: .Fixed(s.bar_height - 8.0), gap: 8.0, align: .Center }) { mut v =>
+                v.on_click(press(i))
+                label(look, mut v, "title", hints[i].title, s.types.bar, if i == 0 { .Text } else { .SecondaryText })
+                keys(mut look, mut v, hints[i].caps, raised)
+            }
+        }
+    }
+}

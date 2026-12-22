@@ -1,0 +1,36 @@
+/// The theme's fonts as the window's face slots: Blood's `ui` names a face by number, so each
+/// weight Rycast draws in is registered once per window and `Type`s pick the nearest.
+namespace rycast.kit
+
+/// The weights the bundled Inter comes in, and the slot each sits in after `ui.FACE_USER`.
+priv struct Cut { weight: f32, file: str }
+
+priv const INTER: [Cut; 4] = [
+    Cut { weight: 400.0, file: "Inter-Regular.ttf" }
+    Cut { weight: 500.0, file: "Inter-Medium.ttf" }
+    Cut { weight: 600.0, file: "Inter-SemiBold.ttf" }
+    Cut { weight: 700.0, file: "Inter-Bold.ttf" }
+]
+
+/// Registers the UI font from `folder` on one window.
+pub fn install_faces(mut w: ui.Window, folder: str) needs { ui.WindowHost } {
+    for i in 0..INTER.len() {
+        let _ = w.font(ui.FACE_USER + i.to_u8(), "${folder}/${INTER[i].file}", i.to_u8())
+    }
+}
+
+/// `t` as `ui` draws it.
+pub fn Type.face(t: Type, align: ui.TextAlign = .Left) -> ui.Font {
+    let slot = match t.font {
+        .Mono => ui.FACE_MONO
+        _ => {
+            // The nearest cut, the heavier of two as near: 450 draws as Medium.
+            let best: u64 = 0
+            for i in 1..INTER.len() {
+                if std.f32.abs(INTER[i].weight - t.weight) <= std.f32.abs(INTER[best].weight - t.weight) { best = i }
+            }
+            ui.FACE_USER + best.to_u8()
+        }
+    }
+    ui.Font.aligned(t.size, slot, align)
+}

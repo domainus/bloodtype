@@ -1,3 +1,4 @@
 Workspace {
-    members: ["libs/**"]
+    members: ["libs/**", "app", "pkg/**"]
+    default: ["libs/**", "app"]
 }

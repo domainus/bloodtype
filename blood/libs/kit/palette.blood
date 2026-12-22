@@ -1,0 +1,131 @@
+/// Every colour Rycast draws with is a named token, and a theme sets them for one appearance.
+/// Features and the shell draw with a `Palette`, never with literal colours.
+namespace rycast.kit
+
+/// Light or dark appearance.
+@derive(Copy, Eq, Show)
+pub enum Appearance { Dark, Light }
+
+/// A colour a theme sets, by what it is for.
+@derive(Copy, Eq, Show, std.arena.Ordinal)
+pub enum Token {
+    Background
+    BackgroundEnd
+    Border
+    Shadow
+    Raised
+    Dim
+    Text
+    SecondaryText
+    TertiaryText
+    Separator
+    Selection
+    SelectionText
+    Control
+    Accent
+    Focus
+    Danger
+    Red
+    Orange
+    Yellow
+    Green
+    Blue
+    Purple
+    Magenta
+}
+
+/// One row of the token table: its key in a theme file's `[colors]`, what it colours, and what it
+/// is in Rycast Dark and Rycast Light (`0xRRGGBBAA`).
+pub struct TokenRow {
+    pub token: Token
+    pub key: str
+    pub doc: str
+    pub dark: u32
+    pub light: u32
+}
+
+pub const TOKEN_COUNT: u64 = 23
+
+/// In `Token`'s order: neutral translucent surfaces and macOS's greys, so the launcher sits with
+/// the system, and an iris accent for the focus ring and a faint tint in the selection. Plugins'
+/// named hues share one lightness and chroma, a little lighter on dark surfaces.
+pub const TOKENS: [TokenRow; 23] = [
+    TokenRow { token: .Background, key: "background", doc: "The launcher's and Settings' surface (translucent: the desktop shows through, blurred on macOS).", dark: 0x0d0d0ff6, light: 0xf7f7f8f0 },
+    TokenRow { token: .BackgroundEnd, key: "background_end", doc: "The surface's colour at its foot: it fades from background to this (the same: no fade).", dark: 0x0d0d0ff6, light: 0xf7f7f8f0 },
+    TokenRow { token: .Border, key: "border", doc: "The hairline around the launcher and popovers.", dark: 0xffffff24, light: 0x0000001f },
+    TokenRow { token: .Shadow, key: "shadow", doc: "The shadow under floating surfaces.", dark: 0x00000080, light: 0x0000004d },
+    TokenRow { token: .Raised, key: "raised", doc: "Surfaces floating over the list: the action bar, the ⌘K menu, popovers.", dark: 0x1b1b1eff, light: 0xffffffff },
+    TokenRow { token: .Dim, key: "dim", doc: "The veil over the launcher behind an alert.", dark: 0x00000059, light: 0x0000002e },
+    TokenRow { token: .Text, key: "text", doc: "Titles and typed text.", dark: 0xececeeff, light: 0x1d1d1fff },
+    TokenRow { token: .SecondaryText, key: "secondary_text", doc: "Subtitles, section headings, kinds and hints.", dark: 0x8e8e93ff, light: 0x6e6e73ff },
+    TokenRow { token: .TertiaryText, key: "tertiary_text", doc: "Placeholders and the quietest labels.", dark: 0x6c6c70ff, light: 0xa1a1a6ff },
+    TokenRow { token: .Separator, key: "separator", doc: "Lines between areas.", dark: 0xffffff14, light: 0x0000000f },
+    TokenRow { token: .Selection, key: "selection", doc: "The picked row's fill.", dark: 0x5e6ad22e, light: 0x5e6ad21a },
+    TokenRow { token: .SelectionText, key: "selection_text", doc: "Text on the picked row.", dark: 0xffffffff, light: 0x1d1d1fff },
+    TokenRow { token: .Control, key: "control", doc: "Keycaps, alias chips, glyph tiles and plain buttons.", dark: 0xffffff1c, light: 0x0000000f },
+    TokenRow { token: .Accent, key: "accent", doc: "Primary buttons, links and the loading bar.", dark: 0x5e6ad2ff, light: 0x5e6ad2ff },
+    TokenRow { token: .Focus, key: "focus", doc: "The ring around the focused form field, and a picked picture's ring.", dark: 0x5e6ad2b3, light: 0x5e6ad299 },
+    TokenRow { token: .Danger, key: "danger", doc: "Errors and destructive actions.", dark: 0xff6961ff, light: 0xd70015ff },
+    TokenRow { token: .Red, key: "red", doc: "Plugins' `red`.", dark: 0xf75d59ff, light: 0xd33a3cff },
+    TokenRow { token: .Orange, key: "orange", doc: "Plugins' `orange`.", dark: 0xfa8927ff, light: 0xd76900ff },
+    TokenRow { token: .Yellow, key: "yellow", doc: "Plugins' `yellow`.", dark: 0xf3c530ff, light: 0xd2a400ff },
+    TokenRow { token: .Green, key: "green", doc: "Plugins' `green`.", dark: 0x4ac06cff, light: 0x20a04eff },
+    TokenRow { token: .Blue, key: "blue", doc: "Plugins' `blue`.", dark: 0x53a0ffff, light: 0x3280ddff },
+    TokenRow { token: .Purple, key: "purple", doc: "Plugins' `purple`.", dark: 0xb180fcff, light: 0x9260daff },
+    TokenRow { token: .Magenta, key: "magenta", doc: "Plugins' `magenta`.", dark: 0xf061baff, light: 0xcd3f9bff },
+]
+
+/// The token a theme file's key names.
+pub fn Token.parse(key: str) -> Option<Token> {
+    for row in TOKENS { if row.key == key { return .Some(row.token) } }
+    .None
+}
+
+/// The tokens' colours in one appearance, as `0xRRGGBBAA`.
+@derive(Copy, Eq)
+pub struct Palette {
+    pub appearance: Appearance
+    priv rgba: [u32; 23]
+}
+
+/// Rycast Dark's or Rycast Light's palette.
+pub fn Palette.base(appearance: Appearance) -> Palette {
+    let rgba: [u32; 23] = [0; 23]
+    for i in 0..TOKEN_COUNT {
+        rgba[i] = match appearance { .Dark => TOKENS[i].dark, .Light => TOKENS[i].light }
+    }
+    Palette { appearance, rgba }
+}
+
+@inline
+pub fn Palette.rgba(p: Palette, token: Token) -> u32 { p.rgba[std.arena.Ordinal.index(token)] }
+
+pub fn Palette.set(mut p: Palette, token: Token, rgba: u32) { p.rgba[std.arena.Ordinal.index(token)] = rgba }
+
+/// `token`'s colour, ready to draw with.
+pub fn Palette.of(p: Palette, token: Token) -> ui.Color { color(p.rgba(token)) }
+
+/// `token`'s colour with its own alpha scaled by `k`.
+pub fn Palette.faded(p: Palette, token: Token, k: f32) -> ui.Color { p.of(token).scale_alpha(k) }
+
+/// `token` laid over the opaque `ground`, its alpha scaled by `k`. The GPU blends in linear light,
+/// where a wash of white comes out far brighter than the same hex does everywhere else (CSS, AppKit,
+/// Rune), so translucent fills on a known ground are mixed here, as sRGB.
+pub fn Palette.over(p: Palette, ground: ui.Color, token: Token, k: f32 = 1.0) -> ui.Color {
+    let top = p.of(token)
+    ui.Color.over_srgb(ground, top, top.a * k)
+}
+
+pub fn Palette.is_dark(p: Palette) -> bool { p.appearance is .Dark }
+
+pub fn color(rgba: u32) -> ui.Color { ui.Color.from_rgb(rgba >> 8, (rgba & 0xff).to_f32() / 255.0) }
+
+/// `rgba` as `rrggbbaa`.
+pub fn hex(rgba: u32) -> str {
+    let out = std.bytes.Bytes.with_capacity(8)
+    for i in 0..8u32 {
+        let d = (rgba >> (28 - 4 * i)) & 15
+        out.push_byte(std.enc.hex_digit_lower(d.to_u64()))
+    }
+    out.into_str_lossy()
+}

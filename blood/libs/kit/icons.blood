@@ -1,0 +1,110 @@
+/// Line icons, drawn as pictures: [Lucide](https://lucide.dev)'s, by name, and Rycast's own few.
+/// `ui` has no vector icons off macOS, so each is rasterized once per size and ink and kept as an
+/// uploaded image. A draw that meets one not drawn before leaves its box empty and asks for it;
+/// `Icons.settle` draws what was asked for, and the caller draws the window again before it shows.
+namespace rycast.kit
+
+@derive(Eq, Hash)
+priv struct IconKey {
+    name: str
+    /// The side in pixels.
+    side: u32
+    rgba: u32
+}
+
+pub struct Icons {
+    /// Each name's elements, as `from..to` in `source`.
+    priv at: Map<str, (u64, u64)>
+    priv source: str
+    priv drawn: Map<IconKey, ui.ImageId>
+    priv wanted: Vec<IconKey>
+    /// Pixels per point.
+    priv scale: f32
+}
+
+/// Lucide draws 2 px strokes in its 24 px box; at launcher sizes that reads heavier than the type
+/// beside it, so Rycast draws them a little lighter (as anomalyco/hex does).
+priv const STROKE: str = "1.75"
+
+/// How much of an icon box a Lucide icon fills: drawn edge to edge, its lines read bigger than an
+/// app icon's picture beside it.
+pub const IN_BOX: f32 = 0.84
+
+priv struct Own { name: str, view: str, body: str }
+
+/// Rycast's own marks, by name.
+priv const OWN: [Own; 12] = [
+    Own { name: "rycast-magnifier", view: "16", body: "<path d=\"M14 14L10.35 10.35M6.9 11.8C9.6 11.8 11.8 9.6 11.8 6.9C11.8 4.2 9.6 2 6.9 2C4.2 2 2 4.2 2 6.9C2 9.6 4.2 11.8 6.9 11.8Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"/>" }
+    Own { name: "rycast-sparkle", view: "24", body: "<path d=\"M12 2.5C12.6 7.6 14.4 9.4 19.5 10C14.4 10.6 12.6 12.4 12 17.5C11.4 12.4 9.6 10.6 4.5 10C9.6 9.4 11.4 7.6 12 2.5Z\" fill=\"currentColor\"/><path d=\"M18.5 15C18.75 17 19.5 17.75 21.5 18C19.5 18.25 18.75 19 18.5 21C18.25 19 17.5 18.25 15.5 18C17.5 17.75 18.25 17 18.5 15Z\" fill=\"currentColor\" opacity=\"0.6\"/>" }
+    Own { name: "rycast-arrow-right", view: "16", body: "<path d=\"M3.5 8H12.5M8.5 4L12.5 8L8.5 12\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
+    Own { name: "rycast-tick", view: "16", body: "<path d=\"M4.5 8.3L7 10.8L11.5 5.6\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
+    Own { name: "rycast-cross", view: "16", body: "<path d=\"M5.2 5.2L10.8 10.8M10.8 5.2L5.2 10.8\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" fill=\"none\"/>" }
+    Own { name: "rycast-chevron-left", view: "16", body: "<path d=\"M10 3.5L5.5 8L10 12.5\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
+    Own { name: "rycast-chevron-down", view: "16", body: "<path d=\"M4.5 6.5L8 10L11.5 6.5\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
+    Own { name: "rycast-chevron-up", view: "16", body: "<path d=\"M4.5 9.5L8 6L11.5 9.5\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
+    Own { name: "rycast-check", view: "16", body: "<path d=\"M3.5 8.5L6.5 11.5L12.5 4.5\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
+    Own { name: "rycast-info", view: "16", body: "<circle cx=\"8\" cy=\"8\" r=\"6.25\" stroke=\"currentColor\" stroke-width=\"1.3\" fill=\"none\"/><path d=\"M8 7.2V11\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"5\" r=\"0.9\" fill=\"currentColor\"/>" }
+    Own { name: "rycast-return", view: "16", body: "<path d=\"M12.5 4V7.5C12.5 8.6 11.6 9.5 10.5 9.5H3.5M6.5 6.5L3.5 9.5L6.5 12.5\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
+    Own { name: "rycast-mark", view: "32", body: "<defs><linearGradient id=\"g\" x1=\"0.1\" y1=\"0\" x2=\"0.45\" y2=\"1\"><stop offset=\"0\" stop-color=\"#7f89ec\"/><stop offset=\"0.5\" stop-color=\"#5e6ad2\"/><stop offset=\"1\" stop-color=\"#343a8f\"/></linearGradient><linearGradient id=\"b\" x1=\"20\" y1=\"8\" x2=\"80\" y2=\"96\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0\" stop-color=\"#ffffff\"/><stop offset=\"1\" stop-color=\"#c9cdfc\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"url(#g)\"/><g transform=\"translate(3.1 2.6) scale(0.26)\"><path d=\"M50 8 C74 6 92 22 91 44 C90 60 96 76 83 87 C70 97 57 87 44 92 C28 98 8 88 9 68 C10 54 3 40 13 26 C21 14 34 9 50 8 Z\" fill=\"url(#b)\"/><circle cx=\"53\" cy=\"48.5\" r=\"26.5\" fill=\"#a4abf2\" opacity=\"0.6\"/><circle cx=\"53\" cy=\"48.5\" r=\"25\" fill=\"#0e1030\"/><rect x=\"52.4\" y=\"33\" width=\"8.8\" height=\"31\" rx=\"4.4\" fill=\"#e9ecff\"/></g>" }
+]
+
+/// `source` is `lucide/icons.txt`: one `name<TAB>elements` a line, `#` lines aside.
+pub fn Icons.new(move source: str, scale: f32) -> Icons {
+    let at: Map<str, (u64, u64)> = []
+    let from: u64 = 0
+    while from < source.len() {
+        let end = std.text.find_byte_in(source, from, source.len(), '\n')
+        let tab = std.text.find_byte_in(source, from, end, '\t')
+        if tab < end && source.byte(from) != '#' { at.insert(source[from..tab].clone(), (tab + 1, end)) }
+        from = end + 1
+    }
+    Icons { at: move at, source, drawn: [], wanted: [], scale }
+}
+
+/// Whether there is an icon called `name`.
+pub fn Icons.has(icons: Icons, name: str) -> bool { icons.at.contains_str(name) }
+
+/// The icon called `name`, `size` points square, in `rgba`.
+pub fn Icons.draw<Msg>(mut icons: Icons, mut v: ui.View<Msg>, key: str, name: str, size: f32, rgba: u32) {
+    let want = IconKey { name: name.clone(), side: std.f32.round(size * icons.scale).to_u32(), rgba }
+    let id = match icons.drawn.get_view(want) {
+        .Some(id) => id.to_owned()
+        .None => {
+            icons.wanted.push(move want)
+            ui.ImageId.none()
+        }
+    }
+    v.image(key, ui.Size { w: size, h: size }, id)
+}
+
+/// Draws and uploads what the last frame asked for; whether there was any.
+pub fn Icons.settle(mut icons: Icons, mut w: ui.Window) -> bool needs { ui.WindowHost } {
+    if icons.wanted.is_empty() { return false }
+    let wanted = std.mem.replace(mut icons.wanted, [])
+    for key in move wanted {
+        if icons.drawn.contains(key) { continue }
+        // A name nothing draws keeps its empty box, once and for all.
+        let id = match icons.raster(key) {
+            .Some(s) => w.upload_image(s.pixels, s.width, s.height)
+            .None => ui.ImageId.none()
+        }
+        icons.drawn.insert(move key, id)
+    }
+    true
+}
+
+priv fn Icons.raster(icons: Icons, key: IconKey) -> Option<svg.Surface> {
+    let ink = hex(key.rgba)
+    let doc = ""
+    for own in OWN {
+        if own.name == key.name {
+            doc = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${own.view} ${own.view}\" color=\"#${ink}\">${own.body}</svg>"
+        }
+    }
+    if doc.is_empty() {
+        let .Some(span) = icons.at.get_view_str(key.name) else { return .None }
+        let body = icons.source[span.0..span.1]
+        doc = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" color=\"#${ink}\" stroke=\"#${ink}\" stroke-width=\"${STROKE}\" stroke-linecap=\"round\" stroke-linejoin=\"round\">${body}</svg>"
+    }
+    try { .Some(svg.render(doc, key.side.to_u64(), key.side.to_u64())?) } catch { _ => .None }
+}

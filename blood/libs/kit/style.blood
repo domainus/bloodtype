@@ -1,0 +1,90 @@
+/// Style: everything a theme sets besides its colours. Its fonts, sizes, corners, borders, spacing,
+/// shadows, how the picked row is marked, and its type.
+namespace rycast.kit
+
+/// Which font a text style uses.
+@derive(Copy, Eq, Show)
+pub enum FontRole { Sans, Mono, Display }
+
+/// One text style: size and weight in points, its font, letter spacing, line height (0: 1.25 ×
+/// size) and italic.
+@derive(Copy, Eq)
+pub struct Type {
+    pub size: f32
+    pub weight: f32 = 400.0
+    pub font: FontRole = .Sans
+    pub tracking: f32 = 0.0
+    pub line_height: f32 = 0.0
+    pub italic: bool = false
+}
+
+/// Every text style, resolved.
+@derive(Copy, Eq)
+pub struct Types {
+    /// The launcher's search field.
+    pub search: Type = Type { size: 19.0, line_height: 26.0 }
+    /// A result row's title.
+    pub row: Type = Type { size: 14.0 }
+    /// A result row's subtitle.
+    pub row_detail: Type = Type { size: 14.0 }
+    /// What a row is (Command, Application), at its right.
+    pub kind: Type = Type { size: 14.0 }
+    /// Section headings over the launcher's rows.
+    pub heading: Type = Type { size: 12.5, weight: 450.0 }
+    /// The calculator's question and answer.
+    pub hero: Type = Type { size: 28.0, weight: 500.0 }
+    /// Plain text: settings, menus, forms.
+    pub body: Type = Type { size: 13.0 }
+    /// Small labels, buttons and keycaps.
+    pub label: Type = Type { size: 12.0, weight: 500.0 }
+    /// Small titles (an empty list's).
+    pub title: Type = Type { size: 13.0, weight: 600.0 }
+    /// Shortcut keycaps and chips.
+    pub cap: Type = Type { size: 12.0, weight: 450.0 }
+    /// The action bar's labels.
+    pub bar: Type = Type { size: 12.5, weight: 450.0 }
+    /// Settings' push buttons.
+    pub button: Type = Type { size: 13.0 }
+    /// Settings' page title in the toolbar.
+    pub page_title: Type = Type { size: 15.0, weight: 650.0 }
+    /// A Settings section's title over its card.
+    pub section: Type = Type { size: 13.0, weight: 600.0 }
+    /// Settings' subtitles and notes.
+    pub caption: Type = Type { size: 11.5 }
+    /// The group headings in Settings' sidebar.
+    pub group: Type = Type { size: 11.5 }
+}
+
+/// Everything a theme sets besides colours, resolved. Its defaults are Rycast's own look.
+@derive(Copy, Eq)
+pub struct Style {
+    /// The launcher's and Settings' corner radius.
+    pub panel_radius: f32 = 16.0
+    /// The width of the outline round the launcher and the action bar.
+    pub border_width: f32 = 1.0
+    pub search_height: f32 = 58.0
+    /// The space between the launcher's sides and its rows.
+    pub list_inset: f32 = 8.0
+    pub row_height: f32 = 38.0
+    pub row_radius: f32 = 8.0
+    pub icon_size: f32 = 22.0
+    pub icon_radius: f32 = 5.0
+    pub section_height: f32 = 28.0
+    pub bar_height: f32 = 34.0
+    /// The action bar's distance from the launcher's corner.
+    pub bar_inset: f32 = 10.0
+    /// The action bar's and status pills' corner radius.
+    pub pill_radius: f32 = 17.0
+    /// The calculator card's height.
+    pub card_height: f32 = 124.0
+    /// Keycaps', chips', buttons' and fields' corner radius.
+    pub control_radius: f32 = 5.0
+    pub types: Types = Types {}
+}
+
+/// The band at the panel's foot that the action bar floats in: rows scroll under it, fading.
+pub fn Style.foot_height(s: Style) -> f32 { s.bar_height + 2.0 * s.bar_inset }
+
+/// The launcher panel's width, and its height with results showing.
+pub const PANEL_W: f32 = 750.0
+pub const PANEL_H: f32 = 475.0

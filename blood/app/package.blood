@@ -1,0 +1,10 @@
+Package {
+    name: "rycast"
+    entry: "rycast.main"
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.app", allow_ffi: true }
+        Dep { name: "ui.tokens" }
+        Dep { name: "rycast.kit", allow_ffi: true }
+    ]
+}

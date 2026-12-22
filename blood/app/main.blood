@@ -1,0 +1,124 @@
+namespace rycast
+
+/// The windows Rycast opens.
+@derive(Copy, Eq)
+pub enum Win { Launcher }
+
+@derive(Copy, Eq)
+pub enum Msg { Query, Pick { row: u64 }, Hint { at: u64 }, Move { by: i64 }, Dismiss }
+
+/// What the launcher shows. A stand-in for the real state while the panel is being matched.
+pub struct Demo {
+    query: str
+    picked: u64
+    rows: Vec<kit.Row>
+}
+
+priv fn app(title: str) -> kit.Row { kit.Row { lead: .Glyph(title[0..1].clone()), title: title.clone(), kind: "Application" } }
+
+priv fn command(title: str, icon: str, detail: str) -> kit.Row {
+    kit.Row { lead: .Symbol(icon.clone()), title: title.clone(), detail: detail.clone(), kind: "Command" }
+}
+
+priv fn sample() -> Demo {
+    Demo {
+        query: ""
+        picked: 0
+        rows: [
+            command("Clipboard History", "clipboard-list", "Clipboard History")
+            command("Open Camera", "camera", "Rycast")
+            app("Safari")
+            app("Terminal")
+            command("Search Emoji & Symbols", "smile", "Emoji & Symbols")
+            command("Settings", "settings", "Rycast")
+            command("Search Files", "folder-search", "Files")
+            app("Notes")
+            app("Calendar")
+            command("Left Half", "panel-left", "Window Management")
+            command("Reload Plugins", "refresh-cw", "Rycast")
+        ]
+    }
+}
+
+pub fn draw_launcher(s: Demo, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let st = look.style
+    let panel = v.style(ui.Style {
+        bg: .Some(look.palette.of(.Background))
+        radius: st.panel_radius
+        border_w: st.border_width
+        border: .Some(look.palette.over(look.palette.of(.Background), .Border))
+        clip_children: true
+    })
+    v.key(.Down, ui.Mods {}, .Move(1))
+    v.key(.Up, ui.Mods {}, .Move(-1))
+    v.key(.Escape, ui.Mods {}, .Dismiss)
+    v.stack("panel", ui.Box { style: panel, w: .Fill, h: .Fill }) { mut v =>
+        v.col("content", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.row("search", ui.Box { h: .Fixed(st.search_height), gap: 12.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+                look.icons.draw(mut v, "glass", "rycast-magnifier", 22.0, look.palette.rgba(.SecondaryText))
+                kit.label(look, mut v, "placeholder", "Search for apps and commands…", st.types.search, .TertiaryText, .Fill)
+                kit.label(look, mut v, "ai", "Quick AI", st.types.body, .TertiaryText)
+                kit.keys(mut look, mut v, ["⇥"], look.palette.of(.Background))
+            }
+            v.spacer("sweep", .Fill, .Fixed(2.0))
+            v.scroll("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(st.list_inset, 0.0) }) { mut v =>
+                kit.heading(look, mut v, "h0", "Suggestions")
+                for i in 0..s.rows.len() { kit.result_row(mut look, mut v, i, s.rows[i], i == s.picked, .Pick(i)) }
+            }
+        }
+        v.col("foot", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+            v.stack("band", ui.Box { w: .Fill, h: .Fixed(st.foot_height() + 12.0) }) { mut v =>
+                let bg = look.palette.of(.Background)
+                v.rect("fade", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: bg.with_alpha(0.0), to: bg, vertical: true }) }) })
+                v.row("bar", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, pad: ui.Insets.all(st.bar_inset) }) { mut v =>
+                    let hints = [kit.Hint { title: "Open Command", caps: ["↵"] }, kit.Hint { title: "Actions", caps: ["Ctrl", "K"] }]
+                    kit.action_bar(mut look, mut v, hints, { i => .Hint(i) })
+                }
+            }
+        }
+    }
+}
+
+fn update(mut s: Demo, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Pick(row) => s.picked = row
+        .Move(by) => {
+            let n = s.rows.len().to_i64()
+            s.picked = ((s.picked.to_i64() + by + n) % n).to_u64()
+        }
+        .Dismiss => cmds.quit()
+        _ => {}
+    }
+}
+
+/// Draws the launcher offscreen and saves the frame.
+fn snap(path: str, resources: str) -> u8 needs { ui.WindowHost, std.sys.Fs } {
+    let source = try { std.sys.Fs.read_text("${resources}/lucide/icons.txt")? } catch { _ => "" }
+    let look = kit.Look { palette: kit.Palette.base(.Dark), icons: kit.Icons.new(move source, 2.0) }
+    let s = sample()
+    let r = ui.app.Runner.open_headless<Win, Msg>(.Retina2x)
+    defer r.close()
+    for turn in 0..4 {
+        let _ = r.next(mut s,
+            { _, sh => sh.window(.Launcher, "Rycast", kit.PANEL_W, kit.PANEL_H) },
+            { _, s, mut v => draw_launcher(s, mut look, mut v) },
+            { mut s, move m, mut c => update(mut s, move m, mut c) })
+        let again = false
+        let _ = r.with_window(.Launcher) { mut w =>
+            if turn == 0 { kit.install_faces(mut w, "${resources}/fonts"); again = true }
+            if look.icons.settle(mut w) { again = true }
+        }
+        if again { r.invalidate_all() }
+    }
+    let saved = false
+    let _ = r.with_window(.Launcher) { mut w => saved = w.screenshot(path) }
+    if saved { 0 } else { 1 }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let args = std.os.args()
+        if args.len() < 2 { return 2 }
+        snap(args[0], args[1])
+    }
+}

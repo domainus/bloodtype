@@ -1,0 +1,11 @@
+/// Rycast's design system: the only place colours, type and launcher metrics are chosen.
+Package {
+    name: "rycast.kit"
+    caps: []
+    test_caps: []
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.tokens" }
+        Dep { name: "svg" }
+    ]
+}
