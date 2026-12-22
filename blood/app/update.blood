@@ -3,7 +3,7 @@ namespace rycast
 
 /// The ids of what can hold the keyboard.
 pub fn query_id() -> ui.Id { ui.key("panel").child("content").child("search").child("query") }
-pub fn find_id() -> ui.Id { ui.key("panel").child("menu").child("find-row").child("find") }
+pub fn find_id() -> ui.Id { ui.key("panel").child("menu-place").child("menu").child("find-row").child("find") }
 
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
