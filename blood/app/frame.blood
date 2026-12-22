@@ -36,7 +36,14 @@ pub struct Frame {
     pub generation: u64 = 0
     /// The dropdown's pick.
     pub filter: Option<str> = .None
+    /// The picked item the plugin was last told of.
+    pub selection: Option<str> = .None
+    pub paging: Paging = .Idle
 }
+
+/// Whether the next page is on its way.
+@derive(Copy, Eq)
+pub enum Paging { Idle, Loading }
 
 pub fn Frame.is_form(f: Frame) -> bool { match f.content { .Ready(page) => page.shows.is_form(), _ => false } }
 
@@ -60,6 +67,7 @@ pub fn Frame.land(mut f: Frame, move shows: rycast.views.View, seeds: Map<str, s
         }
         _ => seed_fields(shows.fields, seeds)
     }
+    f.paging = .Idle
     f.content = .Ready(Page { shows: move shows, fields: move fields, index: move index })
 }
 

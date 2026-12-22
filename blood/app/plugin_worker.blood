@@ -1,0 +1,59 @@
+/// Runs the plugins' sandboxes, off the UI thread, one request at a time.
+namespace rycast
+
+/// Answers until the app closes the channel. A timer a plugin set rings in between.
+pub fn run_plugins(asks: std.sync.Channel<rycast.plugins.Ask>, done: std.sync.Sink<Landed>, resources: str) needs { std.sys.Fs, std.sys.Clock, rycast.control.Poke } {
+    let runtime = try { std.sys.Fs.read_text("${resources}/runtime.js")? } catch { _ => "" }
+    let host = rycast.plugins.Host.new()
+    // Each plugin's manifest, for its items' subtitles.
+    let known: Map<str, rycast.plugins.Manifest> = []
+    loop {
+        let got: Vec<rycast.plugins.Ask> = []
+        if host.wait() is .Some(ns) {
+            let next = asks.recv_timeout(ns)
+            if next is .Err(.Closed) { break }
+            match move next { .Ok(a) => got.push(move a), .Err(_) => {} }
+        } else {
+            got.push(try { asks.recv()? } catch { std.sync.ChannelClosed {} => break })
+        }
+        let news: Vec<rycast.plugins.News> = []
+        for a in move got {
+            let ask = match move a {
+                .Load { folders, given } => { given.runtime = runtime.clone(); rycast.plugins.Ask.Load { folders, given } }
+                other => move other
+            }
+            host.perform(move ask, { move n => tell_of(move n, mut known, done) })
+        }
+        host.ring({ move n => tell_of(move n, mut known, done) })
+    }
+}
+
+/// Folds the items a plugin adds here, off the UI thread: two thousand emoji take a while.
+priv fn tell_of(move news: rycast.plugins.News, mut known: Map<str, rycast.plugins.Manifest>, done: std.sync.Sink<Landed>) needs { rycast.control.Poke } {
+    let slice: Option<rycast.catalog.Slice> = .None
+    match news {
+        .Started { manifest, step, .. } => {
+            known.insert(manifest.id.clone(), manifest.clone())
+            if step.contributions is .Some(adds) { slice = .Some(rycast.catalog.prepare(plugin_items(manifest, adds))) }
+        }
+        .Stepped { plugin, step } => if step.contributions is .Some(adds) {
+            if known.get_view_str(plugin) is .Some(manifest) { slice = .Some(rycast.catalog.prepare(plugin_items(manifest, adds))) }
+        }
+        _ => {}
+    }
+    let _ = done.send(.Plugin { news, slice })
+    rycast.control.Poke.poke()
+}
+
+/// One of the service workers: does what plugins asked for that waits.
+pub fn run_services(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: rycast.platform.Session) needs { std.sys.Fs, std.sys.Process, rycast.control.Poke } {
+    loop {
+        let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => break }
+        let .Serve { plugin, does, call, app } = move job else { continue }
+        let landed: Landed = try { .Served { plugin: plugin.clone(), id: call.id, ok: true, value: serve(session, does, call, app)? } } catch {
+            rycast.os.Refused { why } => .Served { plugin: plugin.clone(), id: call.id, ok: false, value: .Str(why) }
+        }
+        if done.send(move landed) is .Err(_) { break }
+        rycast.control.Poke.poke()
+    }
+}

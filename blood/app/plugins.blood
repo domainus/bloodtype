@@ -1,0 +1,399 @@
+/// The app's side of the plugins: what each adds, why each function was called, and what its answer
+/// does. The sandboxes themselves run off the UI thread (`plugin_worker.blood`).
+namespace rycast
+
+/// One plugin that runs.
+pub struct Plugin {
+    pub manifest: rycast.plugins.Manifest
+    pub builtin: bool
+    pub adds: rycast.plugins.Contributions
+}
+
+/// Why a plugin's function was called, so its answer lands in the right place.
+@derive(Eq)
+pub enum Purpose {
+    /// A view's action, submit, change or selection: the answer may say where to go.
+    Nav { plugin: str }
+    /// A root command, item or fallback. The panel stays up until it settles, so a view it pushes
+    /// lands in the open panel and a failure's toast can be read; with nowhere to go, it closes then.
+    Root { plugin: str }
+    /// The data of frame `depth`, asked with the search text `query`.
+    Render { depth: u64, generation: u64, query: str }
+}
+
+/// A line of the journal `rycast-blood plugins log` reads.
+pub struct Logged { pub plugin: str, pub entry: rycast.control.LogEntry }
+
+pub struct Plugins {
+    pub running: Vec<Plugin> = []
+    /// Installed but switched off.
+    pub off: Vec<rycast.plugins.Manifest> = []
+    pub calls: Map<u64, Purpose>
+    pub next: u64 = 1
+    pub journal: Vec<Logged> = []
+    /// For the plugin worker, in order.
+    pub asks: Vec<rycast.plugins.Ask> = []
+    /// Plugin → preference → value.
+    pub prefs: std.json.Value = .Null
+}
+
+/// How many journal lines are kept, across all plugins.
+priv const JOURNAL: u64 = 500
+
+pub fn Plugins.get(p: Plugins, id: str) -> Option<view Plugin> {
+    for i in 0..p.running.len() { if p.running[i].manifest.id == id { return .Some(p.running[i]) } }
+    .None
+}
+
+pub fn Plugins.name(p: Plugins, id: str) -> str { if p.get(id) is .Some(found) { found.manifest.name.clone() } else { id.clone() } }
+
+priv fn Plugins.view_info(p: Plugins, id: str, view_id: str) -> Option<rycast.plugins.ViewInfo> {
+    if p.get(id) is .Some(found) { for v in found.adds.views { if v.id == view_id { return .Some(v.clone()) } } }
+    .None
+}
+
+/// Notes a plugin's log line, toast or error.
+pub fn note(mut s: State, plugin: str, kind: rycast.control.LogKind, text: str) {
+    if s.plugins.journal.len() == JOURNAL { let _ = s.plugins.journal.remove(0) ?? Logged { plugin: "", entry: rycast.control.LogEntry { at_ms: 0, kind: .Info, text: "" } } }
+    s.plugins.journal.push(Logged { plugin: plugin.clone(), entry: rycast.control.LogEntry { at_ms: s.now_ms, kind, text: text.clone() } })
+}
+
+/// The catalog items a plugin adds, its commands and then its groups' items.
+pub fn plugin_items(manifest: rycast.plugins.Manifest, adds: rycast.plugins.Contributions) -> Vec<rycast.catalog.Item> {
+    let out: Vec<rycast.catalog.Item> = []
+    for c in adds.commands {
+        if c.hidden { continue }
+        // The first text argument can be typed after a keyword ("weather oslo").
+        let argument: Option<str> = .None
+        for a in c.arguments { if argument is .None && a.kind == "text" { argument = .Some(a.placeholder.clone()) } }
+        out.push(rycast.catalog.Item {
+            key: "plugin:${c.id}"
+            title: c.title.clone()
+            kind: .PluginCommand
+            subtitle: .Some(c.subtitle.clone() ?? manifest.name.clone())
+            keywords: c.keywords.clone()
+            icon: plugin_icon(c.icon)
+            argument
+        })
+    }
+    for g in adds.groups {
+        for it in g.items {
+            out.push(rycast.catalog.Item {
+                key: "item:${manifest.id}/${g.id}/${it.id}"
+                title: it.title.clone()
+                kind: .PluginItem
+                subtitle: .Some(it.subtitle.clone() ?? manifest.name.clone())
+                keywords: it.keywords.clone()
+                icon: plugin_icon(it.icon)
+                argument: it.argument.clone()
+            })
+        }
+    }
+    out
+}
+
+fn plugin_icon(v: std.json.Value) -> rycast.catalog.Icon { try { rycast.catalog.Icon.from_json(v)? } catch { rycast.catalog.BadImage { .. } => .None } }
+
+fn slice_name(plugin: str) -> str { "plugin ${plugin}" }
+
+/// Starts every plugin again. Views of theirs can't outlive their sandboxes.
+pub fn load_plugins(mut s: State) {
+    s.plugins.asks.push(.Load {
+        folders: [rycast.plugins.Folder { dir: "${s.resources}/plugins", builtin: true }, rycast.plugins.Folder { dir: "${s.config}/plugins", builtin: false }]
+        given: rycast.plugins.Given {
+            runtime: ""
+            data: s.store.dir.clone()
+            off: []
+            prefs: s.plugins.prefs.clone()
+            environment: environment(s)
+        }
+    })
+}
+
+priv fn environment(s: State) -> std.json.Value {
+    let o = std.json.object()
+    o.push("appearance", .Str("dark"))
+    o.push("theme", .Str("Rycast"))
+    o.push("rycastVersion", .Str(VERSION))
+    o.push("platform", .Str(if std.os.macos() { "macos" } else { "linux" }))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+/// What the plugin worker reports. `slice` is the plugin's items, folded there.
+pub fn plugin_news(mut s: State, move news: rycast.plugins.News, move slice: Option<rycast.catalog.Slice>, mut cmds: ui.Cmds<Msg>) {
+    match move news {
+        .Loaded(off) => s.plugins.off = move off
+        .Started { manifest, builtin, step } => {
+            let id = manifest.id.clone()
+            s.plugins.running = without(move std.mem.replace(mut s.plugins.running, []), id)
+            s.plugins.running.push(Plugin { manifest, builtin, adds: rycast.plugins.Contributions {} })
+            stepped(mut s, id, move step, move slice, mut cmds)
+        }
+        .Stepped { plugin, step, .. } => stepped(mut s, plugin, move step, move slice, mut cmds)
+        .Failed { plugin, why } => note(mut s, plugin, .Error, why)
+        .Refused { plugin, id, why } => settled(mut s, plugin, id, .Err(why), mut cmds)
+    }
+}
+
+priv fn without(move running: Vec<Plugin>, id: str) -> Vec<Plugin> {
+    let kept: Vec<Plugin> = []
+    for p in move running { if p.manifest.id != id { kept.push(move p) } }
+    kept
+}
+
+priv fn stepped(mut s: State, plugin: str, move step: rycast.plugins.Step, move slice: Option<rycast.catalog.Slice>, mut cmds: ui.Cmds<Msg>) {
+    let rycast.plugins.Step { contributions, results, calls, logs, store, .. } = move step
+    if move contributions is .Some(adds) {
+        for i in 0..s.plugins.running.len() { if s.plugins.running[i].manifest.id == plugin { s.plugins.running[i].adds = move adds; break } }
+    }
+    if move slice is .Some(items) {
+        if s.catalog.publish(slice_name(plugin), move items) && s.stack.is_empty() { refresh(mut s) }
+    }
+    if store is .Some(data) { save(mut s, s.store.scope("plugins/${plugin}").save("store", data)) }
+    for l in logs { note(mut s, plugin, if l.level == "warning" { .Warning } else { .Info }, l.text) }
+    for c in move calls { service(mut s, plugin, move c, mut cmds) }
+    for r in move results { settled(mut s, plugin, r.id, if r.ok { .Ok(r.value.clone()) } else { .Err(r.error.clone()) }, mut cmds) }
+}
+
+/// Calls a plugin's function; its answer comes back to `settled`.
+fn invoke(mut s: State, plugin: str, target: rycast.plugins.Target, move args: Vec<std.json.Value>, purpose: Purpose) {
+    let id = s.plugins.next
+    s.plugins.next += 1
+    s.plugins.calls.insert(id, purpose.clone())
+    s.plugins.asks.push(.Invoke { plugin: plugin.clone(), id, target: target.clone(), args })
+}
+
+priv fn settled(mut s: State, plugin: str, id: u64, result: Result<std.json.Value, str>, mut cmds: ui.Cmds<Msg>) {
+    let .Some(purpose) = s.plugins.calls.remove(id) else { return }
+    match purpose {
+        .Render { depth, generation, query } => rendered(mut s, depth, generation, query, result, mut cmds)
+        .Nav(_) => match result {
+            .Ok(value) => { let _ = navigate(mut s, plugin, value, mut cmds) }
+            .Err(why) => failed(mut s, plugin, why)
+        }
+        .Root(_) => match result {
+            .Ok(value) => {
+                let go = navigate(mut s, plugin, value, mut cmds)
+                if !go && s.stack.is_empty() { dispatch(mut s, .Dismiss, mut cmds) }
+            }
+            .Err(why) => failed(mut s, plugin, why)
+        }
+    }
+}
+
+/// The first line of an error, for the toast; all of it for the journal.
+priv fn failed(mut s: State, plugin: str, why: str) {
+    note(mut s, plugin, .Error, why)
+    s.toast = .Some(why.split("\n")[0].clone())
+}
+
+/// Goes where an answer says. True when that pushed a view.
+priv fn navigate(mut s: State, plugin: str, value: std.json.Value, mut cmds: ui.Cmds<Msg>) -> bool {
+    let nav = try { rycast.views.Nav.from_json(value)? } catch { rycast.views.BadView { .. } => rycast.views.Nav {} }
+    let pushed = false
+    // Popping restores the query below, which `clearSearchBar` then empties.
+    match nav.go {
+        .Push { view_id, props } => { push_view(mut s, plugin, view_id, props, mut cmds); pushed = true }
+        .Pop => pop(mut s, mut cmds)
+        .PopToRoot => while !s.stack.is_empty() { pop(mut s, mut cmds) }
+        .Close => dispatch(mut s, .Dismiss, mut cmds)
+        .Reload => render(mut s, .Render)
+        .Stay => {}
+    }
+    if nav.clear_search && !s.query.value.is_empty() { s.query.set(""); dispatch(mut s, .QueryEdited, mut cmds) }
+    pushed
+}
+
+/// Shows a plugin's view, opening the launcher if it is hidden, and asks for its data.
+pub fn push_view(mut s: State, plugin: str, view_id: str, props: std.json.Value, mut cmds: ui.Cmds<Msg>) {
+    let title = if s.plugins.view_info(plugin, view_id) is .Some(v) { v.title } else { view_id.clone() }
+    if s.phase is .Hidden { dispatch(mut s, .Summon, mut cmds) }
+    let frame = Frame { source: .Plugin { plugin: plugin.clone(), view_id: view_id.clone() }, title, props: props.clone(), saved_query: s.query.value.clone(), saved_row: s.phase.row() }
+    push(mut s, move frame, mut cmds)
+    render(mut s, .Render)
+}
+
+/// What a render of the view showing asks for.
+@derive(Copy, Eq)
+pub enum Want { Render, Search, LoadMore }
+
+/// Asks the view showing for its data again, with the search text as it is now.
+pub fn render(mut s: State, want: Want) {
+    if s.stack.is_empty() { return }
+    let top = s.stack.len() - 1
+    let .Plugin { plugin, view_id } = s.stack[top].source.clone() else { return }
+    s.stack[top].generation += 1
+    let query = s.query.value.clone()
+    let props = s.stack[top].props.clone()
+    let filter: std.json.Value = if s.stack[top].filter is .Some(f) { .Str(f.clone()) } else { .Null }
+    let q: std.json.Value = .Str(query.clone())
+    let (hook, args): (rycast.plugins.Hook, Vec<std.json.Value>) = match want {
+        .Render => (.Render, [props, q, filter])
+        .Search => (.Search, [q, props, filter])
+        .LoadMore => (.LoadMore, [props, q, filter])
+    }
+    invoke(mut s, plugin, .View { id: view_id, hook }, move args, .Render { depth: top, generation: s.stack[top].generation, query })
+}
+
+priv fn rendered(mut s: State, depth: u64, generation: u64, query: str, result: Result<std.json.Value, str>, mut cmds: ui.Cmds<Msg>) {
+    if depth >= s.stack.len() { return }
+    // An answer to an older question.
+    if s.stack[depth].generation != generation { return }
+    let shows: Result<rycast.views.View, str> = match result {
+        .Ok(value) => try { .Ok(rycast.views.View.from_json(value)?) } catch { rycast.views.BadView { why } => .Err("render returned bad data: ${why}") }
+        .Err(why) => .Err(why.clone())
+    }
+    let first = !(s.stack[depth].content is .Ready(_))
+    match move shows {
+        .Ok(page) => {
+            let picked = page.selected.clone()
+            s.stack[depth].land(move page, [])
+            if depth + 1 != s.stack.len() { return }
+            refresh(mut s)
+            if picked is .Some(id) { pick_item(mut s, id, mut cmds) }
+            else if s.phase.row() >= s.rows.len() && !s.rows.is_empty() { dispatch(mut s, .Pick { index: s.rows.len() - 1, count: s.rows.len() }, mut cmds) }
+            if first { cmds.focus(home_id(s)) }
+            told_selection(mut s)
+        }
+        .Err(why) => {
+            if s.stack[depth].source is .Plugin { plugin, view_id } { note(mut s, plugin, .Error, "view ${view_id}: ${why}") }
+            s.stack[depth].content = .Failed(why)
+            if depth + 1 == s.stack.len() { refresh(mut s) }
+        }
+    }
+}
+
+/// The id of view item `at` of the view showing.
+priv fn item_id(s: State, at: u64) -> str {
+    if !s.stack.is_empty() { if s.stack[s.stack.len() - 1].content is .Ready(page) { if at < page.shows.items.len() { return page.shows.items[at].id.clone() } } }
+    ""
+}
+
+priv fn pick_item(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) {
+    for i in 0..s.rows.len() {
+        if s.rows[i].target is .ViewItem(at) { if item_id(s, at) == id { dispatch(mut s, .Pick { index: i, count: s.rows.len() }, mut cmds); return } }
+    }
+}
+
+/// Tells the plugin which row is picked, when that changed (`onSelectionChange`), and asks for the
+/// next page once the pick nears the end (`onLoadMore`).
+pub fn told_selection(mut s: State) {
+    if s.stack.is_empty() { return }
+    let top = s.stack.len() - 1
+    let .Plugin { plugin, view_id } = s.stack[top].source.clone() else { return }
+    let .Some(info) = s.plugins.view_info(plugin, view_id) else { return }
+    let row = s.phase.row()
+    let picked: Option<str> = .None
+    if row < s.rows.len() { if s.rows[row].target is .ViewItem(at) { picked = .Some(item_id(s, at)) } }
+    if s.stack[top].paging is .Idle && info.has(.LoadMore) && s.phase is .Open(_) {
+        let ahead: Option<u64> = .None
+        if s.stack[top].content is .Ready(page) { if page.shows.pagination is .More(n) { ahead = .Some(n) } }
+        if ahead is .Some(n) { if row + n >= s.rows.len() { s.stack[top].paging = .Loading; render(mut s, .LoadMore) } }
+    }
+    if s.stack[top].selection == picked { return }
+    s.stack[top].selection = picked.clone()
+    if !info.has(.SelectionChange) { return }
+    let id: std.json.Value = if picked is .Some(p) { .Str(p) } else { .Null }
+    let props = s.stack[top].props.clone()
+    invoke(mut s, plugin, .View { id: view_id, hook: .SelectionChange }, [id, props], .Nav(plugin.clone()))
+}
+
+/// The search text of a plugin's view changed: one that searches for itself is asked.
+pub fn view_searched(mut s: State) {
+    if s.stack.is_empty() { return }
+    if s.stack[s.stack.len() - 1].content is .Ready(page) {
+        // A throttled search waits for a pause; the runner's timer isn't wired yet, so it asks now.
+        if !(page.shows.searching is .Host) { render(mut s, .Search) }
+    }
+}
+
+/// Runs a plugin's own action of the view showing.
+pub fn view_action(mut s: State, id: str, item: Option<str>) {
+    if s.stack.is_empty() { return }
+    let top = s.stack.len() - 1
+    let .Plugin { plugin, view_id } = s.stack[top].source.clone() else { return }
+    let on: std.json.Value = if item is .Some(i) { .Str(i.clone()) } else { .Null }
+    let props = s.stack[top].props.clone()
+    invoke(mut s, plugin, .View { id: view_id, hook: .Action }, [.Str(id.clone()), on, props], .Nav(plugin.clone()))
+}
+
+/// Hands a form's values to its plugin.
+pub fn submit_view(mut s: State, values: std.json.Value) {
+    let top = s.stack.len() - 1
+    let .Plugin { plugin, view_id } = s.stack[top].source.clone() else { return }
+    let props = s.stack[top].props.clone()
+    invoke(mut s, plugin, .View { id: view_id, hook: .Submit }, [values.clone(), props], .Nav(plugin.clone()))
+}
+
+/// Tells a form's plugin that field `at` changed, when it listens.
+pub fn field_changed(mut s: State, at: u64) {
+    if s.stack.is_empty() { return }
+    let top = s.stack.len() - 1
+    let .Plugin { plugin, view_id } = s.stack[top].source.clone() else { return }
+    let .Some(info) = s.plugins.view_info(plugin, view_id) else { return }
+    if !info.has(.Change) { return }
+    let args: Vec<std.json.Value> = []
+    if s.stack[top].content is .Ready(page) {
+        if at >= page.shows.fields.len() { return }
+        args = [.Str(page.shows.fields[at].id.clone()), form_values(page.shows.fields, page.fields), s.stack[top].props.clone()]
+    }
+    if !args.is_empty() { invoke(mut s, plugin, .View { id: view_id, hook: .Change }, move args, .Nav(plugin.clone())) }
+}
+
+/// Runs plugin command `command` with `text` for its first text argument.
+pub fn run_plugin_command(mut s: State, plugin: str, command: str, text: Option<str>, launch: str, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
+    let id = "${plugin}.${command}"
+    let found: Option<rycast.plugins.Command> = .None
+    if s.plugins.get(plugin) is .Some(p) { for c in p.adds.commands { if c.id == id { found = .Some(c.clone()); break } } }
+    let .Some(info) = found else { return .Err("no command `${id}`") }
+    if info.opens_view is .Some(view_id) { push_view(mut s, plugin, view_id, .Null, mut cmds); return .Ok(()) }
+    let left = text.clone()
+    let values = std.json.object()
+    for a in info.arguments {
+        let value = match a.kind {
+            "dropdown" => if a.choices.is_empty() { "" } else { a.choices[0].value.clone() }
+            "text" => { let given = left.clone() ?? ""; left = .None; given }
+            _ => ""
+        }
+        if a.required && value.trim().is_empty() { return .Err("`${id}` needs its `${a.name}` argument") }
+        values.push(a.name, .Str(value))
+    }
+    let props = std.json.object()
+    props.push("arguments", std.json.ObjectBuilder.finish(move values))
+    props.push("launchType", .Str(launch.clone()))
+    props.push("context", .Null)
+    invoke(mut s, plugin, .Command(id), [std.json.ObjectBuilder.finish(move props)], .Root(plugin.clone()))
+    .Ok(())
+}
+
+/// Runs a plugin's root item, with the text typed after its keyword.
+pub fn run_plugin_item(mut s: State, plugin: str, group: str, item: str, text: Option<str>) {
+    let args: Vec<std.json.Value> = [.Str(item.clone())]
+    if text is .Some(t) { args.push(.Str(t.clone())) }
+    invoke(mut s, plugin, .Group(group.clone()), move args, .Root(plugin.clone()))
+}
+
+/// Does what a row's or view's action says.
+pub fn run_view_action(mut s: State, does: rycast.views.Does, item: Option<str>, mut cmds: ui.Cmds<Msg>) {
+    match does {
+        .Plugin(id) => view_action(mut s, id, item)
+        .Copy(content) => { s.copied = .Some(content.clone()); dispatch(mut s, .Dismiss, mut cmds) }
+        .Open { target, app } => {
+            let args: Vec<std.json.Value> = [.Str(target.clone())]
+            let m: rycast.plugins.Method = if app is .Some(_) { .OpenWith } else if target.contains("://") || target.starts_with("mailto:") { .OpenUrl } else { .OpenPath }
+            let chosen: Option<str> = if app is .Some(a) { app_path(s, a) } else { .None }
+            s.jobs.push(.Serve { plugin: "", does: m, call: rycast.plugins.Call { id: 0, method: "", args }, app: chosen })
+            dispatch(mut s, .Dismiss, mut cmds)
+        }
+        .OpenInBrowser(url) => {
+            s.jobs.push(.Serve { plugin: "", does: .OpenUrl, call: rycast.plugins.Call { id: 0, method: "", args: [.Str(url.clone())] }, app: .None })
+            dispatch(mut s, .Dismiss, mut cmds)
+        }
+        .ShowInFinder(path) => { s.jobs.push(.Reveal(path.clone())); dispatch(mut s, .Dismiss, mut cmds) }
+        .Push { view_id, props } => {
+            let owner = if s.stack.is_empty() { "" } else { match s.stack[s.stack.len() - 1].source { .Plugin { plugin, .. } => plugin.clone(), _ => "" } }
+            push_view(mut s, owner, view_id, props, mut cmds)
+        }
+        _ => s.toast = .Some("That can't run yet")
+    }
+}

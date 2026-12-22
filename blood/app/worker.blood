@@ -35,5 +35,7 @@ priv fn perform(move job: Job, session: rycast.platform.Session, icons: str) -> 
         .Save(change) => try { change.run()?; .None } catch { std.sys.IoError { .. } => .Some(.Failed("Couldn't save to ${change.path().to_owned()}")) }
         .Launch(path) => try { rycast.os.launch(path, .None)?; .None } catch { rycast.os.Refused { why } => .Some(.Failed(why)) }
         .Reveal(path) => try { rycast.os.reveal(path)?; .None } catch { rycast.os.Refused { why } => .Some(.Failed(why)) }
+        // The service workers' (`run_services`).
+        .Serve { .. } => .None
     }
 }

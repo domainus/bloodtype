@@ -94,3 +94,21 @@ test "an app's icon is drawn once, then comes from the cache" {
         assert(app_icon(session, "/cache", "/s/x.desktop") == first)
     }
 }
+
+test "a URL's host is what its permission names" {
+    assert(host_of("https://User:pw@API.github.com:443/x?y") == .Some("api.github.com"))
+    assert(host_of("http://[::1]:80/") == .Some("::1"))
+    assert(host_of("ftp://x") is .None)
+    assert(host_of("https://") is .None)
+}
+
+test "a program gets its input, folder and arguments as they are" {
+    provide { std.sys.SystemProcess } {
+        assert(run(Program { name: "cat", stdin: .Some("a $$b 'c'") })?.stdout == "a $$b 'c'")
+        assert(run(Program { name: "pwd", cwd: .Some("/usr") })?.stdout == "/usr\n")
+        assert(run(Program { name: "printf", args: ["%s|", "a b", "\"c"] })?.stdout == "a b|\"c|")
+        assert(run(Program { name: "false" })?.status == 1)
+        let why = try { let _ = run(Program { name: "no-such-program" })?; "" } catch { Refused { why } => why }
+        assert(why == "`no-such-program` is not installed")
+    }
+}

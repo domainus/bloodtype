@@ -14,43 +14,77 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
     needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks, rycast.control.Poke } {
     let session = rycast.platform.Session.resolve()
     let mode: rycast.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
-    let state = State.load(rycast.store.Store { dir: paths.data.clone(), mode }, now_ms(), std.sys.Process.pid())
+    let state = State.load(rycast.store.Store { dir: paths.data.clone(), mode }, start.resources, paths.config, now_ms(), std.sys.Process.pid())
     let source = try { std.sys.Fs.read_text("${start.resources}/lucide/icons.txt")? } catch { _ => "" }
     let look = kit.Look { palette: start.palette, style: start.style, icons: kit.Icons.new(move source, 2.0) }
     let icons = "${paths.cache}/icons"
 
     let jobs = std.sync.Channel.new<Job>(256)
     let done = std.sync.Channel.new<Landed>(256)
-    let ask = jobs.sink()
+    let services = std.sync.Channel.new<Job>(256)
+    let asks = std.sync.Channel.new<rycast.plugins.Ask>(256)
+    let ask = Hands { disk: jobs.sink(), services: services.sink(), plugins: asks.sink() }
     let tell = done.sink()
-    let code: u8 = scope(max_concurrency = 1) {
-        let worker = fork { work(jobs, tell, session, icons) }
+    let code: u8 = scope(max_concurrency = 5) {
+        let disk = fork { work(jobs, tell, session, icons) }
+        let sandboxes = fork { run_plugins(asks, tell, start.resources) }
+        // Three, so a slow web request doesn't hold up the next plugin's.
+        let first = fork { run_services(services, tell, session) }
+        let second = fork { run_services(services, tell, session) }
+        let third = fork { run_services(services, tell, session) }
         let code = match start.mode {
             .Window => windows(mut state, mut look, start.resources, ask, done, host, asked)
             .Snap { path, scene } => snap(mut state, mut look, start.resources, path, scene, ask, done)
         }
         ask.close()
         done.close()
-        let _ = worker.join()
+        let _ = disk.join()
+        let _ = sandboxes.join()
+        let _ = first.join()
+        let _ = second.join()
+        let _ = third.join()
         code
     }
     ask.release()
     tell.release()
     let _ = std.sync.Channel.into_vec(move jobs)
+    let _ = std.sync.Channel.into_vec(move services)
+    let _ = std.sync.Channel.into_vec(move asks)
     let _ = std.sync.Channel.into_vec(move done)
     code
 }
 
 fn now_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
 
-/// Hands the worker what the state asked for, and the state what the worker finished. True when
+/// Where work goes: the disk worker, the service workers and the plugins' own.
+priv struct Hands { disk: std.sync.Sink<Job>, services: std.sync.Sink<Job>, plugins: std.sync.Sink<rycast.plugins.Ask> }
+
+/// Hands out what the state asked for.
+priv fn Hands.take(h: Hands, mut s: State) {
+    for job in move std.mem.replace(mut s.jobs, []) {
+        if job is .Serve { .. } { let _ = h.services.send(move job) } else { let _ = h.disk.send(move job) }
+    }
+    for ask in move std.mem.replace(mut s.plugins.asks, []) { let _ = h.plugins.send(move ask) }
+}
+
+priv fn Hands.close(h: Hands) { h.disk.close(); h.services.close(); h.plugins.close() }
+
+priv fn Hands.release(move h: Hands) {
+    let Hands { disk, services, plugins } = move h
+    disk.release()
+    services.release()
+    plugins.release()
+}
+
+/// Hands the workers what the state asked for, and the state what they finished. True when
 /// something landed.
-fn exchange(mut s: State, ask: std.sync.Sink<Job>, done: std.sync.Channel<Landed>) -> bool {
-    for job in move std.mem.replace(mut s.jobs, []) { let _ = ask.send(move job) }
+fn exchange(mut s: State, mut r: ui.app.Runner<Win, Msg>, ask: Hands, done: std.sync.Channel<Landed>) -> bool needs { ui.WindowHost } {
+    ask.take(mut s)
     let landed: Vec<Landed> = []
     let _ = done.drain(mut landed)
     let any = !landed.is_empty()
-    for l in move landed { land(mut s, move l) }
+    for l in move landed { let _ = r.send(mut s, .Launcher, .Landed(move l), { mut s, move m, mut c => update(mut s, move m, mut c) }) }
+    if move std.mem.replace(mut s.copied, .None) is .Some(text) { let _ = ui.engine.host_clipboard_write(r.window_handle(.Launcher), text) }
     any
 }
 
@@ -78,7 +112,7 @@ fn settle(mut s: State, mut look: kit.Look, mut w: ui.Window) -> bool needs { ui
     again
 }
 
-fn windows(mut s: State, mut look: kit.Look, resources: str, ask: std.sync.Sink<Job>, done: std.sync.Channel<Landed>, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>) -> u8
+fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, done: std.sync.Channel<Landed>, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>) -> u8
     needs { ui.WindowHost, std.sys.Clock } {
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
@@ -99,9 +133,9 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: std.sync.Sink<
             r.invalidate_all()
         }
         let again = opened && answer_all(mut s, mut r, asked)
-        if exchange(mut s, ask, done) { again = true }
+        if opened && exchange(mut s, mut r, ask, done) { again = true }
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut w) { again = true } }
-        for job in move std.mem.replace(mut s.jobs, []) { let _ = ask.send(move job) }
+        ask.take(mut s)
         if again { r.invalidate_all() }
     }
     host.store(0, .Release)
@@ -117,7 +151,7 @@ fn declare(s: State, mut sh: ui.app.Shell<Win, Msg>) {
 }
 
 /// Draws `scene` offscreen and saves the frame.
-fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str, ask: std.sync.Sink<Job>, done: std.sync.Channel<Landed>) -> u8
+fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str, ask: Hands, done: std.sync.Channel<Landed>) -> u8
     needs { ui.WindowHost, std.sys.Clock } {
     let r = ui.app.Runner.open_headless<Win, Msg>(.Retina2x)
     defer r.close()
@@ -141,15 +175,17 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
         }
         // A turn waits for an event, and nobody is there to make one.
         r.wake_now()
-        let again = exchange(mut s, ask, done)
+        let again = exchange(mut s, mut r, ask, done)
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut w) { again = true } }
-        let waiting = !(s.scan is .Idle) || !s.jobs.is_empty() || s.pictures.entries().any { p => p.1 is .Loading }
-        for job in move std.mem.replace(mut s.jobs, []) { let _ = ask.send(move job) }
+        let waiting = !(s.scan is .Idle) || !s.jobs.is_empty() || !s.plugins.calls.is_empty() || s.pictures.entries().any { p => p.1 is .Loading }
+        ask.take(mut s)
         if again { r.invalidate_all() }
         if again || waiting { quiet = 0; std.sys.Clock.sleep(std.time.Duration { ns: 5_000_000 }) } else { quiet += 1 }
         if quiet == 4 && !script.is_empty() {
             quiet = 0
-            for m in move std.mem.replace(mut script, []) { let _ = r.send(mut s, .Launcher, move m, { mut s, move m, mut c => update(mut s, move m, mut c) }) }
+            // One at a time: what a step opens has to land before the next one means anything.
+            let step = script.remove(0) ?? Msg.Summon
+            let _ = r.send(mut s, .Launcher, move step, { mut s, move m, mut c => update(mut s, move m, mut c) })
             r.invalidate_all()
         }
     }
@@ -158,14 +194,25 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
     if saved { 0 } else { 1 }
 }
 
-/// What the user would have done to get to `scene`: `open`, `actions`, or text to type.
+/// What the user would have done to get to `scene`: its steps in order, `|` between them. A step is
+/// `enter`, `down`, `up`, `escape`, `actions`, or text to type (`/text` types in ⌘K's own search).
 fn play(scene: str) -> Vec<Msg> {
-    match scene {
-        "open" => []
-        "actions" => [.Key(.Down), .Key(.Actions)]
-        "alias" => [.Key(.Down), .Key(.Actions), .Found(typing("set alias")), .Key(.Enter)]
-        typed => [.Typed(typing(typed))]
+    let steps: Vec<Msg> = []
+    for step in scene.split("|") {
+        match step {
+            "open" => {}
+            "enter" => steps.push(.Key(.Enter))
+            "down" => steps.push(.Key(.Down))
+            "up" => steps.push(.Key(.Up))
+            "escape" => steps.push(.Key(.Escape))
+            "actions" => steps.push(.Key(.Actions))
+            _ => {
+                let text = step.clone()
+                if text.starts_with("/") { steps.push(.Found(typing(text[1..text.len()].clone()))) } else { steps.push(.Typed(typing(text))) }
+            }
+        }
     }
+    steps
 }
 
 priv fn typing(text: str) -> ui.FieldChange { ui.FieldChange { operation: .Type, selection: ui.FieldSelection {}, text: text.clone() } }

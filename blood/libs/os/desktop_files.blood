@@ -158,7 +158,7 @@ pub fn reveal(path: str) needs { std.sys.Process } fails { Refused } {
 }
 
 /// Opens a link, file or folder in its default app.
-pub fn open(target: str) needs { std.sys.Process } fails { Refused } { spawn_detached(["xdg-open", target])? }
+pub fn open(target: str) needs { std.sys.Process } fails { Refused } { spawn_detached(["xdg-open", target.clone()])? }
 
 /// Starts `words` in a session of its own, so it outlives Rycast. A shell does the detaching and
 /// is reaped at once, leaving no zombie.

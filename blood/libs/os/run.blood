@@ -1,0 +1,82 @@
+/// Running a program and waiting for it, and HTTP through the system's `curl` (it brings the OS's
+/// certificates and proxy settings, and adds no TLS stack to the app).
+namespace rycast.os
+
+pub struct Program {
+    pub name: str
+    pub args: Vec<str> = []
+    pub stdin: Option<str> = .None
+    /// Its working folder; the app's own when `.None`.
+    pub cwd: Option<str> = .None
+    /// `KEY=VALUE`, set on top of the app's environment.
+    pub env: Vec<str> = []
+    pub timeout_ms: u64 = 30_000
+}
+
+pub struct Ran { pub status: i64, pub stdout: str, pub stderr: str }
+
+/// Runs `p`, and stops it after its timeout. Any exit status is an answer; only not running is a
+/// failure.
+pub fn run(p: Program) -> Ran needs { std.sys.Process } fails { Refused } {
+    // `env` sets the variables, and a shell feeds the input: the last arguments are the program.
+    let cmd = std.sys.command("/bin/sh")
+    std.sys.arg(mut cmd, "-c")
+    std.sys.arg(mut cmd, "command -v \"$$2\" >/dev/null 2>&1 || exit 127; n=$$1; input=$$0; shift; [ \"$$n\" = 1 ] && { printf %s \"$$input\" | env \"$$@\"; exit; }; exec env \"$$@\" </dev/null")
+    std.sys.arg(mut cmd, p.stdin.clone() ?? "")
+    std.sys.arg(mut cmd, if p.stdin is .Some(_) { "1" } else { "0" })
+    std.sys.arg(mut cmd, p.name)
+    for a in p.args { std.sys.arg(mut cmd, a) }
+    if p.cwd is .Some(dir) { cmd.cwd = dir.clone() }
+    cmd.timeout_ns = p.timeout_ms * 1_000_000
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => fail Refused { why: if p.cwd is .Some(dir) { "${p.name}: can't start in ${dir}" } else { "${p.name}: can't start" } } }
+    if out.timed_out { fail Refused { why: "${p.name} took longer than ${p.timeout_ms / 1000}s and was stopped" } }
+    let status: i64 = match out.status { .Code(code) => code.to_i64(), .Signal(_) => -1, .Unknown => -1 }
+    if status == 127 && out.stderr.is_empty() && out.stdout.is_empty() { fail Refused { why: "`${p.name}` is not installed" } }
+    Ran { status, stdout: out.stdout.clone(), stderr: out.stderr.clone() }
+}
+
+pub struct Request {
+    pub url: str
+    pub method: str = "GET"
+    pub headers: Vec<(str, str)> = []
+    pub body: Option<str> = .None
+}
+
+pub struct Response { pub status: u64, pub headers: Vec<(str, str)>, pub body: str }
+
+/// The host part of an `http(s)` URL, lowercased, without port or credentials.
+pub fn host_of(url: str) -> Option<str> {
+    let rest = if url.starts_with("https://") { url[8..url.len()] } else if url.starts_with("http://") { url[7..url.len()] } else { return .None }
+    let end: u64 = 0
+    while end < rest.len() && rest.byte(end) != '/' && rest.byte(end) != '?' && rest.byte(end) != '#' { end += 1 }
+    let parts = rest[0..end].clone().split("@")
+    let host = parts[parts.len() - 1].clone()
+    let name = if host.starts_with("[") { host.split("]")[0].replace("[", "") } else { host.split(":")[0].clone() }
+    if name.is_empty() { .None } else { .Some(name.lower()) }
+}
+
+/// Sends `r` and waits for the whole response. Any status is an answer.
+pub fn fetch(r: Request) -> Response needs { std.sys.Process } fails { Refused } {
+    if host_of(r.url) is .None { fail Refused { why: "not an http(s) URL: ${r.url}" } }
+    let args: Vec<str> = ["-sS", "--compressed", "-X", r.method.upper(), "--max-time", "30", "-D", "/dev/stderr"]
+    for h in r.headers {
+        if h.0.contains("\n") || h.0.contains("\r") || h.0.contains(":") || h.1.contains("\n") || h.1.contains("\r") { fail Refused { why: "invalid header `${h.0}`" } }
+        args.push("-H")
+        args.push("${h.0}: ${h.1}")
+    }
+    if r.body is .Some(_) { args.push("--data-binary"); args.push("@-") }
+    args.push("--")
+    args.push(r.url.clone())
+    let ran = run(Program { name: "curl", args: move args, stdin: r.body.clone(), timeout_ms: 35_000 })?
+    if ran.status != 0 { fail Refused { why: "request failed: ${ran.stderr.trim()}" } }
+    // With redirects or `100 Continue` there are several header blocks; the last one is the answer.
+    let blocks = ran.stderr.trim().replace("\r\n", "\n").split("\n\n")
+    let lines = blocks[blocks.len() - 1].split("\n")
+    let headers: Vec<(str, str)> = []
+    let words = lines[0].split_whitespace()
+    for i in 1..lines.len() {
+        let cut = try { lines[i].split_once(":")? } catch { std.NotFound { .. } => continue }
+        headers.push((cut.before.trim().lower(), cut.after.trim().clone()))
+    }
+    Response { status: if words.len() > 1 { std.num.parse_u64(words[1]) ?? 0 } else { 0 }, headers, body: ran.stdout.clone() }
+}

@@ -1,0 +1,181 @@
+/// Every plugin's sandbox, run one request at a time. It holds no capability but the clock's and
+/// reading plugin folders: whoever calls it does what the plugins ask for.
+namespace rycast.plugins
+
+/// What the app asks of the plugins.
+pub enum Ask {
+    /// Starts every plugin in `folders`, replacing any that ran before.
+    Load { folders: Vec<Folder>, given: Given }
+    /// Calls a function; its result comes back under `id`.
+    Invoke { plugin: str, id: u64, target: Target, args: Vec<std.json.Value> }
+    /// Answers a plugin's service call.
+    Settle { plugin: str, id: u64, ok: bool, value: std.json.Value }
+    /// Changes what a plugin's synchronous services answer from; every plugin's for `.None`.
+    Update { plugin: Option<str>, world: std.json.Value }
+}
+
+/// Where plugins are: Rycast's own, or the user's.
+pub struct Folder { pub dir: str, pub builtin: bool }
+
+/// What starting a plugin needs from the user's data.
+pub struct Given {
+    /// `runtime.js`.
+    pub runtime: str
+    /// Rycast's data folder: a plugin's `Store` is `plugins/<id>/store.json` in it.
+    pub data: str
+    /// The plugins that are off.
+    pub off: Vec<str>
+    /// Plugin → preference → value.
+    pub prefs: std.json.Value
+    /// `Environment.Get`'s answer, without what differs per plugin.
+    pub environment: std.json.Value
+}
+
+/// What came of it.
+pub enum News {
+    /// Every plugin that could start has; those that are off, too.
+    Loaded { off: Vec<Manifest> }
+    Started { manifest: Manifest, builtin: bool, step: Step }
+    Stepped { plugin: str, step: Step }
+    /// It couldn't start, or broke.
+    Failed { plugin: str, why: str }
+    /// Invocation `id` never got to run.
+    Refused { plugin: str, id: u64, why: str }
+}
+
+pub struct Host { priv boxes: Vec<Sandbox>, priv rings: Vec<Option<u64>> }
+
+pub fn Host.new() -> Host { Host { boxes: [], rings: [] } }
+
+priv const MS: u64 = 1_000_000
+
+/// Does one request, handing out news as it comes, so the first plugins show before the last start.
+pub fn Host.perform(mut h: Host, move ask: Ask, tell: (move News) -> ()) needs { std.sys.Clock, std.sys.Fs } {
+    match move ask {
+        .Load { folders, given } => h.load(folders, given, tell)
+        .Invoke { plugin, id, target, args } => {
+            let .Some(i) = h.find(plugin) else { tell(.Refused { plugin, id, why: "not loaded" }); return }
+            let step = try { h.boxes[i].invoke(id, target, move args)? } catch { BadPlugin { why } => { tell(.Refused { plugin, id, why }); return } }
+            h.stepped(i, move step, tell)
+        }
+        .Settle { plugin, id, ok, value } => {
+            let .Some(i) = h.find(plugin) else { return }
+            let step = try { h.boxes[i].settle(id, ok, move value)? } catch { BadPlugin { why } => { tell(.Failed { plugin, why }); return } }
+            h.stepped(i, move step, tell)
+        }
+        .Update { plugin, world } => {
+            for i in 0..h.boxes.len() {
+                if plugin is .Some(only) { if h.boxes[i].manifest.id != only { continue } }
+                let step = try { h.boxes[i].update(world.clone())? } catch { BadPlugin { why } => { tell(.Failed { plugin: h.boxes[i].manifest.id.clone(), why }); continue } }
+                h.stepped(i, move step, tell)
+            }
+        }
+    }
+}
+
+/// How long until the first timer rings, in nanoseconds.
+pub fn Host.wait(h: Host) -> Option<u64> needs { std.sys.Clock } {
+    let first: Option<u64> = .None
+    for r in h.rings { if r is .Some(at) { first = .Some(std.num.min(at, first ?? at)) } }
+    let .Some(at) = first else { return .None }
+    let now = std.sys.Clock.now()
+    .Some(if at > now { at - now } else { 0 })
+}
+
+/// Rings the timers that are due.
+pub fn Host.ring(mut h: Host, tell: (move News) -> ()) needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    for i in 0..h.boxes.len() {
+        let due = if h.rings[i] is .Some(at) { at <= now } else { false }
+        if !due { continue }
+        let step = try { h.boxes[i].tick()? } catch { BadPlugin { why } => { h.rings[i] = .None; tell(.Failed { plugin: h.boxes[i].manifest.id.clone(), why }); continue } }
+        h.stepped(i, move step, tell)
+    }
+}
+
+priv fn Host.find(h: Host, plugin: str) -> Option<u64> {
+    for i in 0..h.boxes.len() { if h.boxes[i].manifest.id == plugin { return .Some(i) } }
+    .None
+}
+
+priv fn ring_at(step: Step) -> Option<u64> needs { std.sys.Clock } {
+    match step.wake_in { .Some(ms) => .Some(std.sys.Clock.now() + ms.ceil().to_u64() * MS), .None => .None }
+}
+
+priv fn Host.stepped(mut h: Host, i: u64, move step: Step, tell: (move News) -> ()) needs { std.sys.Clock } {
+    h.rings[i] = ring_at(step)
+    tell(.Stepped { plugin: h.boxes[i].manifest.id.clone(), step: move step })
+}
+
+priv fn Host.load(mut h: Host, folders: [Folder], given: Given, tell: (move News) -> ()) needs { std.sys.Clock, std.sys.Fs } {
+    h.boxes.clear()
+    h.rings.clear()
+    let off: Vec<Manifest> = []
+    let taken: Vec<str> = []
+    for f in folders {
+        for name in plugin_names(f.dir) {
+            // A user's folder with a built-in's id never replaces it.
+            if taken.contains(name) {
+                tell(.Failed { plugin: name.clone(), why: "a built-in plugin has this id; built-in plugins can't be replaced, so rename this plugin" })
+                continue
+            }
+            taken.push(name.clone())
+            let manifest = try { read_manifest("${f.dir}/${name}", name)? } catch { BadPlugin { why } => { tell(.Failed { plugin: name.clone(), why }); continue } }
+            if given.off.contains(name) { off.push(move manifest); continue }
+            let kept = manifest.clone()
+            let modules: Vec<Module> = []
+            read_modules("${f.dir}/${name}", "", mut modules)
+            let (box, step) = try { Sandbox.start(move manifest, given.runtime, modules.view_of(), world(given, name, f.builtin))? } catch {
+                BadPlugin { why } => { tell(.Failed { plugin: name.clone(), why }); continue }
+            }
+            h.boxes.push(move box)
+            h.rings.push(ring_at(step))
+            tell(.Started { manifest: move kept, builtin: f.builtin, step: move step })
+        }
+    }
+    tell(.Loaded(move off))
+}
+
+/// The folders in `dir` that hold a `plugin.toml`, by name.
+priv fn plugin_names(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list(dir) ?? [] {
+        if std.sys.Fs.exists("${dir}/${e.name}/plugin.toml") ?? false { names.push(e.name.clone()) }
+    }
+    names.sort()
+    names
+}
+
+priv fn read_manifest(dir: str, name: str) -> Manifest needs { std.sys.Fs } fails { BadPlugin } {
+    let text = try { std.sys.Fs.read_text("${dir}/plugin.toml")? } catch { _ => fail BadPlugin { why: "plugin.toml can't be read" } }
+    let m = Manifest.read(text)?
+    if m.id != name { fail BadPlugin { why: "id `${m.id}` differs from its folder name" } }
+    m
+}
+
+/// Every `.js` file under `dir`, by its path from there.
+priv fn read_modules(dir: str, under: str, mut out: Vec<Module>) needs { std.sys.Fs } {
+    for e in std.sys.Fs.list("${dir}/${under}") ?? [] {
+        let path = "${under}${e.name}"
+        if e.name.ends_with(".js") {
+            try { out.push(Module { path: path.clone(), text: std.sys.Fs.read_text("${dir}/${path}")? }) } catch { _ => {} }
+        } else if !e.name.contains(".") { read_modules(dir, "${path}/", mut out) }
+    }
+}
+
+priv fn nothing() -> std.json.Value { std.json.ObjectBuilder.finish(std.json.object()) }
+
+/// A plugin's `Store` data on disk, its preferences and its environment.
+priv fn world(given: Given, id: str, builtin: bool) -> World needs { std.sys.Fs } {
+    let folder = "${given.data}/plugins/${id}"
+    let store = try { std.json.decode<std.json.Value>(std.sys.Fs.read_text("${folder}/store.json")?)? } catch { _ => nothing() }
+    let environment = std.json.object()
+    if given.environment is .Object { keys, values } { for i in 0..keys.len() { environment.push(keys[i], values[i]) } }
+    environment.push("supportPath", .Str("${folder}/support"))
+    environment.push("builtIn", .Bool(builtin))
+    World {
+        store: if store.is_object() { move store } else { nothing() }
+        prefs: if given.prefs.get_view(id) is .Some(p) { p.to_owned() } else { nothing() }
+        environment: std.json.ObjectBuilder.finish(move environment)
+    }
+}
