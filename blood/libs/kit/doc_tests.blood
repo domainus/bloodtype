@@ -1,0 +1,80 @@
+namespace rycast.kit
+
+/// The blocks, one a line: `above|left marks body`.
+priv fn shown(text: str, flow: Flow = .Whole) -> str {
+    let lines: Vec<str> = []
+    for b in read_markdown(text, flow) {
+        let marks = std.text.join([match m.mark { .Bullet => "• ", .Number { n } => "${n}. ", .Task { done } => if done { "[x] " } else { "[ ] " } } for m in b.marks], "")
+        let body = match b.body {
+            .Text { bits } => words_of(bits)
+            .Heading { level, bits } => "#${level} ${words_of(bits)}"
+            .Code { language, text, open } => "<${language}${if open { "…" } else { "" }}> ${text}"
+            .Rule => "---"
+            .Table { rows, .. } => std.text.join([std.text.join([words_of(c) for c in r], "|") for r in rows], "/")
+            .Still { still } => "!${still.address} ${still.w.to_u64()}x${still.h.to_u64()}"
+            .Outline { parts } => "ui ${parts.len()}"
+        }
+        let bars = std.text.repeat(">", b.bars.len())
+        lines.push("${b.above.to_u64()}|${b.left.to_u64()} ${bars}${marks}${body}")
+    }
+    std.text.join(lines, "\n")
+}
+
+priv fn words_of(bits: [Bit]) -> str {
+    let out = ""
+    for b in bits {
+        let mark = "${if b.strong { "*" } else { "" }}${if b.slanted { "_" } else { "" }}${if b.struck { "~" } else { "" }}${if b.code { "`" } else { "" }}"
+        out.push("${mark}${b.text}${mark}")
+        if b.link is .Some(to) { out.push("(${to})") }
+    }
+    out
+}
+
+test "margins collapse, and a heading keeps the text under it" {
+    assert(shown("# One\n\ntext\n\nmore\n\n## Two\n### Three") == "0|0 #1 One\n10|0 text\n12|0 more\n22|0 #2 Two\n18|0 #3 Three")
+}
+
+test "inline styles become stretches" {
+    assert(shown("a **b** *c* ~~d~~ `e` [f](https://g) <https://h>  \ni") == "0|0 a *b* _c_ ~d~ `e` f(https://g) https://h(https://h)\ni")
+}
+
+test "lists carry marks and insets" {
+    assert(shown("- a\n- b\n  - c\n- [x] d\n\nend") == "0|26 • a\n10|26 • b\n4|52 • c\n10|26 [x] d\n12|0 end")
+}
+
+test "a long numbered list widens its column" {
+    let blocks = read_markdown("9. a\n10. b", .Whole)
+    assert(blocks[0].left > 30.0 && blocks[1].left == blocks[0].left)
+    assert(blocks[1].marks[0].mark == Mark.Number { n: 10 } && blocks[1].marks[0].w == blocks[1].left)
+}
+
+test "a quote's bar runs on between its blocks" {
+    let blocks = read_markdown("> a\n>\n> b\n\nc\n\n> d", .Whole)
+    assert(blocks[0].joined == 0 && blocks[1].joined == 1 && blocks[1].bars.len() == 1)
+    assert(blocks[2].bars.is_empty() && blocks[3].joined == 0)
+    assert(shown("> a\n\nb") == "0|14 >a\n16|0 b")
+}
+
+test "an unclosed fence is a growing code block" {
+    assert(shown("```rust\nlet a", .Streaming) == "0|0 <rust…> let a")
+    assert(shown("```rust\nlet a\n```", .Streaming) == "0|0 <rust> let a")
+    assert(shown("```rust\nlet a") == "0|0 <rust> let a")
+}
+
+test "a table's last row waits for its line to end" {
+    let table = "| a | b |\n|---|--:|\n| 1 | 2 |\n| 3 |"
+    assert(shown(table, .Streaming) == "0|0 a|b/1|2")
+    assert(shown("${table}\n", .Streaming) == "0|0 a|b/1|2/3|")
+    assert(shown(table) == "0|0 a|b/1|2/3|")
+}
+
+test "an image alone on a line is a picture, with its own sizes" {
+    assert(shown("a\n![x](asset:p/x.png?w=120&h=80)\nb") == "0|0 a\n8|0 !asset:p/x.png 120x80\n8|0 b")
+    assert(shown("![x](https://a/b?q=1)") == "8|0 !https://a/b?q=1 320x180")
+    assert(shown("```\n![x](file:/a)\n```") == "0|0 <> ![x](file:/a)")
+}
+
+test "a ui fence that parses is an outline, and code otherwise" {
+    assert(shown("```ui\ntitle Hi\ntext there\n```") == "0|0 ui 2")
+    assert(shown("```ui\nnope\n```") == "0|0 <ui> nope")
+}

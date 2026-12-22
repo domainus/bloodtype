@@ -8,5 +8,7 @@ Package {
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.tokens" }
         Dep { name: "svg" }
+        Dep { name: "md" }
+        Dep { name: "syntax" }
     ]
 }
