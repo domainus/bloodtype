@@ -1,0 +1,82 @@
+/// A grid of cells: glyphs (emoji) close together, or pictures in tiles with their titles under
+/// them, as Raycast's `Grid`.
+namespace rycast
+
+/// Between a glyph grid's cells, across and down.
+priv const GLYPH_GAP: f32 = 6.0
+/// Between a picture grid's.
+priv const PICTURE_GAP: f32 = 8.0
+/// The room round a picture's tile for the pick's ring.
+priv const RING: f32 = 3.0
+/// A title line under each picture.
+priv const TITLE_H: f32 = 24.0
+
+/// How the grid showing draws.
+@derive(Copy)
+pub struct Grid {
+    pub columns: u64
+    /// Pictures; else glyphs.
+    pub pictures: bool
+    pub cells: rycast.views.Cells
+    pub gap: f32
+    pub cell_w: f32
+    /// A glyph's cell's height, or a picture's tile's.
+    pub cell_h: f32
+}
+
+/// A line of cells' height, with the gap under it.
+pub fn Grid.line_h(g: Grid) -> f32 { g.cell_h + g.gap + (if g.pictures { TITLE_H } else { 0.0 }) }
+
+/// The grid showing, if one is.
+pub fn grid_of(s: State) -> Option<Grid> {
+    let shape = showing(s) { page =>
+        if page.shows.kind is .Grid { columns, cells } { Option.Some((columns, cells, page.shows.items.any { it => it.icon is .Image(_) | .File(_) })) } else { Option.None }
+    } ?? .None
+    let .Some((columns, cells, pictures)) = shape else { return .None }
+    let gap = if pictures { PICTURE_GAP } else { GLYPH_GAP }
+    let cell_w = (kit.PANEL_W - 2.0 * s.style.list_inset - gap * (columns - 1).to_f32()) / columns.to_f32()
+    let cell_h: f32 = if pictures { cell_w / cells.ratio } else if columns <= 5 { 84.0 } else { 76.0 }
+    .Some(Grid { columns, pictures, cells, gap, cell_w, cell_h })
+}
+
+pub fn cell(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
+    let .Some(g) = grid_of(s) else { return }
+    let picked = n == s.phase.row()
+    let r = s.rows[n]
+    let bg = look.palette.of(.Background)
+    if g.pictures {
+        v.col_at("cell", n, ui.Box { w: .Fixed(g.cell_w), gap: 5.0 }) { mut v =>
+            v.on_click(.ClickRow(n))
+            // The pick is a bright ring just outside the tile, so a photo can't hide it.
+            let ring = v.style(ui.Style { radius: 12.0, border_w: if picked { 2.0 } else { 0.0 }, border: .Some(look.palette.over(bg, .Focus)) })
+            v.row("ring", ui.Box { style: ring, w: .Fixed(g.cell_w), h: .Fixed(g.cell_h), align: .Center, justify: .Center }) { mut v =>
+                let fill = look.palette.over(bg, .Control)
+                let tile = v.style(ui.Style { radius: 9.0, bg: .Some(fill), clip_children: true })
+                v.row("tile", ui.Box { style: tile, w: .Fixed(g.cell_w - RING * 2.0), h: .Fixed(g.cell_h - RING * 2.0), align: .Center, justify: .Center }) { mut v =>
+                    let inset = std.num.min(g.cell_w, g.cell_h) * g.cells.inset
+                    icon(s, mut look, mut v, "picture", r.icon, Slot { w: g.cell_w - (RING + inset) * 2.0, h: g.cell_h - (RING + inset) * 2.0, cover: g.cells.fill, ground: fill })
+                }
+            }
+            kit.words(mut v, "title", r.title, kit.Type { size: 12.5, weight: 500.0 }, if picked { look.palette.of(.Text) } else { look.palette.over(bg, .Text, 0.85) }, .Fixed(g.cell_w))
+        }
+        return
+    }
+    // Quiet tiles; the pick is the tinted one with a ring. Narrow cells show only the glyph: the
+    // foot names the pick.
+    let quiet = look.palette.over(bg, .Control, 0.55)
+    let ground = if picked { look.palette.over(quiet, .Selection) } else { quiet }
+    let style = v.style(ui.Style {
+        radius: 10.0
+        bg: .Some(ground)
+        hover_bg: .Some(if picked { ground } else { look.palette.over(bg, .Control) })
+        border_w: if picked { 2.0 } else { 0.0 }
+        border: .Some(look.palette.over(bg, .Focus))
+    })
+    let ink = look.palette.of(if picked { .SelectionText } else { .Text })
+    v.col_at("cell", n, ui.Box { style, w: .Fixed(g.cell_w), h: .Fixed(g.cell_h), gap: 4.0, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(.ClickRow(n))
+        let text = if r.icon is .Glyph(t) { t.clone() } else { "" }
+        kit.glyph(mut v, "glyph", text, kit.Type { size: if g.columns <= 5 { 30.0 } else { 34.0 }, line_height: 42.0 }, ink)
+        if g.columns <= 5 { kit.words(mut v, "title", r.title, look.style.types.label, ink) }
+    }
+}

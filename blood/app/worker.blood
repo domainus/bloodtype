@@ -28,14 +28,25 @@ priv fn perform(move job: Job, session: rycast.platform.Session, icons: str) -> 
             // Folded here, off the UI thread: romanizing names is the costly part.
             .Some(.Apps { slice: rycast.catalog.prepare(app_items(found)), found })
         }
-        .Icon(path) => {
-            let picture = rycast.os.app_icon(session, icons, path)
-            .Some(.Icon { path, picture })
-        }
+        .Picture(key) => { let picture = decode(session, icons, key); .Some(.Picture { key, picture }) }
         .Save(change) => try { change.run()?; .None } catch { std.sys.IoError { .. } => .Some(.Failed("Couldn't save to ${change.path().to_owned()}")) }
         .Launch(path) => try { rycast.os.launch(path, .None)?; .None } catch { rycast.os.Refused { why } => .Some(.Failed(why)) }
         .Reveal(path) => try { rycast.os.reveal(path)?; .None } catch { rycast.os.Refused { why } => .Some(.Failed(why)) }
         // The service workers' (`run_services`).
         .Serve { .. } => .None
     }
+}
+
+/// Whether a job may take seconds, so belongs on a service worker.
+pub fn Job.slow(j: Job) -> bool { match j { .Serve { .. } => true, .Picture(key) => key.from.starts_with("http"), _ => false } }
+
+/// The picture `key` names, scaled to its box; a web picture is kept in the cache folder.
+pub fn decode(session: rycast.platform.Session, cache: str, key: kit.PictureKey) -> Option<rycast.os.Picture> needs { std.sys.Fs, std.sys.Process } {
+    if key.from.starts_with("app:") { return rycast.os.app_icon(session, cache, key.from[4..key.from.len()]) }
+    let file = expand_home(session, key.from)
+    if key.from.starts_with("http://") || key.from.starts_with("https://") {
+        file = "${cache}/${std.hash.xxh64(key.from, 0)}.web"
+        if !(std.sys.Fs.exists(file) ?? false) { try { std.sys.Fs.make_dir_all(cache)?; rycast.os.download(key.from, file)? } catch { _ => return .None } }
+    }
+    rycast.os.draw_scaled(file, rycast.os.Fit { w: key.w, h: key.h, cover: key.cover, tint: key.tint })
 }

@@ -23,6 +23,12 @@ pub fn heading_of(s: State, row: rycast.launcher.Row) -> str {
     }
 }
 
+/// What a view's section says beside its title.
+pub fn subheading_of(s: State, row: rycast.launcher.Row) -> str {
+    let .Section(at) = row.group else { return "" }
+    showing(s) { page => if at < page.shows.sections.len() { page.shows.sections[at].subtitle.clone() ?? "" } else { "" } } ?? ""
+}
+
 /// Shows `frame` over what shows now, with an empty search field.
 pub fn push(mut s: State, move frame: Frame, mut cmds: ui.Cmds<Msg>) {
     s.stack.push(move frame)

@@ -1,0 +1,122 @@
+/// Text of several styles in one paragraph, wrapped to a width. `ui`'s own text box draws one style.
+namespace rycast.kit
+
+/// A stretch of a paragraph in one style.
+pub struct Run {
+    pub text: str
+    pub type_: Type
+    pub ink: ui.Color
+    /// A fill behind it (inline code).
+    pub fill: Option<ui.Color> = .None
+    /// Where clicking it goes.
+    pub link: Option<str> = .None
+    pub struck: bool = false
+}
+
+/// Part of a run on one line: `from..to` of run `run`, `w` wide.
+@derive(Copy)
+priv struct Piece { run: u64, from: u64, to: u64, w: f32, line: u64 }
+
+/// How far inline code's fill reaches past its text.
+priv const CODE_PAD: f32 = 4.0
+
+/// Breaks `runs` into lines no wider than `width`, at spaces, and inside a word only when the word
+/// alone is wider. A `\n` always breaks.
+priv fn break_lines<Msg>(mut v: ui.View<Msg>, runs: [Run], width: f32) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    let line: u64 = 0
+    let x: f32 = 0.0
+    for r in 0..runs.len() {
+        let run = runs[r]
+        let face = run.type_.face()
+        let at: u64 = 0
+        let started = out.len()
+        while at < run.text.len() {
+            if run.text.byte(at) == '\n' { line += 1; x = 0.0; at += 1; continue }
+            // A word with the spaces before it.
+            let end = at
+            while end < run.text.len() && run.text.byte(end) == ' ' { end += 1 }
+            let word = end
+            while end < run.text.len() && run.text.byte(end) != ' ' && run.text.byte(end) != '\n' { end += 1 }
+            let w = v.measure_text(run.text[at..end], face)
+            if x + w > width && x > 0.0 && end > word {
+                line += 1
+                x = 0.0
+                at = word
+                continue
+            }
+            if w > width {
+                // Too long for any line: as many characters as fit.
+                let fits = next_char(run.text, at)
+                while fits < end && v.measure_text(run.text[at..next_char(run.text, fits)], face) <= width { fits = next_char(run.text, fits) }
+                end = fits
+            }
+            let last = out.len()
+            if last > started && out[last - 1].line == line && out[last - 1].to == at {
+                let piece = out[last - 1]
+                let whole = v.measure_text(run.text[piece.from..end], face)
+                x += whole - piece.w
+                out[last - 1] = Piece { to: end, w: whole, ..piece }
+            } else {
+                let shown = v.measure_text(run.text[at..end], face)
+                out.push(Piece { run: r, from: at, to: end, w: shown, line })
+                x += shown
+            }
+            at = end
+        }
+    }
+    out
+}
+
+/// `text`, cut to `most` characters with an ellipsis.
+pub fn shorten(text: str, most: u64) -> str {
+    let at: u64 = 0
+    let last: u64 = 0
+    for _i in 0..most { if at >= text.len() { return text.clone() }; last = at; at = next_char(text, at) }
+    if at >= text.len() { text.clone() } else { "${text[0..last]}…" }
+}
+
+priv fn next_char(text: str, at: u64) -> u64 {
+    let to = at + 1
+    while to < text.len() && text.byte(to) & 0xC0 == 0x80 { to += 1 }
+    to
+}
+
+/// Draws `runs` as one paragraph. `press` is what clicking a link sends.
+pub fn prose<Msg>(mut v: ui.View<Msg>, key: str, runs: [Run], width: f32, line_h: f32, press: |str| -> Option<Msg>) {
+    let pieces = break_lines(mut v, runs, width)
+    v.col(key, ui.Box { w: .Fixed(width) }) { mut v =>
+        let at: u64 = 0
+        let line: u64 = 0
+        while at < pieces.len() {
+            let end = at
+            while end < pieces.len() && pieces[end].line == line { end += 1 }
+            v.row_ix(line, ui.Box { h: .Fixed(line_h), align: .Center }) { mut v => for i in at..end { piece(mut v, i, runs, pieces[i], press) } }
+            at = end
+            line += 1
+        }
+    }
+}
+
+priv fn piece<Msg>(mut v: ui.View<Msg>, i: u64, runs: [Run], p: Piece, press: |str| -> Option<Msg>) {
+    let run = runs[p.run]
+    let look = ui.Style { font: run.type_.face(), color: .Some(run.ink), skip_text_measure: true }
+    if run.fill is .Some(fill) { look.bg = .Some(fill); look.radius = 4.0 }
+    let style = v.style(look)
+    v.stack_ix(i, ui.Box { w: .Fixed(p.w), h: .Hug }) { mut v =>
+        if run.link is .Some(to) { if press(to) is .Some(msg) { v.on_click(msg) } }
+        v.text_box("text", run.text[p.from..p.to], .Fixed(p.w + 1.0), .Fixed(std.f32.ceil(run.type_.size * 1.25)), style)
+        if run.struck { v.col("line", ui.Box { h: .Fill, justify: .Center }) { mut v => v.rect("rule", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(run.ink) }) }) } }
+    }
+}
+
+/// `text` with its `**…**` spans bold in `strong`, the rest in `base`.
+pub fn marked<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, type_: Type, base: Token, strong: Token, width: f32) {
+    let runs: Vec<Run> = []
+    let bold = false
+    for part in text.split("**") {
+        if !part.is_empty() { runs.push(Run { text: part.clone(), type_: if bold { Type { weight: 600.0, ..type_ } } else { type_ }, ink: look.palette.of(if bold { strong } else { base }) }) }
+        bold = !bold
+    }
+    prose(mut v, key, runs, width, if type_.line_height > 0.0 { type_.line_height } else { std.f32.ceil(type_.size * 1.35) }, { _ => .None })
+}

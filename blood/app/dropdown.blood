@@ -1,0 +1,124 @@
+/// The search bar's dropdown (⌘P), as Raycast draws it: its button at the bar's end, and its menu
+/// under the button with "Search…" at the top. Unlike Raycast's it stays inside the launcher.
+namespace rycast
+
+priv const CHOICE_H: f32 = 34.0
+priv const CHOICE_HEAD_H: f32 = 26.0
+priv const CHOICES_W: f32 = 280.0
+
+/// The dropdown of the view showing, if it has one.
+pub fn dropdown_of(s: State) -> Option<rycast.views.Dropdown> { showing(s, { page => page.shows.dropdown.clone() }) ?? .None }
+
+/// The value in force.
+priv fn chosen(s: State) -> str { if s.stack.is_empty() { "" } else { s.stack[s.stack.len() - 1].filter.clone() ?? "" } }
+
+/// ⌘P: opens the dropdown on its current choice, or closes it.
+pub fn toggle_dropdown(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let .Some(d) = dropdown_of(s) else { return }
+    let current: u64 = 0
+    let now = chosen(s)
+    for i in 0..d.options.len() { if d.options[i].value == now { current = i } }
+    dispatch(mut s, .ToggleDropdown { count: d.options.len(), current }, mut cmds)
+}
+
+/// Takes choice `at` of those showing: the plugin renders again with it.
+pub fn pick_filter(mut s: State, at: u64) {
+    let .Some(d) = dropdown_of(s) else { return }
+    if at >= s.places.len() { return }
+    let value = d.options[s.places[at]].value.clone()
+    let top = s.stack.len() - 1
+    if s.stack[top].filter == .Some(value.clone()) { return }
+    s.stack[top].filter = .Some(value)
+    render(mut s, .Render)
+}
+
+/// The menu's lines: its choices under their sections' headings, with a rule between sections.
+/// `State.places` holds which option each row is.
+pub fn layout_choices(mut s: State) {
+    let .Some(d) = dropdown_of(s) else { return }
+    let find = s.find.value.clone()
+    s.places = [i for i in 0..d.options.len() if rycast.launcher.finds(find, d.options[i].title)]
+    let lines: Vec<Line> = []
+    let heights: Vec<f32> = []
+    for k in 0..s.places.len() {
+        let section = d.options[s.places[k]].section
+        if k == 0 || d.options[s.places[k - 1]].section != section {
+            if k > 0 { lines.push(.Rule); heights.push(kit.MENU_RULE_H) }
+            if section < d.sections.len() { if d.sections[section].title is .Some(_) { lines.push(.Heading(k)); heights.push(CHOICE_HEAD_H) } }
+        }
+        lines.push(.Row(k))
+        heights.push(CHOICE_H)
+    }
+    let most = kit.PANEL_H - s.style.search_height - 2.0 - s.style.foot_height() - kit.MENU_FIND_H - 12.0
+    let all = Lines.new(move lines, move heights, 0.0, 0.0)
+    let view = std.num.min(all.total(), most)
+    s.menu = Lines.new(std.mem.replace(mut all.lines, []), std.mem.replace(mut all.heights, []), view, 0.0)
+}
+
+/// The button: the choice in force and a chevron, on a quiet rounded fill.
+pub fn dropdown_button(s: State, d: rycast.views.Dropdown, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let open = s.phase is .Dropdown { .. }
+    let bg = look.palette.of(.Background)
+    let fill = look.palette.over(bg, if open { .Selection } else { .Control })
+    let style = v.style(ui.Style { radius: 8.0, bg: .Some(fill), hover_bg: .Some(fill), pad: ui.Insets { left: 10.0, right: 8.0, top: 0.0, bottom: 0.0, specified: true } })
+    v.row("dropdown", ui.Box { style, w: .Hug, max_w: 260.0, h: .Fixed(30.0), gap: 7.0, align: .Center }) { mut v =>
+        v.on_click(.Key(.Dropdown))
+        let now = chosen(s)
+        for o in d.options { if o.value == now && !(o.icon is .None) { icon(s, mut look, mut v, "icon", o.icon, Slot.square(16.0, fill)) } }
+        kit.label(look, mut v, "title", d.title_of(now) ?? "All", look.style.types.label, .Text)
+        look.icons.draw(mut v, "chevron", if open { "rycast-chevron-up" } else { "rycast-chevron-down" }, 14.0, look.palette.rgba(.SecondaryText))
+    }
+}
+
+pub fn dropdown_menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: u64) {
+    let .Some(d) = dropdown_of(s) else { return }
+    v.rect("scrim", ui.Box { w: .Fill, h: .Fill })
+    v.on_click(.ClickAway)
+    let top = look.style.search_height - 6.0
+    v.col("menu-place", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { left: 0.0, right: look.style.bar_inset, top, bottom: 0.0, specified: true } }) { mut v =>
+        let raised = look.palette.of(.Raised)
+        let empty = s.places.is_empty()
+        let lines_h = if empty { CHOICE_H } else { s.menu.view }
+        v.col("menu", ui.Box { style: kit.floating(look, mut v), w: .Fixed(CHOICES_W), h: .Fixed(kit.MENU_FIND_H + 13.0 + lines_h) }) { mut v =>
+            v.row("find-row", ui.Box { h: .Fixed(kit.MENU_FIND_H), align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+                kit.field(look, mut v, "find", "Search…", s.find, look.style.types.body, { move change => .Found(change) })
+            }
+            kit.rule(look, mut v, "rule", raised)
+            v.spacer("above", .Fill, .Fixed(6.0))
+            v.col("wheel", ui.Box { w: .Fill, h: .Fixed(lines_h) }) { mut v =>
+                if empty {
+                    v.row("none", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v => kit.label(look, mut v, "text", "No matches", look.style.types.body, .TertiaryText) }
+                } else {
+                    let at = s.menu.scroller.shown()
+                    v.list("lines", ui.Box { w: .Fill, h: .Fill }, at) { mut v => for i in at.first..at.end { choice_line(s, d, mut look, mut v, i, picked) } }
+                }
+            }
+            v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.ScrollMenu(dy)), _ => .Pass } }
+        }
+    }
+}
+
+priv fn choice_line(s: State, d: rycast.views.Dropdown, mut look: kit.Look, mut v: ui.View<Msg>, i: u64, picked: u64) {
+    let raised = look.palette.of(.Raised)
+    match s.menu.lines[i] {
+        .Heading(k) => v.row_at("line", i, ui.Box { h: .Fixed(CHOICE_HEAD_H), align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+            kit.label(look, mut v, "text", d.sections[d.options[s.places[k]].section].title.clone() ?? "", look.style.types.heading, .SecondaryText, .Fill)
+        }
+        .Row(k) => {
+            let o = d.options[s.places[k]]
+            let selected = k == picked
+            let ground = if selected { look.palette.over(raised, .Selection) } else { raised }
+            v.col_at("line", i, ui.Box { pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
+                let style = v.style(ui.Style { radius: look.style.row_radius, pad: ui.Insets.xy(8.0, 0.0), bg: if selected { .Some(ground) } else { .None }, hover_bg: .Some(if selected { ground } else { look.palette.over(raised, .Control, 0.5) }) })
+                v.row_ix(k, ui.Box { style, h: .Fixed(CHOICE_H), gap: 9.0, align: .Center }) { mut v =>
+                    v.on_click(.ClickAction(k))
+                    // One choice at a time: a tick, not a checkbox (which reads as many).
+                    v.row("tick", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), align: .Center, justify: .Center }) { mut v => if o.value == chosen(s) { look.icons.draw(mut v, "mark", "rycast-check", 13.0, look.palette.rgba(.Accent) | 0xff) } }
+                    if !(o.icon is .None) { icon(s, mut look, mut v, "icon", o.icon, Slot.square(16.0, ground, selected)) }
+                    kit.label(look, mut v, "title", o.title, look.style.types.body, if selected { .SelectionText } else { .Text }, .Fill)
+                }
+            }
+        }
+        _ => v.col_at("line", i, ui.Box { pad: ui.Insets.xy(0.0, 4.0) }) { mut v => kit.rule(look, mut v, "rule", raised) }
+    }
+}

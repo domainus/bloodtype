@@ -95,19 +95,64 @@ priv fn draw_named(stem: str) -> Option<Picture> needs { std.sys.Fs } {
 }
 
 /// Decodes a picture file, scaled to `ICON_PX`.
-pub fn draw_file(file: str) -> Option<Picture> needs { std.sys.Fs } {
+pub fn draw_file(file: str) -> Option<Picture> needs { std.sys.Fs } { draw_scaled(file, Fit { w: ICON_PX, h: ICON_PX }) }
+
+/// The box a picture is scaled to, in pixels.
+@derive(Copy)
+pub struct Fit {
+    pub w: u32
+    pub h: u32
+    /// It covers the box, cropped about its middle, instead of all of it showing.
+    pub cover: bool = false
+    /// `0xRRGGBBAA`: every pixel takes this colour, keeping its own opacity. 0 leaves them.
+    pub tint: u32 = 0
+}
+
+/// Decodes a picture file of any kind, scaled to `fit`. Small ones aren't blown up, but drawings
+/// are sharp at any size.
+pub fn draw_scaled(file: str, fit: Fit) -> Option<Picture> needs { std.sys.Fs } {
     let bytes = try { std.sys.Fs.read(file)? } catch { std.sys.IoError { .. } => return .None }
-    if file.ends_with(".svg") {
+    let head = std.text.from_utf8_lossy(bytes[0..std.num.min(bytes.len(), 256)])
+    let drawn: Option<Picture> = if file.ends_with(".svg") || head.trim().starts_with("<svg") || head.contains("<svg") {
         let doc = std.text.from_utf8_lossy(bytes)
-        return try {
-            let s = svg.render(doc, ICON_PX.to_u64(), ICON_PX.to_u64())?
+        try {
+            let s = svg.render(doc, fit.w.to_u64(), fit.h.to_u64())?
             .Some(Picture { w: s.width.to_u32(), h: s.height.to_u32(), pixels: s.pixels.clone() })
         } catch { _ => .None }
+    } else {
+        try { .Some(scale(image.decode(bytes, image.Caps.default())?, fit)?) } catch { _ => .None }
     }
-    try {
-        let whole = image.decode(bytes, image.Caps.default())?
-        if whole.w <= ICON_PX && whole.h <= ICON_PX { return .Some(Picture { w: whole.w, h: whole.h, pixels: whole.pixels.clone() }) }
-        let small = image.resize(whole, ICON_PX, ICON_PX)?
-        .Some(Picture { w: small.w, h: small.h, pixels: small.pixels.clone() })
-    } catch { _ => .None }
+    let .Some(p) = move drawn else { return .None }
+    if fit.tint != 0 { stain(mut p.pixels, fit.tint) }
+    .Some(p)
+}
+
+priv fn scaled(n: u32, k: f64) -> u32 { std.num.max(std.f64.round(n.to_f64() * k).to_u32(), 1) }
+
+priv fn scale(whole: image.Image, fit: Fit) -> Picture fails { image.Error } {
+    let by_w = fit.w.to_f64() / whole.w.to_f64()
+    let by_h = fit.h.to_f64() / whole.h.to_f64()
+    let k = if fit.cover { std.num.max(by_w, by_h) } else { std.num.min(by_w, by_h) }
+    if k >= 1.0 && !fit.cover { return Picture { w: whole.w, h: whole.h, pixels: whole.pixels.clone() } }
+    let small = image.resize(whole, scaled(whole.w, k), scaled(whole.h, k))?
+    if !fit.cover { return Picture { w: small.w, h: small.h, pixels: small.pixels.clone() } }
+    let (w, h) = (std.num.min(small.w, fit.w), std.num.min(small.h, fit.h))
+    let (left, top) = ((small.w - w) / 2, (small.h - h) / 2)
+    let pixels: Vec<u8> = Vec.with_capacity((w * h * 4).to_u64())
+    for y in top..top + h {
+        let from = ((y * small.w + left) * 4).to_u64()
+        for i in from..from + (w * 4).to_u64() { pixels.push(small.pixels[i]) }
+    }
+    Picture { w, h, pixels }
+}
+
+priv fn stain(mut pixels: Vec<u8>, rgba: u32) {
+    let at: u64 = 0
+    while at + 3 < pixels.len() {
+        pixels[at] = (rgba >> 24).to_u8()
+        pixels[at + 1] = (rgba >> 16 & 255).to_u8()
+        pixels[at + 2] = (rgba >> 8 & 255).to_u8()
+        pixels[at + 3] = (pixels[at + 3].to_u32() * (rgba & 255) / 255).to_u8()
+        at += 4
+    }
 }

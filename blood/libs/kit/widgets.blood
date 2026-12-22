@@ -6,6 +6,7 @@ pub struct Look {
     pub palette: Palette
     pub style: Style = Style {}
     pub icons: Icons
+    pub pictures: Pictures = Pictures.new()
 }
 
 /// Text in one of the theme's styles, on one line.
@@ -13,73 +14,69 @@ pub fn label<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, type_: T
     v.text_box(key, text, w, .Hug, v.style(ui.Style { font: type_.face(), color: .Some(look.palette.of(ink)) }))
 }
 
-/// What sits at the start of a row.
-pub enum Lead {
-    None
-    /// A decoded picture (an app's icon, a plugin's image).
-    Picture { image: ui.ImageId }
-    /// A glyph or emoji on a quiet tile.
-    Glyph { text: str }
-    /// A Lucide icon by name, in the row's ink.
-    Symbol { name: str }
-    /// Quick AI's sparkle on an accent-tinted tile.
-    Sparkle
+/// Text in any colour, on one line.
+pub fn words<Msg>(mut v: ui.View<Msg>, key: str, text: str, type_: Type, ink: ui.Color, w: ui.Sizing = .Hug) {
+    v.text_box(key, text, w, .Hug, v.style(ui.Style { font: type_.face(), color: .Some(ink) }))
+}
+
+/// An emoji or symbol, centred. macOS draws emoji in colour as pictures; text would come out flat.
+pub fn glyph<Msg>(mut v: ui.View<Msg>, key: str, text: str, type_: Type, ink: ui.Color) {
+    if std.os.macos() && !text.is_empty() && text.byte(0) >= 0xF0 {
+        v.icon(key, text, ui.Size { w: type_.size * 1.25, h: type_.size * 1.25 }, ui.IconSpec { kind: .Emoji, pt_size: type_.size, tint: .Native })
+        return
+    }
+    words(mut v, key, text, type_, ink)
 }
 
 /// One row of results: icon, title, a quieter subtitle, an optional chip (an alias or hotkey), and
 /// what the row is, at its right end.
 pub struct Row {
-    pub lead: Lead = .None
     pub title: str
     pub detail: str = ""
     pub badge: Option<str> = .None
     pub kind: str = ""
+    /// A fixed-width column before the title.
+    pub column: Option<str> = .None
+    pub faded: bool = false
 }
 
-/// The leading icon slot, always the same size so titles line up.
-pub fn lead<Msg>(mut look: Look, mut v: ui.View<Msg>, lead: Lead, selected: bool, ground: ui.Color) {
-    let side = look.style.icon_size
-    let ink: Token = if selected { .SelectionText } else { .Text }
-    let tile = ui.Style { radius: look.style.icon_radius }
-    let box = ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center }
-    match lead {
-        .None => v.rect("lead", box)
-        .Picture { image } => v.image("lead", ui.Size { w: side, h: side }, image)
-        .Glyph { text } => {
-            let style = v.style(tile.with_bg(look.palette.over(ground, .Control)))
-            v.row("lead", ui.Box { style, ..box }) { mut v => label(look, mut v, "glyph", text, look.style.types.label, ink) }
-        }
-        .Symbol { name } => {
-            v.row("lead", box) { mut v => look.icons.draw(mut v, "icon", name, std.f32.round(side * IN_BOX), look.palette.rgba(ink)) }
-        }
-        .Sparkle => {
-            let style = v.style(tile.with_bg(look.palette.over(ground, .Accent, 0.16)))
-            v.row("lead", ui.Box { style, ..box }) { mut v => look.icons.draw(mut v, "icon", "rycast-sparkle", 15.0, look.palette.rgba(.Accent)) }
-        }
-    }
+/// What a row's own contents lie on.
+pub fn row_ground(look: Look, selected: bool) -> ui.Color {
+    let panel = look.palette.of(.Background)
+    if selected { look.palette.over(panel, .Selection) } else { panel }
 }
 
-pub fn result_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, row: Row, selected: bool, move press: Msg) {
+/// `lead` draws the row's icon, `style.icon_size` square; `ends` whatever sits at its right end.
+pub fn result_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, row: Row, selected: bool, move press: Msg, lead: |mut Look, mut ui.View<Msg>| -> (), ends: |mut Look, mut ui.View<Msg>| -> ()) {
     let s = look.style
     let ink: Token = if selected { .SelectionText } else { .Text }
-    let panel = look.palette.of(.Background)
-    let ground = if selected { look.palette.over(panel, .Selection) } else { panel }
+    let ground = row_ground(look, selected)
     let fill = ui.Style {
         radius: s.row_radius
         corners: s.corners
         pad: ui.Insets.xy(8.0, 0.0)
         bg: if selected { .Some(ground) } else { .None }
-        hover_bg: .Some(if selected { ground } else { look.palette.over(panel, .Control, 0.5) })
+        hover_bg: .Some(if selected { ground } else { look.palette.over(ground, .Control, 0.5) })
+        opacity: if row.faded { 0.5 } else { 1.0 }
     }
     v.row_ix(ix, ui.Box { style: v.style(fill), h: .Fixed(s.row_height), gap: 12.0, align: .Center }) { mut v =>
         v.on_click(move press)
-        lead(mut look, mut v, row.lead, selected, ground)
+        lead(mut look, mut v)
+        if row.column is .Some(c) { v.col("column", ui.Box { w: .Fixed(156.0) }) { mut v => marked(look, mut v, "text", c, s.types.row_detail, .SecondaryText, ink, 156.0) } }
         label(look, mut v, "title", row.title, s.types.row, ink)
         if !row.detail.is_empty() { label(look, mut v, "detail", row.detail, s.types.row_detail, .SecondaryText) }
         if row.badge is .Some(b) { chip(look, mut v, b, ground) }
         v.spacer("space", .Fill, .Fixed(1.0))
+        ends(mut look, mut v)
         if !row.kind.is_empty() { label(look, mut v, "kind", row.kind, s.types.kind, .SecondaryText) }
     }
+}
+
+/// A rounded tag in its own hue (`0xRRGGBBAA`).
+pub fn tag<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, rgba: u32, ground: ui.Color) {
+    let ink = color(rgba)
+    let style = v.style(ui.Style { radius: 11.0, pad: ui.Insets.xy(8.0, 0.0), bg: .Some(look.palette.wash(ground, ink, 0.16)) })
+    v.row(key, ui.Box { style, w: .Hug, h: .Fixed(22.0), align: .Center }) { mut v => words(mut v, "text", text, look.style.types.label, ink) }
 }
 
 /// A small rounded label beside a title: an alias, a hotkey.
@@ -91,9 +88,10 @@ pub fn chip<Msg>(look: Look, mut v: ui.View<Msg>, text: str, ground: ui.Color) {
 }
 
 /// A section heading over a group of rows.
-pub fn heading<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str) {
-    v.row(key, ui.Box { h: .Fixed(look.style.section_height), align: .End, pad: ui.Insets { left: 8.0, right: 8.0, bottom: 4.0, top: 0.0, specified: true } }) { mut v =>
+pub fn heading<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, about: str = "") {
+    v.row(key, ui.Box { h: .Fixed(look.style.section_height), gap: 8.0, align: .End, pad: ui.Insets { left: 8.0, right: 8.0, bottom: 4.0, top: 0.0, specified: true } }) { mut v =>
         label(look, mut v, "text", text, look.style.types.heading, .SecondaryText)
+        if !about.is_empty() { label(look, mut v, "about", about, look.style.types.heading, .TertiaryText) }
     }
 }
 

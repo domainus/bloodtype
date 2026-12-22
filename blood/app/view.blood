@@ -15,11 +15,15 @@ pub fn draw_launcher(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
         keys(s, mut v)
         v.col("content", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             search_bar(s, mut look, mut v)
-            v.spacer("sweep", .Fill, .Fixed(2.0))
+            if sweeps(s) { kit.sweep(look, mut v, s.now_ms) } else { v.spacer("sweep", .Fill, .Fixed(2.0)) }
             body(s, mut look, mut v)
         }
         foot(s, mut look, mut v)
-        if s.phase is .Actions { picked, .. } { menu(s, mut look, mut v, picked) }
+        match s.phase {
+            .Actions { picked, .. } => menu(s, mut look, mut v, picked)
+            .Dropdown { picked, .. } => dropdown_menu(s, mut look, mut v, picked)
+            _ => {}
+        }
     }
 }
 
@@ -39,6 +43,14 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Char('n'), control, .Key(.Down))
     v.key(.Char('p'), control, .Key(.Up))
     v.key(.Char('k'), kit.primary(), .Key(.Actions))
+    if dropdown_of(s) is .Some(_) { v.key(.Char('p'), kit.primary(), .Key(.Dropdown)) }
+    // A grid owns all four directions while it shows: the caret stays put, as in Raycast's.
+    if s.phase is .Open(_) && grid_of(s) is .Some(_) {
+        v.key(.Left, ui.Mods {}, .Key(.Left))
+        v.key(.Right, ui.Mods {}, .Key(.Right))
+        v.key(.Char('b'), control, .Key(.Left))
+        v.key(.Char('f'), control, .Key(.Right))
+    }
     if s.phase is .Open(_) {
         let actions = row_actions(s)
         for i in 0..actions.len() {
@@ -77,63 +89,46 @@ priv fn view_bar(s: State, frame: Frame, mut look: kit.Look, mut v: ui.View<Msg>
         if page.shows.placeholder is .Some(own) { hint = own.clone() }
     }
     kit.field(look, mut v, "query", hint, s.query, look.style.types.search, { move change => .Typed(change) })
+    if dropdown_of(s) is .Some(d) { dropdown_button(s, d, mut look, mut v) }
 }
 
 priv fn body(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
-    if s.stack.is_empty() { rows(s, mut look, mut v); return }
+    if s.stack.is_empty() { rows(s, mut look, mut v, look.style.list_inset); return }
     let frame = s.stack[s.stack.len() - 1]
     match frame.content {
         // The sweep under the search field says it's loading; the body stays calm.
         .Loading => {}
-        .Failed(why) => kit.empty_state(mut look, mut v, "rycast-cross", true, "${frame.title} Couldn't Open", why)
-        .Ready(page) => if page.shows.is_form() { form(page, mut look, mut v) } else { rows(s, mut look, mut v) }
+        .Failed(why) => kit.empty_mark(mut look, mut v, "rycast-cross", true, "${frame.title} Couldn't Open", why)
+        .Ready(page) => if page.shows.is_form() { form(page, mut look, mut v) } else if s.rows.is_empty() { empty(s, page.shows, mut look, mut v) } else { rows(s, mut look, mut v, look.style.list_inset) }
     }
 }
 
-/// The rows under their headings; only those in view.
-priv fn rows(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
-    v.stack("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("wheel", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            let at = s.list.scroller.shown()
-            v.list("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(look.style.list_inset, 0.0) }, at) { mut v =>
-                for i in at.first..at.end { line(s, mut look, mut v, i) }
+/// What shows with no rows: nothing while the plugin is loading, its empty view, or a word.
+priv fn empty(s: State, shows: rycast.views.View, mut look: kit.Look, mut v: ui.View<Msg>) {
+    if shows.loading { return }
+    let ground = kit.empty_ground(look, false)
+    if shows.empty is .Some(e) {
+        // A glyph or a plain symbol sits on the same soft tile as the built-in empty states; a
+        // picture is its own.
+        let plain = match e.icon { .Glyph(_) => true, .Image(i) => i.get().source is .Symbol(_), _ => false }
+        kit.empty_state(mut look, mut v, plain, e.title.clone() ?? "No Results", e.description.clone() ?? "") { mut look, mut v =>
+            match e.icon {
+                .None => {}
+                .Glyph(text) if text != "✦" => kit.glyph(mut v, "mark", text, look.style.types.hero, look.palette.of(.Text))
+                _ => icon(s, mut look, mut v, "mark", e.icon, Slot.square(if plain { 28.0 } else { 48.0 }, ground))
             }
         }
-        v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Scroll(dy)), _ => .Pass } }
-        // Rows scrolled under the search bar fade out rather than being cut by a hard line.
-        if s.list.scrolled() { kit.fade(look, mut v, "top", 20.0, true) }
+        return
     }
+    let typed = s.query.value.trim().clone()
+    let short = kit.shorten(typed, 40)
+    kit.empty_mark(mut look, mut v, "rycast-magnifier", false, if typed.is_empty() { "Nothing Here Yet" } else { "No Results" }, if typed.is_empty() { "" } else { "Nothing matches “${short}”" })
 }
 
-priv fn line(s: State, mut look: kit.Look, mut v: ui.View<Msg>, i: u64) {
-    match s.list.lines[i] {
-        .Heading(n) => v.col_at("line", i, ui.Box {}) { mut v => kit.heading(look, mut v, "heading", heading_of(s, s.rows[n])) }
-        .Row(n) => {
-            let r = s.rows[n]
-            let row = kit.Row { lead: lead(s, r.icon, r.title), title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone(), kind: r.kind.clone() }
-            v.col_at("line", i, ui.Box {}) { mut v => kit.result_row(mut look, mut v, n, row, n == s.phase.row(), .ClickRow(n)) }
-        }
-        _ => v.spacer("foot", .Fill, .Fixed(s.list.heights[i]))
-    }
-}
-
-/// How a row's icon draws now. An app whose picture hasn't landed (or has none) shows its initial.
-priv fn lead(s: State, icon: rycast.catalog.Icon, title: str) -> kit.Lead {
-    match icon {
-        .None => .None
-        .Glyph(text) => if text == "✦" { .Sparkle } else { .Glyph(text.clone()) }
-        .File(path) => match s.pictures.get_view_str(path) {
-            .Some(p) => match p { .Ready(id) => .Picture(id), _ => .Glyph(initial(title)) }
-            .None => .Glyph(initial(title))
-        }
-        .Image(image) => match image.get().source { .Symbol(name) => .Symbol(name.clone()), _ => .None }
-    }
-}
-
-priv fn initial(title: str) -> str {
-    let end: u64 = 1
-    while end < title.len() && title.byte(end) & 0xC0 == 0x80 { end += 1 }
-    title[0..std.num.min(end, title.len())].upper()
+/// Whether the top view is waiting: for its first answer, or for more.
+pub fn sweeps(s: State) -> bool {
+    if s.phase is .Hidden || s.stack.is_empty() { return false }
+    match s.stack[s.stack.len() - 1].content { .Loading => true, .Ready(page) => page.shows.loading, _ => false }
 }
 
 /// The band at the panel's foot, floating over the rows: a toast at the left, the action bar at the
@@ -144,8 +139,8 @@ priv fn foot(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
         v.stack("band", ui.Box { w: .Fill, h: .Fixed(st.foot_height() + 12.0) }) { mut v =>
             kit.fade(look, mut v, "fade", st.foot_height() + 12.0, false)
             v.row("bar", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets.all(st.bar_inset) }) { mut v =>
-                if s.toast is .Some(text) { kit.status_pill(look, mut v, text) }
-                else if !s.stack.is_empty() { v.spacer("in", .Fixed(8.0), .Fixed(1.0)); kit.status_pill(look, mut v, s.stack[s.stack.len() - 1].title) }
+                if s.toast is .Some(text) { kit.status_pill(mut look, mut v, text, { mut _look, mut _v => {} }) }
+                else if !s.stack.is_empty() { command_pill(s, mut look, mut v) }
                 v.spacer("space", .Fill, .Fixed(1.0))
                 kit.action_bar(mut look, mut v, hints(s), { i => .ClickHint(i) })
             }
@@ -153,11 +148,23 @@ priv fn foot(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     }
 }
 
+/// Raycast's foot names the view's command, led by its icon; a grid's names the picked cell, which
+/// may be a glyph alone.
+priv fn command_pill(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let top = s.stack[s.stack.len() - 1]
+    let row = s.phase.row()
+    let title = if grid_of(s) is .Some(_) && row < s.rows.len() { s.rows[row].title.clone() } else { top.title.clone() }
+    let lead: rycast.catalog.Icon = match top.source { .Plugin { plugin, view_id } => view_icon(s, plugin, view_id), _ => .None }
+    if lead is .None { kit.status_pill(mut look, mut v, title, { mut _look, mut _v => {} }); return }
+    kit.status_pill(mut look, mut v, title) { mut look, mut v => icon(s, mut look, mut v, "icon", lead, Slot.square(18.0, look.palette.of(.Raised))) }
+}
+
 priv fn hints(s: State) -> Vec<kit.Hint> {
     let toggle = kit.caps("cmd+k")
     if s.phase is .Actions { .. } { return [kit.Hint { title: "Run", caps: ["↵"] }, kit.Hint { title: "Close", caps: toggle }] }
+    if s.phase is .Dropdown { .. } { return [kit.Hint { title: "Pick", caps: ["↵"] }, kit.Hint { title: "Close", caps: kit.caps("cmd+p") }] }
     let actions = row_actions(s)
-    if actions.is_empty() { return [kit.Hint { title: "Actions", caps: toggle }] }
+    if actions.is_empty() || (s.rows.is_empty() && !s.stack.is_empty() && !in_form(s)) { return [kit.Hint { title: "Actions", caps: toggle }] }
     [kit.Hint { title: actions[0].title.clone(), caps: ["↵"] }, kit.Hint { title: "Actions", caps: toggle }]
 }
 

@@ -10,6 +10,8 @@ pub enum Line {
     /// The rule between two sections of the action panel.
     Rule
     Row { row: u64 }
+    /// A line of a grid: `count` cells from row `first` on.
+    Cells { first: u64, count: u64 }
     /// Room under the last line, so it scrolls clear of what floats over the list's foot.
     Foot
 }
@@ -45,13 +47,18 @@ pub fn Lines.total(l: Lines) -> f32 {
     sum
 }
 
+/// Whether row `row` is on this line.
+priv fn Line.holds(l: Line, row: u64) -> bool {
+    match l { .Row(n) => n == row, .Cells { first, count } => row >= first && row < first + count, _ => false }
+}
+
 /// Scrolls the least that shows row `row` clear of the cover, with the headings just above it.
 pub fn Lines.reveal(mut l: Lines, row: u64) {
     let at: u64 = 0
-    while at < l.lines.len() && l.lines[at] != Line.Row(row) { at += 1 }
+    while at < l.lines.len() && !l.lines[at].holds(row) { at += 1 }
     if at == l.lines.len() { return }
     let first = at
-    while first > 0 && !(l.lines[first - 1] is .Row(_)) { first -= 1 }
+    while first > 0 && !(l.lines[first - 1] is .Row(_) | .Cells { .. }) { first -= 1 }
     let top: f32 = 0.0
     for i in 0..first { top += l.heights[i] }
     let bottom = top

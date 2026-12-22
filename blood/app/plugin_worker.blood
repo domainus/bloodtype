@@ -46,12 +46,15 @@ priv fn tell_of(move news: rycast.plugins.News, mut known: Map<str, rycast.plugi
 }
 
 /// One of the service workers: does what plugins asked for that waits.
-pub fn run_services(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: rycast.platform.Session) needs { std.sys.Fs, std.sys.Process, rycast.control.Poke } {
+pub fn run_services(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: rycast.platform.Session, cache: str) needs { std.sys.Fs, std.sys.Process, rycast.control.Poke } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => break }
-        let .Serve { plugin, does, call, app } = move job else { continue }
-        let landed: Landed = try { .Served { plugin: plugin.clone(), id: call.id, ok: true, value: serve(session, does, call, app)? } } catch {
-            rycast.os.Refused { why } => .Served { plugin: plugin.clone(), id: call.id, ok: false, value: .Str(why) }
+        let landed: Landed = match move job {
+            .Picture(key) => { let picture = decode(session, cache, key); .Picture { key, picture } }
+            .Serve { plugin, does, call, app } => try { .Served { plugin: plugin.clone(), id: call.id, ok: true, value: serve(session, does, call, app)? } } catch {
+                rycast.os.Refused { why } => .Served { plugin: plugin.clone(), id: call.id, ok: false, value: .Str(why) }
+            }
+            _ => continue
         }
         if done.send(move landed) is .Err(_) { break }
         rycast.control.Poke.poke()

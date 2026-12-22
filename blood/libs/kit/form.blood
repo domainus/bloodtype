@@ -104,19 +104,40 @@ pub fn back<Msg>(mut look: Look, mut v: ui.View<Msg>, move press: Msg) {
     }
 }
 
-/// What a list shows with no rows, and what a view that failed shows: a mark on a soft tile, a
-/// title and a quiet line, centred.
-pub fn empty_state<Msg>(mut look: Look, mut v: ui.View<Msg>, symbol: str, failed: bool, title: str, text: str) {
+/// The tile an empty state's mark sits on.
+pub fn empty_ground(look: Look, failed: bool) -> ui.Color {
     let ground = look.palette.of(.Background)
-    v.col("empty", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, justify: .Center, pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: look.style.foot_height() * 0.5, specified: true } }) { mut v =>
-        let fill = if failed { look.palette.over(ground, .Danger, 0.14) } else { look.palette.over(ground, .Control, 0.6) }
-        v.row("tile", ui.Box { style: v.style(ui.Style { radius: 16.0, bg: .Some(fill) }), w: .Fixed(56.0), h: .Fixed(56.0), align: .Center, justify: .Center }) { mut v =>
-            look.icons.draw(mut v, "mark", symbol, 28.0, look.palette.rgba(if failed { .Danger } else { .SecondaryText }))
-        }
-        v.spacer("gap", .Fixed(1.0), .Fixed(2.0))
-        label(look, mut v, "title", title, look.style.types.title, .Text)
-        if !text.is_empty() {
-            v.col("about", ui.Box { w: .Fixed(420.0) }) { mut v => paragraph(look, mut v, "text", text, look.style.types.label, .SecondaryText, .Center) }
-        }
+    if failed { look.palette.over(ground, .Danger, 0.14) } else { look.palette.over(ground, .Control, 0.6) }
+}
+
+/// What a list shows with no rows, and what a view that failed shows: `mark`, on a soft tile if
+/// `tiled`, a title and a quiet line, centred in what shows above the action bar.
+pub fn empty_state<Msg>(mut look: Look, mut v: ui.View<Msg>, tiled: bool, title: str, text: str, mark: |mut Look, mut ui.View<Msg>| -> ()) {
+    v.col("empty", empty_box(look)) { mut v =>
+        let tile = if tiled { v.style(ui.Style { radius: 16.0, bg: .Some(empty_ground(look, false)) }) } else { ui.StyleId.none() }
+        v.row("tile", ui.Box { style: tile, w: .Fixed(56.0), h: .Fixed(56.0), align: .Center, justify: .Center }) { mut v => mark(mut look, mut v) }
+        empty_words(look, mut v, title, text)
     }
+}
+
+/// An empty state led by one of Rycast's own marks; a failure's is in the danger hue.
+pub fn empty_mark<Msg>(mut look: Look, mut v: ui.View<Msg>, symbol: str, failed: bool, title: str, text: str) {
+    v.col("empty", empty_box(look)) { mut v =>
+        let tile = v.style(ui.Style { radius: 16.0, bg: .Some(empty_ground(look, failed)) })
+        v.row("tile", ui.Box { style: tile, w: .Fixed(56.0), h: .Fixed(56.0), align: .Center, justify: .Center }) { mut v =>
+            look.icons.draw(mut v, "mark", symbol, if failed { 28.0 } else { 26.0 }, look.palette.rgba(if failed { .Danger } else { .SecondaryText }))
+        }
+        empty_words(look, mut v, title, text)
+    }
+}
+
+priv fn empty_box(look: Look) -> ui.Box {
+    ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, justify: .Center, pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: look.style.foot_height() * 0.5, specified: true } }
+}
+
+priv fn empty_words<Msg>(look: Look, mut v: ui.View<Msg>, title: str, text: str) {
+    v.spacer("gap", .Fixed(1.0), .Fixed(2.0))
+    label(look, mut v, "title", title, look.style.types.title, .Text)
+    if text.is_empty() { return }
+    v.col("about", ui.Box { w: .Fixed(420.0) }) { mut v => paragraph(look, mut v, "text", text, look.style.types.label, .SecondaryText, .Center) }
 }

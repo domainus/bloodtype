@@ -1,0 +1,135 @@
+/// A list's lines: headings, rows and what a view's rows carry at their right end, and a list's
+/// greeting over them.
+namespace rycast
+
+/// The greeting's height: the rows start under it.
+pub const HEADER_H: f32 = 104.0
+
+/// What `read` finds in the view showing, once that landed.
+pub fn showing<R>(s: State, read: |Page| -> R) -> Option<R> {
+    if s.stack.is_empty() { return .None }
+    match s.stack[s.stack.len() - 1].content { .Ready(page) => .Some(read(page)), _ => .None }
+}
+
+/// The view's greeting, while nothing is typed: typing is about the rows.
+pub fn header_of(s: State) -> Option<rycast.views.Header> {
+    if !s.query.value.is_empty() { return .None }
+    showing(s) { page => if page.shows.kind is .List { page.shows.header.clone() } else { Option.None } } ?? .None
+}
+
+/// The rows under their headings, or a grid's cells; only those in view.
+pub fn rows(s: State, mut look: kit.Look, mut v: ui.View<Msg>, inset: f32) {
+    v.stack("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("wheel", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if header_of(s) is .Some(h) { greeting(h, look, mut v) }
+            let at = s.list.scroller.shown()
+            v.list("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(inset, 0.0) }, at) { mut v =>
+                for i in at.first..at.end { line(s, mut look, mut v, i) }
+            }
+        }
+        v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Scroll(dy)), _ => .Pass } }
+        // Rows scrolled under the search bar fade out rather than being cut by a hard line.
+        if s.list.scrolled() { kit.fade(look, mut v, "top", 20.0, true) }
+    }
+}
+
+priv fn line(s: State, mut look: kit.Look, mut v: ui.View<Msg>, i: u64) {
+    match s.list.lines[i] {
+        .Heading(n) => v.col_at("line", i, ui.Box {}) { mut v => kit.heading(look, mut v, "heading", heading_of(s, s.rows[n]), subheading_of(s, s.rows[n])) }
+        .Row(n) => v.col_at("line", i, ui.Box {}) { mut v => row(s, mut look, mut v, n) }
+        .Cells { first, count } => v.row_at("line", i, ui.Box { w: .Fill, h: .Fixed(s.list.heights[i]), gap: if grid_of(s) is .Some(g) { g.gap } else { 0.0 } }) { mut v =>
+            for n in first..first + count { cell(s, mut look, mut v, n) }
+        }
+        _ => v.spacer("foot", .Fill, .Fixed(s.list.heights[i]))
+    }
+}
+
+/// What a view's row draws beside its title.
+priv struct Extras { own: bool = false, dimmed: bool = false, column: Option<str> = .None, accessories: Vec<rycast.views.Accessory> = [] }
+
+priv fn row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
+    let r = s.rows[n]
+    let picked = n == s.phase.row()
+    let ground = kit.row_ground(look, picked)
+    let extras = Extras {}
+    if r.target is .ViewItem(at) {
+        extras = showing(s) { page => let it = page.shows.items[at]; Extras { own: true, dimmed: it.dimmed, column: it.lead.clone(), accessories: it.accessories.clone() } } ?? extras
+    }
+    let what = kit.Row { title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone(), kind: if extras.own { "" } else { r.kind.clone() }, column: extras.column.clone(), faded: extras.dimmed && !picked }
+    kit.result_row(mut look, mut v, n, what, picked, .ClickRow(n)
+        { mut look, mut v => row_icon(s, mut look, mut v, r, Slot.square(look.style.icon_size, ground, picked)) }
+        { mut look, mut v => for k in 0..extras.accessories.len() { accessory(s, mut look, mut v, k, extras.accessories[k], picked, ground) } }
+    )
+}
+
+/// An app whose picture hasn't landed (or has none) shows its initial.
+priv fn row_icon(s: State, mut look: kit.Look, mut v: ui.View<Msg>, r: rycast.launcher.Row, slot: Slot) {
+    if r.icon is .File(path) {
+        if look.pictures.get(kit.PictureKey.fit("app:${path}", slot.w, slot.h)) is .None { icon(s, mut look, mut v, "lead", .Glyph(initial(r.title)), slot); return }
+    }
+    icon(s, mut look, mut v, "lead", r.icon, slot)
+}
+
+priv fn initial(title: str) -> str {
+    let end: u64 = 1
+    while end < title.len() && title.byte(end) & 0xC0 == 0x80 { end += 1 }
+    title[0..std.num.min(end, title.len())].upper()
+}
+
+/// One accessory: an icon, then its text, date or tag.
+priv fn accessory(s: State, mut look: kit.Look, mut v: ui.View<Msg>, at: u64, a: rycast.views.Accessory, picked: bool, ground: ui.Color) {
+    let ink = if a.color is .Some(c) { hue(c, look.palette) } else { look.palette.rgba(.SecondaryText) }
+    v.row_at("accessory", at, ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+        if !(a.icon is .None) { icon(s, mut look, mut v, "icon", a.icon, Slot.square(16.0, ground, picked)) }
+        match a.content {
+            .None => {}
+            .Text(t) => kit.words(mut v, "text", t, look.style.types.row_detail, kit.color(ink))
+            .Date(ms) => kit.words(mut v, "text", ago(ms, s.now_ms.to_f64()), look.style.types.row_detail, kit.color(ink))
+            .Tag(t) => kit.tag(look, mut v, "tag", t, ink, ground)
+            .Keys(keys) => kit.keys(mut look, mut v, keys, ground)
+        }
+    }
+}
+
+/// `at` (ms since 1970) relative to `now`, as Raycast's date accessories read: "now", "5m", "3h",
+/// "2d", then "Mar 4".
+pub fn ago(at: f64, now: f64) -> str {
+    let apart = (now - at) / 1000.0
+    let secs = std.f64.abs(apart)
+    if secs < 60.0 { return "now" }
+    if secs >= 7.0 * 86_400.0 { return month_day(at) }
+    let short = if secs < 3600.0 { "${(secs / 60.0).to_u64()}m" } else if secs < 86_400.0 { "${(secs / 3600.0).to_u64()}h" } else { "${(secs / 86_400.0).to_u64()}d" }
+    if apart < 0.0 { "in ${short}" } else { short }
+}
+
+priv const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+/// "Mar 4" for a time in ms since 1970 (UTC), by Howard Hinnant's days-to-civil.
+priv fn month_day(ms: f64) -> str {
+    let days = (ms / 86_400_000.0).floor().to_i64() + 719_468
+    let doe = days % 146_097
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let day = doy - (153 * mp + 2) / 5 + 1
+    "${MONTHS[(if mp < 10 { mp + 2 } else { mp - 10 }).to_u64()]} ${day}"
+}
+
+/// A list's greeting (Raycast's My Schedule): the title, its line and caption at the left, the
+/// aside at the right.
+priv fn greeting(h: rycast.views.Header, look: kit.Look, mut v: ui.View<Msg>) {
+    let t = look.style.types
+    v.row("greeting", ui.Box { h: .Fixed(HEADER_H), gap: 36.0, pad: ui.Insets { left: 16.0, right: 16.0, top: 8.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.col("left", ui.Box { w: .Fixed(360.0), gap: 6.0 }) { mut v =>
+            kit.label(look, mut v, "title", h.title, kit.Type { size: 22.0, weight: 700.0 }, .Text, .Fill)
+            if h.body is .Some(b) { kit.marked(look, mut v, "body", b, t.row_detail, .SecondaryText, .Text, 360.0) }
+            if h.caption is .Some(c) { kit.marked(look, mut v, "caption", c, t.caption, .TertiaryText, .SecondaryText, 360.0) }
+        }
+        if h.aside is .Some(a) {
+            v.col("aside", ui.Box { w: .Fill, gap: 6.0, pad: ui.Insets { left: 0.0, right: 0.0, top: 6.0, bottom: 0.0, specified: true } }) { mut v =>
+                kit.label(look, mut v, "label", a.label, t.caption, .SecondaryText)
+                kit.marked(look, mut v, "body", a.body, t.row_detail, .SecondaryText, .Text, kit.PANEL_W - 32.0 - 36.0 - 360.0)
+            }
+        }
+    }
+}

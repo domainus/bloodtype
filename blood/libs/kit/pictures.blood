@@ -1,0 +1,63 @@
+/// Decoded pictures: app icons, and whatever plugins ask for. A draw that meets one not decoded yet
+/// asks for it and draws without; the app decodes it off the UI thread and draws the window again.
+namespace rycast.kit
+
+/// One picture at one size, as it is decoded.
+@derive(Eq, Hash)
+pub struct PictureKey {
+    /// `app:<path>` for the OS icon of an app or file, else a URL or a file's path.
+    pub from: str
+    /// The box it is scaled to, in pixels.
+    pub w: u32
+    pub h: u32
+    /// It covers the box, cropped, instead of all of it showing.
+    pub cover: bool = false
+    /// `0xRRGGBBAA`: drawn in this one colour, keeping its shape. 0 keeps its own colours.
+    pub tint: u32 = 0
+}
+
+/// A picture ready to draw, and its size in points.
+@derive(Copy)
+pub struct Shown { pub image: ui.ImageId, pub w: f32, pub h: f32 }
+
+priv enum Picture { Loading, Missing, Ready { shown: Shown } }
+
+pub struct Pictures {
+    priv at: Map<PictureKey, Picture>
+    priv wanted: Vec<PictureKey> = []
+    priv loading: u64 = 0
+}
+
+/// Pixels per point pictures are decoded at.
+priv const SCALE: f32 = 2.0
+
+pub fn Pictures.new() -> Pictures { Pictures { at: [] } }
+
+/// The picture, once it is there; asks for it the first time.
+pub fn Pictures.get(mut p: Pictures, key: PictureKey) -> Option<Shown> {
+    match p.at.get_view(key) {
+        .Some(found) => match found { .Ready(shown) => return .Some(shown), _ => return .None }
+        .None => {}
+    }
+    p.at.insert(key.clone(), .Loading)
+    p.wanted.push(key.clone())
+    p.loading += 1
+    .None
+}
+
+/// What draws asked for since the last call.
+pub fn Pictures.take_wanted(mut p: Pictures) -> Vec<PictureKey> { std.mem.replace(mut p.wanted, []) }
+
+pub fn Pictures.missing(mut p: Pictures, key: PictureKey) { p.loading -= 1; p.at.insert(key.clone(), .Missing) }
+
+pub fn Pictures.landed(mut p: Pictures, key: PictureKey, image: ui.ImageId, w: u32, h: u32) {
+    p.loading -= 1
+    p.at.insert(key.clone(), .Ready(Shown { image, w: w.to_f32() / SCALE, h: h.to_f32() / SCALE }))
+}
+
+pub fn Pictures.waiting(p: Pictures) -> bool { p.loading > 0 }
+
+/// The key of `from` for a box of `w` by `h` points.
+pub fn PictureKey.fit(from: str, w: f32, h: f32, cover: bool = false, tint: u32 = 0) -> PictureKey {
+    PictureKey { from: from.clone(), w: (w * SCALE).ceil().to_u32(), h: (h * SCALE).ceil().to_u32(), cover, tint }
+}

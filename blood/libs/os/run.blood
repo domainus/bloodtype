@@ -21,9 +21,11 @@ pub fn run(p: Program) -> Ran needs { std.sys.Process } fails { Refused } {
     // `env` sets the variables, and a shell feeds the input: the last arguments are the program.
     let cmd = std.sys.command("/bin/sh")
     std.sys.arg(mut cmd, "-c")
-    std.sys.arg(mut cmd, "command -v \"$$2\" >/dev/null 2>&1 || exit 127; n=$$1; input=$$0; shift; [ \"$$n\" = 1 ] && { printf %s \"$$input\" | env \"$$@\"; exit; }; exec env \"$$@\" </dev/null")
+    std.sys.arg(mut cmd, "command -v \"$$2\" >/dev/null 2>&1 || exit 127; n=$$1; input=$$0; shift 2; [ \"$$n\" = 1 ] && { printf %s \"$$input\" | env \"$$@\"; exit; }; exec env \"$$@\" </dev/null")
     std.sys.arg(mut cmd, p.stdin.clone() ?? "")
     std.sys.arg(mut cmd, if p.stdin is .Some(_) { "1" } else { "0" })
+    std.sys.arg(mut cmd, p.name)
+    for pair in p.env { std.sys.arg(mut cmd, pair) }
     std.sys.arg(mut cmd, p.name)
     for a in p.args { std.sys.arg(mut cmd, a) }
     if p.cwd is .Some(dir) { cmd.cwd = dir.clone() }
@@ -79,4 +81,12 @@ pub fn fetch(r: Request) -> Response needs { std.sys.Process } fails { Refused }
         headers.push((cut.before.trim().lower(), cut.after.trim().clone()))
     }
     Response { status: if words.len() > 1 { std.num.parse_u64(words[1]) ?? 0 } else { 0 }, headers, body: ran.stdout.clone() }
+}
+
+/// Downloads `url` to `file`, all of it or nothing.
+pub fn download(url: str, file: str) needs { std.sys.Process } fails { Refused } {
+    let ran = run(Program { name: "curl", args: ["-fsSL", "--max-time", "20", "--max-filesize", "20000000", "-o", "${file}.part", "--", url.clone()], timeout_ms: 25_000 })?
+    if ran.status != 0 { fail Refused { why: "couldn't download ${url}" } }
+    let moved = run(Program { name: "mv", args: ["${file}.part", file.clone()] })?
+    if moved.status != 0 { fail Refused { why: "couldn't keep ${url}" } }
 }

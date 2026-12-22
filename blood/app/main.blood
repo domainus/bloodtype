@@ -29,9 +29,9 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
         let disk = fork { work(jobs, tell, session, icons) }
         let sandboxes = fork { run_plugins(asks, tell, start.resources) }
         // Three, so a slow web request doesn't hold up the next plugin's.
-        let first = fork { run_services(services, tell, session) }
-        let second = fork { run_services(services, tell, session) }
-        let third = fork { run_services(services, tell, session) }
+        let first = fork { run_services(services, tell, session, icons) }
+        let second = fork { run_services(services, tell, session, icons) }
+        let third = fork { run_services(services, tell, session, icons) }
         let code = match start.mode {
             .Window => windows(mut state, mut look, start.resources, ask, done, host, asked)
             .Snap { path, scene } => snap(mut state, mut look, start.resources, path, scene, ask, done)
@@ -62,7 +62,7 @@ priv struct Hands { disk: std.sync.Sink<Job>, services: std.sync.Sink<Job>, plug
 /// Hands out what the state asked for.
 priv fn Hands.take(h: Hands, mut s: State) {
     for job in move std.mem.replace(mut s.jobs, []) {
-        if job is .Serve { .. } { let _ = h.services.send(move job) } else { let _ = h.disk.send(move job) }
+        if job.slow() { let _ = h.services.send(move job) } else { let _ = h.disk.send(move job) }
     }
     for ask in move std.mem.replace(mut s.plugins.asks, []) { let _ = h.plugins.send(move ask) }
 }
@@ -88,27 +88,16 @@ fn exchange(mut s: State, mut r: ui.app.Runner<Win, Msg>, ask: Hands, done: std.
     any
 }
 
-/// Uploads what is waiting to draw, and asks for the pictures of the rows in view. True when the
+/// Uploads what is waiting to draw, and asks for the pictures the last draw missed. True when the
 /// window has to draw again.
 fn settle(mut s: State, mut look: kit.Look, mut w: ui.Window) -> bool needs { ui.WindowHost } {
     let again = look.icons.settle(mut w)
     for pair in move std.mem.replace(mut s.decoded, []) {
-        let (path, p) = move pair
-        let id = w.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64())
-        s.pictures.insert(path, .Ready(id))
+        let (key, picture) = move pair
+        if picture is .Some(p) { look.pictures.landed(key, w.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64()), p.w, p.h) } else { look.pictures.missing(key) }
         again = true
     }
-    let at = s.list.scroller.shown()
-    for i in at.first..at.end {
-        if s.list.lines[i] is .Row(n) {
-            if s.rows[n].icon is .File(path) {
-                if !s.pictures.contains_str(path) {
-                    s.pictures.insert(path.clone(), .Loading)
-                    s.jobs.push(.Icon(path.clone()))
-                }
-            }
-        }
-    }
+    for key in move look.pictures.take_wanted() { s.jobs.push(.Picture(key)) }
     again
 }
 
@@ -177,7 +166,7 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
         r.wake_now()
         let again = exchange(mut s, mut r, ask, done)
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut w) { again = true } }
-        let waiting = !(s.scan is .Idle) || !s.jobs.is_empty() || !s.plugins.calls.is_empty() || s.pictures.entries().any { p => p.1 is .Loading }
+        let waiting = !(s.scan is .Idle) || !s.jobs.is_empty() || !s.plugins.calls.is_empty() || look.pictures.waiting()
         ask.take(mut s)
         if again { r.invalidate_all() }
         if again || waiting { quiet = 0; std.sys.Clock.sleep(std.time.Duration { ns: 5_000_000 }) } else { quiet += 1 }
@@ -256,7 +245,7 @@ fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
 }
 
 /// Draws one picture and leaves. Nobody can send it commands.
-fn picture(start: Start, host: std.sync.Atomic<u64>) -> u8
+fn still(start: Start, host: std.sync.Atomic<u64>) -> u8
     needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks, Wake } {
     let asked = std.sync.Channel.new<rycast.control.Asked>(1)
     let code: u8 = provide { PokeWindow(host) } { run_app(start, rycast.platform.Paths.resolve(), host, asked) }
@@ -292,6 +281,6 @@ pub fn main() -> u8 {
         if look == "raw" { palette.mix = .Linear }
         let style = kit.Style {}
         if look == "native" { style.corners = .Squircle }
-        picture(Start { mode: .Snap { path, scene }, resources, palette, style }, host)
+        still(Start { mode: .Snap { path, scene }, resources, palette, style }, host)
     }
 }

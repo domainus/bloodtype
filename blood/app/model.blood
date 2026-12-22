@@ -32,18 +32,24 @@ pub enum Msg {
     Active { on: bool }
     /// The system-wide hotkey.
     Summon
+    /// The sweep's next frame.
+    Tick
     /// What finished off the UI thread.
     Landed { done: Landed }
 }
 
 /// The keys that drive the panel, whatever has the keyboard.
 @derive(Copy, Eq)
-pub enum Key { Up, Down, Enter, Escape, Actions, Backspace }
+pub enum Key { Up, Down, Left, Right, Enter, Escape, Actions, Dropdown, Backspace }
+
+/// Whether a loading view's sweep is drawing its next frame.
+@derive(Copy, Eq)
+pub enum Sweep { Still, Running }
 
 /// Work for the worker.
 pub enum Job {
     Scan
-    Icon { path: str }
+    Picture { key: kit.PictureKey }
     Save { change: rycast.store.Change }
     Launch { path: str }
     Reveal { path: str }
@@ -54,16 +60,13 @@ pub enum Job {
 /// What the worker finished.
 pub enum Landed {
     Apps { slice: rycast.catalog.Slice, found: Vec<rycast.os.App> }
-    /// `.None` for a file with no picture.
-    Icon { path: str, picture: Option<rycast.os.Picture> }
+    /// `.None` when there is no picture to be had.
+    Picture { key: kit.PictureKey, picture: Option<rycast.os.Picture> }
     Failed { why: str }
     /// Plugin news, with the items it changed already folded.
     Plugin { news: rycast.plugins.News, slice: Option<rycast.catalog.Slice> }
     Served { plugin: str, id: u64, ok: bool, value: std.json.Value }
 }
-
-/// An app's picture on its way to the screen.
-pub enum Picture { Loading, Missing, Ready { id: ui.ImageId } }
 
 pub struct State {
     pub store: rycast.store.Store
@@ -85,9 +88,9 @@ pub struct State {
     pub list: Lines
     pub menu: Lines
     pub scan: rycast.os.Scan = .Idle
-    pub pictures: Map<str, Picture>
     /// Decoded pictures waiting for a frame to upload them.
-    pub decoded: Vec<(str, rycast.os.Picture)> = []
+    pub decoded: Vec<(kit.PictureKey, Option<rycast.os.Picture>)> = []
+    pub sweep: Sweep = .Still
     /// A quiet word at the panel's foot.
     pub toast: Option<str> = .None
     pub plugins: Plugins
@@ -119,7 +122,7 @@ pub fn State.load(move store: rycast.store.Store, resources: str, config: str, n
     let catalog = rycast.catalog.Catalog.new(move visits, aliases.clean(), favorites.clean())
     let _ = catalog.publish("commands", rycast.catalog.prepare(commands()))
     let _ = catalog.publish("apps", rycast.catalog.prepare(app_items(store.read<Vec<rycast.os.App>>("apps") ?? [])))
-    let s = State { store: move store, resources: resources.clone(), config: config.clone(), catalog: move catalog, plugins: Plugins { calls: [] }, list: Lines.empty(), menu: Lines.empty(), pictures: [], now_ms, started_ms: now_ms, pid }
+    let s = State { store: move store, resources: resources.clone(), config: config.clone(), catalog: move catalog, plugins: Plugins { calls: [] }, list: Lines.empty(), menu: Lines.empty(), now_ms, started_ms: now_ms, pid }
     refresh(mut s)
     load_plugins(mut s)
     s
