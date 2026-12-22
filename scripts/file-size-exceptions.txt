@@ -2,7 +2,7 @@
 # started (Dec 16), each with its ceiling. A file may shrink, never grow; the check lowers an
 # entry itself when its file shrinks and drops it once the file is back under 600. Don't add lines.
 799 apps/desktop/src/launcher/view.rs
-794 features/quick-ai/src/machine.rs
+776 features/quick-ai/src/machine.rs
 773 apps/desktop/src/launcher/form.rs
 746 apps/desktop/src/launcher/views.rs
 697 features/settings/src/view.rs

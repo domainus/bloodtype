@@ -6,8 +6,11 @@
 // `/api/provider`), the `GET /api/event` stream, and the client-MCP WebSocket, where it
 // is the MCP *client*: it lists Rycast's tools and calls them, as Code Mode would.
 //
-//   node scripts/fake-opencode.mjs [--port 4199] [--password secret]
+//   node scripts/fake-opencode.mjs [--port 4199] [--password secret] [--cold MS]
 //   OPENCODE_SERVER_URL=http://127.0.0.1:4199 OPENCODE_SERVER_PASSWORD=secret rycast
+//
+// `--cold MS`: a folder's lists (models, providers, MCP servers, plugins) are empty until MS after
+// it's first asked about, then `model.updated` says so, as OpenCode's are while its plugins start.
 //
 // Replies are scripted by the question:
 //   - "open <app>"   searches with tools.rycast.search, asks permission for rycast_run (as
@@ -54,6 +57,7 @@ const arg = (name, fallback) => {
 };
 const port = Number(arg("--port", "4199"));
 const password = arg("--password", "");
+const cold = Number(arg("--cold", "0"));
 const log = (...a) => console.error("[fake-opencode]", ...a);
 
 const streams = new Set();
@@ -80,6 +84,17 @@ const models = [
 ].sort((a, b) => a.time.released - b.time.released);
 const defaultModel = { providerID: "anthropic", id: "claude-sonnet-4-5" };
 const located = (url, data) => ({ location: { directory: url.searchParams.get("location[directory]") ?? "/" }, data });
+// Folders asked about so far: whether their plugins have started (`--cold`).
+const folders = new Map();
+const warm = (url) => {
+  const directory = url.searchParams.get("location[directory]") ?? "/";
+  if (!cold) return true;
+  if (!folders.has(directory)) {
+    folders.set(directory, false);
+    setTimeout(() => { folders.set(directory, true); emit("model.updated", {}, { directory }); }, cold);
+  }
+  return folders.get(directory);
+};
 const modelName = (ref) => models.find((m) => m.providerID === ref?.providerID && m.id === ref?.id)?.name ?? `${ref?.providerID}/${ref?.id}`;
 // What `GET /api/mcp` lists (`Mcp.Server`), Rycast's own client-hosted server among them.
 const mcpServers = [
@@ -101,9 +116,9 @@ let mcp = null; // the connected client-MCP socket
 let mcpId = 0;
 const mcpWaiting = new Map();
 
-const emit = (type, data) => {
+const emit = (type, data, location) => {
   record(type, data);
-  const line = `data: ${JSON.stringify({ type, data, id: randomUUID(), created: Date.now() })}\n\n`;
+  const line = `data: ${JSON.stringify({ type, data, location, id: randomUUID(), created: Date.now() })}\n\n`;
   for (const res of streams) if (!res.types || res.types.has(type)) res.write(line);
 };
 
@@ -529,10 +544,11 @@ const server = createServer(async (req, res) => {
     req.on("close", () => { clearInterval(beat); streams.delete(res); });
     return;
   }
-  if (req.method === "GET" && url.pathname === "/api/model") return json(res, 200, located(url, models));
-  if (req.method === "GET" && url.pathname === "/api/model/default") return json(res, 200, located(url, models.find((m) => m.providerID === defaultModel.providerID && m.id === defaultModel.id)));
-  if (req.method === "GET" && url.pathname === "/api/provider") return json(res, 200, located(url, providers));
-  if (req.method === "GET" && url.pathname === "/api/mcp") return json(res, 200, located(url, mcpServers));
+  if (req.method === "GET" && url.pathname === "/api/model") return json(res, 200, located(url, warm(url) ? models : []));
+  if (req.method === "GET" && url.pathname === "/api/model/default") return json(res, 200, located(url, warm(url) ? models.find((m) => m.providerID === defaultModel.providerID && m.id === defaultModel.id) : undefined));
+  if (req.method === "GET" && url.pathname === "/api/provider") return json(res, 200, located(url, warm(url) ? providers : []));
+  if (req.method === "GET" && url.pathname === "/api/plugin") return json(res, 200, located(url, warm(url) ? [{ id: "opencode", status: "active" }] : []));
+  if (req.method === "GET" && url.pathname === "/api/mcp") return json(res, 200, located(url, warm(url) ? mcpServers : []));
   if (req.method === "POST" && url.pathname === "/api/rpc/rycast.mcp/call") {
     const body = await readBody(req);
     const [status, answer] = mcpCall(body?.input);

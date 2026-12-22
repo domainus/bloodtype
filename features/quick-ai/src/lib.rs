@@ -20,7 +20,8 @@
 //! - [`workers`]: everything that blocks (finding the service, requests, the event stream, the
 //!   tool bridge), off the UI thread, reporting back through [`Services::post`].
 //! - [`chats`]: the chats on disk.
-//! - [`models`]: the model questions go to, from OpenCode's model list.
+//! - [`models`]: the model questions go to, from OpenCode's model list ([`offered`], the
+//!   machine's part that keeps the list current).
 //! - [`servers`]: OpenCode's MCP servers, for "Ask Linear" and `@linear`.
 //! - [`saved`]: Save as Command, a Code Mode program kept as a plugin command.
 //! - [`bridge`]: plugins' `MCP.Call`, through the same OpenCode service.
@@ -42,6 +43,7 @@ mod headless;
 mod instructions;
 pub mod machine;
 pub mod models;
+pub mod offered;
 pub mod report;
 pub mod saved;
 pub mod servers;
@@ -293,7 +295,7 @@ pub fn scene(h: &mut dyn QuickAiHost) {
     use rycast_ai::models::{Catalog, Model, ModelRef};
     let model = |provider: &str, id: &str, name: &str, provider_name: &str| Model { model: ModelRef { provider: provider.into(), id: id.into() }, name: name.into(), provider_name: provider_name.into() };
     let default = ModelRef { provider: "anthropic".into(), id: "claude-sonnet-4-5".into() };
-    h.quick_ai_mut().m.models = machine::Models::Loaded(Catalog {
+    h.quick_ai_mut().m.models = offered::Models::Loaded(Catalog {
         models: vec![
             model("anthropic", "claude-opus-4-5", "Claude Opus 4.5", "Anthropic"),
             model("anthropic", "claude-sonnet-4-5", "Claude Sonnet 4.5", "Anthropic"),

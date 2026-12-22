@@ -83,7 +83,8 @@ pub fn attach(h: &mut dyn QuickAiHost, server: Server) {
             let current = Arc::new(Mutex::new(server));
             ai.workers = Workers::Running(current.clone());
             let (stream_inbox, stream_server) = (inbox.clone(), current.clone());
-            let started = std::thread::Builder::new().name("rycast-ai-events".into()).spawn(move || events(&stream_inbox, &stream_server));
+            let folder = directory.clone();
+            let started = std::thread::Builder::new().name("rycast-ai-events".into()).spawn(move || events(&stream_inbox, &stream_server, &folder));
             if let Err(e) = started {
                 eprintln!("rycast: Quick AI can't start its event stream: {e}");
             }
@@ -99,19 +100,24 @@ fn current(server: &Arc<Mutex<Server>>) -> Server {
     server.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
-/// The event stream: the session events Quick AI reads, for the machine to filter. Each
+/// The event stream: the session events Quick AI reads, for the machine to filter, and changes to
+/// the models offered in its `folder`. Each
 /// (re)opening starts with `server.connected`, which has the machine read what it missed.
-fn events(inbox: &Post, server: &Arc<Mutex<Server>>) {
+fn events(inbox: &Post, server: &Arc<Mutex<Server>>, folder: &std::path::Path) {
     let mut backoff = BACKOFF_MIN;
     let mut link = Link::Up;
     loop {
-        if let Ok(mut stream) = Client::new(current(server)).events() {
+        // While it's gone only `follow` looks for it, so the machine hears it's back.
+        if link == Link::Up
+            && let Ok(mut stream) = Client::new(current(server)).events()
+        {
             backoff = BACKOFF_MIN;
             while let Ok(Some(payload)) = stream.next_event() {
                 match decode(&payload) {
                     Some(Streamed::Connected) => post(inbox, Event::Resync),
                     Some(Streamed::Session(ev)) => post(inbox, Event::Stream(ev)),
-                    None => {}
+                    Some(Streamed::Models { directory }) if directory.as_deref().is_none_or(|d| same_folder(d, folder)) => post(inbox, Event::ModelsChanged),
+                    Some(Streamed::Models { .. }) | None => {}
                 }
             }
         }
@@ -125,6 +131,12 @@ fn events(inbox: &Post, server: &Arc<Mutex<Server>>) {
         std::thread::sleep(backoff);
         backoff = (backoff * 2).min(BACKOFF_MAX);
     }
+}
+
+/// Whether OpenCode's `directory` is Quick AI's `folder` (it may name it with links resolved).
+fn same_folder(directory: &str, folder: &std::path::Path) -> bool {
+    let directory = std::path::Path::new(directory);
+    directory == folder || std::fs::canonicalize(folder).is_ok_and(|f| directory == f)
 }
 
 /// Whether the service answered when the stream last closed.

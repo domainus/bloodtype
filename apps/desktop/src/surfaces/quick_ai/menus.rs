@@ -17,8 +17,9 @@ use rycast_ai::models::{Catalog, ModelRef, Pick};
 use rycast_ai::servers::{self, McpServer};
 use rycast_catalog::{Icon, Item, Kind as CatalogKind};
 use rycast_feature_quick_ai::QuickAiHost;
-use rycast_feature_quick_ai::machine::{Event, Models};
+use rycast_feature_quick_ai::machine::Event;
 use rycast_feature_quick_ai::models::DEFAULT;
+use rycast_feature_quick_ai::offered::Models;
 
 use crate::App;
 use crate::launcher::items::{Group, Kind, Row, Target};

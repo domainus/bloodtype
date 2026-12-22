@@ -12,7 +12,7 @@
 //! Rycast names its sessions and questions itself (`id`), so a request that timed out can be
 //! sent again without making a second one (OpenCode returns the first).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -22,6 +22,10 @@ use crate::http::{EventStream, Method, Server, WireError, encode};
 use crate::models::{Catalog, ModelRef};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
+/// How long a folder's plugins may take to start before its lists are read as they are, and how
+/// often to look (`packages/cli-rs/crates/acp/src/catalog.rs` `POLL_FOR`, `POLL`).
+const SETTLE: Duration = Duration::from_secs(5);
+const SETTLE_POLL: Duration = Duration::from_millis(50);
 /// The service writes a heartbeat every 15 s; a stream silent for longer than this is dead
 /// (a Mac that slept), so it's reopened (`opencode-kit/src/client/worker.rs` `EVENTS_IDLE`).
 pub const EVENTS_IDLE: Duration = Duration::from_secs(45);
@@ -116,6 +120,8 @@ pub enum Streamed {
     /// flight is read again ([`Client::snapshot`]).
     Connected,
     Session(SessionEvent),
+    /// The models offered in `directory` changed (everywhere, without one).
+    Models { directory: Option<String> },
 }
 
 /// The events Quick AI reads: the stream is asked for only these (`/api/event?types=`), so
@@ -136,6 +142,7 @@ pub const EVENT_TYPES: &[&str] = &[
     "session.execution.succeeded",
     "session.execution.failed",
     "session.execution.interrupted",
+    "model.updated",
 ];
 
 /// Reads one `/api/event` payload. `None` for everything Quick AI doesn't show.
@@ -144,6 +151,9 @@ pub fn decode(payload: &str) -> Option<Streamed> {
     let ty = v.get("type")?.as_str()?;
     if ty == "server.connected" {
         return Some(Streamed::Connected);
+    }
+    if ty == "model.updated" {
+        return Some(Streamed::Models { directory: v.pointer("/location/directory").and_then(Value::as_str).map(str::to_owned) });
     }
     let data = v.get("data")?;
     if ty == "form.created" {
@@ -318,9 +328,28 @@ impl Client {
         self.server.json(Method::Post, &format!("/api/session/{}/model", encode(session)), Some(&json!({ "model": model.wire() })), TIMEOUT).map(|_| ())
     }
 
+    /// Waits for `directory`'s plugins to start. OpenCode loads a folder when it's first asked
+    /// about (after it starts, updates, or dropped the folder as idle), and until its plugins
+    /// have started it answers with empty lists rather than waiting: no models, no MCP servers
+    /// ("The snapshot may precede initial plugin settlement", `packages/protocol/src/groups/model.ts`).
+    /// Its plugin list is empty for as long, which is how OpenCode's own client tells
+    /// (`packages/cli-rs/crates/acp/src/catalog.rs` `load`). Models found later still come as
+    /// [`Streamed::Models`].
+    fn settle(&self, at: &str) {
+        let began = Instant::now();
+        while began.elapsed() < SETTLE {
+            match self.server.json(Method::Get, &format!("/api/plugin?{at}"), None, TIMEOUT) {
+                Ok(v) if v.get("data").and_then(Value::as_array).is_some_and(Vec::is_empty) => std::thread::sleep(SETTLE_POLL),
+                // Started, or an OpenCode that doesn't say.
+                _ => return,
+            }
+        }
+    }
+
     /// The chat models OpenCode offers in `directory`, and its default.
     pub fn models(&self, directory: &str) -> Result<Catalog, WireError> {
         let at = format!("location%5Bdirectory%5D={}", encode(directory));
+        self.settle(&at);
         let models = self.server.json(Method::Get, &format!("/api/model?{at}"), None, TIMEOUT)?;
         let default = self.server.json(Method::Get, &format!("/api/model/default?{at}"), None, TIMEOUT)?;
         // Provider names only head the menu's groups: without them, the ids do.
@@ -331,6 +360,7 @@ impl Client {
     /// The MCP servers OpenCode has set up for sessions in `directory`, and their status.
     pub fn mcp_servers(&self, directory: &str) -> Result<Vec<crate::servers::McpServer>, WireError> {
         let at = format!("location%5Bdirectory%5D={}", encode(directory));
+        self.settle(&at);
         self.server.json(Method::Get, &format!("/api/mcp?{at}"), None, TIMEOUT).map(|v| crate::servers::read(&v))
     }
 

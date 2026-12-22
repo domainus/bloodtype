@@ -6,7 +6,8 @@ use rycast_ai::models::{PICK, Pick};
 use rycast_control::proto::ModelInfo;
 use rycast_control::{ErrorCode, Reply};
 
-use crate::machine::{Event, Models};
+use crate::machine::Event;
+use crate::offered::Models;
 use crate::{QuickAiHost, dispatch};
 
 /// The value "Default" has in the menu and on the command line (a model's is its

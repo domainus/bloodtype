@@ -1,5 +1,5 @@
 //! Quick AI's state machine: the OpenCode service ([`Service`]), the question being answered
-//! ([`Run`]) and the chats still answering behind it ([`crate::background`]), the models OpenCode offers ([`Models`]), the MCP servers set up in it
+//! ([`Run`]) and the chats still answering behind it ([`crate::background`]), the models OpenCode offers ([`crate::offered`]), the MCP servers set up in it
 //! ([`Servers`]), the files waiting in the composer ([`Draft`]) and the headless questions
 //! plugins and the CLI ask ([`Asking`]), changed only by
 //! [`step`] (with its parts for questions OpenCode asks, [`crate::asked`], and for catching up
@@ -20,6 +20,7 @@ use rycast_control::transport::Responder;
 use crate::asked::{Asked, Input};
 use crate::background::{Live, Notice, Where};
 use crate::catchup::{Stream, Whom};
+use crate::offered::{self, Models, Refresh};
 
 /// What ↵ says while the chat showing still answers.
 pub const BUSY: &str = "Still answering: ⌘. stops it, ⌘N asks in a new chat";
@@ -36,17 +37,6 @@ pub enum Service {
     Connecting,
     Ready(Server),
     Unavailable(Unavailable),
-}
-
-/// The models OpenCode offers, for the ⌘P menu.
-pub enum Models {
-    /// Not asked for yet (the service isn't found).
-    Unknown,
-    Loading,
-    /// The last list OpenCode gave. Asked for again each time Quick AI shows; a failed refresh
-    /// keeps it.
-    Loaded(Catalog),
-    Failed(String),
 }
 
 /// The MCP servers set up in OpenCode ("Ask Linear" rows, `@linear`). Each holds the last list
@@ -166,6 +156,7 @@ pub struct Machine {
     pub chat: Chat,
     pub bridge: AiBridge,
     pub models: Models,
+    pub refresh: Refresh,
     pub servers: Servers,
     /// The model questions are asked with (kept across launches).
     pub pick: Pick,
@@ -193,6 +184,7 @@ impl Machine {
             chat: Chat::new(now_ms),
             bridge: AiBridge::Detached,
             models: Models::Unknown,
+            refresh: Refresh::Idle,
             servers: Servers::Cached(Vec::new()),
             pick: Pick::Default,
             last_ms: 0,
@@ -275,6 +267,8 @@ pub enum Event {
     /// Make this chat the current one (Chat History), or say why it couldn't be read.
     Resume(Result<Box<Chat>, String>),
     Bridge(AiBridge),
+    /// OpenCode's models changed.
+    ModelsChanged,
     /// OpenCode's model list came in, or didn't.
     Models(Result<Catalog, String>),
     /// Ask with this model from the next question on (⌘P, `rycast ai model`).
@@ -350,7 +344,7 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
             // Models come and go as the user sets providers up in OpenCode: ask again each time.
             Service::Ready(server) => {
                 let server = server.clone();
-                let mut effects = load_models(m, server.clone());
+                let mut effects = offered::load(m);
                 effects.extend(load_servers(m, server));
                 effects
             }
@@ -366,7 +360,7 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
         Event::Connected(Ok(server)) => {
             m.service = Service::Ready(server.clone());
             let mut effects = vec![Effect::Attach(server.clone())];
-            effects.extend(load_models(m, server.clone()));
+            effects.extend(offered::load(m));
             effects.extend(load_servers(m, server.clone()));
             let model = m.wanted();
             for (id, h) in m.asks.iter_mut() {
@@ -538,17 +532,8 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
             m.bridge = bridge;
             vec![]
         }
-        Event::Models(Ok(catalog)) => {
-            m.models = Models::Loaded(catalog);
-            vec![Effect::ShowModels]
-        }
-        Event::Models(Err(e)) => match m.models {
-            Models::Loaded(_) => vec![],
-            _ => {
-                m.models = Models::Failed(e);
-                vec![Effect::ShowModels]
-            }
-        },
+        Event::ModelsChanged => offered::load(m),
+        Event::Models(result) => offered::came(m, result),
         Event::PickModel(pick) => {
             if pick == m.pick {
                 return vec![];
@@ -590,20 +575,17 @@ pub fn step(m: &mut Machine, ev: Event) -> Vec<Effect> {
         }
         Event::HeadlessSent { result: Ok(()), .. } => vec![],
         Event::HeadlessSent { id, result: Err(e) } => crate::headless::settle(m, id, Err(e)).into_iter().collect(),
-        Event::Resync => crate::catchup::resync(m),
+        Event::Resync => {
+            // What changed while the stream was closed wasn't announced here.
+            let mut effects = offered::load(m);
+            effects.extend(crate::catchup::resync(m));
+            effects
+        }
         Event::CaughtUp { whom, result } => crate::catchup::caught_up(m, whom, result),
         Event::Lost(why) => crate::catchup::lost(m, why),
         Event::Answer(input) => crate::asked::answer(m, input),
         Event::Dismiss => crate::asked::dismiss(m),
     }
-}
-
-/// Asks OpenCode for its models; a list already in stays while the new one comes.
-fn load_models(m: &mut Machine, server: Server) -> Vec<Effect> {
-    if !matches!(m.models, Models::Loaded(_)) {
-        m.models = Models::Loading;
-    }
-    vec![Effect::LoadModels(server)]
 }
 
 /// Asks OpenCode for its MCP servers; the list known stays while the new one comes.
