@@ -15,26 +15,62 @@ pub struct Program {
 
 pub struct Ran { pub status: i64, pub stdout: str, pub stderr: str }
 
+/// Something the OS wouldn't do, said for the user.
+@derive(Eq, Show)
+pub struct Refused { why: str }
+
 /// Runs `p`, and stops it after its timeout. Any exit status is an answer; only not running is a
 /// failure.
 pub fn run(p: Program) -> Ran needs { std.sys.Process } fails { Refused } {
-    // `env` sets the variables, and a shell feeds the input: the last arguments are the program.
+    // A shell looks the program up and `env` sets its variables, `PATH` among them. The input goes
+    // through a pipe: a command line is shorter than many inputs, and other programs can read it.
     let cmd = std.sys.command("/bin/sh")
     std.sys.arg(mut cmd, "-c")
-    std.sys.arg(mut cmd, "command -v \"$$2\" >/dev/null 2>&1 || exit 127; n=$$1; input=$$0; shift 2; [ \"$$n\" = 1 ] && { printf %s \"$$input\" | env \"$$@\"; exit; }; exec env \"$$@\" </dev/null")
-    std.sys.arg(mut cmd, p.stdin.clone() ?? "")
-    std.sys.arg(mut cmd, if p.stdin is .Some(_) { "1" } else { "0" })
+    std.sys.arg(mut cmd, "for pair in \"$$@\"; do case $$pair in PATH=*) PATH=$${pair#PATH=};; *=*) ;; *) break;; esac; done; command -v \"$$0\" >/dev/null 2>&1 || exit 127; exec env \"$$@\"")
     std.sys.arg(mut cmd, p.name)
     for pair in p.env { std.sys.arg(mut cmd, pair) }
     std.sys.arg(mut cmd, p.name)
     for a in p.args { std.sys.arg(mut cmd, a) }
     if p.cwd is .Some(dir) { cmd.cwd = dir.clone() }
     cmd.timeout_ns = p.timeout_ms * 1_000_000
-    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => fail Refused { why: if p.cwd is .Some(dir) { "${p.name}: can't start in ${dir}" } else { "${p.name}: can't start" } } }
-    if out.timed_out { fail Refused { why: "${p.name} took longer than ${p.timeout_ms / 1000}s and was stopped" } }
+    let how = std.sys.SpawnOptions.piped()
+    if p.stdin is .None { how.stdin = .Null }
+    let out = try {
+        let child = std.sys.spawn_io(cmd, how)?
+        if p.stdin is .Some(input) {
+            // A program that stops reading early still gets to answer.
+            try { child.write_all(input)? } catch { std.sys.IoError { .. } => {} }
+        }
+        child.close()?
+    } catch { std.sys.IoError { kind, .. } => fail Refused { why: if kind is .TimedOut { too_slow(p) } else if p.cwd is .Some(dir) { "${p.name}: can't start in ${dir}" } else { "${p.name}: can't start" } } }
+    if out.timed_out { fail Refused { why: too_slow(p) } }
     let status: i64 = match out.status { .Code(code) => code.to_i64(), .Signal(_) => -1, .Unknown => -1 }
     if status == 127 && out.stderr.is_empty() && out.stdout.is_empty() { fail Refused { why: "`${p.name}` is not installed" } }
     Ran { status, stdout: out.stdout.clone(), stderr: out.stderr.clone() }
+}
+
+priv fn too_slow(p: Program) -> str { "${p.name} took longer than ${p.timeout_ms / 1000}s and was stopped" }
+
+/// Runs `name` for what it prints; a non-zero exit is a failure carrying what it said.
+pub fn run_ok(name: str, move args: Vec<str>) -> str needs { std.sys.Process } fails { Refused } {
+    let ran = run(Program { name: name.clone(), args: move args })?
+    if ran.status != 0 { fail Refused { why: if ran.stderr.trim().is_empty() { "${name} failed (exit ${ran.status})" } else { ran.stderr.trim().clone() } } }
+    ran.stdout.clone()
+}
+
+/// The `PATH` the user's login shell sets up. An app started from the Dock or Finder only gets the
+/// system's short one, so tools installed by Homebrew, rustup or a version manager aren't found
+/// without it. `.None` when the shell can't be asked. The shell reads its rc files, up to 5 seconds:
+/// ask once, on a worker, and hand the answer to `run` as `PATH=…` in `env`.
+pub fn login_path(session: rycast.platform.Session) -> Option<str> needs { std.sys.Process } {
+    // Interactive and login, as a terminal would start it, so a `PATH` set in either kind of rc file
+    // counts. `env` prints it `:`-joined whatever the shell (fish keeps a list). The mark skips
+    // anything the rc files print.
+    let mark = "__RYCAST_ENV__"
+    let ran = try { run(Program { name: session.shell.clone(), args: ["-i", "-l", "-c", "echo ${mark}; /usr/bin/env"], timeout_ms: 5_000 })? } catch { Refused { .. } => return .None }
+    let env = try { ran.stdout.split_once(mark)?.after.clone() } catch { std.NotFound { .. } => return .None }
+    for line in env.lines() { if line.starts_with("PATH=") && line.len() > 5 { return .Some(line[5..line.len()].clone()) } }
+    .None
 }
 
 pub struct Request {
@@ -60,16 +96,17 @@ pub fn host_of(url: str) -> Option<str> {
 /// Sends `r` and waits for the whole response. Any status is an answer.
 pub fn fetch(r: Request) -> Response needs { std.sys.Process } fails { Refused } {
     if host_of(r.url) is .None { fail Refused { why: "not an http(s) URL: ${r.url}" } }
-    let args: Vec<str> = ["-sS", "--compressed", "-X", r.method.upper(), "--max-time", "30", "-D", "/dev/stderr"]
+    // Headers and bodies carry keys and tokens, so `curl` reads them from its input: other programs
+    // can see a command line.
+    let config = ""
     for h in r.headers {
         if h.0.contains("\n") || h.0.contains("\r") || h.0.contains(":") || h.1.contains("\n") || h.1.contains("\r") { fail Refused { why: "invalid header `${h.0}`" } }
-        args.push("-H")
-        args.push("${h.0}: ${h.1}")
+        // `Name:` alone would drop the header; `Name;` sends it empty.
+        config.push("header = ${curl_quoted(if h.1.trim().is_empty() { "${h.0};" } else { "${h.0}: ${h.1}" })}\n")
     }
-    if r.body is .Some(_) { args.push("--data-binary"); args.push("@-") }
-    args.push("--")
-    args.push(r.url.clone())
-    let ran = run(Program { name: "curl", args: move args, stdin: r.body.clone(), timeout_ms: 35_000 })?
+    if r.body is .Some(body) { config.push("data-raw = ${curl_quoted(body)}\n") }
+    config.push("url = ${curl_quoted(r.url)}\n")
+    let ran = run(Program { name: "curl", args: ["-q", "-sS", "--compressed", "-X", r.method.upper(), "--max-time", "30", "-D", "/dev/stderr", "-K", "-"], stdin: .Some(config), timeout_ms: 35_000 })?
     if ran.status != 0 { fail Refused { why: "request failed: ${ran.stderr.trim()}" } }
     // With redirects or `100 Continue` there are several header blocks; the last one is the answer.
     let blocks = ran.stderr.trim().replace("\r\n", "\n").split("\n\n")
@@ -81,6 +118,12 @@ pub fn fetch(r: Request) -> Response needs { std.sys.Process } fails { Refused }
         headers.push((cut.before.trim().lower(), cut.after.trim().clone()))
     }
     Response { status: if words.len() > 1 { std.num.parse_u64(words[1]) ?? 0 } else { 0 }, headers, body: ran.stdout.clone() }
+}
+
+/// A value in curl's config file format.
+priv fn curl_quoted(value: str) -> str {
+    let safe = value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    "\"${safe}\""
 }
 
 /// Downloads `url` to `file`, all of it or nothing.

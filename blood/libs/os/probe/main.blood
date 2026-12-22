@@ -1,0 +1,36 @@
+/// `rycast.os` from a terminal: one command for each thing the OS layer does, so any of it can be
+/// tried on a real desktop without the app around it (`docs/mac-check.md` says what to look for).
+namespace rycast.os.probe
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, rycast.os.Native } {
+        let words: Vec<str> = []
+        let i: u64 = 0
+        while std.sys.Env.arg(i) is .Some(word) { words.push(word.clone()); i += 1 }
+        try { say(command(words)?); 0 } catch {
+            rycast.os.Refused { why } => { std.sys.Stdio.eprintln(why); 1 }
+        }
+    }
+}
+
+priv fn say(line: str) needs { std.sys.Stdio } { if !line.is_empty() { try { std.sys.Stdio.write_out("${line}\n")? } catch { std.sys.IoError { .. } => {} } } }
+
+priv fn word(words: [str], i: u64) -> str fails { rycast.os.Refused } {
+    if i < words.len() { words[i].clone() } else { fail rycast.os.Refused { why: "say what to do it to" } }
+}
+
+priv fn command(words: [str]) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, rycast.os.Icons } fails { rycast.os.Refused } {
+    let session = rycast.platform.Session.resolve()
+    match word(words, 0)? {
+        "apps" => std.text.join([ "${a.name}\t${a.ident()}\t${std.text.join(a.alternate_names, ", ")}\t${a.path}" for a in rycast.os.scan(session)], "\n")
+        "icon" => {
+            let .Some(p) = rycast.os.app_icon(session, "/tmp/rycast-os-probe", word(words, 1)?) else { fail rycast.os.Refused { why: "no icon" } }
+            "${p.w}x${p.h} ${if p.shows() { "drawn" } else { "blank" }}"
+        }
+        "launch" => { rycast.os.launch(word(words, 1)?, if words.len() > 2 { .Some(words[2].clone()) } else { .None })?; "" }
+        "open" => { rycast.os.open(word(words, 1)?)?; "" }
+        "reveal" => { rycast.os.reveal(word(words, 1)?)?; "" }
+        "path" => rycast.os.login_path(session) ?? "the shell didn't say"
+        other => fail rycast.os.Refused { why: "no command `${other}`" }
+    }
+}

@@ -1,0 +1,127 @@
+/// Property lists: the strings at the top of an `Info.plist`, which is all an app's description
+/// needs. Both forms are read, since Xcode ships binary ones and many tools write XML.
+namespace rycast.os
+
+/// The top dictionary's string entries. Anything that isn't a property list has none.
+pub fn plist_strings(bytes: [u8]) -> Map<str, str> {
+    let magic: [u8] = "bplist00"
+    if bytes.len() > 40 && bytes[0..8] == magic { binary_strings(bytes) } else { xml_strings(bytes) }
+}
+
+/// Which element's text the scan is inside.
+@derive(Copy, Eq)
+priv enum Inside { Nothing, Key, Value }
+
+priv fn xml_strings(bytes: [u8]) -> Map<str, str> {
+    let out: Map<str, str> = []
+    let s = xml.Scanner.new()
+    s.push(bytes)
+    s.finish()
+    let depth: u64 = 0
+    let inside: Inside = .Nothing
+    let (key, value) = ("", "")
+    while true {
+        let step = try { s.next()? } catch { _ => return out }
+        let .Token(token) = step else { return out }
+        let buf = s.buffer()
+        // `plist` is one level, its `dict` the second: only what sits right inside that counts.
+        match token.kind {
+            .StartTag => {
+                depth += 1
+                let name = std.text.from_utf8_lossy(token.qualified(buf))
+                inside = if depth != 3 { .Nothing } else if name == "key" { .Key } else if name == "string" { .Value } else { .Nothing }
+                if inside is .Key { key = "" }
+                value = ""
+            }
+            .EndTag => {
+                if inside is .Value && !key.is_empty() { out.insert(key.clone(), value.clone()); key = "" }
+                inside = .Nothing
+                if depth > 0 { depth -= 1 }
+            }
+            .Text | .Cdata => {
+                let raw = token.content(buf)
+                let text = if token.kind is .Cdata { std.text.from_utf8_lossy(raw) } else { xml.decode(raw) }
+                match inside { .Key => key.push(text), .Value => value.push(text), .Nothing => {} }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// A binary property list's tables: where each object starts, and how wide the numbers are.
+priv struct Tables { count: u64, table: u64, offset_width: u64, ref_width: u64 }
+
+/// Apple's `CFBinaryPList.c`: a header, objects, a table of offsets and a 32-byte trailer. Every
+/// read is checked, so a cut or hostile file gives fewer strings rather than a trap.
+priv fn binary_strings(bytes: [u8]) -> Map<str, str> {
+    let out: Map<str, str> = []
+    let end = bytes.len() - 32
+    let t = Tables {
+        offset_width: bytes[end + 6].to_u64()
+        ref_width: bytes[end + 7].to_u64()
+        count: number(bytes, end + 8, 8) ?? 0
+        table: number(bytes, end + 24, 8) ?? 0
+    }
+    let top = number(bytes, end + 16, 8) ?? 0
+    let .Some(at) = object(bytes, t, top) else { return out }
+    if bytes[at] >> 4 != 0xD { return out }
+    let .Some((n, from)) = length(bytes, at) else { return out }
+    if n > 4096 { return out }
+    for i in 0..n {
+        let .Some(k) = number(bytes, from + i * t.ref_width, t.ref_width) else { return out }
+        let .Some(v) = number(bytes, from + (n + i) * t.ref_width, t.ref_width) else { return out }
+        if string_at(bytes, t, k) is .Some(key) && string_at(bytes, t, v) is .Some(value) { out.insert(key.clone(), value.clone()) }
+    }
+    out
+}
+
+/// A big-endian number `width` bytes wide.
+priv fn number(bytes: [u8], at: u64, width: u64) -> Option<u64> {
+    if width == 0 || width > 8 || at > bytes.len() || width > bytes.len() - at { return .None }
+    let n: u64 = 0
+    for i in at..at + width { n = n << 8 | bytes[i].to_u64() }
+    .Some(n)
+}
+
+/// Where object `index` starts.
+priv fn object(bytes: [u8], t: Tables, index: u64) -> Option<u64> {
+    if index >= t.count || t.table >= bytes.len() || index > bytes.len() { return .None }
+    let .Some(at) = number(bytes, t.table + index * t.offset_width, t.offset_width) else { return .None }
+    if at < bytes.len() { .Some(at) } else { .None }
+}
+
+/// An object's length and where its contents begin: four bits, or an integer object after it.
+priv fn length(bytes: [u8], at: u64) -> Option<(u64, u64)> {
+    let short = (bytes[at] & 15).to_u64()
+    if short < 15 { return .Some((short, at + 1)) }
+    if at + 1 >= bytes.len() || bytes[at + 1] >> 4 != 1 || bytes[at + 1] & 15 > 3 { return .None }
+    let width = 1u64 << (bytes[at + 1] & 15).to_u64()
+    let .Some(n) = number(bytes, at + 2, width) else { return .None }
+    if n > bytes.len() { .None } else { .Some((n, at + 2 + width)) }
+}
+
+priv fn string_at(bytes: [u8], t: Tables, index: u64) -> Option<str> {
+    let .Some(at) = object(bytes, t, index) else { return .None }
+    let kind = bytes[at] >> 4
+    if kind != 5 && kind != 6 { return .None }
+    let .Some((n, from)) = length(bytes, at) else { return .None }
+    let size = if kind == 6 { n * 2 } else { n }
+    if from > bytes.len() || size > bytes.len() - from { return .None }
+    if kind == 5 { return .Some(std.text.from_utf8_lossy(bytes[from..from + size])) }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < n {
+        let unit = (number(bytes, from + i * 2, 2) ?? 0).to_u32()
+        i += 1
+        if unit >= 0xD800 && unit < 0xDC00 && i < n {
+            let low = (number(bytes, from + i * 2, 2) ?? 0).to_u32()
+            if low >= 0xDC00 && low < 0xE000 {
+                i += 1
+                unit = 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00)
+            }
+        }
+        out.push_scalar(unit)
+    }
+    .Some(std.text.from_utf8_lossy(out.view_of()))
+}

@@ -1,0 +1,91 @@
+/// macOS apps: `.app` bundles in Tinycast's default folders
+/// (`Tinycast/Features/Launcher/Model/SearchScopes.swift`), one subfolder deep, plus the folders
+/// Xcode keeps its own tools in. Names follow Finder's rule (the file name without `.app`); the
+/// bundle's display name, when it differs, ranks as another title.
+///
+/// Plain folder reads, so tests run it anywhere.
+namespace rycast.os
+
+/// Tinycast's defaults in its order: the scan keeps the first copy of a bundle id.
+priv const SCOPES: [str; 8] = [
+    "/Applications"
+    "/Applications/Utilities"
+    "/System/Applications"
+    "/System/Applications/Utilities"
+    "/System/Library/CoreServices/Applications"
+    "/System/Volumes/Preboot/Cryptexes/App/System/Applications"
+    "/System/Library/CoreServices/Finder.app"
+    "~/Applications"
+]
+
+priv const EMBEDDED: [str; 2] = ["Contents/Applications", "Contents/Developer/Applications"]
+
+priv fn scan_bundles(home: str) -> Vec<App> needs { std.sys.Fs } {
+    let bundles: Vec<str> = []
+    for scope in SCOPES {
+        let path = if scope.starts_with("~/") { "${home}${scope[1..scope.len()]}" } else { scope.clone() }
+        if path.ends_with(".app") {
+            if is_dir(path) { with_embedded(path, mut bundles) }
+        } else {
+            walk(path, 1, mut bundles)
+        }
+    }
+    let seen: Map<str, bool> = []
+    let found: Vec<App> = []
+    for path in bundles {
+        // Safari shows up both in its cryptex and through the link in `/Applications`.
+        let place = std.sys.Fs.resolve(path) ?? path.clone()
+        if seen.contains_str(place) { continue }
+        seen.insert(place, true)
+        found.push(read_bundle(path))
+    }
+    found
+}
+
+/// Whether `path` is a folder, or a link to one.
+priv fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let kind = std.sys.Fs.stat(path)?.kind
+        if kind is .Symlink { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?.kind is .Dir } else { kind is .Dir }
+    } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn with_embedded(app: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    out.push(app.clone())
+    for sub in EMBEDDED { walk("${app}/${sub}", 0, mut out) }
+}
+
+/// Every `.app` directly in `dir`, and in its subfolders `depth` levels down. An app is never
+/// looked inside except for its embedded apps.
+priv fn walk(dir: str, depth: u64, mut out: Vec<str>) needs { std.sys.Fs } {
+    let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        if e.name.starts_with(".") || !(e.kind is .Dir | .Symlink) { continue }
+        let path = "${dir}/${e.name}"
+        if !is_dir(path) { continue }
+        if e.name.ends_with(".app") { with_embedded(path, mut out) } else if depth > 0 { walk(path, depth - 1, mut out) }
+    }
+}
+
+priv fn read_bundle(path: str) -> App needs { std.sys.Fs } {
+    let file = std.path.file_name(path) ?? path.clone()
+    let name = if file.ends_with(".app") { file[0..file.len() - 4].clone() } else { file.clone() }
+    let info = plist_strings(std.sys.Fs.read("${path}/Contents/Info.plist") ?? [])
+    let alternates: Vec<str> = []
+    for key in ["CFBundleDisplayName", "CFBundleName"] {
+        if info.get_view_str(key) is .Some(other) {
+            if !other.is_empty() && other != name && !alternates.any({ a => a == other }) { alternates.push(other.to_owned()) }
+        }
+    }
+    App {
+        path: path.clone()
+        name
+        alternate_names: move alternates
+        id: info_text(info, "CFBundleIdentifier")
+        version: info_text(info, "CFBundleShortVersionString")
+    }
+}
+
+priv fn info_text(info: Map<str, str>, key: str) -> Option<str> {
+    match info.get_view_str(key) { .Some(v) => .Some(v.to_owned()), .None => .None }
+}

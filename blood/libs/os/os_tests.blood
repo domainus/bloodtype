@@ -80,8 +80,10 @@ test "a kept picture reads back, and a cut one doesn't" {
     assert(unpack(file) is .None)
 }
 
+priv layer NoIcons: Icons { fn of(_path: str, _px: u32) -> Option<Picture> { .None } }
+
 test "an app's icon is drawn once, then comes from the cache" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, Icons = NoIcons } {
         let svg: [u8] = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 4 4\"><rect width=\"4\" height=\"4\" fill=\"#ff0000\"/></svg>"
         let app: [u8] = "[Desktop Entry]\nIcon=x\n"
         std.sys.Fs.make_dir_all("/s/icons/hicolor/scalable/apps")?
@@ -108,6 +110,13 @@ test "a program gets its input, folder and arguments as they are" {
         assert(run(Program { name: "pwd", cwd: .Some("/usr") })?.stdout == "/usr\n")
         assert(run(Program { name: "printf", args: ["%s|", "a b", "\"c"] })?.stdout == "a b|\"c|")
         assert(run(Program { name: "false" })?.status == 1)
+        assert(run(Program { name: "sh", args: ["-c", "echo $$KEY"], env: ["KEY=a b"] })?.stdout == "a b\n")
+        // More than a command line holds, and a reader that stops early.
+        let long = std.text.repeat("0123456789", 60_000)
+        assert(run(Program { name: "wc", args: ["-c"], stdin: .Some(long.clone()) })?.stdout.trim() == "600000")
+        assert(run(Program { name: "true", stdin: .Some(long) })?.status == 0)
+        let slow = try { let _ = run(Program { name: "sleep", args: ["5"], timeout_ms: 100 })?; "" } catch { Refused { why } => why }
+        assert(slow.contains("was stopped"))
         let why = try { let _ = run(Program { name: "no-such-program" })?; "" } catch { Refused { why } => why }
         assert(why == "`no-such-program` is not installed")
     }

@@ -132,39 +132,3 @@ priv fn end_word(mut words: Vec<str>, mut word: Vec<u8>) {
     if !word.is_empty() { words.push(std.text.from_utf8_lossy(word)) }
     word.clear()
 }
-
-/// Something the OS wouldn't do, said for the user.
-@derive(Eq, Show)
-pub struct Refused { why: str }
-
-/// Opens the app at `path`, handing it `file` (a path or URL) when given.
-pub fn launch(path: str, file: Option<str>) needs { std.sys.Fs, std.sys.Process } fails { Refused } {
-    let text = try { std.sys.Fs.read_text(path)? } catch { _ => fail Refused { why: "Can't read ${path}" } }
-    let e = Entry.parse(text)
-    let .Some(exec) = e.get("Exec") else { fail Refused { why: "${path} has no Exec line" } }
-    let words = split_exec(exec, file)
-    if words.is_empty() { fail Refused { why: "${path} has an empty Exec line" } }
-    if e.is_true("Terminal") {
-        let inside: Vec<str> = ["x-terminal-emulator", "-e"]
-        inside.append_move(move words)
-        words = move inside
-    }
-    spawn_detached(words)?
-}
-
-/// Shows `path` in the file manager.
-pub fn reveal(path: str) needs { std.sys.Process } fails { Refused } {
-    spawn_detached(["xdg-open", std.path.parent(path) ?? "/"])?
-}
-
-/// Opens a link, file or folder in its default app.
-pub fn open(target: str) needs { std.sys.Process } fails { Refused } { spawn_detached(["xdg-open", target.clone()])? }
-
-/// Starts `words` in a session of its own, so it outlives Rycast. A shell does the detaching and
-/// is reaped at once, leaving no zombie.
-priv fn spawn_detached(words: [str]) needs { std.sys.Process } fails { Refused } {
-    let cmd = std.sys.command("/bin/sh")
-    for a in ["-c", "command -v \"$1\" >/dev/null || exit 127; setsid \"$@\" </dev/null >/dev/null 2>&1 &", "rycast"] { std.sys.arg(mut cmd, a) }
-    for w in words { std.sys.arg(mut cmd, w) }
-    try { let _ = std.sys.Process.run(cmd)? } catch { _ => fail Refused { why: "Can't start ${words[0]}" } }
-}

@@ -1,0 +1,50 @@
+/// The floor of every macOS engine: CoreFoundation strings and the C memory calls, as Blood sees
+/// them. Nothing here is for callers outside this package, and nothing here is reached on Linux:
+/// each function that calls one checks the target first, which also leaves the call out of a Linux
+/// build.
+///
+/// How memory is owned: an Objective-C method whose name isn't `new`, `alloc`, `copy` or `mutableCopy`
+/// answers an object the thread's pool frees, and a CoreFoundation function with `Create` or `Copy` in
+/// its name answers one to `release`. Each public function opens a pool and closes it before it
+/// returns, so nothing outlives it but values.
+namespace rycast.os
+
+/// An Objective-C object, a CoreFoundation one or a plain C pointer.
+@derive(Copy, Eq) @repr(transparent)
+pub struct Ref { priv raw: u64 }
+
+priv const NIL: Ref = Ref { raw: 0 }
+
+@derive(Copy) @repr(C) pub struct CgPoint { x: f64, y: f64 }
+@derive(Copy) @repr(C) pub struct CgSize { w: f64, h: f64 }
+@derive(Copy) @repr(C) pub struct CgRect { x: f64, y: f64, w: f64, h: f64 }
+
+@target(os: "macos")
+pub shareable extern service Cf {
+    fn string(alloc: Option<Ref>, text: [u8], encoding: u32, external: u8) -> Option<Ref> = "CFStringCreateWithBytes"
+    fn autorelease(o: Ref) -> Ref = "CFAutorelease"
+    fn release(o: Ref) = "CFRelease"
+    fn retain(o: Ref) -> Ref = "CFRetain"
+    fn pool_push() -> Ref = "objc_autoreleasePoolPush"
+    fn pool_pop(pool: Ref) = "objc_autoreleasePoolPop"
+    fn calloc(n: u64, size: u64) -> Ref = "calloc"
+    fn free(p: Ref) = "free"
+    fn put(to: Ref, from: [u8]) -> Ref = "memcpy"
+    fn get(@ptr mut to: [u8], from: Ref, n: u64) -> Ref = "memcpy"
+    @objc("UTF8String") fn utf8(s: Ref) -> Option<str>
+    @objc("count") fn count(list: Ref) -> u64
+    @objc("objectAtIndex:") fn at(list: Ref, i: u64) -> Ref
+}
+
+/// `text` as an `NSString` for the rest of this pool.
+priv fn ns(text: str) -> Ref needs { Cf } {
+    if !(std.os.target() is .MacOs) { return NIL }
+    match Cf.string(.None, text, 0x0800_0100, 0) { .Some(s) => Cf.autorelease(s), .None => NIL }
+}
+
+/// An `NSString`'s text, or nothing for nil.
+priv fn text_of(s: Option<Ref>) -> Option<str> needs { Cf } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let .Some(s) = s else { return .None }
+    Cf.utf8(s)
+}

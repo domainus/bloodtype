@@ -14,10 +14,12 @@ pub struct Session {
     /// `$XDG_CURRENT_DESKTOP`'s names, for `.desktop` `OnlyShowIn` and `NotShowIn`.
     pub desktops: Vec<str>
     pub display: Display
-    /// Where photos go.
+    /// Where photos go. (On macOS `~/Pictures`, whatever its name reads in Finder.)
     pub pictures: str
     /// The user's shell, asked for the `PATH` a terminal would have.
     pub shell: str
+    /// This process's `PATH`: the system's short one when the app started from Finder, so programs are
+    /// run with `rycast.os.login_path` instead.
     pub path: Vec<str>
 }
 
@@ -30,7 +32,7 @@ pub fn Session.resolve() -> Session needs { std.sys.Env } {
         desktops: parts("XDG_CURRENT_DESKTOP", "")
         display: if set("WAYLAND_DISPLAY").is_some() { .Wayland } else { .X11 }
         pictures: set("XDG_PICTURES_DIR") ?? "${home}/Pictures"
-        shell: set("SHELL") ?? "/bin/sh"
+        shell: set("SHELL") ?? (if std.os.macos() { "/bin/zsh" } else { "/bin/sh" })
         path: parts("PATH", "/usr/bin:/bin")
         home: move home
     }

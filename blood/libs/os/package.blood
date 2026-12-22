@@ -1,8 +1,18 @@
 /// `rycast.os`: what Rycast asks the operating system for. Each capability is plain functions over
-/// `std.sys` services on Linux; what needs a native framework is a service with a macOS layer.
+/// `std.sys` services where a file or a program can do it; what needs a native framework is a service
+/// with a `Native` layer, so the app and tests can stand in for the machine. `Native` is all of those.
 Package {
     name: "rycast.os"
-    deps: [Dep { name: "rycast.platform" }, Dep { name: "image" }, Dep { name: "svg" }]
+    deps: [Dep { name: "rycast.platform" }, Dep { name: "image" }, Dep { name: "svg" }, Dep { name: "xml" }]
     test_deps: [Dep { name: "verify" }]
     test_caps: [.Process]
+    ffi: .Some { value: Ffi {
+        symbols: [
+            "CF*", "kCF*", "CG*", "kCG*", "objc_*", "rycast_os_*", "calloc", "free", "memcpy"
+            "NSWorkspace"
+            "UTF8String", "count", "objectAtIndex:"
+            "sharedWorkspace", "iconForFile:", "CGImageForProposedRect:context:hints:"
+        ]
+        macos: Link { frameworks: ["AppKit", "Carbon"] }
+    } }
 }

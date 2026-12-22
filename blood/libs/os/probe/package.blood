@@ -1,0 +1,1 @@
+Package { name: "rycast.os.probe", entry: "rycast.os.probe.main", deps: [Dep { name: "rycast.os", allow_ffi: true }, Dep { name: "rycast.platform" }] }

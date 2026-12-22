@@ -9,6 +9,9 @@ pub const HOME_ENV: str = "RYCAST_BLOOD_HOME"
 /// can be installed at once.
 priv const FOLDER: str = "rycast-blood"
 
+/// The same on macOS, where these folders are named as the app is.
+priv const MAC_FOLDER: str = "Rycast Blood"
+
 pub struct Paths {
     /// Settings, themes and the user's own plugins (`plugins/<id>/`).
     pub config: str
@@ -22,8 +25,8 @@ pub fn Paths.resolve() -> Paths needs { std.sys.Env } {
     if set("RYCAST_BLOOD_HOME") is .Some(root) { return Paths.under(root) }
     let .Some(home) = set("HOME") else { return Paths.under("/tmp/${FOLDER}") }
     if std.os.macos() {
-        let support = "${home}/Library/Application Support/${FOLDER}"
-        return Paths { config: support.clone(), data: move support, cache: "${home}/Library/Caches/${FOLDER}" }
+        let support = "${home}/Library/Application Support/${MAC_FOLDER}"
+        return Paths { config: support.clone(), data: move support, cache: "${home}/Library/Caches/${MAC_FOLDER}" }
     }
     let config = set("XDG_CONFIG_HOME") ?? "${home}/.config"
     let data = set("XDG_DATA_HOME") ?? "${home}/.local/share"

@@ -1,0 +1,4 @@
+/// The machine itself, for `main` to provide next to `std.sys.Host`.
+namespace rycast.os
+
+pub bundle Native = { Icons.Native, Cf, IconSys }

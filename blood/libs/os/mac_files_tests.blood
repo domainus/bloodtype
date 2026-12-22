@@ -1,0 +1,55 @@
+/// What macOS keeps in files, read on any platform.
+namespace rycast.os
+
+priv const XML_INFO: str = "<?xml version=\"1.0\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"x\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleIdentifier</key><string>com.x.y</string>\n<key>Types</key><array><dict><key>CFBundleName</key><string>Wrong</string></dict></array>\n<key>CFBundleName</key><string>Q&amp;A</string><key>On</key><true/><key>CFBundleShortVersionString</key><string>1.2</string></dict></plist>"
+
+/// `plistlib.dumps(..., fmt=FMT_BINARY)`: a UTF-16 name, a string longer than four bits count, a list.
+priv const BINARY_INFO: str = "62706c6973743030d401020304050607085f1013434642756e646c65446973706c61794e616d655f1012434642756e646c654964656e7469666965725c434642756e646c654e616d65514e5f101a41206c6f6e676572206e616d65207468616e206669667465656e57636f6d2e782e796400430061006600e9a2090a100110020811273c494b6870797c7e0000000000000101000000000000000b00000000000000000000000000000080"
+
+priv fn binary_info() -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    try { let _ = out.push_hex_decoded(BINARY_INFO)? } catch { _ => {} }
+    out.view_of().to_vec()
+}
+
+test "both kinds of property list give their top strings" {
+    let xml_info = plist_strings(XML_INFO)
+    assert(info_text(xml_info, "CFBundleName") == .Some("Q&A"))
+    assert(info_text(xml_info, "CFBundleIdentifier") == .Some("com.x.y"))
+    assert(info_text(xml_info, "CFBundleShortVersionString") == .Some("1.2"))
+    let binary = plist_strings(binary_info())
+    assert(info_text(binary, "CFBundleName") == .Some("Café"))
+    assert(info_text(binary, "CFBundleDisplayName") == .Some("A longer name than fifteen"))
+    assert(info_text(binary, "CFBundleIdentifier") == .Some("com.x.y"))
+    assert(info_text(binary, "N") is .None)
+}
+
+test "a cut or spoilt property list never traps" {
+    let whole = binary_info()
+    for n in 0..whole.len() { let _ = plist_strings(whole[0..n]) }
+    for at in 8..whole.len() {
+        let spoilt = whole.clone()
+        for b in [0u8, 0x5F, 0x7F, 0xDF, 0xFF] { spoilt[at] = b; let _ = plist_strings(spoilt) }
+    }
+}
+
+test "apps are found one folder deep and inside Xcode, once each" {
+    provide { std.sys.MemFs } {
+        for dir in ["/Applications/Zed.app/Contents", "/Applications/Suite/Pen.app/Contents", "/Applications/Suite/Deep/No.app", "/Applications/.Hidden.app", "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app", "/System/Library/CoreServices/Finder.app/Contents", "/u/Applications/Copy.app/Contents"] {
+            std.sys.Fs.make_dir_all(dir)?
+        }
+        std.sys.Fs.write_atomic("/Applications/Zed.app/Contents/Info.plist", binary_info())?
+        std.sys.Fs.write_atomic("/u/Applications/Copy.app/Contents/Info.plist", binary_info())?
+        let found = finish(scan_bundles("/u"))
+        assert([a.name.clone() for a in found] == ["Finder", "Pen", "Simulator", "Xcode", "Zed"])
+        assert(found[4].alternate_names == ["A longer name than fifteen", "Café"])
+        assert(found[4].ident() == "com.x.y")
+        assert(found[0].ident() == "/System/Library/CoreServices/Finder.app")
+    }
+}
+
+test "premultiplied pixels come back straight" {
+    let pixels: Vec<u8> = [64, 128, 0, 128, 9, 9, 9, 255, 0, 0, 0, 0]
+    unmultiply(mut pixels)
+    assert(pixels == [128, 255, 0, 128, 9, 9, 9, 255, 0, 0, 0, 0])
+}

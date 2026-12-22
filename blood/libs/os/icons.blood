@@ -25,14 +25,25 @@ priv const FOLDERS: [str; 9] = ["64x64/apps", "scalable/apps", "128x128/apps", "
 /// Themes every desktop falls back to.
 priv const THEMES: [str; 3] = ["hicolor", "Adwaita", "gnome"]
 
+/// The icons only the OS can draw: Finder's, for an app or any file.
+pub shareable service Icons {
+    /// The icon of the file at `path`, `px` square. `.None` on Linux, where a file manager's icons come
+    /// from its theme.
+    fn of(path: str, px: u32) -> Option<Picture>
+}
+
+pub layer Icons.Native: Icons needs { Cf, IconSys } {
+    fn of(path: str, px: u32) -> Option<Picture> { mac_icon(path, px) }
+}
+
 /// The icon of the app at `path`, `ICON_PX` square, from the cache folder or drawn anew. The cache
 /// goes by path and modification time, so an updated app gets its new icon.
-pub fn app_icon(session: rycast.platform.Session, cache: str, path: str) -> Option<Picture> needs { std.sys.Fs } {
+pub fn app_icon(session: rycast.platform.Session, cache: str, path: str) -> Option<Picture> needs { std.sys.Fs, Icons } {
     let stamp = try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => 0 }
     let kept = "${cache}/${cache_name(path, stamp)}"
     let bytes = try { std.sys.Fs.read(kept)? } catch { std.sys.IoError { .. } => [] }
     if unpack(bytes) is .Some(p) { return .Some(p.clone()) }
-    let .Some(drawn) = find_icon(session, path) else { return .None }
+    let .Some(drawn) = (if std.os.macos() { Icons.of(path, ICON_PX) } else { find_icon(session, path) }) else { return .None }
     // Drawn again next time if it can't be kept.
     try {
         std.sys.Fs.make_dir_all(cache)?

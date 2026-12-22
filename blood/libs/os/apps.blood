@@ -1,4 +1,4 @@
-/// Installed apps: finding and starting them.
+/// Installed apps: finding them.
 ///
 /// Discovery follows Tinycast's folder walk (`Tinycast/Features/Launcher/Model/SearchScopes.swift`,
 /// `Tinycast/Features/Launcher/Service/AppIndex.swift`): a fixed list of folders, walked again on a
@@ -28,7 +28,7 @@ pub fn App.ident(a: App) -> str { a.id.clone() ?? a.path.clone() }
 
 /// Every app the user can open, sorted by name. Reads folders: call it on a worker.
 pub fn scan(session: rycast.platform.Session) -> Vec<App> needs { std.sys.Fs } {
-    finish(scan_desktop_files(session))
+    finish(if std.os.macos() { scan_bundles(session.home) } else { scan_desktop_files(session) })
 }
 
 /// Sorts by name, then path, and drops repeated ids after the first.

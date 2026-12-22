@@ -1,0 +1,80 @@
+/// Finder's icon for an app or any file, drawn by AppKit on whichever worker asks. Neither
+/// `NSWorkspace iconForFile:` nor a bitmap context needs the main thread.
+namespace rycast.os
+
+@target(os: "macos")
+pub shareable extern service IconSys {
+    @objc_class("NSWorkspace") fn workspace_class() -> Ref
+    @objc("sharedWorkspace") fn shared_workspace(class: Ref) -> Ref
+    @objc("iconForFile:") fn icon_for_file(workspace: Ref, path: Ref) -> Option<Ref>
+    @objc("CGImageForProposedRect:context:hints:") fn cg_image(image: Ref, mut rect: CgRect, context: Option<Ref>, hints: Option<Ref>) -> Option<Ref>
+    @c_symbol("kCGColorSpaceSRGB") fn srgb_name() -> std.ffi.Ptr<u8>
+    fn color_space(name: Ref) -> Option<Ref> = "CGColorSpaceCreateWithName"
+    fn context(data: Ref, w: u64, h: u64, bits: u64, row: u64, space: Ref, info: u32) -> Option<Ref> = "CGBitmapContextCreate"
+    fn set_quality(context: Ref, quality: i32) = "CGContextSetInterpolationQuality"
+    fn draw(context: Ref, move rect: CgRect, image: Ref) = "CGContextDrawImage"
+}
+
+/// The value of a C constant that is itself a pointer, such as `kCGColorSpaceSRGB`: the symbol's
+/// address is where the pointer sits.
+priv fn constant(at: std.ffi.Ptr<u8>) -> Ref needs { Cf } {
+    if !(std.os.target() is .MacOs) { return NIL }
+    Ref { raw: number_le(copy_out(Ref { raw: at.raw() }, 8)) }
+}
+
+/// `n` bytes at `from`, copied out of C memory.
+priv fn copy_out(from: Ref, n: u64) -> Vec<u8> needs { Cf } {
+    let out: Vec<u8> = Vec.filled(n, 0)
+    if !(std.os.target() is .MacOs) || n == 0 { return out }
+    Cf.get(mut out[0..n], from, n)
+    out
+}
+
+priv fn number_le(bytes: [u8]) -> u64 {
+    let n: u64 = 0
+    let i = bytes.len()
+    while i > 0 { i -= 1; n = n << 8 | bytes[i].to_u64() }
+    n
+}
+
+/// The size asked of AppKit: a big drawing scaled down reads better than its 32 px one.
+priv const ASKED: f64 = 256.0
+
+/// `kCGImageAlphaPremultipliedLast`, `kCGInterpolationHigh`.
+priv const PREMULTIPLIED_LAST: u32 = 1
+priv const HIGH: i32 = 3
+
+/// The icon of the file at `path`, `px` square. A missing path still answers the system's blank
+/// page, as Finder does.
+priv fn mac_icon(path: str, px: u32) -> Option<Picture> needs { Cf, IconSys } {
+    if !(std.os.target() is .MacOs) || px == 0 || px > 1024 { return .None }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let .Some(icon) = IconSys.icon_for_file(IconSys.shared_workspace(IconSys.workspace_class()), ns(path)) else { return .None }
+    let asked = CgRect { x: 0.0, y: 0.0, w: ASKED, h: ASKED }
+    let .Some(drawn) = IconSys.cg_image(icon, mut asked, .None, .None) else { return .None }
+    let .Some(space) = IconSys.color_space(constant(IconSys.srgb_name())) else { return .None }
+    defer Cf.release(space)
+    let side = px.to_u64()
+    let memory = Cf.calloc(side * side, 4)
+    defer Cf.free(memory)
+    let .Some(context) = IconSys.context(memory, side, side, 8, side * 4, space, PREMULTIPLIED_LAST) else { return .None }
+    defer Cf.release(context)
+    IconSys.set_quality(context, HIGH)
+    IconSys.draw(context, CgRect { x: 0.0, y: 0.0, w: px.to_f64(), h: px.to_f64() }, drawn)
+    let pixels = copy_out(memory, side * side * 4)
+    unmultiply(mut pixels)
+    .Some(Picture { w: px, h: px, pixels })
+}
+
+/// Core Graphics draws premultiplied pixels; a `Picture` holds straight ones.
+priv fn unmultiply(mut pixels: Vec<u8>) {
+    let at: u64 = 0
+    while at + 3 < pixels.len() {
+        let alpha = pixels[at + 3].to_u32()
+        if alpha != 0 && alpha != 255 {
+            for i in at..at + 3 { pixels[i] = std.num.min((pixels[i].to_u32() * 255 + alpha / 2) / alpha, 255).to_u8() }
+        }
+        at += 4
+    }
+}

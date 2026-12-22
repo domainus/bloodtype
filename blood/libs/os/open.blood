@@ -1,0 +1,49 @@
+/// Handing things to the OS: starting apps, opening files and links, showing them in the file
+/// manager. Each call waits for a short program, so call it on a worker.
+namespace rycast.os
+
+/// Opens the app at `path` (or brings it forward), handing it `file` (a path or URL) when given.
+pub fn launch(path: str, file: Option<str>) needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+    if std.os.macos() {
+        match file { .Some(target) => mac_open(["-a", path.clone(), target.clone()])?, .None => mac_open([path.clone()])? }
+        return
+    }
+    let text = try { std.sys.Fs.read_text(path)? } catch { _ => fail Refused { why: "Can't read ${path}" } }
+    let e = Entry.parse(text)
+    let .Some(exec) = e.get("Exec") else { fail Refused { why: "${path} has no Exec line" } }
+    let words = split_exec(exec, file)
+    if words.is_empty() { fail Refused { why: "${path} has an empty Exec line" } }
+    if e.is_true("Terminal") {
+        let inside: Vec<str> = ["x-terminal-emulator", "-e"]
+        inside.append_move(move words)
+        words = move inside
+    }
+    spawn_detached(words)?
+}
+
+/// Opens `target` (a URL, file or folder) in the app at `app`.
+pub fn open_with(app: str, target: str) needs { std.sys.Fs, std.sys.Process } fails { Refused } { launch(app, .Some(target.clone()))? }
+
+/// Shows `path` in the file manager: selected in Finder, or its folder on Linux.
+pub fn reveal(path: str) needs { std.sys.Process } fails { Refused } {
+    if std.os.macos() { mac_open(["-R", path.clone()])?; return }
+    spawn_detached(["xdg-open", std.path.parent(path) ?? "/"])?
+}
+
+/// Opens a link, file or folder in its default app.
+pub fn open(target: str) needs { std.sys.Process } fails { Refused } {
+    if std.os.macos() { mac_open([target.clone()])?; return }
+    spawn_detached(["xdg-open", target.clone()])?
+}
+
+/// `/usr/bin/open` returns once LaunchServices has taken the request, and says what went wrong.
+priv fn mac_open(move args: Vec<str>) needs { std.sys.Process } fails { Refused } { let _ = run_ok("/usr/bin/open", move args)? }
+
+/// Starts `words` in a session of its own, so it outlives Rycast. A shell does the detaching and
+/// is reaped at once, leaving no zombie.
+priv fn spawn_detached(words: [str]) needs { std.sys.Process } fails { Refused } {
+    let cmd = std.sys.command("/bin/sh")
+    for a in ["-c", "command -v \"$$1\" >/dev/null || exit 127; setsid \"$$@\" </dev/null >/dev/null 2>&1 &", "rycast"] { std.sys.arg(mut cmd, a) }
+    for w in words { std.sys.arg(mut cmd, w) }
+    try { let _ = std.sys.Process.run(cmd)? } catch { _ => fail Refused { why: "Can't start ${words[0]}" } }
+}
