@@ -1,0 +1,64 @@
+/// A scrolling column of lines, some of them headings: root search's results, the action panel's
+/// list. Only the lines in view are drawn, so length costs nothing.
+namespace rycast
+
+/// What a line draws.
+@derive(Copy, Eq)
+pub enum Line {
+    /// The heading over row `row`.
+    Heading { row: u64 }
+    /// The rule between two sections of the action panel.
+    Rule
+    Row { row: u64 }
+    /// Room under the last line, so it scrolls clear of what floats over the list's foot.
+    Foot
+}
+
+pub struct Lines {
+    pub lines: Vec<Line>
+    pub heights: Vec<f32>
+    pub scroller: ui.VList
+    /// How tall the viewport is, and how much of its foot something floats over.
+    pub view: f32
+    pub cover: f32
+}
+
+/// How far outside the viewport lines are drawn ahead.
+priv const AHEAD: f32 = 80.0
+
+pub fn Lines.empty() -> Lines { Lines.new([], [], 0.0, 0.0) }
+
+pub fn Lines.new(move lines: Vec<Line>, move heights: Vec<f32>, view: f32, cover: f32) -> Lines {
+    if cover > 0.0 && !lines.is_empty() {
+        lines.push(.Foot)
+        heights.push(cover)
+    }
+    let units: Vec<i64> = [ui.engine.height_units(h) for h in heights]
+    let heads: Vec<bool> = Vec.filled(heights.len(), false)
+    let scroller = ui.VList.from(heights.len(), 0, units, heads, view, AHEAD)
+    Lines { lines: move lines, heights: move heights, scroller: move scroller, view, cover }
+}
+
+pub fn Lines.total(l: Lines) -> f32 {
+    let sum: f32 = 0.0
+    for h in l.heights { sum += h }
+    sum
+}
+
+/// Scrolls the least that shows row `row` clear of the cover, with the headings just above it.
+pub fn Lines.reveal(mut l: Lines, row: u64) {
+    let at: u64 = 0
+    while at < l.lines.len() && l.lines[at] != Line.Row(row) { at += 1 }
+    if at == l.lines.len() { return }
+    let first = at
+    while first > 0 && !(l.lines[first - 1] is .Row(_)) { first -= 1 }
+    let top: f32 = 0.0
+    for i in 0..first { top += l.heights[i] }
+    let bottom = top
+    for i in first..=at { bottom += l.heights[i] }
+    let from = ui.engine.points(l.scroller.offset())
+    let to = std.num.min(top, std.num.max(from, bottom - (l.view - l.cover)))
+    if to != from { let _ = l.scroller.scroll_to(ui.engine.units(to)) }
+}
+
+pub fn Lines.scrolled(l: Lines) -> bool { l.scroller.offset() > 0 }

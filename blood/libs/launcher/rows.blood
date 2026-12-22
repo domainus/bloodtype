@@ -1,0 +1,136 @@
+/// Root search's rows: the catalog ranked for what is typed, in groups under headings.
+namespace rycast.launcher
+
+/// What a row does when picked.
+@derive(Eq, Show)
+pub enum Target {
+    /// Runs an action.
+    Action { id: ActionId }
+    /// Runs an item that takes text, typed after its keyword ("gh rycast").
+    Argument { id: ActionId, word: str, text: str }
+    /// Asks Quick AI the query.
+    AskAi
+}
+
+/// Root search's groups, each under its heading (after Raycast's root search).
+@derive(Copy, Eq, Show)
+pub enum Group {
+    /// With nothing typed: what the user pinned, in their order.
+    Favorites
+    /// With nothing typed: what the user opens most.
+    Suggestions
+    /// With nothing typed: the rest, by kind.
+    Applications
+    Commands
+    Items
+    /// The matches for what is typed.
+    Results
+    /// What runs with the text typed.
+    UseWith
+}
+
+pub fn Group.heading(g: Group, query: str) -> str {
+    match g {
+        .Favorites => "Favorites"
+        .Suggestions => "Suggestions"
+        .Applications => "Applications"
+        .Commands => "Commands"
+        .Items => "Items"
+        .Results => "Results"
+        .UseWith => "Use “${query.trim()}” with…"
+    }
+}
+
+pub struct Row {
+    pub target: Target
+    pub title: str
+    pub detail: str = ""
+    pub icon: rycast.catalog.Icon
+    /// The alias or hotkey the user gave it.
+    pub badge: Option<str> = .None
+    pub group: Group
+    /// What it is, shown quietly at its right end.
+    pub kind: str
+}
+
+/// The rows for `query`. `now_ms` is read once per pass by the caller.
+pub fn root_rows(catalog: rycast.catalog.Catalog, query: str, now_ms: u64) -> Vec<Row> {
+    let typed = !query.trim().is_empty()
+    let by_alias: Vec<Row> = []
+    let by_keyword: Vec<Row> = []
+    // Rows that take the rest of the query. One reached by the user's own alias leads; one reached
+    // by a keyword it shares with others ("ai" for every Ask …) waits under any item whose title is
+    // what was typed ("ai chat history" opens AI Chat History).
+    if catalog.with_argument(query, now_ms) is .Some(found) {
+        let word = first_word(query)
+        for i in found.items {
+            let item = catalog.items()[i]
+            let .Some(row) = argument_row(item, word, found.text) else { continue }
+            let mine = if catalog.aliases().get(item.key) is .Some(a) { a.trim().lower() == word.lower() } else { false }
+            if mine { by_alias.push(move row) } else { by_keyword.push(move row) }
+        }
+    }
+    let rows = move by_alias
+    // A favorite whose item is gone (an uninstalled app) waits unseen until it returns. Typed, a
+    // favorite ranks like anything else.
+    let favorites = catalog.favorites()
+    if !typed {
+        for key in favorites.keys() {
+            if catalog.find(key) is .Some(i) { if item_row(catalog, i, .Favorites) is .Some(row) { rows.push(row.clone()) } }
+        }
+    }
+    let low = query.trim().lower()
+    let titled = typed
+    for i in catalog.rank(query, now_ms, rycast.catalog.RANK_LIMIT) {
+        let item = catalog.items()[i]
+        if !typed && favorites.position(item.key).is_some() { continue }
+        let group: Group = if typed { .Results } else if catalog.visits().contains(item.key) { .Suggestions } else {
+            match item.kind { .App => .Applications, .PluginItem => .Items, _ => .Commands }
+        }
+        // The keyword rows go after the leading run of titles that start with what was typed.
+        if titled && !item.title.lower().starts_with(low) {
+            titled = false
+            rows.append_move(std.mem.replace(mut by_keyword, []))
+        }
+        if item_row(catalog, i, group) is .Some(row) { rows.push(row.clone()) }
+    }
+    rows.append_move(move by_keyword)
+    if typed {
+        rows.push(Row { target: .AskAi, title: "Ask AI “${query.trim()}”", icon: .Glyph("✦"), group: .UseWith, kind: "Quick AI" })
+    }
+    rows
+}
+
+priv fn first_word(query: str) -> str {
+    for word in query.split_whitespace() { return word.clone() }
+    ""
+}
+
+priv fn item_row(catalog: rycast.catalog.Catalog, index: u64, group: Group) -> Option<Row> {
+    let item = catalog.items()[index]
+    let .Some(id) = ActionId.parse(item.key) else { return .None }
+    let badge: Option<str> = match catalog.aliases().get(item.key) { .Some(a) => .Some(a.to_owned()), .None => .None }
+    .Some(Row {
+        target: .Action(id)
+        title: item.title.clone()
+        detail: item.subtitle.clone() ?? ""
+        icon: item.icon.clone()
+        badge
+        group
+        kind: item.kind.label()
+    })
+}
+
+priv fn argument_row(item: rycast.catalog.Item, word: str, text: str) -> Option<Row> {
+    let .Some(id) = ActionId.parse(item.key) else { return .None }
+    let name = item.argument.clone() ?? "Text"
+    .Some(Row {
+        target: .Argument { id, word: word.clone(), text: text.clone() }
+        title: item.title.clone()
+        detail: if text.is_empty() { "Type a ${name.lower()} after “${word}”" } else { "${name}: ${text}" }
+        icon: item.icon.clone()
+        badge: .Some(word.clone())
+        group: .Results
+        kind: item.kind.label()
+    })
+}

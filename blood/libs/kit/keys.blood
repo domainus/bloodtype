@@ -1,0 +1,38 @@
+/// Chords as `ui` hears them, and as keycaps show them.
+namespace rycast.kit
+
+/// The platform's primary modifier alone: ⌘ on macOS, Ctrl elsewhere.
+pub fn primary() -> ui.Mods { mods(true, false, false, false) }
+
+pub fn mods(cmd: bool, ctrl: bool, alt: bool, shift: bool) -> ui.Mods {
+    if std.os.macos() { ui.Mods { cmd, ctrl, opt: alt, shift } } else { ui.Mods { ctrl: cmd || ctrl, opt: alt, shift } }
+}
+
+/// A key by the name chords use, or `.None` for one no keyboard has.
+pub fn key_of(name: str) -> Option<ui.KeyIn> {
+    match name {
+        "enter" => .Some(.Enter)
+        "escape" => .Some(.Escape)
+        "backspace" => .Some(.Backspace)
+        "delete" => .Some(.Delete)
+        "tab" => .Some(.Tab)
+        "space" => .Some(.Space)
+        "up" => .Some(.Up)
+        "down" => .Some(.Down)
+        "left" => .Some(.Left)
+        "right" => .Some(.Right)
+        "home" => .Some(.Home)
+        "end" => .Some(.End)
+        "pageup" => .Some(.PageUp)
+        "pagedown" => .Some(.PageDown)
+        "comma" => .Some(.Char(','))
+        "period" => .Some(.Char('.'))
+        "slash" => .Some(.Char('/'))
+        _ => if name.len() == 1 { .Some(.Char(name.byte(0).to_u32())) } else { .None }
+    }
+}
+
+/// A chord's keycaps on this platform.
+pub fn caps(chord: str) -> Vec<str> {
+    match rycast.launcher.Chord.parse(chord) { .Some(c) => c.caps(std.os.macos()), .None => [] }
+}

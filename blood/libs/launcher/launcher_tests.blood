@@ -111,3 +111,50 @@ test "a menu's search wants every word, in any case" {
     assert(finds("", "anything"))
     assert(!finds("copy name", "Copy Path"))
 }
+
+test "chords read the same however they are written" {
+    for text in ["cmd+shift+f", "shift+mod+F", "⇧⌘F"] {
+        let .Some(c) = Chord.parse(text) else { assert(false); return }
+        assert(c.text() == "cmd+shift+f")
+        assert(c.caps(true) == ["⇧", "⌘", "F"])
+        assert(c.caps(false) == ["Ctrl", "Shift", "F"])
+    }
+    assert(Chord.parse("") is .None)
+    assert((Chord.parse("enter") ?? Chord { key: "" }).caps(false) == ["↵"])
+    assert(Chord.parse("cmd+") is .None)
+}
+
+priv fn sample() -> rycast.catalog.Catalog {
+    let c = rycast.catalog.Catalog.new(rycast.search.Visits { visits: [] }, rycast.catalog.Aliases.new(), rycast.catalog.Favorites.new())
+    let _ = c.publish("apps", rycast.catalog.prepare([
+        rycast.catalog.Item { key: "app:safari", title: "Safari", kind: .App, target: .Some("/Safari.app") }
+        rycast.catalog.Item { key: "app:notes", title: "Notes", kind: .App, target: .Some("/Notes.app") }
+    ]))
+    let _ = c.publish("cmds", rycast.catalog.prepare([
+        rycast.catalog.Item { key: "cmd:settings.open", title: "Settings", kind: .Command }
+        rycast.catalog.Item { key: "item:q/links/gh", title: "GitHub", kind: .PluginItem, keywords: ["gh"], argument: .Some("Query") }
+    ]))
+    c
+}
+
+test "an empty query lists favorites, then what was opened, then the rest" {
+    let c = sample()
+    c.visit("app:notes", .None, 1000)
+    let _ = c.edit_favorites { mut f => f.add("cmd:settings.open") }
+    let rows = root_rows(c, "", 2000)
+    assert([r.title.clone() for r in rows] == ["Settings", "Notes", "Safari", "GitHub"])
+    assert(rows[0].group is .Favorites && rows[1].group is .Suggestions && rows[2].group is .Applications && rows[3].group is .Items)
+}
+
+test "a keyword and text run an item, and Quick AI comes last" {
+    let rows = root_rows(sample(), "gh rycast", 0)
+    assert(rows[0].detail == "Query: rycast")
+    assert(rows[rows.len() - 1].target is .AskAi)
+}
+
+test "a favorite offers to move only where it can" {
+    let c = sample()
+    let _ = c.edit_favorites { mut f => f.add("app:safari") }
+    let rows = root_rows(c, "", 0)
+    assert([a.title.clone() for a in for_row(c, rows[0], true)] == ["Open Application", "Show in Finder", "Remove from Favorites", "Set Alias…", "Set Hotkey…"])
+}

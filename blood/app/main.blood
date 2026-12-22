@@ -1,124 +1,182 @@
+/// Starts Rycast: reads what was saved, then runs the window and the worker side by side.
 namespace rycast
 
-/// The windows Rycast opens.
-@derive(Copy, Eq)
-pub enum Win { Launcher }
-
-@derive(Copy, Eq)
-pub enum Msg { Query, Pick { row: u64 }, Hint { at: u64 }, Move { by: i64 }, Dismiss }
-
-/// What the launcher shows. A stand-in for the real state while the panel is being matched.
-pub struct Demo {
-    query: str
-    picked: u64
-    rows: Vec<kit.Row>
+/// How the program was asked to run.
+priv enum Mode {
+    Window
+    /// Draws one frame of a scene to a PNG and leaves, changing nothing.
+    Snap { path: str, scene: str }
 }
 
-priv fn app(title: str) -> kit.Row { kit.Row { lead: .Glyph(title[0..1].clone()), title: title.clone(), kind: "Application" } }
+priv struct Start { mode: Mode, resources: str }
 
-priv fn command(title: str, icon: str, detail: str) -> kit.Row {
-    kit.Row { lead: .Symbol(icon.clone()), title: title.clone(), detail: detail.clone(), kind: "Command" }
-}
+fn run_app(start: Start) -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks, Wake } {
+    let paths = rycast.platform.Paths.resolve()
+    let session = rycast.platform.Session.resolve()
+    let mode: rycast.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
+    let state = State.load(rycast.store.Store { dir: paths.data.clone(), mode }, now_ms())
+    let source = try { std.sys.Fs.read_text("${start.resources}/lucide/icons.txt")? } catch { _ => "" }
+    let look = kit.Look { palette: kit.Palette.base(.Dark), icons: kit.Icons.new(move source, 2.0) }
+    let icons = "${paths.cache}/icons"
 
-priv fn sample() -> Demo {
-    Demo {
-        query: ""
-        picked: 0
-        rows: [
-            command("Clipboard History", "clipboard-list", "Clipboard History")
-            command("Open Camera", "camera", "Rycast")
-            app("Safari")
-            app("Terminal")
-            command("Search Emoji & Symbols", "smile", "Emoji & Symbols")
-            command("Settings", "settings", "Rycast")
-            command("Search Files", "folder-search", "Files")
-            app("Notes")
-            app("Calendar")
-            command("Left Half", "panel-left", "Window Management")
-            command("Reload Plugins", "refresh-cw", "Rycast")
-        ]
-    }
-}
-
-pub fn draw_launcher(s: Demo, mut look: kit.Look, mut v: ui.View<Msg>) {
-    let st = look.style
-    let panel = v.style(ui.Style {
-        bg: .Some(look.palette.of(.Background))
-        radius: st.panel_radius
-        border_w: st.border_width
-        border: .Some(look.palette.over(look.palette.of(.Background), .Border))
-        clip_children: true
-    })
-    v.key(.Down, ui.Mods {}, .Move(1))
-    v.key(.Up, ui.Mods {}, .Move(-1))
-    v.key(.Escape, ui.Mods {}, .Dismiss)
-    v.stack("panel", ui.Box { style: panel, w: .Fill, h: .Fill }) { mut v =>
-        v.col("content", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.row("search", ui.Box { h: .Fixed(st.search_height), gap: 12.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
-                look.icons.draw(mut v, "glass", "rycast-magnifier", 22.0, look.palette.rgba(.SecondaryText))
-                kit.label(look, mut v, "placeholder", "Search for apps and commands…", st.types.search, .TertiaryText, .Fill)
-                kit.label(look, mut v, "ai", "Quick AI", st.types.body, .TertiaryText)
-                kit.keys(mut look, mut v, ["⇥"], look.palette.of(.Background))
-            }
-            v.spacer("sweep", .Fill, .Fixed(2.0))
-            v.scroll("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(st.list_inset, 0.0) }) { mut v =>
-                kit.heading(look, mut v, "h0", "Suggestions")
-                for i in 0..s.rows.len() { kit.result_row(mut look, mut v, i, s.rows[i], i == s.picked, .Pick(i)) }
-            }
+    let jobs = std.sync.Channel.new<Job>(256)
+    let done = std.sync.Channel.new<Landed>(256)
+    let ask = jobs.sink()
+    let tell = done.sink()
+    let code: u8 = scope(max_concurrency = 1) {
+        let worker = fork { work(jobs, tell, session, icons) }
+        let code = match start.mode {
+            .Window => windows(mut state, mut look, start.resources, ask, done)
+            .Snap { path, scene } => snap(mut state, mut look, start.resources, path, scene, ask, done)
         }
-        v.col("foot", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
-            v.stack("band", ui.Box { w: .Fill, h: .Fixed(st.foot_height() + 12.0) }) { mut v =>
-                let bg = look.palette.of(.Background)
-                v.rect("fade", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: bg.with_alpha(0.0), to: bg, vertical: true }) }) })
-                v.row("bar", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, pad: ui.Insets.all(st.bar_inset) }) { mut v =>
-                    let hints = [kit.Hint { title: "Open Command", caps: ["↵"] }, kit.Hint { title: "Actions", caps: ["Ctrl", "K"] }]
-                    kit.action_bar(mut look, mut v, hints, { i => .Hint(i) })
+        ask.close()
+        done.close()
+        let _ = worker.join()
+        code
+    }
+    ask.release()
+    tell.release()
+    let _ = std.sync.Channel.into_vec(move jobs)
+    let _ = std.sync.Channel.into_vec(move done)
+    code
+}
+
+fn now_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
+
+/// Hands the worker what the state asked for, and the state what the worker finished. True when
+/// something landed.
+fn exchange(mut s: State, ask: std.sync.Sink<Job>, done: std.sync.Channel<Landed>) -> bool {
+    for job in move std.mem.replace(mut s.jobs, []) { let _ = ask.send(move job) }
+    let landed: Vec<Landed> = []
+    let _ = done.drain(mut landed)
+    let any = !landed.is_empty()
+    for l in move landed { land(mut s, move l) }
+    any
+}
+
+/// Uploads what is waiting to draw, and asks for the pictures of the rows in view. True when the
+/// window has to draw again.
+fn settle(mut s: State, mut look: kit.Look, mut w: ui.Window) -> bool needs { ui.WindowHost } {
+    let again = look.icons.settle(mut w)
+    for pair in move std.mem.replace(mut s.decoded, []) {
+        let (path, p) = move pair
+        let id = w.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64())
+        s.pictures.insert(path, .Ready(id))
+        again = true
+    }
+    let at = s.list.scroller.shown()
+    for i in at.first..at.end {
+        if s.list.lines[i] is .Row(n) {
+            if s.rows[n].icon is .File(path) {
+                if !s.pictures.contains_str(path) {
+                    s.pictures.insert(path.clone(), .Loading)
+                    s.jobs.push(.Icon(path.clone()))
                 }
             }
         }
     }
+    again
 }
 
-fn update(mut s: Demo, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
-    match move msg {
-        .Pick(row) => s.picked = row
-        .Move(by) => {
-            let n = s.rows.len().to_i64()
-            s.picked = ((s.picked.to_i64() + by + n) % n).to_u64()
+fn windows(mut s: State, mut look: kit.Look, resources: str, ask: std.sync.Sink<Job>, done: std.sync.Channel<Landed>) -> u8
+    needs { ui.WindowHost, std.sys.Clock } {
+    let r = ui.app.Runner.open<Win, Msg>()
+    defer r.close()
+    r.set_quit_policy(.Explicit)
+    let opened = false
+    while r.next(mut s,
+        { s, sh => declare(s, mut sh) },
+        { _, s, mut v => draw_launcher(s, mut look, mut v) },
+        { mut s, move m, mut c => update(mut s, move m, mut c) }) {
+        s.now_ms = now_ms()
+        if !opened && r.is_open(.Launcher) {
+            opened = true
+            let _ = ask.send(.Attach(r.window_handle(.Launcher)))
+            let _ = r.with_window(.Launcher) { mut w => kit.install_faces(mut w, "${resources}/fonts") }
+            let _ = r.send(mut s, .Launcher, .Summon, { mut s, move m, mut c => update(mut s, move m, mut c) })
+            r.invalidate_all()
         }
-        .Dismiss => cmds.quit()
-        _ => {}
+        let again = exchange(mut s, ask, done)
+        let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut w) { again = true } }
+        for job in move std.mem.replace(mut s.jobs, []) { let _ = ask.send(move job) }
+        if again { r.invalidate_all() }
     }
+    0
 }
 
-/// Draws the launcher offscreen and saves the frame.
-fn snap(path: str, resources: str) -> u8 needs { ui.WindowHost, std.sys.Fs } {
-    let source = try { std.sys.Fs.read_text("${resources}/lucide/icons.txt")? } catch { _ => "" }
-    let look = kit.Look { palette: kit.Palette.base(.Dark), icons: kit.Icons.new(move source, 2.0) }
-    let s = sample()
+/// The windows showing now.
+fn declare(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    sh.window_with(.Launcher, "Rycast Blood", ui.app.WindowSpec {
+        kind: .FloatingPanel { size: ui.app.Size { w: kit.PANEL_W, h: kit.PANEL_H }, visible: !(s.phase is .Hidden) }
+    })
+    sh.on_change { info => .Active(info.focused) }
+}
+
+/// Draws `scene` offscreen and saves the frame.
+fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str, ask: std.sync.Sink<Job>, done: std.sync.Channel<Landed>) -> u8
+    needs { ui.WindowHost, std.sys.Clock, Wake } {
     let r = ui.app.Runner.open_headless<Win, Msg>(.Retina2x)
     defer r.close()
-    for turn in 0..4 {
+    let quiet: u64 = 0
+    let first = true
+    // The scene is played once what was there at the start has landed.
+    let script = play(scene)
+    let deadline = std.sys.Clock.now() + 10_000_000_000
+    // Until a few turns pass with nothing left to land.
+    while quiet < 4 && std.sys.Clock.now() < deadline {
         let _ = r.next(mut s,
             { _, sh => sh.window(.Launcher, "Rycast", kit.PANEL_W, kit.PANEL_H) },
             { _, s, mut v => draw_launcher(s, mut look, mut v) },
             { mut s, move m, mut c => update(mut s, move m, mut c) })
-        let again = false
-        let _ = r.with_window(.Launcher) { mut w =>
-            if turn == 0 { kit.install_faces(mut w, "${resources}/fonts"); again = true }
-            if look.icons.settle(mut w) { again = true }
+        if first {
+            first = false
+            let _ = r.with_window(.Launcher) { mut w => kit.install_faces(mut w, "${resources}/fonts") }
+            let _ = r.send(mut s, .Launcher, .Summon, { mut s, move m, mut c => update(mut s, move m, mut c) })
+            r.invalidate_all()
         }
+        // A turn waits for an event, and nobody is there to make one.
+        let _ = Wake.post(r.window_handle(.Launcher), ui.engine.EV_TICK.to_u64(), 0, 0, 0)
+        let again = exchange(mut s, ask, done)
+        let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut w) { again = true } }
+        let waiting = !(s.scan is .Idle) || !s.jobs.is_empty() || s.pictures.entries().any { p => p.1 is .Loading }
+        for job in move std.mem.replace(mut s.jobs, []) { let _ = ask.send(move job) }
         if again { r.invalidate_all() }
+        if again || waiting { quiet = 0; std.sys.Clock.sleep(std.time.Duration { ns: 5_000_000 }) } else { quiet += 1 }
+        if quiet == 4 && !script.is_empty() {
+            quiet = 0
+            for m in move std.mem.replace(mut script, []) { let _ = r.send(mut s, .Launcher, move m, { mut s, move m, mut c => update(mut s, move m, mut c) }) }
+            r.invalidate_all()
+        }
     }
     let saved = false
     let _ = r.with_window(.Launcher) { mut w => saved = w.screenshot(path) }
     if saved { 0 } else { 1 }
 }
 
+/// What the user would have done to get to `scene`: `open`, `actions`, or text to type.
+fn play(scene: str) -> Vec<Msg> {
+    match scene {
+        "open" => []
+        "actions" => [.Key(.Down), .Key(.Actions)]
+        typed => [.Typed(ui.FieldChange { operation: .Type, selection: ui.FieldSelection {}, text: typed.clone() })]
+    }
+}
+
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost, Wake } {
         let args = std.os.args()
-        if args.len() < 2 { return 2 }
-        snap(args[0], args[1])
+        let resources = "resources"
+        let mode: Mode = .Window
+        let i: u64 = 0
+        while i + 1 < args.len() {
+            match args[i] {
+                "--resources" => resources = args[i + 1].clone()
+                "--snap" => mode = .Snap { path: args[i + 1].clone(), scene: "open" }
+                "--scene" => if mode is .Snap { path, .. } { mode = .Snap { path: path.clone(), scene: args[i + 1].clone() } }
+                other => { std.sys.Stdio.eprintln("rycast-blood: unknown option ${other}"); return 2 }
+            }
+            i += 2
+        }
+        run_app(Start { mode, resources })
     }
 }

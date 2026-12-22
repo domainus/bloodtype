@@ -1,0 +1,237 @@
+/// Every change to the state. Pure: what must wait is pushed to `State.jobs`.
+namespace rycast
+
+/// The ids of what can hold the keyboard.
+pub fn query_id() -> ui.Id { ui.key("panel").child("content").child("search").child("query") }
+pub fn find_id() -> ui.Id { ui.key("panel").child("menu").child("find-row").child("find") }
+
+pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Typed(change) => if s.query.apply_change(change) is .Changed { dispatch(mut s, .QueryEdited, mut cmds) }
+        .Found(change) => if s.find.apply_change(change) is .Changed { dispatch(mut s, .FindEdited, mut cmds) }
+        .Key(key) => press(mut s, key, mut cmds)
+        .ClickRow(row) => {
+            let count = s.rows.len()
+            dispatch(mut s, .Pick { index: row, count }, mut cmds)
+            dispatch(mut s, .Submit(count), mut cmds)
+        }
+        .ClickAction(at) => {
+            let count = s.actions.len()
+            dispatch(mut s, .Pick { index: at, count }, mut cmds)
+            dispatch(mut s, .Submit(count), mut cmds)
+        }
+        .ClickHint(at) => press(mut s, if at == 0 { .Enter } else { .Actions }, mut cmds)
+        .Shortcut(at) => {
+            let list = row_actions(s)
+            if at < list.len() { run_action(mut s, list[at].does.clone(), mut cmds) }
+        }
+        .ClickAway => dispatch(mut s, .ToggleActions(0), mut cmds)
+        .Scroll(dy) => { let _ = s.list.scroller.scroll_by(dy) }
+        .ScrollMenu(dy) => { let _ = s.menu.scroller.scroll_by(dy) }
+        .Active(on) => if !on { dispatch(mut s, .Dismiss, mut cmds) }
+        .Summon => dispatch(mut s, .Summon, mut cmds)
+    }
+}
+
+/// What finished off the UI thread.
+pub fn land(mut s: State, move done: Landed) {
+    match move done {
+        .Apps { slice, found } => {
+            for effect in rycast.os.step(mut s.scan, .Finished) {
+                if effect is .Start { s.jobs.push(.Scan) }
+            }
+            if s.catalog.publish("apps", move slice) {
+                save(mut s, s.store.save("apps", found))
+                refresh(mut s)
+            }
+        }
+        .Icon { path, picture: .Some(p) } => s.decoded.push((path, p))
+        .Icon { path, picture: .None } => { s.pictures.insert(path, .Missing) }
+        .Failed(why) => s.toast = .Some(why)
+    }
+}
+
+/// How many rows, or actions with ⌘K open, show.
+priv fn count(s: State) -> u64 { if s.phase is .Actions { .. } { s.actions.len() } else { s.rows.len() } }
+
+priv fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
+    let n = count(s)
+    match key {
+        .Up => dispatch(mut s, .Move { way: .Back(1), count: n }, mut cmds)
+        .Down => dispatch(mut s, .Move { way: .On(1), count: n }, mut cmds)
+        .Enter => dispatch(mut s, .Submit(n), mut cmds)
+        .Actions => {
+            let has = row_actions(s).len()
+            dispatch(mut s, .ToggleActions(has), mut cmds)
+        }
+        // At root, a first Escape clears what was typed and a second one closes, as in Raycast's
+        // root search: a stray Escape doesn't throw the panel away mid-thought.
+        .Escape => if s.phase is .Open(_) && !s.query.value.is_empty() {
+            s.query.set("")
+            dispatch(mut s, .QueryEdited, mut cmds)
+        } else {
+            dispatch(mut s, .Escape(0), mut cmds)
+        }
+        .Backspace => {}
+    }
+}
+
+/// Steps the launcher's machine and does what it asks.
+pub fn dispatch(mut s: State, event: rycast.launcher.Event, mut cmds: ui.Cmds<Msg>) {
+    let before = s.phase
+    let effects = rycast.launcher.step(mut s.phase, event)
+    if event is .QueryEdited | .Summon { refresh(mut s) }
+    for effect in effects {
+        match effect {
+            .ShowWindow => { s.toast = .None; cmds.focus(query_id()) }
+            .ClearQuery => { s.query.set(""); refresh(mut s) }
+            .Rescan => rescan(mut s)
+            .Run(row) => run_row(mut s, row, mut cmds)
+            .RunAction { action, .. } => if action < s.actions.len() { run_action(mut s, s.actions[action].does.clone(), mut cmds) }
+            .ClearFind => s.find.set("")
+            .Refocus => cmds.focus(if s.phase is .Actions { .. } { find_id() } else { query_id() })
+            _ => {}
+        }
+    }
+    follow(mut s, before, event)
+}
+
+/// Lays the menu out when it changed, and keeps the pick in view when it moved. A wheel scrolls
+/// without an event, so the pick can sit out of view until a key moves it, as in Raycast.
+priv fn follow(mut s: State, before: rycast.launcher.Phase, event: rycast.launcher.Event) {
+    if s.phase is .Actions { picked, .. } {
+        if !(before is .Actions { .. }) || event is .FindEdited { layout_menu(mut s) }
+        s.menu.reveal(picked)
+    } else if s.phase != before || event is .QueryEdited {
+        s.list.reveal(s.phase.row())
+    }
+}
+
+pub fn rescan(mut s: State) {
+    for effect in rycast.os.step(mut s.scan, .Requested) { if effect is .Start { s.jobs.push(.Scan) } }
+}
+
+/// Root search again, for a new query or a changed catalog, from the top.
+pub fn refresh(mut s: State) {
+    s.rows = rycast.launcher.root_rows(s.catalog, s.query.value, s.now_ms)
+    let lines: Vec<Line> = []
+    let heights: Vec<f32> = []
+    for i in 0..s.rows.len() {
+        if i == 0 || s.rows[i].group != s.rows[i - 1].group {
+            lines.push(.Heading(i))
+            heights.push(s.style.section_height)
+        }
+        lines.push(.Row(i))
+        heights.push(s.style.row_height)
+    }
+    s.list = Lines.new(move lines, move heights, kit.PANEL_H - s.style.search_height - 2.0, s.style.foot_height())
+}
+
+/// The picked row's actions.
+pub fn row_actions(s: State) -> Vec<rycast.launcher.Action> {
+    let row = s.phase.row()
+    if row >= s.rows.len() { return [] }
+    rycast.launcher.for_row(s.catalog, s.rows[row], std.os.macos())
+}
+
+priv fn layout_menu(mut s: State) {
+    let find = s.find.value.clone()
+    s.actions = [a.clone() for a in row_actions(s) if rycast.launcher.finds(find, a.title)]
+    let lines: Vec<Line> = []
+    let heights: Vec<f32> = []
+    for i in 0..s.actions.len() {
+        if i > 0 && s.actions[i].section != s.actions[i - 1].section {
+            lines.push(.Rule)
+            heights.push(kit.MENU_RULE_H)
+        }
+        lines.push(.Row(i))
+        heights.push(kit.MENU_ROW_H)
+    }
+    let most = kit.PANEL_H - s.style.search_height - 2.0 - 2.0 * kit.MENU_INSET - kit.MENU_CHROME_H
+    let menu = Lines.new(move lines, move heights, 0.0, 0.0)
+    let view = std.num.min(menu.total(), most)
+    s.menu = Lines.new(std.mem.replace(mut menu.lines, []), std.mem.replace(mut menu.heights, []), view, 0.0)
+}
+
+priv fn save(mut s: State, move change: Option<rycast.store.Change>) {
+    if move change is .Some(c) { s.jobs.push(.Save(c)) }
+}
+
+/// Runs row `at` as Enter does, and remembers that it was opened.
+priv fn run_row(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
+    let target = s.rows[at].target.clone()
+    match target {
+        .Action(id) => {
+            let typed = s.query.value.trim().clone()
+            let key = id.text()
+            s.catalog.visit(key, if typed.is_empty() { .None } else { .Some(typed) }, s.now_ms)
+            save(mut s, s.store.save("usage", s.catalog.visits().to_owned()))
+            run(mut s, id, mut cmds)
+        }
+        .Argument { id, .. } => run(mut s, id, mut cmds)
+        .AskAi => s.toast = .Some("Quick AI isn't here yet")
+    }
+}
+
+/// Runs an action id, wherever it came from.
+pub fn run(mut s: State, id: rycast.launcher.ActionId, mut cmds: ui.Cmds<Msg>) {
+    match id {
+        .Summon => dispatch(mut s, .Summon, mut cmds)
+        .App(_) => {
+            let path: Option<str> = .None
+            if s.catalog.get(id.text()) is .Some(item) { path = item.target.clone() }
+            if path is .Some(p) {
+                s.jobs.push(.Launch(p.clone()))
+                dispatch(mut s, .Dismiss, mut cmds)
+            } else {
+                s.toast = .Some("That app isn't installed any more")
+            }
+        }
+        .Command(name) => match name {
+            "shell.quit" => cmds.quit()
+            "shell.rescan-apps" => { rescan(mut s); dispatch(mut s, .Dismiss, mut cmds) }
+            _ => s.toast = .Some("Unknown command")
+        }
+        _ => s.toast = .Some("That can't run yet")
+    }
+}
+
+priv fn run_action(mut s: State, does: rycast.launcher.Does, mut cmds: ui.Cmds<Msg>) {
+    match does {
+        .Primary => run_row(mut s, s.phase.row(), mut cmds)
+        .Reveal(path) => { s.jobs.push(.Reveal(path.clone())); dispatch(mut s, .Dismiss, mut cmds) }
+        .ResetRanking(key) => {
+            s.catalog.reset_usage(key)
+            save(mut s, s.store.save("usage", s.catalog.visits().to_owned()))
+            keep_pick(mut s, key)
+        }
+        .Favorite { key, how } => {
+            let at = s.catalog.favorites().position(key) ?? 0
+            let _ = s.catalog.edit_favorites { mut f =>
+                match how {
+                    .Add => f.add(key)
+                    .Remove => f.remove(key)
+                    .Up => f.move_to(key, at.saturating_sub(1))
+                    .Down => f.move_to(key, at + 1)
+                }
+            }
+            save(mut s, s.store.save("favorites", s.catalog.favorites().to_owned()))
+            keep_pick(mut s, key)
+        }
+        _ => s.toast = .Some("That can't run yet")
+    }
+}
+
+/// Lists the rows again with the pick still on the item `key`, wherever it moved to.
+priv fn keep_pick(mut s: State, key: str) {
+    refresh(mut s)
+    for i in 0..s.rows.len() {
+        if s.rows[i].target is .Action(id) {
+            if id.text() == key {
+                let _ = rycast.launcher.step(mut s.phase, .Pick { index: i, count: s.rows.len() })
+                s.list.reveal(i)
+                return
+            }
+        }
+    }
+}

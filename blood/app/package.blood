@@ -1,10 +1,18 @@
+/// Rycast's desktop app: one state, one `update`, the views, and the worker that does what waits.
 Package {
     name: "rycast"
     entry: "rycast.main"
+    ffi: .Some { value: Ffi { symbols: ["blood_ui_post_event"] } }
     deps: [
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.app", allow_ffi: true }
         Dep { name: "ui.tokens" }
         Dep { name: "rycast.kit", allow_ffi: true }
+        Dep { name: "rycast.catalog" }
+        Dep { name: "rycast.launcher" }
+        Dep { name: "rycast.os" }
+        Dep { name: "rycast.platform" }
+        Dep { name: "rycast.search" }
+        Dep { name: "rycast.store" }
     ]
 }

@@ -4,6 +4,7 @@ Package {
     caps: []
     test_caps: []
     deps: [
+        Dep { name: "rycast.launcher" }
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.tokens" }
         Dep { name: "svg" }

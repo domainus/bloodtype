@@ -1,0 +1,101 @@
+/// The action panel's list (⌘K): what can be done with the picked row, in sections.
+namespace rycast.launcher
+
+/// What an action does.
+@derive(Eq, Show)
+pub enum Does {
+    /// The row's own primary action (what Enter does).
+    Primary
+    /// Shows this app or file in the file manager.
+    Reveal { path: str }
+    Copy { text: str }
+    Paste { text: str }
+    /// Opens the alias form for a catalog item.
+    SetAlias { key: str }
+    /// Opens Settings, recording a hotkey for this action id.
+    SetHotkey { key: str }
+    /// Forgets the item's usage.
+    ResetRanking { key: str }
+    Favorite { key: str, how: Pin }
+}
+
+/// What a favorites action does with its item (after Raycast's root actions).
+@derive(Copy, Eq, Show)
+pub enum Pin { Add, Remove, Up, Down }
+
+pub struct Action {
+    pub title: str
+    /// A chord, or `enter` for the primary one.
+    pub shortcut: Option<Chord> = .None
+    pub destructive: bool = false
+    /// Which section of the panel it is in, counted from 0.
+    pub section: u64 = 0
+    pub does: Does
+}
+
+/// The icon's name in the design system, for a built-in action.
+pub fn Does.symbol(d: Does) -> str {
+    match d {
+        .Primary => "square-arrow-out-up-right"
+        .Reveal(_) => "folder"
+        .Copy(_) => "copy"
+        .Paste(_) => "clipboard-paste"
+        .SetAlias(_) => "tag"
+        .SetHotkey(_) => "command"
+        .ResetRanking(_) => "rotate-ccw"
+        .Favorite { how, .. } => match how { .Add => "star", .Remove => "star-off", .Up => "arrow-up", .Down => "arrow-down" }
+    }
+}
+
+priv fn act(title: str, chord: str, move does: Does) -> Action {
+    Action { title: title.clone(), shortcut: Chord.parse(chord), does }
+}
+
+/// The actions for `row`, the primary one first.
+pub fn for_row(catalog: rycast.catalog.Catalog, row: Row, macos: bool) -> Vec<Action> {
+    let groups: Vec<Vec<Action>> = []
+    match row.target {
+        .AskAi => groups.push([act("Ask AI", "enter", .Primary)])
+        .Argument { .. } => groups.push([act("Run", "enter", .Primary)])
+        .Action(id) => {
+            let key = id.text()
+            let item = catalog.get(key)
+            let first: Vec<Action> = [act(if id is .App(_) { "Open Application" } else { "Open Command" }, "enter", .Primary)]
+            if id is .App(_) && item is .Some(it) {
+                if it.target is .Some(path) { first.push(act(reveal_label(macos), "cmd+enter", .Reveal(path.clone()))) }
+            }
+            groups.push(move first)
+            groups.push(favorite_actions(catalog, key))
+            let own: Vec<Action> = [act("Set Alias…", "", .SetAlias(key.clone())), act("Set Hotkey…", "", .SetHotkey(key.clone()))]
+            if catalog.visits().contains(key) { own.push(act("Reset Ranking", "", .ResetRanking(key.clone()))) }
+            groups.push(move own)
+        }
+    }
+    let out: Vec<Action> = []
+    let section: u64 = 0
+    for group in move groups {
+        for a in move group {
+            a.section = section
+            out.push(move a)
+        }
+        section += 1
+    }
+    out
+}
+
+/// Raycast's favorites actions and their chords: ⇧⌘F pins, ⌃⌘↑ and ⌃⌘↓ reorder.
+priv fn favorite_actions(catalog: rycast.catalog.Catalog, key: str) -> Vec<Action> {
+    let list = catalog.favorites().keys()
+    for at in 0..list.len() {
+        if list[at] != key { continue }
+        let out: Vec<Action> = []
+        if at > 0 { out.push(act("Move Up in Favorites", "ctrl+cmd+up", .Favorite { key: key.clone(), how: .Up })) }
+        if at + 1 < list.len() { out.push(act("Move Down in Favorites", "ctrl+cmd+down", .Favorite { key: key.clone(), how: .Down })) }
+        out.push(act("Remove from Favorites", "cmd+shift+f", .Favorite { key: key.clone(), how: .Remove }))
+        return out
+    }
+    [act("Add to Favorites", "cmd+shift+f", .Favorite { key: key.clone(), how: .Add })]
+}
+
+/// The label for showing a path in the file manager here.
+pub fn reveal_label(macos: bool) -> str { if macos { "Show in Finder" } else { "Show in Folder" } }

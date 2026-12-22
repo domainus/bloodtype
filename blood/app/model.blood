@@ -1,0 +1,148 @@
+/// The app's state and the messages that change it. `update` (`update.blood`) is the only place
+/// that does; whatever has to wait (disk, processes, pictures) goes to the worker as a `Job` and
+/// comes back as a `Landed`.
+namespace rycast
+
+/// The windows Rycast opens.
+@derive(Copy, Eq)
+pub enum Win { Launcher }
+
+pub enum Msg {
+    Typed { change: ui.FieldChange }
+    /// The floating menu's search field changed.
+    Found { change: ui.FieldChange }
+    Key { key: Key }
+    /// A row was clicked.
+    ClickRow { row: u64 }
+    ClickAction { at: u64 }
+    /// A hint of the action bar was clicked: 0 is what Enter does, 1 opens or closes ⌘K.
+    ClickHint { at: u64 }
+    /// A row's own shortcut: action `at` of the picked row.
+    Shortcut { at: u64 }
+    /// A click outside the floating menu.
+    ClickAway
+    Scroll { dy: f32 }
+    ScrollMenu { dy: f32 }
+    /// The panel gained or lost the keyboard.
+    Active { on: bool }
+    /// The system-wide hotkey.
+    Summon
+}
+
+/// The keys that drive the panel, whatever has the keyboard.
+@derive(Copy, Eq)
+pub enum Key { Up, Down, Enter, Escape, Actions, Backspace }
+
+/// Work for the worker.
+pub enum Job {
+    /// The window's handle, so finished work can wake it.
+    Attach { host: u64 }
+    Scan
+    Icon { path: str }
+    Save { change: rycast.store.Change }
+    Launch { path: str }
+    Reveal { path: str }
+}
+
+/// What the worker finished.
+pub enum Landed {
+    Apps { slice: rycast.catalog.Slice, found: Vec<rycast.os.App> }
+    /// `.None` for a file with no picture.
+    Icon { path: str, picture: Option<rycast.os.Picture> }
+    Failed { why: str }
+}
+
+/// An app's picture on its way to the screen.
+pub enum Picture { Loading, Missing, Ready { id: ui.ImageId } }
+
+pub struct State {
+    pub store: rycast.store.Store
+    pub catalog: rycast.catalog.Catalog
+    pub phase: rycast.launcher.Phase = .Hidden
+    /// The search field, and the floating menu's.
+    pub query: ui.TextField = ui.TextField {}
+    pub find: ui.TextField = ui.TextField {}
+    /// Root search for `query`, and the actions of the picked row that `find` leaves.
+    pub rows: Vec<rycast.launcher.Row> = []
+    pub actions: Vec<rycast.launcher.Action> = []
+    pub list: Lines
+    pub menu: Lines
+    pub scan: rycast.os.Scan = .Idle
+    pub pictures: Map<str, Picture>
+    /// Decoded pictures waiting for a frame to upload them.
+    pub decoded: Vec<(str, rycast.os.Picture)> = []
+    /// A quiet word at the panel's foot.
+    pub toast: Option<str> = .None
+    /// For the worker, in order.
+    pub jobs: Vec<Job> = []
+    /// Wall-clock time, read once per turn.
+    pub now_ms: u64
+    pub style: kit.Style = kit.Style {}
+    pub quit: bool = false
+}
+
+/// Documents in the data folder.
+priv const USAGE: str = "usage"
+priv const ALIASES: str = "aliases"
+priv const FAVORITES: str = "favorites"
+/// The last app scan, listed at startup before the next one lands.
+priv const APPS: str = "apps"
+
+/// The app as it was left: usage, aliases, favorites and the last scan's apps.
+pub fn State.load(move store: rycast.store.Store, now_ms: u64) -> State needs { std.sys.Fs } {
+    let visits = store.read<rycast.search.Visits>("usage") ?? rycast.search.Visits { visits: [] }
+    visits.prune(now_ms)
+    let aliases = store.read<rycast.catalog.Aliases>("aliases") ?? rycast.catalog.Aliases.new()
+    let favorites = store.read<rycast.catalog.Favorites>("favorites") ?? rycast.catalog.Favorites.new()
+    let catalog = rycast.catalog.Catalog.new(move visits, aliases.clean(), favorites.clean())
+    let _ = catalog.publish("commands", rycast.catalog.prepare(commands()))
+    let _ = catalog.publish("apps", rycast.catalog.prepare(app_items(store.read<Vec<rycast.os.App>>("apps") ?? [])))
+    let s = State { store: move store, catalog: move catalog, list: Lines.empty(), menu: Lines.empty(), pictures: [], now_ms }
+    refresh(mut s)
+    s
+}
+
+/// Rycast's own commands.
+priv fn commands() -> Vec<rycast.catalog.Item> {
+    [
+        command("shell.rescan-apps", "Rescan Applications", "layout-grid", ["refresh", "index", "apps"])
+        command("shell.quit", "Quit Rycast", "power", ["exit"])
+    ]
+}
+
+priv fn command(id: str, title: str, symbol: str, move keywords: Vec<str>) -> rycast.catalog.Item {
+    rycast.catalog.Item {
+        key: "cmd:${id}"
+        title: title.clone()
+        kind: .Command
+        subtitle: .Some("Rycast")
+        keywords
+        icon: rycast.catalog.Icon.symbol(symbol)
+    }
+}
+
+/// The catalog items for `apps`. Two copies of one app get their folder (and version) as a
+/// subtitle, so the rows differ (Tinycast does the same for duplicate installs).
+pub fn app_items(apps: [rycast.os.App]) -> Vec<rycast.catalog.Item> {
+    let named: Map<str, u64> = []
+    for a in apps { named.insert(a.name.clone(), (named.get_str(a.name) ?? 0) + 1) }
+    let out: Vec<rycast.catalog.Item> = Vec.with_capacity(apps.len())
+    for a in apps {
+        let subtitle: Option<str> = .None
+        if (named.get_str(a.name) ?? 0) > 1 {
+            let folder = std.path.parent(a.path) ?? ""
+            subtitle = .Some(if a.version is .Some(v) { "${v} · ${folder}" } else { folder })
+        }
+        out.push(rycast.catalog.Item {
+            key: "app:${a.ident()}"
+            title: a.name.clone()
+            kind: .App
+            subtitle: move subtitle
+            alternate_titles: a.alternate_names.clone()
+            keywords: a.keywords.clone()
+            icon: .File(a.path.clone())
+            target: .Some(a.path.clone())
+        })
+    }
+    out
+}

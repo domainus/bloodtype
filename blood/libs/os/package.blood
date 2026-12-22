@@ -1,0 +1,7 @@
+/// `rycast.os`: what Rycast asks the operating system for. Each capability is plain functions over
+/// `std.sys` services on Linux; what needs a native framework is a service with a macOS layer.
+Package {
+    name: "rycast.os"
+    deps: [Dep { name: "rycast.platform" }, Dep { name: "image" }, Dep { name: "svg" }]
+    test_deps: [Dep { name: "verify" }]
+}

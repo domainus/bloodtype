@@ -1,0 +1,42 @@
+/// What waits, off the UI thread: disk, processes and pictures. One worker takes the jobs in order,
+/// so two saves of a file land in the order they were made.
+namespace rycast
+
+/// Wakes a window from any thread. Unlike `ui.WindowHost`, its posted-event queue may be used off
+/// the UI thread (crypt's `client/bridge.blood` does the same).
+pub shareable extern service Wake {
+    fn post(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event"
+}
+
+/// Does jobs until the app closes the channel.
+pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: rycast.platform.Session, icons: str)
+    needs { std.sys.Fs, std.sys.Process, Wake } {
+    let host: u64 = 0
+    loop {
+        let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => break }
+        if job is .Attach(h) { host = h; continue }
+        let landed = perform(move job, session, icons)
+        if move landed is .Some(l) {
+            if done.send(move l) is .Err(_) { break }
+            if host != 0 { let _ = Wake.post(host, ui.engine.EV_TICK.to_u64(), 0, 0, 0) }
+        }
+    }
+}
+
+priv fn perform(move job: Job, session: rycast.platform.Session, icons: str) -> Option<Landed> needs { std.sys.Fs, std.sys.Process } {
+    match move job {
+        .Attach(_) => .None
+        .Scan => {
+            let found = rycast.os.scan(session)
+            // Folded here, off the UI thread: romanizing names is the costly part.
+            .Some(.Apps { slice: rycast.catalog.prepare(app_items(found)), found })
+        }
+        .Icon(path) => {
+            let picture = rycast.os.app_icon(session, icons, path)
+            .Some(.Icon { path, picture })
+        }
+        .Save(change) => try { change.run()?; .None } catch { std.sys.IoError { .. } => .Some(.Failed("Couldn't save to ${change.path().to_owned()}")) }
+        .Launch(path) => try { rycast.os.launch(path, .None)?; .None } catch { rycast.os.Refused { why } => .Some(.Failed(why)) }
+        .Reveal(path) => try { rycast.os.reveal(path)?; .None } catch { rycast.os.Refused { why } => .Some(.Failed(why)) }
+    }
+}

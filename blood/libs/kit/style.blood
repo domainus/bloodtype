@@ -88,3 +88,15 @@ pub fn Style.foot_height(s: Style) -> f32 { s.bar_height + 2.0 * s.bar_inset }
 /// The launcher panel's width, and its height with results showing.
 pub const PANEL_W: f32 = 750.0
 pub const PANEL_H: f32 = 475.0
+
+/// The floating menu (⌘K): its width, its distance from the panel's corner, the padding round its
+/// lines, and its rows' height, tighter than a result row's, as Raycast's panel is.
+pub const MENU_W: f32 = 350.0
+pub const MENU_INSET: f32 = 8.0
+pub const MENU_PAD: f32 = 6.0
+pub const MENU_ROW_H: f32 = 36.0
+pub const MENU_HEAD_H: f32 = 26.0
+pub const MENU_RULE_H: f32 = 9.0
+pub const MENU_FIND_H: f32 = 42.0
+/// All of a menu that isn't its lines: the padding, its title, the rule and its search field.
+pub const MENU_CHROME_H: f32 = 2.0 * MENU_PAD + MENU_HEAD_H + 1.0 + MENU_FIND_H

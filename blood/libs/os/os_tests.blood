@@ -1,0 +1,96 @@
+namespace rycast.os
+
+priv const SAFARI: str = "[Desktop Entry]\nType=Application\nName=Files\nGenericName=File Manager\nKeywords=folder;disk;\nExec=nautilus --new %U\n[Desktop Action x]\nName=Other\n"
+
+test "a desktop file reads as the app it describes" {
+    let .Some(app) = read_app("/a/f.desktop", "org.files.desktop", SAFARI, []) else { assert(false); return }
+    assert(app.name == "Files")
+    assert(app.alternate_names == ["File Manager"])
+    assert(app.keywords == ["folder", "disk"])
+    assert(app.ident() == "org.files")
+}
+
+test "hidden, foreign and broken entries are left out" {
+    for line in ["NoDisplay=true", "Hidden=true", "OnlyShowIn=KDE;", "NotShowIn=GNOME;"] {
+        assert(read_app("/x", "x.desktop", "${SAFARI.replace("[Desktop Action x]", line)}", ["GNOME"]) is .None)
+    }
+    assert(read_app("/x", "x.desktop", "[Desktop Entry]\nName=x\n", []) is .None)
+}
+
+test "exec lines split as the spec says" {
+    assert(split_exec("nautilus --new %U", .None) == ["nautilus", "--new"])
+    assert(split_exec("nautilus --new %U", .Some("/a b")) == ["nautilus", "--new", "/a b"])
+    assert(split_exec("\"my app\" 100%% \"q\\\"x\"", .Some("f")) == ["my app", "100%", "q\"x", "f"])
+}
+
+test "the user's folder wins, and apps come sorted" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/u/applications/kde")?
+        std.sys.Fs.make_dir_all("/s/applications")?
+        std.sys.Fs.write_atomic("/u/applications/kde/z.desktop", bytes("Zed"))?
+        std.sys.Fs.write_atomic("/s/applications/kde-z.desktop", bytes("Old Zed"))?
+        std.sys.Fs.write_atomic("/s/applications/a.desktop", bytes("ark"))?
+        let session = rycast.platform.Session { home: "/", data_dirs: ["/u", "/s", "/none"], desktops: [], display: .X11, pictures: "", shell: "", path: [] }
+        assert([a.name.clone() for a in scan(session)] == ["ark", "Zed"])
+    }
+}
+
+priv fn bytes(name: str) -> Vec<u8> {
+    let b: [u8] = "[Desktop Entry]\nType=Application\nName=${name}\nExec=x\n"
+    b.to_vec()
+}
+
+/// A scan with the opens still owed a fresh list.
+@derive(Eq, Hash, Show)
+priv struct Run { scan: Scan, walking: bool, owed: bool }
+
+priv struct Scans {}
+
+impl verify.Model<Run, ScanEvent> for Scans {
+    fn init(_m: Self, mut out: Vec<Run>) { out.push(Run { scan: .Idle, walking: false, owed: false }) }
+    fn actions(_m: Self, s: Run, mut out: Vec<ScanEvent>) {
+        out.push(.Requested)
+        if s.walking { out.push(.Finished) }
+    }
+    fn step(_m: Self, s: Run, a: ScanEvent) -> Option<Run> {
+        let scan = s.scan
+        // An open while a walk runs may have missed what changed since the walk began.
+        let owed = if a is .Requested { s.walking } else { false }
+        let walking = s.walking && !(a is .Finished)
+        let twice = false
+        for effect in step(mut scan, a) { if effect is .Start { twice = walking; walking = true } }
+        if twice { return .None }
+        .Some(Run { scan, walking, owed })
+    }
+    fn check(_m: Self, s: Run, mut broken: Vec<verify.FailureId>) {
+        if s.walking != !(s.scan is .Idle) { broken.push(verify.FailureId.invariant("scan", .Custom("the state says whether a walk runs"))) }
+        if s.owed && !(s.scan is .RunningStale) { broken.push(verify.FailureId.invariant("scan", .Custom("an open during a walk is remembered"))) }
+    }
+}
+
+test "no open is lost and no two walks run at once" {
+    let _ = verify.spec<Scans, Run, ScanEvent>(Scans {}).explore(name: "scan")
+}
+
+test "a kept picture reads back, and a cut one doesn't" {
+    let p = Picture { w: 300, h: 1, pixels: Vec.filled(1200, 7) }
+    let file = pack(p)
+    assert(unpack(file) == .Some(p.clone()))
+    file.truncate(1000)
+    assert(unpack(file) is .None)
+}
+
+test "an app's icon is drawn once, then comes from the cache" {
+    provide { std.sys.MemFs } {
+        let svg: [u8] = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 4 4\"><rect width=\"4\" height=\"4\" fill=\"#ff0000\"/></svg>"
+        let app: [u8] = "[Desktop Entry]\nIcon=x\n"
+        std.sys.Fs.make_dir_all("/s/icons/hicolor/scalable/apps")?
+        std.sys.Fs.write_atomic("/s/icons/hicolor/scalable/apps/x.svg", svg.to_vec())?
+        std.sys.Fs.write_atomic("/s/x.desktop", app.to_vec())?
+        let session = rycast.platform.Session { home: "/", data_dirs: ["/s"], desktops: [], display: .X11, pictures: "", shell: "", path: [] }
+        let first = app_icon(session, "/cache", "/s/x.desktop")
+        if first is .Some(p) { assert(p.w == 64 && p.pixels[0] == 255 && p.pixels[1] == 0) } else { assert(false) }
+        std.sys.Fs.remove("/s/icons/hicolor/scalable/apps/x.svg")?
+        assert(app_icon(session, "/cache", "/s/x.desktop") == first)
+    }
+}

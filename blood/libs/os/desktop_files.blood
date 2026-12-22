@@ -1,0 +1,170 @@
+/// Linux apps: every `.desktop` file under `<data dir>/applications/` (XDG Desktop Entry spec),
+/// the user's data dir first so a user override hides the system entry with the same id.
+namespace rycast.os
+
+/// How deep under `applications/` vendors put their files.
+priv const DEEPEST: u64 = 3
+
+priv fn scan_desktop_files(session: rycast.platform.Session) -> Vec<App> needs { std.sys.Fs } {
+    let seen: Map<str, bool> = []
+    let found: Vec<App> = []
+    for dir in session.data_dirs {
+        let files: Vec<(str, str)> = []
+        collect("${dir}/applications", "", 0, mut files)
+        for (id, path) in files {
+            // An id seen in an earlier (higher-priority) dir shadows this one, even when the
+            // earlier one is hidden.
+            if seen.contains_str(id) { continue }
+            seen.insert(id.clone(), true)
+            let text = try { std.sys.Fs.read_text(path)? } catch { _ => continue }
+            if read_app(path, id, text, session.desktops) is .Some(app) { found.push(app.clone()) }
+        }
+    }
+    found
+}
+
+/// Every `*.desktop` under `dir`, with its desktop file id (`kde/foo.desktop` is `kde-foo.desktop`).
+priv fn collect(dir: str, prefix: str, depth: u64, mut out: Vec<(str, str)>) needs { std.sys.Fs } {
+    if depth > DEEPEST { return }
+    let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        let path = "${dir}/${e.name}"
+        // A linked folder counts too: Nix and Flatpak link theirs in.
+        if e.name.ends_with(".desktop") {
+            out.push(("${prefix}${e.name}", path))
+        } else if e.kind is .Dir | .Symlink {
+            collect(path, "${prefix}${e.name}-", depth + 1, mut out)
+        }
+    }
+}
+
+/// The `[Desktop Entry]` group's unlocalized keys.
+struct Entry { keys: Map<str, str> }
+
+fn Entry.parse(text: str) -> Entry {
+    let keys: Map<str, str> = []
+    let inside = false
+    for raw in text.lines() {
+        let line = raw.trim()
+        if line.starts_with("[") {
+            inside = line == "[Desktop Entry]"
+        } else if inside && !line.starts_with("#") {
+            let pair = try { line.split_once("=")? } catch { std.NotFound { .. } => continue }
+            let key = pair.before.trim()
+            if !keys.contains_str(key) { keys.insert(key.clone(), pair.after.trim().clone()) }
+        }
+    }
+    Entry { keys }
+}
+
+fn Entry.get(e: Entry, key: str) -> Option<str> {
+    match e.keys.get_view_str(key) { .Some(v) => .Some(v.to_owned()), .None => .None }
+}
+
+fn Entry.is_true(e: Entry, key: str) -> bool { if e.get(key) is .Some(v) { v == "true" } else { false } }
+
+fn Entry.list(e: Entry, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if e.get(key) is .Some(value) {
+        for part in value.split(";") { if !part.trim().is_empty() { out.push(part.trim().clone()) } }
+    }
+    out
+}
+
+/// The app a desktop file describes, or `.None` when it says not to list it here.
+fn read_app(path: str, id: str, text: str, desktops: [str]) -> Option<App> {
+    let e = Entry.parse(text)
+    let .Some(kind) = e.get("Type") else { return .None }
+    if kind != "Application" || e.is_true("NoDisplay") || e.is_true("Hidden") || e.get("Exec") is .None { return .None }
+    let only = e.list("OnlyShowIn")
+    if !only.is_empty() && !shares(only, desktops) { return .None }
+    if shares(e.list("NotShowIn"), desktops) { return .None }
+    let .Some(name) = e.get("Name") else { return .None }
+    let alternates: Vec<str> = []
+    if e.get("GenericName") is .Some(generic) { if generic != name { alternates.push(generic.clone()) } }
+    .Some(App {
+        path: path.clone()
+        name: name.clone()
+        alternate_names: move alternates
+        keywords: e.list("Keywords")
+        id: .Some(id[0..id.len() - ".desktop".len()].clone())
+    })
+}
+
+priv fn shares(a: [str], b: [str]) -> bool { a.any { x => b.any { y => x == y } } }
+
+/// Splits an `Exec` value into words: quoting per the spec, field codes (`%f`, `%U`, …) dropped or
+/// replaced by `file`, `%%` kept as `%`. A `file` no code takes goes at the end.
+pub fn split_exec(exec: str, file: Option<str>) -> Vec<str> {
+    let words: Vec<str> = []
+    let word: Vec<u8> = []
+    let quoted = false
+    let handed = false
+    let i: u64 = 0
+    while i < exec.len() {
+        let c = exec.byte(i)
+        i += 1
+        if c == '"' {
+            quoted = !quoted
+        } else if c == '\\' && quoted && i < exec.len() {
+            word.push(exec.byte(i))
+            i += 1
+        } else if (c == ' ' || c == '\t') && !quoted {
+            end_word(mut words, mut word)
+        } else if c == '%' && i < exec.len() {
+            let code = exec.byte(i)
+            i += 1
+            if code == '%' {
+                word.push('%')
+            } else if (code == 'f' || code == 'F' || code == 'u' || code == 'U') && !handed {
+                if file is .Some(f) { let b: [u8] = f; word.append_move(b.to_vec()); handed = true }
+            }
+        } else {
+            word.push(c)
+        }
+    }
+    end_word(mut words, mut word)
+    if !handed { if file is .Some(f) { words.push(f.clone()) } }
+    words
+}
+
+priv fn end_word(mut words: Vec<str>, mut word: Vec<u8>) {
+    if !word.is_empty() { words.push(std.text.from_utf8_lossy(word)) }
+    word.clear()
+}
+
+/// Something the OS wouldn't do, said for the user.
+@derive(Eq, Show)
+pub struct Refused { why: str }
+
+/// Opens the app at `path`, handing it `file` (a path or URL) when given.
+pub fn launch(path: str, file: Option<str>) needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+    let text = try { std.sys.Fs.read_text(path)? } catch { _ => fail Refused { why: "Can't read ${path}" } }
+    let e = Entry.parse(text)
+    let .Some(exec) = e.get("Exec") else { fail Refused { why: "${path} has no Exec line" } }
+    let words = split_exec(exec, file)
+    if words.is_empty() { fail Refused { why: "${path} has an empty Exec line" } }
+    if e.is_true("Terminal") {
+        let inside: Vec<str> = ["x-terminal-emulator", "-e"]
+        inside.append_move(move words)
+        words = move inside
+    }
+    spawn_detached(words)?
+}
+
+/// Shows `path` in the file manager.
+pub fn reveal(path: str) needs { std.sys.Process } fails { Refused } {
+    spawn_detached(["xdg-open", std.path.parent(path) ?? "/"])?
+}
+
+/// Opens a link, file or folder in its default app.
+pub fn open(target: str) needs { std.sys.Process } fails { Refused } { spawn_detached(["xdg-open", target])? }
+
+/// Starts `words` in a session of its own, so it outlives Rycast. A shell does the detaching and
+/// is reaped at once, leaving no zombie.
+priv fn spawn_detached(words: [str]) needs { std.sys.Process } fails { Refused } {
+    let cmd = std.sys.command("/bin/sh")
+    for a in ["-c", "command -v \"$1\" >/dev/null || exit 127; setsid \"$@\" </dev/null >/dev/null 2>&1 &", "rycast"] { std.sys.arg(mut cmd, a) }
+    for w in words { std.sys.arg(mut cmd, w) }
+    try { let _ = std.sys.Process.run(cmd)? } catch { _ => fail Refused { why: "Can't start ${words[0]}" } }
+}

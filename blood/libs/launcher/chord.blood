@@ -1,0 +1,98 @@
+/// Key chords as text (`cmd+shift+f`), for shortcuts, hotkeys and the caps that show them.
+namespace rycast.launcher
+
+/// One key and what is held with it.
+@derive(Eq, Hash, Show)
+pub struct Chord {
+    /// The platform's primary modifier: ⌘ on macOS, Ctrl elsewhere.
+    pub cmd: bool = false
+    pub ctrl: bool = false
+    pub alt: bool = false
+    pub shift: bool = false
+    /// A letter, a digit, or a key's name (`enter`, `space`, `up`).
+    pub key: str
+}
+
+/// Reads `cmd+shift+f` (`mod` is `cmd`), a lone key's name (`enter`) or symbols (`⇧⌘F`). `.None` without a key.
+pub fn Chord.parse(text: str) -> Option<Chord> {
+    let c = Chord { key: "" }
+    let words: Vec<str> = []
+    let bytes: [u8] = text
+    if text.contains("+") && text.len() > 1 {
+        for word in text.split("+") { words.push(word.clone()) }
+    } else if !bytes.any({ b => b >= 0x80 }) {
+        words.push(text.clone())
+    } else {
+        // Symbols run together, so each character is a word.
+        let from: u64 = 0
+        for to in 1..=text.len() {
+            if to < text.len() && text.byte(to) & 0xC0 == 0x80 { continue }
+            words.push(text[from..to].clone())
+            from = to
+        }
+    }
+    for word in words {
+        match word.trim().lower() {
+            "cmd" | "command" | "mod" | "super" | "meta" | "⌘" => c.cmd = true
+            "ctrl" | "control" | "⌃" => c.ctrl = true
+            "alt" | "option" | "opt" | "⌥" => c.alt = true
+            "shift" | "⇧" => c.shift = true
+            "" => {}
+            "↵" | "return" => c.key = "enter"
+            "⌫" => c.key = "backspace"
+            "⇥" => c.key = "tab"
+            "esc" => c.key = "escape"
+            other => c.key = other.clone()
+        }
+    }
+    if c.key.is_empty() { .None } else { .Some(c) }
+}
+
+/// Whether it can fire while the user types: a bare key would swallow the letter.
+pub fn Chord.has_modifier(c: Chord) -> bool { c.cmd || c.ctrl || c.alt }
+
+/// The chord as it is saved: modifiers in one order, so equal chords read the same.
+pub fn Chord.text(c: Chord) -> str {
+    let words: Vec<str> = []
+    if c.alt { words.push("alt") }
+    if c.cmd { words.push("cmd") }
+    if c.ctrl { words.push("ctrl") }
+    if c.shift { words.push("shift") }
+    words.push(c.key.clone())
+    std.text.join(words, "+")
+}
+
+/// One label per keycap, as this platform's keyboards are labelled.
+pub fn Chord.caps(c: Chord, macos: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    if macos {
+        if c.ctrl { out.push("⌃") }
+        if c.alt { out.push("⌥") }
+        if c.shift { out.push("⇧") }
+        if c.cmd { out.push("⌘") }
+    } else {
+        if c.cmd || c.ctrl { out.push("Ctrl") }
+        if c.alt { out.push("Alt") }
+        if c.shift { out.push("Shift") }
+    }
+    out.push(key_cap(c.key))
+    out
+}
+
+priv fn key_cap(key: str) -> str {
+    match key {
+        "enter" => "↵"
+        "backspace" => "⌫"
+        "tab" => "⇥"
+        "escape" => "esc"
+        "up" => "↑"
+        "down" => "↓"
+        "left" => "←"
+        "right" => "→"
+        "space" => "Space"
+        "comma" => ","
+        "period" => "."
+        "slash" => "/"
+        _ => key.upper()
+    }
+}

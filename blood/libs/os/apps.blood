@@ -1,0 +1,75 @@
+/// Installed apps: finding and starting them.
+///
+/// Discovery follows Tinycast's folder walk (`Tinycast/Features/Launcher/Model/SearchScopes.swift`,
+/// `Tinycast/Features/Launcher/Service/AppIndex.swift`): a fixed list of folders, walked again on a
+/// worker each time the launcher opens. It is a plain directory read, cheap enough to repeat, and
+/// never asks a system index that can lag behind an install.
+namespace rycast.os
+
+/// One installed app, as its platform describes it.
+@derive(Eq, Show, std.Json)
+pub struct App {
+    /// The bundle (`/Applications/Safari.app`) or the `.desktop` file. The icon comes from it.
+    pub path: str
+    /// What the launcher lists (Finder's rule on macOS: the file name, without `.app`).
+    pub name: str
+    /// Other names that rank like the title (a display name that differs, a generic name).
+    pub alternate_names: Vec<str> = []
+    /// Names that find it but never rank it (`Keywords=` in a `.desktop` file).
+    pub keywords: Vec<str> = []
+    /// The stable identity usage and hotkeys key on: the bundle id, or the desktop file id.
+    pub id: Option<str> = .None
+    /// Shown only to tell two copies of one app apart.
+    pub version: Option<str> = .None
+}
+
+/// What tells this app apart from every other: its id, or its path when it has none.
+pub fn App.ident(a: App) -> str { a.id.clone() ?? a.path.clone() }
+
+/// Every app the user can open, sorted by name. Reads folders: call it on a worker.
+pub fn scan(session: rycast.platform.Session) -> Vec<App> needs { std.sys.Fs } {
+    finish(scan_desktop_files(session))
+}
+
+/// Sorts by name, then path, and drops repeated ids after the first.
+priv fn finish(move found: Vec<App>) -> Vec<App> {
+    let seen: Map<str, bool> = []
+    let out: Vec<App> = []
+    for app in move found {
+        if app.id is .Some(id) {
+            if seen.contains_str(id) { continue }
+            seen.insert(id.clone(), true)
+        }
+        out.push(move app)
+    }
+    out.sort_by { (a: App, b: App) -> Ordering =>
+        let order = std.text.cmp(a.name.lower(), b.name.lower())
+        if order is .Equal { std.text.cmp(a.path, b.path) } else { order }
+    }
+    out
+}
+
+/// The app scan. An open during a scan never starts a second walk and never gets lost: it marks
+/// the running scan stale, and a stale scan runs once more when it lands.
+@derive(Copy, Eq, Hash, Show)
+pub enum Scan { Idle, Running, RunningStale }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum ScanEvent {
+    /// The launcher opened, or the app started.
+    Requested
+    Finished
+}
+
+@derive(Copy, Eq, Show)
+pub enum ScanEffect { Start, Publish }
+
+pub fn step(mut scan: Scan, event: ScanEvent) -> Vec<ScanEffect> {
+    match (scan, event) {
+        (.Idle, .Requested) => { scan = .Running; [.Start] }
+        (.Idle, .Finished) => []
+        (_, .Requested) => { scan = .RunningStale; [] }
+        (.Running, .Finished) => { scan = .Idle; [.Publish] }
+        (.RunningStale, .Finished) => { scan = .Running; [.Publish, .Start] }
+    }
+}
