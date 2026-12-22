@@ -1,0 +1,215 @@
+/// The protocol's lines, the user's own socket they cross, and the two ends of it. After Spaceman's
+/// `control.sock`: a lock file beside the socket makes the app single-instance, requests are bounded
+/// in size and time, and a handful of clients at most are served at once, so a stuck one never
+/// blocks `status`.
+namespace rycast.control
+
+/// A request's largest size: a whole plugin's files fit.
+priv const MAX_BYTES: u64 = 1_048_576
+/// How long a client may take to send its line, and the app to answer.
+priv const READ_NS: u64 = 500_000_000
+pub const REPLY_NS: u64 = 5_000_000_000
+/// How long a headless question may take, and a preview: it draws a few headless frames.
+pub const ASK_NS: u64 = 300_000_000_000
+pub const PREVIEW_NS: u64 = 60_000_000_000
+/// What the client allows on top, so the app's own timeout is what it hears about.
+priv const GRACE_NS: u64 = 1_000_000_000
+/// How many clients are served at once.
+priv const CLIENTS: u64 = 4
+
+pub fn socket_path(data: str) -> str { "${data}/control.sock" }
+
+/// How long the app may take to answer.
+pub fn Command.timeout_ns(c: Command) -> u64 {
+    match c { .Ai(.Ask { .. }) => ASK_NS, .Panel(.Preview { .. }) => PREVIEW_NS, _ => REPLY_NS }
+}
+
+@derive(std.Json)
+priv struct Version { version: u32 }
+
+/// `c` as a request: its own object, with the protocol's version in front.
+pub fn encode_request(c: Command) -> str {
+    let body = std.json.encode<Command>(c)
+    "{\"version\":${VERSION},${body[1..body.len()]}"
+}
+
+/// A request's line, read.
+pub enum Asking { Ready { command: Command }, Refused { reply: Reply } }
+
+pub fn decode_request(line: str) -> Asking {
+    try {
+        let sent = std.json.decode<Version>(line)?.version
+        if sent != VERSION {
+            return .Refused(Reply.error(.Outdated, "this Rycast speaks control protocol ${VERSION}, the command sent ${sent}"))
+        }
+        .Ready(std.json.decode<Command>(line)?)
+    } catch { std.json.Bad { at, expected, .. } => .Refused(Reply.error(.Invalid, "not a control request: expected ${expected} at byte ${at}")) }
+}
+
+/// The command `name` with JSON `args` (an object), or why not.
+pub fn command(name: str, args: str) -> Command fails { Usage } {
+    let whole = args.trim()
+    if !whole.starts_with("{") { fail Usage { why: "arguments must be an object" } }
+    let rest = whole[1..whole.len()].trim()
+    let line = "{\"command\":${std.json.encode<str>(name.clone())}${if rest.starts_with("}") { "" } else { "," }}${rest}"
+    try { std.json.decode<Command>(line)? } catch { std.json.Bad { expected, field, .. } =>
+        fail Usage { why: "bad arguments for ${name}: expected ${expected}${if field is .Some(f) { " in ${f}" } else { "" }}" }
+    }
+}
+
+/// A command on its way to the UI thread. Exactly one reply goes back through `answer`.
+pub linear struct Asked { pub command: Command, pub answer: std.sync.Sink<Reply> }
+
+pub fn Asked.reply(move a: Asked, move reply: Reply) {
+    let Asked { answer, .. } = move a
+    // The client may have timed out and gone.
+    let _ = answer.try_send(move reply)
+    answer.release()
+}
+
+/// Wakes the UI thread, from any other.
+pub shareable service Poke { fn poke() }
+
+/// This run's hold on being the one Rycast.
+///
+/// The socket is kept as its number: an owned descriptor can't be lent to the threads that accept.
+pub linear struct Listener { priv socket: i32, priv lock: std.os.Fd, priv path: str }
+
+pub enum Bound {
+    /// This is the one Rycast now.
+    Ours { listener: Listener }
+    /// Another run holds the lock.
+    Running
+    /// The app runs without a command line.
+    Failed { why: str }
+}
+
+pub fn bind(data: str) -> Bound needs { std.sys.Fs, std.sys.Unix } {
+    let path = socket_path(data)
+    try {
+        std.sys.Fs.make_dir_all(data)?
+        // Only the user may reach the socket inside it.
+        let folder = std.sys.Fs.open(data, .Read)?
+        defer std.sys.Fs.close_quiet(move folder)
+        std.sys.set_file_mode(folder, 0o700)?
+        let lock = std.sys.Fs.open("${data}/control.lock", .ReadWriteCreate)?
+        let held = try { std.sys.Fs.lock(lock, .ExclusiveNonBlocking)?; true } catch { std.sys.IoError { .. } => false }
+        if !held {
+            std.sys.Fs.close_quiet(move lock)
+            return .Running
+        }
+        match listen(path) {
+            .Ok(socket) => .Ours(Listener { socket: std.os.into_raw(move socket), lock: move lock, path })
+            .Err(why) => {
+                std.sys.Fs.close_quiet(move lock)
+                .Failed(why)
+            }
+        }
+    } catch { std.sys.IoError { kind, .. } => .Failed("can't open the control socket: ${kind}") }
+}
+
+/// The socket at `path`. The lock is ours, so whatever is there is a crashed run's.
+priv fn listen(path: str) -> Result<std.os.Fd, str> needs { std.sys.Fs, std.sys.Unix } {
+    try {
+        if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+        .Ok(std.sys.Unix.listen(path, 16)?)
+    } catch { std.sys.IoError { kind, .. } => .Err("can't open the control socket: ${kind}") }
+}
+
+/// Gives up being the one Rycast.
+pub fn Listener.close(move l: Listener) needs { std.sys.Fs } {
+    let Listener { socket, lock, path } = move l
+    std.sys.Fs.close_quiet(std.os.from_raw(socket))
+    try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => {} }
+    std.sys.Fs.close_quiet(move lock)
+}
+
+/// The socket `serve` takes. It stays the listener's to close.
+pub fn Listener.number(l: Listener) -> i32 { l.socket }
+
+/// Answers clients until `stop` is set and `wake` connects. Each request goes to `ui`, the UI
+/// thread's queue, and `Poke` wakes that thread. Four of these at most run at once, so a stuck
+/// client never blocks `status`.
+pub fn serve(socket: i32, ui: std.sync.Sink<Asked>, stop: std.sync.Atomic<bool>) needs { Poke, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Fs, std.tasks.Tasks } {
+    scope(max_concurrency = 4) {
+        let a = fork { serve_one(socket, ui, stop) }
+        let b = fork { serve_one(socket, ui, stop) }
+        let c = fork { serve_one(socket, ui, stop) }
+        let d = fork { serve_one(socket, ui, stop) }
+        let _ = (a.join(), b.join(), c.join(), d.join())
+    }
+}
+
+priv fn serve_one(socket: i32, ui: std.sync.Sink<Asked>, stop: std.sync.Atomic<bool>) needs { Poke, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Fs } {
+    let listener = std.os.from_raw(socket)
+    defer { let _ = std.os.into_raw(move listener) }
+    loop {
+        let fd = try { std.sys.Unix.accept(listener)? } catch { std.sys.IoError { .. } => return }
+        if stop.load(.Acquire) {
+            std.sys.Fs.close_quiet(move fd)
+            return
+        }
+        client(move fd, ui)
+    }
+}
+
+/// Ends a `serve` waiting for clients.
+pub fn wake(data: str) needs { std.sys.Unix, std.sys.Fs } {
+    for _ in 0..CLIENTS {
+        try { std.sys.Fs.close_quiet(std.sys.Unix.connect(socket_path(data))?) } catch { std.sys.IoError { .. } => return }
+    }
+}
+
+priv fn client(move fd: std.os.Fd, ui: std.sync.Sink<Asked>) needs { Poke, std.sys.Net, std.sys.Poll, std.sys.Fs } {
+    let reply = match read_line(fd, READ_NS) {
+        .Some(line) => match decode_request(line) {
+            .Ready(command) => ask(ui, move command)
+            .Refused(reply) => reply
+        }
+        .None => Reply.error(.Invalid, "can't read the command")
+    }
+    // A client gone by now hears nothing, and neither do we.
+    try { std.sys.Net.send(fd, "${std.json.encode<Reply>(reply)}\n")? } catch { std.sys.IoError { .. } => {} }
+    std.sys.Fs.close_quiet(move fd)
+}
+
+priv fn ask(ui: std.sync.Sink<Asked>, move command: Command) -> Reply needs { Poke } {
+    let patience = command.timeout_ns()
+    let answers = std.sync.Channel.new<Reply>(1)
+    defer { let _ = std.sync.Channel.into_vec(move answers) }
+    match ui.try_send(Asked { command: move command, answer: answers.sink() }) {
+        .Ok(_) => {}
+        .Err(.Full { item }) | .Err(.Closed { item }) => {
+            item.reply(Reply.error(.Busy, "Rycast is busy; retry shortly"))
+        }
+    }
+    Poke.poke()
+    match answers.recv_timeout(patience) { .Ok(reply) => reply, .Err(_) => Reply.error(.Timeout, "Rycast didn't answer in time") }
+}
+
+/// What `fd` sends up to a newline or its end, or `.None` if that is too much or too slow.
+priv fn read_line(fd: std.os.Fd, patience_ns: u64) -> Option<str> needs { std.sys.Net, std.sys.Poll } {
+    let bytes = std.bytes.Bytes.new()
+    try {
+        let poll = std.sys.Poll.open()?
+        defer { try { std.sys.Poll.close(mut poll)? } catch { std.sys.IoError { .. } => {} } }
+        std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
+        let ready: Vec<std.sys.PollEvent> = []
+        loop {
+            if std.sys.Poll.wait(mut poll, mut ready, .Some(patience_ns))? == 0 { return .None }
+            let got = std.sys.Net.recv_upto(fd, mut bytes, 65536)?
+            if bytes.len() > MAX_BYTES { return .None }
+            if got == 0 || bytes.view_of().find_index({ b => b == 10 }) is .Some(_) { break }
+        }
+    } catch { std.sys.IoError { .. } => return .None }
+    .Some(bytes.into_str_lossy())
+}
+
+/// Sends `c` to the running Rycast and waits for its reply.
+pub fn send(data: str, c: Command) -> Reply needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Fs } {
+    let fd = try { std.sys.Unix.connect(socket_path(data))? } catch { std.sys.IoError { .. } => return Reply.error(.NotRunning, "Rycast isn't running") }
+    defer std.sys.Fs.close_quiet(move fd)
+    try { std.sys.Net.send(fd, "${encode_request(c)}\n")? } catch { std.sys.IoError { .. } => return Reply.error(.Failed, "can't send the command") }
+    let .Some(line) = read_line(fd, c.timeout_ns() + GRACE_NS) else { return Reply.error(.Timeout, "no answer from Rycast") }
+    try { std.json.decode<Reply>(line)? } catch { std.json.Bad { .. } => Reply.error(.Outdated, "can't read Rycast's answer") }
+}

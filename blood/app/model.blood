@@ -35,8 +35,6 @@ pub enum Key { Up, Down, Enter, Escape, Actions, Backspace }
 
 /// Work for the worker.
 pub enum Job {
-    /// The window's handle, so finished work can wake it.
-    Attach { host: u64 }
     Scan
     Icon { path: str }
     Save { change: rycast.store.Change }
@@ -77,6 +75,8 @@ pub struct State {
     pub jobs: Vec<Job> = []
     /// Wall-clock time, read once per turn.
     pub now_ms: u64
+    pub started_ms: u64
+    pub pid: u32
     pub style: kit.Style = kit.Style {}
     pub quit: bool = false
 }
@@ -89,7 +89,7 @@ priv const FAVORITES: str = "favorites"
 priv const APPS: str = "apps"
 
 /// The app as it was left: usage, aliases, favorites and the last scan's apps.
-pub fn State.load(move store: rycast.store.Store, now_ms: u64) -> State needs { std.sys.Fs } {
+pub fn State.load(move store: rycast.store.Store, now_ms: u64, pid: u32) -> State needs { std.sys.Fs } {
     let visits = store.read<rycast.search.Visits>("usage") ?? rycast.search.Visits { visits: [] }
     visits.prune(now_ms)
     let aliases = store.read<rycast.catalog.Aliases>("aliases") ?? rycast.catalog.Aliases.new()
@@ -97,7 +97,7 @@ pub fn State.load(move store: rycast.store.Store, now_ms: u64) -> State needs { 
     let catalog = rycast.catalog.Catalog.new(move visits, aliases.clean(), favorites.clean())
     let _ = catalog.publish("commands", rycast.catalog.prepare(commands()))
     let _ = catalog.publish("apps", rycast.catalog.prepare(app_items(store.read<Vec<rycast.os.App>>("apps") ?? [])))
-    let s = State { store: move store, catalog: move catalog, list: Lines.empty(), menu: Lines.empty(), pictures: [], now_ms }
+    let s = State { store: move store, catalog: move catalog, list: Lines.empty(), menu: Lines.empty(), pictures: [], now_ms, started_ms: now_ms, pid }
     refresh(mut s)
     s
 }

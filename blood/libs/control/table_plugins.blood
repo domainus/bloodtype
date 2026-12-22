@@ -1,0 +1,371 @@
+/// The table's second half: plugins, themes, preferences, Quick AI and the rest (`table.blood`).
+namespace rycast.control
+
+fn plugin_rows() -> Vec<Def> {
+    [
+        Def {
+            name: "plugins.list", usage: "plugins [list]", example: "plugins"
+            about: "loaded plugins, their commands and permissions"
+            ai: .Read, plugin: .Read, reply: "plugins"
+            tool: "Loaded plugins, their commands and the permissions they hold."
+        }
+        Def {
+            name: "plugins.reload", usage: "plugins reload", example: "plugins reload"
+            about: "reload every plugin"
+            ai: .Act, plugin: .Act
+            tool: "Reload every plugin."
+        }
+        // Plugins never write plugins, or reach each other's settings.
+        Def {
+            name: "plugins.save", usage: "plugins save ID DIR", example: "plugins save my-links plugins/quicklinks"
+            about: "write the files under DIR as your plugin ID (replacing its folder), reload, and report what loaded; built-in ids are refused"
+            ai: .Act, args: "{\"id\":\"kitchen\",\"files\":{\"plugin.toml\":\"id = \\\"kitchen\\\"\",\"init.js\":\"\"}}", reply: "plugin"
+            tool: "Create or replace one of the user's plugins: writes `files` as the whole plugin folder, reloads plugins, and reports whether it loaded, its errors (load and calculator), and the commands, calculator sets and fallbacks it added. Built-in plugin ids are refused: make a new plugin instead. Load the `rycast` skill first."
+            params: [
+                Param { name: "id", kind: .Text, required: true, about: "The plugin id: lowercase kebab-case, equal to `id` in plugin.toml." }
+                Param { name: "files", kind: .Json, required: true, about: "Every file of the plugin, as an object from path in the folder (`plugin.toml`, `init.js`, `lib/table.js`) to its text. Replaces the folder: include unchanged files too." }
+            ]
+        }
+        Def {
+            name: "plugins.files", usage: "plugins files ID", example: "plugins files units"
+            about: "a plugin's source files, built-in or yours"
+            ai: .Read, plugin: .Read, args: "{\"id\":\"units\"}", reply: "plugin-files"
+            tool: "A plugin's source files (built-in or the user's), to read before changing a user plugin or as examples."
+            params: [
+                Param { name: "id", kind: .Text, required: true, about: "The plugin id." }
+            ]
+        }
+        Def {
+            name: "plugins.uninstall", usage: "plugins uninstall ID", example: "plugins uninstall my-plugin"
+            about: "uninstall your plugin ID: its folder, saved data, preferences and permissions; built-in plugins can't be uninstalled"
+            ai: .Act, args: "{\"id\":\"kitchen\"}"
+            tool: "Uninstall one of the user's plugins: deletes its folder, its saved data, preferences and permission answers, and reloads. Built-in plugins can't be uninstalled (disable them instead). Only when the user asks for it."
+            params: [
+                Param { name: "id", kind: .Text, required: true, about: "The plugin id." }
+            ]
+        }
+        Def {
+            name: "plugins.disable", usage: "plugins disable ID", example: "plugins disable emoji"
+            about: "turn plugin ID off (built-in or yours): its commands, items, tasks and calculator sets go until it's enabled"
+            ai: .Act, args: "{\"id\":\"emoji\"}"
+            tool: "Turn a plugin off (built-in or the user's): it stops loading, so its commands, items, background tasks and calculator sets disappear until it is enabled again. Its files and data stay."
+            params: [
+                Param { name: "id", kind: .Text, required: true, about: "The plugin id." }
+            ]
+        }
+        Def {
+            name: "plugins.enable", usage: "plugins enable ID", example: "plugins enable emoji"
+            about: "turn a disabled plugin back on"
+            ai: .Act, args: "{\"id\":\"emoji\"}"
+            tool: "Turn a disabled plugin back on."
+            params: [
+                Param { name: "id", kind: .Text, required: true, about: "The plugin id." }
+            ]
+        }
+        Def {
+            name: "plugins.log", usage: "plugins log ID", example: "plugins log my-plugin"
+            about: "what plugin ID logged, toasted and threw lately (each save clears it)"
+            ai: .Read, plugin: .Read, args: "{\"id\":\"my-plugin\"}", reply: "plugin-log"
+            tool: "What a plugin logged (Log.Info/Warn), toasted and threw lately, oldest first; each plugins_save clears it. Read it after `run` to see what a command did or why it failed."
+            params: [
+                Param { name: "id", kind: .Text, required: true, about: "The plugin id." }
+            ]
+        }
+        Def {
+            name: "tasks.list", usage: "tasks [list]", example: "tasks"
+            about: "every plugin's background tasks: when each runs, whether it is on, its last and next run and last error"
+            ai: .Read, plugin: .Read, reply: "tasks"
+            tool: "Every plugin's background tasks (`AddBackgroundTask`): when each runs, whether it is on (or why it is off), when it last ran and next runs, and its last error."
+        }
+        Def {
+            name: "tasks.run", usage: "tasks run ID [JSON]", example: "tasks run my-plugin.refresh"
+            about: "run background task ID (`plugin.task`) now; its event is `{ on: \"manual\", data: JSON }`"
+            ai: .Act, plugin: .Act, args: "{\"id\":\"my-plugin.refresh\",\"data\":{\"status\":\"failed\"}}"
+            tool: "Run a background task now, to try it or to push an event in from outside. Its `run` gets `{ on: \"manual\", data }`. Read `plugins_log` after to see what it did."
+            params: [
+                Param { name: "id", kind: .Text, required: true, about: "The task: `plugin.task`, as `tasks_list` names it." }
+                Param { name: "data", kind: .Json, required: false, about: "Any JSON for the run's `event.data`." }
+            ]
+        }
+        Def {
+            name: "tasks.switch", usage: "tasks on|off ID", example: "tasks off my-plugin.refresh"
+            about: "switch background task ID on or off"
+            ai: .Act, args: "{\"id\":\"my-plugin.refresh\",\"on\":false}"
+            tool: "Switch a background task on or off (a task that kept failing switches itself off)."
+            params: [
+                Param { name: "id", kind: .Text, required: true, about: "The task: `plugin.task`." }
+                Param { name: "on", kind: .Bool, required: true, about: "On (true) or off (false)." }
+            ]
+        }
+        Def {
+            name: "prefs.list", usage: "prefs [list]", example: "prefs"
+            about: "every plugin preference and its value (never a secret's)"
+            ai: .Read, reply: "prefs"
+            tool: "Every plugin preference and its value (secrets are never shown)."
+        }
+        Def {
+            name: "prefs.set", usage: "prefs set PLUGIN ID VALUE", example: "prefs set clipboard-history limit 200"
+            about: "set a preference; VALUE is JSON, else text"
+            ai: .Act, args: "{\"plugin\":\"clipboard-history\",\"id\":\"limit\",\"value\":200}"
+            tool: "Set a plugin preference. Secrets can't be set this way."
+            params: [
+                Param { name: "plugin", kind: .Text, required: true, about: "The plugin id." }
+                Param { name: "id", kind: .Text, required: true, about: "The preference id." }
+                Param { name: "value", kind: .Json, required: true, about: "The new value (text, number, true/false)." }
+            ]
+        }
+        Def {
+            name: "permissions.list", usage: "permissions [list]", example: "permissions"
+            about: "every plugin permission and its answer"
+            ai: .Read, plugin: .Read, reply: "permissions"
+            tool: "Every plugin permission and whether the user allowed it."
+        }
+        // Answering plugin permissions is the user's call, in Settings.
+        Def {
+            name: "permissions.set", usage: "permissions allow|deny|reset PLUGIN PERMISSION", example: "permissions reset my-plugin clipboard"
+            about: "answer a plugin permission, or forget the answer"
+            args: "{\"plugin\":\"my-plugin\",\"permission\":\"clipboard.read\",\"grant\":\"reset\"}"
+        }
+        Def {
+            name: "settings.open", usage: "settings [TAB]", example: "settings hotkeys"
+            about: "open Settings (general, appearance, hotkeys, extensions, aliases)"
+            ai: .Act, plugin: .Act, args: "{\"tab\":\"hotkeys\"}"
+            tool: "Open Rycast's Settings window, optionally on a tab."
+            params: [
+                Param { name: "tab", kind: .Text, required: false, about: "`general`, `hotkeys`, `extensions` or `aliases`." }
+            ]
+        }
+        Def {
+            name: "welcome.reset", usage: "welcome reset", example: "welcome reset"
+            about: "show the first-run welcome card again"
+        }
+        Def {
+            name: "window.reset", usage: "window reset", example: "window reset"
+            about: "put the launcher back at its default spot (forget where it was dragged)"
+            ai: .Act, plugin: .Act
+            tool: "Move Rycast's launcher window back to its default spot on every display, forgetting where it was dragged."
+        }
+        Def {
+            name: "diag.capture", usage: "diag capture [PATH]", example: "diag capture"
+            about: "save a diagnostic capture (.runecap) of the launcher's last 30 s on screen, without text; opens the launcher"
+        }
+        Def {
+            name: "apps.rescan", usage: "apps rescan", example: "apps rescan"
+            about: "rescan installed applications"
+            ai: .Act, plugin: .Act
+            tool: "Rescan installed applications."
+        }
+        Def {
+            name: "theme.list", usage: "theme [list]", example: "theme"
+            about: "the appearance (system, light, dark), the theme each uses, and every theme"
+            ai: .Read, plugin: .Read, reply: "themes"
+            tool: "Rycast's appearance (follow the system, or always light or dark), the theme each appearance uses, every theme (built in, and the user's files in the themes folder) and theme files that failed to read."
+        }
+        Def {
+            name: "theme.set", usage: "theme set THEME...", example: "theme set midnight"
+            about: "use THEME (an id or name) for its appearance"
+            ai: .Act, plugin: .Act, args: "{\"theme\":\"midnight\"}"
+            tool: "Use a theme for its appearance (light or dark). With a fixed appearance, switch to the theme's."
+            params: [
+                Param { name: "theme", kind: .Text, required: true, about: "The theme's id or name, from `theme.list`." }
+            ]
+        }
+        Def {
+            name: "theme.appearance", usage: "theme appearance system|light|dark", example: "theme appearance dark"
+            about: "follow the system's appearance, or always show light or dark"
+            ai: .Act, plugin: .Act, args: "{\"mode\":\"dark\"}"
+            tool: "Follow the system's light or dark appearance (`system`), or always show `light` or `dark`."
+            params: [
+                Param { name: "mode", kind: .Text, required: true, about: "`system`, `light` or `dark`." }
+            ]
+        }
+        Def {
+            name: "theme.show", usage: "theme show [THEME...]", example: "theme show luxe"
+            about: "a theme as it draws (the one showing when left out): every colour, style setting and text style, and your changes to it"
+            ai: .Read, plugin: .Read, args: "{\"theme\":\"luxe\"}", reply: "theme"
+            tool: "A theme as it draws now (the one showing when `theme` is left out): every colour token, style setting and text style with what each is for, as a TOML theme file, and the user's changes to it. Read it before `theme_change`: people name colours by what they see (\"the green\"), so find the tokens whose values are that colour."
+            params: [
+                Param { name: "theme", kind: .Text, required: false, about: "The theme's id or name, from `theme.list`." }
+            ]
+        }
+        Def {
+            name: "theme.change", usage: "theme change KEY VALUE [KEY VALUE...]", example: "theme change accent #ff69b4"
+            about: "change only what KEY names in the theme showing (a colour like accent, a style setting like row_height, a text style like row); VALUE is JSON, else text"
+            ai: .Act, plugin: .Act, args: "{\"set\":{\"accent\":\"#ff69b4\",\"row\":{\"size\":15}}}"
+            tool: "Change only what the user asks for in the theme showing, keeping everything else about it (on Luxe, \"make the green pink\" stays Luxe with pink). Changes add to earlier ones and are kept until `theme_reset`. Never write theme files for this."
+            params: [
+                Param { name: "set", kind: .Json, required: true, about: "An object of keys to new values: a colour token to sRGB hex (`{\"accent\": \"#ff69b4\", \"selection\": \"#ff69b433\"}`), a style setting to its value (`{\"row_height\": 44}`), a text style to the parts that change (`{\"row\": {\"size\": 15}}`). Keys as `theme_show` lists them; `colors.`, `style.` or `type.` in front is optional." }
+            ]
+        }
+        Def {
+            name: "theme.reset", usage: "theme reset [THEME...]", example: "theme reset luxe"
+            about: "drop every change to a theme (the one showing when left out), so it looks as it comes"
+            ai: .Act, plugin: .Act, args: "{\"theme\":\"luxe\"}"
+            tool: "Put a theme back as it comes (the one showing when `theme` is left out), dropping every change the user made to it."
+            params: [
+                Param { name: "theme", kind: .Text, required: false, about: "The theme's id or name, from `theme.list`." }
+            ]
+        }
+        Def {
+            name: "theme.customize", usage: "theme customize [light|dark]", example: "theme customize"
+            about: "copy the theme in use into the themes folder as a file to edit (every colour token), and use it"
+            plugin: .Act, args: "{\"appearance\":\"dark\"}"
+        }
+        Def {
+            name: "login", usage: "login [on|off]", example: "login on"
+            about: "whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off"
+            plugin: .Act, args: "{\"set\":\"on\"}"
+        }
+        Def {
+            name: "hyper", usage: "hyper [<key>|off] | hyper shift on|off | hyper quick-press nothing|escape|caps-lock | hyper glyph on|off", example: "hyper caps-lock"
+            about: "the Hyper Key: hold one key (caps-lock, or left-/right- control, shift, option, command) for ⌃⌥⇧⌘; or turn it off, leave Shift out, set what a quick Caps Lock press does, or whether shortcuts show the chord as ✦"
+            args: "{\"key\":\"caps-lock\"}"
+        }
+        Def {
+            name: "camera.open", usage: "camera [open]", example: "camera"
+            about: "show the camera's live preview"
+            plugin: .Act
+        }
+        Def {
+            name: "camera.photo", usage: "camera photo", example: "camera photo"
+            about: "take a photo into Pictures"
+            plugin: .Act
+        }
+        Def {
+            name: "camera.copy", usage: "camera copy", example: "camera copy"
+            about: "take a photo onto the clipboard"
+            plugin: .Act
+        }
+        Def {
+            name: "camera.switch", usage: "camera switch [CAMERA...]", example: "camera switch FaceTime HD Camera"
+            about: "switch to CAMERA (a name or id, as ⌘K's Switch Camera… lists them), or to the next camera"
+            plugin: .Act, args: "{\"camera\":\"FaceTime HD Camera\"}"
+        }
+        Def {
+            name: "camera.mirror", usage: "camera mirror", example: "camera mirror"
+            about: "flip the preview and photos left to right"
+            plugin: .Act
+        }
+        Def {
+            name: "camera.close", usage: "camera close", example: "camera close"
+            about: "leave the camera preview"
+            plugin: .Act
+        }
+        // Quick AI is the one asking for tools: its own controls aren't tools.
+        Def {
+            name: "ai.open", usage: "ai [open [TEXT...] [--ask]]", example: "ai open what is rycast --ask"
+            about: "show Quick AI; with TEXT, ask it in a new chat (--ask), or leave it typed in"
+            plugin: .Act, args: "{\"prompt\":\"Explain this\",\"ask\":true}"
+        }
+        Def {
+            name: "ai.ask", usage: "ai ask TEXT...", example: "ai ask what time is it"
+            about: "ask TEXT in a session of its own that never shows, and print the whole answer once it's done"
+            plugin: .Act, args: "{\"prompt\":\"Fix the grammar: me and him goes\"}", reply: "answer"
+        }
+        Def {
+            name: "ai.stop", usage: "ai stop [CHAT]", example: "ai stop"
+            about: "stop the answer coming in: the chat showing's, or CHAT's (showing or running in the background)"
+            plugin: .Act
+        }
+        Def {
+            name: "ai.switch", usage: "ai switch", example: "ai switch"
+            about: "show the chat running in the background that most needs a look (⌘J): one waiting on you, then one that ended, then the one running longest"
+            plugin: .Act
+        }
+        Def {
+            name: "ai.new", usage: "ai new", example: "ai new"
+            about: "start a new, empty chat"
+            plugin: .Act
+        }
+        Def {
+            name: "ai.regenerate", usage: "ai regenerate", example: "ai regenerate"
+            about: "ask the last question again"
+            plugin: .Act
+        }
+        // OpenCode's permission requests are the user's to answer.
+        Def {
+            name: "ai.allow", usage: "ai allow once|always|deny", example: "ai allow once"
+            about: "answer OpenCode's permission request"
+            args: "{\"decision\":\"once\"}"
+        }
+        // So are its questions (the `question` tool, an MCP server's form).
+        Def {
+            name: "ai.answer", usage: "ai answer TEXT...", example: "ai answer Blue"
+            about: "answer the question OpenCode is asking: an option's label (comma separated for several) or your own words"
+            args: "{\"text\":\"Blue\"}"
+        }
+        Def {
+            name: "ai.dismiss", usage: "ai dismiss", example: "ai dismiss"
+            about: "close the question OpenCode is asking without answering it"
+        }
+        Def {
+            name: "ai.copy", usage: "ai copy [N]", example: "ai copy 2"
+            about: "copy answer N (from 1), or the last answer"
+            plugin: .Act
+        }
+        Def {
+            name: "ai.paste", usage: "ai paste", example: "ai paste"
+            about: "paste the last answer into the app in front"
+            plugin: .Act
+        }
+        Def {
+            name: "ai.history", usage: "ai history", example: "ai history"
+            about: "every chat, newest first"
+            plugin: .Read, reply: "chats"
+        }
+        Def {
+            name: "ai.show", usage: "ai show [CHAT]", example: "ai show"
+            about: "a chat's transcript (the current one without CHAT)"
+            plugin: .Read, reply: "ai"
+        }
+        Def {
+            name: "ai.resume", usage: "ai resume CHAT", example: "ai resume c1"
+            about: "make CHAT the current chat, and show it"
+            plugin: .Act, args: "{\"chat\":\"c1\"}"
+        }
+        Def {
+            name: "ai.delete", usage: "ai delete CHAT|all", example: "ai delete all"
+            about: "delete a chat, or every chat"
+            plugin: .Act
+        }
+        Def {
+            name: "ai.status", usage: "ai status", example: "ai status"
+            about: "the OpenCode service, the tool bridge and the current chat"
+            plugin: .Read, reply: "ai"
+        }
+        Def {
+            name: "ai.tools", usage: "ai tools", example: "ai tools"
+            about: "the tools Quick AI offers OpenCode"
+            plugin: .Read, reply: "tools"
+        }
+        Def {
+            name: "ai.models", usage: "ai models", example: "ai models"
+            about: "the models OpenCode offers Quick AI, the one it asks with marked"
+            plugin: .Read, reply: "models"
+        }
+        Def {
+            name: "ai.model", usage: "ai model MODEL|default", example: "ai model anthropic/claude-sonnet-4-5"
+            about: "ask with MODEL (provider/model, its id or its name) from the next question on; default follows OpenCode's"
+            plugin: .Act, args: "{\"model\":\"anthropic/claude-sonnet-4-5\"}"
+        }
+        Def {
+            name: "ai.attach", usage: "ai attach FILE...", example: "ai attach /tmp/shot.png"
+            about: "show Quick AI with FILEs in the composer, sent with the next question (pictures show as thumbnails), as ⌘V of files copied in Finder does"
+            plugin: .Act, args: "{\"files\":[\"/tmp/shot.png\"]}"
+        }
+        Def {
+            name: "ai.servers", usage: "ai servers", example: "ai servers"
+            about: "the MCP servers set up in OpenCode, which @NAME in root search and the \"Ask NAME\" commands (run ask:NAME) ask Quick AI with"
+            plugin: .Read, reply: "servers"
+        }
+        Def {
+            name: "ai.save", usage: "ai save [N] [TITLE...]", example: "ai save My open issues"
+            about: "save the Code Mode program answer N ran (the last one that ran one) as a command called TITLE that reruns it with no model"
+            args: "{\"title\":\"My open issues\"}"
+        }
+        Def {
+            name: "quit", usage: "quit", example: "quit"
+            about: "quit Rycast"
+        }
+    ]
+}

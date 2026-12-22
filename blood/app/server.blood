@@ -1,0 +1,32 @@
+/// The control socket's place in the app: this run is the one Rycast, or it hands its summon to
+/// the one already running.
+namespace rycast
+
+pub const VERSION: str = "0.1.0"
+
+/// Wakes the window whose handle `host` holds (0 while there is none).
+pub layer PokeWindow(host: std.sync.Atomic<u64>): rycast.control.Poke needs { Wake } {
+    fn poke() {
+        let window = host.load(.Acquire)
+        if window != 0 { let _ = Wake.post(window, ui.engine.EV_TICK.to_u64(), 0, 0, 0) }
+    }
+}
+
+/// Answers every command that has come in. True when any had.
+fn answer_all(mut s: State, mut r: ui.app.Runner<Win, Msg>, asked: std.sync.Channel<rycast.control.Asked>) -> bool
+    needs { ui.WindowHost, std.sys.Clock } {
+    let waiting: Vec<rycast.control.Asked> = []
+    let _ = asked.drain(mut waiting)
+    let any = !waiting.is_empty()
+    for one in move waiting {
+        let start = std.sys.Clock.now()
+        let reply: rycast.control.Reply = .Error { code: .Failed, message: "the window is closed" }
+        // Any message will do: it only carries the answer to where commands to the window can go.
+        let _ = r.send(mut s, .Launcher, .ClickAway, { mut s, move _m, mut c => reply = answer(mut s, one.command, mut c) })
+        if one.command is .Panel(.Search { .. }) {
+            if reply is .Items { items, .. } { reply = .Items { items: items.clone(), micros: (std.sys.Clock.now() - start) / 1000 } }
+        }
+        one.reply(move reply)
+    }
+    any
+}

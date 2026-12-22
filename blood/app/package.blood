@@ -9,6 +9,7 @@ Package {
         Dep { name: "ui.tokens" }
         Dep { name: "rycast.kit", allow_ffi: true }
         Dep { name: "rycast.catalog" }
+        Dep { name: "rycast.control" }
         Dep { name: "rycast.launcher" }
         Dep { name: "rycast.os" }
         Dep { name: "rycast.platform" }

@@ -10,11 +10,11 @@ priv enum Mode {
 
 priv struct Start { mode: Mode, resources: str }
 
-fn run_app(start: Start) -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks, Wake } {
-    let paths = rycast.platform.Paths.resolve()
+fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>) -> u8
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks, rycast.control.Poke } {
     let session = rycast.platform.Session.resolve()
     let mode: rycast.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
-    let state = State.load(rycast.store.Store { dir: paths.data.clone(), mode }, now_ms())
+    let state = State.load(rycast.store.Store { dir: paths.data.clone(), mode }, now_ms(), std.sys.Process.pid())
     let source = try { std.sys.Fs.read_text("${start.resources}/lucide/icons.txt")? } catch { _ => "" }
     let look = kit.Look { palette: kit.Palette.base(.Dark), icons: kit.Icons.new(move source, 2.0) }
     let icons = "${paths.cache}/icons"
@@ -26,7 +26,7 @@ fn run_app(start: Start) -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, s
     let code: u8 = scope(max_concurrency = 1) {
         let worker = fork { work(jobs, tell, session, icons) }
         let code = match start.mode {
-            .Window => windows(mut state, mut look, start.resources, ask, done)
+            .Window => windows(mut state, mut look, start.resources, ask, done, host, asked)
             .Snap { path, scene } => snap(mut state, mut look, start.resources, path, scene, ask, done)
         }
         ask.close()
@@ -78,7 +78,7 @@ fn settle(mut s: State, mut look: kit.Look, mut w: ui.Window) -> bool needs { ui
     again
 }
 
-fn windows(mut s: State, mut look: kit.Look, resources: str, ask: std.sync.Sink<Job>, done: std.sync.Channel<Landed>) -> u8
+fn windows(mut s: State, mut look: kit.Look, resources: str, ask: std.sync.Sink<Job>, done: std.sync.Channel<Landed>, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>) -> u8
     needs { ui.WindowHost, std.sys.Clock } {
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
@@ -93,16 +93,18 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: std.sync.Sink<
         s.now_ms = now_ms()
         if !opened && r.is_open(.Launcher) {
             opened = true
-            let _ = ask.send(.Attach(r.window_handle(.Launcher)))
+            host.store(r.window_handle(.Launcher), .Release)
             let _ = r.with_window(.Launcher) { mut w => kit.install_faces(mut w, "${resources}/fonts") }
             let _ = r.send(mut s, .Launcher, .Summon, { mut s, move m, mut c => update(mut s, move m, mut c) })
             r.invalidate_all()
         }
-        let again = exchange(mut s, ask, done)
+        let again = opened && answer_all(mut s, mut r, asked)
+        if exchange(mut s, ask, done) { again = true }
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut w) { again = true } }
         for job in move std.mem.replace(mut s.jobs, []) { let _ = ask.send(move job) }
         if again { r.invalidate_all() }
     }
+    host.store(0, .Release)
     0
 }
 
@@ -165,21 +167,72 @@ fn play(scene: str) -> Vec<Msg> {
     }
 }
 
+/// Runs the one live Rycast and its command line, or summons the one already running.
+fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, Wake } {
+    let paths = rycast.platform.Paths.resolve()
+    let start = Start { mode: .Window, resources: move resources }
+    let asked = std.sync.Channel.new<rycast.control.Asked>(16)
+    let code: u8 = provide { PokeWindow(host) } {
+        match rycast.control.bind(paths.data) {
+            .Running => {
+                let reply = rycast.control.send(paths.data, .Panel(.Open {}))
+                if reply is .Error { message, .. } { std.sys.Stdio.eprintln("rycast-blood: another Rycast Blood is running but didn't answer: ${message}"); 1 } else { 0 }
+            }
+            .Failed(why) => {
+                std.sys.Stdio.eprintln("rycast-blood: no command line this run: ${why}")
+                run_app(start, paths, host, asked)
+            }
+            .Ours(listener) => {
+                let socket = listener.number()
+                let stop = std.sync.Atomic.new<bool>(false)
+                let line = asked.sink()
+                let code: u8 = scope(max_concurrency = 1) {
+                    let server = fork { rycast.control.serve(socket, line, stop) }
+                    let code = run_app(start, paths, host, asked)
+                    stop.store(true, .Release)
+                    rycast.control.wake(paths.data)
+                    let _ = server.join()
+                    code
+                }
+                line.release()
+                listener.close()
+                code
+            }
+        }
+    }
+    for one in move std.sync.Channel.into_vec(move asked) { one.reply(.Error { code: .NotRunning, message: "Rycast is quitting" }) }
+    code
+}
+
+/// Draws one picture and leaves. Nobody can send it commands.
+fn picture(start: Start, host: std.sync.Atomic<u64>) -> u8
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks, Wake } {
+    let asked = std.sync.Channel.new<rycast.control.Asked>(1)
+    let code: u8 = provide { PokeWindow(host) } { run_app(start, rycast.platform.Paths.resolve(), host, asked) }
+    for one in move std.sync.Channel.into_vec(move asked) { one.reply(.Error { code: .NotRunning, message: "" }) }
+    code
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost, Wake } {
         let args = std.os.args()
+        if rycast.control.is_command(args) { return rycast.control.run(args, VERSION, rycast.platform.Paths.resolve().data) }
         let resources = "resources"
-        let mode: Mode = .Window
+        let snap_to: Option<str> = .None
+        let scene = "open"
         let i: u64 = 0
         while i + 1 < args.len() {
             match args[i] {
                 "--resources" => resources = args[i + 1].clone()
-                "--snap" => mode = .Snap { path: args[i + 1].clone(), scene: "open" }
-                "--scene" => if mode is .Snap { path, .. } { mode = .Snap { path: path.clone(), scene: args[i + 1].clone() } }
+                "--snap" => snap_to = .Some(args[i + 1].clone())
+                "--scene" => scene = args[i + 1].clone()
                 other => { std.sys.Stdio.eprintln("rycast-blood: unknown option ${other}"); return 2 }
             }
             i += 2
         }
-        run_app(Start { mode, resources })
+        let host = std.sync.Atomic.new<u64>(0)
+        let .Some(path) = snap_to else { return live(move resources, host) }
+        picture(Start { mode: .Snap { path, scene }, resources }, host)
     }
 }

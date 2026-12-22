@@ -1,0 +1,30 @@
+/// The table and the protocol agree, and every command survives the wire.
+namespace rycast.control
+
+test "every row's command line and JSON example make its own command" {
+    provide { std.sys.MemFs, std.sys.SystemEnv } {
+        let seen: Map<str, bool> = []
+        for d in move commands() {
+            assert(!seen.contains_str(d.name))
+            seen.insert(d.name.clone(), true)
+            let from_json = try { command(d.name, d.args)? } catch { Usage { why } => { assert(why == ""); return } }
+            assert(from_json.name() == d.name)
+            // It reads files, which this file system doesn't have.
+            if d.name == "plugins.save" { continue }
+            let words = [w.clone() for w in d.example.split(" ")]
+            assert(is_command(words))
+            let parsed = try { parse(words)? } catch { Usage { why } => { assert(why == ""); return } }
+            let .Send { command: c, .. } = parsed else { assert(false); return }
+            assert(c.name() == d.name)
+            assert(decode_request(encode_request(c)) is .Ready(again) && again == c)
+        }
+        assert(seen.len() == 87)
+    }
+}
+
+test "a tool describes itself, and nothing else does" {
+    for d in move commands() {
+        assert((d.ai is .Hidden) == d.tool.is_empty())
+        if d.ai is .Hidden { assert(d.params.is_empty()) }
+    }
+}

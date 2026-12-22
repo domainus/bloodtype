@@ -1,0 +1,8 @@
+/// `rycast.control`: drives a running Rycast from outside. The protocol (every action as a
+/// `Command`, every answer a `Reply`), the one table of commands, the owner-only Unix socket, the
+/// command line, and Quick AI's tools.
+Package {
+    name: "rycast.control"
+    caps: []
+    test_caps: [.Env]
+}

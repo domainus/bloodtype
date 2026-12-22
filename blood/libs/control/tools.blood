@@ -1,0 +1,47 @@
+/// Quick AI's tools: every row of the table that Quick AI is offered, as an MCP tool
+/// (`hotkeys.bind` is the `hotkeys_bind` tool) with a JSON Schema built from its params.
+namespace rycast.control
+
+pub fn tool_name(command: str) -> str { command.replace(".", "_").replace("-", "_") }
+
+/// What the tool's description says; a command that isn't a tool shows its CLI line instead.
+pub fn description(d: Def) -> str { if d.tool.is_empty() { d.about.clone() } else { d.tool.clone() } }
+
+/// Every command Quick AI is offered.
+pub fn offered() -> Vec<Def> { 
+    let rows = commands()
+    rows.retain { d => !(d.ai is .Hidden) }
+    rows
+ }
+
+/// The JSON Schema of a tool's arguments.
+pub fn schema(d: Def) -> std.json.Value {
+    let properties = std.json.object()
+    let required: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    for p in d.params {
+        let one = std.json.object()
+        match p.kind {
+            .Text => one.push("type", .Str("string"))
+            .Number => { one.push("type", .Str("integer")); one.push("minimum", number_value(0)) }
+            .Bool => one.push("type", .Str("boolean"))
+            .Json => {}
+        }
+        one.push("description", .Str(p.about.clone()))
+        properties.push(p.name, std.json.ObjectBuilder.finish(move one))
+        if p.required { required.push(.Str(p.name.clone())) }
+    }
+    let out = std.json.object()
+    out.push("type", .Str("object"))
+    out.push("properties", std.json.ObjectBuilder.finish(move properties))
+    out.push("required", .List { items: move required })
+    out.push("additionalProperties", .Bool(false))
+    std.json.ObjectBuilder.finish(move out)
+}
+
+priv fn number_value(n: u64) -> std.json.Value { std.json.Value.parse("${n}") ?? .Null }
+
+/// The command a tool call asks for. Refuses commands Quick AI isn't offered, and unknown tools.
+pub fn tool_command(tool: str, args: str) -> Command fails { Usage } {
+    for d in offered() { if tool_name(d.name) == tool { return command(d.name, args)? } }
+    fail Usage { why: "unknown tool ${tool}" }
+}

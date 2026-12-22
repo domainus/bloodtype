@@ -1,0 +1,476 @@
+/// What the app answers: one `Reply` for every `Command`, and the reports they carry.
+namespace rycast.control
+
+/// Why a command was refused. Stable strings: scripts match on them.
+@derive(Copy, Eq, Show, std.Json)
+pub enum ErrorCode {
+    /// No such action, plugin, preference or row.
+    @std.Json(rename_all: "kebab-case") NotFound
+    /// The arguments don't make sense (a bad chord, a secret preference).
+    Invalid
+    /// The launcher isn't in a state that allows it (typing while it's hidden).
+    Busy
+    /// A chord another action holds.
+    Conflict
+    /// The app and the CLI speak different protocol versions.
+    Outdated
+    /// The app didn't answer in time.
+    Timeout
+    /// No running Rycast (CLI only).
+    NotRunning
+    /// Anything else.
+    Failed
+}
+
+@derive(Eq, std.Json)
+pub struct StatusReport {
+    pub version: str
+    pub protocol: u32
+    pub pid: u32
+    /// `hidden`, `open`, `actions` or `asking`.
+    pub launcher: str
+    pub items: u64
+    pub plugins: u64
+    pub plugin_errors: Vec<str>
+    /// Hotkeys the OS refused, as `action: reason`.
+    pub refused_hotkeys: Vec<str>
+    /// Milliseconds since the app started.
+    pub uptime_ms: u64
+}
+
+@derive(Eq, std.Json)
+pub struct Row {
+    /// What picking it runs: an action id, `fallback:<plugin>.<id>`, or `view-item:<n>`.
+    pub target: str
+    pub title: str
+    pub detail: str
+    /// The alias or hotkey it shows.
+    @std.Json(omit_empty: true) pub badge: Option<str> = .None
+}
+
+@derive(Eq, std.Json)
+pub struct LauncherReport {
+    pub phase: str
+    pub picked: u64
+    pub query: str
+    /// The top plugin view's title, if one is pushed.
+    @std.Json(omit_empty: true) pub view: Option<str> = .None
+    pub depth: u64
+    /// The top view's state when it isn't a plain list: `loading`, `failed: …`, or a detail
+    /// view's markdown and metadata.
+    @std.Json(omit_empty: true) pub screen: Option<str> = .None
+    /// The permission question showing now: "Plugin wants `net:host`: what it allows".
+    @std.Json(omit_empty: true) pub asking: Option<str> = .None
+    pub rows: Vec<Row>
+    /// With the action panel open: its actions (`detail` is the section, `badge` the
+    /// shortcut), which `pick` and `submit` choose among.
+    pub actions: Vec<Row>
+}
+
+@derive(Eq, std.Json)
+pub struct CalcReport {
+    pub query: str
+    /// The answer row's text (`1,628.89 usd`), or `None` when the query gets no row.
+    @std.Json(omit_empty: true) pub answer: Option<str> = .None
+    /// What ↵ copies.
+    @std.Json(omit_empty: true) pub copy: Option<str> = .None
+    /// "fx as of 2026-12-09" for each dated table the answer used.
+    pub as_of: Vec<str>
+    /// Why there is no row (`nothing to do`, the first reading's error, …).
+    @std.Json(omit_empty: true) pub silence: Option<str> = .None
+    /// With `explain`: the words it read, and every reading, best first.
+    pub tokens: Vec<str>
+    pub readings: Vec<CalcReading>
+    /// How long the answer took inside the app.
+    pub micros: u64
+}
+
+@derive(Eq, std.Json)
+pub struct CalcReading {
+    /// The reading, fully bracketed, phrases written `id(…)`.
+    pub text: str
+    pub phrase_words: u64
+    pub phrases: u64
+    /// Its value, or why it failed.
+    pub result: Outcome
+}
+
+@derive(Eq, std.Json)
+pub struct ItemInfo {
+    pub action: str
+    pub title: str
+    pub kind: str
+    pub detail: str
+    /// The app's bundle or the file it opens, for items that open one.
+    @std.Json(omit_empty: true) pub path: Option<str> = .None
+    @std.Json(omit_empty: true) pub alias: Option<str> = .None
+    @std.Json(omit_empty: true) pub hotkey: Option<str> = .None
+}
+
+@derive(Eq, std.Json)
+pub struct HotkeyInfo {
+    pub action: str
+    pub title: str
+    @std.Json(omit_empty: true) pub chord: Option<str> = .None
+    @std.Json(omit_empty: true) pub default: Option<str> = .None
+    /// Why the OS refused it, if it did.
+    @std.Json(omit_empty: true) pub refused: Option<str> = .None
+}
+
+/// A theme (`rycast theme`).
+@derive(Eq, std.Json)
+pub struct ThemeInfo {
+    /// What `theme.set` takes: the file name without `.toml`, or a built-in theme's id.
+    pub id: str
+    pub name: str
+    /// `light` or `dark`.
+    pub appearance: str
+    /// A file in the themes folder (not built in).
+    pub user: bool
+    /// The theme its appearance uses now.
+    pub current: bool
+    /// The user changed it (`theme.change`, Settings): `theme.reset` brings back the original.
+    pub changed: bool
+}
+
+/// One theme as it draws (`rycast theme show`).
+@derive(Eq, std.Json)
+pub struct ThemeReport {
+    pub id: str
+    pub name: str
+    /// `light` or `dark`.
+    pub appearance: str
+    /// The theme its appearance uses now.
+    pub current: bool
+    /// Every colour, style setting and text style it draws with, the user's changes included,
+    /// as a theme file (TOML) with a comment on each.
+    pub theme: str
+    /// The user's changes to it, as a theme file's tables (TOML); empty when there are none.
+    pub changes: str
+}
+
+/// The appearance and themes (`rycast theme`).
+@derive(Eq, std.Json)
+pub struct ThemesReport {
+    /// `system`, `light` or `dark`.
+    pub appearance: str
+    /// Where the user's theme files live.
+    pub folder: str
+    pub themes: Vec<ThemeInfo>
+    /// Theme files that could not be read, and why.
+    pub broken: Vec<str>
+}
+
+@derive(Eq, std.Json)
+pub struct AliasInfo {
+    pub action: str
+    pub alias: str
+}
+
+/// Where a plugin came from.
+@derive(Copy, Eq, Show, std.Json)
+pub enum PluginOrigin {
+    /// Ships with Rycast: its permissions are pre-granted.
+    @std.Json(rename_all: "kebab-case") BuiltIn
+    /// The user's own plugins folder.
+    User
+}
+
+@derive(Eq, std.Json)
+pub struct PluginInfo {
+    pub id: str
+    pub name: str
+    pub origin: PluginOrigin
+    /// Off plugins aren't loaded: they list no commands.
+    pub enabled: bool
+    pub commands: Vec<str>
+    pub permissions: Vec<str>
+}
+
+/// What a plugin save (or delete) left loaded.
+@derive(Eq, std.Json)
+pub struct PluginReport {
+    pub id: str
+    /// Whether the plugin is loaded now (its setup ran without throwing).
+    pub loaded: bool
+    /// Why it isn't loaded, or what went wrong while loading.
+    pub errors: Vec<str>
+    /// Calculator sets that were rejected, as `set: reason`.
+    pub calc_errors: Vec<str>
+    /// Action ids of its commands and views (`plugin:<id>.<command>`).
+    pub commands: Vec<str>
+    pub calc_sets: Vec<str>
+    pub fallbacks: Vec<str>
+    /// Background tasks, as `id: every 10s` or `id: on clipboard`.
+    pub tasks: Vec<str>
+    /// Preferences, as `id (kind): title` (`rycast prefs set PLUGIN ID VALUE` sets one).
+    pub prefs: Vec<str>
+    /// Text triggers' keywords.
+    pub triggers: Vec<str>
+    pub permissions: Vec<str>
+    /// The files written.
+    pub files: Vec<str>
+}
+
+/// One line of a plugin's journal.
+@derive(Copy, Eq, Show, std.Json)
+pub enum LogKind {
+    /// `Log.Info`.
+    @std.Json(rename_all: "kebab-case") Info
+    /// `Log.Warn`.
+    Warning
+    /// `Toast.Show`.
+    Toast
+    /// `Notify.Show`.
+    Notification
+    /// A command, action, view or background task threw (or rejected).
+    Error
+}
+
+@derive(Eq, std.Json)
+pub struct LogEntry {
+    /// Unix time in milliseconds.
+    pub at_ms: u64
+    pub kind: LogKind
+    pub text: str
+}
+
+/// What kind of value a plugin preference holds.
+@derive(Copy, Eq, Show, std.Json)
+pub enum PrefType {
+    @std.Json(rename_all: "lowercase") Text
+    Secret
+    Checkbox
+    Dropdown
+}
+
+@derive(Eq, std.Json)
+pub struct PrefInfo {
+    pub plugin: str
+    pub id: str
+    pub title: str
+    pub kind: PrefType
+    /// The current value; never a secret's.
+    @std.Json(omit_empty: true) pub value: Option<std.json.Value> = .None
+}
+
+/// Where one plugin permission stands.
+@derive(Copy, Eq, Show, std.Json)
+pub enum PermissionState {
+    @std.Json(rename_all: "kebab-case") Allowed
+    Denied
+    /// Pre-granted: the plugin ships with Rycast.
+    BuiltIn
+    /// No answer yet: the plugin asks on first use.
+    Ask
+    /// Declared, but this permission never asks (`clipboard.write`, `storage`, …).
+    NoPrompt
+}
+
+/// One background task (`tasks.list`).
+@derive(Eq, std.Json)
+pub struct TaskInfo {
+    /// `plugin.id`.
+    pub id: str
+    pub plugin: str
+    /// When it runs, in words, one per trigger.
+    pub triggers: Vec<str>
+    pub on: bool
+    /// What it is doing (`waiting`, `running`), or why it is off.
+    pub status: str
+    /// When its last run ended, in local time.
+    @std.Json(omit_empty: true) pub last_run: Option<str> = .None
+    /// When it next runs on the clock, if it does.
+    @std.Json(omit_empty: true) pub next_run: Option<str> = .None
+    /// Why its last run failed, if it did.
+    @std.Json(omit_empty: true) pub last_error: Option<str> = .None
+}
+
+@derive(Eq, std.Json)
+pub struct PermissionInfo {
+    pub plugin: str
+    pub permission: str
+    pub state: PermissionState
+}
+
+/// Where Quick AI is.
+@derive(Copy, Eq, Show, std.Json)
+pub enum AiState {
+    /// Finding or starting the OpenCode service.
+    @std.Json(rename_all: "kebab-case") Connecting
+    /// No service to talk to (`message` says why).
+    Unavailable
+    /// Ready for a question.
+    Idle
+    /// A question is on its way.
+    Sending
+    /// The answer is coming in.
+    Answering
+    /// OpenCode is asking permission (`permission` says for what).
+    Approving
+    /// OpenCode is asking the user a question (`question` says what).
+    Asking
+    /// The last question failed (`message` says why).
+    Failed
+}
+
+/// Whether OpenCode can call Rycast's tools.
+@derive(Copy, Eq, Show, std.Json)
+pub enum AiBridge {
+    /// Not connected (no service yet, or between retries).
+    @std.Json(rename_all: "kebab-case") Detached
+    /// OpenCode listed the tools.
+    Attached
+}
+
+@derive(Eq, std.Json)
+pub struct AiReport {
+    pub state: AiState
+    @std.Json(omit_empty: true) pub message: Option<str> = .None
+    /// The service's address, once found.
+    @std.Json(omit_empty: true) pub service: Option<str> = .None
+    pub bridge: AiBridge
+    @std.Json(omit_empty: true) pub chat: Option<ChatInfo> = .None
+    /// The model questions go to (`provider/model`), once OpenCode's list is in or one was
+    /// picked; before that, OpenCode's default.
+    @std.Json(omit_empty: true) pub model: Option<str> = .None
+    pub turns: Vec<TurnInfo>
+    /// What OpenCode is asking to do, while `AiState.Approving`.
+    @std.Json(omit_empty: true) pub permission: Option<str> = .None
+    /// The question OpenCode is asking and its options, while `AiState.Asking`.
+    @std.Json(omit_empty: true) pub question: Option<str> = .None
+    /// Chats answering in the background, or that ended there unseen (each with its `state`),
+    /// in the order `ai switch` visits them.
+    pub background: Vec<ChatInfo> = []
+}
+
+@derive(Eq, std.Json)
+pub struct ChatInfo {
+    pub id: str
+    pub title: str
+    pub updated_ms: u64
+    pub turns: u64
+    /// Where a chat still answering, or one that ended in the background unseen, is; none for
+    /// the rest.
+    @std.Json(omit_empty: true) pub state: Option<AiState> = .None
+}
+
+/// How a turn's answer ended.
+@derive(Copy, Eq, Show, std.Json)
+pub enum TurnEnd {
+    @std.Json(rename_all: "kebab-case") Open
+    Done
+    Stopped
+    Failed
+}
+
+@derive(Eq, std.Json)
+pub struct TurnInfo {
+    pub prompt: str
+    pub answer: str
+    /// Tool calls, as `name (state)`.
+    pub tools: Vec<str>
+    pub end: TurnEnd
+}
+
+/// A model OpenCode offers Quick AI.
+@derive(Eq, std.Json)
+pub struct ModelInfo {
+    /// `provider/model`, as `rycast ai model` takes it.
+    pub id: str
+    pub name: str
+    pub provider: str
+    /// Questions go to it.
+    pub picked: bool
+    /// OpenCode's own default.
+    pub default: bool
+}
+
+/// An MCP server set up in OpenCode.
+@derive(Eq, std.Json)
+pub struct ServerInfo {
+    /// Its name in OpenCode's config: what `@` and `ask:<name>` take.
+    pub name: str
+    pub title: str
+    /// `connected`, `pending`, `disabled`, `failed` or `needs_auth`.
+    pub status: str
+}
+
+@derive(Eq, std.Json)
+pub struct ToolInfo {
+    pub name: str
+    pub policy: Policy
+    pub description: str
+}
+
+/// One picture `preview` drew.
+@derive(Eq, std.Json)
+pub struct Shot {
+    /// What it shows: `view plugin:<id>.<view>`, `search "<query>"` or `screen <name>`.
+    pub shows: str
+    /// The PNG's absolute path; absent when drawing failed.
+    @std.Json(omit_empty: true) pub image: Option<str> = .None
+    /// Why it couldn't be drawn, or what went wrong while it was (a plugin's thrown error, a
+    /// view still loading when the picture was taken).
+    pub problems: Vec<str> = []
+}
+
+/// A reading's value, or why it has none.
+@derive(Eq, std.Json)
+pub enum Outcome { Ok { value: str }, Err { why: str } }
+
+/// Who may run a command, per caller (Quick AI's tools, plugins' `Rycast.Run`): `Read` commands only
+/// read, `Act` commands change something, `Hidden` ones aren't offered at all.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Policy { @std.Json(rename_all: "kebab-case") Read, Act, Hidden }
+
+/// What the app answers.
+@derive(Eq, std.Json)
+@std.Json(tag: "reply", rename_all: "kebab-case")
+pub enum Reply {
+    /// It ran and changed something.
+    Done { message: str }
+    /// Nothing to do: it was already so.
+    Unchanged { message: str }
+    Status { @std.Json(flatten: true) report: StatusReport }
+    Launcher { @std.Json(flatten: true) report: LauncherReport }
+    /// `micros`: how long ranking took inside the app (one keystroke's work).
+    Items { items: Vec<ItemInfo>, micros: u64 }
+    Calc { @std.Json(flatten: true) report: CalcReport }
+    Hotkeys { hotkeys: Vec<HotkeyInfo> }
+    Aliases { aliases: Vec<AliasInfo> }
+    /// The favorites, top first.
+    Favorites { favorites: Vec<ItemInfo> }
+    Themes { @std.Json(flatten: true) report: ThemesReport }
+    Theme { @std.Json(flatten: true) report: ThemeReport }
+    Plugins { plugins: Vec<PluginInfo> }
+    Plugin { @std.Json(flatten: true) report: PluginReport }
+    PluginFiles { id: str, origin: PluginOrigin, files: Map<str, str> }
+    PluginLog { id: str, entries: Vec<LogEntry> }
+    Prefs { prefs: Vec<PrefInfo> }
+    Permissions { permissions: Vec<PermissionInfo> }
+    Tasks { tasks: Vec<TaskInfo> }
+    Ai { @std.Json(flatten: true) report: AiReport }
+    Chats { chats: Vec<ChatInfo> }
+    Tools { tools: Vec<ToolInfo> }
+    /// `picked_default`: the pick is "Default", following OpenCode's.
+    Models { models: Vec<ModelInfo>, picked_default: bool }
+    /// OpenCode's MCP servers (`ai.servers`): the last list it gave, and why the newest ask
+    /// failed, if it did.
+    Servers { servers: Vec<ServerInfo>, @std.Json(omit_empty: true) error: Option<str> = .None }
+    /// A headless question's whole answer (`ai.ask`).
+    Answer { text: str }
+    /// The pictures `preview` drew, one per thing asked for.
+    Preview { shots: Vec<Shot> }
+    Error { code: ErrorCode, message: str }
+}
+
+pub fn Reply.done(message: str) -> Reply { .Done { message: message.clone() } }
+pub fn Reply.unchanged(message: str) -> Reply { .Unchanged { message: message.clone() } }
+pub fn Reply.error(code: ErrorCode, message: str) -> Reply { .Error { code, message: message.clone() } }
+
+/// A unit variant's word on the wire (`not-found`, `built-in`).
+pub fn word<T: std.Json>(x: T) -> str {
+    let quoted = std.json.encode<T>(x)
+    quoted.trim_matches("\"").clone()
+}

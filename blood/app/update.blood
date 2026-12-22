@@ -52,9 +52,9 @@ pub fn land(mut s: State, move done: Landed) {
 }
 
 /// How many rows, or actions with ⌘K open, show.
-priv fn count(s: State) -> u64 { if s.phase is .Actions { .. } { s.actions.len() } else { s.rows.len() } }
+fn count(s: State) -> u64 { if s.phase is .Actions { .. } { s.actions.len() } else { s.rows.len() } }
 
-priv fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
+fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
     let n = count(s)
     match key {
         .Up => dispatch(mut s, .Move { way: .Back(1), count: n }, mut cmds)
@@ -165,62 +165,90 @@ priv fn run_row(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
             let typed = s.query.value.trim().clone()
             let key = id.text()
             s.catalog.visit(key, if typed.is_empty() { .None } else { .Some(typed) }, s.now_ms)
-            save(mut s, s.store.save("usage", s.catalog.visits().to_owned()))
-            run(mut s, id, mut cmds)
+            keep_usage(mut s)
+            run_or_say(mut s, id, mut cmds)
         }
-        .Argument { id, .. } => run(mut s, id, mut cmds)
+        .Argument { id, .. } => run_or_say(mut s, id, mut cmds)
         .AskAi => s.toast = .Some("Quick AI isn't here yet")
     }
 }
 
-/// Runs an action id, wherever it came from.
-pub fn run(mut s: State, id: rycast.launcher.ActionId, mut cmds: ui.Cmds<Msg>) {
+priv fn run_or_say(mut s: State, id: rycast.launcher.ActionId, mut cmds: ui.Cmds<Msg>) {
+    if run(mut s, id, mut cmds) is .Err(why) { s.toast = .Some(why.clone()) }
+}
+
+/// Runs an action id, wherever it came from, or says why it can't.
+pub fn run(mut s: State, id: rycast.launcher.ActionId, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
     match id {
         .Summon => dispatch(mut s, .Summon, mut cmds)
         .App(_) => {
             let path: Option<str> = .None
             if s.catalog.get(id.text()) is .Some(item) { path = item.target.clone() }
-            if path is .Some(p) {
-                s.jobs.push(.Launch(p.clone()))
-                dispatch(mut s, .Dismiss, mut cmds)
-            } else {
-                s.toast = .Some("That app isn't installed any more")
-            }
+            let .Some(p) = path else { return .Err("That app isn't installed any more") }
+            s.jobs.push(.Launch(p.clone()))
+            dispatch(mut s, .Dismiss, mut cmds)
         }
         .Command(name) => match name {
             "shell.quit" => cmds.quit()
             "shell.rescan-apps" => { rescan(mut s); dispatch(mut s, .Dismiss, mut cmds) }
-            _ => s.toast = .Some("Unknown command")
+            _ => return .Err("There is no command `${name}`")
         }
-        _ => s.toast = .Some("That can't run yet")
+        _ => return .Err("That can't run yet")
     }
+    .Ok(())
 }
 
 priv fn run_action(mut s: State, does: rycast.launcher.Does, mut cmds: ui.Cmds<Msg>) {
     match does {
         .Primary => run_row(mut s, s.phase.row(), mut cmds)
         .Reveal(path) => { s.jobs.push(.Reveal(path.clone())); dispatch(mut s, .Dismiss, mut cmds) }
-        .ResetRanking(key) => {
-            s.catalog.reset_usage(key)
-            save(mut s, s.store.save("usage", s.catalog.visits().to_owned()))
-            keep_pick(mut s, key)
-        }
-        .Favorite { key, how } => {
-            let at = s.catalog.favorites().position(key) ?? 0
-            let _ = s.catalog.edit_favorites { mut f =>
-                match how {
-                    .Add => f.add(key)
-                    .Remove => f.remove(key)
-                    .Up => f.move_to(key, at.saturating_sub(1))
-                    .Down => f.move_to(key, at + 1)
-                }
-            }
-            save(mut s, s.store.save("favorites", s.catalog.favorites().to_owned()))
-            keep_pick(mut s, key)
-        }
+        .ResetRanking(key) => forget(mut s, key)
+        .Favorite { key, how } => { let _ = pin(mut s, key, how) }
         _ => s.toast = .Some("That can't run yet")
     }
 }
+
+/// Pins, unpins or moves the item `key` among Favorites. False when that changes nothing.
+pub fn pin(mut s: State, key: str, how: rycast.launcher.Pin) -> bool {
+    let at = s.catalog.favorites().position(key) ?? 0
+    match how {
+        .Up => return place(mut s, key, at.saturating_sub(1))
+        .Down => return place(mut s, key, at + 1)
+        _ => {}
+    }
+    let changed = s.catalog.edit_favorites({ mut f => if how is .Add { f.add(key) } else { f.remove(key) } })
+    if changed { keep_favorites(mut s, key) }
+    changed
+}
+
+/// Moves favorite `key` to place `to` (0 is the top).
+pub fn place(mut s: State, key: str, to: u64) -> bool {
+    let changed = s.catalog.edit_favorites({ mut f => f.move_to(key, to) })
+    if changed { keep_favorites(mut s, key) }
+    changed
+}
+
+priv fn keep_favorites(mut s: State, key: str) {
+    save(mut s, s.store.save("favorites", s.catalog.favorites().to_owned()))
+    keep_pick(mut s, key)
+}
+
+/// Names the item `key` with `alias` (empty takes it away). False when that changes nothing.
+pub fn set_alias(mut s: State, key: str, alias: str) -> bool {
+    if !s.catalog.set_alias(key, alias) { return false }
+    save(mut s, s.store.save("aliases", s.catalog.aliases().to_owned()))
+    keep_pick(mut s, key)
+    true
+}
+
+/// Forgets how often `key` was opened.
+pub fn forget(mut s: State, key: str) {
+    s.catalog.reset_usage(key)
+    keep_usage(mut s)
+    keep_pick(mut s, key)
+}
+
+pub fn keep_usage(mut s: State) { save(mut s, s.store.save("usage", s.catalog.visits().to_owned())) }
 
 /// Lists the rows again with the pick still on the item `key`, wherever it moved to.
 priv fn keep_pick(mut s: State, key: str) {

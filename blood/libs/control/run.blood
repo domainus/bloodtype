@@ -1,0 +1,70 @@
+/// The command line's whole run: parse, send, print.
+namespace rycast.control
+
+/// The program's name on the command line.
+priv const NAME: str = "rycast-blood"
+
+pub fn usage() -> str {
+    let rows = commands()
+    let width: u64 = 0
+    for c in rows { width = std.num.max(width, c.usage.char_count()) }
+    let out: Vec<str> = [
+        "Usage: ${NAME} [COMMAND] [--json]"
+        ""
+        "With no command, starts Rycast Blood (or summons the one running)."
+        ""
+        "Commands:"
+    ]
+    for c in rows {
+        let line = "  "
+        std.text.push_pad_end(mut line, c.usage, width, std.text.Char(' '))
+        out.push("${line}  ${c.about}")
+    }
+    let line = "  "
+    std.text.push_pad_end(mut line, "version", width, std.text.Char(' '))
+    out.push("${line}  This build's version, and the running app's when it's another build")
+    out.push("")
+    out.push("--json prints the reply as one JSON object.")
+    out.push("Exit codes: 0 done, 1 refused or failed, 2 usage, 3 Rycast isn't running.")
+    std.text.join(out, "\n")
+}
+
+pub fn run(args: [str], version: str, data: str) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
+    let parsed = try { parse(args)? } catch { Usage { why } => {
+        std.sys.Stdio.eprintln("${NAME}: ${why}\n\n${usage()}")
+        return 2
+    } }
+    match parsed {
+        .Help => { say(usage()); 0 }
+        .Version { json } => { say(versions(version, send(data, .Panel(.Status)), json)); 0 }
+        .Send { command, json } => {
+            let reply = send(data, command)
+            let text = if json { std.json.encode<Reply>(reply) } else { render(reply, (std.sys.Clock.wall().ns / 1_000_000).to_u64()) }
+            let code: u8 = match reply { .Error { code: .NotRunning, .. } => 3, .Error { .. } => 1, _ => 0 }
+            if !text.is_empty() { if code == 0 { say(text) } else { std.sys.Stdio.eprintln(text) } }
+            code
+        }
+    }
+}
+
+/// Prints a line. A closed pipe (`rycast-blood actions | head`) is not an error worth words.
+priv fn say(text: str) needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out("${text}\n")? } catch { std.sys.IoError { .. } => {} }
+}
+
+/// This binary's version, and the running app's when it's another build (an upgrade replaces the
+/// app on disk, not the one running). Never fails: with no app running it's just this build.
+priv fn versions(version: str, status: Reply, json: bool) -> str {
+    let running: Option<str> = match status {
+        .Status { report } => .Some(report.version.clone())
+        // It speaks another protocol: some other build, which one we can't read.
+        .Error { code: .Outdated, .. } => .Some("unknown")
+        _ => .None
+    }
+    if json { return "{\"version\":${std.json.encode<str>(version.clone())},\"running\":${std.json.encode<Option<str>>(running)}}" }
+    match running {
+        .Some(r) if r != version => "Rycast Blood ${version}\nrunning: ${if r == "unknown" { "another build" } else { r }} (quit and reopen it to run ${version})"
+        _ => "Rycast Blood ${version}"
+    }
+}

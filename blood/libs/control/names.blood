@@ -1,0 +1,157 @@
+/// The commands' wire names, and the families read back from them.
+namespace rycast.control
+
+@derive(std.Json)
+priv struct Tag { command: str }
+
+impl std.Json for Command {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Panel { does } => std.Json.to_json(does, mut out, mut at)
+            .Items { does } => std.Json.to_json(does, mut out, mut at)
+            .Plugins { does } => std.Json.to_json(does, mut out, mut at)
+            .App { does } => std.Json.to_json(does, mut out, mut at)
+            .Ai { does } => std.Json.to_json(does, mut out, mut at)
+        }
+    }
+
+    fn from_json(bytes: [u8], mut at: u64) -> Command fails { std.json.Bad } { Command.from_json_at(bytes, mut at, 0)? }
+
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Command fails { std.json.Bad } {
+        let peek = at
+        let tag: Tag = std.Json.from_json_at(bytes, mut peek, depth)?
+        let family = try { tag.command.split_once(".")?.before.clone() } catch { std.NotFound {} => tag.command.clone() }
+        match family {
+            "ai" => .Ai(std.Json.from_json_at(bytes, mut at, depth)?)
+            "plugins" | "tasks" | "prefs" | "permissions" => .Plugins(std.Json.from_json_at(bytes, mut at, depth)?)
+            "hotkeys" | "aliases" | "favorites" | "usage" => .Items(std.Json.from_json_at(bytes, mut at, depth)?)
+            "settings" | "apps" | "welcome" | "window" | "diag" | "theme" | "login" | "hyper" | "camera" | "quit" =>
+                .App(std.Json.from_json_at(bytes, mut at, depth)?)
+            _ => .Panel(std.Json.from_json_at(bytes, mut at, depth)?)
+        }
+    }
+
+    fn absent() -> Command fails { std.json.Bad } { fail std.json.Bad { at: 0, field: .None, expected: "Command", found: .Missing } }
+}
+
+pub fn Command.name(c: Command) -> str {
+    match c {
+        .Panel { does } => panel_name(does)
+        .Items { does } => items_name(does)
+        .Plugins { does } => plugins_name(does)
+        .App { does } => app_name(does)
+        .Ai { does } => ai_name(does)
+    }
+}
+
+priv fn panel_name(c: PanelCommand) -> str {
+    match c {
+        .Status => "status"
+        .Open { .. } => "open"
+        .Hide => "hide"
+        .Toggle => "toggle"
+        .Type { .. } => "type"
+        .Pick { .. } => "pick"
+        .Filter { .. } => "filter"
+        .Submit => "submit"
+        .Back => "back"
+        .FormSet { .. } => "form.set"
+        .Panel => "panel"
+        .QuickLook => "quicklook"
+        .Launcher => "launcher"
+        .Search { .. } => "search"
+        .Calc { .. } => "calc"
+        .Preview { .. } => "preview"
+        .Actions { .. } => "actions"
+        .Run { .. } => "run"
+    }
+}
+
+priv fn items_name(c: ItemCommand) -> str {
+    match c {
+        .HotkeysList => "hotkeys.list"
+        .HotkeysBind { .. } => "hotkeys.bind"
+        .HotkeysUnbind { .. } => "hotkeys.unbind"
+        .HotkeysReset { .. } => "hotkeys.reset"
+        .AliasesList => "aliases.list"
+        .AliasesSet { .. } => "aliases.set"
+        .FavoritesList => "favorites.list"
+        .FavoritesAdd { .. } => "favorites.add"
+        .FavoritesRemove { .. } => "favorites.remove"
+        .FavoritesMove { .. } => "favorites.move"
+        .UsageReset { .. } => "usage.reset"
+    }
+}
+
+priv fn plugins_name(c: PluginCommand) -> str {
+    match c {
+        .PluginsList => "plugins.list"
+        .PluginsReload => "plugins.reload"
+        .PluginsSave { .. } => "plugins.save"
+        .PluginsFiles { .. } => "plugins.files"
+        .PluginsUninstall { .. } => "plugins.uninstall"
+        .PluginsDisable { .. } => "plugins.disable"
+        .PluginsEnable { .. } => "plugins.enable"
+        .PluginsLog { .. } => "plugins.log"
+        .TasksList => "tasks.list"
+        .TasksRun { .. } => "tasks.run"
+        .TasksSwitch { .. } => "tasks.switch"
+        .PrefsList => "prefs.list"
+        .PrefsSet { .. } => "prefs.set"
+        .PermissionsList => "permissions.list"
+        .PermissionsSet { .. } => "permissions.set"
+    }
+}
+
+priv fn app_name(c: AppCommand) -> str {
+    match c {
+        .SettingsOpen { .. } => "settings.open"
+        .AppsRescan => "apps.rescan"
+        .WelcomeReset => "welcome.reset"
+        .WindowReset => "window.reset"
+        .DiagCapture { .. } => "diag.capture"
+        .ThemeList => "theme.list"
+        .ThemeSet { .. } => "theme.set"
+        .ThemeAppearance { .. } => "theme.appearance"
+        .ThemeShow { .. } => "theme.show"
+        .ThemeChange { .. } => "theme.change"
+        .ThemeReset { .. } => "theme.reset"
+        .ThemeCustomize { .. } => "theme.customize"
+        .Login { .. } => "login"
+        .Hyper { .. } => "hyper"
+        .CameraOpen => "camera.open"
+        .CameraPhoto => "camera.photo"
+        .CameraCopy => "camera.copy"
+        .CameraSwitch { .. } => "camera.switch"
+        .CameraMirror => "camera.mirror"
+        .CameraClose => "camera.close"
+        .Quit => "quit"
+    }
+}
+
+priv fn ai_name(c: AiCommand) -> str {
+    match c {
+        .Open { .. } => "ai.open"
+        .Ask { .. } => "ai.ask"
+        .Stop { .. } => "ai.stop"
+        .Switch => "ai.switch"
+        .New => "ai.new"
+        .Regenerate => "ai.regenerate"
+        .Allow { .. } => "ai.allow"
+        .Answer { .. } => "ai.answer"
+        .Dismiss => "ai.dismiss"
+        .Copy { .. } => "ai.copy"
+        .Save { .. } => "ai.save"
+        .Paste => "ai.paste"
+        .History => "ai.history"
+        .Show { .. } => "ai.show"
+        .Resume { .. } => "ai.resume"
+        .Delete { .. } => "ai.delete"
+        .Status => "ai.status"
+        .Tools => "ai.tools"
+        .Models => "ai.models"
+        .Model { .. } => "ai.model"
+        .Attach { .. } => "ai.attach"
+        .Servers => "ai.servers"
+    }
+}

@@ -1,0 +1,287 @@
+/// What Rycast can be asked to do: one `Command` in, one `Reply` out, each a single JSON line. The
+/// CLI builds one, Quick AI's tools and plugins' `Rycast.Run` send one, and the running app answers
+/// it on its UI thread. A command's wire name is a dotted path of the CLI's words
+/// (`rycast-blood hotkeys bind` is `hotkeys.bind`); `COMMANDS` (`table.blood`) says who may send each.
+namespace rycast.control
+
+/// Bumped on any breaking change to `Command` or `Reply`. An app and a CLI that disagree answer
+/// `ErrorCode.Outdated` instead of guessing.
+pub const VERSION: u32 = 1
+
+/// A plugin permission answer, as Settings → Extensions records it.
+@derive(Copy, Eq, Show, std.Json)
+pub enum GrantChoice {
+    @std.Json(rename_all: "kebab-case") Allow
+    Deny
+    /// Forget the answer: the plugin asks again.
+    Reset
+}
+
+/// On or off, for a setting the command line turns on or off.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Switch {
+    @std.Json(rename_all: "kebab-case") On
+    Off
+}
+
+/// An answer to OpenCode's own permission request, from Quick AI's approval card.
+@derive(Copy, Eq, Show, std.Json)
+pub enum AiDecision {
+    /// Allow this once (↵).
+    @std.Json(rename_all: "kebab-case") Once
+    /// Allow it from now on, as OpenCode's own "always" does (⌘↵).
+    Always
+    /// Refuse (Escape).
+    Deny
+}
+
+/// A step chained after `run`'s action: the view the action opens offers it as its ↵ action.
+@derive(Eq, std.Json)
+pub struct Then {
+    /// What ↵ reads in the view ("Join Meeting").
+    pub title: str
+    /// The action id ↵ runs.
+    pub action: str
+    /// Data that action gets as `props.context`.
+    @std.Json(omit_empty: true) pub context: Option<std.json.Value> = .None
+}
+
+/// The launcher panel, through its state machine's own events, and searches and runs.
+@derive(Eq, std.Json)
+@std.Json(tag: "command")
+pub enum PanelCommand {
+    /// What the app is doing.
+    @std.Json(rename: "status") Status
+    /// Summon the launcher, optionally with a query typed in.
+    @std.Json(rename: "open") Open { @std.Json(omit_empty: true) query: Option<str> = .None }
+    @std.Json(rename: "hide") Hide
+    @std.Json(rename: "toggle") Toggle
+    /// Replace the search field's text (the panel must be open).
+    @std.Json(rename: "type") Type { text: str }
+    /// Pick row `row` of what's showing.
+    @std.Json(rename: "pick") Pick { row: u64 }
+    /// Pick a choice (by value or title) in the top view's search bar dropdown.
+    @std.Json(rename: "filter") Filter { value: str }
+    /// Press Enter on the picked row (or submit the form showing).
+    @std.Json(rename: "submit") Submit
+    /// Press Escape: back out of a view, or close the panel.
+    @std.Json(rename: "back") Back
+    /// Set a field of the form showing, as typing or clicking it does.
+    @std.Json(rename: "form.set") FormSet { field: str, value: std.json.Value }
+    /// Press ⌘K: open the action panel on the picked row, or close it. While it shows, `pick`
+    /// and `submit` choose an action, `back` leaves a submenu.
+    @std.Json(rename: "panel") Panel
+    /// Press ⌘Y: Quick Look the picked row's file, or close it.
+    @std.Json(rename: "quicklook") QuickLook
+    /// The panel's phase, query, top view and rows.
+    @std.Json(rename: "launcher") Launcher
+    /// Root search, ranked as one keystroke ranks it, without opening the panel.
+    @std.Json(rename: "search") Search { query: str, @std.Json(omit_empty: true) limit: Option<u64> = .None }
+    /// The calculator's answer to `query`, as root search's first row shows it; with `explain`,
+    /// every reading it found, ranked.
+    @std.Json(rename: "calc") Calc { query: str, explain: bool = false }
+    /// Draws what the user would see into PNG files, headless, without touching the launcher
+    /// showing: a plugin view (`view`: an action id that opens one, with `context` as its props
+    /// and `query` typed in its search bar), root search with `query` typed, or built-in screens
+    /// (`screens`). `theme` draws with another theme than the one showing, with its changes.
+    @std.Json(rename: "preview") Preview {
+        @std.Json(omit_empty: true) view: Option<str> = .None
+        @std.Json(omit_empty: true) query: Option<str> = .None
+        screens: Vec<str> = []
+        @std.Json(omit_empty: true) theme: Option<str> = .None
+        @std.Json(omit_empty: true) context: Option<std.json.Value> = .None
+    }
+    /// Every action id the app knows, optionally only those whose id starts with `prefix`.
+    @std.Json(rename: "actions") Actions { @std.Json(omit_empty: true) prefix: Option<str> = .None }
+    /// Run an action id, as a hotkey or a picked row does. `argument` is the text an item or
+    /// command that takes one runs with ("gh rycast" runs the `gh` quicklink with `rycast`): an
+    /// item's text, or a command's first text argument. `arguments` fills a command's arguments by
+    /// name, and `context` is data the command gets as `props.context` (a view command, as its
+    /// view's props). `then` is a step to take after it: the view the action opens shows
+    /// `then.title` as its ↵ action, and pressing it runs `then.action` (check the camera, then
+    /// join the meeting).
+    @std.Json(rename: "run") Run {
+        action: str
+        @std.Json(omit_empty: true) query: Option<str> = .None
+        @std.Json(omit_empty: true) argument: Option<str> = .None
+        @std.Json(omit_empty: true) arguments: Option<Map<str, str>> = .None
+        @std.Json(omit_empty: true) context: Option<std.json.Value> = .None
+        @std.Json(omit_empty: true) then: Option<Then> = .None
+    }
+}
+
+/// What the user hung on items: hotkeys, aliases, favorites and usage.
+@derive(Eq, std.Json)
+@std.Json(tag: "command")
+pub enum ItemCommand {
+    @std.Json(rename: "hotkeys.list") HotkeysList
+    @std.Json(rename: "hotkeys.bind") HotkeysBind { action: str, chord: str }
+    @std.Json(rename: "hotkeys.unbind") HotkeysUnbind { action: str }
+    @std.Json(rename: "hotkeys.reset") HotkeysReset { action: str }
+    @std.Json(rename: "aliases.list") AliasesList
+    /// Set an alias; an empty alias removes it.
+    @std.Json(rename: "aliases.set") AliasesSet { action: str, alias: str }
+    @std.Json(rename: "favorites.list") FavoritesList
+    /// Pin an item to the end of Favorites.
+    @std.Json(rename: "favorites.add") FavoritesAdd { action: str }
+    @std.Json(rename: "favorites.remove") FavoritesRemove { action: str }
+    /// Move a favorite to `position` (1 is the top).
+    @std.Json(rename: "favorites.move") FavoritesMove { action: str, position: u64 }
+    /// Forget usage history for one action, or for all.
+    @std.Json(rename: "usage.reset") UsageReset { @std.Json(omit_empty: true) action: Option<str> = .None }
+}
+
+/// Plugins, their background tasks, preferences and permissions.
+@derive(Eq, std.Json)
+@std.Json(tag: "command")
+pub enum PluginCommand {
+    @std.Json(rename: "plugins.list") PluginsList
+    @std.Json(rename: "plugins.reload") PluginsReload
+    /// Write a user plugin's files (path in the plugin folder -> text), replacing the folder,
+    /// then reload and report what loaded. Refused for a built-in plugin's id.
+    @std.Json(rename: "plugins.save") PluginsSave { id: str, files: Map<str, str> }
+    /// A plugin's text files, built-in or the user's.
+    @std.Json(rename: "plugins.files") PluginsFiles { id: str }
+    /// Uninstall a user plugin: delete its folder, its stored data, preferences and grants, and
+    /// reload. Refused for a built-in plugin.
+    @std.Json(rename: "plugins.uninstall") PluginsUninstall { id: str }
+    /// Stop loading a plugin (built-in or the user's), so its commands, items, tasks and
+    /// calculator sets go until it is enabled again.
+    @std.Json(rename: "plugins.disable") PluginsDisable { id: str }
+    /// Load a disabled plugin again.
+    @std.Json(rename: "plugins.enable") PluginsEnable { id: str }
+    /// What a plugin logged, toasted and threw lately (cleared by each save).
+    @std.Json(rename: "plugins.log") PluginsLog { id: str }
+    /// Every plugin's background tasks: triggers, state, last and next run.
+    @std.Json(rename: "tasks.list") TasksList
+    /// Run a background task now (`plugin.id`), with `{ on: "manual", data }`.
+    @std.Json(rename: "tasks.run") TasksRun { id: str, @std.Json(omit_empty: true) data: Option<std.json.Value> = .None }
+    /// Switch a background task on or off.
+    @std.Json(rename: "tasks.switch") TasksSwitch { id: str, on: bool }
+    @std.Json(rename: "prefs.list") PrefsList
+    /// Set a plugin preference (secrets are refused: they go to the keychain from Settings).
+    @std.Json(rename: "prefs.set") PrefsSet {
+        plugin: str
+        id: str
+        value: std.json.Value
+    }
+    @std.Json(rename: "permissions.list") PermissionsList
+    @std.Json(rename: "permissions.set") PermissionsSet {
+        plugin: str
+        permission: str
+        grant: GrantChoice
+    }
+}
+
+/// The app around the launcher: Settings, appearance, camera, windows.
+@derive(Eq, std.Json)
+@std.Json(tag: "command")
+pub enum AppCommand {
+    /// Open the Settings window, optionally on a tab (`general`, `hotkeys`, `extensions`, `aliases`).
+    @std.Json(rename: "settings.open") SettingsOpen { @std.Json(omit_empty: true) tab: Option<str> = .None }
+    @std.Json(rename: "apps.rescan") AppsRescan
+    /// Show the first-run welcome card again, from its first lesson.
+    @std.Json(rename: "welcome.reset") WelcomeReset
+    /// Put the launcher back at its default spot on every display (Raycast's Reset Window
+    /// Position): forget where it was dragged.
+    @std.Json(rename: "window.reset") WindowReset
+    /// Save a diagnostic capture (`.runecap`): the launcher's last 30 s on screen, no text.
+    @std.Json(rename: "diag.capture") DiagCapture { @std.Json(omit_empty: true) path: Option<str> = .None }
+    /// The appearance (system, light or dark), the theme each appearance uses, and every theme.
+    @std.Json(rename: "theme.list") ThemeList
+    /// Use a theme (by id or name) for its appearance.
+    @std.Json(rename: "theme.set") ThemeSet { theme: str }
+    /// Follow the system's appearance (`system`), or always show `light` or `dark`.
+    @std.Json(rename: "theme.appearance") ThemeAppearance { mode: str }
+    /// A theme as it draws (the one showing when left out): every colour, style setting and
+    /// text style, and the user's changes to it.
+    @std.Json(rename: "theme.show") ThemeShow { @std.Json(omit_empty: true) theme: Option<str> = .None }
+    /// Change only what `set` names in the theme showing (colour tokens, style settings, text
+    /// styles), keeping the rest of the theme as it is. Kept until `theme.reset`.
+    @std.Json(rename: "theme.change") ThemeChange { set: Map<str, std.json.Value> }
+    /// Drop every change to a theme (the one showing when left out), so it draws as it comes.
+    @std.Json(rename: "theme.reset") ThemeReset { @std.Json(omit_empty: true) theme: Option<str> = .None }
+    /// Copy the theme an appearance uses (the one showing when left out) into the themes folder
+    /// as a file to edit, and use the copy.
+    @std.Json(rename: "theme.customize") ThemeCustomize { @std.Json(omit_empty: true) appearance: Option<str> = .None }
+    /// Whether Rycast launches at login; `Some` turns it on or off (Settings → General).
+    @std.Json(rename: "login") Login { @std.Json(omit_empty: true) set: Option<Switch> = .None }
+    /// The Hyper Key (one key held acts as ⌃⌥⇧⌘): with nothing, how it is; else choose the key
+    /// (`caps-lock`, `left-command`, …, or `off`), whether it includes Shift, and what a quick
+    /// press of Caps Lock does (`nothing`, `escape`, `caps-lock`), and whether shortcuts show the chord
+    /// as ✦. Settings → Hotkeys.
+    @std.Json(rename: "hyper") Hyper {
+        @std.Json(omit_empty: true) key: Option<str> = .None
+        @std.Json(omit_empty: true) shift: Option<Switch> = .None
+        @std.Json(omit_empty: true) quick_press: Option<str> = .None
+        /// Whether shortcuts draw the chord as ✦.
+        @std.Json(omit_empty: true) glyph: Option<Switch> = .None
+    }
+    @std.Json(rename: "camera.open") CameraOpen
+    @std.Json(rename: "camera.photo") CameraPhoto
+    @std.Json(rename: "camera.copy") CameraCopy
+    /// Switch to `camera` (a name or id), or to the next camera.
+    @std.Json(rename: "camera.switch") CameraSwitch { @std.Json(omit_empty: true) camera: Option<str> = .None }
+    @std.Json(rename: "camera.mirror") CameraMirror
+    @std.Json(rename: "camera.close") CameraClose
+    @std.Json(rename: "quit") Quit
+}
+
+/// Quick AI.
+@derive(Eq, std.Json)
+@std.Json(tag: "command")
+pub enum AiCommand {
+    /// Show Quick AI. With `prompt`, a new chat asks it (`ask`), or it's left typed in.
+    @std.Json(rename: "ai.open") Open { @std.Json(omit_empty: true) prompt: Option<str> = .None, ask: bool = false }
+    /// Ask `prompt` in a session of its own that never shows, and reply with the whole answer
+    /// (`Reply.Answer`) once it's done.
+    @std.Json(rename: "ai.ask") Ask { prompt: str }
+    /// Stop the answer coming in: the chat showing's, or chat `chat`'s (showing or running in
+    /// the background).
+    @std.Json(rename: "ai.stop") Stop { @std.Json(omit_empty: true) chat: Option<str> = .None }
+    /// Show the chat running in the background that most needs a look (⌘J): one waiting on
+    /// the user, then one that ended, then the one running longest.
+    @std.Json(rename: "ai.switch") Switch
+    @std.Json(rename: "ai.new") New
+    @std.Json(rename: "ai.regenerate") Regenerate
+    @std.Json(rename: "ai.allow") Allow { decision: AiDecision }
+    /// Answer the question OpenCode is asking with `text`: an option's label (several, comma
+    /// separated, where it takes more than one) or the user's own words.
+    @std.Json(rename: "ai.answer") Answer { text: str }
+    @std.Json(rename: "ai.dismiss") Dismiss
+    /// Copy answer `turn` (counted from 1), or the last one when it's left out.
+    @std.Json(rename: "ai.copy") Copy { @std.Json(omit_empty: true) turn: Option<u64> = .None }
+    /// Save the Code Mode program answer `turn` ran (counted from 1; the last answer that ran
+    /// one when it's left out) as a command called `title` that reruns it with no model.
+    @std.Json(rename: "ai.save") Save { @std.Json(omit_empty: true) turn: Option<u64> = .None, @std.Json(omit_empty: true) title: Option<str> = .None }
+    @std.Json(rename: "ai.paste") Paste
+    @std.Json(rename: "ai.history") History
+    @std.Json(rename: "ai.show") Show { @std.Json(omit_empty: true) chat: Option<str> = .None }
+    @std.Json(rename: "ai.resume") Resume { chat: str }
+    /// Delete one chat, or every chat when `chat` is left out.
+    @std.Json(rename: "ai.delete") Delete { @std.Json(omit_empty: true) chat: Option<str> = .None }
+    @std.Json(rename: "ai.status") Status
+    @std.Json(rename: "ai.tools") Tools
+    /// The models OpenCode offers, and the one Quick AI asks with.
+    @std.Json(rename: "ai.models") Models
+    /// Ask with `model` (`provider/model`, or its name) from the next question on; `default`
+    /// follows OpenCode's own default.
+    @std.Json(rename: "ai.model") Model { model: str }
+    /// Show Quick AI with these files (absolute paths) in the composer, sent with the next
+    /// question.
+    @std.Json(rename: "ai.attach") Attach { files: Vec<str> }
+    /// The MCP servers set up in OpenCode, which `@name` and "Ask <name>" ask with.
+    @std.Json(rename: "ai.servers") Servers
+}
+
+/// Everything the running app can be asked to do.
+///
+/// Its families are one flat namespace on the wire (`{"command":"ai.open"}`).
+@derive(Eq)
+pub enum Command {
+    Panel { does: PanelCommand }
+    Items { does: ItemCommand }
+    Plugins { does: PluginCommand }
+    App { does: AppCommand }
+    Ai { does: AiCommand }
+}

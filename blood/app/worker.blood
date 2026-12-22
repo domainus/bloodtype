@@ -10,22 +10,19 @@ pub shareable extern service Wake {
 
 /// Does jobs until the app closes the channel.
 pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: rycast.platform.Session, icons: str)
-    needs { std.sys.Fs, std.sys.Process, Wake } {
-    let host: u64 = 0
+    needs { std.sys.Fs, std.sys.Process, rycast.control.Poke } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => break }
-        if job is .Attach(h) { host = h; continue }
         let landed = perform(move job, session, icons)
         if move landed is .Some(l) {
             if done.send(move l) is .Err(_) { break }
-            if host != 0 { let _ = Wake.post(host, ui.engine.EV_TICK.to_u64(), 0, 0, 0) }
+            rycast.control.Poke.poke()
         }
     }
 }
 
 priv fn perform(move job: Job, session: rycast.platform.Session, icons: str) -> Option<Landed> needs { std.sys.Fs, std.sys.Process } {
     match move job {
-        .Attach(_) => .None
         .Scan => {
             let found = rycast.os.scan(session)
             // Folded here, off the UI thread: romanizing names is the costly part.

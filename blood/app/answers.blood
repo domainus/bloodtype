@@ -1,0 +1,209 @@
+/// Answers to `rycast-blood <command>`: each goes through the launcher's own state machine
+/// (`dispatch`) or the function a key press calls, so the command line and the panel can't drift
+/// apart.
+namespace rycast
+
+pub fn answer(mut s: State, command: rycast.control.Command, mut cmds: ui.Cmds<Msg>) -> rycast.control.Reply {
+    match command {
+        .Panel { does } => panel_answer(mut s, does, mut cmds)
+        .Items { does } => item_answer(mut s, does)
+        .App(.AppsRescan) => { rescan(mut s); .Done("scanning installed apps") }
+        .App(.Quit) => { cmds.quit(); .Done("quitting") }
+        other => .Error { code: .Failed, message: "${other.name()} isn't in the Blood version yet" }
+    }
+}
+
+priv fn panel_answer(mut s: State, command: rycast.control.PanelCommand, mut cmds: ui.Cmds<Msg>) -> rycast.control.Reply {
+    match command {
+        .Status => return .Status(status(s))
+        .Open { query } => {
+            let was_hidden = s.phase is .Hidden
+            if was_hidden { dispatch(mut s, .Summon, mut cmds) }
+            if query is .Some(q) { type_query(mut s, q, mut cmds) }
+            return if was_hidden { .Done("opened") } else { .Unchanged("already open") }
+        }
+        .Hide => {
+            if s.phase is .Hidden { return .Unchanged("already hidden") }
+            dispatch(mut s, .Dismiss, mut cmds)
+            return .Done("hidden")
+        }
+        .Toggle => { dispatch(mut s, .Summon, mut cmds); return .Done(phase_name(s.phase)) }
+        .Launcher => return .Launcher(report(s))
+        .Search { query, limit } => {
+            let most = std.num.min(limit ?? rycast.catalog.RANK_LIMIT, rycast.catalog.RANK_LIMIT)
+            // The caller, who has a clock, fills in how long it took.
+            return .Items { items: [info(s, s.catalog.items()[i]) for i in s.catalog.rank(query, s.now_ms, most)], micros: 0 }
+        }
+        .Actions { prefix } => {
+            let items = [info(s, i) for i in s.catalog.items() if i.key.starts_with(prefix ?? "")]
+            items.sort_by { (a: rycast.control.ItemInfo, b: rycast.control.ItemInfo) -> Ordering => std.text.cmp(a.action, b.action) }
+            return .Items { items, micros: 0 }
+        }
+        .Run { action, .. } => return match rycast.launcher.ActionId.parse(action) {
+            .Some(id) => match run(mut s, id, mut cmds) {
+                .Ok(_) => .Done("ran ${action}")
+                .Err(why) => .Error { code: .NotFound, message: why }
+            }
+            .None => .Error { code: .NotFound, message: "`${action}` isn't an action id" }
+        }
+        _ => {}
+    }
+    if s.phase is .Hidden { return .Error { code: .Busy, message: "the launcher is hidden (rycast-blood open)" } }
+    match command {
+        // With ⌘K open, the text goes to the menu's search field, as typing does.
+        .Type { text } => {
+            if s.phase is .Actions { .. } {
+                s.find.set(text)
+                dispatch(mut s, .FindEdited, mut cmds)
+            } else if s.phase is .Open(_) {
+                type_query(mut s, text, mut cmds)
+            } else {
+                return .Error { code: .Busy, message: "a question is showing (submit or back)" }
+            }
+            .Done("${count(s)} rows")
+        }
+        .Pick { row } => {
+            let n = count(s)
+            if row >= n { return .Error { code: .NotFound, message: "row ${row} isn't showing (${n} rows)" } }
+            dispatch(mut s, .Pick { index: row, count: n }, mut cmds)
+            .Done("picked row ${row}")
+        }
+        .Submit => { press(mut s, .Enter, mut cmds); .Done("submitted; the launcher is ${phase_name(s.phase)}") }
+        .Back => { press(mut s, .Escape, mut cmds); .Done("the launcher is ${phase_name(s.phase)}") }
+        // ⌘K, as the keyboard sends it.
+        .Panel => {
+            if row_actions(s).is_empty() && !(s.phase is .Actions { .. }) { return .Error { code: .NotFound, message: "the picked row has no actions" } }
+            press(mut s, .Actions, mut cmds)
+            .Done("the launcher is ${phase_name(s.phase)}")
+        }
+        other => {
+            let whole: rycast.control.Command = .Panel(other.clone())
+            .Error { code: .Failed, message: "${whole.name()} isn't in the Blood version yet" }
+        }
+    }
+}
+
+priv fn item_answer(mut s: State, command: rycast.control.ItemCommand) -> rycast.control.Reply {
+    match command {
+        .AliasesList => .Aliases([rycast.control.AliasInfo { action: a.0.clone(), alias: a.1.clone() } for a in s.catalog.aliases().entries()])
+        .AliasesSet { action, alias } => {
+            if s.catalog.get(action) is .None { return missing(action) }
+            let word = alias.trim().clone()
+            if !set_alias(mut s, action, word) { return .Unchanged("no change") }
+            .Done(if word.is_empty() { "removed ${action}'s alias" } else { "${action} is now `${word}`" })
+        }
+        // A favorite whose item is gone (an uninstalled app) is left out, as the launcher leaves it
+        // out, and comes back with its item.
+        .FavoritesList => {
+            let out: Vec<rycast.control.ItemInfo> = []
+            for key in s.catalog.favorites().keys() { if s.catalog.get(key) is .Some(item) { out.push(info(s, item)) } }
+            .Favorites(out)
+        }
+        .FavoritesAdd { action } => {
+            if s.catalog.get(action) is .None { return missing(action) }
+            let title = title_of(s, action)
+            if pin(mut s, action, .Add) { .Done("Added ${title} to Favorites") } else { .Unchanged("${title} is already a favorite") }
+        }
+        .FavoritesRemove { action } => {
+            let title = title_of(s, action)
+            if pin(mut s, action, .Remove) { .Done("Removed ${title} from Favorites") } else { .Unchanged("${title} isn't a favorite") }
+        }
+        // 1 is the top; past the end means the end.
+        .FavoritesMove { action, position } => {
+            let title = title_of(s, action)
+            if s.catalog.favorites().position(action) is .None { return .Error { code: .NotFound, message: "${title} isn't a favorite" } }
+            if !place(mut s, action, position.saturating_sub(1)) { return .Unchanged("${title} is already there") }
+            .Done("Moved ${title} to place ${(s.catalog.favorites().position(action) ?? 0) + 1} in Favorites")
+        }
+        .UsageReset { action } => {
+            if action is .Some(a) {
+                if s.catalog.get(a) is .None { return .Error { code: .NotFound, message: "no item `${a}`" } }
+                forget(mut s, a)
+                return .Done("forgot ${a}'s usage")
+            }
+            s.catalog.reset_all_usage()
+            keep_usage(mut s)
+            .Done("forgot all usage")
+        }
+        other => {
+            let whole: rycast.control.Command = .Items(other.clone())
+            .Error { code: .Failed, message: "${whole.name()} isn't in the Blood version yet" }
+        }
+    }
+}
+
+priv fn missing(action: str) -> rycast.control.Reply { .Error { code: .NotFound, message: "no item `${action}` (rycast-blood actions lists them)" } }
+
+priv fn title_of(s: State, action: str) -> str { if s.catalog.get(action) is .Some(item) { item.title.clone() } else { action.clone() } }
+
+/// Sets the search field's text as typing would, caret at the end.
+priv fn type_query(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) {
+    s.query.set(text)
+    dispatch(mut s, .QueryEdited, mut cmds)
+}
+
+priv fn phase_name(p: rycast.launcher.Phase) -> str {
+    match p {
+        .Hidden => "hidden"
+        .Open(_) => "open"
+        .Actions { .. } => "actions"
+        .Peek(_) => "quicklook"
+        .Asking(_) => "asking"
+        .Dropdown { .. } => "dropdown"
+        .Arguments(_) => "arguments"
+    }
+}
+
+priv fn status(s: State) -> rycast.control.StatusReport {
+    rycast.control.StatusReport {
+        version: VERSION
+        protocol: rycast.control.VERSION
+        pid: s.pid
+        launcher: phase_name(s.phase)
+        items: s.catalog.len()
+        plugins: 0
+        plugin_errors: []
+        refused_hotkeys: []
+        uptime_ms: s.now_ms.saturating_sub(s.started_ms)
+    }
+}
+
+priv fn info(s: State, item: rycast.catalog.Item) -> rycast.control.ItemInfo {
+    let alias: Option<str> = .None
+    if s.catalog.aliases().get(item.key) is .Some(a) { alias = .Some(a.to_owned()) }
+    rycast.control.ItemInfo {
+        action: item.key.clone(), title: item.title.clone(), kind: item.kind.label()
+        detail: item.detail(), path: item.target.clone(), alias: move alias
+    }
+}
+
+/// What the panel shows, for a script or an agent that can't see it.
+priv fn report(s: State) -> rycast.control.LauncherReport {
+    let hidden = s.phase is .Hidden
+    let actions: Vec<rycast.control.Row> = []
+    if s.phase is .Actions { .. } {
+        // As drawn: what the menu's search field leaves, numbered as `pick` takes them.
+        for i in 0..s.actions.len() {
+            let a = s.actions[i]
+            let badge: Option<str> = .None
+            if a.shortcut is .Some(c) { badge = .Some(c.text()) }
+            actions.push(rycast.control.Row { target: "action:${i}", title: a.title.clone(), detail: "", badge: move badge })
+        }
+    }
+    rycast.control.LauncherReport {
+        phase: phase_name(s.phase)
+        picked: match s.phase { .Actions { picked, .. } | .Dropdown { picked, .. } => picked, other => other.row() }
+        query: s.query.value.clone()
+        depth: 0
+        rows: if hidden { [] } else { [rycast.control.Row { target: target(r.target), title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone() } for r in s.rows] }
+        actions: move actions
+    }
+}
+
+priv fn target(t: rycast.launcher.Target) -> str {
+    match t {
+        .Action(id) => id.text()
+        .Argument { id, text, .. } => "${id.text()} ${text}".trim_end().clone()
+        .AskAi => "ask-ai"
+    }
+}

@@ -1,0 +1,350 @@
+/// The command line: parses arguments into a `Command` and prints its `Reply`, as text or JSON.
+/// Each command's spelling is its row in `table.blood`.
+namespace rycast.control
+
+/// What the arguments ask for.
+pub enum Parsed {
+    Help
+    /// Answered by the CLI itself, not a `Command`.
+    Version { json: bool }
+    Send { command: Command, json: bool }
+}
+
+/// The arguments don't make a command.
+pub struct Usage { pub why: str }
+
+/// The flags any command may be given; `parse` refuses those that don't go with the one named.
+priv struct Flags {
+    json: bool
+    limit: Option<u64>
+    query: Option<str>
+    arguments: Option<Map<str, str>>
+    context: Option<std.json.Value>
+    then: Option<Then>
+    theme: Option<str>
+    explain: bool
+    ask: bool
+}
+
+/// Whether these arguments are a CLI command (otherwise the app runs). Any first word that isn't a
+/// flag is one, so a typo is a usage error rather than a second app.
+pub fn is_command(args: [str]) -> bool {
+    if args.is_empty() { return false }
+    match args[0] {
+        "-h" | "--help" | "--json" | "--version" | "-V" => true
+        first => !first.starts_with("-")
+    }
+}
+
+/// Parses the arguments (without the program's name). Files a command names are read here, where
+/// the shell's folder is known.
+pub fn parse(args: [str]) -> Parsed needs { std.sys.Fs, std.sys.Env } fails { Usage } {
+    let words = args.to_vec()
+    let flags = take_flags(mut words)?
+    if words.is_empty() { return .Help }
+    match words[0] {
+        "help" | "-h" | "--help" => return .Help
+        "version" | "--version" | "-V" => if words.len() == 1 { return .Version { json: flags.json } }
+        _ => {}
+    }
+    let command = parse_words(words, flags)?
+    check_flags(command, flags)?
+    .Send { command: move command, json: flags.json }
+}
+
+priv fn take_flags(mut words: Vec<str>) -> Flags fails { Usage } {
+    let json = take_switch(mut words, "--json")
+    let limit: Option<u64> = .None
+    if take_flag(mut words, "--limit")? is .Some(n) { limit = .Some(number(n) ?? fail Usage { why: "--limit wants a number, not `${n}`" }) }
+    let query = take_flag(mut words, "--query")?
+    let named: Map<str, str> = []
+    while take_flag(mut words, "--arg")? is .Some(pair) {
+        let cut = try { pair.split_once("=")? } catch { std.NotFound {} => fail Usage { why: "--arg wants NAME=VALUE, not `${pair}`" } }
+        named.insert(cut.before.clone(), cut.after.clone())
+    }
+    let context: Option<std.json.Value> = match take_flag(mut words, "--context")? { .Some(t) => .Some(json_or_text(t)), .None => .None }
+    let action = take_flag(mut words, "--then")?
+    let title = take_flag(mut words, "--then-title")?
+    if action is .None && title is .Some(_) { fail Usage { why: "--then-title needs --then ACTION" } }
+    Flags {
+        json, limit, query, context
+        arguments: if named.is_empty() { .None } else { .Some(named) }
+        then: match action { .Some(a) => .Some(Then { title: title ?? "Continue", action: a }), .None => .None }
+        theme: take_flag(mut words, "--theme")?
+        explain: take_switch(mut words, "--explain")
+        ask: take_switch(mut words, "--ask")
+    }
+}
+
+/// Refuses flags the command would ignore.
+priv fn check_flags(c: Command, f: Flags) fails { Usage } {
+    if f.limit.is_some() && !(c is .Panel(.Search { .. })) { fail Usage { why: "--limit only goes with search" } }
+    if f.explain && !(c is .Panel(.Calc { .. })) { fail Usage { why: "--explain only goes with calc" } }
+    if f.theme.is_some() && !(c is .Panel(.Preview { .. })) { fail Usage { why: "--theme only goes with preview" } }
+    let runs = f.query.is_some() || f.arguments.is_some() || f.then.is_some() || (f.context.is_some() && !(c is .Panel(.Preview { view: .Some(_), .. })))
+    if runs && !(c is .Panel(.Run { .. })) { fail Usage { why: "--query, --arg and --context only go with run (and --context with preview view)" } }
+    if f.ask && !(c is .Ai(.Open { prompt: .Some(_), .. })) { fail Usage { why: "--ask only goes with ai open TEXT" } }
+}
+
+priv fn parse_words(w: [str], f: Flags) -> Command needs { std.sys.Fs, std.sys.Env } fails { Usage } {
+    let n = w.len()
+    // The last word a command takes one of, and the text from the third word on.
+    let sub = if n > 1 { w[1].clone() } else { "" }
+    let third = if n > 2 { w[2].clone() } else { "" }
+    match w[0] {
+        "status" if n == 1 => .Panel(.Status)
+        "open" => .Panel(.Open { query: if n > 1 { .Some(rest(w, 1)) } else { .None } })
+        "hide" if n == 1 => .Panel(.Hide)
+        "toggle" if n == 1 => .Panel(.Toggle)
+        "type" => .Panel(.Type { text: rest(w, 1) })
+        "pick" if n == 2 => .Panel(.Pick { row: number(sub) ?? fail Usage { why: "pick wants a row number, not `${sub}`" } })
+        "filter" if n > 1 => .Panel(.Filter { value: rest(w, 1) })
+        "submit" if n == 1 => .Panel(.Submit)
+        "back" if n == 1 => .Panel(.Back)
+        "form" if n > 2 && sub == "set" => .Panel(.FormSet { field: third, value: json_or_text(rest(w, 3)) })
+        "panel" if n == 1 => .Panel(.Panel)
+        "quicklook" if n == 1 => .Panel(.QuickLook)
+        "launcher" if n == 1 => .Panel(.Launcher)
+        "search" if n > 1 => .Panel(.Search { query: rest(w, 1), limit: f.limit })
+        "calc" if n > 1 => .Panel(.Calc { query: rest(w, 1), explain: f.explain })
+        "preview" => preview(w, f)?
+        "actions" if n < 3 => .Panel(.Actions { prefix: given(w, 1) })
+        "run" if n > 1 => .Panel(.Run {
+            action: sub
+            query: f.query.clone()
+            argument: if n > 2 { .Some(rest(w, 2)) } else { .None }
+            arguments: f.arguments.clone()
+            context: f.context.clone()
+            then: f.then.clone()
+        })
+        "hotkeys" => hotkeys(w)?
+        "aliases" => match sub {
+            "" | "list" if n < 3 => .Items(.AliasesList)
+            "set" if n > 3 => .Items(.AliasesSet { action: third, alias: rest(w, 3) })
+            "remove" if n == 3 => .Items(.AliasesSet { action: third, alias: "" })
+            _ => unknown(w)?
+        }
+        "favorites" => match sub {
+            "" | "list" if n < 3 => .Items(.FavoritesList)
+            "add" if n == 3 => .Items(.FavoritesAdd { action: third })
+            "remove" if n == 3 => .Items(.FavoritesRemove { action: third })
+            "move" if n == 4 => .Items(.FavoritesMove { action: third, position: number(w[3]) ?? fail Usage { why: "favorites move wants a position number, not `${w[3]}`" } })
+            _ => unknown(w)?
+        }
+        "usage" if sub == "reset" && n < 4 => .Items(.UsageReset { action: given(w, 2) })
+        "plugins" => plugins(w)?
+        "tasks" => match sub {
+            "" | "list" if n < 3 => .Plugins(.TasksList)
+            "run" if n > 2 => .Plugins(.TasksRun { id: third, data: if n > 3 { .Some(json_or_text(rest(w, 3))) } else { .None } })
+            "on" | "off" if n == 3 => .Plugins(.TasksSwitch { id: third, on: sub == "on" })
+            _ => unknown(w)?
+        }
+        "prefs" => match sub {
+            "" | "list" if n < 3 => .Plugins(.PrefsList)
+            "set" if n > 4 => .Plugins(.PrefsSet { plugin: third, id: w[3].clone(), value: json_or_text(rest(w, 4)) })
+            _ => unknown(w)?
+        }
+        "permissions" => match sub {
+            "" | "list" if n < 3 => .Plugins(.PermissionsList)
+            "allow" | "deny" | "reset" if n == 4 => .Plugins(.PermissionsSet {
+                plugin: third
+                permission: w[3].clone()
+                grant: match sub { "allow" => .Allow, "deny" => .Deny, _ => .Reset }
+            })
+            _ => unknown(w)?
+        }
+        "settings" if n < 3 => .App(.SettingsOpen { tab: given(w, 1) })
+        "apps" if n == 2 && sub == "rescan" => .App(.AppsRescan)
+        "welcome" if n == 2 && sub == "reset" => .App(.WelcomeReset)
+        "window" if n == 2 && sub == "reset" => .App(.WindowReset)
+        "diag" if sub == "capture" && n < 4 => .App(.DiagCapture { path: if n > 2 { .Some(absolute(third)) } else { .None } })
+        "theme" => theme(w)?
+        "login" if n < 3 => match sub { "" => .App(.Login {}), "on" => .App(.Login { set: .Some(.On) }), "off" => .App(.Login { set: .Some(.Off) }), _ => unknown(w)? }
+        "hyper" => match sub {
+            "" => .App(.Hyper {})
+            "shift" if n == 3 => .App(.Hyper { shift: .Some(switch(w)?) })
+            "glyph" if n == 3 => .App(.Hyper { glyph: .Some(switch(w)?) })
+            "quick-press" if n == 3 => .App(.Hyper { quick_press: .Some(third) })
+            _ => if n == 2 { .App(.Hyper { key: .Some(sub) }) } else { unknown(w)? }
+        }
+        "camera" => match sub {
+            "" | "open" if n < 3 => .App(.CameraOpen)
+            "photo" if n == 2 => .App(.CameraPhoto)
+            "copy" if n == 2 => .App(.CameraCopy)
+            "switch" => .App(.CameraSwitch { camera: if n > 2 { .Some(rest(w, 2)) } else { .None } })
+            "mirror" if n == 2 => .App(.CameraMirror)
+            "close" if n == 2 => .App(.CameraClose)
+            _ => unknown(w)?
+        }
+        "ai" => ai(w, f)?
+        "quit" if n == 1 => .App(.Quit)
+        _ => unknown(w)?
+    }
+}
+
+priv fn unknown(w: [str]) -> Command fails { Usage } { fail Usage { why: "unknown command `${rest(w, 0)}`" } }
+
+priv fn preview(w: [str], f: Flags) -> Command fails { Usage } {
+    let n = w.len()
+    if n == 1 { return .Panel(.Preview { theme: f.theme.clone() }) }
+    match w[1] {
+        "screen" if n > 2 => .Panel(.Preview { screens: w[2..n].to_vec(), theme: f.theme.clone() })
+        "search" if n > 2 => .Panel(.Preview { query: .Some(rest(w, 2)), theme: f.theme.clone() })
+        "view" if n > 2 => .Panel(.Preview {
+            view: .Some(w[2].clone())
+            query: if n > 3 { .Some(rest(w, 3)) } else { .None }
+            theme: f.theme.clone()
+            context: f.context.clone()
+        })
+        _ => unknown(w)?
+    }
+}
+
+priv fn hotkeys(w: [str]) -> Command fails { Usage } {
+    let n = w.len()
+    if n == 1 { return .Items(.HotkeysList) }
+    match w[1] {
+        "list" if n == 2 => .Items(.HotkeysList)
+        "bind" if n == 4 => .Items(.HotkeysBind { action: w[2].clone(), chord: w[3].clone() })
+        "unbind" if n == 3 => .Items(.HotkeysUnbind { action: w[2].clone() })
+        "reset" if n == 3 => .Items(.HotkeysReset { action: w[2].clone() })
+        _ => unknown(w)?
+    }
+}
+
+priv fn plugins(w: [str]) -> Command needs { std.sys.Fs } fails { Usage } {
+    let n = w.len()
+    if n == 1 { return .Plugins(.PluginsList) }
+    match w[1] {
+        "list" if n == 2 => return .Plugins(.PluginsList)
+        "reload" if n == 2 => return .Plugins(.PluginsReload)
+        "save" if n == 4 => return .Plugins(.PluginsSave { id: w[2].clone(), files: plugin_files(w[3])? })
+        _ => {}
+    }
+    if n != 3 { return unknown(w)? }
+    let id = w[2].clone()
+    match w[1] {
+        "files" => .Plugins(.PluginsFiles { id })
+        "uninstall" => .Plugins(.PluginsUninstall { id })
+        "disable" => .Plugins(.PluginsDisable { id })
+        "enable" => .Plugins(.PluginsEnable { id })
+        "log" => .Plugins(.PluginsLog { id })
+        _ => unknown(w)?
+    }
+}
+
+priv fn theme(w: [str]) -> Command fails { Usage } {
+    let n = w.len()
+    if n == 1 { return .App(.ThemeList) }
+    let named: Option<str> = if n > 2 { .Some(rest(w, 2)) } else { .None }
+    match w[1] {
+        "list" if n == 2 => .App(.ThemeList)
+        "set" if n > 2 => .App(.ThemeSet { theme: rest(w, 2) })
+        "appearance" if n == 3 => .App(.ThemeAppearance { mode: w[2].clone() })
+        "show" => .App(.ThemeShow { theme: named })
+        "reset" => .App(.ThemeReset { theme: named })
+        "customize" if n < 4 => .App(.ThemeCustomize { appearance: named })
+        "change" if n > 2 && n % 2 == 0 => {
+            let set: Map<str, std.json.Value> = []
+            let at: u64 = 2
+            while at < n {
+                set.insert(w[at].clone(), json_or_text(w[at + 1]))
+                at += 2
+            }
+            .App(.ThemeChange { set })
+        }
+        _ => unknown(w)?
+    }
+}
+
+priv fn ai(w: [str], f: Flags) -> Command needs { std.sys.Env } fails { Usage } {
+    let n = w.len()
+    if n == 1 { return .Ai(.Open { ask: f.ask }) }
+    let one = given(w, 2)
+    match w[1] {
+        "open" => .Ai(.Open { prompt: if n > 2 { .Some(rest(w, 2)) } else { .None }, ask: f.ask })
+        "ask" if n > 2 => .Ai(.Ask { prompt: rest(w, 2) })
+        "stop" if n < 4 => .Ai(.Stop { chat: one })
+        "switch" if n == 2 => .Ai(.Switch)
+        "new" if n == 2 => .Ai(.New)
+        "regenerate" if n == 2 => .Ai(.Regenerate)
+        "copy" if n < 4 => .Ai(.Copy { turn: if n == 3 { .Some(number(w[2]) ?? fail Usage { why: "not an answer number: ${w[2]}" }) } else { .None } })
+        "paste" if n == 2 => .Ai(.Paste)
+        "allow" if n == 3 => match w[2] { "once" => .Ai(.Allow { decision: .Once }), "always" => .Ai(.Allow { decision: .Always }), "deny" => .Ai(.Allow { decision: .Deny }), _ => unknown(w)? }
+        "answer" if n > 2 => .Ai(.Answer { text: rest(w, 2) })
+        "dismiss" if n == 2 => .Ai(.Dismiss)
+        "history" if n == 2 => .Ai(.History)
+        "show" if n < 4 => .Ai(.Show { chat: one })
+        "resume" if n == 3 => .Ai(.Resume { chat: w[2].clone() })
+        "delete" if n == 3 => .Ai(.Delete { chat: if w[2] == "all" { .None } else { one } })
+        "status" if n == 2 => .Ai(.Status)
+        "tools" if n == 2 => .Ai(.Tools)
+        "models" if n == 2 => .Ai(.Models)
+        "servers" if n == 2 => .Ai(.Servers)
+        "save" => {
+            let turn: Option<u64> = if n > 2 { number(w[2]) } else { .None }
+            let from: u64 = if turn.is_some() { 3 } else { 2 }
+            .Ai(.Save { turn, title: if n > from { .Some(rest(w, from)) } else { .None } })
+        }
+        "model" if n > 2 => .Ai(.Model { model: rest(w, 2) })
+        "attach" if n > 2 => .Ai(.Attach { files: [absolute(file) for file in w[2..n]] })
+        _ => unknown(w)?
+    }
+}
+
+priv fn switch(w: [str]) -> Switch fails { Usage } {
+    match w[2] { "on" => .On, "off" => .Off, other => fail Usage { why: "${w[0]} ${w[1]} is on or off, not `${other}`" } }
+}
+
+/// The words from `from` on, as one text.
+priv fn rest(w: [str], from: u64) -> str { if from >= w.len() { "" } else { std.text.join(w[from..w.len()].to_vec(), " ") } }
+
+priv fn given(w: [str], at: u64) -> Option<str> { if at < w.len() { .Some(w[at].clone()) } else { .None } }
+
+priv fn number(text: str) -> Option<u64> { try { .Some(std.num.parse_u64(text)?) } catch { _ => .None } }
+
+/// JSON, or else the text itself.
+priv fn json_or_text(text: str) -> std.json.Value {
+    try { std.json.Value.parse(text)? } catch { _ => .Str(text.clone()) }
+}
+
+/// Paths are the shell's, and the app runs elsewhere: made whole here.
+priv fn absolute(path: str) -> str needs { std.sys.Env } {
+    if path.starts_with("/") { path.clone() } else { "${std.sys.Env.var("PWD") ?? ""}/${path}" }
+}
+
+/// Takes `flag` out of `words`, saying whether it was there.
+priv fn take_switch(mut words: Vec<str>, flag: str) -> bool {
+    let before = words.len()
+    words.retain { w => w != flag }
+    words.len() != before
+}
+
+/// Takes `flag VALUE` out of `words`, giving VALUE.
+priv fn take_flag(mut words: Vec<str>, flag: str) -> Option<str> fails { Usage } {
+    for i in 0..words.len() {
+        if words[i] != flag { continue }
+        if i + 1 == words.len() { fail Usage { why: "${flag} wants a value" } }
+        let _ = words.remove(i) ?? fail Usage { why: flag.clone() }
+        return .Some(words.remove(i) ?? fail Usage { why: flag.clone() })
+    }
+    .None
+}
+
+/// The text files under `dir`, by path in the folder: what `plugins save` sends.
+priv fn plugin_files(dir: str) -> Map<str, str> needs { std.sys.Fs } fails { Usage } {
+    let out: Map<str, str> = []
+    let folders: Vec<str> = [""]
+    while !folders.is_empty() {
+        let folder = folders.pop() ?? ""
+        let entries = try { std.sys.Fs.list("${dir}/${folder}")? } catch { std.sys.IoError { .. } => fail Usage { why: "plugins save: can't read ${dir}/${folder}" } }
+        for entry in entries {
+            let path = "${folder}${entry.name}"
+            if entry.kind is .Dir { folders.push("${path}/"); continue }
+            if ![".js", ".toml", ".json", ".md"].any({ e => path.ends_with(e) }) { continue }
+            let text = try { std.sys.Fs.read_text("${dir}/${path}")? } catch { _ => fail Usage { why: "plugins save: can't read ${dir}/${path}" } }
+            out.insert(path, move text)
+        }
+    }
+    out
+}

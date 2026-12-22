@@ -1,0 +1,275 @@
+/// The one table of commands: for each `Command`, its CLI spelling, what it does, and who else may
+/// send it. The CLI (`cli.blood`), Quick AI's tools (`tools.blood`) and plugins' `Rycast.Run` are
+/// three spellings of this table, so a new command reaches all three by adding its row. The tests
+/// keep it whole.
+namespace rycast.control
+
+/// One argument, as Quick AI's tool schema describes it.
+pub struct Param { pub name: str, pub kind: ParamKind, pub required: bool, pub about: str }
+
+@derive(Copy, Eq)
+pub enum ParamKind {
+    Text
+    Number
+    Bool
+    /// Any JSON value (a preference's value, a plugin's files).
+    Json
+}
+
+/// One row.
+pub struct Def {
+    /// The wire name (`Command.name`).
+    pub name: str
+    /// The CLI spelling, for `help`.
+    pub usage: str
+    /// One line on what it does: the CLI's help, and the plugin API docs.
+    pub about: str
+    /// Whether Quick AI is offered it as a tool.
+    pub ai: Policy = .Hidden
+    /// Whether plugins may send it with `Rycast.Run` (act needs the `rycast` permission).
+    pub plugin: Policy = .Hidden
+    /// What Quick AI's tool description says.
+    pub tool: str = ""
+    /// The tool's arguments.
+    pub params: Vec<Param> = []
+    /// CLI arguments that must parse to it.
+    pub example: str
+    /// JSON arguments that must decode to it.
+    pub args: str = "{}"
+    /// The replies (their `reply` tags) it answers with, besides an error.
+    pub reply: str = "done unchanged"
+}
+
+/// Every command.
+pub fn commands() -> Vec<Def> {
+    let rows = launcher_rows()
+    rows.append_move(move plugin_rows())
+    rows
+}
+
+/// The launcher's own commands.
+priv fn launcher_rows() -> Vec<Def> {
+    [
+        Def {
+            name: "status", usage: "status", example: "status"
+            about: "what the running Rycast is doing"
+            ai: .Read, plugin: .Read, reply: "status"
+            tool: "What the running Rycast is doing: version, launcher phase, how many items are indexed, plugins and their errors."
+        }
+        // The panel's own controls drive what the user is looking at, and Quick AI is in it; a plugin
+        // drives its own views with `Nav`, but may summon or close the launcher.
+        Def {
+            name: "open", usage: "open [QUERY...]", example: "open term"
+            about: "summon the launcher, with QUERY typed in"
+            plugin: .Act, args: "{\"query\":\"term\"}"
+        }
+        Def {
+            name: "hide", usage: "hide", example: "hide"
+            about: "close the launcher"
+            plugin: .Act
+        }
+        Def {
+            name: "toggle", usage: "toggle", example: "toggle"
+            about: "summon or close the launcher, as its hotkey does"
+            plugin: .Act
+        }
+        Def {
+            name: "type", usage: "type TEXT...", example: "type emoji"
+            about: "replace the search field's text (launcher open)"
+            args: "{\"text\":\"emoji\"}"
+        }
+        Def {
+            name: "pick", usage: "pick ROW", example: "pick 1"
+            about: "pick row ROW (from 0) of what's showing"
+            args: "{\"row\":1}"
+        }
+        Def {
+            name: "filter", usage: "filter VALUE...", example: "filter Fruit"
+            about: "pick VALUE (a value or title) in the view's search bar dropdown, as ⌘P and ↵ do"
+            args: "{\"value\":\"Fruit\"}"
+        }
+        Def {
+            name: "submit", usage: "submit", example: "submit"
+            about: "press Enter on the picked row, or submit the form showing"
+        }
+        Def {
+            name: "back", usage: "back", example: "back"
+            about: "press Escape: leave the view, or close the launcher"
+        }
+        Def {
+            name: "form.set", usage: "form set FIELD [VALUE...]", example: "form set due tomorrow"
+            about: "set a field of the form showing, as the user would; VALUE is JSON, else text (tags and files: comma-separated; dates: `tomorrow` too)"
+            args: "{\"field\":\"due\",\"value\":\"tomorrow\"}"
+        }
+        Def {
+            name: "panel", usage: "panel", example: "panel"
+            about: "press ⌘K: open or close the action panel on the picked row (then pick and submit an action)"
+        }
+        Def {
+            name: "quicklook", usage: "quicklook", example: "quicklook"
+            about: "press ⌘Y: Quick Look the picked row's file, or close it"
+        }
+        Def {
+            name: "launcher", usage: "launcher", example: "launcher"
+            about: "the launcher's phase, query, view and rows"
+            plugin: .Read, reply: "launcher"
+        }
+        Def {
+            name: "search", usage: "search QUERY... [--limit N]", example: "search term --limit 5"
+            about: "rank QUERY as one keystroke does, without opening the launcher"
+            ai: .Read, plugin: .Read, args: "{\"query\":\"term\",\"limit\":5}", reply: "items"
+            tool: "Search everything the launcher can open (apps, commands, plugin items, quicklinks, files), ranked as the launcher ranks a typed query. Each result has an `action` id to pass to `run`."
+            params: [
+                Param { name: "query", kind: .Text, required: true, about: "What to search for, as a person would type it." }
+                Param { name: "limit", kind: .Number, required: false, about: "At most this many results (default: all)." }
+            ]
+        }
+        Def {
+            name: "calc", usage: "calc QUERY... [--explain]", example: "calc 2 + 2 --explain"
+            about: "the calculator's answer to QUERY (root search's first row); --explain lists every reading, ranked"
+            ai: .Read, plugin: .Read, args: "{\"query\":\"1 m to ft\",\"explain\":true}", reply: "calc"
+            tool: "Ask Rycast's calculator, as typing in the launcher does: arithmetic, units, currency, dates and time zones, and the phrases plugins add (`20% tip on 85 usd`). `explain` lists every reading it found, best first, to see why an answer came out as it did."
+            params: [
+                Param { name: "query", kind: .Text, required: true, about: "What to calculate, as a person would type it." }
+                Param { name: "explain", kind: .Bool, required: false, about: "true to list every reading." }
+            ]
+        }
+        // Quick AI looks at what it made with it; it never touches the launcher showing.
+        Def {
+            name: "preview", usage: "preview [screen NAME... | search QUERY... | view ACTION [QUERY...] [--context JSON]] [--theme THEME]", example: "preview view plugin:quicklinks.search gh --theme luxe"
+            about: "draw screens, root search or a plugin view into PNG files, headless, without touching the launcher showing; prints each file"
+            ai: .Read, args: "{\"view\":\"plugin:quicklinks.search\",\"query\":\"gh\",\"theme\":\"luxe\"}", reply: "preview"
+            tool: "Look at what the user would see, without touching the launcher on their screen: draws it headless into PNG files and answers each file's path, which you then read (open) as an image. After saving a plugin, preview each of its views (`view`) or the root search rows it adds (`query`); after a theme change, preview the screens it touches (`screens`, or nothing for search, the action panel, a detail and a form). Look for clipped or overlapping text, unreadable colours, empty or wrong rows, error screens and permission questions, fix, and preview again. Each picture takes a second or two."
+            params: [
+                Param { name: "view", kind: .Text, required: false, about: "An action id that opens a plugin view: `plugin:<id>.<command>` (a command added with AddView), as `actions` lists them." }
+                Param { name: "query", kind: .Text, required: false, about: "Text typed in root search, or with `view` in the view's search bar." }
+                Param { name: "screens", kind: .Json, required: false, about: "Built-in screens to draw, by name: `open` (empty search), `search`, `calc`, `actions` (⌘K panel), `detail`, `form`, `view` (a list view), `permission`, `ai` (Quick AI), `general`, `appearance` (Settings). Left out with `view` and `query`: search, actions, detail and form." }
+                Param { name: "theme", kind: .Text, required: false, about: "Draw with this theme (id or name, with the user's changes to it) instead of the one showing." }
+                Param { name: "context", kind: .Json, required: false, about: "With `view`: the view's props (`props.context`)." }
+            ]
+        }
+        Def {
+            name: "actions", usage: "actions [PREFIX]", example: "actions cmd:"
+            about: "every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX"
+            ai: .Read, plugin: .Read, args: "{\"prefix\":\"cmd:\"}", reply: "items"
+            tool: "Every action id Rycast knows (`app:` apps, `cmd:` built-in commands, `plugin:` plugin commands, `item:` plugin items), with its title and the app or file it opens, optionally only those starting with `prefix`."
+            params: [
+                Param { name: "prefix", kind: .Text, required: false, about: "Only ids starting with this, such as `cmd:` or `app:`." }
+            ]
+        }
+        Def {
+            name: "run", usage: "run ACTION [TEXT...] [--arg NAME=VALUE]... [--context JSON] [--query TEXT] [--then ACTION [--then-title TEXT]]", example: "run cmd:shell.rescan-apps"
+            about: "run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data, --then chains a step: the view ACTION opens offers it as its ↵ action"
+            ai: .Act, plugin: .Act, args: "{\"action\":\"cmd:shell.rescan-apps\"}"
+            tool: "Run an action id, exactly as picking its row in the launcher does: open an app, run a command or plugin action, open a quicklink or file. Get ids from `search` or `actions`."
+            params: [
+                Param { name: "action", kind: .Text, required: true, about: "The action id, such as `app:Safari` or `cmd:settings.open`." }
+                Param { name: "argument", kind: .Text, required: false, about: "Text for an item or command that takes some (a quicklink's {query}, a command's first argument)." }
+                Param { name: "arguments", kind: .Json, required: false, about: "A plugin command's arguments, by name: `{\"city\": \"Oslo\"}`." }
+                Param { name: "context", kind: .Json, required: false, about: "Data the command receives as `props.context` (a view command, as its view's props)." }
+                Param { name: "query", kind: .Text, required: false, about: "The search text the item was found with, for plugins that read it." }
+                Param { name: "then", kind: .Json, required: false, about: "A step after it: `{\"title\": \"Join Meeting\", \"action\": \"plugin:x.join\", \"context\": {}}`. The view the action opens shows `title` as its ↵ action; pressing it runs `action` with `context`." }
+            ]
+        }
+        Def {
+            name: "hotkeys.list", usage: "hotkeys [list]", example: "hotkeys"
+            about: "every bound hotkey and default"
+            ai: .Read, plugin: .Read, reply: "hotkeys"
+            tool: "Every hotkey: its chord, the action it runs, and its default."
+        }
+        Def {
+            name: "hotkeys.bind", usage: "hotkeys bind ACTION CHORD", example: "hotkeys bind cmd:settings.open cmd+comma"
+            about: "bind CHORD (alt+space, cmd+shift+v) to ACTION"
+            ai: .Act, plugin: .Act, args: "{\"action\":\"cmd:settings.open\",\"chord\":\"cmd+comma\"}"
+            tool: "Bind a global hotkey to an action id."
+            params: [
+                Param { name: "action", kind: .Text, required: true, about: "The action id." }
+                Param { name: "chord", kind: .Text, required: true, about: "Such as `alt+space` or `cmd+shift+v`." }
+            ]
+        }
+        Def {
+            name: "hotkeys.unbind", usage: "hotkeys unbind ACTION", example: "hotkeys unbind cmd:settings.open"
+            about: "clear ACTION's hotkey"
+            ai: .Act, plugin: .Act, args: "{\"action\":\"cmd:settings.open\"}"
+            tool: "Clear an action's hotkey."
+            params: [
+                Param { name: "action", kind: .Text, required: true, about: "The action id." }
+            ]
+        }
+        Def {
+            name: "hotkeys.reset", usage: "hotkeys reset ACTION", example: "hotkeys reset launcher.summon"
+            about: "restore ACTION's default hotkey"
+            ai: .Act, plugin: .Act, args: "{\"action\":\"launcher.summon\"}"
+            tool: "Restore an action's default hotkey."
+            params: [
+                Param { name: "action", kind: .Text, required: true, about: "The action id." }
+            ]
+        }
+        Def {
+            name: "aliases.list", usage: "aliases [list]", example: "aliases"
+            about: "every alias"
+            ai: .Read, plugin: .Read, reply: "aliases"
+            tool: "Every alias (a short word that finds an action in the launcher)."
+        }
+        Def {
+            name: "aliases.set", usage: "aliases set ACTION ALIAS | aliases remove ACTION", example: "aliases set cmd:settings.open se"
+            about: "give ACTION an alias, or remove it"
+            ai: .Act, plugin: .Act, args: "{\"action\":\"cmd:settings.open\",\"alias\":\"se\"}"
+            tool: "Give an action an alias; an empty alias removes it."
+            params: [
+                Param { name: "action", kind: .Text, required: true, about: "The action id." }
+                Param { name: "alias", kind: .Text, required: true, about: "The alias, or empty to remove it." }
+            ]
+        }
+        Def {
+            name: "favorites.list", usage: "favorites [list]", example: "favorites"
+            about: "the favorites, top first"
+            ai: .Read, plugin: .Read, reply: "favorites"
+            tool: "The user's favorites: the items pinned above Suggestions in the launcher, top first."
+        }
+        Def {
+            name: "favorites.add", usage: "favorites add ACTION", example: "favorites add cmd:settings.open"
+            about: "pin ACTION to the end of Favorites"
+            ai: .Act, plugin: .Act, args: "{\"action\":\"cmd:settings.open\"}"
+            tool: "Pin an item (app, command or plugin command, by action id) to the end of the launcher's Favorites."
+            params: [
+                Param { name: "action", kind: .Text, required: true, about: "The action id." }
+            ]
+        }
+        Def {
+            name: "favorites.remove", usage: "favorites remove ACTION", example: "favorites remove cmd:settings.open"
+            about: "unpin ACTION from Favorites"
+            ai: .Act, plugin: .Act, args: "{\"action\":\"cmd:settings.open\"}"
+            tool: "Remove an item from the launcher's Favorites."
+            params: [
+                Param { name: "action", kind: .Text, required: true, about: "The action id." }
+            ]
+        }
+        Def {
+            name: "favorites.move", usage: "favorites move ACTION POSITION", example: "favorites move cmd:settings.open 1"
+            about: "move favorite ACTION to POSITION (1 is the top)"
+            ai: .Act, plugin: .Act, args: "{\"action\":\"cmd:settings.open\",\"position\":1}"
+            tool: "Reorder the launcher's Favorites: move one to a position, 1 being the top."
+            params: [
+                Param { name: "action", kind: .Text, required: true, about: "The action id." }
+                Param { name: "position", kind: .Number, required: true, about: "1 for the top; past the end means the end." }
+            ]
+        }
+        Def {
+            name: "usage.reset", usage: "usage reset [ACTION]", example: "usage reset"
+            about: "forget ACTION's usage history, or everything's"
+            ai: .Act, plugin: .Act
+            tool: "Forget how often an action was used (its ranking boost), or every action's."
+            params: [
+                Param { name: "action", kind: .Text, required: false, about: "The action id; leave out for all." }
+            ]
+        }
+    ]
+}
+
+
+/// The row for `name`.
+pub fn def_of(name: str) -> Option<Def> {
+    for d in move commands() { if d.name == name { return .Some(d) } }
+    .None
+}

@@ -1,0 +1,224 @@
+/// Replies as text for a person, a line per thing.
+namespace rycast.control
+
+pub fn render(reply: Reply, now_ms: u64) -> str {
+    let lines: Vec<str> = match reply {
+        .Done { message } | .Unchanged { message } => [message.clone()]
+        .Error { code, message } => ["error (${word<ErrorCode>(code)}): ${message}"]
+        .Status { report } => status_text(report)
+        .Launcher { report } => launcher_text(report)
+        .Items { items, micros } => listed(items, micros)
+        .Calc { report } => calc_text(report)
+        .Hotkeys { hotkeys } => [hotkey(h) for h in hotkeys]
+        .Aliases { aliases } => ["${end(a.alias, 12)}  ${a.action}" for a in aliases]
+        .Favorites { favorites } => ["${start("${n + 1}", 2)}  ${end(favorites[n].title, 32)}  ${end(favorites[n].kind, 12)}  ${favorites[n].action}" for n in 0..favorites.len()]
+        .Themes { report } => themes_text(report)
+        .Theme { report } => theme_text(report)
+        .Plugins { plugins } => plugin_list(plugins)
+        .Plugin { report } => plugin_text(report)
+        .PluginFiles { id, origin, files } => {
+            let out: Vec<str> = ["${id} (${word<PluginOrigin>(origin)})"]
+            for file in files.entries() {
+                let (path, text) = file
+                out.push("\n=== ${path}\n${text.trim_end()}")
+            }
+            out
+        }
+        .PluginLog { id, entries } => if entries.is_empty() {
+            ["${id}: nothing logged since it was last saved or loaded"]
+        } else {
+            // Ages are from now (the app runs on this machine's clock). Entries stay until the next
+            // save or reload, so an old warning may be one a later fix already answered.
+            ["${end(word<LogKind>(e.kind), 7)}  ${start(tenths(now_ms.saturating_sub(e.at_ms)), 7)}s ago  ${e.text}" for e in entries]
+        }
+        .Prefs { prefs } => [pref(p) for p in prefs]
+        .Permissions { permissions } => ["${end(word<PermissionState>(p.state), 10)}  ${p.plugin}  ${p.permission}" for p in permissions]
+        .Tasks { tasks } => task_list(tasks)
+        .Ai { report } => ai_text(report)
+        .Chats { chats } => ["${c.id}  ${start("${c.turns}", 3)} turns  ${c.title}${if c.state is .Some(s) { "  (${word<AiState>(s)})" } else { "" }}" for c in chats]
+        .Tools { tools } => ["${end(t.name, 16)} ${end(word<Policy>(t.policy), 5)} ${t.description}" for t in tools]
+        .Models { models, picked_default } => {
+            let out: Vec<str> = if picked_default { ["asking with OpenCode's default (rycast-blood ai model MODEL picks another)"] } else { [] }
+            for m in models { out.push("${star(m.picked)} ${end(m.id, 40)} ${m.name}  [${m.provider}]${if m.default { "  (default)" } else { "" }}") }
+            out
+        }
+        .Servers { servers, error } => {
+            let out: Vec<str> = if servers.is_empty() { ["no MCP servers from OpenCode yet (set them up in OpenCode; open Quick AI to refresh)"] } else { [] }
+            for x in servers { out.push("@${end(x.name, 20)} ${end(x.title, 24)} ${x.status}") }
+            if error is .Some(e) { out.push("(the last refresh failed: ${e})") }
+            out
+        }
+        .Answer { text } => [text.clone()]
+        .Preview { shots } => {
+            let out: Vec<str> = []
+            for shot in shots {
+                out.push("${shot.shows}: ${shot.image ?? "(not drawn)"}")
+                for p in shot.problems { out.push("  ! ${p}") }
+            }
+            out
+        }
+    }
+    std.text.join(lines, "\n").trim_end().clone()
+}
+
+/// `x` padded to `width` after, or before.
+priv fn end(x: str, width: u64) -> str { let out = ""; std.text.push_pad_end(mut out, x, width, std.text.Char(' ')); out }
+priv fn start(x: str, width: u64) -> str { let out = ""; std.text.push_pad_start(mut out, x, width, std.text.Char(' ')); out }
+priv fn star(on: bool) -> str { if on { "*" } else { " " } }
+/// Milliseconds as seconds, and microseconds as milliseconds.
+priv fn tenths(ms: u64) -> str { std.text.fmt_f64_fixed(ms.to_f64() / 1000.0, 1) }
+priv fn millis(micros: u64) -> str { std.text.fmt_f64_fixed(micros.to_f64() / 1000.0, 2) }
+
+priv fn status_text(st: StatusReport) -> Vec<str> {
+    let out: Vec<str> = [
+        "Rycast Blood ${st.version} (pid ${st.pid}, protocol ${st.protocol}), up ${tenths(st.uptime_ms)} s"
+        "launcher: ${st.launcher}"
+        "items indexed: ${st.items}"
+        "plugins: ${st.plugins}"
+    ]
+    for e in st.plugin_errors { out.push("plugin error: ${e}") }
+    for h in st.refused_hotkeys { out.push("hotkey refused: ${h}") }
+    out
+}
+
+priv fn launcher_text(l: LauncherReport) -> Vec<str> {
+    let out: Vec<str> = ["phase: ${l.phase} (picked ${l.picked})", "query: ${std.json.encode<str>(l.query.clone())}"]
+    if l.view is .Some(v) { out.push("view: ${v} (depth ${l.depth})") }
+    if l.asking is .Some(a) { out.push("asking: ${a}  (answer with `rycast-blood permissions allow|deny PLUGIN PERMISSION`, or submit = Allow, back = Don't Allow)") }
+    if l.screen is .Some(s) { out.push("screen:\n${s}") }
+    for i in 0..l.rows.len() {
+        let r = l.rows[i]
+        let badge = if r.badge is .Some(b) { "  [${b}]" } else { "" }
+        out.push("${if i == l.picked && l.actions.is_empty() { ">" } else { " " }}${start("${i}", 3)}  ${r.title}  (${r.detail})${badge}  ${r.target}")
+    }
+    if !l.actions.is_empty() { out.push("actions:") }
+    for i in 0..l.actions.len() {
+        let r = l.actions[i]
+        let badge = if r.badge is .Some(b) { "  [${b}]" } else { "" }
+        out.push("${if i == l.picked { ">" } else { " " }}${start("${i}", 3)}  ${r.title}${badge}")
+    }
+    out
+}
+
+priv fn listed(items: [ItemInfo], micros: u64) -> Vec<str> {
+    let width: u64 = 0
+    for i in items { width = std.num.max(width, i.title.char_count()) }
+    width = std.num.min(width, 40)
+    let out: Vec<str> = []
+    for i in items {
+        let extra: Vec<str> = []
+        if i.alias is .Some(a) { extra.push("alias ${a}") }
+        if i.hotkey is .Some(h) { extra.push("hotkey ${h}") }
+        out.push("${end(i.title, width)}  ${end(i.kind, 12)}  ${i.action}${if extra.is_empty() { "" } else { "  [${std.text.join(extra, ", ")}]" }}")
+    }
+    out.push("${items.len()} items, ranked in ${millis(micros)} ms")
+    out
+}
+
+priv fn hotkey(h: HotkeyInfo) -> str {
+    let default = if h.default is .Some(d) && h.default != h.chord { "  (default ${d})" } else { "" }
+    let refused = if h.refused is .Some(r) { "  REFUSED: ${r}" } else { "" }
+    "${end(h.chord ?? "(none)", 18)}  ${h.title}  ${h.action}${default}${refused}"
+}
+
+priv fn themes_text(t: ThemesReport) -> Vec<str> {
+    let out: Vec<str> = ["appearance: ${t.appearance}"]
+    for x in t.themes {
+        out.push("${star(x.current)} ${end(x.appearance, 5)}  ${end(x.id, 16)}  ${x.name}${if x.user { "  (yours)" } else { "" }}${if x.changed { "  (changed)" } else { "" }}")
+    }
+    for b in t.broken { out.push("  BROKEN: ${b}") }
+    out.push("themes folder: ${t.folder}")
+    out
+}
+
+priv fn theme_text(t: ThemeReport) -> Vec<str> {
+    [
+        t.theme.trim_end().clone()
+        if t.changes.is_empty() { "\n# ${t.name} (${t.id}) has no changes." } else { "\n# Your changes to ${t.name} (${t.id}); `rycast-blood theme reset` drops them:\n${t.changes.trim_end()}" }
+    ]
+}
+
+priv fn plugin_list(plugins: [PluginInfo]) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in plugins {
+        out.push("${p.name} (${p.id}, ${word<PluginOrigin>(p.origin)}${if p.enabled { "" } else { ", disabled" }})")
+        for c in p.commands { out.push("  command    ${c}") }
+        for x in p.permissions { out.push("  permission ${x}") }
+    }
+    out
+}
+
+priv fn plugin_text(p: PluginReport) -> Vec<str> {
+    let clean = p.errors.is_empty() && p.calc_errors.is_empty()
+    let out: Vec<str> = ["${p.id}: ${if !p.loaded { "NOT LOADED" } else if clean { "loaded, no errors" } else { "loaded, with errors" }}"]
+    tell(mut out, "error", p.errors)
+    tell(mut out, "calc error", p.calc_errors)
+    tell(mut out, "command", p.commands)
+    tell(mut out, "calc set", p.calc_sets)
+    tell(mut out, "fallback", p.fallbacks)
+    tell(mut out, "task", p.tasks)
+    tell(mut out, "pref", p.prefs)
+    tell(mut out, "trigger", p.triggers)
+    tell(mut out, "permission", p.permissions)
+    tell(mut out, "file", p.files)
+    out
+}
+
+priv fn tell(mut out: Vec<str>, label: str, xs: [str]) { for x in xs { out.push("  ${end(label, 10)} ${x}") } }
+
+priv fn pref(p: PrefInfo) -> str {
+    let value = match p.value { .Some(v) => std.json.encode<std.json.Value>(v), .None => if p.kind is .Secret { "(secret)" } else { "(unset)" } }
+    "${p.plugin}.${p.id} = ${value}  (${p.title}, ${word<PrefType>(p.kind)})"
+}
+
+priv fn task_list(tasks: [TaskInfo]) -> Vec<str> {
+    if tasks.is_empty() { return ["no background tasks"] }
+    let out: Vec<str> = []
+    for t in tasks {
+        out.push("${t.id}  [${if t.on { "on" } else { "off" }}]  ${t.status}")
+        out.push("    runs ${std.text.join(t.triggers, "; ")}")
+        let times: Vec<str> = []
+        if t.last_run is .Some(r) { times.push("last ${r}") }
+        if t.next_run is .Some(r) { times.push("next ${r}") }
+        if !times.is_empty() { out.push("    ${std.text.join(times, ", ")}") }
+        if t.last_error is .Some(e) { out.push("    error: ${e}") }
+    }
+    out
+}
+
+priv fn ai_text(a: AiReport) -> Vec<str> {
+    let out: Vec<str> = ["quick ai: ${word<AiState>(a.state)}"]
+    if a.message is .Some(m) { out.push("  ${m}") }
+    if a.service is .Some(s) { out.push("opencode: ${s} (tools ${if a.bridge is .Attached { "attached" } else { "not attached" }})") }
+    if a.permission is .Some(p) { out.push("asking: ${p}") }
+    if a.question is .Some(q) { out.push("question: ${q}\n  (answer with `rycast-blood ai answer TEXT`, or `rycast-blood ai dismiss`)") }
+    if a.model is .Some(m) { out.push("model: ${m}") }
+    if a.chat is .Some(c) { out.push("chat ${c.id}: ${c.title}") }
+    for c in a.background { out.push("background chat ${c.id}: ${c.title} (${word<AiState>(c.state ?? .Idle)})") }
+    for t in a.turns {
+        out.push("\n> ${t.prompt}")
+        for tool in t.tools { out.push("  [tool] ${tool}") }
+        if !t.answer.is_empty() { out.push(t.answer.clone()) }
+        match t.end {
+            .Stopped => out.push("(stopped)")
+            .Failed => out.push("(failed)")
+            .Open => out.push("(answering…)")
+            .Done => {}
+        }
+    }
+    out
+}
+
+priv fn calc_text(r: CalcReport) -> Vec<str> {
+    let out: Vec<str> = []
+    if !r.tokens.is_empty() { out.push("words: ${std.text.join(r.tokens, " · ")}") }
+    for i in 0..r.readings.len() {
+        let x = r.readings[i]
+        let result = match x.result { .Ok { value } => "= ${value}", .Err { why } => "✗ ${why}" }
+        out.push("${start("${i}", 2)}. ${x.text}  [${x.phrase_words} phrase words, ${x.phrases} phrases]  ${result}")
+    }
+    out.push(if r.answer is .Some(a) { a.clone() } else if r.silence is .Some(why) { "no answer row: ${why}" } else { "no answer row" })
+    for note in r.as_of { out.push("  ${note}") }
+    out.push("(${millis(r.micros)} ms)")
+    out
+}
