@@ -1,0 +1,276 @@
+/// The launcher panel's one state machine: summon and dismiss, moving the pick, the menus that
+/// float over it, Quick Look, questions and argument fields.
+///
+/// `phase_tests.blood` walks every state it can reach and proves that the pick always names a row
+/// that shows and that Escape always gets out.
+namespace rycast.launcher
+
+/// What the panel is doing. `picked` counts the rows showing now (root results, or the top view's
+/// rows); the back stack of views is the app's data, and only its depth matters here.
+@derive(Copy, Eq, Hash, Show)
+pub enum Phase {
+    Hidden
+    Open { picked: u64 }
+    /// The action panel (⌘K) is open over row `row`, showing `menu`; `picked` counts its actions.
+    Actions { row: u64, picked: u64, menu: Menu }
+    /// Quick Look (⌘Y) previews row `picked`'s file.
+    Peek { picked: u64 }
+    /// A question covers the panel.
+    Asking { picked: u64 }
+    /// The search bar's dropdown (⌘P) is open over row `row`; `picked` counts its choices.
+    Dropdown { row: u64, picked: u64 }
+    /// The keyboard is in a command's argument fields. `picked` is the row to come back to.
+    Arguments { picked: u64 }
+}
+
+/// Which actions the panel lists: the row's own, or those of the submenu at this index among them
+/// (Raycast's `ActionPanel.Submenu`). One level deep.
+@derive(Copy, Eq, Hash, Show)
+pub enum Menu { Top, Sub { index: u64 } }
+
+/// Which way the pick moves, and how far: a grid's rows are several cells apart.
+@derive(Copy, Eq, Hash, Show)
+pub enum Move { Back { by: u64 }, On { by: u64 } }
+
+/// `count` is always how many rows, actions or choices show where the event lands.
+@derive(Copy, Eq, Hash, Show)
+pub enum Event {
+    /// The global shortcut was pressed.
+    Summon
+    /// The panel lost focus.
+    Dismiss
+    /// Escape, with `depth` views on the back stack.
+    Escape { depth: u64 }
+    QueryEdited
+    Move { way: Move, count: u64 }
+    /// Pick row or action `index` directly (a click, `rycast-blood pick`).
+    Pick { index: u64, count: u64 }
+    /// Enter.
+    Submit { count: u64 }
+    /// ⌘K with `count` actions for the picked row.
+    ToggleActions { count: u64 }
+    /// ⌘P with `count` choices, `current` the one in force.
+    ToggleDropdown { count: u64, current: u64 }
+    /// A submenu action was run: action `index` of the panel, holding `count` of its own.
+    OpenSubmenu { index: u64, count: u64 }
+    /// ⌘Y on a row that has a file to preview.
+    TogglePeek
+    /// A view was pushed.
+    Pushed
+    /// A view was popped; `picked` is the pick saved when it was pushed.
+    Popped { picked: u64 }
+    /// A question needs an answer.
+    Ask
+    Answered
+    /// A command's arguments need filling.
+    FillArguments
+    /// The floating menu's own search text changed.
+    FindEdited
+}
+
+/// What the app does after a transition.
+@derive(Copy, Eq, Show)
+pub enum Effect {
+    /// Note the app in front (paste and window commands act on it) before showing.
+    RecordFrontmost
+    ShowWindow
+    HideWindow
+    ClearQuery
+    /// Scan installed apps again on a worker (Tinycast scans on every open).
+    Rescan
+    Run { row: u64 }
+    RunAction { row: u64, menu: Menu, action: u64 }
+    /// Pick dropdown choice `index` as the view's filter.
+    PickFilter { index: u64 }
+    /// Load Quick Look's preview of the picked row.
+    Preview
+    ClosePreview
+    PopView
+    /// Drop every pushed view.
+    ClearStack
+    RunArguments
+    DropArguments
+    /// Give the keyboard back to the search field: the picked row's fields stay, a launch's go.
+    LeaveArguments
+    /// Empty the floating menu's search field.
+    ClearFind
+    /// Put the keyboard where the phase types: the floating menu's search field, else the bar.
+    Refocus
+}
+
+/// Where an event leads.
+priv struct Turn { to: Phase, effects: Vec<Effect> = [] }
+
+/// The row the panel comes back to.
+pub fn Phase.row(p: Phase) -> u64 {
+    match p {
+        .Hidden => 0
+        .Open(picked) | .Peek(picked) | .Asking(picked) | .Arguments(picked) => picked
+        .Actions { row, .. } | .Dropdown { row, .. } => row
+    }
+}
+
+/// The menu floating over the launcher, if any: each has its own search field.
+@derive(Copy, Eq)
+priv enum Floating { None, Actions { menu: Menu }, Dropdown }
+
+priv fn Phase.floating(p: Phase) -> Floating {
+    match p { .Actions { menu, .. } => .Actions(menu), .Dropdown { .. } => .Dropdown, _ => .None }
+}
+
+/// Steps the panel. A menu that opens, or gives way to another, starts with an empty search field;
+/// the keyboard follows the phase.
+pub fn step(mut phase: Phase, event: Event) -> Vec<Effect> {
+    let before = phase.floating()
+    let turn = next(phase, event)
+    phase = turn.to
+    let effects = turn.effects.clone()
+    let after = phase.floating()
+    if before != after {
+        if !(after is .None) { effects.push(.ClearFind) }
+        effects.push(.Refocus)
+    }
+    effects
+}
+
+/// Whether `title` matches what was typed in a menu's search field: every word, case ignored
+/// (Raycast's "Search for actions…").
+pub fn finds(typed: str, title: str) -> bool {
+    let low = title.lower()
+    typed.split_whitespace().all { word => low.contains(word.lower()) }
+}
+
+priv fn next(from: Phase, event: Event) -> Turn {
+    let row = from.row()
+    match from {
+        .Hidden => from_hidden(event)
+        .Open(picked) => from_open(picked, event)
+        .Actions { picked, menu, .. } => from_actions(row, picked, menu, event)
+        .Dropdown { picked, .. } => from_dropdown(row, picked, event)
+        .Peek(picked) => from_peek(picked, event)
+        .Asking(picked) => from_asking(picked, event)
+        .Arguments(picked) => from_arguments(picked, event)
+    }
+}
+
+/// `picked` moved among `count`, wrapping past either end.
+pub fn wrap(picked: u64, way: Move, count: u64) -> u64
+    requires count > 0
+    ensures { at => at < count }
+{
+    let here = picked % count
+    match way {
+        .On(by) => (here + by % count) % count
+        .Back(by) => (here + count - by % count) % count
+    }
+}
+
+priv fn stay(at: Phase) -> Turn { Turn { to: at } }
+
+priv fn open(picked: u64) -> Turn { Turn { to: .Open(picked) } }
+
+/// Everything closing the panel undoes.
+priv fn hide() -> Turn {
+    Turn { to: .Hidden, effects: [.HideWindow, .ClearQuery, .ClearStack, .DropArguments, .ClosePreview] }
+}
+
+priv fn from_hidden(event: Event) -> Turn {
+    match event {
+        .Summon => Turn { to: .Open(0), effects: [.RecordFrontmost, .ShowWindow, .Rescan] }
+        .FillArguments => Turn { to: .Arguments(0), effects: [.RecordFrontmost, .ShowWindow] }
+        .Ask => Turn { to: .Asking(0), effects: [.RecordFrontmost, .ShowWindow] }
+        _ => stay(.Hidden)
+    }
+}
+
+/// What every shown phase but a question and argument fields does the same way.
+priv fn shown(at: Phase, event: Event) -> Turn {
+    let row = at.row()
+    match event {
+        .Summon | .Dismiss => hide()
+        .QueryEdited | .Pushed => leave(at, 0)
+        .Popped(picked) => leave(at, picked)
+        .FillArguments => Turn { to: .Arguments(row), effects: [.ClosePreview] }
+        .Ask => Turn { to: .Asking(row), effects: [.ClosePreview] }
+        _ => stay(at)
+    }
+}
+
+/// Back to the rows, dropping a preview if one showed.
+priv fn leave(at: Phase, picked: u64) -> Turn {
+    Turn { to: .Open(picked), effects: if at is .Peek(_) { [.ClosePreview] } else { [] } }
+}
+
+priv fn from_open(picked: u64, event: Event) -> Turn {
+    match event {
+        .Escape(depth) => if depth == 0 { hide() } else { Turn { to: .Open(picked), effects: [.PopView] } }
+        .Move { way, count } if count > 0 => open(wrap(picked, way, count))
+        .Pick { index, count } if index < count => open(index)
+        .Submit(count) if picked < count => Turn { to: .Open(picked), effects: [.Run(picked)] }
+        .ToggleActions(count) if count > 0 => stay(.Actions { row: picked, picked: 0, menu: .Top })
+        .OpenSubmenu { index, count } if count > 0 => stay(.Actions { row: picked, picked: 0, menu: .Sub(index) })
+        .ToggleDropdown { count, current } if count > 0 => stay(.Dropdown { row: picked, picked: std.num.min(current, count - 1) })
+        .TogglePeek => Turn { to: .Peek(picked), effects: [.Preview] }
+        _ => shown(.Open(picked), event)
+    }
+}
+
+priv fn from_actions(row: u64, picked: u64, menu: Menu, event: Event) -> Turn {
+    match event {
+        // Escape leaves a submenu for the panel it came from, on the submenu's own line.
+        .Escape(_) => if menu is .Sub(index) { stay(.Actions { row, picked: index, menu: .Top }) } else { open(row) }
+        .ToggleActions(_) => open(row)
+        .Move { way, count } if count > 0 => stay(.Actions { row, picked: wrap(picked, way, count), menu })
+        .Pick { index, count } if index < count => stay(.Actions { row, picked: index, menu })
+        .Submit(count) if picked < count => Turn { to: .Open(row), effects: [.RunAction { row, menu, action: picked }] }
+        .FindEdited => stay(.Actions { row, picked: 0, menu })
+        _ => shown(.Actions { row, picked, menu }, event)
+    }
+}
+
+priv fn from_dropdown(row: u64, picked: u64, event: Event) -> Turn {
+    match event {
+        .Escape(_) | .ToggleDropdown { .. } => open(row)
+        .Move { way, count } if count > 0 => stay(.Dropdown { row, picked: wrap(picked, way, count) })
+        .Pick { index, count } if index < count => stay(.Dropdown { row, picked: index })
+        // The rows change under the new filter: start from the top.
+        .Submit(count) if picked < count => Turn { to: .Open(0), effects: [.PickFilter(picked)] }
+        .FindEdited => stay(.Dropdown { row, picked: 0 })
+        _ => shown(.Dropdown { row, picked }, event)
+    }
+}
+
+priv fn from_peek(picked: u64, event: Event) -> Turn {
+    match event {
+        .TogglePeek | .Escape(_) => leave(.Peek(picked), picked)
+        .Move { way, count } if count > 0 => Turn { to: .Peek(wrap(picked, way, count)), effects: [.Preview] }
+        .Pick { index, count } if index < count => Turn { to: .Peek(index), effects: [.Preview] }
+        .Submit(count) if picked < count => Turn { to: .Open(picked), effects: [.ClosePreview, .Run(picked)] }
+        .ToggleActions(count) if count > 0 => Turn { to: .Actions { row: picked, picked: 0, menu: .Top }, effects: [.ClosePreview] }
+        _ => shown(.Peek(picked), event)
+    }
+}
+
+priv fn from_asking(picked: u64, event: Event) -> Turn {
+    match event {
+        .Answered => open(picked)
+        // The question stays queued; it shows again on the next open.
+        .Summon | .Dismiss => hide()
+        _ => stay(.Asking(picked))
+    }
+}
+
+priv fn from_arguments(picked: u64, event: Event) -> Turn {
+    match event {
+        .Escape(_) => Turn { to: .Open(picked), effects: [.LeaveArguments] }
+        // Moving the pick takes the row's fields with it (Tinycast's `moveVertically`).
+        .Move { way, count } if count > 0 => Turn { to: .Open(wrap(picked, way, count)), effects: [.LeaveArguments] }
+        .QueryEdited => Turn { to: .Open(0), effects: [.LeaveArguments] }
+        // The app checked the required fields first.
+        .Submit(_) => Turn { to: .Open(picked), effects: [.RunArguments] }
+        .Ask => Turn { to: .Asking(picked), effects: [.DropArguments] }
+        .Pushed => Turn { to: .Open(0), effects: [.DropArguments] }
+        .Summon | .Dismiss => hide()
+        _ => stay(.Arguments(picked))
+    }
+}

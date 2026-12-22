@@ -1,0 +1,113 @@
+/// Proves the panel's state machine over every state it can reach, for a panel with a few rows,
+/// actions and views: larger counts repeat the same transitions.
+namespace rycast.launcher
+
+priv const ROWS: u64 = 3
+priv const ACTIONS: u64 = 3
+priv const DEPTH: u64 = 2
+
+/// The panel with what the app keeps beside it: the back stack's depth, and the last effects.
+@derive(Eq, Hash, Show)
+priv struct Panel { phase: Phase, depth: u64 }
+
+priv struct Machine {}
+
+/// How many things the pick moves among in `p`.
+priv fn count(p: Phase) -> u64 { if p is .Actions { .. } | .Dropdown { .. } { ACTIONS } else { ROWS } }
+
+/// Applies an event as the app does, keeping the stack in step with the effects.
+priv fn after(s: Panel, event: Event) -> Panel {
+    let phase = s.phase
+    let depth = s.depth
+    for effect in step(mut phase, event) {
+        match effect {
+            .ClearStack => depth = 0
+            .PopView => {
+                depth -= 1
+                let _ = step(mut phase, .Popped(0))
+            }
+            _ => {}
+        }
+    }
+    if event is .Pushed { depth += 1 }
+    Panel { phase, depth }
+}
+
+impl verify.Model<Panel, Event> for Machine {
+    fn init(_m: Self, mut out: Vec<Panel>) { out.push(Panel { phase: .Hidden, depth: 0 }) }
+
+    fn actions(_m: Self, s: Panel, mut out: Vec<Event>) {
+        let n = count(s.phase)
+        out.push(.Summon)
+        out.push(.Dismiss)
+        out.push(.Escape(s.depth))
+        out.push(.QueryEdited)
+        out.push(.Move { way: .On(1), count: n })
+        out.push(.Move { way: .Back(1), count: n })
+        out.push(.Move { way: .On(5), count: 0 })
+        for i in 0..=n { out.push(.Pick { index: i, count: n }) }
+        out.push(.Submit(n))
+        out.push(.Submit(0))
+        out.push(.ToggleActions(ACTIONS))
+        out.push(.ToggleActions(0))
+        out.push(.ToggleDropdown { count: ACTIONS, current: 9 })
+        out.push(.OpenSubmenu { index: 1, count: ACTIONS })
+        out.push(.TogglePeek)
+        out.push(.Ask)
+        out.push(.Answered)
+        out.push(.FillArguments)
+        out.push(.FindEdited)
+        if s.depth < DEPTH && !(s.phase is .Hidden | .Asking(_)) { out.push(.Pushed) }
+    }
+
+    fn step(_m: Self, s: Panel, a: Event) -> Option<Panel> { .Some(after(s, a)) }
+
+    fn check(_m: Self, s: Panel, mut broken: Vec<verify.FailureId>) {
+        if s.phase.row() >= ROWS { broken.push(verify.FailureId.invariant("panel", .Custom("the pick names a row"))) }
+        let menu_pick = match s.phase { .Actions { picked, .. } | .Dropdown { picked, .. } => picked, _ => 0 }
+        if menu_pick >= ACTIONS { broken.push(verify.FailureId.invariant("panel", .Custom("the pick names an action"))) }
+        if s.phase is .Hidden && s.depth > 0 { broken.push(verify.FailureId.invariant("panel", .Custom("a hidden panel keeps no views"))) }
+        if !gets_out(s) { broken.push(verify.FailureId.invariant("panel", .Custom("escape gets out"))) }
+    }
+}
+
+/// Whether pressing Escape again and again (which answers a question with no) hides the panel.
+priv fn gets_out(from: Panel) -> bool {
+    let s = from.clone()
+    for _ in 0..DEPTH + 4 {
+        if s.phase is .Hidden { return true }
+        s = after(s, if s.phase is .Asking(_) { Event.Answered } else { Event.Escape(s.depth) })
+    }
+    s.phase is .Hidden
+}
+
+test "every reachable panel state is sound" {
+    let _ = verify.spec<Machine, Panel, Event>(Machine {}).explore(name: "panel")
+}
+
+test "wrapping lands where counting one by one would" {
+    verify.property(seed: 2, trials: 3000) { mut t =>
+        let count = t.uint_span(1, 9)
+        let at = t.uint_span(0, 8) % count
+        let by = t.uint_span(0, 30)
+        let there = at
+        for _ in 0..by { there = if there + 1 == count { 0 } else { there + 1 } }
+        wrap(at, .On(by), count) == there && wrap(there, .Back(by), count) == at
+    }
+}
+
+test "every id reads back as it was written" {
+    let ids: Vec<ActionId> = [
+        .Summon, .App("com.apple.Safari"), .Command("settings.open"), .File("/tmp/a b"), .Ask("linear"),
+        .PluginCommand { plugin: "emoji", command: "search.all" }, .Fallback { plugin: "web", fallback: "google" },
+        .PluginItem { plugin: "q", group: "links", item: "a/b" },
+    ]
+    for id in ids { assert(ActionId.parse(id.text()) == .Some(id.clone())) }
+    for bad in ["", "app:", "file:relative", "item:a/b", "plugin:none", "nope:x"] { assert(ActionId.parse(bad) is .None) }
+}
+
+test "a menu's search wants every word, in any case" {
+    assert(finds("copy PATH", "Copy the Path"))
+    assert(finds("", "anything"))
+    assert(!finds("copy name", "Copy Path"))
+}

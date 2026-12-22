@@ -1,0 +1,69 @@
+/// What an action id names. Ids travel as text through hotkey files, saved rankings and the CLI;
+/// `ActionId.parse` reads that text once, where it comes in, and everything after matches on the
+/// enum.
+namespace rycast.launcher
+
+/// `ActionId.Summon` as text, for the default hotkey.
+pub const SUMMON: str = "launcher.summon"
+
+@derive(Eq, Hash, Show)
+pub enum ActionId {
+    /// Summons the launcher.
+    Summon
+    /// An app: its bundle id, or its path when it has none.
+    App { id: str }
+    /// A built-in command (`settings.open`).
+    Command { id: str }
+    /// A plugin command.
+    PluginCommand { plugin: str, command: str }
+    /// A plugin's root item.
+    PluginItem { plugin: str, group: str, item: str }
+    /// A plugin fallback, run with the query.
+    Fallback { plugin: str, fallback: str }
+    /// A file or folder, opened in its default app.
+    File { path: str }
+    /// "Ask Linear": Quick AI with only that MCP server's tools.
+    Ask { server: str }
+}
+
+/// The id as it is written everywhere outside the app.
+pub fn ActionId.text(a: ActionId) -> str {
+    match a {
+        .Summon => "launcher.summon"
+        .App(id) => "app:${id}"
+        .Command(id) => "cmd:${id}"
+        .PluginCommand { plugin, command } => "plugin:${plugin}.${command}"
+        .PluginItem { plugin, group, item } => "item:${plugin}/${group}/${item}"
+        .Fallback { plugin, fallback } => "fallback:${plugin}.${fallback}"
+        .File(path) => "file:${path}"
+        .Ask(server) => "ask:${server}"
+    }
+}
+
+/// Reads an id, or `.None` for text that names nothing.
+pub fn ActionId.parse(text: str) -> Option<ActionId> {
+    if text == "launcher.summon" { return .Some(.Summon) }
+    let cut = try { text.split_once(":")? } catch { std.NotFound { .. } => return .None }
+    if cut.after.is_empty() { return .None }
+    let rest = cut.after.clone()
+    match cut.before {
+        "app" => .Some(.App(rest))
+        "cmd" => .Some(.Command(rest))
+        "ask" => .Some(.Ask(rest))
+        "file" => if rest.starts_with("/") { .Some(.File(rest)) } else { .None }
+        "plugin" => {
+            let name = try { rest.split_once(".")? } catch { std.NotFound { .. } => return .None }
+            .Some(.PluginCommand { plugin: name.before.clone(), command: name.after.clone() })
+        }
+        "fallback" => {
+            let name = try { rest.split_once(".")? } catch { std.NotFound { .. } => return .None }
+            .Some(.Fallback { plugin: name.before.clone(), fallback: name.after.clone() })
+        }
+        "item" => {
+            let parts = rest.splitn("/", 3)
+            if parts.len() != 3 { return .None }
+            .Some(.PluginItem { plugin: parts[0].clone(), group: parts[1].clone(), item: parts[2].clone() })
+        }
+        _ => .None
+    }
+}

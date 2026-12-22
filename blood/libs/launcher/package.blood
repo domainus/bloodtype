@@ -1,0 +1,7 @@
+/// `rycast.launcher`: what the launcher panel is doing, and what its action ids name. No UI and no
+/// I/O: the app runs the effects `step` returns.
+Package {
+    name: "rycast.launcher"
+    caps: []
+    test_deps: [Dep { name: "verify" }]
+}
