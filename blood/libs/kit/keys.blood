@@ -4,8 +4,9 @@ namespace rycast.kit
 /// The platform's primary modifier alone: ⌘ on macOS, Ctrl elsewhere.
 pub fn primary() -> ui.Mods { mods(true, false, false, false) }
 
+/// Off macOS `ui` reports Ctrl as `cmd`, the primary modifier, and the Super key as `ctrl`.
 pub fn mods(cmd: bool, ctrl: bool, alt: bool, shift: bool) -> ui.Mods {
-    if std.os.macos() { ui.Mods { cmd, ctrl, opt: alt, shift } } else { ui.Mods { ctrl: cmd || ctrl, opt: alt, shift } }
+    if std.os.macos() { ui.Mods { cmd, ctrl, opt: alt, shift } } else { ui.Mods { cmd: cmd || ctrl, opt: alt, shift } }
 }
 
 /// A key by the name chords use, or `.None` for one no keyboard has.

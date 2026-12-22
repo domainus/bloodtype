@@ -6,6 +6,16 @@ namespace rycast.os
 @derive(Eq)
 pub struct Picture { pub w: u32, pub h: u32, pub pixels: Vec<u8> }
 
+/// Whether any of it can be seen.
+pub fn Picture.shows(p: Picture) -> bool {
+    let at: u64 = 3
+    while at < p.pixels.len() {
+        if p.pixels[at] != 0 { return true }
+        at += 4
+    }
+    false
+}
+
 /// Pixels per side the cache keeps: 32 pt rows at 2x.
 pub const ICON_PX: u32 = 64
 
@@ -76,7 +86,10 @@ priv fn find_icon(session: rycast.platform.Session, path: str) -> Option<Picture
 priv fn draw_named(stem: str) -> Option<Picture> needs { std.sys.Fs } {
     for ending in ["png", "svg"] {
         let file = "${stem}.${ending}"
-        if (std.sys.Fs.exists(file) ?? false) { if draw_file(file) is .Some(p) { return .Some(p.clone()) } }
+        // A drawing `svg` can't make anything of comes out empty; the next folder may do better.
+        if (std.sys.Fs.exists(file) ?? false) {
+            if draw_file(file) is .Some(p) && p.shows() { return .Some(p.clone()) }
+        }
     }
     .None
 }

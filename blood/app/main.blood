@@ -83,6 +83,8 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: std.sync.Sink<
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
     r.set_quit_policy(.Explicit)
+    // The first turn only opens the window; the second summons it, at once.
+    r.wake_now()
     let opened = false
     while r.next(mut s,
         { s, sh => declare(s, mut sh) },
@@ -114,13 +116,14 @@ fn declare(s: State, mut sh: ui.app.Shell<Win, Msg>) {
 
 /// Draws `scene` offscreen and saves the frame.
 fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str, ask: std.sync.Sink<Job>, done: std.sync.Channel<Landed>) -> u8
-    needs { ui.WindowHost, std.sys.Clock, Wake } {
+    needs { ui.WindowHost, std.sys.Clock } {
     let r = ui.app.Runner.open_headless<Win, Msg>(.Retina2x)
     defer r.close()
     let quiet: u64 = 0
     let first = true
     // The scene is played once what was there at the start has landed.
     let script = play(scene)
+    r.wake_now()
     let deadline = std.sys.Clock.now() + 10_000_000_000
     // Until a few turns pass with nothing left to land.
     while quiet < 4 && std.sys.Clock.now() < deadline {
@@ -135,7 +138,7 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
             r.invalidate_all()
         }
         // A turn waits for an event, and nobody is there to make one.
-        let _ = Wake.post(r.window_handle(.Launcher), ui.engine.EV_TICK.to_u64(), 0, 0, 0)
+        r.wake_now()
         let again = exchange(mut s, ask, done)
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut w) { again = true } }
         let waiting = !(s.scan is .Idle) || !s.jobs.is_empty() || s.pictures.entries().any { p => p.1 is .Loading }

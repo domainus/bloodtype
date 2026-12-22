@@ -1,0 +1,15 @@
+--- a/ui/linux/x11_linux.c
++++ b/ui/linux/x11_linux.c
+@@ -1053,6 +1053,12 @@ UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
+                 xcb_change_property(s->xcb, XCB_PROP_MODE_REPLACE, s->xwin, wm_type, XCB_ATOM_ATOM, 32, 1, &kind_atom);
+             }
+         }
++        // A floating panel is all its own drawing: no title bar or frame round it.
++        xcb_atom_t motif = intern(s->xcb, "_MOTIF_WM_HINTS");
++        if (motif != XCB_ATOM_NONE) {
++            uint32_t bare[5] = { 2u, 0u, 0u, 0u, 0u };
++            xcb_change_property(s->xcb, XCB_PROP_MODE_REPLACE, s->xwin, motif, motif, 32, 5, bare);
++        }
+         xcb_atom_t states[2] = { s->net_above, intern(s->xcb, "_NET_WM_STATE_STICKY") };
+         uint32_t sn = 0;
+         for (uint32_t i = 0; i < 2; i++) if (states[i] != XCB_ATOM_NONE) states[sn++] = states[i];

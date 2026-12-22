@@ -29,8 +29,9 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Enter, ui.Mods {}, .Key(.Enter))
     v.key(.Escape, ui.Mods {}, .Key(.Escape))
     // The Emacs keys every macOS field and Raycast know.
-    v.key(.Char('n'), ui.Mods { ctrl: true }, .Key(.Down))
-    v.key(.Char('p'), ui.Mods { ctrl: true }, .Key(.Up))
+    let control = kit.mods(false, true, false, false)
+    v.key(.Char('n'), control, .Key(.Down))
+    v.key(.Char('p'), control, .Key(.Up))
     v.key(.Char('k'), kit.primary(), .Key(.Actions))
     if s.phase is .Open(_) {
         let actions = row_actions(s)
@@ -51,8 +52,10 @@ priv fn search_bar(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     v.row("search", ui.Box { h: .Fixed(st.search_height), gap: 12.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
         look.icons.draw(mut v, "glass", "rycast-magnifier", 22.0, look.palette.rgba(.SecondaryText))
         kit.field(look, mut v, "query", "Search for apps and commands…", s.query, st.types.search, { move change => .Typed(change) })
-        kit.label(look, mut v, "ai", "Quick AI", st.types.body, .TertiaryText)
-        kit.keys(mut look, mut v, ["⇥"], look.palette.of(.Background))
+        v.row("ask", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            kit.label(look, mut v, "label", "Quick AI", st.types.body, .TertiaryText)
+            kit.keys(mut look, mut v, ["⇥"], look.palette.of(.Background))
+        }
     }
 }
 

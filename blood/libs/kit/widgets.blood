@@ -118,7 +118,7 @@ pub fn action_bar<Msg>(mut look: Look, mut v: ui.View<Msg>, hints: [Hint], press
     let raised = look.palette.of(.Raised)
     let bar = v.style(ui.Style {
         radius: s.pill_radius
-        pad: ui.Insets { left: 8.0, right: 4.0, top: 0.0, bottom: 0.0, specified: true }
+        pad: ui.Insets { left: 8.0, right: 0.0, top: 0.0, bottom: 0.0, specified: true }
         bg: .Some(raised)
         border_w: s.border_width
         border: .Some(look.palette.over(raised, .Border))
