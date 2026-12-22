@@ -1,0 +1,79 @@
+/// Reading a plugin's JSON. A field left out, or null, is its default; one of the wrong type fails
+/// the render with its name, so the plugin's author sees what to fix.
+namespace rycast.views
+
+/// Why a view can't be drawn, worded for the plugin's author.
+@derive(Eq, Show)
+pub struct BadView { pub why: str }
+
+/// Member `key`, unless it is missing or null.
+fn member(v: std.json.Value, key: str) -> Option<view std.json.Value> from { v } {
+    let .Some(inner) = v.get_view(key) else { return .None }
+    if inner.is_null() { .None } else { .Some(inner) }
+}
+
+fn text(v: std.json.Value, key: str) -> Option<str> fails { BadView } {
+    let .Some(inner) = member(v, key) else { return .None }
+    let .Some(t) = inner.as_str() else { fail BadView { why: "`${key}` must be text" } }
+    .Some(t)
+}
+
+fn text_or(v: std.json.Value, key: str, fallback: str = "") -> str fails { BadView } { text(v, key)? ?? fallback.clone() }
+
+fn flag(v: std.json.Value, key: str) -> bool fails { BadView } {
+    let .Some(inner) = member(v, key) else { return false }
+    let .Some(b) = inner.as_bool() else { fail BadView { why: "`${key}` must be true or false" } }
+    b
+}
+
+fn number(v: std.json.Value, key: str) -> Option<f64> fails { BadView } {
+    let .Some(inner) = member(v, key) else { return .None }
+    let .Some(n) = inner.as_f64() else { fail BadView { why: "`${key}` must be a number" } }
+    .Some(n)
+}
+
+/// A count. JavaScript's numbers are all floats, so `5.0` is one too.
+fn count(v: std.json.Value, key: str) -> Option<u64> fails { BadView } {
+    let .Some(n) = number(v, key)? else { return .None }
+    if n < 0.0 || n > 1_000_000_000.0 || std.f64.floor(n) != n { fail BadView { why: "`${key}` must be a whole number" } }
+    .Some(n.to_u64())
+}
+
+/// How many entries the list at `key` holds; a missing one holds none.
+fn size(v: std.json.Value, key: str) -> u64 fails { BadView } {
+    let .Some(inner) = member(v, key) else { return 0 }
+    if !inner.is_array() { fail BadView { why: "`${key}` must be a list" } }
+    inner.len()
+}
+
+/// Entry `i` of the list at `key`, which holds that many.
+fn nth(v: std.json.Value, key: str, i: u64) -> view std.json.Value from { v } {
+    match v.get_view(key) {
+        .Some(inner) => match inner { .List { items } => items[i], _ => v }
+        .None => v
+    }
+}
+
+fn texts(v: std.json.Value, key: str) -> Vec<str> fails { BadView } {
+    let out: Vec<str> = []
+    for i in 0..size(v, key)? {
+        let .Some(t) = nth(v, key, i).as_str() else { fail BadView { why: "`${key}` must hold text" } }
+        out.push(t)
+    }
+    out
+}
+
+fn icon(v: std.json.Value) -> rycast.catalog.Icon fails { BadView } {
+    let .Some(inner) = member(v, "icon") else { return .None }
+    try { rycast.catalog.Icon.from_json(inner)? } catch { rycast.catalog.BadImage { why } => fail BadView { why } }
+}
+
+fn color(v: std.json.Value) -> Option<rycast.catalog.Color> fails { BadView } {
+    let .Some(inner) = member(v, "color") else { return .None }
+    try { .Some(rycast.catalog.Color.from_json(inner)?) } catch { rycast.catalog.BadImage { why } => fail BadView { why } }
+}
+
+/// Member `key` to keep: null when it is missing.
+fn owned(v: std.json.Value, key: str) -> std.json.Value {
+    match member(v, key) { .Some(x) => x.to_owned(), .None => .Null }
+}

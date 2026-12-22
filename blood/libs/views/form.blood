@@ -1,0 +1,75 @@
+/// The fields a form declares (the contract's `FormField`), after Raycast's `Form`. Two
+/// differences, on purpose: a date is typed (`tomorrow`, `next fri`), not picked from a calendar,
+/// and values cross to JavaScript as JSON.
+namespace rycast.views
+
+@derive(Eq)
+pub struct FormField {
+    pub id: str
+    pub title: str = ""
+    pub kind: FieldKind = .Text
+    pub placeholder: Option<str> = .None
+    pub value: Option<std.json.Value> = .None
+    pub error: Option<str> = .None
+    pub info: Option<str> = .None
+    /// Start from the value the form was last submitted with (`storeValue`).
+    pub store_value: bool = false
+    pub auto_focus: bool = false
+}
+
+@derive(Eq)
+pub enum FieldKind {
+    Text
+    /// Several lines: Enter starts a new line, ⌘↵ submits.
+    TextArea
+    Password
+    Checkbox
+    Dropdown { options: Vec<str> }
+    Date { precision: Precision }
+    /// Any of `options`.
+    Tags { options: Vec<str> }
+    /// The system's open panel.
+    Paths { pick: Pick, multiple: bool }
+    Separator
+    Description { text: str }
+}
+
+/// A day, or a day and a clock time.
+@derive(Copy, Eq, Show)
+pub enum Precision { Day, Minute }
+
+/// What a path field's open panel chooses.
+@derive(Copy, Eq, Show)
+pub enum Pick { Files, Folders }
+
+/// A separator or description: shown, never in the values.
+pub fn FieldKind.is_shown_only(k: FieldKind) -> bool { k is .Separator | .Description(_) }
+
+fn read_field(v: std.json.Value) -> FormField fails { BadView } {
+    let multiple = flag(v, "multiple")?
+    let kind: FieldKind = match text_or(v, "type")? {
+        "textarea" => .TextArea
+        "password" => .Password
+        "checkbox" => .Checkbox
+        "dropdown" => .Dropdown(texts(v, "options")?)
+        "date" => .Date(.Day)
+        "datetime" => .Date(.Minute)
+        "tags" => .Tags(texts(v, "options")?)
+        "file" => .Paths { pick: .Files, multiple }
+        "folder" => .Paths { pick: .Folders, multiple }
+        "separator" => .Separator
+        "description" => .Description(text_or(v, "text")?)
+        _ => .Text
+    }
+    FormField {
+        id: text_or(v, "id")?
+        title: text_or(v, "title")?
+        kind: move kind
+        placeholder: text(v, "placeholder")?
+        value: if member(v, "value") is .Some(x) { .Some(x.to_owned()) } else { .None }
+        error: text(v, "error")?
+        info: text(v, "info")?
+        store_value: flag(v, "storeValue")?
+        auto_focus: flag(v, "autoFocus")?
+    }
+}

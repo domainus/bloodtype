@@ -1,0 +1,34 @@
+/// What a command, item, fallback or action asks for next: the contract's `Nav`.
+namespace rycast.views
+
+@derive(Eq)
+pub struct Nav {
+    pub go: Go = .Stay
+    /// Empty the search field too, wherever we go.
+    pub clear_search: bool = false
+}
+
+@derive(Eq)
+pub enum Go {
+    /// Nothing returned: stay where we are.
+    Stay
+    Push { view_id: str, props: std.json.Value }
+    Pop
+    /// Drop every pushed view: back to root search.
+    PopToRoot
+    Close
+    Reload
+}
+
+/// The first of push, pop, popToRoot, close and reload wins.
+pub fn Nav.from_json(v: std.json.Value) -> Nav fails { BadView } {
+    if !v.is_object() { return Nav {} }
+    let go: Go = if text(v, "push")? is .Some(view_id) {
+        .Push { view_id, props: owned(v, "props") }
+    } else if flag(v, "pop")? { .Pop }
+    else if flag(v, "popToRoot")? { .PopToRoot }
+    else if flag(v, "close")? { .Close }
+    else if flag(v, "reload")? { .Reload }
+    else { .Stay }
+    Nav { go: move go, clear_search: flag(v, "clearSearchBar")? }
+}

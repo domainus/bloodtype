@@ -1,0 +1,290 @@
+/// What a plugin's `render` returns: a list, grid, detail or form, with its actions.
+namespace rycast.views
+
+pub struct ViewItem {
+    pub id: str = ""
+    pub title: str = ""
+    pub subtitle: Option<str> = .None
+    pub keywords: Vec<str> = []
+    pub icon: rycast.catalog.Icon = .None
+    pub accessories: Vec<Accessory> = []
+    pub tooltip: Option<str> = .None
+    pub detail: Option<str> = .None
+    /// Under the side panel's markdown.
+    pub metadata: Vec<Meta> = []
+    pub actions: Vec<ActionGroup> = []
+    /// A file Quick Look previews (⌘Y).
+    pub quick_look: Option<str> = .None
+    /// A fixed-width column before the title (an event's times); `**…**` spans draw in the ink.
+    pub lead: Option<str> = .None
+    /// Drawn faded: something that is over.
+    pub dimmed: bool = false
+    /// Which of the view's `sections` holds it.
+    pub section: u64 = 0
+}
+
+/// Something drawn at the right of a list row.
+@derive(Eq)
+pub struct Accessory {
+    pub content: Words = .None
+    pub icon: rycast.catalog.Icon = .None
+    pub color: Option<rycast.catalog.Color> = .None
+    pub tooltip: Option<str> = .None
+}
+
+/// An accessory's words: the first of `text`, `date`, `tag` and `keys` given.
+@derive(Eq)
+pub enum Words {
+    /// An icon alone.
+    None
+    Text { text: str }
+    /// Milliseconds since 1970, drawn relative to now.
+    Date { ms: f64 }
+    Tag { text: str }
+    /// A shortcut, one keycap per key.
+    Keys { keys: Vec<str> }
+}
+
+/// A heading over a group of rows. Section 0 holds the loose ones and has no title.
+@derive(Eq)
+pub struct Section { pub title: Option<str> = .None, pub subtitle: Option<str> = .None }
+
+/// The search bar's dropdown filter.
+pub struct Dropdown {
+    pub tooltip: Option<str> = .None
+    pub options: Vec<Choice> = []
+    /// Headings for the options' groups; 0 is the untitled one.
+    pub sections: Vec<Section> = []
+    pub value: Option<str> = .None
+    /// Remember the user's pick across launches.
+    pub store: bool = false
+}
+
+pub struct Choice { pub title: str, pub value: str, pub icon: rycast.catalog.Icon = .None, pub section: u64 = 0 }
+
+/// What a list or grid shows with no rows.
+pub struct EmptyView {
+    pub title: Option<str> = .None
+    pub description: Option<str> = .None
+    pub icon: rycast.catalog.Icon = .None
+    pub actions: Vec<ActionGroup> = []
+}
+
+/// Who filters a list or grid's rows as the user types.
+@derive(Copy, Eq, Show)
+pub enum Searching {
+    /// The host ranks the rows itself.
+    Host
+    /// The plugin's `onSearch`, on every keystroke.
+    Plugin
+    /// The plugin's `onSearch`, once typing pauses.
+    PluginThrottled
+}
+
+/// Whether more rows can be loaded with `onLoadMore`.
+@derive(Copy, Eq, Show)
+pub enum Pagination {
+    Done
+    /// Loading starts `ahead` rows before the end.
+    More { ahead: u64 }
+}
+
+/// A form's link beside the search bar.
+@derive(Eq)
+pub struct Link { pub title: str, pub url: str }
+
+/// A block above a list's rows: a title with a line and a caption under it, and an aside at its
+/// right. `**…**` spans in the smaller lines draw bold in the ink.
+pub struct Header {
+    pub title: str
+    pub body: Option<str> = .None
+    pub caption: Option<str> = .None
+    pub aside: Option<Aside> = .None
+}
+
+pub struct Aside { pub label: str, pub body: str }
+
+pub struct View {
+    pub kind: ViewKind = .List
+    pub title: Option<str> = .None
+    pub placeholder: Option<str> = .None
+    /// The rows of a list or grid, section by section.
+    pub items: Vec<ViewItem> = []
+    pub sections: Vec<Section> = []
+    pub actions: Vec<ActionGroup> = []
+    pub searching: Searching = .Host
+    /// Text the plugin puts in the search field.
+    pub search_text: Option<str> = .None
+    pub dropdown: Option<Dropdown> = .None
+    pub empty: Option<EmptyView> = .None
+    /// The plugin is still fetching: a bar under the search field, and no empty view yet.
+    pub loading: bool = false
+    pub pagination: Pagination = .Done
+    /// The row to pick when this lands.
+    pub selected: Option<str> = .None
+    /// A form keeps what was typed when left unsubmitted.
+    pub drafts: bool = false
+    pub link: Option<Link> = .None
+    /// Hidden while the search field has text.
+    pub header: Option<Header> = .None
+}
+
+/// What a view shows; each carries only what that kind uses.
+pub enum ViewKind {
+    List
+    /// `columns` is already what the panel fits.
+    Grid { columns: u64, cells: Cells }
+    Detail { markdown: str, metadata: Vec<Meta> }
+    Form { fields: Vec<FormField> }
+}
+
+/// How a grid draws its cells' pictures (Raycast's `Grid` `aspectRatio`, `fit` and `inset`).
+@derive(Copy, Eq, Show)
+pub struct Cells {
+    /// Width over height.
+    pub ratio: f32 = 1.0
+    /// The picture covers the cell, cropped, instead of all of it showing.
+    pub fill: bool = false
+    /// The gap round the picture, as a fraction of the cell's shorter side.
+    pub inset: f32 = 0.1
+}
+
+/// A form's fields; none for any other kind.
+pub fn View.fields(v: View) -> [FormField] {
+    match v.kind { .Form { fields } => fields.view_of(), _ => [] }
+}
+
+pub fn View.is_form(v: View) -> bool { v.kind is .Form(_) }
+
+/// Lists and grids have rows; details and forms don't.
+pub fn View.has_rows(v: View) -> bool { v.kind is .List | .Grid { .. } }
+
+pub fn View.from_json(v: std.json.Value) -> View fails { BadView } {
+    if !v.is_object() { fail BadView { why: "`render` must return a view" } }
+    let sections: Vec<Section> = [Section {}]
+    let items = [read_item(nth(v, "items", i), 0)? for i in 0..size(v, "items")?]
+    for n in 0..size(v, "sections")? {
+        let g = nth(v, "sections", n)
+        for i in 0..size(g, "items")? { items.push(read_item(nth(g, "items", i), sections.len())?) }
+        sections.push(Section { title: text(g, "title")?, subtitle: text(g, "subtitle")? })
+    }
+    let kind: ViewKind = match text_or(v, "kind")? {
+        "grid" => .Grid { columns: std.num.clamp(count(v, "columns")? ?? 5, 2, 8), cells: read_cells(v)? }
+        "detail" => .Detail { markdown: text_or(v, "markdown")?, metadata: metadata(v)? }
+        "form" => .Form([read_field(nth(v, "fields", i))? for i in 0..size(v, "fields")?])
+        _ => .List
+    }
+    let searching: Searching = if !flag(v, "searchable")? { .Host } else if flag(v, "throttle")? { .PluginThrottled } else { .Plugin }
+    let pagination: Pagination = .Done
+    if member(v, "pagination") is .Some(p) {
+        if flag(p, "hasMore")? { pagination = .More(std.num.clamp((count(p, "pageSize")? ?? 20) / 2, 1, 10)) }
+    }
+    View {
+        kind: move kind
+        title: text(v, "title")?
+        placeholder: text(v, "placeholder")?
+        items
+        sections
+        actions: action_groups(v)?
+        searching
+        search_text: text(v, "searchText")?
+        dropdown: if member(v, "dropdown") is .Some(d) { .Some(read_dropdown(d)?) } else { .None }
+        empty: if member(v, "emptyView") is .Some(e) {
+            .Some(EmptyView { title: text(e, "title")?, description: text(e, "description")?, icon: icon(e)?, actions: action_groups(e)? })
+        } else { .None }
+        loading: flag(v, "isLoading")?
+        pagination
+        selected: text(v, "selectedItemId")?
+        drafts: flag(v, "drafts")?
+        link: if member(v, "link") is .Some(l) { .Some(Link { title: text_or(l, "title")?, url: text_or(l, "url")? }) } else { .None }
+        header: if member(v, "header") is .Some(h) { .Some(read_header(h)?) } else { .None }
+    }
+}
+
+priv fn read_item(v: std.json.Value, section: u64) -> ViewItem fails { BadView } {
+    ViewItem {
+        id: text_or(v, "id")?
+        title: text_or(v, "title")?
+        subtitle: text(v, "subtitle")?
+        keywords: texts(v, "keywords")?
+        icon: icon(v)?
+        accessories: [read_accessory(nth(v, "accessories", i))? for i in 0..size(v, "accessories")?]
+        tooltip: text(v, "tooltip")?
+        detail: text(v, "detail")?
+        metadata: metadata(v)?
+        actions: action_groups(v)?
+        quick_look: text(v, "quickLook")?
+        lead: text(v, "lead")?
+        dimmed: flag(v, "dimmed")?
+        section
+    }
+}
+
+priv fn read_accessory(v: std.json.Value) -> Accessory fails { BadView } {
+    let keys = texts(v, "keys")?
+    let content: Words = if text(v, "text")? is .Some(t) { .Text(t) }
+        else if number(v, "date")? is .Some(ms) { .Date(ms) }
+        else if text(v, "tag")? is .Some(t) { .Tag(t) }
+        else if !keys.is_empty() { .Keys(keys) }
+        else { .None }
+    Accessory { content: move content, icon: icon(v)?, color: color(v)?, tooltip: text(v, "tooltip")? }
+}
+
+priv fn read_cells(v: std.json.Value) -> Cells fails { BadView } {
+    let ratio: f32 = match text_or(v, "aspectRatio", "1")? {
+        "1" => 1.0
+        "3/2" => 1.5
+        "2/3" => 2.0 / 3.0
+        "4/3" => 4.0 / 3.0
+        "3/4" => 0.75
+        "16/9" => 16.0 / 9.0
+        "9/16" => 9.0 / 16.0
+        other => fail BadView { why: "unknown `aspectRatio` `${other}`" }
+    }
+    let fill = match text_or(v, "fit", "contain")? { "contain" => false, "fill" => true, other => fail BadView { why: "unknown `fit` `${other}` (contain, fill)" } }
+    let inset: f32 = match text_or(v, "inset", "small")? {
+        "none" => 0.0
+        "small" => 0.1
+        "medium" => 0.18
+        "large" => 0.26
+        other => fail BadView { why: "unknown `inset` `${other}` (none, small, medium, large)" }
+    }
+    Cells { ratio, fill, inset }
+}
+
+priv fn read_dropdown(v: std.json.Value) -> Dropdown fails { BadView } {
+    let sections: Vec<Section> = [Section {}]
+    let options = [read_choice(nth(v, "items", i), 0)? for i in 0..size(v, "items")?]
+    for n in 0..size(v, "sections")? {
+        let g = nth(v, "sections", n)
+        for i in 0..size(g, "items")? { options.push(read_choice(nth(g, "items", i), sections.len())?) }
+        sections.push(Section { title: text(g, "title")? })
+    }
+    Dropdown { tooltip: text(v, "tooltip")?, options, sections, value: text(v, "value")?, store: flag(v, "storeValue")? }
+}
+
+priv fn read_choice(v: std.json.Value, section: u64) -> Choice fails { BadView } {
+    Choice { title: text_or(v, "title")?, value: text_or(v, "value")?, icon: icon(v)?, section }
+}
+
+priv fn read_header(v: std.json.Value) -> Header fails { BadView } {
+    Header {
+        title: text_or(v, "title")?
+        body: text(v, "body")?
+        caption: text(v, "caption")?
+        aside: if member(v, "aside") is .Some(a) { .Some(Aside { label: text_or(a, "label")?, body: text_or(a, "body")? }) } else { .None }
+    }
+}
+
+/// The title of the option whose value is `value`.
+pub fn Dropdown.title_of(d: Dropdown, value: str) -> Option<str> {
+    for o in d.options { if o.value == value { return .Some(o.title.clone()) } }
+    .None
+}
+
+/// The pick a landed dropdown holds: the user's, else the plugin's, else the first choice.
+pub fn Dropdown.settle(d: Dropdown, picked: Option<str>) -> Option<str> {
+    if picked is .Some(p) { if d.title_of(p) is .Some(_) { return .Some(p.clone()) } }
+    if d.value is .Some(p) { if d.title_of(p) is .Some(_) { return .Some(p.clone()) } }
+    if d.options.is_empty() { .None } else { .Some(d.options[0].value.clone()) }
+}

@@ -1,0 +1,181 @@
+/// A view's or row's actions as plugins write them (the contract's `ActionSpec` and
+/// `ActionSection`). A field that doesn't go with its kind, or a missing one it needs, fails the
+/// render with its name instead of drawing an action that does nothing.
+///
+/// The kinds follow Raycast's `Action.*` components (developers.raycast.com, "Actions").
+namespace rycast.views
+
+/// What a plugin's action does.
+@derive(Eq)
+pub enum Does {
+    /// `onAction(id, itemId, props)`.
+    Plugin { id: str }
+    Copy { content: str }
+    Paste { content: str }
+    /// A URL or path, in `app` when given.
+    Open { target: str, app: Option<str> }
+    OpenInBrowser { url: str }
+    /// Lists the installed apps to open `target` in.
+    OpenWith { target: str }
+    ShowInFinder { path: str }
+    Trash { paths: Vec<str> }
+    /// One of the plugin's own views.
+    Push { view_id: str, props: std.json.Value }
+    /// Asks for a date, then `onAction(id, itemId, props, date)`.
+    PickDate { id: str }
+    CreateSnippet { text: str, name: str, keyword: str }
+    CreateQuicklink { link: str, name: str, keyword: str }
+    /// One level deep: a submenu inside a submenu fails the render.
+    Submenu { groups: Vec<ActionGroup> }
+    ToggleQuickLook
+}
+
+@derive(Eq)
+pub struct ActionSpec {
+    pub title: str
+    pub icon: rycast.catalog.Icon = .None
+    pub shortcut: Option<str> = .None
+    /// Drawn in red: it removes something.
+    pub destructive: bool = false
+    pub does: Does
+}
+
+/// A group of actions: under a heading when it has a title, with a line above it when it isn't the
+/// first.
+@derive(Eq)
+pub struct ActionGroup { pub title: Option<str> = .None, pub actions: Vec<ActionSpec> }
+
+/// A plain plugin action (the host's own forms use these too).
+pub fn ActionSpec.plugin(id: str, title: str) -> ActionSpec { ActionSpec { title: title.clone(), does: .Plugin(id.clone()) } }
+
+/// The first action, which Enter runs.
+pub fn first_action(groups: [ActionGroup]) -> Option<view ActionSpec> {
+    for i in 0..groups.len() { if !groups[i].actions.is_empty() { return .Some(groups[i].actions[0]) } }
+    .None
+}
+
+/// The groups a plugin wrote. Actions listed loose between sections form untitled ones.
+fn action_groups(v: std.json.Value) -> Vec<ActionGroup> fails { BadView } {
+    let .Some(list) = member(v, "actions") else { return [] }
+    read_groups(list)?
+}
+
+priv fn read_groups(v: std.json.Value) -> Vec<ActionGroup> fails { BadView } {
+    let .List { items } = v else { fail BadView { why: "`actions` must be a list" } }
+    let out: Vec<ActionGroup> = []
+    let loose = false
+    for i in 0..items.len() {
+        if member(items[i], "section") is .Some(_) {
+            let title = text_or(items[i], "section")?
+            out.push(ActionGroup { title: if title.is_empty() { .None } else { .Some(title) }, actions: [read_action(nth(items[i], "actions", n))? for n in 0..size(items[i], "actions")?] })
+            loose = false
+        } else {
+            let one = read_action(items[i])?
+            if !loose { out.push(ActionGroup { actions: [] }) }
+            loose = true
+            let last = out.len() - 1
+            out[last].actions.push(move one)
+        }
+    }
+    out
+}
+
+/// Every field a kind takes beyond its title, icon, shortcut and style.
+priv fn takes(kind: str) -> Option<Vec<str>> {
+    match kind {
+        "Plugin" | "PickDate" => .Some(["id"])
+        "Copy" | "Paste" => .Some(["content"])
+        "Open" => .Some(["target", "app"])
+        "OpenInBrowser" | "OpenWith" | "ShowInFinder" | "Trash" => .Some(["target"])
+        "Push" => .Some(["view", "props"])
+        "CreateSnippet" => .Some(["content", "name", "keyword"])
+        "CreateQuicklink" => .Some(["target", "name", "keyword"])
+        "Submenu" => .Some(["actions"])
+        "ToggleQuickLook" => .Some([])
+        _ => .None
+    }
+}
+
+/// An action being read, for the errors that name it.
+priv struct Entry { kind: str, label: str }
+
+priv fn Entry.bad(e: Entry, what: str) -> BadView { BadView { why: "action “${e.label}” (${e.kind}): ${what}" } }
+
+priv fn Entry.need(e: Entry, v: std.json.Value, key: str) -> str fails { BadView } {
+    let .Some(t) = text(v, key)? else { fail e.bad("needs `${key}`") }
+    t
+}
+
+priv fn read_action(v: std.json.Value) -> ActionSpec fails { BadView } {
+    let .Object { keys, .. } = v else { fail BadView { why: "an action must be an object" } }
+    let kind = text_or(v, "kind", "Plugin")?
+    let titled = text(v, "title")?
+    let e = Entry { kind: kind.clone(), label: titled.clone() ?? kind.clone() }
+    let .Some(own) = takes(kind) else { fail e.bad("`${kind}` isn't an action kind") }
+    for i in 0..keys.len() {
+        let key = keys[i].clone()
+        let shared = key == "kind" || key == "title" || key == "icon" || key == "shortcut" || key == "style"
+        if shared || own.contains(key) || member(v, key) is .None { continue }
+        fail e.bad("takes no `${key}`")
+    }
+    // What it does, the title it goes by when the plugin gives none, and its own chord.
+    let title = ""
+    let chord: Option<str> = .None
+    let red = false
+    let must_title = false
+    let does: Does = match kind {
+        "PickDate" => { must_title = true; .PickDate(e.need(v, "id")?) }
+        "Copy" => { title = "Copy to Clipboard"; .Copy(e.need(v, "content")?) }
+        "Paste" => { title = "Paste"; .Paste(e.need(v, "content")?) }
+        "Open" => {
+            let app = text(v, "app")?
+            title = if app is .Some(a) { "Open in ${a}" } else { "Open" }
+            .Open { target: e.need(v, "target")?, app }
+        }
+        "OpenInBrowser" => { title = "Open in Browser"; .OpenInBrowser(e.need(v, "target")?) }
+        "OpenWith" => { title = "Open With…"; chord = .Some("cmd+shift+o"); .OpenWith(e.need(v, "target")?) }
+        "ShowInFinder" => {
+            title = if std.os.macos() { "Show in Finder" } else { "Show in Folder" }
+            chord = .Some("cmd+shift+f")
+            .ShowInFinder(e.need(v, "target")?)
+        }
+        "Trash" => {
+            title = "Move to Trash"
+            chord = .Some("ctrl+x")
+            red = true
+            let .Some(target) = member(v, "target") else { fail e.bad("needs `target`") }
+            if target.as_str() is .Some(one) { .Trash([one]) } else { .Trash(texts(v, "target")?) }
+        }
+        "Push" => {
+            must_title = true
+            .Push { view_id: e.need(v, "view")?, props: owned(v, "props") }
+        }
+        "CreateSnippet" => {
+            title = "Save as Snippet"
+            .CreateSnippet { text: e.need(v, "content")?, name: text_or(v, "name")?, keyword: text_or(v, "keyword")? }
+        }
+        "CreateQuicklink" => {
+            title = "Save as Quicklink"
+            .CreateQuicklink { link: e.need(v, "target")?, name: text_or(v, "name")?, keyword: text_or(v, "keyword")? }
+        }
+        "Submenu" => {
+            must_title = true
+            let .Some(inner) = member(v, "actions") else { fail e.bad("needs `actions`") }
+            .Submenu(read_groups(inner)?)
+        }
+        "ToggleQuickLook" => { title = "Quick Look"; chord = .Some("cmd+y"); .ToggleQuickLook }
+        _ => { must_title = true; .Plugin(e.need(v, "id")?) }
+    }
+    match titled {
+        .Some(t) => title = t.clone()
+        .None => if must_title { fail e.bad("needs `title`") }
+    }
+    match text(v, "style")? {
+        .None => {}
+        .Some("default") => red = false
+        .Some("destructive") => red = true
+        .Some(other) => fail e.bad("`${other}` isn't a style (default, destructive)")
+    }
+    if text(v, "shortcut")? is .Some(own_chord) { chord = .Some(own_chord.clone()) }
+    ActionSpec { title, icon: icon(v)?, shortcut: chord, destructive: red, does: move does }
+}

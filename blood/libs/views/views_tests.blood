@@ -1,0 +1,47 @@
+/// What plugin JSON reads as, and what it is refused for.
+namespace rycast.views
+
+priv fn json(text: str) -> std.json.Value fails { std.json.Bad } { std.json.decode<std.json.Value>(text)? }
+
+priv fn refused(text: str) -> str {
+    try { let _ = View.from_json(json(text)?)?; "" } catch { BadView { why } => why, std.json.Bad { .. } => "bad json" }
+}
+
+test "sections number their rows after the loose ones" {
+    let v = View.from_json(json("{\"items\":[{\"title\":\"a\"}],\"sections\":[{\"title\":\"S\",\"items\":[{\"title\":\"b\"},{\"title\":\"c\"}]}]}")?)?
+    assert([i.section for i in v.items] == [0, 1, 1])
+    assert(v.sections.len() == 2)
+    assert(v.sections[1].title == .Some("S"))
+}
+
+test "loose actions gather until a titled section" {
+    let v = View.from_json(json("{\"actions\":[{\"id\":\"a\",\"title\":\"A\"},{\"id\":\"b\",\"title\":\"B\"},{\"section\":\"More\",\"actions\":[{\"kind\":\"Copy\",\"content\":\"x\"}]},{\"kind\":\"ToggleQuickLook\"}]}")?)?
+    assert([g.actions.len() for g in v.actions] == [2, 1, 1])
+    assert(v.actions[1].actions[0].title == "Copy to Clipboard")
+    assert(v.actions[2].actions[0].shortcut == .Some("cmd+y"))
+}
+
+test "a mistake in an action names it" {
+    assert(refused("{\"actions\":[{\"kind\":\"Copy\"}]}") == "action “Copy” (Copy): needs `content`")
+    assert(refused("{\"actions\":[{\"title\":\"X\",\"id\":\"x\",\"target\":\"y\"}]}") == "action “X” (Plugin): takes no `target`")
+    assert(refused("{\"actions\":[{\"kind\":\"Explode\",\"title\":\"X\"}]}") == "action “X” (Explode): `Explode` isn't an action kind")
+    assert(refused("{\"title\":4}") == "`title` must be text")
+}
+
+test "a grid's columns stay within what the panel fits" {
+    let v = View.from_json(json("{\"kind\":\"grid\",\"columns\":40,\"aspectRatio\":\"16/9\"}")?)?
+    assert(v.kind is .Grid { columns: 8, .. })
+}
+
+test "a dropdown keeps the user's pick while it is offered" {
+    let v = View.from_json(json("{\"dropdown\":{\"items\":[{\"title\":\"All\",\"value\":\"all\"}],\"sections\":[{\"items\":[{\"title\":\"One\",\"value\":\"1\"}]}]}}")?)?
+    let .Some(d) = v.dropdown else { assert(false); return }
+    assert(d.settle(.Some("1")) == .Some("1"))
+    assert(d.settle(.Some("gone")) == .Some("all"))
+}
+
+test "push wins over pop" {
+    let nav = Nav.from_json(json("{\"push\":\"v\",\"pop\":true,\"clearSearchBar\":true}")?)?
+    assert(nav.go == .Push { view_id: "v", props: .Null })
+    assert(nav.clear_search)
+}
