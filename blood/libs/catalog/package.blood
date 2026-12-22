@@ -1,0 +1,8 @@
+/// `rycast.catalog`: every app, built-in command, plugin command and plugin item in one list, with
+/// the user's aliases, favorites and usage. No I/O, no clock and no UI.
+Package {
+    name: "rycast.catalog"
+    caps: []
+    deps: [Dep { name: "rycast.search" }]
+    test_deps: [Dep { name: "verify" }]
+}

@@ -1,0 +1,89 @@
+/// What the merged list promises, and that publishing in pieces is the same as publishing afresh.
+namespace rycast.catalog
+
+priv const NOW: u64 = 1_800_000_000_000
+
+priv fn empty() -> Catalog { Catalog.new(rycast.search.Visits { visits: [] }, Aliases.new(), Favorites.new()) }
+
+priv fn app(name: str) -> Item { Item { key: "app:${name}", title: name.clone(), kind: .App } }
+
+priv fn titles(c: Catalog, query: str) -> Vec<str> { [c.items()[i].title.clone() for i in c.rank(query, NOW, RANK_LIMIT)] }
+
+test "a slice that is the same changes nothing" {
+    let c = empty()
+    assert(c.publish("apps", prepare([app("Safari")])))
+    let before = c.revision()
+    assert(!c.publish("apps", prepare([app("Safari")])))
+    assert(c.revision() == before)
+}
+
+test "an unopened plugin item goes after commands, an opened one competes" {
+    let c = empty()
+    let clip = Item { key: "item:emoji/clip", title: "clipboard", kind: .PluginItem }
+    let history = Item { key: "plugin:clipboard.history", title: "Clipboard History", kind: .PluginCommand }
+    let _ = c.publish("p", prepare([move clip, move history]))
+    assert(titles(c, "clipboard") == ["Clipboard History", "clipboard"])
+    c.visit("item:emoji/clip", .Some("clipboard"), NOW)
+    assert(titles(c, "clipboard")[0] == "clipboard")
+}
+
+test "a keyword and a space hand the rest over as the argument" {
+    let c = empty()
+    let link = Item { key: "item:quicklinks/gh", title: "GitHub", kind: .PluginItem, keywords: ["gh"], argument: .Some("Query") }
+    let _ = c.publish("q", prepare([move link]))
+    assert(c.with_argument("gh", NOW) is .None)
+    let .Some(got) = c.with_argument("GH  rycast ", NOW) else { assert(false); return }
+    assert(got.items == [0])
+    assert(got.text == "rycast")
+}
+
+test "setting an alias finds the item at once, and clearing it stops" {
+    let c = empty()
+    let _ = c.publish("apps", prepare([app("Safari"), app("Mail")]))
+    assert(c.set_alias("app:Mail", "zz"))
+    assert(titles(c, "zz") == ["Mail"])
+    assert(c.set_alias("app:Mail", " "))
+    assert(titles(c, "zz").is_empty())
+}
+
+test "images read as the contract writes them" {
+    assert(Icon.from_json(std.json.Value.parse("\"https://x.y/a.png\"")?)? == plain(.Url("https://x.y/a.png")))
+    assert(Icon.from_json(std.json.Value.parse("{\"glyph\":\"x\"}")?)? == .Glyph("x"))
+    assert(Rgba.parse("#fa0")? == Rgba { r: 255, g: 170, b: 0 })
+    let two = try { let _ = Icon.from_json(std.json.Value.parse("{\"glyph\":\"x\",\"app\":\"y\"}")?)?; "" } catch { BadImage { why } => why, _ => ? }
+    assert(two.contains("only one"))
+}
+
+test "favorites keep each key once, in order" {
+    verify.property(seed: 3, trials: 2000) { mut t =>
+        let f = Favorites.new()
+        for _ in 0..t.uint_span(0, 20) {
+            let key = "k${t.uint_span(0, 5)}"
+            let _ = match t.uint_span(0, 2) {
+                0 => f.add(key)
+                1 => f.remove(key)
+                _ => f.move_to(key, t.uint_span(0, 8))
+            }
+        }
+        let clean = Favorites { keys: f.keys.clone() }.clean()
+        clean == f
+    }
+}
+
+test "publishing over old slices is the same as publishing afresh" {
+    verify.property(seed: 5, trials: 400) { mut t =>
+        let c = empty()
+        let last: Vec<Vec<Item>> = [[], [], []]
+        let seen: Vec<u64> = []
+        for _ in 0..t.uint_span(1, 8) {
+            let source = t.uint_span(0, 2)
+            let items = [app("s${source}-${t.uint_span(0, 9)}-${i}") for i in 0..t.uint_span(0, 4)]
+            if !seen.contains(source) { seen.push(source) }
+            last[source] = items.clone()
+            let _ = c.publish("s${source}", prepare(move items))
+        }
+        let fresh = empty()
+        for source in seen { let _ = fresh.publish("s${source}", prepare(last[source].clone())) }
+        c.items().eq(fresh.items()) && c.entries.len() == c.items.len() && c.rank("s", NOW, 99) == fresh.rank("s", NOW, 99)
+    }
+}

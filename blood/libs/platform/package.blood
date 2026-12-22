@@ -1,0 +1,6 @@
+/// `rycast.platform`: where Rycast keeps its files and what the OS says about this session, read
+/// once at startup and passed on as values.
+Package {
+    name: "rycast.platform"
+    caps: []
+}

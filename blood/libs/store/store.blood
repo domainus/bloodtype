@@ -1,0 +1,99 @@
+namespace rycast.store
+
+/// What a store does with a save.
+@derive(Copy, Eq)
+pub enum Mode {
+    Keep
+    /// A run that only looks at the user's state (a preview) reads it and must never change it.
+    ReadOnly
+}
+
+/// A folder of documents and blobs.
+pub struct Store {
+    pub dir: str
+    pub mode: Mode = .Keep
+}
+
+/// One file's change, not yet on disk.
+@derive(Eq, Show)
+pub enum Change {
+    Write { path: str, bytes: Vec<u8> }
+    Remove { path: str }
+}
+
+pub fn Change.path(c: Change) -> view str {
+    match c { .Write { path, .. } => path, .Remove(path) => path }
+}
+
+/// A store for a subfolder (a plugin's own data, say).
+pub fn Store.scope(s: Store, sub: str) -> Store { Store { dir: "${s.dir}/${sub}", mode: s.mode } }
+
+/// Reads the document `name`, or `.None` when it is missing or unreadable. An unreadable one is
+/// moved aside to `<name>.json.bad`, so the next save doesn't destroy what the user might recover.
+pub fn Store.read<T: std.Json>(s: Store, name: str) -> Option<T> needs { std.sys.Fs } {
+    let path = "${s.dir}/${name}.json"
+    let .Some(text) = read_text(path) else { return .None }
+    try { Option.Some(std.json.decode<T>(text)?) } catch {
+        std.json.Bad { .. } => {
+            if s.mode is .Keep { std.sys.Fs.rename(path, "${path}.bad") ?? () }
+            .None
+        }
+    }
+}
+
+/// The change that saves `value` as the document `name`.
+pub fn Store.save<T: std.Json>(s: Store, name: str, value: T) -> Option<Change> {
+    if s.mode is .ReadOnly { return .None }
+    .Some(.Write { path: "${s.dir}/${name}.json", bytes: bytes_of(std.json.encode_pretty(value)) })
+}
+
+/// The change that deletes the document `name`.
+pub fn Store.remove(s: Store, name: str) -> Option<Change> {
+    if s.mode is .ReadOnly { return .None }
+    .Some(.Remove("${s.dir}/${name}.json"))
+}
+
+pub fn Store.read_blob(s: Store, name: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    try { Option.Some(std.sys.Fs.read("${s.dir}/${name}")?) } catch { std.sys.IoError { .. } => .None }
+}
+
+/// The change that saves `bytes` as the file `name`.
+pub fn Store.save_blob(s: Store, name: str, move bytes: Vec<u8>) -> Option<Change> {
+    if s.mode is .ReadOnly { return .None }
+    .Some(.Write { path: "${s.dir}/${name}", bytes: move bytes })
+}
+
+/// Keeps only the last change of each file, so a burst of saves of one document lands once.
+pub fn coalesce(move changes: Vec<Change>) -> Vec<Change> {
+    let last: Map<str, u64> = []
+    for i in 0..changes.len() { last.insert(changes[i].path().to_owned(), i) }
+    let kept: Vec<Change> = []
+    let at: u64 = 0
+    for change in move changes {
+        if (last.get_str(change.path()) ?? at) == at { kept.push(move change) }
+        at += 1
+    }
+    kept
+}
+
+/// Puts one change on disk. A write lands whole or not at all.
+pub fn Change.run(c: Change) needs { std.sys.Fs } fails { std.sys.IoError } {
+    match c {
+        .Write { path, bytes } => {
+            let dir = std.path.parent(path) ?? ""
+            if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
+            std.sys.Fs.write_atomic(path, bytes)?
+        }
+        .Remove(path) => if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+    }
+}
+
+priv fn read_text(path: str) -> Option<str> needs { std.sys.Fs } {
+    try { Option.Some(std.sys.Fs.read_text(path)?) } catch { std.sys.IoError { .. } | std.Malformed { .. } => .None }
+}
+
+/// A text's bytes, owned.
+priv fn bytes_of(text: str) -> Vec<u8> {
+    let bytes: [u8] = text
+    bytes.to_vec()
+}

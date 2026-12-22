@@ -17,4 +17,7 @@ mkdir pkg
 for package in "${packages[@]}"; do cp -R "$source/pkg/$package" "pkg/$package"; done
 # Platforms and programs Rycast has no use for.
 rm -rf pkg/ui/{android,web,terminal,examples,inbox}
+# `ui.app`'s own tests need capabilities its manifest doesn't declare, and would be ours to check.
+rm pkg/ui/app/*_tests.blood
+sed -i.bak '/name: "tests"/d' pkg/ui/app/package.blood && rm pkg/ui/app/package.blood.bak
 echo "$tag" > pkg/.tag

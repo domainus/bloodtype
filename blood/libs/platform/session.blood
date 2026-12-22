@@ -1,0 +1,42 @@
+/// What the OS tells a process about where things live. App discovery takes this as a value, so it
+/// needs no environment of its own.
+namespace rycast.platform
+
+/// Which display server a Linux session runs on: it decides the tools that type and focus.
+@derive(Copy, Eq, Show)
+pub enum Display { X11, Wayland }
+
+pub struct Session {
+    pub home: str
+    /// `$XDG_DATA_HOME` then each of `$XDG_DATA_DIRS`: where Linux `.desktop` files live, under
+    /// `applications/`.
+    pub data_dirs: Vec<str>
+    /// `$XDG_CURRENT_DESKTOP`'s names, for `.desktop` `OnlyShowIn` and `NotShowIn`.
+    pub desktops: Vec<str>
+    pub display: Display
+    /// Where photos go.
+    pub pictures: str
+    /// The user's shell, asked for the `PATH` a terminal would have.
+    pub shell: str
+    pub path: Vec<str>
+}
+
+pub fn Session.resolve() -> Session needs { std.sys.Env } {
+    let home = set("HOME") ?? "/"
+    let data_dirs: Vec<str> = [set("XDG_DATA_HOME") ?? "${home}/.local/share"]
+    for dir in parts("XDG_DATA_DIRS", "/usr/local/share:/usr/share") { data_dirs.push(dir.clone()) }
+    Session {
+        data_dirs: move data_dirs
+        desktops: parts("XDG_CURRENT_DESKTOP", "")
+        display: if set("WAYLAND_DISPLAY").is_some() { .Wayland } else { .X11 }
+        pictures: set("XDG_PICTURES_DIR") ?? "${home}/Pictures"
+        shell: set("SHELL") ?? "/bin/sh"
+        path: parts("PATH", "/usr/bin:/bin")
+        home: move home
+    }
+}
+
+/// A `:`-separated variable's entries, or `absent`'s.
+priv fn parts(name: str, absent: str) -> Vec<str> needs { std.sys.Env } {
+    (set(name) ?? absent.clone()).split(":").filter { p => !p.is_empty() }
+}

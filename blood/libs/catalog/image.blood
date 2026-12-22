@@ -1,0 +1,184 @@
+/// Icons and colours as plugins give them (the contract's `Image` and `Color`), read once where
+/// plugin data enters. The app draws them.
+///
+/// After Raycast's `Image` (`@raycast/api` `Image.ImageLike`: a source with a mask, a tint, a
+/// fallback and light and dark versions), with one field per kind of source instead of one string
+/// the host has to guess at.
+namespace rycast.catalog
+
+/// What a row, cell, accessory or action draws as its icon.
+@derive(Eq, Hash, Show)
+pub enum Icon {
+    None
+    /// The OS icon of a file: an app bundle on macOS, a `.desktop` entry on Linux.
+    File { path: str }
+    /// A short text glyph (an emoji, a symbol).
+    Glyph { text: str }
+    /// Anything else a plugin can ask for (a picture, a mask, a tint).
+    Image { image: Box<Image> }
+}
+
+/// A picture with how to draw it.
+@derive(Eq, Hash, Show)
+pub struct Image {
+    pub source: Source
+    /// Drawn instead in dark appearance.
+    pub dark: Icon
+    pub mask: Mask
+    pub tint: Option<Color>
+    /// Drawn while the picture loads and when it can't.
+    pub fallback: Icon
+}
+
+/// Where a picture comes from.
+@derive(Eq, Hash, Show)
+pub enum Source {
+    Glyph { text: str }
+    /// A Lucide line icon by name (`camera`). One the app doesn't have draws the fallback.
+    Symbol { name: str }
+    /// `http(s)://`, downloaded once and cached on disk.
+    Url { url: str }
+    /// A file inside a plugin's folder. The host qualifies the path a plugin wrote with the
+    /// plugin's id where the data enters.
+    Asset { plugin: str, path: str }
+    /// A picture file (a leading `~/` not yet expanded).
+    File { path: str }
+    /// The OS icon of any file or folder (a leading `~/` not yet expanded).
+    FileIcon { path: str }
+    /// An app's icon, by bundle id, name or path.
+    App { id: str }
+    /// A swatch.
+    Color { color: Color }
+}
+
+/// A shape a picture is clipped to.
+@derive(Copy, Eq, Hash, Show)
+pub enum Mask { None, Circle, RoundedRectangle }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Rgba { pub r: u8, pub g: u8, pub b: u8, pub a: u8 = 255 }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Color {
+    /// Follows the appearance.
+    Named { hue: Hue }
+    Fixed { rgba: Rgba }
+    Themed { light: Rgba, dark: Rgba }
+}
+
+/// The contract's `ColorName`.
+@derive(Copy, Eq, Hash, Show)
+pub enum Hue { Red, Orange, Yellow, Green, Blue, Purple, Magenta, PrimaryText, SecondaryText }
+
+/// Why an image or colour a plugin wrote can't be used, worded for the plugin's author.
+@derive(Eq, Show)
+pub struct BadImage { pub why: str }
+
+/// A Lucide icon by name, drawn plain.
+pub fn Icon.symbol(name: str) -> Icon { plain(.Symbol(name.clone())) }
+
+/// A plain string as plugins write one: a URL when it starts `http(s)://`, else a glyph.
+pub fn Icon.parse(raw: str) -> Icon {
+    let text = raw.trim()
+    if text.is_empty() { return .None }
+    if is_url(text) { plain(.Url(text.clone())) } else { .Glyph(text.clone()) }
+}
+
+priv fn plain(move source: Source) -> Icon {
+    .Image(Box.new(Image { source: move source, dark: .None, mask: .None, tint: .None, fallback: .None }))
+}
+
+priv fn is_url(text: str) -> bool { text.starts_with("https://") || text.starts_with("http://") }
+
+priv const SOURCES: str = "glyph, symbol, url, asset, file, fileIcon, app or color"
+
+/// Reads the contract's `Image`: a string, or an object with one source.
+pub fn Icon.from_json(v: std.json.Value) -> Icon fails { BadImage } {
+    if v.is_null() { return .None }
+    if v.as_str() is .Some(text) { return Icon.parse(text) }
+    let sources: Vec<Source> = []
+    if text_at(v, "glyph") is .Some(t) { sources.push(.Glyph(t)) }
+    if text_at(v, "symbol") is .Some(t) { sources.push(.Symbol(t)) }
+    if text_at(v, "url") is .Some(t) {
+        if !is_url(t) { fail BadImage { why: "image url `${t}` must start with https:// or http://" } }
+        sources.push(.Url(t))
+    }
+    if text_at(v, "asset") is .Some(t) {
+        let cut = try { t.split_once("/")? } catch { std.NotFound { .. } => fail BadImage { why: "image asset `${t}` wasn't qualified with its plugin" } }
+        sources.push(.Asset { plugin: cut.before.clone(), path: cut.after.clone() })
+    }
+    if text_at(v, "file") is .Some(t) { sources.push(.File(t)) }
+    if text_at(v, "fileIcon") is .Some(t) { sources.push(.FileIcon(t)) }
+    if text_at(v, "app") is .Some(t) { sources.push(.App(t)) }
+    if v.get_view("color") is .Some(c) { if !c.is_null() { sources.push(.Color(Color.from_json(c)?)) } }
+    if sources.len() > 1 { fail BadImage { why: "an image takes only one of ${SOURCES}" } }
+    let mask = match text_at(v, "mask") {
+        .None => Mask.None
+        .Some("circle") => Mask.Circle
+        .Some("roundedRectangle") => Mask.RoundedRectangle
+        .Some(m) => fail BadImage { why: "unknown image mask `${m}` (circle or roundedRectangle)" }
+    }
+    let dark = icon_at(v, "dark")?
+    let fallback = icon_at(v, "fallback")?
+    let tint: Option<Color> = .None
+    if v.get_view("tint") is .Some(c) { if !c.is_null() { tint = .Some(Color.from_json(c)?) } }
+    let source = try { sources.pop()? } catch { std.NotFound { .. } => fail BadImage { why: "an image needs one of ${SOURCES}" } }
+    // A bare glyph stays the simple kind every row already draws.
+    if source is .Glyph(g) && dark is .None && mask is .None && tint is .None { return .Glyph(g.clone()) }
+    .Image(Box.new(Image { source: move source, dark: move dark, mask, tint, fallback: move fallback }))
+}
+
+priv fn icon_at(v: std.json.Value, key: str) -> Icon fails { BadImage } {
+    match v.get_view(key) { .Some(inner) => Icon.from_json(inner)?, .None => .None }
+}
+
+priv fn text_at(v: std.json.Value, key: str) -> Option<str> {
+    match v.get_view(key) { .Some(inner) => inner.as_str(), .None => .None }
+}
+
+/// Reads the contract's `Color`: a name, a hex, or a light and dark pair of hexes.
+pub fn Color.from_json(v: std.json.Value) -> Color fails { BadImage } {
+    if v.as_str() is .Some(text) {
+        let hue: Hue = match text {
+            "red" => .Red
+            "orange" => .Orange
+            "yellow" => .Yellow
+            "green" => .Green
+            "blue" => .Blue
+            "purple" => .Purple
+            "magenta" => .Magenta
+            "primaryText" => .PrimaryText
+            "secondaryText" => .SecondaryText
+            _ => return .Fixed(Rgba.parse(text)?)
+        }
+        return .Named(hue)
+    }
+    let .Some(light) = text_at(v, "light") else { fail BadImage { why: "a colour is a name, a hex, or { light, dark }" } }
+    let .Some(dark) = text_at(v, "dark") else { fail BadImage { why: "a colour is a name, a hex, or { light, dark }" } }
+    .Themed { light: Rgba.parse(light)?, dark: Rgba.parse(dark)? }
+}
+
+/// `#rgb`, `#rrggbb` or `#rrggbbaa`.
+pub fn Rgba.parse(text: str) -> Rgba fails { BadImage } {
+    let digits: Vec<u8> = []
+    let good = text.starts_with("#")
+    if good {
+        let written: [u8] = text
+        for b in written[1..written.len()] {
+            if hex_digit(b) is .Some(d) { digits.push(d) } else { good = false }
+        }
+    }
+    let byte_at = digits.len() / 2
+    if good && digits.len() == 3 { return Rgba { r: digits[0] * 17, g: digits[1] * 17, b: digits[2] * 17 } }
+    if good && (digits.len() == 6 || digits.len() == 8) {
+        let bytes = [digits[i * 2] * 16 + digits[i * 2 + 1] for i in 0..byte_at]
+        return Rgba { r: bytes[0], g: bytes[1], b: bytes[2], a: if byte_at == 4 { bytes[3] } else { 255 } }
+    }
+    fail BadImage { why: "unknown colour `${text}`: a name (red, orange, yellow, green, blue, purple, magenta, primaryText, secondaryText) or a hex #rrggbb" }
+}
+
+priv fn hex_digit(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { return .Some(b - '0') }
+    let low = std.text.ascii_lower(b)
+    if low >= 'a' && low <= 'f' { .Some(low - 'a' + 10) } else { .None }
+}

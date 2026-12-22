@@ -1,0 +1,46 @@
+/// Where Rycast keeps its files.
+namespace rycast.platform
+
+/// Overrides every folder for throwaway runs: `RYCAST_BLOOD_HOME=/tmp/x`. Its own name, so a run
+/// of this app never lands in the Rust app's folders.
+pub const HOME_ENV: str = "RYCAST_BLOOD_HOME"
+
+/// The folder name under each of the OS's own folders. Not `rycast`, which is the Rust app's: both
+/// can be installed at once.
+priv const FOLDER: str = "rycast-blood"
+
+pub struct Paths {
+    /// Settings, themes and the user's own plugins (`plugins/<id>/`).
+    pub config: str
+    /// What the user made or did: usage, aliases, plugin stores.
+    pub data: str
+    /// Anything that can be made again: icons, the app list.
+    pub cache: str
+}
+
+pub fn Paths.resolve() -> Paths needs { std.sys.Env } {
+    if set("RYCAST_BLOOD_HOME") is .Some(root) { return Paths.under(root) }
+    let .Some(home) = set("HOME") else { return Paths.under("/tmp/${FOLDER}") }
+    if std.os.macos() {
+        let support = "${home}/Library/Application Support/${FOLDER}"
+        return Paths { config: support.clone(), data: move support, cache: "${home}/Library/Caches/${FOLDER}" }
+    }
+    let config = set("XDG_CONFIG_HOME") ?? "${home}/.config"
+    let data = set("XDG_DATA_HOME") ?? "${home}/.local/share"
+    let cache = set("XDG_CACHE_HOME") ?? "${home}/.cache"
+    Paths { config: "${config}/${FOLDER}", data: "${data}/${FOLDER}", cache: "${cache}/${FOLDER}" }
+}
+
+/// Every folder below `root`.
+pub fn Paths.under(root: str) -> Paths {
+    Paths { config: "${root}/config", data: "${root}/data", cache: "${root}/cache" }
+}
+
+/// The user's own plugins, loaded after the built-in ones.
+pub fn Paths.user_plugins(p: Paths) -> str { "${p.config}/plugins" }
+
+/// An environment variable that holds something.
+pub fn set(name: str) -> Option<str> needs { std.sys.Env } {
+    let .Some(value) = std.sys.Env.var(name) else { return .None }
+    if value.is_empty() { .None } else { .Some(move value) }
+}

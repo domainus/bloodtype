@@ -1,0 +1,89 @@
+/// What the user set on items by hand: short names, and the few pinned to the top.
+namespace rycast.catalog
+
+/// The user's short names for items, by item key.
+///
+/// Ports `AliasStore` (`Tinycast/Features/Launcher/Service/AliasStore.swift`): stored as typed
+/// (trimming would eat a space mid-word), but a blank alias means none.
+@derive(std.Json, Eq, Show)
+@std.Json(transparent)
+pub struct Aliases { priv names: Map<str, str> }
+
+pub fn Aliases.new() -> Aliases { Aliases { names: [] } }
+
+pub fn Aliases.get(a: Aliases, key: str) -> Option<view str> { a.names.get_view_str(key) }
+
+/// Sets `key`'s alias; blank clears it. Returns whether anything changed.
+pub fn Aliases.set(mut a: Aliases, key: str, alias: str) -> bool {
+    let before = a.names.remove(key)
+    if alias.trim().is_empty() { return before.is_some() }
+    let same = before is .Some(b) && b == alias
+    a.names.insert(key.clone(), alias.clone())
+    !same
+}
+
+/// Every key with its alias.
+pub fn Aliases.entries(a: Aliases) -> Vec<(str, str)> { a.names.entries() }
+
+/// Drops blank entries a hand-edited file may hold.
+pub fn Aliases.clean(move a: Aliases) -> Aliases {
+    let kept = Aliases.new()
+    for pair in a.entries() { let _ = kept.set(pair.0, pair.1) }
+    kept
+}
+
+/// The items the user pinned to the top of root search, in their order.
+///
+/// After Raycast's Favorites: a short list the user keeps by hand, shown above Suggestions while
+/// nothing is typed.
+@derive(std.Json, Eq, Show)
+@std.Json(transparent)
+pub struct Favorites { priv keys: Vec<str> }
+
+pub fn Favorites.new() -> Favorites { Favorites { keys: [] } }
+
+pub fn Favorites.keys(f: Favorites) -> [str] { f.keys.view_of() }
+
+/// Where `key` is, counted from 0.
+pub fn Favorites.position(f: Favorites, key: str) -> Option<u64> {
+    for i in 0..f.keys.len() { if f.keys[i] == key { return .Some(i) } }
+    .None
+}
+
+/// Adds `key` at the end. Returns whether it was new.
+pub fn Favorites.add(mut f: Favorites, key: str) -> bool
+    ensures { added => f.position(key).is_some() }
+{
+    if f.position(key).is_some() { return false }
+    f.keys.push(key.clone())
+    true
+}
+
+/// Returns whether it was there.
+pub fn Favorites.remove(mut f: Favorites, key: str) -> bool {
+    let before = f.keys.len()
+    f.keys.retain { k => k != key }
+    f.keys.len() < before
+}
+
+/// Moves `key` to `to` (clamped to the list). Returns whether it moved.
+pub fn Favorites.move_to(mut f: Favorites, key: str, to: u64) -> bool {
+    let .Some(from) = f.position(key) else { return false }
+    let goal = std.num.min(to, f.keys.len() - 1)
+    if from == goal { return false }
+    // One step at a time, so everything between keeps its order.
+    let at = from
+    while at != goal {
+        let next = if at < goal { at + 1 } else { at - 1 }
+        f.keys.swap(at, next)
+        at = next
+    }
+    true
+}
+
+/// Drops blank and repeated entries a hand-edited file may hold.
+pub fn Favorites.clean(move f: Favorites) -> Favorites {
+    let kept = Favorites.new()
+    for key in f.keys { if !key.trim().is_empty() { let _ = kept.add(key) } }
+    kept
+}

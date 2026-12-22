@@ -1,0 +1,7 @@
+/// `rycast.store`: the user's data as small JSON documents. Reading needs the file system; saving
+/// makes a `Change`, a value the caller hands to a worker, so no write ever holds up a frame.
+Package {
+    name: "rycast.store"
+    caps: []
+    test_deps: [Dep { name: "verify" }]
+}

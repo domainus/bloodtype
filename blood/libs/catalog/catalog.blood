@@ -1,0 +1,278 @@
+/// The merged item list. Each source (the app scan, the built-in commands, one plugin) publishes
+/// its whole slice; a slice equal to the one it replaces changes nothing.
+///
+/// Follows Tinycast's `AppIndex` (`Tinycast/Features/Launcher/Service/AppIndex.swift`): names are
+/// folded into search profiles once per slice, on a worker, never per keystroke.
+namespace rycast.catalog
+
+/// What kind of thing an item is. Breaks a full ranking tie, apps first, as Tinycast's
+/// `rankPriority` does.
+@derive(Copy, Eq, Show)
+pub enum Kind { App, Command, PluginCommand, PluginItem }
+
+priv fn Kind.priority(k: Kind) -> i32 {
+    match k { .App => 4, .Command | .PluginCommand => 3, .PluginItem => 2 }
+}
+
+/// The quiet word a row shows for its kind.
+pub fn Kind.label(k: Kind) -> str {
+    match k { .App => "Application", .Command | .PluginCommand => "Command", .PluginItem => "Item" }
+}
+
+/// One launcher item.
+@derive(Eq)
+pub struct Item {
+    /// The item's stable identity and also its action id: `app:<bundle id or path>`,
+    /// `cmd:<command id>`, `plugin:<plugin>.<command>`, `item:<plugin>/<group>/<item>`. Usage,
+    /// aliases and hotkeys are kept under it.
+    pub key: str
+    pub title: str
+    pub kind: Kind
+    pub subtitle: Option<str> = .None
+    /// Ranked like the title (another language's name, the file name).
+    pub alternate_titles: Vec<str> = []
+    /// Found by, never ranked by.
+    pub keywords: Vec<str> = []
+    pub icon: Icon = .None
+    /// The file it opens, for apps.
+    pub target: Option<str> = .None
+    /// Names the text the item takes after its keyword (`Query`): "gh rycast" runs the quicklink
+    /// whose keyword is `gh` with `rycast`.
+    pub argument: Option<str> = .None
+}
+
+/// The row's quiet detail: its subtitle, else its kind.
+pub fn Item.detail(i: Item) -> str { i.subtitle.clone() ?? i.kind.label() }
+
+/// A source's items with their names folded, ready to publish.
+pub struct Slice {
+    priv items: Vec<Item>
+    priv entries: Vec<rycast.search.Entry>
+}
+
+/// Folds every item's names. Costly for a long list: a worker does it.
+pub fn prepare(move items: Vec<Item>) -> Slice {
+    let entries: Vec<rycast.search.Entry> = []
+    for item in items {
+        let names = rycast.search.Names {
+            alternates: item.alternate_titles.clone()
+            subtitle: item.subtitle.clone()
+            keywords: item.keywords.clone()
+        }
+        entries.push(rycast.search.Entry {
+            key: item.key.clone()
+            title: item.title.clone()
+            profile: rycast.search.Profile.of(item.title, names)
+            priority: item.kind.priority()
+        })
+    }
+    Slice { items: move items, entries: move entries }
+}
+
+/// Where one source's items stand in the flat list.
+priv struct Span { source: str, len: u64 }
+
+pub struct Catalog {
+    /// In the order sources first published; their lengths add up to `items.len()`.
+    priv spans: Vec<Span> = []
+    priv items: Vec<Item> = []
+    /// `items[i]`, folded, with its alias.
+    priv entries: Vec<rycast.search.Entry> = []
+    priv aliases: Aliases
+    priv visits: rycast.search.Visits
+    priv favorites: Favorites
+    priv revision: u64 = 0
+}
+
+/// The most results one query ranks.
+pub const RANK_LIMIT: u64 = 200
+
+pub fn Catalog.new(move visits: rycast.search.Visits, move aliases: Aliases, move favorites: Favorites) -> Catalog {
+    Catalog { aliases: move aliases, visits: move visits, favorites: move favorites }
+}
+
+/// Moves on every change that can change a ranking.
+pub fn Catalog.revision(c: Catalog) -> u64 { c.revision }
+pub fn Catalog.len(c: Catalog) -> u64 { c.items.len() }
+pub fn Catalog.items(c: Catalog) -> [Item] { c.items.view_of() }
+pub fn Catalog.visits(c: Catalog) -> view rycast.search.Visits { c.visits }
+pub fn Catalog.aliases(c: Catalog) -> view Aliases { c.aliases }
+pub fn Catalog.favorites(c: Catalog) -> view Favorites { c.favorites }
+
+/// The index of the item with this key.
+pub fn Catalog.find(c: Catalog, key: str) -> Option<u64> {
+    for i in 0..c.items.len() { if c.items[i].key == key { return .Some(i) } }
+    .None
+}
+
+pub fn Catalog.get(c: Catalog, key: str) -> Option<view Item> {
+    match c.find(key) { .Some(i) => .Some(c.items[i]), .None => .None }
+}
+
+/// Where `source` stands: which span, and the index of its first item.
+priv fn Catalog.span(c: Catalog, source: str) -> Option<(u64, u64)> {
+    let start: u64 = 0
+    for i in 0..c.spans.len() {
+        if c.spans[i].source == source { return .Some((i, start)) }
+        start += c.spans[i].len
+    }
+    .None
+}
+
+/// Replaces `source`'s slice. Returns false, and changes nothing, when it is the same.
+pub fn Catalog.publish(mut c: Catalog, source: str, move slice: Slice) -> bool {
+    let Slice { items, entries } = move slice
+    let len = items.len()
+    for i in 0..len { c.alias_entry(mut entries[i]) }
+    match c.span(source) {
+        .Some((at, start)) => {
+            if c.items[start..start + c.spans[at].len].eq(items.view_of()) { return false }
+            splice(mut c.items, start, c.spans[at].len, move items)
+            splice(mut c.entries, start, c.spans[at].len, move entries)
+            c.spans[at].len = len
+        }
+        .None => {
+            c.spans.push(Span { source: source.clone(), len })
+            c.items.append_move(move items)
+            c.entries.append_move(move entries)
+        }
+    }
+    c.revision += 1
+    true
+}
+
+/// Drops every source whose id starts with `prefix` (every slice of one plugin).
+pub fn Catalog.remove(mut c: Catalog, prefix: str) {
+    let i: u64 = 0
+    let start: u64 = 0
+    while i < c.spans.len() {
+        let len = c.spans[i].len
+        if c.spans[i].source.starts_with(prefix) {
+            splice(mut c.items, start, len, [])
+            splice(mut c.entries, start, len, [])
+            splice(mut c.spans, i, 1, [])
+            c.revision += 1
+        } else {
+            start += len
+            i += 1
+        }
+    }
+}
+
+/// Puts `with` where `count` elements from `start` were.
+priv fn splice<T: std.Storable>(mut list: Vec<T>, start: u64, count: u64, move with: Vec<T>) {
+    let out: Vec<T> = Vec.with_capacity(list.len() - count + with.len())
+    let after: Vec<T> = []
+    let at: u64 = 0
+    for item in move std.mem.replace(mut list, []) {
+        if at < start { out.push(move item) } else if at >= start + count { after.push(move item) }
+        at += 1
+    }
+    out.append_move(move with)
+    out.append_move(move after)
+    list = move out
+}
+
+priv fn Catalog.alias_entry(c: Catalog, mut e: rycast.search.Entry) {
+    e.alias = match c.aliases.get(e.key) {
+        .Some(alias) => .Some(rycast.search.SearchText.as_typed(alias.trim()))
+        .None => .None
+    }
+}
+
+/// The items matching `query`, best first, as indices into `items` (every item by usage for an
+/// empty query). `now_ms` is read once per pass by the caller.
+pub fn Catalog.rank(c: Catalog, raw: str, now_ms: u64, limit: u64) -> Vec<u64> {
+    let query = rycast.search.Query.new(raw)
+    if query.is_empty() {
+        let order = rycast.search.by_usage(c.entries, c.visits, now_ms)
+        order.truncate(limit)
+        return order
+    }
+    let order = rycast.search.rank(c.entries, c.visits, query, .Medium, now_ms, limit)
+    // Data rows a plugin hands over in bulk (two thousand emoji) would otherwise bury the command
+    // the user meant: "clipboard" names both 📋 and Clipboard History. A plugin item the user has
+    // never opened goes after every other match; once opened, its usage lets it compete.
+    let first: Vec<u64> = []
+    let bulk: Vec<u64> = []
+    for i in order {
+        let item = c.items[i]
+        if item.kind is .PluginItem && !c.visits.contains(item.key) { bulk.push(i) } else { first.push(i) }
+    }
+    first.append_move(move bulk)
+    first
+}
+
+/// What a query typed as `<keyword> <text>` runs.
+pub struct WithArgument {
+    /// Indices of the items whose keyword is the first word, most used first.
+    pub items: Vec<u64>
+    /// The rest of the query, trimmed: empty while only "gh " is typed.
+    pub text: str
+}
+
+/// Finds the items that take an argument and whose alias or one of whose keywords is the query's
+/// first word. `.None` until the query has a word and a space.
+///
+/// Raycast and Tinycast fill an argument in a field beside the search bar
+/// (`Tinycast/Features/Quicklinks/UI/QuicklinkArgumentsAccessory.swift`); a keyword and a space in
+/// the one field is the same thing without a second place to focus.
+pub fn Catalog.with_argument(c: Catalog, raw: str, now_ms: u64) -> Option<WithArgument> {
+    let query = raw.trim_start()
+    let cut = try { query.split_once(" ")? } catch { std.NotFound { .. } => return .None }
+    let word = cut.before.lower()
+    let found: Vec<u64> = []
+    for i in 0..c.items.len() {
+        let item = c.items[i]
+        if item.argument.is_some() && c.is_called(item, word) { found.push(i) }
+    }
+    if found.is_empty() { return .None }
+    found.sort_by { (a: u64, b: u64) -> Ordering =>
+        let (fa, fb) = (c.visits.frecency(c.items[a].key, now_ms), c.visits.frecency(c.items[b].key, now_ms))
+        if fa > fb { .Less } else if fa < fb { .Greater } else { .Equal }
+    }
+    .Some(WithArgument { items: move found, text: cut.after.trim().clone() })
+}
+
+/// Whether `word` (in lower case) is the item's alias or one of its keywords.
+priv fn Catalog.is_called(c: Catalog, item: Item, word: str) -> bool {
+    if c.aliases.get(item.key) is .Some(alias) { if alias.trim().lower() == word { return true } }
+    for k in item.keywords { if k.trim().lower() == word { return true } }
+    false
+}
+
+/// Records that `key` was opened, by `query` (`.None` when the field was empty).
+pub fn Catalog.visit(mut c: Catalog, key: str, query: Option<str>, now_ms: u64) {
+    c.visits.visit(key, query, now_ms)
+    c.revision += 1
+}
+
+/// Forgets `key`'s usage (the "Reset Ranking" action).
+pub fn Catalog.reset_usage(mut c: Catalog, key: str) {
+    c.visits.reset(key)
+    c.revision += 1
+}
+
+pub fn Catalog.reset_all_usage(mut c: Catalog) {
+    c.visits.reset_all()
+    c.revision += 1
+}
+
+/// Sets, or with a blank `alias` clears, the alias of `key`. Returns whether it changed.
+pub fn Catalog.set_alias(mut c: Catalog, key: str, alias: str) -> bool {
+    if !c.aliases.set(key, alias) { return false }
+    if c.find(key) is .Some(i) {
+        let folded: Option<rycast.search.SearchText> = .None
+        if c.aliases.get(key) is .Some(a) { folded = .Some(rycast.search.SearchText.as_typed(a.trim())) }
+        c.entries[i].alias = move folded
+    }
+    c.revision += 1
+    true
+}
+
+/// Changes the favorites. They change no ranking, but the empty list shows them.
+pub fn Catalog.edit_favorites(mut c: Catalog, edit: (mut Favorites) -> bool) -> bool {
+    let changed = edit(mut c.favorites)
+    if changed { c.revision += 1 }
+    changed
+}

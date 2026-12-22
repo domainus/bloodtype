@@ -1,0 +1,56 @@
+/// Saving, reading back, and the law that makes batching safe.
+namespace rycast.store
+
+@derive(std.Json, Eq, Show)
+priv struct Note { text: str, stars: u64 = 0 }
+
+test "a document reads back as it was saved" {
+    provide { std.sys.MemFs } {
+        let store = Store { dir: "/data" }
+        let saved = store.save("note", Note { text: "hi", stars: 3 })
+        assert(saved.is_some())
+        if saved is .Some(change) { change.run()? }
+        assert(store.read<Note>("note") == .Some(Note { text: "hi", stars: 3 }))
+        assert(store.read<Note>("other") is .None)
+    }
+}
+
+test "an unreadable document is set aside, not lost" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/data")?
+        std.sys.Fs.write("/data/note.json", bytes_of("{oops"))?
+        assert(Store { dir: "/data" }.read<Note>("note") is .None)
+        assert(std.sys.Fs.read_text("/data/note.json.bad")? == "{oops")
+    }
+}
+
+test "a read-only store makes no changes" {
+    let store = Store { dir: "/data", mode: .ReadOnly }
+    assert(store.save("note", Note { text: "hi" }) is .None)
+    assert(store.remove("note") is .None)
+}
+
+/// What a folder holds after `changes`, without a disk.
+priv fn after(changes: [Change]) -> Map<str, Vec<u8>> {
+    let files: Map<str, Vec<u8>> = []
+    for change in changes {
+        match change {
+            .Write { path, bytes } => { files.insert(path.clone(), bytes.clone()) }
+            .Remove(path) => { let _ = files.remove(path) }
+        }
+    }
+    files
+}
+
+test "coalescing never changes what ends up on disk" {
+    verify.property(seed: 11, trials: 3000) { mut t =>
+        let changes: Vec<Change> = []
+        for i in 0..t.uint_span(0, 12) {
+            let path = "f${t.uint_span(0, 3)}"
+            if t.bool() { changes.push(.Write { path, bytes: [i.to_u8()] }) } else { changes.push(.Remove(path)) }
+        }
+        let whole = after(changes)
+        let fewer = coalesce(move changes)
+        fewer.len() <= 4 && after(fewer) == whole
+    }
+}
