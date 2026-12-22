@@ -1,0 +1,138 @@
+/// The calculator in root search: its answer to the query is the first row (↵ copies, ⌘↵ pastes),
+/// as Raycast's and Tinycast's calculators are (`Tinycast/Features/Calculator/`). Plugins add names
+/// and phrases with `ctx.AddCalc`; the grammar is rebuilt when their sets change, never per
+/// keystroke. See `docs/calculator.md`.
+namespace rycast.calc
+
+/// One set as a plugin added it.
+@derive(Eq)
+pub struct Added { pub plugin: str, pub id: str, pub spec: std.json.Value }
+
+/// A set whose newest copy didn't load, and why.
+@derive(Eq, Show)
+pub struct Refused {
+    pub plugin: str
+    pub id: str
+    pub why: Vec<str>
+    /// Whether its last good copy is in use instead.
+    pub kept: bool
+}
+
+/// `set: reason`, for `rycast plugins save`.
+pub fn Refused.text(r: Refused) -> str { "${r.id}: ${std.text.join(r.why, "; ")}" }
+
+struct Good { plugin: str, spec: SetSpec }
+
+pub struct Calculator {
+    pub zones: Zones
+    priv grammar: Grammar
+    /// The last copy of each set that loaded: kept when a newer one is refused.
+    priv good: Vec<Good>
+    /// Every set as last given, so a plugin's change that leaves them alone rebuilds nothing.
+    priv given: Vec<Added>
+    /// The sets the last rebuild couldn't use, for the log and `rycast plugins save`.
+    pub refused: Vec<Refused>
+}
+
+/// With the core alone.
+pub fn Calculator.new(move zones: Zones) -> Calculator {
+    let grammar = Grammar.core(zones)
+    grammar.settle(zones)
+    Calculator { zones, grammar, good: [], given: [], refused: [] }
+}
+
+/// Whether `sets` are other than the last ones given.
+pub fn Calculator.is_stale(c: Calculator, sets: Vec<Added>) -> bool { c.given != sets }
+
+/// Rebuilds the grammar from every plugin's sets, and says whether it did: an answer shown then
+/// needs working out again. A set loads whole or not at all; one that doesn't has its last good
+/// copy used instead. Sets may use each other's names, across plugins, so a set that fails is
+/// tried again once another has loaded. Takes milliseconds, so ask `is_stale` first and do it on a
+/// worker.
+pub fn Calculator.sync(mut c: Calculator, move sets: Vec<Added>) -> bool {
+    if !c.is_stale(sets) { return false }
+    let g = Grammar.core(c.zones)
+    let specs: Vec<Result<SetSpec, Rejected>> = []
+    for s in sets { specs.push(try SetSpec.from_json(s.spec)) }
+    let state = [Load.Waiting([]) for _ in 0..sets.len()]
+    let good: Vec<Good> = []
+    // The new copies first; a last good one only once no new copy can still make the set load.
+    for old in [false, true] {
+        let more = true
+        while more {
+            more = false
+            for i in 0..sets.len() {
+                if !(state[i] is .Waiting(_)) { continue }
+                let s = sets[i]
+                let why = match specs[i] { .Ok(spec) => g.adding(c.zones, s.plugin, spec), .Err(e) => e.why.clone() }
+                if why.is_empty() {
+                    if specs[i] is .Ok(spec) { good.push(Good { plugin: s.plugin.clone(), spec: spec.clone() }) }
+                    state[i] = .Loaded
+                    more = true
+                    continue
+                }
+                if old {
+                    if c.last_good(s.plugin, s.id) is .Some(k) {
+                        if g.adding(c.zones, s.plugin, c.good[k].spec).is_empty() {
+                            good.push(c.good[k].clone())
+                            state[i] = .Kept(why)
+                            more = true
+                            continue
+                        }
+                    }
+                }
+                state[i] = .Waiting(why)
+            }
+        }
+    }
+    g.settle(c.zones)
+    c.refused = []
+    for i in 0..sets.len() {
+        let (why, kept) = match state[i] {
+            .Loaded => continue
+            .Kept(why) => (why.clone(), true)
+            .Waiting(why) => (why.clone(), false)
+        }
+        c.refused.push(Refused { plugin: sets[i].plugin.clone(), id: sets[i].id.clone(), why, kept })
+    }
+    c.grammar = g
+    c.good = good
+    c.given = sets
+    true
+}
+
+/// Where a set is while the grammar is rebuilt.
+enum Load {
+    /// Not in, and why the last try failed.
+    Waiting(Vec<str>)
+    /// Its last good copy is in, and why the new one isn't.
+    Kept(Vec<str>)
+    Loaded
+}
+
+/// Adds `spec`, or says why not.
+fn Grammar.adding(mut g: Grammar, zones: Zones, owner: str, spec: SetSpec) -> Vec<str> {
+    match (try g.try_add(zones, owner, spec)) {
+        .Ok(_) => []
+        .Err(e) => e.why.clone()
+    }
+}
+
+fn Calculator.last_good(c: Calculator, plugin: str, id: str) -> Option<u64> {
+    for i in 0..c.good.len() { if c.good[i].plugin == plugin && c.good[i].spec.id == id { return .Some(i) } }
+    .None
+}
+
+/// The answer row for `query`, if it has one. Its question is the query as typed.
+pub fn Calculator.answer(c: Calculator, now: Instant, query: str) -> Option<Answer> { first_answer(c.grammar, c.zones, now, query) }
+
+/// `rycast calc`: the answer to `query` or why there is none, and with `explain` every reading.
+pub fn Calculator.analyze(c: Calculator, now: Instant, query: str, explain: bool = false) -> Analysis {
+    study(c.grammar, c.zones, now, query, explain)
+}
+
+/// `text` read as a moment, for a form's date field.
+pub fn Calculator.moment(c: Calculator, now: Instant, text: str) -> Option<Moment> { read_moment(c.grammar, c.zones, now, text) }
+
+/// The sets in use, for `rycast plugins`.
+pub fn Calculator.sets(c: Calculator) -> Vec<SetInfo> { c.grammar.sets.clone() }

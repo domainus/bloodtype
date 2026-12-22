@@ -1,0 +1,91 @@
+/// A product of base dimensions with whole exponents: `m/s` is length to 1, time to -1.
+namespace rycast.calc
+
+/// The most dimensions one product may have. Core has nine altogether, so a real quantity never
+/// needs more, and a fixed size keeps quantities free of allocations.
+const MOST: u64 = 8
+
+/// Sorted by dimension; an unused slot has `power` 0.
+@derive(Copy, Eq)
+pub struct Dims { priv slots: [Power; 8] }
+
+@derive(Copy, Eq)
+pub struct Power {
+    /// The dimension's index in the grammar.
+    pub dim: u16
+    pub power: i16
+}
+
+const EMPTY: Power = Power { dim: 0, power: 0 }
+
+pub fn Dims.none() -> Dims { Dims { slots: [EMPTY; 8] } }
+
+pub fn Dims.of(dim: u16) -> Dims {
+    let d = Dims.none()
+    d.slots[0] = Power { dim, power: 1 }
+    d
+}
+
+pub fn Dims.is_none(d: Dims) -> bool { d.slots[0].power == 0 }
+
+/// The dimensions it has.
+pub fn Dims.powers(d: Dims) -> Vec<Power> {
+    let out: Vec<Power> = []
+    for s in d.slots { if s.power != 0 { out.push(s) } }
+    out
+}
+
+/// The one dimension, when this is exactly one dimension to the first power.
+pub fn Dims.single(d: Dims) -> Option<u16> {
+    if d.slots[0].power == 1 && d.slots[1].power == 0 { .Some(d.slots[0].dim) } else { .None }
+}
+
+/// `a * b ^ sign`.
+pub fn Dims.mul(a: Dims, b: Dims, sign: i16) -> Dims fails { Wrong } {
+    if b.is_none() { return a }
+    let out = Dims.none()
+    let (i, j, n): (u64, u64, u64) = (0, 0, 0)
+    loop {
+        let x = if i < MOST { a.slots[i] } else { EMPTY }
+        let y = if j < MOST { b.slots[j] } else { EMPTY }
+        if x.power == 0 && y.power == 0 { return out }
+        let next = if y.power == 0 || (x.power != 0 && x.dim < y.dim) {
+            i += 1
+            x
+        } else if x.power == 0 || y.dim < x.dim {
+            j += 1
+            Power { dim: y.dim, power: y.power * sign }
+        } else {
+            i += 1
+            j += 1
+            Power { dim: x.dim, power: x.power.checked_add(y.power * sign) ?? fail too_many() }
+        }
+        if next.power == 0 { continue }
+        if n == MOST { fail too_many() }
+        out.slots[n] = next
+        n += 1
+    }
+}
+
+priv fn too_many() -> Wrong { .Said("a unit made of too many others") }
+
+pub fn Dims.pow(d: Dims, k: i64) -> Dims fails { Wrong } {
+    if k == 0 { return Dims.none() }
+    let out = d
+    for i in 0..MOST {
+        let power = d.slots[i].power.to_i64() * k
+        if power.abs() > 10_000 { fail too_many() }
+        out.slots[i].power = power.to_i16()
+    }
+    out
+}
+
+/// The `k`th root, when every exponent divides.
+pub fn Dims.root(d: Dims, k: i16) -> Option<Dims> {
+    let out = d
+    for i in 0..MOST {
+        if d.slots[i].power % k != 0 { return .None }
+        out.slots[i].power = d.slots[i].power / k
+    }
+    .Some(out)
+}

@@ -1,0 +1,353 @@
+/// Text to tokens. Spoken operators (`plus`, `times`, `divided by`, `to the power of`, `squared`)
+/// become the symbol they spell here, after an operand only, as Tinycast's tokenizer does
+/// (`Tinycast/Features/Calculator/Model/CalcOperator.swift`): then they take the ordinary
+/// precedence, and no phrase has to define them.
+namespace rycast.calc
+
+@derive(Copy)
+enum Tok {
+    /// A number, as its place in `Tree.nums`.
+    Num(u32)
+    /// A name, a keyword or a phrase word.
+    Word
+    /// An operator or punctuation.
+    Sym
+    /// Quoted text, as its place in `Tree.texts`.
+    Text(u32)
+    /// `2026-12-25`.
+    Date { year: i32, month: u8, day: u8 }
+    /// `15:00`, `9:30:15`, `10pm`, `9:30am`.
+    Clock { hour: u8, minute: u8, second: u8 }
+}
+
+/// What the core grammar sees in a token: an operator, punctuation or a reserved word.
+@derive(Copy, Eq)
+enum Mark {
+    Nothing
+    Open, Close, OpenList, CloseList, Comma, Semicolon, Equals, Arrow
+    Plus, Minus, Times, Divide, Mod, Power, Same, Differs, Less, LessSame, More, MoreSame
+    To, Let, If, Then, Else, And, Or, Not, True, False
+}
+
+struct Token {
+    tok: Tok
+    mark: Mark
+    /// As typed (a symbol in its canonical spelling).
+    text: str
+    /// Lowercased, for matching phrase words.
+    low: str
+    /// `text` and `low` as symbols of the grammar the token was read for.
+    sym: u32
+    word: u32
+    /// Whether space came before it, so a span can be written back as typed.
+    spaced: bool
+}
+
+fn Token.is_word(t: Token) -> bool { t.tok is .Word }
+/// A word that can be a name.
+fn Token.is_name(t: Token) -> bool { t.tok is .Word && t.mark == .Nothing }
+
+/// Words the core language reserves: never names.
+const KEYWORDS: [(str, Mark); 10] = [
+    ("to", .To), ("let", .Let), ("if", .If), ("then", .Then), ("else", .Else),
+    ("and", .And), ("or", .Or), ("not", .Not), ("true", .True), ("false", .False),
+]
+
+priv fn keyword(low: str) -> Mark {
+    if low.len() > 5 { return .Nothing }
+    for k in KEYWORDS { if k.0 == low { return k.1 } }
+    .Nothing
+}
+
+const SYMBOLS: [(str, str, Mark); 22] = [
+    ("=>", "=>", .Arrow), ("==", "==", .Same), ("!=", "!=", .Differs), ("<=", "<=", .LessSame),
+    (">=", ">=", .MoreSame), ("**", "^", .Power), ("+", "+", .Plus), ("-", "-", .Minus),
+    ("*", "*", .Times), ("/", "/", .Divide), ("^", "^", .Power), ("(", "(", .Open), (")", ")", .Close),
+    ("[", "[", .OpenList), ("]", "]", .CloseList), (",", ",", .Comma), ("=", "=", .Equals),
+    ("<", "<", .Less), (">", ">", .More), (";", ";", .Semicolon), ("×", "*", .Times), ("÷", "/", .Divide),
+]
+
+priv fn is_sign(c: u32) -> bool { c == '$' || c == 0x20AC || c == 0xA3 || c == 0xA5 }
+
+/// Letters, `_ ° $ € £ ¥ % µ ′ ″ Ω`.
+priv fn starts_word(c: u32) -> bool {
+    if c < 128 { return (c | 32) >= 'a' && (c | 32) <= 'z' || c == '_' || c == '$' || c == '%' }
+    c == 0xB0 || c == 0x2032 || c == 0x2033 || is_sign(c) || std.text.is_alphabetic(std.text.Char(c))
+}
+
+priv fn in_word(c: u32) -> bool {
+    if c < 128 { return (c | 32) >= 'a' && (c | 32) <= 'z' || is_digit(c) || c == '_' }
+    c == 0xB0 || c == 0x2032 || c == 0x2033 || std.text.is_alphanumeric(std.text.Char(c))
+}
+
+priv fn is_digit(c: u32) -> bool { c >= '0' && c <= '9' }
+
+/// A text's scalars, each with the byte it starts at. Reading past the end finds 0.
+struct Reader { text: view str, scalars: Vec<u32>, starts: Vec<u64> }
+
+fn Reader.new(text: view str) -> Reader {
+    let scalars = Vec.with_capacity<u32>(text.len() + 1)
+    let starts = Vec.with_capacity<u64>(text.len() + 1)
+    let at: u64 = 0
+    while at < text.len() {
+        let d = std.text.decode_char(text, at)
+        let c: u32 = d.c
+        scalars.push(c)
+        starts.push(at)
+        at += d.len
+    }
+    starts.push(at)
+    Reader { text, scalars, starts }
+}
+
+fn Reader.len(r: Reader) -> u64 { r.scalars.len() }
+fn Reader.at(r: Reader, i: u64) -> u32 { if i < r.scalars.len() { r.scalars[i] } else { 0 } }
+fn Reader.cut(r: Reader, from: u64, to: u64) -> str { r.text[r.starts[from]..r.starts[to]] }
+fn Reader.digits(r: Reader, from: u64) -> u64 {
+    let n: u64 = 0
+    while is_digit(r.at(from + n)) { n += 1 }
+    n
+}
+
+/// The number of up to four digits at `from`.
+fn Reader.count(r: Reader, from: u64, digits: u64) -> u32 {
+    let n: u32 = 0
+    for i in from..from + digits { n = n * 10 + r.at(i) - '0' }
+    n
+}
+
+priv fn token(tok: Tok, move text: str) -> Token {
+    let low = if is_plain(text) { text.clone() } else { std.text.lower(text) }
+    let mark = if tok is .Word { keyword(low) } else { Mark.Nothing }
+    Token { tok, mark, text, low, sym: 0, word: 0, spaced: false }
+}
+
+priv fn is_plain(text: str) -> bool {
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b >= 128 || (b >= 'A' && b <= 'Z') { return false }
+    }
+    true
+}
+
+/// Splits `text` into tokens, or says where it can't. Numbers and quoted texts go into `tree`.
+priv fn tokenize(text: str, mut tree: Tree) -> Vec<Token> fails { Wrong } {
+    let r = Reader.new(text)
+    let out: Vec<Token> = []
+    let i: u64 = 0
+    let spaced = false
+    while i < r.len() {
+        let c = r.at(i)
+        if std.text.is_whitespace(std.text.Char(c)) {
+            i += 1
+            spaced = true
+            continue
+        }
+        let (t, len) = if c == '"' || c == 0x201C {
+            quoted(r, i, mut tree)?
+        } else if is_digit(c) || (c == '.' && is_digit(r.at(i + 1))) {
+            let (tok, n) = number(r, i, mut tree)
+            (token(tok, r.cut(i, i + n)), n)
+        } else if is_sign(c) && is_digit(r.at(i + 1)) && signed_amount(r, i, mut tree) is .Some(n) {
+            // A currency sign before its amount (`$5`, `€2.50`) reads as the amount then the sign
+            // (`5 $`), so a plugin that names `$` gets `$5 + $5` with no phrase.
+            let amount = token(.Num(tree.nums.len().to_u32() - 1), r.cut(i + 1, i + 1 + n))
+            amount.spaced = spaced
+            out.push(move amount)
+            spaced = true
+            (token(.Word, r.cut(i, i + 1)), n + 1)
+        } else if starts_word(c) {
+            let n: u64 = 1
+            // `%` and currency signs stand alone (`10%`, `$`); `°` leads a word (`°C`).
+            if c != '%' && !is_sign(c) { while in_word(r.at(i + n)) { n += 1 } }
+            (token(.Word, r.cut(i, i + n)), n)
+        } else {
+            symbol(r, i)?
+        }
+        t.spaced = spaced
+        spaced = false
+        out.push(move t)
+        i += len
+    }
+    spoken(move out, mut tree)
+}
+
+priv fn symbol(r: Reader, i: u64) -> (Token, u64) fails { Wrong } {
+    let rest: view str = r.text[r.starts[i]..]
+    for s in SYMBOLS {
+        if !rest.starts_with(s.0) { continue }
+        let t = Token { tok: .Sym, mark: s.2, text: s.1.clone(), low: s.1.clone(), sym: 0, word: 0, spaced: false }
+        return (move t, if s.0.is_ascii() { s.0.len() } else { 1 })
+    }
+    fail Wrong.Said("can't read “${r.cut(i, i + 1)}”")
+}
+
+/// `"text"`, with `\` keeping the character after it.
+priv fn quoted(r: Reader, from: u64, mut tree: Tree) -> (Token, u64) fails { Wrong } {
+    let said = ""
+    let i = from + 1
+    while i < r.len() && r.at(i) != '"' && r.at(i) != 0x201D {
+        if r.at(i) == '\\' && i + 1 < r.len() { i += 1 }
+        said.push_scalar(r.at(i))
+        i += 1
+    }
+    if i >= r.len() { fail Wrong.Said("unfinished text") }
+    tree.texts.push(said.clone())
+    (token(.Text(tree.texts.len().to_u32() - 1), "\"${said}\""), i + 1 - from)
+}
+
+/// The amount after a currency sign: how many characters it takes, its number kept last in `tree`.
+priv fn signed_amount(r: Reader, i: u64, mut tree: Tree) -> Option<u64> {
+    let (tok, n) = number(r, i + 1, mut tree)
+    if tok is .Num(_) { .Some(n) } else { .None }
+}
+
+/// Reads a number, date or clock at `from`, and how many characters it takes.
+priv fn number(r: Reader, from: u64, mut tree: Tree) -> (Tok, u64) {
+    let lead = r.digits(from)
+    // A date: four digits, two, two.
+    if lead == 4 && r.at(from + 4) == '-' && r.digits(from + 5) == 2 && r.at(from + 7) == '-' && r.digits(from + 8) == 2 {
+        return (.Date { year: r.count(from, 4).to_i32(), month: r.count(from + 5, 2).to_u8(), day: r.count(from + 8, 2).to_u8() }, 10)
+    }
+    if lead == 1 || lead == 2 {
+        if clock(r, from, lead) is .Some(read) { return read }
+    }
+    if r.at(from) == '0' {
+        let radix: u32 = match r.at(from + 1) | 32 { 'x' => 16, 'b' => 2, 'o' => 8, _ => 0 }
+        if radix > 0 {
+            let n: u64 = 0
+            while in_radix(r.at(from + 2 + n), radix) { n += 1 }
+            if n > 0 {
+                if Num.parse_radix(r.cut(from + 2, from + 2 + n), radix) is .Some(v) { return (tree.number(v.clone()), n + 2) }
+            }
+        }
+    }
+    let n = decimal_length(r, from)
+    if Num.parse_decimal(r.cut(from, from + n)) is .Some(v) { (tree.number(v.clone()), n) } else { (.Word, n) }
+}
+
+fn Tree.number(mut t: Tree, move n: Num) -> Tok {
+    t.nums.push(move n)
+    .Num(t.nums.len().to_u32() - 1)
+}
+
+priv fn in_radix(c: u32, radix: u32) -> bool {
+    if c == '_' { return true }
+    let low = c | 32
+    let value: u32 = if is_digit(c) { c - '0' } else if low >= 'a' && low <= 'f' && c < 128 { low - 'a' + 10 } else { 99 }
+    value < radix
+}
+
+/// How far `12`, `1_000.5` or `2.5e-3` goes.
+priv fn decimal_length(r: Reader, from: u64) -> u64 {
+    let i = from
+    while is_digit(r.at(i)) || r.at(i) == '_' { i += 1 }
+    if r.at(i) == '.' && is_digit(r.at(i + 1)) {
+        i += 1
+        while is_digit(r.at(i)) || r.at(i) == '_' { i += 1 }
+    }
+    if r.at(i) == 'e' || r.at(i) == 'E' {
+        let sign: u64 = if r.at(i + 1) == '+' || r.at(i + 1) == '-' { 1 } else { 0 }
+        if is_digit(r.at(i + 1 + sign)) { i += 1 + sign + r.digits(i + 1 + sign) }
+    }
+    i - from
+}
+
+/// `15:00`, `9:30:15`, `9:30am`, or a bare hour with am or pm stuck to it.
+priv fn clock(r: Reader, from: u64, lead: u64) -> Option<(Tok, u64)> {
+    let hour = r.count(from, lead)
+    let n = lead
+    if r.at(from + lead) == ':' && r.digits(from + lead + 1) == 2 {
+        let minute = r.count(from + lead + 1, 2)
+        let second: u32 = 0
+        n += 3
+        if r.at(from + n) == ':' && r.digits(from + n + 1) == 2 {
+            second = r.count(from + n + 1, 2)
+            n += 3
+        }
+        let (h, extra) = meridiem(r, from + n, hour) ?? (hour, 0)
+        return .Some((.Clock { hour: h.to_u8(), minute: minute.to_u8(), second: second.to_u8() }, n + extra))
+    }
+    let .Some(read) = meridiem(r, from + lead, hour) else { return .None }
+    .Some((.Clock { hour: read.0.to_u8(), minute: 0, second: 0 }, n + read.1))
+}
+
+/// `am` or `pm` (also `a.m.`) right after a clock: the 24-hour hour and the characters it took.
+priv fn meridiem(r: Reader, at: u64, hour: u32) -> Option<(u32, u64)> {
+    if hour < 1 || hour > 12 { return .None }
+    let first = r.at(at) | 32
+    if first != 'a' && first != 'p' { return .None }
+    let len: u64 = if r.at(at + 1) | 32 == 'm' { 2 }
+        else if r.at(at + 1) == '.' && r.at(at + 2) | 32 == 'm' && r.at(at + 3) == '.' { 4 }
+        else { return .None }
+    if at + len < r.len() && std.text.is_alphanumeric(std.text.Char(r.at(at + len))) { return .None }
+    .Some((twenty_four(hour, first == 'p'), len))
+}
+
+/// A 12-hour clock's hour in 24.
+priv fn twenty_four(hour: u32, pm: bool) -> u32 { if pm { hour % 12 + 12 } else { hour % 12 } }
+
+/// Whether a token ends an operand, so a spoken operator after it is one.
+fn Token.ends_operand(t: Token) -> bool {
+    match t.tok {
+        .Word => t.mark == .Nothing
+        .Sym => t.mark == .Close || t.mark == .CloseList
+        _ => true
+    }
+}
+
+/// The spoken operators, longest first: the words, and what they become (with the power after `^`).
+const SPOKEN: [(str, str, Mark, i64); 12] = [
+    ("to the power of", "^", .Power, 0), ("raised to", "^", .Power, 0), ("multiplied by", "*", .Times, 0),
+    ("divided by", "/", .Divide, 0), ("plus", "+", .Plus, 0), ("minus", "-", .Minus, 0), ("times", "*", .Times, 0),
+    ("power", "^", .Power, 0), ("mod", "mod", .Mod, 0), ("modulo", "mod", .Mod, 0),
+    ("squared", "^", .Power, 2), ("cubed", "^", .Power, 3),
+]
+
+/// Whether the words of `phrase` stand at `from`, and how many there are.
+priv fn stands_at(toks: [Token], from: u64, phrase: str) -> Option<u64> {
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < phrase.len() {
+        let end = std.text.find_byte_from(phrase, at, { b => b == ' ' }) ?? phrase.len()
+        let word: view str = phrase[at..end]
+        if from + n >= toks.len() || !toks[from + n].is_word() || toks[from + n].low != word { return .None }
+        n += 1
+        at = end + 1
+    }
+    .Some(n)
+}
+
+priv fn spoken(move toks: Vec<Token>, mut tree: Tree) -> Vec<Token> {
+    let out = Vec.with_capacity<Token>(toks.len() + 1)
+    let i: u64 = 0
+    while i < toks.len() {
+        if out.len() > 0 && toks[i].is_word() && out[out.len() - 1].ends_operand() {
+            let said: u64 = 0
+            for s in SPOKEN {
+                let .Some(n) = stands_at(toks.view_of(), i, s.0) else { continue }
+                said = n
+                out.push(Token { tok: .Sym, mark: s.2, text: s.1.clone(), low: s.1.clone(), sym: 0, word: 0, spaced: toks[i].spaced })
+                if s.3 > 0 {
+                    let power = token(tree.number(Num.int(s.3)), "${s.3}")
+                    power.spaced = toks[i].spaced
+                    out.push(move power)
+                }
+                break
+            }
+            if said > 0 {
+                i += said
+                continue
+            }
+        }
+        if toks[i].is_word() && (toks[i].low == "percent" || toks[i].low == "pct") {
+            let t = token(.Word, "%")
+            t.spaced = toks[i].spaced
+            out.push(move t)
+        } else {
+            out.push(toks[i].clone())
+        }
+        i += 1
+    }
+    out
+}

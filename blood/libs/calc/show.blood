@@ -1,0 +1,177 @@
+/// Values as the answer row shows them, and as ↵ copies them.
+namespace rycast.calc
+
+/// Decimals an answer shows unless its unit says otherwise.
+const DECIMALS: u64 = 6
+
+/// `v` in words. `reading` is what was typed, for the unit to show a quantity in; `group` puts
+/// commas between thousands, which copying leaves out.
+fn World.show(w: World, run: Run, v: Value, reading: Option<u32>, group: bool) -> str {
+    match v {
+        .Quantity(q) => w.quantity(run, q, reading, group)
+        .Moment(m) => w.zones.show(m)
+        .Period(p) => show_period(p)
+        .Zone(z) => w.zones.name(z)
+        .Bool(b) => if b { "true" } else { "false" }
+        .Text(t) => t.clone()
+        .List(xs) => {
+            let all: Vec<str> = []
+            for x in xs { all.push(w.show(run, x, .None, true)) }
+            "[${std.text.join(all, ", ")}]"
+        }
+        .Function(_) => "a function"
+    }
+}
+
+fn World.quantity(w: World, run: Run, q: Quantity, reading: Option<u32>, group: bool) -> str {
+    if q.shown > 0 {
+        let s = run.shown[q.shown - 1]
+        let amount = q.num.clone()
+        if s.zero is .Some(z) { amount = amount.sub(z) ?? amount.clone() }
+        let n = try { amount.div(s.factor)? } catch { _ => Num.int(0) }
+        return beside(written(n, w.g.decimals_of(q.dims, w.g.find(s.label)), group), s.label)
+    }
+    if q.dims.is_none() { return written(q.num, .None, group) }
+    if reading is .Some(e) {
+        if w.unit_for(e, q.dims) is .Some(unit) {
+            if (try q.num.div(unit.size)) is .Ok(n) { return beside(written(n, w.g.decimals_of(q.dims, unit.name), group), unit.label) }
+        }
+    }
+    "${written(q.num, w.g.decimals_of(q.dims, NOTHING), group)} ${w.g.dims_text(q.dims)}"
+}
+
+/// `12.5%`, `73.4 °F`.
+priv fn beside(n: str, unit: str) -> str { if unit == "%" { "${n}%" } else { "${n} ${unit}" } }
+
+/// A number with up to 6 decimals, or exactly `fixed`, or scientific when it is too big or too
+/// small to read that way (below 0.0001, or below the last fixed decimal when more than 4 are
+/// fixed: `0.00001075 btc`).
+priv fn written(n: Num, fixed: Option<u32>, group: bool) -> str {
+    let size = n.to_f64().abs()
+    let places = if fixed is .Some(d) { d.to_u64() } else { DECIMALS }
+    let tiny = if fixed is .Some(_) { std.f64.min(1.0e-4, std.f64.pow(10.0, -places.to_f64())) } else { 1.0e-4 }
+    if size >= 1.0e15 || (size != 0.0 && size < tiny) { return n.scientific(6) }
+    let s = n.fixed(places, group)
+    if fixed is .None || places == 0 { return s }
+    let decimals: u64 = 0
+    if std.text.find_byte_from(s, 0, { b => b == '.' }) is .Some(dot) { decimals = s.len() - dot - 1 } else { s.push(".") }
+    for _ in decimals..places { s.push("0") }
+    s
+}
+
+/// Fixed decimals for an answer shown in the unit at `name`: its own (`btc`), else its
+/// dimension's (money), else none.
+fn Grammar.decimals_of(g: Grammar, dims: Dims, name: u32) -> Option<u32> {
+    if name != NOTHING { if g.names[name].entry is .Unit { decimals, .. } { if decimals is .Some(d) { return .Some(d) } } }
+    if dims.single() is .Some(d) { g.dims[d].decimals } else { .None }
+}
+
+/// Dimensions by name, which is the order they are written in.
+fn Grammar.ordered(g: Grammar, dims: Dims) -> Vec<Power> {
+    let all = dims.powers()
+    all.sort_by { a, b => g.dims[a.dim].name.cmp(g.dims[b.dim].name) }
+    all
+}
+
+/// Dimensions in base unit names: `m/s`, `g·m^2/s^2`.
+fn Grammar.dims_text(g: Grammar, dims: Dims) -> str {
+    if dims.is_none() { return "number" }
+    let l = Label {}
+    for p in g.ordered(dims) { l.add(g.dims[p.dim].unit, p.power) }
+    l.text()
+}
+
+/// A compound unit being written: what is above the line and what is below it.
+struct Label { up: Vec<str> = [], down: Vec<str> = [] }
+
+fn Label.add(mut l: Label, unit: str, power: i16) {
+    let part = if power.abs() == 1 { unit.clone() } else { "${unit}^${power.abs()}" }
+    if power > 0 { l.up.push(part) } else { l.down.push(part) }
+}
+
+fn Label.text(l: Label) -> str {
+    let up = if l.up.is_empty() { "1" } else { std.text.join(l.up, "·") }
+    if l.down.is_empty() { up } else { "${up}/${std.text.join(l.down, "·")}" }
+}
+
+/// The unit an answer is shown in: how it's written, its size in base units, and the name behind
+/// it, when it is one.
+struct Unit { label: str, size: Num, name: u32 }
+
+/// The unit to show a quantity in when no `to` chose one: the first unit the reading typed with
+/// exactly these dimensions (`19 m + 47 cm` shows `m`, `15% tip on 80 usd` shows `usd`), else one
+/// a phrase that answered names, its words before its body's, else one built from the first unit
+/// typed for each dimension (`100 km / 2 h` shows `km/h`), else none, for base units.
+fn World.unit_for(w: World, e: u32, dims: Dims) -> Option<Unit> {
+    let run = Run {}
+    let typed: Vec<(u32, Quantity)> = []
+    for sym in w.query.names(e) {
+        let .Some(q) = w.as_unit(mut run, sym) else { continue }
+        if q.dims == dims { return .Some(Unit { label: w.text(sym), size: q.num.clone(), name: w.meaning(sym) }) }
+        typed.push((sym, q))
+    }
+    for sym in w.worded(e) {
+        let .Some(q) = w.as_unit(mut run, sym) else { continue }
+        if q.dims == dims { return .Some(Unit { label: w.text(sym), size: q.num.clone(), name: w.meaning(sym) }) }
+    }
+    let l = Label {}
+    let size = Num.int(1)
+    let used = false
+    for p in w.g.ordered(dims) {
+        let unit = w.g.dims[p.dim].unit.clone()
+        for t in typed {
+            if t.1.dims != Dims.of(p.dim) { continue }
+            unit = w.text(t.0)
+            size = try { size.mul(t.1.num.pow(Num.int(p.power.to_i64()))?)? } catch { _ => return .None }
+            used = true
+            break
+        }
+        l.add(unit, p.power)
+    }
+    if !used { return .None }
+    let label = l.text()
+    let name = w.g.find(label)
+    .Some(Unit { label, size, name })
+}
+
+/// What `sym` measures, when it is a unit an answer can be shown in.
+fn World.as_unit(w: World, mut run: Run, sym: u32) -> Option<Quantity> {
+    let n = w.meaning(sym)
+    if n == NOTHING { return .None }
+    let entry = w.g.names[n].entry
+    if !entry.is_unit() { return .None }
+    if entry is .Unit { zero, .. } { if !zero.is_empty() { return .None } }
+    let .Ok(v) = try w.name(mut run, n, 0) else { return .None }
+    let .Quantity(q) = v else { return .None }
+    if q.dims.is_none() { .None } else { .Some(q) }
+}
+
+/// The words of the phrases in a reading, each followed by its body's names (`{x:Number} l / 100
+/// km to mpg` answers in mpg).
+fn World.worded(w: World, e: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let todo: Vec<u32> = [e]
+    while todo.try_pop() is .Some(x) {
+        if w.query.nodes[x & (QUERY - 1)] is .Phrase { phrase, .. } {
+            let p = w.g.phrases[phrase]
+            for part in p.parts { if part is .Word(s) { out.push(s) } }
+            for s in w.g.tree.names(p.body[0]) { out.push(s) }
+        }
+        // Left to right, as they were typed.
+        let below: Vec<u32> = []
+        w.query.below(x, mut below)
+        while below.try_pop() is .Some(y) { todo.push(y) }
+    }
+    out
+}
+
+/// `1 year 2 months 3 days`.
+priv fn show_period(p: Period) -> str {
+    let parts: Vec<str> = []
+    if p.months / 12 != 0 { parts.push(counted(p.months / 12, "year")) }
+    if p.months % 12 != 0 { parts.push(counted(p.months % 12, "month")) }
+    if p.days != 0 { parts.push(if p.days % 7 == 0 { counted(p.days / 7, "week") } else { counted(p.days, "day") }) }
+    if parts.is_empty() { "0 days" } else { std.text.join(parts, " ") }
+}
+
+priv fn counted(n: i64, what: str) -> str { if n == 1 || n == -1 { "${n} ${what}" } else { "${n} ${what}s" } }

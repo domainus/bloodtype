@@ -1,0 +1,136 @@
+/// Readings of some text as trees of small nodes, held in one arena and named by their place in it.
+/// Two readings share whatever they have in common, and nothing here is counted or cloned.
+namespace rycast.calc
+
+@derive(Copy, Eq)
+enum BinOp { Add, Subtract, Multiply, Divide, Mod, Power, Same, Differs, Less, LessSame, More, MoreSame, And, Or }
+
+fn BinOp.symbol(op: BinOp) -> str {
+    match op {
+        .Add => "+"
+        .Subtract => "-"
+        .Multiply => "*"
+        .Divide => "/"
+        .Mod => "mod"
+        .Power => "^"
+        .Same => "=="
+        .Differs => "!="
+        .Less => "<"
+        .LessSame => "<="
+        .More => ">"
+        .MoreSame => ">="
+        .And => "and"
+        .Or => "or"
+    }
+}
+
+/// Tokens `from..to` of a tree; empty when nothing was typed.
+@derive(Copy)
+struct Span { from: u32, to: u32 }
+
+@derive(Copy)
+enum Node {
+    Num(u32)
+    Text(u32)
+    Bool(bool)
+    /// A name as typed, and its token's place in the query (for the display unit).
+    Name { sym: u32, at: u32 }
+    /// A day; `year` 0 means the nearest such day to today.
+    Date { year: i32, month: u8, day: u8 }
+    /// A clock time today.
+    Clock { hour: u8, minute: u8, second: u8 }
+    List { from: u32, len: u32 }
+    Neg(u32)
+    Not(u32)
+    Binary { op: BinOp, a: u32, b: u32 }
+    /// A number written next to a unit (`5 m`, `2 cups`): multiplication, except that `n °C` is an
+    /// absolute temperature.
+    Beside { a: u32, b: u32 }
+    /// `a to b`, with `b` as typed (the label the answer shows).
+    To { a: u32, b: u32, label: Span }
+    Call { callee: u32, from: u32, len: u32 }
+    /// Its parameters are symbols in `kids`.
+    Lambda { from: u32, len: u32, body: u32 }
+    Let { sym: u32, value: u32, body: u32 }
+    If { cond: u32, yes: u32, no: u32 }
+    /// A phrase, with each hole's reading and span in `kids`, three to a hole, in pattern order.
+    Phrase { phrase: u32, from: u32, len: u32 }
+}
+
+/// Phrase words matched and phrases used, for ranking readings.
+@derive(Copy)
+struct Score { words: u32 = 0, phrases: u32 = 0 }
+
+struct Tree {
+    /// `QUERY` in the query's own tree and 0 in the grammar's, set in each node's name.
+    flag: u32 = 0
+    nodes: Vec<Node> = []
+    scores: Vec<Score> = []
+    kids: Vec<u32> = []
+    nums: Vec<Num> = []
+    texts: Vec<str> = []
+    tokens: Vec<Token> = []
+}
+
+/// Set in the name of a node of the query's tree, and of a symbol the grammar doesn't know.
+const QUERY: u32 = 0x8000_0000
+
+fn Score.and(a: Score, b: Score) -> Score { Score { words: a.words + b.words, phrases: a.phrases + b.phrases } }
+
+fn Tree.score(t: Tree, e: u32) -> Score { t.scores[e & (QUERY - 1)] }
+
+fn Tree.push(mut t: Tree, node: Node, score: Score) -> u32 {
+    t.nodes.push(node)
+    t.scores.push(score)
+    (t.nodes.len().to_u32() - 1) | t.flag
+}
+
+/// The tokens of `s` written back as typed, spacing included.
+fn Tree.text(t: Tree, s: Span) -> str {
+    let out = ""
+    for i in s.from.to_u64()..s.to.to_u64() {
+        if i > s.from.to_u64() && t.tokens[i].spaced { out.push(" ") }
+        out.push(t.tokens[i].text)
+    }
+    out
+}
+
+/// Whether a reading does anything: an operator, a phrase, `to` or a call. A number, a name, a date
+/// or `5 m` alone doesn't, and gets no answer row.
+fn Tree.does_something(t: Tree, e: u32) -> bool {
+    match t.nodes[e & (QUERY - 1)] {
+        .Num(_) | .Text(_) | .Bool(_) | .Name { .. } | .Date { .. } | .Clock { .. } => false
+        .Neg(x) => t.does_something(x)
+        .Beside { a, b } => t.does_something(a) || t.does_something(b)
+        _ => true
+    }
+}
+
+/// The nodes right below `e`, a phrase's holes included.
+fn Tree.below(t: Tree, e: u32, mut out: Vec<u32>) {
+    match t.nodes[e & (QUERY - 1)] {
+        .Num(_) | .Text(_) | .Bool(_) | .Name { .. } | .Date { .. } | .Clock { .. } => {}
+        .Neg(x) | .Not(x) => out.push(x)
+        .Lambda { body, .. } => out.push(body)
+        .Binary { a, b, .. } | .Beside { a, b } | .To { a, b, .. } => { out.push(a); out.push(b) }
+        .Let { value, body, .. } => { out.push(value); out.push(body) }
+        .If { cond, yes, no } => { out.push(cond); out.push(yes); out.push(no) }
+        .List { from, len } => { for i in from..from + len { out.push(t.kids[i]) } }
+        .Call { callee, from, len } => {
+            out.push(callee)
+            for i in from..from + len { out.push(t.kids[i]) }
+        }
+        .Phrase { from, len, .. } => { for i in 0..len { out.push(t.kids[from + i * 3]) } }
+    }
+}
+
+/// The names in `e`, in the order written.
+fn Tree.names(t: Tree, e: u32) -> Vec<u32> {
+    let found: Vec<(u32, u32)> = []
+    let todo: Vec<u32> = [e]
+    while todo.try_pop() is .Some(x) {
+        if t.nodes[x & (QUERY - 1)] is .Name { sym, at } { found.push((at, sym)) } else { t.below(x, mut todo) }
+    }
+    found.sort_by { a, b => a.0.cmp(b.0) }
+    [f.1 for f in found]
+}

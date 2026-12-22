@@ -1,0 +1,12 @@
+/// `rycast.calc`: the calculator's engine, its grammar built from plugins' sets, and the answer row.
+/// Pure: the clock and the time zones come in as values. Only `Zones.load` reads files.
+Package {
+    name: "rycast.calc"
+    caps: [.Fs, .Env]
+    deps: [
+        Dep { name: "rational" }
+        Dep { name: "time", caps: [.Fs] }
+    ]
+    test_deps: [Dep { name: "rycast.plugins" }]
+    test_caps: [.Fs, .Env, .Clock, .Stdio]
+}

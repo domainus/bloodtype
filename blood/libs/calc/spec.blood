@@ -1,0 +1,167 @@
+/// What a plugin hands the calculator (`ctx.AddCalc`), read once, where it enters, into these
+/// types. The core's own names are written the same way (`core.blood`).
+namespace rycast.calc
+
+/// One set of names and phrases. A plugin adds a set by id; adding the same id again replaces the
+/// whole set (that is how a rate table refreshes).
+@derive(Eq)
+pub struct SetSpec {
+    pub id: str
+    /// When the set's data was true (`2026-12-09`): shown under every answer that used it.
+    pub as_of: Option<str> = .None
+    pub names: Vec<NameSpec> = []
+    pub phrases: Vec<PhraseSpec> = []
+}
+
+/// A word bound to one definition.
+@derive(Eq)
+pub struct NameSpec { pub name: str, pub aliases: Vec<str>, pub means: Meaning }
+
+@derive(Eq)
+pub enum Meaning {
+    /// Starts a new dimension (`money`); its value is 1 of it. `decimals` are shown for an answer
+    /// in exactly this dimension (2 for money).
+    BaseUnit { dimension: str, prefixes: Prefixes, decimals: Option<u32> }
+    /// A unit defined by an expression (`12 in`). It may follow a number and `to`. `zero` is where
+    /// zero of it sits (`273.15 K` for °C): `n <unit>` is then an absolute amount, and `to <unit>`
+    /// subtracts it. `decimals` win over the dimension's (8 for `btc` in money's 2).
+    Unit { value: str, prefixes: Prefixes, zero: Option<str>, decimals: Option<u32> }
+    /// A constant, a zone, a list: anything that is not a unit. It can't follow `to`.
+    Value(str)
+    /// A function written in the calculator's language.
+    Function { params: Vec<Param>, body: str }
+}
+
+/// Which prefixes a unit takes. Prefixed names are made for it (`km`, `MiB`); a name written out
+/// by any plugin wins over a made one.
+@derive(Copy, Eq)
+pub enum Prefixes {
+    None
+    /// `T G M k h da d c m µ u n p f`.
+    Si
+    /// `Ki Mi Gi Ti Pi`, plus the SI ones.
+    Binary
+}
+
+@derive(Eq)
+pub struct Param { pub name: str, pub kind: Kind }
+
+/// A word pattern with typed holes (`{p:Number} % tip on {x:Any}`), and the expression it means,
+/// where the holes are names.
+@derive(Eq)
+pub struct PhraseSpec { pub pattern: str, pub body: str }
+
+/// Why a set isn't loaded: every check it failed, worded for the plugin's author.
+@derive(Eq, Show)
+pub struct Rejected { pub why: Vec<str> }
+
+/// More decimals than an answer could ever show.
+const MOST_DECIMALS: f64 = 30.0
+
+priv fn bad(move why: str) -> Rejected { Rejected { why: [why] } }
+
+/// Reads a set as `AddCalc` was given it.
+pub fn SetSpec.from_json(v: std.json.Value) -> SetSpec fails { Rejected } {
+    known(v, ["id", "asOf", "names", "phrases"], "a set")?
+    let names: Vec<NameSpec> = []
+    if list(v, "names")? is .Some(all) { for x in all { names.push(name_from(x)?) } }
+    let phrases: Vec<PhraseSpec> = []
+    if list(v, "phrases")? is .Some(all) {
+        for x in all {
+            known(x, ["pattern", "body"], "a phrase")?
+            phrases.push(PhraseSpec { pattern: must(text(x, "pattern")?, "a phrase", "pattern")?, body: must(text(x, "body")?, "a phrase", "body")? })
+        }
+    }
+    SetSpec { id: must(text(v, "id")?, "a set", "id")?, as_of: text(v, "asOf")?, names, phrases }
+}
+
+priv fn name_from(v: std.json.Value) -> NameSpec fails { Rejected } {
+    known(v, ["name", "aliases", "kind", "dimension", "value", "zero", "prefixes", "decimals", "params", "body"], "a name")?
+    let name = must(text(v, "name")?, "a name", "name")?
+    let who = "“${name}”"
+    let kind = must(text(v, "kind")?, who, "kind")?
+    let takes: Vec<str> = match kind {
+        "BaseUnit" => ["dimension", "prefixes", "decimals"]
+        "Unit" => ["value", "prefixes", "zero", "decimals"]
+        "Value" => ["value"]
+        "Function" => ["params", "body"]
+        _ => fail bad("${who}: kind must be BaseUnit, Unit, Value or Function, got ${kind}")
+    }
+    for field in ["dimension", "value", "zero", "prefixes", "decimals", "params", "body"] {
+        if !takes.contains(field) && member(v, field) is .Some(_) { fail bad("${who}: `${field}` doesn't go with kind ${kind}") }
+    }
+    let aliases: Vec<str> = []
+    if list(v, "aliases")? is .Some(all) {
+        for x in all { aliases.push(must(x.as_str(), who, "aliases")?) }
+    }
+    let means: Meaning = match kind {
+        "BaseUnit" => .BaseUnit { dimension: must(text(v, "dimension")?, who, "dimension")?, prefixes: prefixes(v, who)?, decimals: decimals(v, who)? }
+        "Unit" => .Unit { value: must(text(v, "value")?, who, "value")?, prefixes: prefixes(v, who)?, zero: text(v, "zero")?, decimals: decimals(v, who)? }
+        "Value" => .Value(must(text(v, "value")?, who, "value")?)
+        _ => .Function { params: params(v, who)?, body: must(text(v, "body")?, who, "body")? }
+    }
+    NameSpec { name, aliases, means }
+}
+
+priv fn params(v: std.json.Value, who: str) -> Vec<Param> fails { Rejected } {
+    let out: Vec<Param> = []
+    let .Some(all) = list(v, "params")? else { return out }
+    for x in all {
+        known(x, ["name", "type"], "${who}: a parameter")?
+        let kind: Kind = match text(x, "type")? {
+            .Some(t) => Kind.parse(t) ?? fail bad("${who}: a parameter's type must be ${KIND_NAMES}, got ${t}")
+            .None => .Any
+        }
+        out.push(Param { name: must(text(x, "name")?, "${who}: a parameter", "name")?, kind })
+    }
+    out
+}
+
+const KIND_NAMES: str = "Any, Number, Quantity, Moment, Period, Zone, Bool, Text, List or Function"
+
+priv fn prefixes(v: std.json.Value, who: str) -> Prefixes fails { Rejected } {
+    match text(v, "prefixes")? ?? "None" {
+        "None" => .None
+        "Si" => .Si
+        "Binary" => .Binary
+        _ => fail bad("${who}: `prefixes` must be None, Si or Binary")
+    }
+}
+
+priv fn decimals(v: std.json.Value, who: str) -> Option<u32> fails { Rejected } {
+    let .Some(x) = member(v, "decimals") else { return .None }
+    let n = x.as_f64() ?? -1.0
+    if n < 0.0 || n > MOST_DECIMALS || n.fract() != 0.0 { fail bad("${who}: `decimals` must be a whole number up to 30") }
+    .Some(n.to_u32())
+}
+
+/// Member `key`, unless it is missing or null.
+priv fn member(v: std.json.Value, key: str) -> Option<view std.json.Value> from { v } {
+    let .Some(inner) = v.get_view(key) else { return .None }
+    if inner.is_null() { .None } else { .Some(inner) }
+}
+
+priv fn text(v: std.json.Value, key: str) -> Option<str> fails { Rejected } {
+    let .Some(inner) = member(v, key) else { return .None }
+    .Some(inner.as_str() ?? fail bad("`${key}` must be text"))
+}
+
+/// The entries at `key`, copied out.
+priv fn list(v: std.json.Value, key: str) -> Option<Vec<std.json.Value>> fails { Rejected } {
+    let .Some(inner) = member(v, key) else { return .None }
+    let .List { items } = inner else { fail bad("`${key}` must be a list") }
+    .Some([items[i].clone() for i in 0..items.len()])
+}
+
+priv fn must(move x: Option<str>, who: str, field: str) -> str fails { Rejected } { x ?? fail bad("${who} needs `${field}`") }
+
+/// Refuses a field nothing reads: a misspelt one would otherwise be ignored without a word.
+priv fn known(v: std.json.Value, fields: [str], what: str) fails { Rejected } {
+    let .Object { keys, .. } = v else { fail bad("${what} must be an object") }
+    for i in 0..keys.len() { if !is_one_of(keys[i], fields) { fail bad("${what} has no field `${keys[i]}`") } }
+}
+
+priv fn is_one_of(key: str, fields: [str]) -> bool {
+    for f in fields { if f == key { return true } }
+    false
+}
