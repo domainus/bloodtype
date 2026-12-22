@@ -1,0 +1,65 @@
+# Terminal: a phosphor screen. All mono, a shell prompt, inverted picks, dense rows.
+name = "Terminal"
+appearance = "dark"
+
+[colors]
+background = "#050a06"
+border = "#33ff6680"
+shadow = "#000000"
+raised = "#08120a"
+dim = "#000000a0"
+text = "#7dffa0"
+secondary_text = "#3fbf63"
+tertiary_text = "#2a7a40"
+separator = "#33ff6630"
+selection = "#33ff66"
+selection_text = "#031006"
+control = "#33ff661c"
+accent = "#33ff66"
+focus = "#33ff66"
+danger = "#ff5555"
+
+[style]
+font = "JetBrains Mono"
+mono_font = "JetBrains Mono"
+panel_radius = 2
+search_height = 52
+search_icon = "rycast:~$"
+list_inset = 10
+row_height = 28
+row_radius = 0
+icons = "caret"
+icon_size = 14
+kind_case = "lower"
+section_height = 30
+heading_case = "lower"
+heading_prefix = "## "
+bar_height = 26
+bar_inset = 8
+pill_radius = 0
+card_height = 110
+control_radius = 0
+control_border = 1
+card_radius = 0
+card_fill = "none"
+card_dashed = true
+sidebar_tiles = "glyph"
+sidebar_accent = false
+switch_radius = 0
+button_case = "lower"
+
+[type]
+search = { size = 17, weight = 400, line_height = 24 }
+row = { size = 13.5, weight = 400 }
+row_detail = { size = 13.5, weight = 300 }
+kind = { size = 12, weight = 300 }
+heading = { size = 12, weight = 700 }
+hero = { size = 26, weight = 700 }
+body = { size = 12.5 }
+label = { size = 12, weight = 400 }
+cap = { size = 11, weight = 400 }
+bar = { size = 12, weight = 400 }
+button = { size = 12.5, weight = 400 }
+section = { size = 12, weight = 700 }
+caption = { size = 11, weight = 300 }
+group = { size = 12, weight = 700 }

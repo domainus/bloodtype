@@ -1,0 +1,211 @@
+/// Themes: files that name an appearance and set any colours, style settings and text styles over
+/// Rycast's own. Some come with Rycast (`resources/themes`), the user's are in `<config>/themes`.
+///
+///     name = "My Dark"
+///     appearance = "dark"   # what it leaves out comes from Rycast Dark
+///
+///     [colors]
+///     accent = "#7c5cff"
+namespace rycast.kit
+
+/// Where a theme comes from.
+@derive(Copy, Eq, Show)
+pub enum Origin { BuiltIn, User }
+
+/// A theme: its id (the file's name without `.toml`), name, appearance and what it sets.
+pub struct Theme {
+    pub id: str
+    pub name: str
+    pub appearance: Appearance
+    pub overrides: Overrides = Overrides {}
+    pub origin: Origin = .BuiltIn
+}
+
+/// A theme file that couldn't be read, and why.
+@derive(Eq, Show)
+pub struct Broken { pub id: str, pub why: str }
+
+pub fn Broken.text(b: Broken) -> str { "${b.id}.toml: ${b.why}" }
+
+/// The default theme for each appearance.
+pub const DEFAULT_DARK: str = "rycast-dark"
+pub const DEFAULT_LIGHT: str = "rycast-light"
+
+/// The files in `resources/themes`, in the order they are listed after the two defaults.
+priv const FILES: [str; 10] = ["midnight", "paper", "brutalist", "minimal", "luxe", "cyber", "terminal", "candy", "editorial", "dead-air"]
+
+pub fn Appearance.word(a: Appearance) -> str { match a { .Dark => "dark", .Light => "light" } }
+
+pub fn Theme.default_for(a: Appearance) -> Theme {
+    match a {
+        .Dark => Theme { id: DEFAULT_DARK.clone(), name: "Rycast Dark", appearance: .Dark }
+        .Light => Theme { id: DEFAULT_LIGHT.clone(), name: "Rycast Light", appearance: .Light }
+    }
+}
+
+fn json_of_toml(v: toml.Value) -> std.json.Value {
+    match v {
+        .Str(text) => .Str(text.clone())
+        .Int(n) => std.json.Value.from_i64(n)
+        .Float(n) => std.json.Value.from_f64(n)
+        .Bool(b) => .Bool(b)
+        // No setting is a date: any of them refuses it as text it isn't.
+        .DateTime { .. } => .Null
+        .Array(items) => {
+            let out = std.buf.new<std.json.Value>()
+            for i in 0..items.len() { out.push(json_of_toml(items[i])) }
+            .List(out)
+        }
+        .Table(entries) => {
+            let out = std.json.object()
+            for i in 0..entries.len() { out.push(entries[i].key, json_of_toml(entries[i].value)) }
+            out.finish()
+        }
+    }
+}
+
+/// Reads a theme file's text.
+pub fn Theme.parse(id: str, text: str, origin: Origin = .User) -> Theme fails { BadTheme } {
+    let file = try { json_of_toml(toml.parse(text)?) } catch { toml.Error { line, msg, .. } => fail BadTheme { why: "${msg} (line ${line})" } }
+    let overrides = Overrides.read(file, ["name", "appearance"])?
+    let name = id.clone()
+    if file.get_view("name") is .Some(v) { checked(v, .Text)?; name = v.as_str() ?? name }
+    let .Some(shown) = file.get_view("appearance") else { fail BadTheme { why: "missing field `appearance`" } }
+    checked(shown, .Text)?
+    let word = shown.as_str() ?? ""
+    let appearance: Appearance = match word { "dark" => .Dark, "light" => .Light, _ => fail BadTheme { why: "unknown variant `${word}`, expected `light` or `dark`" } }
+    Theme { id: id.clone(), name, appearance, overrides, origin }
+}
+
+/// This theme with the user's `changes` laid over its own settings.
+pub fn Theme.changed(t: Theme, changes: Overrides) -> Theme {
+    Theme { id: t.id.clone(), name: t.name.clone(), appearance: t.appearance, overrides: changes.layered(t.overrides), origin: t.origin }
+}
+
+pub fn Theme.palette(t: Theme) -> Palette { Palette.base(t.appearance).with(t.overrides) }
+pub fn Theme.style(t: Theme) -> Style { Style {}.with(t.overrides) }
+pub fn Theme.names(t: Theme) -> Names { t.overrides.names() }
+
+// Listing.
+
+/// What a folder of theme files holds.
+pub struct Found { pub themes: Vec<Theme> = [], pub broken: Vec<Broken> = [] }
+
+/// The themes that come with Rycast, each appearance's default first. `folder` is
+/// `resources/themes`; without it the two defaults are still there.
+pub fn built_in(folder: str) -> Found needs { std.sys.Fs } {
+    let out = Found { themes: [Theme.default_for(.Dark), Theme.default_for(.Light)] }
+    for id in FILES { out.read_file(folder, id, .BuiltIn) }
+    out
+}
+
+/// The user's themes in `folder`, by name, and the files that can't be read, by id.
+pub fn user_themes(folder: str) -> Found needs { std.sys.Fs } {
+    let out = Found {}
+    for e in std.sys.Fs.list(folder) ?? [] {
+        let name = e.name.clone()
+        if name.ends_with(".toml") { out.read_file(folder, name[0..name.len() - 5].clone(), .User) }
+    }
+    out.themes.sort_by({ a, b => std.Ord.cmp(std.text.lower(a.name), std.text.lower(b.name)) })
+    out.broken.sort_by({ a, b => std.Ord.cmp(a.id, b.id) })
+    out
+}
+
+priv fn Found.read_file(mut f: Found, folder: str, id: str, origin: Origin) needs { std.sys.Fs } {
+    let why = try { f.themes.push(Theme.parse(id, std.sys.Fs.read_text("${folder}/${id}.toml")?, origin)?); return } catch {
+        BadTheme { why } => why
+        std.sys.IoError { kind, .. } => "can't be read (${kind})"
+        std.Malformed { .. } => "is not UTF-8 text"
+    }
+    f.broken.push(Broken { id: id.clone(), why })
+}
+
+/// What a theme file or shader in `folder` changing changes: each one's name, size and time.
+pub fn stamp(folder: str) -> str needs { std.sys.Fs } {
+    let lines: Vec<str> = []
+    for e in std.sys.Fs.list(folder) ?? [] {
+        if !e.name.ends_with(".toml") && !e.name.ends_with(".wgsl") { continue }
+        let line = try { let st = std.sys.Fs.stat("${folder}/${e.name}")?; "${e.name} ${st.len} ${st.modified.ns}\n" } catch { std.sys.IoError { .. } => continue }
+        lines.push(line)
+    }
+    lines.sort()
+    let out = std.bytes.Bytes.new()
+    for l in lines { out.push_str(l) }
+    out.into_str_lossy()
+}
+
+// Writing.
+
+/// `v` as a theme file writes it: `16` for a whole number, tables inline.
+fn toml_of(v: std.json.Value) -> str {
+    match v {
+        .Str(text) => toml.format_toml_string(text)
+        .List(items) => {
+            let out = std.bytes.Bytes.new()
+            for i in 0..items.len() { if i > 0 { out.push_str(", ") }; out.push_str(toml_of(items[i])) }
+            "[${out.into_str_lossy()}]"
+        }
+        .Object { .. } => {
+            let out = std.bytes.Bytes.new()
+            for key in keys_of(v) {
+                if out.len() > 0 { out.push_str(", ") }
+                if v.get_view(key) is .Some(x) { out.push_str("${toml_key(key)} = ${toml_of(x)}") }
+            }
+            "{ ${out.into_str_lossy()} }"
+        }
+        _ => { let text = v.encode(); if text.ends_with(".0") { text[0..text.len() - 2].clone() } else { text } }
+    }
+}
+
+priv fn toml_key(key: str) -> str { if toml.is_valid_bare_key(key) { key.clone() } else { toml.format_toml_string(key) } }
+
+/// These settings as a theme file writes them: only what is set.
+pub fn Overrides.to_toml(o: Overrides) -> str {
+    let out = std.bytes.Bytes.new()
+    let tables = o.to_json()
+    for table in keys_of(tables) {
+        if tables.get_view(table) is .Some(v) {
+            if out.len() > 0 { out.push_str("\n") }
+            // A shader's or effect's own table each, so its parameters read one a line.
+            if table == "shaders" || table == "effects" { push_tables(mut out, table, v) } else { push_table(mut out, table, v) }
+        }
+    }
+    out.into_str_lossy()
+}
+
+priv fn push_table(mut out: std.bytes.Bytes, name: str, v: std.json.Value) {
+    out.push_str("[${name}]\n")
+    for key in keys_of(v) { if v.get_view(key) is .Some(x) { out.push_str("${toml_key(key)} = ${toml_of(x)}\n") } }
+}
+
+priv fn push_tables(mut out: std.bytes.Bytes, name: str, v: std.json.Value) {
+    let first = true
+    for key in keys_of(v) {
+        if !first { out.push_str("\n") }
+        first = false
+        if v.get_view(key) is .Some(x) { push_table(mut out, "${name}.${toml_key(key)}", x) }
+    }
+}
+
+/// A theme file that sets every colour, setting and text style to this theme's: the start of a
+/// custom theme.
+pub fn Theme.to_file(t: Theme, name: str) -> str {
+    let p = t.palette()
+    let out = std.bytes.Bytes.new()
+    out.push_str("# A Rycast theme. Edit and save: Rycast picks the change up at once.\n# Colours are sRGB hex: #rgb, #rrggbb or #rrggbbaa. Leave a token out to keep the\n# default for this appearance.\n\nname = ${toml.format_toml_string(name)}\nappearance = \"${t.appearance.word()}\"\n\n[colors]\n")
+    for row in TOKENS { out.push_str("# ${row.doc}\n${row.key} = \"#${hex(p.rgba(row.token))}\"\n") }
+    let style = json_of(t.style()) ?? nothing()
+    let names = json_of(t.names()) ?? nothing()
+    out.push_str("\n[style]\n")
+    for row in KNOBS {
+        let from = if row.kind is .Text { names.get_view(row.key) } else { style.get_view(row.key) }
+        if from is .Some(v) { out.push_str("# ${row.doc}\n${row.key} = ${toml_of(v)}\n") }
+    }
+    out.push_str("\n# Each text style: size, weight, font (\"sans\", \"mono\" or \"display\"), tracking,\n# line_height (0: 1.25 × size) and italic.\n[type]\n")
+    if style.get_view("types") is .Some(types) {
+        for row in TYPE_KNOBS { if types.get_view(row.key) is .Some(v) { out.push_str("# ${row.doc}\n${row.key} = ${toml_of(without(v, "slot"))}\n") } }
+    }
+    let looks = Overrides { shaders: t.overrides.shaders.clone(), effects: t.overrides.effects.clone() }
+    if !looks.is_empty() { out.push_str("\n"); out.push_str(looks.to_toml()) }
+    out.into_str_lossy()
+}

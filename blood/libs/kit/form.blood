@@ -31,7 +31,7 @@ priv fn boxed(look: Look, type_: Type, ink: Token) -> ui.Style {
         color: .Some(look.palette.of(ink))
         caret_ink: .Some(look.palette.of(.Text))
         radius: 8.0
-        corners: look.style.corners
+        corners: look.style.corners.shape()
         pad: ui.Insets.xy(12.0, 0.0)
         bg: .Some(fill)
         hover_bg: .Some(fill)

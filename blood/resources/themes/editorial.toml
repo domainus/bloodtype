@@ -1,0 +1,70 @@
+# Editorial: a broadsheet. Cream newsprint, a giant serif, black rules between rows and a red
+# rule for the pick.
+name = "Editorial"
+appearance = "light"
+
+[colors]
+background = "#f4efe4"
+border = "#111111"
+shadow = "#00000030"
+raised = "#fbf8f1"
+dim = "#00000030"
+text = "#111111"
+secondary_text = "#5c564b"
+tertiary_text = "#9b9384"
+separator = "#11111140"
+selection = "#e9e1cf"
+selection_text = "#111111"
+control = "#1111110f"
+accent = "#b3261e"
+focus = "#111111"
+danger = "#b3261e"
+
+[style]
+display_font = "Instrument Serif"
+panel_radius = 0
+search_height = 94
+search_rule = 2
+search_icon = "№"
+list_inset = 28
+row_height = 44
+row_radius = 0
+row_rules = true
+icons = "none"
+pick = "bar"
+pick_width = 4
+kind_case = "upper"
+section_height = 40
+heading_case = "upper"
+heading_accent = true
+bar_height = 30
+bar_inset = 18
+pill_radius = 0
+card_height = 150
+control_radius = 0
+control_border = 1
+card_radius = 0
+card_fill = "none"
+card_edges = "rules"
+card_border = 1.5
+sidebar_tiles = "glyph"
+sidebar_accent = false
+switch_radius = 0
+button_case = "upper"
+
+[type]
+search = { size = 36, weight = 400, font = "display", line_height = 42 }
+row = { size = 21, weight = 400, font = "display", line_height = 24 }
+row_detail = { size = 16, weight = 400, font = "display", italic = true }
+kind = { size = 9.5, weight = 700, tracking = 2 }
+heading = { size = 10, weight = 700, tracking = 2.6 }
+hero = { size = 46, weight = 400, font = "display" }
+label = { size = 11.5, weight = 500 }
+title = { size = 18, weight = 400, font = "display" }
+cap = { size = 10.5, weight = 600 }
+bar = { size = 11, weight = 600, tracking = 1.2 }
+button = { size = 10.5, weight = 600, tracking = 2 }
+page_title = { size = 34, weight = 400, font = "display" }
+section = { size = 10, weight = 700, tracking = 2.6 }
+caption = { size = 11.5 }
+group = { size = 10, weight = 700, tracking = 2.6 }

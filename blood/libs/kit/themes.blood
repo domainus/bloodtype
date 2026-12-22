@@ -1,0 +1,250 @@
+/// The user's themes: which appearance shows, the theme each appearance uses, and their changes to
+/// each theme. Changes are kept apart from the theme they are to, by its id, and laid over it when
+/// it draws, so Luxe with its gold turned pink still follows Luxe, and a reset brings Luxe back.
+///
+/// Nothing here reads or writes: the caller hands in what `built_in`, `user_themes` and the store
+/// gave, and after each change saves `choice` and `changes_json` as the documents `appearance` and
+/// `theme-changes`, the same two the Rust app keeps.
+namespace rycast.kit
+
+/// Which appearance shows.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Mode {
+    /// The system's, following it as it changes.
+    @std.Json(rename_all: "lowercase") System
+    Light
+    Dark
+}
+
+/// The user's choice, as `appearance.json` keeps it.
+@derive(Eq, Show, std.Json)
+pub struct Choice {
+    pub mode: Mode = .System
+    /// The ids of the themes the dark and the light appearance use.
+    pub dark: str = "rycast-dark"
+    pub light: str = "rycast-light"
+}
+
+pub fn Mode.title(m: Mode) -> str { match m { .System => "System", .Light => "Light", .Dark => "Dark" } }
+
+/// The mode `word` names, in any case.
+pub fn Mode.parse(word: str) -> Option<Mode> {
+    match std.text.lower(word.trim()) { "system" => .Some(.System), "light" => .Some(.Light), "dark" => .Some(.Dark), _ => .None }
+}
+
+/// The appearance that shows while the system is dark or light.
+pub fn Mode.shows(m: Mode, system_dark: bool) -> Appearance {
+    match m { .Dark => .Dark, .Light => .Light, .System => if system_dark { .Dark } else { .Light } }
+}
+
+priv struct Change { id: str, set: Overrides }
+
+/// Every theme, the choice and the changes.
+pub struct Themes {
+    pub choice: Choice = Choice {}
+    /// The built-in themes, then the user's by name.
+    pub all: Vec<Theme> = []
+    /// Files that couldn't be read, for Settings to show.
+    pub broken: Vec<Broken> = []
+    /// Kept changes by theme.
+    priv saved: Vec<Change> = []
+    /// Changes made in Settings' editor and not kept yet: all a theme draws with until they are.
+    priv drafts: Vec<Change> = []
+}
+
+/// What a request came to, worded for the user.
+@derive(Eq, Show)
+pub enum Answer {
+    Done { text: str }
+    /// It was so already.
+    Unchanged { text: str }
+    NotFound { text: str }
+    Invalid { text: str }
+}
+
+/// Everything a surface needs to draw in a theme.
+pub struct Resolved { pub palette: Palette, pub style: Style, pub names: Names }
+
+/// `changes` is what the store has as `theme-changes`; a theme's changes that no longer read are
+/// left out rather than losing the others.
+pub fn Themes.new(move choice: Choice, changes: std.json.Value, move built_in: Found, move user: Found) -> Themes {
+    let t = Themes { choice }
+    for id in keys_of(changes) {
+        if changes.get_view(id) is .Some(v) {
+            try { t.saved.push(Change { id: id.clone(), set: Overrides.read(v, [])? }) } catch { BadTheme { .. } => {} }
+        }
+    }
+    t.landed(move built_in, move user)
+    t
+}
+
+/// Takes the themes read again after a file changed. The user's replace built-in ones of the same
+/// id. Changes are by id, so they stay on a theme whose file is rewritten.
+pub fn Themes.landed(mut t: Themes, move built_in: Found, move user: Found) {
+    let Found { themes: own, broken } = move user
+    let Found { themes: base, broken: unread } = move built_in
+    let all: Vec<Theme> = []
+    for b in move base { if !has_id(own, b.id) { all.push(move b) } }
+    for u in move own { all.push(move u) }
+    t.all = move all
+    t.broken = move broken
+    for b in move unread { t.broken.push(move b) }
+}
+
+priv fn has_id(themes: [Theme], id: str) -> bool {
+    for t in themes { if t.id == id { return true } }
+    false
+}
+
+/// What the store keeps as `theme-changes`: each changed theme's settings by its id.
+pub fn Themes.changes_json(t: Themes) -> std.json.Value {
+    let out = std.json.object()
+    for c in t.saved { if !c.set.is_empty() { out.push(c.id, c.set.to_json()) } }
+    out.finish()
+}
+
+priv fn at_id(changes: [Change], id: str) -> Option<u64> {
+    for i in 0..changes.len() { if changes[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// The changes theme `id` draws with: the editor's, else the kept ones.
+pub fn Themes.changes_to(t: Themes, id: str) -> Overrides {
+    if at_id(t.drafts, id) is .Some(i) { return t.drafts[i].set.clone() }
+    if at_id(t.saved, id) is .Some(i) { return t.saved[i].set.clone() }
+    Overrides {}
+}
+
+pub fn Themes.is_changed(t: Themes, id: str) -> bool { !t.changes_to(id).is_empty() }
+
+/// Whether the editor's changes to `id` are still to be kept or dropped.
+pub fn Themes.is_draft(t: Themes, id: str) -> bool { at_id(t.drafts, id) is .Some(_) }
+
+/// The index in `all` of the theme `a` uses: the one chosen, or the default when that one is gone.
+pub fn Themes.in_use(t: Themes, a: Appearance) -> Option<u64> {
+    let want = match a { .Dark => t.choice.dark.clone(), .Light => t.choice.light.clone() }
+    let spare = match a { .Dark => DEFAULT_DARK, .Light => DEFAULT_LIGHT }
+    let fallback: Option<u64> = .None
+    for i in 0..t.all.len() {
+        if t.all[i].id == want && t.all[i].appearance == a { return .Some(i) }
+        if t.all[i].id == spare { fallback = .Some(i) }
+    }
+    fallback
+}
+
+/// The theme `a` uses as it draws, with the user's changes over it.
+pub fn Themes.shown(t: Themes, a: Appearance) -> Theme {
+    let .Some(i) = t.in_use(a) else { return Theme.default_for(a) }
+    t.all[i].changed(t.changes_to(t.all[i].id))
+}
+
+pub fn Theme.resolve(t: Theme) -> Resolved { Resolved { palette: t.palette(), style: t.style(), names: t.names() } }
+
+/// The index in `all` of the theme `named` (its id or name), or of the one `showing` uses when
+/// that is empty.
+pub fn Themes.find(t: Themes, named: str, showing: Appearance) -> Result<u64, Answer> {
+    let want = named.trim()
+    if want.is_empty() {
+        return match t.in_use(showing) { .Some(i) => .Ok(i), .None => .Err(.NotFound("no theme showing")) }
+    }
+    for i in 0..t.all.len() { if t.all[i].id == want || std.text.lower(t.all[i].name) == std.text.lower(want) { return .Ok(i) } }
+    let ids = std.bytes.Bytes.new()
+    for i in 0..t.all.len() { if i > 0 { ids.push_str(", ") }; ids.push_str(t.all[i].id) }
+    .Err(.NotFound("no theme `${want}` (themes: ${ids.into_str_lossy()})"))
+}
+
+// Changing what shows.
+
+pub fn Themes.set_mode(mut t: Themes, mode: Mode) -> Answer {
+    if t.choice.mode == mode { return .Unchanged("appearance is already ${mode.title()}") }
+    t.choice.mode = mode
+    .Done("appearance: ${mode.title()}")
+}
+
+/// Uses a theme for its appearance; with a fixed appearance, switches to it so it shows.
+pub fn Themes.set_theme(mut t: Themes, named: str) -> Answer {
+    if named.trim().is_empty() { return .Invalid("name a theme") }
+    let i = match t.find(named, .Dark) { .Ok(i) => i, .Err(why) => return why }
+    let (id, name, a) = (t.all[i].id.clone(), t.all[i].name.clone(), t.all[i].appearance)
+    let now = match a { .Dark => t.choice.dark == id, .Light => t.choice.light == id }
+    let fixed: Mode = match a { .Dark => .Dark, .Light => .Light }
+    let same = now && (t.choice.mode is .System || t.choice.mode == fixed)
+    match a { .Dark => t.choice.dark = id, .Light => t.choice.light = id }
+    if !(t.choice.mode is .System) { t.choice.mode = fixed }
+    if same { .Unchanged("${name} is already the ${a.word()} theme") } else { .Done("${a.word()} theme: ${name}") }
+}
+
+/// Changes the theme showing, and keeps it: only what `set` names, over the theme and its earlier
+/// changes.
+pub fn Themes.change(mut t: Themes, set: std.json.Value, showing: Appearance) -> Answer {
+    if set.len() == 0 { return .Invalid("nothing to change: name a colour, style setting or text style and its value") }
+    let new = try { Overrides.parse_changes(set)? } catch { BadTheme { why } => return .Invalid(why) }
+    let i = match t.find("", showing) { .Ok(i) => i, .Err(why) => return why }
+    let id = t.all[i].id.clone()
+    let kept = if at_id(t.saved, id) is .Some(k) { new.layered(t.saved[k].set) } else { new.clone() }
+    keep(mut t.saved, id, move kept)
+    if at_id(t.drafts, id) is .Some(k) { let draft = new.layered(t.drafts[k].set); keep(mut t.drafts, id, move draft) }
+    let what = std.bytes.Bytes.new()
+    for key in keys_of(set) {
+        if what.len() > 0 { what.push_str(", ") }
+        if set.get_view(key) is .Some(v) { what.push_str("${key} = ${v.encode()}") }
+    }
+    let name = t.all[i].name
+    .Done("${name}, with ${what.into_str_lossy()} (the rest stays ${name}; `theme reset` brings back the original)")
+}
+
+priv fn keep(mut changes: Vec<Change>, id: str, move set: Overrides) {
+    let fresh = Change { id: id.clone(), set: move set }
+    if at_id(changes, id) is .Some(i) { let _ = std.mem.replace(mut changes[i], move fresh) } else { changes.push(move fresh) }
+}
+
+priv fn drop_id(mut changes: Vec<Change>, id: str) {
+    for c in move std.mem.replace(mut changes, []) { if c.id != id { changes.push(move c) } }
+}
+
+/// Drops every change to a theme (the one showing when `named` is empty), kept or not.
+pub fn Themes.reset(mut t: Themes, named: str, showing: Appearance) -> Answer {
+    let i = match t.find(named, showing) { .Ok(i) => i, .Err(why) => return why }
+    let (id, name) = (t.all[i].id.clone(), t.all[i].name.clone())
+    let had = t.is_changed(id) || t.is_draft(id)
+    drop_id(mut t.saved, id)
+    drop_id(mut t.drafts, id)
+    if had { .Done("${name} is back as it comes") } else { .Unchanged("${name} has no changes") }
+}
+
+// Settings' editor: it draws at once and is kept or dropped as a whole.
+
+/// Changes the theme showing with `edit`, until `keep_draft` or `drop_draft`.
+pub fn Themes.edit(mut t: Themes, showing: Appearance, edit: |mut Overrides| -> () fails E) fails E {
+    let .Some(i) = t.in_use(showing) else { return }
+    let id = t.all[i].id.clone()
+    let set = t.changes_to(id)
+    edit(mut set)?
+    keep(mut t.drafts, id, move set)
+}
+
+/// Keeps the editor's changes to the theme showing. False when there were none.
+pub fn Themes.keep_draft(mut t: Themes, showing: Appearance) -> bool {
+    let .Some(i) = t.in_use(showing) else { return false }
+    let id = t.all[i].id.clone()
+    if !t.is_draft(id) { return false }
+    let set = t.changes_to(id)
+    drop_id(mut t.drafts, id)
+    keep(mut t.saved, id, move set)
+    true
+}
+
+/// Drops them.
+pub fn Themes.drop_draft(mut t: Themes, showing: Appearance) {
+    let .Some(i) = t.in_use(showing) else { return }
+    let id = t.all[i].id.clone()
+    drop_id(mut t.drafts, id)
+}
+
+/// A copy of the theme `a` uses, for the user to edit: its id, and the file to write as
+/// `<config>/themes/<id>.toml` unless it is there already. `set_theme` picks it once it is read.
+pub fn Themes.custom(t: Themes, a: Appearance) -> (str, str) {
+    let base = t.shown(a)
+    let id = if base.origin is .User { base.id.clone() } else { "${base.id}-custom" }
+    (id, base.to_file("${base.name} (Custom)"))
+}

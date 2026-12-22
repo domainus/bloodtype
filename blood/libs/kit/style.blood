@@ -1,14 +1,98 @@
 /// Style: everything a theme sets besides its colours. Its fonts, sizes, corners, borders, spacing,
-/// shadows, how the picked row is marked, and its type.
+/// shadows, how the picked row is marked, and its type. `KNOBS` says what each setting does.
 namespace rycast.kit
 
 /// Which font a text style uses.
-@derive(Copy, Eq, Show)
-pub enum FontRole { Sans, Mono, Display }
+@derive(Copy, Eq, Show, std.Json)
+pub enum FontRole { @std.Json(rename_all: "lowercase") Sans, Mono, Display }
+
+/// How the picked row is marked.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Pick {
+    /// Filled with `selection`.
+    @std.Json(rename_all: "lowercase") Fill
+    /// Filled, and outlined `pick_width` wide (in `text` when 2 or wider, else `accent`).
+    Boxed
+    /// A faint fill and a bar of `accent`, `pick_width` wide, at the row's start.
+    Bar
+    /// Filled, glowing with `selection` around it.
+    Glow
+    /// Raised off the list on a soft shadow.
+    Pillow
+}
+
+/// How a label's letters are cased.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Case {
+    @std.Json(rename_all: "lowercase") Normal
+    Upper
+    Lower
+}
+
+/// What leads a result row.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Lead {
+    /// The row's icon, emoji or app icon on a tile.
+    @std.Json(rename_all: "lowercase") Tiles
+    /// Nothing: titles start at the row's edge.
+    None
+    /// A `>` on the picked row only, as a shell prompt.
+    Caret
+}
+
+/// A shadow under a surface.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Shadow {
+    @std.Json(rename_all: "lowercase") None
+    /// A solid copy of the surface in `shadow`, offset `shadow_offset` down and right.
+    Hard
+    /// A soft blurred shadow, the surface floating over it.
+    Soft
+}
+
+/// What fills a Settings card.
+@derive(Copy, Eq, Show, std.Json)
+pub enum CardFill {
+    /// A faint wash of `control`.
+    @std.Json(rename_all: "lowercase") Wash
+    /// `raised`, as the action bar.
+    Raised
+    None
+}
+
+/// Which edges of a Settings card are drawn.
+@derive(Copy, Eq, Show, std.Json)
+pub enum CardEdges {
+    /// All four, rounded.
+    @std.Json(rename_all: "lowercase") Box
+    /// Top and bottom only, as rules across the page.
+    Rules
+}
+
+/// How Settings' sidebar draws its tabs' icons.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Tiles {
+    /// White on a coloured tile, as System Settings does.
+    @std.Json(rename_all: "lowercase") Filled
+    /// The glyph alone, in its colour.
+    Glyph
+    /// The glyph alone, in grey.
+    Mono
+}
+
+/// How corners are cut. Not a theme's to choose.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Corners {
+    Round
+    /// Easing into the curve, as Apple's do.
+    Eased
+}
+
+pub fn Corners.shape(c: Corners) -> ui.CornerShape { match c { .Round => .Rounded, .Eased => .Squircle } }
 
 /// One text style: size and weight in points, its font, letter spacing, line height (0: 1.25 ×
 /// size) and italic.
-@derive(Copy, Eq)
+@derive(Copy, Eq, Show, std.Json)
 pub struct Type {
     pub size: f32
     pub weight: f32 = 400.0
@@ -16,10 +100,12 @@ pub struct Type {
     pub tracking: f32 = 0.0
     pub line_height: f32 = 0.0
     pub italic: bool = false
+    /// The face slot kept for this style alone, because of its letter spacing. 0: its font's own.
+    pub slot: u8 = 0
 }
 
 /// Every text style, resolved.
-@derive(Copy, Eq)
+@derive(Copy, Eq, Show, std.Json)
 pub struct Types {
     /// The launcher's search field.
     pub search: Type = Type { size: 19.0, line_height: 26.0 }
@@ -55,33 +141,72 @@ pub struct Types {
     pub group: Type = Type { size: 11.5 }
 }
 
-/// Everything a theme sets besides colours, resolved. Its defaults are Rycast's own look.
-@derive(Copy, Eq)
+/// Everything a theme sets besides colours and words, resolved. Its defaults are Rycast's own look.
+@derive(Copy, Eq, Show, std.Json)
 pub struct Style {
-    /// The launcher's and Settings' corner radius.
     pub panel_radius: f32 = 16.0
-    /// The width of the outline round the launcher and the action bar.
     pub border_width: f32 = 1.0
+    pub panel_shadow: Shadow = .None
+    pub shadow_offset: f32 = 0.0
+    pub glow: bool = false
     pub search_height: f32 = 58.0
-    /// The space between the launcher's sides and its rows.
+    pub search_rule: f32 = 0.0
     pub list_inset: f32 = 8.0
     pub row_height: f32 = 38.0
     pub row_radius: f32 = 8.0
+    pub row_rules: bool = false
+    pub icons: Lead = .Tiles
     pub icon_size: f32 = 22.0
     pub icon_radius: f32 = 5.0
+    pub pick: Pick = .Fill
+    pub pick_width: f32 = 0.0
+    pub kinds: bool = true
+    pub kind_case: Case = .Normal
     pub section_height: f32 = 28.0
+    pub heading_case: Case = .Normal
+    pub heading_accent: bool = false
     pub bar_height: f32 = 34.0
-    /// The action bar's distance from the launcher's corner.
     pub bar_inset: f32 = 10.0
-    /// The action bar's and status pills' corner radius.
     pub pill_radius: f32 = 17.0
-    /// The calculator card's height.
     pub card_height: f32 = 124.0
-    /// Keycaps', chips', buttons' and fields' corner radius.
     pub control_radius: f32 = 5.0
-    /// Corners that ease into their curve, as Apple's do.
-    pub corners: ui.CornerShape = .Rounded
+    pub control_border: f32 = 0.0
+    pub card_radius: f32 = 10.0
+    pub card_fill: CardFill = .Wash
+    pub card_edges: CardEdges = .Box
+    pub card_border: f32 = 1.0
+    pub card_dashed: bool = false
+    pub card_shadow: Shadow = .None
+    pub sidebar_tiles: Tiles = .Filled
+    pub sidebar_accent: bool = true
+    pub switch_radius: f32 = 11.0
+    pub button_case: Case = .Normal
+    pub button_shadow: bool = false
+    pub corners: Corners = .Round
     pub types: Types = Types {}
+}
+
+/// The fonts and bits of text a theme sets.
+@derive(Eq, Show, std.Json)
+pub struct Names {
+    pub font: str = "Inter"
+    pub mono_font: str = "ui-monospace"
+    pub display_font: str = ""
+    pub search_icon: str = "magnifier"
+    pub heading_prefix: str = ""
+    pub heading_suffix: str = ""
+}
+
+pub fn Case.of(c: Case, text: str) -> str {
+    match c { .Normal => text.clone(), .Upper => std.text.upper(text), .Lower => std.text.lower(text) }
+}
+
+/// A section heading's words: cased, between the prefix and suffix.
+pub fn Names.heading(n: Names, s: Style, text: str) -> str { "${n.heading_prefix}${s.heading_case.of(text)}${n.heading_suffix}" }
+
+/// The corner radius of a control `h` tall, `extra` rounder than a keycap; square stays square.
+pub fn Style.rounder(s: Style, h: f32, extra: f32) -> f32 {
+    if s.control_radius == 0.0 { 0.0 } else { std.num.min(s.control_radius + extra, h / 2.0) }
 }
 
 /// The band at the panel's foot that the action bar floats in: rows scroll under it, fading.

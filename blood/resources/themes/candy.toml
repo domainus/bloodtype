@@ -1,0 +1,67 @@
+# Candy: soft clay. A pastel gradient, huge radii, pills everywhere, a raised white pick.
+name = "Candy"
+appearance = "light"
+
+[colors]
+background = "#ffe3f1"
+background_end = "#dcd6ff"
+border = "#ffffff00"
+shadow = "#7a5cff40"
+raised = "#ffffff"
+dim = "#5b3fb030"
+text = "#2b1a4f"
+secondary_text = "#7a6a9c"
+tertiary_text = "#b0a3cc"
+separator = "#5b3fb014"
+selection = "#ffffff"
+selection_text = "#2b1a4f"
+control = "#ffffffa0"
+accent = "#7a5cff"
+focus = "#7a5cff"
+danger = "#ff4f7b"
+
+[style]
+font = "Space Grotesk"
+mono_font = "Space Mono"
+panel_radius = 36
+border_width = 0
+panel_shadow = "soft"
+search_height = 80
+search_icon = "✿"
+list_inset = 16
+row_height = 50
+row_radius = 25
+icon_size = 32
+icon_radius = 16
+pick = "pillow"
+kind_case = "lower"
+section_height = 36
+bar_height = 40
+bar_inset = 14
+pill_radius = 20
+card_height = 140
+control_radius = 12
+card_radius = 26
+card_fill = "raised"
+card_border = 0
+card_shadow = "soft"
+sidebar_accent = false
+button_case = "lower"
+
+[type]
+search = { size = 24, weight = 700, line_height = 30 }
+row = { size = 16, weight = 500 }
+row_detail = { size = 14 }
+kind = { size = 12, weight = 700 }
+heading = { size = 13, weight = 700 }
+hero = { size = 36, weight = 700 }
+body = { size = 13.5, weight = 500 }
+label = { size = 12.5, weight = 500 }
+title = { size = 14.5, weight = 700 }
+cap = { size = 12, weight = 700 }
+bar = { size = 13, weight = 700 }
+button = { size = 13.5, weight = 500 }
+page_title = { size = 22, weight = 700 }
+section = { size = 14, weight = 700 }
+caption = { size = 12 }
+group = { size = 13, weight = 700 }

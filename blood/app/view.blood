@@ -6,7 +6,7 @@ pub fn draw_launcher(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let panel = v.style(ui.Style {
         bg: .Some(look.palette.of(.Background))
         radius: st.panel_radius
-        corners: st.corners
+        corners: st.corners.shape()
         border_w: st.border_width
         border: .Some(look.palette.over(look.palette.of(.Background), .Border))
         clip_children: true

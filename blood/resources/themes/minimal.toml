@@ -1,0 +1,63 @@
+# Minimal: paper white and nothing but type and space. No tiles, no kinds, one thin bar for the
+# pick.
+name = "Minimal"
+appearance = "light"
+
+[colors]
+background = "#ffffff"
+border = "#00000010"
+shadow = "#0000001c"
+raised = "#ffffff"
+dim = "#00000020"
+text = "#111111"
+secondary_text = "#9a9a9a"
+tertiary_text = "#c4c4c4"
+separator = "#0000000d"
+selection = "#00000008"
+selection_text = "#000000"
+control = "#0000000a"
+accent = "#111111"
+focus = "#00000040"
+danger = "#d70015"
+
+[style]
+panel_radius = 28
+border_width = 0
+search_height = 92
+search_icon = ""
+list_inset = 36
+row_height = 42
+row_radius = 0
+icons = "none"
+pick = "bar"
+pick_width = 2
+kinds = false
+section_height = 44
+heading_case = "upper"
+bar_height = 30
+bar_inset = 22
+pill_radius = 15
+card_height = 140
+control_radius = 3
+card_fill = "none"
+card_edges = "rules"
+sidebar_tiles = "mono"
+sidebar_accent = false
+button_case = "lower"
+
+[type]
+search = { size = 26, weight = 300, line_height = 34, tracking = -0.6 }
+row = { size = 15, weight = 400 }
+row_detail = { size = 15, weight = 300 }
+kind = { size = 12, weight = 300 }
+heading = { size = 10.5, weight = 500, tracking = 2.4 }
+hero = { size = 40, weight = 200 }
+cap = { size = 11, weight = 400 }
+bar = { size = 12, weight = 400 }
+label = { size = 12, weight = 400 }
+title = { size = 14, weight = 500 }
+button = { size = 13, weight = 400 }
+page_title = { size = 24, weight = 300, tracking = -0.5 }
+section = { size = 10.5, weight = 500, tracking = 2.4 }
+caption = { size = 11.5, weight = 300 }
+group = { size = 10.5, weight = 500, tracking = 2.4 }

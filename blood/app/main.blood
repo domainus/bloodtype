@@ -280,7 +280,7 @@ pub fn main() -> u8 {
         let palette = if look == "native" { kit.Palette.native(appearance) } else { kit.Palette.base(appearance) }
         if look == "raw" { palette.mix = .Linear }
         let style = kit.Style {}
-        if look == "native" { style.corners = .Squircle }
+        if look == "native" { style.corners = .Eased }
         still(Start { mode: .Snap { path, scene }, resources, palette, style }, host)
     }
 }

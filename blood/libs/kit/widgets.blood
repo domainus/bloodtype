@@ -53,7 +53,7 @@ pub fn result_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, row: Row, s
     let ground = row_ground(look, selected)
     let fill = ui.Style {
         radius: s.row_radius
-        corners: s.corners
+        corners: s.corners.shape()
         pad: ui.Insets.xy(8.0, 0.0)
         bg: if selected { .Some(ground) } else { .None }
         hover_bg: .Some(if selected { ground } else { look.palette.over(ground, .Control, 0.5) })
