@@ -81,10 +81,20 @@ pub fn Token.parse(key: str) -> Option<Token> {
     .None
 }
 
+/// How translucent fills lie on what is under them.
+@derive(Copy, Eq, Show)
+pub enum Mix {
+    /// As sRGB, like CSS, AppKit and Rune: mixed here, since the GPU doesn't.
+    Srgb
+    /// In linear light, as Blood's `ui` blends by itself.
+    Linear
+}
+
 /// The tokens' colours in one appearance, as `0xRRGGBBAA`.
 @derive(Copy, Eq)
 pub struct Palette {
     pub appearance: Appearance
+    pub mix: Mix = .Srgb
     priv rgba: [u32; 23]
 }
 
@@ -95,6 +105,23 @@ pub fn Palette.base(appearance: Appearance) -> Palette {
         rgba[i] = match appearance { .Dark => TOKENS[i].dark, .Light => TOKENS[i].light }
     }
     Palette { appearance, rgba }
+}
+
+/// Blood's own neutral greys (`ui.Theme`), with Rycast's accent and hues, blended Blood's way.
+pub fn Palette.native(appearance: Appearance) -> Palette {
+    let p = Palette.base(appearance)
+    p.mix = .Linear
+    let grey: [u32; 6] = match appearance {
+        .Dark => [0x111113ff, 0x18181bff, 0x27272aff, 0xf4f4f5ff, 0xa1a1aaff, 0x71717aff]
+        .Light => [0xffffffff, 0xf4f4f5ff, 0xe4e4e7ff, 0x18181bff, 0x52525bff, 0x71717aff]
+    }
+    // Which grey each neutral token takes: the page, a raised surface, a line or fill, and the three inks.
+    let uses: [(Token, u64); 11] = [
+        (.Background, 0), (.BackgroundEnd, 0), (.Raised, 1), (.Border, 2), (.Separator, 2), (.Selection, 2), (.Control, 2)
+        (.Text, 3), (.SelectionText, 3), (.SecondaryText, 4), (.TertiaryText, 5)
+    ]
+    for use in uses { p.set(use.0, grey[use.1]) }
+    p
 }
 
 @inline
@@ -113,6 +140,7 @@ pub fn Palette.faded(p: Palette, token: Token, k: f32) -> ui.Color { p.of(token)
 /// Rune), so translucent fills on a known ground are mixed here, as sRGB.
 pub fn Palette.over(p: Palette, ground: ui.Color, token: Token, k: f32 = 1.0) -> ui.Color {
     let top = p.of(token)
+    if p.mix is .Linear { return top.scale_alpha(k) }
     ui.Color.over_srgb(ground, top, top.a * k)
 }
 

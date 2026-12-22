@@ -79,6 +79,8 @@ pub struct Style {
     pub card_height: f32 = 124.0
     /// Keycaps', chips', buttons' and fields' corner radius.
     pub control_radius: f32 = 5.0
+    /// Corners that ease into their curve, as Apple's do.
+    pub corners: ui.CornerShape = .Rounded
     pub types: Types = Types {}
 }
 

@@ -8,7 +8,7 @@ priv enum Mode {
     Snap { path: str, scene: str }
 }
 
-priv struct Start { mode: Mode, resources: str }
+priv struct Start { mode: Mode, resources: str, palette: kit.Palette, style: kit.Style = kit.Style {} }
 
 fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>) -> u8
     needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks, rycast.control.Poke } {
@@ -16,7 +16,7 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
     let mode: rycast.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
     let state = State.load(rycast.store.Store { dir: paths.data.clone(), mode }, now_ms(), std.sys.Process.pid())
     let source = try { std.sys.Fs.read_text("${start.resources}/lucide/icons.txt")? } catch { _ => "" }
-    let look = kit.Look { palette: kit.Palette.base(.Dark), icons: kit.Icons.new(move source, 2.0) }
+    let look = kit.Look { palette: start.palette, style: start.style, icons: kit.Icons.new(move source, 2.0) }
     let icons = "${paths.cache}/icons"
 
     let jobs = std.sync.Channel.new<Job>(256)
@@ -171,7 +171,7 @@ fn play(scene: str) -> Vec<Msg> {
 fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
     needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, Wake } {
     let paths = rycast.platform.Paths.resolve()
-    let start = Start { mode: .Window, resources: move resources }
+    let start = Start { mode: .Window, resources: move resources, palette: kit.Palette.base(.Dark) }
     let asked = std.sync.Channel.new<rycast.control.Asked>(16)
     let code: u8 = provide { PokeWindow(host) } {
         match rycast.control.bind(paths.data) {
@@ -221,11 +221,16 @@ pub fn main() -> u8 {
         let resources = "resources"
         let snap_to: Option<str> = .None
         let scene = "open"
+        let appearance: kit.Appearance = .Dark
+        // `raw`: Rycast's colours blended Blood's way; `native`: Blood's own greys and corners too.
+        let look = "rycast"
         let i: u64 = 0
         while i + 1 < args.len() {
             match args[i] {
                 "--resources" => resources = args[i + 1].clone()
                 "--snap" => snap_to = .Some(args[i + 1].clone())
+                "--appearance" => appearance = if args[i + 1] == "light" { .Light } else { .Dark }
+                "--look" => look = args[i + 1].clone()
                 "--scene" => scene = args[i + 1].clone()
                 other => { std.sys.Stdio.eprintln("rycast-blood: unknown option ${other}"); return 2 }
             }
@@ -233,6 +238,10 @@ pub fn main() -> u8 {
         }
         let host = std.sync.Atomic.new<u64>(0)
         let .Some(path) = snap_to else { return live(move resources, host) }
-        picture(Start { mode: .Snap { path, scene }, resources }, host)
+        let palette = if look == "native" { kit.Palette.native(appearance) } else { kit.Palette.base(appearance) }
+        if look == "raw" { palette.mix = .Linear }
+        let style = kit.Style {}
+        if look == "native" { style.corners = .Squircle }
+        picture(Start { mode: .Snap { path, scene }, resources, palette, style }, host)
     }
 }

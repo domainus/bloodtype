@@ -66,6 +66,7 @@ pub fn result_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, row: Row, s
     let ground = if selected { look.palette.over(panel, .Selection) } else { panel }
     let fill = ui.Style {
         radius: s.row_radius
+        corners: s.corners
         pad: ui.Insets.xy(8.0, 0.0)
         bg: if selected { .Some(ground) } else { .None }
         hover_bg: .Some(if selected { ground } else { look.palette.over(panel, .Control, 0.5) })
