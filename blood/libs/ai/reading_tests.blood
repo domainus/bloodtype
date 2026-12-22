@@ -1,0 +1,56 @@
+/// Reading what OpenCode sends: models, servers, forms and events.
+namespace rycast.ai
+
+priv fn json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
+
+priv fn known() -> Vec<McpServer> {
+    [McpServer { name: "linear", status: .Connected }, McpServer { name: "linear_eu", status: .Connected }
+        McpServer { name: "gh", title: .Some("GitHub"), status: .Connected }]
+}
+
+test "models are grouped by provider, newest first, without speeds or disabled ones" {
+    let models = json("{\"data\":[{\"providerID\":\"z\",\"id\":\"0\"},{\"providerID\":\"b\",\"id\":\"1\",\"name\":\"One\"},{\"providerID\":\"a\",\"id\":\"2\"},{\"providerID\":\"b\",\"id\":\"3\"},{\"providerID\":\"b\",\"id\":\"4\",\"enabled\":false},{\"providerID\":\"b\",\"id\":\"5\",\"experimental\":{\"speed\":\"fast\"}}]}")
+    let default = json("{\"data\":{\"providerID\":\"a\",\"id\":\"2\"}}")
+    let providers = json("{\"data\":[{\"id\":\"b\",\"name\":\"Bee\"},{\"id\":\"a\",\"name\":\"Ay\"}]}")
+    let c = Catalog.read(models, default, providers)
+    assert(c.models.map { m => m.model.text() } == ["b/3", "b/1", "a/2", "z/0"])
+    assert(c.models[1].name == "One" && c.models[1].provider_name == "Bee" && c.models[3].provider_name == "z")
+    assert(c.resolve(.Default) == .Some(ModelRef { provider: "a", id: "2" }))
+}
+
+test "mentions scope a question, and only its other servers are denied" {
+    assert(mentions(" @Linear @github what's up @gh", known()) == (["linear", "gh"], "what's up @gh"))
+    assert(mentions("@nobody hi", known()) == ([], "@nobody hi"))
+    assert(scope_labels(["linear", "gh", "sentry"], known()) == "Linear, GitHub and Sentry")
+    // Denying `linear_*` would take `linear_eu`'s tools too.
+    assert(scope_rules(known(), ["linear_eu"]).encode() == "[{\"action\":\"gh_*\",\"resource\":\"*\",\"effect\":\"deny\"}]")
+}
+
+test "a form's fields are asked in turn, and only those that apply" {
+    let form = Form.read(json("{\"id\":\"f\",\"sessionID\":\"s\",\"title\":\"Q\",\"fields\":[{\"key\":\"kind\",\"type\":\"string\",\"required\":true,\"options\":[{\"value\":\"a\",\"label\":\"Apple\"},{\"value\":\"b\"}]},{\"key\":\"h\",\"type\":\"string\",\"hidden\":true},{\"key\":\"n\",\"type\":\"integer\",\"when\":[{\"key\":\"kind\",\"op\":\"eq\",\"value\":\"a\"}]},{\"key\":\"ok\",\"type\":\"boolean\",\"description\":\"Sure?\"}]}"))
+    let .Some(f) = form else { assert(false); return }
+    assert(f.fields.len() == 3)
+    let answers = Answers {}
+    answers.set("kind", f.fields[0].value(" APPLE ")?)
+    assert(f.next(1, answers) == .Some(1))
+    answers.set("kind", f.fields[0].value("b")?)
+    assert(f.next(1, answers) == .Some(2))
+    assert(answers.object().encode() == "{\"kind\":\"b\"}")
+    assert((try f.fields[0].value("pear")) == .Err(NotAnAnswer { why: "Pick one of: Apple, b" }))
+    assert((try f.fields[1].value("1.5")) == .Err(NotAnAnswer { why: "Type a whole number" }))
+    assert(f.fields[2].value("Yes")? == .Bool(true) && f.fields[2].asking() == "Sure?")
+}
+
+test "events are read, and those Quick AI doesn't show are dropped" {
+    assert(read_event("{\"type\":\"server.connected\"}") == .Some(.Connected))
+    assert(read_event("{\"type\":\"session.text.delta\",\"data\":{\"sessionID\":\"s\",\"delta\":\"hi\"}}") == .Some(.Session { session: "s", did: .Text { delta: "hi" } }))
+    assert(read_event("{\"type\":\"session.execution.failed\",\"data\":{\"sessionID\":\"s\"}}") == .Some(.Session { session: "s", did: .Finished { how: .Failed { why: "the run failed" } } }))
+    assert(read_event("{\"type\":\"file.edited\",\"data\":{\"sessionID\":\"s\"}}") is .None)
+    assert(read_event("nonsense") is .None)
+}
+
+test "a snapshot goes back to the last question" {
+    let snap = read_answer(json("{\"data\":[{\"type\":\"idle\",\"outcome\":\"interrupted\"},{\"type\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"b\"}]},{\"type\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"a\"},{\"type\":\"tool\",\"id\":\"t\",\"name\":\"execute\",\"state\":{\"status\":\"completed\",\"input\":{\"code\":\"x\"}}}]},{\"type\":\"user\"},{\"type\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"old\"}]}]}"))
+    assert(snap.outcome == .Some(.Interrupted))
+    assert(snap.blocks == [.Text("a"), .Tool { call: "t", name: "execute", state: .Done, code: .Some("x") }, .Text("b")])
+}
