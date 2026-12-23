@@ -1,0 +1,126 @@
+/// The camera: a live feed for Open Camera's preview, and stills from it. The behaviour is Tinycast's
+/// (`Tinycast/Features/Camera/Service/CameraSession.swift`): ask from the press that needs it, start on
+/// the camera last used, cycle through all of them, and stop the moment the preview closes, so the
+/// camera's light goes out with it.
+///
+/// Frames are NV12 (a full-range plane of light, then Cb and Cr in pairs at half size), which cameras
+/// hand out as they are, at 1.5 bytes a pixel. Every call can wait: call them on a worker.
+namespace rycast.os
+
+/// A camera; its `id` lasts across launches and replugging.
+@derive(Eq, Show)
+pub struct CameraDevice { pub id: str, pub name: str }
+
+/// How a frame's colours turn into red, green and blue: standard definition's way, or HD's.
+@derive(Copy, Eq, Show)
+pub enum ColorMatrix { Bt601, Bt709 }
+
+pub struct Frame {
+    pub w: u32
+    pub h: u32
+    pub matrix: ColorMatrix
+    /// `w * h` bytes.
+    pub luma: Vec<u8>
+    /// `w * h / 2` bytes: Cb and Cr in turn, for each two by two pixels.
+    pub chroma: Vec<u8>
+}
+
+/// A running feed: which camera it is, and the engine behind it.
+pub struct CameraPort { pub device: CameraDevice, pipe: Pipe, engine: Ref }
+
+pub shareable service Camera {
+    /// Every camera, in the order `next_camera` goes through them.
+    fn devices() -> Vec<CameraDevice>
+    /// Starts the camera with this id, or the usual one when it is gone or `.None`, and returns once
+    /// frames flow. The first time, the user is asked and this waits for the answer.
+    fn start(id: Option<str>) -> CameraPort fails { Refused }
+    /// Waits for the newest frame, or `.None` once stopped. Frames that arrive while the last one is
+    /// still in use are dropped, so the feed never falls behind.
+    fn next(port: CameraPort) -> Option<Frame>
+    /// Turns the camera off.
+    fn stop(port: CameraPort)
+}
+
+pub layer Camera.Native: Camera needs { Cf, CameraSys, CalendarSys, ObserveSys, FileSys, NetSys, std.os.Libc, std.sys.Net } {
+    fn devices() -> Vec<CameraDevice> { mac_cameras() }
+    fn start(id: Option<str>) -> CameraPort fails { Refused } { mac_camera_start(id)? }
+    fn next(port: CameraPort) -> Option<Frame> { mac_camera_next(port) }
+    fn stop(port: CameraPort) { mac_camera_stop(port) }
+}
+
+/// The camera after `current`, around again at the end; the first when `current` is gone or none.
+pub fn next_camera(devices: [CameraDevice], current: Option<str>) -> Option<CameraDevice> {
+    if devices.is_empty() { return .None }
+    if current is .Some(id) { for i in 0..devices.len() { if devices[i].id == id { return .Some(devices[(i + 1) % devices.len()].clone()) } } }
+    .Some(devices[0].clone())
+}
+
+/// Whether the planes match the size.
+pub fn Frame.is_whole(f: Frame) -> bool {
+    let n = f.w.to_u64() * f.h.to_u64()
+    n > 0 && f.w % 2 == 0 && f.h % 2 == 0 && f.luma.len() == n && f.chroma.len() == n / 2
+}
+
+/// The frame as a picture; `mirrored` flips it left to right, as the preview shows one's own face. Slow
+/// enough for a worker: for a photo, not for every frame.
+pub fn Frame.still(f: Frame, mirrored: bool) -> Picture {
+    let (w, h) = (f.w.to_u64(), f.h.to_u64())
+    // The standards' numbers for full-range light and colour, in 65536ths.
+    let (rv, gu, gv, bu): (i32, i32, i32, i32) = match f.matrix { .Bt601 => (91881, 22554, 46802, 116130), .Bt709 => (103206, 12276, 30679, 121609) }
+    let pixels: Vec<u8> = Vec.filled(w * h * 4, 255)
+    for y in 0..h {
+        for x in 0..w {
+            let light = f.luma[y * w + x].to_i32() << 16
+            let c = y / 2 * w + x / 2 * 2
+            let (u, v) = (f.chroma[c].to_i32() - 128, f.chroma[c + 1].to_i32() - 128)
+            let o = (y * w + (if mirrored { w - 1 - x } else { x })) * 4
+            pixels[o] = level(light + rv * v)
+            pixels[o + 1] = level(light - gu * u - gv * v)
+            pixels[o + 2] = level(light + bu * u)
+        }
+    }
+    Picture { w: f.w, h: f.h, pixels }
+}
+
+priv fn level(n: i32) -> u8 { std.num.min(std.num.max((n + 32768) >> 16, 0), 255).to_u8() }
+
+/// White, yellow, cyan, green, magenta, red, blue and black, as light, Cb and Cr.
+priv const BARS: [(u8, u8, u8); 8] = [(255, 128, 128), (237, 16, 139), (201, 154, 16), (182, 42, 27), (73, 214, 229), (54, 102, 240), (18, 240, 118), (0, 128, 128)]
+
+/// Frame `n` of a moving test card: colour bars over a grey ramp, and a white column crossing it so
+/// that motion and mirroring show.
+pub fn test_card(w: u32, h: u32, bars: u64, n: u64) -> Frame {
+    let (across, down) = (w.to_u64(), h.to_u64())
+    let sweep = n * 8 % across
+    let luma: Vec<u8> = Vec.filled(across * down, 0)
+    let chroma: Vec<u8> = Vec.filled(across * down / 2, 128)
+    for y in 0..down {
+        let in_bars = y < down * 2 / 3
+        for x in 0..across {
+            let bar = BARS[x * bars / across * 8 / bars]
+            let swept = (if x > sweep { x - sweep } else { sweep - x }) < 6
+            luma[y * across + x] = if swept { 255 } else if in_bars { bar.0 } else { (x * 255 / across).to_u8() }
+            if y % 2 == 0 && x % 2 == 0 && in_bars && !swept {
+                chroma[y / 2 * across + x] = bar.1
+                chroma[y / 2 * across + x + 1] = bar.2
+            }
+        }
+    }
+    Frame { w, h, matrix: .Bt709, luma, chroma }
+}
+
+/// Two test cards for looking at the camera view without a camera; two, so switching has somewhere to
+/// go. A feed ends when its scene does: nothing stops one here.
+pub layer Camera.TestCard: Camera needs { std.sys.Clock } {
+    fn devices() -> Vec<CameraDevice> { [CameraDevice { id: "test-card-0", name: "Test Card" }, CameraDevice { id: "test-card-1", name: "Test Card (Wide Bars)" }] }
+    fn start(id: Option<str>) -> CameraPort fails { Refused } {
+        let wide = id == .Some("test-card-1")
+        CameraPort { device: if wide { CameraDevice { id: "test-card-1", name: "Test Card (Wide Bars)" } } else { CameraDevice { id: "test-card-0", name: "Test Card" } }, pipe: Pipe { read: -1, write: -1 }, engine: NIL }
+    }
+    fn next(port: CameraPort) -> Option<Frame> {
+        // 30 a second, as a webcam sends them.
+        pause(33)
+        .Some(test_card(1280, 720, if port.device.id == "test-card-1" { 4 } else { 8 }, std.sys.Clock.now() / 33_000_000))
+    }
+    fn stop(_port: CameraPort) {}
+}

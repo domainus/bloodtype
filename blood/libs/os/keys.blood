@@ -1,0 +1,84 @@
+/// Text expansion's ears: what the user types, wherever they type it, and the last few characters of
+/// it, kept to see when a keyword is complete. Plugins hand over keywords and hear which one was
+/// typed; they never see a key.
+namespace rycast.os
+
+/// One keystroke, as far as expansion cares.
+@derive(Copy, Eq, Hash, Show)
+pub enum Stroke {
+    /// A character that can be seen was typed: its Unicode number.
+    Char(u32)
+    Backspace
+    /// Anything that moves the caret or the focus (arrows, Return, a click, a shortcut): what was
+    /// typed before no longer sits before the caret.
+    Break
+}
+
+/// The longest keyword that is matched; longer ones never are.
+pub const MAX_KEYWORD: u64 = 64
+
+/// What was typed since the last break, at most `MAX_KEYWORD` characters.
+@derive(Eq, Hash, Show)
+pub struct Typed { priv last: Vec<u32> = [] }
+
+pub fn Typed.new() -> Typed { Typed {} }
+
+/// A keyword that is now complete: its place in the list, and how many characters it took to type.
+@derive(Copy, Eq, Show)
+pub struct Fired { pub index: u64, pub chars: u64 }
+
+/// Takes one keystroke in and answers the keyword it completed, if any; the longest wins. What was
+/// typed is forgotten once one fires, so one keystroke can't fire twice.
+pub fn type_step(mut typed: Typed, stroke: Stroke, keywords: [str]) -> Option<Fired> {
+    match stroke {
+        .Break => { typed.last.clear(); return .None }
+        .Backspace => { if !typed.last.is_empty() { typed.last.truncate(typed.last.len() - 1) }; return .None }
+        .Char(c) => {
+            if typed.last.len() == MAX_KEYWORD { let _ = typed.last.try_remove(0) }
+            typed.last.push(c)
+        }
+    }
+    let fired: Option<Fired> = .None
+    for i in 0..keywords.len() {
+        let chars = std.text.char_count(keywords[i])
+        if chars == 0 || chars > typed.last.len() || chars <= (if fired is .Some(best) { best.chars } else { 0 }) { continue }
+        if ends_with(typed.last, keywords[i], chars) { fired = .Some(Fired { index: i, chars }) }
+    }
+    if fired.is_some() { typed.last.clear() }
+    fired
+}
+
+priv fn ends_with(typed: [u32], keyword: str, chars: u64) -> bool {
+    let at = typed.len() - chars
+    for c in std.text.chars(keyword) {
+        let n: u32 = c
+        if typed[at] != n { return false }
+        at += 1
+    }
+    true
+}
+
+/// A running key monitor.
+@derive(Copy, Eq)
+pub struct KeyPort { pipe: Pipe, context: Ref }
+
+pub shareable service KeyMonitor {
+    /// Starts listening. On macOS this needs Accessibility permission. Waits a moment for the thread that
+    /// listens: call it on a worker.
+    fn start() -> KeyPort fails { Refused }
+    /// Waits for the next keystroke, or `.None` once stopped: call it on a worker of its own.
+    fn next(port: KeyPort) -> Option<Stroke>
+    fn stop(port: KeyPort)
+}
+
+pub layer KeyMonitor.Native: KeyMonitor needs { Cf, TapSys, MainSys, KeySys, std.os.Libc, std.sys.Net } {
+    fn start() -> KeyPort fails { Refused } {
+        if !std.os.macos() { fail Refused { why: "Text expansion isn't supported on Linux yet" } }
+        mac_monitor_start()?
+    }
+    fn next(port: KeyPort) -> Option<Stroke> {
+        let .Some(m) = pipe_next(port.pipe) else { close_raw(port.pipe.read); return .None }
+        match m.kind { 1 => .Some(.Char(number_le(m.body).to_u32())), 2 => .Some(.Backspace), _ => .Some(.Break) }
+    }
+    fn stop(port: KeyPort) { mac_monitor_stop(port) }
+}

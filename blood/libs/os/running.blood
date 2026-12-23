@@ -25,6 +25,14 @@ pub shareable service Desktop {
     fn press_backspace(session: rycast.platform.Session, count: u64) fails { Refused }
     /// Presses the Left arrow `count` times.
     fn press_left(session: rycast.platform.Session, count: u64) fails { Refused }
+    /// Where the pointer is, in points from the main display's top left, for a window dragged by hand:
+    /// the pointer stays put inside a window that follows it, so that window's events can't say. Quick,
+    /// so fine on the main thread. `.None` on Linux, where a drag reads its window's events.
+    fn pointer() -> Option<(f64, f64)>
+    /// Asks the OS not to doze this app while its window is hidden, for as long as it runs: call it once
+    /// at startup. Without it macOS slows a hidden app's timers and threads (App Nap), and a shortcut
+    /// can take a second to answer. Nothing to do on Linux.
+    fn stay_responsive()
 }
 
 pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, std.sys.Process, std.sys.Fs } {
@@ -49,6 +57,8 @@ pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, std.sys.P
     }
     fn press_backspace(session: rycast.platform.Session, count: u64) fails { Refused } { press_times(session, count, KEY_DELETE, "BackSpace")? }
     fn press_left(session: rycast.platform.Session, count: u64) fails { Refused } { press_times(session, count, KEY_LEFT, "Left")? }
+    fn pointer() -> Option<(f64, f64)> { mac_pointer() }
+    fn stay_responsive() { mac_stay_responsive() }
 }
 
 /// US key codes (`kVK_ANSI_V`, `kVK_Delete`, `kVK_LeftArrow`). Every app matches ⌘V by its key

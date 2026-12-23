@@ -1,0 +1,24 @@
+/// Objective-C blocks for the few calls that take nothing else. One is laid out by hand as a global
+/// block (the block ABI's `BLOCK_IS_GLOBAL`), which nobody copies or frees, with the pipe to answer on
+/// after its fixed part. It must outlive its last call, so it is left in place: under 100 bytes for each
+/// question asked.
+namespace rycast.os
+
+/// The class, flags, the function, the descriptor's address; then the pipe; then the descriptor.
+priv const BLOCK_FD: u64 = 32
+priv const BLOCK_ABOUT: u64 = 40
+const BLOCK_BYTES: u64 = 56
+priv const IS_GLOBAL: u64 = 0x1000_0000
+
+fn write_block(at: Ref, class: u64, work: u64, fd: i32) needs { Cf } {
+    if !(std.os.target() is .MacOs) { return }
+    poke(at, 0, class)
+    poke(at, 8, IS_GLOBAL)
+    poke(at, 16, work)
+    poke(at, 24, at.raw + BLOCK_ABOUT)
+    poke(at, BLOCK_FD, fd.to_u64())
+    // `unsigned long reserved, size`.
+    poke(at, BLOCK_ABOUT + 8, BLOCK_ABOUT)
+}
+
+fn block_pipe(block: Ref) -> Pipe needs { Cf } { Pipe { read: -1, write: peek(block, BLOCK_FD).to_i32() } }

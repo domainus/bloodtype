@@ -16,6 +16,9 @@ pub shareable extern service AppSys {
     @objc("activateWithOptions:") fn activate(app: Ref, options: u64) -> u8
     @objc("terminate") fn terminate(app: Ref) -> u8
     @objc("forceTerminate") fn force_terminate(app: Ref) -> u8
+    @objc_class("NSProcessInfo") fn process_class() -> Ref
+    @objc("processInfo") fn process_info(class: Ref) -> Ref
+    @objc("beginActivityWithOptions:reason:") fn begin_activity(info: Ref, options: u64, reason: Ref) -> Ref
 }
 
 @target(os: "macos")
@@ -84,13 +87,21 @@ fn mac_chord(code: u16, flags: u64) needs { Cf, KeySys } fails { Refused } {
     }
 }
 
-/// Where the pointer is, in points from the main display's top left, for a window dragged by hand: the
-/// pointer stays put inside a window that follows it, so that window's events can't say. One quick
-/// call, fine on the main thread. `.None` on Linux, where a drag reads its window's events.
 fn mac_pointer() -> Option<(f64, f64)> needs { Cf, KeySys } {
     if !(std.os.target() is .MacOs) { return .None }
     let .Some(event) = KeySys.event(.None) else { return .None }
     let at = KeySys.location(event)
     Cf.release(event)
     .Some((at.x, at.y))
+}
+
+/// `NSActivityUserInitiatedAllowingIdleSystemSleep`: turns App Nap off and nothing else (Apple's Energy
+/// Efficiency Guide, "Prioritize Work at the App Level"). Kept and never ended.
+priv const USER_INITIATED: u64 = 0x00EF_FFFF
+
+fn mac_stay_responsive() needs { Cf, AppSys } {
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let _ = Cf.retain(AppSys.begin_activity(AppSys.process_info(AppSys.process_class()), USER_INITIATED, ns("Rycast answers global shortcuts")))
 }

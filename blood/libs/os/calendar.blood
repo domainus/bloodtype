@@ -1,0 +1,140 @@
+/// The user's calendars and events, read and never written: EventKit on macOS, which has every account
+/// set up in Calendar. After Tinycast's `Tinycast/Features/Calendar/Service/CalendarStore.swift`: the
+/// store expands repeating events, a cancelled one never leaves here, one occurrence's id is its event's
+/// id and its start (a series shares one), who is invited is read for one event at a time, and the store
+/// says when it changed, so nothing polls. Every call can wait: call them on a worker, one at a time for
+/// one port.
+namespace rycast.os
+
+@derive(Copy, Eq, Show)
+pub enum CalendarAccess {
+    Granted
+    Denied
+    /// Never asked.
+    NotDetermined
+    Unsupported
+}
+
+/// The names plugins see.
+pub fn CalendarAccess.name(a: CalendarAccess) -> str { match a { .Granted => "granted", .Denied => "denied", .NotDetermined => "notDetermined", .Unsupported => "unsupported" } }
+
+/// A calendar; `color` is `#RRGGBB` and `source` the account it belongs to.
+@derive(Eq, Show)
+pub struct CalendarInfo { pub id: str, pub title: str, pub color: str, pub source: str }
+
+/// Someone's answer to an invitation.
+@derive(Copy, Eq, Show)
+pub enum Attendance {
+    Accepted, Tentative, Pending, Declined
+    /// The user's own event.
+    Organizer
+    /// Nobody is invited.
+    None
+}
+
+pub fn Attendance.name(a: Attendance) -> str {
+    match a { .Accepted => "accepted", .Tentative => "tentative", .Pending => "pending", .Declined => "declined", .Organizer => "organizer", .None => "none" }
+}
+
+/// One occurrence of an event. Times are milliseconds since 1970.
+@derive(Eq, Show)
+pub struct CalendarEvent {
+    /// This occurrence's own.
+    pub id: str
+    /// The event's, which Calendar opens it by.
+    pub item: str
+    pub title: str
+    pub start: i64
+    pub end: i64
+    pub all_day: bool
+    /// Its `CalendarInfo.id`.
+    pub calendar: str
+    /// The user's answer.
+    pub status: Attendance
+    /// How many are invited, the user among them.
+    pub attendees: u64
+    /// The address the user was invited by, which Google Meet should open as (Tinycast's
+    /// `accountEmail`).
+    pub account: Option<str> = .None
+    pub url: Option<str> = .None
+    pub location: Option<str> = .None
+    pub notes: Option<str> = .None
+}
+
+@derive(Eq, Show)
+pub struct Attendee { pub name: str, pub email: Option<str>, pub status: Attendance, pub organizer: bool, pub me: bool }
+
+/// A connection to the store.
+@derive(Copy, Eq)
+pub struct CalendarPort { store: Ref }
+
+/// A watch on it.
+pub struct CalendarWatch { pipe: Pipe, observers: Vec<Observer> = [] }
+
+pub shareable service Calendars {
+    /// Whether Rycast may read calendars. Never asks.
+    fn access() -> CalendarAccess
+    /// Asks the user, if nobody has, and waits for the answer.
+    fn request() -> CalendarAccess
+    /// Connects, once access is granted: a connection made before never sees the calendars.
+    fn open() -> CalendarPort fails { Refused }
+    fn close(port: CalendarPort)
+    /// By title.
+    fn calendars(port: CalendarPort) -> Vec<CalendarInfo>
+    /// The occurrences that overlap `from`..`to`, in the order they start.
+    fn events(port: CalendarPort, from: i64, to: i64) -> Vec<CalendarEvent>
+    /// Who is invited to the occurrence `id`, the organizer first.
+    fn attendees(port: CalendarPort, id: str) -> Vec<Attendee> fails { Refused }
+    /// Watches for changes while `port` is open, and for waking, when the day may have turned. Main
+    /// thread on macOS, as `unwatch` is.
+    fn watch(port: CalendarPort) -> CalendarWatch fails { Refused }
+    /// Waits for a change; `false` once stopped. A worker of its own.
+    fn changed(watch: CalendarWatch) -> bool
+    fn unwatch(watch: CalendarWatch)
+}
+
+pub layer Calendars.Native: Calendars needs { Cf, CalendarSys, ObserveSys, IconSys, NetSys, std.os.Libc, std.sys.Net } {
+    fn access() -> CalendarAccess { mac_calendar_access() }
+    fn request() -> CalendarAccess { mac_calendar_request() }
+    fn open() -> CalendarPort fails { Refused } { mac_calendar_open()? }
+    fn close(port: CalendarPort) { mac_calendar_close(port) }
+    fn calendars(port: CalendarPort) -> Vec<CalendarInfo> { mac_calendars(port) }
+    fn events(port: CalendarPort, from: i64, to: i64) -> Vec<CalendarEvent> { mac_events(port, from, to) }
+    fn attendees(port: CalendarPort, id: str) -> Vec<Attendee> fails { Refused } { mac_attendees(port, id)? }
+    fn watch(_port: CalendarPort) -> CalendarWatch fails { Refused } { mac_calendar_watch()? }
+    fn changed(watch: CalendarWatch) -> bool {
+        if pipe_next(watch.pipe).is_some() { return true }
+        close_raw(watch.pipe.read)
+        false
+    }
+    fn unwatch(watch: CalendarWatch) {
+        for o in watch.observers { forget(o) }
+        pipe_finish(watch.pipe)
+    }
+}
+
+/// An occurrence's id, and the start in one.
+fn occurrence_id(event: str, start: i64) -> str { "${event}|${start}" }
+
+fn occurrence_start(id: str) -> Option<i64> {
+    let parts = id.split("|")
+    try { .Some(std.num.parse_i64(parts[parts.len() - 1])?) } catch { _ => .None }
+}
+
+/// The address in a `mailto:` link.
+fn mail_address(url: str) -> Option<str> {
+    if !url.starts_with("mailto:") { return .None }
+    let out = ""
+    std.enc.push_percent_decode_lossy(mut out, url[7..url.len()])
+    if out.contains("@") { .Some(out) } else { .None }
+}
+
+/// Each part from 0 to 1.
+fn hex_color(red: f64, green: f64, blue: f64) -> str {
+    let out = "#"
+    for part in [red, green, blue] {
+        let n = (std.num.min(std.num.max(part, 0.0), 1.0) * 255.0).round().to_u64()
+        for d in [n / 16, n % 16] { out.push("0123456789ABCDEF"[d..d + 1]) }
+    }
+    out
+}

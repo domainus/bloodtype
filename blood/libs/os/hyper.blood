@@ -1,0 +1,239 @@
+/// The Hyper key: one key (Caps Lock, or one side's modifier) held down acts as ⌃⌥⇧⌘ everywhere, so
+/// every shortcut can live on a chord no app uses. Ported from Tinycast
+/// (`Tinycast/Features/HotKeys/Model/HyperKey.swift`, `Model/HyperKeyEngine.swift`,
+/// `docs/features/hotkeys.md` "The Hyper Key"): the flags of each key pressed while it is held are
+/// rewritten before any app sees them, so a shortcut needs nothing of its own. Caps Lock has no
+/// release of its own (it latches), so it is first remapped to F18, whose press and release are read
+/// instead.
+///
+/// `hyper_step` decides what becomes of each event. The numbers are macOS's (`CGEventFlags`,
+/// `kVK_*`), the only platform with a Hyper key.
+namespace rycast.os
+
+@derive(Copy, Eq, Hash, Show)
+pub enum HyperKey { CapsLock, LeftControl, LeftShift, LeftOption, LeftCommand, RightControl, RightShift, RightOption, RightCommand }
+
+/// Each key, the name settings keep and its title.
+pub const HYPER_KEYS: [(HyperKey, str, str); 9] = [
+    (.CapsLock, "caps-lock", "Caps Lock (⇪)")
+    (.LeftControl, "left-control", "Left Control (⌃)"), (.LeftShift, "left-shift", "Left Shift (⇧)")
+    (.LeftOption, "left-option", "Left Option (⌥)"), (.LeftCommand, "left-command", "Left Command (⌘)")
+    (.RightControl, "right-control", "Right Control (⌃)"), (.RightShift, "right-shift", "Right Shift (⇧)")
+    (.RightOption, "right-option", "Right Option (⌥)"), (.RightCommand, "right-command", "Right Command (⌘)")
+]
+
+/// What pressing the Hyper key alone, and quickly, does. Only Caps Lock has the choice: a modifier
+/// pressed alone already does nothing.
+@derive(Copy, Eq, Hash, Show)
+pub enum QuickPress { Nothing, Escape, CapsLock }
+
+pub const QUICK_PRESSES: [(QuickPress, str, str); 3] = [(.Nothing, "nothing", "Does Nothing"), (.Escape, "escape", "Escape"), (.CapsLock, "caps-lock", "Caps Lock")]
+
+pub fn HyperKey.parse(name: str) -> Option<HyperKey> {
+    for k in HYPER_KEYS { if k.1 == name { return .Some(k.0) } }
+    .None
+}
+
+pub fn QuickPress.parse(name: str) -> Option<QuickPress> {
+    for q in QUICK_PRESSES { if q.1 == name { return .Some(q.0) } }
+    .None
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct HyperConfig { pub key: HyperKey, pub include_shift: bool = true, pub quick: QuickPress = .Nothing }
+
+/// Key codes (`kVK_*`).
+const CODE_CAPS_LOCK: u16 = 57
+const CODE_F18: u16 = 79
+const CODE_ESCAPE: u16 = 53
+const CODE_COMMAND: u16 = 55
+
+const FLAG_CAPS_LOCK: u64 = 0x1_0000
+const FLAG_SHIFT: u64 = 0x2_0000
+const FLAG_CONTROL: u64 = 0x4_0000
+const FLAG_OPTION: u64 = 0x8_0000
+const FLAG_COMMAND: u64 = 0x10_0000
+const FLAG_FN: u64 = 0x80_0000
+
+/// One side of one modifier: its key code, the bit that says this very key is down, the bit it shares
+/// with its twin, and the twin's own.
+@derive(Copy)
+struct Side { code: u16, device: u64, generic: u64, twin: u64 }
+
+fn HyperKey.side(key: HyperKey) -> Option<Side> {
+    match key {
+        .CapsLock => .None
+        .LeftControl => .Some(Side { code: 59, device: 0x1, generic: FLAG_CONTROL, twin: 0x2000 })
+        .RightControl => .Some(Side { code: 62, device: 0x2000, generic: FLAG_CONTROL, twin: 0x1 })
+        .LeftShift => .Some(Side { code: 56, device: 0x2, generic: FLAG_SHIFT, twin: 0x4 })
+        .RightShift => .Some(Side { code: 60, device: 0x4, generic: FLAG_SHIFT, twin: 0x2 })
+        .LeftOption => .Some(Side { code: 58, device: 0x20, generic: FLAG_OPTION, twin: 0x40 })
+        .RightOption => .Some(Side { code: 61, device: 0x40, generic: FLAG_OPTION, twin: 0x20 })
+        .LeftCommand => .Some(Side { code: 55, device: 0x8, generic: FLAG_COMMAND, twin: 0x10 })
+        .RightCommand => .Some(Side { code: 54, device: 0x10, generic: FLAG_COMMAND, twin: 0x8 })
+    }
+}
+
+@derive(Copy, Eq, Hash, Show)
+enum HyperEventKind { KeyDown, KeyUp, FlagsChanged }
+
+/// A keyboard event; `at` is in milliseconds on a clock that only goes forward.
+@derive(Copy, Eq, Hash, Show)
+struct HyperEvent { kind: HyperEventKind, code: u16, flags: u64, autorepeat: bool = false, at: u64 = 0 }
+
+/// Whether the Hyper key is down.
+@derive(Copy, Eq, Hash, Show)
+enum HyperHold {
+    Up
+    /// Down with nothing else pressed yet, so letting go now is a quick press.
+    Alone { since: u64 }
+    /// Down, and used with another key.
+    Used
+}
+
+@derive(Copy, Eq, Hash, Show)
+enum Decision {
+    Pass
+    Suppress
+    /// Sent on with these flags. `edge` is the Hyper key's own press or release, which goes on as Left
+    /// Command moving, so apps see the chord's modifiers move with the key.
+    Rewrite { flags: u64, edge: bool }
+}
+
+/// Work for after the event has gone on.
+@derive(Copy, Eq, Hash, Show)
+enum HyperEffect {
+    /// Pressed and let go alone, after this many milliseconds.
+    QuickPress { held_ms: u64 }
+    /// Caps Lock arrived as itself: a keyboard plugged in since has no remap, so it is set again.
+    RawCapsLock
+}
+
+/// The chord's flags, with the left sides' own bits, so apps that read sides see real keys.
+fn HyperConfig.flags(c: HyperConfig) -> u64 {
+    let flags = FLAG_CONTROL | FLAG_OPTION | FLAG_COMMAND | 0x1 | 0x20 | 0x8
+    if c.include_shift { flags | FLAG_SHIFT | 0x2 } else { flags }
+}
+
+/// `flags` without what the Hyper key itself put there: Caps Lock's latch, or a modifier's own bit
+/// (and the one it shares, unless Hyper has it too or its twin is down).
+priv fn HyperConfig.without_source(c: HyperConfig, flags: u64) -> u64 {
+    let .Some(side) = c.key.side() else { return flags & ~FLAG_CAPS_LOCK }
+    let rest = flags & ~side.device
+    if c.flags() & side.generic != 0 || rest & side.twin != 0 { rest } else { rest & ~side.generic }
+}
+
+/// Whether Hyper is held as `flags` arrive. On some Macs the keys typed while Left Control is held come
+/// without its own bit, so the shared one is enough once its press was seen. (Tinycast's
+/// `HyperKeyEngine.isHeld` reads the key's own bit alone.)
+priv fn hyper_held(hold: HyperHold, c: HyperConfig, flags: u64) -> bool {
+    let down = !(hold is .Up)
+    match c.key.side() { .Some(side) => flags & side.device != 0 || down && flags & side.generic != 0, .None => down }
+}
+
+/// What becomes of one event.
+fn hyper_step(mut hold: HyperHold, c: HyperConfig, e: HyperEvent) -> (Decision, Option<HyperEffect>) {
+    if c.key is .CapsLock && e.code == CODE_CAPS_LOCK && e.kind is .FlagsChanged {
+        // Never read as Hyper: its latch has no release.
+        if hold is .Alone { hold = .Used }
+        return (.Pass, .Some(.RawCapsLock))
+    }
+    let side = c.key.side()
+    let own = if side is .Some(s) { s.code } else { CODE_F18 }
+    if e.code != own {
+        if !hyper_held(hold, c, e.flags) {
+            // Nothing can stick: an event without the bit ends a hold whose release went unseen.
+            if side.is_some() { hold = .Up }
+            return (.Pass, .None)
+        }
+        if !(e.kind is .KeyUp) && hold is .Alone { hold = .Used }
+        return (.Rewrite { flags: c.without_source(e.flags) | c.flags(), edge: false }, .None)
+    }
+    if side is .Some(s) {
+        if !(e.kind is .FlagsChanged) { return (.Pass, .None) }
+        return hyper_edge(mut hold, c, e.flags & s.device != 0, c.without_source(e.flags), e.at)
+    }
+    if e.kind is .FlagsChanged { return (.Pass, .None) }
+    if e.autorepeat { return (.Suppress, .None) }
+    // Every function key reports fn, which would read as a real press of it here.
+    hyper_edge(mut hold, c, e.kind is .KeyDown, c.without_source(e.flags) & ~FLAG_FN, e.at)
+}
+
+/// The Hyper key itself went down or up.
+priv fn hyper_edge(mut hold: HyperHold, c: HyperConfig, down: bool, flags: u64, at: u64) -> (Decision, Option<HyperEffect>) {
+    if down {
+        if hold is .Up { hold = .Alone { since: at } }
+        return (.Rewrite { flags: flags | c.flags(), edge: true }, .None)
+    }
+    let before = hold
+    hold = .Up
+    match before {
+        // A stray release of F18 ends nothing; a modifier's always clears the chord.
+        .Up => (if c.key is .CapsLock { Decision.Suppress } else { .Rewrite { flags, edge: true } }, .None)
+        .Used => (.Rewrite { flags, edge: true }, .None)
+        .Alone { since } => (.Rewrite { flags, edge: true }, if c.key is .CapsLock { .Some(HyperEffect.QuickPress { held_ms: at - since }) } else { .None })
+    }
+}
+
+/// Forgets a hold whose end may have gone unseen. Whether a release must be sent in its place: F18's
+/// has no other sign, while a modifier's real one still arrives.
+fn hyper_reset(mut hold: HyperHold, c: HyperConfig) -> bool {
+    let owed = !(hold is .Up) && c.key is .CapsLock
+    hold = .Up
+    owed
+}
+
+/// What a quick press does to Caps Lock, or `.None` to leave it (Tinycast's `HyperKeyQuickPress.effect`).
+/// As macOS itself does, any press turns it off and only one of 75 ms or longer turns it on.
+fn caps_lock_after(held_ms: u64, on: bool) -> Option<bool> {
+    if on { .Some(false) } else if held_ms >= 75 { .Some(true) } else { .None }
+}
+
+/// The two permissions it needs: to change keys, and to see them at all.
+@derive(Copy, Eq, Show)
+pub enum HyperGrant { Accessibility, InputMonitoring }
+
+@derive(Copy, Eq, Show)
+pub struct HyperGrants { pub accessibility: bool, pub input_monitoring: bool }
+
+/// The first one still missing, in the order macOS asks for them.
+pub fn HyperGrants.missing(g: HyperGrants) -> Option<HyperGrant> {
+    if !g.accessibility { .Some(.Accessibility) } else if !g.input_monitoring { .Some(.InputMonitoring) } else { .None }
+}
+
+/// A running Hyper key.
+pub struct HyperPort { pipe: Pipe, context: Ref, config: HyperConfig, kept: Vec<Mapping> }
+
+pub shareable service Hyper {
+    fn grants() -> HyperGrants
+    /// Shows macOS's prompt for `grant`, which it does once, and opens its page of System Settings.
+    fn ask(grant: HyperGrant) fails { Refused }
+    /// Starts it. Waits for the tap and, for Caps Lock, the remap: call it on a worker.
+    fn start(config: HyperConfig) -> HyperPort fails { Refused }
+    /// Does what quick presses ask for until it is stopped, then gives Caps Lock back: call it on a
+    /// worker of its own. Start another Hyper key only once this has returned.
+    fn serve(port: HyperPort)
+    /// Ends it; `serve` returns soon after. Waits a moment.
+    fn stop(port: HyperPort)
+    /// One line on what it has seen, for when the key seems to do nothing.
+    fn report(port: HyperPort) -> str
+    /// Gives Caps Lock back after a Rycast that crashed. Call it once at startup, on a worker, before any
+    /// `start`.
+    fn clear_leftovers()
+}
+
+pub layer Hyper.Native: Hyper needs { Cf, TapSys, MainSys, KeySys, LockSys, std.os.Libc, std.sys.Net, std.sys.Process, std.sys.Clock } {
+    fn grants() -> HyperGrants { mac_grants() }
+    fn ask(grant: HyperGrant) fails { Refused } { mac_hyper_ask(grant)? }
+    fn start(config: HyperConfig) -> HyperPort fails { Refused } {
+        if !std.os.macos() { fail Refused { why: "The Hyper Key isn't supported on Linux yet" } }
+        mac_hyper_start(config)?
+    }
+    fn serve(port: HyperPort) { mac_hyper_serve(port) }
+    fn stop(port: HyperPort) {
+        tap_stop(port.context)
+        pipe_finish(port.pipe)
+    }
+    fn report(port: HyperPort) -> str { mac_hyper_report(port.context) }
+    fn clear_leftovers() { if std.os.macos() { undo_remap([]) } }
+}

@@ -1,0 +1,80 @@
+/// A made-up day of meetings around the time it is asked, for looking at the schedule on a machine with
+/// no calendar: times sit on half hours around now, so there is always one over, one under way and one
+/// next.
+namespace rycast.os
+
+/// Calendar, title, start and end in minutes from the half hour before now, answer, invited, and where.
+priv struct Sample { calendar: str, title: str, start: i64, end: i64, status: Attendance, invited: u64, place: str }
+
+priv fn samples() -> Vec<Sample> {
+    [
+        Sample { calendar: "team", title: "Platform Standup", start: -240, end: -225, status: .Accepted, invited: 9, place: "https://meet.google.com/abc-defg-hij" }
+        Sample { calendar: "work", title: "Interview: Senior Backend Engineer", start: -210, end: -150, status: .Accepted, invited: 3, place: "https://zoom.us/j/81234567890" }
+        Sample { calendar: "work", title: "GTM Enablement", start: -150, end: -120, status: .Tentative, invited: 24, place: "https://zoom.us/j/81234567891" }
+        Sample { calendar: "personal", title: "Lunch with Jess", start: -90, end: -30, status: .Organizer, invited: 0, place: "Tartine, 18th St" }
+        Sample { calendar: "work", title: "Design Review: Launcher v2", start: -10, end: 20, status: .Accepted, invited: 6, place: "https://meet.google.com/xyz-abcd-efg" }
+        Sample { calendar: "work", title: "Alex <> Brian", start: 30, end: 60, status: .Accepted, invited: 2, place: "https://meet.google.com/brn-alex-mtg" }
+        Sample { calendar: "team", title: "Data Team Sync", start: 90, end: 150, status: .Pending, invited: 12, place: "https://teams.microsoft.com/l/meetup-join/19%3ameeting" }
+        Sample { calendar: "work", title: "Renewal Call", start: 180, end: 210, status: .Declined, invited: 5, place: "https://zoom.us/j/81234567892" }
+        Sample { calendar: "family", title: "Owen's Holiday Party", start: 300, end: 480, status: .Accepted, invited: 0, place: "Owen's place" }
+        Sample { calendar: "work", title: "1:1 with Maya", start: 1200, end: 1230, status: .Accepted, invited: 2, place: "https://meet.google.com/one-onon-maya" }
+        Sample { calendar: "work", title: "Q1 Planning", start: 1290, end: 1380, status: .Pending, invited: 14, place: "https://zoom.us/j/81234567893" }
+    ]
+}
+
+priv const MINUTE: i64 = 60_000
+
+/// The day around `now`, in milliseconds since 1970.
+pub fn sample_events(now: i64) -> Vec<CalendarEvent> {
+    let base = now - now % (30 * MINUTE)
+    let list = samples()
+    let out: Vec<CalendarEvent> = []
+    for i in 0..list.len() {
+        let s = list[i]
+        let start = base + s.start * MINUTE
+        let web = s.place.starts_with("https://")
+        let place: Option<str> = .Some(s.place.clone())
+        let nowhere: Option<str> = .None
+        out.push(CalendarEvent {
+            id: occurrence_id("sample-${i}", start), item: "sample-${i}", title: s.title.clone()
+            start, end: base + s.end * MINUTE, all_day: false, calendar: s.calendar.clone(), status: s.status, attendees: s.invited
+            account: .Some("you@example.com")
+            url: if web { place.clone() } else { nowhere.clone() }
+            location: if web { nowhere.clone() } else { place.clone() }
+            notes: .Some("Quick sync on the launcher roadmap and what ships before the holidays.")
+        })
+    }
+    out
+}
+
+priv const GUESTS: [str; 6] = ["Brian Okafor", "Maya Chen", "Sam Ortiz", "Jess Park", "Owen Hale", "Priya Nair"]
+
+pub layer Calendars.Sample: Calendars needs { std.sys.Clock } {
+    fn access() -> CalendarAccess { .Granted }
+    fn request() -> CalendarAccess { .Granted }
+    fn open() -> CalendarPort fails { Refused } { CalendarPort { store: NIL } }
+    fn close(_port: CalendarPort) {}
+    fn calendars(_port: CalendarPort) -> Vec<CalendarInfo> {
+        [CalendarInfo { id: c.0, title: c.1, color: c.2, source: c.3 } for c in [
+            ("family", "Family", "#FF9F5A", "iCloud"), ("personal", "Personal", "#B57BFF", "iCloud")
+            ("team", "Platform Team", "#3FB8AF", "you@example.com"), ("work", "Work", "#6E8BFF", "you@example.com")
+        ]]
+    }
+    fn events(_port: CalendarPort, from: i64, to: i64) -> Vec<CalendarEvent> { sample_events(std.time.wall_ns() / 1_000_000).filter { e => e.end > from && e.start < to } }
+    fn attendees(_port: CalendarPort, id: str) -> Vec<Attendee> fails { Refused } {
+        for e in sample_events(std.time.wall_ns() / 1_000_000) {
+            if e.id != id { continue }
+            let out: Vec<Attendee> = []
+            for i in 0..std.num.min(e.attendees, 6) {
+                let me = i == 1 || e.attendees == 1
+                out.push(Attendee { name: if me { "Alex Rivera" } else { GUESTS[i].clone() }, email: .None, status: if me { e.status } else { .Accepted }, organizer: i == 0, me })
+            }
+            return out
+        }
+        fail Refused { why: "This event is no longer available" }
+    }
+    // Nothing in it changes: whoever waits hears at once that it is over.
+    fn watch(_port: CalendarPort) -> CalendarWatch fails { Refused } { CalendarWatch { pipe: Pipe { read: -1, write: -1 } } }
+    fn changed(_watch: CalendarWatch) -> bool { false }
+    fn unwatch(_watch: CalendarWatch) {}
+}

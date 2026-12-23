@@ -1,0 +1,231 @@
+/// AVFoundation: a capture session with one camera and a video output, whose delegate copies each frame
+/// out on a queue of its own.
+namespace rycast.os
+
+@target(os: "macos")
+pub shareable extern service CameraSys {
+    @c_symbol("AVMediaTypeVideo") fn video() -> std.ffi.Ptr<u8>
+    @c_symbol("AVCaptureSessionPresetHigh") fn high() -> std.ffi.Ptr<u8>
+    @c_symbol("kCVPixelBufferPixelFormatTypeKey") fn format_key() -> std.ffi.Ptr<u8>
+    @objc_class("AVCaptureDevice") fn device_class() -> Ref
+    @objc("devicesWithMediaType:") fn devices(class: Ref, kind: Ref) -> Ref
+    @objc("deviceWithUniqueID:") fn with_id(class: Ref, id: Ref) -> Option<Ref>
+    @objc("defaultDeviceWithMediaType:") fn usual(class: Ref, kind: Ref) -> Option<Ref>
+    @objc("uniqueID") fn id(device: Ref) -> Option<Ref>
+    @objc("localizedName") fn name(device: Ref) -> Option<Ref>
+    @objc("authorizationStatusForMediaType:") fn access(class: Ref, kind: Ref) -> i64
+    @objc("requestAccessForMediaType:completionHandler:") fn request(class: Ref, kind: Ref, block: Ref)
+    @c_symbol("rycast_os_camera_answer") fn answer_work() -> std.ffi.CFn<fn(Option<Ref>, u8) -> ()>
+    @objc_class("AVCaptureDeviceInput") fn input_class() -> Ref
+    @objc("deviceInputWithDevice:error:") fn input(class: Ref, device: Ref, mut error: Ref) -> Option<Ref>
+    @objc_class("AVCaptureSession") fn session_class() -> Ref
+    @objc_class("AVCaptureVideoDataOutput") fn output_class() -> Ref
+    @objc("new") fn new(class: Ref) -> Ref
+    @objc("beginConfiguration") fn begin(session: Ref)
+    @objc("commitConfiguration") fn commit(session: Ref)
+    @objc("canSetSessionPreset:") fn can_set_preset(session: Ref, preset: Ref) -> u8
+    @objc("setSessionPreset:") fn set_preset(session: Ref, preset: Ref)
+    @objc("canAddInput:") fn can_add_input(session: Ref, input: Ref) -> u8
+    @objc("addInput:") fn add_input(session: Ref, input: Ref)
+    @objc("canAddOutput:") fn can_add_output(session: Ref, output: Ref) -> u8
+    @objc("addOutput:") fn add_output(session: Ref, output: Ref)
+    @objc("setVideoSettings:") fn set_settings(output: Ref, settings: Ref)
+    @objc("setAlwaysDiscardsLateVideoFrames:") fn set_discards(output: Ref, yes: u8)
+    @objc("setSampleBufferDelegate:queue:") fn set_delegate(output: Ref, delegate: Option<Ref>, queue: Option<Ref>)
+    @objc("startRunning") fn run(session: Ref)
+    @objc("stopRunning") fn stop(session: Ref)
+    @objc_class("NSNumber") fn number_class() -> Ref
+    @objc("numberWithUnsignedInt:") fn number(class: Ref, n: u32) -> Ref
+    @objc_class("NSDictionary") fn dictionary_class() -> Ref
+    @objc("dictionaryWithObject:forKey:") fn dictionary(class: Ref, value: Ref, key: Ref) -> Ref
+    fn queue(name: std.ffi.CStr, attributes: Option<Ref>) -> Ref = "dispatch_queue_create"
+    fn release_queue(queue: Ref) = "dispatch_release"
+    fn on_queue(queue: Ref, context: Ref, work: std.ffi.CFn<fn(Option<Ref>) -> ()>) = "dispatch_sync_f"
+    @c_symbol("rycast_os_camera_settled") fn settled_work() -> std.ffi.CFn<fn(Option<Ref>) -> ()>
+    fn add_method(class: Ref, selector: Ref, work: std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>, Option<Ref>, Option<Ref>) -> ()>, types: std.ffi.CStr) -> u8 = "class_addMethod"
+    @c_symbol("rycast_os_camera_frame") fn frame_work() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>, Option<Ref>, Option<Ref>) -> ()>
+    fn image(sample: Ref) -> Option<Ref> = "CMSampleBufferGetImageBuffer"
+    fn format(image: Ref) -> u32 = "CVPixelBufferGetPixelFormatType"
+    fn lock(image: Ref, flags: u64) -> i32 = "CVPixelBufferLockBaseAddress"
+    fn unlock(image: Ref, flags: u64) -> i32 = "CVPixelBufferUnlockBaseAddress"
+    fn width(image: Ref) -> u64 = "CVPixelBufferGetWidth"
+    fn height(image: Ref) -> u64 = "CVPixelBufferGetHeight"
+    fn plane(image: Ref, i: u64) -> Option<Ref> = "CVPixelBufferGetBaseAddressOfPlane"
+    fn stride(image: Ref, i: u64) -> u64 = "CVPixelBufferGetBytesPerRowOfPlane"
+    fn malloc(n: u64) -> Option<Ref> = "malloc"
+    fn copy(to: Ref, from: Ref, n: u64) -> Ref = "memcpy"
+}
+
+/// `420f`: NV12 at full range.
+priv const NV12: u32 = 0x3432_3066
+/// `kCVPixelBufferLock_ReadOnly`.
+priv const READ_ONLY: u64 = 1
+
+/// The feed's memory: where to send, whether the worker wants a frame, then what to let go of.
+priv const AT_WANTED: u64 = 8
+priv const AT_SESSION: u64 = 16
+priv const AT_OUTPUT: u64 = 24
+priv const AT_DELEGATE: u64 = 32
+priv const AT_QUEUE: u64 = 40
+
+fn mac_cameras() -> Vec<CameraDevice> needs { Cf, CameraSys } {
+    let out: Vec<CameraDevice> = []
+    if !(std.os.target() is .MacOs) { return out }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    // Built in, plugged in and Continuity cameras alike. The newer discovery session wants kinds of
+    // camera that only exist from macOS 14.
+    let list = CameraSys.devices(CameraSys.device_class(), constant(CameraSys.video()))
+    for i in 0..Cf.count(list) { out.push(describe_camera(Cf.at(list, i))) }
+    out
+}
+
+priv fn describe_camera(device: Ref) -> CameraDevice needs { Cf, CameraSys } {
+    if !(std.os.target() is .MacOs) { return CameraDevice { id: "", name: "" } }
+    CameraDevice { id: text_of(CameraSys.id(device)) ?? "", name: text_of(CameraSys.name(device)) ?? "Camera" }
+}
+
+/// Whether Rycast may use the camera. The first time macOS asks the user, and this waits.
+priv fn camera_allowed(kind: Ref) -> bool needs { Cf, CameraSys, NetSys, std.os.Libc, std.sys.Net } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return false }
+    let status = CameraSys.access(CameraSys.device_class(), kind)
+    if status != 0 { return status == 3 }
+    let pipe = pipe_open()?
+    let block = Cf.calloc(BLOCK_BYTES, 1)
+    write_block(block, NetSys.block_class().raw(), CameraSys.answer_work().raw(), pipe.write)
+    CameraSys.request(CameraSys.device_class(), kind, block)
+    let _ = pipe_next(pipe)
+    pipe_finish(pipe)
+    close_raw(pipe.read)
+    CameraSys.access(CameraSys.device_class(), kind) == 3
+}
+
+@c_fn("rycast_os_camera_answer")
+pub fn on_camera_answer(block: Option<Ref>, _granted: u8) {
+    if !(std.os.target() is .MacOs) { return }
+    let .Some(me) = block else { return }
+    provide { Cf, std.os.Libc } { pipe_send(block_pipe(me), 1, []) }
+}
+
+fn mac_camera_start(id: Option<str>) -> CameraPort needs { Cf, CameraSys, CalendarSys, ObserveSys, FileSys, NetSys, std.os.Libc, std.sys.Net } fails { Refused } {
+    if !(std.os.target() is .MacOs) { fail Refused { why: "The camera isn't supported on Linux yet" } }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let kind = constant(CameraSys.video())
+    // macOS stops a program that asks for the camera without saying why, and only an app can say.
+    if CalendarSys.info(CalendarSys.main_bundle(CalendarSys.bundle_class()), ns("NSCameraUsageDescription")) is .None { fail Refused { why: "The camera works only when you open Rycast as an app, not its program on its own" } }
+    if !camera_allowed(kind)? { fail Refused { why: "Rycast has no access to the camera. Allow it in System Settings → Privacy & Security → Camera." } }
+    let asked: Option<Ref> = if id is .Some(i) { CameraSys.with_id(CameraSys.device_class(), ns(i)) } else { .None }
+    let .Some(device) = (if asked.is_some() { asked } else { CameraSys.usual(CameraSys.device_class(), kind) }) else { fail Refused { why: "No camera found" } }
+    let error = NIL
+    let .Some(input) = CameraSys.input(CameraSys.input_class(), device, mut error) else {
+        fail Refused { why: if error.raw == 0 { "The camera can't be used" } else { text_of(FileSys.describe(error)) ?? "The camera can't be used" } }
+    }
+    let .Some(class) = delegate_class() else { fail Refused { why: "The camera's video can't be read" } }
+    let .Some(delegate) = ObserveSys.create(class, 8) else { fail Refused { why: "The camera's video can't be read" } }
+
+    let pipe = pipe_open()?
+    let (session, output) = (CameraSys.new(CameraSys.session_class()), CameraSys.new(CameraSys.output_class()))
+    let queue = CameraSys.queue(c"rycast.camera", .None)
+    let memory = Cf.calloc(48, 1)
+    for p in [(0u64, pipe.write.to_u64()), (AT_WANTED, 1), (AT_SESSION, session.raw), (AT_OUTPUT, output.raw), (AT_DELEGATE, delegate.raw), (AT_QUEUE, queue.raw)] { poke(memory, p.0, p.1) }
+    poke(ObserveSys.memory(delegate), 0, memory.raw)
+
+    CameraSys.begin(session)
+    if CameraSys.can_set_preset(session, constant(CameraSys.high())) != 0 { CameraSys.set_preset(session, constant(CameraSys.high())) }
+    let (takes_input, takes_output) = (CameraSys.can_add_input(session, input) != 0, CameraSys.can_add_output(session, output) != 0)
+    if takes_input { CameraSys.add_input(session, input) }
+    CameraSys.set_settings(output, CameraSys.dictionary(CameraSys.dictionary_class(), CameraSys.number(CameraSys.number_class(), NV12), constant(CameraSys.format_key())))
+    CameraSys.set_discards(output, 1)
+    CameraSys.set_delegate(output, .Some(delegate), .Some(queue))
+    if takes_output { CameraSys.add_output(session, output) }
+    CameraSys.commit(session)
+    let port = CameraPort { device: describe_camera(device), pipe, engine: memory }
+    if !takes_input || !takes_output {
+        mac_camera_stop(port)
+        // Nobody will wait on it.
+        close_raw(pipe.read)
+        fail Refused { why: if takes_input { "The camera's video can't be read" } else { "Another app is using the camera" } }
+    }
+    // Returns once it runs, so the first thing shown is video rather than black.
+    CameraSys.run(session)
+    port
+}
+
+/// The delegate's class, made the first time.
+priv fn delegate_class() -> Option<Ref> needs { ObserveSys, CameraSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    if ObserveSys.find_class(c"RycastBloodCamera") is .Some(made) { return .Some(made) }
+    let .Some(class) = ObserveSys.new_class(ObserveSys.object_class(), c"RycastBloodCamera", 0) else { return .None }
+    CameraSys.add_method(class, ObserveSys.selector(c"captureOutput:didOutputSampleBuffer:fromConnection:"), CameraSys.frame_work(), c"v@:@^v@")
+    ObserveSys.register(class)
+    .Some(class)
+}
+
+@c_fn("rycast_os_camera_frame")
+pub fn on_camera_frame(delegate: Option<Ref>, _selector: Option<Ref>, _output: Option<Ref>, sample: Option<Ref>, _connection: Option<Ref>) {
+    if !(std.os.target() is .MacOs) { return }
+    let (.Some(me), .Some(buffer)) = (delegate, sample) else { return }
+    provide { Cf, ObserveSys, CameraSys, std.os.Libc } {
+        let memory = Ref { raw: peek(ObserveSys.memory(me), 0) }
+        // The worker is still busy with the last one.
+        if peek(memory, AT_WANTED) == 0 { return }
+        let .Some(image) = CameraSys.image(buffer) else { return }
+        let (w, h) = (CameraSys.width(image) & ~1u64, CameraSys.height(image) & ~1u64)
+        let .Some(planes) = copy_planes(image, w, h) else { return }
+        poke(memory, AT_WANTED, 0)
+        let note = std.bytes.Bytes.new()
+        for n in [planes.raw, w, h] { note.push_u64_le(n) }
+        pipe_send(Pipe { read: -1, write: peek(memory, 0).to_i32() }, 1, note.view_of())
+    }
+}
+
+/// Both planes one after the other with their rows' padding left out, in memory whoever takes it frees.
+/// Copied at once, so the camera gets its buffer back.
+priv fn copy_planes(image: Ref, w: u64, h: u64) -> Option<Ref> needs { Cf, CameraSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    if w == 0 || h == 0 || CameraSys.format(image) != NV12 || CameraSys.lock(image, READ_ONLY) != 0 { return .None }
+    defer { let _ = CameraSys.unlock(image, READ_ONLY) }
+    let (.Some(light), .Some(color)) = (CameraSys.plane(image, 0), CameraSys.plane(image, 1)) else { return .None }
+    let (light_row, color_row) = (CameraSys.stride(image, 0), CameraSys.stride(image, 1))
+    if light_row < w || color_row < w { return .None }
+    let .Some(out) = CameraSys.malloc(w * h * 3 / 2) else { return .None }
+    for y in 0..h { CameraSys.copy(Ref { raw: out.raw + y * w }, Ref { raw: light.raw + y * light_row }, w) }
+    for y in 0..h / 2 { CameraSys.copy(Ref { raw: out.raw + (h + y) * w }, Ref { raw: color.raw + y * color_row }, w) }
+    .Some(out)
+}
+
+fn mac_camera_next(port: CameraPort) -> Option<Frame> needs { Cf, std.os.Libc, std.sys.Net } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let .Some(m) = pipe_next(port.pipe) else {
+        close_raw(port.pipe.read)
+        // `stop` has let go of everything else.
+        Cf.free(port.engine)
+        return .None
+    }
+    let planes = Ref { raw: number_le(m.body[0..8]) }
+    let (w, h) = (number_le(m.body[8..16]), number_le(m.body[16..24]))
+    let frame = Frame {
+        w: w.to_u32(), h: h.to_u32(), matrix: if h >= 720 { .Bt709 } else { .Bt601 }
+        luma: copy_out(planes, w * h), chroma: copy_out(Ref { raw: planes.raw + w * h }, w * h / 2)
+    }
+    Cf.free(planes)
+    poke(port.engine, AT_WANTED, 1)
+    .Some(frame)
+}
+
+/// Runs on the camera's queue after its last frame.
+@c_fn("rycast_os_camera_settled")
+pub fn on_camera_settled(_context: Option<Ref>) {}
+
+fn mac_camera_stop(port: CameraPort) needs { Cf, CameraSys, std.os.Libc } {
+    if !(std.os.target() is .MacOs) { return }
+    let (session, output, delegate, queue) = (Ref { raw: peek(port.engine, AT_SESSION) }, Ref { raw: peek(port.engine, AT_OUTPUT) }, Ref { raw: peek(port.engine, AT_DELEGATE) }, Ref { raw: peek(port.engine, AT_QUEUE) })
+    CameraSys.set_delegate(output, .None, .None)
+    CameraSys.stop(session)
+    // A frame may still be on its way through the queue; behind it there are none.
+    CameraSys.on_queue(queue, port.engine, CameraSys.settled_work())
+    for o in [session, output, delegate] { Cf.release(o) }
+    CameraSys.release_queue(queue)
+    pipe_finish(port.pipe)
+}

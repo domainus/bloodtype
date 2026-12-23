@@ -1,0 +1,243 @@
+/// The Hyper key's event tap (Tinycast's `Service/HyperKeyTap.swift`). Left out on purpose, as in
+/// Rycast before: Secure Input, Universal Control, input sources on a quick press, and looking for
+/// other Hyper key apps.
+namespace rycast.os
+
+@target(os: "macos")
+pub shareable extern service LockSys {
+    fn matching(name: std.ffi.CStr) -> Option<Ref> = "IOServiceMatching"
+    fn service(port: u32, matching: Ref) -> u32 = "IOServiceGetMatchingService"
+    fn open(service: u32, task: u32, kind: u32, mut out: u32) -> i32 = "IOServiceOpen"
+    fn close(connection: u32) -> i32 = "IOServiceClose"
+    fn release(object: u32) -> i32 = "IOObjectRelease"
+    fn get(connection: u32, which: i32, mut on: u8) -> i32 = "IOHIDGetModifierLockState"
+    fn set(connection: u32, which: i32, on: u8) -> i32 = "IOHIDSetModifierLockState"
+    @c_symbol("mach_task_self_") fn task() -> std.ffi.Ptr<u8>
+    fn at_exit(work: std.ffi.CFn<fn() -> ()>) -> i32 = "atexit"
+    @c_symbol("rycast_os_exit") fn exit_work() -> std.ffi.CFn<fn() -> ()>
+}
+
+/// Marks the events posted here ("RYCT"), so the tap lets its own through.
+priv const SYNTHETIC: i64 = 0x5259_4354
+
+/// What the tap keeps: the settings, the hold, then counts for `report`.
+priv const AT_CONFIG: u64 = AT_OWN
+priv const AT_HOLD: u64 = AT_OWN + 8
+priv const AT_SINCE: u64 = AT_OWN + 16
+priv const AT_SEEN: u64 = AT_OWN + 24
+priv const AT_PRESSES: u64 = AT_OWN + 32
+priv const AT_REWRITTEN: u64 = AT_OWN + 40
+priv const AT_REENABLED: u64 = AT_OWN + 48
+priv const AT_PASSED: u64 = AT_OWN + 56
+
+/// Messages to `serve`.
+priv const QUICK: u32 = 1
+priv const RAW_CAPS: u32 = 2
+
+priv fn pack_config(c: HyperConfig) -> u64 {
+    let n: u64 = 0
+    for i in 0..HYPER_KEYS.len() { if HYPER_KEYS[i].0 == c.key { n = i } }
+    n | (if c.include_shift { 0x100 } else { 0 }) | (match c.quick { .Nothing => 0u64, .Escape => 0x1000, .CapsLock => 0x2000 })
+}
+
+priv fn unpack_config(n: u64) -> HyperConfig {
+    HyperConfig { key: HYPER_KEYS[std.num.min(n & 0xFF, 8)].0, include_shift: n & 0x100 != 0, quick: match n >> 12 { 1 => .Escape, 2 => .CapsLock, _ => .Nothing } }
+}
+
+fn mac_grants() -> HyperGrants needs { TapSys } {
+    if !(std.os.target() is .MacOs) { return HyperGrants { accessibility: true, input_monitoring: true } }
+    HyperGrants { accessibility: TapSys.may_post() != 0, input_monitoring: TapSys.may_listen() != 0 }
+}
+
+fn mac_hyper_ask(grant: HyperGrant) needs { TapSys, std.sys.Process } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return }
+    let page = match grant {
+        .Accessibility => { let _ = TapSys.ask_post(); "Privacy_Accessibility" }
+        .InputMonitoring => { let _ = TapSys.ask_listen(); "Privacy_ListenEvent" }
+    }
+    open("x-apple.systempreferences:com.apple.preference.security?${page}")?
+}
+
+fn mac_hyper_start(config: HyperConfig) -> HyperPort needs { Cf, TapSys, MainSys, LockSys, std.os.Libc, std.sys.Net, std.sys.Process } fails { Refused } {
+    // Without Input Monitoring the tap still sees modifiers move but no key, so Hyper would seem to do
+    // nothing. (Tinycast asks for Accessibility alone.)
+    if mac_grants().missing().is_some() { fail Refused { why: "The Hyper Key needs Rycast turned on under System Settings → Privacy & Security → Accessibility and Input Monitoring" } }
+    let pipe = pipe_open()?
+    let .Some(context) = tap_start(pipe, true, [(AT_CONFIG, pack_config(config))]) else {
+        pipe_finish(pipe)
+        close_raw(pipe.read)
+        fail Refused { why: "macOS wouldn't let Rycast change key presses" }
+    }
+    let kept: Vec<Mapping> = []
+    if config.key is .CapsLock {
+        kept = try { install_remap()? } catch {
+            Refused { why } => {
+                tap_stop(context)
+                pipe_finish(pipe)
+                close_raw(pipe.read)
+                fail Refused { why }
+            }
+        }
+        // Remapped, the key can no longer turn its own latch off.
+        set_caps_lock(false)
+        // Quitting without `stop` mustn't leave it as F18. Once more than needed does no harm.
+        if std.os.target() is .MacOs { let _ = LockSys.at_exit(LockSys.exit_work()) }
+    }
+    HyperPort { pipe, context, config, kept }
+}
+
+@c_fn("rycast_os_exit")
+pub fn on_exit() {
+    if !(std.os.target() is .MacOs) { return }
+    provide { std.sys.Process = std.sys.SystemProcess } { undo_remap([]) }
+}
+
+fn mac_hyper_serve(port: HyperPort) needs { Cf, KeySys, TapSys, LockSys, std.os.Libc, std.sys.Net, std.sys.Process } {
+    if !(std.os.target() is .MacOs) { return }
+    while pipe_next(port.pipe) is .Some(m) {
+        if m.kind == RAW_CAPS {
+            // Set again for the keyboard that lacks it, whose press latched Caps Lock.
+            let again = try { let _ = install_remap()?; true } catch { Refused { .. } => false }
+            if again { set_caps_lock(false) }
+        } else if port.config.quick is .Escape {
+            post_escape()
+        } else if port.config.quick is .CapsLock {
+            if caps_lock_after(number_le(m.body), caps_lock()) is .Some(on) { set_caps_lock(on) }
+        }
+    }
+    close_raw(port.pipe.read)
+    if peek(port.context, AT_HOLD) != 0 { post_release() }
+    if port.config.key is .CapsLock { undo_remap(port.kept) }
+}
+
+/// The tap's memory outlives it, so that a `report` asked as it ends still reads something: 256 bytes
+/// for each Hyper key started.
+fn mac_hyper_report(context: Ref) -> str needs { Cf, TapSys } {
+    if !(std.os.target() is .MacOs) { return "" }
+    let on = TapSys.enabled(Ref { raw: peek(context, TAP_PORT) }) != 0
+    let grants = mac_grants()
+    "tap ${if on { "on" } else { "off" }}, Accessibility ${grants.accessibility}, Input Monitoring ${grants.input_monitoring}: ${peek(context, AT_SEEN)} key events, ${peek(context, AT_PRESSES)} Hyper presses, ${peek(context, AT_REWRITTEN)} keys rewritten, ${peek(context, AT_PASSED)} passed, turned back on ${peek(context, AT_REENABLED)} times"
+}
+
+priv fn count_up(memory: Ref, at: u64) needs { Cf } { poke(memory, at, peek(memory, at) + 1) }
+
+priv fn load_hold(memory: Ref) -> HyperHold needs { Cf } {
+    match peek(memory, AT_HOLD) { 0 => .Up, 1 => .Alone { since: peek(memory, AT_SINCE) }, _ => .Used }
+}
+
+priv fn save_hold(memory: Ref, hold: HyperHold) needs { Cf } {
+    poke(memory, AT_HOLD, match hold { .Up => 0, .Alone { .. } => 1, .Used => 2 })
+    if hold is .Alone { since } { poke(memory, AT_SINCE, since) }
+}
+
+@c_fn("rycast_os_hyper")
+pub fn on_hyper_event(_proxy: Option<Ref>, kind: u32, event: Option<Ref>, context: Option<Ref>) -> Option<Ref> {
+    if !(std.os.target() is .MacOs) { return event }
+    let (.Some(seen), .Some(memory)) = (event, context) else { return event }
+    provide { Cf, TapSys, KeySys, std.os.Libc, std.sys.Clock = std.sys.Clock.Live } {
+        if hyper_event(memory, kind, seen) { event } else { .None }
+    }
+}
+
+/// Whether the event goes on. The keyboard waits for this, so what a press asks for is left to `serve`.
+priv fn hyper_event(memory: Ref, kind: u32, event: Ref) -> bool needs { Cf, TapSys, KeySys, std.os.Libc, std.sys.Clock } {
+    if !(std.os.target() is .MacOs) { return true }
+    let config = unpack_config(peek(memory, AT_CONFIG))
+    let hold = load_hold(memory)
+    if tap_was_off(memory, kind) {
+        // What was held went unseen meanwhile.
+        count_up(memory, AT_REENABLED)
+        if hyper_reset(mut hold, config) { post_release() }
+        save_hold(memory, hold)
+        return true
+    }
+    let what: HyperEventKind = if kind == KEY_DOWN { .KeyDown } else if kind == KEY_UP { .KeyUp } else if kind == FLAGS_CHANGED { .FlagsChanged } else { return true }
+    if TapSys.field(event, FIELD_USER) == SYNTHETIC { return true }
+    count_up(memory, AT_SEEN)
+    let (decision, effect) = hyper_step(mut hold, config, HyperEvent {
+        kind: what
+        code: TapSys.field(event, FIELD_CODE).to_u16()
+        flags: TapSys.flags(event)
+        autorepeat: TapSys.field(event, FIELD_REPEAT) != 0
+        at: std.sys.Clock.now() / 1_000_000
+    })
+    save_hold(memory, hold)
+    if effect is .Some(e) {
+        let pipe = Pipe { read: -1, write: peek(memory, TAP_FD).to_i32() }
+        match e {
+            .RawCapsLock => pipe_send(pipe, RAW_CAPS, [])
+            .QuickPress { held_ms } => { let n = std.bytes.Bytes.new(); n.push_u64_le(held_ms); pipe_send(pipe, QUICK, n.view_of()) }
+        }
+    }
+    match decision {
+        .Pass => { if what is .KeyDown { count_up(memory, AT_PASSED) }; true }
+        .Suppress => false
+        .Rewrite { flags, edge } => {
+            if edge {
+                if !(hold is .Up) { count_up(memory, AT_PRESSES) }
+                TapSys.set_kind(event, FLAGS_CHANGED)
+                TapSys.set_field(event, FIELD_CODE, CODE_COMMAND.to_i64())
+            } else if what is .KeyDown {
+                count_up(memory, AT_REWRITTEN)
+            }
+            KeySys.set_flags(event, flags)
+            true
+        }
+    }
+}
+
+/// Ends a chord whose release the tap never saw: Left Command going up.
+priv fn post_release() needs { Cf, KeySys, TapSys } {
+    if !(std.os.target() is .MacOs) { return }
+    let .Some(event) = KeySys.event(.None) else { return }
+    TapSys.set_kind(event, FLAGS_CHANGED)
+    TapSys.set_field(event, FIELD_CODE, CODE_COMMAND.to_i64())
+    post_marked(event)
+}
+
+/// A bare Escape: with the chord's modifiers still on it, apps ignore it.
+priv fn post_escape() needs { Cf, KeySys, TapSys } {
+    if !(std.os.target() is .MacOs) { return }
+    for down in [1u8, 0] { if KeySys.keyboard_event(.None, CODE_ESCAPE, down) is .Some(event) { post_marked(event) } }
+}
+
+priv fn post_marked(event: Ref) needs { Cf, KeySys, TapSys } {
+    if !(std.os.target() is .MacOs) { return }
+    KeySys.set_flags(event, 0)
+    TapSys.set_field(event, FIELD_USER, SYNTHETIC)
+    KeySys.post(0, event)
+    Cf.release(event)
+}
+
+/// A connection to the keyboard driver, or `.None`. `kIOHIDParamConnectType` is 1.
+priv fn keyboard() -> Option<u32> needs { Cf, LockSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let .Some(matching) = LockSys.matching(c"IOHIDSystem") else { return .None }
+    // This takes the dictionary with it.
+    let service = LockSys.service(0, matching)
+    if service == 0 { return .None }
+    let task = number_le(copy_out(Ref { raw: LockSys.task().raw() }, 4)).to_u32()
+    let connection: u32 = 0
+    let status = LockSys.open(service, task, 1, mut connection)
+    let _ = LockSys.release(service)
+    if status != 0 || connection == 0 { .None } else { .Some(connection) }
+}
+
+/// `kIOHIDCapsLockState`.
+priv const CAPS_STATE: i32 = 1
+
+priv fn caps_lock() -> bool needs { Cf, LockSys } {
+    if !(std.os.target() is .MacOs) { return false }
+    let .Some(connection) = keyboard() else { return false }
+    let on: u8 = 0
+    let _ = LockSys.get(connection, CAPS_STATE, mut on)
+    let _ = LockSys.close(connection)
+    on != 0
+}
+
+priv fn set_caps_lock(on: bool) needs { Cf, LockSys } {
+    if !(std.os.target() is .MacOs) { return }
+    let .Some(connection) = keyboard() else { return }
+    let _ = LockSys.set(connection, CAPS_STATE, if on { 1 } else { 0 })
+    let _ = LockSys.close(connection)
+}

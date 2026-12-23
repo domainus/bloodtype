@@ -1,0 +1,136 @@
+/// Named system actions: these run and nothing else, so a plugin can't run a script of its own through
+/// them. The macOS set and how each runs follow Tinycast
+/// (`Tinycast/Features/SystemActions/Service/SystemActionRunner.swift`).
+namespace rycast.os
+
+@derive(Copy, Eq, Show)
+pub enum SystemAction {
+    Lock, Sleep, SleepDisplays, ScreenSaver, Restart, ShutDown, LogOut
+    OpenTrash, EmptyTrash, EjectAll
+    ToggleDarkMode, ToggleHiddenFiles, ShowDesktop
+    VolumeUp, VolumeDown, Mute, Unmute, ToggleMute
+}
+
+/// Every action and the name it goes by, in the order they are documented.
+pub const SYSTEM_ACTIONS: [(SystemAction, str); 18] = [
+    (.Lock, "lock"), (.Sleep, "sleep"), (.SleepDisplays, "sleep-displays"), (.ScreenSaver, "screen-saver")
+    (.Restart, "restart"), (.ShutDown, "shut-down"), (.LogOut, "log-out")
+    (.OpenTrash, "open-trash"), (.EmptyTrash, "empty-trash"), (.EjectAll, "eject-all")
+    (.ToggleDarkMode, "toggle-dark-mode"), (.ToggleHiddenFiles, "toggle-hidden-files"), (.ShowDesktop, "show-desktop")
+    (.VolumeUp, "volume-up"), (.VolumeDown, "volume-down"), (.Mute, "mute"), (.Unmute, "unmute"), (.ToggleMute, "toggle-mute")
+]
+
+pub fn SystemAction.name(a: SystemAction) -> str {
+    for entry in SYSTEM_ACTIONS { if entry.0 == a { return entry.1.clone() } }
+    ""
+}
+
+pub fn SystemAction.parse(name: str) -> SystemAction fails { Refused } {
+    for entry in SYSTEM_ACTIONS { if entry.1 == name { return entry.0 } }
+    fail Refused { why: "no system action `${name}`" }
+}
+
+/// Runs `action` and says where it landed ("Dark appearance", "Trash is already empty"), or nothing
+/// when there is nothing to say. Waits: call it on a worker.
+pub fn run_system(session: rycast.platform.Session, action: SystemAction) -> str needs { std.sys.Process } fails { Refused } {
+    if std.os.macos() { mac_system(session, action)? } else { linux_system(action)? }
+}
+
+priv fn script(text: str) -> str needs { std.sys.Process } fails { Refused } { run_ok("/usr/bin/osascript", ["-e", text.clone()])?.trim().clone() }
+
+/// Runs a program that has nothing to say.
+priv fn quiet(name: str, move args: Vec<str>) -> str needs { std.sys.Process } fails { Refused } {
+    let _ = run_ok(name, move args)?
+    ""
+}
+
+priv fn mac_system(session: rycast.platform.Session, action: SystemAction) -> str needs { std.sys.Process } fails { Refused } {
+    match action {
+        .Lock => mac_lock()?
+        .Sleep => quiet("/usr/bin/pmset", ["sleepnow"])?
+        .SleepDisplays => quiet("/usr/bin/pmset", ["displaysleepnow"])?
+        .ScreenSaver => quiet("/usr/bin/open", ["/System/Library/CoreServices/ScreenSaverEngine.app"])?
+        .Restart => { script("tell application \"System Events\" to restart with state saving preference")?; "" }
+        .ShutDown => { script("tell application \"System Events\" to shut down with state saving preference")?; "" }
+        .LogOut => { script("tell application \"System Events\" to log out")?; "" }
+        .OpenTrash => quiet("/usr/bin/open", ["${session.home}/.Trash"])?
+        .EmptyTrash => {
+            // Counted through Finder, since other apps may not look in `~/.Trash`; and Finder errors
+            // on an empty one.
+            if script("tell application \"Finder\" to count items of trash")? == "0" { return "Trash is already empty" }
+            script("tell application \"Finder\" to empty trash")?
+            "Trash emptied"
+        }
+        .EjectAll => {
+            let n = script("tell application \"Finder\"\nset n to count (every disk whose ejectable is true)\neject (every disk whose ejectable is true)\nreturn n\nend tell")?
+            if n == "0" { "No disks to eject" } else { "Ejected ${n} disk${if n == "1" { "" } else { "s" }}" }
+        }
+        // A toggle reads its new state back, so the user is told where it landed.
+        .ToggleDarkMode => appearance(script("tell application \"System Events\" to tell appearance preferences\nset dark mode to not dark mode\nreturn dark mode\nend tell")? == "true")
+        .ToggleHiddenFiles => {
+            let now = try { run_ok("/usr/bin/defaults", ["read", "com.apple.finder", "AppleShowAllFiles"])?.trim().lower() } catch { Refused { .. } => "" }
+            let shown = now == "1" || now == "true" || now == "yes"
+            quiet("/usr/bin/defaults", ["write", "com.apple.finder", "AppleShowAllFiles", "-bool", if shown { "false" } else { "true" }])?
+            // A failure here means Finder wasn't running: nothing to restart.
+            let _ = run(Program { name: "/usr/bin/killall", args: ["Finder"] })?
+            if shown { "Hidden files hidden" } else { "Hidden files shown" }
+        }
+        // Mission Control may only be started by LaunchServices, which `open -a` is.
+        .ShowDesktop => quiet("/usr/bin/open", ["-a", "Mission Control", "--args", "1"])?
+        .VolumeUp => { script("set volume output volume ((output volume of (get volume settings)) + 6)")?; "" }
+        .VolumeDown => { script("set volume output volume ((output volume of (get volume settings)) - 6)")?; "" }
+        .Mute => { script("set volume with output muted")?; "Muted" }
+        .Unmute => { script("set volume without output muted")?; "Unmuted" }
+        .ToggleMute => sound(script("set m to not (output muted of (get volume settings))\nset volume output muted m\nreturn m")? == "true")
+    }
+}
+
+/// Locks at once, as the menu bar's Lock Screen does, through the private `login.framework` function
+/// Tinycast uses, which needs no permission. JavaScript for Automation can call it by name; this app
+/// can't link it, for Apple ships nothing to link against. Failing that, ⌃⌘Q, which needs
+/// Accessibility.
+priv fn mac_lock() -> str needs { std.sys.Process } fails { Refused } {
+    let source = "ObjC.bindFunction('dlopen', ['void *', ['char *', 'int']]);\n$$.dlopen('/System/Library/PrivateFrameworks/login.framework/Versions/Current/login', 2);\nObjC.bindFunction('SACLockScreenImmediate', ['int', []]);\n$$.SACLockScreenImmediate();"
+    let locked = try { run_ok("/usr/bin/osascript", ["-l", "JavaScript", "-e", source])?; true } catch { Refused { .. } => false }
+    if !locked { script("tell application \"System Events\" to keystroke \"q\" using {control down, command down}")? }
+    ""
+}
+
+priv const SINK: str = "@DEFAULT_AUDIO_SINK@"
+
+priv fn linux_system(action: SystemAction) -> str needs { std.sys.Process } fails { Refused } {
+    match action {
+        .Lock => quiet("loginctl", ["lock-session"])?
+        .Sleep => quiet("systemctl", ["suspend"])?
+        .SleepDisplays => quiet("xset", ["dpms", "force", "off"])?
+        .ScreenSaver => quiet("xdg-screensaver", ["activate"])?
+        .Restart => quiet("systemctl", ["reboot"])?
+        .ShutDown => quiet("systemctl", ["poweroff"])?
+        .LogOut => quiet("loginctl", ["terminate-session", "self"])?
+        .OpenTrash => quiet("gio", ["open", "trash:///"])?
+        .EmptyTrash => {
+            if run_ok("gio", ["list", "trash:///"])?.trim().is_empty() { return "Trash is already empty" }
+            quiet("gio", ["trash", "--empty"])?
+            "Trash emptied"
+        }
+        .EjectAll => fail Refused { why: "Ejecting every disk isn't supported on Linux" }
+        .ToggleHiddenFiles => fail Refused { why: "Showing hidden files isn't supported on Linux" }
+        .ShowDesktop => fail Refused { why: "Showing the desktop isn't supported on Linux" }
+        .ToggleDarkMode => {
+            let dark = !run_ok("gsettings", ["get", "org.gnome.desktop.interface", "color-scheme"])?.contains("dark")
+            quiet("gsettings", ["set", "org.gnome.desktop.interface", "color-scheme", if dark { "prefer-dark" } else { "default" }])?
+            appearance(dark)
+        }
+        .VolumeUp => quiet("wpctl", ["set-volume", SINK, "6%+"])?
+        .VolumeDown => quiet("wpctl", ["set-volume", SINK, "6%-"])?
+        .Mute => { quiet("wpctl", ["set-mute", SINK, "1"])?; "Muted" }
+        .Unmute => { quiet("wpctl", ["set-mute", SINK, "0"])?; "Unmuted" }
+        .ToggleMute => {
+            quiet("wpctl", ["set-mute", SINK, "toggle"])?
+            sound(run_ok("wpctl", ["get-volume", SINK])?.contains("MUTED"))
+        }
+    }
+}
+
+priv fn appearance(dark: bool) -> str { if dark { "Dark appearance" } else { "Light appearance" } }
+priv fn sound(muted: bool) -> str { if muted { "Muted" } else { "Unmuted" } }

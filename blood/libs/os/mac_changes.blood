@@ -1,0 +1,153 @@
+/// The Mac's changes: the workspace's notifications and the screen lock's, IOKit's power sources, and
+/// Network.framework's path monitor. All arrive on the main thread.
+namespace rycast.os
+
+@target(os: "macos")
+pub shareable extern service PowerSys {
+    fn source(work: std.ffi.CFn<fn(Option<Ref>) -> ()>, context: Ref) -> Option<Ref> = "IOPSNotificationCreateRunLoopSource"
+    fn info() -> Option<Ref> = "IOPSCopyPowerSourcesInfo"
+    fn list(info: Ref) -> Option<Ref> = "IOPSCopyPowerSourcesList"
+    fn describe(info: Ref, source: Ref) -> Option<Ref> = "IOPSGetPowerSourceDescription"
+    fn providing(info: Ref) -> Option<Ref> = "IOPSGetProvidingPowerSourceType"
+    fn invalidate(source: Ref) = "CFRunLoopSourceInvalidate"
+    @objc("objectForKey:") fn value(dictionary: Ref, key: Ref) -> Option<Ref>
+    @objc("intValue") fn whole(number: Ref) -> i32
+    @c_symbol("rycast_os_power") fn power_work() -> std.ffi.CFn<fn(Option<Ref>) -> ()>
+}
+
+@target(os: "macos")
+pub shareable extern service NetSys {
+    fn create() -> Option<Ref> = "nw_path_monitor_create"
+    fn on_update(monitor: Ref, block: Ref) = "nw_path_monitor_set_update_handler"
+    fn set_queue(monitor: Ref, queue: Ref) = "nw_path_monitor_set_queue"
+    fn start(monitor: Ref) = "nw_path_monitor_start"
+    fn cancel(monitor: Ref) = "nw_path_monitor_cancel"
+    fn release(object: Ref) = "nw_release"
+    fn status(path: Ref) -> i32 = "nw_path_get_status"
+    fn uses(path: Ref, interface: i32) -> u8 = "nw_path_uses_interface_type"
+    @c_symbol("_dispatch_main_q") fn main_queue() -> std.ffi.Ptr<u8>
+    @c_symbol("_NSConcreteGlobalBlock") fn block_class() -> std.ffi.Ptr<u8>
+    @c_symbol("rycast_os_network") fn network_work() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>) -> ()>
+}
+
+fn mac_watch_system() -> ChangePort needs { Cf, ObserveSys, IconSys, std.os.Libc } fails { Refused } {
+    let pipe = pipe_open()?
+    let observers: Vec<Observer> = []
+    if !(std.os.target() is .MacOs) { return ChangePort { pipe } }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let workspace = workspace_center()
+    for n in [("NSWorkspaceDidWakeNotification", WOKE), ("NSWorkspaceWillSleepNotification", SLEPT), ("NSWorkspaceDidLaunchApplicationNotification", LAUNCHED), ("NSWorkspaceDidTerminateApplicationNotification", QUITTED), ("NSWorkspaceDidActivateApplicationNotification", ACTIVATED)] {
+        if observe(workspace, n.0, pipe, n.1) is .Some(o) { observers.push(o) }
+    }
+    // The screen lock has only these, which every app that minds the lock listens to.
+    let everyone = ObserveSys.default_center(ObserveSys.distributed_class())
+    for n in [("com.apple.screenIsLocked", LOCKED), ("com.apple.screenIsUnlocked", UNLOCKED)] {
+        if observe(everyone, n.0, pipe, n.1) is .Some(o) { observers.push(o) }
+    }
+    ChangePort { pipe, observers }
+}
+
+/// A watch's own memory: where to send, then the power source, or the path monitor's block at `AT_BLOCK`.
+/// Bit 0 of the number at `AT_WHICH` says which it is.
+priv const AT_ENGINE: u64 = 8
+priv const AT_WHICH: u64 = 16
+priv const AT_BLOCK: u64 = 32
+
+fn mac_watch_power() -> ChangePort needs { Cf, PowerSys, MainSys, std.os.Libc } fails { Refused } {
+    let pipe = pipe_open()?
+    if !(std.os.target() is .MacOs) { return ChangePort { pipe } }
+    let memory = Cf.calloc(32, 1)
+    poke(memory, 0, pipe.write.to_u64())
+    let .Some(source) = PowerSys.source(PowerSys.power_work(), memory) else {
+        Cf.free(memory)
+        pipe_finish(pipe)
+        close_raw(pipe.read)
+        fail Refused { why: "macOS wouldn't say when the power changes" }
+    }
+    poke(memory, AT_ENGINE, source.raw)
+    MainSys.add_source(MainSys.main_loop(), source, constant(MainSys.common_modes()))
+    pipe_send(pipe, POWER, std.json.encode(read_power()))
+    ChangePort { pipe, engine: memory }
+}
+
+@c_fn("rycast_os_power")
+pub fn on_power(context: Option<Ref>) {
+    if !(std.os.target() is .MacOs) { return }
+    let .Some(memory) = context else { return }
+    provide { Cf, PowerSys, std.os.Libc } { pipe_send(Pipe { read: -1, write: peek(memory, 0).to_i32() }, POWER, std.json.encode(read_power())) }
+}
+
+priv fn read_power() -> Power needs { Cf, PowerSys } {
+    let out = Power { on_battery: false }
+    if !(std.os.target() is .MacOs) { return out }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let .Some(info) = PowerSys.info() else { return out }
+    defer Cf.release(info)
+    out.on_battery = text_of(PowerSys.providing(info)) == .Some("Battery Power")
+    let .Some(list) = PowerSys.list(info) else { return out }
+    defer Cf.release(list)
+    for i in 0..Cf.count(list) {
+        let .Some(about) = PowerSys.describe(info, Cf.at(list, i)) else { continue }
+        if text_of(PowerSys.value(about, ns("Type"))) != .Some("InternalBattery") { continue }
+        let (now, most) = (power_number(about, "Current Capacity"), power_number(about, "Max Capacity"))
+        if most > 0 && now >= 0 { out.level = .Some(std.num.min(now.to_i64() * 100 / most.to_i64(), 100).to_u8()) }
+        out.charging = power_number(about, "Is Charging") > 0
+    }
+    out
+}
+
+priv fn power_number(about: Ref, key: str) -> i32 needs { Cf, PowerSys } {
+    if !(std.os.target() is .MacOs) { return -1 }
+    match PowerSys.value(about, ns(key)) { .Some(n) => PowerSys.whole(n), .None => -1 }
+}
+
+fn mac_watch_network() -> ChangePort needs { Cf, NetSys, std.os.Libc } fails { Refused } {
+    let pipe = pipe_open()?
+    if !(std.os.target() is .MacOs) { return ChangePort { pipe } }
+    let .Some(monitor) = NetSys.create() else {
+        pipe_finish(pipe)
+        close_raw(pipe.read)
+        fail Refused { why: "macOS wouldn't say when the network changes" }
+    }
+    let memory = Cf.calloc(AT_BLOCK + BLOCK_BYTES, 1)
+    poke(memory, AT_ENGINE, monitor.raw)
+    poke(memory, AT_WHICH, 1)
+    let block = Ref { raw: memory.raw + AT_BLOCK }
+    write_block(block, NetSys.block_class().raw(), NetSys.network_work().raw(), pipe.write)
+    NetSys.on_update(monitor, block)
+    NetSys.set_queue(monitor, Ref { raw: NetSys.main_queue().raw() })
+    // It reports once at the start by itself.
+    NetSys.start(monitor)
+    ChangePort { pipe, engine: memory }
+}
+
+@c_fn("rycast_os_network")
+pub fn on_network(block: Option<Ref>, path: Option<Ref>) {
+    if !(std.os.target() is .MacOs) { return }
+    let (.Some(me), .Some(now)) = (block, path) else { return }
+    provide { Cf, NetSys, std.os.Libc } { pipe_send(block_pipe(me), NETWORK, std.json.encode(read_network(now))) }
+}
+
+/// `nw_path_status_satisfied` is 1; the interfaces are Wi-Fi 1, cellular 2, wired 3.
+priv fn read_network(path: Ref) -> Network needs { NetSys } {
+    if !(std.os.target() is .MacOs) { return Network { online: false } }
+    if NetSys.status(path) != 1 { return Network { online: false } }
+    Network { online: true, by: .Some(if NetSys.uses(path, 1) != 0 { Interface.Wifi } else if NetSys.uses(path, 3) != 0 { .Ethernet } else if NetSys.uses(path, 2) != 0 { .Cellular } else { .Other }) }
+}
+
+fn mac_engine_stop(port: ChangePort) needs { Cf, PowerSys, NetSys, MainSys } {
+    if !(std.os.target() is .MacOs) { return }
+    let engine = Ref { raw: peek(port.engine, AT_ENGINE) }
+    if peek(port.engine, AT_WHICH) == 1 {
+        NetSys.cancel(engine)
+        NetSys.release(engine)
+        // Its block stays: the monitor lets go of it at a moment of its own.
+        return
+    }
+    MainSys.remove_source(MainSys.main_loop(), engine, constant(MainSys.common_modes()))
+    PowerSys.invalidate(engine)
+    Cf.release(engine)
+    Cf.free(port.engine)
+}

@@ -1,0 +1,84 @@
+/// Hearing notifications on macOS. A notification centre calls a method of an object, so there is a
+/// small class whose objects each hold a pipe and the kind of message to send on it.
+namespace rycast.os
+
+@target(os: "macos")
+pub shareable extern service ObserveSys {
+    fn find_class(name: std.ffi.CStr) -> Option<Ref> = "objc_lookUpClass"
+    fn new_class(super: Ref, name: std.ffi.CStr, extra: u64) -> Option<Ref> = "objc_allocateClassPair"
+    fn add_method(class: Ref, selector: Ref, work: std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>) -> ()>, types: std.ffi.CStr) -> u8 = "class_addMethod"
+    fn register(class: Ref) = "objc_registerClassPair"
+    fn create(class: Ref, extra: u64) -> Option<Ref> = "class_createInstance"
+    fn memory(object: Ref) -> Ref = "object_getIndexedIvars"
+    fn selector(name: std.ffi.CStr) -> Ref = "sel_registerName"
+    @objc_class("NSObject") fn object_class() -> Ref
+    @c_symbol("rycast_os_noted") fn noted_work() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>) -> ()>
+    @objc_class("NSNotificationCenter") fn center_class() -> Ref
+    @objc_class("NSDistributedNotificationCenter") fn distributed_class() -> Ref
+    @objc("defaultCenter") fn default_center(class: Ref) -> Ref
+    @objc("notificationCenter") fn workspace_center(workspace: Ref) -> Ref
+    @objc("addObserver:selector:name:object:") fn add(center: Ref, observer: Ref, selector: Ref, name: Ref, object: Option<Ref>)
+    @objc("removeObserver:") fn remove(center: Ref, observer: Ref)
+    @objc("userInfo") fn info(note: Ref) -> Option<Ref>
+    @objc("objectForKey:") fn value(dictionary: Ref, key: Ref) -> Option<Ref>
+    @objc("bundleIdentifier") fn bundle(app: Ref) -> Option<Ref>
+}
+
+@derive(Copy)
+struct Observer { center: Ref, object: Ref }
+
+/// The class, made the first time.
+priv fn observer_class() -> Option<Ref> needs { ObserveSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    if ObserveSys.find_class(c"RycastBloodObserver") is .Some(made) { return .Some(made) }
+    let .Some(class) = ObserveSys.new_class(ObserveSys.object_class(), c"RycastBloodObserver", 0) else { return .None }
+    // Nothing back; itself, the selector and the notification in.
+    ObserveSys.add_method(class, ObserveSys.selector(c"rycastNoted:"), ObserveSys.noted_work(), c"v@:@")
+    ObserveSys.register(class)
+    .Some(class)
+}
+
+/// Sends a `kind` message on `pipe` for each notification called `name`.
+fn observe(center: Ref, name: str, pipe: Pipe, kind: u32) -> Option<Observer> needs { Cf, ObserveSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let .Some(class) = observer_class() else { return .None }
+    let .Some(object) = ObserveSys.create(class, 16) else { return .None }
+    poke(ObserveSys.memory(object), 0, pipe.write.to_u64())
+    poke(ObserveSys.memory(object), 8, kind.to_u64())
+    ObserveSys.add(center, object, ObserveSys.selector(c"rycastNoted:"), ns(name), .None)
+    .Some(Observer { center, object })
+}
+
+fn forget(o: Observer) needs { Cf, ObserveSys } {
+    if !(std.os.target() is .MacOs) { return }
+    ObserveSys.remove(o.center, o.object)
+    Cf.release(o.object)
+}
+
+@c_fn("rycast_os_noted")
+pub fn on_noted(object: Option<Ref>, _selector: Option<Ref>, note: Option<Ref>) {
+    if !(std.os.target() is .MacOs) { return }
+    let (.Some(me), .Some(what)) = (object, note) else { return }
+    provide { Cf, ObserveSys, AppSys, std.os.Libc } {
+        let memory = ObserveSys.memory(me)
+        let kind = peek(memory, 8).to_u32()
+        let body = if kind == LAUNCHED || kind == QUITTED || kind == ACTIVATED { noted_app(what) } else { "" }
+        pipe_send(Pipe { read: -1, write: peek(memory, 0).to_i32() }, kind, body)
+    }
+}
+
+/// The app a workspace's notification is about.
+priv fn noted_app(note: Ref) -> str needs { Cf, ObserveSys, AppSys } {
+    if !(std.os.target() is .MacOs) { return "" }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let .Some(info) = ObserveSys.info(note) else { return "" }
+    let .Some(app) = ObserveSys.value(info, ns("NSWorkspaceApplicationKey")) else { return "" }
+    let bundle = text_of(ObserveSys.bundle(app)) ?? ""
+    std.json.encode(NamedApp { name: text_of(AppSys.name(app)) ?? bundle.clone(), bundle: move bundle })
+}
+
+fn workspace_center() -> Ref needs { ObserveSys, IconSys } {
+    if !(std.os.target() is .MacOs) { return NIL }
+    ObserveSys.workspace_center(IconSys.shared_workspace(IconSys.workspace_class()))
+}

@@ -1,0 +1,87 @@
+/// The system-wide key remap (`UserKeyMapping`), through `hidutil`, the tool Apple documents for it
+/// (Technical Note TN2450): Caps Lock sends F18 while it is the Hyper key.
+namespace rycast.os
+
+/// One remapped key, as HID usages: a page in the high half and a key in the low one.
+@derive(Copy, Eq, Show)
+struct Mapping { from: u64, to: u64 }
+
+priv const CAPS_LOCK: u64 = 0x7_0000_0039
+priv const F18: u64 = 0x7_0000_006D
+priv const HIDUTIL: str = "/usr/bin/hidutil"
+
+/// Whether Caps Lock sends F18 and nothing else.
+fn is_ours(m: Vec<Mapping>) -> bool {
+    let caps = m.filter { e => e.from == CAPS_LOCK }
+    caps.len() == 1 && caps[0].to == F18
+}
+
+/// `m` with Caps Lock sending what `caps` says, or itself.
+fn with_caps(m: Vec<Mapping>, caps: Vec<Mapping>) -> Vec<Mapping> {
+    let out = m.filter { e => e.from != CAPS_LOCK }
+    out.append_cloned(caps)
+    out
+}
+
+/// What `hidutil property --get` prints: `(null)`, or a list of
+/// `{ HIDKeyboardModifierMappingDst = 30064771181; HIDKeyboardModifierMappingSrc = 30064771129; }`.
+fn parse_mappings(text: str) -> Vec<Mapping> {
+    let out: Vec<Mapping> = []
+    let blocks = text.split("{")
+    for i in 1..blocks.len() {
+        let (from, to) = (mapping_number(blocks[i], "HIDKeyboardModifierMappingSrc"), mapping_number(blocks[i], "HIDKeyboardModifierMappingDst"))
+        if from is .Some(f) && to is .Some(t) { out.push(Mapping { from: f, to: t }) }
+    }
+    out
+}
+
+priv fn mapping_number(block: str, name: str) -> Option<u64> {
+    let after = try { block.split_once(name)?.after.trim().clone() } catch { std.NotFound { .. } => return .None }
+    if !after.starts_with("=") { return .None }
+    let digits = after[1..after.len()].trim()
+    let n: u64 = 0
+    let hex = digits.starts_with("0x")
+    let at: u64 = if hex { 2 } else { 0 }
+    let first = at
+    while at < digits.len() && at < first + 16 {
+        let .Some(d) = digit(digits.byte(at), hex) else { break }
+        n = n * (if hex { 16 } else { 10 }) + d
+        at += 1
+    }
+    if at == first { .None } else { .Some(n) }
+}
+
+priv fn digit(b: u8, hex: bool) -> Option<u64> {
+    if b >= '0' && b <= '9' { return .Some((b - 48).to_u64()) }
+    let low = b | 0x20
+    if hex && low >= 'a' && low <= 'f' { .Some((low - 87).to_u64()) } else { .None }
+}
+
+fn mappings_json(m: Vec<Mapping>) -> str {
+    let entries = ["{\"HIDKeyboardModifierMappingSrc\":${e.from},\"HIDKeyboardModifierMappingDst\":${e.to}}" for e in m]
+    "{\"UserKeyMapping\":[${std.text.join(entries, ",")}]}"
+}
+
+priv fn get_mappings() -> Vec<Mapping> needs { std.sys.Process } fails { Refused } { parse_mappings(run_ok(HIDUTIL, ["property", "--get", "UserKeyMapping"])?) }
+
+priv fn set_mappings(m: Vec<Mapping>) needs { std.sys.Process } fails { Refused } {
+    try { let _ = run_ok(HIDUTIL, ["property", "--set", mappings_json(m)])? } catch { Refused { why } => fail Refused { why: "Can't remap Caps Lock: ${why}" } }
+}
+
+/// Remaps Caps Lock and answers what it sent before, to put back.
+fn install_remap() -> Vec<Mapping> needs { std.sys.Process } fails { Refused } {
+    let now = get_mappings()?
+    if is_ours(now) { return [] }
+    set_mappings(with_caps(now, [Mapping { from: CAPS_LOCK, to: F18 }]))?
+    now.filter { e => e.from == CAPS_LOCK }
+}
+
+/// Puts back what Caps Lock sent before, unless someone else has remapped it since. A failure leaves
+/// F18, which the next start clears.
+fn undo_remap(kept: Vec<Mapping>) needs { std.sys.Process } {
+    let _ = try {
+        let now = get_mappings()?
+        if is_ours(now) { set_mappings(with_caps(now, kept))? }
+        true
+    } catch { Refused { .. } => false }
+}

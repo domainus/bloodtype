@@ -1,0 +1,120 @@
+/// The computer's own changes, as the OS reports them (nothing polls): waking and sleeping, the screen
+/// locking, apps coming and going, power, and the network. Plugins' background tasks run on them, so
+/// start one only while some task needs it.
+namespace rycast.os
+
+@derive(Eq, Show)
+pub enum Change {
+    Wake
+    Sleep
+    /// The screen locked, or unlocked.
+    Lock
+    Unlock
+    App { change: AppChange, bundle: str, name: str }
+    /// Sent once at the start as things are, then as they change.
+    Power(Power)
+    /// As `Power`.
+    Network(Network)
+}
+
+@derive(Copy, Eq, Show)
+pub enum AppChange { Launched, Quit, Activated }
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Power {
+    pub on_battery: bool
+    /// In percent; `.None` without a battery.
+    pub level: Option<u8> = .None
+    pub charging: bool = false
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Network {
+    pub online: bool
+    /// How, when online.
+    pub by: Option<Interface> = .None
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Interface { Wifi, Ethernet, Cellular, Other }
+
+/// Which changes to hear of: each is its own watch.
+@derive(Copy, Eq, Show)
+pub enum ChangeKind {
+    /// Waking, sleeping, locking, and apps.
+    System
+    Power
+    Network
+}
+
+/// A running watch.
+pub struct ChangePort { pipe: Pipe, observers: Vec<Observer> = [], engine: Ref = NIL }
+
+pub shareable service Changes {
+    /// Main thread on macOS.
+    fn start(kind: ChangeKind) -> ChangePort fails { Refused }
+    /// Waits for the next change, or `.None` once stopped: call it on a worker of its own.
+    fn next(port: ChangePort) -> Option<Change>
+    /// Main thread on macOS, which is where the OS reports: none is under way then.
+    fn stop(port: ChangePort)
+}
+
+pub layer Changes.Native: Changes needs { Cf, ObserveSys, PowerSys, NetSys, AppSys, IconSys, MainSys, std.os.Libc, std.sys.Net } {
+    fn start(kind: ChangeKind) -> ChangePort fails { Refused } {
+        if !std.os.macos() {
+            fail Refused { why: match kind { .System => "Wake, sleep, lock and app changes aren't supported on Linux yet", .Power => "Power changes aren't supported on Linux yet", .Network => "Network changes aren't supported on Linux yet" } }
+        }
+        match kind { .System => mac_watch_system()?, .Power => mac_watch_power()?, .Network => mac_watch_network()? }
+    }
+    fn next(port: ChangePort) -> Option<Change> {
+        while true {
+            let .Some(m) = pipe_next(port.pipe) else { break }
+            // Anything unreadable is skipped.
+            if read_change(m) is .Some(change) { return .Some(change.clone()) }
+        }
+        close_raw(port.pipe.read)
+        .None
+    }
+    fn stop(port: ChangePort) {
+        for o in port.observers { forget(o) }
+        if port.engine.raw != 0 { mac_engine_stop(port) }
+        pipe_finish(port.pipe)
+    }
+}
+
+/// The messages of a watch.
+const WOKE: u32 = 1
+const SLEPT: u32 = 2
+const LOCKED: u32 = 3
+const UNLOCKED: u32 = 4
+const LAUNCHED: u32 = 5
+const QUITTED: u32 = 6
+const ACTIVATED: u32 = 7
+const POWER: u32 = 8
+const NETWORK: u32 = 9
+
+@derive(std.Json)
+struct NamedApp { bundle: str, name: str }
+
+fn read_change(m: Message) -> Option<Change> {
+    let body = std.text.from_utf8_lossy(m.body)
+    match m.kind {
+        1 => .Some(.Wake)
+        2 => .Some(.Sleep)
+        3 => .Some(.Lock)
+        4 => .Some(.Unlock)
+        5 => app_change(.Launched, body)
+        6 => app_change(.Quit, body)
+        7 => app_change(.Activated, body)
+        8 => try { .Some(Change.Power(std.json.decode<Power>(body)?)) } catch { _ => .None }
+        9 => try { .Some(Change.Network(std.json.decode<Network>(body)?)) } catch { _ => .None }
+        _ => .None
+    }
+}
+
+priv fn app_change(change: AppChange, body: str) -> Option<Change> {
+    try {
+        let app = std.json.decode<NamedApp>(body)?
+        .Some(Change.App { change, bundle: app.bundle.clone(), name: app.name.clone() })
+    } catch { _ => .None }
+}

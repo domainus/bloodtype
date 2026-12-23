@@ -1,0 +1,181 @@
+/// Event taps on macOS: seeing (and for the Hyper key, changing) every key press at the hardware's
+/// level. A tap runs on a thread of its own, since the keyboard waits for it: a busy app must never
+/// delay typing.
+namespace rycast.os
+
+@target(os: "macos")
+pub shareable extern service TapSys {
+    fn create(where_: u32, place: u32, options: u32, events: u64, work: std.ffi.CFn<fn(Option<Ref>, u32, Option<Ref>, Option<Ref>) -> Option<Ref>>, context: Ref) -> Option<Ref> = "CGEventTapCreate"
+    fn enable(tap: Ref, on: u8) = "CGEventTapEnable"
+    fn enabled(tap: Ref) -> u8 = "CGEventTapIsEnabled"
+    fn source(alloc: Option<Ref>, port: Ref, order: i64) -> Option<Ref> = "CFMachPortCreateRunLoopSource"
+    fn invalidate(port: Ref) = "CFMachPortInvalidate"
+    fn field(event: Ref, name: u32) -> i64 = "CGEventGetIntegerValueField"
+    fn set_field(event: Ref, name: u32, n: i64) = "CGEventSetIntegerValueField"
+    fn flags(event: Ref) -> u64 = "CGEventGetFlags"
+    fn set_kind(event: Ref, kind: u32) = "CGEventSetType"
+    fn characters(event: Ref, most: u64, mut count: u64, @ptr mut out: [u8]) = "CGEventKeyboardGetUnicodeString"
+    fn may_post() -> u8 = "CGPreflightPostEventAccess"
+    fn may_listen() -> u8 = "CGPreflightListenEventAccess"
+    fn ask_post() -> u8 = "CGRequestPostEventAccess"
+    fn ask_listen() -> u8 = "CGRequestListenEventAccess"
+    fn thread(mut out: Ref, attributes: Option<Ref>, work: std.ffi.CFn<fn(Option<Ref>) -> Option<Ref>>, context: Ref) -> i32 = "pthread_create"
+    fn join(thread: Ref, out: Option<Ref>) -> i32 = "pthread_join"
+    @c_symbol("rycast_os_tap_thread") fn thread_work() -> std.ffi.CFn<fn(Option<Ref>) -> Option<Ref>>
+    @c_symbol("rycast_os_tap_stop") fn stop_work() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>) -> ()>
+    @c_symbol("rycast_os_monitor") fn monitor_work() -> std.ffi.CFn<fn(Option<Ref>, u32, Option<Ref>, Option<Ref>) -> Option<Ref>>
+    @c_symbol("rycast_os_hyper") fn hyper_work() -> std.ffi.CFn<fn(Option<Ref>, u32, Option<Ref>, Option<Ref>) -> Option<Ref>>
+}
+
+/// A tap's memory: where to send, the tap, its thread's run loop, the thread, and which tap it is.
+/// What each kind keeps besides starts at `AT_OWN`.
+const TAP_FD: u64 = 0
+const TAP_PORT: u64 = 8
+priv const TAP_LOOP: u64 = 16
+priv const TAP_THREAD: u64 = 24
+priv const TAP_IS_HYPER: u64 = 32
+const AT_OWN: u64 = 40
+priv const TAP_BYTES: u64 = 256
+
+/// `CGEventType`.
+const KEY_DOWN: u32 = 10
+const KEY_UP: u32 = 11
+const FLAGS_CHANGED: u32 = 12
+const OFF_BY_TIMEOUT: u32 = 0xFFFF_FFFE
+const OFF_BY_INPUT: u32 = 0xFFFF_FFFF
+/// `CGEventField`.
+const FIELD_REPEAT: u32 = 8
+const FIELD_CODE: u32 = 9
+const FIELD_USER: u32 = 42
+
+/// What a tap's thread says first.
+priv const TAP_READY: u32 = 100
+
+/// Starts the tap's thread and waits until it listens. `own` fills in the kind's own memory first.
+fn tap_start(pipe: Pipe, hyper: bool, own: [(u64, u64)]) -> Option<Ref> needs { Cf, TapSys, std.sys.Net } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let context = Cf.calloc(TAP_BYTES, 1)
+    poke(context, TAP_FD, pipe.write.to_u64())
+    poke(context, TAP_IS_HYPER, if hyper { 1 } else { 0 })
+    for o in own { poke(context, o.0, o.1) }
+    let thread = NIL
+    if TapSys.thread(mut thread, .None, TapSys.thread_work(), context) != 0 { Cf.free(context); return .None }
+    poke(context, TAP_THREAD, thread.raw)
+    if pipe_next(pipe) is .Some(m) && m.kind == TAP_READY && m.body[0] == 1 { return .Some(context) }
+    let _ = TapSys.join(thread, .None)
+    Cf.free(context)
+    .None
+}
+
+/// Ends the tap and its thread, and waits for that. Its memory stays, for reading what it kept.
+fn tap_stop(context: Ref) needs { Cf, TapSys, MainSys } {
+    if !(std.os.target() is .MacOs) { return }
+    // Queued on the loop itself: a plain stop sent before the loop runs is lost.
+    on_loop(TapSys.stop_work(), context, .Some(Ref { raw: peek(context, TAP_LOOP) }))
+    let _ = TapSys.join(Ref { raw: peek(context, TAP_THREAD) }, .None)
+}
+
+@c_fn("rycast_os_tap_stop")
+pub fn on_tap_stop(_timer: Option<Ref>, _context: Option<Ref>) {
+    if !(std.os.target() is .MacOs) { return }
+    provide { MainSys } { MainSys.stop_loop(MainSys.current_loop()) }
+}
+
+@c_fn("rycast_os_tap_thread")
+pub fn tap_thread(context: Option<Ref>) -> Option<Ref> {
+    if !(std.os.target() is .MacOs) { return .None }
+    let .Some(context) = context else { return .None }
+    provide { Cf, TapSys, MainSys, std.os.Libc } { serve_tap(context) }
+    .None
+}
+
+priv fn serve_tap(context: Ref) needs { Cf, TapSys, MainSys, std.os.Libc } {
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let pipe = Pipe { read: -1, write: peek(context, TAP_FD).to_i32() }
+    let keys = 1u64 << KEY_DOWN.to_u64()
+    // Where the hardware's events come in, ahead of other taps. Only the Hyper key changes them (0);
+    // the monitor listens (1), to presses and to both mouse buttons going down.
+    let made = if peek(context, TAP_IS_HYPER) == 1 {
+        TapSys.create(0, 0, 0, keys | 1 << KEY_UP.to_u64() | 1 << FLAGS_CHANGED.to_u64(), TapSys.hyper_work(), context)
+    } else {
+        TapSys.create(0, 0, 1, keys | 1 << 1 | 1 << 3, TapSys.monitor_work(), context)
+    }
+    let .Some(tap) = made else { pipe_send(pipe, TAP_READY, [0]); return }
+    defer Cf.release(tap)
+    let .Some(source) = TapSys.source(.None, tap, 0) else { pipe_send(pipe, TAP_READY, [0]); return }
+    defer Cf.release(source)
+    let loop_ = MainSys.current_loop()
+    poke(context, TAP_PORT, tap.raw)
+    poke(context, TAP_LOOP, loop_.raw)
+    MainSys.add_source(loop_, source, constant(MainSys.common_modes()))
+    TapSys.enable(tap, 1)
+    pipe_send(pipe, TAP_READY, [1])
+    MainSys.run_loop()
+    TapSys.enable(tap, 0)
+    TapSys.invalidate(tap)
+}
+
+/// macOS turns a tap off when it was slow or the user seems stuck. Whether `kind` says so, in which
+/// case it is on again.
+fn tap_was_off(context: Ref, kind: u32) -> bool needs { Cf, TapSys } {
+    if !(std.os.target() is .MacOs) { return false }
+    if kind != OFF_BY_TIMEOUT && kind != OFF_BY_INPUT { return false }
+    TapSys.enable(Ref { raw: peek(context, TAP_PORT) }, 1)
+    true
+}
+
+fn mac_monitor_start() -> KeyPort needs { Cf, TapSys, std.os.Libc, std.sys.Net } fails { Refused } {
+    let pipe = pipe_open()?
+    let .Some(context) = tap_start(pipe, false, []) else {
+        pipe_finish(pipe)
+        close_raw(pipe.read)
+        fail Refused { why: "Text expansion needs Rycast turned on under System Settings → Privacy & Security → Accessibility" }
+    }
+    KeyPort { pipe, context }
+}
+
+fn mac_monitor_stop(port: KeyPort) needs { Cf, TapSys, MainSys, std.os.Libc } {
+    if !(std.os.target() is .MacOs) { return }
+    tap_stop(port.context)
+    pipe_finish(port.pipe)
+    Cf.free(port.context)
+}
+
+/// `NX_COMMANDMASK | NX_CONTROLMASK`: with either held it is a shortcut, not typing.
+priv const SHORTCUT: u64 = 0x14_0000
+/// Return, Tab, Escape, the arrows, Home, End, Page Up, Page Down, forward delete, keypad Enter.
+priv const MOVES: [i64; 13] = [36, 48, 53, 123, 124, 125, 126, 115, 119, 116, 121, 117, 76]
+
+@c_fn("rycast_os_monitor")
+pub fn on_monitored(_proxy: Option<Ref>, kind: u32, event: Option<Ref>, context: Option<Ref>) -> Option<Ref> {
+    if !(std.os.target() is .MacOs) { return event }
+    let (.Some(seen), .Some(memory)) = (event, context) else { return event }
+    provide { Cf, TapSys, std.os.Libc } {
+        if tap_was_off(memory, kind) { return event }
+        let pipe = Pipe { read: -1, write: peek(memory, TAP_FD).to_i32() }
+        match if kind == KEY_DOWN { read_stroke(seen) } else { Stroke.Break } {
+            .Char(c) => { let n = std.bytes.Bytes.new(); n.push_u32_le(c); pipe_send(pipe, 1, n.view_of()) }
+            .Backspace => pipe_send(pipe, 2, [])
+            .Break => pipe_send(pipe, 3, [])
+        }
+    }
+    event
+}
+
+priv fn read_stroke(event: Ref) -> Stroke needs { TapSys } {
+    if !(std.os.target() is .MacOs) { return .Break }
+    if TapSys.flags(event) & SHORTCUT != 0 { return .Break }
+    let code = TapSys.field(event, FIELD_CODE)
+    if code == KEY_DELETE.to_i64() { return .Backspace }
+    if MOVES.any({ m => m == code }) { return .Break }
+    let units: [u8; 8] = [0u8; 8]
+    let count: u64 = 0
+    TapSys.characters(event, 4, mut count, mut units[0..8])
+    if count == 0 { return .Break }
+    let first = number_le(units[0..2]).to_u16()
+    let second = number_le(units[2..4]).to_u16()
+    let c: u32 = if std.utf16.is_high_surrogate(first) && std.utf16.is_low_surrogate(second) { std.utf16.surrogate_scalar(first, second) } else { first.to_u32() }
+    if c < 32 || c >= 127 && c < 160 { .Break } else { .Char(c) }
+}

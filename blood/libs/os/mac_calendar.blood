@@ -1,0 +1,253 @@
+/// EventKit.
+namespace rycast.os
+
+@target(os: "macos")
+pub shareable extern service CalendarSys {
+    @objc_class("EKEventStore") fn store_class() -> Ref
+    @objc("new") fn new(class: Ref) -> Ref
+    @objc("authorizationStatusForEntityType:") fn access(class: Ref, kind: u64) -> i64
+    fn selector(name: std.ffi.CStr) -> Ref = "sel_registerName"
+    @objc("respondsToSelector:") fn responds(object: Ref, selector: Ref) -> u8
+    @objc("requestFullAccessToEventsWithCompletion:") fn request_full(store: Ref, block: Ref)
+    @objc("requestAccessToEntityType:completion:") fn request(store: Ref, kind: u64, block: Ref)
+    @c_symbol("rycast_os_calendar_answer") fn answer_work() -> std.ffi.CFn<fn(Option<Ref>, u8, Option<Ref>) -> ()>
+    @objc_class("NSBundle") fn bundle_class() -> Ref
+    @objc("mainBundle") fn main_bundle(class: Ref) -> Ref
+    @objc("objectForInfoDictionaryKey:") fn info(bundle: Ref, key: Ref) -> Option<Ref>
+    @objc("calendarsForEntityType:") fn calendars(store: Ref, kind: u64) -> Ref
+    @objc("predicateForEventsWithStartDate:endDate:calendars:") fn between(store: Ref, from: Ref, to: Ref, calendars: Option<Ref>) -> Ref
+    @objc("eventsMatchingPredicate:") fn events(store: Ref, predicate: Ref) -> Ref
+    @objc("calendarIdentifier") fn calendar_id(calendar: Ref) -> Option<Ref>
+    @objc("title") fn title(thing: Ref) -> Option<Ref>
+    @objc("source") fn source(calendar: Ref) -> Option<Ref>
+    @objc("color") fn color(calendar: Ref) -> Option<Ref>
+    @objc_class("NSColorSpace") fn space_class() -> Ref
+    @objc("sRGBColorSpace") fn srgb(class: Ref) -> Ref
+    @objc("colorUsingColorSpace:") fn in_space(color: Ref, space: Ref) -> Option<Ref>
+    @objc("redComponent") fn red(color: Ref) -> f64
+    @objc("greenComponent") fn green(color: Ref) -> f64
+    @objc("blueComponent") fn blue(color: Ref) -> f64
+    @objc("status") fn status(event: Ref) -> i64
+    @objc("calendar") fn calendar(event: Ref) -> Option<Ref>
+    @objc("startDate") fn start(event: Ref) -> Option<Ref>
+    @objc("endDate") fn end(event: Ref) -> Option<Ref>
+    @objc("isAllDay") fn all_day(event: Ref) -> u8
+    @objc("eventIdentifier") fn event_id(event: Ref) -> Option<Ref>
+    @objc("calendarItemIdentifier") fn item_id(event: Ref) -> Option<Ref>
+    @objc("attendees") fn attendees(event: Ref) -> Option<Ref>
+    @objc("organizer") fn organizer(event: Ref) -> Option<Ref>
+    @objc("URL") fn url(thing: Ref) -> Option<Ref>
+    @objc("location") fn location(event: Ref) -> Option<Ref>
+    @objc("notes") fn notes(event: Ref) -> Option<Ref>
+    @objc("isCurrentUser") fn is_me(person: Ref) -> u8
+    @objc("participantStatus") fn answer(person: Ref) -> i64
+    @objc("name") fn name(person: Ref) -> Option<Ref>
+    @objc("absoluteString") fn url_text(url: Ref) -> Option<Ref>
+    @objc_class("NSDate") fn date_class() -> Ref
+    @objc("dateWithTimeIntervalSince1970:") fn date(class: Ref, seconds: f64) -> Ref
+    @objc("timeIntervalSince1970") fn seconds(date: Ref) -> f64
+}
+
+/// `EKEntityTypeEvent`, `EKEventStatusCanceled`.
+priv const EVENTS: u64 = 0
+priv const CANCELLED: i64 = 3
+
+fn mac_calendar_access() -> CalendarAccess needs { CalendarSys } {
+    if !(std.os.target() is .MacOs) { return .Unsupported }
+    // Being allowed to add events only (4) still reads none.
+    match CalendarSys.access(CalendarSys.store_class(), EVENTS) { 0 => .NotDetermined, 3 => .Granted, _ => .Denied }
+}
+
+/// macOS stops a program that asks without saying why in its Info.plist.
+priv fn explained() -> bool needs { Cf, CalendarSys } {
+    if !(std.os.target() is .MacOs) { return false }
+    let bundle = CalendarSys.main_bundle(CalendarSys.bundle_class())
+    CalendarSys.info(bundle, ns("NSCalendarsFullAccessUsageDescription")).is_some() || CalendarSys.info(bundle, ns("NSCalendarsUsageDescription")).is_some()
+}
+
+fn mac_calendar_request() -> CalendarAccess needs { Cf, CalendarSys, NetSys, std.os.Libc, std.sys.Net } {
+    let now = mac_calendar_access()
+    if !(std.os.target() is .MacOs) || !(now is .NotDetermined) { return now }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    if !explained() { return .Denied }
+    let pipe = try { pipe_open()? } catch { Refused { .. } => return now }
+    let block = Cf.calloc(BLOCK_BYTES, 1)
+    write_block(block, NetSys.block_class().raw(), CalendarSys.answer_work().raw(), pipe.write)
+    let store = CalendarSys.new(CalendarSys.store_class())
+    // macOS 14 split reading from adding; before it there is only the older question.
+    if CalendarSys.responds(store, CalendarSys.selector(c"requestFullAccessToEventsWithCompletion:")) != 0 { CalendarSys.request_full(store, block) } else { CalendarSys.request(store, EVENTS, block) }
+    let _ = pipe_next(pipe)
+    pipe_finish(pipe)
+    close_raw(pipe.read)
+    Cf.release(store)
+    mac_calendar_access()
+}
+
+@c_fn("rycast_os_calendar_answer")
+pub fn on_calendar_answer(block: Option<Ref>, _granted: u8, _error: Option<Ref>) {
+    if !(std.os.target() is .MacOs) { return }
+    let .Some(me) = block else { return }
+    provide { Cf, std.os.Libc } { pipe_send(block_pipe(me), 1, []) }
+}
+
+fn mac_calendar_open() -> CalendarPort needs { CalendarSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { fail Refused { why: "Calendars aren't supported on Linux yet" } }
+    if !(mac_calendar_access() is .Granted) { fail Refused { why: "Rycast can't read your calendars. Allow it in System Settings → Privacy & Security → Calendars." } }
+    CalendarPort { store: CalendarSys.new(CalendarSys.store_class()) }
+}
+
+fn mac_calendar_close(port: CalendarPort) needs { Cf } { if std.os.target() is .MacOs { Cf.release(port.store) } }
+
+/// `#RRGGBB` in sRGB; grey when it has no such form.
+priv fn hex_of(calendar: Ref) -> str needs { CalendarSys } {
+    if !(std.os.target() is .MacOs) { return "" }
+    let color: Option<Ref> = if CalendarSys.color(calendar) is .Some(c) { CalendarSys.in_space(c, CalendarSys.srgb(CalendarSys.space_class())) } else { .None }
+    let .Some(c) = color else { return "#8E8E93" }
+    hex_color(CalendarSys.red(c), CalendarSys.green(c), CalendarSys.blue(c))
+}
+
+fn mac_calendars(port: CalendarPort) -> Vec<CalendarInfo> needs { Cf, CalendarSys } {
+    let out: Vec<CalendarInfo> = []
+    if !(std.os.target() is .MacOs) { return out }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let list = CalendarSys.calendars(port.store, EVENTS)
+    for i in 0..Cf.count(list) {
+        let c = Cf.at(list, i)
+        out.push(CalendarInfo {
+            id: text_of(CalendarSys.calendar_id(c)) ?? ""
+            title: text_of(CalendarSys.title(c)) ?? ""
+            color: hex_of(c)
+            source: if CalendarSys.source(c) is .Some(s) { text_of(CalendarSys.title(s)) ?? "" } else { "" }
+        })
+    }
+    out.sort_by_key { c => c.title.lower() }
+    out
+}
+
+priv fn date_ms(date: Option<Ref>) -> i64 needs { CalendarSys } {
+    if !(std.os.target() is .MacOs) { return 0 }
+    match date { .Some(d) => (CalendarSys.seconds(d) * 1000.0).round().to_i64(), .None => 0 }
+}
+
+priv fn between(store: Ref, from: i64, to: i64) -> Vec<Ref> needs { Cf, CalendarSys } {
+    let out: Vec<Ref> = []
+    if !(std.os.target() is .MacOs) { return out }
+    let (first, last) = (CalendarSys.date(CalendarSys.date_class(), from.to_f64() / 1000.0), CalendarSys.date(CalendarSys.date_class(), to.to_f64() / 1000.0))
+    let list = CalendarSys.events(store, CalendarSys.between(store, first, last, .None))
+    for i in 0..Cf.count(list) { out.push(Cf.at(list, i)) }
+    out
+}
+
+/// A person's address. EventKit's links for people have an empty path, so the whole link is read, as
+/// Tinycast does.
+priv fn address(person: Option<Ref>) -> Option<str> needs { Cf, CalendarSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let .Some(p) = person else { return .None }
+    let .Some(text) = url_of(p) else { return .None }
+    mail_address(text)
+}
+
+priv fn url_of(thing: Ref) -> Option<str> needs { Cf, CalendarSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let .Some(url) = CalendarSys.url(thing) else { return .None }
+    text_of(CalendarSys.url_text(url))
+}
+
+priv fn people(event: Ref) -> Vec<Ref> needs { Cf, CalendarSys } {
+    let out: Vec<Ref> = []
+    if !(std.os.target() is .MacOs) { return out }
+    if CalendarSys.attendees(event) is .Some(list) { for i in 0..Cf.count(list) { out.push(Cf.at(list, i)) } }
+    out
+}
+
+/// `EKParticipantStatus`.
+priv fn answered(person: Ref) -> Attendance needs { CalendarSys } {
+    if !(std.os.target() is .MacOs) { return .Pending }
+    match CalendarSys.answer(person) { 2 => .Accepted, 3 => .Declined, 4 => .Tentative, _ => .Pending }
+}
+
+priv fn is_me(person: Ref) -> bool needs { CalendarSys } { std.os.target() is .MacOs && CalendarSys.is_me(person) != 0 }
+
+priv fn own_id(event: Ref) -> str needs { Cf, CalendarSys } {
+    if !(std.os.target() is .MacOs) { return "" }
+    text_of(CalendarSys.event_id(event)) ?? (text_of(CalendarSys.item_id(event)) ?? "")
+}
+
+priv fn some_text(s: Option<Ref>) -> Option<str> needs { Cf } {
+    let .Some(text) = text_of(s) else { return .None }
+    if text.is_empty() { .None } else { .Some(text) }
+}
+
+priv fn read_event(e: Ref) -> Option<CalendarEvent> needs { Cf, CalendarSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    if CalendarSys.status(e) == CANCELLED { return .None }
+    let .Some(calendar) = CalendarSys.calendar(e) else { return .None }
+    let start = date_ms(CalendarSys.start(e))
+    let invited = people(e)
+    let me: Option<Ref> = .None
+    for p in invited { if me is .None && is_me(p) { me = .Some(p) } }
+    let organizer = CalendarSys.organizer(e)
+    let status: Attendance = if organizer is .Some(o) && is_me(o) { .Organizer } else if me is .Some(p) { answered(p) } else if invited.is_empty() { .None } else { .Pending }
+    .Some(CalendarEvent {
+        id: occurrence_id(own_id(e), start)
+        item: text_of(CalendarSys.item_id(e)) ?? ""
+        title: text_of(CalendarSys.title(e)) ?? ""
+        start
+        end: date_ms(CalendarSys.end(e))
+        all_day: CalendarSys.all_day(e) != 0
+        calendar: text_of(CalendarSys.calendar_id(calendar)) ?? ""
+        status
+        attendees: invited.len()
+        account: address(if me.is_some() { me } else { organizer })
+        url: url_of(e)
+        location: some_text(CalendarSys.location(e))
+        notes: some_text(CalendarSys.notes(e))
+    })
+}
+
+fn mac_events(port: CalendarPort, from: i64, to: i64) -> Vec<CalendarEvent> needs { Cf, CalendarSys } {
+    let out: Vec<CalendarEvent> = []
+    if !(std.os.target() is .MacOs) { return out }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    for e in between(port.store, from, to) { if read_event(e) is .Some(event) { out.push(event.clone()) } }
+    out.sort_by_key { e => (e.start, e.end) }
+    out
+}
+
+fn mac_attendees(port: CalendarPort, id: str) -> Vec<Attendee> needs { Cf, CalendarSys } fails { Refused } {
+    let .Some(start) = occurrence_start(id) else { fail Refused { why: "no event `${id}`" } }
+    if !(std.os.target() is .MacOs) { return [] }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let (first, rest): (Vec<Attendee>, Vec<Attendee>) = ([], [])
+    // A second, so that an event of no length is inside.
+    for e in between(port.store, start, start + 1000) {
+        if occurrence_id(own_id(e), date_ms(CalendarSys.start(e))) != id { continue }
+        let host: Option<str> = if CalendarSys.organizer(e) is .Some(o) { url_of(o) } else { .None }
+        for p in people(e) {
+            let email = address(.Some(p))
+            let name = text_of(CalendarSys.name(p)) ?? (email.clone() ?? "")
+            if name.is_empty() { continue }
+            let hosts = host.is_some() && url_of(p) == host
+            let one = Attendee { name, email, status: answered(p), organizer: hosts, me: is_me(p) }
+            if hosts { first.push(one) } else { rest.push(one) }
+        }
+        first.append_move(move rest)
+        return first
+    }
+    fail Refused { why: "This event is no longer available" }
+}
+
+fn mac_calendar_watch() -> CalendarWatch needs { Cf, ObserveSys, IconSys, std.os.Libc } fails { Refused } {
+    if !(std.os.target() is .MacOs) { fail Refused { why: "Calendars aren't supported on Linux yet" } }
+    let pipe = pipe_open()?
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let observers: Vec<Observer> = []
+    if observe(ObserveSys.default_center(ObserveSys.center_class()), "EKEventStoreChangedNotification", pipe, 1) is .Some(o) { observers.push(o) }
+    if observe(workspace_center(), "NSWorkspaceDidWakeNotification", pipe, 1) is .Some(o) { observers.push(o) }
+    CalendarWatch { pipe, observers }
+}
