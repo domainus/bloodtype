@@ -93,20 +93,16 @@ priv fn day_tile(clock: LocalTime, ms: i64) -> (str, u64) {
     (std.time.month_short(d.month).upper(), d.day.to_u64())
 }
 
-priv const BANNER_W: f32 = 260.0
 /// Round the card, for its shadow.
 priv const MARGIN: f32 = 24.0
-priv const TILE: f32 = 52.0
-priv const TITLE: kit.Type = kit.Type { size: 13.0, weight: 600.0, line_height: 16.5 }
-priv const WORDS: kit.Type = kit.Type { size: 12.0, weight: 400.0, line_height: 15.0 }
-priv const BUTTON: kit.Type = kit.Type { size: 13.0, weight: 500.0 }
 
-/// The card's height for its words, wrapped roughly as they are drawn.
+/// The window's height for the card's words, wrapped roughly as they are drawn, or a little more.
 priv fn Banner.height(b: Banner) -> f32 {
     let lines = std.num.min(b.title.len() / 30 + 1, 3).to_f32() * 17.0
     let more: f32 = if b.message is .Some(m) { 6.0 + std.num.min(m.len() / 36 + 1, 4).to_f32() * 16.0 } else { 0.0 }
-    let buttons: f32 = if b.buttons.len() > 1 { 3.0 * 36.0 } else { 36.0 }
-    2.0 * MARGIN + 32.0 + TILE + 14.0 + lines + more + 16.0 + buttons
+    let rows: f32 = 1.0
+    for button in b.buttons { if b.buttons.len() > 1 || button.title.len() > 11 { rows += 1.0 } }
+    2.0 * MARGIN + 32.0 + CARD_TILE + 14.0 + lines + more + 16.0 + rows * (CAPSULE_H + CAPSULE_GAP)
 }
 
 /// The HUD's and the banner's windows, while they have something to say.
@@ -120,7 +116,7 @@ fn declare_overlays(s: State, mut sh: ui.app.Shell<Win, Msg>) {
         visible: s.host.hud.text is .Some(_)
     } })
     let tall = if s.host.banner.now is .Some(b) { b.height() } else { 240.0 }
-    let wide = BANNER_W + 2.0 * MARGIN
+    let wide = CARD_W + 2.0 * MARGIN
     sh.window_with(.Banner, "Rycast Banner", ui.app.WindowSpec { kind: .OverlayHud {
         size: ui.app.Size { w: wide, h: tall }
         // A little above the middle, where macOS puts its alerts and Raycast its window.
@@ -151,7 +147,7 @@ fn overlay_scene(mut s: State, scene: str) -> bool {
 fn draw_overlay(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let .Some(b) = s.host.banner.now else { draw_hud(s, look, mut v); return }
     v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-        v.col("window", ui.Box { w: .Fixed(BANNER_W + 2.0 * MARGIN), h: .Fixed(b.height()) }) { mut v => draw_banner(s, mut look, mut v) }
+        v.col("window", ui.Box { w: .Fixed(CARD_W + 2.0 * MARGIN), h: .Fixed(b.height()) }) { mut v => draw_banner(s, mut look, mut v) }
     }
 }
 
@@ -176,60 +172,14 @@ fn draw_hud(s: State, look: kit.Look, mut v: ui.View<Msg>) {
     }
 }
 
-/// The card: the icon or date tile at the top left, the title in bold and the message under it, then
-/// the buttons. Cancel and one button sit side by side, Cancel first; with two, all three stack.
+/// The banner on the card questions are asked on: Cancel, then the plugin's buttons.
 fn draw_banner(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let .Some(b) = s.host.banner.now else { return }
-    let raised = look.palette.of(.Raised)
+    let buttons = [CardButton { title: b.buttons[i].title.clone(), ink: .Text, press: .Host(.PressBanner(.Some(i))) } for i in 0..b.buttons.len()]
     v.col("place", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(MARGIN) }) { mut v =>
-        let style = v.style(ui.Style {
-            radius: 22.0
-            bg: .Some(raised)
-            border_w: 1.0
-            border: .Some(look.palette.over(raised, .Border))
-            pad: ui.Insets.all(16.0)
-            shadow_blur: 30.0
-            shadow_dy: 10.0
-            shadow_alpha: look.palette.shadow_alpha(look.palette.ground())
+        alert_card(mut look, mut v, b.title, b.message, way_out("Cancel", .Host(.PressBanner(.None))), move buttons, { mut look, mut v =>
+            if b.date is .Some(day) { card_day(look, mut v, day.0, day.1) }
+            else { card_icon(s, if b.icon is .None { plugin_mark(s, b.from.plugin) } else { b.icon.clone() }, mut look, mut v) }
         })
-        v.col("banner", ui.Box { style, w: .Fixed(BANNER_W), h: .Hug, gap: 6.0 }) { mut v =>
-            if b.date is .Some(day) { date_tile(look, mut v, day.0, day.1) }
-            else { icon(s, mut look, mut v, "icon", if b.icon is .None { plugin_mark(s, b.from.plugin) } else { b.icon.clone() }, Slot.square(TILE, raised)) }
-            v.spacer("above", .Fixed(1.0), .Fixed(8.0))
-            let _ = wrapped(mut look, mut v, "title", b.title, TITLE, look.palette.of(.Text), BANNER_W - 32.0)
-            if b.message is .Some(m) { let _ = wrapped(mut look, mut v, "message", m, WORDS, look.palette.over(raised, .Text, 0.85), BANNER_W - 32.0) }
-            v.spacer("below", .Fixed(1.0), .Fixed(10.0))
-            if b.buttons.len() > 1 {
-                v.col("buttons", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-                    for i in 0..b.buttons.len() { capsule(look, mut v, "press-${i}", b.buttons[i].title, .Text, .Some(i)) }
-                    capsule(look, mut v, "cancel", "Cancel", .SecondaryText, .None)
-                }
-            } else {
-                v.row("buttons", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-                    capsule(look, mut v, "cancel", "Cancel", .SecondaryText, .None)
-                    for i in 0..b.buttons.len() { capsule(look, mut v, "press-${i}", b.buttons[i].title, .Text, .Some(i)) }
-                }
-            }
-        }
-    }
-}
-
-priv fn capsule(look: kit.Look, mut v: ui.View<Msg>, key: str, title: str, ink: kit.Token, at: Option<u64>) {
-    let raised = look.palette.of(.Raised)
-    let style = v.style(ui.Style { radius: 14.0, bg: .Some(look.palette.over(raised, .Control)), hover_bg: .Some(look.palette.over(raised, .Control, 1.6)) })
-    v.row(key, ui.Box { style, w: .Fill, h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
-        v.on_click(.Host(.PressBanner(at)))
-        kit.label(look, mut v, "text", title, BUTTON, ink)
-    }
-}
-
-/// A day as Calendar's tile: the month in a darker band along the top, the day large under it.
-priv fn date_tile(look: kit.Look, mut v: ui.View<Msg>, month: str, day: u64) {
-    let ground = look.palette.over(look.palette.of(.Raised), .Control)
-    let style = v.style(ui.Style { radius: 12.0, bg: .Some(ground), border_w: 1.0, border: .Some(look.palette.over(ground, .Border)), clip_children: true })
-    v.col("tile", ui.Box { style, w: .Fixed(TILE), h: .Fixed(TILE) }) { mut v =>
-        let band = v.style(ui.Style { bg: .Some(kit.color(if look.palette.is_dark() { 0x00000047 } else { 0x00000014 })) })
-        v.row("band", ui.Box { style: band, h: .Fixed(17.0), align: .Center, justify: .Center }) { mut v => kit.label(look, mut v, "month", month, kit.Type { size: 10.0, weight: 700.0 }, .Text) }
-        v.row("day", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => kit.label(look, mut v, "number", "${day}", kit.Type { size: 26.0, weight: 600.0 }, .Text) }
     }
 }

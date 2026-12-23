@@ -1,0 +1,124 @@
+/// The card every question is asked on, in the launcher and over other apps: macOS's own alert, as
+/// Raycast's meeting prompt draws it. A picture at the top left, a bold title and the message under
+/// it, then equal grey capsules, the way out first and dimmer.
+namespace rycast
+
+const CARD_W: f32 = 260.0
+const CARD_PAD: f32 = 16.0
+const CARD_WORDS: f32 = CARD_W - 2.0 * CARD_PAD
+const CARD_TILE: f32 = 52.0
+priv const TILE_ROUND: f32 = 12.0
+/// A drawing on its tile. A full-colour picture fills the tile's place instead.
+priv const TILE_MARK: f32 = 28.0
+const CAPSULE_H: f32 = 28.0
+const CAPSULE_GAP: f32 = 8.0
+const CARD_TITLE: kit.Type = kit.Type { size: 13.0, weight: 600.0, line_height: 16.5 }
+const CARD_MESSAGE: kit.Type = kit.Type { size: 12.0, weight: 400.0, line_height: 15.0 }
+const CAPSULE_TEXT: kit.Type = kit.Type { size: 13.0, weight: 500.0 }
+
+/// A button of a card: what it says, how loudly, and what a click sends.
+struct CardButton { title: str, ink: kit.Token, press: Msg }
+
+fn way_out(title: str, move press: Msg) -> CardButton { CardButton { title: title.clone(), ink: .SecondaryText, press: move press } }
+
+/// Square in a theme whose panel is, as everything in it is then.
+priv fn card_round(look: kit.Look, r: f32) -> f32 { if look.style.panel_radius == 0.0 { 0.0 } else { r } }
+
+/// Draws the card. `out` is the way out, dimmer than `buttons`. More than two in all, or words too
+/// long for half the card, stack with the way out last, as macOS's do. `picture` draws in a square of `CARD_TILE`.
+fn alert_card(mut look: kit.Look, mut v: ui.View<Msg>, title: str, message: Option<str>, move out: CardButton, move buttons: Vec<CardButton>, picture: |mut kit.Look, mut ui.View<Msg>| -> ()) {
+    let raised = look.palette.of(.Raised)
+    let count = buttons.len() + 1
+    let stacks = count > 2
+    let room = (CARD_WORDS - CAPSULE_GAP) / 2.0 - 16.0
+    if count == 2 {
+        if look.texts.widths.of(mut v, out.title, CAPSULE_TEXT) > room { stacks = true }
+        for b in buttons { if look.texts.widths.of(mut v, b.title, CAPSULE_TEXT) > room { stacks = true } }
+    }
+    let rows: f32 = if stacks { count.to_f32() } else { 1.0 }
+    let words = lines_h(mut look, mut v, title, CARD_TITLE) + if message is .Some(m) { 6.0 + lines_h(mut look, mut v, m, CARD_MESSAGE) } else { 0.0 }
+    let tall = 2.0 * CARD_PAD + CARD_TILE + 20.0 + words + 22.0 + rows * CAPSULE_H + (rows - 1.0) * CAPSULE_GAP
+    let round = card_round(look, 22.0)
+    v.stack("thrown-on", ui.Box { w: .Fixed(CARD_W), h: .Fixed(tall) }) { mut v =>
+        // Not `ui`'s own shadow: one this wide shows seams beside the corners.
+        kit.card_shadow(look, mut v, CARD_W, tall, round, 40.0, 12.0)
+        let style = v.style(ui.Style { radius: round, bg: .Some(raised), border_w: 1.0, border: .Some(look.palette.over(raised, .Border)), pad: ui.Insets.all(CARD_PAD) })
+        v.col("card", ui.Box { style, w: .Fixed(CARD_W), h: .Fixed(tall), gap: 6.0 }) { mut v =>
+            picture(mut look, mut v)
+            v.spacer("above", .Fixed(1.0), .Fixed(8.0))
+            let _ = wrapped(mut look, mut v, "title", title, CARD_TITLE, look.palette.of(.Text), CARD_WORDS)
+            if message is .Some(m) { let _ = wrapped(mut look, mut v, "message", m, CARD_MESSAGE, look.palette.over(raised, .Text, 0.85), CARD_WORDS) }
+            v.spacer("below", .Fixed(1.0), .Fixed(10.0))
+            if stacks {
+                v.col("buttons", ui.Box { w: .Fill, h: .Hug, gap: CAPSULE_GAP }) { mut v =>
+                    capsules(look, mut v, move buttons)
+                    capsule(look, mut v, "out", move out)
+                }
+            } else {
+                v.row("buttons", ui.Box { w: .Fill, h: .Hug, gap: CAPSULE_GAP }) { mut v =>
+                    capsule(look, mut v, "out", move out)
+                    capsules(look, mut v, move buttons)
+                }
+            }
+        }
+    }
+}
+
+priv fn lines_h(mut look: kit.Look, mut v: ui.View<Msg>, text: str, type_: kit.Type) -> f32 {
+    let set = kit.set_runs(mut look.texts.widths, mut v, [kit.Run { text: text.clone(), type_, ink: look.palette.of(.Text) }], CARD_WORDS)
+    set.lines.to_f32() * type_.line_height
+}
+
+priv fn capsules(look: kit.Look, mut v: ui.View<Msg>, move buttons: Vec<CardButton>) {
+    let i: u64 = 0
+    for b in move buttons { capsule(look, mut v, "press-${i}", move b); i += 1 }
+}
+
+priv fn capsule(look: kit.Look, mut v: ui.View<Msg>, key: str, move b: CardButton) {
+    let raised = look.palette.of(.Raised)
+    let fill = quiet(look, raised)
+    let style = v.style(kit.outlined(look, ui.Style { radius: card_round(look, CAPSULE_H / 2.0), bg: .Some(fill), hover_bg: .Some(look.palette.wash(fill, look.palette.of(.Text), 0.08)) }, raised))
+    let CardButton { title, ink, press } = move b
+    v.row(key, ui.Box { style, w: .Fill, h: .Fixed(CAPSULE_H), align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move press)
+        kit.label(look, mut v, "text", title, CAPSULE_TEXT, ink)
+    }
+}
+
+/// The fill of the tile and the capsules: the theme's control colour, or a wash of its ink where that
+/// colour can't be told from the card (Candy's is white on white).
+priv fn quiet(look: kit.Look, raised: ui.Color) -> ui.Color {
+    let c = look.palette.over(raised, .Control)
+    let apart = (c.r - raised.r).abs() + (c.g - raised.g).abs() + (c.b - raised.b).abs()
+    if apart > 0.02 { c } else { look.palette.wash(raised, look.palette.of(.Text), 0.07) }
+}
+
+/// An icon in the picture's place: a drawing in one ink on a quiet tile, an app's or a photo as it is.
+fn card_icon(s: State, i: rycast.catalog.Icon, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let raised = look.palette.of(.Raised)
+    let whole = match i {
+        .None => { look.icons.draw(mut v, "mark", "rycast-mark", CARD_TILE, look.palette.rgba(.Accent)); return }
+        // It draws a tile of its own.
+        .Glyph(_) | .File(_) => true
+        .Image(image) => { let from = image.get(); match from.source { .Symbol(_) => false, .Glyph(_) => true, _ => from.tint is .None } }
+    }
+    let round = card_round(look, TILE_ROUND)
+    if whole { icon(s, mut look, mut v, "mark", i, Slot { round, ..Slot.square(CARD_TILE, raised) }); return }
+    let ground = quiet(look, raised)
+    let style = v.style(ui.Style { radius: round, bg: .Some(ground), border_w: 1.0, border: .Some(look.palette.over(ground, .Border)) })
+    v.row("tile", ui.Box { style, w: .Fixed(CARD_TILE), h: .Fixed(CARD_TILE), align: .Center, justify: .Center }) { mut v =>
+        icon(s, mut look, mut v, "mark", i, Slot.square(TILE_MARK, ground))
+    }
+}
+
+/// A day as Calendar's tile: the month in a darker band along the top, the day large under it.
+fn card_day(look: kit.Look, mut v: ui.View<Msg>, month: str, day: u64) {
+    let raised = look.palette.of(.Raised)
+    let ground = quiet(look, raised)
+    let style = v.style(ui.Style { radius: card_round(look, TILE_ROUND), bg: .Some(ground), border_w: 1.0, border: .Some(look.palette.over(ground, .Border)), clip_children: true })
+    v.col("tile", ui.Box { style, w: .Fixed(CARD_TILE), h: .Fixed(CARD_TILE) }) { mut v =>
+        let band = v.style(ui.Style { bg: .Some(kit.color(if look.palette.is_dark() { 0x00000047 } else { 0x00000014 })) })
+        v.row("band", ui.Box { style: band, h: .Fixed(17.0), align: .Center, justify: .Center }) { mut v => kit.label(look, mut v, "month", month, kit.Type { size: 10.0, weight: 700.0 }, .Text) }
+        v.row("day", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => kit.label(look, mut v, "number", "${day}", kit.Type { size: 26.0, weight: 600.0 }, .Text) }
+    }
+}
