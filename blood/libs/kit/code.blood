@@ -1,0 +1,56 @@
+/// Code, coloured by language as Rust's Rycast colours it: Blood's `syntax` lexer reads the lines,
+/// and each kind of word has an ink for either appearance.
+namespace rycast.kit
+
+/// A code block's text.
+pub const CODE_TYPE: Type = Type { size: 13.0, font: .Mono, line_height: 20.0 }
+
+/// The ink of `tone`, as `0xRRGGBB`: dark, then light. 0 is the theme's own text.
+priv fn tone_inks(tone: syntax.Tone) -> (u32, u32) {
+    match tone {
+        .Keyword => (0xcbacf0, 0x7955a0)
+        .StringLit => (0x93ce94, 0x357a3a)
+        .Number | .Constant => (0xecad79, 0x9a5505)
+        .Type => (0x63d0d0, 0x007d7e)
+        .Function => (0x90bffc, 0x346aac)
+        .Property => (0xf5a2a7, 0xa24852)
+        .Info => (0xf4a68b, 0xa14d2f)
+        .Punctuation => (0xa2a5aa, 0x606369)
+        .Operator => (0xcdcfd2, 0x484a4f)
+        .Comment => (0x9c9fa4, 0x717378)
+        .Addition => (0x5dc879, 0x00792f)
+        .Deletion => (0xff847d, 0xa83634)
+        _ => (0, 0)
+    }
+}
+
+/// `text` as runs of one ink each, its lines kept.
+pub fn code_runs(language: str, text: str, palette: Palette) -> Vec<Run> {
+    let plain = palette.of(.Text)
+    let runs: Vec<Run> = []
+    let lexer = syntax.start(language.lower())
+    let spans: Vec<syntax.Span> = []
+    // The run being gathered: a line's end, spaces and words of one ink join it.
+    let now = ""
+    let ink: u32 = 0
+    let first = true
+    for raw in text.split("\n") {
+        let line = raw.replace("\t", "    ")
+        if !first { now.push("\n") }
+        first = false
+        spans.clear()
+        syntax.lex_line(mut lexer, line, mut spans)
+        for s in spans {
+            let (dark, light) = tone_inks(s.tone)
+            let next = if palette.is_dark() { dark } else { light }
+            if s.tone is .Space { next = ink }
+            if next != ink {
+                if !now.is_empty() { runs.push(Run { text: std.mem.replace(mut now, ""), type_: CODE_TYPE, ink: if ink == 0 { plain } else { color(ink << 8 | 0xff) } }) }
+                ink = next
+            }
+            now.push(line[s.start..s.end])
+        }
+    }
+    if !now.is_empty() { runs.push(Run { text: now, type_: CODE_TYPE, ink: if ink == 0 { plain } else { color(ink << 8 | 0xff) } }) }
+    runs
+}

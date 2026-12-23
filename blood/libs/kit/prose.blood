@@ -17,55 +17,151 @@ pub struct Run {
 @derive(Copy)
 priv struct Piece { run: u64, from: u64, to: u64, w: f32, line: u64 }
 
-/// How far inline code's fill reaches past its text.
-priv const CODE_PAD: f32 = 4.0
+/// Runs broken into lines no wider than they were asked to be: what drawing needs, so a long text
+/// is measured once.
+pub struct Setting {
+    priv runs: Vec<Run> = []
+    priv pieces: Vec<Piece> = []
+    pub lines: u64 = 1
+    /// The longest line's width.
+    pub widest: f32 = 0.0
+}
 
-/// Breaks `runs` into lines no wider than `width`, at spaces, and inside a word only when the word
-/// alone is wider. A `\n` always breaks.
-priv fn break_lines<Msg>(mut v: ui.View<Msg>, runs: [Run], width: f32) -> Vec<Piece> {
-    let out: Vec<Piece> = []
+/// How far inline code's fill reaches past its text.
+priv const CODE_PAD: f32 = 3.5
+
+/// Words' widths as the window measured them. A width not measured yet reads as an estimate, and
+/// `missed` counts those: a layout made from them is worth making again next frame.
+pub struct Widths {
+    priv at: Map<u64, f32>
+    pub missed: u64 = 0
+    /// Words this pass asked the window for, and how many it had been asked for by then: fewer
+    /// means a new pass, and those words have come.
+    priv asked: Map<u64, bool>
+    priv pending: u64 = 0
+}
+
+/// The window answers this many new words a pass (`ui`'s own limit).
+priv const MOST_ASKED: u64 = 256
+
+/// Words kept: past this the oldest answers' words are long gone from the screen.
+priv const MOST_WORDS: u64 = 20_000
+
+pub fn Widths.new() -> Widths { Widths { at: [], asked: [] } }
+
+pub fn Widths.of<Msg>(mut w: Widths, mut v: ui.View<Msg>, text: str, type_: Type) -> f32 {
+    if text.is_empty() { return 0.0 }
+    let tracking = type_.tracking * text.len().to_f32()
+    // Every plain character of the fixed-width face is as wide as the next.
+    if type_.font is .Mono && text.len() > 1 && plain(text) { return w.of(mut v, "0", type_) * text.len().to_f32() }
+    let face = type_.face()
+    let key = std.hash.fnv1a_from(std.hash.mix64(face.face.to_u64() << 32 | type_.size.to_bits().to_u64()), text)
+    if w.at.get_view(key) is .Some(known) { return known + tracking }
+    let before = v.measure.pending_len()
+    if before < w.pending { w.asked = [] }
+    let width = v.measure_text(text, face)
+    w.pending = v.measure.pending_len()
+    if w.pending > before { w.asked.insert(key, true) }
+    if w.pending >= MOST_ASKED || v.measure.handle == 0 || w.asked.contains(key) { w.missed += 1; return width + tracking }
+    if w.at.len() >= MOST_WORDS { w.at = [] }
+    w.at.insert(key, width)
+    width + tracking
+}
+
+priv fn plain(text: str) -> bool {
+    for i in 0..text.len() { if text.byte(i) >= 0x80 { return false } }
+    true
+}
+
+/// Where a line may break: after `text[..at]`'s last character and before `at`'s.
+priv fn breaks(text: str, before: u64, at: u64) -> bool {
+    let b = text.byte(at)
+    let a = text.byte(before)
+    if a == ' ' || b == ' ' || b == '\n' || a == '\n' { return true }
+    // After a hyphen inside a word, and between ideographs.
+    if a == '-' { return b >= 0x80 || (b | 0x20 >= 'a' && b | 0x20 <= 'z') }
+    a >= 0xE3 && a <= 0xED || b >= 0xE3 && b <= 0xED
+}
+
+/// Sets `runs` in lines no wider than `width`: at spaces, after hyphens, between ideographs, and
+/// inside a word only when the word alone is wider. A `\n` always breaks.
+pub fn set_runs<Msg>(mut widths: Widths, mut v: ui.View<Msg>, move runs: Vec<Run>, width: f32) -> Setting {
+    let s = Setting { runs: move runs }
     let line: u64 = 0
     let x: f32 = 0.0
-    for r in 0..runs.len() {
-        let run = runs[r]
-        let face = run.type_.face()
+    // A line made by wrapping drops the spaces it starts with; one the text starts keeps them.
+    let wrapped = false
+    // The spaces, then the word, waiting to be placed: a word may cross runs ("**bold**,").
+    let gap: Vec<Piece> = []
+    let word: Vec<Piece> = []
+    for r in 0..s.runs.len() + 1 {
+        let ended = r == s.runs.len()
+        let len = if ended { 1 } else { s.runs[r].text.len() }
         let at: u64 = 0
-        let started = out.len()
-        while at < run.text.len() {
-            if run.text.byte(at) == '\n' { line += 1; x = 0.0; at += 1; continue }
-            // A word with the spaces before it.
-            let end = at
-            while end < run.text.len() && run.text.byte(end) == ' ' { end += 1 }
-            let word = end
-            while end < run.text.len() && run.text.byte(end) != ' ' && run.text.byte(end) != '\n' { end += 1 }
-            let w = v.measure_text(run.text[at..end], face)
-            if x + w > width && x > 0.0 && end > word {
-                line += 1
-                x = 0.0
-                at = word
-                continue
+        while at < len {
+            let kind: u8 = if ended { '\n' } else { s.runs[r].text.byte(at) }
+            let new_word = ended || kind == ' ' || kind == '\n' || (at > 0 && breaks(s.runs[r].text, char_start(s.runs[r].text, at - 1), at))
+            if new_word && !word.is_empty() {
+                let wide = total(word)
+                if x > 0.0 && x + total(gap) + wide > width { line += 1; x = 0.0; wrapped = true }
+                if !(wrapped && x == 0.0) { for p in gap { s.place(p, line, mut x) } }
+                gap = []
+                if wide > width - x && wide > width {
+                    for p in word { s.split_word(mut widths, mut v, p, width, mut line, mut x) }
+                    wrapped = true
+                } else {
+                    for p in word { s.place(p, line, mut x) }
+                }
+                word = []
             }
-            if w > width {
-                // Too long for any line: as many characters as fit.
-                let fits = next_char(run.text, at)
-                while fits < end && v.measure_text(run.text[at..next_char(run.text, fits)], face) <= width { fits = next_char(run.text, fits) }
-                end = fits
-            }
-            let last = out.len()
-            if last > started && out[last - 1].line == line && out[last - 1].to == at {
-                let piece = out[last - 1]
-                let whole = v.measure_text(run.text[piece.from..end], face)
-                x += whole - piece.w
-                out[last - 1] = Piece { to: end, w: whole, ..piece }
+            if ended { break }
+            if kind == '\n' { gap = []; line += 1; x = 0.0; wrapped = false; at += 1; continue }
+            let end = next_char(s.runs[r].text, at)
+            if kind == ' ' {
+                while end < len && s.runs[r].text.byte(end) == ' ' { end += 1 }
             } else {
-                let shown = v.measure_text(run.text[at..end], face)
-                out.push(Piece { run: r, from: at, to: end, w: shown, line })
-                x += shown
+                while end < len && !breaks(s.runs[r].text, char_start(s.runs[r].text, end - 1), end) { end = next_char(s.runs[r].text, end) }
             }
+            let run = s.runs[r]
+            let w = widths.of(mut v, run.text[at..end], run.type_)
+            if !(run.fill is .None) { if at == 0 { w += CODE_PAD }; if end == len { w += CODE_PAD } }
+            let p = Piece { run: r, from: at, to: end, w, line: 0 }
+            if kind == ' ' { gap.push(p) } else { word.push(p) }
             at = end
         }
     }
-    out
+    s.lines = line + 1
+    s
+}
+
+priv fn total(pieces: [Piece]) -> f32 {
+    let w: f32 = 0.0
+    for p in pieces { w += p.w }
+    w
+}
+
+/// Puts `p` at the end of `line`, joined to what it continues.
+priv fn Setting.place(mut s: Setting, p: Piece, line: u64, mut x: f32) {
+    x += p.w
+    s.widest = std.num.max(s.widest, x)
+    let last = s.pieces.len()
+    if last > 0 {
+        let was = s.pieces[last - 1]
+        if was.line == line && was.run == p.run && was.to == p.from { s.pieces[last - 1] = Piece { to: p.to, w: was.w + p.w, ..was }; return }
+    }
+    s.pieces.push(Piece { line, ..p })
+}
+
+/// A word too long for any line: as many characters as fit on each.
+priv fn Setting.split_word<Msg>(mut s: Setting, mut widths: Widths, mut v: ui.View<Msg>, p: Piece, width: f32, mut line: u64, mut x: f32) {
+    let at = p.from
+    while at < p.to {
+        let end = next_char(s.runs[p.run].text, at)
+        let w = widths.of(mut v, s.runs[p.run].text[at..end], s.runs[p.run].type_)
+        if x > 0.0 && x + w > width { line += 1; x = 0.0 }
+        s.place(Piece { run: p.run, from: at, to: end, w, line: 0 }, line, mut x)
+        at = end
+    }
 }
 
 /// `text`, cut to `most` characters with an ellipsis.
@@ -82,30 +178,46 @@ priv fn next_char(text: str, at: u64) -> u64 {
     to
 }
 
-/// Draws `runs` as one paragraph. `press` is what clicking a link sends.
-pub fn prose<Msg>(mut v: ui.View<Msg>, key: str, runs: [Run], width: f32, line_h: f32, press: |str| -> Option<Msg>) {
-    let pieces = break_lines(mut v, runs, width)
-    v.col(key, ui.Box { w: .Fixed(width) }) { mut v =>
+/// Where the character that `at` is inside of starts.
+priv fn char_start(text: str, at: u64) -> u64 {
+    let from = at
+    while from > 0 && text.byte(from) & 0xC0 == 0x80 { from -= 1 }
+    from
+}
+
+/// Draws a setting's lines `from..to`, `line_h` apart. `press` is what clicking a link sends.
+pub fn Setting.draw<Msg>(s: Setting, mut v: ui.View<Msg>, key: str, line_h: f32, justify: ui.Justify, from: u64, to: u64, press: |str| -> Option<Msg>) {
+    v.col(key, ui.Box {}) { mut v =>
         let at: u64 = 0
-        let line: u64 = 0
-        while at < pieces.len() {
+        while at < s.pieces.len() && s.pieces[at].line < from { at += 1 }
+        for line in from..std.num.min(to, s.lines) {
             let end = at
-            while end < pieces.len() && pieces[end].line == line { end += 1 }
-            v.row_ix(line, ui.Box { h: .Fixed(line_h), align: .Center }) { mut v => for i in at..end { piece(mut v, i, runs, pieces[i], press) } }
+            while end < s.pieces.len() && s.pieces[end].line == line { end += 1 }
+            v.row_ix(line, ui.Box { h: .Fixed(line_h), align: .Center, justify }) { mut v => for i in at..end { piece(mut v, i, s.runs[s.pieces[i].run], s.pieces[i], press) } }
             at = end
-            line += 1
         }
     }
 }
 
-priv fn piece<Msg>(mut v: ui.View<Msg>, i: u64, runs: [Run], p: Piece, press: |str| -> Option<Msg>) {
-    let run = runs[p.run]
-    let look = ui.Style { font: run.type_.face(), color: .Some(run.ink), skip_text_measure: true }
-    if run.fill is .Some(fill) { look.bg = .Some(fill); look.radius = 4.0 }
-    let style = v.style(look)
+/// Draws `runs` as one paragraph. `press` is what clicking a link sends.
+pub fn prose<Msg>(mut v: ui.View<Msg>, key: str, move runs: Vec<Run>, width: f32, line_h: f32, press: |str| -> Option<Msg>) {
+    let s = set_runs(mut Widths.new(), mut v, move runs, width)
+    s.draw(mut v, key, line_h, .Start, 0, s.lines, press)
+}
+
+priv fn piece<Msg>(mut v: ui.View<Msg>, i: u64, run: Run, p: Piece, press: |str| -> Option<Msg>) {
+    let style = v.style(ui.Style { font: run.type_.face(), color: .Some(run.ink), skip_text_measure: true })
+    let left: f32 = 0.0
+    if !(run.fill is .None) && p.from == 0 { left = CODE_PAD }
+    let h = std.f32.ceil(run.type_.size * 1.25)
     v.stack_ix(i, ui.Box { w: .Fixed(p.w), h: .Hug }) { mut v =>
         if run.link is .Some(to) { if press(to) is .Some(msg) { v.on_click(msg) } }
-        v.text_box("text", run.text[p.from..p.to], .Fixed(p.w + 1.0), .Fixed(std.f32.ceil(run.type_.size * 1.25)), style)
+        if run.fill is .Some(fill) {
+            v.rect("fill", ui.Box { h: .Fixed(h), style: v.style(ui.Style { bg: .Some(fill), radius: 4.0 }) })
+        }
+        v.row("at", ui.Box { pad: ui.Insets { left, right: 0.0, top: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            v.text_box("text", run.text[p.from..p.to], .Fixed(p.w + 1.0), .Fixed(h), style)
+        }
         if run.struck { v.col("line", ui.Box { h: .Fill, justify: .Center }) { mut v => v.rect("rule", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(run.ink) }) }) } }
     }
 }
@@ -118,5 +230,5 @@ pub fn marked<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, type_: 
         if !part.is_empty() { runs.push(Run { text: part.clone(), type_: if bold { Type { weight: 600.0, ..type_ } } else { type_ }, ink: look.palette.of(if bold { strong } else { base }) }) }
         bold = !bold
     }
-    prose(mut v, key, runs, width, if type_.line_height > 0.0 { type_.line_height } else { std.f32.ceil(type_.size * 1.35) }, { _ => .None })
+    prose(mut v, key, move runs, width, if type_.line_height > 0.0 { type_.line_height } else { std.f32.ceil(type_.size * 1.35) }, { _ => .None })
 }

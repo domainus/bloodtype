@@ -7,6 +7,7 @@ pub struct Look {
     pub style: Style = Style {}
     pub icons: Icons
     pub pictures: Pictures = Pictures.new()
+    pub texts: Texts = Texts.new()
 }
 
 /// Text in one of the theme's styles, on one line.
