@@ -30,7 +30,7 @@ pub fn submenu_heading<Msg>(mut look: Look, mut v: ui.View<Msg>, text: str, move
     v.col("back", ui.Box { pad: ui.Insets.xy(MENU_PAD, 0.0) }) { mut v =>
         v.row("heading", ui.Box { style: hover, h: .Fixed(MENU_HEAD_H), gap: 6.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
             v.on_click(move press)
-            look.icons.draw(mut v, "chevron", "rycast-chevron-left", 12.0, look.palette.rgba(.SecondaryText))
+            look.icons.draw(mut v, "chevron", "rycast-chevron-left", 11.0, look.palette.rgba(.SecondaryText))
             label(look, mut v, "text", text, look.style.types.heading, .SecondaryText, .Fill)
         }
     }
@@ -97,25 +97,47 @@ pub fn field<Msg>(look: Look, mut v: ui.View<Msg>, key: str, hint: str, f: ui.Te
     v.text_field(key, hint, f, ui.FieldSpec { h: .Fixed(std.f32.ceil(type_.size * 1.25)), style }, send)
 }
 
-/// Fades rows out where they slide under something: `down` from the panel's surface at the top,
-/// else to it at the foot, where most of the fade is over by half way.
-pub fn fade<Msg>(look: Look, mut v: ui.View<Msg>, key: str, height: f32, down: bool) {
-    let bg = look.palette.of(.Background)
-    let stops: [f32; 3] = if down { [1.0, 0.5, 0.0] } else { [0.0, 0.8, 1.0] }
-    v.col(key, ui.Box { h: .Fixed(height) }) { mut v =>
-        for i in 0..2u64 {
-            let gradient = ui.Gradient { from: bg.scale_alpha(stops[i]), to: bg.scale_alpha(stops[i + 1]), vertical: true }
-            v.col_at("half", i, ui.Box { h: .Fixed(height / 2.0), style: v.style(ui.Style { gradient: .Some(gradient) }) }) { mut _v => {} }
+/// How much of a row still shows `t` of the way into the foot's band: rows are masked out over the
+/// band and veiled as well, most of the veil by half way.
+priv fn foot_left(t: f32, height: f32) -> f32 {
+    let veil = if t < 0.5 { 1.6 * t } else { 0.8 + 0.4 * (t - 0.5) }
+    // The mask starts where the bar's own band does, 12 points into the veil's.
+    let mask = std.num.clamp((1.0 - t) * height / std.num.max(height - 12.0, 1.0), 0.0, 1.0)
+    (1.0 - veil) * mask
+}
+
+/// Lays `ground` over what is under it in steps, each as solid as leaves `left` of it showing.
+priv fn veiled<Msg>(look: Look, mut v: ui.View<Msg>, key: str, height: f32, ground: ui.Color, left: |f32| -> f32) {
+    let p = look.palette
+    let steps: u64 = 6
+    v.col(key, ui.Box { h: .Fixed(height), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        for i in 0..steps {
+            let solid: [f32; 2] = [0.0; 2]
+            for k in 0..2u64 { solid[k] = 1.0 - p.linear_alpha(ground, p.of(.Text), left((i + k).to_f32() / steps.to_f32())) }
+            let gradient = ui.Gradient { from: ground.with_alpha(solid[0]), to: ground.with_alpha(solid[1]), vertical: true }
+            v.col_at("step", i, ui.Box { h: .Fixed(height / steps.to_f32()), style: v.style(ui.Style { gradient: .Some(gradient), blocks_input: false }) }) { mut _v => {} }
         }
     }
 }
 
+/// Fades a scrolling list's edge out, over `on`: `down` from solid at the top, else to it at the foot.
+pub fn fade<Msg>(look: Look, mut v: ui.View<Msg>, key: str, height: f32, down: bool, on: Token = .Background) {
+    let ground = if on is .Background { look.palette.ground() } else { look.palette.of(on) }
+    veiled(look, mut v, key, height, ground, { t => let x = if down { t } else { 1.0 - t }; x * x * (3.0 - 2.0 * x) })
+}
+
+/// Fades rows out where they slide under the action bar.
+pub fn foot_fade<Msg>(look: Look, mut v: ui.View<Msg>, height: f32) {
+    veiled(look, mut v, "fade", height, look.palette.of(.BackgroundEnd), { t => foot_left(t, height) })
+}
+
 /// A pill of quiet text on the action bar's band.
-pub fn status_pill<Msg>(mut look: Look, mut v: ui.View<Msg>, text: str, lead: |mut Look, mut ui.View<Msg>| -> ()) {
+/// `led` when `lead` draws an icon before it.
+pub fn status_pill<Msg>(mut look: Look, mut v: ui.View<Msg>, text: str, led: bool, lead: |mut Look, mut ui.View<Msg>| -> ()) {
     let raised = look.palette.of(.Raised)
     let style = v.style(ui.Style {
         radius: look.style.pill()
-        pad: ui.Insets.xy(14.0, 0.0)
+        pad: ui.Insets { left: if led { 8.0 } else { 14.0 }, right: 14.0, top: 0.0, bottom: 0.0, specified: true }
         bg: .Some(raised)
         border_w: std.num.min(look.style.border_width, 2.0)
         border: .Some(look.palette.over(raised, .Border))

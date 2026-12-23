@@ -80,7 +80,7 @@ pub fn layout_choices(mut s: State) {
         lines.push(.Row(k))
         heights.push(CHOICE_H)
     }
-    let most = s.style.panel_h() - s.style.search_height - 2.0 - s.style.foot_height() - kit.MENU_FIND_H - 12.0
+    let most = s.style.panel_h() - s.style.search_height - s.style.foot_height() - kit.MENU_FIND_H - 12.0
     let all = Lines.new(move lines, move heights, 0.0, 0.0)
     let view = std.num.min(all.total(), most)
     s.menu = Lines.new(std.mem.replace(mut all.lines, []), std.mem.replace(mut all.heights, []), view, 0.0)
@@ -118,16 +118,25 @@ pub fn dropdown_menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: 
             }
             kit.rule(look, mut v, "rule", raised)
             v.spacer("above", .Fill, .Fixed(6.0))
-            v.col("wheel", ui.Box { w: .Fill, h: .Fixed(lines_h) }) { mut v =>
+            v.stack("wheel", ui.Box { w: .Fill, h: .Fixed(lines_h) }) { mut v =>
                 if empty {
                     v.row("none", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v => kit.label(look, mut v, "text", "No matches", look.style.types.body, .TertiaryText) }
                 } else {
                     let at = s.menu.scroller.shown()
                     v.list("lines", ui.Box { w: .Fill, h: .Fill }, at) { mut v => for i in at.first..at.end { choice_line(s, d, mut look, mut v, i, picked) } }
                 }
+                menu_edges(s, look, mut v)
             }
             v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.ScrollMenu(dy)), _ => .Pass } }
         }
+    }
+}
+
+/// Softens a menu's edges where more of its lines lie past them.
+pub fn menu_edges(s: State, look: kit.Look, mut v: ui.View<Msg>) {
+    if s.menu.scrolled() { kit.fade(look, mut v, "top", 20.0, true, .Raised) }
+    if ui.engine.points(s.menu.scroller.offset()) + s.menu.view < s.menu.total() - 1.0 {
+        v.col("more", ui.Box { h: .Fill, justify: .End, style: v.style(ui.Style { blocks_input: false }) }) { mut v => kit.fade(look, mut v, "fade", 20.0, false, .Raised) }
     }
 }
 

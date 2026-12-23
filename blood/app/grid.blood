@@ -8,8 +8,11 @@ priv const GLYPH_GAP: f32 = 6.0
 priv const PICTURE_GAP: f32 = 8.0
 /// The room round a picture's tile for the pick's ring.
 priv const RING: f32 = 3.0
-/// A title line under each picture.
-priv const TITLE_H: f32 = 24.0
+/// A title under each picture, and the space over it.
+priv const TITLE_H: f32 = 18.0
+priv const TITLE_GAP: f32 = 5.0
+/// The room over a glyph grid.
+pub const GRID_TOP: f32 = 4.0
 
 /// How the grid showing draws.
 @derive(Copy)
@@ -25,7 +28,7 @@ pub struct Grid {
 }
 
 /// A line of cells' height, with the gap under it.
-pub fn Grid.line_h(g: Grid) -> f32 { g.cell_h + g.gap + (if g.pictures { TITLE_H } else { 0.0 }) }
+pub fn Grid.line_h(g: Grid) -> f32 { g.cell_h + g.gap + (if g.pictures { TITLE_H + TITLE_GAP } else { 0.0 }) }
 
 /// The grid showing, if one is.
 pub fn grid_of(s: State) -> Option<Grid> {
@@ -45,7 +48,7 @@ pub fn cell(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
     let r = s.rows[n]
     let bg = look.palette.ground()
     if g.pictures {
-        v.col_at("cell", n, ui.Box { w: .Fixed(g.cell_w), gap: 5.0 }) { mut v =>
+        v.col_at("cell", n, ui.Box { w: .Fixed(g.cell_w), gap: TITLE_GAP }) { mut v =>
             v.on_click(.ClickRow(n))
             // The pick is a bright ring just outside the tile, so a photo can't hide it.
             let ring = v.style(ui.Style { radius: 12.0, border_w: if picked { 2.0 } else { 0.0 }, border: .Some(look.palette.over(bg, .Focus)) })
@@ -57,7 +60,7 @@ pub fn cell(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
                     icon(s, mut look, mut v, "picture", r.icon, Slot { w: g.cell_w - (RING + inset) * 2.0, h: g.cell_h - (RING + inset) * 2.0, cover: g.cells.fill, ground: fill })
                 }
             }
-            kit.words(mut v, "title", r.title, kit.Type { size: 12.5, weight: 500.0 }, if picked { look.palette.of(.Text) } else { look.palette.over(bg, .Text, 0.85) }, .Fixed(g.cell_w))
+            v.row("name", ui.Box { h: .Fixed(TITLE_H), align: .Center }) { mut v => kit.words(mut v, "title", r.title, kit.Type { size: 12.5, weight: 500.0 }, if picked { look.palette.of(.Text) } else { look.palette.over(bg, .Text, 0.85) }, .Fixed(g.cell_w)) }
         }
         return
     }
@@ -76,7 +79,8 @@ pub fn cell(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
     v.col_at("cell", n, ui.Box { style, w: .Fixed(g.cell_w), h: .Fixed(g.cell_h), gap: 4.0, align: .Center, justify: .Center }) { mut v =>
         v.on_click(.ClickRow(n))
         let text = if r.icon is .Glyph(t) { t.clone() } else { "" }
-        kit.glyph(mut v, "glyph", text, kit.Type { size: if g.columns <= 5 { 30.0 } else { 34.0 }, line_height: 42.0 }, ink)
+        // A line of 42 whatever the font's own is, so the titles line up.
+        v.row("line", ui.Box { w: .Hug, h: .Fixed(42.0), align: .Center }) { mut v => kit.glyph(mut v, "glyph", text, kit.Type { size: if g.columns <= 5 { 30.0 } else { 34.0 }, line_height: 42.0 }, ink) }
         if g.columns <= 5 { kit.words(mut v, "title", r.title, look.style.types.label, ink) }
     }
 }

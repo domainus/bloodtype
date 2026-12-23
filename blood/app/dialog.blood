@@ -72,9 +72,10 @@ fn dialog(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let .Some(q) = question(s) else { return }
     let st = look.style
     let raised = look.palette.of(.Raised)
+    let veil = look.palette.veil(.Dim)
     v.stack("asking", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         // Clicks beside the card go nowhere: a question wants an answer.
-        v.rect("veil", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(look.palette.of(.Dim)), radius: st.panel_radius, corners: st.corners.shape() }) })
+        v.rect("veil", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(veil), radius: st.panel_radius, corners: st.corners.shape() }) })
         v.on_input { move e => match e.kind { .Wheel { .. } => .Take, _ => .Pass } }
         v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             let card = v.style(ui.Style {
@@ -121,8 +122,8 @@ priv fn push_button(look: kit.Look, mut v: ui.View<Msg>, key: str, b: AlertButto
 
 /// The action bar while a question shows: ↵ is yes, esc is no.
 fn dialog_hints(s: State) -> Vec<kit.Hint> {
-    let .Some(q) = question(s) else { return [] }
-    [kit.Hint { title: q.yes.title.clone(), caps: ["↵"] }, kit.Hint { title: q.no.title.clone(), caps: ["esc"] }]
+    let (yes, no) = if s.host.gate.wishes.is_empty() { ("Confirm", "Cancel") } else { ("Allow", "Don't Allow") }
+    [kit.Hint { title: yes, caps: ["↵"] }, kit.Hint { title: no, caps: ["esc"] }]
 }
 
 /// The question showing, in one line, for `rycast-blood launcher`.

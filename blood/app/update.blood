@@ -241,7 +241,7 @@ priv fn layout_rows(mut s: State) {
             i += 1
         }
     }
-    let above = if header_of(s) is .Some(_) { HEADER_H } else if welcomes(s) { WELCOME_H } else { 0.0 }
+    let above = if header_of(s) is .Some(_) { HEADER_H } else if welcomes(s) { WELCOME_H } else if grid is .Some(g) { if g.pictures { 0.0 } else { GRID_TOP } } else { 0.0 }
     // Beside a detail the rows stop above the action bar instead of scrolling under it.
     let foot = s.style.foot_height()
     let split = splits(s)
@@ -282,7 +282,7 @@ priv fn layout_menu(mut s: State) {
         lines.push(.Row(i))
         heights.push(kit.MENU_ROW_H)
     }
-    let most = s.style.panel_h() - s.style.search_height - 2.0 - 2.0 * kit.MENU_INSET - kit.MENU_CHROME_H
+    let most = s.style.panel_h() - s.style.search_height - 2.0 * kit.MENU_INSET - (kit.MENU_CHROME_H - 1.0)
     let menu = Lines.new(move lines, move heights, 0.0, 0.0)
     let view = std.num.min(menu.total(), most)
     s.menu = Lines.new(std.mem.replace(mut menu.lines, []), std.mem.replace(mut menu.heights, []), view, 0.0)

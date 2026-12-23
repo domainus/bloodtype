@@ -294,6 +294,7 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
             let _ = r.send(mut s, .Launcher, .Summon, { mut s, move m, mut c => update(mut s, move m, mut c) })
             r.invalidate_all()
         }
+        s.now_ms = now_ms()
         // A turn waits for an event, and nobody is there to make one.
         r.wake_now()
         let again = exchange(mut s, mut r, ask, done)

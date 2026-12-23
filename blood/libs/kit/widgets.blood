@@ -135,8 +135,8 @@ pub fn chip<Msg>(look: Look, mut v: ui.View<Msg>, text: str, ground: ui.Color) {
 }
 
 /// A section heading over a group of rows.
-pub fn heading<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, about: str = "") {
-    v.row(key, ui.Box { h: .Fixed(look.style.section_height), gap: 8.0, align: .End, pad: ui.Insets { left: 8.0, right: 8.0, bottom: 4.0, top: 0.0, specified: true } }) { mut v =>
+pub fn heading<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, about: str = "", side: f32 = 8.0) {
+    v.row(key, ui.Box { h: .Fixed(look.style.section_height), gap: 8.0, align: .End, pad: ui.Insets { left: side, right: side, bottom: 4.0, top: 0.0, specified: true } }) { mut v =>
         label(look, mut v, "text", look.names.heading(look.style, text), look.style.types.heading, if look.style.heading_accent { .Accent } else { .SecondaryText })
         if !about.is_empty() { label(look, mut v, "about", about, look.style.types.heading, .TertiaryText) }
     }

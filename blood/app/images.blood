@@ -11,6 +11,8 @@ pub struct Slot {
     /// A picture covers the box, cropped.
     pub cover: bool = false
     pub selected: bool = false
+    /// It leads a result row: an app's icon has the theme's corners, a glyph its label size.
+    pub leads: bool = false
     pub ground: ui.Color
 }
 
@@ -43,7 +45,7 @@ pub fn icon(s: State, mut look: kit.Look, mut v: ui.View<Msg>, key: str, i: ryca
     match i {
         .None => v.spacer(key, .Fixed(slot.w), .Fixed(slot.h))
         .Glyph(text) => glyph(mut look, mut v, key, text, slot, .None)
-        .File(path) => picture(s, mut look, mut v, key, "app:${path}", slot, 0.0, .None, .None)
+        .File(path) => picture(s, mut look, mut v, key, "app:${path}", slot, if slot.leads { look.style.icon_radius } else { 0.0 }, .None, .None)
         .Image(image) => styled(s, mut look, mut v, key, image.get(), slot)
     }
 }
@@ -54,9 +56,9 @@ priv fn styled(s: State, mut look: kit.Look, mut v: ui.View<Msg>, key: str, i: r
     let radius: f32 = match i.mask { .None => 0.0, .Circle => side / 2.0, .RoundedRectangle => side * 0.22 }
     let tint: Option<u32> = if i.tint is .Some(c) { .Some(hue(c, look.palette)) } else { .None }
     // A masked picture covers its shape: an avatar fills its circle.
-    let to = Slot { cover: slot.cover || !(i.mask is .None), ..slot }
+    let to = Slot { leads: false, cover: slot.cover || !(i.mask is .None), ..slot }
     match i.source {
-        .Glyph(text) => glyph(mut look, mut v, key, text, slot, tint)
+        .Glyph(text) => glyph(mut look, mut v, key, text, to, tint)
         .Symbol(name) => if look.icons.has(name) {
             let ink = tint ?? look.palette.rgba(if slot.selected { .SelectionText } else { .Text })
             v.row(key, ui.Box { w: .Fixed(slot.w), h: .Fixed(slot.h), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "symbol", name, std.f32.round(side * kit.IN_BOX), ink) }
@@ -87,7 +89,7 @@ priv fn picture(s: State, mut look: kit.Look, mut v: ui.View<Msg>, key: str, fro
         return
     }
     v.row(key, ui.Box { w: .Fixed(slot.w), h: .Fixed(slot.h), align: .Center, justify: .Center }) { mut v =>
-        if radius > 0.0 { rounded(mut v, "picture", shown, 1.0, radius) } else { v.image("picture", ui.Size { w: std.num.min(shown.w, slot.w), h: std.num.min(shown.h, slot.h) }, shown.image) }
+        if radius > 0.0 { rounded(mut v, "picture", shown, std.num.min(1.0, std.num.min(slot.w / shown.w, slot.h / shown.h)), radius) } else { v.image("picture", ui.Size { w: std.num.min(shown.w, slot.w), h: std.num.min(shown.h, slot.h) }, shown.image) }
     }
 }
 
@@ -100,7 +102,7 @@ priv fn glyph(mut look: kit.Look, mut v: ui.View<Msg>, key: str, text: str, slot
         return
     }
     let ink = kit.color(tint ?? look.palette.rgba(if slot.selected { .SelectionText } else { .Text }))
-    let type_ = kit.Type { size: std.num.max(std.f32.round(side * 0.62), 9.0), weight: 500.0 }
+    let type_ = if slot.leads { look.style.types.label } else { kit.Type { size: std.num.max(std.f32.round(side * 0.62), 9.0), weight: 500.0 } }
     let tile = v.style(ui.Style { radius: std.num.min(look.style.icon_radius, side / 2.0), bg: .Some(look.palette.over(slot.ground, .Control)) })
     v.row(key, ui.Box { style: tile, w: .Fixed(slot.w), h: .Fixed(slot.h), align: .Center, justify: .Center }) { mut v => kit.glyph(mut v, "glyph", text, type_, ink) }
 }
