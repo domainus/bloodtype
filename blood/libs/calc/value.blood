@@ -1,0 +1,155 @@
+/// What an expression evaluates to, and how evaluating goes wrong. The kinds are closed: plugins
+/// can't add one.
+namespace rycast.calc
+
+/// A value's kind, and what a hole or a parameter takes (`Any` is only the latter).
+@derive(Copy, Eq, Show)
+pub enum Kind { Any, Number, Quantity, Moment, Period, Zone, Bool, Text, List, Function }
+
+const KINDS: [Kind; 10] = [.Any, .Number, .Quantity, .Moment, .Period, .Zone, .Bool, .Text, .List, .Function]
+
+pub fn Kind.name(k: Kind) -> str {
+    match k {
+        .Any => "Any"
+        .Number => "Number"
+        .Quantity => "Quantity"
+        .Moment => "Moment"
+        .Period => "Period"
+        .Zone => "Zone"
+        .Bool => "Bool"
+        .Text => "Text"
+        .List => "List"
+        .Function => "Function"
+    }
+}
+
+pub fn Kind.parse(text: str) -> Option<Kind> {
+    for k in KINDS { if k.name() == text { return .Some(k) } }
+    .None
+}
+
+/// Whether a hole of kind `wants` takes a value of kind `got`.
+pub fn Kind.takes(wants: Kind, got: Kind) -> bool { wants == .Any || wants == got || (wants == .Quantity && got == .Number) }
+
+pub struct Quantity {
+    pub num: Num
+    pub dims: Dims
+    /// The unit `to` chose, as its place in `Run.shown` plus one; 0 is none. Arithmetic drops it.
+    priv shown: u32 = 0
+}
+
+pub fn Quantity.number(move num: Num) -> Quantity { Quantity { num, dims: Dims.none() } }
+
+/// How an answer is shown after `to <unit>`: in that unit.
+struct Shown {
+    /// The unit as typed.
+    label: str
+    /// The unit's size in base units.
+    factor: Num
+    /// Where zero of the unit sits, in base units (°C).
+    zero: Option<Num>
+}
+
+/// How much of a moment's time matters for showing it: a date alone, or a clock time too.
+@derive(Copy, Eq, Show)
+pub enum Precision { Day, Minute }
+
+/// An instant and the zone it is read in, as its place in `Zones`.
+@derive(Copy, Eq)
+pub struct Moment { pub at: Instant, pub zone: u32, pub precision: Precision }
+
+/// A calendar span: whole months (a year is 12) and whole days (a week is 7). Added to a moment it
+/// moves the calendar, keeping the wall clock; as a duration, a month is 30.436875 days (the
+/// average Gregorian month, 365.2425 / 12).
+@derive(Copy, Eq)
+pub struct Period { pub months: i64, pub days: i64 }
+
+pub const DAY_SECONDS: i64 = 86_400
+/// 30.436875 days.
+pub const MONTH_SECONDS: i64 = 2_629_746
+
+@derive(Copy)
+pub enum Func {
+    /// A function written into the core (`sqrt`, `hex`, `map`).
+    Builtin(Builtin)
+    /// `base(7)`: the base given, waiting for the number.
+    Base(u32)
+    /// A plugin's `Function` name.
+    Named(u32)
+    /// `(a, b) => a + b`, with the scope it was made in.
+    Lambda { node: u32, scope: u32 }
+}
+
+pub enum Value {
+    Quantity(Quantity)
+    Moment(Moment)
+    Period(Period)
+    Zone(u32)
+    Bool(bool)
+    Text(str)
+    List(Vec<Value>)
+    Function(Func)
+}
+
+pub fn Value.num(move n: Num) -> Value { .Quantity(Quantity.number(move n)) }
+pub fn Value.int(n: i64) -> Value { Value.num(Num.int(n)) }
+
+pub fn Value.kind(v: Value) -> Kind {
+    match v {
+        .Quantity(q) => if q.dims.is_none() { .Number } else { .Quantity }
+        .Moment(_) => .Moment
+        .Period(_) => .Period
+        .Zone(_) => .Zone
+        .Bool(_) => .Bool
+        .Text(_) => .Text
+        .List(_) => .List
+        .Function(_) => .Function
+    }
+}
+
+/// Whether the value holds on to a scope, which must then outlive the call that made it.
+fn Value.holds_scope(v: Value) -> bool {
+    match v {
+        .Function(f) => f is .Lambda { .. }
+        .List(items) => {
+            for x in items { if x.holds_scope() { return true } }
+            false
+        }
+        _ => false
+    }
+}
+
+/// A plain number, or what went wrong for `what`.
+pub fn Value.as_number(v: Value, what: str) -> Num fails { Wrong } {
+    if v is .Quantity(q) { if q.dims.is_none() { return q.num.clone() } }
+    fail Wrong.Said("${what} wants a number, got ${v.kind().name()}")
+}
+
+pub fn Value.as_quantity(v: Value, what: str) -> Quantity fails { Wrong } {
+    match v {
+        .Quantity(q) => Quantity { num: q.num.clone(), dims: q.dims }
+        .Period(p) => p.duration()?
+        _ => fail Wrong.Said("${what} wants a quantity, got ${v.kind().name()}")
+    }
+}
+
+/// The period as seconds of time, with months at their average length.
+pub fn Period.duration(p: Period) -> Quantity fails { Wrong } {
+    let secs = Num.int(p.months).mul(Num.int(MONTH_SECONDS))?.add(Num.int(p.days).mul(Num.int(DAY_SECONDS))?)?
+    Quantity { num: move secs, dims: Dims.of(TIME) }
+}
+
+/// Why a reading has no value. Most readings of a query fail, so the ones that happen on every
+/// keystroke carry what they are about and are only put into words when shown.
+pub enum Wrong {
+    Said(str)
+    /// A word nothing defines, as its symbol.
+    NoName(u32)
+    /// A phrase's hole given the wrong kind.
+    Misfit { hole: u32, wants: Kind, got: Kind }
+    /// Two quantities `doing` can't join: `can't add m and s`.
+    Mismatch { doing: Doing, a: Dims, b: Dims }
+}
+
+@derive(Copy, Eq)
+pub enum Doing { Add, Subtract, Compare, Convert }

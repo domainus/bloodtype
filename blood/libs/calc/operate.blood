@@ -1,0 +1,133 @@
+/// The operators on two values.
+namespace rycast.calc
+
+fn World.operate(w: World, op: BinOp, move x: Value, move y: Value) -> Value fails { Wrong } {
+    match x {
+        .Quantity(a) => {
+            if y is .Quantity(b) { if !op.compares() { return .Quantity(quantities(op, a, b)?) } }
+            if y is .Period(p) { if op == .Multiply { if a.scales() is .Some(k) { return .Period(p.times(k)?) } } }
+        }
+        .Moment(m) => { if w.with_moment(op, m, y)? is .Some(v) { return v } }
+        .Period(p) => {
+            if y is .Moment(m) { if op == .Add { return .Moment(w.zones.shift(m, p.months, p.days)?) } }
+            if y is .Period(q) {
+                if op == .Add { return .Period(p.plus(q)?) }
+                if op == .Subtract { return .Period(p.plus(q.times(-1)?)?) }
+            }
+            if y is .Quantity(b) { if op == .Multiply { if b.scales() is .Some(k) { return .Period(p.times(k)?) } } }
+        }
+        .Bool(a) => {
+            if y is .Bool(b) {
+                if op == .Same { return .Bool(a == b) }
+                if op == .Differs { return .Bool(a != b) }
+            }
+        }
+        .Text(a) => {
+            if y is .Text(b) {
+                if op == .Same { return .Bool(a == b) }
+                if op == .Differs { return .Bool(a != b) }
+                if op == .Add { return .Text("${a}${b}") }
+            }
+        }
+        .List(a) => {
+            if y is .List(b) {
+                if op == .Add {
+                    let both = a.clone()
+                    for v in b { both.push(v.clone()) }
+                    return .List(both)
+                }
+            }
+        }
+        _ => {}
+    }
+    let a = x.as_quantity(op.symbol())?
+    let b = y.as_quantity(op.symbol())?
+    if op.compares() {
+        if a.dims != b.dims { fail Wrong.Mismatch { doing: .Compare, a: a.dims, b: b.dims } }
+        return .Bool(op.holds(a.num.cmp(b.num)))
+    }
+    .Quantity(quantities(op, a, b)?)
+}
+
+fn BinOp.compares(op: BinOp) -> bool { op is .Same | .Differs | .Less | .LessSame | .More | .MoreSame }
+
+/// Whether a comparison holds for two values in this order.
+fn BinOp.holds(op: BinOp, o: Ordering) -> bool {
+    match op {
+        .Same => o is .Equal
+        .Differs => !(o is .Equal)
+        .Less => o is .Less
+        .LessSame => !(o is .Greater)
+        .More => o is .Greater
+        _ => !(o is .Less)
+    }
+}
+
+/// The whole number a quantity multiplies a period by, when it is one.
+fn Quantity.scales(q: Quantity) -> Option<i64> { if q.dims.is_none() { q.num.small() } else { .None } }
+
+priv fn too_long() -> Wrong { .Said("that period is too long") }
+
+pub fn Period.times(p: Period, k: i64) -> Period fails { Wrong } {
+    Period { months: p.months.checked_mul(k) ?? fail too_long(), days: p.days.checked_mul(k) ?? fail too_long() }
+}
+
+pub fn Period.plus(p: Period, q: Period) -> Period fails { Wrong } {
+    Period { months: p.months.checked_add(q.months) ?? fail too_long(), days: p.days.checked_add(q.days) ?? fail too_long() }
+}
+
+/// A moment and what follows it, or `.None` when they don't go together.
+fn World.with_moment(w: World, op: BinOp, m: Moment, y: Value) -> Option<Value> fails { Wrong } {
+    match y {
+        .Moment(n) => {
+            if op.compares() { return .Some(.Bool(op.holds(m.at.cmp(n.at)))) }
+            if op == .Subtract { return .Some(.Quantity(Quantity { num: m.at.since(n.at)?, dims: Dims.of(TIME) })) }
+        }
+        .Period(p) => {
+            if op == .Add { return .Some(.Moment(w.zones.shift(m, p.months, p.days)?)) }
+            if op == .Subtract {
+                let back = p.times(-1)?
+                return .Some(.Moment(w.zones.shift(m, back.months, back.days)?))
+            }
+        }
+        .Quantity(q) => {
+            if op != .Add && op != .Subtract { return .None }
+            if q.dims != Dims.of(TIME) { fail Wrong.Said("can't add ${w.g.dims_text(q.dims)} to a moment") }
+            let secs = if op == .Add { q.num.clone() } else { q.num.neg() }
+            let whole = m.precision == .Day && secs.rem(Num.int(DAY_SECONDS))?.is_zero()
+            return .Some(.Moment(Moment { at: m.at.after(secs.to_f64())?, zone: m.zone, precision: if whole { .Day } else { .Minute } }))
+        }
+        _ => {}
+    }
+    .None
+}
+
+/// Arithmetic on two quantities.
+priv fn quantities(op: BinOp, a: Quantity, b: Quantity) -> Quantity fails { Wrong } {
+    match op {
+        .Add => {
+            if a.dims != b.dims { fail Wrong.Mismatch { doing: .Add, a: a.dims, b: b.dims } }
+            Quantity { num: a.num.add(b.num)?, dims: a.dims }
+        }
+        .Subtract => {
+            if a.dims != b.dims { fail Wrong.Mismatch { doing: .Subtract, a: a.dims, b: b.dims } }
+            Quantity { num: a.num.sub(b.num)?, dims: a.dims }
+        }
+        .Multiply => Quantity { num: a.num.mul(b.num)?, dims: a.dims.mul(b.dims, 1)? }
+        .Divide => Quantity { num: a.num.div(b.num)?, dims: a.dims.mul(b.dims, -1)? }
+        .Mod => {
+            if a.dims != b.dims { fail Wrong.Said("mod needs one unit") }
+            Quantity { num: a.num.rem(b.num)?, dims: a.dims }
+        }
+        _ => {
+            if !b.dims.is_none() { fail Wrong.Said("a power must be a plain number") }
+            let dims = Dims.none()
+            if !a.dims.is_none() {
+                let k = b.num.small() ?? 1000
+                if k.abs() > 64 { fail Wrong.Said("a unit can only take a whole power") }
+                dims = a.dims.pow(k)?
+            }
+            Quantity { num: a.num.pow(b.num)?, dims }
+        }
+    }
+}

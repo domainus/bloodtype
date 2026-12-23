@@ -1,0 +1,384 @@
+/// Evaluates one reading. Every evaluation has a step budget and a depth limit, so a plugin's
+/// function that never ends just fails its reading: it can't hang the launcher.
+namespace rycast.calc
+
+/// The steps one query may take, every reading together.
+const STEPS: u32 = 300_000
+/// How deep names, phrases and function calls may nest.
+const DEPTH: u32 = 48
+
+/// What a query is evaluated against.
+struct World {
+    g: view Grammar
+    zones: view Zones
+    now: Instant
+    /// The query's own nodes; the grammar's are in `g`.
+    query: view Tree
+}
+
+/// A name a reading sees besides the grammar's: a phrase's hole, a parameter or a `let`.
+struct Frame {
+    sym: u32
+    value: Value
+    /// The node a hole was filled from and its span as typed (the label `to <hole>` shows).
+    typed: Option<Typed>
+    /// The scope around it: a place in `Run.frames` plus one, or 0.
+    outer: u32
+}
+
+@derive(Copy)
+struct Typed { span: Span, in_query: bool }
+
+struct Run {
+    frames: Vec<Frame> = []
+    shown: Vec<Shown> = []
+    /// Names being evaluated, to catch one defined in terms of itself.
+    visiting: Vec<u32> = []
+    /// The sets with an `asOf` whose names were used.
+    dated: Vec<u32> = []
+    steps: u32 = 0
+    /// Whether the clock or the home zone was read.
+    clocked: bool = false
+}
+
+fn Run.date(mut run: Run, set: u32) { if !run.dated.contains(set) { run.dated.push(set) } }
+
+/// `scope` with one more name.
+fn Run.with(mut run: Run, scope: u32, sym: u32, move value: Value, typed: Option<Typed>) -> u32 {
+    run.frames.push(Frame { sym, value, typed, outer: scope })
+    run.frames.len().to_u32()
+}
+
+/// Where `sym` is in `scope`, as a place in `frames` plus one, or 0.
+fn Run.look(run: Run, scope: u32, sym: u32) -> u32 {
+    let at = scope
+    while at > 0 && run.frames[at - 1].sym != sym { at = run.frames[at - 1].outer }
+    at
+}
+
+/// Forgets the names given since `mark`, unless a function in `v` still sees them.
+fn Run.leave(mut run: Run, mark: u64, v: Value) { if !v.holds_scope() { run.frames.truncate(mark) } }
+
+fn World.tree(w: World, e: u32) -> view Tree { if e & QUERY != 0 { w.query } else { w.g.tree } }
+
+/// What `sym` means to the grammar. A word it has never seen exactly may still be one in another
+/// case (`USD`).
+fn World.meaning(w: World, sym: u32) -> u32 {
+    if sym & QUERY == 0 { w.g.meaning(sym) } else { w.g.meaning_low(w.query.tokens[sym & (QUERY - 1)].word) }
+}
+
+fn World.text(w: World, sym: u32) -> str { word_text(w.g, w.query, sym) }
+
+priv fn word_text(g: Grammar, query: Tree, sym: u32) -> str {
+    if sym & QUERY == 0 { g.words[sym].text.clone() } else { query.tokens[sym & (QUERY - 1)].text.clone() }
+}
+
+/// What went wrong, in words.
+fn World.said(g: Grammar, query: Tree, wrong: Wrong) -> str {
+    match wrong {
+        .Said(why) => why.clone()
+        .NoName(sym) => "unknown name “${word_text(g, query, sym)}”"
+        .Misfit { hole, wants, got } => "{${word_text(g, query, hole)}:${wants.name()}} got ${got.name()}"
+        .Mismatch { doing, a, b } => {
+            let (x, y) = (g.dims_text(a), g.dims_text(b))
+            match doing {
+                .Add => "can't add ${x} and ${y}"
+                .Subtract => "can't subtract ${x} and ${y}"
+                .Compare => "can't compare ${x} and ${y}"
+                .Convert => "can't convert ${x} to ${y}"
+            }
+        }
+    }
+}
+
+priv fn deeper(depth: u32) -> u32 fails { Wrong } {
+    if depth >= DEPTH { fail Wrong.Said("nested too deep (a function that never stops calling itself?)") }
+    depth + 1
+}
+
+/// The first of `readings` that evaluates, or the last error.
+fn World.any(w: World, mut run: Run, readings: [u32], scope: u32, depth: u32) -> Value fails { Wrong } {
+    let last = Wrong.Said("nothing to evaluate")
+    for r in readings {
+        match move (try w.eval(mut run, r, scope, depth)) {
+            .Ok(v) => return v
+            .Err(e) => last = e
+        }
+    }
+    fail last
+}
+
+/// The value of the name at `at`.
+fn World.name(w: World, mut run: Run, at: u32, depth0: u32) -> Value fails { Wrong } {
+    let n = w.g.names[at]
+    if n.known is .Some(k) {
+        for s in k.dated { run.date(s) }
+        return k.value.clone()
+    }
+    if w.g.sets[n.set].as_of is .Some(_) { run.date(n.set) }
+    let depth = deeper(depth0)?
+    match n.entry {
+        .Base(dim) => .Quantity(Quantity { num: Num.int(1), dims: Dims.of(dim) })
+        .Unit { value, .. } | .Value(value) => {
+            if run.visiting.contains(at) { fail Wrong.Said("“${w.text(n.sym)}” refers to itself") }
+            let open = run.visiting.len()
+            run.visiting.push(at)
+            let found = try w.any(mut run, value.view_of(), 0, depth)
+            run.visiting.truncate(open)
+            found?
+        }
+        .Prefixed { factor, of } => {
+            let v = w.name(mut run, of, depth)?
+            let .Quantity(q) = v else { fail Wrong.Said("“${w.text(w.g.names[of].sym)}” is a ${v.kind().name()}, so it takes no prefix") }
+            .Quantity(Quantity { num: q.num.mul(factor)?, dims: q.dims })
+        }
+        .Function { .. } => .Function(.Named(at))
+        .Builtin(b) => .Function(.Builtin(b))
+        .Clock(c) => {
+            run.clocked = true
+            w.clock(c)?
+        }
+        .Zone(z) => .Zone(z)
+    }
+}
+
+fn World.clock(w: World, c: Clock) -> Value fails { Wrong } {
+    let days: i64 = match c {
+        .Now => return .Moment(Moment { at: w.now, zone: w.zones.home, precision: .Minute })
+        .LocalZone => return .Zone(w.zones.home)
+        .Today => 0
+        .Tomorrow => 1
+        .Yesterday => -1
+    }
+    .Moment(w.midnight(std.time.add_days(w.today(), days))?)
+}
+
+fn World.today(w: World) -> std.time.Date { w.zones.civil(Moment { at: w.now, zone: w.zones.home, precision: .Day }).date }
+
+fn World.midnight(w: World, d: std.time.Date) -> Moment fails { Wrong } { w.zones.day(d.year.to_i64(), d.month.to_i64(), d.day.to_i64())? }
+
+/// A date with no year is the nearest such day: three days back is likelier meant than a year
+/// ahead (`Tinycast/Features/Calculator/Model/CalcDateTime.swift`, "nearest" bias).
+fn World.nearest(w: World, month: u8, day: u8) -> Moment fails { Wrong } {
+    let today = w.today()
+    let here = std.time.days_from_civil(today)
+    let best: Option<Moment> = .None
+    let gap = std.i64.MAX
+    for y in today.year - 1..=today.year + 1 {
+        let .Ok(m) = try w.zones.day(y.to_i64(), month.to_i64(), day.to_i64()) else { continue }
+        let away = (std.time.days_from_civil(w.zones.civil(m).date) - here).abs()
+        if away < gap {
+            best = .Some(m)
+            gap = away
+        }
+    }
+    best ?? fail Wrong.Said("${month}/${day} is not a date")
+}
+
+fn World.eval(w: World, mut run: Run, e: u32, scope: u32, depth: u32) -> Value fails { Wrong } {
+    if run.steps >= STEPS { fail Wrong.Said("step budget used up") }
+    run.steps += 1
+    let t = w.tree(e)
+    match t.nodes[e & (QUERY - 1)] {
+        .Num(n) => Value.num(t.nums[n].clone())
+        .Text(n) => .Text(t.texts[n].clone())
+        .Bool(b) => .Bool(b)
+        .Name { sym, .. } => {
+            let at = run.look(scope, sym)
+            if at > 0 { return run.frames[at - 1].value.clone() }
+            let n = w.meaning(sym)
+            if n == NOTHING { fail Wrong.NoName(sym) }
+            w.name(mut run, n, depth)?
+        }
+        .Date { year, month, day } => {
+            run.clocked = true
+            .Moment(if year == 0 { w.nearest(month, day)? } else { w.zones.day(year.to_i64(), month.to_i64(), day.to_i64())? })
+        }
+        .Clock { hour, minute, second } => {
+            if hour > 23 || minute > 59 || second > 59 { fail Wrong.Said("${two(hour.to_i64())}:${two(minute.to_i64())} is not a time") }
+            run.clocked = true
+            let secs = hour.to_i64() * 3600 + minute.to_i64() * 60 + second.to_i64()
+            let at = Instant { secs: w.zones.instant(w.zones.home, Civil { date: w.today(), secs }), nanos: 0 }
+            .Moment(Moment { at, zone: w.zones.home, precision: .Minute })
+        }
+        .List { from, len } => .List(w.all(mut run, t.kids.view_of()[from..from + len], scope, depth)?)
+        .Neg(x) => match w.eval(mut run, x, scope, depth)? {
+            .Quantity(q) => .Quantity(Quantity { num: q.num.neg(), dims: q.dims })
+            .Period(p) => .Period(Period { months: -p.months, days: -p.days })
+            v => fail Wrong.Said("can't negate a ${v.kind().name()}")
+        }
+        .Not(x) => match w.eval(mut run, x, scope, depth)? {
+            .Bool(b) => .Bool(!b)
+            v => fail Wrong.Said("not wants true or false, got ${v.kind().name()}")
+        }
+        .Binary { op, a, b } => {
+            if op == .And || op == .Or { return .Bool(w.decide(mut run, op, a, b, scope, depth)?) }
+            let x = w.eval(mut run, a, scope, depth)?
+            let y = w.eval(mut run, b, scope, depth)?
+            w.operate(op, move x, move y)?
+        }
+        .Beside { a, b } => {
+            if w.offset(run, b, scope) is .Some(n) { return w.absolute(mut run, a, n, scope, depth)? }
+            let x = w.eval(mut run, a, scope, depth)?
+            let y = w.eval(mut run, b, scope, depth)?
+            w.operate(.Multiply, move x, move y)?
+        }
+        .To { a, b, label } => w.convert(mut run, a, b, Typed { span: label, in_query: e & QUERY != 0 }, scope, depth)?
+        .Call { callee, from, len } => {
+            let .Function(f) = w.eval(mut run, callee, scope, depth)? else { fail Wrong.Said("only a function can be called") }
+            let args = w.all(mut run, t.kids.view_of()[from..from + len], scope, depth)?
+            w.apply(mut run, f, move args, depth)?
+        }
+        .Lambda { .. } => .Function(.Lambda { node: e, scope })
+        .Let { sym, value, body } => {
+            let mark = run.frames.len()
+            let v = w.eval(mut run, value, scope, depth)?
+            let inner = run.with(scope, sym, move v, .None)
+            let out = w.eval(mut run, body, inner, depth)?
+            run.leave(mark, out)
+            out
+        }
+        .If { cond, yes, no } => match w.eval(mut run, cond, scope, depth)? {
+            .Bool(b) => w.eval(mut run, if b { yes } else { no }, scope, depth)?
+            v => fail Wrong.Said("if wants true or false, got ${v.kind().name()}")
+        }
+        .Phrase { phrase, from, len: _ } => w.phrase(mut run, phrase, t.kids.view_of()[from..], e & QUERY != 0, scope, depth)?
+    }
+}
+
+fn World.all(w: World, mut run: Run, items: [u32], scope: u32, depth: u32) -> Vec<Value> fails { Wrong } {
+    let out = Vec.with_capacity<Value>(items.len())
+    for x in items { out.push(w.eval(mut run, x, scope, depth)?) }
+    out
+}
+
+/// `and` and `or` stop at the left side when it decides, so `n > 1 and f(n)` never calls `f` for
+/// n <= 1.
+fn World.decide(w: World, mut run: Run, op: BinOp, a: u32, b: u32, scope: u32, depth: u32) -> bool fails { Wrong } {
+    let v = w.eval(mut run, a, scope, depth)?
+    let .Bool(x) = v else { fail Wrong.Said("${op.symbol()} wants true or false, got ${v.kind().name()}") }
+    if x == (op == .Or) { return x }
+    let u = w.eval(mut run, b, scope, depth)?
+    let .Bool(y) = u else { fail Wrong.Said("${op.symbol()} wants true or false, got ${u.kind().name()}") }
+    y
+}
+
+/// The unit `e` names, when its zero isn't the dimension's (`°C`).
+fn World.offset(w: World, run: Run, e: u32, scope: u32) -> Option<u32> {
+    let .Name { sym, .. } = w.tree(e).nodes[e & (QUERY - 1)] else { return .None }
+    if run.look(scope, sym) > 0 { return .None }
+    let n = w.meaning(sym)
+    if n == NOTHING { return .None }
+    if w.g.names[n].entry is .Unit { zero, .. } { if !zero.is_empty() { return .Some(n) } }
+    .None
+}
+
+/// Where zero of an offset unit sits.
+fn World.zero_of(w: World, mut run: Run, n: u32, depth: u32) -> Num fails { Wrong } {
+    let .Unit { zero, .. } = w.g.names[n].entry else { return Num.int(0) }
+    w.any(mut run, zero.view_of(), 0, depth)?.as_quantity("a unit's zero")?.num
+}
+
+/// `a °C`: an absolute temperature.
+fn World.absolute(w: World, mut run: Run, a: u32, n: u32, scope: u32, depth: u32) -> Value fails { Wrong } {
+    let x = w.eval(mut run, a, scope, depth)?.as_number("a temperature")?
+    let scale = w.name(mut run, n, depth)?.as_quantity("a unit")?
+    let zero = w.zero_of(mut run, n, depth)?
+    .Quantity(Quantity { num: x.mul(scale.num)?.add(zero)?, dims: scale.dims })
+}
+
+fn World.phrase(w: World, mut run: Run, id: u32, holes: [u32], in_query: bool, scope: u32, depth: u32) -> Value fails { Wrong } {
+    let mark = run.frames.len()
+    let inner: u32 = 0
+    let k: u64 = 0
+    for part in w.g.phrases[id].parts {
+        let .Hole { name, wants } = part else { continue }
+        let v = w.eval(mut run, holes[k], scope, depth)?
+        if !wants.takes(v.kind()) { fail Wrong.Misfit { hole: name, wants, got: v.kind() } }
+        inner = run.with(inner, name, move v, .Some(Typed { span: Span { from: holes[k + 1], to: holes[k + 2] }, in_query }))
+        k += 3
+    }
+    let out = w.any(mut run, w.g.phrases[id].body.view_of(), inner, deeper(depth)?)?
+    run.leave(mark, out)
+    out
+}
+
+/// `a to b`: checks that `b` names only units, or a function to apply, then converts.
+fn World.convert(w: World, mut run: Run, a: u32, b: u32, typed: Typed, scope: u32, depth: u32) -> Value fails { Wrong } {
+    if w.no_unit(run, b, scope) is .Some(sym) { fail Wrong.Said("“${w.text(sym)}” is not a unit, so it can't follow “to”") }
+    let left = w.eval(mut run, a, scope, depth)?
+    let right = w.eval(mut run, b, scope, depth)?
+    if right is .Function(f) { return w.apply(mut run, f, [left], depth)? }
+    let from = left.as_quantity("to")?
+    let target = right.as_quantity("to")?
+    if from.dims != target.dims { fail Wrong.Mismatch { doing: .Convert, a: from.dims, b: target.dims } }
+    if target.num.is_zero() { fail Wrong.Said("divide by zero") }
+    let label = typed
+    let zero: Option<Num> = .None
+    if w.tree(b).nodes[b & (QUERY - 1)] is .Name { sym, .. } {
+        let at = run.look(scope, sym)
+        if at > 0 {
+            if run.frames[at - 1].typed is .Some(t) { label = t }
+        } else if w.offset(run, b, scope) is .Some(n) {
+            zero = .Some(w.zero_of(mut run, n, depth)?)
+        }
+    }
+    let written = if label.in_query { w.query.text(label.span) } else { w.g.tree.text(label.span) }
+    run.shown.push(Shown { label: written, factor: target.num, zero })
+    .Quantity(Quantity { num: from.num, dims: from.dims, shown: run.shown.len().to_u32() })
+}
+
+/// The first name under `e` that means a value, a clock or a zone.
+fn World.no_unit(w: World, run: Run, e: u32, scope: u32) -> Option<u32> {
+    let t = w.tree(e)
+    for sym in t.names(e) {
+        if run.look(scope, sym) > 0 { continue }
+        let n = w.meaning(sym)
+        if n != NOTHING { if w.g.names[n].entry is .Value(_) | .Clock(_) | .Zone(_) { return .Some(sym) } }
+    }
+    .None
+}
+
+/// Calls `f`.
+fn World.apply(w: World, mut run: Run, f: Func, move args: Vec<Value>, depth0: u32) -> Value fails { Wrong } {
+    let depth = deeper(depth0)?
+    match f {
+        .Builtin(b) => w.call(mut run, b, move args, depth)?
+        .Base(radix) => {
+            args.push(Value.int(radix.to_i64()))
+            w.call(mut run, .Base, move args, depth)?
+        }
+        .Named(at) => {
+            let n = w.g.names[at]
+            let .Function { params, body } = n.entry else { fail Wrong.Said("“${w.text(n.sym)}” is not a function") }
+            if params.len() != args.len() { fail Wrong.Said("${w.text(n.sym)} takes ${params.len()} value(s), got ${args.len()}") }
+            let mark = run.frames.len()
+            let inner: u32 = 0
+            let i: u64 = 0
+            for v in move args {
+                let p = params[i]
+                if !p.wants.takes(v.kind()) { fail Wrong.Said("${w.text(n.sym)}: “${w.text(p.sym)}” wants ${p.wants.name()}, got ${v.kind().name()}") }
+                inner = run.with(inner, p.sym, move v, .None)
+                i += 1
+            }
+            let out = w.any(mut run, body.view_of(), inner, depth)?
+            run.leave(mark, out)
+            out
+        }
+        .Lambda { node, scope } => {
+            let t = w.tree(node)
+            let .Lambda { from, len, body } = t.nodes[node & (QUERY - 1)] else { fail Wrong.Said("only a function can be called") }
+            if len.to_u64() != args.len() { fail Wrong.Said("this function takes ${len} value(s), got ${args.len()}") }
+            let mark = run.frames.len()
+            let inner = scope
+            let i = from
+            for v in move args {
+                inner = run.with(inner, t.kids[i], move v, .None)
+                i += 1
+            }
+            let out = w.eval(mut run, body, inner, depth)?
+            run.leave(mark, out)
+            out
+        }
+    }
+}

@@ -1,0 +1,173 @@
+/// The time zones, read once from the system's database and held as a value, and the calendar math
+/// on moments. After `Zones.load` nothing here touches the disk.
+namespace rycast.calc
+
+/// A time zone by its IANA name.
+pub struct Zone { pub id: str, priv rules: time.TimeZone }
+
+pub struct Zones {
+    /// UTC first, then by name.
+    priv all: Vec<Zone>
+    /// Lowercased name to its place in `all`.
+    priv by_id: Map<str, u32>
+    priv home: u32
+}
+
+/// An instant: seconds since 1970 began in UTC, and nanoseconds after them.
+@derive(Copy, Eq, Ord)
+pub struct Instant { pub secs: i64, pub nanos: u32 }
+
+/// The instant the clock shows.
+pub fn Instant.now() -> Instant needs { std.sys.Clock } { Instant.of(std.time.wall_ns()) }
+
+pub fn Instant.of(ns: i64) -> Instant {
+    Instant { secs: std.i64.div_floor(ns, 1_000_000_000), nanos: std.i64.rem_floor(ns, 1_000_000_000).to_u32() }
+}
+
+/// The years a moment may be in, as jiff allows them.
+const FIRST_YEAR: i32 = -9999
+const LAST_YEAR: i32 = 9999
+
+const ROOT: str = "/usr/share/zoneinfo"
+
+/// Only UTC, at home there: for checking a grammar, and until the real ones are read.
+pub fn Zones.utc() -> Zones {
+    let by_id: Map<str, u32> = Map.new()
+    by_id.insert("utc", 0)
+    Zones { all: [Zone { id: "UTC", rules: time.TimeZone.utc() }], by_id, home: 0 }
+}
+
+/// Every zone the system has, and which one is home. About ten milliseconds of file reading, so
+/// call it from a worker; again when the system's zone changes.
+pub fn Zones.load() -> Zones needs { std.sys.Fs, std.sys.Env } {
+    let ids: Vec<str> = []
+    zone_ids(ROOT, "", mut ids)
+    ids.sort_by { a, b => std.text.lower(a).cmp(std.text.lower(b)) }
+    let z = Zones.utc()
+    for id in ids {
+        if id == "UTC" { continue }
+        if zone_file("${ROOT}/${id}") is .Some(rules) { z.add(id, rules) }
+    }
+    z.home = z.home_now()
+    z
+}
+
+/// The names of the zone files under `dir`, by their path from `ROOT`.
+priv fn zone_ids(dir: str, under: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    for e in std.sys.Fs.list(dir) ?? [] {
+        let first = if e.name.is_empty() { ' ' } else { e.name.byte(0) }
+        // Zones are capitalized; the rest are tables (`tzdata.zi`), other clocks and copies.
+        if first < 'A' || first > 'Z' { continue }
+        if e.kind is .Dir { zone_ids("${dir}/${e.name}", "${under}${e.name}/", mut out) } else { out.push("${under}${e.name}") }
+    }
+}
+
+priv fn zone_file(path: str) -> Option<time.TimeZone> needs { std.sys.Fs } {
+    try { .Some(time.TimeZone.parse(std.sys.Fs.read(path)?)?) } catch { std.sys.IoError { .. } | time.TzError { .. } => .None }
+}
+
+fn Zones.add(mut z: Zones, id: str, move rules: time.TimeZone) -> u32 {
+    let at = z.all.len().to_u32()
+    z.by_id.insert(std.text.lower(id), at)
+    z.all.push(Zone { id: id.clone(), rules })
+    at
+}
+
+/// `TZ` when it names a zone, else what `/etc/localtime` links to, else that file itself.
+fn Zones.home_now(mut z: Zones) -> u32 needs { std.sys.Fs, std.sys.Env } {
+    if std.sys.Env.var("TZ") is .Some(tz) {
+        if z.find(if tz.starts_with(":") { tz[1..] } else { tz[..] }) is .Some(at) { return at }
+    }
+    let link = std.sys.Fs.read_link("/etc/localtime") ?? ""
+    if (try link.split_once("zoneinfo/")) is .Ok(cut) {
+        if z.find(cut.after) is .Some(at) { return at }
+    }
+    if zone_file("/etc/localtime") is .Some(rules) { return z.add("Local", rules) }
+    0
+}
+
+/// The zone called `id`, whatever its case.
+pub fn Zones.find(z: Zones, id: str) -> Option<u32> { z.by_id.lookup_str(std.text.lower(id)) }
+
+/// The same zones, at home in `id`.
+pub fn Zones.at_home(move z: Zones, id: str) -> Zones {
+    if z.find(id) is .Some(at) { z.home = at }
+    z
+}
+
+pub fn Zones.name(z: Zones, at: u32) -> str { z.all[at].id.clone() }
+
+/// A moment as its zone's clocks and calendar show it.
+@derive(Copy)
+pub struct Civil { pub date: std.time.Date, pub secs: i64 }
+
+pub fn Zones.civil(z: Zones, m: Moment) -> Civil {
+    let local = m.at.secs + z.all[m.zone].rules.offset_at(m.at.secs).offset_secs.to_i64()
+    Civil { date: std.time.civil_from_days(std.i64.div_floor(local, DAY_SECONDS)), secs: std.i64.rem_floor(local, DAY_SECONDS) }
+}
+
+/// The instant a zone's clocks show `c`. A time they skip is read as if they hadn't yet, and one
+/// they show twice is the first.
+pub fn Zones.instant(z: Zones, zone: u32, c: Civil) -> i64 {
+    let local = std.time.days_from_civil(c.date) * DAY_SECONDS + c.secs
+    let offset = match z.all[zone].rules.resolve_local(local) {
+        .Unique(i) => i.offset_secs
+        .Ambiguous { earlier, .. } => earlier.offset_secs
+        .Gap { before, .. } => before.offset_secs
+    }
+    local - offset.to_i64()
+}
+
+/// Midnight of a day at home.
+pub fn Zones.day(z: Zones, year: i64, month: i64, day: i64) -> Moment fails { Wrong } {
+    let bad = month < 1 || month > 12 || day < 1 || day > 31 || year < FIRST_YEAR.to_i64() || year > LAST_YEAR.to_i64()
+    let date: Option<std.time.Date> = if bad { .None } else { (try std.time.date(year.to_i32(), std.time.Month(month.to_u8()), std.time.Day(day.to_u8()))).ok() }
+    let .Some(found) = date else { fail Wrong.Said("${year}-${month}-${day} is not a date") }
+    Moment { at: Instant { secs: z.instant(z.home, Civil { date: found, secs: 0 }), nanos: 0 }, zone: z.home, precision: .Day }
+}
+
+/// `m` moved by whole months, then whole days, its clock kept.
+pub fn Zones.shift(z: Zones, m: Moment, months: i64, days: i64) -> Moment fails { Wrong } {
+    if months == 0 && days == 0 { return m }
+    let c = z.civil(m)
+    let moved = std.time.add_months_checked(c.date, months) ?? fail too_far()
+    let there = std.time.add_days_checked(moved, days) ?? fail too_far()
+    if there.year < FIRST_YEAR || there.year > LAST_YEAR { fail too_far() }
+    let secs = z.instant(m.zone, Civil { date: there, secs: c.secs })
+    Moment { at: Instant { secs, nanos: m.at.nanos }, zone: m.zone, precision: m.precision }
+}
+
+priv fn too_far() -> Wrong { .Said("that is too far away for a date") }
+
+/// `at` moved by seconds, to the nanosecond.
+pub fn Instant.after(at: Instant, secs: f64) -> Instant fails { Wrong } {
+    let whole = secs.floor()
+    let moved = at.secs.to_f64() + whole
+    // The first second of year -9999 to the last of 9999.
+    if !(moved > -377_705_116_800.0 && moved < 253_402_300_800.0) { fail too_far() }
+    let nanos = at.nanos.to_u64() + ((secs - whole) * 1.0e9).round().to_u64()
+    Instant { secs: at.secs + whole.to_i64() + (nanos / 1_000_000_000).to_i64(), nanos: (nanos % 1_000_000_000).to_u32() }
+}
+
+/// `a - b` in seconds.
+pub fn Instant.since(a: Instant, b: Instant) -> Num fails { Wrong } {
+    let whole = Num.int(a.secs - b.secs)
+    if a.nanos == b.nanos { return whole }
+    whole.add(Num.int(a.nanos.to_i64() - b.nanos.to_i64()).div(Num.int(1_000_000_000))?)?
+}
+
+/// `Fri 25 Dec 2026`, and `, 17:00` for a moment whose time matters.
+pub fn Zones.show(z: Zones, m: Moment) -> str {
+    let c = z.civil(m)
+    let year = "${c.date.year.abs()}"
+    let sign = if c.date.year < 0 { "-" } else { "" }
+    while sign.len() + year.len() < 4 { year = "0${year}" }
+    let day = "${std.time.weekday_short(std.time.weekday(c.date))} ${c.date.day.to_i64()} ${std.time.month_short(c.date.month)} ${sign}${year}"
+    match m.precision {
+        .Day => day
+        .Minute => "${day}, ${two(c.secs / 3600)}:${two(c.secs / 60 % 60)}"
+    }
+}
+
+/// `7` as `07`.
+priv fn two(n: i64) -> str { if n < 10 { "0${n}" } else { "${n}" } }

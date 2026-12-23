@@ -1,0 +1,391 @@
+/// The functions written into the core. A plugin can't redefine these names (a clash is a load
+/// error), but it can build on them in its own `Function` names.
+namespace rycast.calc
+
+@derive(Copy, Eq)
+pub enum Builtin {
+    Sqrt, Cbrt, Abs, Floor, Ceil, Round, Ln, Log, Exp, Sin, Cos, Tan, Asin, Acos, Atan, Min, Max, Gcd, IsPrime
+    Len, Sum, Map, Filter, Reduce, Range, Sort, All, Any, Item
+    Upper, Lower, Slice, Text
+    Date, Weekday, Year, Month, Day, Period, At, Wall, Zone
+    Hex, Bin, Oct, Base, Fraction, Mixed, Sci, Timespan
+    Fail
+}
+
+/// A built-in, its name, and how few and how many values it takes.
+struct Core { which: Builtin, name: str, least: u64, most: u64 }
+
+const MANY: u64 = 1_000_000
+
+const BUILTINS: [Core; 51] = [
+    Core { which: .Sqrt, name: "sqrt", least: 1, most: 1 }, Core { which: .Cbrt, name: "cbrt", least: 1, most: 1 },
+    Core { which: .Abs, name: "abs", least: 1, most: 1 }, Core { which: .Floor, name: "floor", least: 1, most: 1 },
+    Core { which: .Ceil, name: "ceil", least: 1, most: 1 }, Core { which: .Round, name: "round", least: 1, most: 2 },
+    Core { which: .Ln, name: "ln", least: 1, most: 1 }, Core { which: .Log, name: "log", least: 1, most: 2 },
+    Core { which: .Exp, name: "exp", least: 1, most: 1 }, Core { which: .Sin, name: "sin", least: 1, most: 1 },
+    Core { which: .Cos, name: "cos", least: 1, most: 1 }, Core { which: .Tan, name: "tan", least: 1, most: 1 },
+    Core { which: .Asin, name: "asin", least: 1, most: 1 }, Core { which: .Acos, name: "acos", least: 1, most: 1 },
+    Core { which: .Atan, name: "atan", least: 1, most: 1 }, Core { which: .Min, name: "min_of", least: 0, most: MANY },
+    Core { which: .Max, name: "max_of", least: 0, most: MANY }, Core { which: .Gcd, name: "gcd", least: 2, most: 2 },
+    Core { which: .IsPrime, name: "is_prime", least: 1, most: 1 }, Core { which: .Len, name: "len", least: 1, most: 1 },
+    Core { which: .Sum, name: "sum", least: 0, most: MANY }, Core { which: .Map, name: "map", least: 2, most: 2 },
+    Core { which: .Filter, name: "filter", least: 2, most: 2 }, Core { which: .Reduce, name: "reduce", least: 3, most: 3 },
+    Core { which: .Range, name: "range", least: 1, most: 2 }, Core { which: .Sort, name: "sort", least: 1, most: 1 },
+    Core { which: .All, name: "all", least: 2, most: 2 }, Core { which: .Any, name: "any", least: 2, most: 2 },
+    Core { which: .Item, name: "item", least: 2, most: 2 }, Core { which: .Upper, name: "upper", least: 1, most: 1 },
+    Core { which: .Lower, name: "lower", least: 1, most: 1 }, Core { which: .Slice, name: "slice", least: 2, most: 3 },
+    Core { which: .Text, name: "text", least: 1, most: 1 }, Core { which: .Date, name: "date", least: 3, most: 3 },
+    Core { which: .Weekday, name: "weekday", least: 1, most: 1 }, Core { which: .Year, name: "year_of", least: 1, most: 1 },
+    Core { which: .Month, name: "month_of", least: 1, most: 1 }, Core { which: .Day, name: "day_of", least: 1, most: 1 },
+    Core { which: .Period, name: "period", least: 2, most: 2 }, Core { which: .At, name: "at", least: 2, most: 2 },
+    Core { which: .Wall, name: "wall", least: 2, most: 2 }, Core { which: .Zone, name: "zone", least: 1, most: 1 },
+    Core { which: .Hex, name: "hex", least: 1, most: 1 }, Core { which: .Bin, name: "bin", least: 1, most: 1 },
+    Core { which: .Oct, name: "oct", least: 1, most: 1 }, Core { which: .Base, name: "base", least: 1, most: 2 },
+    Core { which: .Fraction, name: "fraction", least: 1, most: 1 }, Core { which: .Mixed, name: "mixed", least: 1, most: 1 },
+    Core { which: .Sci, name: "sci", least: 1, most: 1 }, Core { which: .Timespan, name: "timespan", least: 1, most: 1 },
+    Core { which: .Fail, name: "fail", least: 1, most: 1 },
+]
+
+/// Names read from outside: the clock, and the home zone it ticks in.
+@derive(Copy, Eq)
+pub enum Clock { Now, Today, Tomorrow, Yesterday, LocalZone }
+
+const CLOCKS: [(str, Clock); 5] = [("now", .Now), ("today", .Today), ("tomorrow", .Tomorrow), ("yesterday", .Yesterday), ("local_zone", .LocalZone)]
+
+/// The longest list `range` makes.
+const LONGEST_RANGE: i64 = 100_000
+
+fn World.call(w: World, mut run: Run, b: Builtin, move args: Vec<Value>, depth: u32) -> Value fails { Wrong } {
+    let known = core_of(b)
+    let name = known.name
+    if args.len() < known.least || args.len() > known.most {
+        let count = if known.least == known.most { "${known.least}" } else { "${known.least} or ${known.most}" }
+        fail Wrong.Said("${name} takes ${count} value(s), got ${args.len()}")
+    }
+    match b {
+        .Sqrt => rooted(args[0], 2, name)?
+        .Cbrt => rooted(args[0], 3, name)?
+        .Abs | .Floor | .Ceil => {
+            let q = args[0].as_quantity(name)?
+            let num = if b == .Abs { q.num.abs() } else if b == .Floor { q.num.floor() } else { q.num.ceil() }
+            .Quantity(Quantity { num, dims: q.dims })
+        }
+        .Round => {
+            let q = args[0].as_quantity(name)?
+            if args.len() == 1 { return .Quantity(Quantity { num: q.num.round(), dims: q.dims }) }
+            let step = args[1].as_quantity(name)?
+            if step.dims != q.dims { fail Wrong.Said("round's step must have the same unit") }
+            .Quantity(Quantity { num: q.num.div(step.num)?.round().mul(step.num)?, dims: q.dims })
+        }
+        .Ln | .Exp | .Sin | .Cos | .Tan | .Asin | .Acos | .Atan => {
+            let x = args[0].as_number(name)?.to_f64()
+            let y = match b { .Ln => x.ln(), .Exp => x.exp(), .Sin => x.sin(), .Cos => x.cos(), .Tan => x.tan(), .Asin => x.asin(), .Acos => x.acos(), _ => x.atan() }
+            if !y.is_finite() { fail Wrong.Said("${name} of ${shortest(x)} is not a number") }
+            Value.num(.Approx(y))
+        }
+        .Log => {
+            let x = args[0].as_number(name)?.to_f64()
+            let base = if args.len() == 2 { args[1].as_number(name)?.to_f64() } else { 10.0 }
+            let y = x.ln() / base.ln()
+            if !y.is_finite() { fail Wrong.Said("log of a number that has none") }
+            Value.num(Num.float(y))
+        }
+        .Min | .Max => extreme(items(move args), b == .Min, name)?
+        .Sum => total(items(move args), name)?
+        .Gcd => Value.num(args[0].as_number(name)?.gcd(args[1].as_number(name)?)?)
+        .IsPrime => {
+            let n = args[0].as_number(name)?
+            .Bool(if n is .Exact(_) { if n.integer() is .Some(i) { is_prime(i) } else { false } } else { false })
+        }
+        // A Function's own error: `if n < 0 then fail("no factorial below 0") else …`.
+        .Fail => fail Wrong.Said(words(args[0], name)?)
+        .Len => match args[0] {
+            .List(xs) => Value.int(xs.len().to_i64())
+            .Text(t) => Value.int(letters(t).len().to_i64())
+            _ => fail Wrong.Said("len wants a list or text, got ${args[0].kind().name()}")
+        }
+        .Map | .Filter | .All | .Any => w.each(mut run, b, move args, name, depth)?
+        .Reduce => {
+            let (xs, f) = (listed(args[0], name)?, function(args[1], name)?)
+            let sum = args[2].clone()
+            for x in move xs { sum = w.apply(mut run, f, [sum, x], depth)? }
+            sum
+        }
+        .Range => {
+            let from = if args.len() == 2 { whole(args[0], name)? } else { 0 }
+            let to = whole(args[args.len() - 1], name)?
+            if to.saturating_sub(from) > LONGEST_RANGE { fail Wrong.Said("range is too long") }
+            .List(if to > from { Vec.from_fn((to - from).to_u64()) { i => Value.int(from + i.to_i64()) } } else { [] })
+        }
+        .Sort => sorted(listed(args[0], name)?)?
+        .Item => {
+            let xs = listed(args[0], name)?
+            let k = whole(args[1], name)?
+            let at = if k < 0 { xs.len().to_i64().saturating_add(k) } else { k }
+            if at < 0 || at >= xs.len().to_i64() { fail Wrong.Said("item ${k} of a list of ${xs.len()}") }
+            xs[at.to_u64()].clone()
+        }
+        .Upper => .Text(std.text.upper(words(args[0], name)?))
+        .Lower => .Text(std.text.lower(words(args[0], name)?))
+        .Slice => {
+            let all = letters(words(args[0], name)?)
+            let n = all.len().to_i64()
+            let from = std.num.clamp(whole(args[1], name)?, 0, n)
+            let to = if args.len() == 3 { std.num.clamp(whole(args[2], name)?, from, n) } else { n }
+            let out = ""
+            for i in from.to_u64()..to.to_u64() { out.push_scalar(all[i]) }
+            .Text(out)
+        }
+        .Text => .Text(w.show(run, args[0], .None, true))
+        .Date => {
+            run.clocked = true
+            .Moment(w.zones.day(whole(args[0], name)?, whole(args[1], name)?, whole(args[2], name)?)?)
+        }
+        .Weekday => Value.int(weekday(w.zones.civil(moment(args[0], name)?).date))
+        .Year => Value.int(w.zones.civil(moment(args[0], name)?).date.year.to_i64())
+        .Month => Value.int(w.zones.civil(moment(args[0], name)?).date.month.to_i64())
+        .Day => Value.int(w.zones.civil(moment(args[0], name)?).date.day.to_i64())
+        .Period => .Period(Period { months: whole(args[0], name)?, days: whole(args[1], name)? })
+        .At | .Wall => {
+            let .Moment(m) = args[0] else { fail Wrong.Said("${name} wants a moment first") }
+            let .Zone(z) = args[1] else { fail Wrong.Said("${name} wants a zone second") }
+            // `at` is the same instant elsewhere; `wall` the same clock and date, read there (`5pm ldn`).
+            if b == .At { return .Moment(Moment { at: m.at, zone: z, precision: .Minute }) }
+            .Moment(Moment { at: Instant { secs: w.zones.instant(z, w.zones.civil(m)), nanos: m.at.nanos }, zone: z, precision: m.precision })
+        }
+        .Zone => .Zone(w.zone(words(args[0], name)?)?)
+        .Hex => in_base(args[0], name, 16, "0x")?
+        .Bin => in_base(args[0], name, 2, "0b")?
+        .Oct => in_base(args[0], name, 8, "0o")?
+        .Base => {
+            let radix = whole(args[args.len() - 1], name)?
+            if radix < 2 || radix > 36 { fail Wrong.Said("base must be 2 to 36") }
+            if args.len() == 1 { .Function(.Base(radix.to_u32())) } else { in_base(args[0], name, radix.to_u32(), "")? }
+        }
+        .Fraction => .Text(fraction(args[0].as_number(name)?, false)?)
+        .Mixed => .Text(fraction(args[0].as_number(name)?, true)?)
+        .Sci => .Text(args[0].as_number(name)?.scientific(10))
+        .Timespan => {
+            let q = args[0].as_quantity(name)?
+            if q.dims != Dims.of(TIME) { fail Wrong.Said("timespan wants a time") }
+            .Text(timespan(q.num))
+        }
+    }
+}
+
+priv fn core_of(b: Builtin) -> Core {
+    for c in BUILTINS { if c.which == b { return c.clone() } }
+    BUILTINS[0].clone()
+}
+
+/// `map`, `filter`, `all` and `any`.
+fn World.each(w: World, mut run: Run, b: Builtin, move args: Vec<Value>, name: str, depth: u32) -> Value fails { Wrong } {
+    let (xs, f) = (listed(args[0], name)?, function(args[1], name)?)
+    let out: Vec<Value> = []
+    for x in move xs {
+        let r = w.apply(mut run, f, [x.clone()], depth)?
+        if b == .Map {
+            out.push(r)
+            continue
+        }
+        let .Bool(yes) = r else { fail Wrong.Said("${name}'s function must give true or false") }
+        if b == .All && !yes { return .Bool(false) }
+        if b == .Any && yes { return .Bool(true) }
+        if b == .Filter && yes { out.push(x) }
+    }
+    if b == .All { .Bool(true) } else if b == .Any { .Bool(false) } else { .List(out) }
+}
+
+/// A zone by IANA id (`Asia/Tokyo`) or city (`tokyo`).
+fn World.zone(w: World, text: str) -> u32 fails { Wrong } {
+    if w.zones.find(text) is .Some(z) { return z }
+    let n = w.g.find(text.trim().replace(" ", "_"))
+    if n != NOTHING { if w.g.names[n].entry is .Zone(z) { return z } }
+    fail Wrong.Said("unknown time zone “${text}”")
+}
+
+priv fn rooted(v: Value, k: u32, name: str) -> Value fails { Wrong } {
+    let .Quantity(q) = v else { fail Wrong.Said("${name} wants a quantity") }
+    let dims = q.dims.root(k.to_i16()) ?? fail Wrong.Said("${name} of this unit has no whole unit")
+    if q.num.exact_root(k) is .Some(num) { return .Quantity(Quantity { num, dims }) }
+    let x = q.num.to_f64()
+    if x < 0.0 && k == 2 { fail Wrong.Said("sqrt of a negative number") }
+    .Quantity(Quantity { num: .Approx(if k == 2 { x.sqrt() } else { x.cbrt() }), dims })
+}
+
+priv fn extreme(xs: Vec<Value>, least: bool, name: str) -> Value fails { Wrong } {
+    if xs.is_empty() { fail Wrong.Said("${name} of nothing") }
+    let best = xs[0].as_quantity(name)?
+    for i in 1..xs.len() {
+        let q = xs[i].as_quantity(name)?
+        if q.dims != best.dims { fail Wrong.Said("${name} needs one unit") }
+        let o = q.num.cmp(best.num)
+        if (least && o is .Less) || (!least && o is .Greater) { best = q }
+    }
+    .Quantity(best)
+}
+
+priv fn total(xs: Vec<Value>, name: str) -> Value fails { Wrong } {
+    if xs.is_empty() { return Value.int(0) }
+    let sum = xs[0].as_quantity(name)?
+    for i in 1..xs.len() {
+        let q = xs[i].as_quantity(name)?
+        if q.dims != sum.dims { fail Wrong.Said("sum needs one unit") }
+        sum.num = sum.num.add(q.num)?
+    }
+    .Quantity(sum)
+}
+
+priv fn sorted(move xs: Vec<Value>) -> Value fails { Wrong } {
+    let mixed = false
+    xs.sort_by { a, b =>
+        if a is .Quantity(x) { if b is .Quantity(y) { if x.dims == y.dims { return x.num.cmp(y.num) } } }
+        if a is .Text(x) { if b is .Text(y) { return x.cmp(y) } }
+        mixed = true
+        Ordering.Equal
+    }
+    if mixed { fail Wrong.Said("sort needs numbers of one unit, or texts") }
+    .List(xs)
+}
+
+/// A list given as one list or as several values.
+priv fn items(move args: Vec<Value>) -> Vec<Value> {
+    if args.len() == 1 { if args[0] is .List(xs) { return xs.clone() } }
+    args
+}
+
+priv fn listed(v: Value, name: str) -> Vec<Value> fails { Wrong } {
+    let .List(xs) = v else { fail Wrong.Said("${name} wants a list, got ${v.kind().name()}") }
+    xs.clone()
+}
+
+priv fn function(v: Value, name: str) -> Func fails { Wrong } {
+    let .Function(f) = v else { fail Wrong.Said("${name} wants a function second") }
+    f
+}
+
+priv fn words(v: Value, name: str) -> str fails { Wrong } {
+    let .Text(t) = v else { fail Wrong.Said("${name} wants text, got ${v.kind().name()}") }
+    t.clone()
+}
+
+priv fn moment(v: Value, name: str) -> Moment fails { Wrong } {
+    let .Moment(m) = v else { fail Wrong.Said("${name} wants a moment, got ${v.kind().name()}") }
+    m
+}
+
+priv fn whole(v: Value, name: str) -> i64 fails { Wrong } { v.as_number(name)?.small() ?? fail Wrong.Said("${name} wants a whole number") }
+
+priv fn letters(t: str) -> Vec<u32> {
+    let out = Vec.with_capacity<u32>(t.len())
+    for c in t.chars() {
+        let scalar: u32 = c
+        out.push(scalar)
+    }
+    out
+}
+
+/// Monday is 1.
+priv fn weekday(d: std.time.Date) -> i64 { std.i64.rem_floor(std.time.days_from_civil(d) + 3, 7) + 1 }
+
+priv fn in_base(v: Value, name: str, radix: u32, prefix: str) -> Value fails { Wrong } {
+    let n = v.as_number(name)?.integer() ?? fail Wrong.Said("${name} wants a whole number")
+    let digits = n.abs().to_str_radix(radix)
+    .Text("${if n.is_neg() { "-" } else { "" }}${prefix}${digits}")
+}
+
+/// `7/4`, or `1 3/4` when `mixed`.
+priv fn fraction(n: Num, mixed: bool) -> str fails { Wrong } {
+    let .Exact(r) = n else { fail Wrong.Said("this number is not an exact fraction") }
+    if !mixed || r.is_int() || r.abs().cmp(rational.Rational.one()) is .Less { return r.to_str() }
+    let whole = r.trunc()
+    "${whole.to_str()} ${r.sub(whole).abs().to_str()}"
+}
+
+/// `22 h 13 min 20 s`.
+priv fn timespan(secs: Num) -> str {
+    let all = secs.round().integer() ?? std.bigint.BigInt.zero()
+    let left = try { all.abs().to_u64_checked()? } catch { std.Overflow { .. } => std.u64.MAX }
+    let parts: Vec<str> = []
+    for unit in SPANS {
+        let k = left / unit.0
+        left = left % unit.0
+        if k > 0 { parts.push("${k} ${unit.1}") }
+    }
+    if parts.is_empty() { return "0 s" }
+    "${if all.is_neg() { "-" } else { "" }}${std.text.join(parts, " ")}"
+}
+
+const SPANS: [(u64, str); 4] = [(86_400, "d"), (3_600, "h"), (60, "min"), (1, "s")]
+
+/// Miller-Rabin with the first 13 primes as witnesses: exact below 3.3e24, and wrong above that
+/// only for numbers built to fool them.
+const WITNESSES: [u64; 13] = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41]
+
+priv fn is_prime(n: std.bigint.BigInt) -> bool {
+    if !n.is_pos() { return false }
+    if (try n.to_u64_checked()) is .Ok(small) { return is_small_prime(small) }
+    is_large_prime(n) ?? false
+}
+
+priv fn is_small_prime(n: u64) -> bool {
+    if n < 2 { return false }
+    for p in WITNESSES {
+        if n == p { return true }
+        if n % p == 0 { return false }
+    }
+    let twos = (n - 1).trailing_zeros()
+    for a in WITNESSES {
+        let x = power_mod(a, (n - 1) >> twos, n)
+        let passes = x == 1 || x == n - 1
+        for _ in 1..twos {
+            if passes { break }
+            x = times_mod(x, x, n)
+            passes = x == n - 1
+        }
+        if !passes { return false }
+    }
+    true
+}
+
+priv fn times_mod(a: u64, b: u64, n: u64) -> u64 { (try std.u64.div_rem_wide(a.mul_wide(b), n)).ok().unwrap_or((0, 0)).1 }
+
+priv fn power_mod(a: u64, k0: u64, n: u64) -> u64 {
+    let (out, base, k): (u64, u64, u64) = (1, a % n, k0)
+    while k > 0 {
+        if k & 1 == 1 { out = times_mod(out, base, n) }
+        base = times_mod(base, base, n)
+        k = k >> 1
+    }
+    out
+}
+
+priv fn is_large_prime(n: std.bigint.BigInt) -> bool fails { std.DivByZero } {
+    let one = std.bigint.BigInt.one()
+    let less = n.sub(one)
+    for p in WITNESSES { if n.rem(std.bigint.BigInt.from_u64(p))?.is_zero() { return false } }
+    let twos: u64 = 0
+    let odd = less.clone()
+    while odd.rem(std.bigint.BigInt.from_u64(2))?.is_zero() {
+        odd = odd.shr(1)
+        twos += 1
+    }
+    for a in WITNESSES {
+        let x = one.clone()
+        let base = std.bigint.BigInt.from_u64(a)
+        let k = odd.clone()
+        while !k.is_zero() {
+            if !k.rem(std.bigint.BigInt.from_u64(2))?.is_zero() { x = x.mul(base).rem(n)? }
+            base = base.mul(base).rem(n)?
+            k = k.shr(1)
+        }
+        let passes = x == one || x == less
+        for _ in 1..twos {
+            if passes { break }
+            x = x.mul(x).rem(n)?
+            passes = x == less
+        }
+        if !passes { return false }
+    }
+    true
+}

@@ -1,0 +1,144 @@
+namespace rycast.calc
+
+/// Tue 22 Dec 2026, 14:30 in New York.
+const NOW: Instant = Instant { secs: 1_797_967_800, nanos: 0 }
+
+/// Made-up rates per euro, as the currency plugin stores them.
+priv const RATES: str = """
+{"rates":{"asOf":"2026-12-09","rates":{"usd":1.1628,"gbp":0.8732,"jpy":181.35,"chf":0.9345,"cad":1.6012,"aud":1.7481,"cny":8.2043,"inr":104.61,"mxn":21.13,"brl":6.302,"sek":10.87,"krw":1712.4,"nzd":2.0118,"btc":0.0000125,"eth":0.000371,"sol":0.00842,"doge":8.12,"usdt":1.163,"usdc":1.1629,"kwd":0.35678,"vnd":30612.5,"cup":27.9}}}
+"""
+
+/// The sets a built-in plugin adds, from running it.
+priv fn sets_of(plugin: str, runtime: str) -> Vec<Added> needs { std.sys.Fs, std.sys.Clock } fails { rycast.plugins.BadPlugin, std.sys.IoError, std.Malformed, std.json.Bad } {
+    let dir = "../plugins/${plugin}"
+    let modules: Vec<rycast.plugins.Module> = []
+    for f in std.sys.Fs.list(dir)? {
+        if f.name.ends_with(".js") { modules.push(rycast.plugins.Module { path: f.name.clone(), text: std.sys.Fs.read_text("${dir}/${f.name}")? }) }
+    }
+    let manifest = rycast.plugins.Manifest.read(std.sys.Fs.read_text("${dir}/plugin.toml")?)?
+    let empty = std.json.ObjectBuilder.finish(std.json.object())
+    let store = if plugin == "currency" { std.json.Value.parse(RATES)? } else { empty.clone() }
+    let (_, step) = rycast.plugins.Sandbox.start(move manifest, runtime, modules.view_of(), rycast.plugins.World { store, prefs: empty.clone(), environment: empty })?
+    let c = step.contributions ?? rycast.plugins.Contributions {}
+    [Added { plugin: plugin.clone(), id: s.id.clone(), spec: s.spec.clone() } for s in c.calcs]
+}
+
+/// At home in New York with every built-in plugin's sets, as the app has it.
+fn everything() -> Calculator needs { std.sys.Fs, std.sys.Clock, std.sys.Env } fails { rycast.plugins.BadPlugin, std.sys.IoError, std.Malformed, std.json.Bad } {
+    let runtime = std.sys.Fs.read_text("resources/runtime.js")?
+    let sets: Vec<Added> = []
+    for p in ["currency", "dates", "finance", "percent", "spoken-math", "units"] { for s in move sets_of(p, runtime)? { sets.push(s) } }
+    let c = Calculator.new(Zones.load().at_home("America/New_York"))
+    assert(c.sync(sets))
+    assert(c.refused.is_empty())
+    c
+}
+
+priv fn set(plugin: str, id: str, text: str) -> Added fails { std.json.Bad } { Added { plugin: plugin.clone(), id: id.clone(), spec: std.json.Value.parse(text)? } }
+
+priv fn row(c: Calculator, query: str) -> str { if c.answer(NOW, query) is .Some(a) { a.text.clone() } else { "" } }
+
+const PAN: str = "{\"id\":\"pan\",\"names\":[{\"name\":\"pan\",\"kind\":\"Unit\",\"value\":\"250 ml\"}]}"
+
+test "a set loads whole or not at all" {
+    let c = Calculator.new(Zones.utc())
+    c.sync([set("a", "pan", "{\"id\":\"pan\",\"names\":[{\"name\":\"pan\",\"kind\":\"Unit\",\"value\":\"250 ml\"},{\"name\":\"bad\",\"kind\":\"Value\",\"value\":\"2 blorps\"}]}")?])
+    assert(row(c, "2 pan to l") == "")
+    assert(c.refused.len() == 1)
+    assert(!c.refused[0].kept)
+    assert(c.refused[0].text() == "pan: “bad”: unknown name “blorps”")
+    assert(row(c, "2 + 2") == "4")
+}
+
+test "a refused copy leaves the last good one in use" {
+    let c = Calculator.new(Zones.utc())
+    assert(c.sync([set("a", "pan", PAN)?]))
+    assert(!c.sync([set("a", "pan", PAN)?]))
+    assert(row(c, "2 pan to l") == "0.5 l")
+    c.sync([set("a", "pan", "{\"id\":\"pan\",\"names\":[{\"name\":\"pan\",\"kind\":\"Unit\",\"value\":\"0 ml\"}]}")?])
+    assert(row(c, "2 pan to l") == "0.5 l")
+    assert(c.refused.len() == 1)
+    assert(c.refused[0].kept)
+    assert(c.refused[0].text() == "pan: unit “pan” is zero")
+    // Gone with its plugin.
+    c.sync([])
+    assert(row(c, "2 pan to l") == "")
+    assert(c.refused.is_empty())
+}
+
+test "sets use each other's names in any order" {
+    let c = Calculator.new(Zones.utc())
+    c.sync([set("a", "tray", "{\"id\":\"tray\",\"names\":[{\"name\":\"tray\",\"kind\":\"Unit\",\"value\":\"4 pan\"}]}")?, set("b", "pan", PAN)?])
+    assert(c.refused.is_empty())
+    assert(row(c, "1 tray to l") == "1 l")
+}
+
+test "a set is refused for a taken name, a misspelt field and a repeated phrase" {
+    let c = Calculator.new(Zones.utc())
+    c.sync([
+        set("a", "one", "{\"id\":\"one\",\"names\":[{\"name\":\"m\",\"kind\":\"Value\",\"value\":\"1\"}]}")?
+        set("a", "two", "{\"id\":\"two\",\"names\":[{\"name\":\"q\",\"kind\":\"Value\",\"valeu\":\"1\"}]}")?
+        set("a", "three", "{\"id\":\"three\",\"phrases\":[{\"pattern\":\"twice {x:Any}\",\"body\":\"x * 2\"},{\"pattern\":\"twice {y:Any}\",\"body\":\"y + y\"}]}")?
+    ])
+    let why = [r.text() for r in c.refused]
+    assert(why.len() == 3)
+    assert(why[0] == "one: “m” is defined by both core and a")
+    assert(why[1] == "two: a name has no field `valeu`")
+    assert(why[2] == "three: phrase “twice {y:Any}”: the same pattern is already defined by a")
+}
+
+test "a function that never ends fails its reading and nothing else" {
+    let c = Calculator.new(Zones.utc())
+    c.sync([set("a", "f", "{\"id\":\"f\",\"names\":[{\"name\":\"down\",\"kind\":\"Function\",\"params\":[{\"name\":\"n\"}],\"body\":\"down(n + 1)\"}]}")?])
+    assert(c.refused.is_empty())
+    assert(row(c, "down(1)") == "")
+    assert(row(c, "1 + 1") == "2")
+}
+
+test "numbers past a float's reach, and dates past the calendar" {
+    provide { std.sys.Host } {
+        let c = everything()?
+        // The Rust app shows `infe0` for the first two.
+        assert(row(c, "1e300 * 1e300") == "1e600")
+        assert(row(c, "1e400 * 1") == "1e400")
+        for q in ["1e20 unix", "today + 1000000 years", "today + 9000 years", "now + 1e30 s", "25:00 + 1 h", "10 ^ 10 ^ 10", "2 ^ 99999999"] { assert(c.answer(NOW, q) is .None) }
+    }
+}
+
+test "nothing converts to a unit of no size" {
+    // The Rust app answers "divide by zero" here, as if that were the result.
+    let c = Calculator.new(Zones.utc())
+    for q in ["5 m to 0 m", "5 to 0", "5 km to (m - m)"] {
+        assert(c.answer(NOW, q) is .None)
+        assert(c.analyze(NOW, q).outcome == .Silent(.Failed("divide by zero")))
+    }
+}
+
+test "explaining lists every reading, best first, and the words read" {
+    provide { std.sys.Host } {
+        let a = everything()?.analyze(NOW, "15% tip on $80", true)
+        assert(std.text.join(a.tokens, " ") == "15 % tip on 80 $$")
+        assert(a.readings[0].text == "⟨{15} % tip on {(80 $$)}⟩")
+        assert(a.readings[0].phrase_words == 3)
+        assert(a.readings[0].result is .Ok(_))
+        let .Answer(row) = a.outcome else { assert(false); return }
+        assert(row.text == "92.00 $$")
+    }
+}
+
+test "a form's date field reads a lone date" {
+    provide { std.sys.Host } {
+        let c = everything()?
+        let .Some(m) = c.moment(NOW, "tomorrow") else { assert(false); return }
+        assert(c.zones.show(m) == "Wed 23 Dec 2026")
+        assert(m.precision == .Day)
+        assert(c.moment(NOW, "firefox") is .None)
+    }
+}
+
+pub fn bench_typing(mut b: std.perf.Bencher) -> u64 {
+    let c = Calculator.new(Zones.utc())
+    let n: u64 = 0
+    while b.step() { if c.answer(NOW, "19 m + 47 cm") is .Some(a) { n += a.text.len() } }
+    n
+}

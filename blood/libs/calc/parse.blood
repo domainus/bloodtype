@@ -1,0 +1,528 @@
+/// Every reading of some tokens: the core grammar plus every phrase, found by trying each split of
+/// each span once (kept per rule and span, as a chart parser does). A span keeps at most `CAP`.
+///
+/// Loosest first: `let`, `if`, lambdas and phrases, `to`, `or`, `and`, `not`, comparisons, `+ -`,
+/// `* / mod`, a number beside its unit (`5 m`, tighter than `/`, so `100 km / 2 h` is 50 km/h),
+/// unary minus, `^` (right to left, so `-3 ^ 2` is -9), calls, then atoms.
+namespace rycast.calc
+
+/// The most readings one span keeps.
+const CAP: u64 = 24
+/// The most tokens read: the work grows with their cube, and it is done on every keystroke.
+const LONGEST: u64 = 256
+
+@derive(Copy)
+enum Rule { Expr, Phrase, Convert, Or, And, Not, Compare, Sum, Product, Beside, Unary, Power, Postfix, Atom }
+const RULES: u64 = 14
+
+/// One part of a phrase's pattern.
+@derive(Copy, Eq)
+enum Part {
+    /// A word or symbol, lowercased, as the grammar's symbol for it.
+    Word(u32)
+    Hole { name: u32, wants: Kind }
+}
+
+/// Where a span's readings are in `Parser.found`.
+@derive(Copy)
+struct Found { from: u32, len: u32 }
+const UNREAD: u32 = 0xFFFF_FFFF
+
+struct Parser {
+    tree: Tree
+    /// The first of the tokens read, and how many there are.
+    base: u64
+    n: u64
+    /// The phrases whose words all occur, in the grammar's order.
+    phrases: Vec<u32>
+    /// For each span, the first of its rules' entries in `memo`, or `UNREAD`.
+    spans: Vec<u32>
+    memo: Vec<Found>
+    /// Every finished entry's readings.
+    found: Vec<u32>
+    /// The readings being gathered, innermost entry last.
+    open: Vec<u32>
+}
+
+/// Every reading of the tokens of `tree` from `base` on as one expression, best first: most phrase
+/// words, then fewest phrases, then first found.
+priv fn readings(mut tree: Tree, base: u64, patterns: view [Phrase], move phrases: Vec<u32>) -> Vec<u32> {
+    let n = tree.tokens.len() - base
+    if n == 0 || n > LONGEST { return [] }
+    let p = Parser {
+        tree: std.mem.replace(mut tree, Tree {}), base, n, phrases, spans: Vec.filled((n + 1) * (n + 1), UNREAD),
+        memo: Vec.with_capacity(n * n * RULES), found: Vec.with_capacity(n * n * 2), open: Vec.with_capacity(CAP * 4),
+    }
+    let all = p.read(patterns, .Expr, 0, n)
+    let out = p.found.slice(all.from.to_u64(), (all.from + all.len).to_u64())
+    let Parser { tree: read, .. } = move p
+    tree = read
+    // By insertion, which keeps equals in the order found; there are at most `CAP`.
+    for i in 1..out.len() {
+        let j = i
+        while j > 0 && tree.outranks(out[j], out[j - 1]) {
+            out.swap(j, j - 1)
+            j -= 1
+        }
+    }
+    out
+}
+
+fn Tree.outranks(t: Tree, a: u32, b: u32) -> bool {
+    let (x, y) = (t.score(a), t.score(b))
+    x.words > y.words || (x.words == y.words && x.phrases < y.phrases)
+}
+
+@inline
+fn Parser.mark(p: Parser, i: u64) -> Mark { if i < p.n { p.tree.tokens[p.base + i].mark } else { .Nothing } }
+/// The keyword at `i`; a quoted "to" isn't one, and `keyword` only reads words.
+@inline
+fn Parser.is(p: Parser, i: u64, m: Mark) -> bool { p.mark(i) == m }
+@inline
+fn Parser.is_name(p: Parser, i: u64) -> bool { i < p.n && p.tree.tokens[p.base + i].is_name() }
+@inline
+fn Parser.span(p: Parser, i: u64, j: u64) -> Span { Span { from: (p.base + i).to_u32(), to: (p.base + j).to_u32() } }
+
+/// The readings of tokens `i..j` under `rule`.
+fn Parser.read(mut p: Parser, patterns: view [Phrase], rule: Rule, i: u64, j: u64) -> Found {
+    if i >= j { return Found { from: 0, len: 0 } }
+    let cell = i * (p.n + 1) + j
+    if p.spans[cell] == UNREAD {
+        p.spans[cell] = p.memo.len().to_u32()
+        for _ in 0..RULES { p.memo.push(Found { from: UNREAD, len: 0 }) }
+    }
+    let entry = p.spans[cell].to_u64() + rule.place()
+    if p.memo[entry].from != UNREAD { return p.memo[entry] }
+    p.memo[entry] = Found { from: 0, len: 0 }
+    let start = p.open.len()
+    p.work_out(patterns, rule, i, j, start)
+    let len = std.num.min(p.open.len() - start, CAP)
+    let from = p.found.len().to_u32()
+    for k in start..start + len { p.found.push(p.open[k]) }
+    p.open.truncate(start)
+    p.memo[entry] = Found { from, len: len.to_u32() }
+    p.memo[entry]
+}
+
+fn Rule.place(r: Rule) -> u64 {
+    match r {
+        .Expr => 0, .Phrase => 1, .Convert => 2, .Or => 3, .And => 4, .Not => 5, .Compare => 6
+        .Sum => 7, .Product => 8, .Beside => 9, .Unary => 10, .Power => 11, .Postfix => 12, .Atom => 13
+    }
+}
+
+@inline
+fn Parser.nth(p: Parser, f: Found, i: u32) -> u32 { p.found[f.from + i] }
+
+/// Adds the readings of `rule` over the same tokens.
+fn Parser.also(mut p: Parser, patterns: view [Phrase], rule: Rule, i: u64, j: u64) {
+    let f = p.read(patterns, rule, i, j)
+    for k in 0..f.len { p.open.push(p.nth(f, k)) }
+}
+
+/// Adds `node`, scored as its parts together.
+fn Parser.add(mut p: Parser, node: Node, score: Score) { p.open.push(p.tree.push(node, score)) }
+
+/// How many readings the entry opened at `start` has so far.
+@inline
+fn Parser.full(p: Parser, start: u64) -> bool { p.open.len() - start >= CAP }
+
+fn Parser.work_out(mut p: Parser, patterns: view [Phrase], rule: Rule, i: u64, j: u64, start: u64) {
+    match rule {
+        .Expr => {
+            p.also(patterns, .Phrase, i, j)
+            p.forms(patterns, i, j, start)
+            p.also(patterns, .Convert, i, j)
+        }
+        .Phrase => {
+            for k in 0..p.phrases.len() {
+                let id = p.phrases[k]
+                if may_match(p, patterns[id], i, j) { p.fit(patterns, id, 0, i, j, [], start) }
+            }
+        }
+        .Convert => p.conversions(patterns, i, j, start)
+        .Or => p.binary(patterns, .And, .Or, .And, i, j, start)
+        .And => p.binary(patterns, .Not, .And, .Not, i, j, start)
+        .Not => {
+            if p.is(i, .Not) {
+                let f = p.read(patterns, .Not, i + 1, j)
+                for k in 0..f.len {
+                    let e = p.nth(f, k)
+                    p.add(.Not(e), p.tree.score(e))
+                }
+            }
+            p.also(patterns, .Compare, i, j)
+        }
+        .Compare => p.binary(patterns, .Sum, .Sum, .Sum, i, j, start)
+        .Sum => p.binary(patterns, .Product, .Sum, .Product, i, j, start)
+        .Product => p.binary(patterns, .Beside, .Product, .Beside, i, j, start)
+        .Beside => {
+            p.also(patterns, .Unary, i, j)
+            // A name follows (`5 m`, `2 cups`, `3 kg m`).
+            for k in i + 1..j {
+                if !p.is_name(k) { continue }
+                let left = p.read(patterns, .Beside, i, k)
+                if left.len == 0 { continue }
+                let right = p.read(patterns, .Power, k, j)
+                for x in 0..left.len {
+                    for y in 0..right.len {
+                        if p.full(start) { return }
+                        let (a, b) = (p.nth(left, x), p.nth(right, y))
+                        p.add(.Beside { a, b }, p.tree.score(a).and(p.tree.score(b)))
+                    }
+                }
+            }
+        }
+        .Unary => {
+            if p.is(i, .Minus) {
+                let f = p.read(patterns, .Unary, i + 1, j)
+                for k in 0..f.len {
+                    let e = p.nth(f, k)
+                    p.add(.Neg(e), p.tree.score(e))
+                }
+            }
+            p.also(patterns, .Power, i, j)
+        }
+        .Power => p.binary(patterns, .Postfix, .Postfix, .Unary, i, j, start)
+        .Postfix => p.calls(patterns, i, j, start)
+        .Atom => p.atoms(patterns, i, j)
+    }
+}
+
+/// The operator of a rule's level that a token spells.
+priv fn operator(rule: Rule, m: Mark) -> Option<BinOp> {
+    match rule {
+        .Or => if m == .Or { .Some(.Or) } else { .None }
+        .And => if m == .And { .Some(.And) } else { .None }
+        .Compare => match m {
+            .Same => .Some(.Same)
+            .Differs => .Some(.Differs)
+            .Less => .Some(.Less)
+            .LessSame => .Some(.LessSame)
+            .More => .Some(.More)
+            .MoreSame => .Some(.MoreSame)
+            _ => .None
+        }
+        .Sum => match m { .Plus => .Some(.Add), .Minus => .Some(.Subtract), _ => .None }
+        .Product => match m { .Times => .Some(.Multiply), .Divide => .Some(.Divide), .Mod => .Some(.Mod), _ => .None }
+        .Power => if m == .Power { .Some(.Power) } else { .None }
+        _ => .None
+    }
+}
+
+/// `rule`'s operators between a `lo` and a `hi`, after whatever the tighter rule `first` reads.
+fn Parser.binary(mut p: Parser, patterns: view [Phrase], first: Rule, lo: Rule, hi: Rule, i: u64, j: u64, start: u64) {
+    let rule: Rule = match first { .And => .Or, .Not => .And, .Sum => .Compare, .Product => .Sum, .Beside => .Product, _ => .Power }
+    p.also(patterns, first, i, j)
+    for k in i + 1..std.num.max(j, 1) - 1 {
+        let .Some(op) = operator(rule, p.mark(k)) else { continue }
+        let left = p.read(patterns, lo, i, k)
+        if left.len == 0 { continue }
+        let right = p.read(patterns, hi, k + 1, j)
+        for x in 0..left.len {
+            for y in 0..right.len {
+                if p.full(start) { return }
+                let (a, b) = (p.nth(left, x), p.nth(right, y))
+                p.add(.Binary { op, a, b }, p.tree.score(a).and(p.tree.score(b)))
+            }
+        }
+    }
+}
+
+/// What `to` may follow, phrases first.
+const CONVERTED: [Rule; 2] = [.Phrase, .Convert]
+
+fn Parser.conversions(mut p: Parser, patterns: view [Phrase], i: u64, j: u64, start: u64) {
+    p.also(patterns, .Or, i, j)
+    for k in i + 1..std.num.max(j, 1) - 1 {
+        if !p.is(k, .To) { continue }
+        let right = p.read(patterns, .Or, k + 1, j)
+        if right.len == 0 { continue }
+        let label = p.span(k + 1, j)
+        for from in CONVERTED {
+            let left = p.read(patterns, from, i, k)
+            for x in 0..left.len {
+                for y in 0..right.len {
+                    if p.full(start) { return }
+                    let (a, b) = (p.nth(left, x), p.nth(right, y))
+                    p.add(.To { a, b, label }, p.tree.score(a).and(p.tree.score(b)))
+                }
+            }
+        }
+    }
+}
+
+fn Parser.calls(mut p: Parser, patterns: view [Phrase], i: u64, j: u64, start: u64) {
+    p.also(patterns, .Atom, i, j)
+    if !p.is(j - 1, .Close) { return }
+    for k in i + 1..j - 1 {
+        // The bracket at `k` must close at the end.
+        if !p.is(k, .Open) || !p.balanced(k + 1, j - 1) { continue }
+        let callee = p.read(patterns, .Postfix, i, k)
+        if callee.len == 0 { continue }
+        for args in p.lists(patterns, k + 1, j - 1) {
+            for x in 0..callee.len {
+                if p.full(start) { return }
+                let f = p.nth(callee, x)
+                p.add(.Call { callee: f, from: args.from, len: args.len }, p.tree.score(f).and(p.scored(args)))
+            }
+        }
+    }
+}
+
+/// Whether the brackets between `i` and `j` balance, never closing below zero.
+fn Parser.balanced(p: Parser, i: u64, j: u64) -> bool {
+    let depth: i64 = 0
+    for k in i..j {
+        let m = p.mark(k)
+        if m == .Open || m == .OpenList { depth += 1 }
+        if m == .Close || m == .CloseList { depth -= 1 }
+        if depth < 0 { return false }
+    }
+    depth == 0
+}
+
+/// The first `sep` outside brackets from `from` on, or `j`.
+fn Parser.next(p: Parser, from: u64, j: u64, sep: Mark) -> u64 {
+    let depth: i64 = 0
+    for k in from..j {
+        let m = p.mark(k)
+        if m == .Open || m == .OpenList { depth += 1 }
+        else if m == .Close || m == .CloseList { depth -= 1 }
+        else if depth == 0 && m == sep { return k }
+    }
+    j
+}
+
+fn Parser.scored(p: Parser, items: Found) -> Score {
+    let s = Score {}
+    for i in 0..items.len { s = s.and(p.tree.score(p.tree.kids[items.from + i])) }
+    s
+}
+
+/// The readings of a comma-separated list between `i` and `j`: each combination, as places in
+/// `Tree.kids`.
+fn Parser.lists(mut p: Parser, patterns: view [Phrase], i: u64, j: u64) -> Vec<Found> {
+    if i == j { return [Found { from: 0, len: 0 }] }
+    let combos: Vec<Vec<u32>> = [[]]
+    let from = i
+    loop {
+        let to = p.next(from, j, .Comma)
+        let f = p.read(patterns, .Expr, from, to)
+        if f.len == 0 { return [] }
+        if f.len == 1 {
+            for c in mut combos { c.push(p.nth(f, 0)) }
+        } else {
+            let next: Vec<Vec<u32>> = []
+            for c in combos {
+                for x in 0..f.len {
+                    if next.len() >= CAP { break }
+                    let longer = c.clone()
+                    longer.push(p.nth(f, x))
+                    next.push(move longer)
+                }
+            }
+            combos = next
+        }
+        if to == j { break }
+        from = to + 1
+    }
+    let out: Vec<Found> = []
+    for c in combos {
+        out.push(Found { from: p.tree.kids.len().to_u32(), len: c.len().to_u32() })
+        p.tree.kids.append_copy(c)
+    }
+    out
+}
+
+/// `let`, `if` and lambdas.
+fn Parser.forms(mut p: Parser, patterns: view [Phrase], i: u64, j: u64, start: u64) {
+    // let x = v; body
+    if p.is(i, .Let) && p.is_name(i + 1) && p.is(i + 2, .Equals) {
+        let sym = p.tree.tokens[p.base + i + 1].sym
+        let k = p.next(i + 3, j, .Semicolon)
+        while k < j {
+            let values = p.read(patterns, .Expr, i + 3, k)
+            let bodies = p.read(patterns, .Expr, k + 1, j)
+            for x in 0..values.len {
+                for y in 0..bodies.len {
+                    if p.full(start) { return }
+                    let (value, body) = (p.nth(values, x), p.nth(bodies, y))
+                    p.add(.Let { sym, value, body }, p.tree.score(value).and(p.tree.score(body)))
+                }
+            }
+            k = p.next(k + 1, j, .Semicolon)
+        }
+    }
+    if p.is(i, .If) { p.choices(patterns, i, j, start) }
+    // x => body, (a, b) => body
+    if p.parameters(i) is .Some(ps) {
+        let bodies = p.read(patterns, .Expr, ps.1, j)
+        for y in 0..bodies.len {
+            let body = p.nth(bodies, y)
+            p.add(.Lambda { from: ps.0.from, len: ps.0.len, body }, p.tree.score(body))
+        }
+    }
+}
+
+/// if c then a else b
+fn Parser.choices(mut p: Parser, patterns: view [Phrase], i: u64, j: u64, start: u64) {
+    for t in i + 2..j {
+        if !p.is(t, .Then) { continue }
+        for e in t + 2..j {
+            if !p.is(e, .Else) { continue }
+            let conds = p.read(patterns, .Expr, i + 1, t)
+            let yeses = p.read(patterns, .Expr, t + 1, e)
+            let noes = p.read(patterns, .Expr, e + 1, j)
+            for x in 0..conds.len {
+                for y in 0..yeses.len {
+                    for z in 0..noes.len {
+                        if p.full(start) { return }
+                        let (cond, yes, no) = (p.nth(conds, x), p.nth(yeses, y), p.nth(noes, z))
+                        p.add(.If { cond, yes, no }, p.tree.score(cond).and(p.tree.score(yes)).and(p.tree.score(no)))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A lambda's parameters at `i`, as places in `Tree.kids`, and where its body starts.
+fn Parser.parameters(mut p: Parser, i: u64) -> Option<(Found, u64)> {
+    let names: Vec<u32> = []
+    let after = i + 1
+    if p.is_name(i) {
+        names.push(p.tree.tokens[p.base + i].sym)
+    } else {
+        if !p.is(i, .Open) { return .None }
+        while !p.is(after, .Close) {
+            if !names.is_empty() {
+                if !p.is(after, .Comma) { return .None }
+                after += 1
+                if p.is(after, .Close) { break }
+            }
+            if !p.is_name(after) { return .None }
+            names.push(p.tree.tokens[p.base + after].sym)
+            after += 1
+        }
+        after += 1
+    }
+    if !p.is(after, .Arrow) { return .None }
+    let from = p.tree.kids.len().to_u32()
+    p.tree.kids.append_copy(names)
+    .Some((Found { from, len: names.len().to_u32() }, after + 1))
+}
+
+fn Parser.atoms(mut p: Parser, patterns: view [Phrase], i: u64, j: u64) {
+    let none = Score {}
+    if j - i == 1 {
+        let t = p.base + i
+        match p.tree.tokens[t].tok {
+            .Num(n) => p.add(.Num(n), none)
+            .Text(n) => p.add(.Text(n), none)
+            .Date { year, month, day } => p.add(.Date { year, month, day }, none)
+            .Clock { hour, minute, second } => p.add(.Clock { hour, minute, second }, none)
+            .Word => match p.mark(i) {
+                .True => p.add(.Bool(true), none)
+                .False => p.add(.Bool(false), none)
+                .Nothing => p.add(.Name { sym: p.tree.tokens[t].sym, at: t.to_u32() }, none)
+                _ => {}
+            }
+            .Sym => {}
+        }
+        return
+    }
+    if j - i <= 3 { p.dates(i, j) }
+    if p.is(i, .Open) && p.is(j - 1, .Close) && p.balanced(i + 1, j - 1) { p.also(patterns, .Expr, i + 1, j - 1) }
+    if p.is(i, .OpenList) && p.is(j - 1, .CloseList) && p.balanced(i + 1, j - 1) {
+        for items in p.lists(patterns, i + 1, j - 1) { p.add(.List { from: items.from, len: items.len }, p.scored(items)) }
+    }
+}
+
+/// `3 pm`, `25 dec`, `dec 25`, `25 dec 2026`.
+fn Parser.dates(mut p: Parser, i: u64, j: u64) {
+    let none = Score {}
+    let first = p.count_at(i)
+    let second = p.count_at(i + 1)
+    if j - i == 2 && first >= 1 && first <= 12 && p.tree.tokens[p.base + i + 1].is_word() {
+        let hour = first.to_u32()
+        match p.tree.tokens[p.base + i + 1].low {
+            "am" => p.add(.Clock { hour: twenty_four(hour, false).to_u8(), minute: 0, second: 0 }, none)
+            "pm" => p.add(.Clock { hour: twenty_four(hour, true).to_u8(), minute: 0, second: 0 }, none)
+            _ => {}
+        }
+    }
+    let year = if j - i == 3 { p.count_at(i + 2) } else { 0 }
+    if j - i == 3 && (year < 1 || year > 9999) { return }
+    let (month, day) = if first >= 0 { (p.month_at(i + 1), first) } else { (p.month_at(i), second) }
+    if month > 0 && day >= 1 && day <= 31 { p.add(.Date { year: year.to_i32(), month, day: day.to_u8() }, none) }
+}
+
+/// The small whole number written at `i`, or -1.
+fn Parser.count_at(p: Parser, i: u64) -> i64 {
+    if p.tree.tokens[p.base + i].tok is .Num(n) { p.tree.nums[n].small() ?? -1 } else { -1 }
+}
+
+/// The month named at `i`, or 0.
+fn Parser.month_at(p: Parser, i: u64) -> u8 {
+    if !p.tree.tokens[p.base + i].is_word() { return 0 }
+    month_named(p.tree.tokens[p.base + i].low)
+}
+
+const MONTHS: [str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
+
+priv fn month_named(low: str) -> u8 {
+    if low.len() < 3 { return 0 }
+    if low == "sept" { return 9 }
+    for k in 0..MONTHS.len() {
+        if MONTHS[k].starts_with(low) && (low.len() == 3 || low.len() == MONTHS[k].len()) { return k.to_u8() + 1 }
+    }
+    0
+}
+
+/// Whether tokens `i..j` can be this phrase: enough of them, and its outer words where they belong.
+priv fn may_match(p: Parser, ph: Phrase, i: u64, j: u64) -> bool {
+    if ph.parts.len() > j - i { return false }
+    if ph.parts[0] is .Word(w) { if p.tree.tokens[p.base + i].word != w { return false } }
+    if ph.parts[ph.parts.len() - 1] is .Word(w) { if p.tree.tokens[p.base + j - 1].word != w { return false } }
+    true
+}
+
+/// Fits the phrase's parts from `part` on to tokens `at..j`; `holes` are those already filled, three
+/// numbers each.
+fn Parser.fit(mut p: Parser, patterns: view [Phrase], id: u32, part: u64, at: u64, j: u64, holes: [u32], start: u64) {
+    if p.full(start) { return }
+    let parts = patterns[id].parts.view_of()
+    if part == parts.len() {
+        if at != j { return }
+        let from = p.tree.kids.len().to_u32()
+        let len = (holes.len() / 3).to_u32()
+        let score = Score { words: (parts.len() - holes.len() / 3).to_u32(), phrases: 1 }
+        for h in holes { p.tree.kids.push(h) }
+        for k in 0..len { score = score.and(p.tree.score(p.tree.kids[from + k * 3])) }
+        p.add(.Phrase { phrase: id, from, len }, score)
+        return
+    }
+    if parts[part] is .Word(w) {
+        if at < j && p.tree.tokens[p.base + at].word == w { p.fit(patterns, id, part + 1, at + 1, j, holes, start) }
+        return
+    }
+    // Every part left needs a token of its own, and a word right after the hole ends it.
+    let left = parts.len() - part - 1
+    let to = at + 1
+    while to + left <= j {
+        let ends = if left == 0 { to == j } else if parts[part + 1] is .Word(w) { p.tree.tokens[p.base + to].word == w } else { true }
+        if ends {
+            let span = p.span(at, to)
+            let f = p.read(patterns, .Expr, at, to)
+            for k in 0..f.len {
+                let filled = holes.to_vec()
+                filled.push(p.nth(f, k))
+                filled.push(span.from)
+                filled.push(span.to)
+                p.fit(patterns, id, part + 1, to, j, filled.view_of(), start)
+            }
+        }
+        to += 1
+    }
+}

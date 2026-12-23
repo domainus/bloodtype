@@ -1,0 +1,285 @@
+/// Numbers: exact fractions for `+ - * /`, powers with whole exponents and unit factors, so
+/// `0.1 + 0.2` is exactly `0.3` and `1 / 3 * 3` is `1`. Anything that leaves the fractions
+/// (`sqrt(2)`, trig, logs, a fractional power) becomes a 64-bit float, and stays one.
+namespace rycast.calc
+
+pub enum Num {
+    Exact(rational.Rational)
+    Approx(f64)
+}
+
+/// The largest whole exponent computed exactly, and the most bits its result may take: a bigger
+/// power goes through floats. Without the second, `(9^4096)^4096` would hold a keystroke for seconds.
+const EXACT_POWER: i64 = 4096
+const EXACT_BITS: u64 = 1 << 18
+
+/// The largest exponent a decimal literal may have (`1e400`).
+const LITERAL_EXPONENT: i64 = 400
+
+pub fn Num.int(n: i64) -> Num { .Exact(rational.Rational.from_i64(n)) }
+
+pub fn Num.whole(n: std.bigint.BigInt) -> Num { .Exact(rational.Rational.from_bigint(n)) }
+
+/// A float, kept exact when it is a whole number.
+pub fn Num.float(f: f64) -> Num {
+    if f.is_finite() && f.fract() == 0.0 && f.abs() < 9.0e15 { Num.int(f.to_i64()) } else { .Approx(f) }
+}
+
+/// Reads a decimal literal: `12`, `1.5`, `.5`, `1_000`, `1e3`, `2.5e-3`.
+pub fn Num.parse_decimal(text: str) -> Option<Num> {
+    let digits = if text.contains("_") { text.replace("_", "") } else { text.clone() }
+    let mark = std.text.find_byte_from(digits, 0, { b => b == 'e' || b == 'E' })
+    if mark is .Some(at) {
+        let exponent: view str = digits[at + 1..]
+        let power = signed(exponent) ?? 1_000_000
+        if power.abs() > LITERAL_EXPONENT { return .None }
+    }
+    try { .Some(.Exact(rational.Rational.parse(digits)?)) } catch { std.Malformed { .. } | std.DivByZero { .. } => .None }
+}
+
+/// Reads a whole number in `radix` (for `0x`, `0b` and `0o` literals).
+pub fn Num.parse_radix(digits: str, radix: u32) -> Option<Num> {
+    try { .Some(Num.whole(std.bigint.BigInt.parse_radix(digits.replace("_", ""), radix)?)) } catch { std.Malformed { .. } => .None }
+}
+
+pub fn Num.to_f64(n: Num) -> f64 {
+    match n { .Exact(r) => r.to_f64(), .Approx(f) => f }
+}
+
+pub fn Num.is_zero(n: Num) -> bool {
+    match n { .Exact(r) => r.is_zero(), .Approx(f) => f == 0.0 }
+}
+
+pub fn Num.is_negative(n: Num) -> bool {
+    match n { .Exact(r) => r.is_neg(), .Approx(f) => f < 0.0 }
+}
+
+/// The number as a fraction, exact ones only.
+pub fn Num.fraction(n: Num) -> Option<rational.Rational> {
+    match n { .Exact(r) => .Some(r.clone()), .Approx(_) => .None }
+}
+
+/// The number as a whole number, when it is one.
+pub fn Num.integer(n: Num) -> Option<std.bigint.BigInt> {
+    match n {
+        .Exact(r) => if r.is_int() { .Some(r.num()) } else { .None }
+        .Approx(f) => if f.is_finite() && f.fract() == 0.0 { whole_of(f) } else { .None }
+    }
+}
+
+priv fn whole_of(f: f64) -> Option<std.bigint.BigInt> {
+    if rational.Rational.from_f64(f) is .Some(r) { .Some(r.num()) } else { .None }
+}
+
+/// The number as an `i64`, when it is a whole number that fits.
+pub fn Num.small(n: Num) -> Option<i64> {
+    match n {
+        .Exact(r) => {
+            let (top, bottom) = try { r.to_ratio_i64()? } catch { std.Overflow { .. } => return .None }
+            if bottom == 1 { .Some(top) } else { .None }
+        }
+        .Approx(f) => if f.fract() == 0.0 && f.abs() < 9.2e18 { .Some(f.to_i64()) } else { .None }
+    }
+}
+
+priv fn approx(f: f64) -> Num fails { Wrong } {
+    if !f.is_finite() { fail Wrong.Said("the result is not a finite number") }
+    .Approx(f)
+}
+
+pub fn Num.add(a: Num, b: Num) -> Num fails { Wrong } {
+    if a is .Exact(x) { if b is .Exact(y) { return .Exact(x.add(y)) } }
+    approx(a.to_f64() + b.to_f64())?
+}
+
+pub fn Num.sub(a: Num, b: Num) -> Num fails { Wrong } {
+    if a is .Exact(x) { if b is .Exact(y) { return .Exact(x.sub(y)) } }
+    approx(a.to_f64() - b.to_f64())?
+}
+
+pub fn Num.mul(a: Num, b: Num) -> Num fails { Wrong } {
+    if a is .Exact(x) { if b is .Exact(y) { return .Exact(x.mul(y)) } }
+    approx(a.to_f64() * b.to_f64())?
+}
+
+pub fn Num.div(a: Num, b: Num) -> Num fails { Wrong } {
+    if b.is_zero() { fail Wrong.Said("divide by zero") }
+    if a is .Exact(x) { if b is .Exact(y) { return .Exact(divided(x, y)) } }
+    approx(a.to_f64() / b.to_f64())?
+}
+
+/// `x / y` for a `y` known not to be zero.
+priv fn divided(x: rational.Rational, y: rational.Rational) -> rational.Rational {
+    try { x.div(y)? } catch { std.DivByZero { .. } => rational.Rational.zero() }
+}
+
+/// The remainder with the sign of the divisor (`-1 mod 3` is `2`).
+pub fn Num.rem(a: Num, b: Num) -> Num fails { Wrong } {
+    if b.is_zero() { fail Wrong.Said("mod by zero") }
+    if a is .Exact(x) { if b is .Exact(y) { return .Exact(x.sub(y.mul(divided(x, y).floor()))) } }
+    let (x, y) = (a.to_f64(), b.to_f64())
+    approx(x - y * (x / y).floor())?
+}
+
+pub fn Num.neg(n: Num) -> Num {
+    match n { .Exact(r) => .Exact(r.neg()), .Approx(f) => .Approx(-f) }
+}
+
+pub fn Num.abs(n: Num) -> Num { if n.is_negative() { n.neg() } else { n.clone() } }
+
+/// `n ^ e`: exact for a whole exponent while the result stays small enough, else a float.
+pub fn Num.pow(n: Num, e: Num) -> Num fails { Wrong } {
+    if n is .Exact(base) {
+        if e.small() is .Some(k) {
+            if base.is_zero() && k < 0 { fail Wrong.Said("divide by zero") }
+            if k.abs() <= EXACT_POWER && fits(base, k.abs().to_u64()) {
+                return .Exact(try { base.pow(k.to_i32())? } catch { std.DivByZero { .. } | std.Overflow { .. } => fail Wrong.Said("the result is too large") })
+            }
+        }
+    }
+    let (b, x) = (n.to_f64(), e.to_f64())
+    if b < 0.0 && x.fract() != 0.0 { fail Wrong.Said("a negative number has no real fractional power") }
+    approx(b.pow(x))?
+}
+
+/// Whether `base ^ k` stays under `EXACT_BITS`.
+priv fn fits(base: rational.Rational, k: u64) -> bool {
+    if (try base.to_ratio_i64()) is .Ok(_) { return true }
+    std.num.max(base.num().bit_len(), base.den().bit_len()) * k <= EXACT_BITS
+}
+
+/// The nearest whole number, halves away from zero.
+pub fn Num.round(n: Num) -> Num {
+    match n { .Exact(r) => .Exact(r.round()), .Approx(f) => Num.float(f.round()) }
+}
+
+pub fn Num.floor(n: Num) -> Num {
+    match n { .Exact(r) => .Exact(r.floor()), .Approx(f) => Num.float(f.floor()) }
+}
+
+pub fn Num.ceil(n: Num) -> Num {
+    match n { .Exact(r) => .Exact(r.ceil()), .Approx(f) => Num.float(f.ceil()) }
+}
+
+pub fn Num.cmp(a: Num, b: Num) -> Ordering {
+    if a is .Exact(x) { if b is .Exact(y) { return x.cmp(y) } }
+    let (x, y) = (a.to_f64(), b.to_f64())
+    if x < y { .Less } else if x > y { .Greater } else { .Equal }
+}
+
+pub fn Num.gcd(a: Num, b: Num) -> Num fails { Wrong } {
+    let .Some(x) = a.integer() else { fail Wrong.Said("gcd takes whole numbers") }
+    let .Some(y) = b.integer() else { fail Wrong.Said("gcd takes whole numbers") }
+    x = x.abs()
+    y = y.abs()
+    while !y.is_zero() {
+        let rest = x.rem(y) ?? std.bigint.BigInt.zero()
+        x = std.mem.replace(mut y, move rest)
+    }
+    Num.whole(x)
+}
+
+/// The exact square (`k` 2) or cube (`k` 3) root, when there is one.
+pub fn Num.exact_root(n: Num, k: u32) -> Option<Num> {
+    let .Exact(r) = n else { return .None }
+    if r.is_neg() && k == 2 { return .None }
+    let .Some(top) = root_of(r.num(), k) else { return .None }
+    let .Some(bottom) = root_of(r.den(), k) else { return .None }
+    try { .Some(.Exact(rational.Rational.from_bigint_ratio(top, bottom)?)) } catch { std.DivByZero { .. } => .None }
+}
+
+/// The whole `k`th root of `n`, when it has one.
+priv fn root_of(n: std.bigint.BigInt, k: u32) -> Option<std.bigint.BigInt> {
+    let size = n.abs()
+    let root = near_root(size, k)
+    if root.pow(k) != size { return .None }
+    .Some(if n.is_neg() { root.neg() } else { root })
+}
+
+/// `n`'s `k`th root rounded down, by Newton's method from above.
+priv fn near_root(n: std.bigint.BigInt, k: u32) -> std.bigint.BigInt {
+    if n.bit_len() <= 52 {
+        let f = std.bigint.BigInt.to_f64(n)
+        return std.bigint.BigInt.from_u64((if k == 2 { f.sqrt() } else { f.cbrt() }).round().to_u64())
+    }
+    let x = std.bigint.BigInt.one().shl(n.bit_len() / k.to_u64() + 1)
+    let less = std.bigint.BigInt.from_u64(k.to_u64() - 1)
+    let all = std.bigint.BigInt.from_u64(k.to_u64())
+    loop {
+        let next = try { x.mul(less).add(n.div(x.pow(k - 1))?).div(all)? } catch { std.DivByZero { .. } => return x }
+        if next.cmp(x) is .Less { x = next } else { return x }
+    }
+}
+
+/// The number in decimal with at most `places` decimals (rounded half away from zero), trailing
+/// zeros dropped, and commas between thousands when `group` is set.
+pub fn Num.fixed(n: Num, places: u64, group: bool) -> str {
+    let digits = match n {
+        .Exact(r) => r.to_decimal_str(places)
+        .Approx(f) => if rational.Rational.from_f64(f) is .Some(r) { r.to_decimal_str(places) } else { return shortest(f) }
+    }
+    let end = digits.len()
+    if places > 0 {
+        while end > 0 && digits.byte(end - 1) == '0' { end -= 1 }
+        if end > 0 && digits.byte(end - 1) == '.' { end -= 1 }
+    }
+    let bare = "${digits[..end]}"
+    if bare == "-0" { return "0" }
+    if group { grouped(bare) } else { bare }
+}
+
+/// A float as it is said in a message: `0.5`, `-1`, `inf`.
+pub fn shortest(f: f64) -> str {
+    let out = ""
+    std.text.push_f64_shortest_compact(mut out, f)
+    out
+}
+
+/// Commas between the thousands of a plain decimal number.
+priv fn grouped(digits: str) -> str {
+    let from: u64 = if digits.starts_with("-") { 1 } else { 0 }
+    let dot = std.text.find_byte_from(digits, 0, { b => b == '.' }) ?? digits.len()
+    if dot - from <= 3 { return digits.clone() }
+    let out = ""
+    for i in 0..digits.len() {
+        if i > from && i < dot && (dot - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+/// Scientific notation with up to `digits` significant digits: `1.234567e6`.
+pub fn Num.scientific(n: Num, digits: u64) -> str {
+    let f = n.to_f64()
+    if f == 0.0 { return "0" }
+    if !f.is_finite() { return beyond_floats(n, digits) }
+    let out = ""
+    std.text.push_f64_sci(mut out, f, (digits - 1).to_u8())
+    let cut = try { out.split_once("e")? } catch { std.NotFound { .. } => return out }
+    let power = signed(cut.after) ?? 0
+    "${without_zeros(cut.before)}e${power}"
+}
+
+/// A whole number too large for a float: its first digits as one, and the rest as powers of ten.
+/// The Rust version showed `infe0`.
+priv fn beyond_floats(n: Num, digits: u64) -> str {
+    let .Exact(r) = n else { return "inf" }
+    let all = r.abs().round_bigint().to_str()
+    let lead = Num.Approx(std.num.parse_f64(all[..17]) ?? 0.0).scientific(digits)
+    let cut = try { lead.split_once("e")? } catch { std.NotFound { .. } => return lead }
+    let power = (std.num.parse_u64(cut.after) ?? 0) + all.len() - 17
+    "${if r.is_neg() { "-" } else { "" }}${cut.before}e${power}"
+}
+
+priv fn without_zeros(m: str) -> str {
+    if !m.contains(".") { return m.clone() }
+    let end = m.len()
+    while m.byte(end - 1) == '0' { end -= 1 }
+    if m.byte(end - 1) == '.' { end -= 1 }
+    m[..end]
+}
+
+/// `+5`, `-5` or `5`.
+priv fn signed(text: str) -> Option<i64> {
+    try { .Some(std.num.parse_i64(if text.starts_with("+") { text[1..] } else { text[..] })?) } catch { std.Malformed { .. } | std.Overflow { .. } => .None }
+}

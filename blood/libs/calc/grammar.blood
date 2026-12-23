@@ -1,0 +1,386 @@
+/// The compiled grammar: every name and phrase from the core and the plugins' sets, checked as each
+/// set is added. A set that fails any check is not added at all.
+namespace rycast.calc
+
+struct Phrase {
+    parts: Vec<Part>
+    /// The body's readings, best first; the first that evaluates wins.
+    body: Vec<u32>
+    set: u32
+}
+
+/// What a name means, compiled. An expression is its readings, best first.
+enum Entry {
+    /// The base unit of a dimension.
+    Base(u16)
+    Unit { value: Vec<u32>, zero: Vec<u32>, decimals: Option<u32> }
+    /// A made prefixed name (`km`): `factor` times the name `of`.
+    Prefixed { factor: Num, of: u32 }
+    Value(Vec<u32>)
+    Function { params: Vec<Taken>, body: Vec<u32> }
+    Builtin(Builtin)
+    Clock(Clock)
+    /// A made name for an IANA zone's city.
+    Zone(u32)
+}
+
+/// A function's parameter.
+@derive(Copy)
+struct Taken { sym: u32, wants: Kind }
+
+/// Whether the name can follow `to` as a unit.
+fn Entry.is_unit(e: Entry) -> bool { e is .Base(_) | .Unit { .. } | .Prefixed { .. } }
+
+struct Name {
+    sym: u32
+    set: u32
+    entry: Entry
+    /// Its value and the dated sets that went into it, when those can't change between queries.
+    known: Option<Known>
+}
+
+struct Known { value: Value, dated: Vec<u32> }
+
+/// A text the grammar uses: a name, a phrase word, or either lowercased. What it means is a place
+/// in `Grammar.names`, `NOTHING`, or for a lowercased text `SEVERAL`.
+struct Word {
+    text: str
+    /// Itself lowercased, as a symbol.
+    low: u32
+    /// The name written out by the core or a plugin, and the made one (a prefixed unit, a zone's
+    /// city), which any written-out name wins over.
+    written: u32 = NOTHING
+    made: u32 = NOTHING
+    /// The one name that lowercases to this text.
+    written_low: u32 = NOTHING
+    made_low: u32 = NOTHING
+    /// The phrases whose first word it is.
+    phrases: Vec<u32> = []
+}
+
+const NOTHING: u32 = 0x7FFF_FFFF
+const SEVERAL: u32 = 0x7FFF_FFFE
+
+struct Dimension {
+    name: str
+    /// Its base unit's name, for showing quantities in base units.
+    unit: str
+    /// Decimals shown for an answer in exactly this dimension (money).
+    decimals: Option<u32>
+}
+
+/// Who added a set.
+pub struct SetInfo {
+    /// The plugin's id, or `core`.
+    pub owner: str
+    pub id: str
+    pub as_of: Option<str>
+}
+
+pub struct Grammar {
+    priv words: Vec<Word> = []
+    priv index: Map<str, u32> = Map.new()
+    priv names: Vec<Name> = []
+    priv phrases: Vec<Phrase> = []
+    /// Time is the first: moments move by it.
+    priv dims: Vec<Dimension> = []
+    /// Every definition's expressions.
+    priv tree: Tree = Tree {}
+    pub sets: Vec<SetInfo> = []
+}
+
+/// `text` as a symbol, new or not.
+fn Grammar.symbol(mut g: Grammar, text: str) -> u32 {
+    if g.index.lookup_str(text) is .Some(at) { return at }
+    let low = std.text.lower(text)
+    let at = g.words.len().to_u32()
+    g.words.push(Word { text: text.clone(), low: at })
+    g.index.insert(text.clone(), at)
+    if low != text {
+        let there = g.symbol(low)
+        g.words[at].low = there
+    }
+    at
+}
+
+/// The name a symbol means: written-out names first, exact text before any case.
+fn Grammar.meaning(g: Grammar, sym: u32) -> u32 {
+    if sym >= SEVERAL { return NOTHING }
+    let w = g.words[sym]
+    if w.written != NOTHING { return w.written }
+    if w.made != NOTHING { return w.made }
+    g.meaning_low(w.low)
+}
+
+/// The one name that reads like `low` in some case.
+fn Grammar.meaning_low(g: Grammar, low: u32) -> u32 {
+    if low >= SEVERAL { return NOTHING }
+    let w = g.words[low]
+    if w.written_low < SEVERAL { return w.written_low }
+    if w.made_low >= SEVERAL { return NOTHING }
+    let same = g.words[g.names[w.made_low].sym]
+    if same.written != NOTHING { same.written } else { w.made_low }
+}
+
+/// The name `text` means.
+fn Grammar.find(g: Grammar, text: str) -> u32 {
+    if g.index.lookup_str(text) is .Some(sym) { return g.meaning(sym) }
+    g.meaning_low(g.index.lookup_str(std.text.lower(text)) ?? NOTHING)
+}
+
+fn Grammar.new_set(mut g: Grammar, owner: str, id: str, as_of: Option<str>) -> u32 {
+    g.sets.push(SetInfo { owner: owner.clone(), id: id.clone(), as_of: as_of.clone() })
+    g.sets.len().to_u32() - 1
+}
+
+/// Binds a written-out name, or says why it can't be.
+fn Grammar.write_name(mut g: Grammar, text: str, set: u32, move entry: Entry) -> Option<str> {
+    if keyword(std.text.lower(text)) != .Nothing { return .Some("“${text}” is a reserved word") }
+    let sym = g.symbol(text)
+    if g.words[sym].written != NOTHING {
+        let owner = g.sets[g.names[g.words[sym].written].set].owner
+        return .Some("“${text}” is defined by both ${owner} and ${g.sets[set].owner}")
+    }
+    let at = g.names.len().to_u32()
+    g.names.push(Name { sym, set, entry, known: .None })
+    g.words[sym].written = at
+    let low = g.words[sym].low
+    g.words[low].written_low = if g.words[low].written_low == NOTHING { at } else { SEVERAL }
+    .None
+}
+
+/// Binds a made name, unless one is made already.
+fn Grammar.make_name(mut g: Grammar, text: str, set: u32, move entry: Entry) {
+    let sym = g.symbol(text)
+    if g.words[sym].made != NOTHING { return }
+    let at = g.names.len().to_u32()
+    g.names.push(Name { sym, set, entry, known: .None })
+    g.words[sym].made = at
+    let low = g.words[sym].low
+    g.words[low].made_low = if g.words[low].made_low == NOTHING { at } else { SEVERAL }
+}
+
+/// Adds `spec` from `owner`, or, when any check fails, changes nothing and says why.
+pub fn Grammar.try_add(mut g: Grammar, zones: Zones, owner: str, spec: SetSpec) fails { Rejected } {
+    let next = g.clone()
+    let why = next.add(zones, owner, spec)
+    if !why.is_empty() { fail Rejected { why } }
+    g = next
+}
+
+/// Adds `spec`, and says what is wrong with it.
+fn Grammar.add(mut g: Grammar, zones: Zones, owner: str, spec: SetSpec) -> Vec<str> {
+    let set = g.new_set(owner, spec.id, spec.as_of)
+    let first = g.names.len()
+    let why: Vec<str> = []
+    for n in spec.names {
+        let name = n.name.trim()
+        if name.is_empty() || has_space(name) {
+            why.push("name “${n.name}” must be one word")
+            continue
+        }
+        let entry = match move (try g.compile(name, n.means, mut why)) {
+            .Ok(e) => e
+            .Err(w) => { why.push("“${name}”: ${g.explain(w)}"); continue }
+        }
+        let at = g.names.len().to_u32()
+        if g.write_name(name, set, entry.clone()) is .Some(e) { why.push(e) }
+        for a in n.aliases { if g.write_name(a.trim(), set, entry.clone()) is .Some(e) { why.push(e) } }
+        match n.means {
+            .BaseUnit { prefixes, .. } | .Unit { prefixes, .. } => g.prefix(name, at, set, prefixes)
+            _ => {}
+        }
+    }
+    for p in spec.phrases {
+        if (try g.add_phrase(p, set)) is .Err(w) { why.push("phrase “${p.pattern}”: ${g.explain(w)}") }
+    }
+    if why.is_empty() { g.check(zones, first, mut why) }
+    why
+}
+
+priv fn has_space(text: str) -> bool {
+    for c in text.chars() { if std.text.is_whitespace(c) { return true } }
+    false
+}
+
+/// A failure while compiling, where no quantity has been worked out yet.
+fn Grammar.explain(g: Grammar, w: Wrong) -> str { World.said(g, Tree {}, w) }
+
+const SI: [(str, i64); 14] = [("T", 12), ("G", 9), ("M", 6), ("k", 3), ("h", 2), ("da", 1), ("d", -1), ("c", -2), ("m", -3), ("µ", -6), ("u", -6), ("n", -9), ("p", -12), ("f", -15)]
+const BINARY: [(str, i64); 5] = [("Ki", 10), ("Mi", 20), ("Gi", 30), ("Ti", 40), ("Pi", 50)]
+
+/// Made prefixed names for the unit `name`, whose name is at `of`.
+fn Grammar.prefix(mut g: Grammar, name: str, of: u32, set: u32, prefixes: Prefixes) {
+    if prefixes == .None { return }
+    for p in SI { g.make_name("${p.0}${name}", set, .Prefixed { factor: power_of(10, p.1), of }) }
+    if prefixes == .Si { return }
+    for p in BINARY { g.make_name("${p.0}${name}", set, .Prefixed { factor: power_of(2, p.1), of }) }
+}
+
+priv fn power_of(base: i64, k: i64) -> Num { if (try Num.int(base).pow(Num.int(k))) is .Ok(n) { n } else { Num.int(1) } }
+
+fn Grammar.compile(mut g: Grammar, name: str, means: Meaning, mut why: Vec<str>) -> Entry fails { Wrong } {
+    match means {
+        .BaseUnit { dimension, decimals, .. } => {
+            let dim = dimension.trim()
+            if dim.is_empty() { fail Wrong.Said("a BaseUnit needs a `dimension`") }
+            for i in 0..g.dims.len() {
+                if g.dims[i].name != dim { continue }
+                why.push("dimension “${dim}” already has the base unit “${g.dims[i].unit}”")
+                return .Base(i.to_u16())
+            }
+            g.dims.push(Dimension { name: dim, unit: name.clone(), decimals })
+            .Base(g.dims.len().to_u16() - 1)
+        }
+        .Unit { value, zero, decimals, .. } => {
+            let read = g.expression(value)?
+            .Unit { value: read, zero: if zero is .Some(z) { g.expression(z)? } else { [] }, decimals }
+        }
+        .Value(value) => .Value(g.expression(value)?)
+        .Function { params, body } => {
+            let taken: Vec<Taken> = []
+            for p in params {
+                let sym = g.symbol(p.name.trim())
+                let again = false
+                for t in taken { if t.sym == sym { again = true } }
+                if again || p.name.trim().is_empty() { fail Wrong.Said("parameter “${p.name.trim()}” is empty or repeated") }
+                taken.push(Taken { sym, wants: p.kind })
+            }
+            .Function { params: taken, body: g.expression(body)? }
+        }
+    }
+}
+
+/// Reads `text` into the grammar's tree: where its tokens start.
+fn Grammar.tokens(mut g: Grammar, text: str) -> u64 fails { Wrong } {
+    let from = g.tree.tokens.len()
+    for t in move tokenize(text, mut g.tree)? {
+        t.word = g.symbol(t.low)
+        t.sym = if t.low == t.text { t.word } else { g.symbol(t.text) }
+        g.tree.tokens.push(move t)
+    }
+    from
+}
+
+/// Every reading of an expression written in a definition, best first.
+fn Grammar.expression(mut g: Grammar, text: str) -> Vec<u32> fails { Wrong } {
+    let from = g.tokens(text)?
+    let phrases = g.phrases_in(g.tree.tokens.view_of()[from..])
+    let found = readings(mut g.tree, from, g.phrases.view_of(), move phrases)
+    if found.is_empty() { fail Wrong.Said("can't read “${text}”") }
+    found
+}
+
+/// The phrases whose every word is among `toks`, in the grammar's order. Most queries have none,
+/// so the parser never looks at the hundreds that can't match.
+fn Grammar.phrases_in(g: Grammar, toks: [Token]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0..toks.len() {
+        let w = toks[i].word
+        if w == NOTHING || has_word(toks[..i], w) { continue }
+        for id in g.words[w].phrases {
+            let all = true
+            for part in g.phrases[id].parts { if part is .Word(x) { if !has_word(toks, x) { all = false } } }
+            if all { out.push(id) }
+        }
+    }
+    out.sort()
+    out
+}
+
+priv fn has_word(toks: [Token], w: u32) -> bool {
+    for t in toks { if t.word == w { return true } }
+    false
+}
+
+fn Grammar.add_phrase(mut g: Grammar, p: PhraseSpec, set: u32) fails { Wrong } {
+    let parts = g.pattern(p.pattern)?
+    let first = NOTHING
+    for part in parts { if part is .Word(w) { if first == NOTHING { first = w } } }
+    if first == NOTHING { fail Wrong.Said("the pattern needs at least one word") }
+    for q in g.phrases {
+        if same_pattern(q.parts, parts) { fail Wrong.Said("the same pattern is already defined by ${g.sets[q.set].owner}") }
+    }
+    let body = g.expression(p.body)?
+    g.words[first].phrases.push(g.phrases.len().to_u32())
+    g.phrases.push(Phrase { parts, body, set })
+}
+
+/// The same words and hole kinds, whatever the holes are called.
+priv fn same_pattern(a: Vec<Part>, b: Vec<Part>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        let same = match a[i] {
+            .Word(w) => b[i] == Part.Word(w)
+            .Hole { wants, .. } => match b[i] { .Hole { wants: other, .. } => wants == other, _ => false }
+        }
+        if !same { return false }
+    }
+    true
+}
+
+fn Grammar.pattern(mut g: Grammar, pattern: str) -> Vec<Part> fails { Wrong } {
+    let parts: Vec<Part> = []
+    let at: u64 = 0
+    loop {
+        let open = std.text.find_byte_from(pattern, at, { b => b == '{' }) ?? pattern.len()
+        let from = g.tokens(pattern[at..open])?
+        for i in from..g.tree.tokens.len() { parts.push(.Word(g.tree.tokens[i].word)) }
+        if open == pattern.len() { return parts }
+        let close = std.text.find_byte_from(pattern, open, { b => b == '}' }) ?? fail Wrong.Said("a `{` has no `}`")
+        let inner: str = pattern[open + 1..close]
+        let cut = try { inner.split_once(":")? } catch { std.NotFound { .. } => std.text.Pair { before: inner.clone(), after: "Any" } }
+        let wants = Kind.parse(cut.after.trim()) ?? fail Wrong.Said("hole {${inner}}: the type must be ${KIND_NAMES}")
+        let name = g.symbol(cut.before.trim())
+        for p in parts { if p is .Hole { name: other, .. } { if other == name { fail Wrong.Said("hole {${inner}} needs a name used once") } } }
+        if cut.before.trim().is_empty() { fail Wrong.Said("hole {${inner}} needs a name used once") }
+        parts.push(.Hole { name, wants })
+        at = close + 1
+    }
+}
+
+/// Evaluates every unit and value defined from `first` on, so a bad one fails the set now.
+fn Grammar.check(g: Grammar, zones: Zones, first: u64, mut why: Vec<str>) {
+    let world = World { g, zones, now: CHECKED_AT, query: g.tree }
+    let run = Run {}
+    for i in first..g.names.len() {
+        let n = g.names[i]
+        // An alias means what its name does, and a made name what its unit does.
+        if n.entry is .Prefixed { .. } | .Builtin(_) | .Clock(_) | .Zone(_) | .Function { .. } { continue }
+        let name = g.words[n.sym].text
+        match move (try world.name(mut run, i.to_u32(), 0)) {
+            .Err(w) => why.push("“${name}”: ${World.said(g, g.tree, w)}")
+            .Ok(v) => {
+                if !n.entry.is_unit() { continue }
+                match v {
+                    .Quantity(q) => if q.num.is_zero() { why.push("unit “${name}” is zero") }
+                    .Period(_) => {}
+                    _ => why.push("unit “${name}” must be a quantity, got ${v.kind().name()}")
+                }
+            }
+        }
+    }
+}
+
+/// The clock definitions are checked against: the start of 2026.
+const CHECKED_AT: Instant = Instant { secs: 1_767_225_600, nanos: 0 }
+
+/// Works out every unit and value that is the same whenever it is asked for, once no more sets
+/// come: a later set may still change what an earlier one's words mean.
+pub fn Grammar.settle(mut g: Grammar, zones: Zones) {
+    for i in 0..g.names.len() { g.names[i].known = .None }
+    for i in 0..g.names.len() {
+        if !(g.names[i].entry is .Unit { .. } | .Value(_) | .Prefixed { .. }) { continue }
+        let known = g.constant(zones, i.to_u32())
+        g.names[i].known = known
+    }
+}
+
+/// What the name at `at` always comes to, if it doesn't hang on the clock.
+fn Grammar.constant(g: Grammar, zones: Zones, at: u32) -> Option<Known> {
+    let world = World { g, zones, now: CHECKED_AT, query: g.tree }
+    let run = Run {}
+    let .Ok(value) = move (try world.name(mut run, at, 0)) else { return .None }
+    if run.clocked || value.holds_scope() { return .None }
+    .Some(Known { value, dated: run.dated })
+}
