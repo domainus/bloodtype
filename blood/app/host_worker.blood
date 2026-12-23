@@ -64,7 +64,7 @@ pub fn host_work(session: rycast.platform.Session, move job: HostJob) -> HostDon
             .PluginDeleted { id, why }
         }
         .KeepSecret { plugin, id, value } => {
-            let key = secret_key(plugin, "secret", id)
+            let key = secret_key(plugin, "pref", id)
             let why: Option<str> = try { if value.is_empty() { rycast.os.Secrets.delete(key)? } else { rycast.os.Secrets.write(key, id, value)? }; .None } catch { rycast.os.Refused { why } => .Some(why) }
             .SecretKept(why)
         }
