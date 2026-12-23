@@ -17,7 +17,7 @@ pub shareable extern service CameraSys {
     @objc("requestAccessForMediaType:completionHandler:") fn request(class: Ref, kind: Ref, block: Ref)
     @c_symbol("rycast_os_camera_answer") fn answer_work() -> std.ffi.CFn<fn(Option<Ref>, u8) -> ()>
     @objc_class("AVCaptureDeviceInput") fn input_class() -> Ref
-    @objc("deviceInputWithDevice:error:") fn input(class: Ref, device: Ref, mut error: Ref) -> Option<Ref>
+    @objc("deviceInputWithDevice:error:") fn input(class: Ref, device: Ref, mut error: Option<Ref>) -> Option<Ref>
     @objc_class("AVCaptureSession") fn session_class() -> Ref
     @objc_class("AVCaptureVideoDataOutput") fn output_class() -> Ref
     @objc("new") fn new(class: Ref) -> Ref
@@ -117,9 +117,9 @@ fn mac_camera_start(id: Option<str>) -> CameraPort needs { Cf, CameraSys, Calend
     if !camera_allowed(kind)? { fail Refused { why: "Rycast has no access to the camera. Allow it in System Settings → Privacy & Security → Camera." } }
     let asked: Option<Ref> = if id is .Some(i) { CameraSys.with_id(CameraSys.device_class(), ns(i)) } else { .None }
     let .Some(device) = (if asked.is_some() { asked } else { CameraSys.usual(CameraSys.device_class(), kind) }) else { fail Refused { why: "No camera found" } }
-    let error = NIL
+    let error: Option<Ref> = .None
     let .Some(input) = CameraSys.input(CameraSys.input_class(), device, mut error) else {
-        fail Refused { why: if error.raw == 0 { "The camera can't be used" } else { text_of(FileSys.describe(error)) ?? "The camera can't be used" } }
+        fail Refused { why: error_text(error) ?? "The camera can't be used" }
     }
     let .Some(class) = delegate_class() else { fail Refused { why: "The camera's video can't be read" } }
     let .Some(delegate) = ObserveSys.create(class, 8) else { fail Refused { why: "The camera's video can't be read" } }

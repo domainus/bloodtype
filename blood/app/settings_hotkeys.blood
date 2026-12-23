@@ -13,6 +13,9 @@ priv struct Bindable {
     changed: bool
 }
 
+/// What a shortcut field says of itself.
+const RECORD_TIP: str = "Click to record a shortcut"
+
 /// How many matches a search lists.
 priv const FOUND_LIMIT: u64 = 30
 
@@ -88,8 +91,9 @@ priv fn binding(s: State, b: Bindable, live: bool, mut look: kit.Look, mut v: ui
         if b.chord is .None && !live { suggestion(s, mut look, mut v, b.action, chord, ground) }
     }
     kit.shortcut_field(mut look, mut v, "record", caps_of(s, b.chord), live, .Settings(.Record(.Start(b.action.clone()))))
+    settings_tip(s, mut v, if live { "Press the shortcut, or Esc to stop" } else { RECORD_TIP })
     // It keeps its place with nothing to clear, so the fields line up.
-    if b.chord is .Some(_) && !live { kit.clear_button(mut look, mut v, "clear", .Settings(.Unbind(b.action.clone()))) } else { v.spacer("no-clear", .Fixed(20.0), .Fixed(1.0)) }
+    if b.chord is .Some(_) && !live { kit.clear_button(mut look, mut v, "clear", .Settings(.Unbind(b.action.clone()))); settings_tip(s, mut v, "Clear") } else { v.spacer("no-clear", .Fixed(20.0), .Fixed(1.0)) }
     if b.changed { kit.push(look, mut v, "reset", "Reset", .Some(.Settings(.ResetHotkey(b.action.clone()))), ground) }
 }
 
@@ -101,6 +105,7 @@ priv fn suggestion(s: State, mut look: kit.Look, mut v: ui.View<Msg>, action: st
         kit.label(look, mut v, "text", "Use", look.style.types.button, .Text)
         kit.keys(mut look, mut v, caps_of(s, .Some(chord.clone())), look.palette.over(ground, .Control))
     }
+    settings_tip(s, mut v, "The shortcut this command suggests")
 }
 
 /// What is being recorded leads the page, so "Set Hotkey…" on any item has something to show even when

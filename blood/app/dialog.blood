@@ -1,11 +1,19 @@
-/// The question covering the launcher, drawn as Raycast's confirm alert: a small card centred over
-/// the dimmed panel, with the asking plugin's icon, a bold title and its message, then two buttons side
-/// by side, a destructive one in red.
+/// The question covering the launcher, after Raycast's confirm alert: a card centred over the dimmed
+/// panel, with the asking plugin's icon on a tile, a bold title and its message in lighter type, then
+/// its two buttons, a destructive one in red. They sit side by side while their words fit, else one
+/// over the other as macOS's do.
 namespace rycast
 
-priv const CARD_W: f32 = 280.0
-priv const CARD_PAD: f32 = 18.0
-priv const MARK: f32 = 52.0
+priv const CARD_W: f32 = 340.0
+priv const CARD_PAD: f32 = 20.0
+priv const WORDS_W: f32 = CARD_W - 2.0 * CARD_PAD
+priv const MARK_TILE: f32 = 44.0
+priv const MARK_ROUND: f32 = 11.0
+/// The icon on its tile. A full-colour picture fills the tile's place instead.
+priv const MARK: f32 = 24.0
+priv const BUTTON_H: f32 = 32.0
+priv const BUTTON_GAP: f32 = 8.0
+priv const LEADING: f32 = 1.4
 
 /// The question showing now: a permission first, then the oldest alert.
 fn question(s: State) -> Option<Alert> {
@@ -73,7 +81,6 @@ fn dialog(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let st = look.style
     let raised = look.palette.of(.Raised)
     let veil = look.palette.veil(.Dim)
-    let tinted = look.palette.tints_shadow()
     v.stack("asking", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         // Clicks beside the card go nowhere: a question wants an answer.
         v.rect("veil", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(veil), radius: st.panel_radius, corners: st.corners.shape() }) })
@@ -84,24 +91,28 @@ fn dialog(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
                 radius: 14.0
                 border_w: 1.0
                 border: .Some(look.palette.over(raised, .Border))
-                pad: ui.Insets { left: CARD_PAD, right: CARD_PAD, top: 20.0, bottom: 16.0, specified: true }
-                shadow_blur: 40.0
-                shadow_dy: 12.0
-                shadow_alpha: if tinted { 0.0 } else { look.palette.shadow_alpha(look.palette.ground()) }
+                pad: ui.Insets { left: CARD_PAD, right: CARD_PAD, top: CARD_PAD, bottom: CARD_PAD, specified: true }
             })
             v.stack("thrown-on", ui.Box { w: .Fixed(CARD_W), h: .Hug }) { mut v =>
-                if tinted { let tall = card_h(q, mut look, mut v); kit.card_shadow(look, mut v, CARD_W, tall, 14.0, 40.0, 12.0) }
+                // Not `ui`'s own shadow: one this wide shows seams beside the corners.
+                let tall = card_h(q, mut look, mut v)
+                kit.card_shadow(look, mut v, CARD_W, tall, 14.0, 40.0, 12.0)
                 v.col("card", ui.Box { style: card, w: .Fixed(CARD_W), h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                    let mark = asking_icon(s, q.plugin)
-                    if mark is .None { look.icons.draw(mut v, "mark", "rycast-mark", MARK, look.palette.rgba(.Accent)) }
-                    else { icon(s, mut look, mut v, "mark", mark, Slot.square(MARK, raised)) }
-                    v.spacer("above", .Fixed(1.0), .Fixed(6.0))
-                    kit.centred(mut look, mut v, "title", q.title, st.types.body.at(600.0), .Text, CARD_W - 2.0 * CARD_PAD)
-                    if q.message is .Some(m) { kit.centred(mut look, mut v, "message", m, st.types.label, .SecondaryText, CARD_W - 2.0 * CARD_PAD) }
-                    v.spacer("below", .Fixed(1.0), .Fixed(10.0))
-                    v.row("buttons", ui.Box { w: .Fill, h: .Fixed(30.0), gap: 8.0 }) { mut v =>
-                        push_button(look, mut v, "no", q.no, .Host(.Answer(false)))
-                        push_button(look, mut v, "yes", q.yes, .Host(.Answer(true)))
+                    mark(s, asking_icon(s, q.plugin), raised, mut look, mut v)
+                    v.spacer("above", .Fixed(1.0), .Fixed(2.0))
+                    kit.centred(mut look, mut v, "title", q.title, title_type(look), .Text, WORDS_W, LEADING)
+                    if q.message is .Some(m) { kit.centred(mut look, mut v, "message", m, message_type(look), .SecondaryText, WORDS_W, LEADING) }
+                    v.spacer("below", .Fixed(1.0), .Fixed(8.0))
+                    if side_by_side(q, mut look, mut v) {
+                        v.row("buttons", ui.Box { w: .Fill, h: .Fixed(BUTTON_H), gap: BUTTON_GAP }) { mut v =>
+                            push_button(look, mut v, "no", q.no, .Host(.Answer(false)))
+                            push_button(look, mut v, "yes", q.yes, .Host(.Answer(true)))
+                        }
+                    } else {
+                        v.col("buttons", ui.Box { w: .Fill, gap: BUTTON_GAP }) { mut v =>
+                            push_button(look, mut v, "yes", q.yes, .Host(.Answer(true)))
+                            push_button(look, mut v, "no", q.no, .Host(.Answer(false)))
+                        }
                     }
                 }
             }
@@ -109,16 +120,51 @@ fn dialog(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn title_type(look: kit.Look) -> kit.Type { let t = look.style.types.body.at(600.0); kit.Type { size: t.size + 2.0, ..t } }
+priv fn message_type(look: kit.Look) -> kit.Type { look.style.types.body.at(400.0) }
+
+/// Whether both buttons' words fit in half the card.
+priv fn side_by_side(q: Alert, mut look: kit.Look, mut v: ui.View<Msg>) -> bool {
+    let type_ = look.style.types.label
+    let room = (WORDS_W - BUTTON_GAP) / 2.0 - 20.0
+    look.texts.widths.of(mut v, q.yes.title, type_) <= room && look.texts.widths.of(mut v, q.no.title, type_) <= room
+}
+
+/// The icon: a drawing in one ink or a glyph on a quiet tile, an app's or a photo as it is.
+priv fn mark(s: State, i: rycast.catalog.Icon, raised: ui.Color, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let whole = match i {
+        .None => { look.icons.draw(mut v, "mark", "rycast-mark", MARK_TILE, look.palette.rgba(.Accent)); return }
+        // It draws a tile of its own.
+        .Glyph(_) | .File(_) => true
+        .Image(image) => { let from = image.get(); match from.source { .Symbol(_) => false, .Glyph(_) => true, _ => from.tint is .None } }
+    }
+    if whole { icon(s, mut look, mut v, "mark", i, Slot { round: MARK_ROUND, ..Slot.square(MARK_TILE, raised) }); return }
+    let ground = quiet(look, raised)
+    v.row("tile", ui.Box { style: v.style(ui.Style { radius: MARK_ROUND, bg: .Some(ground) }), w: .Fixed(MARK_TILE), h: .Fixed(MARK_TILE), align: .Center, justify: .Center }) { mut v =>
+        icon(s, mut look, mut v, "mark", i, Slot.square(MARK, ground))
+    }
+}
+
+/// The fill of the icon's tile and the plain button: the theme's control colour, or a wash of its ink
+/// where that colour can't be told from the card (Candy's is white on white).
+priv fn quiet(look: kit.Look, raised: ui.Color) -> ui.Color {
+    let c = look.palette.over(raised, .Control)
+    let apart = (c.r - raised.r).abs() + (c.g - raised.g).abs() + (c.b - raised.b).abs()
+    if apart > 0.02 { c } else { look.palette.wash(raised, look.palette.of(.Text), 0.07) }
+}
+
 /// How high the card is for its words.
 priv fn card_h(q: Alert, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
-    let t = look.style.types
     let ink = look.palette.of(.Text)
-    let h = 20.0 + MARK + 6.0 + 10.0 + 30.0 + 16.0 + 4.0 * 6.0
-    let title = kit.set_runs(mut look.texts.widths, mut v, [kit.Run { text: q.title.clone(), type_: t.body.at(600.0), ink }], CARD_W - 2.0 * CARD_PAD)
-    h += title.lines.to_f32() * std.f32.ceil(t.body.size * 1.2)
+    let buttons = if side_by_side(q, mut look, mut v) { BUTTON_H } else { 2.0 * BUTTON_H + BUTTON_GAP }
+    let h = 2.0 * CARD_PAD + MARK_TILE + 2.0 + 8.0 + buttons + 4.0 * 6.0
+    let bold = title_type(look)
+    let title = kit.set_runs(mut look.texts.widths, mut v, [kit.Run { text: q.title.clone(), type_: bold, ink }], WORDS_W)
+    h += title.lines.to_f32() * std.f32.ceil(bold.size * LEADING)
     if q.message is .Some(m) {
-        let words = kit.set_runs(mut look.texts.widths, mut v, [kit.Run { text: m.clone(), type_: t.label, ink }], CARD_W - 2.0 * CARD_PAD)
-        h += 6.0 + words.lines.to_f32() * std.f32.ceil(t.label.size * 1.2)
+        let type_ = message_type(look)
+        let words = kit.set_runs(mut look.texts.widths, mut v, [kit.Run { text: m.clone(), type_, ink }], WORDS_W)
+        h += 6.0 + words.lines.to_f32() * std.f32.ceil(type_.size * LEADING)
     }
     h
 }
@@ -127,12 +173,12 @@ priv fn push_button(look: kit.Look, mut v: ui.View<Msg>, key: str, b: AlertButto
     let raised = look.palette.of(.Raised)
     // Raycast's destructive button: red text on a dark red tint, not a solid red.
     let (fill, ink) = match b.tone {
-        .Plain => (look.palette.over(raised, .Control), look.palette.of(.Text))
+        .Plain => (quiet(look, raised), look.palette.of(.Text))
         .Primary => (look.palette.of(.Accent), kit.color(0xffffffff))
         .Danger => (look.palette.over(raised, .Danger, 0.24), look.palette.of(.Danger))
     }
-    let style = v.style(kit.outlined(look, ui.Style { radius: look.style.rounder(30.0, 3.0), bg: .Some(fill), hover_bg: .Some(look.palette.wash(fill, look.palette.of(.Text), 0.08)) }, raised))
-    v.row(key, ui.Box { style, w: .Fill, h: .Fixed(30.0), align: .Center, justify: .Center }) { mut v =>
+    let style = v.style(kit.outlined(look, ui.Style { radius: look.style.rounder(BUTTON_H, 3.0), bg: .Some(fill), hover_bg: .Some(look.palette.wash(fill, look.palette.of(.Text), 0.08)) }, raised))
+    v.row(key, ui.Box { style, w: .Fill, h: .Fixed(BUTTON_H), align: .Center, justify: .Center }) { mut v =>
         v.on_click(move press)
         kit.words(mut v, "text", b.title, look.style.types.label, ink)
     }

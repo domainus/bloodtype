@@ -21,7 +21,8 @@ pub struct Refused {
 /// `set: reason`, for `rycast plugins save`.
 pub fn Refused.text(r: Refused) -> str { "${r.id}: ${std.text.join(r.why, "; ")}" }
 
-struct Good { plugin: str, spec: SetSpec }
+/// A set as it last loaded.
+pub struct Good { plugin: str, spec: SetSpec }
 
 pub struct Calculator {
     pub zones: Zones
@@ -34,12 +35,15 @@ pub struct Calculator {
     pub refused: Vec<Refused>
 }
 
-/// With the core alone.
-pub fn Calculator.new(move zones: Zones) -> Calculator {
+/// With the core alone. `good` is what an earlier calculator had loaded, to fall back on.
+pub fn Calculator.new(move zones: Zones, move good: Vec<Good> = []) -> Calculator {
     let grammar = Grammar.core(zones)
     grammar.settle(zones)
-    Calculator { zones, grammar, good: [], given: [], refused: [] }
+    Calculator { zones, grammar, good, given: [], refused: [] }
 }
+
+/// The sets in use, for the calculator that replaces this one.
+pub fn Calculator.in_use(c: Calculator) -> Vec<Good> { [g.clone() for g in c.good] }
 
 /// Whether `sets` are other than the last ones given.
 pub fn Calculator.is_stale(c: Calculator, sets: Vec<Added>) -> bool { c.given != sets }

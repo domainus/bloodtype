@@ -74,7 +74,7 @@ pub fn Palette.shadow_alpha(p: Palette, ground: ui.Color, k: f32 = 1.0) -> f32 {
 
 /// How much of the window the panel gives up for its shadow: at the left and top, then at the
 /// right and bottom.
-priv fn Style.margins(s: Style) -> (f32, f32) {
+pub fn Style.margins(s: Style) -> (f32, f32) {
     match s.panel_shadow { .None => (0.0, 0.0), .Hard => (0.0, s.shadow_offset), .Soft => (10.0, 10.0) }
 }
 

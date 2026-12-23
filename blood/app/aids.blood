@@ -83,12 +83,12 @@ fn hears_mods(mut v: ui.View<Msg>) {
 
 /// Gives what was just drawn a tooltip. It takes the wheel from what lies under it, so `scrolls`
 /// says when that is a list of rows.
-fn tip(s: State, mut v: ui.View<Msg>, text: str, scrolls: bool = false) {
+fn tip(s: State, mut v: ui.View<Msg>, text: str, scrolls: bool = false, home: rycast.launcher.TipHome = .Launcher) {
     let on = s.aids.tips.tip.clone()
     let ai = on_ai(s)
     v.on_input { move e => match e.kind {
         .Move => {
-            let what = rycast.launcher.Tipped { text: text.clone(), x: e.rect.x, y: e.rect.y, w: e.rect.w, h: e.rect.h }
+            let what = rycast.launcher.Tipped { home, text: text.clone(), x: e.rect.x, y: e.rect.y, w: e.rect.w, h: e.rect.h }
             if on.is_over(what) { .Pass } else { .Send(.Aid(.Over(what))) }
         }
         .Leave => .Send(.Aid(.Left))
@@ -97,12 +97,16 @@ fn tip(s: State, mut v: ui.View<Msg>, text: str, scrolls: bool = false) {
     } }
 }
 
+/// The same in Settings, whose page scrolls on its own.
+fn settings_tip(s: State, mut v: ui.View<Msg>, text: str) { tip(s, mut v, text, false, .Settings) }
+
 priv const TIP: kit.Type = kit.Type { size: 12.0, line_height: 16.0 }
 priv const TIP_MOST: f32 = 300.0
 
 /// The words of the tooltip showing, over everything else: Rune's look, its grey whatever the theme.
-fn draw_tip(s: State, mut look: kit.Look, mut v: ui.View<Msg>, wide: f32, tall: f32) {
+fn draw_tip(s: State, mut look: kit.Look, mut v: ui.View<Msg>, home: rycast.launcher.TipHome, wide: f32, tall: f32) {
     let .Shown(over) = s.aids.tips.tip else { return }
+    if over.home != home { return }
     let dark = look.palette.appearance is .Dark
     let (fill, ink, edge): (u32, u32, u32) = if dark { (0x2b2b2bff, 0xededefff, 0x494949ff) } else { (0xfafafaff, 0x1c1c1cff, 0xd2d2d2ff) }
     let set = kit.set_runs(mut look.texts.widths, mut v, [kit.Run { text: over.text.clone(), type_: TIP, ink: kit.color(ink) }], TIP_MOST)

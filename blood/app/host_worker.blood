@@ -3,7 +3,7 @@ namespace rycast
 
 pub enum HostJob {
     /// Read the system's time zones, for reading typed dates with what `sets` add (`next fri`).
-    Zones { load: u64, tz: Option<str>, sets: Vec<rycast.calc.Added> }
+    Zones { load: u64, tz: Option<str>, sets: Vec<rycast.calc.Added>, good: Vec<rycast.calc.Good> }
     /// Root search's files for `query`.
     Files { query: str, folders: Vec<str>, skip: Vec<str> }
     /// Show the system's panel for field `at` of the form at `depth`.
@@ -46,8 +46,8 @@ pub enum HostDone {
 pub fn host_work(session: rycast.platform.Session, move job: HostJob) -> HostDone needs { std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Files, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Secrets } {
     match move job {
         .Files { query, folders, skip } => .Files(try { file_hits(session, query, folders, skip, ROOT_FILES)? } catch { rycast.os.Refused { .. } => [] })
-        .Zones { load, tz, sets } => {
-            let calc = rycast.calc.Calculator.new(rycast.calc.Zones.load_with(tz))
+        .Zones { load, tz, sets, good } => {
+            let calc = rycast.calc.Calculator.new(rycast.calc.Zones.load_with(tz), move good)
             let _ = calc.sync(move sets)
             .Zones { load, calc }
         }
@@ -100,7 +100,7 @@ fn host_landed(mut s: State, move done: HostDone, mut cmds: ui.Cmds<Msg>) {
         .SecretKept(why) => s.settings.notice = .Some(why ?? "Saved to the system keychain")
         .Kept { promise, reply } => keep_promise(mut s, promise, reply)
         .Trouble { plugin, why } => note(mut s, plugin, .Error, why)
-        .OnlyCopied => show_hud(mut s, "Copied. To paste, allow Rycast in Accessibility")
+        .OnlyCopied => show_hud(mut s, "Copied. To paste, allow Rycast Blood in Accessibility")
         .Nothing => {}
         .Heard(what) => heard(mut s, move what)
     }

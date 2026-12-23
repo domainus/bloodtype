@@ -51,6 +51,7 @@ priv fn manage(s: State, id: str, builtin: bool, on: bool, look: kit.Look, mut v
         } else { kit.push(look, mut v, "ask", "Uninstall…", .Some(plugin_msg(.AskUninstall(id.clone()))), ground) }
     }
     kit.switch(look, mut v, "switch", on, .Some(plugin_msg(.Enable { plugin: id.clone(), on: !on })), ground)
+    settings_tip(s, mut v, if on { "Turn this plugin off" } else { "Turn this plugin on" })
 }
 
 fn plugin_msg(move does: PluginEdit) -> Msg { .Settings(.Plugin(does)) }

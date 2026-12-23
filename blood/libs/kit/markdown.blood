@@ -225,8 +225,8 @@ priv fn lay_table<Msg>(mut look: Look, mut v: ui.View<Msg>, sides: [Side], rows:
 }
 
 /// Draws `r`, and returns how high all of it is. `link` is what clicking a link sends, `copy` what a
-/// code block's copy button does with its text; `picture` draws an image alone on its line.
-pub fn markdown<Msg>(mut look: Look, mut v: ui.View<Msg>, r: Reading, link: |str| -> Option<Msg>, copy: |str| -> Option<Msg>, picture: |mut Look, mut ui.View<Msg>, move Still| -> ()) -> f32 {
+/// code block's copy button does with its text, `over_copy` hangs a tooltip on it; `picture` draws an image alone on its line.
+pub fn markdown<Msg>(mut look: Look, mut v: ui.View<Msg>, r: Reading, link: |str| -> Option<Msg>, copy: |str| -> Option<Msg>, over_copy: |mut ui.View<Msg>| -> (), picture: |mut Look, mut ui.View<Msg>, move Still| -> ()) -> f32 {
     let sheet = look.texts.open(r, look.palette)
     let y: f32 = 0.0
     let first: u64 = sheet.blocks.len()
@@ -260,7 +260,7 @@ pub fn markdown<Msg>(mut look: Look, mut v: ui.View<Msg>, r: Reading, link: |str
         for i in first..end {
             let b = sheet.blocks[i]
             let on = if i + 1 < sheet.blocks.len() { sheet.blocks[i + 1].joined } else { 0 }
-            block(mut look, mut v, i, b, on, sheet.laid[i], r, r.top - at - b.above, link, copy, picture)
+            block(mut look, mut v, i, b, on, sheet.laid[i], r, r.top - at - b.above, link, copy, over_copy, picture)
             at += b.above + sheet.laid[i].h
         }
         if y > at { v.spacer("under", .Fill, .Fixed(y - at)) }
@@ -273,7 +273,7 @@ priv fn at_insets(left: f32, top: f32) -> ui.Insets { ui.Insets { left, top, rig
 
 /// `from` is how far into the block's body the view starts, and `on` how many of its quotes run on
 /// into the next.
-priv fn block<Msg>(mut look: Look, mut v: ui.View<Msg>, i: u64, b: Block, on: u64, laid: Laid, r: Reading, from: f32, link: |str| -> Option<Msg>, copy: |str| -> Option<Msg>, picture: |mut Look, mut ui.View<Msg>, move Still| -> ()) {
+priv fn block<Msg>(mut look: Look, mut v: ui.View<Msg>, i: u64, b: Block, on: u64, laid: Laid, r: Reading, from: f32, link: |str| -> Option<Msg>, copy: |str| -> Option<Msg>, over_copy: |mut ui.View<Msg>| -> (), picture: |mut Look, mut ui.View<Msg>, move Still| -> ()) {
     let p = look.palette
     v.stack_ix(i, ui.Box { w: .Fixed(r.width), h: .Fixed(b.above + laid.h) }) { mut v =>
         for k in 0..b.bars.len() {
@@ -287,7 +287,7 @@ priv fn block<Msg>(mut look: Look, mut v: ui.View<Msg>, i: u64, b: Block, on: u6
             v.row_at("mark", k, ui.Box { pad: at_insets(b.marks[k].x, b.above) }) { mut v => mark(mut look, mut v, b.marks[k], r.ground) }
         }
         v.col("body", ui.Box { pad: at_insets(b.left, b.above) }) { mut v =>
-            v.col("in", ui.Box { w: .Fixed(r.width - b.left), h: .Fixed(laid.h) }) { mut v => body(mut look, mut v, b.body, laid, r, r.width - b.left, from, link, copy, picture) }
+            v.col("in", ui.Box { w: .Fixed(r.width - b.left), h: .Fixed(laid.h) }) { mut v => body(mut look, mut v, b.body, laid, r, r.width - b.left, from, link, copy, over_copy, picture) }
         }
     }
 }
@@ -322,7 +322,7 @@ priv fn lines<Msg>(mut v: ui.View<Msg>, set: Setting, line_h: f32, justify: ui.J
     set.draw(mut v, "lines", line_h, justify, first, end, link)
 }
 
-priv fn body<Msg>(mut look: Look, mut v: ui.View<Msg>, b: Body, laid: Laid, r: Reading, width: f32, from: f32, link: |str| -> Option<Msg>, copy: |str| -> Option<Msg>, picture: |mut Look, mut ui.View<Msg>, move Still| -> ()) {
+priv fn body<Msg>(mut look: Look, mut v: ui.View<Msg>, b: Body, laid: Laid, r: Reading, width: f32, from: f32, link: |str| -> Option<Msg>, copy: |str| -> Option<Msg>, over_copy: |mut ui.View<Msg>| -> (), picture: |mut Look, mut ui.View<Msg>, move Still| -> ()) {
     let p = look.palette
     match b {
         .Text { .. } => lines(mut v, laid.settings[0], BODY.line_height, .Start, from, r.view, link)
@@ -344,6 +344,7 @@ priv fn body<Msg>(mut look: Look, mut v: ui.View<Msg>, b: Body, laid: Laid, r: R
                                 v.on_click(msg)
                                 look.icons.draw(mut v, "pages", "rycast-copy", 13.0, p.rgba(.SecondaryText))
                             }
+                            over_copy(mut v)
                         }
                     }
                 }

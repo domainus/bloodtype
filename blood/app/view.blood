@@ -20,7 +20,7 @@ fn inside(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
         .Asking(_) => dialog(s, mut look, mut v)
         _ => {}
     }
-    draw_tip(s, mut look, mut v, look.style.panel_w(), look.style.panel_h())
+    draw_tip(s, mut look, mut v, .Launcher, look.style.panel_w(), look.style.panel_h())
 }
 
 /// The keys the panel takes before the field that is being typed in.

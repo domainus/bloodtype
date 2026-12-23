@@ -73,7 +73,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         if (!(await Accessibility.Granted())) {
             const open = await Alert.Confirm({
                 title: "Allow Accessibility Access",
-                message: "Rycast needs Accessibility access to place other apps' windows. Switch Rycast on in System Settings → Privacy & Security → Accessibility, then run the layout again.",
+                message: "Moving other apps' windows needs Accessibility access. Turn it on for this app in System Settings, then run the layout again.",
                 primaryAction: { title: "Open System Settings" },
                 dismissAction: { title: "Not Now" },
             });

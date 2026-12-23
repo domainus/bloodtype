@@ -10,7 +10,7 @@ priv fn drawn(mut look: Look, text: str, flow: Flow, top: f32) -> (f32, u64) {
     let v: ui.View<Press> = ui.View.new(64, 750.0, 475.0)
     v.begin()
     let r = Reading { key: "t", text: text.clone(), flow, width: 700.0, top, view: 400.0, ground: color(0x0d0d0fff) }
-    let h = markdown(mut look, mut v, r, { _ => .None }, { _ => .None }) { mut _look, mut _v, move _still => {} }
+    let h = markdown(mut look, mut v, r, { _ => .None }, { _ => .None }, { mut _v => {} }) { mut _look, mut _v, move _still => {} }
     (h, v.node_count())
 }
 

@@ -186,7 +186,7 @@ fn exchange(mut s: State, mut r: ui.app.Runner<Win, Msg>, ask: Hands, done: std.
 /// Uploads what is waiting to draw, and asks for the pictures the last draw missed. True when the
 /// window has to draw again.
 fn settle(mut s: State, mut look: kit.Look, mut worn: u64, resources: str, mut w: ui.Window) -> bool needs { ui.WindowHost } {
-    let again = dress(s.theme, mut look, mut worn, resources, mut w)
+    let again = dress_panel(s.theme, mut look, mut worn, resources, mut w)
     if look.icons.settle(mut w) { again = true }
     if settle_reader(mut s, mut look) { again = true }
     for pair in move std.mem.replace(mut s.decoded, []) {
@@ -234,7 +234,7 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders:
         if !opened && r.is_open(.Launcher) {
             opened = true
             host.store(r.window_handle(.Launcher), .Release)
-            let _ = r.with_window(.Launcher) { mut w => let _ = dress(s.theme, mut look, mut worn, resources, mut w) }
+            let _ = r.with_window(.Launcher) { mut w => let _ = dress_panel(s.theme, mut look, mut worn, resources, mut w) }
             let _ = r.send(mut s, .Launcher, .Summon, { mut s, move m, mut c => update(mut s, move m, mut c) })
             r.invalidate_all()
         }
@@ -296,7 +296,7 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
             { mut s, move m, mut c => update(mut s, move m, mut c) })
         if first {
             first = false
-            let _ = r.with_window(.Launcher) { mut w => let _ = dress(s.theme, mut look, mut worn, resources, mut w) }
+            let _ = r.with_window(.Launcher) { mut w => let _ = dress_panel(s.theme, mut look, mut worn, resources, mut w) }
             if paint is .Some(p) { repaint(mut look, p) }
             let _ = r.send(mut s, .Launcher, .Summon, { mut s, move m, mut c => update(mut s, move m, mut c) })
             r.invalidate_all()

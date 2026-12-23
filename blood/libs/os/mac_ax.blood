@@ -8,10 +8,10 @@ pub shareable extern service AxSys {
     fn trusted(options: Option<Ref>) -> u8 = "AXIsProcessTrustedWithOptions"
     fn application(pid: i32) -> Ref = "AXUIElementCreateApplication"
     fn system_wide() -> Ref = "AXUIElementCreateSystemWide"
-    fn copy_value(element: Ref, name: Ref, mut out: Ref) -> i32 = "AXUIElementCopyAttributeValue"
+    fn copy_value(element: Ref, name: Ref, mut out: Option<Ref>) -> i32 = "AXUIElementCopyAttributeValue"
     fn set_value(element: Ref, name: Ref, value: Ref) -> i32 = "AXUIElementSetAttributeValue"
     fn settable(element: Ref, name: Ref, mut out: u8) -> i32 = "AXUIElementIsAttributeSettable"
-    fn copy_actions(element: Ref, mut out: Ref) -> i32 = "AXUIElementCopyActionNames"
+    fn copy_actions(element: Ref, mut out: Option<Ref>) -> i32 = "AXUIElementCopyActionNames"
     fn act(element: Ref, action: Ref) -> i32 = "AXUIElementPerformAction"
     fn set_timeout(element: Ref, seconds: f32) -> i32 = "AXUIElementSetMessagingTimeout"
     fn point(value: Ref, kind: u32, mut out: CgPoint) -> u8 = "AXValueGetValue"
@@ -50,7 +50,7 @@ priv const API_DISABLED: i32 = -25211
 priv const AS_POINT: u32 = 1
 priv const AS_SIZE: u32 = 2
 
-priv const DENIED: str = "Rycast needs Accessibility access: System Settings → Privacy & Security → Accessibility"
+priv const DENIED: str = "Rycast Blood needs Accessibility access: System Settings → Privacy & Security → Accessibility"
 
 fn mac_trusted(ask: bool) -> bool needs { Cf, AxSys } {
     if !(std.os.target() is .MacOs) { return false }
@@ -85,9 +85,10 @@ fn ax_timeout(element: Ref, seconds: f32) needs { AxSys } { if std.os.target() i
 /// An attribute's value for the rest of this pool, if it is of the type `kind`.
 priv fn ax_get(element: Ref, name: str, kind: u64) -> Option<Ref> needs { Cf, AxSys } {
     if !(std.os.target() is .MacOs) { return .None }
-    let out = NIL
-    if AxSys.copy_value(element, ns(name), mut out) != 0 || out.raw == 0 { return .None }
-    let value = Cf.autorelease(out)
+    let out: Option<Ref> = .None
+    if AxSys.copy_value(element, ns(name), mut out) != 0 { return .None }
+    let .Some(got) = out else { return .None }
+    let value = Cf.autorelease(got)
     if AxSys.type_of(value) == kind { .Some(value) } else { .None }
 }
 
@@ -142,9 +143,10 @@ fn ax_act(element: Ref, action: str) needs { Cf, AxSys } fails { Refused } {
 
 fn ax_can_press(element: Ref) -> bool needs { Cf, AxSys } {
     if !(std.os.target() is .MacOs) { return false }
-    let out = NIL
-    if AxSys.copy_actions(element, mut out) != 0 || out.raw == 0 { return false }
-    let list = Cf.autorelease(out)
+    let out: Option<Ref> = .None
+    if AxSys.copy_actions(element, mut out) != 0 { return false }
+    let .Some(got) = out else { return false }
+    let list = Cf.autorelease(got)
     for i in 0..Cf.count(list) { if text_of(.Some(Cf.at(list, i))) == .Some("AXPress") { return true } }
     false
 }

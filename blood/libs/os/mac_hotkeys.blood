@@ -5,13 +5,13 @@ namespace rycast.os
 @target(os: "macos")
 pub shareable extern service Carbon {
     fn target() -> Ref = "GetApplicationEventTarget"
-    fn install(target: Ref, handler: std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>) -> i32>, count: u64, @ptr types: [u8], data: Ref, mut out: Ref) -> i32 = "InstallEventHandler"
+    fn install(target: Ref, handler: std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>) -> i32>, count: u64, @ptr types: [u8], data: Ref, mut out: Option<Ref>) -> i32 = "InstallEventHandler"
     fn remove(handler: Ref) -> i32 = "RemoveEventHandler"
     /// `EventHotKeyID` is two 32-bit numbers, handed over in one register: the signature, then the id.
-    fn register(code: u32, mods: u32, id: u64, target: Ref, options: u32, mut out: Ref) -> i32 = "RegisterEventHotKey"
+    fn register(code: u32, mods: u32, id: u64, target: Ref, options: u32, mut out: Option<Ref>) -> i32 = "RegisterEventHotKey"
     fn unregister(key: Ref) -> i32 = "UnregisterEventHotKey"
     fn parameter(event: Ref, name: u32, kind: u32, actual: Option<Ref>, size: u64, actual_size: Option<Ref>, @ptr mut out: [u8]) -> i32 = "GetEventParameter"
-    fn symbolic(mut out: Ref) -> i32 = "CopySymbolicHotKeys"
+    fn symbolic(mut out: Option<Ref>) -> i32 = "CopySymbolicHotKeys"
     @c_symbol("rycast_os_hotkey") fn hotkey_handler() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>) -> i32>
     @objc("objectForKey:") fn value(dictionary: Ref, key: Ref) -> Option<Ref>
     @objc("longLongValue") fn whole(number: Ref) -> i64
@@ -52,8 +52,10 @@ fn mac_hotkeys_open(pipe: Pipe) -> Ref needs { Cf, Carbon } fails { Refused } {
     let types = std.bytes.Bytes.new()
     types.push_u32_le(KEYBOARD)
     types.push_u32_le(HOTKEY_PRESSED)
-    let handler = NIL
-    if Carbon.install(Carbon.target(), Carbon.hotkey_handler(), 1, types.view_of(), context, mut handler) != 0 {
+    let made: Option<Ref> = .None
+    let failed = Carbon.install(Carbon.target(), Carbon.hotkey_handler(), 1, types.view_of(), context, mut made) != 0
+    let handler = made ?? NIL
+    if failed || handler == NIL {
         Cf.free(context)
         fail Refused { why: "macOS wouldn't listen for shortcuts" }
     }
@@ -90,14 +92,14 @@ fn mac_hotkeys_bind(context: Ref, keys: [(u32, Keys)], mut refused: Vec<HotkeyRe
         if n == MOST { refused.push(HotkeyRefusal { id: k.0, why: "Too many shortcuts" }); continue }
         let (code, mods) = (k.1.code.to_u32(), carbon_mods(k.1))
         let id = SIGNATURE.to_u64() | k.0.to_u64() << 32
-        let key = NIL
+        let key: Option<Ref> = .None
         let status = Carbon.register(code, mods, id, Carbon.target(), EXCLUSIVE, mut key)
         let owner: Owner = if status == EXISTS { system_owner(code, mods) } else { .Free }
         // macOS keeps ⌘Space for Spotlight even when its box is unticked in System Settings, but then
         // it lets others share it.
         if owner is .TurnedOff { status = Carbon.register(code, mods, id, Carbon.target(), 0, mut key) }
-        if status == 0 {
-            poke(context, AT_KEYS + n * 8, key.raw)
+        if status == 0 && key is .Some(made) {
+            poke(context, AT_KEYS + n * 8, made.raw)
             n += 1
         } else if status != EXISTS {
             refused.push(HotkeyRefusal { id: k.0, why: "macOS wouldn't take this shortcut (${status})" })
@@ -121,8 +123,9 @@ priv fn system_owner(code: u32, mods: u32) -> Owner needs { Cf, Carbon } {
     if !(std.os.target() is .MacOs) { return .Free }
     let pool = Cf.pool_push()
     defer Cf.pool_pop(pool)
-    let list = NIL
-    if Carbon.symbolic(mut list) != 0 || list.raw == 0 { return .Free }
+    let out: Option<Ref> = .None
+    if Carbon.symbolic(mut out) != 0 { return .Free }
+    let .Some(list) = out else { return .Free }
     defer Cf.release(list)
     let owner: Owner = .Free
     for i in 0..Cf.count(list) {

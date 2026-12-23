@@ -201,7 +201,7 @@ priv fn answer_of(s: State, i: u64, turn: rycast.ai.Turn, y: f32, mut look: kit.
             if parts > 0 { h += BLOCK_GAP }
             parts += 1
             let r = kit.Reading { key: "${live.chat.id}-${i}-${b}", text: value.clone(), flow: if on { .Streaming } else { .Whole }, width: w, top: s.ai.reader.offset - y - h, view: s.ai.reader.view, ground: look.palette.ground() }
-            h += kit.markdown(mut look, mut v, r, { url => .Some(.Follow(url.clone())) }, { text => .Some(.CopyCode(text.clone())) }) { mut look, mut v, move still => still_picture(s, mut look, mut v, still) }
+            h += kit.markdown(mut look, mut v, r, { url => .Some(.Follow(url.clone())) }, { text => .Some(.CopyCode(text.clone())) }, { mut v => tip(s, mut v, "Copy Code", true) }) { mut look, mut v, move still => still_picture(s, mut look, mut v, still) }
         }
         // While it comes in one line shimmers under it, whatever it is doing; its tool calls fold into
         // one line in its place, so nothing above moves when it ends.

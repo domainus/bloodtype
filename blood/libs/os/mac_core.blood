@@ -9,7 +9,9 @@
 /// returns, so nothing outlives it but values.
 namespace rycast.os
 
-/// An Objective-C object, a CoreFoundation one or a plain C pointer.
+/// An Objective-C object, a CoreFoundation one or a plain C pointer. Never null in a call: Blood stops
+/// the program when C is given or hands back a null `Ref`, an out parameter included. What can be null
+/// is an `Option<Ref>`, so an error or a result that a call may leave unset always is.
 @derive(Copy, Eq) @repr(transparent)
 pub struct Ref { priv raw: u64 }
 

@@ -16,7 +16,7 @@ pub shareable extern service CalendarSys {
     @objc("objectForInfoDictionaryKey:") fn info(bundle: Ref, key: Ref) -> Option<Ref>
     @objc("calendarsForEntityType:") fn calendars(store: Ref, kind: u64) -> Ref
     @objc("predicateForEventsWithStartDate:endDate:calendars:") fn between(store: Ref, from: Ref, to: Ref, calendars: Option<Ref>) -> Ref
-    @objc("eventsMatchingPredicate:") fn events(store: Ref, predicate: Ref) -> Ref
+    @objc("eventsMatchingPredicate:") fn events(store: Ref, predicate: Ref) -> Option<Ref>
     @objc("calendarIdentifier") fn calendar_id(calendar: Ref) -> Option<Ref>
     @objc("title") fn title(thing: Ref) -> Option<Ref>
     @objc("source") fn source(calendar: Ref) -> Option<Ref>
@@ -135,7 +135,8 @@ priv fn between(store: Ref, from: i64, to: i64) -> Vec<Ref> needs { Cf, Calendar
     let out: Vec<Ref> = []
     if !(std.os.target() is .MacOs) { return out }
     let (first, last) = (CalendarSys.date(CalendarSys.date_class(), from.to_f64() / 1000.0), CalendarSys.date(CalendarSys.date_class(), to.to_f64() / 1000.0))
-    let list = CalendarSys.events(store, CalendarSys.between(store, first, last, .None))
+    // Nil when there are none, whatever its header says.
+    let .Some(list) = CalendarSys.events(store, CalendarSys.between(store, first, last, .None)) else { return out }
     for i in 0..Cf.count(list) { out.push(Cf.at(list, i)) }
     out
 }

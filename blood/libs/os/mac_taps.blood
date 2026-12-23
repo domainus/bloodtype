@@ -19,7 +19,7 @@ pub shareable extern service TapSys {
     fn may_listen() -> u8 = "CGPreflightListenEventAccess"
     fn ask_post() -> u8 = "CGRequestPostEventAccess"
     fn ask_listen() -> u8 = "CGRequestListenEventAccess"
-    fn thread(mut out: Ref, attributes: Option<Ref>, work: std.ffi.CFn<fn(Option<Ref>) -> Option<Ref>>, context: Ref) -> i32 = "pthread_create"
+    fn thread(mut out: Option<Ref>, attributes: Option<Ref>, work: std.ffi.CFn<fn(Option<Ref>) -> Option<Ref>>, context: Ref) -> i32 = "pthread_create"
     fn join(thread: Ref, out: Option<Ref>) -> i32 = "pthread_join"
     @c_symbol("rycast_os_tap_thread") fn thread_work() -> std.ffi.CFn<fn(Option<Ref>) -> Option<Ref>>
     @c_symbol("rycast_os_tap_stop") fn stop_work() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>) -> ()>
@@ -58,8 +58,10 @@ fn tap_start(pipe: Pipe, hyper: bool, own: [(u64, u64)]) -> Option<Ref> needs { 
     poke(context, TAP_FD, pipe.write.to_u64())
     poke(context, TAP_IS_HYPER, if hyper { 1 } else { 0 })
     for o in own { poke(context, o.0, o.1) }
-    let thread = NIL
-    if TapSys.thread(mut thread, .None, TapSys.thread_work(), context) != 0 { Cf.free(context); return .None }
+    let made: Option<Ref> = .None
+    let failed = TapSys.thread(mut made, .None, TapSys.thread_work(), context) != 0
+    let .Some(thread) = made else { Cf.free(context); return .None }
+    if failed { Cf.free(context); return .None }
     poke(context, TAP_THREAD, thread.raw)
     if pipe_next(pipe) is .Some(m) && m.kind == TAP_READY && m.body[0] == 1 { return .Some(context) }
     let _ = TapSys.join(thread, .None)

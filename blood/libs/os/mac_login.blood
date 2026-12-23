@@ -8,8 +8,8 @@ pub shareable extern service LoginSys {
     fn class(name: std.ffi.CStr) -> Option<Ref> = "objc_getClass"
     @objc("mainAppService") fn main_app(class: Ref) -> Option<Ref>
     @objc("status") fn status(service: Ref) -> i64
-    @objc("registerAndReturnError:") fn register(service: Ref, mut error: Ref) -> u8
-    @objc("unregisterAndReturnError:") fn unregister(service: Ref, mut error: Ref) -> u8
+    @objc("registerAndReturnError:") fn register(service: Ref, mut error: Option<Ref>) -> u8
+    @objc("unregisterAndReturnError:") fn unregister(service: Ref, mut error: Option<Ref>) -> u8
     @objc("localizedDescription") fn describe(error: Ref) -> Option<Ref>
     @objc_class("NSBundle") fn bundle_class() -> Ref
     @objc("mainBundle") fn main_bundle(class: Ref) -> Ref
@@ -47,11 +47,12 @@ fn mac_login_set(on: bool) -> LoginItem needs { Cf, LoginSys } fails { Refused }
     defer Cf.pool_pop(pool)
     let .Some(class) = LoginSys.class(c"SMAppService") else { fail Refused { why: "Launch at login needs macOS 13" } }
     let .Some(service) = LoginSys.main_app(class) else { fail Refused { why: "macOS has no login item for Rycast" } }
-    let error = NIL
+    let error: Option<Ref> = .None
     let done = if on { LoginSys.register(service, mut error) } else { LoginSys.unregister(service, mut error) }
     let now = mac_login_read()
     // Turned off before in System Settings, it is refused but waits for the user there; and one that
     // was never on can't be taken off, which is what was asked.
     if done != 0 || now is .NeedsApproval || !on && now is .Off { return now }
-    fail Refused { why: if error.raw == 0 { "macOS refused the login item" } else { text_of(LoginSys.describe(error)) ?? "macOS refused the login item" } }
+    let why: Option<str> = if error is .Some(e) { text_of(LoginSys.describe(e)) } else { .None }
+    fail Refused { why: why ?? "macOS refused the login item" }
 }

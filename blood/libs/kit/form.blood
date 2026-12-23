@@ -91,13 +91,10 @@ pub fn plain_button<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, m
     }
 }
 
-/// A small mark that says more while the pointer is on it. The toolkit has no tooltips, so the words
-/// float under it. `press` is only there to make it a thing the pointer can be on.
-pub fn info_mark<Msg>(mut look: Look, mut v: ui.View<Msg>, on: bool, move press: Msg) {
-    v.row("info", ui.Box { w: .Fixed(13.0), h: .Fixed(13.0) }) { mut v =>
-        v.on_click(move press)
-        look.icons.draw(mut v, "mark", "rycast-info", 13.0, look.palette.rgba(if on { .Text } else { .SecondaryText }))
-    }
+/// A small mark that says more while the pointer is on it: `over` hangs its tooltip.
+pub fn info_mark<Msg>(mut look: Look, mut v: ui.View<Msg>, over: |mut ui.View<Msg>| -> ()) {
+    v.row("info", ui.Box { w: .Fixed(13.0), h: .Fixed(13.0) }) { mut v => look.icons.draw(mut v, "mark", "rycast-info", 13.0, look.palette.rgba(.SecondaryText)) }
+    over(mut v)
 }
 
 /// A tick box and its words.

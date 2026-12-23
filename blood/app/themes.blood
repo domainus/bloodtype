@@ -70,6 +70,22 @@ fn dress(t: Theming, mut look: kit.Look, mut worn: u64, resources: str, mut w: u
     true
 }
 
+/// The same for the launcher, whose theme may let the desktop through: macOS blurs it there with a
+/// popover's material, as the Rust app does. Elsewhere the fill shows as it is.
+fn dress_panel(t: Theming, mut look: kit.Look, mut worn: u64, resources: str, mut w: ui.Window) -> bool needs { ui.WindowHost } {
+    if !dress(t, mut look, mut worn, resources, mut w) { return false }
+    let (before, after) = look.style.margins()
+    // The material fills the window, so not under a panel that leaves room for its shadow.
+    let clear = look.palette.of(.Background).a < 1.0 && before + after <= 0.0
+    let _ = w.set_glass(ui.GlassKnobs {
+        frost_opacity: if clear { 1.0 } else { 0.0 }
+        corner_radius: if clear { look.style.panel_radius } else { 0.0 }
+        appearance: if look.palette.is_dark() { .Dark } else { .Light }
+        ..ui.GlassKnobs.off()
+    })
+    true
+}
+
 // What the user asks for: each says what it came to, and saves it.
 
 fn choose_mode(mut s: State, mode: kit.Mode) -> kit.Answer { let answer = s.theme.themes.set_mode(mode); choice_made(mut s); answer }

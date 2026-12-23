@@ -66,6 +66,15 @@ test "a refused copy leaves the last good one in use" {
     assert(c.refused.is_empty())
 }
 
+test "a new calculator keeps the last good copy of the one it replaces" {
+    let old = Calculator.new(Zones.utc())
+    assert(old.sync([set("a", "pan", PAN)?]))
+    let c = Calculator.new(Zones.utc(), old.in_use())
+    c.sync([set("a", "pan", "{\"id\":\"pan\",\"names\":[{\"name\":\"pan\",\"kind\":\"Unit\",\"value\":\"0 ml\"}]}")?])
+    assert(row(c, "2 pan to l") == "0.5 l")
+    assert(c.refused[0].kept)
+}
+
 test "sets use each other's names in any order" {
     let c = Calculator.new(Zones.utc())
     c.sync([set("a", "tray", "{\"id\":\"tray\",\"names\":[{\"name\":\"tray\",\"kind\":\"Unit\",\"value\":\"4 pan\"}]}")?, set("b", "pan", PAN)?])

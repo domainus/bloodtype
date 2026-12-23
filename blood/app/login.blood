@@ -33,7 +33,7 @@ priv fn LoginState.text(l: LoginState) -> str {
         .Writing(on) => if on { "turning on" } else { "turning off" }
         .Known(.On) => "on"
         .Known(.Off) => "off"
-        .Known(.NeedsApproval) => "waiting for you to allow Rycast in System Settings → General → Login Items"
+        .Known(.NeedsApproval) => "waiting for you to allow Rycast Blood in System Settings → General → Login Items"
         .Known(.NeedsApp) => "unavailable: open Rycast.app (from /Applications), not the bare binary"
         .Known(.Unsupported) => "not supported on this system"
     }
@@ -58,7 +58,7 @@ fn login_row(l: LoginState) -> (str, kit.Token, bool, Option<bool>) {
         .Writing(on) => (if on { "Turning on…" } else { "Turning off…" }, .SecondaryText, on, .None)
         .Known(.On) => ("", .SecondaryText, true, .Some(false))
         .Known(.Off) => ("", .SecondaryText, false, .Some(true))
-        .Known(.NeedsApproval) => ("Waiting for you to allow Rycast in System Settings → General → Login Items.", .Orange, true, .Some(false))
+        .Known(.NeedsApproval) => ("Waiting for you to allow Rycast Blood in System Settings → General → Login Items.", .Orange, true, .Some(false))
         .Known(.NeedsApp) => ("Works only when you open Rycast.app, not the rycast command on its own.", .Orange, false, .None)
         .Known(.Unsupported) => ("Not supported on this system.", .Orange, false, .None)
     }

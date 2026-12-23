@@ -13,6 +13,8 @@ pub struct Slot {
     pub selected: bool = false
     /// It leads a result row: an app's icon has the theme's corners, a glyph its label size.
     pub leads: bool = false
+    /// The corners of a glyph's tile.
+    pub round: f32 = 5.0
     pub ground: ui.Color
 }
 
@@ -106,6 +108,6 @@ priv fn glyph(mut look: kit.Look, mut v: ui.View<Msg>, key: str, text: str, slot
     let ink = kit.color(tint ?? look.palette.rgba(if slot.selected { .SelectionText } else { .Text }))
     let type_ = if slot.leads { look.style.types.label } else { kit.Type { size: std.num.max(std.f32.round(side * 0.62), 9.0), weight: 500.0 } }
     // Only a row's tile has the theme's corners.
-    let tile = v.style(ui.Style { radius: if slot.leads { std.num.min(look.style.icon_radius, side / 2.0) } else { 5.0 }, bg: .Some(look.palette.over(slot.ground, .Control)) })
+    let tile = v.style(ui.Style { radius: if slot.leads { std.num.min(look.style.icon_radius, side / 2.0) } else { slot.round }, bg: .Some(look.palette.over(slot.ground, .Control)) })
     v.row(key, ui.Box { style: tile, w: .Fixed(slot.w), h: .Fixed(slot.h), align: .Center, justify: .Center }) { mut v => kit.glyph(mut v, "glyph", text, type_, ink) }
 }

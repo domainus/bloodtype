@@ -6,9 +6,13 @@ namespace rycast.launcher
 /// How long the pointer rests before the words show.
 pub const REST_MS: u64 = 500
 
-/// Something with a tooltip: its words, and where it is in the window.
+/// Which window a tooltip shows in.
+@derive(Copy, Eq, Show)
+pub enum TipHome { Launcher, Settings }
+
+/// Something with a tooltip: its words, and where it is in its window.
 @derive(Eq, Show)
-pub struct Tipped { pub text: str, pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+pub struct Tipped { pub home: TipHome = .Launcher, pub text: str, pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
 
 @derive(Eq, Show)
 pub enum Tip {

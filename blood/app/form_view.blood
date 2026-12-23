@@ -11,20 +11,19 @@ pub fn form(s: State, page: Page, mut look: kit.Look, mut v: ui.View<Msg>) {
         let pad = ui.Insets { left: 0.0, right: 0.0, top: 20.0, bottom: 16.0 + look.style.foot_height(), specified: true }
         v.col("fields", ui.Box { w: .Fill, gap: 14.0, align: .Center, pad }) { mut v =>
             let specs = page.shows.fields
-            for i in 0..specs.len() { field(specs[i], page.fields[i], i, s.host.clock, mut look, mut v) }
+            for i in 0..specs.len() { field(s, specs[i], page.fields[i], i, s.host.clock, mut look, mut v) }
         }
     }
 }
 
-priv fn field(f: rycast.views.FormField, now: Field, at: u64, clock: LocalTime, mut look: kit.Look, mut v: ui.View<Msg>) {
+priv fn field(s: State, f: rycast.views.FormField, now: Field, at: u64, clock: LocalTime, mut look: kit.Look, mut v: ui.View<Msg>) {
     // Edge to edge, as Raycast's line between groups runs.
     if f.kind is .Separator {
         v.col("field-${at}", ui.Box { pad: ui.Insets.xy(0.0, 4.0) }) { mut v => kit.rule(look, mut v, "rule", look.palette.ground()) }
         return
     }
     let small = look.style.types.label
-    let told = f.info is .Some(_) && v.hover_within(fields_id().child("field-${at}").child("label").child("info"))
-    kit.labelled(mut look, mut v, "field-${at}", f.title, { mut look, mut v => if f.info is .Some(_) { kit.info_mark(mut look, mut v, told, .Active(true)) } }) { mut look, mut v =>
+    kit.labelled(mut look, mut v, "field-${at}", f.title, { mut look, mut v => if f.info is .Some(says) { kit.info_mark(mut look, mut v, { mut v => tip(s, mut v, says) }) } }) { mut look, mut v =>
         control(f, now.input, at, mut look, mut v)
         if now.input is .Date { edit, read } {
             let timed = f.kind is .Date(.Minute)
@@ -34,8 +33,6 @@ priv fn field(f: rycast.views.FormField, now: Field, at: u64, clock: LocalTime, 
             }
         }
         if now.error is .Some(why) { kit.paragraph(look, mut v, "error", why, small, .Danger) }
-        // What the ⓘ says, while the pointer is on it.
-        if told { kit.paragraph(look, mut v, "told", f.info.clone() ?? "", small, .SecondaryText) }
     }
 }
 

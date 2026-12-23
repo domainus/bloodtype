@@ -95,7 +95,7 @@ priv fn reading(s: State, look: kit.Look, key: str, text: str, width: f32, from:
 }
 
 priv fn draw_text(s: State, mut look: kit.Look, mut v: ui.View<Msg>, r: kit.Reading) -> f32 {
-    kit.markdown(mut look, mut v, r, { url => .Some(.Follow(url.clone())) }, { text => .Some(.CopyCode(text.clone())) }) { mut look, mut v, move still =>
+    kit.markdown(mut look, mut v, r, { url => .Some(.Follow(url.clone())) }, { text => .Some(.CopyCode(text.clone())) }, { mut v => tip(s, mut v, "Copy Code") }) { mut look, mut v, move still =>
         still_picture(s, mut look, mut v, still)
     }
 }

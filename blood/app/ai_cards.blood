@@ -82,7 +82,7 @@ pub fn question_card(s: State, asked: rycast.ai.Asked, mut look: kit.Look, mut v
     if field.kind is .Link { url } {
         let r = kit.Reading { key: "question-link", text: "[${url}](${url})", width: w, ground: card_ground(look) }
         h += CARD_GAP
-        v.col("link", ui.Box { pad: insets(LEAD, 0.0, 0.0, 0.0) }) { mut v => h += kit.markdown(mut look, mut v, r, { to => .Some(.Follow(to.clone())) }, { _ => .None }) { mut look, mut v, move still => still_picture(s, mut look, mut v, still) } }
+        v.col("link", ui.Box { pad: insets(LEAD, 0.0, 0.0, 0.0) }) { mut v => h += kit.markdown(mut look, mut v, r, { to => .Some(.Follow(to.clone())) }, { _ => .None }, { mut _v => {} }) { mut look, mut v, move still => still_picture(s, mut look, mut v, still) } }
     }
     if field.typed() {
         let hint = if field.options().is_empty() { "Type your answer in the field above and press ↵" } else { "Or type your own answer in the field above" }

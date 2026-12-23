@@ -5,7 +5,7 @@ namespace rycast.os
 pub shareable extern service FileSys {
     @objc_class("NSFileManager") fn manager_class() -> Ref
     @objc("defaultManager") fn manager(class: Ref) -> Ref
-    @objc("trashItemAtURL:resultingItemURL:error:") fn trash(manager: Ref, url: Ref, landed: Option<Ref>, mut error: Ref) -> u8
+    @objc("trashItemAtURL:resultingItemURL:error:") fn trash(manager: Ref, url: Ref, landed: Option<Ref>, mut error: Option<Ref>) -> u8
     @objc_class("NSURL") fn url_class() -> Ref
     @objc("fileURLWithPath:") fn url(class: Ref, path: Ref) -> Ref
     @objc("path") fn path(url: Ref) -> Option<Ref>
@@ -32,9 +32,16 @@ fn mac_trash(path: str) needs { Cf, FileSys } fails { Refused } {
     if !(std.os.target() is .MacOs) { return }
     let pool = Cf.pool_push()
     defer Cf.pool_pop(pool)
-    let error = NIL
+    let error: Option<Ref> = .None
     if FileSys.trash(FileSys.manager(FileSys.manager_class()), FileSys.url(FileSys.url_class(), ns(path)), .None, mut error) != 0 { return }
-    fail Refused { why: if error.raw == 0 { "Can't move ${path} to the Trash" } else { text_of(FileSys.describe(error)) ?? "Can't move ${path} to the Trash" } }
+    fail Refused { why: error_text(error) ?? "Can't move ${path} to the Trash" }
+}
+
+/// What an `NSError` says, if there was one.
+fn error_text(error: Option<Ref>) -> Option<str> needs { Cf, FileSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let .Some(e) = error else { return .None }
+    text_of(FileSys.describe(e))
 }
 
 /// What the main thread needs to show the dialog: where to answer, the choices, and the title.

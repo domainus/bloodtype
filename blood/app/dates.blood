@@ -24,7 +24,9 @@ priv fn load_calc(mut s: State) {
     s.host.sets = calc_sets(s)
     s.host.loads += 1
     if s.host.reader is .Unasked { s.host.reader = .Loading }
-    s.jobs.push(.Host(.Zones { load: s.host.loads, tz: s.host.tz.clone(), sets: s.host.sets.clone() }))
+    // A plugin saved with a mistake in a set keeps the copy that worked.
+    let good = if s.host.reader is .Ready(calc) { calc.in_use() } else { [] }
+    s.jobs.push(.Host(.Zones { load: s.host.loads, tz: s.host.tz.clone(), sets: s.host.sets.clone(), good }))
 }
 
 priv fn calc_sets(s: State) -> Vec<rycast.calc.Added> {
