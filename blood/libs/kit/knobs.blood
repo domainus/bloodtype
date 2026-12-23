@@ -1,0 +1,101 @@
+/// Every setting a theme file's `[style]` and `[type]` can hold: its key, the values it takes and
+/// what it does. A theme file is read against this table and written from it.
+namespace rycast.kit
+
+/// The values a setting takes.
+@derive(Eq, Show)
+pub enum Kind {
+    Text
+    Flag
+    /// A number, and the range Settings' editor moves it in.
+    Number { min: f32, max: f32, step: f32 }
+    /// One of `words`, as a theme file spells them, a comma and a space between.
+    Choice { words: str }
+}
+
+pub struct Knob { pub key: str, pub kind: Kind, pub doc: str }
+
+pub const KNOBS: [Knob; 44] = [
+    Knob { key: "font", kind: .Text, doc: "The UI font: a family installed on this Mac, or a list (\"Inter, Helvetica\")." }
+    Knob { key: "mono_font", kind: .Text, doc: "The monospaced font (type styles with font = \"mono\")." }
+    Knob { key: "display_font", kind: .Text, doc: "A display font for type styles with font = \"display\" (empty: the UI font)." }
+    Knob { key: "panel_radius", kind: .Number { min: 0.0, max: 40.0, step: 1.0 }, doc: "The launcher's and Settings' corner radius." }
+    Knob { key: "border_width", kind: .Number { min: 0.0, max: 6.0, step: 0.5 }, doc: "The width of the outline round the launcher and the action bar." }
+    Knob { key: "panel_shadow", kind: .Choice("none, hard, soft"), doc: "The shadow under the launcher and Settings (hard: a solid offset copy in the shadow colour)." }
+    Knob { key: "shadow_offset", kind: .Number { min: 0.0, max: 16.0, step: 1.0 }, doc: "How far hard shadows fall, down and right (cards and menus take part of it)." }
+    Knob { key: "glow", kind: .Flag, doc: "Blur the launcher's hard shadow into a glow." }
+    Knob { key: "search_height", kind: .Number { min: 40.0, max: 110.0, step: 1.0 }, doc: "The search field's height." }
+    Knob { key: "search_rule", kind: .Number { min: 0.0, max: 6.0, step: 0.5 }, doc: "A line under the search field, in the border colour (0: none)." }
+    Knob { key: "search_icon", kind: .Text, doc: "What leads the search field: \"magnifier\", any text (\"→\", \"rycast:~$$\"), or empty for nothing." }
+    Knob { key: "list_inset", kind: .Number { min: 0.0, max: 48.0, step: 1.0 }, doc: "The space between the launcher's sides and its rows." }
+    Knob { key: "row_height", kind: .Number { min: 24.0, max: 64.0, step: 1.0 }, doc: "A result row's height." }
+    Knob { key: "row_radius", kind: .Number { min: 0.0, max: 32.0, step: 1.0 }, doc: "A result row's corner radius (and the pick's)." }
+    Knob { key: "row_rules", kind: .Flag, doc: "Hairlines between rows, in the separator colour." }
+    Knob { key: "icons", kind: .Choice("tiles, none, caret"), doc: "What leads a result row: its icon on a tile, nothing, or a caret on the picked row." }
+    Knob { key: "icon_size", kind: .Number { min: 12.0, max: 40.0, step: 1.0 }, doc: "A row icon's size." }
+    Knob { key: "icon_radius", kind: .Number { min: 0.0, max: 20.0, step: 1.0 }, doc: "An icon tile's corner radius." }
+    Knob { key: "pick", kind: .Choice("fill, boxed, bar, glow, pillow"), doc: "How the picked row is marked." }
+    Knob { key: "pick_width", kind: .Number { min: 0.0, max: 6.0, step: 0.5 }, doc: "The picked row's outline (boxed) or bar (bar) width." }
+    Knob { key: "kinds", kind: .Flag, doc: "Show what each row is (Command, Application) at its right." }
+    Knob { key: "kind_case", kind: .Choice("normal, upper, lower"), doc: "How kinds are cased." }
+    Knob { key: "section_height", kind: .Number { min: 16.0, max: 60.0, step: 1.0 }, doc: "A section heading's height over its rows." }
+    Knob { key: "heading_case", kind: .Choice("normal, upper, lower"), doc: "How section headings are cased." }
+    Knob { key: "heading_prefix", kind: .Text, doc: "Text before every section heading (\"// \", \"■ \")." }
+    Knob { key: "heading_suffix", kind: .Text, doc: "Text after every section heading." }
+    Knob { key: "heading_accent", kind: .Flag, doc: "Section headings in the accent colour." }
+    Knob { key: "bar_height", kind: .Number { min: 24.0, max: 48.0, step: 1.0 }, doc: "The action bar's height." }
+    Knob { key: "bar_inset", kind: .Number { min: 4.0, max: 30.0, step: 1.0 }, doc: "The action bar's distance from the launcher's corner." }
+    Knob { key: "pill_radius", kind: .Number { min: 0.0, max: 24.0, step: 1.0 }, doc: "The action bar's and status pills' corner radius." }
+    Knob { key: "card_height", kind: .Number { min: 90.0, max: 180.0, step: 1.0 }, doc: "The calculator card's height." }
+    Knob { key: "control_radius", kind: .Number { min: 0.0, max: 16.0, step: 1.0 }, doc: "Keycaps', chips', buttons' and fields' corner radius." }
+    Knob { key: "control_border", kind: .Number { min: 0.0, max: 4.0, step: 0.5 }, doc: "An outline round buttons, keycaps and segmented controls, in the border colour." }
+    Knob { key: "card_radius", kind: .Number { min: 0.0, max: 32.0, step: 1.0 }, doc: "Settings cards' corner radius." }
+    Knob { key: "card_fill", kind: .Choice("wash, raised, none"), doc: "What fills a Settings card." }
+    Knob { key: "card_edges", kind: .Choice("box, rules"), doc: "A Settings card's outline: a box, or rules above and below." }
+    Knob { key: "card_border", kind: .Number { min: 0.0, max: 4.0, step: 0.5 }, doc: "A Settings card's outline width, in the separator colour." }
+    Knob { key: "card_dashed", kind: .Flag, doc: "Dash Settings cards' outlines." }
+    Knob { key: "card_shadow", kind: .Choice("none, hard, soft"), doc: "The shadow under Settings cards and the launcher's menus." }
+    Knob { key: "sidebar_tiles", kind: .Choice("filled, glyph, mono"), doc: "How Settings' sidebar draws its icons." }
+    Knob { key: "sidebar_accent", kind: .Flag, doc: "Fill the picked Settings tab with the accent; off, it is marked as the launcher marks its pick." }
+    Knob { key: "switch_radius", kind: .Number { min: 0.0, max: 11.0, step: 1.0 }, doc: "A switch's corner radius (11: round, 0: square)." }
+    Knob { key: "button_case", kind: .Choice("normal, upper, lower"), doc: "How Settings' button labels are cased." }
+    Knob { key: "button_shadow", kind: .Flag, doc: "Settings' buttons stand on the raised colour with a small hard shadow." }
+]
+
+/// A text style's key in `[type]`, and what it is for.
+pub struct TypeKnob { pub key: str, pub doc: str }
+
+pub const TYPE_KNOBS: [TypeKnob; 16] = [
+    TypeKnob { key: "search", doc: "The launcher's search field." }
+    TypeKnob { key: "row", doc: "A result row's title." }
+    TypeKnob { key: "row_detail", doc: "A result row's subtitle." }
+    TypeKnob { key: "kind", doc: "What a row is (Command, Application), at its right." }
+    TypeKnob { key: "heading", doc: "Section headings over the launcher's rows." }
+    TypeKnob { key: "hero", doc: "The calculator's question and answer." }
+    TypeKnob { key: "body", doc: "Plain text: settings, menus, forms." }
+    TypeKnob { key: "label", doc: "Small labels, buttons and keycaps." }
+    TypeKnob { key: "title", doc: "Small titles (an empty list's)." }
+    TypeKnob { key: "cap", doc: "Shortcut keycaps and chips." }
+    TypeKnob { key: "bar", doc: "The action bar's labels." }
+    TypeKnob { key: "button", doc: "Settings' push buttons." }
+    TypeKnob { key: "page_title", doc: "Settings' page title in the toolbar." }
+    TypeKnob { key: "section", doc: "A Settings section's title over its card." }
+    TypeKnob { key: "caption", doc: "Settings' subtitles and notes." }
+    TypeKnob { key: "group", doc: "The group headings in Settings' sidebar." }
+]
+
+/// The parts of a text style.
+pub const TYPE_PARTS: [Knob; 6] = [
+    Knob { key: "size", kind: .Number { min: 8.0, max: 60.0, step: 0.5 }, doc: "Points." }
+    Knob { key: "weight", kind: .Number { min: 100.0, max: 900.0, step: 50.0 }, doc: "100 to 900." }
+    Knob { key: "font", kind: .Choice("sans, mono, display"), doc: "Which of the theme's fonts." }
+    Knob { key: "tracking", kind: .Number { min: -2.0, max: 6.0, step: 0.1 }, doc: "Space between letters, in points." }
+    Knob { key: "line_height", kind: .Number { min: 0.0, max: 80.0, step: 1.0 }, doc: "0: 1.25 × size." }
+    Knob { key: "italic", kind: .Flag, doc: "" }
+]
+
+/// The one of `rows` a theme file's `key` names.
+pub fn knob_of(rows: [Knob], key: str) -> Option<view Knob> from { rows } {
+    for i in 0..rows.len() { if rows[i].key == key { return .Some(rows[i]) } }
+    .None
+}

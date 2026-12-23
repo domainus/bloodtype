@@ -2,28 +2,21 @@
 namespace rycast
 
 pub fn draw_launcher(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
-    let st = look.style
-    let panel = v.style(ui.Style {
-        bg: .Some(look.palette.of(.Background))
-        radius: st.panel_radius
-        corners: st.corners
-        border_w: st.border_width
-        border: .Some(look.palette.over(look.palette.of(.Background), .Border))
-        clip_children: true
-    })
-    v.stack("panel", ui.Box { style: panel, w: .Fill, h: .Fill }) { mut v =>
-        keys(s, mut v)
-        v.col("content", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            search_bar(s, mut look, mut v)
-            if sweeps(s) { kit.sweep(look, mut v, s.now_ms) } else { v.spacer("sweep", .Fill, .Fixed(2.0)) }
-            body(s, mut look, mut v)
-        }
-        foot(s, mut look, mut v)
-        match s.phase {
-            .Actions { picked, .. } => menu(s, mut look, mut v, picked)
-            .Dropdown { picked, .. } => dropdown_menu(s, mut look, mut v, picked)
-            _ => {}
-        }
+    kit.panel(mut look, mut v, { mut look, mut v => inside(s, mut look, mut v) })
+}
+
+priv fn inside(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    keys(s, mut v)
+    v.col("content", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        search_bar(s, mut look, mut v)
+        if sweeps(s) { kit.sweep(look, mut v, s.now_ms) } else { v.spacer("sweep", .Fill, .Fixed(2.0)) }
+        body(s, mut look, mut v)
+    }
+    foot(s, mut look, mut v)
+    match s.phase {
+        .Actions { picked, .. } => menu(s, mut look, mut v, picked)
+        .Dropdown { picked, .. } => dropdown_menu(s, mut look, mut v, picked)
+        _ => {}
     }
 }
 
@@ -67,13 +60,25 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
 
 priv fn search_bar(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let st = look.style
-    v.row("search", ui.Box { h: .Fixed(st.search_height), gap: 12.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+    // The field lines up with the rows under it.
+    let side = std.num.max(st.list_inset + 10.0, 18.0)
+    v.stack("search-band", ui.Box { h: .Fixed(st.search_height) }) { mut v =>
+        if st.search_rule > 0.0 {
+            v.col("rule", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v => v.rect("line", ui.Box { h: .Fixed(st.search_rule), style: v.style(ui.Style { bg: .Some(look.palette.on_panel(.Border)) }) }) }
+        }
+        search_row(s, side, mut look, mut v)
+    }
+}
+
+priv fn search_row(s: State, side: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let st = look.style
+    v.row("search", ui.Box { h: .Fixed(st.search_height), gap: 12.0, align: .Center, pad: ui.Insets.xy(side, 0.0) }) { mut v =>
         if !s.stack.is_empty() { view_bar(s, s.stack[s.stack.len() - 1], mut look, mut v); return }
-        look.icons.draw(mut v, "glass", "rycast-magnifier", 22.0, look.palette.rgba(.SecondaryText))
+        kit.search_mark(mut look, mut v)
         kit.field(look, mut v, "query", "Search for apps and commands…", s.query, st.types.search, { move change => .Typed(change) })
         v.row("ask", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
             kit.label(look, mut v, "label", "Quick AI", st.types.body, .TertiaryText)
-            kit.keys(mut look, mut v, ["⇥"], look.palette.of(.Background))
+            kit.keys(mut look, mut v, ["⇥"], look.palette.ground())
         }
     }
 }
@@ -138,9 +143,14 @@ priv fn foot(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     v.col("foot", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
         v.stack("band", ui.Box { w: .Fill, h: .Fixed(st.foot_height() + 12.0) }) { mut v =>
             kit.fade(look, mut v, "fade", st.foot_height() + 12.0, false)
-            v.row("bar", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets.all(st.bar_inset) }) { mut v =>
-                if s.toast is .Some(text) { kit.status_pill(mut look, mut v, text, { mut _look, mut _v => {} }) }
-                else if !s.stack.is_empty() { command_pill(s, mut look, mut v) }
+            // The action bar's hard shadow falls into the band's margin.
+            let drop = std.num.min(st.drop(kit.BAR_DROP), st.bar_inset)
+            let edge = st.bar_inset - drop
+            v.row("bar", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { left: st.bar_inset, top: 0.0, right: edge, bottom: edge, specified: true } }) { mut v =>
+                v.row("pill", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: drop, specified: true } }) { mut v =>
+                    if s.toast is .Some(text) { kit.status_pill(mut look, mut v, text, { mut _look, mut _v => {} }) }
+                    else if !s.stack.is_empty() { command_pill(s, mut look, mut v) }
+                }
                 v.spacer("space", .Fill, .Fixed(1.0))
                 kit.action_bar(mut look, mut v, hints(s), { i => .ClickHint(i) })
             }
@@ -177,11 +187,13 @@ priv fn menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: u64) {
     // A click outside closes it rather than reaching the rows beneath.
     v.rect("scrim", ui.Box { w: .Fill, h: .Fill })
     v.on_click(.ClickAway)
+    let empty = s.actions.is_empty()
+    let lines_h = if empty { kit.MENU_ROW_H } else { s.menu.view }
+    let menu_h = lines_h + kit.MENU_CHROME_H
+    kit.menu_shadow(look, mut v, look.style.panel_w() - kit.MENU_INSET - kit.MENU_W, look.style.panel_h() - kit.MENU_INSET - menu_h, kit.MENU_W, menu_h)
     v.col("menu-place", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, pad: ui.Insets.all(kit.MENU_INSET) }) { mut v =>
-        let empty = s.actions.is_empty()
-        let lines_h = if empty { kit.MENU_ROW_H } else { s.menu.view }
         let raised = look.palette.of(.Raised)
-        v.col("menu", ui.Box { style: kit.floating(look, mut v), w: .Fixed(kit.MENU_W), h: .Fixed(lines_h + kit.MENU_CHROME_H) }) { mut v =>
+        v.col("menu", ui.Box { style: kit.floating(look, mut v), w: .Fixed(kit.MENU_W), h: .Fixed(menu_h) }) { mut v =>
             v.spacer("above", .Fill, .Fixed(kit.MENU_PAD))
             kit.menu_heading(look, mut v, title)
             v.col("wheel", ui.Box { w: .Fill, h: .Fixed(lines_h) }) { mut v =>

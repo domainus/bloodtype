@@ -1,0 +1,15 @@
+# Paper: warm off-white and a terracotta accent.
+name = "Paper"
+appearance = "light"
+
+[colors]
+background = "#fbf7eef2"
+raised = "#fffdf8"
+border = "#5a4a2a26"
+text = "#2b2520"
+secondary_text = "#7a6e60"
+tertiary_text = "#ab9f90"
+selection = "#c0622d26"
+selection_text = "#2b2520"
+control = "#5a4a2a14"
+accent = "#c0622d"

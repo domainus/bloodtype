@@ -2,8 +2,8 @@
 namespace rycast
 
 /// The ids of what can hold the keyboard.
-pub fn query_id() -> ui.Id { ui.key("panel").child("content").child("search").child("query") }
-pub fn find_id() -> ui.Id { ui.key("panel").child("menu-place").child("menu").child("find-row").child("find") }
+pub fn query_id() -> ui.Id { kit.panel_id().child("content").child("search-band").child("search").child("query") }
+pub fn find_id() -> ui.Id { kit.panel_id().child("menu-place").child("menu").child("find-row").child("find") }
 
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     step_msg(mut s, move msg, mut cmds)
@@ -186,7 +186,7 @@ priv fn layout_rows(mut s: State) {
         }
     }
     let above = if header_of(s) is .Some(_) { HEADER_H } else { 0.0 }
-    s.list = Lines.new(move lines, move heights, kit.PANEL_H - s.style.search_height - 2.0 - above, s.style.foot_height())
+    s.list = Lines.new(move lines, move heights, s.style.panel_h() - s.style.search_height - 2.0 - above, s.style.foot_height())
 }
 
 /// The picked row's actions.
@@ -217,7 +217,7 @@ priv fn layout_menu(mut s: State) {
         lines.push(.Row(i))
         heights.push(kit.MENU_ROW_H)
     }
-    let most = kit.PANEL_H - s.style.search_height - 2.0 - 2.0 * kit.MENU_INSET - kit.MENU_CHROME_H
+    let most = s.style.panel_h() - s.style.search_height - 2.0 - 2.0 * kit.MENU_INSET - kit.MENU_CHROME_H
     let menu = Lines.new(move lines, move heights, 0.0, 0.0)
     let view = std.num.min(menu.total(), most)
     s.menu = Lines.new(std.mem.replace(mut menu.lines, []), std.mem.replace(mut menu.heights, []), view, 0.0)

@@ -1,0 +1,15 @@
+# Midnight: a deep blue dark.
+name = "Midnight"
+appearance = "dark"
+
+[colors]
+background = "#151826f2"
+raised = "#222739"
+border = "#8ea2ff2e"
+text = "#e8ebf7"
+secondary_text = "#8e96b3"
+tertiary_text = "#646b87"
+selection = "#5b7cfa59"
+selection_text = "#ffffff"
+control = "#8ea2ff24"
+accent = "#7c9bff"

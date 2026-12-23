@@ -8,15 +8,16 @@ priv enum Mode {
     Snap { path: str, scene: str }
 }
 
-priv struct Start { mode: Mode, resources: str, palette: kit.Palette, style: kit.Style = kit.Style {} }
+priv struct Start { mode: Mode, resources: str, palette: kit.Palette, style: kit.Style = kit.Style {}, names: kit.Names = kit.Names {} }
 
 fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>) -> u8
     needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks, rycast.control.Poke } {
     let session = rycast.platform.Session.resolve()
     let mode: rycast.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
     let state = State.load(rycast.store.Store { dir: paths.data.clone(), mode }, start.resources, paths.config, now_ms(), std.sys.Process.pid())
+    state.style = start.style
     let source = try { std.sys.Fs.read_text("${start.resources}/lucide/icons.txt")? } catch { _ => "" }
-    let look = kit.Look { palette: start.palette, style: start.style, icons: kit.Icons.new(move source, 2.0) }
+    let look = kit.Look { palette: start.palette, style: start.style, names: start.names.clone(), icons: kit.Icons.new(move source, 2.0) }
     let icons = "${paths.cache}/icons"
 
     let jobs = std.sync.Channel.new<Job>(256)
@@ -117,7 +118,7 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, done: s
         if !opened && r.is_open(.Launcher) {
             opened = true
             host.store(r.window_handle(.Launcher), .Release)
-            let _ = r.with_window(.Launcher) { mut w => kit.install_faces(mut w, "${resources}/fonts") }
+            let _ = r.with_window(.Launcher) { mut w => kit.install_faces(mut w, "${resources}/fonts", look.names, look.style) }
             let _ = r.send(mut s, .Launcher, .Summon, { mut s, move m, mut c => update(mut s, move m, mut c) })
             r.invalidate_all()
         }
@@ -158,7 +159,7 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
             { mut s, move m, mut c => update(mut s, move m, mut c) })
         if first {
             first = false
-            let _ = r.with_window(.Launcher) { mut w => kit.install_faces(mut w, "${resources}/fonts") }
+            let _ = r.with_window(.Launcher) { mut w => kit.install_faces(mut w, "${resources}/fonts", look.names, look.style) }
             let _ = r.send(mut s, .Launcher, .Summon, { mut s, move m, mut c => update(mut s, move m, mut c) })
             r.invalidate_all()
         }
@@ -263,6 +264,8 @@ pub fn main() -> u8 {
         let appearance: kit.Appearance = .Dark
         // `raw`: Rycast's colours blended Blood's way; `native`: Blood's own greys and corners too.
         let look = "rycast"
+        // A theme by id or name, instead of the appearance's default.
+        let named: Option<str> = .None
         let i: u64 = 0
         while i + 1 < args.len() {
             match args[i] {
@@ -270,6 +273,7 @@ pub fn main() -> u8 {
                 "--snap" => snap_to = .Some(args[i + 1].clone())
                 "--appearance" => appearance = if args[i + 1] == "light" { .Light } else { .Dark }
                 "--look" => look = args[i + 1].clone()
+                "--theme" => named = .Some(args[i + 1].clone())
                 "--scene" => scene = args[i + 1].clone()
                 other => { std.sys.Stdio.eprintln("rycast-blood: unknown option ${other}"); return 2 }
             }
@@ -280,7 +284,15 @@ pub fn main() -> u8 {
         let palette = if look == "native" { kit.Palette.native(appearance) } else { kit.Palette.base(appearance) }
         if look == "raw" { palette.mix = .Linear }
         let style = kit.Style {}
-        if look == "native" { style.corners = .Squircle }
-        still(Start { mode: .Snap { path, scene }, resources, palette, style }, host)
+        if look == "native" { style.corners = .Eased }
+        let start = Start { mode: .Snap { path, scene }, resources: resources.clone(), palette, style }
+        if named is .Some(name) {
+            let themes = kit.Themes.new(kit.Choice {}, .Null, kit.built_in("${resources}/themes"), kit.user_themes("${rycast.platform.Paths.resolve().config}/themes"))
+            match themes.find(name, appearance) {
+                .Ok(at) => { let drawn = themes.all[at].resolve(); start.palette = drawn.palette; start.style = drawn.style; start.names = drawn.names.clone() }
+                .Err(why) => { std.sys.Stdio.eprintln("rycast-blood: ${why.text()}"); return 2 }
+            }
+        }
+        still(start, host)
     }
 }

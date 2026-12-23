@@ -7,12 +7,12 @@ pub fn floating<Msg>(look: Look, mut v: ui.View<Msg>) -> ui.StyleId {
     v.style(ui.Style {
         bg: .Some(raised)
         radius: look.style.panel_radius * 0.75
-        corners: look.style.corners
+        corners: look.style.corners.shape()
         border_w: std.num.max(look.style.border_width, 1.0)
         border: .Some(look.palette.over(raised, .Border))
         shadow_blur: 28.0
         shadow_dy: 8.0
-        shadow_alpha: look.palette.of(.Shadow).a
+        shadow_alpha: look.palette.shadow_alpha(look.palette.ground())
         clip_children: true
     })
 }
@@ -43,20 +43,25 @@ pub fn menu_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, item: MenuIte
     let ground = if selected { look.palette.over(raised, .Selection) } else { raised }
     let ink: Token = if item.danger { .Danger } else if selected { .SelectionText } else { .Text }
     let quiet: Token = if item.danger { .Danger } else if selected { .SelectionText } else { .SecondaryText }
-    let style = v.style(ui.Style {
+    let fill = ui.Style {
         radius: look.style.row_radius
-        corners: look.style.corners
+        corners: look.style.corners.shape()
         pad: ui.Insets.xy(8.0, 0.0)
         bg: if selected { .Some(ground) } else { .None }
         hover_bg: .Some(if selected { ground } else { look.palette.over(raised, .Control, 0.5) })
-    })
-    v.row_ix(ix, ui.Box { style, h: .Fixed(MENU_ROW_H), gap: 10.0, align: .Center }) { mut v =>
-        v.on_click(move press)
-        v.row("icon", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v =>
-            look.icons.draw(mut v, "symbol", item.symbol, 16.0, look.palette.rgba(quiet))
+    }
+    if selected { fill = ringed(look, move fill) }
+    v.stack_ix(ix, ui.Box { h: .Fixed(MENU_ROW_H) }) { mut v =>
+        if selected { under_pick(look, mut v, MENU_W - 2.0 * MENU_PAD, MENU_ROW_H, raised, false) }
+        v.row("row", ui.Box { style: v.style(fill), h: .Fixed(MENU_ROW_H), gap: 10.0, align: .Center }) { mut v =>
+            v.on_click(move press)
+            v.row("icon", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v =>
+                look.icons.draw(mut v, "symbol", item.symbol, 16.0, look.palette.rgba(quiet))
+            }
+            label(look, mut v, "title", item.title, look.style.types.body, ink, .Fill)
+            if !item.caps.is_empty() { keys(mut look, mut v, item.caps, ground) }
         }
-        label(look, mut v, "title", item.title, look.style.types.body, ink, .Fill)
-        if !item.caps.is_empty() { keys(mut look, mut v, item.caps, ground) }
+        if selected { over_pick(look, mut v) }
     }
 }
 
@@ -91,10 +96,10 @@ pub fn fade<Msg>(look: Look, mut v: ui.View<Msg>, key: str, height: f32, down: b
 pub fn status_pill<Msg>(mut look: Look, mut v: ui.View<Msg>, text: str, lead: |mut Look, mut ui.View<Msg>| -> ()) {
     let raised = look.palette.of(.Raised)
     let style = v.style(ui.Style {
-        radius: look.style.pill_radius
+        radius: look.style.pill()
         pad: ui.Insets.xy(14.0, 0.0)
         bg: .Some(raised)
-        border_w: look.style.border_width
+        border_w: std.num.min(look.style.border_width, 2.0)
         border: .Some(look.palette.over(raised, .Border))
     })
     v.row("status", ui.Box { style, w: .Hug, h: .Fixed(look.style.bar_height), gap: 8.0, align: .Center }) { mut v =>
@@ -112,13 +117,14 @@ priv fn rise(i: u64, along: f32) -> f32 { if i == 0 { along } else { 1.0 - along
 pub fn sweep<Msg>(look: Look, mut v: ui.View<Msg>, now_ms: u64) {
     let t = (now_ms % 1100).to_f32() / 1100.0
     let eased = t * t * (3.0 - 2.0 * t)
-    let half = PANEL_W * 0.15
+    let wide = look.style.panel_w()
+    let half = wide * 0.15
     let left = half * 2.0 * (4.4 * eased - 1.0)
     let accent = look.palette.of(.Accent)
-    v.row("sweep", ui.Box { h: .Fixed(2.0), pad: ui.Insets { left: std.num.clamp(left, 0.0, PANEL_W), right: 0.0, top: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+    v.row("sweep", ui.Box { h: .Fixed(2.0), pad: ui.Insets { left: std.num.clamp(left, 0.0, wide), right: 0.0, top: 0.0, bottom: 0.0, specified: true } }) { mut v =>
         for i in 0..2u64 {
             let from = left + half * i.to_f32()
-            let (a, b) = (std.num.clamp(from, 0.0, PANEL_W), std.num.clamp(from + half, 0.0, PANEL_W))
+            let (a, b) = (std.num.clamp(from, 0.0, wide), std.num.clamp(from + half, 0.0, wide))
             if b <= a { continue }
             let gradient = ui.Gradient { from: accent.scale_alpha(rise(i, (a - from) / half)), to: accent.scale_alpha(rise(i, (b - from) / half)), vertical: false }
             v.rect("half-${i}", ui.Box { w: .Fixed(b - a), h: .Fixed(2.0), style: v.style(ui.Style { gradient: .Some(gradient) }) })

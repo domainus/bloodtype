@@ -2,11 +2,12 @@
 Package {
     name: "rycast.kit"
     caps: []
-    test_caps: []
+    test_caps: [.Fs]
     deps: [
         Dep { name: "rycast.launcher" }
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.tokens" }
         Dep { name: "svg" }
+        Dep { name: "toml" }
     ]
 }

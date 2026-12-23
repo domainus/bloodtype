@@ -34,7 +34,7 @@ pub fn grid_of(s: State) -> Option<Grid> {
     } ?? .None
     let .Some((columns, cells, pictures)) = shape else { return .None }
     let gap = if pictures { PICTURE_GAP } else { GLYPH_GAP }
-    let cell_w = (kit.PANEL_W - 2.0 * s.style.list_inset - gap * (columns - 1).to_f32()) / columns.to_f32()
+    let cell_w = (s.style.panel_w() - 2.0 * s.style.list_inset - gap * (columns - 1).to_f32()) / columns.to_f32()
     let cell_h: f32 = if pictures { cell_w / cells.ratio } else if columns <= 5 { 84.0 } else { 76.0 }
     .Some(Grid { columns, pictures, cells, gap, cell_w, cell_h })
 }
@@ -43,7 +43,7 @@ pub fn cell(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
     let .Some(g) = grid_of(s) else { return }
     let picked = n == s.phase.row()
     let r = s.rows[n]
-    let bg = look.palette.of(.Background)
+    let bg = look.palette.ground()
     if g.pictures {
         v.col_at("cell", n, ui.Box { w: .Fixed(g.cell_w), gap: 5.0 }) { mut v =>
             v.on_click(.ClickRow(n))

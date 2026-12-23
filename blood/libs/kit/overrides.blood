@@ -1,0 +1,391 @@
+/// What a theme sets over Rycast's own look, and what the user changed in one: both are read from,
+/// layered and written as the same JSON tree, whichever file they come from (a theme's TOML,
+/// `theme-changes.json`, or the pairs Quick AI and `rycast theme change` send).
+namespace rycast.kit
+
+/// Why a theme file or a change can't be used, worded for whoever wrote it.
+@derive(Eq, Show)
+pub struct BadTheme { pub why: str }
+
+/// Settings to lay over a theme. Only `read`, `parse_changes` and the setters make one, so every
+/// key in it exists and every value is of its kind. Each field is a JSON object.
+pub struct Overrides {
+    priv colors: std.json.Value = nothing()
+    priv style: std.json.Value = nothing()
+    /// Each text style's parts.
+    priv type_: std.json.Value = nothing()
+    /// Shaders by surface and effects by id: checked and kept, not drawn yet.
+    priv shaders: std.json.Value = nothing()
+    priv effects: std.json.Value = nothing()
+}
+
+priv const TABLES: [str; 5] = ["colors", "style", "type", "shaders", "effects"]
+/// The keys of a shader and of an effect that aren't its parameters.
+priv const SHADER_KEYS: [Knob; 6] = [
+    Knob { key: "builtin", kind: .Text, doc: "" }
+    Knob { key: "file", kind: .Text, doc: "" }
+    Knob { key: "wgsl", kind: .Text, doc: "" }
+    Knob { key: "clock", kind: .Flag, doc: "" }
+    Knob { key: "off", kind: .Flag, doc: "" }
+    Knob { key: "params", kind: .Text, doc: "" }
+]
+priv const EFFECT_KEYS: [Knob; 4] = [
+    Knob { key: "fx", kind: .Text, doc: "" }
+    Knob { key: "on", kind: .Text, doc: "" }
+    Knob { key: "place", kind: .Choice("under, over"), doc: "" }
+    Knob { key: "off", kind: .Flag, doc: "" }
+]
+
+// The JSON tree.
+
+fn nothing() -> std.json.Value { std.json.object().finish() }
+
+/// The keys of an object, in the order they were written; none of anything else.
+fn keys_of(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    if v is .Object { keys, .. } { for i in 0..keys.len() { out.push(keys[i].clone()) } }
+    out
+}
+
+/// `obj` with `key` set to `value`, in its place when it is there already.
+fn put(obj: std.json.Value, key: str, value: std.json.Value) -> std.json.Value {
+    let out = std.json.object()
+    let found = false
+    for k in keys_of(obj) {
+        if k == key { found = true; out.push(k, value) } else if obj.get_view(k) is .Some(v) { out.push(k, v) }
+    }
+    if !found { out.push(key, value) }
+    out.finish()
+}
+
+fn without(obj: std.json.Value, key: str) -> std.json.Value {
+    let out = std.json.object()
+    for k in keys_of(obj) { if k != key { if obj.get_view(k) is .Some(v) { out.push(k, v) } } }
+    out.finish()
+}
+
+/// `over` laid over `base`: members that are in both and objects are joined by `join`, else `over`'s win.
+fn laid(over: std.json.Value, base: std.json.Value, join: |std.json.Value, std.json.Value| -> std.json.Value) -> std.json.Value {
+    let out = base.clone()
+    for k in keys_of(over) {
+        let .Some(top) = over.get_view(k) else { continue }
+        if base.get_view(k) is .Some(under) {
+            if top.is_object() && under.is_object() { out = put(out, k, join(top, under)); continue }
+        }
+        out = put(out, k, top)
+    }
+    out
+}
+
+fn flat(over: std.json.Value, base: std.json.Value) -> std.json.Value { laid(over, base, { top, _ => top.clone() }) }
+
+/// A shader over a shader: a source set in `over` replaces the base's, and params merge.
+priv fn shader_over(over: std.json.Value, base: std.json.Value) -> std.json.Value {
+    let under = base.clone()
+    if over.get_view("builtin") is .Some(_) || over.get_view("file") is .Some(_) || over.get_view("wgsl") is .Some(_) {
+        for key in ["builtin", "file", "wgsl"] { under = without(under, key) }
+    }
+    laid(over, under, { top, params => flat(top, params) })
+}
+
+/// An effect over an effect: another `fx` under the same id starts from its own defaults.
+priv fn effect_over(over: std.json.Value, base: std.json.Value) -> std.json.Value {
+    let other = match (over.get_view("fx"), base.get_view("fx")) { (.Some(a), .Some(b)) => a.as_str() != b.as_str(), (.Some(_), .None) => true, _ => false }
+    if !other { return flat(over, base) }
+    let kept = nothing()
+    for row in EFFECT_KEYS { if base.get_view(row.key) is .Some(v) { kept = put(kept, row.key, v) } }
+    flat(over, kept)
+}
+
+/// These overrides laid over `base`: each colour, setting or part of a text style set here wins,
+/// and `base` keeps the rest.
+pub fn Overrides.layered(over: Overrides, base: Overrides) -> Overrides {
+    Overrides {
+        colors: flat(over.colors, base.colors)
+        style: flat(over.style, base.style)
+        type_: laid(over.type_, base.type_, { top, under => flat(top, under) })
+        shaders: laid(over.shaders, base.shaders, { top, under => shader_over(top, under) })
+        effects: laid(over.effects, base.effects, { top, under => effect_over(top, under) })
+    }
+}
+
+pub fn Overrides.is_empty(o: Overrides) -> bool {
+    o.colors.len() == 0 && o.style.len() == 0 && o.type_.len() == 0 && o.shaders.len() == 0 && o.effects.len() == 0
+}
+
+/// As `theme-changes.json` keeps it: only the tables with something in them.
+pub fn Overrides.to_json(o: Overrides) -> std.json.Value {
+    let out = std.json.object()
+    if o.colors.len() > 0 { out.push("colors", o.colors) }
+    if o.style.len() > 0 { out.push("style", o.style) }
+    if o.type_.len() > 0 { out.push("type", o.type_) }
+    if o.shaders.len() > 0 { out.push("shaders", o.shaders) }
+    if o.effects.len() > 0 { out.push("effects", o.effects) }
+    out.finish()
+}
+
+/// The shaders and effects it sets, as a theme file's tables hold them.
+pub fn Overrides.shaders(o: Overrides) -> view std.json.Value { o.shaders }
+pub fn Overrides.effects(o: Overrides) -> view std.json.Value { o.effects }
+
+// Reading.
+
+/// `#rgb`, `#rrggbb` or `#rrggbbaa` as `0xRRGGBBAA`.
+pub fn parse_hex(text: str) -> Option<u32> {
+    if !text.starts_with("#") { return .None }
+    let n = text.len() - 1
+    if n != 3 && n != 6 && n != 8 { return .None }
+    let out: u32 = 0
+    for i in 1..text.len() {
+        let c = text.byte(i)
+        let d: u32 = if c >= '0' && c <= '9' { (c - '0').to_u32() }
+            else if c >= 'a' && c <= 'f' { (c - 'a').to_u32() + 10 }
+            else if c >= 'A' && c <= 'F' { (c - 'A').to_u32() + 10 }
+            else { return .None }
+        out = (out << 4) | d
+        if n == 3 { out = (out << 4) | d }
+    }
+    .Some(if n == 8 { out } else { (out << 8) | 0xff })
+}
+
+fn wrong(v: std.json.Value, expected: str) -> BadTheme {
+    let what = match v {
+        .Null => "null"
+        .Bool(b) => "boolean `${b}`"
+        .Number(_) => { let text = v.encode(); if text.contains(".") { "floating point `${text}`" } else { "integer `${text}`" } }
+        .Str(text) => "string \"${text}\""
+        .List { .. } => "sequence"
+        .Object { .. } => "map"
+    }
+    BadTheme { why: "invalid type: ${what}, expected ${expected}" }
+}
+
+fn need_table(v: std.json.Value) fails { BadTheme } { if !v.is_object() { fail wrong(v, "a table") } }
+
+fn unknown_key(key: str, known: [str]) -> BadTheme {
+    let names = std.bytes.Bytes.new()
+    for i in 0..known.len() { if i > 0 { names.push_str(", ") }; names.push_str("`${known[i]}`") }
+    BadTheme { why: "unknown field `${key}`, expected one of ${names.into_str_lossy()}" }
+}
+
+/// `v`, if it is a value `kind` takes.
+fn checked(v: std.json.Value, kind: Kind) fails { BadTheme } {
+    match kind {
+        .Text => if !v.is_str() { fail wrong(v, "a string") }
+        .Flag => if !v.is_bool() { fail wrong(v, "a boolean") }
+        .Number { .. } => if !v.is_number() { fail wrong(v, "f32") }
+        .Choice(words) => {
+            let .Some(word) = v.as_str() else { fail wrong(v, "a string") }
+            for w in words.split(", ") { if w == word { return } }
+            fail BadTheme { why: "“${word}” is not one of: ${words}" }
+        }
+    }
+}
+
+/// A table whose keys are all in `rows`.
+fn read_rows(v: std.json.Value, rows: [Knob]) -> std.json.Value fails { BadTheme } {
+    need_table(v)?
+    for key in keys_of(v) {
+        let .Some(row) = knob_of(rows, key) else {
+            let known: Vec<str> = []
+            for r in rows { known.push(r.key.clone()) }
+            fail unknown_key(key, known)
+        }
+        if v.get_view(key) is .Some(value) { checked(value, row.kind)? }
+    }
+    v.clone()
+}
+
+fn read_colors(v: std.json.Value) -> std.json.Value fails { BadTheme } {
+    need_table(v)?
+    let out = std.json.object()
+    for key in keys_of(v) {
+        if Token.parse(key) is .None {
+            let known: Vec<str> = []
+            for row in TOKENS { known.push(row.key.clone()) }
+            fail unknown_key(key, known)
+        }
+        let .Some(value) = v.get_view(key) else { continue }
+        let .Some(text) = value.as_str() else { fail wrong(value, "a string") }
+        let .Some(rgba) = parse_hex(text.trim()) else { fail BadTheme { why: "“${text}” is not a colour: write #rgb, #rrggbb or #rrggbbaa" } }
+        out.push(key, .Str("#${hex(rgba)}"))
+    }
+    out.finish()
+}
+
+fn read_types(v: std.json.Value) -> std.json.Value fails { BadTheme } {
+    need_table(v)?
+    let out = std.json.object()
+    for key in keys_of(v) {
+        if !is_type(key) {
+            let known: Vec<str> = []
+            for row in TYPE_KNOBS { known.push(row.key.clone()) }
+            fail unknown_key(key, known)
+        }
+        if v.get_view(key) is .Some(value) { out.push(key, read_rows(value, TYPE_PARTS)?) }
+    }
+    out.finish()
+}
+
+fn is_type(key: str) -> bool {
+    for row in TYPE_KNOBS { if row.key == key { return true } }
+    false
+}
+
+/// A shader's or effect's parameter: a number, a toggle, a few numbers, or a colour or word.
+priv fn read_param(v: std.json.Value) fails { BadTheme } {
+    let fine = match v {
+        .Bool(_) | .Number(_) | .Str(_) => true
+        .List(items) => { let all = true; for i in 0..items.len() { if !items[i].is_number() { all = false } }; all }
+        _ => false
+    }
+    if !fine { fail BadTheme { why: "a parameter is a number, true or false, a list of numbers, a colour or a word" } }
+}
+
+priv fn read_shaders(v: std.json.Value) -> std.json.Value fails { BadTheme } {
+    need_table(v)?
+    for surface in keys_of(v) {
+        let .Some(shader) = v.get_view(surface) else { continue }
+        if shader.get_view("params") is .Some(params) {
+            need_table(params)?
+            for name in keys_of(params) { if params.get_view(name) is .Some(p) { read_param(p)? } }
+        }
+        let _ = read_rows(without(shader, "params"), SHADER_KEYS)?
+    }
+    v.clone()
+}
+
+priv fn read_effects(v: std.json.Value) -> std.json.Value fails { BadTheme } {
+    need_table(v)?
+    for id in keys_of(v) {
+        let .Some(effect) = v.get_view(id) else { continue }
+        need_table(effect)?
+        for key in keys_of(effect) {
+            let .Some(value) = effect.get_view(key) else { continue }
+            match knob_of(EFFECT_KEYS, key) { .Some(row) => checked(value, row.kind)?, .None => read_param(value)? }
+        }
+    }
+    v.clone()
+}
+
+/// Reads the five tables, each of which may be left out. `also` names the keys the caller reads.
+pub fn Overrides.read(v: std.json.Value, also: [str]) -> Overrides fails { BadTheme } {
+    need_table(v)?
+    let o = Overrides {}
+    for key in keys_of(v) {
+        let .Some(table) = v.get_view(key) else { continue }
+        match key {
+            "colors" => o.colors = read_colors(table)?
+            "style" => o.style = read_rows(table, KNOBS)?
+            "type" => o.type_ = read_types(table)?
+            "shaders" => o.shaders = read_shaders(table)?
+            "effects" => o.effects = read_effects(table)?
+            _ => {
+                let mine = false
+                for a in also { if a == key { mine = true } }
+                if mine { continue }
+                let known: Vec<str> = []
+                for a in also { known.push(a.clone()) }
+                for t in TABLES { known.push(t.clone()) }
+                fail unknown_key(key, known)
+            }
+        }
+    }
+    o
+}
+
+priv fn no_setting(key: str) -> BadTheme {
+    BadTheme { why: "no theme setting `${key}`: name a colour (`accent`), a style setting (`row_height`), a text style (`row`), or a shader or effect's part (`shaders.panel.params.roll`, `effects.scan.scanline`), as `theme.show` lists them" }
+}
+
+priv fn dotted(parts: [str]) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..parts.len() { if i > 0 { out.push_str(".") }; out.push_str(parts[i]) }
+    out.into_str_lossy()
+}
+
+/// `value` at the dotted `path` inside `obj`, making the tables on the way.
+priv fn put_deep(obj: std.json.Value, parts: [str], at: u64, whole: str, value: std.json.Value) -> std.json.Value fails { BadTheme } {
+    if !obj.is_object() { fail BadTheme { why: "${whole}: ${dotted(parts[0..at])} is not a table" } }
+    if at + 1 == parts.len() { return put(obj, parts[at], value) }
+    let inner = nothing()
+    if obj.get_view(parts[at]) is .Some(v) { inner = v.to_owned() }
+    put(obj, parts[at], put_deep(inner, parts, at + 1, whole, value)?)
+}
+
+/// Reads changes as `key: value` pairs: a colour (`accent`, `colors.accent`) to a hex string, a
+/// style setting (`row_height`, `style.row_height`) to its value, a text style (`row`, `type.row`)
+/// to a table of the parts that change (`{ "size": 15 }`), or any part of a shader or effect by its
+/// path (`effects.scan.scanline`). The errors are a theme file's.
+pub fn Overrides.parse_changes(set: std.json.Value) -> Overrides fails { BadTheme } {
+    let file = nothing()
+    for key in keys_of(set) {
+        let .Some(value) = set.get_view(key) else { continue }
+        let parts: Vec<str> = []
+        for p in key.split(".") { parts.push(p.clone()) }
+        if parts.len() > 1 && (parts[0] == "shaders" || parts[0] == "effects") {
+            file = put_deep(file, parts, 0, key, value)?
+            continue
+        }
+        let section = if parts.len() > 1 { parts[0].clone() }
+            else if Token.parse(key) is .Some(_) { "colors" }
+            else if knob_of(KNOBS, key) is .Some(_) { "style" }
+            else if is_type(key) { "type" }
+            else { fail no_setting(key) }
+        if section != "colors" && section != "style" && section != "type" { fail no_setting(key) }
+        let name = if parts.len() > 1 { key[section.len() + 1..key.len()].clone() } else { key.clone() }
+        file = put_deep(file, [section, name], 0, key, value)?
+    }
+    Overrides.read(file, [])?
+}
+
+/// Sets one colour (`0xRRGGBBAA`).
+pub fn Overrides.set_color(mut o: Overrides, token: Token, rgba: u32) {
+    o.colors = put(o.colors, TOKENS[std.arena.Ordinal.index(token)].key, .Str("#${hex(rgba)}"))
+}
+
+/// Sets one style setting by its key in `[style]`.
+pub fn Overrides.set_style(mut o: Overrides, key: str, value: std.json.Value) fails { BadTheme } {
+    let .Some(row) = knob_of(KNOBS, key) else { fail no_setting(key) }
+    checked(value, row.kind)?
+    o.style = put(o.style, key, value)
+}
+
+/// Sets every part of the text style `key` names in `[type]`.
+pub fn Overrides.set_type(mut o: Overrides, key: str, t: Type) fails { BadTheme } {
+    if !is_type(key) { fail no_setting(key) }
+    let .Some(whole) = json_of(t) else { return }
+    o.type_ = put(o.type_, key, without(whole, "slot"))
+}
+
+/// Anything that writes as JSON, as a tree.
+fn json_of<T: std.Json>(x: T) -> Option<std.json.Value> {
+    try { Option.Some(std.json.Value.parse(std.json.encode(x))?) } catch { std.json.Bad { .. } => .None }
+}
+
+// Resolving.
+
+/// `base` with these colours over it. A theme that sets its background and not where it fades to
+/// doesn't fade.
+pub fn Palette.with(base: Palette, o: Overrides) -> Palette {
+    let p = base
+    for row in TOKENS {
+        if o.colors.get_view(row.key) is .Some(v) { if v.as_str() is .Some(text) { if parse_hex(text) is .Some(rgba) { p.set(row.token, rgba) } } }
+    }
+    if o.colors.get_view("background") is .Some(_) && o.colors.get_view("background_end") is .None { p.set(.BackgroundEnd, p.rgba(.Background)) }
+    p
+}
+
+/// `base` with the `[style]` and `[type]` settings over it. What `read` let through always reads.
+pub fn Style.with(base: Style, o: Overrides) -> Style {
+    let .Some(whole) = json_of(base) else { return base }
+    if whole.get_view("types") is .Some(types) { whole = put(whole, "types", laid(o.type_, types, { top, under => flat(top, under) })) }
+    let out = try { std.json.decode<Style>(flat(o.style, whole).encode())? } catch { std.json.Bad { .. } => base }
+    out.types = out.types.seated()
+    out
+}
+
+/// The fonts and bits of text it sets, over Rycast's own.
+pub fn Overrides.names(o: Overrides) -> Names {
+    try { std.json.decode<Names>(o.style.encode())? } catch { std.json.Bad { .. } => Names {} }
+}

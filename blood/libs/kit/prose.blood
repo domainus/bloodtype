@@ -115,7 +115,7 @@ pub fn marked<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, type_: 
     let runs: Vec<Run> = []
     let bold = false
     for part in text.split("**") {
-        if !part.is_empty() { runs.push(Run { text: part.clone(), type_: if bold { Type { weight: 600.0, ..type_ } } else { type_ }, ink: look.palette.of(if bold { strong } else { base }) }) }
+        if !part.is_empty() { runs.push(Run { text: part.clone(), type_: if bold { type_.at(600.0) } else { type_ }, ink: look.palette.of(if bold { strong } else { base }) }) }
         bold = !bold
     }
     prose(mut v, key, runs, width, if type_.line_height > 0.0 { type_.line_height } else { std.f32.ceil(type_.size * 1.35) }, { _ => .None })

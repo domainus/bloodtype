@@ -1,0 +1,173 @@
+namespace rycast.kit
+
+priv fn why(text: str) -> str {
+    try { let _ = Theme.parse("mine", text)?; "" } catch { BadTheme { why } => why }
+}
+
+priv fn json(text: str) -> std.json.Value { try { std.json.Value.parse(text)? } catch { std.json.Bad { .. } => .Null } }
+
+priv fn text_bytes(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..text.len() { out.push(text.byte(i)) }
+    out
+}
+
+priv fn ours() -> Found needs { std.sys.Fs } { built_in("resources/themes") }
+priv fn shipped() -> Themes needs { std.sys.Fs } { Themes.new(Choice {}, .Null, ours(), Found {}) }
+
+test "a theme sets colours, style and type over Rycast's own" {
+    let t = Theme.parse("mine", "name = \"My Dark\"\nappearance = \"dark\"\n[colors]\naccent = \"#7c5cff\"\nbackground = \"#123\"\n[style]\nrow_height = 44\npick = \"bar\"\nicons = \"none\"\nfont = \"Space Grotesk\"\n[type]\nheading = { tracking = 1.5, font = \"mono\" }\n")?
+    assert(t.name == "My Dark")
+    let p = t.palette()
+    assert(p.rgba(.Accent) == 0x7c5cffff)
+    assert(p.rgba(.Background) == 0x112233ff)
+    // Its background doesn't fade to Rycast's.
+    assert(p.rgba(.BackgroundEnd) == 0x112233ff)
+    assert(p.rgba(.Text) == Palette.base(.Dark).rgba(.Text))
+    let s = t.style()
+    assert(s.row_height == 44.0)
+    assert(s.pick is .Bar)
+    assert(s.icons is .None)
+    assert(s.search_height == 58.0)
+    assert(s.types.heading.tracking == 1.5)
+    assert(s.types.heading.font is .Mono)
+    // The parts it leaves out stay.
+    assert(s.types.heading.size == 12.5)
+    assert(s.types.heading.weight == 450.0)
+    assert(t.names().font == "Space Grotesk")
+    assert(t.names().mono_font == "ui-monospace")
+}
+
+test "a theme file's mistakes say what to write" {
+    assert(why("name = \"x\"") == "missing field `appearance`")
+    assert(why("appearance = \"dusk\"") == "unknown variant `dusk`, expected `light` or `dark`")
+    assert(why("appearance = \"dark\"\n[colors]\naccent = \"pink\"") == "“pink” is not a colour: write #rgb, #rrggbb or #rrggbbaa")
+    assert(why("appearance = \"dark\"\n[style]\npick = \"loud\"") == "“loud” is not one of: fill, boxed, bar, glow, pillow")
+    assert(why("appearance = \"dark\"\n[style]\nrow_height = \"tall\"") == "invalid type: string \"tall\", expected f32")
+    assert(why("appearance = \"dark\"\n[style]\nkinds = 1") == "invalid type: integer `1`, expected a boolean")
+    assert(why("appearance = \"dark\"\n[type]\nrow = { colour = 1 }") == "unknown field `colour`, expected one of `size`, `weight`, `font`, `tracking`, `line_height`, `italic`")
+    assert(why("appearance = \"dark\"\n[colors]\nacent = \"#fff\"").starts_with("unknown field `acent`, expected one of `background`, `background_end`"))
+    assert(why("appearance = \"dark\"\nlook = 1").starts_with("unknown field `look`, expected one of `name`, `appearance`, `colors`"))
+    assert(why("appearance = \"dark\"\n[style\n").contains("(line 2)"))
+}
+
+test "every built-in theme reads" {
+    provide { std.sys.SystemFs } {
+        let t = shipped()
+        for b in t.broken { assert(b.text() == "") }
+        assert(t.all.len() == 12)
+        assert(t.all[4].id == "brutalist")
+        assert(t.all[4].style().panel_shadow is .Hard)
+        assert(t.all[4].names().search_icon == "→")
+    }
+}
+
+test "a theme written out in full reads back the same" {
+    provide { std.sys.SystemFs } {
+        let t = shipped()
+        for theme in t.all {
+            let again = Theme.parse("copy", theme.to_file("Copy"))?
+            assert(again.palette() == theme.palette())
+            assert(again.style() == theme.style())
+            assert(again.names() == theme.names())
+        }
+    }
+}
+
+test "changes lie over the theme until they are reset" {
+    provide { std.sys.SystemFs } {
+        let t = shipped()
+        assert(t.set_theme("Luxe") == .Done("dark theme: Luxe"))
+        assert(t.set_theme("luxe") == .Unchanged("Luxe is already the dark theme"))
+        let done = t.change(json("{\"accent\":\"#ff69b4\",\"row\":{\"size\":15},\"style.row_height\":50}"), .Dark)
+        assert(done == .Done("Luxe, with accent = \"#ff69b4\", row = {\"size\":15}, style.row_height = 50 (the rest stays Luxe; `theme reset` brings back the original)"))
+        let shown = t.shown(.Dark)
+        assert(shown.palette().rgba(.Accent) == 0xff69b4ff)
+        assert(shown.style().row_height == 50.0)
+        assert(shown.style().types.row.size == 15.0)
+        assert(shown.style().types.row.font is .Display)
+        // Saved, read again by another run.
+        let later = Themes.new(t.choice.clone(), t.changes_json(), ours(), Found {})
+        assert(later.shown(.Dark).palette() == shown.palette())
+        assert(later.shown(.Dark).style() == shown.style())
+        assert(t.reset("", .Dark) == .Done("Luxe is back as it comes"))
+        assert(t.reset("luxe", .Dark) == .Unchanged("Luxe has no changes"))
+        assert(t.shown(.Dark).style().row_height == 48.0)
+        assert(t.changes_json().encode() == "{}")
+    }
+}
+
+test "the Rust app's saved files read" {
+    provide { std.sys.SystemFs } {
+        let choice: Choice = std.json.decode("{\"mode\":\"dark\",\"dark\":\"luxe\"}")?
+        assert(choice.mode is .Dark)
+        assert(choice.light == "rycast-light")
+        assert(std.json.encode(choice) == "{\"mode\":\"dark\",\"dark\":\"luxe\",\"light\":\"rycast-light\"}")
+        let changes = json("{\"gone\":{\"style\":{\"nope\":1}},\"luxe\":{\"colors\":{\"accent\":\"#ff00ff\"},\"type\":{\"row\":{\"size\":15.0}},\"effects\":{\"g\":{\"fx\":\"grain\",\"amount\":0.2}}}}")
+        let t = Themes.new(move choice, changes, ours(), Found {})
+        assert(t.shown(.Dark).palette().rgba(.Accent) == 0xff00ffff)
+        assert(!t.is_changed("gone"))
+        assert(t.shown(.Dark).overrides.effects().encode() == "{\"g\":{\"fx\":\"grain\",\"amount\":0.2}}")
+    }
+}
+
+test "a change that can't be says why" {
+    provide { std.sys.SystemFs } {
+        let t = shipped()
+        assert(t.change(json("{}"), .Dark) is .Invalid(_))
+        assert(t.change(json("{\"colour\":1}"), .Dark) == .Invalid("no theme setting `colour`: name a colour (`accent`), a style setting (`row_height`), a text style (`row`), or a shader or effect's part (`shaders.panel.params.roll`, `effects.scan.scanline`), as `theme.show` lists them"))
+        assert(t.change(json("{\"effects.scan\":1,\"effects.scan.fx\":\"crt\"}"), .Dark) == .Invalid("effects.scan.fx: effects.scan is not a table"))
+        assert(t.set_theme("nope") is .NotFound(_))
+    }
+}
+
+test "shaders and effects layer part by part" {
+    let base = Overrides.parse_changes(json("{\"shaders.panel\":{\"builtin\":\"vhs\",\"clock\":true,\"params\":{\"roll\":1,\"hum\":2}},\"effects.scan\":{\"fx\":\"crt\",\"on\":\"panel\",\"scanline\":0.4}}"))?
+    let over = Overrides.parse_changes(json("{\"shaders.panel.params.roll\":3,\"effects.scan.fx\":\"grain\"}"))?
+    let both = over.layered(base)
+    assert(both.shaders().encode() == "{\"panel\":{\"builtin\":\"vhs\",\"clock\":true,\"params\":{\"roll\":3,\"hum\":2}}}")
+    assert(both.effects().encode() == "{\"scan\":{\"fx\":\"grain\",\"on\":\"panel\"}}")
+    let own = Overrides.parse_changes(json("{\"shaders.panel.wgsl\":\"x\"}"))?.layered(base)
+    assert(own.shaders().encode() == "{\"panel\":{\"clock\":true,\"params\":{\"roll\":1,\"hum\":2},\"wgsl\":\"x\"}}")
+}
+
+test "the editor draws at once and is kept or dropped whole" {
+    provide { std.sys.SystemFs } {
+        let t = shipped()
+        t.edit(.Dark, { mut o => o.set_color(.Accent, 0x010203ff) })
+        assert(t.shown(.Dark).palette().rgba(.Accent) == 0x010203ff)
+        assert(t.changes_json().encode() == "{}")
+        t.drop_draft(.Dark)
+        assert(!t.is_changed(DEFAULT_DARK))
+        t.edit(.Dark, { mut o => o.set_style("row_height", std.json.Value.from_f64(40.0))? })?
+        t.edit(.Dark, { mut o => o.set_type("row", Type { size: 16.0 })? })?
+        assert(t.keep_draft(.Dark))
+        assert(!t.is_draft(DEFAULT_DARK))
+        let s = t.shown(.Dark).style()
+        assert(s.row_height == 40.0 && s.types.row.size == 16.0)
+    }
+}
+
+test "the user's theme replaces the built-in one of its id" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/t")?
+        std.sys.Fs.write("/t/zeta.toml", text_bytes("name = \"Zeta\"\nappearance = \"dark\""))?
+        std.sys.Fs.write("/t/luxe.toml", text_bytes("name = \"alpha\"\nappearance = \"dark\""))?
+        std.sys.Fs.write("/t/bad.toml", text_bytes("appearance = 1"))?
+        let files = user_themes("/t")
+        let t = Themes.new(Choice { dark: "luxe" }, .Null, Found { themes: [Theme.default_for(.Dark), Theme.default_for(.Light), Theme { id: "luxe", name: "Luxe", appearance: .Dark }] }, move files)
+        assert(t.all.len() == 4)
+        assert(t.all[2].name == "alpha")
+        assert(t.shown(.Dark).name == "alpha")
+        assert(t.broken[0].text() == "bad.toml: invalid type: integer `1`, expected a string")
+        assert(t.custom(.Dark).0 == "luxe")
+        assert(t.custom(.Light).0 == "rycast-light-custom")
+    }
+}
+
+test "without its file a choice falls back to the default" {
+    provide { std.sys.SystemFs } {
+        let t = Themes.new(Choice { dark: "gone" }, .Null, built_in("/nowhere"), Found {})
+        assert(t.shown(.Dark).id == DEFAULT_DARK)
+    }
+}
