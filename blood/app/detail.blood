@@ -21,7 +21,7 @@ priv const SPLIT_GAP: f32 = 8.0
 pub const ROWS_PAD: f32 = 6.0
 
 /// What is left of the panel under its search bar.
-pub fn body_height(st: kit.Style) -> f32 { kit.PANEL_H - st.search_height - 2.0 }
+pub fn body_height(st: kit.Style) -> f32 { st.panel_h() - st.search_height - 2.0 }
 
 pub fn Reader.scroll(mut r: Reader, dy: f32) { r.offset = std.num.clamp(r.offset + dy, 0.0, std.num.max(r.tall - r.view, 0.0)) }
 

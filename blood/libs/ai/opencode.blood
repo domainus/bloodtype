@@ -1,0 +1,155 @@
+/// OpenCode's session API, as Quick AI uses it. A chat is an ordinary OpenCode session in Rycast's
+/// own folder. Rycast names its sessions and questions itself, so a request whose answer was lost
+/// can be sent again without making a second one.
+namespace rycast.ai
+
+priv const ASK_MS: u64 = 15000
+/// The service writes a heartbeat every 15 s; a stream silent for this long is dead (a computer
+/// that slept), so it is opened again.
+priv const EVENTS_IDLE_MS: u64 = 45000
+
+/// A new id in OpenCode's form: the time in 12 hex digits, then 14 random letters. Sessions count
+/// down, so the newest sorts first.
+pub fn new_id(prefix: str, newest_first: bool) -> str needs { std.sys.Clock, std.sys.Random } fails { WireError } {
+    let letters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    let noise = std.sys.Random.bytes(16) ?? fail WireError.Broke { why: "this computer gave no random numbers" }
+    let time = (wall_ms() % 0x1000000000) * 4096 + (noise[14].to_u64() * 256 + noise[15].to_u64()) % 4096
+    if newest_first { time = 0xffffffffffff - time }
+    let out = "${prefix}${std.text.fmt_hex_u64(time, 12)}"
+    for i in 0..14 { out.push(letters[noise[i].to_u64() % 62..][..1]) }
+    out
+}
+
+/// Makes session `id` in `directory`. `rules` are applied on top of the agent's own.
+pub fn Server.create_session(s: Server, directory: str, id: str, title: str, model: Option<ModelRef>, rules: Option<std.json.Value>)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { WireError } {
+    let fields: Vec<(str, std.json.Value)> = [("id", .Str(id.clone())), ("location", json_object([("directory", .Str(directory.clone()))]))]
+    if !title.is_empty() { fields.push(("title", .Str(title.clone()))) }
+    if model is .Some(m) { fields.push(("model", m.wire())) }
+    if rules is .Some(r) { fields.push(("permissions", r.clone())) }
+    s.ask_twice("/api/session", json_object(move fields))?
+}
+
+/// Asks `text` in `session`, with `files` as `attachment_wire` gives them.
+pub fn Server.prompt(s: Server, session: str, text: str, move files: Vec<std.json.Value>)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { WireError } {
+    let fields: Vec<(str, std.json.Value)> = [("id", .Str(new_id("msg_", false)?)), ("text", .Str(text.clone()))]
+    if !files.is_empty() { fields.push(("files", json_list(move files))) }
+    s.ask_twice("/api/session/${encoded(session)}/prompt", json_object(move fields))?
+}
+
+/// Posts something that names what it makes, and once more if the connection broke before the
+/// answer came.
+priv fn Server.ask_twice(s: Server, path: str, body: std.json.Value) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { WireError } {
+    let first = try s.json(.Post, path, .Some(body.clone()), ASK_MS)
+    match first {
+        .Ok(_) => {}
+        .Err(.Broke { why }) => {
+            if std.tasks.scope_cancelled() { fail WireError.Broke { why: why.clone() } }
+            let _ = s.json(.Post, path, .Some(body.clone()), ASK_MS)?
+        }
+        .Err(why) => fail why.clone()
+    }
+}
+
+/// Switches `session` to `model` from its next question on.
+pub fn Server.switch_model(s: Server, session: str, model: ModelRef) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { WireError } {
+    let _ = s.json(.Post, "/api/session/${encoded(session)}/model", .Some(json_object([("model", model.wire())])), ASK_MS)?
+}
+
+/// Stops `session`'s run.
+pub fn Server.interrupt(s: Server, session: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { WireError } {
+    let _ = s.json(.Post, "/api/session/${encoded(session)}/interrupt", .None, ASK_MS)?
+}
+
+pub fn Server.reply_permission(s: Server, session: str, request: str, decision: Decision)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { WireError } {
+    let path = "/api/session/${encoded(session)}/permission/${encoded(request)}/reply"
+    let _ = s.json(.Post, path, .Some(json_object([("decision", .Str(decision.word()))])), ASK_MS)?
+}
+
+pub fn Server.reply_form(s: Server, session: str, form: str, answers: Answers)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { WireError } {
+    let path = "/api/session/${encoded(session)}/form/${encoded(form)}/reply"
+    let _ = s.json(.Post, path, .Some(json_object([("answer", answers.object())])), ASK_MS)?
+}
+
+/// Cancels a form. The model reads `message` and goes on; without one the question reads as
+/// dismissed.
+pub fn Server.cancel_form(s: Server, session: str, form: str, message: Option<str>)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { WireError } {
+    let query = match message { .Some(m) => "?message=${encoded(m)}", .None => "" }
+    let _ = s.json(.Delete, "/api/session/${encoded(session)}/form/${encoded(form)}${query}", .None, ASK_MS)?
+}
+
+/// Waits for `directory`'s plugins to start. OpenCode loads a folder when it is first asked about,
+/// and until its plugins have started it answers with empty lists rather than waiting. Its plugin
+/// list is empty for as long, which is how OpenCode's own client tells.
+priv fn Server.settle(s: Server, directory: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } {
+    let until = std.sys.Clock.now() + 5000000000
+    while std.sys.Clock.now() < until {
+        let v = s.json(.Get, "/api/plugin?${located(directory)}", .None, ASK_MS) ?? return
+        // Started, or an OpenCode that doesn't say.
+        if !(at(v, "data") is .List { .. }) || !list_at(v, "data").is_empty() { return }
+        std.tasks.sleep(std.time.millis(50)) ?? return
+    }
+}
+
+/// The chat models OpenCode offers in `directory`, and its default.
+pub fn Server.models(s: Server, directory: str) -> Catalog
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { WireError } {
+    s.settle(directory)
+    let models = s.json(.Get, "/api/model?${located(directory)}", .None, ASK_MS)?
+    let default = s.json(.Get, "/api/model/default?${located(directory)}", .None, ASK_MS)?
+    // Provider names only head the menu's groups: without them, their ids do.
+    let providers = s.json(.Get, "/api/provider?${located(directory)}", .None, ASK_MS) ?? .Null
+    Catalog.read(models, default, providers)
+}
+
+/// The MCP servers OpenCode has set up for sessions in `directory`.
+pub fn Server.mcp_servers(s: Server, directory: str) -> Vec<McpServer>
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { WireError } {
+    s.settle(directory)
+    read_servers(s.json(.Get, "/api/mcp?${located(directory)}", .None, ASK_MS)?)
+}
+
+/// What `session` answered since its last question, whether its run ended, and what it waits on.
+pub fn Server.snapshot(s: Server, session: str) -> Snapshot needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { WireError } {
+    let at = "/api/session/${encoded(session)}"
+    let out = read_answer(s.json(.Get, "${at}/message?order=desc&limit=50", .None, ASK_MS)?)
+    if out.outcome is .Some(_) { return out }
+    for v in list_at(s.json(.Get, "${at}/permission", .None, ASK_MS)?, "data") {
+        if out.permission is .None { out.permission = read_permission(v) }
+    }
+    for v in list_at(s.json(.Get, "${at}/form", .None, ASK_MS)?, "data") { if out.form is .None { out.form = Form.read(v) } }
+    out
+}
+
+/// Reads the event stream, giving `each` what Quick AI shows until it answers false. An OpenCode
+/// that doesn't know one of the types asked for refuses them all: then every event comes, and
+/// `read_event` picks.
+pub fn Server.follow(s: Server, each: |Streamed| -> bool) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { WireError } {
+    let path = "/api/event?${std.text.join(["types=${t}" for t in EVENT_TYPES], "&")}"
+    loop {
+        let end = try s.events(path, EVENTS_IDLE_MS, { data => match read_event(data) { .Some(e) => each(e), .None => true } })
+        match end {
+            .Err(why) => if why is .Status { status: 400, .. } && path != "/api/event" { path = "/api/event" } else { fail why.clone() }
+            .Ok(_) => { return }
+        }
+    }
+}
+
+priv fn located(directory: str) -> str { "location%5Bdirectory%5D=${encoded(directory)}" }
+
+/// Percent-encodes a query or path component.
+priv fn encoded(text: str) -> str {
+    let out = ""
+    std.url.encode_component(mut out, text)
+    out
+}
+
+/// The time of day, in Unix milliseconds.
+pub fn wall_ms() -> u64 needs { std.sys.Clock } {
+    let ns = std.sys.Clock.wall().ns
+    if ns < 0 { 0 } else { (ns / 1000000).to_u64() }
+}

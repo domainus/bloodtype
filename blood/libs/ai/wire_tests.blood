@@ -1,0 +1,46 @@
+/// The client against a fake OpenCode on localhost.
+namespace rycast.ai
+
+test "only a service on this machine is asked, and it never shows its password" {
+    assert(Server.local("https://localhost:1", .None) is .None)
+    assert(Server.local("http://example.com:80", .None) is .None)
+    assert(Server.local("http://localhost:0", .None) is .None)
+    let server = Server.local("http://0.0.0.0:4096/", .Some("hunter2"))
+    assert("${server}" == "Some(http://127.0.0.1:4096)" || "${server}".contains("http://127.0.0.1:4096"))
+    assert(!"${server}".contains("aHVudGVy") && !"${server}".contains("hunter2"))
+}
+
+test "requests carry the password, and answers come back whole" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let w = blank()
+        script(mut w, "GET /api/info", 200, "{\"version\":\"1\"}")
+        script(mut w, "POST /api/broken", 500, "{\"error\":{\"message\":\"no luck\"}}")
+        script(mut w, "GET /api/empty", 204, "")
+        script(mut w, "GET /api/page", 200, "<html>")
+        let (notes, world) = with_fake(move w) { server, _, mut notes =>
+            notes.push(came(try server.json(.Get, "/api/info", .None, 2000)))
+            notes.push(came(try server.json(.Get, "/api/empty", .None, 2000)))
+            notes.push(came(try server.json(.Post, "/api/broken", .Some(.Str("hi")), 2000)))
+            notes.push(came(try server.json(.Get, "/api/page", .None, 2000)))
+            let wrong = Server.local(server.base(), .Some("hunter2")) ?? server.clone()
+            notes.push(came(try wrong.json(.Get, "/api/info", .None, 2000)))
+        }?
+        assert(notes == ["{\"version\":\"1\"}", "null", "OpenCode answered 500: no luck"
+            "OpenCode sent something unexpected: an answer to /api/page that isn't JSON", "OpenCode answered 401: "])
+        assert(world.strangers == 1)
+        assert(world.heard.contains("POST /api/broken \"hi\""))
+    }
+}
+
+test "events arrive one by one until the service or the reader ends them" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let w = blank()
+        w.events = ["{\"n\":1}", "{\"n\":2}"]
+        w.drop_stream = true
+        let (notes, _) = with_fake(move w) { server, _, mut notes =>
+            let ended = try server.events("/api/event", 2000, { data => { notes.push(data.clone()); true } })
+            notes.push(match ended { .Ok(_) => "ended", .Err(why) => why.message() })
+        }?
+        assert(notes == ["{\"type\":\"server.connected\"}", "{\"n\":1}", "{\"n\":2}", "ended"])
+    }
+}

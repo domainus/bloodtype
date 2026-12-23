@@ -1,0 +1,217 @@
+/// Proves that what Quick AI shows and what OpenCode runs always come to agree, whatever order the
+/// user, the workers, the event stream and OpenCode act in. The model holds the real `Ai` and an
+/// OpenCode reduced to its sessions; every interleaving of a few questions is explored.
+namespace rycast.ai
+
+priv const QUESTIONS: u64 = 2
+
+/// A session as OpenCode holds it.
+@derive(Eq, Show)
+priv struct Held {
+    id: str
+    /// The question its run is on.
+    running: Option<u64>
+    /// How its last run ended.
+    stored: Option<Outcome>
+}
+
+priv struct Whole {
+    ai: Ai
+    jobs: Vec<Step>
+    held: Vec<Held> = []
+    /// Events the stream has yet to hand over.
+    wire: Vec<Event> = []
+    asked: u64 = 0
+    drops: u64 = 0
+}
+
+/// Work a worker has begun: each step is one request, or one event posted.
+@derive(Eq)
+priv enum Step {
+    Make { out: Outgoing }
+    Post { out: Outgoing, session: str }
+    Sent { out: Outgoing, session: str }
+    Interrupt { session: str }
+    Look { session: str, whom: Whom }
+    Seen { whom: Whom, outcome: Option<Outcome> }
+}
+
+@derive(Copy, Eq, Show)
+priv enum Move { Ask, Stop, New, Switch, Work { i: u64 }, End { i: u64 }, Hear, Drop }
+
+/// Everything that tells two states apart, as text.
+priv fn Whole.key(s: Whole) -> str {
+    let k = "${s.asked}.${s.drops}|${live_key(s.ai.live)}"
+    for l in s.ai.background { k.push("&${live_key(l)}") }
+    for j in s.jobs {
+        k.push(match j {
+            .Make { out } => ";m${out.chat}.${out.ask}"
+            .Post { out, session } => ";p${out.chat}.${out.ask}.${session}"
+            .Sent { out, session } => ";s${out.chat}.${out.ask}.${session}"
+            .Interrupt { session } => ";i${session}"
+            .Look { session, whom } => ";l${session}.${whom}"
+            .Seen { whom, outcome } => ";c${whom}.${outcome}"
+        })
+    }
+    for h in s.held { k.push("#${h}") }
+    for e in s.wire { if e is .Session { session, did } { k.push("~${session}${if did is .Finished { how } { "${how}" } else { "+" }}") } }
+    k
+}
+
+priv fn live_key(l: Live) -> str {
+    let run = match l.run { .Idle => "i", .Queued { .. } => "q", .Sending => "s", .Answering => "a", .Approving { .. } => "p", .Asked { .. } => "f" }
+    let stream = match l.stream { .Whole => "w", .Gapped => "g", .Checking { how } => "c${how}" }
+    let ends = ""
+    for t in l.chat.turns { ends.push("${t.reply.end}") }
+    "${l.chat.id}.${l.chat.session}.${l.ask}.${run}.${stream}.${l.stray}.${ends}"
+}
+
+impl std.Eq for Whole { fn eq(a: Self, b: Self) -> bool { a.key() == b.key() } }
+impl std.Hash for Whole { fn hash(x: Self) -> u64 { x.key().hash() } }
+
+/// Gives `event` to the real `Ai`, and its work to the workers.
+priv fn tell(mut s: Whole, event: Event) {
+    for e in step(mut s.ai, event) {
+        let .Work { job } = e else { continue }
+        match job {
+            .Send { out, .. } => s.jobs.push(match out.session { .Some(id) => .Post { out: out.clone(), session: id.clone() }, .None => .Make { out: out.clone() } })
+            .Interrupt { session, .. } => s.jobs.push(.Interrupt { session: session.clone() })
+            .CatchUp { session, whom, .. } => s.jobs.push(.Look { session: session.clone(), whom: whom.clone() })
+            _ => {}
+        }
+    }
+}
+
+priv fn say_ended(mut s: Whole, i: u64, how: Outcome) {
+    s.held[i].running = .None
+    s.held[i].stored = .Some(how.clone())
+    s.wire.push(.Session { session: s.held[i].id.clone(), did: .Finished { how: how.clone() } })
+}
+
+priv fn held_at(s: Whole, id: str) -> u64 {
+    for i in 0..s.held.len() { if s.held[i].id == id { return i } }
+    0
+}
+
+/// One worker's next step.
+priv fn work(mut s: Whole, i: u64) {
+    let job = s.jobs[i].clone()
+    let rest: Vec<Step> = []
+    for n in 0..s.jobs.len() { if n != i { rest.push(s.jobs[n].clone()) } }
+    s.jobs = rest
+    match job {
+        .Make { out } => {
+            let id = "s${out.ask}"
+            s.held.push(Held { id: id.clone(), running: .None, stored: .None })
+            tell(mut s, .SessionCreated { chat: out.chat.clone(), ask: out.ask, session: id.clone() })
+            s.jobs.push(.Post { out, session: id })
+        }
+        .Post { out, session } => {
+            let at = held_at(s, session)
+            // A question asked while the session runs joins that run.
+            if s.held[at].running is .None { s.wire.push(.Session { session: session.clone(), did: .Started }) }
+            s.held[at].running = .Some(out.ask)
+            s.jobs.push(.Sent { out, session })
+        }
+        .Sent { out, session } => tell(mut s, .Sent { chat: out.chat.clone(), ask: out.ask, session: .Some(session), result: .Ok(()) })
+        .Interrupt { session } => {
+            let at = held_at(s, session)
+            if s.held[at].running is .Some(_) { say_ended(mut s, at, .Interrupted) }
+        }
+        .Look { session, whom } => {
+            let h = s.held[held_at(s, session)].clone()
+            s.jobs.push(.Seen { whom, outcome: if h.running is .Some(_) { .None } else { h.stored.clone() } })
+        }
+        .Seen { whom, outcome } => tell(mut s, .CaughtUp { whom, result: .Ok(Snapshot { blocks: [.Text("a")], outcome }) })
+    }
+}
+
+/// With both at once the law holds too, but that takes minutes to explore.
+@derive(Copy)
+priv struct Races {
+    /// New chats, with the ones that still answer going on behind them.
+    chats: bool = false
+    /// The event stream breaks once, and what it hadn't handed over is lost.
+    drops: bool = false
+}
+
+impl verify.Model<Whole, Move> for Races {
+    fn init(_m: Self, mut out: Vec<Whole>) {
+        let s = Whole { ai: Ai.new(rycast.store.Store { dir: "/d", mode: .ReadOnly }, 0), jobs: [] }
+        if Server.local("http://localhost:1", .None) is .Some(server) { tell(mut s, .Connected { found: .Ok(server.clone()) }) }
+        out.push(s)
+    }
+
+    fn actions(m: Self, s: Whole, mut out: Vec<Move>) {
+        if s.asked < QUESTIONS && !s.ai.live.busy() { out.push(.Ask) }
+        if s.ai.live.busy() { out.push(.Stop) }
+        if m.chats && s.asked < QUESTIONS && s.ai.background.len() < 2 && s.ai.live.busy() { out.push(.New) }
+        if !s.ai.background.is_empty() { out.push(.Switch) }
+        for i in 0..s.jobs.len() { out.push(.Work { i }) }
+        for i in 0..s.held.len() { if s.held[i].running is .Some(_) { out.push(.End { i }) } }
+        if !s.wire.is_empty() { out.push(.Hear) }
+        if m.drops && s.drops == 0 { out.push(.Drop) }
+    }
+
+    fn step(_m: Self, s: Whole, a: Move) -> Option<Whole> {
+        let n = s.clone()
+        match a {
+            .Ask => { n.asked += 1; tell(mut n, .Ask { text: "q", now_ms: 0 }) }
+            .Stop => tell(mut n, .Stop { chat: .None })
+            .New => tell(mut n, .New { now_ms: 0 })
+            .Switch => tell(mut n, .Focus { chat: .None })
+            .Work { i } => work(mut n, i)
+            .End { i } => say_ended(mut n, i, .Succeeded)
+            .Hear => {
+                let first = n.wire[0].clone()
+                let rest: Vec<Event> = []
+                for i in 1..n.wire.len() { rest.push(n.wire[i].clone()) }
+                n.wire = rest
+                tell(mut n, first)
+            }
+            .Drop => { n.drops += 1; n.wire = []; tell(mut n, .Resync) }
+        }
+        .Some(n)
+    }
+
+    fn check(_m: Self, s: Whole, mut broken: Vec<verify.FailureId>) {
+        let lives = s.ai.background.clone()
+        lives.push(s.ai.live.clone())
+        for l in lives {
+            if l.busy() != l.chat.open() { broken.push(verify.FailureId.invariant("chat", .Custom("a chat is busy just while its last answer is open"))) }
+            if l.run is .Queued { .. } { broken.push(verify.FailureId.invariant("chat", .Custom("nothing waits for a service that is there"))) }
+        }
+        for l in s.ai.background {
+            if l.chat.turns.is_empty() { broken.push(verify.FailureId.invariant("chat", .Custom("a chat behind has a question"))) }
+            if l.chat.id == s.ai.live.chat.id { broken.push(verify.FailureId.invariant("chat", .Custom("a chat is in one place"))) }
+        }
+        if !s.jobs.is_empty() || !s.wire.is_empty() { return }
+        for h in s.held {
+            let watched = lives.any { l => l.busy() && l.chat.session == .Some(h.id.clone()) }
+            if h.running.is_some() && !watched { broken.push(verify.FailureId.invariant("chat", .Custom("no answer runs unseen"))) }
+            if h.running.is_none() && watched { broken.push(verify.FailureId.invariant("chat", .Custom("no chat waits for an answer that ended"))) }
+        }
+    }
+}
+
+test "a chat and its session agree, however late anything comes in" { explore(Races { drops: true }) }
+
+test "chats behind the one showing agree with their sessions" { explore(Races { chats: true }) }
+
+priv fn explore(races: Races) {
+    let proof = verify.spec<Races, Whole, Move>(races).try_explore(.{ name: "races" }).verdict
+    if proof is .Violated { id, witness: .Trace { steps, .. }, .. } { replay(races, id.text(), steps) }
+    assert(proof is .Proved { .. })
+}
+
+/// Prints the way to a broken law, state by state.
+priv fn replay(races: Races, law: str, moves: [Move]) {
+    let _ = dbg(law.clone())
+    let states: Vec<Whole> = []
+    verify.Model.init(races, mut states)
+    let s = states[0].clone()
+    for m in moves {
+        s = verify.Model.step(races, s, m) ?? s
+        let _ = dbg("${m} -> ${s.key()}")
+    }
+}

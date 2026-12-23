@@ -1,0 +1,73 @@
+/// Reading OpenCode's JSON by path, and writing it. What OpenCode sends may gain fields or lose
+/// them, so a missing one is `.None` or empty rather than a failure.
+namespace rycast.ai
+
+/// What is at `path` (`error/message`), or `.Null`.
+priv fn at(v: std.json.Value, path: str) -> std.json.Value {
+    let (key, rest) = cut(path)
+    match v.get_view(key) {
+        .Some(found) => if rest.is_empty() { found.to_owned() } else { at(found, rest) }
+        .None => .Null
+    }
+}
+
+/// The text at `path`.
+priv fn text_at(v: std.json.Value, path: str) -> Option<str> {
+    let (key, rest) = cut(path)
+    match v.get_view(key) {
+        .Some(found) => if rest.is_empty() { found.as_str() } else { text_at(found, rest) }
+        .None => .None
+    }
+}
+
+/// The items of the list at `path`; none when it isn't one.
+priv fn list_at(v: std.json.Value, path: str) -> Vec<std.json.Value> { items(at(v, path)) }
+
+priv fn items(v: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    let i: u64 = 0
+    while v.at_view(i) is .Some(item) {
+        out.push(item.to_owned())
+        i += 1
+    }
+    out
+}
+
+/// A path's first key, and what is left of it.
+priv fn cut(path: str) -> (str, str) {
+    try {
+        let parts = path.split_once("/")?
+        (parts.before.clone(), parts.after.clone())
+    } catch { std.NotFound {} => (path.clone(), "") }
+}
+
+/// An object of `fields`, in order.
+priv fn json_object(move fields: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    for (key, value) in move fields { o.push(key, value) }
+    std.json.ObjectBuilder.finish(move o)
+}
+
+priv fn json_list(move values: Vec<std.json.Value>) -> std.json.Value {
+    let out: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    for value in move values { out.push(move value) }
+    .List { items: move out }
+}
+
+priv fn json_texts(texts: [str]) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for text in texts { out.push(.Str(text.clone())) }
+    json_list(move out)
+}
+
+/// The first `n` characters of `text`.
+priv fn first_chars(text: str, n: u64) -> str {
+    let out = ""
+    let seen: u64 = 0
+    for c in text.chars() {
+        if seen == n { break }
+        out.push_char(c)
+        seen += 1
+    }
+    out
+}

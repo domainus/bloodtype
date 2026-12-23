@@ -46,7 +46,7 @@ priv fn tell_of(move news: rycast.plugins.News, mut known: Map<str, rycast.plugi
 }
 
 /// One of the service workers: does what plugins asked for that waits.
-pub fn run_services(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: rycast.platform.Session, cache: str) needs { std.sys.Fs, std.sys.Process, rycast.control.Poke } {
+pub fn run_services(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: rycast.platform.Session, cache: str) needs { std.sys.Fs, std.sys.Process, rycast.os.Icons, rycast.control.Poke } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => break }
         let landed: Landed = match move job {

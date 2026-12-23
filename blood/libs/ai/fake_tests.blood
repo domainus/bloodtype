@@ -1,0 +1,186 @@
+/// A small OpenCode for the tests: it answers JSON routes from a script, streams events, and holds
+/// Rycast's MCP WebSocket, on a port of its own.
+namespace rycast.ai
+
+/// What the tests told the fake to say, and what it heard.
+priv struct World {
+    /// `METHOD /path` (no query) and its JSON answers, the last one repeated.
+    answers: Map<str, Vec<(u16, str)>>
+    /// Every request: `METHOD /path?query body`.
+    heard: Vec<str> = []
+    /// Requests that came without the right password.
+    strangers: u64 = 0
+    /// Events for the stream, in order.
+    events: Vec<str> = []
+    /// Ends the event stream once its events are sent.
+    drop_stream: bool = false
+    streams: u64 = 0
+    /// What the fake sends down the WebSocket, and what comes back.
+    calls: Vec<str> = []
+    returned: Vec<str> = []
+    closing: bool = false
+}
+
+priv fn blank() -> World { World { answers: [] } }
+
+/// Scripts `route`'s next answer.
+priv fn script(mut w: World, route: str, status: u16, body: str) {
+    let queue = w.answers.remove(route) ?? []
+    queue.push((status, body.clone()))
+    w.answers.insert(route.clone(), move queue)
+}
+
+/// A nap between looks at the world.
+priv fn nap() needs { std.tasks.Tasks } { std.tasks.sleep(std.time.millis(2)) ?? () }
+
+priv const PASSWORD: str = "open sesame"
+/// `opencode:open sesame`, as Basic sends it.
+priv const SIGNED: str = "authorization: basic b3blbmnvzgu6b3blbibzzxnhbwu="
+
+priv struct Heard { method: str, path: str, query: str, head: str, body: str }
+
+/// Takes one connection after another until the world closes. Several of these run at once, as the
+/// event stream and the WebSocket each hold one.
+priv fn serve(listener: std.os.Fd, world: std.sync.Mutex<World>)
+    needs { std.sys.Net, std.tasks.Tasks } {
+    while !(world.with { mut w => w.closing }) {
+        let fd = try { std.sys.Net.accept_nonblocking(listener)? } catch {
+            std.sys.IoError { .. } => { nap(); continue }
+        }
+        talk(move fd, world)
+    }
+}
+
+priv fn talk(move fd: std.os.Fd, world: std.sync.Mutex<World>) needs { std.sys.Net, std.tasks.Tasks } {
+    defer std.sys.Net.close_quiet(move fd)
+    let _ = std.sys.Net.set_nonblocking(fd, false) ?? ()
+    let .Some(req) = hear(fd) else { return }
+    let signed = req.head.lower().contains(SIGNED.lower())
+    let query = if req.query.is_empty() { "" } else { "?${req.query}" }
+    world.with { mut w =>
+        if !signed { w.strangers += 1 }
+        w.heard.push("${req.method} ${req.path}${query} ${req.body}".trim().clone())
+    }
+    if !signed {
+        say(fd, "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n")
+        return
+    }
+    if req.path == "/api/event" { stream(fd, world); return }
+    if req.path == "/api/experimental/client-mcp" { socket(fd, req.head, world); return }
+    let (status, body) = world.with { mut w => answer(mut w, "${req.method} ${req.path}") }
+    if status == 204 { say(fd, "HTTP/1.1 204 No Content\r\n\r\n"); return }
+    // Chunked, as Node answers, so the client's reading of it is tested too.
+    say(fd, "HTTP/1.1 ${status} X\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n")
+    if !body.is_empty() { say(fd, "${std.text.fmt_hex_u64(body.len(), 1)}\r\n${body}\r\n") }
+    say(fd, "0\r\n\r\n")
+}
+
+priv fn answer(mut w: World, route: str) -> (u16, str) {
+    let .Some(queue) = w.answers.remove(route) else { return (200, "{}") }
+    let first = queue[0].clone()
+    let rest: Vec<(u16, str)> = if queue.len() > 1 { queue[1..].to_vec() } else { queue.clone() }
+    w.answers.insert(route.clone(), move rest)
+    first
+}
+
+/// Reads one request.
+priv fn hear(fd: std.os.Fd) -> Option<Heard> needs { std.sys.Net } {
+    let rx = std.bytes.Bytes.new()
+    loop {
+        let text = std.text.from_utf8_lossy(rx.view_of())
+        if text.contains("\r\n\r\n") {
+            let parts = text.split_once("\r\n\r\n") ?? return .None
+            let head = parts.before.clone()
+            let want: u64 = 0
+            for line in head.split("\r\n") {
+                if line.lower().starts_with("content-length:") { want = std.text.parse_u64(line[15..].trim()) ?? 0 }
+            }
+            if parts.after.len() >= want {
+                let words = head.split("\r\n")[0].split(" ")
+                let (path, query) = try {
+                    let at = words[1].split_once("?")?
+                    (at.before.clone(), at.after.clone())
+                } catch { std.NotFound {} => (words[1].clone(), "") }
+                return .Some(Heard { method: words[0].clone(), path, query, body: parts.after.clone(), head })
+            }
+        }
+        let n = std.sys.Net.recv(fd, mut rx) ?? 0
+        if n == 0 { return .None }
+    }
+}
+
+priv fn say(fd: std.os.Fd, text: str) needs { std.sys.Net } {
+    let bytes: [u8] = text
+    std.sys.Net.send(fd, bytes) ?? ()
+}
+
+/// The event stream: what the world holds, and then whatever is added.
+priv fn stream(fd: std.os.Fd, world: std.sync.Mutex<World>) needs { std.sys.Net, std.tasks.Tasks } {
+    say(fd, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n: hello\n\ndata: {\"type\":\"server.connected\"}\n\n")
+    world.with { mut w => { w.streams += 1; () } }
+    loop {
+        let (events, done) = world.with { mut w =>
+            let events = std.mem.replace(mut w.events, [])
+            let dropping = w.drop_stream
+            w.drop_stream = false
+            (move events, w.closing || dropping)
+        }
+        for e in events { say(fd, "event: message\ndata: ${e}\n\n") }
+        if done { return }
+        nap()
+    }
+}
+
+/// The MCP WebSocket: sends each of `calls`, and keeps what comes back.
+priv fn socket(fd: std.os.Fd, head: str, world: std.sync.Mutex<World>) needs { std.sys.Net, std.tasks.Tasks } {
+    let key = ""
+    for line in head.split("\r\n") {
+        if line.lower().starts_with("sec-websocket-key:") { key = line[18..].trim().clone() }
+    }
+    say(fd, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${http.websocket_accept_key(key)}\r\n\r\n")
+    std.sys.Net.set_nonblocking(fd, true) ?? ()
+    let rx = std.bytes.Bytes.new()
+    while !(world.with { mut w => w.closing }) {
+        for call in world.with({ mut w => std.mem.replace(mut w.calls, []) }) {
+            let frame = http.ws_encode_frame(true, 1, call, .None)
+            std.sys.Net.send(fd, frame.view_of()) ?? ()
+        }
+        let _ = std.sys.Net.recv(fd, mut rx) ?? 0
+        match http.ws_decode_frame(rx.view_of(), 1000000) {
+            .Frame { frame, consumed } => {
+                rx.consume(consumed)
+                if frame.opcode == 1 { let text = std.text.from_utf8_lossy(frame.payload); world.with { mut w => w.returned.push(text.clone()) } }
+                if frame.opcode == 8 { return }
+            }
+            _ => nap()
+        }
+    }
+}
+
+/// Runs `run` against a fake OpenCode in `world`, and hands back what it noted and the world after.
+/// Assertions belong after it: they can't be made while the fake's tasks run.
+priv fn with_fake(move world: World, run: |Server, std.sync.Mutex<World>, mut Vec<str>| -> ()) -> (Vec<str>, World)
+    needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move listener)
+    std.sys.Net.set_nonblocking(listener, true)?
+    let port = std.sys.Net.local_port(listener)?
+    let world = std.sync.Mutex.new(move world)
+    let notes: Vec<str> = []
+    scope {
+        let first = fork { serve(listener, world) }
+        let second = fork { serve(listener, world) }
+        let third = fork { serve(listener, world) }
+        if Server.local("http://localhost:${port}", .Some(" ${PASSWORD}\n")) is .Some(s) { run(s, world, mut notes) }
+        world.with { mut w => { w.closing = true; () } }
+        std.tasks.Task.join_ok(move first)
+        std.tasks.Task.join_ok(move second)
+        std.tasks.Task.join_ok(move third)
+    }
+    (move notes, std.sync.Mutex.into_inner(move world))
+}
+
+/// What a request came to, as a line of the notes.
+priv fn came(answer: Result<std.json.Value, WireError>) -> str {
+    match answer { .Ok(v) => v.encode(), .Err(why) => why.message() }
+}

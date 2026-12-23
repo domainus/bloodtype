@@ -1,0 +1,342 @@
+/// What Quick AI is made of: the state to draw, the events that change it and the effects it asks
+/// for. `ai.blood` says how they fit together.
+namespace rycast.ai
+
+/// The OpenCode service, as far as Quick AI knows.
+@derive(Eq)
+pub enum Service {
+    /// Not looked for yet: Quick AI hasn't been opened this run.
+    Unknown
+    /// Being found or started.
+    Connecting
+    Ready { server: Server }
+    Unavailable { why: Unavailable }
+}
+
+/// The models OpenCode offers, for the ⌘P menu.
+@derive(Eq)
+pub enum Models {
+    Unknown
+    Loading
+    /// The last list OpenCode gave. It stays while a new one comes, and when that fails.
+    Loaded { catalog: Catalog }
+    Failed { why: str }
+}
+
+/// The request for the model list: one at a time, so an older answer never lands on a newer one.
+@derive(Copy, Eq, Show)
+pub enum Refresh {
+    Idle
+    Asking
+    /// Asking, and something changed since: ask again once the answer is in.
+    Stale
+}
+
+/// OpenCode's MCP servers. Each state holds the last list known, so rows never blink.
+@derive(Eq)
+pub struct Servers {
+    pub list: Vec<McpServer> = []
+    pub state: ServersState = .Cached
+}
+
+@derive(Eq, Show)
+pub enum ServersState {
+    /// From the last run, not asked for yet in this one.
+    Cached
+    Loading
+    Loaded
+    Failed { why: str }
+}
+
+/// What a question sends.
+@derive(Eq, Show)
+pub struct Question { pub text: str, pub files: Vec<Attachment> }
+
+/// Where a chat's last question is.
+@derive(Eq)
+pub enum Run {
+    /// Nothing in flight: ready for a question.
+    Idle
+    /// Asked before the service was found: sent once it is.
+    Queued { question: Question }
+    /// Making the session, or posting the question.
+    Sending
+    Answering
+    /// OpenCode's own permission request is showing.
+    Approving { ask: PermissionAsk }
+    /// OpenCode asks the user a question, on a card.
+    Asked { asked: Asked }
+}
+
+/// How much of the current answer the event stream brought.
+@derive(Eq)
+pub enum Stream {
+    Whole
+    /// It may have missed some, or carried another run's: OpenCode's stored copy decides at the end.
+    Gapped
+    /// The run ended this way as far as the stream says, and the stored copy is being read.
+    Checking { how: Outcome }
+}
+
+/// A chat with what is in flight in it: the one showing, or one behind it.
+@derive(Eq)
+pub struct Live {
+    pub chat: Chat
+    pub run: Run = .Idle
+    pub stream: Stream = .Whole
+    /// Its last question's number. A worker's news of an earlier question carries another.
+    pub ask: u64 = 0
+    /// An earlier question was posted after it was stopped, so its run ends when this one does.
+    pub stray: bool = false
+}
+
+/// Where a background chat stands, in the order ⌘J visits them.
+@derive(Copy, Eq, Show)
+pub enum Standing {
+    /// OpenCode waits on the user.
+    Waiting
+    /// It ended and hasn't been looked at.
+    Ended
+    Running
+}
+
+/// A file in the composer, sent with the next question.
+@derive(Eq, Show)
+pub enum Draft {
+    /// Being copied, and a large picture scaled down.
+    Preparing { id: u64, name: str }
+    Ready { id: u64, file: Attachment }
+}
+
+/// Where a file for the composer comes from.
+@derive(Eq)
+pub enum Pasted {
+    File { path: str }
+    /// A picture from the clipboard, as PNG.
+    Image { png: Vec<u8> }
+}
+
+/// A question asked outside any chat (`ai.ask`), in a session of its own that never shows.
+@derive(Eq, Show)
+pub struct Headless { pub ask: u64, pub asking: Asking }
+
+@derive(Eq, Show)
+pub enum Asking {
+    /// Asked before the service was found: sent once it is.
+    Queued { prompt: str }
+    Creating
+    Answering { session: str, text: str }
+    /// It ended well: the stored answer is being read, `text` standing in if it can't be.
+    Reading { text: str }
+}
+
+/// Whose stored answer is being read.
+@derive(Eq, Show)
+pub enum Whom { Chat { chat: str, ask: u64 }, Headless { ask: u64 } }
+
+/// A chat's question on its way, and what its session needs.
+@derive(Eq)
+pub struct Outgoing {
+    pub chat: str
+    pub ask: u64
+    pub title: str
+    pub session: Option<str>
+    pub model: Option<ModelRef>
+    pub scope: Vec<str>
+    pub question: Question
+}
+
+/// Everything that can happen to Quick AI.
+pub enum Event {
+    // From the user interface, the CLI and plugins.
+
+    /// The launcher was summoned into Quick AI: a chat left alone for long gives way to a new one.
+    Summon { now_ms: u64 }
+    /// ↵ on the "OpenCode isn't available" line.
+    Retry
+    /// ↵ in the composer, with the files in its tray.
+    Ask { text: str, now_ms: u64 }
+    /// Ask in a new chat, whatever the current one is doing (⇥ in root search). Leading `@server`
+    /// words scope it, and alone they open a chat scoped so.
+    AskFresh { text: str, now_ms: u64 }
+    /// A new, empty chat that asks with only `scope`'s MCP servers.
+    Scope { scope: Vec<str>, now_ms: u64 }
+    /// Someone wants the MCP servers (an `@` typed in root search).
+    WantServers
+    /// Someone wants the models.
+    WantModels
+    Attach { files: Vec<Pasted> }
+    Unattach { id: u64 }
+    /// Stop the chat showing (⌘.), or chat `chat`.
+    Stop { chat: Option<str> }
+    /// Show a chat running in the background: `chat`, or the one most in need of a look (⌘J).
+    Focus { chat: Option<str> }
+    /// The user's answer to OpenCode's permission request.
+    Decide { decision: Decision }
+    /// The user's answer to OpenCode's question.
+    Answer { input: Input }
+    /// Close OpenCode's question without answering it.
+    Dismiss
+    New { now_ms: u64 }
+    /// Ask the last question again.
+    Regenerate { now_ms: u64 }
+    /// Show a chat from Chat History.
+    Open { chat: str }
+    /// Delete one chat, or all of them.
+    Delete { chat: Option<str>, now_ms: u64 }
+    PickModel { pick: Pick }
+    /// The plugin that `Ai.save_command` made is written: keep its program.
+    SavedCommand { program: Program }
+    /// A headless question. The caller numbers it, and `Effect.Settle` answers under that number.
+    AskHeadless { ask: u64, prompt: str }
+
+    // From the workers.
+
+    Connected { found: Result<Server, Unavailable> }
+    /// The service stopped answering and none took its place.
+    Lost
+    /// The event stream opened, or opened again: events may have been missed.
+    Resync
+    Session { session: str, did: Did }
+    /// A question's new session exists. Posted before its question is, so its events find it.
+    SessionCreated { chat: str, ask: u64, session: str }
+    Sent { chat: str, ask: u64, session: Option<str>, result: Result<(), str> }
+    HeadlessCreated { ask: u64, session: str }
+    HeadlessFailed { ask: u64, why: str }
+    /// OpenCode didn't take an answer to its permission request or question.
+    Unanswered { session: str, why: str }
+    CaughtUp { whom: Whom, result: Result<Snapshot, str> }
+    /// Something behind the scenes failed that the user should know of.
+    Trouble { why: str }
+    Prepared { id: u64, result: Result<Attachment, str> }
+    ModelsChanged
+    ModelsCame { result: Result<Catalog, str> }
+    ServersCame { result: Result<Vec<McpServer>, str> }
+    Bridge { state: rycast.control.AiBridge }
+    /// A chat was read from disk.
+    Opened { chat: str, found: Option<Chat> }
+    /// A chat was read from disk for `rycast ai show CHAT`.
+    Read { ask: u64, chat: str, found: Option<Chat> }
+}
+
+/// What the app does for Quick AI.
+@derive(Eq)
+pub enum Effect {
+    /// Give `job` to any worker that runs `perform`.
+    Work { job: Job }
+    /// Give `task` to the one worker that does disk work in order, which runs `Disk.run`.
+    Store { task: Disk }
+    /// Point the event stream and the tools at this service (`Link.point`).
+    Point { server: Server }
+    Toast { text: str }
+    /// A chat behind the one showing needs the user, or ended.
+    Notice { notice: Notice }
+    /// Answer whoever asked under `ask`.
+    Settle { ask: u64, reply: rycast.control.Reply }
+    /// The chat list, the model menu or the "Ask …" rows changed.
+    ChatsChanged
+    ModelsChanged
+    ServersChanged
+}
+
+/// Requests to OpenCode and other slow work. Any number may run at once, in any order.
+@derive(Eq)
+pub enum Job {
+    /// Find the service, or start it.
+    Connect
+    Send { server: Server, out: Outgoing }
+    SendHeadless { server: Server, ask: u64, model: Option<ModelRef>, prompt: str }
+    Interrupt { server: Server, session: str }
+    Reply { server: Server, session: str, request: str, decision: Decision }
+    ReplyForm { server: Server, session: str, form: str, answers: Answers }
+    /// Cancel a form; the model reads `message` and goes on.
+    CancelForm { server: Server, session: str, form: str, message: Option<str> }
+    /// Read a session's stored answer. With `ended` the stream said its run is over, so OpenCode is
+    /// given a moment to have it stored.
+    CatchUp { server: Server, session: str, whom: Whom, ended: bool }
+    LoadModels { server: Server }
+    LoadServers { server: Server }
+    /// Keep Rycast's copy of a file for the composer.
+    Prepare { id: u64, from: Pasted }
+}
+
+/// Reads and writes of the chats' files, in the order they were asked for.
+@derive(Eq)
+pub enum Disk {
+    Write { change: rycast.store.Change }
+    /// Delete a chat and the files asked with it.
+    Forget { chat: str }
+    /// Delete Rycast's copy of a file taken out of the composer.
+    Discard { file: Attachment }
+    /// Read a chat to show it.
+    Open { chat: str }
+    /// Read a chat to report it under `ask`.
+    Read { ask: u64, chat: str }
+}
+
+/// What the user hears about a background chat.
+@derive(Eq, Show)
+pub enum Notice {
+    Waiting { chat: str, title: str }
+    Ended { chat: str, title: str, end: End }
+}
+
+/// It in a line: “Title” needs you.
+pub fn Notice.line(n: Notice) -> str {
+    match n {
+        .Waiting { title, .. } => "“${short_title(title)}” needs you"
+        .Ended { title, end, .. } => match end {
+            .Failed { .. } => "“${short_title(title)}” failed"
+            .Stopped => "“${short_title(title)}” stopped"
+            .Done | .Open => "“${short_title(title)}” is done"
+        }
+    }
+}
+
+/// A title short enough for a toast.
+pub fn short_title(title: str) -> str {
+    if title.is_empty() { return "Untitled chat" }
+    if first_chars(title, 32) == title { title.clone() } else { "${first_chars(title, 31).trim()}…" }
+}
+
+/// Everything Quick AI holds.
+pub struct Ai {
+    pub service: Service = .Unknown
+    /// The chat showing.
+    pub live: Live
+    /// Chats that keep answering while another shows, oldest first. One that ended stays until
+    /// it's looked at.
+    pub background: Vec<Live> = []
+    /// Every saved chat, newest first.
+    pub chats: Vec<Entry> = []
+    pub models: Models = .Unknown
+    pub refresh: Refresh = .Idle
+    pub servers: Servers = Servers {}
+    /// The model questions are asked with.
+    pub pick: Pick = .Default
+    /// The files in the composer, in order.
+    pub tray: Vec<Draft> = []
+    pub asks: Vec<Headless> = []
+    /// Whether OpenCode has Rycast's tools.
+    pub bridge: rycast.control.AiBridge = .Detached
+    /// When the last question was asked.
+    pub last_ms: u64 = 0
+    /// Programs saved as commands.
+    pub programs: Vec<Program> = []
+    priv store: rycast.store.Store
+    /// The last number given to a question or a file.
+    priv last: u64 = 0
+}
+
+pub fn Live.busy(l: Live) -> bool { !(l.run is .Idle) }
+
+pub fn Live.standing(l: Live) -> Standing {
+    match l.run {
+        .Approving { .. } | .Asked { .. } => .Waiting
+        .Idle => .Ended
+        .Queued { .. } | .Sending | .Answering => .Running
+    }
+}
+
+/// The badge Chat History shows for it.
+pub fn Standing.label(s: Standing) -> str { match s { .Waiting => "Needs You", .Ended => "Done", .Running => "Running" } }

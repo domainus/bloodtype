@@ -1,0 +1,121 @@
+/// Questions asked outside any chat (`ai.ask`): each in a session of its own that never shows, ended
+/// by answering whoever asked. Nobody is there to answer OpenCode back, so its permission requests
+/// are refused and its questions sent back for the model to decide.
+namespace rycast.ai
+
+/// What the model hears when it asks a question there.
+priv const NOBODY: str = "Nobody can answer questions here. Go on with your best judgment, and say what you assumed."
+
+priv fn ask_headless(mut ai: Ai, ask: u64, prompt: str, mut out: Out) {
+    let question = prompt.trim().clone()
+    if question.is_empty() { out.effects.push(settled(ask, .Err("nothing to ask"))); return }
+    if ai.service is .Ready { server } {
+        out.work(.SendHeadless { server: server.clone(), ask, model: ai.wanted(), prompt: question })
+        ai.asks.push(Headless { ask, asking: .Creating })
+        return
+    }
+    ai.asks.push(Headless { ask, asking: .Queued { prompt: question } })
+    connect(mut ai, mut out)
+}
+
+priv fn send_queued_asks(mut ai: Ai, server: Server, mut out: Out) {
+    let model = ai.wanted()
+    for i in 0..ai.asks.len() {
+        if ai.asks[i].asking is .Queued { prompt } {
+            out.work(.SendHeadless { server: server.clone(), ask: ai.asks[i].ask, model: model.clone(), prompt: prompt.clone() })
+            ai.asks[i].asking = .Creating
+        }
+    }
+}
+
+/// Ends headless question `ask`, once.
+priv fn settle(mut ai: Ai, ask: u64, result: Result<str, str>, mut out: Out) {
+    let .Some(_) = headless_at(ai, ask) else { return }
+    ai.asks.retain { h => h.ask != ask }
+    out.effects.push(settled(ask, result))
+}
+
+priv fn settled(ask: u64, result: Result<str, str>) -> Effect {
+    .Settle { ask, reply: match result {
+        .Ok(text) => .Answer { text: text.clone() }
+        .Err(why) => .Error { code: .Failed, message: why.clone() }
+    } }
+}
+
+/// Fails the headless questions `which` picks.
+priv fn fail_asks(mut ai: Ai, why: str, queued_only: bool, mut out: Out) {
+    for h in ai.asks.clone() {
+        if !queued_only || h.asking is .Queued { .. } { settle(mut ai, h.ask, .Err(why.clone()), mut out) }
+    }
+}
+
+priv fn headless_at(ai: Ai, ask: u64) -> Option<u64> {
+    for i in 0..ai.asks.len() { if ai.asks[i].ask == ask { return .Some(i) } }
+    .None
+}
+
+/// The headless question whose session is `session`.
+priv fn headless_of(ai: Ai, session: str) -> Option<u64> {
+    for i in 0..ai.asks.len() { if ai.asks[i].asking is .Answering { session: s, .. } && s == session { return .Some(i) } }
+    .None
+}
+
+priv fn headless_created(mut ai: Ai, ask: u64, session: str) {
+    let .Some(i) = headless_at(ai, ask) else { return }
+    if ai.asks[i].asking is .Creating { ai.asks[i].asking = .Answering { session: session.clone(), text: "" } }
+}
+
+/// Something happened in headless question `i`'s session.
+priv fn headless_did(mut ai: Ai, i: u64, did: Did, mut out: Out) {
+    let ask = ai.asks[i].ask
+    let .Answering { session, text } = ai.asks[i].asking.clone() else { return }
+    let .Ready { server } = ai.service.clone() else { return }
+    match did {
+        .Text { delta } => { text.push(delta); ai.asks[i].asking = .Answering { session, text } }
+        .Permission { ask: wanted } => out.work(.Reply { server, session, request: wanted.request.clone(), decision: .Reject })
+        .Form { form } => out.work(.CancelForm { server, session, form: form.id.clone(), message: .Some(NOBODY) })
+        .Finished { how } => match how {
+            // Nobody watched it stream, and the stored copy is whole.
+            .Succeeded => {
+                ai.asks[i].asking = .Reading { text }
+                out.work(.CatchUp { server, session, whom: .Headless { ask }, ended: true })
+            }
+            .Failed { why } => settle(mut ai, ask, .Err(why.clone()), mut out)
+            .Interrupted => settle(mut ai, ask, .Err("the answer was stopped"), mut out)
+        }
+        .Started | .Thinking | .ToolStarted { .. } | .ToolCalled { .. } | .ToolEnded { .. } | .PermissionSettled { .. } | .FormSettled { .. } => {}
+    }
+}
+
+/// The event stream opened again: read what was being answered.
+priv fn resync_asks(ai: Ai, server: Server, mut out: Out) {
+    for h in ai.asks {
+        if h.asking is .Answering { session, .. } { out.work(.CatchUp { server: server.clone(), session: session.clone(), whom: .Headless { ask: h.ask }, ended: false }) }
+    }
+}
+
+priv fn headless_caught_up(mut ai: Ai, ask: u64, result: Result<Snapshot, str>, mut out: Out) {
+    let .Some(i) = headless_at(ai, ask) else { return }
+    match ai.asks[i].asking.clone() {
+        .Queued { .. } | .Creating => {}
+        .Reading { text } => {
+            let stored = match result { .Ok(snap) => texts(snap.blocks).trim().clone(), .Err(_) => "" }
+            settle(mut ai, ask, .Ok(if stored.is_empty() { text.trim().clone() } else { stored }), mut out)
+        }
+        .Answering { session, .. } => {
+            let .Ok(snap) = result else { return }
+            match snap.outcome {
+                .Some(.Succeeded) => settle(mut ai, ask, .Ok(texts(snap.blocks).trim().clone()), mut out)
+                .Some(.Failed { why }) => settle(mut ai, ask, .Err(why.clone()), mut out)
+                .Some(.Interrupted) => settle(mut ai, ask, .Err("the answer was stopped"), mut out)
+                .None => {
+                    let .Ready { server } = ai.service.clone() else { return }
+                    if snap.permission is .Some(wanted) {
+                        out.work(.Reply { server: server.clone(), session: session.clone(), request: wanted.request.clone(), decision: .Reject })
+                    }
+                    if snap.form is .Some(form) { out.work(.CancelForm { server, session, form: form.id.clone(), message: .Some(NOBODY) }) }
+                }
+            }
+        }
+    }
+}

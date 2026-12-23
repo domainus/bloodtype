@@ -10,7 +10,7 @@ pub shareable extern service Wake {
 
 /// Does jobs until the app closes the channel.
 pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: rycast.platform.Session, icons: str)
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.control.Poke } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.control.Poke } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => break }
         let landed = perform(move job, session, icons)
@@ -21,7 +21,7 @@ pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: r
     }
 }
 
-priv fn perform(move job: Job, session: rycast.platform.Session, icons: str) -> Option<Landed> needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+priv fn perform(move job: Job, session: rycast.platform.Session, icons: str) -> Option<Landed> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons } {
     match move job {
         .Scan => {
             let found = rycast.os.scan(session)
@@ -42,7 +42,7 @@ priv fn perform(move job: Job, session: rycast.platform.Session, icons: str) -> 
 pub fn Job.slow(j: Job) -> bool { match j { .Serve { .. } => true, .Picture(key) => key.from.starts_with("http"), _ => false } }
 
 /// The picture `key` names, scaled to its box; a web picture is kept in the cache folder.
-pub fn decode(session: rycast.platform.Session, cache: str, key: kit.PictureKey) -> Option<rycast.os.Picture> needs { std.sys.Fs, std.sys.Process } {
+pub fn decode(session: rycast.platform.Session, cache: str, key: kit.PictureKey) -> Option<rycast.os.Picture> needs { std.sys.Fs, std.sys.Process, rycast.os.Icons } {
     if key.from.starts_with("app:") { return rycast.os.app_icon(session, cache, key.from[4..key.from.len()]) }
     let file = expand_home(session, key.from)
     if key.from.starts_with("http://") || key.from.starts_with("https://") {

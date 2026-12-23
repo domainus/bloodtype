@@ -1,0 +1,1 @@
+../../../features/quick-ai/src/instructions/AGENTS.md

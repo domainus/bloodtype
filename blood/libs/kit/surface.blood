@@ -87,7 +87,7 @@ pub fn panel<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui.V
             .None => {}
             .Hard => {
                 if s.glow { halo(mut v, "halo", after, after, Halo { w: s.panel_w(), h: s.panel_h(), radius: s.panel_radius, blur: 9.0 }, |a| p.of(.Shadow).scale_alpha(a * 0.5)) }
-                block(mut v, "ghost", after, after, s.panel_w(), s.panel_h(), s.panel_radius, p.of(.Shadow))
+                slab(mut v, "ghost", after, after, s.panel_w(), s.panel_h(), s.panel_radius, p.of(.Shadow))
             }
             .Soft => halo(mut v, "halo", 0.0, 0.0, Halo { w: s.panel_w(), h: s.panel_h(), radius: s.panel_radius, blur: 12.0, dy: 8.0 }, |a| p.of(.Shadow).scale_alpha(a))
         }
@@ -96,7 +96,7 @@ pub fn panel<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui.V
 }
 
 /// A solid block `w` by `h` at `x`, `y` in the stack around it.
-priv fn block<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, radius: f32, ink: ui.Color) {
+priv fn slab<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, radius: f32, ink: ui.Color) {
     v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
         v.rect("block", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius, bg: .Some(ink) }) })
     }
@@ -110,7 +110,7 @@ pub fn Style.drop(s: Style, k: f32) -> f32 { s.shadow_offset * k }
 pub fn menu_shadow<Msg>(look: Look, mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32) {
     let off = look.style.drop(0.6)
     if !(look.style.card_shadow is .Hard) || off <= 0.0 { return }
-    block(mut v, "menu-shadow", x + off, y + off, w, h, look.style.panel_radius * 0.75, look.palette.of(.Shadow))
+    slab(mut v, "menu-shadow", x + off, y + off, w, h, look.style.panel_radius * 0.75, look.palette.of(.Shadow))
 }
 
 /// The box a halo is thrown by. `blur` is the Gaussian's sigma, half of what

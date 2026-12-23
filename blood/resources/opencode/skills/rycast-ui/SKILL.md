@@ -1,0 +1,1 @@
+../../../../../features/quick-ai/src/skill/ui/SKILL.md

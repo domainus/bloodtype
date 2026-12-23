@@ -1,0 +1,115 @@
+/// What `rycast ai status`, `show`, `history`, `models` and `servers` report.
+namespace rycast.ai
+
+/// Where a chat is: the one showing, or one behind it.
+priv fn state_of(service: Service, l: Live) -> rycast.control.AiState {
+    match l.run {
+        .Approving { .. } => { return .Approving }
+        .Asked { .. } => { return .Asking }
+        .Answering => { return .Answering }
+        .Sending => { return .Sending }
+        .Queued { .. } | .Idle => {}
+    }
+    match service {
+        .Connecting => .Connecting
+        .Unknown if l.busy() => .Connecting
+        .Unavailable { .. } => .Unavailable
+        _ => if l.last_end() is .Failed { .. } { .Failed } else { .Idle }
+    }
+}
+
+pub fn Ai.state(ai: Ai) -> rycast.control.AiState { state_of(ai.service, ai.live) }
+
+/// Where chat `id` is while it's answering, or ended in the background unseen: Chat History's badge.
+pub fn Ai.chat_state(ai: Ai, id: str) -> Option<rycast.control.AiState> {
+    if ai.live.chat.id == id { return if ai.live.busy() { .Some(ai.state()) } else { .None } }
+    for l in ai.background { if l.chat.id == id { return .Some(state_of(ai.service, l)) } }
+    .None
+}
+
+priv fn chat_info(c: Chat, state: Option<rycast.control.AiState>) -> rycast.control.ChatInfo {
+    rycast.control.ChatInfo { id: c.id.clone(), title: c.title.clone(), updated_ms: c.updated_ms, turns: c.turns.len(), state }
+}
+
+/// How Quick AI is, without any chat's text.
+pub fn Ai.report(ai: Ai) -> rycast.control.AiReport {
+    let message: Option<str> = match ai.service {
+        .Unavailable { why } => .Some(why.message())
+        _ => if ai.live.last_end() is .Failed { why } { .Some(why.clone()) } else { .None }
+    }
+    let service: Option<str> = if ai.service is .Ready { server } { .Some(server.base()) } else { .None }
+    let permission: Option<str> = if ai.live.run is .Approving { ask } { .Some(asking(ask)) } else { .None }
+    let question: Option<str> = if ai.live.run is .Asked { asked } { .Some(asked.summary()) } else { .None }
+    let model: Option<str> = if ai.wanted() is .Some(m) { .Some(m.text()) } else { .None }
+    let background: Vec<rycast.control.ChatInfo> = []
+    for want in [Standing.Waiting, Standing.Ended, Standing.Running] {
+        for l in ai.background { if l.standing() == want { background.push(chat_info(l.chat, .Some(state_of(ai.service, l)))) } }
+    }
+    rycast.control.AiReport {
+        state: ai.state(), message, service, bridge: ai.bridge, model, turns: [], permission, question
+        chat: .Some(chat_info(ai.live.chat, .None)), background
+    }
+}
+
+/// The report with chat `c` in full.
+pub fn Ai.report_with(ai: Ai, c: Chat) -> rycast.control.Reply {
+    let report = ai.report()
+    report.chat = .Some(chat_info(c, .None))
+    report.turns = turns_of(c)
+    .Ai { report }
+}
+
+/// The reply to `rycast ai show CHAT`, once it was read.
+priv fn read_reply(ai: Ai, chat: str, found: Option<Chat>) -> rycast.control.Reply {
+    match found { .Some(c) => ai.report_with(c), .None => .Error { code: .NotFound, message: "no chat ${chat}" } }
+}
+
+priv fn turns_of(c: Chat) -> Vec<rycast.control.TurnInfo> {
+    let out: Vec<rycast.control.TurnInfo> = []
+    for t in c.turns {
+        let tools: Vec<str> = []
+        for b in t.reply.blocks { if b is .Tool { name, state, .. } { tools.push("${name} (${state.word()})") } }
+        out.push(rycast.control.TurnInfo {
+            prompt: t.prompt.clone(), answer: t.reply.text(), tools
+            end: match t.reply.end { .Open => .Open, .Done => .Done, .Stopped => .Stopped, .Failed { .. } => .Failed }
+        })
+    }
+    out
+}
+
+priv fn history_reply(ai: Ai) -> rycast.control.Reply {
+    .Chats { chats: ai.chats.map { e => rycast.control.ChatInfo {
+        id: e.id.clone(), title: e.title.clone(), updated_ms: e.updated_ms, turns: e.turns, state: ai.chat_state(e.id)
+    } } }
+}
+
+priv fn models_reply(ai: Ai) -> rycast.control.Reply {
+    match ai.models {
+        .Loaded { catalog } => {
+            let wanted = ai.wanted()
+            let models: Vec<rycast.control.ModelInfo> = []
+            for m in catalog.models {
+                let this: Option<ModelRef> = .Some(m.model.clone())
+                models.push(rycast.control.ModelInfo {
+                    id: m.model.text(), name: m.name.clone(), provider: m.provider_name.clone()
+                    picked: wanted == this, default: catalog.default == this
+                })
+            }
+            .Models { models, picked_default: ai.pick is .Default }
+        }
+        .Failed { why } => .Error { code: .Failed, message: why.clone() }
+        .Unknown | .Loading => .Error { code: .Busy, message: "asking OpenCode for its models: try again in a moment" }
+    }
+}
+
+priv fn servers_reply(ai: Ai) -> rycast.control.Reply {
+    let servers = ai.servers.list.map { s => rycast.control.ServerInfo { name: s.name.clone(), title: s.label(), status: s.status.word() } }
+    let error: Option<str> = if ai.servers.state is .Failed { why } { .Some(why.clone()) } else { .None }
+    .Servers { servers, error }
+}
+
+priv fn tools_reply() -> rycast.control.Reply {
+    .Tools { tools: rycast.control.commands().map { d => rycast.control.ToolInfo {
+        name: rycast.control.tool_name(d.name), policy: d.ai, description: rycast.control.description(d)
+    } } }
+}

@@ -1,0 +1,155 @@
+/// What OpenCode's event stream says, read into what Quick AI shows. The stream is volatile: what
+/// is sent while it's closed is lost, and `Server.snapshot` reads what was missed.
+namespace rycast.ai
+
+/// How a run ended.
+@derive(Eq, Show)
+pub enum Outcome {
+    Succeeded
+    Failed { why: str }
+    /// Stopped by the user, or by the service shutting down.
+    Interrupted
+}
+
+/// OpenCode asks before running something, by its own permission rules.
+@derive(Eq, Show)
+pub struct PermissionAsk {
+    pub request: str
+    /// What it wants to do (`rycast_run`, `bash`, `edit`).
+    pub action: str
+    pub resources: Vec<str>
+    /// Its own explanation, if it gave one.
+    pub message: Option<str>
+}
+
+@derive(Copy, Eq, Show)
+pub enum Decision { Once, Always, Reject }
+
+pub fn Decision.word(d: Decision) -> str { match d { .Once => "once", .Always => "always", .Reject => "reject" } }
+
+/// What a session did.
+@derive(Eq)
+pub enum Did {
+    Started
+    /// Reasoning is under way; its text isn't shown.
+    Thinking
+    Text { delta: str }
+    ToolStarted { call: str, name: str }
+    /// The model finished writing a tool's input: `program` is what a Code Mode call runs.
+    ToolCalled { call: str, program: Option<str> }
+    ToolEnded { call: str, failed: bool }
+    Permission { ask: PermissionAsk }
+    /// The question was answered, here or in OpenCode.
+    PermissionSettled { request: str }
+    Form { form: Form }
+    FormSettled { form: str }
+    Finished { how: Outcome }
+}
+
+/// What the event stream brings.
+@derive(Eq)
+pub enum Streamed {
+    /// The stream opened, or opened again: always its first event.
+    Connected
+    Session { session: str, did: Did }
+    /// The models offered in `directory` changed; everywhere, without one.
+    Models { directory: Option<str> }
+}
+
+/// The only events asked for, so a coding session streaming in OpenCode never reaches Rycast.
+priv const EVENT_TYPES: [str; 16] = [
+    "session.execution.started", "session.reasoning.started", "session.text.delta", "session.tool.input.started"
+    "session.tool.called", "session.tool.success", "session.tool.failed", "permission.asked", "permission.replied"
+    "form.created", "form.replied", "form.cancelled", "session.execution.succeeded", "session.execution.failed"
+    "session.execution.interrupted", "model.updated"
+]
+
+/// Reads one event; nothing for those Quick AI doesn't show.
+pub fn read_event(payload: str) -> Option<Streamed> {
+    let v = std.json.Value.parse(payload) ?? .Null
+    let kind = text_at(v, "type") ?? ""
+    if kind == "server.connected" { return .Some(.Connected) }
+    if kind == "model.updated" { return .Some(.Models { directory: text_at(v, "location/directory") }) }
+    let data = at(v, "data")
+    if kind == "form.created" {
+        return match Form.read(at(data, "form")) {
+            .Some(form) => .Some(.Session { session: form.session.clone(), did: .Form { form } })
+            .None => .None
+        }
+    }
+    let .Some(session) = text_at(data, "sessionID") else { return .None }
+    let id = text_at(data, "id")
+    let did: Did = match kind {
+        "session.execution.started" => .Started
+        "session.reasoning.started" => .Thinking
+        "session.text.delta" => .Text { delta: text_at(data, "delta") ?? return .None }
+        "session.tool.input.started" => .ToolStarted { call: id ?? return .None, name: text_at(data, "name") ?? "" }
+        "session.tool.called" => .ToolCalled { call: id ?? return .None, program: text_at(data, "input/code") }
+        "session.tool.success" => .ToolEnded { call: id ?? return .None, failed: false }
+        "session.tool.failed" => .ToolEnded { call: id ?? return .None, failed: true }
+        "permission.asked" => .Permission { ask: read_permission(data) ?? return .None }
+        "permission.replied" => .PermissionSettled { request: text_at(data, "requestID") ?? return .None }
+        "form.replied" | "form.cancelled" => .FormSettled { form: id ?? return .None }
+        "session.execution.succeeded" => .Finished { how: .Succeeded }
+        "session.execution.failed" => .Finished { how: .Failed { why: text_at(data, "error/message") ?? "the run failed" } }
+        "session.execution.interrupted" => .Finished { how: .Interrupted }
+        _ => { return .None }
+    }
+    .Some(.Session { session, did })
+}
+
+priv fn read_permission(v: std.json.Value) -> Option<PermissionAsk> {
+    let .Some(request) = text_at(v, "id") else { return .None }
+    let resources: Vec<str> = []
+    for r in list_at(v, "resources") { if r.as_str() is .Some(text) { resources.push(text.clone()) } }
+    .Some(PermissionAsk { request, action: text_at(v, "action") ?? "", resources: move resources, message: text_at(v, "message") })
+}
+
+/// A session's last answer as OpenCode stored it.
+@derive(Eq)
+pub struct Snapshot {
+    /// Its text and tool calls since the last question, in order.
+    pub blocks: Vec<Block>
+    /// How the run ended, once it has.
+    pub outcome: Option<Outcome> = .None
+    /// What it waits on while it still runs.
+    pub permission: Option<PermissionAsk> = .None
+    pub form: Option<Form> = .None
+}
+
+/// Reads a session's messages, newest first, back to the last question.
+priv fn read_answer(messages: std.json.Value) -> Snapshot {
+    let outcome: Option<Outcome> = .None
+    let answers: Vec<std.json.Value> = []
+    for m in list_at(messages, "data") {
+        match text_at(m, "type") ?? "" {
+            "user" => { break }
+            "idle" => if outcome is .None {
+                outcome = .Some(match text_at(m, "outcome") ?? "" {
+                    "failed" => .Failed { why: text_at(m, "error/message") ?? "the run failed" }
+                    "interrupted" => .Interrupted
+                    _ => .Succeeded
+                })
+            }
+            "assistant" => answers.push(m.clone())
+            _ => {}
+        }
+    }
+    answers.reverse()
+    let reply = Reply {}
+    for m in answers {
+        for c in list_at(m, "content") {
+            match text_at(c, "type") ?? "" {
+                "text" => reply.push_text(text_at(c, "text") ?? "")
+                "tool" => reply.blocks.push(.Tool {
+                    call: text_at(c, "id") ?? ""
+                    name: text_at(c, "name") ?? ""
+                    state: match text_at(c, "state/status") ?? "" { "completed" => .Done, "error" => .Failed, _ => .Running }
+                    code: text_at(c, "state/input/code")
+                })
+                _ => {}
+            }
+        }
+    }
+    Snapshot { blocks: reply.blocks.clone(), outcome }
+}

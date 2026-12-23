@@ -34,12 +34,13 @@ priv fn read_tag(v: std.json.Value) -> Tag fails { BadView } { Tag { text: text_
 pub fn describe_metadata(items: [Meta]) -> str {
     let out = ""
     for m in items {
-        out = out + match m {
+        let line = match m {
             .Label { title, text, .. } => "\n  ${title}: ${text}"
             .Link { title, text, url } => "\n  ${title}: ${text} <${url}>"
             .Tags { title, tags } => "\n  ${title}: ${std.text.join(["[${t.text}]" for t in tags], " ")}"
             .Separator => "\n  —"
         }
+        out = "${out}${line}"
     }
     out
 }

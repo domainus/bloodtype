@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 tag=v0.0.19
-packages=(abi ansi color image md rational regex svg syntax time toml ui verify xml)
+packages=(abi ansi color http image md rational regex schedule svg syntax time tls toml ui verify xml)
 # The JavaScript engine plugins run on: anomalyco/psychoscript's Blood version. A commit whose
 # `rt_*` sessions are public, which the one anomalyco/thorn pins lacks.
 engine=02a954549d25e0fe9feaaa66fe1cdd1566300155
@@ -32,5 +32,12 @@ rm -rf pkg/ui/{android,web,terminal,examples,inbox}
 # `ui.app`'s own tests need capabilities its manifest doesn't declare, and would be ours to check.
 rm pkg/ui/app/*_tests.blood
 sed -i.bak '/name: "tests"/d' pkg/ui/app/package.blood && rm pkg/ui/app/package.blood.bak
+# `http` (with `tls` and `schedule` under it) is what Quick AI talks to OpenCode with. Its tests bring
+# their own servers and capabilities, and are upstream's to run.
+find pkg/http pkg/tls pkg/schedule -name '*_tests.blood' -delete
+rm -rf pkg/http/{refusals,h3}
+for package in http tls tls/io; do
+    sed -i.bak '/unloaded:/d; /name: "tests"/d' "pkg/$package/package.blood" && rm "pkg/$package/package.blood.bak"
+done
 for patch in patches/*.patch; do patch --quiet --directory pkg --strip 1 < "$patch"; done
 echo "$stamp" > pkg/.tag

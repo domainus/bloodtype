@@ -1,0 +1,156 @@
+/// JSON requests and event streams to a service on this machine. The password lives only in a
+/// `Server`'s private header text: showing a `Server` prints its address, and a `WireError` is worded
+/// here from what went wrong, never from what was sent.
+namespace rycast.ai
+
+/// Why a request failed.
+@derive(Eq)
+pub enum WireError {
+    /// Nothing answered at the address.
+    Connect { why: str }
+    /// It answered with an error status.
+    Status { status: u16, body: str }
+    /// The connection broke or timed out before the answer was whole.
+    Broke { why: str }
+    /// The answer wasn't what OpenCode sends.
+    Shape { why: str }
+}
+
+/// What a person reads about it.
+pub fn WireError.message(e: WireError) -> str {
+    match e {
+        .Connect { why } => "can't reach OpenCode: ${why}"
+        .Status { status, body } => "OpenCode answered ${status}: ${said(body)}"
+        .Broke { why } => "the connection to OpenCode broke: ${why}"
+        .Shape { why } => "OpenCode sent something unexpected: ${why}"
+    }
+}
+
+impl std.Show for WireError {
+    fn show(x: Self, mut s: str) { s.push(x.message()) }
+}
+
+/// What an error answer says: its message, or its first 200 characters.
+priv fn said(body: str) -> str {
+    let v = std.json.Value.parse(body.trim()) ?? .Null
+    if text_at(v, "message") is .Some(message) { return message }
+    if text_at(v, "error/message") is .Some(message) { return message }
+    first_chars(body.trim(), 200)
+}
+
+/// A service on this machine, and how to sign in to it.
+@derive(Eq)
+pub struct Server {
+    priv port: u16
+    /// The `Authorization` header's value; empty for a service without a password.
+    priv auth: str = ""
+}
+
+impl std.Show for Server {
+    fn show(x: Self, mut s: str) { s.push(x.base()) }
+}
+
+/// `http://host:port` on this machine and its password. Anything else (another machine, `https`) is
+/// refused: Quick AI only talks to a local service.
+pub fn Server.local(base: str, password: Option<str>) -> Option<Server> {
+    let authority = after(base.trim(), "http://")?.split("/")[0].clone()
+    let (host, digits) = try {
+        let parts = authority.rsplit_once(":")?
+        (parts.before.clone(), parts.after.clone())
+    } catch { std.NotFound {} => { return .None } }
+    match host { "" | "0.0.0.0" | "localhost" | "127.0.0.1" => {}, _ => return .None }
+    let port = try { std.text.parse_u64(digits)? } catch { std.Malformed { .. } | std.Overflow { .. } => { return .None } }
+    if port == 0 || port > 65535 { return .None }
+    let secret = (password ?? "").trim().clone()
+    let auth = ""
+    if !secret.is_empty() {
+        let pair: [u8] = "opencode:${secret}"
+        auth = "Basic "
+        std.enc.push_base64(mut auth, pair, pair.len, std.enc.Base64.Standard)
+    }
+    .Some(Server { port: port.to_u16(), auth })
+}
+
+/// `http://127.0.0.1:4096`.
+pub fn Server.base(s: Server) -> str { "http://127.0.0.1:${s.port}" }
+
+/// `text` without `prefix`, or nothing when it doesn't begin with it.
+priv fn after(text: str, prefix: str) -> Option<str> {
+    if !text.starts_with(prefix) { return .None }
+    .Some(text[prefix.len()..].clone())
+}
+
+priv fn Server.request(s: Server, method: http.Method, path: str, accept: str) -> http.ClientRequest fails { WireError } {
+    try {
+        let r = http.ClientRequest.new(method, "${s.base()}${path}").with_header("User-Agent", "rycast")?.with_header("Accept", accept)?
+        if s.auth.is_empty() { r } else { r.with_header("Authorization", s.auth)? }
+    } catch { _ => fail WireError.Shape { why: "a password OpenCode can't take" } }
+}
+
+/// The longest answer read whole (a transcript's last messages can be long).
+priv const MOST_BYTES: u64 = 67108864
+
+/// Sends a JSON request and reads its JSON answer, `.Null` for an empty one (a 204, say).
+/// Cancelling the task that waits ends the wait.
+pub fn Server.json(s: Server, method: http.Method, path: str, body: Option<std.json.Value>, within_ms: u64) -> std.json.Value
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { WireError } {
+    let req = s.request(method, path, "application/json")?
+    if body is .Some(v) { req = req.with_json_body(v.encode()) }
+    let timeout = http.ClientTimeout { connect_ms: 3000, headers_ms: within_ms, total_ms: within_ms, idle_ms: within_ms }
+    req = req.with_timeout(timeout).with_max_response_bytes(MOST_BYTES)
+    let (status, text) = provide { http.TlsNone, http.LiteralLookup } {
+        try {
+            let stream = http.HttpStream.open(req, http.StreamConfig { allow_http: true, allow_private_ips: true, max_body_bytes: .Some(MOST_BYTES) })?
+            defer http.HttpStream.close(move stream)
+            let bytes = stream.read_all_bytes()?
+            (stream.status(), std.text.from_utf8_lossy(bytes))
+        } catch { e => fail failure(e) }
+    }
+    if status < 200 || status > 299 { fail WireError.Status { status, body: text } }
+    if text.trim().is_empty() { return .Null }
+    try { std.json.Value.parse(text)? } catch { std.json.Bad { .. } => fail WireError.Shape { why: "an answer to ${path} that isn't JSON" } }
+}
+
+/// Reads the event stream at `path`, giving each event's data to `each` until it answers false, the
+/// service ends the stream, or the task is cancelled. A stream silent for `idle_ms` counts as broken.
+pub fn Server.events(s: Server, path: str, idle_ms: u64, each: |str| -> bool)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { WireError } {
+    let req = s.request(.Get, path, "text/event-stream")?
+    req = req.with_timeout(http.ClientTimeout { connect_ms: 3000, headers_ms: 15000, total_ms: 0, idle_ms })
+    let refused: Option<WireError> = provide { http.TlsNone, http.LiteralLookup } {
+        try {
+            let stream = http.HttpStream.open(req, http.StreamConfig { allow_http: true, allow_private_ips: true })?
+            defer http.HttpStream.close(move stream)
+            if stream.is_ok() {
+                let parser = http.SseParser.new()
+                while stream.next_sse(mut parser)? is .Some(event) {
+                    if !each(event.data) { break }
+                }
+                Option.None
+            } else {
+                .Some(WireError.Status { status: stream.status(), body: std.text.from_utf8_lossy(stream.read_all_bytes()?) })
+            }
+        } catch { e => .Some(failure(e)) }
+    }
+    if refused is .Some(why) { fail why }
+}
+
+/// `http`'s failure in this package's words.
+priv fn failure(e: http.ClientError) -> WireError {
+    match e {
+        .Request { kind, .. } => match kind {
+            .Connect { detail } => .Connect { why: detail.clone() }
+            .Timeout { phase } => if phase is .Connect { .Connect { why: "it didn't answer in time" } } else { .Broke { why: "it took too long" } }
+            .Cancelled => .Broke { why: "the request was stopped" }
+            .Transport { detail } => .Broke { why: detail.clone() }
+            .BodyRead { detail } => .Broke { why: detail.clone() }
+            _ => .Shape { why: "an address Rycast can't ask" }
+        }
+        .Response { status, body, kind, .. } => match kind {
+            .Status => .Status { status, body: std.text.from_utf8_lossy(body) }
+            .BodyTooLarge { .. } => .Shape { why: "an answer that is too long" }
+            .Decode { detail } => .Shape { why: detail.clone() }
+            .Malformed { detail } => .Shape { why: detail.clone() }
+        }
+    }
+}

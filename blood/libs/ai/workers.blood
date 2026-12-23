@@ -1,0 +1,145 @@
+/// What Quick AI's effects do, off the UI thread.
+namespace rycast.ai
+
+/// Runs `job`, posting what comes of it. Any worker may run any job, several at once; cancelling its
+/// task ends the wait.
+pub fn perform(job: Job, places: Places, post: |Event| -> ())
+    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    match job {
+        .Connect => {
+            try { install(places)? } catch { std.sys.IoError { kind, .. } => post(.Trouble { why: "Quick AI can't write its instructions for OpenCode: ${kind}" }) }
+            post(.Connected { found: try places.lookout.find_service() })
+        }
+        .Send { server, out } => server.send(out, places, { e => post(e) })
+        .SendHeadless { server, ask, model, prompt } => server.send_headless(ask, model, prompt, places, { e => post(e) })
+        .Interrupt { server, session } => try { server.interrupt(session)? } catch { e => post(.Trouble { why: "OpenCode didn't stop the answer: ${e.message()}" }) }
+        .Reply { server, session, request, decision } => try { server.reply_permission(session, request, decision)? } catch { e => post(untaken(session, e)) }
+        .ReplyForm { server, session, form, answers } => try { server.reply_form(session, form, answers)? } catch { e => post(untaken(session, e)) }
+        .CancelForm { server, session, form, message } => try { server.cancel_form(session, form, message)? } catch { e => post(untaken(session, e)) }
+        .CatchUp { server, session, whom, ended } => {
+            let result: Result<Snapshot, str> = try { .Ok(server.settled_snapshot(session, ended)?) } catch { e => .Err("OpenCode didn't give the answer back: ${e.message()}") }
+            post(.CaughtUp { whom: whom.clone(), result })
+        }
+        .LoadModels { server } => {
+            let result: Result<Catalog, str> = try { .Ok(server.models(places.workspace())?) } catch { e => .Err("OpenCode didn't list its models: ${e.message()}") }
+            post(.ModelsCame { result })
+        }
+        .LoadServers { server } => {
+            let result: Result<Vec<McpServer>, str> = try { .Ok(server.mcp_servers(places.workspace())?) } catch { e => .Err("OpenCode didn't list its MCP servers: ${e.message()}") }
+            post(.ServersCame { result })
+        }
+        .Prepare { id, from } => {
+            // Unique across runs too: the time, then the file's number.
+            let dir = "${attachments(places.dir)}/${wall_ms()}-${id}"
+            let result: Result<Attachment, str> = try { .Ok(prepare(dir, from)?) } catch { CantAttach { why } => .Err(why.clone()) }
+            post(.Prepared { id, result })
+        }
+    }
+}
+
+priv fn untaken(session: str, e: WireError) -> Event { .Unanswered { session: session.clone(), why: "OpenCode didn't take the answer: ${e.message()}" } }
+
+/// A session's stored answer. One whose run `ended` may take a moment to be stored so.
+priv fn Server.settled_snapshot(s: Server, session: str, ended: bool) -> Snapshot
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { WireError } {
+    let snap = s.snapshot(session)?
+    for _ in 0..5 {
+        if !ended || snap.outcome is .Some(_) { return snap }
+        std.tasks.sleep(std.time.millis(100)) ?? return snap
+        snap = s.snapshot(session)?
+    }
+    snap
+}
+
+/// Makes the chat's session if it has none (with its model, and only its scope's MCP servers) or
+/// switches it to its model, then posts the question.
+priv fn Server.send(s: Server, out: Outgoing, places: Places, post: |Event| -> ())
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    let session = out.session.clone()
+    let result: Result<(), str> = try {
+        match session {
+            .Some(id) => if out.model is .Some(m) {
+                try { s.switch_model(id, m)? } catch { e => fail Undone { why: "OpenCode couldn't switch to ${m.text()}: ${e.message()}" } }
+            }
+            .None => {
+                let id = s.new_session(out, places.workspace())?
+                post(.SessionCreated { chat: out.chat.clone(), ask: out.ask, session: id.clone() })
+                session = .Some(id)
+            }
+        }
+        let files: Vec<std.json.Value> = []
+        for a in out.question.files { files.push(try { attachment_wire(a)? } catch { CantAttach { why } => fail Undone { why: why.clone() } }) }
+        try { s.prompt(session ?? "", out.question.text, move files)? } catch { e => fail Undone { why: "OpenCode didn't take the question: ${e.message()}" } }
+        .Ok(())
+    } catch { Undone { why } => .Err(why.clone()) }
+    post(.Sent { chat: out.chat.clone(), ask: out.ask, session, result })
+}
+
+/// Why a question wasn't sent, as its answer says it.
+priv struct Undone { why: str }
+
+priv fn Server.new_session(s: Server, out: Outgoing, folder: str) -> str
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { Undone } {
+    make_folder(folder)?
+    let rules: Option<std.json.Value> = .None
+    if !out.scope.is_empty() {
+        // Asked for again, so a server added since the list was read is left out too.
+        let all = try { s.mcp_servers(folder)? } catch { e => fail unstarted(e) }
+        for name in out.scope { if find_server(all, name) is .None { fail Undone { why: "OpenCode has no MCP server “${name}”" } } }
+        rules = .Some(scope_rules(all, out.scope))
+    }
+    try {
+        let id = new_id("ses_", true)?
+        s.create_session(folder, id, out.title, out.model, rules)?
+        id
+    } catch { e => fail unstarted(e) }
+}
+
+priv fn unstarted(e: WireError) -> Undone { Undone { why: "OpenCode couldn't start a chat: ${e.message()}" } }
+
+priv fn make_folder(folder: str) needs { std.sys.Fs } fails { Undone } {
+    try { std.sys.Fs.make_dir_all(folder)? } catch { std.sys.IoError { kind, .. } => fail Undone { why: "Couldn't make Quick AI's folder: ${kind}" } }
+}
+
+/// Makes a headless question's session, then posts the question.
+priv fn Server.send_headless(s: Server, ask: u64, model: Option<ModelRef>, prompt: str, places: Places, post: |Event| -> ())
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    try {
+        make_folder(places.asks())?
+        let id = try {
+            let id = new_id("ses_", true)?
+            s.create_session(places.asks(), id, "ai.ask: ${title_of(prompt)}", model, .None)?
+            id
+        } catch { e => fail Undone { why: "OpenCode couldn't start a session: ${e.message()}" } }
+        post(.HeadlessCreated { ask, session: id.clone() })
+        try { s.prompt(id, prompt, [])? } catch { e => fail Undone { why: "OpenCode didn't take the question: ${e.message()}" } }
+    } catch { Undone { why } => post(.HeadlessFailed { ask, why: why.clone() }) }
+}
+
+priv fn attachments(dir: str) -> str { "${dir}/attachments" }
+
+/// Runs a read or write of the chats' files, and gives what to tell `step`. `store` is the one for
+/// `<data>/ai`. A write that fails is tried again by the next change to the same file.
+pub fn Disk.run(task: Disk, store: rycast.store.Store) -> Option<Event> needs { std.sys.Fs } {
+    match task {
+        .Write { change } => try { change.run()? } catch { std.sys.IoError { kind, .. } => return .Some(.Trouble { why: "Couldn't save the chat: ${kind}" }) }
+        .Forget { chat } => {
+            if store.read_blob(chat_blob(chat)) is .Some(bytes) && Chat.read(bytes) is .Some(c) {
+                for t in c.turns { for a in t.files { remove_kept(store, a) } }
+            }
+            if store.mode is .Keep { std.sys.Fs.remove("${store.dir}/${chat_blob(chat)}") ?? () }
+        }
+        .Discard { file } => remove_kept(store, file)
+        .Open { chat } => return .Some(.Opened { chat: chat.clone(), found: read_chat(store, chat) })
+        .Read { ask, chat } => return .Some(.Read { ask, chat: chat.clone(), found: read_chat(store, chat) })
+    }
+    .None
+}
+
+priv fn read_chat(store: rycast.store.Store, chat: str) -> Option<Chat> needs { std.sys.Fs } {
+    if store.read_blob(chat_blob(chat)) is .Some(bytes) { Chat.read(bytes) } else { .None }
+}
+
+priv fn remove_kept(store: rycast.store.Store, a: Attachment) needs { std.sys.Fs } {
+    if store.mode is .Keep { remove_attachment(attachments(store.dir), a) }
+}

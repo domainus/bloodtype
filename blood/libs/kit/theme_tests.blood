@@ -1,6 +1,6 @@
 namespace rycast.kit
 
-priv fn why(text: str) -> str {
+priv fn refusal(text: str) -> str {
     try { let _ = Theme.parse("mine", text)?; "" } catch { BadTheme { why } => why }
 }
 
@@ -39,16 +39,16 @@ test "a theme sets colours, style and type over Rycast's own" {
 }
 
 test "a theme file's mistakes say what to write" {
-    assert(why("name = \"x\"") == "missing field `appearance`")
-    assert(why("appearance = \"dusk\"") == "unknown variant `dusk`, expected `light` or `dark`")
-    assert(why("appearance = \"dark\"\n[colors]\naccent = \"pink\"") == "“pink” is not a colour: write #rgb, #rrggbb or #rrggbbaa")
-    assert(why("appearance = \"dark\"\n[style]\npick = \"loud\"") == "“loud” is not one of: fill, boxed, bar, glow, pillow")
-    assert(why("appearance = \"dark\"\n[style]\nrow_height = \"tall\"") == "invalid type: string \"tall\", expected f32")
-    assert(why("appearance = \"dark\"\n[style]\nkinds = 1") == "invalid type: integer `1`, expected a boolean")
-    assert(why("appearance = \"dark\"\n[type]\nrow = { colour = 1 }") == "unknown field `colour`, expected one of `size`, `weight`, `font`, `tracking`, `line_height`, `italic`")
-    assert(why("appearance = \"dark\"\n[colors]\nacent = \"#fff\"").starts_with("unknown field `acent`, expected one of `background`, `background_end`"))
-    assert(why("appearance = \"dark\"\nlook = 1").starts_with("unknown field `look`, expected one of `name`, `appearance`, `colors`"))
-    assert(why("appearance = \"dark\"\n[style\n").contains("(line 2)"))
+    assert(refusal("name = \"x\"") == "missing field `appearance`")
+    assert(refusal("appearance = \"dusk\"") == "unknown variant `dusk`, expected `light` or `dark`")
+    assert(refusal("appearance = \"dark\"\n[colors]\naccent = \"pink\"") == "“pink” is not a colour: write #rgb, #rrggbb or #rrggbbaa")
+    assert(refusal("appearance = \"dark\"\n[style]\npick = \"loud\"") == "“loud” is not one of: fill, boxed, bar, glow, pillow")
+    assert(refusal("appearance = \"dark\"\n[style]\nrow_height = \"tall\"") == "invalid type: string \"tall\", expected f32")
+    assert(refusal("appearance = \"dark\"\n[style]\nkinds = 1") == "invalid type: integer `1`, expected a boolean")
+    assert(refusal("appearance = \"dark\"\n[type]\nrow = { colour = 1 }") == "unknown field `colour`, expected one of `size`, `weight`, `font`, `tracking`, `line_height`, `italic`")
+    assert(refusal("appearance = \"dark\"\n[colors]\nacent = \"#fff\"").starts_with("unknown field `acent`, expected one of `background`, `background_end`"))
+    assert(refusal("appearance = \"dark\"\nlook = 1").starts_with("unknown field `look`, expected one of `name`, `appearance`, `colors`"))
+    assert(refusal("appearance = \"dark\"\n[style\n").contains("(line 2)"))
 }
 
 test "every built-in theme reads" {

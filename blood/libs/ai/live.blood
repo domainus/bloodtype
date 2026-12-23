@@ -1,0 +1,243 @@
+/// What happens in one chat, whether it shows or runs behind the one showing.
+namespace rycast.ai
+
+/// What a chat's transitions need of the rest.
+pub struct Core { pub server: Option<Server>, pub wanted: Option<ModelRef> }
+
+/// What a transition asks for. Chats to save are kept apart, so one that is deleted in the same
+/// step is never written.
+pub struct Out { pub effects: Vec<Effect> = [], pub saves: Vec<Chat> = [] }
+
+pub fn Out.work(mut o: Out, move job: Job) { o.effects.push(.Work { job: move job }) }
+
+pub fn Out.toast(mut o: Out, text: str) { o.effects.push(.Toast { text: text.clone() }) }
+
+pub fn Live.save(l: Live, mut out: Out) { out.saves.push(l.chat.clone()) }
+
+/// Ends the last reply and saves.
+pub fn Live.end(mut l: Live, how: End, mut out: Out) {
+    l.run = .Idle
+    l.stream = .Whole
+    l.stray = false
+    l.chat.reply { mut r => if r.end is .Open { r.finish(how) } }
+    l.save(mut out)
+}
+
+/// Ends the last reply, and with it the run of an earlier question that was stopped but reached
+/// OpenCode all the same: nobody waits for that one.
+priv fn Live.over(mut l: Live, core: Core, how: End, mut out: Out) {
+    if l.stray && l.chat.session is .Some(id) { interrupt(core, id, mut out) }
+    l.end(how, mut out)
+}
+
+/// Sends the last question, or holds it until the service is found.
+pub fn Live.send(mut l: Live, core: Core, move question: Question, mut out: Out) {
+    let .Some(server) = core.server else { l.run = .Queued { question: move question }; return }
+    l.run = .Sending
+    // A chat from history, or one that began before the pick changed, is switched first.
+    let model: Option<ModelRef> = if l.chat.model == core.wanted { .None } else { core.wanted.clone() }
+    if model is .Some(m) { l.chat.model = .Some(m.clone()) }
+    out.work(.Send { server: server.clone(), out: Outgoing {
+        chat: l.chat.id.clone()
+        ask: l.ask
+        title: l.chat.title.clone()
+        session: l.chat.session.clone()
+        model
+        scope: l.chat.scope.clone()
+        question: move question
+    } })
+}
+
+/// Sends what was asked before the service was found.
+pub fn Live.send_queued(mut l: Live, core: Core, mut out: Out) {
+    if l.run is .Queued { question } { l.send(core, question.clone(), mut out) }
+}
+
+/// The session of question `ask` exists. One the user stopped waiting for is kept for the chat's next
+/// question, unless the chat has moved on.
+pub fn Live.session_created(mut l: Live, ask: u64, session: str, mut out: Out) {
+    if l.chat.session.is_some() { return }
+    if l.ask == ask || !l.busy() {
+        l.chat.session = .Some(session.clone())
+        l.save(mut out)
+    }
+}
+
+/// Question `ask` was posted, or wasn't.
+pub fn Live.sent(mut l: Live, core: Core, ask: u64, session: Option<str>, result: Result<(), str>, mut out: Out) {
+    if l.ask == ask && l.run is .Sending {
+        match result {
+            .Err(why) => l.over(core, .Failed { why: why.clone() }, mut out)
+            .Ok(_) => {
+                l.run = .Answering
+                // Something came in on the stream before this: it may have been this answer's.
+                if !(l.stream is .Whole) { l.catch_up(core, mut out) }
+            }
+        }
+        return
+    }
+    // It was stopped before OpenCode had it, so nothing has told OpenCode to stop. A chat that
+    // asked again in the same session waits: the new question may be in that run.
+    if result is .Ok(_) && session is .Some(id) {
+        if l.busy() && l.chat.session == session { l.stray = true } else { interrupt(core, id, mut out) }
+    }
+}
+
+/// Whether the last answer was stopped.
+pub fn Live.stopped(l: Live) -> bool {
+    let n = l.chat.turns.len()
+    n > 0 && l.chat.turns[n - 1].reply.end is .Stopped
+}
+
+priv fn interrupt(core: Core, session: str, mut out: Out) {
+    if core.server is .Some(server) { out.work(.Interrupt { server: server.clone(), session: session.clone() }) }
+}
+
+/// Stops whatever is in flight. It reads as stopped at once; the session's own word of it finds
+/// nothing in flight.
+pub fn Live.stop(mut l: Live, core: Core, mut out: Out) {
+    match l.run {
+        .Idle => { return }
+        .Queued { .. } => {}
+        .Sending | .Answering | .Approving { .. } | .Asked { .. } => if l.chat.session is .Some(id) { interrupt(core, id, mut out) }
+    }
+    l.end(.Stopped, mut out)
+}
+
+/// Something happened in the chat's session.
+pub fn Live.did(mut l: Live, core: Core, did: Did, mut out: Out) {
+    match l.run {
+        .Idle | .Queued { .. } => { return }
+        // Until this run begins, what comes in belongs to the one before.
+        .Sending => { if did is .Started { l.run = .Answering } else { l.stream = .Gapped }; return }
+        .Answering | .Approving { .. } | .Asked { .. } => {}
+    }
+    match did {
+        .Started | .Thinking => {}
+        .Text { delta } => l.chat.reply { mut r => r.push_text(delta) }
+        .ToolStarted { call, name } => l.chat.reply { mut r => r.tool_started(call, name) }
+        .ToolCalled { call, program } => if program is .Some(code) { l.chat.reply { mut r => r.tool_code(call, code) } }
+        .ToolEnded { call, failed } => l.chat.reply { mut r => r.tool_ended(call, failed) }
+        .Permission { ask } => l.run = .Approving { ask: ask.clone() }
+        .PermissionSettled { request } => if l.run is .Approving { ask } && ask.request == request { l.run = .Answering }
+        .Form { form } => if l.run is .Answering { l.ask_form(core, form, mut out) }
+        // Answered here, in another OpenCode client, or cancelled by the run stopping.
+        .FormSettled { form } => if l.run is .Asked { asked } && asked.form.id == form { l.run = .Answering }
+        .Finished { how } => match l.stream {
+            .Whole => l.over(core, ended(how), mut out)
+            // The stored copy fills what the stream missed, and says whether this run ended.
+            .Gapped | .Checking { .. } => {
+                l.run = .Answering
+                l.stream = .Checking { how: how.clone() }
+                l.catch_up(core, mut out)
+            }
+        }
+    }
+}
+
+priv fn ended(how: Outcome) -> End {
+    match how { .Succeeded => .Done, .Failed { why } => .Failed { why: why.clone() }, .Interrupted => .Stopped }
+}
+
+/// Reads the session's stored answer.
+pub fn Live.catch_up(l: Live, core: Core, mut out: Out) {
+    let .Some(server) = core.server else { return }
+    let .Some(session) = l.chat.session else { return }
+    out.work(.CatchUp { server: server.clone(), session: session.clone(), whom: .Chat { chat: l.chat.id.clone(), ask: l.ask }, ended: l.stream is .Checking { .. } })
+}
+
+/// The event stream opened again: whatever is in flight may have been missed.
+pub fn Live.resync(mut l: Live, core: Core, mut out: Out) {
+    match l.run {
+        .Idle | .Queued { .. } => {}
+        // The question may not be in yet, and the stored last answer would be the one before.
+        .Sending => l.stream = .Gapped
+        .Answering | .Approving { .. } | .Asked { .. } => {
+            if l.stream is .Whole { l.stream = .Gapped }
+            l.catch_up(core, mut out)
+        }
+    }
+}
+
+/// The stored answer to question `ask` came in, or couldn't be read: then what streamed in stands.
+pub fn Live.caught_up(mut l: Live, core: Core, ask: u64, result: Result<Snapshot, str>, mut out: Out) {
+    if l.ask != ask { return }
+    if l.run is .Idle {
+        // It ended by the stream's word meanwhile: the stored copy still has what the stream missed.
+        if !l.stopped() && result is .Ok(snap) && snap.outcome.is_some() && !snap.blocks.is_empty() {
+            l.chat.reply { mut r => r.blocks = snap.blocks.clone() }
+            l.save(mut out)
+        }
+        return
+    }
+    match l.run { .Idle | .Queued { .. } | .Sending => { return }, .Answering | .Approving { .. } | .Asked { .. } => {} }
+    let told: Option<Outcome> = if l.stream is .Checking { how } { .Some(how.clone()) } else { .None }
+    let .Ok(snap) = result else {
+        if told is .Some(how) { l.over(core, ended(how), mut out) }
+        return
+    }
+    if snap.outcome is .Some(how) {
+        if !snap.blocks.is_empty() { l.chat.reply { mut r => r.blocks = snap.blocks.clone() } }
+        l.over(core, ended(how), mut out)
+        return
+    }
+    // Still going, by OpenCode's word: what ended was the run before.
+    if told is .Some(_) { l.stream = .Gapped }
+    if !(l.run is .Answering) { return }
+    if snap.permission is .Some(wanted) { l.run = .Approving { ask: wanted.clone() } } else if snap.form is .Some(form) { l.ask_form(core, form, mut out) }
+}
+
+/// OpenCode didn't take an answer: ask it again what it waits on.
+pub fn Live.unanswered(mut l: Live, core: Core, why: str, mut out: Out) {
+    out.toast(why)
+    if l.run is .Answering { l.catch_up(core, mut out) }
+}
+
+/// The service went away: what was in flight can't be stopped or answered.
+pub fn Live.lost(mut l: Live, why: str, mut out: Out) {
+    if l.busy() { l.end(.Failed { why: why.clone() }, mut out) }
+}
+
+/// The service couldn't be found: what waited for it fails.
+pub fn Live.unserved(mut l: Live, why: str, mut out: Out) {
+    if l.run is .Queued { .. } { l.end(.Failed { why: why.clone() }, mut out) }
+}
+
+/// The session asks a question: show it, or answer at once when none of it applies.
+pub fn Live.ask_form(mut l: Live, core: Core, form: Form, mut out: Out) { l.goes(core, start_form(form), mut out) }
+
+/// The user answered on the card or in the composer.
+pub fn Live.answer(mut l: Live, core: Core, input: Input, mut out: Out) {
+    if l.run is .Asked { asked } { l.goes(core, take_input(asked.clone(), input), mut out) }
+}
+
+priv fn Live.goes(mut l: Live, core: Core, next: Next, mut out: Out) {
+    match next {
+        .Ask { asked } => l.run = .Asked { asked: asked.clone() }
+        .Wrong { asked, why } => { l.run = .Asked { asked: asked.clone() }; out.toast(why) }
+        .Reply { form, answers } => {
+            l.run = .Answering
+            if core.server is .Some(server) && l.chat.session is .Some(session) {
+                out.work(.ReplyForm { server: server.clone(), session: session.clone(), form: form.clone(), answers: answers.clone() })
+            }
+        }
+    }
+}
+
+/// Closes the question; the model reads it as dismissed.
+pub fn Live.dismiss(mut l: Live, core: Core, mut out: Out) {
+    let .Asked { asked } = l.run else { return }
+    if core.server is .Some(server) && l.chat.session is .Some(session) {
+        out.work(.CancelForm { server: server.clone(), session: session.clone(), form: asked.form.id.clone(), message: .None })
+    }
+    l.run = .Answering
+}
+
+/// Answers OpenCode's permission request.
+pub fn Live.decide(mut l: Live, core: Core, decision: Decision, mut out: Out) {
+    let .Approving { ask } = l.run else { return }
+    if core.server is .Some(server) && l.chat.session is .Some(session) {
+        out.work(.Reply { server: server.clone(), session: session.clone(), request: ask.request.clone(), decision })
+    }
+    l.run = .Answering
+}

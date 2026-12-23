@@ -1,0 +1,143 @@
+/// A question OpenCode is asking, answered one field at a time on a card, all from the keyboard:
+/// ↑↓ move the highlight and ↵ with nothing typed chooses it, 1–9 pick an option, and anything typed
+/// is the answer (OpenCode's own terminal app adds "Type your own answer" for it). Esc dismisses it.
+namespace rycast.ai
+
+/// A form being answered.
+@derive(Eq)
+pub struct Asked {
+    pub form: Form
+    /// The field being asked, by its place in `form.fields`.
+    pub at: u64
+    pub answers: Answers
+    /// The options ticked so far, while the field takes several.
+    pub picked: Vec<str>
+    /// The highlighted one of `Asked.rows`.
+    pub cursor: u64
+}
+
+/// One row of the card, chosen with ↵ or a click.
+@derive(Copy, Eq, Show)
+pub enum CardRow {
+    /// Option `n` of the field: picks it, or ticks it where the field takes several.
+    Option { n: u64 }
+    Yes { yes: bool }
+    /// The ticks are the answer, or the link's work is done.
+    Done
+    /// Leave an optional field unanswered.
+    Skip
+}
+
+/// What the user did on the card or in the composer.
+@derive(Eq, Show)
+pub enum Input {
+    /// Typed in the composer: an option's label, or their own words. Nothing typed is `Choose`.
+    Text { text: str }
+    /// An option pressed on the card, by its value.
+    Pick { value: str }
+    /// An option ticked or unticked, where the field takes several.
+    Toggle { value: str }
+    Yes { yes: bool }
+    Skip
+    Done
+    Up
+    Down
+    /// Choose the highlighted row.
+    Choose
+}
+
+/// Where answering a field leaves the form.
+@derive(Eq)
+priv enum Next {
+    /// Another field to ask, or the same one with a tick changed.
+    Ask { asked: Asked }
+    /// That wasn't an answer: ask again, saying why.
+    Wrong { asked: Asked, why: str }
+    /// Every field that applies is answered.
+    Reply { form: str, answers: Answers }
+}
+
+/// Starts on `form`'s first field that applies; a form with none is answered at once.
+priv fn start_form(form: Form) -> Next {
+    advance(Asked { form: form.clone(), at: 0, answers: Answers {}, picked: [], cursor: 0 }, 0)
+}
+
+/// Moves to the first field from `from` on that applies, or replies.
+priv fn advance(move a: Asked, from: u64) -> Next {
+    match a.form.next(from, a.answers) {
+        .Some(at) => .Ask { asked: Asked { form: a.form.clone(), at, answers: a.answers.clone(), picked: [], cursor: 0 } }
+        .None => .Reply { form: a.form.id.clone(), answers: a.answers.clone() }
+    }
+}
+
+/// The field being asked.
+pub fn Asked.field(a: Asked) -> Field { a.form.fields[a.at].clone() }
+
+/// The rows the card offers for the field being asked, in order.
+pub fn Asked.rows(a: Asked) -> Vec<CardRow> {
+    let f = a.field()
+    let rows: Vec<CardRow> = []
+    for n in 0..f.options().len() { rows.push(.Option { n }) }
+    let several = false
+    match f.kind {
+        .Yes => { rows.push(.Yes { yes: true }); rows.push(.Yes { yes: false }) }
+        .Several { .. } => { several = true; rows.push(.Done) }
+        .Link { .. } => rows.push(.Done)
+        .Text { .. } | .Number { .. } => {}
+    }
+    if !f.required && !several { rows.push(.Skip) }
+    rows
+}
+
+/// The question in a line with its options, for `rycast ai status`.
+pub fn Asked.summary(a: Asked) -> str {
+    let f = a.field()
+    let labels = f.options().map { c => c.label.clone() }
+    if !labels.is_empty() { return "${f.asking()} (${std.text.join(labels, " / ")})" }
+    if f.kind is .Yes { "${f.asking()} (yes/no)" } else { f.asking() }
+}
+
+/// The form after `input`.
+priv fn take_input(move a: Asked, input: Input) -> Next {
+    let field = a.field()
+    let rows = a.rows()
+    let choosing = input is .Choose || (input is .Text { text } && text.trim().is_empty())
+    let meant = if choosing { chosen(a, field, rows) } else { Option.Some(input.clone()) }
+    let .Some(did) = meant else { return .Wrong { asked: move a, why: "Type your answer, then press ↵" } }
+    match did {
+        .Up => { if a.cursor > 0 { a.cursor -= 1 }; return .Ask { asked: move a } }
+        .Down => { if a.cursor + 1 < rows.len() { a.cursor += 1 }; return .Ask { asked: move a } }
+        .Toggle { value } => if field.kind is .Several { .. } {
+            if a.picked.contains(value) { a.picked.retain { p => p != value } } else { a.picked.push(value.clone()) }
+            return .Ask { asked: move a }
+        }
+        .Done => if field.kind is .Several { .. } { a.answers.set(field.key, json_texts(a.picked)) }
+        .Pick { value } => a.answers.set(field.key, .Str(value.clone()))
+        .Yes { yes } => a.answers.set(field.key, .Bool(yes))
+        .Skip => if field.required { return .Wrong { asked: move a, why: "This one needs an answer" } }
+        .Text { text } => {
+            let answer = try field.value(text)
+            match answer {
+                .Ok(v) => a.answers.set(field.key, v)
+                .Err(e) => { return .Wrong { asked: move a, why: e.why.clone() } }
+            }
+        }
+        .Choose => {}
+    }
+    let from = a.at + 1
+    advance(move a, from)
+}
+
+/// What choosing the highlighted row does.
+priv fn chosen(a: Asked, field: Field, rows: Vec<CardRow>) -> Option<Input> {
+    if a.cursor >= rows.len() { return .None }
+    match rows[a.cursor] {
+        .Option { n } => {
+            let value = field.options()[n].value.clone()
+            .Some(if field.kind is .Several { .. } { .Toggle { value } } else { .Pick { value } })
+        }
+        .Yes { yes } => .Some(.Yes { yes })
+        .Done => .Some(.Done)
+        .Skip => .Some(.Skip)
+    }
+}

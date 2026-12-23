@@ -1,0 +1,1 @@
+../../../../../../crates/rycast-plugin-spec/docs/api.md
