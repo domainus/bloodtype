@@ -157,7 +157,7 @@ fn theme_preview(mut look: kit.Look, mut v: ui.View<Msg>) {
         v.row("search", ui.Box { h: .Fixed(st.search_height), gap: 12.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
             kit.search_mark(mut look, mut v)
             // What the mark, the gaps and "Quick AI" with its key leave.
-            let room = card_room(mut v) + 24.0 - 36.0 - 22.0 - 24.0 - look.texts.widths.of(mut v, "Quick AI", st.types.body) - 28.0
+            let room = card_room(mut v) + 24.0 - 36.0 - 22.0 - 24.0 - look.texts.widths.of(mut v, "Quick AI", st.types.body) - 34.0
             let hint = look.texts.widths.cut(mut v, "Search for apps and commands…", st.types.search, room)
             v.row("hint", ui.Box { w: .Fill, align: .Center }) { mut v => kit.label(look, mut v, "text", hint, st.types.search, .TertiaryText) }
             v.row("ask", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
