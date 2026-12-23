@@ -1,0 +1,133 @@
+/// The two places a chat waits on the user, tinted with the accent and led by the sparkle: OpenCode's
+/// permission request, and its question. Both are answered from the keyboard too (`ai_press`).
+namespace rycast
+
+priv const PAD: f32 = 14.0
+priv const CARD_GAP: f32 = 10.0
+/// The sparkle and the gap after it.
+priv const LEAD: f32 = 26.0
+
+/// A card's fill, which what is on it lies on.
+priv fn card_ground(look: kit.Look) -> ui.Color { look.palette.over(look.palette.ground(), .Accent, 0.07) }
+
+priv fn card(key: str, look: kit.Look, mut v: ui.View<Msg>) -> ui.Group {
+    let style = v.style(ui.Style { radius: 10.0, bg: .Some(card_ground(look)), border_w: 1.0, border: .Some(look.palette.over(look.palette.ground(), .Accent, 0.45)) })
+    v.open_col(key, ui.Box { style, gap: CARD_GAP, pad: ui.Insets.all(PAD) })
+}
+
+priv fn button(key: str, title: str, first: bool, move msg: Msg, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let ground = card_ground(look)
+    let fill = if first { look.palette.of(.Accent) } else { look.palette.over(ground, .Control) }
+    let style = v.style(ui.Style { radius: look.style.control_radius, bg: .Some(fill), hover_bg: .Some(if first { fill } else { look.palette.over(ground, .Selection) }) })
+    v.row(key, ui.Box { style, w: .Hug, h: .Fixed(30.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+        v.on_click(move msg)
+        kit.words(mut v, "title", title, look.style.types.label, if first { kit.color(0xffffffff) } else { look.palette.of(.Text) })
+    }
+}
+
+/// "OpenCode wants to …", what it touches under it, and the three answers. Returns how high it is.
+pub fn approval(ask: rycast.ai.PermissionAsk, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+    let t = look.style.types
+    let w = lines_w(look) - 2.0 * PAD - LEAD
+    let quiet = look.palette.of(.SecondaryText)
+    // The wish alone on the first line: `asking` words it without what it touches.
+    let wish = rycast.ai.asking(rycast.ai.PermissionAsk { request: "", action: ask.action.clone(), resources: [], message: .None })
+    let h: f32 = 0.0
+    let c = card("approval", look, mut v)
+    v.row("head", ui.Box { gap: 10.0 }) { mut v =>
+        look.icons.draw(mut v, "mark", "rycast-sparkle", 16.0, look.palette.rgba(.Accent))
+        v.col("words", ui.Box { w: .Fixed(w), gap: 2.0 }) { mut v =>
+            h += wrapped(mut look, mut v, "wish", "OpenCode wants to ${wish}", t.body, look.palette.of(.Text), w)
+            if !ask.resources.is_empty() { h += 2.0 + wrapped(mut look, mut v, "touches", std.text.join(ask.resources, ", "), t.label, quiet, w) }
+        }
+    }
+    if ask.message is .Some(message) {
+        v.col("message", ui.Box { pad: insets(LEAD, 0.0, 0.0, 0.0) }) { mut v => h += CARD_GAP + wrapped(mut look, mut v, "text", message, t.label, quiet, w) }
+    }
+    v.row("buttons", ui.Box { h: .Fixed(30.0), gap: 8.0, justify: .End }) { mut v =>
+        button("deny", "Deny", false, .Ai(.Decide(.Reject)), mut look, mut v)
+        button("always", "Always Allow", false, .Ai(.Decide(.Always)), mut look, mut v)
+        button("once", "Allow Once", true, .Ai(.Decide(.Once)), mut look, mut v)
+    }
+    v.end(move c)
+    h + CARD_GAP + 30.0 + 2.0 * PAD
+}
+
+/// OpenCode's question, one field at a time: the options to press, Yes and No, or a link to finish
+/// outside; typed answers go in the composer. Returns how high it is.
+pub fn question_card(s: State, asked: rycast.ai.Asked, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+    let t = look.style.types
+    let field = asked.field()
+    let w = lines_w(look) - 2.0 * PAD - LEAD
+    let h: f32 = 0.0
+    let heading = if field.title is .Some(title) && field.title != field.description { title.clone() } else { asked.form.title.clone() }
+    let c = card("question", look, mut v)
+    v.row("head", ui.Box { gap: 10.0 }) { mut v =>
+        look.icons.draw(mut v, "mark", "rycast-sparkle", 16.0, look.palette.rgba(.Accent))
+        v.col("words", ui.Box { w: .Fixed(w), gap: 2.0 }) { mut v =>
+            if !heading.is_empty() {
+                let count = if asked.form.fields.len() > 1 { "  ·  ${asked.at + 1} of ${asked.form.fields.len()}" } else { "" }
+                h += 2.0 + wrapped(mut look, mut v, "heading", "${heading}${count}", t.label, look.palette.of(.SecondaryText), w)
+            }
+            h += wrapped(mut look, mut v, "asking", field.asking(), t.body, look.palette.of(.Text), w)
+        }
+    }
+    let rows = asked.rows()
+    if !rows.is_empty() {
+        h += CARD_GAP
+        v.col("rows", ui.Box { gap: 2.0, pad: insets(LEAD, 0.0, 0.0, 0.0) }) { mut v =>
+            for r in 0..rows.len() { h += card_row(asked, field, rows[r], r, w, mut look, mut v) + (if r > 0 { 2.0 } else { 0.0 }) }
+        }
+    }
+    if field.kind is .Link { url } {
+        let r = kit.Reading { key: "question-link", text: "[${url}](${url})", width: w, ground: card_ground(look) }
+        h += CARD_GAP
+        v.col("link", ui.Box { pad: insets(LEAD, 0.0, 0.0, 0.0) }) { mut v => h += kit.markdown(mut look, mut v, r, { to => .Some(.Follow(to.clone())) }, { _ => .None }) { mut look, mut v, move still => still_picture(s, mut look, mut v, still) } }
+    }
+    if field.typed() {
+        let hint = if field.options().is_empty() { "Type your answer in the field above and press ↵" } else { "Or type your own answer in the field above" }
+        v.col("hint", ui.Box { pad: insets(LEAD, 0.0, 0.0, 0.0) }) { mut v => h += CARD_GAP + wrapped(mut look, mut v, "text", hint, t.label, look.palette.of(.TertiaryText), w) }
+    }
+    v.end(move c)
+    h + 2.0 * PAD
+}
+
+/// One thing to choose: a click does what ↵ does on it.
+priv fn card_row(asked: rycast.ai.Asked, field: rycast.ai.Field, what: rycast.ai.CardRow, r: u64, w: f32, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+    let t = look.style.types
+    let several = field.kind is .Several { .. }
+    let lit = r == asked.cursor
+    let base = card_ground(look)
+    let ground = if lit { look.palette.over(base, .Selection) } else { base }
+    let (mark, ink, label, about, input): (str, kit.Token, str, Option<str>, rycast.ai.Input) = match what {
+        .Option { n } => {
+            let choice = field.options()[n]
+            let value = choice.value.clone()
+            if !several { ("", .Text, choice.label.clone(), choice.description.clone(), .Pick { value }) }
+            else if asked.picked.contains(value) { ("✓", .Accent, choice.label.clone(), choice.description.clone(), .Toggle { value }) }
+            else { ("○", .TertiaryText, choice.label.clone(), choice.description.clone(), .Toggle { value }) }
+        }
+        .Yes { yes: true } => ("✓", .SecondaryText, "Yes", .None, .Yes { yes: true })
+        .Yes { yes: false } => ("✕", .SecondaryText, "No", .None, .Yes { yes: false })
+        .Done => ("→", .Accent, "Done", if several { .Some("${asked.picked.len()} picked") } else { .None }, .Done)
+        .Skip => ("↷", .TertiaryText, "Skip", .Some("Leave this one unanswered"), .Skip)
+    }
+    let room = w - 16.0 - 28.0 - 34.0
+    let h: f32 = 12.0
+    let fill = look.palette.over(base, if lit { .Selection } else { .Control })
+    let style = v.style(ui.Style { radius: 8.0, bg: if lit { .Some(ground) } else { .None }, hover_bg: .Some(fill) })
+    v.row_ix(r, ui.Box { style, w: .Fixed(w), gap: 10.0, pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>
+        v.on_click(.Ai(.Input(input)))
+        v.row("mark", ui.Box { w: .Fixed(18.0), align: .Center }) { mut v =>
+            if mark.is_empty() { kit.keys(mut look, mut v, ["${r + 1}"], ground) } else { kit.label(look, mut v, "text", mark, t.label, ink) }
+        }
+        v.col("words", ui.Box { w: .Fixed(room), gap: 1.0 }) { mut v =>
+            h += wrapped(mut look, mut v, "label", label, t.body, look.palette.of(.Text), room)
+            if about is .Some(line) { h += 1.0 + wrapped(mut look, mut v, "about", line, t.label, look.palette.of(.SecondaryText), room) }
+        }
+        v.spacer("space", .Fill, .Fixed(1.0))
+        if lit { kit.keys(mut look, mut v, ["↵"], ground) }
+    }
+    // The mark's cap is taller than one line of words.
+    std.num.max(h, 32.0)
+}

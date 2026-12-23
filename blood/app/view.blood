@@ -41,6 +41,7 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Char('n'), control, .Key(.Down))
     v.key(.Char('p'), control, .Key(.Up))
     v.key(.Char('k'), kit.primary(), .Key(.Actions))
+    ai_keys(s, mut v)
     if dropdown_of(s) is .Some(_) { v.key(.Char('p'), kit.primary(), .Key(.Dropdown)) }
     // A grid owns all four directions while it shows: the caret stays put, as in Raycast's.
     if s.phase is .Open(_) && grid_of(s) is .Some(_) {
@@ -82,6 +83,7 @@ priv fn search_row(s: State, side: f32, mut look: kit.Look, mut v: ui.View<Msg>)
         kit.search_mark(mut look, mut v)
         kit.field(look, mut v, "query", "Search for apps and commands…", s.query, st.types.search, { move change => .Typed(change) })
         v.row("ask", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            v.on_click(.Ai(.Tab))
             kit.label(look, mut v, "label", "Quick AI", st.types.body, .TertiaryText)
             kit.keys(mut look, mut v, ["⇥"], look.palette.ground())
         }
@@ -97,6 +99,7 @@ priv fn view_bar(s: State, frame: Frame, mut look: kit.Look, mut v: ui.View<Msg>
         if page.shows.is_form() { kit.label(look, mut v, "title", frame.title, look.style.types.search, .Text); return }
         if !page.shows.has_rows() { return }
         if page.shows.placeholder is .Some(own) { hint = own.clone() }
+        if frame.source is .Ai { hint = s.ai.engine.placeholder() }
     }
     kit.field(look, mut v, "query", hint, s.query, look.style.types.search, { move change => .Typed(change) })
     if dropdown_of(s) is .Some(d) { dropdown_button(s, d, mut look, mut v) }
@@ -106,6 +109,7 @@ priv fn body(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     if s.phase is .Peek(_) { draw_peek(s, mut look, mut v); return }
     if s.stack.is_empty() { rows(s, mut look, mut v, look.style.list_inset); return }
     let frame = s.stack[s.stack.len() - 1]
+    if frame.source is .Ai { draw_ai(s, mut look, mut v); return }
     match frame.content {
         // The sweep under the search field says it's loading; the body stays calm.
         .Loading => {}
@@ -149,6 +153,7 @@ priv fn foot(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     v.col("foot", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
         v.stack("band", ui.Box { w: .Fill, h: .Fixed(st.foot_height() + 12.0) }) { mut v =>
             kit.fade(look, mut v, "fade", st.foot_height() + 12.0, false)
+            if on_ai(s) && s.ai.tail is .ScrolledUp { to_newest(mut look, mut v) }
             // The action bar's hard shadow falls into the band's margin.
             let drop = std.num.min(st.drop(kit.BAR_DROP), st.bar_inset)
             let edge = st.bar_inset - drop
@@ -168,6 +173,7 @@ priv fn foot(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 /// may be a glyph alone.
 priv fn command_pill(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let top = s.stack[s.stack.len() - 1]
+    if top.source is .Ai | .AiHistory { kit.status_pill(mut look, mut v, top.title) { mut look, mut v => look.icons.draw(mut v, "icon", "rycast-sparkle", 16.0, look.palette.rgba(.Accent)) }; return }
     let row = s.phase.row()
     let title = if grid_of(s) is .Some(_) && row < s.rows.len() { s.rows[row].title.clone() } else { top.title.clone() }
     let lead: rycast.catalog.Icon = match top.source { .Plugin { plugin, view_id } => view_icon(s, plugin, view_id), _ => .None }
@@ -183,6 +189,7 @@ priv fn hints(s: State) -> Vec<kit.Hint> {
         let close = kit.Hint { title: "Close", caps: kit.caps("cmd+y") }
         return if s.preview is .Nothing { [close] } else { [kit.Hint { title: "Open", caps: ["↵"] }, close] }
     }
+    if on_ai(s) { return ai_hints(s) }
     let actions = row_actions(s)
     if actions.is_empty() { return [kit.Hint { title: "Actions", caps: toggle }] }
     [kit.Hint { title: actions[0].title.clone(), caps: ["↵"] }, kit.Hint { title: "Actions", caps: toggle }]

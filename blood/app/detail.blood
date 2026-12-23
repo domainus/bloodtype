@@ -28,6 +28,7 @@ pub fn Reader.scroll(mut r: Reader, dy: f32) { r.offset = std.num.clamp(r.offset
 /// Takes in how high the last draw's text was. True when that moved it, so it has to draw again.
 pub fn settle_reader(mut s: State, mut look: kit.Look) -> bool {
     let more = look.texts.settle()
+    if on_ai(s) { return settle_ai(mut s, look.texts.tall) || more }
     s.reader.tall = look.texts.tall
     s.reader.view = if splits(s) { body_height(s.style) - s.style.foot_height() } else { body_height(s.style) }
     let was = s.reader.offset

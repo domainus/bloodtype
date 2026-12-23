@@ -76,7 +76,7 @@ pub struct Texts {
     priv guessed: bool = false
 }
 
-priv const MOST_SHEETS: u64 = 48
+priv const MOST_SHEETS: u64 = 256
 /// How many unseen blocks one pass sets, and how many new words it asks for.
 priv const AHEAD_BLOCKS: u64 = 40
 priv const AHEAD_WORDS: u64 = 200

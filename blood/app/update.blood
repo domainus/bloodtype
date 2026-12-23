@@ -8,7 +8,7 @@ pub fn find_id() -> ui.Id { kit.panel_id().child("menu-place").child("menu").chi
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     step_msg(mut s, move msg, mut cmds)
     // The sweep of a loading view draws anew every frame for as long as it shows.
-    if s.sweep is .Still && sweeps(s) { s.sweep = .Running; cmds.after(FRAME, .Tick) }
+    if s.sweep is .Still && (sweeps(s) || ai_works(s)) { s.sweep = .Running; cmds.after(FRAME, .Tick) }
 }
 
 priv const FRAME: std.time.Duration = std.time.Duration { ns: 16_000_000 }
@@ -29,6 +29,7 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             dispatch(mut s, .Pick { index: at, count }, mut cmds)
             dispatch(mut s, .Submit(count), mut cmds)
         }
+        .ClickHint(at) if on_ai(s) && s.phase is .Open(_) => click_ai_hint(mut s, at, mut cmds)
         .ClickHint(at) => {
             let peeking = s.phase is .Peek(_)
             press(mut s, if peeking && (at > 0 || s.preview is .Nothing) { .Peek } else if at == 0 { .Enter } else { .Actions }, mut cmds)
@@ -51,6 +52,7 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .CopyCode(text) => { s.copied = .Some(text.clone()); s.toast = .Some("Code copied") }
         .Active(on) => if !on { dispatch(mut s, .Dismiss, mut cmds) }
         .Summon => dispatch(mut s, .Summon, mut cmds)
+        .Ai(does) => ai_step(mut s, does, mut cmds)
         .Landed(done) => land(mut s, move done, mut cmds)
     }
 }
@@ -71,6 +73,7 @@ priv fn land(mut s: State, move done: Landed, mut cmds: ui.Cmds<Msg>) {
         .Failed(why) => s.toast = .Some(why)
         .Peek { path, holds } => peek_landed(mut s, move path, move holds)
         .Plugin { news, slice } => plugin_news(mut s, move news, move slice, mut cmds)
+        .Ai(done) => ai_landed(mut s, move done, mut cmds)
         .Served { plugin, id, ok, value } => if ok { answer_call(mut s, plugin, id, value) } else { refuse(mut s, plugin, id, value.as_str() ?? "") }
     }
 }
@@ -85,7 +88,7 @@ priv fn stride(s: State) -> u64 {
 }
 
 fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
-    if scroll_key(mut s, key) { return }
+    if ai_press(mut s, key, mut cmds) || scroll_key(mut s, key) { return }
     let n = count(s)
     match key {
         .PageUp | .PageDown => {}
@@ -136,7 +139,7 @@ pub fn dispatch(mut s: State, event: rycast.launcher.Event, mut cmds: ui.Cmds<Ms
             }
             .PopView => pop(mut s, mut cmds)
             .ClearStack => if !s.stack.is_empty() { s.stack.clear(); refresh(mut s) }
-            .PickFilter(at) => pick_filter(mut s, at)
+            .PickFilter(at) => pick_filter(mut s, at, mut cmds)
             .Preview => load_peek(mut s)
             .ClosePreview => s.preview = .Closed
             .ClearFind => s.find.set("")
@@ -147,7 +150,7 @@ pub fn dispatch(mut s: State, event: rycast.launcher.Event, mut cmds: ui.Cmds<Ms
     // Another row's text, or another view's, starts at its top.
     if s.phase.row() != before.row() || event is .QueryEdited | .Pushed | .Popped(_) { s.reader.offset = 0.0 }
     follow(mut s, before, event)
-    if event is .QueryEdited { view_searched(mut s) }
+    if event is .QueryEdited { view_searched(mut s); ai_typed(mut s, mut cmds) }
     told_selection(mut s)
 }
 
@@ -172,7 +175,7 @@ pub fn rescan(mut s: State) {
 
 /// The rows again, for a new query, view or catalog, from the top.
 pub fn refresh(mut s: State) {
-    let rows: Vec<rycast.launcher.Row> = if s.stack.is_empty() { rycast.launcher.root_rows(s.catalog, s.query.value, s.now_ms) }
+    let rows: Vec<rycast.launcher.Row> = if s.stack.is_empty() { mention_rows(s.ai.engine.servers.list, s.query.value) ?? rycast.launcher.root_rows(s.catalog, s.query.value, s.now_ms) }
         else { match s.stack[s.stack.len() - 1].content { .Ready(page) => page.rows(s.query.value, s.now_ms), _ => [] } }
     s.rows = move rows
     layout_rows(mut s)
@@ -213,6 +216,7 @@ priv fn layout_rows(mut s: State) {
 pub fn row_actions(s: State) -> Vec<rycast.launcher.Action> {
     let row = s.phase.row()
     if !s.stack.is_empty() {
+        match s.stack[s.stack.len() - 1].source { .Ai => return ai_actions(s), .AiHistory => return history_actions(s), _ => {} }
         let .Ready(page) = s.stack[s.stack.len() - 1].content else { return [] }
         if row < s.rows.len() { if s.rows[row].target is .ViewItem(i) { return rycast.launcher.view_actions(page.shows, .Some(i)) } }
         return rycast.launcher.view_actions(page.shows, .None)
@@ -263,7 +267,8 @@ priv fn run_row(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
             let actions = row_actions(s)
             if actions.is_empty() { s.toast = .Some("This item has no actions") } else { run_action(mut s, actions[0].does.clone(), mut cmds) }
         }
-        .AskAi => s.toast = .Some("Quick AI isn't here yet")
+        .AskAi => ask_from_root(mut s, s.query.value.clone(), mut cmds)
+        .Mention(server) => complete_mention(mut s, server, mut cmds)
     }
 }
 
@@ -273,6 +278,7 @@ priv fn run_with(mut s: State, id: rycast.launcher.ActionId, text: str, mut cmds
     keep_usage(mut s)
     match id {
         .PluginItem { plugin, group, item } => run_plugin_item(mut s, plugin, group, item, .Some(text.clone()))
+        .Ask(server) => ask_server(mut s, server, text, mut cmds)
         .PluginCommand { plugin, command } => if run_plugin_command(mut s, plugin, command, .Some(text.clone()), "launcher", mut cmds) is .Err(why) { s.toast = .Some(why.clone()) }
         _ => run_or_say(mut s, id, mut cmds)
     }
@@ -296,11 +302,14 @@ pub fn run(mut s: State, id: rycast.launcher.ActionId, mut cmds: ui.Cmds<Msg>) -
         .Command(name) => match name {
             "shell.quit" => cmds.quit()
             "shell.rescan-apps" => { rescan(mut s); dispatch(mut s, .Dismiss, mut cmds) }
+            "ai.quick" => open_ai(mut s, .None, mut cmds)
+            "ai.history" => open_history(mut s, mut cmds)
             "plugins.reload" => { load_plugins(mut s); dispatch(mut s, .Dismiss, mut cmds) }
             _ => return .Err("There is no command `${name}`")
         }
         .PluginCommand { plugin, command } => return run_plugin_command(mut s, plugin, command, .None, "launcher", mut cmds)
         .PluginItem { plugin, group, item } => run_plugin_item(mut s, plugin, group, item, .None)
+        .Ask(server) => ask_server(mut s, server, "", mut cmds)
         _ => return .Err("That can't run yet")
     }
     .Ok(())
@@ -318,6 +327,7 @@ priv fn run_action(mut s: State, does: rycast.launcher.Does, mut cmds: ui.Cmds<M
         // A form's own action submits it.
         .View { does: .Plugin(_), .. } if in_form(s) => submit_form(mut s, mut cmds)
         .View { does: inner, item } => run_view_action(mut s, inner, item, mut cmds)
+        .Ai { does, chat } => run_ai(mut s, does, chat, mut cmds)
         .ResetRanking(key) => { forget(mut s, key); s.toast = .Some("Ranking reset") }
         .Favorite { key, how } => {
             // Places count from 1 on the command line, which this goes through to say the same.

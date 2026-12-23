@@ -10,6 +10,8 @@ pub enum Target {
     Argument { id: ActionId, word: str, text: str }
     /// Asks Quick AI the query.
     AskAi
+    /// An MCP server whose `@` mention is being typed: picking it completes the mention.
+    Mention { server: str }
     /// Item `index` of the top view.
     ViewItem { index: u64 }
 }
@@ -29,6 +31,8 @@ pub enum Group {
     Results
     /// What runs with the text typed.
     UseWith
+    /// With `@` typed: the MCP servers to ask with.
+    Mentions
     /// Section `at` of the top view, whose heading the view holds.
     Section { at: u64 }
 }
@@ -42,6 +46,7 @@ pub fn Group.heading(g: Group, query: str) -> str {
         .Items => "Items"
         .Results => "Results"
         .UseWith => "Use “${query.trim()}” with…"
+        .Mentions => "Ask Quick AI with"
         .Section(_) => ""
     }
 }

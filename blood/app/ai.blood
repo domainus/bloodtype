@@ -1,0 +1,268 @@
+/// Quick AI in the launcher: the engine (`rycast.ai`) with what only its view needs, the messages the
+/// view sends, and what the app does for the engine. `ai_view.blood` and `ai_cards.blood` draw it,
+/// `ai_pages.blood` holds its menus and Chat History, `ai_answers.blood` its actions and `rycast ai …`,
+/// and `ai_worker.blood` does what waits.
+namespace rycast
+
+/// Where the transcript stays as an answer comes in.
+@derive(Copy, Eq)
+pub enum Tail {
+    /// At the newest line, following it.
+    AtNewest
+    /// Where the user scrolled it.
+    ScrolledUp
+}
+
+pub struct QuickAi {
+    pub engine: rycast.ai.Ai
+    pub store: rycast.store.Store
+    pub tail: Tail = .AtNewest
+    pub reader: Reader = Reader {}
+    /// The chat the two above and the one below are about; another one starts at its newest line.
+    pub shown: str = ""
+    /// Its long questions shown whole, by turn.
+    pub unfolded: Vec<u64> = []
+    /// Seconds east of UTC, for the times under answers.
+    pub zone: i64 = 0
+    /// The last number given to a question from the command line or a plugin.
+    pub asked: u64 = 0
+    /// The plugins' calls that wait for an answer, by that number: the plugin and its call.
+    pub plugins: Vec<(u64, str, u64)> = []
+    /// Answers for whoever asked on the command line, by that number.
+    pub settled: Vec<(u64, rycast.control.Reply)> = []
+}
+
+/// What the user does in Quick AI's view.
+pub enum AiMsg {
+    /// ⇥ in root search asks what is typed there.
+    Tab
+    /// One of the questions an empty chat offers.
+    Ask { text: str }
+    /// Shows a long question whole, or folds it.
+    Fold { turn: u64 }
+    CopyAnswer { turn: u64 }
+    Decide { decision: rycast.ai.Decision }
+    Input { input: rycast.ai.Input }
+    Unattach { id: u64 }
+    /// ⌘V: files and pictures go in the tray, text in the field.
+    Paste
+    Switch
+    Scroll { dy: f32 }
+    ToNewest
+}
+
+pub fn QuickAi.load(store: rycast.store.Store, now_ms: u64) -> QuickAi needs { std.sys.Fs } {
+    QuickAi { engine: rycast.ai.Ai.load(store, now_ms), store: rycast.store.Store { dir: store.dir.clone(), mode: store.mode } }
+}
+
+/// Whether Quick AI's view is the one showing.
+pub fn on_ai(s: State) -> bool { !(s.phase is .Hidden) && !s.stack.is_empty() && s.stack[s.stack.len() - 1].source is .Ai }
+
+/// Whether its last answer's "Working" shimmers.
+pub fn ai_works(s: State) -> bool {
+    if !on_ai(s) { return false }
+    match s.ai.engine.live.run { .Queued { .. } | .Sending | .Answering => true, .Idle | .Approving { .. } | .Asked { .. } => false }
+}
+
+pub fn ai_step(mut s: State, msg: AiMsg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .Tab => ai_tab(mut s, mut cmds)
+        .Ask(text) => tell(mut s, .AskFresh { text: text.clone(), now_ms: s.now_ms }, mut cmds)
+        .Fold(turn) => if s.ai.unfolded.contains(turn) { s.ai.unfolded.retain { t => t != turn } } else { s.ai.unfolded.push(turn) }
+        .CopyAnswer(turn) => { let _ = copy_answer(mut s, .Some(turn + 1)) }
+        .Decide(decision) => tell(mut s, .Decide { decision }, mut cmds)
+        .Input(input) => tell(mut s, .Answer { input: input.clone() }, mut cmds)
+        .Unattach(id) => tell(mut s, .Unattach { id }, mut cmds)
+        .Paste => s.jobs.push(.Ai(.Clip))
+        .Switch => run_ai(mut s, .Switch, .None, mut cmds)
+        .Scroll(dy) => scroll_ai(mut s, dy)
+        .ToNewest => s.ai.tail = .AtNewest
+    }
+}
+
+/// How near its foot still counts as at the newest line.
+priv const TAIL_GAP: f32 = 24.0
+
+priv fn scroll_ai(mut s: State, dy: f32) {
+    s.ai.reader.scroll(dy)
+    let r = s.ai.reader
+    s.ai.tail = if r.tall - r.view - r.offset > TAIL_GAP { .ScrolledUp } else { .AtNewest }
+}
+
+/// Takes in how high the last draw's transcript was, and follows its newest line. True when that moved
+/// it, so it has to draw again.
+pub fn settle_ai(mut s: State, tall: f32) -> bool {
+    let was = s.ai.reader.offset
+    s.ai.reader.tall = tall
+    s.ai.reader.view = transcript_h(s)
+    s.ai.reader.scroll(if s.ai.tail is .AtNewest { tall } else { 0.0 })
+    s.ai.reader.offset != was
+}
+
+/// Has the engine take `event`, and does what comes of it.
+pub fn tell(mut s: State, event: rycast.ai.Event, mut cmds: ui.Cmds<Msg>) {
+    let effects = rycast.ai.step(mut s.ai.engine, event)
+    carry(mut s, effects, mut cmds)
+}
+
+pub fn carry(mut s: State, effects: Vec<rycast.ai.Effect>, mut cmds: ui.Cmds<Msg>) {
+    for effect in effects {
+        match effect {
+            .Work { job } => s.jobs.push(.Ai(.Work { job: job.clone() }))
+            .Store { task } => s.jobs.push(.Ai(.Store { task: task.clone(), dir: s.ai.store.dir.clone(), mode: s.ai.store.mode }))
+            .Point { server } => s.jobs.push(.Ai(.Point { server: server.clone() }))
+            .Toast { text } => s.toast = .Some(text.clone())
+            .Notice { notice } => notify(mut s, notice)
+            .Settle { ask, reply } => settle_ask(mut s, ask, reply)
+            .ChatsChanged => refresh_history(mut s)
+            .ModelsChanged => refresh_models(mut s)
+            .ServersChanged => publish_servers(mut s)
+        }
+    }
+    let shown = s.ai.engine.live.chat.id.clone()
+    if s.ai.shown != shown { s.ai.shown = shown; s.ai.unfolded = []; s.ai.tail = .AtNewest }
+}
+
+/// A chat behind the one showing needs the user, or ended: a word at the panel's foot, or a system
+/// notification while the panel is hidden, so a long job's question isn't left waiting unseen.
+priv fn notify(mut s: State, notice: rycast.ai.Notice) {
+    refresh_history(mut s)
+    let line = notice.line()
+    if on_ai(s) { s.toast = .Some("${line} · ⌘J") }
+    else if !(s.phase is .Hidden) { s.toast = .Some("Quick AI: ${line}") }
+    else { s.jobs.push(.Ai(.Notify { line })) }
+}
+
+/// What the workers finished.
+pub fn ai_landed(mut s: State, move done: AiLanded, mut cmds: ui.Cmds<Msg>) {
+    match move done {
+        .Did { event } => tell(mut s, event, mut cmds)
+        .Text { text } => if on_ai(s) {
+            let at = s.query.selection
+            if s.query.apply_change(ui.FieldChange { operation: .Paste, selection: at, text }) is .Changed { dispatch(mut s, .QueryEdited, mut cmds) }
+        }
+        .Checked { ask, files, missing } => if missing is .Some(path) { settle_ask(mut s, ask, rycast.control.Reply.error(.NotFound, "no file ${path}")) } else {
+            open_ai(mut s, .None, mut cmds)
+            tell(mut s, .Attach { files: files.map { f => rycast.ai.Pasted.File { path: f.clone() } } }, mut cmds)
+            settle_ask(mut s, ask, rycast.control.Reply.done(if files.len() == 1 { "attached 1 file" } else { "attached ${files.len()} files" }))
+        }
+        .Saved { ask, program, trouble } => if trouble is .Some(why) { s.toast = .Some(why.clone()); settle_ask(mut s, ask, rycast.control.Reply.error(.Failed, why)) } else {
+            tell(mut s, .SavedCommand { program: program.clone() }, mut cmds)
+            load_plugins(mut s)
+            // Back to root search with the new command showing.
+            if !(s.phase is .Hidden) {
+                s.stack.clear()
+                s.query.set(program.title)
+                dispatch(mut s, .Popped(0), mut cmds)
+                cmds.focus(query_id())
+            }
+            s.toast = .Some("Saved “${program.title}” as a command")
+            settle_ask(mut s, ask, rycast.control.Reply.done("plugin:${rycast.ai.SAVED_PLUGIN}.${program.id}"))
+        }
+    }
+}
+
+/// Shows Quick AI, summoning the panel if it's hidden, with `draft` in the field.
+pub fn open_ai(mut s: State, draft: Option<str>, mut cmds: ui.Cmds<Msg>) {
+    if s.phase is .Hidden { dispatch(mut s, .Summon, mut cmds) }
+    // A summon long after the last question starts a new chat; one still answering is kept.
+    tell(mut s, .Summon { now_ms: s.now_ms }, mut cmds)
+    if s.stack.any({ f => f.source is .Ai }) { while !on_ai(s) { pop(mut s, mut cmds) } }
+    else { push(mut s, Frame.ai(s.ai.engine, s.query.value, s.phase.row()), mut cmds) }
+    if draft is .Some(text) { s.query.set(text) }
+}
+
+/// ⇥, or the "Ask AI" row, in root search: asks `text` in a new chat, however recent the last one is.
+/// Empty, it just opens Quick AI. "@linear what's blocking me" asks with only Linear's tools, and
+/// "@linear" alone opens a new chat that will.
+pub fn ask_from_root(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) {
+    s.query.set("")
+    open_ai(mut s, .None, mut cmds)
+    tell(mut s, .AskFresh { text: text.clone(), now_ms: s.now_ms }, mut cmds)
+}
+
+/// "Ask Linear" (`ask:linear`): a chat with only that server's tools, asking `text` when there is some.
+pub fn ask_server(mut s: State, server: str, text: str, mut cmds: ui.Cmds<Msg>) {
+    s.query.set("")
+    open_ai(mut s, .None, mut cmds)
+    tell(mut s, .Scope { scope: [server.clone()], now_ms: s.now_ms }, mut cmds)
+    if !text.trim().is_empty() { tell(mut s, .Ask { text: text.clone(), now_ms: s.now_ms }, mut cmds) }
+}
+
+/// "@li" ⇥ completes the mention, as ↵ does; any other text is asked.
+priv fn ai_tab(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let row = s.phase.row()
+    if row < s.rows.len() { if s.rows[row].target.clone() is .Mention(server) { complete_mention(mut s, server, mut cmds); return } }
+    ask_from_root(mut s, s.query.value.clone(), mut cmds)
+}
+
+/// ↵ in Quick AI: answers OpenCode's question, asks what's in the field, or looks for the service again.
+priv fn submit_ai(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let text = s.query.value.trim().clone()
+    let engine = s.ai.engine
+    if engine.live.run is .Asked { .. } {
+        s.query.set("")
+        tell(mut s, .Answer { input: .Text { text } }, mut cmds)
+        return
+    }
+    if text.is_empty() && engine.tray.is_empty() { tell(mut s, .Retry, mut cmds); return }
+    let turns = engine.live.chat.turns.len()
+    tell(mut s, .Ask { text, now_ms: s.now_ms }, mut cmds)
+    // What it wouldn't take yet (still answering, still copying a file) stays typed.
+    if s.ai.engine.live.chat.turns.len() > turns || s.ai.engine.live.chat.turns.is_empty() { s.query.set(""); s.ai.tail = .AtNewest }
+}
+
+/// A page is most of what shows; a line is three of text.
+priv const LINE: f32 = 60.0
+
+/// The keys Quick AI takes before the panel's own. False leaves the key to the panel.
+pub fn ai_press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) -> bool {
+    if !on_ai(s) || !(s.phase is .Open(_)) { return false }
+    let page = std.num.max(s.ai.reader.view - LINE, LINE)
+    let approving = s.ai.engine.live.run is .Approving { .. }
+    let asked = s.ai.engine.live.run is .Asked { .. }
+    match key {
+        .Enter => if approving { tell(mut s, .Decide { decision: .Once }, mut cmds) } else { submit_ai(mut s, mut cmds) }
+        .Escape if approving => tell(mut s, .Decide { decision: .Reject }, mut cmds)
+        .Escape if asked => tell(mut s, .Dismiss, mut cmds)
+        .Up if asked => tell(mut s, .Answer { input: .Up }, mut cmds)
+        .Down if asked => tell(mut s, .Answer { input: .Down }, mut cmds)
+        .Up => scroll_ai(mut s, 0.0 - LINE)
+        .Down => scroll_ai(mut s, LINE)
+        .PageUp => scroll_ai(mut s, 0.0 - page)
+        .PageDown => scroll_ai(mut s, page)
+        // With nothing typed ⌫ takes the last file out of the tray before it goes back.
+        .Backspace => {
+            let n = s.ai.engine.tray.len()
+            if n == 0 { return false }
+            tell(mut s, .Unattach { id: s.ai.engine.tray[n - 1].id() }, mut cmds)
+        }
+        _ => return false
+    }
+    true
+}
+
+/// The keys only Quick AI's view has.
+pub fn ai_keys(s: State, mut v: ui.View<Msg>) {
+    if s.phase is .Open(_) && s.stack.is_empty() { v.key(.Tab, ui.Mods {}, .Ai(.Tab)) }
+    if !on_ai(s) || !(s.phase is .Open(_)) { return }
+    v.key(.PageUp, ui.Mods {}, .Key(.PageUp))
+    v.key(.PageDown, ui.Mods {}, .Key(.PageDown))
+    v.key(.Char('v'), kit.primary(), .Ai(.Paste))
+    if s.ai.engine.live.run is .Approving { .. } { v.key(.Enter, kit.primary(), .Ai(.Decide(.Always))) }
+    // 1–9 pick an option while nothing is typed: typed digits are an answer.
+    if s.ai.engine.live.run is .Asked { asked } && s.query.value.is_empty() {
+        let field = asked.field()
+        let options = field.options()
+        for n in 0..std.num.min(options.len(), 9) {
+            let value = options[n].value.clone()
+            v.key(.Char('1' + n.to_u32()), ui.Mods {}, .Ai(.Input(if field.kind is .Several { .. } { .Toggle { value } } else { .Pick { value } })))
+        }
+    }
+}
+
+/// Whether something Quick AI asked for is still on its way, for a scene that waits for it.
+pub fn ai_waits(s: State) -> bool {
+    let e = s.ai.engine
+    e.service is .Connecting || e.models is .Loading || e.servers.state is .Loading || ai_works(s) || e.tray.any({ d => d is .Preparing { .. } })
+}

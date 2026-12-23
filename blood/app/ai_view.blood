@@ -1,0 +1,379 @@
+/// Quick AI's look: the transcript (questions, answers as Markdown, tool lines), the chats running
+/// behind it, and the composer's tray. After Tinycast's Quick AI (questions in bubbles at the right, a
+/// copy button and the time under each answer, a ↓ button when the newest line is out of sight) and
+/// Raycast's (quiet tool lines, long questions folded behind "Show more").
+///
+/// The transcript scrolls by `State.ai.reader`, so every part returns how high it is.
+namespace rycast
+
+priv const SIDE: f32 = 24.0
+priv const ABOVE: f32 = 12.0
+priv const GAP: f32 = 14.0
+priv const BLOCK_GAP: f32 = 8.0
+/// The files over a sent question, and those in the tray.
+priv const SENT_TILE: f32 = 88.0
+priv const DRAFT_TILE: f32 = 48.0
+/// How far a tile's × reaches out of its corner.
+priv const OUT: f32 = 6.0
+/// A question longer than this folds behind "Show more" (Raycast's Quick AI).
+priv const FOLD_AT: u64 = 280
+priv const FOLD_LINES: u64 = 6
+/// Questions an empty chat offers, each having Rycast's own tools do something.
+priv const STARTERS: [str; 3] = ["Which hotkeys have I set?", "Give my browser the alias b", "Make a quicklink that searches GitHub"]
+
+pub fn insets(left: f32, top: f32, right: f32, bottom: f32) -> ui.Insets { ui.Insets { left, top, right, bottom, specified: true } }
+
+/// How wide a transcript's lines are.
+pub fn lines_w(look: kit.Look) -> f32 { look.style.panel_w() - 2.0 * SIDE }
+
+priv fn tray_h(s: State) -> f32 { if s.ai.engine.tray.is_empty() { 0.0 } else { OUT + DRAFT_TILE + 10.0 } }
+priv fn behind_h(s: State) -> f32 { if s.ai.engine.background.is_empty() { 0.0 } else { 38.0 } }
+
+/// How much of the transcript shows.
+pub fn transcript_h(s: State) -> f32 { body_height(s.style) - tray_h(s) - behind_h(s) }
+
+/// Text that wraps, and how high it came out.
+pub fn wrapped(mut look: kit.Look, mut v: ui.View<Msg>, key: str, text: str, type_: kit.Type, ink: ui.Color, width: f32) -> f32 {
+    let line = line_of(type_)
+    let set = kit.set_runs(mut look.texts.widths, mut v, [kit.Run { text: text.clone(), type_, ink }], width)
+    v.col(key, ui.Box { w: .Fixed(width), h: .Fixed(set.lines.to_f32() * line) }) { mut v => set.draw(mut v, "lines", line, .Start, 0, set.lines, { _ => .None }) }
+    set.lines.to_f32() * line
+}
+
+pub fn line_of(type_: kit.Type) -> f32 { if type_.line_height > 0.0 { type_.line_height } else { std.f32.ceil(type_.size * 1.3) } }
+
+/// Quick AI's view, in place of the panel's rows.
+pub fn draw_ai(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    v.col("ai", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        if !s.ai.engine.tray.is_empty() { tray(s, mut look, mut v) }
+        if s.ai.engine.next_behind() is .Some(i) { behind(s, i, mut look, mut v) }
+        if s.ai.engine.live.chat.turns.is_empty() { look.texts.tall = 0.0; blank(s, mut look, mut v) } else { transcript(s, mut look, mut v) }
+    }
+}
+
+/// An empty chat, as plain as Tinycast's: a sparkle, what to do, and the key that sends. Only a missing
+/// service says more.
+priv fn blank(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let e = s.ai.engine
+    let t = look.style.types
+    if e.service is .Unavailable { why } {
+        kit.empty_state(mut look, mut v, true, why.title(), why.message()) { mut look, mut v => look.icons.draw(mut v, "mark", "rycast-sparkle", 28.0, look.palette.rgba(.Accent)) }
+        return
+    }
+    let line = if e.service is .Connecting { "Connecting to OpenCode…" } else if e.live.chat.scope.is_empty() { "Ask anything" } else { "Ask ${rycast.ai.scope_labels(e.live.chat.scope, e.servers.list)}" }
+    v.col("ai-empty", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Center, justify: .Center, pad: insets(0.0, 0.0, 0.0, look.style.foot_height()) }) { mut v =>
+        look.icons.draw(mut v, "mark", "rycast-sparkle", 30.0, look.palette.rgba(.Accent))
+        kit.label(look, mut v, "line", line, t.body, .SecondaryText)
+        // A few that show Quick AI can work Rycast, not only answer: one press asks.
+        if !(e.service is .Connecting) && e.live.chat.scope.is_empty() {
+            v.row("starters", ui.Box { w: .Hug, gap: 8.0, pad: insets(0.0, 6.0, 0.0, 4.0) }) { mut v =>
+                for i in 0..STARTERS.len() {
+                    let ground = look.palette.ground()
+                    let style = v.style(ui.Style { radius: 14.0, border_w: 1.0, border: .Some(look.palette.over(ground, .Border)), hover_bg: .Some(look.palette.over(ground, .Control)) })
+                    v.row_ix(i, ui.Box { style, w: .Hug, h: .Fixed(28.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+                        v.on_click(.Ai(.Ask(STARTERS[i])))
+                        kit.label(look, mut v, "text", STARTERS[i], t.label, .SecondaryText)
+                    }
+                }
+            }
+        }
+        v.row("send", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            kit.label(look, mut v, "text", "Send a message", t.label, .TertiaryText)
+            kit.keys(mut look, mut v, ["↵"], look.palette.ground())
+        }
+    }
+}
+
+/// The chats running behind this one, in a line over the transcript: the one ⌘J goes to and how many
+/// more. A press goes there too.
+priv fn behind(s: State, i: u64, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let e = s.ai.engine
+    let live = e.background[i]
+    let (word, ink): (str, kit.Token) = match live.standing() {
+        .Waiting => ("needs you", .Accent)
+        .Running => ("is still working", .SecondaryText)
+        .Ended => match live.last_end() { .Failed { .. } => ("failed", .Danger), .Stopped => ("stopped", .SecondaryText), .Done | .Open => ("is done", .Green) }
+    }
+    let more = if e.background.len() > 1 { "  ·  ${e.background.len() - 1} more" } else { "" }
+    let label = look.style.types.label
+    let ground = look.palette.over(look.palette.ground(), .Control)
+    let after = "” ${word}${more}"
+    // The title gives way first, so what it's doing always shows.
+    let room = look.style.panel_w() - 32.0 - 24.0 - 15.0 - 80.0 - look.texts.widths.of(mut v, after, label)
+    let title = look.texts.widths.cut(mut v, "“${if live.chat.title.is_empty() { "Untitled chat" } else { live.chat.title.clone() }}", label, room)
+    v.row("behind", ui.Box { h: .Fixed(38.0), pad: insets(16.0, 8.0, 16.0, 0.0) }) { mut v =>
+        let style = v.style(ui.Style { radius: 8.0, bg: .Some(ground), hover_bg: .Some(look.palette.over(look.palette.ground(), .Selection)) })
+        v.row("line", ui.Box { style, w: .Fill, h: .Fixed(30.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+            v.on_click(.Ai(.Switch))
+            v.rect("dot", ui.Box { w: .Fixed(7.0), h: .Fixed(7.0), style: v.style(ui.Style { radius: 3.5, bg: .Some(look.palette.of(ink)) }) })
+            v.row("words", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                kit.label(look, mut v, "title", title, label, .Text)
+                kit.label(look, mut v, "word", after, label, .SecondaryText)
+            }
+            kit.keys(mut look, mut v, kit.caps("cmd+j"), ground)
+        }
+    }
+}
+
+priv fn transcript(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let live = s.ai.engine.live
+    let from = s.ai.reader.offset
+    let foot = look.style.foot_height() + 16.0
+    let y = ABOVE
+    v.stack("transcript", ui.Box { w: .Fill, h: .Fixed(transcript_h(s)) }) { mut v =>
+        v.col("wheel", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.list("scrolled", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - from, sticky: .None, count: 1 }) { mut v =>
+                v.col("lines", ui.Box { gap: GAP, pad: insets(SIDE, ABOVE, SIDE, foot) }) { mut v =>
+                    for i in 0..live.chat.turns.len() {
+                        y += question(s, i, live.chat.turns[i], mut look, mut v) + GAP
+                        y += answer_of(s, i, live.chat.turns[i], y, mut look, mut v) + GAP
+                    }
+                    match live.run {
+                        .Approving { ask } => y += approval(ask, mut look, mut v)
+                        .Asked { asked } => y += question_card(s, asked, mut look, mut v)
+                        _ => y -= GAP
+                    }
+                }
+            }
+        }
+        v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Ai(.Scroll(dy))), _ => .Pass } }
+        if from > 0.0 { kit.fade(look, mut v, "top", 24.0, true) }
+    }
+    look.texts.tall = y + foot
+}
+
+/// A question in a bubble at the right, as wide as its text up to two thirds of the panel, its files
+/// over it. One of only files has no bubble.
+priv fn question(s: State, i: u64, turn: rycast.ai.Turn, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+    let t = look.style.types
+    let ground = look.palette.over(look.palette.ground(), .Selection)
+    let folds = std.text.char_count(turn.prompt) > FOLD_AT || turn.prompt.split("\n").len() > FOLD_LINES
+    let whole = !folds || s.ai.unfolded.contains(i)
+    let shown = if whole { turn.prompt.clone() } else { folded(turn.prompt) }
+    let line = line_of(t.body)
+    let set = kit.set_runs(mut look.texts.widths, mut v, [kit.Run { text: shown, type_: t.body, ink: look.palette.of(.Text) }], std.f32.floor(look.style.panel_w() * 2.0 / 3.0) - 24.0)
+    let text_h = set.lines.to_f32() * line
+    let bubble_h = 16.0 + text_h + (if folds { 6.0 + line_of(t.label) } else { 0.0 })
+    let bubble = !turn.prompt.trim().is_empty()
+    let h = (if turn.files.is_empty() { 0.0 } else { SENT_TILE }) + (if bubble { bubble_h } else { 0.0 }) + (if bubble && !turn.files.is_empty() { 6.0 } else { 0.0 })
+    v.col_at("q", i, ui.Box { h: .Fixed(h), gap: 6.0, align: .End }) { mut v =>
+        if !turn.files.is_empty() { v.row("files", ui.Box { w: .Hug, h: .Fixed(SENT_TILE), gap: 6.0 }) { mut v => for n in 0..turn.files.len() { tile(n, turn.files[n], SENT_TILE, mut look, mut v) } } }
+        if bubble {
+            let fold = if whole { "Show less" } else { "Show more" }
+            let widest = if folds { std.num.max(set.widest, look.texts.widths.of(mut v, fold, t.label)) } else { set.widest }
+            v.col("bubble", ui.Box { style: v.style(ui.Style { radius: 12.0, bg: .Some(ground) }), w: .Fixed(std.f32.ceil(widest) + 25.0), h: .Fixed(bubble_h), gap: 6.0, pad: ui.Insets.xy(12.0, 8.0) }) { mut v =>
+                v.col("text", ui.Box { h: .Fixed(text_h) }) { mut v => set.draw(mut v, "lines", line, .Start, 0, set.lines, { _ => .None }) }
+                if folds {
+                    v.row("fold", ui.Box { h: .Fixed(line_of(t.label)), align: .Center, justify: .End }) { mut v =>
+                        v.row("press", ui.Box { w: .Hug }) { mut v => v.on_click(.Ai(.Fold(i))); kit.label(look, mut v, "label", fold, t.label, .SecondaryText) }
+                    }
+                }
+            }
+        }
+    }
+    h
+}
+
+/// The start of a long question.
+priv fn folded(prompt: str) -> str {
+    let lines = prompt.split("\n")
+    let head: Vec<str> = []
+    for i in 0..std.num.min(lines.len(), FOLD_LINES) { head.push(lines[i].clone()) }
+    let text = std.text.join(head, "\n")
+    let cut = kit.shorten(text, FOLD_AT)
+    if cut.ends_with("…") { cut } else { "${text.trim_end()}…" }
+}
+
+/// An answer: its text, what it is doing or how it ended, and its foot. `y` is where it starts.
+priv fn answer_of(s: State, i: u64, turn: rycast.ai.Turn, y: f32, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+    let live = s.ai.engine.live
+    let open = turn.reply.end is .Open
+    let on = open && live.busy() && i + 1 == live.chat.turns.len()
+    let t = look.style.types
+    let w = lines_w(look)
+    let h: f32 = 0.0
+    let parts: u64 = 0
+    v.col_at("a", i, ui.Box { gap: BLOCK_GAP }) { mut v =>
+        for b in 0..turn.reply.blocks.len() {
+            let .Text(value) = turn.reply.blocks[b] else { continue }
+            if value.trim().is_empty() { continue }
+            if parts > 0 { h += BLOCK_GAP }
+            parts += 1
+            let r = kit.Reading { key: "${live.chat.id}-${i}-${b}", text: value.clone(), flow: if on { .Streaming } else { .Whole }, width: w, top: s.ai.reader.offset - y - h, view: s.ai.reader.view, ground: look.palette.of(.Background) }
+            h += kit.markdown(mut look, mut v, r, { url => .Some(.Follow(url.clone())) }, { text => .Some(.CopyCode(text.clone())) }) { mut look, mut v, move still => still_picture(s, mut look, mut v, still) }
+        }
+        // While it comes in one line shimmers under it, whatever it is doing; its tool calls fold into
+        // one line in its place, so nothing above moves when it ends.
+        if on && !(live.run is .Approving { .. } | .Asked { .. }) {
+            if parts > 0 { h += BLOCK_GAP }
+            parts += 1
+            shimmer(s, "Working", t.label, mut look, mut v)
+            h += 20.0
+        } else if !on && turn.reply.tools_line() is .Some(line) {
+            if parts > 0 { h += BLOCK_GAP }
+            parts += 1
+            let failed = turn.reply.tool_failed()
+            h += badged("tools", if failed { "✕" } else { "✓" }, if failed { .Danger } else { .SecondaryText }, look.palette.over(look.palette.ground(), .Control), line, mut look, mut v)
+        }
+        let note: Option<(str, str, kit.Token)> = match turn.reply.end {
+            .Failed { why } => .Some((why.clone(), "!", .Danger))
+            .Stopped => .Some(("Stopped", "■", .SecondaryText))
+            .Open | .Done => .None
+        }
+        if note is .Some((line, mark, ink)) {
+            if parts > 0 { h += BLOCK_GAP }
+            parts += 1
+            h += badged("end", mark, ink, look.palette.over(look.palette.ground(), ink, 0.16), line, mut look, mut v)
+        }
+        if !open {
+            if parts > 0 { h += BLOCK_GAP }
+            let copies = live.chat.answer(i).is_some()
+            v.row("foot", ui.Box { h: .Fixed(24.0), gap: 8.0, align: .Center }) { mut v =>
+                if copies {
+                    v.row("copy", ui.Box { style: v.style(ui.Style { radius: 6.0, hover_bg: .Some(look.palette.over(look.palette.ground(), .Control)) }), w: .Fixed(24.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v =>
+                        v.on_click(.Ai(.CopyAnswer(i)))
+                        look.icons.draw(mut v, "mark", "rycast-copy", 14.0, look.palette.rgba(.SecondaryText))
+                    }
+                }
+                if turn.asked_ms > 0 { kit.label(look, mut v, "clock", clock(turn.asked_ms, s.now_ms, s.ai.zone), t.cap, .TertiaryText) }
+            }
+            h += 24.0
+        }
+    }
+    h
+}
+
+/// A quiet line led by a mark on a round badge.
+priv fn badged(key: str, mark: str, ink: kit.Token, fill: ui.Color, line: str, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+    let t = look.style.types
+    let h: f32 = 0.0
+    v.row(key, ui.Box { gap: 8.0 }) { mut v =>
+        v.row("badge", ui.Box { style: v.style(ui.Style { radius: 9.0, bg: .Some(fill) }), w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v => kit.label(look, mut v, "mark", mark, t.cap, ink) }
+        v.col("words", ui.Box { w: .Fill, pad: insets(0.0, 1.0, 0.0, 0.0) }) { mut v => h = 1.0 + wrapped(mut look, mut v, "text", line, t.label, look.palette.of(.SecondaryText), lines_w(look) - 26.0) }
+    }
+    std.num.max(h, 18.0)
+}
+
+/// `words` in the quiet ink with a band of the text's own sweeping over them, then a short rest: after
+/// opencode-rune's `TextShimmer`. Letters take the band's light by where they are in it.
+priv fn shimmer(s: State, words: str, type_: kit.Type, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let wide = look.texts.widths.of(mut v, words, type_)
+    let band = std.num.clamp(wide * 0.45, 24.0, 90.0)
+    let pass = (wide + band) / 110.0
+    let at = (s.now_ms % ((pass + 0.5) * 1000.0).to_u64()).to_f32() / 1000.0 * 110.0 - band / 2.0
+    let (weak, strong) = (look.palette.of(.TertiaryText), look.palette.of(.Text))
+    v.row("status", ui.Box { h: .Fixed(20.0), align: .Center }) { mut v =>
+        let x: f32 = 0.0
+        for i in 0..words.len() {
+            let w = look.texts.widths.of(mut v, words[i..i + 1], type_)
+            let light = std.num.clamp(1.4 * (1.0 - std.f32.abs(x + w / 2.0 - at) / (band / 2.0)), 0.0, 1.0)
+            v.row_ix(i, ui.Box { w: .Fixed(w), align: .Center }) { mut v => kit.words(mut v, "letter", words[i..i + 1], type_, ui.Color.mix_srgb(weak, strong, light), .Fixed(w + 1.0)) }
+            x += w
+        }
+    }
+}
+
+/// When a question was asked, `zone` seconds east of UTC: the time today, else the day and time.
+pub fn clock(at_ms: u64, now_ms: u64, zone: i64) -> str {
+    let at = at_ms.to_i64() / 1000 + zone
+    let now = now_ms.to_i64() / 1000 + zone
+    let mins = std.i64.rem_floor(at, 86_400) / 60
+    let hour = mins / 60 % 12
+    let min = mins % 60
+    let time = "${if hour == 0 { 12 } else { hour }}:${if min < 10 { "0" } else { "" }}${min} ${if mins < 720 { "AM" } else { "PM" }}"
+    if std.i64.div_floor(at, 86_400) == std.i64.div_floor(now, 86_400) { time } else { "${month_day(at.to_f64() * 1000.0)}, ${time}" }
+}
+
+test "the time under an answer is the user's own" {
+    let noon: u64 = 1_700_049_600_000
+    assert(clock(noon, noon, 0) == "12:00 PM")
+    assert(clock(noon, noon, -5 * 3600) == "7:00 AM")
+    assert(clock(noon - 86_400_000, noon, 0) == "Nov 14, 12:00 PM")
+    assert(clock(noon, noon, 12 * 3600 + 300) == "12:05 AM")
+}
+
+/// A file as a tile `side` high: a picture cropped to a rounded square, any other file as its icon, its
+/// name and its kind.
+priv fn tile(at: u64, file: rycast.ai.Attachment, side: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let ground = look.palette.over(look.palette.ground(), .Control)
+    let radius = std.num.min(std.f32.round(side * 0.18), 12.0)
+    let edge = ui.Style { radius, border_w: 1.0, border: .Some(look.palette.over(ground, .Border)), blocks_input: false }
+    if file.is_image() {
+        v.stack_ix(at, ui.Box { w: .Fixed(side), h: .Fixed(side), style: v.style(ui.Style { radius, bg: .Some(ground), clip_children: true }) }) { mut v =>
+            if look.pictures.get(kit.PictureKey.fit(file.path, side, side, true)) is .Some(shown) { v.image("picture", ui.Size { w: side, h: side }, shown.image) }
+            // A picture as dark as the panel would lose its edge.
+            v.rect("edge", ui.Box { w: .Fill, h: .Fill, style: v.style(edge) })
+        }
+        return
+    }
+    let t = look.style.types
+    let icon_side = std.f32.round(side * 0.5)
+    edge.bg = .Some(ground)
+    v.row_ix(at, ui.Box { style: v.style(edge), w: .Hug, h: .Fixed(side), gap: 8.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+        v.row("icon", ui.Box { w: .Fixed(icon_side), h: .Fixed(icon_side), align: .Center, justify: .Center }) { mut v =>
+            if look.pictures.get(kit.PictureKey.fit("app:${file.path}", icon_side, icon_side)) is .Some(shown) { v.image("picture", ui.Size { w: shown.w, h: shown.h }, shown.image) }
+            else { look.icons.draw(mut v, "mark", "file-text", std.f32.round(icon_side * 0.8), look.palette.rgba(.SecondaryText)) }
+        }
+        v.col("words", ui.Box { w: .Hug, gap: 2.0, justify: .Center }) { mut v =>
+            let name = look.texts.widths.cut(mut v, file.name, t.label, 192.0 - icon_side)
+            kit.label(look, mut v, "name", name, t.label, .Text)
+            kit.label(look, mut v, "kind", kind_of(file), t.cap, .TertiaryText)
+        }
+    }
+}
+
+/// A file's kind in a word: its extension, or what its type says.
+priv fn kind_of(file: rycast.ai.Attachment) -> str {
+    let parts = file.name.split(".")
+    if parts.len() > 1 && !parts[parts.len() - 1].is_empty() { parts[parts.len() - 1].upper() } else if file.mime.starts_with("text/") { "Text" } else { "File" }
+}
+
+/// The files waiting to be sent, under the field: a tile each, with an × to take it out (Raycast's AI
+/// Chat attachments; Tinycast has none).
+priv fn tray(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let drafts = s.ai.engine.tray
+    let t = look.style.types
+    let side = std.num.max(look.style.list_inset + 10.0, 18.0)
+    let raised = look.palette.of(.Raised)
+    v.row("tray", ui.Box { h: .Fixed(tray_h(s)), gap: 8.0 - OUT, align: .Start, pad: insets(side, 0.0, side, 10.0) }) { mut v =>
+        let pictures: u64 = 0
+        for i in 0..drafts.len() {
+            v.stack_ix(i, ui.Box { w: .Hug, h: .Fixed(DRAFT_TILE + OUT) }) { mut v =>
+                v.row("tile", ui.Box { w: .Hug, h: .Fixed(DRAFT_TILE + OUT), pad: insets(0.0, OUT, OUT, 0.0) }) { mut v =>
+                    match drafts[i] {
+                        .Ready { file, .. } => { if file.is_image() { pictures += 1 }; tile(0, file, DRAFT_TILE, mut look, mut v) }
+                        // Being copied, and a big picture scaled down.
+                        .Preparing { .. } => {
+                            let ground = look.palette.over(look.palette.ground(), .Control)
+                            let style = v.style(ui.Style { radius: 9.0, bg: .Some(ground), border_w: 1.0, border: .Some(look.palette.over(ground, .Border)) })
+                            v.row("preparing", ui.Box { style, w: .Fixed(DRAFT_TILE), h: .Fixed(DRAFT_TILE), align: .Center, justify: .Center }) { mut v => kit.label(look, mut v, "dots", "…", t.label, .TertiaryText) }
+                        }
+                    }
+                }
+                v.row("corner", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .Start }) { mut v =>
+                    let style = v.style(ui.Style { radius: 9.0, bg: .Some(raised), hover_bg: .Some(look.palette.over(raised, .Control)), border_w: 1.0, border: .Some(look.palette.over(raised, .Border)) })
+                    v.row("remove", ui.Box { style, w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v =>
+                        v.on_click(.Ai(.Unattach(drafts[i].id())))
+                        kit.label(look, mut v, "mark", "×", t.cap, .SecondaryText)
+                    }
+                }
+            }
+        }
+        let n = drafts.len()
+        let what = if pictures == n { "image" } else { "file" }
+        v.row("count", ui.Box { w: .Hug, h: .Fixed(DRAFT_TILE + OUT), align: .Center, pad: insets(4.0, OUT, 0.0, 0.0) }) { mut v => kit.label(look, mut v, "text", if n == 1 { "1 ${what}" } else { "${n} ${what}s" }, t.label, .TertiaryText) }
+    }
+}
+
+/// The ↓ button that goes back to the newest line, in the foot's band so it never covers that line.
+pub fn to_newest(mut look: kit.Look, mut v: ui.View<Msg>) {
+    let raised = look.palette.of(.Raised)
+    let over = look.style.bar_inset + (look.style.bar_height - 28.0) / 2.0
+    v.row("to-newest", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center, pad: insets(0.0, 0.0, 0.0, over) }) { mut v =>
+        let style = v.style(ui.Style { radius: 14.0, bg: .Some(raised), hover_bg: .Some(look.palette.over(raised, .Control)), border_w: 1.0, border: .Some(look.palette.over(raised, .Border)), shadow_blur: 8.0, shadow_dy: 2.0, shadow_alpha: look.palette.shadow_alpha(look.palette.ground(), 0.5) })
+        v.row("button", ui.Box { style, w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
+            v.on_click(.Ai(.ToNewest))
+            look.icons.draw(mut v, "mark", "arrow-down", 14.0, look.palette.rgba(.SecondaryText))
+        }
+    }
+}

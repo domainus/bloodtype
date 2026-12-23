@@ -1,0 +1,174 @@
+/// Quick AI's actions (⌘K, the buttons, Chat History) and `rycast ai …`, which do the same things by the
+/// same functions.
+namespace rycast
+
+/// What became of a command: answered, or `State.ai.settled` answers it later under the number.
+pub enum AiReply { Now { reply: rycast.control.Reply }, Later { ask: u64 } }
+
+/// Runs `rycast ai …`.
+pub fn ai_command(mut s: State, does: rycast.control.AiCommand, mut cmds: ui.Cmds<Msg>) -> AiReply {
+    s.ai.asked += 1
+    let ask = s.ai.asked
+    match does {
+        .Open { prompt, ask: true } if !(prompt is .None) => { ask_from_root(mut s, prompt ?? "", mut cmds); return .Now(rycast.control.Reply.done("asked in a new chat")) }
+        .Open { prompt, .. } => { open_ai(mut s, prompt, mut cmds); return .Now(rycast.control.Reply.done("quick ai open")) }
+        .Copy { turn } => return .Now(copy_answer(mut s, turn))
+        .Paste => return .Now(paste_answer(mut s, mut cmds))
+        .Save { turn, title } => return match save_answer(mut s, ask, turn, title) { .None => .Later(ask), .Some(why) => .Now(why) }
+        // Files that aren't there are refused, which takes a look at the disk.
+        .Attach { files } => { s.jobs.push(.Ai(.Check { ask, files: files.clone() })); return .Later(ask) }
+        _ => {}
+    }
+    // Shown first: a summon may start a new chat, which the one asked for then replaces.
+    let there = match does {
+        .Switch => !s.ai.engine.background.is_empty()
+        .Resume { chat } => s.ai.engine.chats.any({ e => e.id == chat })
+        _ => false
+    }
+    if there { open_ai(mut s, .None, mut cmds) }
+    let effects: Vec<rycast.ai.Effect> = []
+    let handled = s.ai.engine.command(does, ask, s.now_ms, mut effects)
+    carry(mut s, effects, mut cmds)
+    match handled {
+        .Reply { reply } => .Now(reply.clone())
+        .Later => .Later(ask)
+        .App => .Now(rycast.control.Reply.error(.Failed, "Quick AI doesn't know that"))
+    }
+}
+
+/// `Rycast.Run("ai.…")` from a plugin: its call is settled now, or when the answer is in.
+pub fn ai_for_plugin(mut s: State, plugin: str, call: u64, does: rycast.control.AiCommand, mut cmds: ui.Cmds<Msg>) {
+    match ai_command(mut s, does, mut cmds) {
+        .Now { reply } => settle_plugin(mut s, plugin, call, reply)
+        .Later { ask } => s.ai.plugins.push((ask, plugin.clone(), call))
+    }
+}
+
+priv fn settle_plugin(mut s: State, plugin: str, call: u64, reply: rycast.control.Reply) {
+    if reply is .Error { message, .. } { refuse(mut s, plugin, call, message); return }
+    answer_call(mut s, plugin, call, try { std.json.decode<std.json.Value>(std.json.encode(reply))? } catch { std.json.Bad { .. } => .Null })
+}
+
+/// Answers whoever asked under `ask`.
+pub fn settle_ask(mut s: State, ask: u64, reply: rycast.control.Reply) {
+    for i in 0..s.ai.plugins.len() {
+        let (n, plugin, call) = s.ai.plugins[i].clone()
+        if n != ask { continue }
+        s.ai.plugins.retain { p => p.0 != ask }
+        settle_plugin(mut s, plugin, call, reply)
+        return
+    }
+    s.ai.settled.push((ask, reply.clone()))
+}
+
+/// Copies answer `turn` (from 1), or the last.
+pub fn copy_answer(mut s: State, turn: Option<u64>) -> rycast.control.Reply {
+    let chat = s.ai.engine.live.chat
+    let found: Option<str> = match turn { .None => chat.last_answer(), .Some(n) => if n == 0 { .None } else { chat.answer(n - 1) } }
+    let .Some(text) = found else {
+        s.toast = .Some("There's no answer to copy yet")
+        return rycast.control.Reply.error(.NotFound, "there's no answer to copy yet")
+    }
+    s.copied = .Some(text)
+    s.toast = .Some("Answer copied")
+    rycast.control.Reply.done("copied")
+}
+
+/// Pastes the last answer into the app in front, once the panel is out of the way.
+priv fn paste_answer(mut s: State, mut cmds: ui.Cmds<Msg>) -> rycast.control.Reply {
+    let .Some(text) = s.ai.engine.live.chat.last_answer() else {
+        s.toast = .Some("There's no answer to paste yet")
+        return rycast.control.Reply.error(.NotFound, "there's no answer to paste yet")
+    }
+    dispatch(mut s, .Dismiss, mut cmds)
+    s.jobs.push(.Ai(.Paste { text }))
+    rycast.control.Reply.done("pasted")
+}
+
+/// Save as Command: has a worker write the plugin's files. Answers only when it can't.
+priv fn save_answer(mut s: State, ask: u64, turn: Option<u64>, title: Option<str>) -> Option<rycast.control.Reply> {
+    try {
+        let saving = s.ai.engine.save_command(turn, title, rycast.plugins.CONTRACT, s.now_ms)?
+        s.jobs.push(.Ai(.Save { ask, program: saving.program.clone(), files: saving.files.clone(), dir: "${s.config}/plugins/${rycast.ai.SAVED_PLUGIN}" }))
+        .None
+    } catch { rycast.ai.CantSave { code, why } => { s.toast = .Some(why.clone()); .Some(rycast.control.Reply.error(code, why)) } }
+}
+
+/// Runs one of Quick AI's actions; `chat` is the one it is about in Chat History.
+pub fn run_ai(mut s: State, does: rycast.launcher.AiDoes, chat: Option<str>, mut cmds: ui.Cmds<Msg>) {
+    match does {
+        .Stop => tell(mut s, .Stop { chat: chat.clone() }, mut cmds)
+        .Switch => tell(mut s, .Focus { chat: .None }, mut cmds)
+        .Paste => { let _ = paste_answer(mut s, mut cmds) }
+        .Copy => { let _ = copy_answer(mut s, .None) }
+        .Regenerate => tell(mut s, .Regenerate { now_ms: s.now_ms }, mut cmds)
+        .Save => { let _ = save_answer(mut s, 0, .None, .None) }
+        .New => tell(mut s, .New { now_ms: s.now_ms }, mut cmds)
+        .History => open_history(mut s, mut cmds)
+        .Open => {
+            // Asked for before it shows: a summon might start a new chat, and this one replaces it.
+            open_ai(mut s, .None, mut cmds)
+            tell(mut s, .Open { chat: chat.clone() ?? "" }, mut cmds)
+        }
+        .Delete => tell(mut s, .Delete { chat: chat.clone(), now_ms: s.now_ms }, mut cmds)
+        .DeleteAll => tell(mut s, .Delete { chat: .None, now_ms: s.now_ms }, mut cmds)
+    }
+    if does is .Stop { refresh_history(mut s) }
+}
+
+/// The ⌘K actions while Quick AI shows. Their shortcuts work without opening the panel.
+pub fn ai_actions(s: State) -> Vec<rycast.launcher.Action> {
+    let e = s.ai.engine
+    let busy = e.live.busy()
+    let out: Vec<rycast.launcher.Action> = []
+    if busy { out.push(rycast.launcher.Action.ai("Stop", "cmd+.", .Stop)) }
+    // Chats still answering behind this one.
+    if e.next_behind() is .Some(i) { out.push(rycast.launcher.Action.ai("Go to “${rycast.ai.short_title(e.background[i].chat.title)}”", "cmd+j", .Switch)) }
+    if e.live.chat.last_answer().is_some() {
+        // ⌘↵ is Always Allow while OpenCode asks.
+        out.push(rycast.launcher.Action.ai("Paste Answer", if e.live.run is .Approving { .. } { "" } else { "cmd+enter" }, .Paste))
+        out.push(rycast.launcher.Action.ai("Copy Answer", "cmd+shift+c", .Copy))
+    }
+    if !busy && !e.live.chat.turns.is_empty() { out.push(rycast.launcher.Action.ai("Ask Again", "cmd+r", .Regenerate)) }
+    // The code the answer ran, kept as a command that reruns it with no model.
+    if !busy && e.live.chat.turns.any({ t => t.reply.program().is_some() }) { out.push(rycast.launcher.Action.ai("Save as Command", "cmd+s", .Save)) }
+    out.push(rycast.launcher.Action.ai("New Chat", "cmd+n", .New))
+    out.push(rycast.launcher.Action.ai("Chat History", "cmd+y", .History))
+    out
+}
+
+/// What can be done with the picked row of Chat History.
+pub fn history_actions(s: State) -> Vec<rycast.launcher.Action> {
+    let row = s.phase.row()
+    if row >= s.rows.len() { return [] }
+    let .ViewItem(at) = s.rows[row].target else { return [] }
+    let id: Option<str> = showing(s, { page => page.shows.items[at].id.clone() })
+    let out: Vec<rycast.launcher.Action> = [
+        rycast.launcher.Action.ai("Open Chat", "enter", .Open, id)
+        rycast.launcher.Action.ai("Delete Chat", "ctrl+x", .Delete, id)
+        rycast.launcher.Action.ai("Delete All Chats", "ctrl+shift+x", .DeleteAll)
+    ]
+    if chat_standing(s, id ?? "") is .Some(.Running | .Waiting) { out.push(rycast.launcher.Action.ai("Stop Chat", "cmd+.", .Stop, id)) }
+    out
+}
+
+/// The action bar while Quick AI shows. Its first is what ↵ does.
+pub fn ai_hints(s: State) -> Vec<kit.Hint> {
+    let actions = kit.Hint { title: "Actions", caps: kit.caps("cmd+k") }
+    match s.ai.engine.live.run {
+        .Approving { .. } => [kit.Hint { title: "Allow Once", caps: ["↵"] }, kit.Hint { title: "Always", caps: kit.caps("cmd+enter") }, kit.Hint { title: "Deny", caps: ["esc"] }]
+        .Asked { .. } => [kit.Hint { title: "Choose", caps: ["↵"] }, kit.Hint { title: "Move", caps: ["↑", "↓"] }, kit.Hint { title: "Dismiss", caps: ["esc"] }]
+        .Sending | .Answering | .Queued { .. } => [kit.Hint { title: "Stop", caps: kit.caps("cmd+.") }, actions, kit.Hint { title: "Back", caps: ["esc"] }]
+        .Idle => [kit.Hint { title: if s.ai.engine.service is .Unavailable { .. } { "Try Again" } else { "Send" }, caps: ["↵"] }, actions]
+    }
+}
+
+/// A click on hint `at` of those.
+pub fn click_ai_hint(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
+    match s.ai.engine.live.run {
+        .Approving { .. } => tell(mut s, .Decide { decision: match at { 0 => .Once, 1 => .Always, _ => .Reject } }, mut cmds)
+        .Asked { .. } => match at { 0 => press(mut s, .Enter, mut cmds), 1 => press(mut s, .Down, mut cmds), _ => press(mut s, .Escape, mut cmds) }
+        .Sending | .Answering | .Queued { .. } => match at { 0 => run_ai(mut s, .Stop, .None, mut cmds), 1 => press(mut s, .Actions, mut cmds), _ => press(mut s, .Escape, mut cmds) }
+        .Idle => press(mut s, if at == 0 { .Enter } else { .Actions }, mut cmds)
+    }
+}

@@ -64,6 +64,7 @@ pub fn service(mut s: State, plugin: str, move call: rycast.plugins.Call, mut cm
         .RycastRun => {
             let args: std.json.Value = if call.args.len() > 1 { call.args[1].clone() } else { std.json.ObjectBuilder.finish(std.json.object()) }
             let command = try { rycast.control.command(text_arg(call, 0), std.json.encode<std.json.Value>(args))? } catch { rycast.control.Usage { why } => { refuse(mut s, plugin, call.id, why); return } }
+            if command is .Ai(does) { ai_for_plugin(mut s, plugin, call.id, does, mut cmds); return }
             match answer(mut s, command, mut cmds) {
                 .Error { message, .. } => refuse(mut s, plugin, call.id, message)
                 reply => {
@@ -80,6 +81,7 @@ pub fn service(mut s: State, plugin: str, move call: rycast.plugins.Call, mut cm
             }
             s.jobs.push(.Serve { plugin: plugin.clone(), does: m, call, app })
         }
+        .MCPCall => s.jobs.push(.Ai(.Call { plugin: plugin.clone(), id: call.id, server: text_arg(call, 0), tool: text_arg(call, 1), args: if call.args.len() > 2 { call.args[2].clone() } else { std.json.ObjectBuilder.finish(std.json.object()) } }))
         _ => refuse(mut s, plugin, call.id, "${call.method} isn't in the Blood version yet")
     }
 }

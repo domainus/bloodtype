@@ -35,6 +35,7 @@ priv fn perform(move job: Job, session: rycast.platform.Session, icons: str) -> 
         .Peek(path) => .Some(.Peek { path, holds: read_peek(expand_home(session, path)) })
         // The service workers' (`run_services`).
         .Serve { .. } => .None
+        .Ai(does) => keep_ai(does)
     }
 }
 

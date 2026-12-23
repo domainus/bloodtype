@@ -9,6 +9,8 @@ pub fn answer(mut s: State, command: rycast.control.Command, mut cmds: ui.Cmds<M
         .Items { does } => item_answer(mut s, does)
         .App(.AppsRescan) => { rescan(mut s); .Done("scanning installed apps") }
         .App(.Quit) => { cmds.quit(); .Done("quitting") }
+        // The socket takes the ones that answer later itself (`answer_all`).
+        .Ai { does } => match ai_command(mut s, does, mut cmds) { .Now(reply) => reply, .Later(_) => .Done("asked") }
         other => .Error { code: .Failed, message: "${other.name()} isn't in the Blood version yet" }
     }
 }
@@ -231,6 +233,7 @@ priv fn target(t: rycast.launcher.Target) -> str {
         .Action(id) => id.text()
         .Argument { id, text, .. } => "${id.text()} ${text}".trim_end().clone()
         .AskAi => "ask-ai"
+        .Mention(server) => "mention:${server}"
         .ViewItem(i) => "view-item:${i}"
     }
 }
