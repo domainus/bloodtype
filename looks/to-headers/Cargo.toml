@@ -1,0 +1,12 @@
+# Writes the looks' shaders, and Metal forms of them, as C headers for `ui`'s hosts:
+#   cargo run --manifest-path looks/to-headers/Cargo.toml -- looks looks/host
+[package]
+name = "look-to-headers"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+naga = { version = "30", features = ["wgsl-in", "msl-out"] }

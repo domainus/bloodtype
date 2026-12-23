@@ -1,0 +1,136 @@
+/// The numbers here are rune-fx's own, from a small Rust program that packs the same effects.
+namespace bloodtype.fx
+
+const PANEL: Shape = Shape { x: 0.0, y: 0.0, w: 752.0, h: 474.0 }
+const ROW: Shape = Shape { x: 11.0, y: 60.0, w: 730.0, h: 44.0, radius: 10.0 }
+
+priv fn named(text: str) -> Option<[f32; 3]> {
+    match text { "accent" => .Some([0.1, 0.2, 0.3]), "#7c5cff" => .Some(hex(0x7c5cff)), _ => .None }
+}
+
+fn load(text: str) -> Fx fails { BadEffect, std.json.Bad } { read(std.json.Value.parse(text)?, { t => named(t) })? }
+
+fn why(text: str) -> str {
+    try { let _ = load(text)?; "" } catch { BadEffect { why } => why, std.json.Bad { .. } => "not JSON" }
+}
+
+fn packed(text: str, shape: Shape, t: f32, reduced: bool = false) -> Packed fails { BadEffect, std.json.Bad } {
+    load(text)?.pack(shape, t, 1.0, reduced) ?? fail BadEffect { why: "nothing drawn" }
+}
+
+fn close(a: f32, b: f32) -> bool { (a - b).abs() <= 0.00003 + b.abs() * 0.0001 }
+
+/// Each pair is a place in the table and what is there.
+fn check_data(p: Packed, rows: u64, picks: [(u64, f32)]) {
+    assert(p.data.len() == rows * 4)
+    for pick in picks { assert(close(p.data[pick.0], pick.1)) }
+}
+
+fn check_bounds(p: Packed, want: [f32; 4]) { for i in 0..4 { assert(close(p.bounds[i], want[i])) } }
+
+test "a glow is its parameters and no table" {
+    let p = packed("{\"fx\":\"glow\",\"on\":\"panel\",\"place\":\"over\",\"off\":false}", PANEL, 0.4)?
+    assert(p.kind == .Glow && p.data.len() == 0)
+    check_bounds(p, [-63.0, -63.0, 815.0, 537.0])
+    assert(close(p.inst[2], 752.0) && close(p.inst[5], 1.0) && close(p.inst[6], 1.0))
+    assert(close(p.inst[12], 0.2015562) && close(p.inst[13], 0.1070231) && close(p.inst[14], 1.0))
+    assert(close(p.inst[24], 14.0) && close(p.inst[40], 0.4) && p.inst[41] == 1.0 && p.inst[43] == 0.0)
+    assert(p.inst[56] == -1000000.0 && p.inst[59] == 1000000.0)
+}
+
+test "a colour is a hex or one of the theme's" {
+    let p = packed("{\"fx\":\"glow\",\"color\":\"accent\",\"core\":\"#7c5cff\"}", PANEL, 0.0)?
+    assert(p.inst[12] == 0.1 && p.inst[15] == 1.0 && close(p.inst[16], 0.2015562))
+}
+
+test "lightning strikes round the border, with its afterimages and forks" {
+    let p = packed("{\"fx\":\"electric\",\"style\":\"border\",\"forks\":1,\"strands\":3}", ROW, 1.1501)?
+    assert(p.kind == .Electric && p.inst[52] == 0.0 && p.inst[53] == 1532.0 && p.inst[54] == 2.0 && p.inst[55] == 3.0)
+    check_bounds(p, [-50.5, -1.5, 802.5, 165.5])
+    check_data(p, 3461, [
+        (0, 1532.0), (1, 3.0), (2, 2.0), (4, 0.7817777), (5, 0.1738835), (6, 0.0230435), (8, 0.8932226), (900, -1.6496477), (4654, 1.6412747)
+        (9207, 0.8114769), (13796, 766.4151611), (13798, 1.4920818), (13800, 15.3208313), (13801, 1.0), (13802, 0.1321482)
+        (13805, 0.4674039), (13820, 68.9473877)
+    ])
+}
+
+test "the charged border only crawls" {
+    let p = packed("{\"fx\":\"electric\",\"style\":\"charged\"}", ROW, 61.3)?
+    check_bounds(p, [-19.77, 29.23, 771.77, 134.77])
+    check_data(p, 1151, [(0, 1532.0), (1, 1.0), (2, 0.0), (8, 0.2142513), (100, 0.2069586), (2000, -0.2018608), (4000, 0.9846328)])
+}
+
+test "embers fly and sparkles twinkle" {
+    let fire = packed("{\"fx\":\"fire\",\"smoke\":1}", PANEL, 2.37)?
+    assert(fire.kind == .Fire && fire.inst[28] == 16.0 && fire.inst[53] == 16.0)
+    check_bounds(fire, [-24.75, -152.4, 776.75, 4.0])
+    check_data(fire, 32, [(0, 530.5397949), (1, -16.8980942), (4, 0.8126041), (5, 0.7860965)])
+    let stars = packed("{\"fx\":\"sparkles\"}", ROW, 0.4)?
+    assert(stars.kind == .Extras && stars.inst[53] == 5.0)
+    check_bounds(stars, [-11.962, 37.038, 763.962, 126.962])
+    check_data(stars, 10, [(0, 371.2619019), (1, 109.8151169), (2, 7.6712565), (3, 0.7161905), (4, 0.9991666), (5, 0.0408182)])
+}
+
+test "an aurora's curtains" {
+    let p = packed("{\"fx\":\"aurora\"}", PANEL, 61.3)?
+    check_data(p, 96, [(0, 0.2752348), (63, 0.2843188), (64, -0.112569), (383, -0.0708633)])
+}
+
+test "fills bring their colours, and what else they need" {
+    let grain = packed("{\"fx\":\"fill\",\"style\":\"dither\",\"preset\":\"grain\"}", PANEL, 0.0)?
+    assert(grain.kind == .Fill && grain.inst[24] == 4.0 && grain.inst[54] == 4.0 && grain.inst[55] == 32.0)
+    check_data(grain, 260, [(0, 0.0109601), (4, 0.2186373), (5, 0.0191784), (16, 0.8598633), (17, 0.2573242), (1039, 0.1557617)])
+    let mesh = packed("{\"fx\":\"fill\",\"style\":\"mesh_gradient\"}", PANEL, 2.37)?
+    check_data(mesh, 10, [(0, 0.0241576), (3, 0.1868885), (4, 0.2839879), (7, 0.1837121)])
+    let balls = packed("{\"fx\":\"fill\",\"style\":\"metaballs\"}", ROW, 61.3)?
+    check_data(balls, 12, [(24, 715.5912476), (25, 85.163208), (26, 10.7696676), (27, 0.0), (31, 1.0)])
+}
+
+test "every threshold of the blue noise is there once" {
+    let seen: [bool; 1024] = [false; 1024]
+    for v in blue_noise() { seen[(v * 1024.0).floor().to_u64()] = true }
+    for s in seen { assert(s) }
+}
+
+test "reduced motion holds one pose" {
+    let p = packed("{\"fx\":\"fire\"}", PANEL, 5.0, true)?
+    assert(close(p.inst[40], 2.37) && p.inst[43] == 1.0 && p.inst[28] == 0.0 && p.data.len() == 0)
+    let a = packed("{\"fx\":\"electric\"}", ROW, 1.0, true)?
+    let b = packed("{\"fx\":\"electric\"}", ROW, 9.0, true)?
+    assert(a.data == b.data)
+}
+
+test "nothing to draw is nothing" {
+    assert(load("{\"fx\":\"glow\",\"intensity\":0}")?.pack(PANEL, 0.0).is_none())
+    assert(load("{\"fx\":\"glow\"}")?.pack(PANEL, 0.0, 0.0).is_none())
+    assert(load("{\"fx\":\"fill\",\"style\":\"plastic\"}")?.pack(Shape { x: 0.0, y: 0.0, w: 0.0, h: 9.0 }, 0.0).is_none())
+}
+
+test "what an effect asks of the frame" {
+    let glow = load("{\"fx\":\"glow\"}")?
+    assert(glow.under() && !glow.reads_backdrop() && !glow.moves())
+    assert(load("{\"fx\":\"glow\",\"breathe\":0.5}")?.moves() && load("{\"fx\":\"glow\",\"style\":\"aura\"}")?.moves())
+    let crt = load("{\"fx\":\"crt\"}")?
+    assert(!crt.under() && crt.reads_backdrop() && crt.moves())
+    let grain = load("{\"fx\":\"grain\"}")?
+    assert(!grain.under() && !grain.reads_backdrop() && !grain.moves())
+    let glass = load("{\"fx\":\"fill\",\"style\":\"fluted_glass\"}")?
+    assert(!glass.under() && glass.reads_backdrop() && !glass.moves())
+    assert(load("{\"fx\":\"fill\",\"style\":\"waves\"}")?.under())
+    assert(!load("{\"fx\":\"fill\",\"style\":\"halftone\",\"preset\":\"backdrop\"}")?.under())
+}
+
+test "what is wrong is said as Blood Type says it" {
+    assert(why("{}") == "name the effect: `fx = \"crt\"` (glow, pulse, electric, fire, aurora, grain, shimmer, sparkles, crt, chroma_split, heat_haze, fill)")
+    assert(why("{\"fx\":\"nope\"}") == "no effect `nope` (glow, pulse, electric, fire, aurora, grain, shimmer, sparkles, crt, chroma_split, heat_haze, fill)")
+    assert(why("{\"fx\":\"grain\",\"size\":2}") == "no parameter `size` (it has amount, fps, feather)")
+    assert(why("{\"fx\":\"grain\",\"fps\":\"fast\"}") == "`fps` is a number")
+    assert(why("{\"fx\":\"grain\",\"style\":\"soft\"}") == "this effect has no styles")
+    assert(why("{\"fx\":\"fire\",\"style\":\"soft\"}") == "no style `soft` (top, border, heat, embers)")
+    assert(why("{\"fx\":\"glow\",\"zz\":1,\"color\":3}") == "`color` is a colour: `#rrggbb` or a theme colour's name")
+    assert(why("{\"fx\":\"chroma_split\",\"offset\":2}") == "`offset` is two numbers, [x, y]")
+    assert(why("{\"fx\":\"shimmer\",\"use_mask\":\"yes\"}") == "`use_mask` is true or false")
+    assert(why("{\"fx\":\"fill\",\"style\":\"swirl\",\"preset\":\"tea\"}") == "no swirl preset `tea` (ink, marble)")
+    assert(why("{\"fx\":\"fill\",\"style\":\"swirl\",\"colors\":\"accent\"}") == "`colors` can't be set from a theme yet")
+    assert(why("{\"fx\":\"fill\",\"style\":\"dither\",\"input\":\"sky\"}") == "`input` is one of linear, radial, noise, backdrop, image")
+}

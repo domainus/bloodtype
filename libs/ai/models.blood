@@ -1,0 +1,133 @@
+/// The models Quick AI can ask with: what OpenCode offers, and the one the user picked. "Default"
+/// follows OpenCode's own default, so changing it there changes Quick AI too. The pick is kept in
+/// `model.json`, as the Rust version writes it.
+namespace bloodtype.ai
+
+/// A model as OpenCode names it, written `provider/model`.
+@derive(Eq, Show)
+pub struct ModelRef { pub provider: str, pub id: str }
+
+/// Which model Quick AI asks with.
+@derive(Eq, Show)
+pub enum Pick { Default, Model { model: ModelRef } }
+
+/// One model in the menu.
+@derive(Eq, Show)
+pub struct Model {
+    pub model: ModelRef
+    pub name: str
+    /// Its provider's name, for the menu's headings.
+    pub provider_name: str
+}
+
+/// Everything OpenCode offers, grouped by provider in OpenCode's order, newest first in each.
+@derive(Eq, Show)
+pub struct Catalog {
+    pub models: Vec<Model> = []
+    /// OpenCode's default, when it has one.
+    pub default: Option<ModelRef> = .None
+}
+
+/// Reads `provider/model`; the model's own name may hold more slashes.
+pub fn ModelRef.parse(text: str) -> Option<ModelRef> {
+    let (provider, id) = cut(text.trim())
+    if provider.is_empty() || id.is_empty() { .None } else { .Some(ModelRef { provider, id }) }
+}
+
+pub fn ModelRef.text(m: ModelRef) -> str { "${m.provider}/${m.id}" }
+
+/// The `Model.Ref` OpenCode's routes read.
+pub fn ModelRef.wire(m: ModelRef) -> std.json.Value {
+    json_object([("providerID", .Str(m.provider.clone())), ("id", .Str(m.id.clone()))])
+}
+
+pub fn Catalog.get(c: Catalog, model: ModelRef) -> Option<Model> {
+    for m in c.models { if m.model == model { return .Some(m.clone()) } }
+    .None
+}
+
+/// The model `pick` asks with, if it is known.
+pub fn Catalog.resolve(c: Catalog, pick: Pick) -> Option<ModelRef> {
+    match pick { .Default => c.default.clone(), .Model { model } => .Some(model.clone()) }
+}
+
+/// A model's name, or how it is written when OpenCode no longer lists it.
+pub fn Catalog.name_of(c: Catalog, model: ModelRef) -> str {
+    match c.get(model) { .Some(m) => m.name.clone(), .None => model.text() }
+}
+
+/// Builds the catalog from OpenCode's three answers, each `{ location, data }`.
+pub fn Catalog.read(models: std.json.Value, default: std.json.Value, providers: std.json.Value) -> Catalog {
+    let known: Vec<(str, str)> = []
+    for p in list_at(providers, "data") {
+        if text_at(p, "id") is .Some(id) && text_at(p, "name") is .Some(name) { known.push((id.clone(), name.clone())) }
+    }
+    let found: Vec<(u64, Model)> = []
+    for m in list_at(models, "data") {
+        if at(m, "enabled") is .Bool(false) { continue }
+        // A faster or slower serving of another model: OpenCode offers it as that model's speed.
+        if !(at(m, "experimental/speed") is .Null) { continue }
+        let .Some(model) = model_at(m) else { continue }
+        // Providers OpenCode doesn't name come last.
+        let rank = known.len()
+        let provider_name = model.provider.clone()
+        for i in 0..known.len() { if known[i].0 == model.provider { rank = i; provider_name = known[i].1.clone(); break } }
+        let name = text_at(m, "name") ?? model.id.clone()
+        found.push((rank, Model { model: move model, name, provider_name }))
+    }
+    // OpenCode lists them oldest first; the sort keeps the order within a provider.
+    found.reverse()
+    found.sort_by { (a: (u64, Model), b: (u64, Model)) -> Ordering =>
+        if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { std.text.cmp(a.1.model.provider, b.1.model.provider) }
+    }
+    let out: Vec<Model> = []
+    for (_, m) in move found { out.push(move m) }
+    Catalog { models: move out, default: model_at(at(default, "data")) }
+}
+
+priv fn model_at(v: std.json.Value) -> Option<ModelRef> {
+    let .Some(provider) = text_at(v, "providerID") else { return .None }
+    let .Some(id) = text_at(v, "id") else { return .None }
+    .Some(ModelRef { provider, id })
+}
+
+impl std.Json for ModelRef {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.text(), mut out, mut at) }
+
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRef fails { std.json.Bad } { ModelRef.from_json_at(bytes, mut at, 0)? }
+
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRef fails { std.json.Bad } {
+        let start = at
+        let text: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match ModelRef.parse(text) { .Some(m) => m, .None => fail bad(start, "a model written provider/model") }
+    }
+
+    fn absent() -> ModelRef fails { std.json.Bad } { fail bad(0, "a model") }
+}
+
+impl std.Json for Pick {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        let v = match x {
+            .Default => json_object([("kind", .Str("default"))])
+            .Model { model } => json_object([("kind", .Str("model")), ("model", .Str(model.text()))])
+        }
+        std.Json.to_json(v, mut out, mut at)
+    }
+
+    fn from_json(bytes: [u8], mut at: u64) -> Pick fails { std.json.Bad } { Pick.from_json_at(bytes, mut at, 0)? }
+
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Pick fails { std.json.Bad } {
+        let start = at
+        let v: std.json.Value = std.Json.from_json_at(bytes, mut at, depth)?
+        match text_at(v, "kind") ?? "" {
+            "default" => .Default
+            "model" => match ModelRef.parse(text_at(v, "model") ?? "") {
+                .Some(model) => .Model { model }
+                .None => fail bad(start, "a model written provider/model")
+            }
+            _ => fail bad(start, "a model pick")
+        }
+    }
+
+    fn absent() -> Pick fails { std.json.Bad } { fail bad(0, "a model pick") }
+}

@@ -1,13 +1,13 @@
 # Theme shaders and effects
 
-A theme file (`<config>/themes/<id>.toml`, or a built-in look in `crates/rycast-ui/themes/`) sets
+A theme file (`<config>/themes/<id>.toml`, or a built-in look in `resources/themes/`) sets
 colours (`[colors]`), shape (`[style]`) and type (`[type]`). Two more tables let it draw anything
 Rune can: a WGSL shader over a surface, and Rune's effects on a surface. `bloodtype theme show` prints
 every surface, built-in shader (with its params) and effect at the end of the theme.
 
-Code: `crates/rycast-ui/src/looks.rs` (format, checking, putting them on surfaces),
-`crates/rycast-ui/src/effects.rs` (effects by name), `apps/desktop/src/shell/fx.rs` (the
-compositor that draws effects).
+Code: `libs/kit/looks.blood` (the format and its checks), `libs/fx` (effects by name), `libs/wgsl`
+(a theme's own shader, checked and turned into Metal), `app/looks.blood` (hands them to the window)
+and `looks/host/` (draws them).
 
 ## Surfaces
 
@@ -27,7 +27,7 @@ clock = true             # redraw every frame, with u_rune.time in seconds
 params = { noise = 0.12, tint = [1.0, 0.9, 0.9, 0.35], glow = "accent" }
 ```
 
-Built in: `vhs`, `crt`, `dither`, `hologram` (`crates/rycast-ui/themes/shaders/`).
+Built in: `vhs`, `crt`, `dither`, `hologram` (`looks/shaders/`).
 
 Writing one: `@fragment fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32>`. Rune's prelude
 gives `in.uv` (0..1 over the surface), `in.pos` (pixels), `u_rune.size` (points), `u_rune.scale`,
@@ -37,7 +37,7 @@ gives `in.uv` (0..1 over the surface), `in.pos` (pixels), `u_rune.size` (points)
 like `"accent"`) a `vec4<f32>` in sRGB with straight alpha. A shader declares its params' defaults
 in comments, `// @param noise = 0.1`, so a theme sets only what it changes. At most 64 numbers.
 
-Blood Type checks the WGSL with naga when the theme loads. A mistake shows under Settings →
+Blood Type checks the WGSL when the theme loads. A mistake shows under Settings →
 Appearance, in `bloodtype theme`, on stderr, and as `theme change`'s answer; the surface then draws
 without the shader.
 

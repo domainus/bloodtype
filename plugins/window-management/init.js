@@ -4,7 +4,7 @@
 // `Tinycast/Features/WindowManagement/` (AGPL-3.0-or-later, as this folder is; see LICENSE):
 // `engine.js` is its placement engine, `memory.js` its action memory, and `perform` below its
 // `WindowMover`. The OS side (finding the window, the size → position → size write, the
-// read-back, fullscreen) is the `Windows` service in rycast-os.
+// read-back, fullscreen) is the `Windows` service in libs/os.
 //
 // Left out for now: Tinycast's Space switching (a synthetic Dock swipe on undocumented event
 // fields), saved layouts, Rooms, custom sizes and shortcut presets. The hotkeys below are

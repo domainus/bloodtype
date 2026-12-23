@@ -1,0 +1,1 @@
+../../../../../docs/writing-a-plugin.md

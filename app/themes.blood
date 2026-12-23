@@ -1,0 +1,270 @@
+/// The theme showing: the user's choice, their theme files and the system's light or dark, and what
+/// is done when one of them changes. Everything draws from `State.theme`; `turn` tells each window's
+/// `Look` when to take the new colours and fonts.
+namespace bloodtype
+
+pub struct Theming {
+    pub themes: kit.Themes
+    /// The system's own appearance. Dark until it has said, as in the Rust version.
+    pub system_dark: bool = true
+    /// Which change is showing, from 1. A window's `Look` keeps the one it was dressed for.
+    pub turn: u64 = 1
+    /// Its shaders and effects.
+    pub looks: kit.Looks
+}
+
+/// Theme work for the disk worker.
+pub enum ThemeJob {
+    /// Asks the system whether it is dark.
+    System
+    /// Reads every theme file again.
+    Files
+    /// Writes a theme for the user to edit, unless it is there, and picks it.
+    Custom { id: str, text: str }
+}
+
+pub enum ThemeNews {
+    System { dark: bool }
+    /// `pick` is a theme to use now that it can be read.
+    Files { built_in: kit.Found, user: kit.Found, pick: Option<str> }
+    /// The watcher saw a theme file or the system's settings saved.
+    Saved { what: ThemeJob }
+    Failed { why: str }
+}
+
+priv const CHOICE: str = "appearance"
+priv const CHANGES: str = "theme-changes"
+
+pub fn themes_folder(config: str) -> str { "${config}/themes" }
+
+/// The themes as they were left.
+pub fn Theming.load(store: bloodtype.store.Store, resources: str, config: str) -> Theming needs { std.sys.Fs } {
+    let choice = store.read<kit.Choice>("appearance") ?? kit.Choice {}
+    let changes = store.read<std.json.Value>("theme-changes") ?? .Null
+    let themes = kit.Themes.new(move choice, changes, kit.built_in("${resources}/themes"), kit.user_themes(themes_folder(config)))
+    let looks = themes.shown(themes.choice.mode.shows(true)).looks(themes.shaders)
+    Theming { themes: move themes, looks: move looks }
+}
+
+/// The appearance showing.
+pub fn Theming.showing(t: Theming) -> kit.Appearance { t.themes.choice.mode.shows(t.system_dark) }
+
+/// What is wrong with the theme files, and with what the theme showing would draw.
+fn Theming.broken(t: Theming) -> Vec<str> {
+    let out = [b.text() for b in t.themes.broken]
+    if t.looks.problems.is_empty() { return out }
+    let id = t.themes.shown(t.showing()).id
+    for p in t.looks.problems { out.push("${id}: ${p}") }
+    out
+}
+
+/// Draws everything in the theme now chosen: at once here, and in each window before its next frame.
+pub fn restyle(mut s: State) {
+    s.theme.turn += 1
+    let shown = s.theme.themes.shown(s.theme.showing())
+    let style = shown.style()
+    s.theme.looks = shown.looks(s.theme.themes.shaders)
+    if style != s.style { s.style = style; laid_out_again(mut s) }
+    s.plugins.asks.push(.Update { plugin: .None, world: environment_change(s) })
+}
+
+/// Dresses a window's `look` in the theme showing, if it isn't. True when it wasn't.
+fn dress(t: Theming, mut look: kit.Look, mut worn: u64, resources: str, mut w: ui.Window) -> bool needs { ui.WindowHost } {
+    if worn == t.turn { return false }
+    let first = worn == 0
+    worn = t.turn
+    let now = t.themes.shown(t.showing()).resolve()
+    let fonts = first || look.names != now.names || look.style.types != now.style.types
+    look.palette = now.palette
+    look.style = now.style
+    look.names = now.names.clone()
+    look.wears = t.looks.wears()
+    look.list_shaded = t.looks.shades(.List)
+    if fonts {
+        kit.install_faces(mut w, "${resources}/fonts", look.names, look.style)
+        look.texts = kit.Texts.new()
+    }
+    true
+}
+
+/// The same for the launcher, whose theme may let the desktop through: macOS blurs it there with a
+/// popover's material, as the Rust version does. Elsewhere the fill shows as it is.
+fn dress_panel(t: Theming, mut look: kit.Look, mut worn: u64, resources: str, mut w: ui.Window) -> bool needs { ui.WindowHost } {
+    if !dress(t, mut look, mut worn, resources, mut w) { return false }
+    let (before, after) = look.style.margins()
+    // The material fills the window, so not under a panel that leaves room for its shadow.
+    let clear = look.palette.of(.Background).a < 1.0 && before + after <= 0.0
+    let _ = w.set_glass(ui.GlassKnobs {
+        frost_opacity: if clear { 1.0 } else { 0.0 }
+        corner_radius: if clear { look.style.panel_radius } else { 0.0 }
+        appearance: if look.palette.is_dark() { .Dark } else { .Light }
+        ..ui.GlassKnobs.off()
+    })
+    true
+}
+
+// What the user asks for: each says what it came to, and saves it.
+
+fn choose_mode(mut s: State, mode: kit.Mode) -> kit.Answer { let answer = s.theme.themes.set_mode(mode); choice_made(mut s); answer }
+fn choose_theme(mut s: State, named: str) -> kit.Answer { let answer = s.theme.themes.set_theme(named); choice_made(mut s); answer }
+
+priv fn choice_made(mut s: State) {
+    save(mut s, s.store.save("appearance", s.theme.themes.choice))
+    restyle(mut s)
+}
+
+fn change_theme(mut s: State, set: std.json.Value) -> kit.Answer { let answer = s.theme.themes.change(set, s.theme.showing()); changes_made(mut s); checked_looks(s, move answer) }
+fn reset_theme(mut s: State, named: str) -> kit.Answer { let answer = s.theme.themes.reset(named, s.theme.showing()); changes_made(mut s); answer }
+
+/// A shader that doesn't compile or an effect that doesn't exist is kept, to fix with the next change,
+/// but can't draw: this says why.
+priv fn checked_looks(s: State, move answer: kit.Answer) -> kit.Answer {
+    if s.theme.looks.problems.is_empty() { return move answer }
+    match answer { .Done(text) => .Invalid("${text}; but these can't draw: ${std.text.join(s.theme.looks.problems, "; ")}"), _ => move answer }
+}
+
+fn changes_made(mut s: State) {
+    save(mut s, s.store.save("theme-changes", s.theme.themes.changes_json()))
+    restyle(mut s)
+}
+
+/// Copies the theme `a` uses to a file of the user's and picks it. Its path.
+fn customize(mut s: State, a: kit.Appearance) -> str {
+    let (id, text) = s.theme.themes.custom(a)
+    let path = "${themes_folder(s.config)}/${id}.toml"
+    s.jobs.push(.Theme(.Custom { id, text }))
+    path
+}
+
+fn theme_landed(mut s: State, move news: ThemeNews) {
+    match move news {
+        .System(dark) => if dark != s.theme.system_dark { s.theme.system_dark = dark; restyle(mut s) }
+        .Files { built_in, user, pick } => {
+            s.theme.themes.landed(move built_in, move user)
+            if pick is .Some(id) { let _ = choose_theme(mut s, id) } else { restyle(mut s) }
+        }
+        .Saved(what) => s.jobs.push(.Theme(move what))
+        .Failed(why) => s.toast = .Some(why)
+    }
+}
+
+/// Off the UI thread.
+fn theme_job(move job: ThemeJob, resources: str, config: str) -> ThemeNews needs { std.sys.Fs, std.sys.Process } {
+    let folder = themes_folder(config)
+    let pick: Option<str> = .None
+    match move job {
+        .System => return .System(system_is_dark())
+        .Files => {}
+        .Custom { id, text } => {
+            let path = "${folder}/${id}.toml"
+            try { if !std.sys.Fs.exists(path)? { std.sys.Fs.make_dir_all(folder)?; std.sys.Fs.write_atomic(path, text)? } } catch { std.sys.IoError { kind, .. } => return .Failed("Couldn't write ${path} (${kind})") }
+            pick = .Some(id)
+        }
+    }
+    .Files { built_in: kit.built_in("${resources}/themes"), user: kit.user_themes(folder), pick }
+}
+
+/// Whether the system shows dark. macOS has the setting only while it is dark; a Linux desktop
+/// without one counts as dark, as before anything is known.
+priv fn system_is_dark() -> bool needs { std.sys.Process } {
+    if std.os.macos() { return try { bloodtype.os.run_ok("defaults", ["read", "-g", "AppleInterfaceStyle"])?.contains("Dark") } catch { bloodtype.os.Refused { .. } => false } }
+    try { !bloodtype.os.run_ok("gsettings", ["get", "org.gnome.desktop.interface", "color-scheme"])?.contains("light") } catch { bloodtype.os.Refused { .. } => true }
+}
+
+/// Reports theme files as they are saved, and the system turning light or dark: both desktops keep
+/// that in a file too. A change in `door` ends it (`end_watch`), so it can sleep for good otherwise.
+fn watch_themes(config: str, door: str, session: bloodtype.platform.Session, done: std.sync.Sink<Landed>) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, bloodtype.control.Poke } {
+    let folder = themes_folder(config)
+    let settings = if std.os.macos() { "${session.home}/Library/Preferences" } else { "${session.config}/dconf" }
+    try {
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.Fs.make_dir_all(door)?
+        let w = watch.Watch.open(watch.Config.new())?
+        defer w.close()
+        if w.attach(door) is .None { return }
+        let _ = w.attach(folder)
+        let _ = w.attach(settings)
+        // Saving a file reports several changes (a temporary file, a rename): the folder is read
+        // only when a theme file really differs.
+        let seen = kit.stamp(folder)
+        loop {
+            let events: Vec<watch.Event> = []
+            let _ = w.next_batch(mut events, 3_600_000)?
+            let _ = w.take_overflow(mut [])
+            let (left, files, system) = (false, false, false)
+            for e in events {
+                if e.path.starts_with(door) { left = true }
+                if e.path.starts_with(folder) { files = true }
+                if e.path.ends_with(".GlobalPreferences.plist") || e.path.ends_with("/dconf/user") { system = true }
+            }
+            if left { break }
+            if files { let now = kit.stamp(folder); files = now != seen; seen = now }
+            if files { let _ = done.send(.Theme(.Saved(.Files))) }
+            if system { let _ = done.send(.Theme(.Saved(.System))) }
+            if files || system { bloodtype.control.Poke.poke() }
+        }
+    } catch { std.sys.IoError { .. } => {} }
+}
+
+/// Ends `watch_themes`.
+fn end_watch(door: str, now_ms: u64) needs { std.sys.Fs } { std.sys.Fs.write_atomic("${door}/closed", "${now_ms}") ?? () }
+
+// The command line.
+
+fn theme_answer(mut s: State, command: bloodtype.control.AppCommand) -> Option<bloodtype.control.Reply> {
+    let answer: kit.Answer = match command {
+        .ThemeList => return .Some(.Themes(theme_list(s)))
+        .ThemeSet { theme } => choose_theme(mut s, theme)
+        .ThemeAppearance { mode } => match kit.Mode.parse(mode) { .Some(m) => choose_mode(mut s, m), .None => .Invalid("no appearance `${mode}` (system, light, dark)") }
+        .ThemeShow { theme } => match s.theme.themes.find(theme ?? "", s.theme.showing()) { .Ok(at) => return .Some(.Theme(theme_report(s, at))), .Err(why) => why }
+        .ThemeChange { set } => {
+            let keys = [k.clone() for k in set.keys()]
+            keys.sort()
+            let all = std.json.object()
+            for key in keys { if set.get_view_str(key) is .Some(v) { all.push(key, v.clone()) } }
+            change_theme(mut s, all.finish())
+        }
+        .ThemeReset { theme } => reset_theme(mut s, theme ?? "")
+        .ThemeCustomize { appearance } => {
+            let a = s.theme.showing()
+            if appearance is .Some(word) {
+                match std.text.lower(word) { "dark" => a = .Dark, "light" => a = .Light, _ => return .Some(.Error { code: .Invalid, message: "no appearance `${std.text.lower(word)}` (light, dark)" }) }
+            }
+            .Done("editing ${customize(mut s, a)}")
+        }
+        _ => return .None
+    }
+    .Some(match answer {
+        .Done(text) => .Done(text)
+        .Unchanged(text) => .Unchanged(text)
+        .NotFound(text) => .Error { code: .NotFound, message: text }
+        .Invalid(text) => .Error { code: .Invalid, message: text }
+    })
+}
+
+/// Whether the theme at `at` is the one its appearance uses.
+fn Theming.is_used(t: Theming, at: u64) -> bool {
+    match t.themes.in_use(t.themes.all[at].appearance) { .Some(i) => i == at, .None => false }
+}
+
+priv fn theme_list(s: State) -> bloodtype.control.ThemesReport {
+    let t = s.theme.themes
+    bloodtype.control.ThemesReport {
+        appearance: std.text.lower(t.choice.mode.title())
+        folder: themes_folder(s.config)
+        themes: [bloodtype.control.ThemeInfo {
+            id: t.all[i].id.clone(), name: t.all[i].name.clone(), appearance: t.all[i].appearance.word()
+            user: t.all[i].origin is .User, current: s.theme.is_used(i), changed: t.is_changed(t.all[i].id)
+        } for i in 0..t.all.len()]
+        broken: s.theme.broken()
+    }
+}
+
+priv fn theme_report(s: State, at: u64) -> bloodtype.control.ThemeReport {
+    let one = s.theme.themes.all[at]
+    let set = s.theme.themes.changes_to(one.id)
+    bloodtype.control.ThemeReport {
+        id: one.id.clone(), name: one.name.clone(), appearance: one.appearance.word(), current: s.theme.is_used(at)
+        theme: one.changed(set).to_file(one.name), changes: set.to_toml()
+    }
+}

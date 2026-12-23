@@ -1,55 +1,76 @@
-# Rycast
+# Blood Type
 
-A fast keyboard launcher, in the spirit of Raycast, written in Rust on [Rune](https://github.com/anomalyco/rune) and extended with JavaScript plugins that run on [Psychoscript](https://github.com/anomalyco/psychoscript), a sandboxed JavaScript interpreter written in Rust.
+A fast keyboard launcher for macOS, in the spirit of Raycast, written in [Blood](https://github.com/anomalyco/blood) and extended with JavaScript plugins that run on [Psychoscript](https://github.com/anomalyco/psychoscript).
 
-Press **Alt+Space** to summon the panel, type to search, **Enter** to run, **Esc** to clear the search (again to dismiss). Hold **⌘** for a moment to see **⌘1** to **⌘9** beside the first nine results; that chord opens one without moving to it.
+Press **⌥Space** to summon the panel, type to search, **↵** to run, **esc** to clear the search (again to dismiss). **⌘K** lists everything the picked row can do. Hold **⌘** for a moment to see **⌘1** to **⌘9** beside the first nine results; that chord opens one without moving to it.
 
-## Run it
+It finds apps, files and commands, answers math, units, dates and currencies as you type, and comes with plugins for clipboard history, emoji, snippets, quicklinks, window management, your calendar and system actions. Quick AI answers through your own [OpenCode](https://opencode.ai), and can use the launcher itself.
 
-```sh
-scripts/dev-fast.sh                               # run (debug, fast to build)
-scripts/dev-fast.sh --snap out.png --scene open   # render the open panel headless
-cargo build --release -p rycast-desktop           # what ships: target/release/rycast
-```
+## Install on a Mac
 
-### Install on a Mac
+Blood Type is built from source. You need Apple Silicon, macOS 15 or later, and the Xcode Command Line Tools (`xcode-select --install`).
 
 ```sh
-apps/desktop/scripts/build-app.sh --install
+# Blood, once
+curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+sh install.sh --version 0.0.19
+export PATH="$HOME/.blood/bin:$PATH"
+
+# Blood Type
+git clone https://github.com/ryanmiville/bloodtype
+cd bloodtype
+scripts/build-app.sh --install
 ```
 
-This builds `Rycast.app` (an agent app: no Dock icon), signs it, quits any running Rycast, installs it in `/Applications`, links `rycast` onto your `PATH` and opens it. Grant **Rycast** (not your terminal) Accessibility and Input Monitoring in System Settings → Privacy & Security, and turn on **Launch at login** in Settings → General (or `rycast login on`). Releases are signed with the self-signed "Rycast Code Signing" certificate, so those grants survive `brew upgrade`. Import it once with `scripts/signing-cert.sh import rycast-signing.p12` and your own builds sign with it too, so they share the grants; without it they're signed ad hoc, which changes with every build, so macOS forgets the grants after each rebuild.
+That builds `Blood Type.app`, puts it in `/Applications`, links the `bloodtype` command and opens the app. To update, run `git pull && scripts/build-app.sh --install`.
 
-Or install the published build from the Homebrew tap: `brew install --cask ryanmiville/tap/rycast` (then `brew upgrade --cask rycast`). Remove a copy from `build-app.sh --install` first (`/Applications/Rycast.app` and the `rycast` link): they share a bundle identifier. Releases are manual: run the Release workflow (`gh workflow run release.yml`, never automatic), or `scripts/release.sh` on an Apple Silicon Mac from a clean, pushed `main`. Either builds and zips the app, publishes it as a release here and pushes the updated `Casks/rycast.rb` to `ryanmiville/homebrew-tap`.
+macOS asks for Accessibility and Input Monitoring when something first needs them: pasting, text expansion, window management, the Hyper Key. Grant them to **Blood Type**, not your terminal. Builds are signed ad hoc unless your keychain has the certificate `scripts/signing-cert.sh` makes, and macOS forgets those permissions at each ad hoc build.
 
-Linux needs `clang cmake pkg-config libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libdbus-1-dev` (and a Vulkan driver, `mesa-vulkan-drivers` on a machine without a GPU).
+Some of the macOS side has not been tried on a Mac yet: [`docs/mac-check.md`](docs/mac-check.md) lists what.
 
 ## Drive it from the command line
 
-With Rycast running, every launcher action is a command. `build-app.sh --install` puts `rycast` on your `PATH`; otherwise link the binary yourself (`ln -sf "$PWD/target/release/rycast" ~/.local/bin/rycast`). Then:
+Every launcher action is also a command:
 
 ```sh
-rycast open term          # summon the launcher with "term" typed
-rycast search slack       # rank as one keystroke does, without opening it
-rycast run app:com.apple.Safari
-rycast hotkeys bind plugin:emoji.search cmd+ctrl+space
-rycast --json status      # any command answers JSON with --json
+bloodtype open term          # summon the launcher with "term" typed
+bloodtype search slack       # rank as one keystroke does, without opening it
+bloodtype run app:com.apple.Safari
+bloodtype hotkeys bind plugin:emoji.search cmd+ctrl+space
+bloodtype --json status      # any command answers JSON with --json
 ```
 
-All commands: [`docs/cli.md`](docs/cli.md) or `rycast help`.
+All of them: [`docs/cli.md`](docs/cli.md) or `bloodtype help`.
 
 ## Write a plugin
 
+A plugin is a folder with a `plugin.toml` and some JavaScript. Yours go in `~/Library/Application Support/Blood Type/plugins/<id>/`, and **Reload Plugins** picks up edits. Or ask Quick AI to write one.
+
+Start with [writing a plugin](docs/writing-a-plugin.md); the [API reference](docs/api.md) has every service. [`plugins/quicklinks`](plugins/quicklinks) is a small, complete example.
+
+## Make it look different
+
+Settings → Appearance has the built-in themes and an editor. A theme is a TOML file of colours, shapes and type, and can put WGSL shaders and effects on any part of the window: [`docs/themes.md`](docs/themes.md).
+
+## Work on it
+
 ```sh
-scripts/new-feature.sh plugin my-plugin "My Plugin"
+scripts/deps.sh                                  # Blood's own packages, into pkg/
+blood check app
+blood test libs/launcher                         # or any other package
+blood build bloodtype.main -o build/bloodtype
+build/bloodtype --resources resources            # run it
+build/bloodtype --resources resources --snap out.png --scene open   # draw it into a file
 ```
 
-That creates `plugins/my-plugin/`. Debug builds load plugins from the repository, so edit the JavaScript and run **Reload Plugins** from the launcher. Your own plugins go in `<config dir>/rycast/plugins/<id>/`. Start with [writing a plugin](crates/rycast-plugin-spec/docs/writing-a-plugin.md) and the [API reference](crates/rycast-plugin-spec/docs/api.md).
+[`AGENTS.md`](AGENTS.md) has the rules and [`ARCHITECTURE.md`](ARCHITECTURE.md) where code goes. Run `scripts/guardrails.sh` before pushing. It also builds and runs on Linux, which is how it is developed without a Mac at hand: that needs Clang 19 (`BLOOD_CC=clang-19`), a Vulkan driver, wgpu-native, and the Wayland, XCB and HarfBuzz development packages.
 
-## Contributing
-
-Read [`AGENTS.md`](AGENTS.md) (rules) and [`ARCHITECTURE.md`](ARCHITECTURE.md) (where code goes). Run `scripts/guardrails.sh` before pushing.
+Blood Type began as Rycast, a Rust app. The last commit with that code is tagged [`rust-app`](https://github.com/ryanmiville/bloodtype/tree/rust-app).
 
 ## License
 
-[MIT](LICENSE), except `crates/rycast-search` (AGPL-3.0-or-later, its own `LICENSE`). Bundled icons are [Lucide](https://lucide.dev) under the ISC license (some MIT, from Feather): [`crates/rycast-ui/assets/lucide/LICENSE`](crates/rycast-ui/assets/lucide/LICENSE).
+[MIT](LICENSE), except for these, which carry their own licences:
+
+- [`libs/search`](libs/search/LICENSE) and the [`window-management`](plugins/window-management/LICENSE) and [`my-schedule`](plugins/my-schedule/LICENSE) plugins are ported from [Tinycast](https://github.com/abue-ammar/tinycast): AGPL-3.0-or-later.
+- [`looks/fx`](looks/fx/LICENSE) holds rune-fx's shaders (MIT).
+- Icons are [Lucide](https://lucide.dev) ([ISC](resources/lucide/LICENSE), some MIT from Feather), fonts are under the [SIL Open Font License](resources/fonts), and emoji data under the [Unicode License](plugins/emoji/UNICODE-LICENSE.txt).

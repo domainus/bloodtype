@@ -1,3 +1,0 @@
-[net]
-# Fetch git dependencies (Rune) with the git CLI's configured credentials.
-git-fetch-with-cli = true

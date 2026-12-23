@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<!-- Blood Type's app icon: the mascot, a soft one-eyed blob on an Iris (#5e6ad2) tile. Its eye is a
+     black, glassy void, and its pupil a glowing text cursor ("Void", picked Dec 15 to make the
+     mascot a little creepier). macOS grid: an 824 px rounded square centred on 1024 px, a soft shadow under
+     it. The creature is drawn on a 100-unit grid, scaled 5.8x so it spans about 62% of the tile and
+     sits centred on it, as the large shapes in Apple's icon grid do; menubar.svg is the
+     same creature as a monochrome template.
+     Render with render.cjs, pack with build.py. -->
+<defs>
+  <linearGradient id="bg" x1="0.1" y1="0" x2="0.45" y2="1">
+    <stop offset="0" stop-color="#7f89ec"/><stop offset="0.5" stop-color="#5e6ad2"/><stop offset="1" stop-color="#343a8f"/>
+  </linearGradient>
+  <radialGradient id="glow" cx="0.25" cy="0.1" r="0.8">
+    <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity="0.12"/><stop offset="0.45" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="body" x1="20" y1="8" x2="80" y2="96" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#bfc5fb"/>
+  </linearGradient>
+  <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="16" stdDeviation="20" flood-color="#000" flood-opacity="0.4"/></filter>
+  <filter id="lift" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="2.6" stdDeviation="2.4" flood-color="#0a0b2a" flood-opacity="0.35"/></filter>
+  <radialGradient id="void" cx="0.42" cy="0.38" r="0.7">
+    <stop offset="0" stop-color="#262a5c"/><stop offset="0.7" stop-color="#0e1030"/><stop offset="1" stop-color="#05061a"/>
+  </radialGradient>
+  <filter id="cursorglow" x="-200%" y="-60%" width="500%" height="220%">
+    <feGaussianBlur stdDeviation="2.9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter>
+  <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+</defs>
+<g filter="url(#shadow)"><rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/></g>
+<g clip-path="url(#tile)">
+  <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+  <g transform="translate(225 210) scale(5.8)">
+    <!-- the floor it sits on -->
+    <ellipse cx="50" cy="96" rx="34" ry="3.2" fill="#000" opacity="0.18"/>
+    <g filter="url(#lift)">
+      <!-- body, and the gloss along its top -->
+      <path d="M50 8 C74 6 92 22 91 44 C90 60 96 76 83 87 C70 97 57 87 44 92 C28 98 8 88 9 68 C10 54 3 40 13 26 C21 14 34 9 50 8 Z" fill="url(#body)"/>
+      <path d="M22 27 C29 17 38 14 46 14" stroke="#ffffff" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.65"/>
+      <!-- the eye: an Iris halo, a black glassy ball with a wet glint, and a glowing text cursor -->
+      <circle cx="53" cy="48.5" r="26" fill="#a4abf2" opacity="0.55"/>
+      <circle cx="53" cy="48.5" r="25" fill="url(#void)"/>
+      <rect x="52.65" y="33.5" width="8.2" height="30" rx="4.1" fill="#e9ecff" filter="url(#cursorglow)"/>
+      <g transform="translate(53 48.5) scale(1.25) translate(-54 -46)">
+        <path d="M41.5 36 C44 32 48 30 52 29.6" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" fill="none" opacity="0.55"/>
+        <circle cx="40.2" cy="39.4" r="1.2" fill="#ffffff" opacity="0.5"/>
+      </g>
+    </g>
+  </g>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#sheen)"/>
+</g>
+<rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="#ffffff" stroke-opacity="0.16" stroke-width="3"/>
+</svg>

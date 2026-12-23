@@ -1,24 +1,24 @@
 #!/usr/bin/env node
 // A stand-in for OpenCode's local service, for driving Quick AI without OpenCode or a model
-// (as opencode-rune's `--fixture` plays scripted replies). It speaks the routes Quick AI uses
-// (`crates/rycast-ai`): `GET /api/info`, `POST /api/session`, `…/prompt`, `…/interrupt`,
+// (its replies are scripted). It speaks the routes Quick AI uses
+// (`libs/ai`): `GET /api/info`, `POST /api/session`, `…/prompt`, `…/interrupt`,
 // `…/permission/:id/reply`, `…/model`, the model list (`GET /api/model`, `/api/model/default`,
 // `/api/provider`), the `GET /api/event` stream, and the client-MCP WebSocket, where it
-// is the MCP *client*: it lists Rycast's tools and calls them, as Code Mode would.
+// is the MCP *client*: it lists Blood Type's tools and calls them, as Code Mode would.
 //
 //   node scripts/fake-opencode.mjs [--port 4199] [--password secret] [--cold MS]
-//   OPENCODE_SERVER_URL=http://127.0.0.1:4199 OPENCODE_SERVER_PASSWORD=secret rycast
+//   OPENCODE_SERVER_URL=http://127.0.0.1:4199 OPENCODE_SERVER_PASSWORD=secret build/bloodtype
 //
 // `--cold MS`: a folder's lists (models, providers, MCP servers, plugins) are empty until MS after
 // it's first asked about, then `model.updated` says so, as OpenCode's are while its plugins start.
 //
 // Replies are scripted by the question:
-//   - "open <app>"   searches with tools.rycast.search, asks permission for rycast_run (as
+//   - "open <app>"   searches with tools.bloodtype.search, asks permission for bloodtype_run (as
 //                    OpenCode's own rules would), then runs the top hit.
-//   - "give <app> the alias <word>"  searches, asks permission for rycast_aliases_set, sets it.
-//   - "hotkeys"      lists hotkeys with tools.rycast.hotkeys_list and summarizes them.
+//   - "give <app> the alias <word>"  searches, asks permission for bloodtype_aliases_set, sets it.
+//   - "hotkeys"      lists hotkeys with tools.bloodtype.hotkeys_list and summarizes them.
 //   - "fail"         ends the run with an error.
-//   - "make a plugin"  works for about 10 s, asks permission for rycast_plugins_save, then
+//   - "make a plugin"  works for about 10 s, asks permission for bloodtype_plugins_save, then
 //                    works a few seconds more (to try chats running in the background).
 //   - "look around"  thinks, runs three slow tools in a row, then answers with a code block (to
 //                    watch the status line).
@@ -29,8 +29,8 @@
 //                    multiselect, both taking your own words), then says what was answered.
 //                    Cancelled with a message (a headless ask), it goes on and assumes.
 //   - "drop"         streams a little, then closes every event stream and keeps answering:
-//                    Rycast must reconnect and fill the hole from GET …/message once it ends.
-//                    "drop and finish" ends before Rycast is back (it must notice it ended).
+//                    Blood Type must reconnect and fill the hole from GET …/message once it ends.
+//                    "drop and finish" ends before Blood Type is back (it must notice it ended).
 //   - "my linear issues" / "open issues"  runs a Code Mode program (`execute`) that calls tools.linear.list_issues,
 //                    then lists them (an answer ⌘K → Save as Command can keep).
 //   - in a session scoped to MCP servers ("@linear …", "Ask Linear"), any question first says
@@ -44,7 +44,7 @@
 // the first one again for a repeated id. `GET /api/event?types=…` sends only those types.
 //
 // `GET /api/mcp` lists three MCP servers: linear and github connected, sentry needing sign-in.
-// `POST /api/rpc/rycast.mcp/call` plays Rycast's bridge plugin (crates/rycast-ai/opencode/):
+// `POST /api/rpc/bloodtype.mcp/call` plays Blood Type's bridge plugin (resources/opencode/):
 // `linear_list_issues` answers with fake issues, any other tool is not found.
 //   - anything else  streams a short Markdown answer, word by word.
 
@@ -96,12 +96,12 @@ const warm = (url) => {
   return folders.get(directory);
 };
 const modelName = (ref) => models.find((m) => m.providerID === ref?.providerID && m.id === ref?.id)?.name ?? `${ref?.providerID}/${ref?.id}`;
-// What `GET /api/mcp` lists (`Mcp.Server`), Rycast's own client-hosted server among them.
+// What `GET /api/mcp` lists (`Mcp.Server`), Blood Type's own client-hosted server among them.
 const mcpServers = [
   { name: "linear", title: "Linear", status: { status: "connected" } },
   { name: "github", title: "GitHub", status: { status: "connected" } },
   { name: "sentry", status: { status: "needs_auth", error: "sign in required" }, integrationID: "int_sentry" },
-  { name: "rycast", status: { status: "connected" } },
+  { name: "bloodtype", status: { status: "connected" } },
 ];
 // OpenCode's wildcard (`packages/core/src/util/wildcard.ts`): `*` any run, `?` one character.
 const wild = (input, pattern) => new RegExp("^" + pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$").test(input);
@@ -202,7 +202,7 @@ const readBody = (req) =>
     });
   });
 
-// --- The client MCP side: Rycast serves, we call. ---------------------------------------------
+// --- The client MCP side: Blood Type serves, we call. ---------------------------------------------
 
 function wsSend(socket, text) {
   const payload = Buffer.from(text);
@@ -223,7 +223,7 @@ function wsSend(socket, text) {
 }
 
 function mcpRequest(method, params) {
-  if (!mcp) return Promise.reject(new Error("Rycast's tools aren't connected"));
+  if (!mcp) return Promise.reject(new Error("Blood Type's tools aren't connected"));
   const id = ++mcpId;
   wsSend(mcp, JSON.stringify({ jsonrpc: "2.0", id, method, params }));
   return new Promise((resolve, reject) => mcpWaiting.set(id, { resolve, reject }));
@@ -263,13 +263,13 @@ function attachMcp(socket) {
       }
     }
   });
-  socket.on("close", () => { if (mcp === socket) mcp = null; log("Rycast's tools disconnected"); });
+  socket.on("close", () => { if (mcp === socket) mcp = null; log("Blood Type's tools disconnected"); });
   socket.on("error", () => {});
   (async () => {
     const init = await mcpRequest("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "fake-opencode", version: "0" } });
     wsSend(socket, JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
     const list = await mcpRequest("tools/list", {});
-    log(`Rycast attached (${init.serverInfo.name}), tools: ${list.tools.map((t) => t.name).join(", ")}`);
+    log(`Blood Type attached (${init.serverInfo.name}), tools: ${list.tools.map((t) => t.name).join(", ")}`);
   })().catch((e) => log("MCP handshake failed:", e.message));
 }
 
@@ -303,7 +303,7 @@ function form(session, run) {
     title: "Questions",
     metadata: { kind: "question" },
     fields: [
-      { key: "q0", title: "Color", description: "Which color should the theme lean on?", type: "string", custom: true, options: [{ value: "Violet (Recommended)", label: "Violet (Recommended)", description: "Rycast's own accent" }, { value: "Teal", label: "Teal" }, { value: "Amber", label: "Amber", description: "warm, a little retro" }] },
+      { key: "q0", title: "Color", description: "Which color should the theme lean on?", type: "string", custom: true, options: [{ value: "Violet (Recommended)", label: "Violet (Recommended)", description: "Blood Type's own accent" }, { value: "Teal", label: "Teal" }, { value: "Amber", label: "Amber", description: "warm, a little retro" }] },
       { key: "q1", title: "Extras", description: "Which extras should it have?", type: "multiselect", custom: true, options: [{ value: "Scanlines", label: "Scanlines" }, { value: "Grain", label: "Grain" }, { value: "Glow", label: "Glow" }] },
     ],
   };
@@ -315,7 +315,7 @@ function form(session, run) {
 
 async function tool(session, name, args, slow = 0) {
   const call = "call_" + randomUUID().slice(0, 8);
-  emit("session.tool.input.started", { sessionID: session, id: call, name: `rycast_${name}` });
+  emit("session.tool.input.started", { sessionID: session, id: call, name: `bloodtype_${name}` });
   emit("session.tool.called", { sessionID: session, id: call, input: args });
   await sleep(slow);
   try {
@@ -371,8 +371,8 @@ async function play(session, run, text) {
   const done = () => !run.cancelled && emit("session.execution.succeeded", { sessionID: session });
   const rules = sessions.get(session)?.permissions;
   if (rules?.length) {
-    const seen = visible(rules).filter((n) => n !== "rycast");
-    if (!(await stream(session, run, `*This chat can use ${seen.map((n) => "`" + n + "`").join(", ")} (and Rycast); your other MCP servers are hidden from it.*\n\n`))) return;
+    const seen = visible(rules).filter((n) => n !== "bloodtype");
+    if (!(await stream(session, run, `*This chat can use ${seen.map((n) => "`" + n + "`").join(", ")} (and Blood Type); your other MCP servers are hidden from it.*\n\n`))) return;
   }
   if (q.includes("ask me")) {
     if (!(await stream(session, run, "Let me ask first.\n\n"))) return;
@@ -393,7 +393,7 @@ async function play(session, run, text) {
       emit("session.text.delta", { sessionID: session, delta: "These words came while the stream was closed, and the run ended." });
       return done();
     }
-    if (!(await stream(session, run, "These words were sent while Rycast's stream was closed, so it only gets them by reading the session back. "))) return;
+    if (!(await stream(session, run, "These words were sent while Blood Type's stream was closed, so it only gets them by reading the session back. "))) return;
     await sleep(1500);
     if (await stream(session, run, "And these arrive live again.")) done();
     return;
@@ -417,17 +417,17 @@ async function play(session, run, text) {
     const found = await tool(session, "search", { query: target, limit: 3 });
     const hit = found.json?.items?.[0];
     if (!hit) {
-      await stream(session, run, `Rycast found nothing called “${target}”.`);
+      await stream(session, run, `Blood Type found nothing called “${target}”.`);
       return done();
     }
-    const answer = await permission(session, run, "rycast_run", [hit.action], `Open ${hit.title} with Rycast`);
+    const answer = await permission(session, run, "bloodtype_run", [hit.action], `Open ${hit.title} with Blood Type`);
     if (run.cancelled) return;
     if (answer === "reject") {
       await stream(session, run, "OK, I won't open it.");
       return done();
     }
     const ran = await tool(session, "run", { action: hit.action });
-    await stream(session, run, ran.failed ? `Rycast couldn't open it: ${ran.json?.message ?? ran.text}` : `Opened **${hit.title}** (\`${hit.action}\`).`);
+    await stream(session, run, ran.failed ? `Blood Type couldn't open it: ${ran.json?.message ?? ran.text}` : `Opened **${hit.title}** (\`${hit.action}\`).`);
     return done();
   }
   const alias = q.match(/give\s+(.+?)\s+the alias\s+(\S+)/);
@@ -437,17 +437,17 @@ async function play(session, run, text) {
     const found = await tool(session, "search", { query: target, limit: 1 });
     const hit = found.json?.items?.[0];
     if (!hit) {
-      await stream(session, run, `Rycast found nothing called “${target}”.`);
+      await stream(session, run, `Blood Type found nothing called “${target}”.`);
       return done();
     }
-    const answer = await permission(session, run, "rycast_aliases_set", [`${hit.action} → ${word}`], `Give ${hit.title} the alias “${word}”`);
+    const answer = await permission(session, run, "bloodtype_aliases_set", [`${hit.action} → ${word}`], `Give ${hit.title} the alias “${word}”`);
     if (run.cancelled) return;
     if (answer === "reject") {
       await stream(session, run, "OK, I left your aliases alone.");
       return done();
     }
     const set = await tool(session, "aliases_set", { action: hit.action, alias: word });
-    await stream(session, run, set.failed ? `That didn't work: ${set.json?.message ?? set.text}` : `Done. Type **${word}** in Rycast to open ${hit.title}.`);
+    await stream(session, run, set.failed ? `That didn't work: ${set.json?.message ?? set.text}` : `Done. Type **${word}** in Blood Type to open ${hit.title}.`);
     return done();
   }
   if (q.includes("make a plugin")) {
@@ -458,7 +458,7 @@ async function play(session, run, text) {
       await sleep(2500);
       if (run.cancelled || !(await stream(session, run, step))) return;
     }
-    const answer = await permission(session, run, "rycast_plugins_save", ["plugins/word-count"], "Save the plugin “Word Count”");
+    const answer = await permission(session, run, "bloodtype_plugins_save", ["plugins/word-count"], "Save the plugin “Word Count”");
     if (run.cancelled) return;
     if (answer === "reject") {
       await stream(session, run, "\n\nOK, I didn't save it.");
@@ -466,7 +466,7 @@ async function play(session, run, text) {
     }
     await sleep(2500);
     if (run.cancelled) return;
-    if (await stream(session, run, "\n\nSaved **Word Count**. Type *word count* in Rycast to try it.")) done();
+    if (await stream(session, run, "\n\nSaved **Word Count**. Type *word count* in Blood Type to try it.")) done();
     return;
   }
   if (q.includes("look around")) {
@@ -478,7 +478,7 @@ async function play(session, run, text) {
     }
     const answer =
       "I looked through your apps and hotkeys. **Safari** and **Terminal** are both installed, and only the launcher has a hotkey.\n\n" +
-      "To give Safari one from a shell:\n\n```sh\nrycast hotkeys bind app:Safari alt+s\n```\n\nOr ask me and I'll do it.";
+      "To give Safari one from a shell:\n\n```sh\nbloodtype hotkeys bind app:Safari alt+s\n```\n\nOr ask me and I'll do it.";
     if (await stream(session, run, answer)) done();
     return;
   }
@@ -518,11 +518,11 @@ async function play(session, run, text) {
     return;
   }
   const answer =
-    "## Short answer\n\nRycast's Quick AI hands your question to **OpenCode**, which answers with your *default model*.\n\n" +
-    "It can also use Rycast itself:\n\n- search and open apps\n- run commands and plugin actions\n- set `hotkeys` and aliases\n\n" +
+    "## Short answer\n\nBlood Type's Quick AI hands your question to **OpenCode**, which answers with your *default model*.\n\n" +
+    "It can also use Blood Type itself:\n\n- search and open apps\n- run commands and plugin actions\n- set `hotkeys` and aliases\n\n" +
     "| Key | Does |\n| --- | --- |\n| ↵ | send |\n| ⌘↵ | paste the answer |\n| ⌘. | stop |\n\n" +
-    "```sh\nrycast ai ask \"what can you do\"\n```\n\n" +
-    "> Answers stay in [Chat History](https://github.com/ryanmiville/rycast) (⌘Y).";
+    "```sh\nbloodtype ai ask \"what can you do\"\n```\n\n" +
+    "> Answers stay in [Chat History](https://github.com/ryanmiville/bloodtype) (⌘Y).";
   if (await stream(session, run, answer)) done();
 }
 
@@ -549,7 +549,7 @@ const server = createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/api/provider") return json(res, 200, located(url, warm(url) ? providers : []));
   if (req.method === "GET" && url.pathname === "/api/plugin") return json(res, 200, located(url, warm(url) ? [{ id: "opencode", status: "active" }] : []));
   if (req.method === "GET" && url.pathname === "/api/mcp") return json(res, 200, located(url, warm(url) ? mcpServers : []));
-  if (req.method === "POST" && url.pathname === "/api/rpc/rycast.mcp/call") {
+  if (req.method === "POST" && url.pathname === "/api/rpc/bloodtype.mcp/call") {
     const body = await readBody(req);
     const [status, answer] = mcpCall(body?.input);
     log(`mcp call ${body?.input?.tool} in ${body?.input?.sessionID}: ${status}`);

@@ -1,0 +1,97 @@
+/// Code, coloured by language: Blood's `syntax` lexer reads the lines,
+/// and each kind of word has an ink for either appearance.
+namespace bloodtype.kit
+
+/// A code block's text.
+pub const CODE_TYPE: Type = Type { size: 13.0, font: .Mono, line_height: 20.0 }
+
+/// The ink of `tone`, as `0xRRGGBB`: dark, then light. 0 is the theme's own text.
+priv fn tone_inks(tone: syntax.Tone) -> (u32, u32) {
+    match tone {
+        .Keyword => (0xcbacf0, 0x7955a0)
+        .StringLit => (0x93ce94, 0x357a3a)
+        .Number | .Constant => (0xecad79, 0x9a5505)
+        .Type => (0x63d0d0, 0x007d7e)
+        .Function => (0x90bffc, 0x346aac)
+        .Property => (0xf5a2a7, 0xa24852)
+        .Info => (0xf4a68b, 0xa14d2f)
+        .Punctuation => (0xa2a5aa, 0x606369)
+        .Operator => (0xcdcfd2, 0x484a4f)
+        .Comment => (0x9c9fa4, 0x717378)
+        .Addition => (0x5dc879, 0x00792f)
+        .Deletion => (0xff847d, 0xa83634)
+        _ => (0, 0)
+    }
+}
+
+priv const PYTHON_TYPES: [str; 12] = ["int", "str", "float", "bool", "bytes", "list", "dict", "set", "tuple", "object", "type", "complex"]
+
+/// What the lexer leaves plain and a parser would know from what is round it: shell commands, Rust's
+/// macros, an object's keys, Python's decorators and built-in types.
+priv fn retone(lang: syntax.Lang, line: str, mut spans: Vec<syntax.Span>) {
+    // The innermost bracket open on this line, and the last character that wasn't a space.
+    let open: Vec<u8> = []
+    let last: u8 = 0
+    for i in 0..spans.len() {
+        let at = spans[i]
+        if at.tone is .Space || at.start >= at.end { continue }
+        let word = line[at.start..at.end]
+        let next: u8 = if at.end < line.len() { line.byte(at.end) } else { 0 }
+        let tone = at.tone
+        let named = tone is .Plain | .Variable
+        if lang is .Shell {
+            if named && word.byte(0) != '-' && word.byte(0) != '$' && (last == 0 || last == '|' || last == '&' || last == ';' || last == '(') && next != '=' { tone = .Function }
+        } else if lang is .Rust | .Blood {
+            if named && next == '!' { tone = .Function }
+            if word == "self" { tone = .Constant }
+        } else if lang is .WebScript {
+            if named && next == ':' && !open.is_empty() && open[open.len() - 1] == '{' && (last == '{' || last == ',') { tone = .Property }
+        } else if lang is .Python {
+            if last == '@' && at.start > 0 && line[0..at.start].trim_view() == "@" { tone = .Info }
+            if word == "@" && line[0..at.start].trim_view().is_empty() { tone = .Info }
+            if named { for t in PYTHON_TYPES { if t == word { tone = .Type } } }
+        }
+        spans[i] = syntax.Span { tone, ..at }
+        if !(at.tone is .StringLit | .Comment) {
+            for k in at.start..at.end {
+                let c = line.byte(k)
+                if c == '{' || c == '(' || c == '[' { open.push(c) }
+                if (c == '}' || c == ')' || c == ']') && !open.is_empty() { let _ = open.pop() ?? 0 }
+            }
+        }
+        last = line.byte(at.end - 1)
+    }
+}
+
+/// `text` as runs of one ink each, its lines kept.
+pub fn code_runs(language: str, text: str, palette: Palette) -> Vec<Run> {
+    let plain = palette.of(.Text)
+    let runs: Vec<Run> = []
+    let lexer = syntax.start(language.lower())
+    let lang = syntax.lang_from_name(language.lower())
+    let spans: Vec<syntax.Span> = []
+    // The run being gathered: a line's end, spaces and words of one ink join it.
+    let now = ""
+    let ink: u32 = 0
+    let first = true
+    for raw in text.split("\n") {
+        let line = raw.replace("\t", "    ")
+        if !first { now.push("\n") }
+        first = false
+        spans.clear()
+        syntax.lex_line(mut lexer, line, mut spans)
+        retone(lang, line, mut spans)
+        for s in spans {
+            let (dark, light) = tone_inks(s.tone)
+            let next = if palette.is_dark() { dark } else { light }
+            if s.tone is .Space { next = ink }
+            if next != ink {
+                if !now.is_empty() { runs.push(Run { text: std.mem.replace(mut now, ""), type_: CODE_TYPE, ink: if ink == 0 { plain } else { color(ink << 8 | 0xff) } }) }
+                ink = next
+            }
+            now.push(line[s.start..s.end])
+        }
+    }
+    if !now.is_empty() { runs.push(Run { text: now, type_: CODE_TYPE, ink: if ink == 0 { plain } else { color(ink << 8 | 0xff) } }) }
+    runs
+}

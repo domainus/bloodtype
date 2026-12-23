@@ -1,0 +1,92 @@
+/// Root search's file lookup: asked once typing pauses, one question to the OS's index at a time.
+/// After Nanolight's `files_live.zig` (github.com/justrach/nanolight). The Rust version ends a stale
+/// question early; here the newest query waits for it instead, so at most one worker is ever busy
+/// with files however fast someone types.
+namespace bloodtype.launcher
+
+/// One file or folder found.
+@derive(Eq, Hash, Show)
+pub struct FileHit {
+    pub path: str
+    pub name: str
+    pub folder: bool
+    /// The folder it is in, home written `~`.
+    pub place: str
+}
+
+@derive(Eq, Hash, Show)
+pub enum Lookup {
+    /// No file rows: the query asks nothing, files are off in root search, or the panel closed.
+    Empty
+    /// `query` was just typed. Until its answer, the last answer's hits that still match show.
+    Pausing { query: str, previous: Vec<FileHit> }
+    /// The index is looking for `asked`. `wants` is what is typed by now, or `.None` when nothing.
+    Asking { asked: str, wants: Option<str>, previous: Vec<FileHit> }
+    Answered { query: str, hits: Vec<FileHit> }
+}
+
+@derive(Eq, Hash, Show)
+pub enum LookupEvent {
+    Typed { query: str }
+    Cleared
+    /// Typing has paused since `query`.
+    Paused { query: str }
+    /// The running question's answer.
+    Found { hits: Vec<FileHit> }
+}
+
+@derive(Eq, Hash, Show)
+pub enum LookupEffect {
+    /// Say `Paused` once typing has paused.
+    Wait { query: str }
+    /// Ask the index off the UI thread, and say `Found`.
+    Ask { query: str }
+}
+
+pub fn Lookup.step(mut l: Lookup, move event: LookupEvent) -> Option<LookupEffect> {
+    let was = std.mem.replace(mut l, .Empty)
+    let (next, effect): (Lookup, Option<LookupEffect>) = match move event {
+        .Typed(query) => match move was {
+            .Pausing { query: q, previous } => if q == query { (.Pausing { query, previous }, .None) } else { (.Pausing { query: query.clone(), previous }, .Some(.Wait(query))) }
+            .Asking { asked, previous, .. } => (.Asking { asked, wants: .Some(query), previous }, .None)
+            .Answered { query: q, hits } => if q == query { (.Answered { query, hits }, .None) } else { (.Pausing { query: query.clone(), previous: hits }, .Some(.Wait(query))) }
+            .Empty => (.Pausing { query: query.clone(), previous: [] }, .Some(.Wait(query)))
+        }
+        .Cleared => match move was {
+            .Asking { asked, .. } => (.Asking { asked, wants: .None, previous: [] }, .None)
+            _ => (.Empty, .None)
+        }
+        .Paused(query) => match move was {
+            .Pausing { query: q, previous } => if q == query { (.Asking { asked: q.clone(), wants: .Some(q), previous }, .Some(.Ask(query))) } else { (.Pausing { query: q, previous }, .None) }
+            other => (other, .None)
+        }
+        .Found(hits) => match move was {
+            .Asking { asked, wants, .. } => match move wants {
+                .None => (.Empty, .None)
+                .Some(query) => if query == asked { (.Answered { query, hits }, .None) } else { (.Asking { asked: query.clone(), wants: .Some(query.clone()), previous: hits }, .Some(.Ask(query))) }
+            }
+            other => (other, .None)
+        }
+    }
+    l = next
+    effect
+}
+
+/// The hits to show for `query`: its answer, or the last answer's whose names still match.
+pub fn Lookup.shown(l: Lookup, query: str) -> Vec<FileHit> {
+    match l {
+        .Empty => []
+        .Answered { query: q, hits } => if q == query { hits.clone() } else { ranked_hits(query, hits) }
+        .Pausing { previous, .. } | .Asking { previous, .. } => ranked_hits(query, previous)
+    }
+}
+
+/// `hits` whose names the launcher's own matcher accepts for `text`, best first: the index's order
+/// says nothing.
+pub fn ranked_hits(text: str, hits: [FileHit]) -> Vec<FileHit> {
+    if hits.is_empty() { return [] }
+    let items: Vec<bloodtype.catalog.Item> = [bloodtype.catalog.Item { key: "${i}", title: hits[i].name.clone(), kind: .PluginItem } for i in 0..hits.len()]
+    let index = bloodtype.catalog.Catalog.new(bloodtype.search.Visits { visits: [] }, bloodtype.catalog.Aliases.new(), bloodtype.catalog.Favorites.new())
+    let _ = index.publish("files", bloodtype.catalog.prepare(move items))
+    [hits[std.num.parse_u64(index.items()[i].key) ?? 0].clone() for i in index.rank(text, 0, hits.len())]
+}

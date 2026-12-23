@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
-# The "Rycast Code Signing" certificate: a self-signed code-signing certificate that every Rycast
+# The "Rycast Code Signing" certificate: a self-signed code-signing certificate that every Blood Type
 # build is signed with, so macOS keeps Accessibility and Input Monitoring grants across rebuilds
 # and `brew upgrade` (an ad-hoc signature changes with every build, and the grants with it).
-# Not a Developer ID: Gatekeeper still doesn't know it, which the cask's quarantine postflight
-# already handles.
+# It carries the app's first name: a new certificate would mean granting everything again.
+# Not a Developer ID, so Gatekeeper doesn't know it.
 #
 #   scripts/signing-cert.sh import <rycast-signing.p12>   add it to your login keychain, so
 #                                                         build-app.sh and release.sh sign with it
 #   scripts/signing-cert.sh new <dir>                     make a new one (rycast-signing.p12 and
 #                                                         its password); only to replace it
 #
-# The .p12 and its password are secrets: never commit them. The Release workflow reads them from
-# the RYCAST_SIGN_P12 (base64 of the .p12) and RYCAST_SIGN_P12_PASSWORD repository secrets:
-#   base64 -i rycast-signing.p12 | gh secret set RYCAST_SIGN_P12 -R ryanmiville/rycast
-#   gh secret set RYCAST_SIGN_P12_PASSWORD -R ryanmiville/rycast < password.txt
-# A new certificate means new grants: macOS asks for Accessibility and Input Monitoring once more.
+# The .p12 and its password are secrets: never commit them. A new certificate means new grants: macOS asks for Accessibility and Input Monitoring once more.
 set -euo pipefail
 
 IDENTITY="Rycast Code Signing"
@@ -32,7 +28,7 @@ case "${1:-}" in
     # -T: codesign may use the key without asking each build.
     security import "$P12" -k "$KEYCHAIN" -P "$PASS" -T /usr/bin/codesign
     security find-identity -p codesigning | grep -F "\"$IDENTITY\""
-    echo "imported; apps/desktop/scripts/build-app.sh now signs as \"$IDENTITY\""
+    echo "imported; scripts/build-app.sh now signs as \"$IDENTITY\""
     ;;
   new)
     DIR=${2:?usage: scripts/signing-cert.sh new <dir>}

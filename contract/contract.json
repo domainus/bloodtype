@@ -1,0 +1,3124 @@
+{
+  "$comment": "The Blood Type plugin contract: the single source of truth for plugin types (plugins/bloodtype.d.ts, plugins/types/plugin.d.ts), the plugin.toml schema (plugins/plugin.schema.json) and the API reference (docs/api.md). Edit this file, then run `python3 scripts/gen-contract.py`. Type strings use TypeScript syntax.",
+  "contract": "0.4",
+  "versioning": [
+    "A plugin names the contract it targets in plugin.toml: `contract = \"0.1\"`.",
+    "While the major version is 0, any minor version may change anything. From 1.0, minor versions only add: new optional fields, services, methods and contribution kinds. A plugin that targets 1.0 runs unchanged on every 1.x host.",
+    "A host runs a plugin whose contract has the same major version (for 0.x, the same minor version). When the plugin targets a newer minor version than the host, the host still loads it and logs one warning."
+  ],
+  "manifest": [
+    {
+      "name": "id",
+      "type": "string",
+      "required": true,
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "doc": "Unique id, lowercase kebab-case. Matches the plugin's folder name."
+    },
+    {
+      "name": "name",
+      "type": "string",
+      "required": true,
+      "doc": "What the launcher shows as the plugin's name."
+    },
+    {
+      "name": "version",
+      "type": "string",
+      "required": true,
+      "doc": "The plugin's own semver version."
+    },
+    {
+      "name": "contract",
+      "type": "string",
+      "required": true,
+      "pattern": "^[0-9]+\\.[0-9]+$",
+      "doc": "The contract version the plugin targets (MAJOR.MINOR)."
+    },
+    {
+      "name": "description",
+      "type": "string",
+      "required": false,
+      "doc": "One line on what the plugin does."
+    },
+    {
+      "name": "entry",
+      "type": "string",
+      "required": false,
+      "doc": "The entry module, relative to the plugin folder. Defaults to `init.js`."
+    },
+    {
+      "name": "permissions",
+      "type": "array",
+      "items": "string",
+      "required": false,
+      "doc": "Services the plugin may ask for (see the Permissions table). A call that needs a permission the plugin doesn't list fails, naming it. Built-in plugins are granted what they list; a user plugin's first use of each one asks the user."
+    }
+  ],
+  "types": [
+    {
+      "name": "CommandSpec",
+      "doc": "A command the launcher lists and runs.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Unique within the plugin. Its action id is `plugin:<plugin id>.<id>` (hotkeys bind to it).",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "What the launcher lists.",
+          "optional": false
+        },
+        {
+          "name": "subtitle",
+          "type": "string",
+          "doc": "A quiet detail beside the title.",
+          "optional": true
+        },
+        {
+          "name": "keywords",
+          "type": "string[]",
+          "doc": "Extra words the search field matches.",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "The row's icon.",
+          "optional": true
+        },
+        {
+          "name": "hotkey",
+          "type": "string",
+          "doc": "A suggested global chord (`cmd+shift+e`). Never bound until the user accepts it in Settings.",
+          "optional": true
+        },
+        {
+          "name": "hidden",
+          "type": "boolean",
+          "doc": "Left out of root search: the command runs only by its action id (a hotkey, `BloodType.Run(\"run\", …)`, or another command's `then` step).",
+          "optional": true
+        },
+        {
+          "name": "arguments",
+          "type": "ArgumentSpec[]",
+          "doc": "Up to three values the command asks for before it runs, filled in beside the search bar (Raycast's command arguments). The first text argument can also be typed after one of the command's keywords (or its alias) and a space. `run` gets them in `props.arguments`, by name.",
+          "optional": true
+        },
+        {
+          "name": "run",
+          "type": "(props: LaunchProps) => void | Nav | Promise<void | Nav>",
+          "doc": "Runs when the command is picked, with its arguments, how it was launched, and any `context` the launcher passed. Return a `Nav` to open a view.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "ArgumentSpec",
+      "doc": "One value a command asks for before it runs.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "The key it has in `props.arguments`.",
+          "optional": false
+        },
+        {
+          "name": "placeholder",
+          "type": "string",
+          "doc": "What the empty field shows (`Query`, `City`).",
+          "optional": false
+        },
+        {
+          "name": "type",
+          "type": "\"text\" | \"password\" | \"dropdown\"",
+          "doc": "A one-line field (the default), a field that hides what is typed, or a choice among `data`.",
+          "optional": true
+        },
+        {
+          "name": "required",
+          "type": "boolean",
+          "doc": "The command doesn't run until this has a value.",
+          "optional": true
+        },
+        {
+          "name": "data",
+          "type": "DropdownItem[]",
+          "doc": "A dropdown's choices; its value starts at the first.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "LaunchType",
+      "doc": "How a command was started: picked in the launcher, by its hotkey, by `bloodtype run` on the command line, by Quick AI, or by a plugin's `BloodType.Run(\"run\", …)`.",
+      "alias": "\"launcher\" | \"hotkey\" | \"cli\" | \"ai\" | \"plugin\""
+    },
+    {
+      "name": "LaunchProps",
+      "doc": "What a command's `run` receives.",
+      "fields": [
+        {
+          "name": "arguments",
+          "type": "Record<string, string>",
+          "doc": "Each argument's value by its name (`\"\"` when it was left empty).",
+          "optional": false
+        },
+        {
+          "name": "launchType",
+          "type": "LaunchType",
+          "doc": "How it was started.",
+          "optional": false
+        },
+        {
+          "name": "context",
+          "type": "any",
+          "doc": "The data whoever launched it passed (`BloodType.Run(\"run\", { action, context })`), for one command to hand another a payload.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "Nav",
+      "doc": "What a command or action asks the launcher to do next.",
+      "fields": [
+        {
+          "name": "push",
+          "type": "string",
+          "doc": "Opens the plugin's view with this id on top of the back stack.",
+          "optional": true
+        },
+        {
+          "name": "props",
+          "type": "any",
+          "doc": "Passed to the pushed view's `render`.",
+          "optional": true
+        },
+        {
+          "name": "pop",
+          "type": "boolean",
+          "doc": "Goes back one view.",
+          "optional": true
+        },
+        {
+          "name": "popToRoot",
+          "type": "boolean",
+          "doc": "Drops every pushed view and goes back to root search.",
+          "optional": true
+        },
+        {
+          "name": "close",
+          "type": "boolean",
+          "doc": "Hides the launcher.",
+          "optional": true
+        },
+        {
+          "name": "reload",
+          "type": "boolean",
+          "doc": "Calls the current view's `render` again.",
+          "optional": true
+        },
+        {
+          "name": "clearSearchBar",
+          "type": "boolean",
+          "doc": "Also empties the search field (with any of the above, or alone).",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ToastStyle",
+      "doc": "How a toast looks: done, failed, or still working (a spinner; it stays until replaced or hidden).",
+      "alias": "\"success\" | \"failure\" | \"animated\""
+    },
+    {
+      "name": "ToastAction",
+      "doc": "A button on a toast.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "What `Toast.Show` resolves with when it is pressed.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Its label.",
+          "optional": false
+        },
+        {
+          "name": "shortcut",
+          "type": "string",
+          "doc": "A key chord that presses it while the toast shows (`cmd+r`). The primary action's default is `cmd+t`.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ToastSpec",
+      "doc": "A toast at the launcher's foot.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Showing a toast with the id of one still showing replaces it in place (`animated`, then `success`).",
+          "optional": true
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Its text.",
+          "optional": false
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "doc": "A quieter second part.",
+          "optional": true
+        },
+        {
+          "name": "style",
+          "type": "ToastStyle",
+          "doc": "Plain when left out.",
+          "optional": true
+        },
+        {
+          "name": "primaryAction",
+          "type": "ToastAction",
+          "doc": "A button; its shortcut defaults to `cmd+t`.",
+          "optional": true
+        },
+        {
+          "name": "secondaryAction",
+          "type": "ToastAction",
+          "doc": "A second button.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "AlertSpec",
+      "doc": "A question that covers the launcher until it is answered (Raycast's `confirmAlert`).",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The question.",
+          "optional": false
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "doc": "More about what happens.",
+          "optional": true
+        },
+        {
+          "name": "primaryAction",
+          "type": "AlertAction",
+          "doc": "The button ↵ presses. `Confirm` when left out.",
+          "optional": true
+        },
+        {
+          "name": "dismissAction",
+          "type": "AlertAction",
+          "doc": "The button esc presses. `Cancel` when left out.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "AlertAction",
+      "doc": "One of an alert's buttons.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Its label.",
+          "optional": false
+        },
+        {
+          "name": "style",
+          "type": "\"default\" | \"destructive\"",
+          "doc": "`destructive` draws it red: for an action that deletes or can't be undone.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ColorName",
+      "doc": "A colour that follows the appearance: Blood Type picks its light or dark shade.",
+      "alias": "\"red\" | \"orange\" | \"yellow\" | \"green\" | \"blue\" | \"purple\" | \"magenta\" | \"primaryText\" | \"secondaryText\""
+    },
+    {
+      "name": "ThemedColor",
+      "doc": "A colour with its own shade for each appearance.",
+      "fields": [
+        {
+          "name": "light",
+          "type": "string",
+          "doc": "Hex (`#rrggbb` or `#rrggbbaa`) used in light appearance.",
+          "optional": false
+        },
+        {
+          "name": "dark",
+          "type": "string",
+          "doc": "Hex used in dark appearance.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "Color",
+      "doc": "A colour: a `ColorName` (follows the appearance), a hex string (`#ff8800`, `#ff880080`), or a `ThemedColor`. Used for tints, swatches, tags and accessories.",
+      "alias": "ColorName | ThemedColor | (string & {})"
+    },
+    {
+      "name": "ImageMask",
+      "doc": "A shape an image is clipped to.",
+      "alias": "\"circle\" | \"roundedRectangle\""
+    },
+    {
+      "name": "ImageSpec",
+      "doc": "An image with its source and how to draw it. Give exactly one source: `glyph`, `symbol`, `url`, `asset`, `file`, `fileIcon`, `app` or `color`. Pictures load off the UI thread; the row draws `fallback` (else nothing) until one lands or when it fails.",
+      "fields": [
+        {
+          "name": "glyph",
+          "type": "string",
+          "doc": "A short text glyph (an emoji or symbol).",
+          "optional": true
+        },
+        {
+          "name": "symbol",
+          "type": "string",
+          "doc": "A Lucide line icon by name (`camera`, `folder-open`; every icon at https://lucide.dev/icons), drawn in the text's colour or `tint`. Blood Type bundles the whole set, so it draws the same on every OS; an unknown name draws `fallback`.",
+          "optional": true
+        },
+        {
+          "name": "url",
+          "type": "string",
+          "doc": "An `https://` (or `http://`) PNG, JPEG, GIF, WebP or ICO. Downloaded once and cached on disk; needs no permission.",
+          "optional": true
+        },
+        {
+          "name": "asset",
+          "type": "string",
+          "doc": "A picture file inside the plugin's folder, relative to it (`assets/logo.png`).",
+          "optional": true
+        },
+        {
+          "name": "file",
+          "type": "string",
+          "doc": "A picture file by absolute path (`~/` allowed): PNG, JPEG, GIF, WebP or ICO.",
+          "optional": true
+        },
+        {
+          "name": "fileIcon",
+          "type": "string",
+          "doc": "The OS icon of any file or folder, by path (`~/` allowed): what Finder shows for it.",
+          "optional": true
+        },
+        {
+          "name": "app",
+          "type": "string",
+          "doc": "An app's icon, by bundle id (`com.apple.Safari`), name (`Safari`) or path.",
+          "optional": true
+        },
+        {
+          "name": "color",
+          "type": "Color",
+          "doc": "A swatch filled with this colour (a grid of colours, a status dot).",
+          "optional": true
+        },
+        {
+          "name": "dark",
+          "type": "Image",
+          "doc": "Drawn instead in dark appearance (a light logo on a dark panel).",
+          "optional": true
+        },
+        {
+          "name": "mask",
+          "type": "ImageMask",
+          "doc": "Clips the picture: `circle` for avatars, `roundedRectangle` for tiles.",
+          "optional": true
+        },
+        {
+          "name": "tint",
+          "type": "Color",
+          "doc": "Recolours a glyph or symbol, or every opaque pixel of a picture (single-colour icons).",
+          "optional": true
+        },
+        {
+          "name": "fallback",
+          "type": "Image",
+          "doc": "Drawn while the picture loads, and when it can't load.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "Image",
+      "doc": "An image anywhere the UI takes an `icon`. A string is a glyph, except that an `http(s)://` string is a URL; use an `ImageSpec` for anything else.",
+      "alias": "string | ImageSpec"
+    },
+    {
+      "name": "ItemSpec",
+      "doc": "One row of data the host ranks with the launcher's own search.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Unique within its group.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "What the row shows.",
+          "optional": false
+        },
+        {
+          "name": "subtitle",
+          "type": "string",
+          "doc": "A quiet detail.",
+          "optional": true
+        },
+        {
+          "name": "keywords",
+          "type": "string[]",
+          "doc": "Words that find it without ranking it.",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "The row's icon.",
+          "optional": true
+        },
+        {
+          "name": "argument",
+          "type": "string",
+          "doc": "The row takes typed text, and this names it (`Query`). Typing one of its keywords (or its alias), a space and the text offers the row first, and picking it passes the text to `run`.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ItemsSpec",
+      "doc": "A group of rows for root search: every emoji, every quicklink. Adding a group with an id already used replaces it.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The group's id.",
+          "optional": false
+        },
+        {
+          "name": "items",
+          "type": "ItemSpec[]",
+          "doc": "The rows. No JavaScript runs while the user types: the host ranks these.",
+          "optional": false
+        },
+        {
+          "name": "run",
+          "type": "(itemId: string, argument?: string) => void | Nav | Promise<void | Nav>",
+          "doc": "Runs when one of the rows is picked, with the typed text when the row takes an `argument` (`undefined` when it was picked without one).",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "CalcSetSpec",
+      "doc": "One set of calculator names and phrases (docs/calculator.md). Pure data: no JavaScript runs while the user types. Adding a set with an id this plugin already used replaces the whole set (how a rate table refreshes). A set that doesn't load (a name another set defines, a body that doesn't parse) is rejected whole and logged; the last good copy stays.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The set's id, unique within the plugin.",
+          "optional": false
+        },
+        {
+          "name": "asOf",
+          "type": "string",
+          "doc": "When the set's data was true (`\"2026-12-09\"`). Answers that used the set show `<id> as of <asOf>`.",
+          "optional": true
+        },
+        {
+          "name": "names",
+          "type": "CalcName[]",
+          "doc": "Words bound to definitions. A name another set already defines rejects this set.",
+          "optional": true
+        },
+        {
+          "name": "phrases",
+          "type": "CalcPhrase[]",
+          "doc": "Word patterns rewritten to expressions.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "CalcName",
+      "doc": "A word bound to one definition. `kind` says which other fields it takes; a field that doesn't go with the kind rejects the set.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "The word as typed (`ft`, `usd`, `tip`). Matched exactly first, then ignoring case when only one name fits.",
+          "optional": false
+        },
+        {
+          "name": "aliases",
+          "type": "string[]",
+          "doc": "Other spellings of the same name (`feet`, `foot`).",
+          "optional": true
+        },
+        {
+          "name": "kind",
+          "type": "\"BaseUnit\" | \"Unit\" | \"Value\" | \"Function\"",
+          "doc": "BaseUnit starts a new dimension (takes `dimension`, `prefixes`, `decimals`). Unit is defined by an expression and can follow a number and `to` (takes `value`, `prefixes`, `zero`, `decimals`). Value is anything else, like a constant or zone, and can't follow `to` (takes `value`). Function is written in the calculator language (takes `params`, `body`).",
+          "optional": false
+        },
+        {
+          "name": "dimension",
+          "type": "string",
+          "doc": "BaseUnit: the new dimension's name (`money`). Two base units of one dimension reject the set.",
+          "optional": true
+        },
+        {
+          "name": "value",
+          "type": "string",
+          "doc": "Unit or Value: an expression in the calculator language (`\"12 in\"`, `\"1.0842 usd\"`). A Unit's value must be a nonzero quantity or period.",
+          "optional": true
+        },
+        {
+          "name": "zero",
+          "type": "string",
+          "doc": "Unit: where zero of this unit sits, for offset scales (`\"273.15 K\"` for °C). `n <unit>` is then absolute, and `to <unit>` subtracts it.",
+          "optional": true
+        },
+        {
+          "name": "prefixes",
+          "type": "\"None\" | \"Si\" | \"Binary\"",
+          "doc": "BaseUnit or Unit: makes prefixed names (`Si`: km, mg…; `Binary`: KiB, MiB… plus Si). A name written out by any set wins over a made one. Default `None`.",
+          "optional": true
+        },
+        {
+          "name": "decimals",
+          "type": "number",
+          "doc": "BaseUnit: decimals shown for an answer in exactly this dimension (2 for money). Unit: decimals shown for an answer in exactly this unit, over its dimension's (8 for `btc`).",
+          "optional": true
+        },
+        {
+          "name": "params",
+          "type": "CalcParam[]",
+          "doc": "Function: its parameters, in call order.",
+          "optional": true
+        },
+        {
+          "name": "body",
+          "type": "string",
+          "doc": "Function: an expression in the calculator language; the params are names in it.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "CalcParam",
+      "doc": "A function parameter. A call whose argument has another type fails.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "The name the body uses.",
+          "optional": false
+        },
+        {
+          "name": "type",
+          "type": "\"Any\" | \"Number\" | \"Quantity\" | \"Moment\" | \"Period\" | \"Zone\" | \"Bool\" | \"Text\" | \"List\" | \"Function\"",
+          "doc": "What it accepts. Number is a quantity with no unit. Default `Any`.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "CalcPhrase",
+      "doc": "A word pattern with typed holes, rewritten to an expression. When several readings answer, the one using the most phrase words wins, then the fewest phrases, then the first found.",
+      "fields": [
+        {
+          "name": "pattern",
+          "type": "string",
+          "doc": "Words and symbols with holes written `{name:Type}` (`{p:Number} % tip on {x:Any}`). Needs at least one word. Hole types are those of CalcParam; a reading whose hole value has another type is dropped.",
+          "optional": false
+        },
+        {
+          "name": "body",
+          "type": "string",
+          "doc": "The expression the phrase means, in the calculator language; the holes are names in it (`x * p / 100`).",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "ActionSpec",
+      "doc": "An action in the action panel (⌘K). The first one runs on Enter. `kind` says what it does and which other fields it takes; a field that doesn't go with the kind fails the render. Built-in kinds need no `onAction`, and run with the plugin's own permissions (Copy and Paste need `clipboard.write`, ShowInFinder `files.search`, Trash `files.trash`).",
+      "fields": [
+        {
+          "name": "kind",
+          "type": "\"Plugin\" | \"Copy\" | \"Paste\" | \"Open\" | \"OpenInBrowser\" | \"OpenWith\" | \"ShowInFinder\" | \"Trash\" | \"Push\" | \"PickDate\" | \"CreateSnippet\" | \"CreateQuicklink\" | \"Submenu\" | \"ToggleQuickLook\"",
+          "doc": "Plugin (the default) calls the view's `onAction(id, itemId, props)`. Copy copies `content`; Paste pastes `content` into the app in front. Open opens `target` (a URL, or a path where `~` is home), in `app` when given. OpenInBrowser opens the URL `target` in the default browser. OpenWith lists the installed apps to open `target` in. ShowInFinder shows the path `target` in the file manager. Trash moves `target` (a path or a list of paths) to the Trash. Push opens this plugin's view `view` with `props`. PickDate asks for a date, then calls `onAction(id, itemId, props, date)`. CreateSnippet and CreateQuicklink open the Snippets or Quicklinks form filled in with `content` (the snippet's text or the link), `name` and `keyword`. Submenu opens `actions` as a panel of their own. ToggleQuickLook shows the row's `quickLook` file.",
+          "optional": true
+        },
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Plugin and PickDate: passed to `onAction`. Required for them; other kinds take none.",
+          "optional": true
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "What the panel lists. Required for Plugin, PickDate and Submenu; the others have a default (`Copy to Clipboard`, `Show in Finder`, …).",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "Drawn before the title in the action panel.",
+          "optional": true
+        },
+        {
+          "name": "shortcut",
+          "type": "string",
+          "doc": "A chord shown beside it and handled while the view is open (`cmd+c`, `ctrl+x`, `cmd+shift+f`; `cmd` is Ctrl off macOS). ShowInFinder (`cmd+shift+f`), OpenWith (`cmd+shift+o`), Trash (`ctrl+x`) and ToggleQuickLook (`cmd+y`) have one by default.",
+          "optional": true
+        },
+        {
+          "name": "style",
+          "type": "\"default\" | \"destructive\"",
+          "doc": "Destructive actions draw in red. Trash is destructive by default.",
+          "optional": true
+        },
+        {
+          "name": "content",
+          "type": "string",
+          "doc": "Copy and Paste: the text. CreateSnippet: the snippet's text.",
+          "optional": true
+        },
+        {
+          "name": "target",
+          "type": "string | string[]",
+          "doc": "Open, OpenInBrowser, OpenWith, ShowInFinder: the URL or path. Trash: one path or several. CreateQuicklink: the link (`{query}` marks where typed text goes).",
+          "optional": true
+        },
+        {
+          "name": "app",
+          "type": "string",
+          "doc": "Open: the app to open `target` in (its name, like `Safari`, or its path).",
+          "optional": true
+        },
+        {
+          "name": "view",
+          "type": "string",
+          "doc": "Push: the id of one of this plugin's views.",
+          "optional": true
+        },
+        {
+          "name": "props",
+          "type": "any",
+          "doc": "Push: passed to the pushed view's `render`.",
+          "optional": true
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "CreateSnippet and CreateQuicklink: the name filled in.",
+          "optional": true
+        },
+        {
+          "name": "keyword",
+          "type": "string",
+          "doc": "CreateSnippet and CreateQuicklink: the keyword filled in.",
+          "optional": true
+        },
+        {
+          "name": "actions",
+          "type": "(ActionSpec | ActionSection)[]",
+          "doc": "Submenu: what it opens.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ActionSection",
+      "doc": "A titled group of actions in the action panel: drawn under a heading, with a line between groups. Actions listed outside any section form untitled groups.",
+      "fields": [
+        {
+          "name": "section",
+          "type": "string",
+          "doc": "The heading (`\"\"` for a group with none).",
+          "optional": false
+        },
+        {
+          "name": "actions",
+          "type": "ActionSpec[]",
+          "doc": "The group's actions.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "MetadataItem",
+      "doc": "A line of a detail's metadata (Raycast's `Detail.Metadata`): a label and its value, a link, a list of tags, or a separator.",
+      "fields": [
+        {
+          "name": "type",
+          "type": "\"label\" | \"link\" | \"tags\" | \"separator\"",
+          "doc": "What the line is (default `label`).",
+          "optional": true
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The quiet name on the left (`Status`, `Homepage`).",
+          "optional": true
+        },
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "A label's value, or a link's text (default: its `url`).",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "A label's icon, before its text.",
+          "optional": true
+        },
+        {
+          "name": "color",
+          "type": "Color",
+          "doc": "A label's text colour.",
+          "optional": true
+        },
+        {
+          "name": "url",
+          "type": "string",
+          "doc": "A link's target, opened in the default browser.",
+          "optional": true
+        },
+        {
+          "name": "tags",
+          "type": "TagItem[]",
+          "doc": "A `tags` line's tags.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "TagItem",
+      "doc": "A tag in a `tags` metadata line.",
+      "fields": [
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "The tag's text.",
+          "optional": false
+        },
+        {
+          "name": "color",
+          "type": "Color",
+          "doc": "Tints the tag and colours its text.",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "Before the text.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "Accessory",
+      "doc": "Something drawn at the right of a list row, in order: text, a date, a tag, an icon. Give one of `text`, `date`, `tag` or `keys`; `icon` may go with `text` or stand alone.",
+      "fields": [
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "Quiet text (a count, a size).",
+          "optional": true
+        },
+        {
+          "name": "date",
+          "type": "number",
+          "doc": "A time in milliseconds since 1970 (`Date.now()`), shown relative to now: \"now\", \"5m\", \"3h\", \"2d\", then a short date.",
+          "optional": true
+        },
+        {
+          "name": "tag",
+          "type": "string",
+          "doc": "Text on a tinted pill (a status, a label).",
+          "optional": true
+        },
+        {
+          "name": "keys",
+          "type": "string[]",
+          "doc": "A keyboard shortcut, one keycap per key in order (`[\"⇧\", \"⌘\", \"S\"]`), as a menu shows it.",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "An icon, before the text when both are given.",
+          "optional": true
+        },
+        {
+          "name": "color",
+          "type": "Color",
+          "doc": "Tints the text, date or tag (a tag draws on a pale fill of it).",
+          "optional": true
+        },
+        {
+          "name": "tooltip",
+          "type": "string",
+          "doc": "Shown while the pointer rests on it.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ViewItem",
+      "doc": "A row (or grid cell) in a list or grid view.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Unique within the view.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The row's title.",
+          "optional": false
+        },
+        {
+          "name": "subtitle",
+          "type": "string",
+          "doc": "A quiet detail.",
+          "optional": true
+        },
+        {
+          "name": "keywords",
+          "type": "string[]",
+          "doc": "Words the view's search field also matches.",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "Beside the title in a list; the cell's picture in a grid.",
+          "optional": true
+        },
+        {
+          "name": "lead",
+          "type": "string",
+          "doc": "A fixed-width column between the icon and the title (list views), such as an event's times. The text is quiet; `**…**` spans draw bold in the primary ink.",
+          "optional": true
+        },
+        {
+          "name": "dimmed",
+          "type": "boolean",
+          "doc": "Draws the row faded, for something that is over (a past event). It can still be picked and run.",
+          "optional": true
+        },
+        {
+          "name": "accessories",
+          "type": "Accessory[]",
+          "doc": "Drawn at the right of the row (list views), in order.",
+          "optional": true
+        },
+        {
+          "name": "tooltip",
+          "type": "string",
+          "doc": "Shown while the pointer rests on the row or cell.",
+          "optional": true
+        },
+        {
+          "name": "detail",
+          "type": "string",
+          "doc": "Markdown shown in a side panel while the row is selected (list views); images draw as in `ViewData.markdown`.",
+          "optional": true
+        },
+        {
+          "name": "metadata",
+          "type": "MetadataItem[]",
+          "doc": "Metadata under the side panel's markdown (list views).",
+          "optional": true
+        },
+        {
+          "name": "actions",
+          "type": "(ActionSpec | ActionSection)[]",
+          "doc": "This row's actions, alone or in sections; the view's own follow them.",
+          "optional": true
+        },
+        {
+          "name": "quickLook",
+          "type": "string",
+          "doc": "A file (`~` is home) Quick Look previews: ⌘Y toggles it, ↑/↓ move through the rows while it shows.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "FormField",
+      "doc": "A field in a form view: an input, or (`separator`, `description`) something only shown. Every field but those two is a key in the values `onSubmit` and `onChange` receive.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The key in the values `onSubmit` receives (a `separator` or `description` needs one too, unique in the form).",
+          "optional": false
+        },
+        {
+          "name": "type",
+          "type": "\"text\" | \"textarea\" | \"password\" | \"checkbox\" | \"dropdown\" | \"date\" | \"datetime\" | \"tags\" | \"file\" | \"folder\" | \"separator\" | \"description\"",
+          "doc": "The kind of control. `date` and `datetime` take typed dates, read by the calculator (`2026-12-24`, `2026-12-24 09:00`, `dec 24`, `tomorrow`, `next fri`, `in 3 days`; ↑ ↓ step a day) and give ISO 8601 text (`2026-12-24`, `2026-12-24T09:00:00-05:00`), or null when empty. `tags` picks any of `options` (a string[]). `file` and `folder` open the system's picker and give absolute paths (a string[]). `separator` draws a line; `description` shows `text`.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The field's label (optional for `separator` and `description`).",
+          "optional": true
+        },
+        {
+          "name": "placeholder",
+          "type": "string",
+          "doc": "Shown while empty; beside a checkbox, its label.",
+          "optional": true
+        },
+        {
+          "name": "value",
+          "type": "string | boolean | string[]",
+          "doc": "The starting value: text, a checkbox's boolean, a dropdown's option, a date's ISO text, the tags or paths picked. A re-render keeps what the user changed unless `value` itself changed.",
+          "optional": true
+        },
+        {
+          "name": "options",
+          "type": "string[]",
+          "doc": "A dropdown's or a tag picker's choices.",
+          "optional": true
+        },
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "A `description`'s text.",
+          "optional": true
+        },
+        {
+          "name": "multiple",
+          "type": "boolean",
+          "doc": "`file` and `folder`: pick more than one.",
+          "optional": true
+        },
+        {
+          "name": "error",
+          "type": "string",
+          "doc": "Shown in red under the field until the user changes it. Set it from `onSubmit` or `onChange` (then return `{ reload: true }`).",
+          "optional": true
+        },
+        {
+          "name": "info",
+          "type": "string",
+          "doc": "A quiet hint under the field.",
+          "optional": true
+        },
+        {
+          "name": "storeValue",
+          "type": "boolean",
+          "doc": "Remember the value the form was submitted with and start from it next time.",
+          "optional": true
+        },
+        {
+          "name": "autoFocus",
+          "type": "boolean",
+          "doc": "Focus this field when the form opens (default: the first text field).",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "LinkSpec",
+      "doc": "A link the host draws; clicking it opens `url` in the default browser.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The link's text.",
+          "optional": false
+        },
+        {
+          "name": "url",
+          "type": "string",
+          "doc": "What it opens.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "Section",
+      "doc": "A titled group of rows (or cells). Filtering keeps the groups, ranks within each, and hides a group with no match.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The heading above the group.",
+          "optional": true
+        },
+        {
+          "name": "subtitle",
+          "type": "string",
+          "doc": "Quiet text beside the heading (a count).",
+          "optional": true
+        },
+        {
+          "name": "items",
+          "type": "ViewItem[]",
+          "doc": "The group's rows.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "DropdownItem",
+      "doc": "A choice in the search bar's dropdown.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "What the dropdown lists.",
+          "optional": false
+        },
+        {
+          "name": "value",
+          "type": "string",
+          "doc": "Passed to `render`, `onSearch` and `onDropdownChange`.",
+          "optional": false
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "Drawn before the title.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "DropdownSection",
+      "doc": "A titled group of dropdown choices.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The heading above the group.",
+          "optional": true
+        },
+        {
+          "name": "items",
+          "type": "DropdownItem[]",
+          "doc": "The group's choices.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "Dropdown",
+      "doc": "A filter at the right of a list or grid's search bar (⌘P opens it; arrows and ↵ pick). The picked value reaches `render` and `onSearch` as their `filter`.",
+      "fields": [
+        {
+          "name": "tooltip",
+          "type": "string",
+          "doc": "Names the filter (\"Category\"); shown on hover and as the open dropdown's heading.",
+          "optional": true
+        },
+        {
+          "name": "items",
+          "type": "DropdownItem[]",
+          "doc": "The choices.",
+          "optional": true
+        },
+        {
+          "name": "sections",
+          "type": "DropdownSection[]",
+          "doc": "The choices in titled groups (instead of `items`).",
+          "optional": true
+        },
+        {
+          "name": "value",
+          "type": "string",
+          "doc": "The picked value; the host keeps the user's pick after that. Default: the first choice, or the remembered one.",
+          "optional": true
+        },
+        {
+          "name": "storeValue",
+          "type": "boolean",
+          "doc": "Remembers the user's pick across launches.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "EmptyView",
+      "doc": "What a list or grid shows when it has no rows: nothing loaded yet, or no match for the search.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The line in the middle (default \"No Results\").",
+          "optional": true
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "doc": "A quiet line under it.",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "Drawn above the title.",
+          "optional": true
+        },
+        {
+          "name": "actions",
+          "type": "ActionSpec[]",
+          "doc": "Actions offered while it shows (↵ runs the first; ⌘K lists them).",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "Pagination",
+      "doc": "More rows can be loaded: the host calls the view's `onLoadMore` as the pick nears the last row.",
+      "fields": [
+        {
+          "name": "hasMore",
+          "type": "boolean",
+          "doc": "Whether there is another page.",
+          "optional": false
+        },
+        {
+          "name": "pageSize",
+          "type": "number",
+          "doc": "Rows in a page (default 20): the next page loads once the pick is within half a page (at most 10 rows) of the end.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ListHeader",
+      "doc": "A block above a list's rows (Raycast's My Schedule greeting): a title with a line under it, and an aside at the right. It hides while the search field has text.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The large line.",
+          "optional": false
+        },
+        {
+          "name": "body",
+          "type": "string",
+          "doc": "A line under the title. `**…**` spans draw bold in the primary ink.",
+          "optional": true
+        },
+        {
+          "name": "caption",
+          "type": "string",
+          "doc": "A small line under the body. `**…**` spans draw bold in the primary ink.",
+          "optional": true
+        },
+        {
+          "name": "aside",
+          "type": "ListHeaderAside",
+          "doc": "A labelled note at the right (\"Next Up\").",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ListHeaderAside",
+      "doc": "The note at the right of a `ListHeader`.",
+      "fields": [
+        {
+          "name": "label",
+          "type": "string",
+          "doc": "The small label above it.",
+          "optional": false
+        },
+        {
+          "name": "body",
+          "type": "string",
+          "doc": "The note. `**…**` spans draw bold in the primary ink.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "ViewData",
+      "doc": "What a view's `render` returns: data the host draws. The host filters list and grid rows as the user types.",
+      "fields": [
+        {
+          "name": "kind",
+          "type": "\"list\" | \"grid\" | \"detail\" | \"form\"",
+          "doc": "How to draw it.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Shown in the search bar's place for detail and form views.",
+          "optional": true
+        },
+        {
+          "name": "placeholder",
+          "type": "string",
+          "doc": "The search field's placeholder (list, grid).",
+          "optional": true
+        },
+        {
+          "name": "header",
+          "type": "ListHeader",
+          "doc": "A block above a list's rows: a greeting and summary, say. Hidden while the search field has text.",
+          "optional": true
+        },
+        {
+          "name": "items",
+          "type": "ViewItem[]",
+          "doc": "Rows (list) or cells (grid), with no section heading.",
+          "optional": true
+        },
+        {
+          "name": "sections",
+          "type": "Section[]",
+          "doc": "Rows (or cells) in titled groups, after any `items`.",
+          "optional": true
+        },
+        {
+          "name": "columns",
+          "type": "number",
+          "doc": "Grid columns (default 6).",
+          "optional": true
+        },
+        {
+          "name": "aspectRatio",
+          "type": "\"1\" | \"3/2\" | \"2/3\" | \"4/3\" | \"3/4\" | \"16/9\" | \"9/16\"",
+          "doc": "Grid cells' width to height (default `\"1\"`).",
+          "optional": true
+        },
+        {
+          "name": "fit",
+          "type": "\"contain\" | \"fill\"",
+          "doc": "How a grid cell's picture fills it: `contain` shows all of it (default), `fill` crops to cover.",
+          "optional": true
+        },
+        {
+          "name": "inset",
+          "type": "\"none\" | \"small\" | \"medium\" | \"large\"",
+          "doc": "Space between a grid cell's edge and its picture (default `small`; `none` for photos and swatches).",
+          "optional": true
+        },
+        {
+          "name": "markdown",
+          "type": "string",
+          "doc": "A detail view's body. Images draw inline: `![alt](https://…)`, `![alt](asset:logo.png)` (a plugin asset) or `![alt](file:~/Pictures/a.png)`; add `?w=120&h=80` to the address to size one.",
+          "optional": true
+        },
+        {
+          "name": "metadata",
+          "type": "MetadataItem[]",
+          "doc": "A detail view's metadata, beside its markdown.",
+          "optional": true
+        },
+        {
+          "name": "fields",
+          "type": "FormField[]",
+          "doc": "A form's fields.",
+          "optional": true
+        },
+        {
+          "name": "link",
+          "type": "LinkSpec",
+          "doc": "A link at the right of the search bar (forms): the user's way to a web page that helps fill the form, say.",
+          "optional": true
+        },
+        {
+          "name": "drafts",
+          "type": "boolean",
+          "doc": "Forms: keep what was typed when the form is left without submitting, and bring it back next time. Submitting clears the draft.",
+          "optional": true
+        },
+        {
+          "name": "actions",
+          "type": "(ActionSpec | ActionSection)[]",
+          "doc": "The view's own actions, alone or in sections.",
+          "optional": true
+        },
+        {
+          "name": "searchable",
+          "type": "boolean",
+          "doc": "When true, the host calls `onSearch` instead of filtering rows itself: for remote search.",
+          "optional": true
+        },
+        {
+          "name": "throttle",
+          "type": "boolean",
+          "doc": "For `searchable` views: call `onSearch` 200 ms after typing pauses instead of on every keystroke.",
+          "optional": true
+        },
+        {
+          "name": "searchText",
+          "type": "string",
+          "doc": "Sets the search field's text (controlled search). It applies when it differs from the text the render was asked for, so it never undoes typing.",
+          "optional": true
+        },
+        {
+          "name": "dropdown",
+          "type": "Dropdown",
+          "doc": "A filter at the right of the search bar (list, grid).",
+          "optional": true
+        },
+        {
+          "name": "emptyView",
+          "type": "EmptyView",
+          "doc": "What shows when there are no rows (list, grid).",
+          "optional": true
+        },
+        {
+          "name": "isLoading",
+          "type": "boolean",
+          "doc": "Shows a loading bar under the search bar, and holds back the empty view (list, grid).",
+          "optional": true
+        },
+        {
+          "name": "pagination",
+          "type": "Pagination",
+          "doc": "More rows can be loaded with `onLoadMore` (list, grid).",
+          "optional": true
+        },
+        {
+          "name": "selectedItemId",
+          "type": "string",
+          "doc": "Picks the row (or cell) with this id when the data lands.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ViewSpec",
+      "doc": "A screen the host draws from data, with an action panel and a back stack.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Unique within the plugin.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Also the root-search command that opens it, unless `hidden`.",
+          "optional": false
+        },
+        {
+          "name": "subtitle",
+          "type": "string",
+          "doc": "The command's detail.",
+          "optional": true
+        },
+        {
+          "name": "keywords",
+          "type": "string[]",
+          "doc": "The command's keywords.",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "The command's icon.",
+          "optional": true
+        },
+        {
+          "name": "hotkey",
+          "type": "string",
+          "doc": "A suggested global chord for the command that opens it. Never bound until the user accepts it in Settings.",
+          "optional": true
+        },
+        {
+          "name": "hidden",
+          "type": "boolean",
+          "doc": "Reachable only by `{ push: id }`, not from root search.",
+          "optional": true
+        },
+        {
+          "name": "render",
+          "type": "(props: any, query: string, filter: string | null) => ViewData | Promise<ViewData>",
+          "doc": "Builds the view's data. `filter` is the dropdown's picked value (null without a dropdown).",
+          "optional": false
+        },
+        {
+          "name": "onAction",
+          "type": "(actionId: string, itemId: string | null, props: any, date?: string) => void | Nav | Promise<void | Nav>",
+          "doc": "Runs a picked Plugin action, or a PickDate action once a date is picked: `date` is the local date and time with its offset (`2026-12-25T09:00:00-05:00`; midnight when only a day was picked).",
+          "optional": true
+        },
+        {
+          "name": "onSubmit",
+          "type": "(values: Record<string, string | boolean | string[] | null>, props: any) => void | Nav | Promise<void | Nav>",
+          "doc": "A form's submit. To refuse it, set fields' `error` and return `{ reload: true }`.",
+          "optional": true
+        },
+        {
+          "name": "onChange",
+          "type": "(fieldId: string, values: Record<string, string | boolean | string[] | null>, props: any) => void | Nav | Promise<void | Nav>",
+          "doc": "A form field changed (each keystroke in a text field). Return `{ reload: true }` to render again: what the user typed is kept.",
+          "optional": true
+        },
+        {
+          "name": "onSearch",
+          "type": "(query: string, props: any, filter: string | null) => ViewData | Promise<ViewData>",
+          "doc": "For `searchable` views: called as the search text changes (on every keystroke, or 200 ms after typing pauses with `throttle`).",
+          "optional": true
+        },
+        {
+          "name": "onSelectionChange",
+          "type": "(itemId: string | null, props: any) => void | Nav | Promise<void | Nav>",
+          "doc": "Runs when the picked row changes (null: no row is picked).",
+          "optional": true
+        },
+        {
+          "name": "onDropdownChange",
+          "type": "(value: string, props: any) => void | Nav | Promise<void | Nav>",
+          "doc": "Runs when the user picks in the search bar's dropdown, before the view renders again with the new `filter`.",
+          "optional": true
+        },
+        {
+          "name": "onLoadMore",
+          "type": "(props: any, query: string, filter: string | null) => ViewData | Promise<ViewData>",
+          "doc": "For views with `pagination`: returns the view's data again with the next page added.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "FallbackSpec",
+      "doc": "A row shown under the results (and alone when nothing matches): \"Search the web for …\".",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Unique within the plugin.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "`{query}` is replaced with what was typed.",
+          "optional": false
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "The row's icon.",
+          "optional": true
+        },
+        {
+          "name": "run",
+          "type": "(query: string) => void | Nav | Promise<void | Nav>",
+          "doc": "Runs with the typed text.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "BackgroundTaskSpec",
+      "doc": "JavaScript the host runs when one of its triggers fires (`on`). The host owns every trigger: a task never runs twice at once, a run that takes over 60 seconds counts as failed, failures back off (1, 5, then 30 minutes) and five in a row switch the task off until the user turns it back on. Settings → Extensions lists each task with its last and next run, and `bloodtype tasks` lists, runs and switches them.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Unique within the plugin. Adding a task with an id already added replaces it.",
+          "optional": false
+        },
+        {
+          "name": "on",
+          "type": "TaskTrigger | TaskTrigger[]",
+          "doc": "When it runs: one trigger or several. Every task can also be run by hand (Settings, `bloodtype tasks run`), with `{ on: \"manual\" }`.",
+          "optional": false
+        },
+        {
+          "name": "run",
+          "type": "(event: TaskEvent) => void | TaskResult | Promise<void | TaskResult>",
+          "doc": "The work. `event` says which trigger fired. Return `{ next }` to also run at that time.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "TaskTrigger",
+      "doc": "When a background task runs. Watchers run only while a task needs them; nothing polls but the clipboard (macOS has no change event).\n\n- `\"start\"`: once each time the plugin loads.\n- `{ every }`: every interval (at least 10 seconds), counted from the last run, also across restarts. A number is seconds; a string has a unit: `\"30s\"`, `\"10m\"`, `\"2h\"`, `\"1d\"`.\n- `{ at, days? }`: at local times of day (`\"09:00\"`, or a list), on `days` (`\"daily\"`, the default, `\"weekdays\"`, `\"weekends\"`, or a list of `\"mon\"`…`\"sun\"`).\n- `\"clipboard\"`: each new copy, with its text (needs `clipboard.read`); password managers' entries never arrive.\n- `\"calendar\"`: the user's calendars or events changed, or the computer woke (needs `calendar`).\n- `{ files, glob? }`: files changed in a folder (`~` for home; needs `files.watch:<folder>` naming it or a folder above it), optionally only names matching `glob` (`*.pdf`).\n- `{ app, bundle? }`: an app `\"launched\"`, `\"quit\"` or was `\"activated\"` (came to the front), optionally only the app with that bundle id (needs `apps.watch`).\n- `\"wake\"`, `\"sleep\"`, `\"lock\"`, `\"unlock\"`: the computer woke or is going to sleep; the screen locked or unlocked.\n- `\"power\"`: the computer was plugged in or unplugged. `{ battery: { below } }`: the battery dropped below that percentage.\n- `\"network\"`: the computer went online or offline, or changed networks.\n\nMissed times (`every`, `at`, `next` while asleep or quit) run once on wake or start, with `late: true`, never as a burst.",
+      "alias": "\"start\" | \"clipboard\" | \"calendar\" | \"wake\" | \"sleep\" | \"lock\" | \"unlock\" | \"power\" | \"network\" | { every: number | string } | { at: string | string[]; days?: \"daily\" | \"weekdays\" | \"weekends\" | string[] } | { files: string; glob?: string } | { app: \"launched\" | \"quit\" | \"activated\"; bundle?: string } | { battery: { below: number } }"
+    },
+    {
+      "name": "TaskEvent",
+      "doc": "What fired a background task's run.",
+      "fields": [
+        {
+          "name": "on",
+          "type": "\"start\" | \"every\" | \"at\" | \"next\" | \"manual\" | \"clipboard\" | \"calendar\" | \"files\" | \"app\" | \"wake\" | \"sleep\" | \"lock\" | \"unlock\" | \"power\" | \"battery\" | \"network\"",
+          "doc": "The trigger.",
+          "optional": false
+        },
+        {
+          "name": "late",
+          "type": "boolean",
+          "doc": "`every`, `at` and `next`: the time passed while the computer slept or Blood Type was quit, so the run is late.",
+          "optional": true
+        },
+        {
+          "name": "scheduled",
+          "type": "number",
+          "doc": "`every`, `at` and `next`: when the run was due (ms since the epoch).",
+          "optional": true
+        },
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "`clipboard`: the copied text.",
+          "optional": true
+        },
+        {
+          "name": "paths",
+          "type": "string[]",
+          "doc": "`files`: the files that changed (those still waiting while a run went on are gathered into the next run).",
+          "optional": true
+        },
+        {
+          "name": "kind",
+          "type": "\"launched\" | \"quit\" | \"activated\"",
+          "doc": "`app`: what happened.",
+          "optional": true
+        },
+        {
+          "name": "bundleId",
+          "type": "string",
+          "doc": "`app`: the app's bundle id.",
+          "optional": true
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "`app`: the app's name.",
+          "optional": true
+        },
+        {
+          "name": "onBattery",
+          "type": "boolean",
+          "doc": "`power` and `battery`: whether the computer runs on its battery.",
+          "optional": true
+        },
+        {
+          "name": "level",
+          "type": "number",
+          "doc": "`power` and `battery`: the battery's charge in percent, when there is a battery.",
+          "optional": true
+        },
+        {
+          "name": "charging",
+          "type": "boolean",
+          "doc": "`power` and `battery`: whether the battery is charging.",
+          "optional": true
+        },
+        {
+          "name": "online",
+          "type": "boolean",
+          "doc": "`network`: whether the computer is online.",
+          "optional": true
+        },
+        {
+          "name": "interface",
+          "type": "\"wifi\" | \"ethernet\" | \"cellular\" | \"other\"",
+          "doc": "`network`: how it is connected, when online.",
+          "optional": true
+        },
+        {
+          "name": "data",
+          "type": "unknown",
+          "doc": "`manual`: the JSON given with `bloodtype tasks run ID --event JSON`, if any.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "TaskResult",
+      "doc": "What a background task's run may return.",
+      "fields": [
+        {
+          "name": "next",
+          "type": "number | null",
+          "doc": "Also run at this time (ms since the epoch), with `{ on: \"next\" }`. The host keeps one such time per task, shows it in Settings, and keeps it across reloads, restarts and sleep. A later return replaces it; `null` clears it; leaving `next` out keeps it. Use it instead of `setTimeout` in background code.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "BackgroundTaskRef",
+      "doc": "Names a background task to withdraw.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The id `AddBackgroundTask` added.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "TextTriggerSpec",
+      "doc": "A keyword the host's key monitor expands wherever the user types (needs `text.expand`). The plugin never sees keystrokes.",
+      "fields": [
+        {
+          "name": "keyword",
+          "type": "string",
+          "doc": "Typed anywhere, it is replaced (at most 64 characters).",
+          "optional": false
+        },
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "The replacement.",
+          "optional": true
+        },
+        {
+          "name": "expand",
+          "type": "() => string | TextExpansion | Nav | undefined | Promise<string | TextExpansion | Nav | undefined>",
+          "doc": "Computes the replacement instead (a date, say): text, or `{ text, cursor }` to leave the caret inside it. A `Nav` that pushes a view deletes the typed keyword and opens the launcher on that view instead (to ask for a snippet's arguments, then `Paste.Text`); `undefined` leaves the keyword as typed.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "TextExpansion",
+      "doc": "A text trigger's replacement with the caret placed inside it.",
+      "fields": [
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "The replacement.",
+          "optional": false
+        },
+        {
+          "name": "cursor",
+          "type": "number",
+          "doc": "Where the caret ends: this many characters before the end of `text` (a snippet's `{cursor}`).",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "TextTriggerRef",
+      "doc": "Names a text trigger to withdraw.",
+      "fields": [
+        {
+          "name": "keyword",
+          "type": "string",
+          "doc": "The keyword `AddTextTrigger` added.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "PreferenceSpec",
+      "doc": "A setting the host shows in Settings → Extensions. Secret ones go to the system keychain.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Read with `Preferences.Get(id)`.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The label.",
+          "optional": false
+        },
+        {
+          "name": "type",
+          "type": "\"text\" | \"secret\" | \"checkbox\" | \"dropdown\"",
+          "doc": "The kind of control.",
+          "optional": false
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "doc": "One line under the label.",
+          "optional": true
+        },
+        {
+          "name": "default",
+          "type": "string | boolean",
+          "doc": "The value before the user sets one.",
+          "optional": true
+        },
+        {
+          "name": "options",
+          "type": "string[]",
+          "doc": "A dropdown's choices.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "PasteOptions",
+      "doc": "How `Paste.Text` leaves the caret.",
+      "fields": [
+        {
+          "name": "cursor",
+          "type": "number",
+          "doc": "Moves the caret this many characters back from the end of the pasted text (a snippet's `{cursor}`).",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ProcessOptions",
+      "doc": "How `Process.Run` starts a program.",
+      "fields": [
+        {
+          "name": "stdin",
+          "type": "string",
+          "doc": "Text fed to its input.",
+          "optional": true
+        },
+        {
+          "name": "cwd",
+          "type": "string",
+          "doc": "The folder it runs in (`~` is the home folder).",
+          "optional": true
+        },
+        {
+          "name": "env",
+          "type": "Record<string, string>",
+          "doc": "Environment variables set on top of Blood Type's own (with the login shell's `PATH`). A `PATH` here replaces that one.",
+          "optional": true
+        },
+        {
+          "name": "timeout",
+          "type": "number",
+          "doc": "Seconds to wait before stopping it: 30 by default, 600 at most.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "HttpInit",
+      "doc": "An HTTP request's options.",
+      "fields": [
+        {
+          "name": "method",
+          "type": "string",
+          "doc": "GET by default.",
+          "optional": true
+        },
+        {
+          "name": "headers",
+          "type": "Record<string, string>",
+          "doc": "Request headers.",
+          "optional": true
+        },
+        {
+          "name": "body",
+          "type": "string",
+          "doc": "The request body.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "HttpResponse",
+      "doc": "An HTTP response (any status).",
+      "fields": [
+        {
+          "name": "status",
+          "type": "number",
+          "doc": "The status code.",
+          "optional": false
+        },
+        {
+          "name": "headers",
+          "type": "Record<string, string>",
+          "doc": "Response headers, lowercased.",
+          "optional": false
+        },
+        {
+          "name": "body",
+          "type": "string",
+          "doc": "The body as text.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "Frame",
+      "doc": "A rectangle in screen points, origin at the top left of the main display.",
+      "fields": [
+        {
+          "name": "x",
+          "type": "number",
+          "doc": "Left.",
+          "optional": false
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "doc": "Top.",
+          "optional": false
+        },
+        {
+          "name": "w",
+          "type": "number",
+          "doc": "Width.",
+          "optional": false
+        },
+        {
+          "name": "h",
+          "type": "number",
+          "doc": "Height.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "WindowInfo",
+      "doc": "A window of a running app.",
+      "fields": [
+        {
+          "name": "pid",
+          "type": "number",
+          "doc": "Its app's process id.",
+          "optional": false
+        },
+        {
+          "name": "index",
+          "type": "number",
+          "doc": "Its position in that app's window list.",
+          "optional": false
+        },
+        {
+          "name": "id",
+          "type": "number",
+          "doc": "The window server's number for it, which stays the same while the window lives (its `index` changes as windows come forward). Missing where the OS won't say.",
+          "optional": true
+        },
+        {
+          "name": "app",
+          "type": "string",
+          "doc": "The app's name.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The window's title.",
+          "optional": false
+        },
+        {
+          "name": "frame",
+          "type": "Frame",
+          "doc": "Where it is.",
+          "optional": false
+        },
+        {
+          "name": "minimized",
+          "type": "boolean",
+          "doc": "Whether it is minimized.",
+          "optional": false
+        },
+        {
+          "name": "fullscreen",
+          "type": "boolean",
+          "doc": "Whether it is in the OS's own fullscreen.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "WindowRef",
+      "doc": "Which window a `Windows` call acts on: a `WindowInfo` will do. Found by `id` while that still finds it, else by `index`.",
+      "fields": [
+        {
+          "name": "pid",
+          "type": "number",
+          "doc": "Its app's process id.",
+          "optional": false
+        },
+        {
+          "name": "index",
+          "type": "number",
+          "doc": "Its position in that app's window list.",
+          "optional": false
+        },
+        {
+          "name": "id",
+          "type": "number",
+          "doc": "The window server's number for it.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "Anchor",
+      "doc": "Where a window sits in its slot when it keeps a size other than the one asked for (an app with a minimum size): a left half that won't shrink stays flush left.",
+      "alias": "\"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\""
+    },
+    {
+      "name": "MoveOptions",
+      "doc": "How `Windows.Move` places a window.",
+      "fields": [
+        {
+          "name": "anchor",
+          "type": "Anchor",
+          "doc": "Where the window sits in `frame` if it keeps another size. `topLeft` by default.",
+          "optional": true
+        },
+        {
+          "name": "resize",
+          "type": "boolean",
+          "doc": "`false` moves it only, keeping its size, placed in `frame` per `anchor`. `true` by default.",
+          "optional": true
+        },
+        {
+          "name": "within",
+          "type": "Frame",
+          "doc": "Where a window that kept another size must stay (its display's usable area, say).",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ScreenInfo",
+      "doc": "A display, in the same space as window frames.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "number",
+          "doc": "The OS's number for it, stable while it stays connected.",
+          "optional": false
+        },
+        {
+          "name": "frame",
+          "type": "Frame",
+          "doc": "All of it.",
+          "optional": false
+        },
+        {
+          "name": "visible",
+          "type": "Frame",
+          "doc": "The part windows may use: the menu bar and the Dock left out.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "MenuItemInfo",
+      "doc": "A menu item of the app the user came from.",
+      "fields": [
+        {
+          "name": "path",
+          "type": "string[]",
+          "doc": "Titles from the menu bar down (`[\"File\", \"Export…\"]`).",
+          "optional": false
+        },
+        {
+          "name": "enabled",
+          "type": "boolean",
+          "doc": "Whether it can be pressed now.",
+          "optional": false
+        },
+        {
+          "name": "shortcut",
+          "type": "string[]",
+          "doc": "Its key equivalent as keycaps in the menu's order (`[\"⇧\", \"⌘\", \"S\"]`), if it has one: fits `Accessory.keys`.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "FileHit",
+      "doc": "A file or folder that file search found.",
+      "fields": [
+        {
+          "name": "path",
+          "type": "string",
+          "doc": "Its absolute path.",
+          "optional": false
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "Its name.",
+          "optional": false
+        },
+        {
+          "name": "folder",
+          "type": "boolean",
+          "doc": "Whether it is a folder.",
+          "optional": false
+        },
+        {
+          "name": "where",
+          "type": "string",
+          "doc": "The folder it is in, with the home folder written `~`.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "RunningApp",
+      "doc": "A running app with a user interface.",
+      "fields": [
+        {
+          "name": "pid",
+          "type": "number",
+          "doc": "Its process id.",
+          "optional": false
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "Its name.",
+          "optional": false
+        },
+        {
+          "name": "path",
+          "type": "string",
+          "doc": "Its bundle, when known.",
+          "optional": true
+        },
+        {
+          "name": "bundleId",
+          "type": "string",
+          "doc": "Its bundle identifier (macOS), when known.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "EnvironmentInfo",
+      "doc": "Where the plugin runs.",
+      "fields": [
+        {
+          "name": "appearance",
+          "type": "\"light\" | \"dark\"",
+          "doc": "The appearance Blood Type draws with now (its own setting, or the system's).",
+          "optional": false
+        },
+        {
+          "name": "theme",
+          "type": "string",
+          "doc": "The name of the theme Blood Type draws with now.",
+          "optional": false
+        },
+        {
+          "name": "bloodtypeVersion",
+          "type": "string",
+          "doc": "Blood Type's version.",
+          "optional": false
+        },
+        {
+          "name": "platform",
+          "type": "\"macos\" | \"linux\"",
+          "doc": "The operating system.",
+          "optional": false
+        },
+        {
+          "name": "supportPath",
+          "type": "string",
+          "doc": "A folder of the plugin's own for files it keeps (created on first read). `Store` suits small values better.",
+          "optional": false
+        },
+        {
+          "name": "builtIn",
+          "type": "boolean",
+          "doc": "Whether the plugin ships with Blood Type (otherwise it is the user's own, from the plugins folder).",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "OAuthSpec",
+      "doc": "An OAuth 2.0 authorization-code sign-in with PKCE, through a loopback redirect (`http://127.0.0.1:<port>/callback`).",
+      "fields": [
+        {
+          "name": "provider",
+          "type": "string",
+          "doc": "A name for the stored tokens (`github`).",
+          "optional": false
+        },
+        {
+          "name": "authorizeUrl",
+          "type": "string",
+          "doc": "The provider's authorization endpoint.",
+          "optional": false
+        },
+        {
+          "name": "tokenUrl",
+          "type": "string",
+          "doc": "The provider's token endpoint.",
+          "optional": false
+        },
+        {
+          "name": "clientId",
+          "type": "string",
+          "doc": "The app's client id.",
+          "optional": false
+        },
+        {
+          "name": "scopes",
+          "type": "string[]",
+          "doc": "Scopes to ask for.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ProcessResult",
+      "doc": "A finished program.",
+      "fields": [
+        {
+          "name": "status",
+          "type": "number",
+          "doc": "Its exit code.",
+          "optional": false
+        },
+        {
+          "name": "stdout",
+          "type": "string",
+          "doc": "Its output.",
+          "optional": false
+        },
+        {
+          "name": "stderr",
+          "type": "string",
+          "doc": "Its error output.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "CalendarAccess",
+      "doc": "Whether Blood Type may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: this platform has no calendar store Blood Type can read yet.",
+      "alias": "\"granted\" | \"denied\" | \"notDetermined\" | \"unsupported\""
+    },
+    {
+      "name": "CalendarInfo",
+      "doc": "One of the user's calendars.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Stable on this Mac (it differs between Macs).",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Its name (\"Work\").",
+          "optional": false
+        },
+        {
+          "name": "color",
+          "type": "string",
+          "doc": "Its colour as `#rrggbb`.",
+          "optional": false
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "doc": "The account it belongs to (\"iCloud\", an email address).",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "CalendarStatus",
+      "doc": "The user's answer to an event: `organizer` for their own event, `none` for an event with no invitees.",
+      "alias": "\"accepted\" | \"tentative\" | \"pending\" | \"declined\" | \"organizer\" | \"none\""
+    },
+    {
+      "name": "CalendarEvent",
+      "doc": "One occurrence of an event (a recurring event gives one per occurrence). Cancelled events never appear.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Unique per occurrence: a recurring series shares `itemId` but not this.",
+          "optional": false
+        },
+        {
+          "name": "itemId",
+          "type": "string",
+          "doc": "The calendar's own id for the event (`ical://ekevent/<itemId>?method=show` opens it in Calendar on macOS).",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Its title.",
+          "optional": false
+        },
+        {
+          "name": "start",
+          "type": "number",
+          "doc": "When it starts, in milliseconds since 1970.",
+          "optional": false
+        },
+        {
+          "name": "end",
+          "type": "number",
+          "doc": "When it ends, in milliseconds since 1970.",
+          "optional": false
+        },
+        {
+          "name": "allDay",
+          "type": "boolean",
+          "doc": "An all-day event (`start` is midnight local time).",
+          "optional": false
+        },
+        {
+          "name": "calendar",
+          "type": "string",
+          "doc": "The `CalendarInfo.id` it is on.",
+          "optional": false
+        },
+        {
+          "name": "status",
+          "type": "CalendarStatus",
+          "doc": "The user's answer.",
+          "optional": false
+        },
+        {
+          "name": "attendees",
+          "type": "number",
+          "doc": "How many people are invited, the user included (0 without invitees).",
+          "optional": false
+        },
+        {
+          "name": "account",
+          "type": "string",
+          "doc": "The address the user carries in the invite (their own attendee entry, or the organizer's when there are no guests). A Google Meet link opens as this account with `?authuser=`.",
+          "optional": true
+        },
+        {
+          "name": "url",
+          "type": "string",
+          "doc": "The event's URL field.",
+          "optional": true
+        },
+        {
+          "name": "location",
+          "type": "string",
+          "doc": "Its location.",
+          "optional": true
+        },
+        {
+          "name": "notes",
+          "type": "string",
+          "doc": "Its notes as plain text.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "CalendarAttendee",
+      "doc": "Someone invited to an event.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "Their name, or their address when the calendar has no name.",
+          "optional": false
+        },
+        {
+          "name": "email",
+          "type": "string",
+          "doc": "Their address, when the calendar has one.",
+          "optional": true
+        },
+        {
+          "name": "status",
+          "type": "CalendarStatus",
+          "doc": "Their answer.",
+          "optional": false
+        },
+        {
+          "name": "organizer",
+          "type": "boolean",
+          "doc": "They organised it.",
+          "optional": false
+        },
+        {
+          "name": "me",
+          "type": "boolean",
+          "doc": "It is the user.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "BannerAction",
+      "doc": "A button on a banner.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "What `Banner.Show` resolves with when it is pressed.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Its label.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "BannerSpec",
+      "doc": "A small alert in the middle of the screen, drawn like a macOS alert: the icon (or a date tile) at the top left, the title in bold, the message under it, then Cancel and the buttons.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Showing a banner with the id of one still showing replaces it in place.",
+          "optional": true
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Its first line.",
+          "optional": false
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "doc": "A quieter second line.",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "Drawn at its top left (default: the plugin's icon).",
+          "optional": true
+        },
+        {
+          "name": "date",
+          "type": "number",
+          "doc": "A moment (ms since the epoch) whose day is drawn as a calendar tile (\"DEC 17\") in the icon's place, as Raycast's meeting prompt does.",
+          "optional": true
+        },
+        {
+          "name": "actions",
+          "type": "BannerAction[]",
+          "doc": "Up to two buttons beside its Cancel button; the first is the primary one. With two, all three stack.",
+          "optional": true
+        },
+        {
+          "name": "timeout",
+          "type": "number",
+          "doc": "Seconds before it goes by itself (default 0: it stays until a button or Cancel is pressed).",
+          "optional": true
+        }
+      ]
+    }
+  ],
+  "services": [
+    {
+      "name": "Log",
+      "doc": "Writes to the host's log, prefixed with the plugin's id.",
+      "methods": [
+        {
+          "name": "Info",
+          "params": "message: string",
+          "returns": "void",
+          "doc": "An informational line.",
+          "sync": true
+        },
+        {
+          "name": "Warn",
+          "params": "message: string",
+          "returns": "void",
+          "doc": "A warning.",
+          "sync": true
+        }
+      ]
+    },
+    {
+      "name": "Environment",
+      "doc": "Where the plugin runs: appearance, Blood Type's version, the platform, its support folder.",
+      "methods": [
+        {
+          "name": "Get",
+          "params": "",
+          "returns": "EnvironmentInfo",
+          "doc": "What is true now.",
+          "sync": true
+        }
+      ]
+    },
+    {
+      "name": "Store",
+      "doc": "The plugin's own key-value data, saved to disk off the UI thread. Values are JSON-like.",
+      "methods": [
+        {
+          "name": "Get",
+          "params": "key: string",
+          "returns": "any",
+          "doc": "The value, or `undefined`.",
+          "sync": true
+        },
+        {
+          "name": "Set",
+          "params": "key: string, value: any",
+          "returns": "void",
+          "doc": "Saves a value.",
+          "sync": true
+        },
+        {
+          "name": "Delete",
+          "params": "key: string",
+          "returns": "void",
+          "doc": "Removes a value.",
+          "sync": true
+        },
+        {
+          "name": "Keys",
+          "params": "",
+          "returns": "string[]",
+          "doc": "Every key.",
+          "sync": true
+        }
+      ]
+    },
+    {
+      "name": "Preferences",
+      "doc": "The values of the plugin's `AddPreference` settings.",
+      "methods": [
+        {
+          "name": "Get",
+          "params": "id: string",
+          "returns": "string | boolean | undefined",
+          "doc": "A text, checkbox or dropdown preference.",
+          "sync": true
+        },
+        {
+          "name": "GetSecret",
+          "params": "id: string",
+          "returns": "Promise<string | undefined>",
+          "doc": "A secret preference, from the system keychain."
+        }
+      ]
+    },
+    {
+      "name": "Toast",
+      "doc": "Feedback at the launcher's foot: a toast, with a style and up to two buttons. Closing the launcher hides it; `HUD.Show` is for a command that closes it.",
+      "methods": [
+        {
+          "name": "Show",
+          "params": "toast: string | ToastSpec",
+          "returns": "Promise<string | undefined>",
+          "doc": "Shows a toast: plain for three seconds, with buttons for eight, `animated` until it is replaced or hidden. Resolves with the `id` of the button the user pressed, or `undefined` once it is gone (timed out, hidden, or replaced)."
+        },
+        {
+          "name": "Hide",
+          "params": "id?: string",
+          "returns": "void",
+          "doc": "Hides the plugin's toast (only the one with this `id`, when given).",
+          "sync": true
+        }
+      ]
+    },
+    {
+      "name": "HUD",
+      "doc": "A small message floating at the bottom of the screen (Raycast's `showHUD`): for a command that finishes its work out of sight.",
+      "methods": [
+        {
+          "name": "Show",
+          "params": "title: string",
+          "returns": "void",
+          "doc": "Closes the launcher and shows `title` for two seconds.",
+          "sync": true
+        }
+      ]
+    },
+    {
+      "name": "Alert",
+      "doc": "Asking the user to confirm before something happens.",
+      "methods": [
+        {
+          "name": "Confirm",
+          "params": "alert: AlertSpec",
+          "returns": "Promise<boolean>",
+          "doc": "Shows the question over the launcher (opening it if it is closed) and resolves with whether the user pressed the primary button. One question shows at a time: later ones wait their turn."
+        }
+      ]
+    },
+    {
+      "name": "Notify",
+      "doc": "System notifications (macOS Notification Center, the Linux desktop's notifications): the way to tell the user something while the launcher is closed, such as a timer that finished.",
+      "methods": [
+        {
+          "name": "Show",
+          "params": "title: string, body?: string",
+          "returns": "Promise<void>",
+          "doc": "Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Blood Type, or no notification service). The first one on macOS may ask the user to allow notifications for Blood Type.",
+          "permission": "notifications"
+        }
+      ]
+    },
+    {
+      "name": "Banner",
+      "doc": "A small alert in the middle of the screen, over every app, that never takes focus: the way to offer something while the launcher is closed (\"Do you want to join the Zoom event?\").",
+      "methods": [
+        {
+          "name": "Show",
+          "params": "spec: BannerSpec",
+          "returns": "Promise<string | null>",
+          "doc": "Shows the banner. Resolves with the id of the button pressed, or null when Cancel was pressed or it timed out or was replaced.",
+          "permission": "notifications"
+        },
+        {
+          "name": "Hide",
+          "params": "id: string",
+          "returns": "Promise<void>",
+          "doc": "Takes down the banner with this id, if it still shows (its `Show` resolves with null).",
+          "permission": "notifications"
+        }
+      ]
+    },
+    {
+      "name": "Calendar",
+      "doc": "The user's calendars and events (EventKit on macOS: every account set up in Calendar.app). Read-only.",
+      "methods": [
+        {
+          "name": "Access",
+          "params": "",
+          "returns": "Promise<CalendarAccess>",
+          "doc": "Whether Blood Type may read calendars. Never asks.",
+          "permission": "calendar"
+        },
+        {
+          "name": "RequestAccess",
+          "params": "",
+          "returns": "Promise<CalendarAccess>",
+          "doc": "Asks the system for access if the user hasn't been asked yet, and resolves with the answer. Call it from something the user did (opening a view), never from a background task.",
+          "permission": "calendar"
+        },
+        {
+          "name": "Calendars",
+          "params": "",
+          "returns": "Promise<CalendarInfo[]>",
+          "doc": "Every calendar. Rejects without access.",
+          "permission": "calendar"
+        },
+        {
+          "name": "Events",
+          "params": "start: number, end: number",
+          "returns": "Promise<CalendarEvent[]>",
+          "doc": "The occurrences overlapping `start`..`end` (milliseconds since 1970), recurring ones expanded, in start order. Rejects without access.",
+          "permission": "calendar"
+        },
+        {
+          "name": "Attendees",
+          "params": "id: string",
+          "returns": "Promise<CalendarAttendee[]>",
+          "doc": "Who is invited to the occurrence `id`, the organizer first. Read for one event at a time, so lists stay light.",
+          "permission": "calendar"
+        }
+      ]
+    },
+    {
+      "name": "Open",
+      "doc": "Opens things with the system's default handler.",
+      "methods": [
+        {
+          "name": "Url",
+          "params": "url: string",
+          "returns": "Promise<void>",
+          "doc": "Opens a URL in the default browser (or its app)."
+        },
+        {
+          "name": "Path",
+          "params": "path: string",
+          "returns": "Promise<void>",
+          "doc": "Opens a file or folder (`~` is the home folder). Rejects when nothing exists there."
+        },
+        {
+          "name": "With",
+          "params": "target: string, app: string",
+          "returns": "Promise<void>",
+          "doc": "Opens a URL, file or folder in `app` (its name, like `Safari`, or its path). Rejects when no installed app has that name."
+        }
+      ]
+    },
+    {
+      "name": "Clipboard",
+      "doc": "The system clipboard.",
+      "methods": [
+        {
+          "name": "WriteText",
+          "params": "text: string",
+          "returns": "Promise<void>",
+          "doc": "Copies text.",
+          "permission": "clipboard.write"
+        },
+        {
+          "name": "ReadText",
+          "params": "",
+          "returns": "Promise<string>",
+          "doc": "The clipboard's text.",
+          "permission": "clipboard.read"
+        }
+      ]
+    },
+    {
+      "name": "Paste",
+      "doc": "Types into the app the user came from.",
+      "methods": [
+        {
+          "name": "Text",
+          "params": "text: string, options?: PasteOptions",
+          "returns": "Promise<void>",
+          "doc": "Hides the launcher and pastes `text` into the previous app (the clipboard keeps it); `options.cursor` then moves the caret back into it.",
+          "permission": "clipboard.write"
+        }
+      ]
+    },
+    {
+      "name": "Http",
+      "doc": "HTTP requests, only to hosts the manifest lists as `net:<host>`.",
+      "methods": [
+        {
+          "name": "Fetch",
+          "params": "url: string, init?: HttpInit",
+          "returns": "Promise<HttpResponse>",
+          "doc": "Sends a request.",
+          "permission": "net"
+        }
+      ]
+    },
+    {
+      "name": "OAuth",
+      "doc": "Browser sign-in; tokens are kept in the system keychain under the plugin.",
+      "methods": [
+        {
+          "name": "SignIn",
+          "params": "spec: OAuthSpec",
+          "returns": "Promise<any>",
+          "doc": "Signs in (or returns the stored tokens) and resolves with the token response.",
+          "permission": "oauth"
+        },
+        {
+          "name": "SignOut",
+          "params": "provider: string",
+          "returns": "Promise<void>",
+          "doc": "Forgets the stored tokens.",
+          "permission": "oauth"
+        }
+      ]
+    },
+    {
+      "name": "Secrets",
+      "doc": "The plugin's own secrets in the system keychain.",
+      "methods": [
+        {
+          "name": "Get",
+          "params": "name: string",
+          "returns": "Promise<string | undefined>",
+          "doc": "Reads a secret."
+        },
+        {
+          "name": "Set",
+          "params": "name: string, value: string",
+          "returns": "Promise<void>",
+          "doc": "Stores a secret."
+        },
+        {
+          "name": "Delete",
+          "params": "name: string",
+          "returns": "Promise<void>",
+          "doc": "Removes a secret."
+        }
+      ]
+    },
+    {
+      "name": "Accessibility",
+      "doc": "The OS switch that lets Blood Type see and drive other apps (macOS: System Settings → Privacy & Security → Accessibility). `Windows`, `Menus` and the selected text need it.",
+      "methods": [
+        {
+          "name": "Granted",
+          "params": "",
+          "returns": "Promise<boolean>",
+          "doc": "Whether Blood Type has the access now. Always `true` where the OS has no such switch.",
+          "permission": "accessibility"
+        },
+        {
+          "name": "Request",
+          "params": "",
+          "returns": "Promise<void>",
+          "doc": "Lists Blood Type in the OS's Accessibility settings and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only.",
+          "permission": "accessibility"
+        }
+      ]
+    },
+    {
+      "name": "Windows",
+      "doc": "Other apps' windows (OS accessibility; macOS asks once for Accessibility access).",
+      "methods": [
+        {
+          "name": "List",
+          "params": "all?: boolean",
+          "returns": "Promise<WindowInfo[]>",
+          "doc": "The previous app's windows, or every app's with `all`.",
+          "permission": "accessibility"
+        },
+        {
+          "name": "Focused",
+          "params": "pid?: number",
+          "returns": "Promise<WindowInfo | undefined>",
+          "doc": "The window in front: the focused window of the app in front, or of the app Blood Type opened over while Blood Type is in front. With `pid` (from `Apps.Running`), that app's window instead, in front or not: its focused window, else its main one, else its first. Never a sheet, a popover or a minimized window; `undefined` when there is none (an app still starting up has none yet).",
+          "permission": "accessibility"
+        },
+        {
+          "name": "Focus",
+          "params": "window: WindowRef",
+          "returns": "Promise<void>",
+          "doc": "Brings a window forward.",
+          "permission": "accessibility"
+        },
+        {
+          "name": "Move",
+          "params": "window: WindowRef, frame: Frame, options?: MoveOptions",
+          "returns": "Promise<Frame>",
+          "doc": "Moves and resizes a window, and resolves with where it really landed (apps round sizes to their own grid or keep a minimum size).",
+          "permission": "accessibility"
+        },
+        {
+          "name": "SetFullscreen",
+          "params": "window: WindowRef, on: boolean",
+          "returns": "Promise<void>",
+          "doc": "Enters or leaves the OS's own fullscreen. Resolves once the window says it has switched; the animation runs on for about half a second after.",
+          "permission": "accessibility"
+        },
+        {
+          "name": "Screens",
+          "params": "",
+          "returns": "Promise<ScreenInfo[]>",
+          "doc": "Every display.",
+          "permission": "accessibility"
+        }
+      ]
+    },
+    {
+      "name": "Menus",
+      "doc": "The menu bar of the app the user came from.",
+      "methods": [
+        {
+          "name": "List",
+          "params": "",
+          "returns": "Promise<MenuItemInfo[]>",
+          "doc": "Every menu item of the app the user came from (the Apple menu left out), in menu order. Hidden items, separators and submenus' own rows are left out; disabled items come with `enabled: false`.",
+          "permission": "accessibility"
+        },
+        {
+          "name": "Press",
+          "params": "path: string[]",
+          "returns": "Promise<void>",
+          "doc": "Closes the launcher, brings the app the user came from forward and presses the menu item at `path` (as `List` gave it).",
+          "permission": "accessibility"
+        }
+      ]
+    },
+    {
+      "name": "Apps",
+      "doc": "Running apps, and the app the user came from. To find or open an installed app, use `BloodType.Run(\"actions\", { prefix: \"app:\" })` and `BloodType.Run(\"run\", { action })`.",
+      "methods": [
+        {
+          "name": "Running",
+          "params": "",
+          "returns": "Promise<RunningApp[]>",
+          "doc": "Running apps with a user interface."
+        },
+        {
+          "name": "Frontmost",
+          "params": "",
+          "returns": "Promise<RunningApp | undefined>",
+          "doc": "The app that was frontmost when Blood Type opened: the one paste, menus and the selection act on. `undefined` when none was (or it isn't known yet)."
+        },
+        {
+          "name": "Quit",
+          "params": "pid: number, force?: boolean",
+          "returns": "Promise<void>",
+          "doc": "Quits a running app.",
+          "permission": "apps"
+        }
+      ]
+    },
+    {
+      "name": "Files",
+      "doc": "File search over the OS's own index (Spotlight on macOS, `plocate` on Linux), inside the folders set in the Files plugin's preferences.",
+      "methods": [
+        {
+          "name": "Search",
+          "params": "query: string, limit?: number",
+          "returns": "Promise<FileHit[]>",
+          "doc": "Files and folders whose name matches, best first (at most `limit`, default 50). A query starting with `/` or `~` lists that path and its folder's matching children. A newer call ends an older one early, which then resolves with no hits.",
+          "permission": "files.search"
+        },
+        {
+          "name": "Reveal",
+          "params": "path: string",
+          "returns": "Promise<void>",
+          "doc": "Shows a file in the file manager.",
+          "permission": "files.search"
+        },
+        {
+          "name": "Trash",
+          "params": "paths: string | string[]",
+          "returns": "Promise<void>",
+          "doc": "Moves files or folders to the Trash (`~` is home). Rejects naming the first that couldn't move; the ones before it stay moved.",
+          "permission": "files.trash"
+        }
+      ]
+    },
+    {
+      "name": "Selection",
+      "doc": "What is selected in the app the user came from: text, or files in Finder.",
+      "methods": [
+        {
+          "name": "Get",
+          "params": "",
+          "returns": "Promise<string>",
+          "doc": "The selected text.",
+          "permission": "selection"
+        },
+        {
+          "name": "Files",
+          "params": "",
+          "returns": "Promise<string[]>",
+          "doc": "The paths of the files and folders selected in Finder, when Finder was the frontmost app when Blood Type opened (Raycast's `getSelectedFinderItems`). Rejects when it wasn't, and on Linux. The first call may ask to let Blood Type control Finder.",
+          "permission": "selection"
+        }
+      ]
+    },
+    {
+      "name": "System",
+      "doc": "Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute. Restart, shut down and log out happen at once: confirm first.",
+      "methods": [
+        {
+          "name": "Run",
+          "params": "name: string",
+          "returns": "Promise<string>",
+          "doc": "Runs one. Resolves with a short note on where it landed (`Dark appearance`, `Trash is already empty`), or an empty string.",
+          "permission": "system"
+        }
+      ]
+    },
+    {
+      "name": "Process",
+      "doc": "Runs a program. The strongest permission: the user is warned.",
+      "methods": [
+        {
+          "name": "Run",
+          "params": "program: string, args?: string[], options?: ProcessOptions",
+          "returns": "Promise<ProcessResult>",
+          "doc": "Runs and waits (30 s by default; `options.timeout` changes it). The program is looked up on the `PATH` the user's login shell sets, so tools from Homebrew or rustup are found even when Blood Type was started from the Dock. Rejects when it isn't installed, `cwd` isn't a folder or it runs out of time (it is stopped); a non-zero exit resolves, with its `status`.",
+          "permission": "process"
+        }
+      ]
+    },
+    {
+      "name": "MCP",
+      "doc": "The MCP servers the user set up in OpenCode, called with no model. OpenCode holds every connection and sign-in; Blood Type passes the call through it, so OpenCode's own permission rules still apply.",
+      "methods": [
+        {
+          "name": "Call",
+          "params": "server: string, tool: string, args?: Record<string, unknown>",
+          "returns": "Promise<any>",
+          "doc": "Calls `tool` of `server` (as Code Mode names them: `tools.<server>.<tool>`) and resolves with its result: the structured result, JSON a text result holds, or the text. Rejects with the server's error, or when OpenCode isn't reachable.",
+          "permission": "mcp"
+        }
+      ]
+    },
+    {
+      "name": "BloodType",
+      "doc": "Blood Type's own commands: everything `bloodtype <command>` and Quick AI's tools can do (run an action, ask Quick AI, the calculator, search, hotkeys, aliases…), as plugins may send them. Each is typed in `BloodType.Commands`; the API reference lists them. Commands that only read need nothing; commands that change something need `bloodtype`. OS capabilities (clipboard, selection, HTTP, files) are the other services, never commands.",
+      "methods": [
+        {
+          "name": "Run",
+          "generics": "C extends BloodType.Name",
+          "params": "command: C, ...args: {} extends BloodType.Commands[C][\"args\"] ? [args?: BloodType.Commands[C][\"args\"]] : [args: BloodType.Commands[C][\"args\"]]",
+          "returns": "Promise<BloodType.Commands[C][\"reply\"]>",
+          "doc": "Runs a command as the CLI does, with the same answer, and resolves with its reply (`reply` names its kind). Rejects with the reason when Blood Type refuses or fails it, when the command isn't one plugins may send, or when it changes something and `bloodtype` isn't granted."
+        }
+      ]
+    }
+  ],
+  "contributions": [
+    {
+      "name": "AddCommand",
+      "spec": "CommandSpec",
+      "doc": "Adds a command to root search. The host withdraws it when the plugin unloads."
+    },
+    {
+      "name": "AddItems",
+      "spec": "ItemsSpec",
+      "doc": "Adds (or replaces) a group of rows the host ranks in root search. Callable any time, not only in setup."
+    },
+    {
+      "name": "AddView",
+      "spec": "ViewSpec",
+      "doc": "Adds a List, Grid, Detail or Form screen, and a root-search command that opens it."
+    },
+    {
+      "name": "AddFallback",
+      "spec": "FallbackSpec",
+      "doc": "Adds a row offered for any query (shown alone when nothing matches)."
+    },
+    {
+      "name": "AddCalc",
+      "spec": "CalcSetSpec",
+      "doc": "Adds (or replaces) a set of calculator names and phrases. Callable any time, not only in setup; the calculator picks it up on the next keystroke."
+    },
+    {
+      "name": "AddBackgroundTask",
+      "spec": "BackgroundTaskSpec",
+      "doc": "Runs JavaScript in the background when a trigger fires: a time, a clipboard or calendar change, files, apps, wake and sleep, power, the network. Callable any time; an id added twice replaces the first."
+    },
+    {
+      "name": "RemoveBackgroundTask",
+      "spec": "BackgroundTaskRef",
+      "doc": "Withdraws a background task this plugin added. Callable any time; an unknown id is ignored."
+    },
+    {
+      "name": "AddTextTrigger",
+      "spec": "TextTriggerSpec",
+      "doc": "Expands a keyword wherever the user types. Callable any time; a keyword added twice replaces the first."
+    },
+    {
+      "name": "RemoveTextTrigger",
+      "spec": "TextTriggerRef",
+      "doc": "Withdraws a keyword this plugin added (a snippet was deleted or its keyword changed). Callable any time; an unknown keyword is ignored."
+    },
+    {
+      "name": "AddPreference",
+      "spec": "PreferenceSpec",
+      "doc": "Adds a setting to Settings → Extensions."
+    }
+  ],
+  "permissions": [
+    {
+      "name": "clipboard.write",
+      "doc": "Copy text and paste it into the previous app.",
+      "prompt": false
+    },
+    {
+      "name": "notifications",
+      "doc": "Show system notifications.",
+      "prompt": false
+    },
+    {
+      "name": "clipboard.read",
+      "doc": "Read the clipboard and see every new copy (password managers' entries excluded).",
+      "prompt": true
+    },
+    {
+      "name": "selection",
+      "doc": "Read what is selected in the app you came from: text, or files in Finder.",
+      "prompt": true
+    },
+    {
+      "name": "calendar",
+      "doc": "Read your calendars and events.",
+      "prompt": true
+    },
+    {
+      "name": "net:<host>",
+      "doc": "Send HTTP requests to that host.",
+      "prompt": true
+    },
+    {
+      "name": "oauth",
+      "doc": "Sign in to a web service in the browser and keep its tokens.",
+      "prompt": true
+    },
+    {
+      "name": "accessibility",
+      "doc": "See, move and focus other apps' windows and press their menu items.",
+      "prompt": true
+    },
+    {
+      "name": "apps",
+      "doc": "Quit running apps.",
+      "prompt": true
+    },
+    {
+      "name": "apps.watch",
+      "doc": "See which apps launch, quit and come to the front.",
+      "prompt": true
+    },
+    {
+      "name": "files.search",
+      "doc": "Search file names and show files in the file manager.",
+      "prompt": true
+    },
+    {
+      "name": "files.trash",
+      "doc": "Move files and folders to the Trash.",
+      "prompt": true
+    },
+    {
+      "name": "files.watch:<path>",
+      "doc": "See which files change in that folder and the folders in it.",
+      "prompt": true
+    },
+    {
+      "name": "system",
+      "doc": "Run named system actions (lock, sleep, dark mode, volume…).",
+      "prompt": true
+    },
+    {
+      "name": "text.expand",
+      "doc": "Expand keywords wherever you type.",
+      "prompt": true
+    },
+    {
+      "name": "process",
+      "doc": "Run programs on this computer.",
+      "prompt": true
+    },
+    {
+      "name": "mcp",
+      "doc": "Call tools of the MCP servers set up in OpenCode.",
+      "prompt": true
+    },
+    {
+      "name": "bloodtype",
+      "doc": "Run Blood Type's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.",
+      "prompt": true
+    }
+  ]
+}

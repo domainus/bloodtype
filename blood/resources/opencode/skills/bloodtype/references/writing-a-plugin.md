@@ -1,1 +1,0 @@
-../../../../../../crates/rycast-plugin-spec/docs/writing-a-plugin.md

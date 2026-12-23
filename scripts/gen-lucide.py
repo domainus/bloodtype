@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Generates crates/rycast-ui/assets/lucide/icons.txt from Lucide's SVGs.
+"""Generates resources/lucide/icons.txt from Lucide's SVGs.
 
 Input: the `icons/` folder of the `lucide-static` npm package (`npm pack lucide-static`, then
 unpack it). Lucide is under the ISC license (some icons MIT, from Feather): copy its LICENSE to
-crates/rycast-ui/assets/lucide/LICENSE alongside.
+resources/lucide/LICENSE alongside.
 
-  python3 -I scripts/gen-lucide.py path/to/package > crates/rycast-ui/assets/lucide/icons.txt
+  python3 -I scripts/gen-lucide.py path/to/package > resources/lucide/icons.txt
 
 One icon per line, `name<TAB>elements`: the root <svg> is dropped (every Lucide icon is the same
-24 x 24 box with round 2 px strokes in currentColor, which `rycast_ui::lucide` puts back with
-Rycast's own stroke width), and whitespace collapsed.
+24 x 24 box with round 2 px strokes in currentColor, which libs/kit puts back with
+Blood Type's own stroke width), and whitespace collapsed.
 """
 
 import json

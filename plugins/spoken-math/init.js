@@ -1,5 +1,5 @@
 // Spoken math: calculator phrases that aren't operators. The spoken operators themselves
-// (plus, times, divided by, squared, to the power of, ...) are core spellings in rycast-calc,
+// (plus, times, divided by, squared, to the power of, ...) are core spellings in libs/calc,
 // so they keep normal precedence (docs/calculator.md). Everything here is AddCalc data.
 
 const plugin = require("@bloodtype/plugin");

@@ -1,1 +1,0 @@
-../../../crates/rycast-ai/opencode/bloodtype-mcp.ts

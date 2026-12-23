@@ -14,14 +14,6 @@ export function read(rel) {
   return readFileSync(`${ROOT}/${rel}`, "utf8");
 }
 
-// Removes line and block comments and the contents of string literals, so scans do not match them.
-export function stripRust(src) {
-  return src
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\/\/.*$/gm, "")
-    .replace(/"(?:\\.|[^"\\])*"/g, '""');
-}
-
 export class Report {
   constructor(name) { this.name = name; this.errors = []; }
   error(msg) { this.errors.push(msg); }

@@ -1,0 +1,1 @@
+../../../../../plugins/bloodtype.d.ts

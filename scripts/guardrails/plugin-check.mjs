@@ -1,10 +1,9 @@
-// Built-in Psychoscript JS plugins (plugins/<id>/) follow the contract's conventions, as
-// opencode-rune's do:
+// Built-in Psychoscript JS plugins (plugins/<id>/) follow the contract's conventions:
 //   - plugin.toml's `id` equals the folder name, `contract` is MAJOR.MINOR, and its entry exists;
 //   - every .js module is CommonJS (`require` / `module.exports`), never ESM `import` / `export`;
 //   - `require` names only `@bloodtype/<module>`, `@rune/<module>`, `@self/<path>` or `./<path>`
 //     (what the runtime resolves).
-// The generated declarations (plugins/bloodtype.d.ts, plugins/types/) are checked by tables-check.
+// The generated declarations (plugins/bloodtype.d.ts, plugins/types/) are checked by contract-check.
 import { existsSync } from "node:fs";
 import { ROOT, Report, files, read } from "./lib.mjs";
 
