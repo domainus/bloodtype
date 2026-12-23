@@ -3,7 +3,7 @@ namespace rycast.os
 
 pub bundle Native = {
     Icons.Native, Hotkeys.Native, Desktop.Native, Clipboard.Native, Login.Native, Accessibility.Native, Files.Native, KeyMonitor.Native, Hyper.Native,
-    Changes.Native, Calendars.Native, Folders.Native, Camera.Native, Notices.Native, Secrets.Native,
+    Changes.Native, Calendars.Native, Camera.Native, Notices.Native, Secrets.Native,
     Cf, IconSys, Carbon, AppSys, KeySys, ClipSys, LoginSys, AxSys, FileSys, MainSys, TapSys, LockSys,
     ObserveSys, PowerSys, NetSys, CalendarSys, CameraSys, NoticeSys, SecretSys, std.os.Libc
 }

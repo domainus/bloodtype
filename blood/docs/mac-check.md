@@ -66,6 +66,7 @@ First of all, that it links: the build names several frameworks and one undocume
   gives it back.
 - `/tmp/probe changes system` (lock, sleep, start and quit an app), `changes power` (pull the plug),
   `changes network` (Wi-Fi off).
+- `/tmp/probe folders ~/some/folder 30`, then save, rename and delete files in it: each path is said once.
 - With the launcher hidden for ten minutes, a shortcut still answers at once (`stay_responsive`).
 
 ## Calendar and camera

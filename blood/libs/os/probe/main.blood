@@ -10,7 +10,7 @@ pub fn main() -> u8 {
         let session = rycast.platform.Session.resolve()
         try {
             let first = word(words, 0)?
-            if first == "hotkeys" { hotkeys(session, words)? } else if first == "changes" { changes(words)? } else if first == "typing" { typing(words)? } else if first == "hyper" { hyper(words)? } else { say(command(session, first, words)?) }
+            if first == "hotkeys" { hotkeys(session, words)? } else if first == "changes" { changes(words)? } else if first == "typing" { typing(words)? } else if first == "folders" { folders(words)? } else if first == "hyper" { hyper(words)? } else { say(command(session, first, words)?) }
             0
         } catch { rycast.os.Refused { why } => { std.sys.Stdio.eprintln(why); 1 } }
     }
@@ -67,6 +67,15 @@ priv fn typing(words: [str]) needs { rycast.os.KeyMonitor, std.sys.Stdio } fails
     while rycast.os.KeyMonitor.next(port) is .Some(stroke) {
         if rycast.os.type_step(mut typed, stroke, words[1..words.len()]) is .Some(fired) { std.sys.Stdio.eprintln("${words[1 + fired.index]}: ${fired.chars} characters") }
     }
+}
+
+/// `folders ~/x 30`: says which files change below that folder, for so many seconds.
+priv fn folders(words: [str]) needs { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { rycast.os.Refused } {
+    let until = std.sys.Clock.wall().ns + number(words, 2)? * 1_000_000_000
+    let (watch, lost) = rycast.os.FolderWatch.open([word(words, 1)?])?
+    for l in lost { std.sys.Stdio.eprintln("can't watch ${l}") }
+    while std.sys.Clock.wall().ns < until { for path in rycast.os.FolderWatch.next(mut watch) { std.sys.Stdio.eprintln(path) } }
+    rycast.os.FolderWatch.close(move watch)
 }
 
 /// `hyper caps-lock escape 30`: that key is Hyper for so many seconds, then says what it saw.

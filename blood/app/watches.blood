@@ -180,24 +180,24 @@ fn watch_clips(orders: std.sync.Channel<bool>, done: std.sync.Sink<Landed>, sess
 }
 
 /// Tells what changes in the folders last ordered, until the orders end.
-fn watch_folders(orders: std.sync.Channel<Vec<str>>, done: std.sync.Sink<Landed>) needs { rycast.os.Folders, std.sys.Fs, rycast.control.Poke } {
+fn watch_folders(orders: std.sync.Channel<Vec<str>>, done: std.sync.Sink<Landed>) needs { std.os.Libc, std.sys.Fs, std.sys.Clock, rycast.control.Poke } {
     let dirs = try { orders.recv()? } catch { std.sync.ChannelClosed {} => return }
     loop {
         // Rycast's own two, which a new user doesn't have yet. A task's folder is the user's to make.
         for i in 0..std.num.min(dirs.len(), 2) { std.sys.Fs.make_dir_all(dirs[i]) ?? () }
-        let opened: Option<(rycast.os.FolderWatch, Vec<str>)> = try { .Some(rycast.os.Folders.open(dirs)?) } catch { rycast.os.Refused { .. } => .None }
+        let opened: Option<(rycast.os.FolderWatch, Vec<str>)> = try { .Some(rycast.os.FolderWatch.open(dirs)?) } catch { rycast.os.Refused { .. } => .None }
         let .Some((watch, lost)) = move opened else { let _ = done.send(.Host(.Heard(.Lost(dirs.clone())))); return }
         if !lost.is_empty() { let _ = done.send(.Host(.Heard(.Lost(move lost)))); rycast.control.Poke.poke() }
         let next: Option<Vec<str>> = .None
         let over = false
         while next is .None && !over {
-            let paths = rycast.os.Folders.next(mut watch)
+            let paths = rycast.os.FolderWatch.next(mut watch)
             if !paths.is_empty() { let _ = done.send(.Host(.Heard(.Files(move paths)))); rycast.control.Poke.poke() }
             let order = orders.try_recv()
             if order is .Err(.Closed) { over = true }
             if move order is .Ok(d) { next = .Some(move d) }
         }
-        rycast.os.Folders.close(move watch)
+        rycast.os.FolderWatch.close(move watch)
         if over { return }
         dirs = next ?? []
     }
