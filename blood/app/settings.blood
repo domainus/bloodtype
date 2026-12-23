@@ -66,6 +66,8 @@ pub struct Settings {
     pub uninstall: Uninstall = .Idle
     pub edits: Vec<Edit> = []
     pub reach: Reach = .Nowhere
+    /// Asked for while its window was already open, perhaps behind another app's.
+    pub comes_forward: bool = false
     pub login: LoginState = .Unknown
     pub hyper: Hyper
 }
@@ -160,7 +162,11 @@ pub fn open_settings(mut s: State, tab: Tab) {
     // Asked each time: the user may have changed it in System Settings meanwhile.
     ask_login(mut s)
     load_edits(mut s)
-    if !(s.settings.display is .Closed) { show_tab(mut s, tab); return }
+    if !(s.settings.display is .Closed) {
+        s.settings.comes_forward = s.settings.display is .Window
+        show_tab(mut s, tab)
+        return
+    }
     s.settings.display = .Window
     s.settings.tab = tab
     s.settings.notice = .None

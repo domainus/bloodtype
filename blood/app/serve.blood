@@ -17,8 +17,20 @@ priv fn LoginPath.get(mut p: LoginPath, session: rycast.platform.Session) -> Opt
 /// One call, with what it needs of the app: the installed app it names, and the app in front.
 struct Asked { does: rycast.plugins.Method, plugin: str, call: rycast.plugins.Call, app: Option<str>, front: Option<rycast.os.Running> }
 
-fn serve(session: rycast.platform.Session, mut path: LoginPath, a: Asked, quit: || -> bool) -> std.json.Value
-    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets }
+/// Pastes `text` into the app `front`, the launcher having closed. macOS drops made-up key presses
+/// without a word unless Rycast is allowed under Accessibility, and an unsigned upgrade loses that while
+/// System Settings still shows it on. Then the text is copied instead, and Settings opens there.
+fn paste_text(session: rycast.platform.Session, front: Option<i64>, text: str, back: u64, done: std.sync.Sink<Landed>)
+    needs { std.sys.Process, std.sys.Clock, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.control.Poke } fails { rycast.os.Refused } {
+    if !std.os.macos() || rycast.os.Accessibility.trusted(false) { rycast.os.paste_into(session, front, text, back)?; return }
+    rycast.os.Clipboard.write_text(session, text)?
+    let _ = done.send(.Host(.OnlyCopied))
+    rycast.control.Poke.poke()
+    rycast.os.open_accessibility_settings()?
+}
+
+fn serve(session: rycast.platform.Session, mut path: LoginPath, a: Asked, done: std.sync.Sink<Landed>, quit: || -> bool) -> std.json.Value
+    needs { rycast.control.Poke, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets }
     fails { rycast.os.Refused } {
     let call = a.call
     let front: Option<i64> = if a.front is .Some(f) { .Some(f.pid) } else { .None }
@@ -60,7 +72,7 @@ fn serve(session: rycast.platform.Session, mut path: LoginPath, a: Asked, quit: 
         .PasteText => {
             let back = if arg(call, 1).get_view("cursor") is .Some(c) { std.num.max(c.as_f64() ?? 0.0, 0.0).to_u64() } else { 0 }
             if text_arg(call, 0).is_empty() { return .Null }
-            rycast.os.paste_into(session, front, text_arg(call, 0), back)?
+            paste_text(session, front, text_arg(call, 0), back, done)?
             .Null
         }
         .SelectionGet => .Str(rycast.os.Accessibility.selected_text(session)?)

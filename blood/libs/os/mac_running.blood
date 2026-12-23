@@ -5,6 +5,7 @@ namespace rycast.os
 @target(os: "macos")
 pub shareable extern service AppSys {
     @objc("frontmostApplication") fn frontmost(workspace: Ref) -> Option<Ref>
+    @objc("menuBarOwningApplication") fn menu_owner(workspace: Ref) -> Option<Ref>
     @objc("runningApplications") fn running(workspace: Ref) -> Ref
     @objc_class("NSRunningApplication") fn app_class() -> Ref
     @objc("runningApplicationWithProcessIdentifier:") fn with_pid(class: Ref, pid: i32) -> Option<Ref>
@@ -40,7 +41,14 @@ fn mac_frontmost() -> Option<Running> needs { Cf, IconSys, AppSys } {
     if !(std.os.target() is .MacOs) { return .None }
     let pool = Cf.pool_push()
     defer Cf.pool_pop(pool)
-    match AppSys.frontmost(IconSys.shared_workspace(IconSys.workspace_class())) { .Some(app) => .Some(mac_app(app)), .None => .None }
+    let workspace = IconSys.shared_workspace(IconSys.workspace_class())
+    let own = AppSys.pid(AppSys.process_info(AppSys.process_class()))
+    // Opened from Finder, or after a file dialog, Rycast itself is in front. Without a Dock icon it has no
+    // menu bar, and the app that shows its own is the one the user came from.
+    for found in [AppSys.frontmost(workspace), AppSys.menu_owner(workspace)] {
+        if found is .Some(app) { if AppSys.pid(app) != own { return .Some(mac_app(app)) } }
+    }
+    .None
 }
 
 /// The apps in the Dock: `NSApplicationActivationPolicyRegular` leaves out agents and helpers.

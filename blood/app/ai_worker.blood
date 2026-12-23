@@ -38,7 +38,7 @@ priv fn land_ai(done: std.sync.Sink<Landed>, move what: Landed) needs { rycast.c
 
 /// Does jobs until the app closes the channel. Several run at once, so a stop isn't kept waiting.
 pub fn work_ai(jobs: std.sync.Channel<AiWork>, done: std.sync.Sink<Landed>, link: rycast.ai.Link, places: rycast.ai.Places, session: rycast.platform.Session)
-    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks, rycast.os.Clipboard, rycast.os.Desktop, rycast.control.Poke } {
+    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks, rycast.os.Clipboard, rycast.os.Desktop, rycast.os.Accessibility, rycast.control.Poke } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => break }
         match job {
@@ -46,7 +46,7 @@ pub fn work_ai(jobs: std.sync.Channel<AiWork>, done: std.sync.Sink<Landed>, link
             .Store { .. } => {}
             .Point { server } => link.point(server)
             .Clip => if read_clip(session, places.dir) is .Some(found) { land_ai(done, .Ai(found)) }
-            .Paste { text } => try { rycast.os.paste_into(session, .None, text, 0)? } catch { rycast.os.Refused { why } => land_ai(done, .Failed(why.clone())) }
+            .Paste { text } => try { paste_text(session, .None, text, 0, done)? } catch { rycast.os.Refused { why } => land_ai(done, .Failed(why.clone())) }
             .Notify { line } => post_notice(line)
             .Check { ask, files } => {
                 let missing: Option<str> = .None

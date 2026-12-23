@@ -252,6 +252,8 @@ pub fn position_turn(mut s: State, seen: Sight) {
     if s.native.position.opens {
         s.native.position.opens = false
         if !seen.monitors.is_empty() {
+            // `from_top` turns the place over with these, so it needs them before any drag.
+            s.native.position.monitors = seen.monitors.clone()
             let m = seen.monitors[0]
             let at = opening(s.native.position.saved, m, extent(s))
             s.native.position.at = .Some(Spot { x: m.at.x + at.x, y: m.at.y + at.y })

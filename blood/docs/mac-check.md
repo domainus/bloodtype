@@ -1,7 +1,8 @@
 # To try on a Mac
 
 The macOS side of `rycast.os` was written without a Mac: it compiles for `aarch64-apple-darwin` and
-its pure parts are tested on Linux, but none of it has run. Try each line once and strike it off.
+its pure parts are tested on Linux. On a Mac it has so far been seen to build, open, draw and list the
+apps with their icons; the rest has only been read through. Try each line once and strike it off.
 
 Build the probe, one command for each thing (the terminal it runs from is what macOS asks about, so
 grant the permissions to that terminal):
@@ -23,7 +24,8 @@ First of all, that it links: the build names several frameworks and one undocume
 - `/tmp/probe finder` with files selected: macOS asks once to control Finder, then lists them.
 - `/tmp/probe trash ~/junk.txt`: Finder's Put Back works.
 - The open dialog (`Files.pick`) needs the app's own loop, so only the app can show it: it comes up in
-  front of the launcher, the app still draws behind it, Cancel gives nothing.
+  front of the launcher, the app still draws behind it, Cancel gives nothing. The launcher stays, and
+  typing goes to it at once when the dialog closes.
 
 ## Shortcuts, pasting, clipboard
 
@@ -81,15 +83,25 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
 
 ## The app itself
 
-`scripts/build-app.sh --install` makes and opens `Rycast Blood.app`; nothing of it has run on a Mac.
+`scripts/build-app.sh --install` makes and opens `Rycast Blood.app`.
 
-- It builds, signs and opens beside `Rycast.app`; no Dock icon; fonts, icons and plugins are there
-  (they come from the bundle's `Resources`).
+- It builds, signs and opens beside `Rycast.app`; no Dock icon, not even for a moment, and no Rycast menu
+  bar; fonts, icons and plugins are there (they come from the bundle's `Resources`).
 - A bare `rycast-blood` in a terminal opens the app and returns, and Accessibility names Rycast Blood,
   not the terminal. `rycast-blood status` answers.
 - ⌥Space opens and closes the panel. While the Rust app holds it, `rycast-blood hotkeys list` says so.
-- The panel opens on the screen with the pointer, over full-screen apps too, and gives the keyboard back
-  to the app it came from. It opens where it was last dropped on that screen.
+- The panel opens on the main display (the one with the menu bar in System Settings → Displays), a little
+  above the middle, or where it was last dropped there; over full-screen apps too.
+- Escape, a click elsewhere and the hotkey each close it, and typing goes on in the app it came from. The
+  same the first time after opening Rycast Blood from Finder, when Rycast itself is the app in front.
+- ⌘Q, ⌘W, ⌘H and ⌘M in the launcher don't quit, close or hide anything. ⌘A, ⌘C, ⌘X, ⌘V and ⌘Z work in its
+  fields, and an input method (Japanese, or ⌥E then E) composes in place.
+- ⌘, opens Settings in front with the keyboard, a Dock icon and a menu bar. Clicking another app leaves it
+  open; ⌘, again brings it forward. Closing it takes the Dock icon away and gives the keyboard back, and
+  the launcher still opens on every Space and over full-screen apps after that.
+- With Settings open, ⌘Q quits Rycast, as does Quit in the Dock's menu. Logging out isn't held up by it.
+- ↵ on something that pastes (a snippet, an emoji): it lands in the app behind. Without Accessibility it is
+  copied, the HUD says so, and System Settings opens at the list.
 - Dragging the search bar shows dashed guides on that screen; near one the panel snaps and the line
   turns solid. Escape puts it back.
 - Open Camera: the panel stays while macOS asks; ↵ puts a photo in Pictures; the light goes out when the

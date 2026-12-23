@@ -215,6 +215,7 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders:
     let banner_worn: u64 = 0
     // Commands whose answer is still on its way.
     let held: Vec<Held> = []
+    let docked: Option<bool> = .None
     while r.next(mut s,
         { s, sh => declare(s, mut sh) },
         { win, s, mut v => match win {
@@ -237,6 +238,8 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders:
         let again = opened && answer_all(mut s, mut r, asked, mut held)
         if opened && exchange(mut s, mut r, ask, done) { again = true }
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut worn, resources, mut w) { again = true } }
+        // Before Settings' window is made, so that it opens in an app with a menu bar.
+        tend_dock(s, mut r, mut docked)
         if s.settings.display is .Closed { if pane_worn != 0 { pane = look.fresh(); pane_worn = 0 } }
         else if settle_settings(mut s, mut r, mut pane, mut pane_worn, resources) { again = true }
         if opened && camera_turn(mut s, mut r, wires) { again = true }

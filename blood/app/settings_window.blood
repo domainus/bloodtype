@@ -26,6 +26,7 @@ fn settle_settings(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut pane: kit.L
     let _ = r.with_window(.Settings) { mut w =>
         if dress(s.theme, mut pane, mut worn, resources, mut w) { again = true }
         if pane.icons.settle(mut w) { again = true }
+        if std.mem.replace(mut s.settings.comes_forward, false) { w.set_visible(true) }
     }
     // A command's focus goes to the window it was sent from, so this one has to come from here.
     if !(s.settings.reach is .Nowhere) && !again {
@@ -33,6 +34,15 @@ fn settle_settings(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut pane: kit.L
         again = true
     } else if !(s.settings.reach is .Nowhere) { r.wake_now() }
     again
+}
+
+/// While Settings' window is open Rycast is a regular app: a Dock icon, a menu bar and a place in ⌘⇥,
+/// as in Raycast. Otherwise it is none of those. macOS only.
+fn tend_dock(s: State, mut r: ui.app.Runner<Win, Msg>, mut shown: Option<bool>) needs { ui.WindowHost } {
+    let wanted = s.settings.display is .Window
+    if shown == .Some(wanted) || !r.is_open(.Launcher) { return }
+    shown = .Some(wanted)
+    let _ = r.with_window(.Launcher) { mut w => let _ = w.set_dock_icon_visible(wanted) }
 }
 
 /// Lets go of the Hyper Key as the app closes: the one running, or one that started just now.

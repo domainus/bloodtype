@@ -56,7 +56,7 @@ pub fn run_services(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, se
             .Picture(key) => { let picture = decode(session, cache, key); .Picture { key, picture } }
             .Serve { plugin, does, call, app, front, after } => {
                 let asked = Asked { does, plugin, call, app, front }
-                let (ok, value): (bool, std.json.Value) = try { (true, serve(session, mut path, asked, { => jobs.is_closed() })?) } catch { rycast.os.Refused { why } => (false, .Str(why)) }
+                let (ok, value): (bool, std.json.Value) = try { (true, serve(session, mut path, asked, done, { => jobs.is_closed() })?) } catch { rycast.os.Refused { why } => (false, .Str(why)) }
                 .Served { plugin: asked.plugin.clone(), id: asked.call.id, ok, value, after }
             }
             .Native(job) => match native_work(session, move job) { .Some(told) => .Native(told), .None => continue }

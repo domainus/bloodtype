@@ -22,6 +22,9 @@ pub shareable extern service FileSys {
     @objc("setAllowsMultipleSelection:") fn set_many(panel: Ref, yes: u8)
     @objc("runModal") fn run(panel: Ref) -> i64
     @objc("URLs") fn urls(panel: Ref) -> Ref
+    @objc("keyWindow") fn key_window(app: Ref) -> Option<Ref>
+    @objc("isVisible") fn is_visible(window: Ref) -> u8
+    @objc("makeKeyWindow") fn make_key(window: Ref)
     @c_symbol("rycast_os_pick") fn pick_work() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>) -> ()>
 }
 
@@ -75,7 +78,9 @@ priv fn run_dialog(memory: Ref) -> Vec<str> needs { Cf, FileSys } {
     let pool = Cf.pool_push()
     defer Cf.pool_pop(pool)
     // An app without a Dock icon isn't in front, and its dialog would open behind the one that is.
-    FileSys.come_forward(FileSys.app(FileSys.app_class()), 1)
+    let app = FileSys.app(FileSys.app_class())
+    let before = FileSys.key_window(app)
+    FileSys.come_forward(app, 1)
     let panel = FileSys.panel(FileSys.panel_class())
     let kind = peek(memory, AT_KIND)
     FileSys.set_files(panel, if kind == 1 { 0 } else { 1 })
@@ -84,7 +89,10 @@ priv fn run_dialog(memory: Ref) -> Vec<str> needs { Cf, FileSys } {
     FileSys.set_many(panel, peek(memory, AT_MANY).to_u8())
     let title = Ref { raw: peek(memory, AT_TITLE) }
     if title.raw != 0 { FileSys.set_message(panel, title) }
-    if FileSys.run(panel) != 1 { return out }
+    let answer = FileSys.run(panel)
+    // The keyboard goes back to the window that asked before anything hears it was gone.
+    if before is .Some(window) { if FileSys.is_visible(window) != 0 { FileSys.make_key(window) } }
+    if answer != 1 { return out }
     let urls = FileSys.urls(panel)
     for i in 0..Cf.count(urls) { if text_of(FileSys.path(Cf.at(urls, i))) is .Some(path) { out.push(path.clone()) } }
     out
