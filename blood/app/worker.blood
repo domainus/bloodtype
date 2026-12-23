@@ -10,7 +10,7 @@ pub shareable extern service Wake {
 
 /// Does jobs until the app closes the channel.
 pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: rycast.platform.Session, icons: str)
-    needs { std.sys.Fs, std.sys.Process, rycast.control.Poke } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.control.Poke } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => break }
         let landed = perform(move job, session, icons)
@@ -21,7 +21,7 @@ pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: r
     }
 }
 
-priv fn perform(move job: Job, session: rycast.platform.Session, icons: str) -> Option<Landed> needs { std.sys.Fs, std.sys.Process } {
+priv fn perform(move job: Job, session: rycast.platform.Session, icons: str) -> Option<Landed> needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
     match move job {
         .Scan => {
             let found = rycast.os.scan(session)
@@ -32,6 +32,7 @@ priv fn perform(move job: Job, session: rycast.platform.Session, icons: str) -> 
         .Save(change) => try { change.run()?; .None } catch { std.sys.IoError { .. } => .Some(.Failed("Couldn't save to ${change.path().to_owned()}")) }
         .Launch(path) => try { rycast.os.launch(path, .None)?; .None } catch { rycast.os.Refused { why } => .Some(.Failed(why)) }
         .Reveal(path) => try { rycast.os.reveal(path)?; .None } catch { rycast.os.Refused { why } => .Some(.Failed(why)) }
+        .Peek(path) => .Some(.Peek { path, holds: read_peek(expand_home(session, path)) })
         // The service workers' (`run_services`).
         .Serve { .. } => .None
     }

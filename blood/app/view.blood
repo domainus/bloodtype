@@ -38,6 +38,11 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     if in_form(s) { v.key(.Enter, kit.primary(), .Key(.Enter)) }
     v.key(.Enter, ui.Mods {}, .Key(.Enter))
     v.key(.Escape, ui.Mods {}, .Key(.Escape))
+    if in_detail(s) || splits(s) {
+        v.key(.PageUp, ui.Mods {}, .Key(.PageUp))
+        v.key(.PageDown, ui.Mods {}, .Key(.PageDown))
+    }
+    if s.phase is .Peek(_) { v.key(.Char('y'), kit.primary(), .Key(.Peek)) }
     // The Emacs keys every macOS field and Raycast know.
     let control = kit.mods(false, true, false, false)
     v.key(.Char('n'), control, .Key(.Down))
@@ -93,13 +98,14 @@ priv fn view_bar(s: State, frame: Frame, mut look: kit.Look, mut v: ui.View<Msg>
 }
 
 priv fn body(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    if s.phase is .Peek(_) { draw_peek(s, mut look, mut v); return }
     if s.stack.is_empty() { rows(s, mut look, mut v, look.style.list_inset); return }
     let frame = s.stack[s.stack.len() - 1]
     match frame.content {
         // The sweep under the search field says it's loading; the body stays calm.
         .Loading => {}
         .Failed(why) => kit.empty_mark(mut look, mut v, "rycast-cross", true, "${frame.title} Couldn't Open", why)
-        .Ready(page) => if page.shows.is_form() { form(page, mut look, mut v) } else if s.rows.is_empty() { empty(s, page.shows, mut look, mut v) } else { rows(s, mut look, mut v, look.style.list_inset) }
+        .Ready(page) => if page.shows.kind is .Detail { markdown, metadata } { detail(s, markdown, metadata, mut look, mut v) } else if page.shows.is_form() { form(page, mut look, mut v) } else if s.rows.is_empty() { empty(s, page.shows, mut look, mut v) } else if splits(s) { split(s, mut look, mut v) } else { rows(s, mut look, mut v, look.style.list_inset) }
     }
 }
 
@@ -163,6 +169,10 @@ priv fn hints(s: State) -> Vec<kit.Hint> {
     let toggle = kit.caps("cmd+k")
     if s.phase is .Actions { .. } { return [kit.Hint { title: "Run", caps: ["↵"] }, kit.Hint { title: "Close", caps: toggle }] }
     if s.phase is .Dropdown { .. } { return [kit.Hint { title: "Pick", caps: ["↵"] }, kit.Hint { title: "Close", caps: kit.caps("cmd+p") }] }
+    if s.phase is .Peek(_) {
+        let close = kit.Hint { title: "Close", caps: kit.caps("cmd+y") }
+        return if s.preview is .Nothing { [close] } else { [kit.Hint { title: "Open", caps: ["↵"] }, close] }
+    }
     let actions = row_actions(s)
     if actions.is_empty() || (s.rows.is_empty() && !s.stack.is_empty() && !in_form(s)) { return [kit.Hint { title: "Actions", caps: toggle }] }
     [kit.Hint { title: actions[0].title.clone(), caps: ["↵"] }, kit.Hint { title: "Actions", caps: toggle }]

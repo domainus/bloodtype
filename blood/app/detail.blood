@@ -1,0 +1,251 @@
+/// Detail screens: a view that is one long text with facts beside it, and the text beside a list
+/// whose picked row has one (clipboard history, snippets).
+namespace rycast
+
+/// How far a long text is scrolled, in points. Draws don't change state, so the height the last one
+/// found comes back through `settle_reader`.
+@derive(Copy, Eq)
+pub struct Reader {
+    pub offset: f32 = 0.0
+    pub tall: f32 = 0.0
+    pub view: f32 = 0.0
+}
+
+/// One ↑/↓ press: about three lines of body text.
+priv const STEP: f32 = 60.0
+/// The metadata column's width in a detail view, and the rows' beside a detail.
+priv const META_W: f32 = 260.0
+priv const SPLIT_W: f32 = 300.0
+priv const SPLIT_PAD: f32 = 14.0
+priv const SPLIT_GAP: f32 = 8.0
+pub const ROWS_PAD: f32 = 6.0
+
+/// What is left of the panel under its search bar.
+pub fn body_height(st: kit.Style) -> f32 { kit.PANEL_H - st.search_height - 2.0 }
+
+pub fn Reader.scroll(mut r: Reader, dy: f32) { r.offset = std.num.clamp(r.offset + dy, 0.0, std.num.max(r.tall - r.view, 0.0)) }
+
+/// Takes in how high the last draw's text was. True when that moved it, so it has to draw again.
+pub fn settle_reader(mut s: State, mut look: kit.Look) -> bool {
+    let more = look.texts.settle()
+    s.reader.tall = look.texts.tall
+    s.reader.view = if splits(s) { body_height(s.style) - s.style.foot_height() } else { body_height(s.style) }
+    let was = s.reader.offset
+    // A height still being worked out may yet be enough for where it stands.
+    if !more { s.reader.scroll(0.0) }
+    more || s.reader.offset != was
+}
+
+/// Whether the view showing is one long text.
+pub fn in_detail(s: State) -> bool { showing(s) { page => page.shows.kind is .Detail { .. } } ?? false }
+
+/// Whether its rows' details show beside them.
+pub fn splits(s: State) -> bool {
+    showing(s) { page => page.shows.kind is .List && page.shows.items.any({ it => !(it.detail is .None) || !it.metadata.is_empty() }) } ?? false
+}
+
+/// The keys that scroll the text. False when they are for something else.
+pub fn scroll_key(mut s: State, key: Key) -> bool {
+    if !(s.phase is .Open(_)) { return false }
+    let detail = in_detail(s)
+    let page = std.num.max(s.reader.view - STEP, STEP)
+    match key {
+        .Up if detail => s.reader.scroll(0.0 - STEP)
+        .Down if detail => s.reader.scroll(STEP)
+        .PageUp if detail || splits(s) => s.reader.scroll(0.0 - page)
+        .PageDown if detail || splits(s) => s.reader.scroll(page)
+        _ => return false
+    }
+    true
+}
+
+priv fn at_insets(left: f32, top: f32, right: f32, bottom: f32) -> ui.Insets { ui.Insets { left, top, right, bottom, specified: true } }
+
+/// An open viewport scrolled as `s.reader` says; what is drawn before `close` scrolls in it.
+priv struct Port { outer: ui.Group, wheel: ui.Group, list: ui.Group, text: ui.Group }
+
+priv fn Port.open(s: State, mut v: ui.View<Msg>, b: ui.Box, text: ui.Box) -> Port {
+    let outer = v.open_stack("reader", b)
+    let wheel = v.open_col("wheel", ui.Box { w: .Fill, h: .Fill })
+    let at = ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - s.reader.offset, sticky: .None, count: 1 }
+    let list = v.open_list("scrolled", ui.Box { w: .Fill, h: .Fill }, at)
+    Port { outer: move outer, wheel: move wheel, list: move list, text: v.open_col("text", text) }
+}
+
+/// Text that has scrolled fades out under the viewport's top.
+priv fn Port.close(move p: Port, s: State, look: kit.Look, mut v: ui.View<Msg>) {
+    let Port { outer, wheel, list, text } = move p
+    v.end(move text)
+    v.end(move list)
+    v.end(move wheel)
+    v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Read(dy)), _ => .Pass } }
+    if s.reader.offset > 0.0 { kit.fade(look, mut v, "top", 20.0, true) }
+    v.end(move outer)
+}
+
+priv fn reading(s: State, look: kit.Look, key: str, text: str, width: f32, from: f32) -> kit.Reading {
+    kit.Reading { key: key.clone(), text: text.clone(), width, top: s.reader.offset - from, view: body_height(look.style), ground: look.palette.of(.Background) }
+}
+
+priv fn draw_text(s: State, mut look: kit.Look, mut v: ui.View<Msg>, r: kit.Reading) -> f32 {
+    kit.markdown(mut look, mut v, r, { url => .Some(.Follow(url.clone())) }, { text => .Some(.CopyCode(text.clone())) }) { mut look, mut v, move still =>
+        still_picture(s, mut look, mut v, still)
+    }
+}
+
+/// An image alone on a line of Markdown, whole inside its box.
+pub fn still_picture(s: State, mut look: kit.Look, mut v: ui.View<Msg>, still: kit.Still) {
+    let from = still.address.clone()
+    if from.starts_with("file:") {
+        from = from[5..from.len()].clone()
+        while from.starts_with("//") { from = from[1..from.len()].clone() }
+    } else if from.starts_with("asset:") {
+        let path = from[6..from.len()].clone()
+        let owner = if s.stack.is_empty() { "" } else { match s.stack[s.stack.len() - 1].source { .Plugin { plugin, .. } => plugin.clone(), _ => "" } }
+        // `asset:<plugin>/<path>` names another plugin's file.
+        let slash = path.find("/") catch { _ => 0 }
+        if s.plugins.get(path[0..slash]) is .Some(_) { owner = path[0..slash].clone(); path = path[slash + 1..path.len()].clone() }
+        from = "${plugin_dir(s, owner)}/${path}"
+    }
+    let .Some(shown) = look.pictures.get(kit.PictureKey.fit(from, still.w, still.h)) else { return }
+    v.row("picture", ui.Box { w: .Fixed(still.w), h: .Fixed(still.h), align: .Center, justify: .Center }) { mut v =>
+        v.image_styled("image", ui.Size { w: std.num.min(shown.w, still.w), h: std.num.min(shown.h, still.h) }, shown.image, v.style(ui.Style { radius: 8.0 }))
+    }
+}
+
+/// A detail view: its Markdown, and its metadata in a column at the right (as Raycast's
+/// `Detail.Metadata`). Both scroll on their own.
+pub fn detail(s: State, text: str, facts: [rycast.views.Meta], mut look: kit.Look, mut v: ui.View<Msg>) {
+    let foot = look.style.foot_height() + 8.0
+    let w = kit.PANEL_W - (if facts.is_empty() { 0.0 } else { META_W + 1.0 })
+    let r = reading(s, look, "detail", text, w - 36.0, 16.0)
+    v.row("detail", ui.Box { h: .Fill }) { mut v =>
+        let port = Port.open(s, mut v, ui.Box { w: .Fixed(w), h: .Fill }, ui.Box { pad: at_insets(18.0, 16.0, 18.0, foot) })
+        let h = draw_text(s, mut look, mut v, r)
+        port.close(s, look, mut v)
+        look.texts.tall = h + 16.0 + foot
+        if facts.is_empty() { return }
+        divider(look, mut v)
+        v.scroll("facts", ui.Box { w: .Fixed(META_W), h: .Fill }) { mut v =>
+            v.col("metadata", ui.Box { gap: 16.0, pad: at_insets(16.0, 14.0, 16.0, foot) }) { mut v => meta_lines(s, mut look, mut v, facts, META_W - 32.0) }
+        }
+    }
+}
+
+priv fn divider(look: kit.Look, mut v: ui.View<Msg>) {
+    v.rect("divider", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(look.palette.over(look.palette.of(.Background), .Separator)) }) })
+}
+
+/// The rows with the picked one's detail at their right: its Markdown, then its metadata under a
+/// line. Both stop above the action bar.
+pub fn split(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let tall = body_height(look.style) - look.style.foot_height()
+    let row = s.phase.row()
+    let at: u64 = 0
+    if row < s.rows.len() { if s.rows[row].target is .ViewItem(i) { at = i } }
+    let text = showing(s) { page => if at < page.shows.items.len() { page.shows.items[at].detail.clone() ?? "" } else { "" } } ?? ""
+    let facts: Vec<rycast.views.Meta> = showing(s) { page => if at < page.shows.items.len() { page.shows.items[at].metadata.clone() } else { [] } } ?? []
+    let w = kit.PANEL_W - SPLIT_W - 1.0
+    let inner = w - 2.0 * SPLIT_PAD
+    let r = reading(s, look, "split", text, inner, SPLIT_PAD)
+    v.row("split", ui.Box { h: .Fixed(tall) }) { mut v =>
+        v.col("rows", ui.Box { w: .Fixed(SPLIT_W), h: .Fill, pad: ui.Insets.all(ROWS_PAD) }) { mut v => rows(s, mut look, mut v, 0.0) }
+        divider(look, mut v)
+        let port = Port.open(s, mut v, ui.Box { w: .Fixed(w), h: .Fill }, ui.Box { gap: SPLIT_GAP, pad: ui.Insets.all(SPLIT_PAD) })
+        let h = draw_text(s, mut look, mut v, r)
+        if !facts.is_empty() {
+            kit.rule(look, mut v, "rule", look.palette.of(.Background))
+            meta_lines(s, mut look, mut v, facts, inner)
+            h += 1.0 + SPLIT_GAP
+            for m in facts { h += SPLIT_GAP + meta_height(s, mut look, mut v, m, inner) }
+        }
+        port.close(s, look, mut v)
+        look.texts.tall = h + 2.0 * SPLIT_PAD
+    }
+}
+
+/// A line's title is small and quiet; its value is the size of a row's title (Raycast's metadata).
+priv const META_TITLE: kit.Type = kit.Type { size: 12.0, weight: 450.0, line_height: 15.0 }
+priv const META_VALUE: kit.Type = kit.Type { size: 14.0, weight: 450.0, line_height: 17.5 }
+priv const TAG_H: f32 = 22.0
+
+/// A value over as many lines as it needs.
+priv fn meta_value(mut look: kit.Look, mut v: ui.View<Msg>, text: str, ink: ui.Color, width: f32, link: Option<str>) -> kit.Setting {
+    kit.set_runs(mut look.texts.widths, mut v, [kit.Run { text: text.clone(), type_: META_VALUE, ink, link: link.clone() }], width)
+}
+
+/// Where each row of tags starts.
+priv fn tag_rows(mut look: kit.Look, mut v: ui.View<Msg>, tags: [rycast.views.Tag], width: f32) -> Vec<u64> {
+    let starts: Vec<u64> = [0]
+    let x: f32 = 0.0
+    for i in 0..tags.len() {
+        let w = look.texts.widths.of(mut v, tags[i].text, look.style.types.label) + 16.5 + (if tags[i].icon is .None { 0.0 } else { 16.0 })
+        if x > 0.0 && x + w > width { starts.push(i); x = 0.0 }
+        x += w + 6.0
+    }
+    starts
+}
+
+priv fn icon_room(i: rycast.catalog.Icon) -> f32 { if i is .None { 0.0 } else { 22.0 } }
+
+priv fn meta_height(s: State, mut look: kit.Look, mut v: ui.View<Msg>, m: rycast.views.Meta, width: f32) -> f32 {
+    let ink = look.palette.of(.Text)
+    let value = match m {
+        .Separator => return 1.0
+        .Label { text, icon: lead, .. } => meta_value(mut look, mut v, text, ink, width - icon_room(lead), .None).lines.to_f32() * META_VALUE.line_height
+        .Link { text, .. } => meta_value(mut look, mut v, "${text} ↗", ink, width, .None).lines.to_f32() * META_VALUE.line_height
+        .Tags { tags, .. } => { let n = tag_rows(mut look, mut v, tags, width).len().to_f32(); n * TAG_H + (n - 1.0) * 6.0 }
+    }
+    META_TITLE.line_height + 5.0 + value
+}
+
+/// The facts, one under another, each a quiet title and its value.
+priv fn meta_lines(s: State, mut look: kit.Look, mut v: ui.View<Msg>, facts: [rycast.views.Meta], width: f32) {
+    let ground = look.palette.of(.Background)
+    for i in 0..facts.len() {
+        let h = meta_height(s, mut look, mut v, facts[i], width)
+        v.col_at("fact", i, ui.Box { w: .Fixed(width), h: .Fixed(h), gap: 5.0 }) { mut v =>
+            match facts[i] {
+                .Separator => kit.rule(look, mut v, "rule", ground)
+                .Label { title, text, icon: lead, color: hued } => {
+                    meta_title(look, mut v, title)
+                    let ink = if hued is .Some(c) { kit.color(hue(c, look.palette)) } else { look.palette.of(.Text) }
+                    let set = meta_value(mut look, mut v, text, ink, width - icon_room(lead), .None)
+                    v.row("value", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                        if !(lead is .None) { icon(s, mut look, mut v, "icon", lead, Slot.square(16.0, ground)) }
+                        set.draw(mut v, "text", META_VALUE.line_height, .Start, 0, set.lines, { _ => .None })
+                    }
+                }
+                .Link { title, text, url } => {
+                    meta_title(look, mut v, title)
+                    let set = meta_value(mut look, mut v, "${text} ↗", look.palette.of(.Accent), width, .Some(url.clone()))
+                    set.draw(mut v, "text", META_VALUE.line_height, .Start, 0, set.lines, { to => .Some(.Follow(to.clone())) })
+                }
+                .Tags { title, tags } => {
+                    meta_title(look, mut v, title)
+                    let starts = tag_rows(mut look, mut v, tags, width)
+                    v.col("tags", ui.Box { gap: 6.0 }) { mut v =>
+                        for r in 0..starts.len() {
+                            let end = if r + 1 < starts.len() { starts[r + 1] } else { tags.len() }
+                            v.row_ix(r, ui.Box { gap: 6.0 }) { mut v => for t in starts[r]..end { meta_tag(s, mut look, mut v, t, tags[t], ground) } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn meta_title(look: kit.Look, mut v: ui.View<Msg>, title: str) {
+    v.row("title", ui.Box { h: .Fixed(META_TITLE.line_height), align: .Center }) { mut v => kit.label(look, mut v, "text", title, META_TITLE, .SecondaryText) }
+}
+
+priv fn meta_tag(s: State, mut look: kit.Look, mut v: ui.View<Msg>, at: u64, t: rycast.views.Tag, ground: ui.Color) {
+    let p = look.palette
+    let ink = if t.color is .Some(c) { kit.color(hue(c, p)) } else { p.of(.Text) }
+    let fill = if t.color is .Some(_) { p.wash(ground, ink, 0.18) } else { p.over(ground, .Control) }
+    v.row_ix(at, ui.Box { w: .Hug, h: .Fixed(TAG_H), gap: 4.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: v.style(ui.Style { radius: 11.0, bg: .Some(fill) }) }) { mut v =>
+        if !(t.icon is .None) { icon(s, mut look, mut v, "icon", t.icon, Slot.square(12.0, fill)) }
+        kit.words(mut v, "text", t.text, look.style.types.label, ink)
+    }
+}

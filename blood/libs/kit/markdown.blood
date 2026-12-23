@@ -69,6 +69,8 @@ priv struct Sheet {
 pub struct Texts {
     priv at: Map<str, Sheet>
     pub widths: Widths
+    /// How high what scrolls came out in the last draw: whoever draws it sets this.
+    pub tall: f32 = 0.0
     priv clock: u64 = 0
     priv guessed: bool = false
 }

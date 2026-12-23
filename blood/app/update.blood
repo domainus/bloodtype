@@ -29,7 +29,10 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             dispatch(mut s, .Pick { index: at, count }, mut cmds)
             dispatch(mut s, .Submit(count), mut cmds)
         }
-        .ClickHint(at) => press(mut s, if at == 0 { .Enter } else { .Actions }, mut cmds)
+        .ClickHint(at) => {
+            let peeking = s.phase is .Peek(_)
+            press(mut s, if peeking && (at > 0 || s.preview is .Nothing) { .Peek } else if at == 0 { .Enter } else { .Actions }, mut cmds)
+        }
         .Shortcut(at) => {
             let list = row_actions(s)
             if at < list.len() { run_action(mut s, list[at].does.clone(), mut cmds) }
@@ -43,6 +46,9 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .ClickAway => if s.phase is .Dropdown { .. } { toggle_dropdown(mut s, mut cmds) } else { dispatch(mut s, .ToggleActions(0), mut cmds) }
         .Scroll(dy) => { let _ = s.list.scroller.scroll_by(dy) }
         .ScrollMenu(dy) => { let _ = s.menu.scroller.scroll_by(dy) }
+        .Read(dy) => s.reader.scroll(dy)
+        .Follow(url) => s.jobs.push(.Serve { plugin: "", does: .OpenUrl, call: rycast.plugins.Call { id: 0, method: "", args: [.Str(url.clone())] }, app: .None })
+        .CopyCode(text) => { s.copied = .Some(text.clone()); s.toast = .Some("Code copied") }
         .Active(on) => if !on { dispatch(mut s, .Dismiss, mut cmds) }
         .Summon => dispatch(mut s, .Summon, mut cmds)
         .Landed(done) => land(mut s, move done, mut cmds)
@@ -63,6 +69,7 @@ priv fn land(mut s: State, move done: Landed, mut cmds: ui.Cmds<Msg>) {
         }
         .Picture { key, picture } => s.decoded.push((key, picture))
         .Failed(why) => s.toast = .Some(why)
+        .Peek { path, holds } => peek_landed(mut s, move path, move holds)
         .Plugin { news, slice } => plugin_news(mut s, move news, move slice, mut cmds)
         .Served { plugin, id, ok, value } => if ok { answer_call(mut s, plugin, id, value) } else { refuse(mut s, plugin, id, value.as_str() ?? "") }
     }
@@ -78,8 +85,11 @@ priv fn stride(s: State) -> u64 {
 }
 
 fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
+    if scroll_key(mut s, key) { return }
     let n = count(s)
     match key {
+        .PageUp | .PageDown => {}
+        .Peek => toggle_peek(mut s, mut cmds)
         .Up => dispatch(mut s, .Move { way: .Back(stride(s)), count: n }, mut cmds)
         .Down => dispatch(mut s, .Move { way: .On(stride(s)), count: n }, mut cmds)
         .Left => dispatch(mut s, .Move { way: .Back(1), count: n }, mut cmds)
@@ -124,11 +134,15 @@ pub fn dispatch(mut s: State, event: rycast.launcher.Event, mut cmds: ui.Cmds<Ms
             .PopView => pop(mut s, mut cmds)
             .ClearStack => if !s.stack.is_empty() { s.stack.clear(); refresh(mut s) }
             .PickFilter(at) => pick_filter(mut s, at)
+            .Preview => load_peek(mut s)
+            .ClosePreview => s.preview = .Closed
             .ClearFind => s.find.set("")
             .Refocus => cmds.focus(if s.phase is .Actions { .. } | .Dropdown { .. } { find_id() } else { home_id(s) })
             _ => {}
         }
     }
+    // Another row's text, or another view's, starts at its top.
+    if s.phase.row() != before.row() || event is .QueryEdited | .Pushed | .Popped(_) { s.reader.offset = 0.0 }
     follow(mut s, before, event)
     if event is .QueryEdited { view_searched(mut s) }
     told_selection(mut s)
@@ -186,7 +200,10 @@ priv fn layout_rows(mut s: State) {
         }
     }
     let above = if header_of(s) is .Some(_) { HEADER_H } else { 0.0 }
-    s.list = Lines.new(move lines, move heights, kit.PANEL_H - s.style.search_height - 2.0 - above, s.style.foot_height())
+    // Beside a detail the rows stop above the action bar instead of scrolling under it.
+    let foot = s.style.foot_height()
+    let split = splits(s)
+    s.list = Lines.new(move lines, move heights, body_height(s.style) - above - (if split { foot + 2.0 * ROWS_PAD } else { 0.0 }), if split { 0.0 } else { foot })
 }
 
 /// The picked row's actions.

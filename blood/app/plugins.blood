@@ -400,6 +400,7 @@ pub fn run_view_action(mut s: State, does: rycast.views.Does, item: Option<str>,
             let owner = if s.stack.is_empty() { "" } else { match s.stack[s.stack.len() - 1].source { .Plugin { plugin, .. } => plugin.clone(), _ => "" } }
             push_view(mut s, owner, view_id, props, mut cmds)
         }
+        .ToggleQuickLook => toggle_peek(mut s, mut cmds)
         _ => s.toast = .Some("That can't run yet")
     }
 }
