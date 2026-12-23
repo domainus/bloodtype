@@ -19,7 +19,14 @@ pub enum Does {
     Favorite { key: str, how: Pin }
     /// What the top view listed, for its item `item` when the row is one.
     View { does: rycast.views.Does, item: Option<str> }
+    Camera { does: CameraDoes }
+    /// Switch Camera…: every camera, as its id and name, `on` the one showing.
+    Cameras { list: Vec<(str, str)>, on: str }
 }
+
+/// What the camera's view can do. `Switch` without an id goes to the next camera.
+@derive(Eq, Show)
+pub enum CameraDoes { Photo, Copy, Switch { to: Option<str> }, Mirror }
 
 /// What a favorites action does with its item (after Raycast's root actions).
 @derive(Copy, Eq, Show)
@@ -45,6 +52,10 @@ pub fn Does.symbol(d: Does) -> str {
         .Primary => "square-arrow-out-up-right"
         .Reveal(_) => "folder"
         .Copy(_) => "copy"
+        .Camera(.Photo) => "camera"
+        .Camera(.Copy) => "copy"
+        .Camera(.Switch(_)) | .Cameras { .. } => "switch-camera"
+        .Camera(.Mirror) => "flip-horizontal-2"
         .Paste(_) => "clipboard-paste"
         .SetAlias(_) => "tag"
         .SetHotkey(_) => "command"
@@ -64,7 +75,7 @@ pub fn Does.symbol(d: Does) -> str {
     }
 }
 
-priv fn act(title: str, chord: str, move does: Does) -> Action {
+pub fn act(title: str, chord: str, move does: Does) -> Action {
     Action { title: title.clone(), shortcut: Chord.parse(chord), does }
 }
 
@@ -146,6 +157,9 @@ pub fn view_actions(v: rycast.views.View, at: Option<u64>) -> Vec<Action> {
 /// The actions of the submenu `does`, if it is one.
 pub fn submenu(does: Does) -> Vec<Action> {
     let out: Vec<Action> = []
+    if does is .Cameras { list, on } {
+        for c in list { out.push(Action { title: c.1.clone(), icon: if c.0 == on { .Glyph("✓") } else { .None }, does: .Camera(.Switch(.Some(c.0.clone()))) }) }
+    }
     if does is .View { does: inner, item } { if inner is .Submenu(groups) { list_groups(mut out, groups, item) } }
     out
 }

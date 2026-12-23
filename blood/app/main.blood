@@ -11,7 +11,7 @@ priv enum Mode {
 priv struct Start { mode: Mode, resources: str, palette: kit.Palette, style: kit.Style = kit.Style {}, names: kit.Names = kit.Names {} }
 
 fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop, std.tasks.Tasks, rycast.control.Poke } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop, rycast.os.Camera, rycast.os.Clipboard, std.tasks.Tasks, rycast.control.Poke } {
     let session = rycast.platform.Session.resolve()
     let mode: rycast.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
     let state = State.load(rycast.store.Store { dir: paths.data.clone(), mode }, start.resources, paths.config, now_ms(), std.sys.Process.pid())
@@ -25,22 +25,30 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
     let done = std.sync.Channel.new<Landed>(256)
     let services = std.sync.Channel.new<Job>(256)
     let asks = std.sync.Channel.new<rycast.plugins.Ask>(256)
+    let feeds = std.sync.Channel.new<CameraStart>(16)
+    let link = CameraLink.new()
+    let wires = Wires { camera: feeds.sink(), link: move link }
     let ask = Hands { disk: jobs.sink(), services: services.sink(), plugins: asks.sink() }
     let tell = done.sink()
     // A drawn scene must not take keys from the Rycast the user has running.
     let keys: Option<rycast.os.HotkeyPort> = if start.mode is .Window { try { .Some(rycast.os.Hotkeys.open()?) } catch { rycast.os.Refused { why } => { state.toast = .Some(why); .None } } } else { .None }
-    let code: u8 = scope(max_concurrency = 6) {
+    let code: u8 = scope(max_concurrency = 7) {
         let disk = fork { work(jobs, tell, session, icons) }
         let sandboxes = fork { run_plugins(asks, tell, start.resources) }
         // Three, so a slow web request doesn't hold up the next plugin's.
         let first = fork { run_services(services, tell, session, icons) }
         let second = fork { run_services(services, tell, session, icons) }
         let third = fork { run_services(services, tell, session, icons) }
+        let camera = fork { run_camera(feeds, tell, wires.link) }
         let hotkeys = fork { if keys is .Some(port) { run_hotkeys(session, port, tell) } }
         let code = match start.mode {
-            .Window => windows(mut state, mut look, start.resources, ask, done, host, asked, keys)
-            .Snap { path, scene } => snap(mut state, mut look, start.resources, path, scene, ask, done)
+            .Window => windows(mut state, mut look, start.resources, ask, done, host, asked, keys, wires)
+            .Snap { path, scene } => snap(mut state, mut look, start.resources, path, scene, ask, done, wires)
         }
+        // A feed still running would keep its worker, and the camera's light, on.
+        dismiss_camera(mut state)
+        ask.take(mut state)
+        wires.camera.close()
         if keys is .Some(port) { rycast.os.Hotkeys.close(port) }
         ask.close()
         done.close()
@@ -50,8 +58,12 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
         let _ = second.join()
         let _ = third.join()
         let _ = hotkeys.join()
+        let _ = camera.join()
         code
     }
+    let Wires { camera, .. } = move wires
+    camera.release()
+    let _ = std.sync.Channel.into_vec(move feeds)
     ask.release()
     tell.release()
     let _ = std.sync.Channel.into_vec(move jobs)
@@ -109,7 +121,7 @@ fn settle(mut s: State, mut look: kit.Look, mut w: ui.Window) -> bool needs { ui
     again
 }
 
-fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, done: std.sync.Channel<Landed>, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>, keys: Option<rycast.os.HotkeyPort>) -> u8
+fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, done: std.sync.Channel<Landed>, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>, keys: Option<rycast.os.HotkeyPort>, wires: Wires) -> u8
     needs { ui.WindowHost, std.sys.Clock, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop } {
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
@@ -117,6 +129,7 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, done: s
     // The first turn only opens the window; the second summons it, at once.
     r.wake_now()
     let opened = false
+    let late: Vec<Late> = []
     while r.next(mut s,
         { s, sh => declare(s, mut sh) },
         { win, s, mut v => draw_window(win, s, mut look, mut v) },
@@ -129,14 +142,17 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, done: s
             let _ = r.send(mut s, .Launcher, .Summon, { mut s, move m, mut c => update(mut s, move m, mut c) })
             r.invalidate_all()
         }
-        let again = opened && answer_all(mut s, mut r, asked)
+        let again = opened && answer_all(mut s, mut r, asked, mut late)
         if opened && exchange(mut s, mut r, ask, done) { again = true }
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut w) { again = true } }
+        if opened && camera_turn(mut s, mut r, wires) { again = true }
         if opened && native_turn(mut s, mut r, keys) { again = true }
+        answer_late(mut s, mut late)
         ask.take(mut s)
         if again { r.invalidate_all() }
     }
     host.store(0, .Release)
+    drop_late(move late)
     0
 }
 
@@ -154,7 +170,7 @@ fn declare(s: State, mut sh: ui.app.Shell<Win, Msg>) {
 }
 
 /// Draws `scene` offscreen and saves the frame.
-fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str, ask: Hands, done: std.sync.Channel<Landed>) -> u8
+fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str, ask: Hands, done: std.sync.Channel<Landed>, wires: Wires) -> u8
     needs { ui.WindowHost, std.sys.Clock } {
     let r = ui.app.Runner.open_headless<Win, Msg>(.Retina2x)
     defer r.close()
@@ -180,7 +196,9 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
         r.wake_now()
         let again = exchange(mut s, mut r, ask, done)
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut w) { again = true } }
-        let waiting = !(s.scan is .Idle) || !s.jobs.is_empty() || !s.plugins.calls.is_empty() || look.pictures.waiting()
+        let drew = camera_turn(mut s, mut r, wires)
+        if drew { r.invalidate_all() }
+        let waiting = camera_asks(s) || camera_showing(s) && !s.native.camera.shows && s.native.camera.machine.phase is .Live { .. } || !(s.scan is .Idle) || !s.jobs.is_empty() || !s.plugins.calls.is_empty() || look.pictures.waiting()
         ask.take(mut s)
         if again { r.invalidate_all() }
         if again || waiting { quiet = 0; std.sys.Clock.sleep(std.time.Duration { ns: 5_000_000 }) } else { quiet += 1 }
@@ -224,7 +242,7 @@ priv fn typing(text: str) -> ui.FieldChange { ui.FieldChange { operation: .Type,
 
 /// Runs the one live Rycast and its command line, or summons the one already running.
 fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop, std.sys.Stdio, std.tasks.Tasks, Wake } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop, rycast.os.Camera, rycast.os.Clipboard, std.sys.Stdio, std.tasks.Tasks, Wake } {
     let paths = rycast.platform.Paths.resolve()
     let start = Start { mode: .Window, resources: move resources, palette: kit.Palette.base(.Dark) }
     let asked = std.sync.Channel.new<rycast.control.Asked>(16)
@@ -260,11 +278,11 @@ fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
     code
 }
 
-/// Draws one picture and leaves. Nobody can send it commands.
+/// Draws one picture and leaves. Nobody can send it commands, and the camera is a test card.
 fn still(start: Start, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop, std.tasks.Tasks, Wake } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop, rycast.os.Camera, rycast.os.Clipboard, std.tasks.Tasks, Wake } {
     let asked = std.sync.Channel.new<rycast.control.Asked>(1)
-    let code: u8 = provide { PokeWindow(host) } { run_app(start, rycast.platform.Paths.resolve(), host, asked) }
+    let code: u8 = provide { PokeWindow(host), rycast.os.Camera.TestCard(std.sync.Atomic.new<bool>(false)) } { run_app(start, rycast.platform.Paths.resolve(), host, asked) }
     for one in move std.sync.Channel.into_vec(move asked) { one.reply(.Error { code: .NotRunning, message: "" }) }
     code
 }

@@ -49,7 +49,7 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Read(dy) => s.reader.scroll(dy)
         .Follow(url) => s.jobs.push(.Serve { plugin: "", does: .OpenUrl, call: rycast.plugins.Call { id: 0, method: "", args: [.Str(url.clone())] }, app: .None })
         .CopyCode(text) => { s.copied = .Some(text.clone()); s.toast = .Some("Code copied") }
-        .Active(on) => if !on { dispatch(mut s, .Dismiss, mut cmds) }
+        .Active(on) => if !on && !camera_asks(s) { dispatch(mut s, .Dismiss, mut cmds) }
         .Summon => dispatch(mut s, .Summon, mut cmds)
         .Native(m) => native_step(mut s, move m, mut cmds)
         .Landed(done) => land(mut s, move done, mut cmds)
@@ -152,6 +152,7 @@ pub fn dispatch(mut s: State, event: rycast.launcher.Event, mut cmds: ui.Cmds<Ms
     follow(mut s, before, event)
     if event is .QueryEdited { view_searched(mut s) }
     told_selection(mut s)
+    camera_follow(mut s)
 }
 
 /// Lays the menu out when it changed, and keeps the pick in view when it moved. A wheel scrolls
@@ -215,6 +216,7 @@ priv fn layout_rows(mut s: State) {
 /// The picked row's actions.
 pub fn row_actions(s: State) -> Vec<rycast.launcher.Action> {
     let row = s.phase.row()
+    if camera_showing(s) { return camera_actions(s) }
     if !s.stack.is_empty() {
         let .Ready(page) = s.stack[s.stack.len() - 1].content else { return [] }
         if row < s.rows.len() { if s.rows[row].target is .ViewItem(i) { return rycast.launcher.view_actions(page.shows, .Some(i)) } }
@@ -324,6 +326,7 @@ priv fn run_action(mut s: State, does: rycast.launcher.Does, mut cmds: ui.Cmds<M
         // A form's own action submits it.
         .View { does: .Plugin(_), .. } if in_form(s) => submit_form(mut s, mut cmds)
         .View { does: inner, item } => run_view_action(mut s, inner, item, mut cmds)
+        .Camera(act) => camera_act(mut s, act, .None)
         .ResetRanking(key) => { forget(mut s, key); s.toast = .Some("Ranking reset") }
         .Favorite { key, how } => {
             // Places count from 1 on the command line, which this goes through to say the same.

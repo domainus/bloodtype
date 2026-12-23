@@ -13,7 +13,7 @@ pub layer PokeWindow(host: std.sync.Atomic<u64>): rycast.control.Poke needs { Wa
 }
 
 /// Answers every command that has come in. True when any had.
-fn answer_all(mut s: State, mut r: ui.app.Runner<Win, Msg>, asked: std.sync.Channel<rycast.control.Asked>) -> bool
+fn answer_all(mut s: State, mut r: ui.app.Runner<Win, Msg>, asked: std.sync.Channel<rycast.control.Asked>, mut late: Vec<Late>) -> bool
     needs { ui.WindowHost, std.sys.Clock } {
     let waiting: Vec<rycast.control.Asked> = []
     let _ = asked.drain(mut waiting)
@@ -23,10 +23,31 @@ fn answer_all(mut s: State, mut r: ui.app.Runner<Win, Msg>, asked: std.sync.Chan
         let reply: rycast.control.Reply = .Error { code: .Failed, message: "the window is closed" }
         // Any message will do: it only carries the answer to where commands to the window can go.
         let _ = r.send(mut s, .Launcher, .ClickAway, { mut s, move _m, mut c => reply = answer(mut s, one.command, mut c) })
+        // What waits for a camera or the disk is answered when it lands.
+        if s.native.later is .Some(ticket) { s.native.later = .None; late.push(Late { ticket, asked: move one }); continue }
         if one.command is .Panel(.Search { .. }) {
             if reply is .Items { items, .. } { reply = .Items { items: items.clone(), micros: (std.sys.Clock.now() - start) / 1000 } }
         }
         one.reply(move reply)
     }
     any
+}
+
+/// A command that is answered later, under `ticket`.
+pub linear struct Late { ticket: u64, asked: rycast.control.Asked }
+
+/// Answers the ones whose reply came in.
+fn answer_late(mut s: State, mut late: Vec<Late>) {
+    for (ticket, reply) in move std.mem.replace(mut s.native.replies, []) {
+        for one in move std.mem.replace(mut late, []) {
+            if one.ticket != ticket { late.push(move one); continue }
+            let Late { asked, .. } = move one
+            asked.reply(reply.clone())
+        }
+    }
+}
+
+/// Nobody is left to answer them.
+fn drop_late(move late: Vec<Late>) {
+    for one in move late { let Late { asked, .. } = move one; asked.reply(.Error { code: .NotRunning, message: "Rycast is quitting" }) }
 }

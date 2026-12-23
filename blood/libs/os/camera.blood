@@ -63,15 +63,33 @@ pub fn Frame.is_whole(f: Frame) -> bool {
 
 /// The frame as a picture; `mirrored` flips it left to right, as the preview shows one's own face. Slow
 /// enough for a worker: for a photo, not for every frame.
-pub fn Frame.still(f: Frame, mirrored: bool) -> Picture {
-    let (w, h) = (f.w.to_u64(), f.h.to_u64())
+pub fn Frame.still(f: Frame, mirrored: bool) -> Picture { f.part(0, 0, f.w.to_u64(), f.h.to_u64(), mirrored) }
+
+/// What of the frame shows in a box of `w` by `h`: the box filled and the rest cut off evenly, as
+/// Tinycast's `resizeAspectFill` stage does. For every frame, on a worker.
+pub fn Frame.preview(f: Frame, w: u64, h: u64, mirrored: bool) -> Picture {
+    let (fw, fh) = (f.w.to_u64(), f.h.to_u64())
+    if w == 0 || h == 0 { return f.still(mirrored) }
+    // Even, so the colour planes' pairs stay whole.
+    if fw * h > fh * w {
+        let part = std.num.max(fh * w / h & ~1u64, 2)
+        f.part((fw - part) / 2 & ~1u64, 0, part, fh, mirrored)
+    } else {
+        let part = std.num.max(fw * h / w & ~1u64, 2)
+        f.part(0, (fh - part) / 2 & ~1u64, fw, part, mirrored)
+    }
+}
+
+/// The `w` by `h` pixels from `left`, `top` as a picture.
+priv fn Frame.part(f: Frame, left: u64, top: u64, w: u64, h: u64, mirrored: bool) -> Picture {
+    let row = f.w.to_u64()
     // The standards' numbers for full-range light and colour, in 65536ths.
     let (rv, gu, gv, bu): (i32, i32, i32, i32) = match f.matrix { .Bt601 => (91881, 22554, 46802, 116130), .Bt709 => (103206, 12276, 30679, 121609) }
     let pixels: Vec<u8> = Vec.filled(w * h * 4, 255)
     for y in 0..h {
         for x in 0..w {
-            let light = f.luma[y * w + x].to_i32() << 16
-            let c = y / 2 * w + x / 2 * 2
+            let light = f.luma[(top + y) * row + left + x].to_i32() << 16
+            let c = (top + y) / 2 * row + (left + x) / 2 * 2
             let (u, v) = (f.chroma[c].to_i32() - 128, f.chroma[c + 1].to_i32() - 128)
             let o = (y * w + (if mirrored { w - 1 - x } else { x })) * 4
             pixels[o] = level(light + rv * v)
@@ -79,7 +97,7 @@ pub fn Frame.still(f: Frame, mirrored: bool) -> Picture {
             pixels[o + 2] = level(light + bu * u)
         }
     }
-    Picture { w: f.w, h: f.h, pixels }
+    Picture { w: w.to_u32(), h: h.to_u32(), pixels }
 }
 
 priv fn level(n: i32) -> u8 { std.num.min(std.num.max((n + 32768) >> 16, 0), 255).to_u8() }
@@ -110,17 +128,19 @@ pub fn test_card(w: u32, h: u32, bars: u64, n: u64) -> Frame {
 }
 
 /// Two test cards for looking at the camera view without a camera; two, so switching has somewhere to
-/// go. A feed ends when its scene does: nothing stops one here.
-pub layer Camera.TestCard: Camera needs { std.sys.Clock } {
+/// go. `off` is theirs: whether the feed was stopped.
+pub layer Camera.TestCard(off: std.sync.Atomic<bool>): Camera needs { std.sys.Clock } {
     fn devices() -> Vec<CameraDevice> { [CameraDevice { id: "test-card-0", name: "Test Card" }, CameraDevice { id: "test-card-1", name: "Test Card (Wide Bars)" }] }
     fn start(id: Option<str>) -> CameraPort fails { Refused } {
+        off.store(false, .Release)
         let wide = id == .Some("test-card-1")
         CameraPort { device: if wide { CameraDevice { id: "test-card-1", name: "Test Card (Wide Bars)" } } else { CameraDevice { id: "test-card-0", name: "Test Card" } }, pipe: Pipe { read: -1, write: -1 }, engine: NIL }
     }
     fn next(port: CameraPort) -> Option<Frame> {
         // 30 a second, as a webcam sends them.
         pause(33)
+        if off.load(.Acquire) { return .None }
         .Some(test_card(1280, 720, if port.device.id == "test-card-1" { 4 } else { 8 }, std.sys.Clock.now() / 33_000_000))
     }
-    fn stop(_port: CameraPort) {}
+    fn stop(_port: CameraPort) { off.store(true, .Release) }
 }

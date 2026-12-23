@@ -1,0 +1,39 @@
+/// The camera's look: the live feed filling the panel's body in a rounded viewfinder, or a line saying
+/// why there is none.
+namespace rycast
+
+/// The viewfinder's size: inset from the panel's edges, down to the action bar.
+pub fn stage_size(st: kit.Style) -> ui.Size { ui.Size { w: st.panel_w() - 20.0, h: body_height(st) - st.foot_height() - 2.0 } }
+
+/// How long the shutter's white takes to go.
+priv const CAMERA_FLASH_MS: u64 = 400
+
+pub fn camera_flashes(s: State) -> bool { s.native.camera.flashed > 0 && s.now_ms < s.native.camera.flashed + CAMERA_FLASH_MS && camera_showing(s) }
+
+pub fn camera_stage(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let c = s.native.camera
+    if c.machine.phase is .Unavailable(why) { kit.empty_mark(mut look, mut v, "camera", false, camera_headline(why), why); return }
+    if !c.shows { kit.empty_mark(mut look, mut v, "camera", false, "Starting the Camera…", ""); return }
+    let size = stage_size(look.style)
+    v.col("stage", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 10.0, top: 2.0, right: 10.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.stack("finder", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: v.style(ui.Style { radius: 12.0, clip_children: true }) }) { mut v =>
+            v.image("feed", size, c.image)
+            if camera_flashes(s) {
+                // Each photo flashes the viewfinder white and fades back, like a shutter.
+                let left = 1.0 - (s.now_ms - c.flashed).to_f32() / CAMERA_FLASH_MS.to_f32()
+                v.rect("flash", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(kit.color(0xffffffff).scale_alpha(0.85 * left * left)) }) })
+            }
+        }
+    }
+}
+
+/// The headline over why it can't show.
+priv fn camera_headline(why: str) -> str { if why.contains("access") { "Camera Access Is Off" } else if why.contains("supported") { "No Camera Here Yet" } else { "The Camera Didn't Start" } }
+
+/// Puts the newest frame on screen, in the one picture the feed is drawn in. True when there was one.
+pub fn camera_draws(mut s: State, mut w: ui.Window) -> bool needs { ui.WindowHost } {
+    let .Some(p) = move std.mem.replace(mut s.native.camera.frame, .None) else { return false }
+    s.native.camera.image = w.replace_image(s.native.camera.image, p.pixels, p.w.to_u64(), p.h.to_u64())
+    s.native.camera.shows = true
+    true
+}

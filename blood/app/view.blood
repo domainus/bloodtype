@@ -93,6 +93,7 @@ priv fn search_row(s: State, side: f32, mut look: kit.Look, mut v: ui.View<Msg>)
 /// nothing to search.
 priv fn view_bar(s: State, frame: Frame, mut look: kit.Look, mut v: ui.View<Msg>) {
     kit.back(mut look, mut v, .Key(.Escape))
+    if frame.source is .Camera { kit.label(look, mut v, "title", frame.title, look.style.types.search, .Text); return }
     let hint = "Search ${frame.title}…"
     if frame.content is .Ready(page) {
         if page.shows.is_form() { kit.label(look, mut v, "title", frame.title, look.style.types.search, .Text); return }
@@ -107,6 +108,7 @@ priv fn body(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     if s.phase is .Peek(_) { draw_peek(s, mut look, mut v); return }
     if s.stack.is_empty() { rows(s, mut look, mut v, look.style.list_inset); return }
     let frame = s.stack[s.stack.len() - 1]
+    if frame.source is .Camera { camera_stage(s, mut look, mut v); return }
     match frame.content {
         // The sweep under the search field says it's loading; the body stays calm.
         .Loading => {}
@@ -139,7 +141,7 @@ priv fn empty(s: State, shows: rycast.views.View, mut look: kit.Look, mut v: ui.
 
 /// Whether the top view is waiting: for its first answer, or for more.
 pub fn sweeps(s: State) -> bool {
-    if s.phase is .Hidden || s.stack.is_empty() { return false }
+    if s.phase is .Hidden || s.stack.is_empty() || camera_showing(s) { return false }
     match s.stack[s.stack.len() - 1].content { .Loading => true, .Ready(page) => page.shows.loading, _ => false }
 }
 
@@ -174,6 +176,7 @@ priv fn command_pill(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let row = s.phase.row()
     let title = if grid_of(s) is .Some(_) && row < s.rows.len() { s.rows[row].title.clone() } else { top.title.clone() }
     let lead: rycast.catalog.Icon = match top.source { .Plugin { plugin, view_id } => view_icon(s, plugin, view_id), _ => .None }
+    if top.source is .Camera { kit.status_pill(mut look, mut v, title) { mut look, mut v => look.icons.draw(mut v, "icon", "camera", 18.0, look.palette.rgba(.SecondaryText)) }; return }
     if lead is .None { kit.status_pill(mut look, mut v, title, { mut _look, mut _v => {} }); return }
     kit.status_pill(mut look, mut v, title) { mut look, mut v => icon(s, mut look, mut v, "icon", lead, Slot.square(18.0, look.palette.of(.Raised))) }
 }
@@ -187,7 +190,8 @@ priv fn hints(s: State) -> Vec<kit.Hint> {
         return if s.preview is .Nothing { [close] } else { [kit.Hint { title: "Open", caps: ["↵"] }, close] }
     }
     let actions = row_actions(s)
-    if actions.is_empty() { return [kit.Hint { title: "Actions", caps: toggle }] }
+    // No photo to take while the camera can't show.
+    if actions.is_empty() || camera_showing(s) && s.native.camera.machine.phase is .Unavailable(_) { return [kit.Hint { title: "Actions", caps: toggle }] }
     [kit.Hint { title: actions[0].title.clone(), caps: ["↵"] }, kit.Hint { title: "Actions", caps: toggle }]
 }
 

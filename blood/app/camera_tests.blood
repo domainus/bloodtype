@@ -1,0 +1,43 @@
+namespace rycast
+
+priv fn webcam(id: str) -> rycast.os.CameraDevice { rycast.os.CameraDevice { id: id.clone(), name: "Camera ${id}" } }
+
+priv fn filming() -> Camera {
+    let c = Camera {}
+    let _ = camera_step(mut c, .Open)
+    let _ = camera_step(mut c, .Started { attempt: 1, device: webcam("a"), cameras: [webcam("a"), webcam("b")] })
+    c
+}
+
+test "a camera that starts after the view closed is stopped" {
+    let c = Camera {}
+    let first = camera_step(mut c, .Open)
+    assert first.len() == 1 && first[0] is .Start { attempt: 1, .. }
+    let _ = camera_step(mut c, .Close)
+    let late = camera_step(mut c, .Started { attempt: 1, device: webcam("a"), cameras: [webcam("a")] })
+    assert late.len() == 1 && late[0] is .Stop(1)
+    assert c.phase is .Off
+}
+
+test "switching stops one feed and starts the next" {
+    let c = filming()
+    let effects = camera_step(mut c, .Switch { to: .Some("camera B"), reply: .None })
+    assert effects.len() == 2 && effects[0] is .Stop(1) && effects[1] is .Start { attempt: 2, .. }
+    // The feed that was stopped is nobody's any more.
+    let old = camera_step(mut c, .Refused { attempt: 1, why: "gone" })
+    assert old.is_empty() && c.phase == .Starting(2)
+    let busy = camera_step(mut c, .Shoot { how: .Save, reply: .Some(7) })
+    assert busy.len() == 1 && busy[0] is .Reply { to: 7, .. }
+}
+
+test "a photo asked for on the command line is answered, also when the camera closes" {
+    let c = filming()
+    assert camera_step(mut c, .Shoot { how: .Save, reply: .Some(3) })[0] is .Grab
+    assert camera_grabbed(mut c) == .Some((.Save, .Some(3)))
+    assert camera_grabbed(mut c) is .None
+    let kept = camera_step(mut c, .Kept { told: .Ok("/p.png"), how: .Save, reply: .Some(3) })
+    assert kept.len() == 2 && kept[1] is .Reply { to: 3, .. }
+    let _ = camera_step(mut c, .Shoot { how: .Copy, reply: .Some(4) })
+    let closed = camera_step(mut c, .Close)
+    assert closed.len() == 3 && closed[1] is .Stop(1) && closed[2] is .Reply { to: 4, .. }
+}

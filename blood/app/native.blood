@@ -6,11 +6,19 @@ namespace rycast
 pub struct Native {
     pub hotkeys: HotkeyState
     pub position: Placement
+    pub camera: CameraState
+    /// The ticket of the command being answered, when its answer has to wait; and the answers that came.
+    pub later: Option<u64> = .None
+    pub replies: Vec<(u64, rycast.control.Reply)> = []
+    priv tickets: u64 = 0
 }
+
+/// Has the command line wait for the command being answered now, and names its place in the queue.
+pub fn Native.answer_later(mut n: Native) -> u64 { n.tickets += 1; n.later = .Some(n.tickets); n.tickets }
 
 /// What was saved of it.
 pub fn Native.load(store: rycast.store.Store) -> Native needs { std.sys.Fs } {
-    Native { hotkeys: HotkeyState.load(store), position: Placement.load(store) }
+    Native { hotkeys: HotkeyState.load(store), position: Placement.load(store), camera: CameraState.load(store) }
 }
 
 pub enum NativeMsg {
@@ -23,6 +31,25 @@ pub enum NativeMsg {
 /// What the native workers finished.
 pub enum NativeDone {
     Hotkey { event: rycast.os.HotkeyEvent }
+    Camera { news: CameraNews }
+    /// Something the camera asked for was kept, or why not.
+    Kept { told: Result<str, str>, how: Keep, reply: Option<u64> }
+}
+
+/// What waits, for the service workers.
+pub enum NativeJob {
+    StopCamera { port: rycast.os.CameraPort }
+    KeepPhoto { picture: rycast.os.Picture, how: Keep, reply: Option<u64>, at: u64 }
+}
+
+pub fn native_work(session: rycast.platform.Session, move job: NativeJob) -> Option<NativeDone> needs { std.sys.Fs, std.sys.Clock, rycast.os.Camera, rycast.os.Clipboard } {
+    match move job {
+        .StopCamera(port) => { rycast.os.Camera.stop(port); .None }
+        .KeepPhoto { picture, how, reply, at } => {
+            let told: Result<str, str> = try { .Ok(keep_photo(session, picture, how, at)?) } catch { rycast.os.Refused { why } => .Err(why) }
+            .Some(.Kept { told, how, reply })
+        }
+    }
 }
 
 pub fn native_step(mut s: State, move msg: NativeMsg, mut cmds: ui.Cmds<Msg>) {
@@ -35,6 +62,8 @@ pub fn native_step(mut s: State, move msg: NativeMsg, mut cmds: ui.Cmds<Msg>) {
 pub fn native_landed(mut s: State, move done: NativeDone, mut cmds: ui.Cmds<Msg>) {
     match move done {
         .Hotkey(event) => hotkey_heard(mut s, event, mut cmds)
+        .Camera(news) => camera_news(mut s, move news)
+        .Kept { told, how, reply } => camera_event(mut s, .Kept { told, how, reply })
     }
 }
 
@@ -42,13 +71,17 @@ pub fn native_landed(mut s: State, move done: NativeDone, mut cmds: ui.Cmds<Msg>
 pub fn native_command(mut s: State, name: str, mut cmds: ui.Cmds<Msg>) -> Option<Result<(), str>> {
     match name {
         "window.reset" => { reset_position(mut s); s.toast = .Some("Window position reset") }
+        "camera.open" => open_camera(mut s, mut cmds)
         _ => return .None
     }
     .Some(.Ok(()))
 }
 
 pub fn native_commands() -> Vec<rycast.catalog.Item> {
-    [command("window.reset", "Reset Window Position", "move", ["move", "drag", "center", "centre", "default", "place"])]
+    [
+        command("window.reset", "Reset Window Position", "move", ["move", "drag", "center", "centre", "default", "place"])
+        command("camera.open", "Open Camera", "camera", ["photo", "selfie", "webcam", "facetime", "mirror"])
+    ]
 }
 
 /// The panel is about to show.
@@ -64,7 +97,21 @@ pub fn native_windows(s: State, mut sh: ui.app.Shell<Win, Msg>) {
             capacity: 1024
         })
     }
-    if s.native.position.is_moving() { sh.every("native", std.time.millis(8), .Native(.Tick)) }
+    if s.native.position.is_moving() || camera_flashes(s) { sh.every("native", std.time.millis(8), .Native(.Tick)) }
+}
+
+/// The way to the native workers.
+pub struct Wires { pub camera: std.sync.Sink<CameraStart>, pub link: CameraLink }
+
+/// Hands the camera's worker what the state asked for, and draws the frame it sent.
+fn camera_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, wires: Wires) -> bool needs { ui.WindowHost } {
+    for start in move std.mem.replace(mut s.native.camera.starts, []) { let _ = wires.camera.send(move start) }
+    wires.link.mirrored.store(s.native.camera.mirrored, .Release)
+    if s.native.camera.wants_still { s.native.camera.wants_still = false; wires.link.still.store(true, .Release) }
+    let drawn = false
+    let _ = r.with_window(.Launcher) { mut w => drawn = camera_draws(mut s, mut w) }
+    if drawn { wires.link.full.store(false, .Release) }
+    drawn
 }
 
 /// What only the window's own thread may do, once a turn. True when the windows changed.

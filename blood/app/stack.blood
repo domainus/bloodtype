@@ -105,6 +105,7 @@ pub fn submit_form(mut s: State, mut cmds: ui.Cmds<Msg>) {
             let _ = set_alias(mut s, key, alias)
             s.toast = .Some(if alias.is_empty() { "Removed the alias for ${title}" } else { "“${alias}” now opens ${title}" })
         }
+        .Camera => {}
         .Plugin { .. } => submit_view(mut s, values)
     }
 }

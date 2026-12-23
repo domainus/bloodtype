@@ -63,6 +63,7 @@ pub enum Job {
     Peek { path: str }
     /// What plugin `plugin`'s service call asks for, in installed app `app` when it names one.
     Serve { plugin: str, does: rycast.plugins.Method, call: rycast.plugins.Call, app: Option<str> }
+    Native { job: NativeJob }
 }
 
 /// What the worker finished.

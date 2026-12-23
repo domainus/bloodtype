@@ -1,0 +1,352 @@
+/// Open Camera: a live preview over root search, photos from it, and which camera it shows. After
+/// Tinycast (`Tinycast/Features/Camera/`): it starts with the view on the camera last used, stops the
+/// moment the view goes, and shows you mirrored.
+///
+/// `camera_step` is the whole machine. One worker (`run_camera`) waits for frames; stopping goes
+/// through another, so a camera that sends none can still be turned off.
+namespace rycast
+
+@derive(Copy, Eq, Show)
+pub enum Keep { Save, Copy }
+
+/// A photo in progress. `reply` is the ticket of a waiting `rycast-blood camera photo`.
+@derive(Copy, Eq, Show)
+pub enum Shot { Idle, Taking { how: Keep, reply: Option<u64> } }
+
+@derive(Eq, Show)
+pub enum CameraPhase {
+    Off
+    /// Asking for access (the first time), then waiting for frames. The last picture may still show
+    /// (switching cameras).
+    Starting { attempt: u64 }
+    Live { attempt: u64, device: rycast.os.CameraDevice, cameras: Vec<rycast.os.CameraDevice>, shot: Shot }
+    /// It can't start: no access, no camera, or not on this system yet.
+    Unavailable { why: str }
+}
+
+/// Which camera a start opens.
+@derive(Eq, Show)
+pub enum Pick {
+    /// The one with this id, else the usual one.
+    Known { id: Option<str> }
+    After { id: str }
+}
+
+@derive(Eq, Show)
+pub enum CameraEvent {
+    Open
+    Close
+    Started { attempt: u64, device: rycast.os.CameraDevice, cameras: Vec<rycast.os.CameraDevice> }
+    Refused { attempt: u64, why: str }
+    /// Switch to the camera named (by id or name), or to the next one.
+    Switch { to: Option<str>, reply: Option<u64> }
+    Shoot { how: Keep, reply: Option<u64> }
+    /// A photo was kept, or wasn't.
+    Kept { told: Result<str, str>, how: Keep, reply: Option<u64> }
+}
+
+pub enum CameraEffect {
+    Start { attempt: u64, pick: Pick }
+    /// Turn off the feed of this attempt.
+    Stop { attempt: u64 }
+    /// Ask for the next frame whole.
+    Grab
+    /// Drop the last frame, so the next preview doesn't open on a stale one.
+    Clear
+    Toast { text: str }
+    Reply { to: u64, reply: rycast.control.Reply }
+    Remember { id: str }
+}
+
+/// The machine: `last` is the camera last shown, `attempts` counts starts, so one that lands after the
+/// view closed (or switched again) is recognised and stopped.
+pub struct Camera { pub phase: CameraPhase = .Off, pub last: Option<str> = .None, pub attempts: u64 = 0 }
+
+priv fn told(reply: Option<u64>, code: rycast.control.ErrorCode, message: str) -> Vec<CameraEffect> {
+    match reply { .Some(to) => [.Reply { to, reply: rycast.control.Reply.error(code, message) }], .None => [.Toast(message.clone())] }
+}
+
+pub fn camera_step(mut c: Camera, event: CameraEvent) -> Vec<CameraEffect> {
+    match event {
+        .Open => {
+            if !(c.phase is .Off) { return [] }
+            c.attempts += 1
+            c.phase = .Starting(c.attempts)
+            [.Start { attempt: c.attempts, pick: .Known(c.last.clone()) }]
+        }
+        .Close => {
+            let effects: Vec<CameraEffect> = [.Clear]
+            if c.phase is .Live { attempt, shot, .. } {
+                effects.push(.Stop(attempt))
+                if shot is .Taking { reply: .Some(to), .. } { effects.push(.Reply { to, reply: rycast.control.Reply.error(.Failed, "the camera closed before the photo") }) }
+            }
+            c.phase = .Off
+            effects
+        }
+        .Started { attempt, device, cameras } => {
+            if c.phase != .Starting(attempt) { return [.Stop(attempt)] }
+            let changed = c.last != .Some(device.id.clone())
+            c.last = .Some(device.id.clone())
+            c.phase = .Live { attempt, device: device.clone(), cameras: cameras.clone(), shot: .Idle }
+            if changed { [.Remember(device.id.clone())] } else { [] }
+        }
+        .Refused { attempt, why } => {
+            if c.phase != .Starting(attempt) { return [] }
+            c.phase = .Unavailable(why.clone())
+            [.Clear]
+        }
+        .Switch { to, reply } => {
+            let .Live { attempt, device, cameras, shot: .Idle } = c.phase else {
+                return told(reply, .Busy, match c.phase { .Live { .. } => "Still taking the last photo", .Starting(_) => "The camera is still starting", _ => "The camera isn't on" })
+            }
+            let pick: Pick = .After(device.id.clone())
+            if to is .Some(name) {
+                let .Some(found) = named(cameras, name) else {
+                    let names = std.text.join([d.name.clone() for d in cameras], ", ")
+                    return told(reply, .NotFound, "No camera called \"${name}\" (there's ${names})")
+                }
+                if found.id == device.id { return if reply is .Some(to) { [.Reply { to, reply: rycast.control.Reply.done("already on ${found.name}") }] } else { [] } }
+                pick = .Known(.Some(found.id.clone()))
+            } else if cameras.len() < 2 { return told(reply, .Failed, "There's no other camera") }
+            c.attempts += 1
+            c.phase = .Starting(c.attempts)
+            let effects: Vec<CameraEffect> = [.Stop(attempt), .Start { attempt: c.attempts, pick }]
+            if reply is .Some(to) { effects.push(.Reply { to, reply: rycast.control.Reply.done("switching camera") }) }
+            effects
+        }
+        .Shoot { how, reply } => {
+            let .Live { attempt, device, cameras, shot: .Idle } = c.phase else {
+                return told(reply, .Busy, if c.phase is .Live { .. } { "Still taking the last photo" } else { "The camera isn't on" })
+            }
+            c.phase = .Live { attempt, device: device.clone(), cameras: cameras.clone(), shot: .Taking { how, reply } }
+            [.Grab]
+        }
+        .Kept { told, how, reply } => {
+            let (toast, answer) = match told {
+                .Ok(path) => if how is .Save { ("Saved to Pictures", rycast.control.Reply.done("saved ${path}")) } else { ("Photo copied", rycast.control.Reply.done("photo copied")) }
+                .Err(why) => ("Couldn't keep the photo: ${why}", rycast.control.Reply.error(.Failed, why))
+            }
+            let effects: Vec<CameraEffect> = [.Toast(toast)]
+            if reply is .Some(to) { effects.push(.Reply { to, reply: answer }) }
+            effects
+        }
+    }
+}
+
+/// The still that was asked for landed: where it goes. `.None` when nobody asked.
+pub fn camera_grabbed(mut c: Camera) -> Option<(Keep, Option<u64>)> {
+    let .Live { attempt, device, cameras, shot: .Taking { how, reply } } = c.phase else { return .None }
+    c.phase = .Live { attempt, device: device.clone(), cameras: cameras.clone(), shot: .Idle }
+    .Some((how, reply))
+}
+
+/// The camera `name` names: its id, else its name (any case).
+priv fn named(cameras: [rycast.os.CameraDevice], name: str) -> Option<rycast.os.CameraDevice> {
+    let wanted = name.trim()
+    for d in cameras { if d.id == wanted { return .Some(d.clone()) } }
+    for d in cameras { if d.name.lower() == wanted.lower() { return .Some(d.clone()) } }
+    .None
+}
+
+/// The document `camera`: the one last shown.
+@derive(std.Json)
+pub struct LastCamera { pub camera: Option<str> = .None }
+
+/// What the view draws besides the machine.
+pub struct CameraState {
+    pub machine: Camera = Camera {}
+    pub mirrored: bool = true
+    /// A frame waiting to be drawn, and the picture it is drawn in.
+    pub frame: Option<rycast.os.Picture> = .None
+    pub image: ui.ImageId = ui.ImageId.none()
+    /// Whether `image` shows the running feed.
+    pub shows: bool = false
+    /// When the last photo was taken: the shutter's white fades from there.
+    pub flashed: u64 = 0
+    /// For the camera's worker and its switches, in order.
+    pub starts: Vec<CameraStart> = []
+    pub wants_still: bool = false
+    /// The running feeds: normally one, two while a late one is stopped.
+    pub ports: Vec<(u64, rycast.os.CameraPort)> = []
+}
+
+pub struct CameraStart { pub attempt: u64, pub pick: Pick }
+
+pub fn CameraState.load(store: rycast.store.Store) -> CameraState needs { std.sys.Fs } {
+    CameraState { machine: Camera { last: (store.read<LastCamera>("camera") ?? LastCamera {}).camera } }
+}
+
+/// Whether the camera's view is the one showing.
+pub fn camera_showing(s: State) -> bool { !(s.phase is .Hidden) && !s.stack.is_empty() && s.stack[s.stack.len() - 1].source is .Camera }
+
+/// While macOS asks for access its question takes the keyboard, and the panel must stay for the answer.
+pub fn camera_asks(s: State) -> bool { s.native.camera.machine.phase is .Starting(_) && camera_showing(s) }
+
+pub fn open_camera(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if camera_showing(s) { return }
+    push(mut s, Frame { source: .Camera, title: "Camera", saved_query: s.query.value.clone(), saved_row: s.phase.row() }, mut cmds)
+}
+
+/// Starts or stops the camera to match what the launcher shows. Runs after every launcher event.
+pub fn camera_follow(mut s: State) {
+    let (shows, on) = (camera_showing(s), !(s.native.camera.machine.phase is .Off))
+    if shows && !on { camera_event(mut s, .Open) } else if on && !shows { camera_event(mut s, .Close) }
+}
+
+pub fn camera_event(mut s: State, event: CameraEvent) {
+    for effect in camera_step(mut s.native.camera.machine, event) {
+        match effect {
+            .Start { attempt, pick } => s.native.camera.starts.push(CameraStart { attempt, pick: pick.clone() })
+            .Stop(attempt) => {
+                let kept: Vec<(u64, rycast.os.CameraPort)> = []
+                for p in move std.mem.replace(mut s.native.camera.ports, []) { let (of, port) = move p; if of == attempt { s.jobs.push(.Native(.StopCamera(move port))) } else { kept.push((of, move port)) } }
+                s.native.camera.ports = move kept
+            }
+            .Grab => { s.native.camera.wants_still = true; s.native.camera.flashed = s.now_ms }
+            .Clear => { s.native.camera.shows = false; s.native.camera.frame = .None }
+            .Toast(text) => s.toast = .Some(text.clone())
+            .Reply { to, reply } => s.native.replies.push((to, reply.clone()))
+            .Remember(id) => save(mut s, s.store.save("camera", LastCamera { camera: .Some(id.clone()) }))
+        }
+    }
+}
+
+/// Turns every feed off, as Rycast quits.
+pub fn dismiss_camera(mut s: State) {
+    camera_event(mut s, .Close)
+    for p in move std.mem.replace(mut s.native.camera.ports, []) { let (_, port) = move p; s.jobs.push(.Native(.StopCamera(move port))) }
+}
+
+/// What the camera's worker sends.
+pub enum CameraNews {
+    Started { attempt: u64, port: rycast.os.CameraPort, cameras: Vec<rycast.os.CameraDevice> }
+    Refused { attempt: u64, why: str }
+    Frame { attempt: u64, picture: rycast.os.Picture }
+    Still { picture: rycast.os.Picture }
+}
+
+pub fn camera_news(mut s: State, move news: CameraNews) {
+    match move news {
+        .Started { attempt, port, cameras } => {
+            let device = port.device.clone()
+            s.native.camera.ports.push((attempt, move port))
+            camera_event(mut s, .Started { attempt, device, cameras })
+        }
+        .Refused { attempt, why } => camera_event(mut s, .Refused { attempt, why })
+        .Frame { attempt, picture } => if s.native.camera.machine.phase is .Live { attempt: now, .. } { if now == attempt { s.native.camera.frame = .Some(move picture) } }
+        .Still(picture) => if camera_grabbed(mut s.native.camera.machine) is .Some(to) { s.jobs.push(.Native(.KeepPhoto { picture: move picture, how: to.0, reply: to.1, at: s.now_ms })) }
+    }
+}
+
+/// What ⌘K, a key or the command line asks of the camera.
+pub fn camera_act(mut s: State, does: rycast.launcher.CameraDoes, reply: Option<u64>) {
+    match does {
+        .Photo => camera_event(mut s, .Shoot { how: .Save, reply })
+        .Copy => camera_event(mut s, .Shoot { how: .Copy, reply })
+        .Switch(to) => camera_event(mut s, .Switch { to: to.clone(), reply })
+        .Mirror => {
+            let on = !s.native.camera.mirrored
+            s.native.camera.mirrored = on
+            s.toast = .Some(if on { "Mirrored" } else { "Not mirrored" })
+            if reply is .Some(to) { s.native.replies.push((to, rycast.control.Reply.done(if on { "mirrored" } else { "not mirrored" }))) }
+        }
+    }
+}
+
+/// `rycast-blood camera …`. What has to wait for a frame answers later.
+pub fn camera_answer(mut s: State, command: rycast.control.AppCommand, mut cmds: ui.Cmds<Msg>) -> rycast.control.Reply {
+    if command is .CameraOpen { open_camera(mut s, mut cmds); return .Done("camera open") }
+    if !camera_showing(s) { return .Error { code: .Busy, message: "the camera isn't open (`rycast-blood camera open`)" } }
+    let does: rycast.launcher.CameraDoes = match command {
+        .CameraClose => { pop(mut s, mut cmds); return .Done("camera closed") }
+        .CameraPhoto => .Photo
+        .CameraCopy => .Copy
+        .CameraSwitch(to) => .Switch(to.clone())
+        _ => .Mirror
+    }
+    let ticket = s.native.answer_later()
+    camera_act(mut s, does, .Some(ticket))
+    .Done("asked the camera")
+}
+
+/// The ⌘K actions while the camera shows. Switch Camera… lists every camera, searchable, as Raycast's
+/// does; until one is live there is no list yet, so it says why.
+pub fn camera_actions(s: State) -> Vec<rycast.launcher.Action> {
+    let switch: rycast.launcher.Does = .Camera(.Switch(.None))
+    if s.native.camera.machine.phase is .Live { device, cameras, .. } { switch = .Cameras { list: [(d.id.clone(), d.name.clone()) for d in cameras], on: device.id.clone() } }
+    [
+        rycast.launcher.act("Take Photo", "enter", .Camera(.Photo))
+        rycast.launcher.act("Copy Photo", "cmd+c", .Camera(.Copy))
+        rycast.launcher.act("Switch Camera…", "cmd+n", move switch)
+        rycast.launcher.act("Mirror", "cmd+m", .Camera(.Mirror))
+    ]
+}
+
+/// What the camera's worker shares with the window: whether to mirror, whether the last frame is still
+/// to be drawn, and whether the next one is wanted whole.
+pub struct CameraLink { pub mirrored: std.sync.Atomic<bool>, pub full: std.sync.Atomic<bool>, pub still: std.sync.Atomic<bool> }
+
+pub fn CameraLink.new() -> CameraLink { CameraLink { mirrored: std.sync.Atomic.new<bool>(true), full: std.sync.Atomic.new<bool>(false), still: std.sync.Atomic.new<bool>(false) } }
+
+/// Starts what it is asked to and sends its frames until each is stopped.
+pub fn run_camera(starts: std.sync.Channel<CameraStart>, done: std.sync.Sink<Landed>, link: CameraLink) needs { rycast.os.Camera, rycast.control.Poke } {
+    loop {
+        let start = try { starts.recv()? } catch { std.sync.ChannelClosed {} => break }
+        let cameras = rycast.os.Camera.devices()
+        let id: Option<str> = match start.pick { .Known(id) => id.clone(), .After(id) => if rycast.os.next_camera(cameras, .Some(id)) is .Some(d) { .Some(d.id.clone()) } else { .None } }
+        let port = try { rycast.os.Camera.start(id)? } catch { rycast.os.Refused { why } => {
+            let _ = tell_camera(done, .Refused { attempt: start.attempt, why })
+            continue
+        } }
+        link.full.store(false, .Release)
+        link.still.store(false, .Release)
+        // Nobody listens any more: Rycast quit while macOS was asking.
+        if !tell_camera(done, .Started { attempt: start.attempt, port: port.clone(), cameras }) { rycast.os.Camera.stop(port) }
+        loop {
+            let .Some(frame) = rycast.os.Camera.next(port) else { break }
+            if !frame.is_whole() { continue }
+            let mirrored = link.mirrored.load(.Acquire)
+            if link.still.load(.Acquire) { link.still.store(false, .Release); let _ = tell_camera(done, .Still(frame.still(mirrored))) }
+            // The window hasn't drawn the last one yet.
+            if link.full.load(.Acquire) { continue }
+            link.full.store(true, .Release)
+            let shown = stage_size(kit.Style {})
+            let _ = tell_camera(done, .Frame { attempt: start.attempt, picture: frame.preview(shown.w.to_u64(), shown.h.to_u64(), mirrored) })
+        }
+    }
+}
+
+priv fn tell_camera(done: std.sync.Sink<Landed>, move news: CameraNews) -> bool needs { rycast.control.Poke } {
+    let heard = !(done.send(.Native(.Camera(move news))) is .Err(_))
+    rycast.control.Poke.poke()
+    heard
+}
+
+/// Keeps a photo, on a service worker: a PNG in Pictures, named like a macOS screenshot, or the
+/// clipboard. What came of it: where it is.
+pub fn keep_photo(session: rycast.platform.Session, picture: rycast.os.Picture, how: Keep, at_ms: u64) -> str
+    needs { std.sys.Fs, std.sys.Clock, rycast.os.Clipboard } fails { rycast.os.Refused } {
+    let bytes = picture.png()?
+    if how is .Copy {
+        // The clipboard takes pictures as files; the runtime folder is this user's alone.
+        let file = "${session.runtime}/rycast-blood-photo.png"
+        write_photo(file, bytes)?
+        rycast.os.Clipboard.write_image(session, file)?
+        return file
+    }
+    if session.pictures.is_empty() { fail rycast.os.Refused { why: "there's no Pictures folder" } }
+    try { std.sys.Fs.make_dir_all(session.pictures)? } catch { std.sys.IoError { .. } => fail rycast.os.Refused { why: "can't make ${session.pictures}" } }
+    let t = LocalTime.read(at_ms).at(at_ms.to_i64())
+    let name = "Rycast Photo ${t.date.year}-${two(t.date.month.to_u64())}-${two(t.date.day.to_u64())} at ${two(t.time.hour.to_u64())}.${two(t.time.minute.to_u64())}.${two(t.time.second.to_u64())}"
+    // Two photos in one second: "… (2).png", as macOS names screenshots.
+    let file = "${session.pictures}/${name}.png"
+    let n: u64 = 1
+    while n < 100 && (std.sys.Fs.exists(file) ?? false) { n += 1; file = "${session.pictures}/${name} (${n}).png" }
+    write_photo(file, bytes)?
+    file
+}
+
+priv fn write_photo(file: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { rycast.os.Refused } {
+    try { std.sys.Fs.write_atomic(file, bytes)? } catch { std.sys.IoError { .. } => fail rycast.os.Refused { why: "can't write ${file}" } }
+}
+

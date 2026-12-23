@@ -6,6 +6,11 @@ namespace rycast.os
 @derive(Eq)
 pub struct Picture { pub w: u32, pub h: u32, pub pixels: Vec<u8> }
 
+/// The picture as a PNG file's bytes.
+pub fn Picture.png(p: Picture) -> Vec<u8> fails { Refused } {
+    try { image.png_encode(image.Image { w: p.w, h: p.h, pixels: p.pixels.clone() })? } catch { _ => fail Refused { why: "The picture can't be written" } }
+}
+
 /// Whether any of it can be seen.
 pub fn Picture.shows(p: Picture) -> bool {
     let at: u64 = 3

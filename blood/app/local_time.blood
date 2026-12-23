@@ -1,0 +1,50 @@
+/// The user's clock. The offset from UTC is asked once, for the years around now, so code without a
+/// clock can turn a moment into a day and back, across daylight saving's changes too.
+namespace rycast
+
+/// From each moment (ms since 1970), the seconds east of UTC until the next. In order.
+pub struct LocalTime { priv turns: Vec<(i64, i64)> = [] }
+
+priv const HOUR: i64 = 3_600_000
+priv const DAY: i64 = 86_400_000
+
+fn LocalTime.read(now_ms: u64) -> LocalTime needs { std.sys.Clock } {
+    let l = LocalTime {}
+    let now = now_ms.to_i64()
+    let at = now - 400 * DAY
+    let before = offset_now(at)
+    l.turns.push((std.i64.MIN, before))
+    // Daylight saving never changes twice in a fortnight, so a change is found, then narrowed down.
+    while at < now + 1500 * DAY {
+        let next = at + 14 * DAY
+        let then = offset_now(next)
+        if then != before {
+            let (low, high) = (at, next)
+            while high - low > 60_000 { let mid = low + (high - low) / 2; if offset_now(mid) == before { low = mid } else { high = mid } }
+            l.turns.push((high - high % 60_000, then))
+            before = then
+        }
+        at = next
+    }
+    l
+}
+
+priv fn offset_now(ms: i64) -> i64 needs { std.sys.Clock } { std.sys.Clock.zone_offset(std.time.Timestamp { ns: ms * 1_000_000 }) ?? 0 }
+
+/// Milliseconds east of UTC at `ms`.
+pub fn LocalTime.offset(l: LocalTime, ms: i64) -> i64 {
+    let found: i64 = 0
+    for t in l.turns { if t.0 <= ms { found = t.1 } }
+    found * 1000
+}
+
+/// The local date and time at `ms`.
+pub fn LocalTime.at(l: LocalTime, ms: i64) -> std.time.DateTime { std.time.at_offset(std.time.Timestamp { ns: ms * 1_000_000 }, l.offset(ms) / 1000) }
+
+/// The moment a local date and minute of the day is.
+pub fn LocalTime.moment(l: LocalTime, date: std.time.Date, minute: i64) -> i64 {
+    let as_utc = std.time.days_from_civil(date) * DAY + minute * 60_000
+    // The offset at the moment itself, not at the same reading in UTC.
+    let first = as_utc - l.offset(as_utc)
+    as_utc - l.offset(first)
+}

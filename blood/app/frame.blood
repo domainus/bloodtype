@@ -7,6 +7,7 @@ pub enum Source {
     Plugin { plugin: str, view_id: str }
     /// The host's "Set Alias" form for a catalog item.
     Alias { key: str, title: str }
+    Camera
 }
 
 /// Never "ready" with stale data or "loading" with none.

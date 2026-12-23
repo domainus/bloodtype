@@ -4,11 +4,16 @@
 namespace rycast
 
 pub fn answer(mut s: State, command: rycast.control.Command, mut cmds: ui.Cmds<Msg>) -> rycast.control.Reply {
+    s.native.later = .None
     match command {
         .Panel { does } => panel_answer(mut s, does, mut cmds)
         .Items { does } => item_answer(mut s, does)
         .App(.AppsRescan) => { rescan(mut s); .Done("scanning installed apps") }
         .App(.Quit) => { cmds.quit(); .Done("quitting") }
+        .App(.CameraOpen) | .App(.CameraClose) | .App(.CameraPhoto) | .App(.CameraCopy) | .App(.CameraMirror) | .App(.CameraSwitch(_)) => {
+            let .App(does) = command else { return .Unchanged("") }
+            camera_answer(mut s, does, mut cmds)
+        }
         .App(.WindowReset) => { reset_position(mut s); .Done("the launcher opens at its default spot") }
         other => .Error { code: .Failed, message: "${other.name()} isn't in the Blood version yet" }
     }
