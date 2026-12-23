@@ -59,7 +59,7 @@ pub fn capture_saved(mut s: State, told: Result<str, str>) {
 priv fn capture_told(mut s: State, reply: Option<u64>, told: Result<str, str>) {
     if reply is .Some(to) {
         s.toast = .None
-        s.native.replies.push((to, match told { .Ok(file) => rycast.control.Reply.done("saved ${file}"), .Err(why) => rycast.control.Reply.error(.Failed, why) }))
+        keep_promise(mut s, to, match told { .Ok(file) => rycast.control.Reply.done("saved ${file}"), .Err(why) => rycast.control.Reply.error(.Failed, why) })
         return
     }
     match told {

@@ -1,0 +1,111 @@
+/// Signing in to a web service: OAuth 2.0's authorization code with PKCE (S256). The browser comes
+/// back to a page only this computer can reach, `http://127.0.0.1:<port>/callback`.
+namespace rycast.os
+
+pub struct SignIn {
+    pub authorize_url: str
+    pub token_url: str
+    pub client_id: str
+    pub scopes: Vec<str> = []
+}
+
+/// How long the user has.
+priv const SIGN_IN_MS: u64 = 300_000
+
+/// Opens the provider's page in the browser, waits for the user and answers the provider's token
+/// response as it came. Call it on a worker; it looks at `given_up` while it waits.
+pub fn sign_in(r: SignIn, given_up: || -> bool) -> str needs { std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Process } fails { Refused } {
+    let listener = try { std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions { backlog: 4 })? } catch { std.sys.IoError { .. } => fail Refused { why: "sign-in couldn't open a port on this computer" } }
+    defer std.sys.Net.close_quiet(move listener)
+    let port = try { std.sys.Net.set_nonblocking(listener, true)?; std.sys.Net.local_port(listener)? } catch { std.sys.IoError { .. } => fail Refused { why: "sign-in couldn't open a port on this computer" } }
+    let back = "http://127.0.0.1:${port}/callback"
+    let verifier = random_text(48)?
+    let state = random_text(16)?
+    let secret: [u8] = verifier
+    let query: Vec<(str, str)> = [
+        ("response_type", "code"), ("client_id", r.client_id.clone()), ("redirect_uri", back.clone())
+        ("code_challenge", std.enc.base64_str(std.crypto.sha256(secret), .UrlNoPad)), ("code_challenge_method", "S256"), ("state", state.clone())
+    ]
+    if !r.scopes.is_empty() { query.push(("scope", std.text.join(r.scopes, " "))) }
+    open("${r.authorize_url}${if r.authorize_url.contains("?") { "&" } else { "?" }}${form_text(query)}")?
+    let code = wait_for_code(listener, state, given_up)?
+    let answer = fetch(Request {
+        url: r.token_url.clone()
+        method: "POST"
+        headers: [("Content-Type", "application/x-www-form-urlencoded"), ("Accept", "application/json")]
+        body: .Some(form_text([("grant_type", "authorization_code"), ("code", code), ("redirect_uri", back), ("client_id", r.client_id.clone()), ("code_verifier", verifier)]))
+    })?
+    if answer.status < 200 || answer.status > 299 { fail Refused { why: "token endpoint answered ${answer.status}: ${answer.body}" } }
+    answer.body.clone()
+}
+
+priv fn random_text(bytes: u64) -> str needs { std.sys.Random } fails { Refused } {
+    let out = try { std.sys.Random.bytes(bytes)? } catch { std.os.Errno { .. } => fail Refused { why: "sign-in couldn't get random bytes" } }
+    std.enc.base64_str(out, .UrlNoPad)
+}
+
+/// `name=value&…`, percent-encoded.
+priv fn form_text(pairs: [(str, str)]) -> str {
+    let out = ""
+    for p in pairs {
+        if !out.is_empty() { out.push("&") }
+        std.url.encode_component(mut out, p.0)
+        out.push("=")
+        std.url.encode_component(mut out, p.1)
+    }
+    out
+}
+
+/// Answers the browser's requests until one brings the code meant for this sign-in.
+priv fn wait_for_code(listener: std.os.Fd, state: str, given_up: || -> bool) -> str needs { std.sys.Net, std.sys.Clock } fails { Refused } {
+    let end = std.sys.Clock.now() + SIGN_IN_MS * 1_000_000
+    while std.sys.Clock.now() < end {
+        if given_up() { fail Refused { why: "sign-in was given up" } }
+        let fd = try { std.sys.Net.accept_nonblocking(listener)? } catch { std.sys.IoError { .. } => { std.sys.Clock.sleep(std.time.millis(50)); continue } }
+        let got = came_back(request_line(fd), state)
+        let page = match got { .Code(_) => "Signed in. You can close this tab and return to Rycast.", .Refused(_) => "Sign-in was cancelled. You can close this tab.", .Other => "Waiting for sign-in…" }
+        let body = "<!doctype html><meta charset=utf-8><title>Rycast</title><p style=\"font:16px system-ui;margin:3em\">${page}</p>"
+        try { std.sys.Net.send(fd, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n\r\n${body}")? } catch { std.sys.IoError { .. } => {} }
+        std.sys.Net.close_quiet(move fd)
+        match got { .Code(code) => return code.clone(), .Refused(why) => fail Refused { why: "sign-in refused: ${why}" }, .Other => {} }
+    }
+    fail Refused { why: "sign-in timed out" }
+}
+
+/// The first line a browser sends. One that says nothing for a second is left.
+priv fn request_line(fd: std.os.Fd) -> str needs { std.sys.Net, std.sys.Clock } {
+    let got = std.bytes.Bytes.new()
+    let end = std.sys.Clock.now() + 1_000_000_000
+    while std.sys.Clock.now() < end && got.len() < 16_384 {
+        let n: Option<u64> = try { .Some(std.sys.Net.recv_upto(fd, mut got, 4096)?) } catch { std.sys.IoError { .. } => .None }
+        if n is .None { std.sys.Clock.sleep(std.time.millis(10)); continue }
+        if n == .Some(0) || std.text.from_utf8_lossy(got.view_of()).contains("\n") { break }
+    }
+    std.text.from_utf8_lossy(got.view_of()).split("\n")[0].clone()
+}
+
+@derive(Eq, Show)
+enum CameBack { Code { code: str }, Refused { why: str }, Other }
+
+/// What a request to the callback page brought. A code with another `state` isn't for us.
+fn came_back(line: str, state: str) -> CameBack {
+    let words = line.split_whitespace()
+    if words.len() < 2 { return .Other }
+    let parts = words[1].split("?")
+    if parts.len() < 2 { return .Other }
+    let (code, theirs, error): (str, str, str) = ("", "", "")
+    for pair in parts[1].split("&") {
+        let cut = try { pair.split_once("=")? } catch { std.NotFound { .. } => continue }
+        let value = ""
+        std.enc.push_percent_decode_lossy(mut value, cut.after.replace("+", " "))
+        match cut.before { "code" => code = value, "state" => theirs = value, "error" => error = value, _ => {} }
+    }
+    if !error.is_empty() { .Refused(error) } else if !code.is_empty() && theirs == state { .Code(code) } else { .Other }
+}
+
+test "only a code with our own state signs in" {
+    assert(came_back("GET /callback?code=a%2Fb&state=s HTTP/1.1", "s") == .Code("a/b"))
+    assert(came_back("GET /callback?code=a&state=x HTTP/1.1", "s") is .Other)
+    assert(came_back("GET /favicon.ico HTTP/1.1", "s") is .Other)
+    assert(came_back("GET /callback?error=access_denied&state=s HTTP/1.1", "s") == .Refused("access_denied"))
+}

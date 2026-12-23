@@ -36,12 +36,12 @@ priv fn perform(move job: Job, session: rycast.platform.Session, icons: str, res
         .Theme(does) => .Some(.Theme(theme_job(move does, resources, config)))
         .Settings(does) => match move settings_job(session, does) { .Some(news) => .Some(.Settings(news)), .None => .None }
         // The service workers' (`run_services`).
-        .Serve { .. } | .Native(_) => .None
+        .Serve { .. } | .Native(_) | .Front | .Host(_) => .None
     }
 }
 
 /// Whether a job may take seconds, so belongs on a service worker.
-pub fn Job.slow(j: Job) -> bool { match j { .Serve { .. } | .Native(_) => true, .Picture(key) => key.from.starts_with("http"), _ => false } }
+pub fn Job.slow(j: Job) -> bool { match j { .Serve { .. } | .Native(_) | .Front | .Host(_) => true, .Picture(key) => key.from.starts_with("http"), _ => false } }
 
 /// The picture `key` names, scaled to its box; a web picture is kept in the cache folder.
 pub fn decode(session: rycast.platform.Session, cache: str, key: kit.PictureKey) -> Option<rycast.os.Picture> needs { std.sys.Fs, std.sys.Process, rycast.os.Icons } {

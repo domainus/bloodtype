@@ -1,0 +1,32 @@
+/// System notifications: Notification Center on macOS, `org.freedesktop.Notifications` on Linux.
+/// Posting can wait for the notification server, or for the user's yes, so call it on a worker.
+namespace rycast.os
+
+pub shareable service Notices {
+    /// Posts a notification. One with the same `id` is replaced on macOS.
+    fn post(id: str, title: str, body: str) fails { Refused }
+}
+
+pub layer Notices.Native: Notices needs { Cf, LoginSys, NoticeSys, NetSys, std.os.Libc, std.sys.Net, std.sys.Process } {
+    fn post(id: str, title: str, body: str) fails { Refused } { if std.os.macos() { mac_notify(id, title, body)? } else { linux_notify(title, body)? } }
+}
+
+priv fn linux_notify(title: str, body: str) needs { std.sys.Process } fails { Refused } {
+    let ran = run(Program {
+        name: "gdbus"
+        args: [
+            "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications"
+            "--method", "org.freedesktop.Notifications.Notify"
+            // The app, what it replaces, its icon, the words, no buttons, no hints, the server's own timeout.
+            variant_text("Rycast"), "uint32 0", variant_text(""), variant_text(title), variant_text(escape_markup(body)), "@as []", "@a{sv} {}", "int32 -1"
+        ]
+        timeout_ms: 5_000
+    })?
+    if ran.status != 0 { fail Refused { why: if ran.stderr.contains("ServiceUnknown") || ran.stderr.contains("connecting") { "no notification service answered on the session bus" } else { "the system refused the notification" } } }
+}
+
+/// `text` as GVariant writes a string.
+fn variant_text(text: str) -> str { "'${text.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")}'" }
+
+/// A notification's body may hold markup: what a plugin wrote is only words.
+fn escape_markup(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") }

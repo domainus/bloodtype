@@ -54,12 +54,12 @@ priv fn consent_row(s: State, p: Plugin, name: str, mut look: kit.Look, mut v: u
         else if name.starts_with("files.watch:") { "See which files change in ${name[12..name.len()]}" }
         else if rycast.plugins.permission(name) is .Some(known) { if known.doc.ends_with(".") { known.doc[0..known.doc.len() - 1].clone() } else { known.doc.clone() } }
         else { name.clone() }
-    let answer = s.settings.consent.allows(plugin, name)
+    let answer = s.host.gate.grant(plugin, name)
     let asked = !p.builtin && asks_first(name)
     kit.setting(mut look, mut v, "allows-${name}", kit.Words { title: what, about: name.clone(), first: first }) { mut look, mut v =>
         let ground = kit.card_ground(look)
         // Built-in plugins are trusted, so theirs read plainly Allowed.
-        let (word, dot): (str, kit.Token) = if !asked { ("Allowed", .Green) } else { match answer { .Some(true) => ("Allowed", .Green), .Some(false) => ("Denied", .Danger), .None => ("Asks first", .TertiaryText) } }
+        let (word, dot): (str, kit.Token) = if !asked { ("Allowed", .Green) } else { match answer { .Some(.Granted) => ("Allowed", .Green), .Some(.Denied) => ("Denied", .Danger), .None => ("Asks first", .TertiaryText) } }
         kit.state(look, mut v, "state", word, dot)
         if asked && answer is .None { kit.push(look, mut v, "allow", "Allow", .Some(plugin_msg(.Grant { plugin: plugin.clone(), permission: name.clone(), allow: .Some(true) })), ground) }
         if answer is .Some(_) { kit.push(look, mut v, "reset", "Reset", .Some(plugin_msg(.Grant { plugin: plugin.clone(), permission: name.clone(), allow: .None })), ground) }

@@ -1,0 +1,139 @@
+/// The question covering the launcher, drawn as Raycast's confirm alert: a small card centred over
+/// the dimmed panel, with the asking plugin's icon, a bold title and its message, then two buttons side
+/// by side, a destructive one in red.
+namespace rycast
+
+priv const CARD_W: f32 = 280.0
+priv const CARD_PAD: f32 = 18.0
+priv const MARK: f32 = 52.0
+
+/// The question showing now: a permission first, then the oldest alert.
+fn question(s: State) -> Option<Alert> {
+    let g = s.host.gate
+    if !g.wishes.is_empty() {
+        let w = g.wishes[0]
+        let doc = if rycast.plugins.permission(w.permission) is .Some(p) { p.doc } else { "" }
+        return .Some(Alert {
+            plugin: w.plugin.clone()
+            title: "“${s.plugins.name(w.plugin)}” would like to ${wish(w.permission, doc)}."
+            message: .Some("${aside(doc)}Your answer is remembered; change it in Settings → Extensions.")
+            yes: AlertButton { title: "Allow", tone: .Primary }
+            no: AlertButton { title: "Don't Allow", tone: .Plain }
+            then: .Tell(Caller { plugin: w.plugin.clone(), id: 0 })
+        })
+    }
+    if g.alerts.is_empty() { .None } else { .Some(g.alerts[0].clone()) }
+}
+
+/// Where a doc's first clause ends: at its first `:` or `(`.
+priv fn clause_end(doc: str) -> u64 {
+    for i in 0..doc.len() { if doc.byte(i) == ':' || doc.byte(i) == '(' { return i } }
+    doc.len()
+}
+
+/// `text` without the full stop and bracket it ends with.
+priv fn bare(text: str) -> str {
+    let end = text.len()
+    while end > 0 && (text.byte(end - 1) == '.' || text.byte(end - 1) == ')') { end -= 1 }
+    text[0..end].clone()
+}
+
+/// What a permission lets a plugin do, as the end of macOS's "“App” would like to …" sentence: its
+/// doc's first clause, lower-cased, with a `net:` permission's host named.
+fn wish(permission: str, doc: str) -> str {
+    if permission.starts_with("net:") { return "send requests to ${permission[4..permission.len()]}" }
+    let clause = bare(doc[0..clause_end(doc)].trim())
+    if clause.is_empty() { return permission.clone() }
+    "${clause[0..1].lower()}${clause[1..clause.len()]}"
+}
+
+/// The rest of the doc past that clause, as a sentence to lead the message, or nothing.
+fn aside(doc: str) -> str {
+    let end = clause_end(doc)
+    if end == doc.len() { return "" }
+    let rest = bare(doc[end + 1..doc.len()].trim())
+    if rest.is_empty() { return "" }
+    "${rest[0..1].upper()}${rest[1..rest.len()]}. "
+}
+
+/// The icon a question from `plugin` shows: the picked row's when it is one of that plugin's commands
+/// (the one that is asking), else the first of its commands that has one.
+priv fn asking_icon(s: State, plugin: str) -> rycast.catalog.Icon {
+    let row = s.phase.row()
+    if s.stack.is_empty() && row < s.rows.len() {
+        if s.rows[row].target is .Action(id) {
+            if id is .PluginCommand { plugin: of, .. } { if of == plugin && !(s.rows[row].icon is .None) { return s.rows[row].icon.clone() } }
+        }
+    }
+    plugin_mark(s, plugin)
+}
+
+fn dialog(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let .Some(q) = question(s) else { return }
+    let st = look.style
+    let raised = look.palette.of(.Raised)
+    v.stack("asking", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        // Clicks beside the card go nowhere: a question wants an answer.
+        v.rect("veil", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(look.palette.of(.Dim)), radius: st.panel_radius, corners: st.corners.shape() }) })
+        v.on_input { move e => match e.kind { .Wheel { .. } => .Take, _ => .Pass } }
+        v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            let card = v.style(ui.Style {
+                bg: .Some(raised)
+                radius: 14.0
+                border_w: 1.0
+                border: .Some(look.palette.over(raised, .Border))
+                pad: ui.Insets { left: CARD_PAD, right: CARD_PAD, top: 20.0, bottom: 16.0, specified: true }
+                shadow_blur: 20.0
+                shadow_dy: 12.0
+                shadow_alpha: look.palette.shadow_alpha(look.palette.ground())
+            })
+            v.col("card", ui.Box { style: card, w: .Fixed(CARD_W), h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                let mark = asking_icon(s, q.plugin)
+                if mark is .None { look.icons.draw(mut v, "mark", "rycast-mark", MARK, look.palette.rgba(.Accent)) }
+                else { icon(s, mut look, mut v, "mark", mark, Slot.square(MARK, raised)) }
+                v.spacer("above", .Fixed(1.0), .Fixed(6.0))
+                kit.centred(mut look, mut v, "title", q.title, st.types.body.at(600.0), .Text, CARD_W - 2.0 * CARD_PAD)
+                if q.message is .Some(m) { kit.centred(mut look, mut v, "message", m, st.types.label, .SecondaryText, CARD_W - 2.0 * CARD_PAD) }
+                v.spacer("below", .Fixed(1.0), .Fixed(10.0))
+                v.row("buttons", ui.Box { w: .Fill, h: .Fixed(30.0), gap: 8.0 }) { mut v =>
+                    push_button(look, mut v, "no", q.no, .Host(.Answer(false)))
+                    push_button(look, mut v, "yes", q.yes, .Host(.Answer(true)))
+                }
+            }
+        }
+    }
+}
+
+priv fn push_button(look: kit.Look, mut v: ui.View<Msg>, key: str, b: AlertButton, move press: Msg) {
+    let raised = look.palette.of(.Raised)
+    // Raycast's destructive button: red text on a dark red tint, not a solid red.
+    let (fill, ink) = match b.tone {
+        .Plain => (look.palette.over(raised, .Control), look.palette.of(.Text))
+        .Primary => (look.palette.of(.Accent), kit.color(0xffffffff))
+        .Danger => (look.palette.over(raised, .Danger, 0.24), look.palette.of(.Danger))
+    }
+    let style = v.style(ui.Style { radius: look.style.rounder(30.0, 3.0), bg: .Some(fill), hover_bg: .Some(look.palette.wash(fill, look.palette.of(.Text), 0.08)) })
+    v.row(key, ui.Box { style, w: .Fill, h: .Fixed(30.0), align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move press)
+        kit.words(mut v, "text", b.title, look.style.types.label, ink)
+    }
+}
+
+/// The action bar while a question shows: ↵ is yes, esc is no.
+fn dialog_hints(s: State) -> Vec<kit.Hint> {
+    let .Some(q) = question(s) else { return [] }
+    [kit.Hint { title: q.yes.title.clone(), caps: ["↵"] }, kit.Hint { title: q.no.title.clone(), caps: ["esc"] }]
+}
+
+/// The question showing, in one line, for `rycast-blood launcher`.
+fn question_line(s: State) -> Option<str> {
+    let g = s.host.gate
+    if !g.wishes.is_empty() {
+        let w = g.wishes[0]
+        let doc = if rycast.plugins.permission(w.permission) is .Some(p) { p.doc } else { "" }
+        return .Some("${s.plugins.name(w.plugin)} wants `${w.permission}`: ${doc}")
+    }
+    if g.alerts.is_empty() { return .None }
+    let a = g.alerts[0]
+    .Some("${s.plugins.name(a.plugin)} asks: ${a.title}${if a.message is .Some(m) { " (${m})" } else { "" }} (${a.yes.title} / ${a.no.title})")
+}

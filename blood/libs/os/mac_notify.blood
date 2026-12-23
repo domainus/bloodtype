@@ -1,0 +1,52 @@
+/// Notification Center, through `UNUserNotificationCenter`. It ends a program that isn't an app
+/// bundle, so that is checked first.
+namespace rycast.os
+
+@target(os: "macos")
+pub shareable extern service NoticeSys {
+    @objc_class("UNUserNotificationCenter") fn center_class() -> Ref
+    @objc("currentNotificationCenter") fn center(class: Ref) -> Ref
+    @objc("requestAuthorizationWithOptions:completionHandler:") fn ask(center: Ref, options: u64, block: Ref)
+    @objc("addNotificationRequest:withCompletionHandler:") fn add(center: Ref, request: Ref, block: Option<Ref>)
+    @objc_class("UNMutableNotificationContent") fn content_class() -> Ref
+    @objc("new") fn new(class: Ref) -> Ref
+    @objc("setTitle:") fn set_title(content: Ref, title: Ref)
+    @objc("setBody:") fn set_body(content: Ref, body: Ref)
+    @objc_class("UNNotificationRequest") fn request_class() -> Ref
+    @objc("requestWithIdentifier:content:trigger:") fn request(class: Ref, id: Ref, content: Ref, trigger: Option<Ref>) -> Ref
+    @c_symbol("rycast_os_notify_answer") fn answer_work() -> std.ffi.CFn<fn(Option<Ref>, u8, Option<Ref>) -> ()>
+}
+
+/// `UNAuthorizationOptionSound | UNAuthorizationOptionAlert`.
+priv const SOUND_AND_ALERT: u64 = 6
+
+fn mac_notify(id: str, title: str, body: str) needs { Cf, LoginSys, NoticeSys, NetSys, std.os.Libc, std.sys.Net } fails { Refused } {
+    if !(std.os.target() is .MacOs) { fail Refused { why: "notifications need macOS here" } }
+    if !in_bundle() { fail Refused { why: "notifications need Rycast to run as Rycast.app" } }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let center = NoticeSys.center(NoticeSys.center_class())
+    // The system remembers the user's answer: only the first question waits for them.
+    let pipe = pipe_open()?
+    let block = Cf.calloc(BLOCK_BYTES, 1)
+    write_block(block, NetSys.block_class().raw(), NoticeSys.answer_work().raw(), pipe.write)
+    NoticeSys.ask(center, SOUND_AND_ALERT, block)
+    let answer = pipe_next(pipe)
+    pipe_finish(pipe)
+    close_raw(pipe.read)
+    let allowed = if answer is .Some(a) { a.kind == 1 } else { false }
+    if !allowed { fail Refused { why: "notifications are off for Rycast (System Settings → Notifications → Rycast)" } }
+    let content = NoticeSys.new(NoticeSys.content_class())
+    NoticeSys.set_title(content, ns(title))
+    NoticeSys.set_body(content, ns(body))
+    NoticeSys.add(center, NoticeSys.request(NoticeSys.request_class(), ns(id), content, .None), .None)
+    Cf.release(content)
+}
+
+/// 1 when the user allows them, 2 when not.
+@c_fn("rycast_os_notify_answer")
+pub fn on_notify_answer(block: Option<Ref>, granted: u8, _error: Option<Ref>) {
+    if !(std.os.target() is .MacOs) { return }
+    let .Some(me) = block else { return }
+    provide { Cf, std.os.Libc } { pipe_send(block_pipe(me), if granted != 0 { 1 } else { 2 }, []) }
+}

@@ -3,7 +3,7 @@
 /// with a `Native` layer, so the app and tests can stand in for the machine. `Native` is all of those.
 Package {
     name: "rycast.os"
-    deps: [Dep { name: "rycast.platform" }, Dep { name: "image" }, Dep { name: "svg" }, Dep { name: "xml" }]
+    deps: [Dep { name: "rycast.platform" }, Dep { name: "image" }, Dep { name: "svg" }, Dep { name: "xml" }, Dep { name: "watch", caps: [.Clock, .Env, .Fs], allow_ffi: true }]
     test_deps: [Dep { name: "verify" }]
     test_caps: [.Process]
     ffi: .Some { value: Ffi {
@@ -55,7 +55,11 @@ Package {
             "stopRunning", "stringForType:", "terminate", "timeIntervalSince1970", "title"
             "trashItemAtURL:resultingItemURL:error:", "types", "uniqueID", "unregisterAndReturnError:", "userInfo"
             "visibleFrame", "writeObjects:", "writeToFile:atomically:"
+            "SecKeychain*", "UNMutableNotificationContent", "UNNotificationRequest", "UNUserNotificationCenter"
+            "addNotificationRequest:withCompletionHandler:", "currentNotificationCenter"
+            "requestAuthorizationWithOptions:completionHandler:", "requestWithIdentifier:content:trigger:"
+            "setBody:", "setTitle:"
         ]
-        macos: Link { frameworks: ["AppKit", "Carbon", "ApplicationServices", "ServiceManagement", "IOKit", "Network", "EventKit", "AVFoundation", "CoreMedia", "CoreVideo"] }
+        macos: Link { frameworks: ["AppKit", "Carbon", "ApplicationServices", "ServiceManagement", "IOKit", "Network", "EventKit", "AVFoundation", "CoreMedia", "CoreVideo", "Security", "UserNotifications"] }
     } }
 }

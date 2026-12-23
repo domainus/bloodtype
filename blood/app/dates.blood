@@ -1,0 +1,158 @@
+/// Dates as people type them and as values carry them. ISO first, else whatever the calculator reads
+/// as a moment (`tomorrow`, `next fri`), as a launcher is driven from the keyboard.
+namespace rycast
+
+/// A moment in ms since 1970, and whether it names a clock time as well as a day.
+@derive(Copy, Eq, Show)
+pub struct Day { pub ms: i64, pub timed: bool }
+
+/// The calculator that reads typed dates. Reading the system's time zones waits, so it is loaded by
+/// a worker the first time something asks for a date.
+pub enum DateReader { Unasked, Loading, Ready { calc: rycast.calc.Calculator } }
+
+/// Asks for the reader, if nothing has.
+fn want_reader(mut s: State) {
+    if !(s.host.reader is .Unasked) { return }
+    let sets: Vec<rycast.calc.Added> = []
+    for i in 0..s.plugins.running.len() {
+        let p = s.plugins.running[i]
+        for c in p.adds.calcs { sets.push(rycast.calc.Added { plugin: p.manifest.id.clone(), id: c.id.clone(), spec: c.spec.clone() }) }
+    }
+    s.host.reader = .Loading
+    s.jobs.push(.Host(.Zones { tz: s.host.tz.clone(), sets }))
+}
+
+/// Digits `from..to` of `t` as a number.
+priv fn digits(t: str, from: u64, to: u64) -> Option<i64> {
+    if to > t.len() { return .None }
+    let n: i64 = 0
+    for i in from..to {
+        let b = t.byte(i)
+        if b < '0' || b > '9' { return .None }
+        n = n * 10 + (b - '0').to_i64()
+    }
+    .Some(n)
+}
+
+/// ISO 8601 as values carry it: `2026-12-24`, `2026-12-24T09:00:00-05:00`, `2026-12-24 09:00`.
+pub fn LocalTime.iso(l: LocalTime, text: str) -> Option<Day> {
+    let t = text.trim().clone()
+    if t.len() < 10 || t.byte(4) != '-' || t.byte(7) != '-' { return .None }
+    let (y, m, d) = (digits(t, 0, 4)?, digits(t, 5, 7)?, digits(t, 8, 10)?)
+    if m < 1 || m > 12 || d < 1 { return .None }
+    let date = try { std.time.date(y.to_i32(), std.time.Month(m.to_u8()), std.time.Day(d.to_u8()))? } catch { _ => return .None }
+    if t.len() == 10 { return .Some(Day { ms: l.moment(date, 0), timed: false }) }
+    if t.len() < 16 || (t.byte(10) != 'T' && t.byte(10) != ' ') || t.byte(13) != ':' { return .None }
+    let (h, min) = (digits(t, 11, 13)?, digits(t, 14, 16)?)
+    if h > 23 || min > 59 { return .None }
+    let at: u64 = 16
+    let secs: i64 = 0
+    if t.len() >= 19 && t.byte(16) == ':' {
+        secs = digits(t, 17, 19)?
+        at = 19
+        if at < t.len() && t.byte(at) == '.' { at += 1; while at < t.len() && t.byte(at) >= '0' && t.byte(at) <= '9' { at += 1 } }
+    }
+    if at == t.len() { return .Some(Day { ms: l.moment(date, h * 60 + min) + secs * 1000, timed: true }) }
+    let utc = (std.time.days_from_civil(date) * 1440 + h * 60 + min) * 60_000 + secs * 1000
+    let sign = t.byte(at)
+    if sign == 'Z' && at + 1 == t.len() { return .Some(Day { ms: utc, timed: true }) }
+    if (sign != '+' && sign != '-') || at + 6 != t.len() || t.byte(at + 3) != ':' { return .None }
+    let east = digits(t, at + 1, at + 3)? * 60 + digits(t, at + 4, at + 6)?
+    .Some(Day { ms: utc - (if sign == '-' { -east } else { east }) * 60_000, timed: true })
+}
+
+priv fn padded(n: i64) -> str { if n < 10 { "0${n}" } else { "${n}" } }
+
+/// A local day and the minutes into it.
+fn LocalTime.split(l: LocalTime, ms: i64) -> (std.time.Date, i64) {
+    let local = ms + l.offset(ms)
+    (std.time.civil_from_days(std.i64.div_floor(local, 86_400_000)), std.i64.rem_floor(local, 86_400_000) / 60_000)
+}
+
+/// What a date field holds after an arrow or a stored value: ISO, which reads back exactly.
+pub fn LocalTime.typed(l: LocalTime, ms: i64, timed: bool) -> str {
+    let (d, min) = l.split(ms)
+    let day = "${d.year}-${padded(d.month.to_i64())}-${padded(d.day.to_i64())}"
+    if timed { "${day} ${padded(min / 60)}:${padded(min % 60)}" } else { day }
+}
+
+/// The value handed to a plugin: a day, or RFC 3339 with the offset.
+pub fn LocalTime.value(l: LocalTime, ms: i64, timed: bool) -> str { if timed { l.rfc3339(ms) } else { l.typed(ms, false) } }
+
+pub fn LocalTime.rfc3339(l: LocalTime, ms: i64) -> str {
+    let (d, min) = l.split(ms)
+    let east = l.offset(ms) / 60_000
+    let secs = std.i64.rem_floor(ms, 60_000) / 1000
+    let away = if east < 0 { -east } else { east }
+    "${d.year}-${padded(d.month.to_i64())}-${padded(d.day.to_i64())}T${padded(min / 60)}:${padded(min % 60)}:${padded(secs)}${if east < 0 { "-" } else { "+" }}${padded(away / 60)}:${padded(away % 60)}"
+}
+
+/// How a read date shows under its field: "Thu, Dec 24, 2026 at 9:00 AM".
+pub fn LocalTime.spoken(l: LocalTime, ms: i64, timed: bool) -> str {
+    let (d, min) = l.split(ms)
+    let day = "${std.time.weekday_short(std.time.weekday(d))}, ${std.time.month_short(d.month)} ${d.day.to_i64()}, ${d.year}"
+    if !timed { return day }
+    let hour = (min / 60 + 11) % 12 + 1
+    "${day} at ${hour}:${padded(min % 60)} ${if min < 720 { "AM" } else { "PM" }}"
+}
+
+/// How Pick Date's rows say it: "Thu 24 Dec 2026, 09:00".
+pub fn LocalTime.listed(l: LocalTime, ms: i64, timed: bool) -> str {
+    let (d, min) = l.split(ms)
+    let day = "${std.time.weekday_short(std.time.weekday(d))} ${d.day.to_i64()} ${std.time.month_short(d.month)} ${d.year}"
+    if timed { "${day}, ${padded(min / 60)}:${padded(min % 60)}" } else { day }
+}
+
+/// The start of the local day `ms` is in, `days` later.
+pub fn LocalTime.day_start(l: LocalTime, ms: i64, days: i64 = 0) -> i64 {
+    let (d, _) = l.split(ms)
+    l.moment(std.time.civil_from_days(std.time.days_from_civil(d) + days), 0)
+}
+
+/// The same clock time `days` later.
+pub fn LocalTime.add_days(l: LocalTime, ms: i64, days: i64) -> i64 {
+    let (d, min) = l.split(ms)
+    l.moment(std.time.civil_from_days(std.time.days_from_civil(d) + days), min)
+}
+
+/// Typed text as a date.
+fn read_day(s: State, text: str) -> Option<Day> {
+    if text.trim().is_empty() { return .None }
+    if s.host.clock.iso(text) is .Some(d) { return .Some(d) }
+    calc_day(s, text.trim())
+}
+
+priv fn calc_day(s: State, text: str) -> Option<Day> {
+    let .Ready(calc) = s.host.reader else { return .None }
+    let .Some(m) = calc.moment(rycast.calc.Instant.of(s.now_ms.to_i64() * 1_000_000), text) else { return .None }
+    .Some(Day { ms: m.at.secs * 1000, timed: m.precision is .Minute })
+}
+
+/// A date typed into Pick Date: also a day and then a time (`dec 25 9am`), which the calculator
+/// alone reads as neither.
+fn read_moment(s: State, text: str) -> Option<Day> {
+    let t = text.trim()
+    if read_day(s, t) is .Some(d) { return .Some(d) }
+    let words = t.split(" ")
+    if words.len() < 2 { return .None }
+    let last = words[words.len() - 1]
+    let day = read_day(s, t[0..t.len() - last.len()])?
+    let time = read_day(s, last)?
+    if !time.timed { return .None }
+    let clock = s.host.clock
+    let (_, min) = clock.split(time.ms)
+    let (date, _) = clock.split(day.ms)
+    .Some(Day { ms: clock.moment(date, min), timed: true })
+}
+
+test "dates cross as ISO and read back" {
+    let l = LocalTime {}
+    assert(l.iso("2026-12-24") == .Some(Day { ms: 1_798_070_400_000, timed: false }))
+    assert(l.iso("2026-12-24T09:00:00-05:00") == .Some(Day { ms: 1_798_120_800_000, timed: true }))
+    assert(l.iso("2026-12-24 09:00") == .Some(Day { ms: 1_798_102_800_000, timed: true }))
+    assert(l.iso("2026-13-24") is .None && l.iso("tomorrow") is .None)
+    assert(l.typed(1_798_102_800_000, true) == "2026-12-24 09:00")
+    assert(l.rfc3339(1_798_102_800_000) == "2026-12-24T09:00:00+00:00")
+    assert(l.spoken(1_798_102_800_000, true) == "Thu, Dec 24, 2026 at 9:00 AM")
+    assert(l.listed(l.add_days(1_798_102_800_000, 8), false) == "Fri 1 Jan 2027")
+}

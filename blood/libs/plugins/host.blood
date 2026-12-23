@@ -6,6 +6,8 @@ namespace rycast.plugins
 pub enum Ask {
     /// Starts every plugin in `folders`, replacing any that ran before.
     Load { folders: Vec<Folder>, given: Given }
+    /// Starts one plugin of `folder` again, from what is on disk now.
+    Restart { plugin: str, folder: Folder, given: Given }
     /// Calls a function; its result comes back under `id`.
     Invoke { plugin: str, id: u64, target: Target, args: Vec<std.json.Value> }
     /// Answers a plugin's service call.
@@ -29,12 +31,17 @@ pub struct Given {
     pub prefs: std.json.Value
     /// `Environment.Get`'s answer, without what differs per plugin.
     pub environment: std.json.Value
+    /// Whether a plugin that uses its support folder finds it made; a picture changes nothing.
+    pub writes: bool = false
 }
 
 /// What came of it.
 pub enum News {
-    /// Every plugin that could start has; those that are off, too.
-    Loaded { off: Vec<Manifest> }
+    /// Every plugin that could start has. `off` are switched off; `found` is every folder there is,
+    /// and `builtin` those that are Rycast's own.
+    Loaded { off: Vec<Manifest>, found: Vec<str>, builtin: Vec<str> }
+    /// A restart left it not running: its folder is gone, or `Failed` said why.
+    Gone { plugin: str }
     Started { manifest: Manifest, builtin: bool, step: Step }
     Stepped { plugin: str, step: Step }
     /// It couldn't start, or broke.
@@ -53,6 +60,12 @@ priv const MS: u64 = 1_000_000
 pub fn Host.perform(mut h: Host, move ask: Ask, tell: (move News) -> ()) needs { std.sys.Clock, std.sys.Fs } {
     match move ask {
         .Load { folders, given } => h.load(folders, given, tell)
+        .Restart { plugin, folder, given } => {
+            if h.find(plugin) is .Some(i) { let _ = h.boxes.try_remove(i); let _ = h.rings.try_remove(i) }
+            let up = false
+            if std.sys.Fs.exists("${folder.dir}/${plugin}/plugin.toml") ?? false { up = h.start(folder, given, plugin, tell) is .Up }
+            if !up { tell(.Gone { plugin }) }
+        }
         .Invoke { plugin, id, target, args } => {
             let .Some(i) = h.find(plugin) else { tell(.Refused { plugin, id, why: "not loaded" }); return }
             let step = try { h.boxes[i].invoke(id, target, move args)? } catch { BadPlugin { why } => { tell(.Refused { plugin, id, why }); return } }
@@ -111,29 +124,42 @@ priv fn Host.load(mut h: Host, folders: [Folder], given: Given, tell: (move News
     h.boxes.clear()
     h.rings.clear()
     let off: Vec<Manifest> = []
-    let taken: Vec<str> = []
+    let found: Vec<str> = []
+    let builtin: Vec<str> = []
     for f in folders {
         for name in plugin_names(f.dir) {
             // A user's folder with a built-in's id never replaces it.
-            if taken.contains(name) {
+            if found.contains(name) {
                 tell(.Failed { plugin: name.clone(), why: "a built-in plugin has this id; built-in plugins can't be replaced, so rename this plugin" })
                 continue
             }
-            taken.push(name.clone())
-            let manifest = try { read_manifest("${f.dir}/${name}", name)? } catch { BadPlugin { why } => { tell(.Failed { plugin: name.clone(), why }); continue } }
-            if given.off.contains(name) { off.push(move manifest); continue }
-            let kept = manifest.clone()
-            let modules: Vec<Module> = []
-            read_modules("${f.dir}/${name}", "", mut modules)
-            let (box, step) = try { Sandbox.start(move manifest, given.runtime, modules.view_of(), world(given, name, f.builtin))? } catch {
-                BadPlugin { why } => { tell(.Failed { plugin: name.clone(), why }); continue }
-            }
-            h.boxes.push(move box)
-            h.rings.push(ring_at(step))
-            tell(.Started { manifest: move kept, builtin: f.builtin, step: move step })
+            found.push(name.clone())
+            if f.builtin { builtin.push(name.clone()) }
+            if move h.start(f, given, name, tell) is .Off(manifest) { off.push(move manifest) }
         }
     }
-    tell(.Loaded(move off))
+    tell(.Loaded { off: move off, found: move found, builtin: move builtin })
+}
+
+priv enum Began { Up, Failed, Off { manifest: Manifest } }
+
+/// Starts the plugin in folder `name` of `f`, unless it is off.
+priv fn Host.start(mut h: Host, f: Folder, given: Given, name: str, tell: (move News) -> ()) -> Began needs { std.sys.Clock, std.sys.Fs } {
+    let manifest = try { read_manifest("${f.dir}/${name}", name)? } catch { BadPlugin { why } => { tell(.Failed { plugin: name.clone(), why }); return .Failed } }
+    if given.off.contains(name) { return .Off(move manifest) }
+    let kept = manifest.clone()
+    let modules: Vec<Module> = []
+    read_modules("${f.dir}/${name}", "", mut modules)
+    if given.writes && modules.any({ m => m.text.contains("supportPath") }) {
+        let _ = try { std.sys.Fs.make_dir_all("${given.data}/plugins/${name}/support")?; true } catch { _ => false }
+    }
+    let (box, step) = try { Sandbox.start(move manifest, given.runtime, modules.view_of(), world(given, name, f.builtin))? } catch {
+        BadPlugin { why } => { tell(.Failed { plugin: name.clone(), why }); return .Failed }
+    }
+    h.boxes.push(move box)
+    h.rings.push(ring_at(step))
+    tell(.Started { manifest: move kept, builtin: f.builtin, step: move step })
+    .Up
 }
 
 /// The folders in `dir` that hold a `plugin.toml`, by name.

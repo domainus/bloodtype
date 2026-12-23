@@ -12,8 +12,12 @@ pub layer PokeWindow(host: std.sync.Atomic<u64>): rycast.control.Poke needs { Wa
     }
 }
 
-/// Answers every command that has come in. True when any had.
-fn answer_all(mut s: State, mut r: ui.app.Runner<Win, Msg>, asked: std.sync.Channel<rycast.control.Asked>, mut late: Vec<Late>) -> bool
+/// A command whose answer has to wait: `promise` numbers it (`Promises`).
+linear struct Held { promise: u64, asked: rycast.control.Asked }
+
+/// Answers every command that has come in, and those in `held` whose answer is here now. True when
+/// any was.
+fn answer_all(mut s: State, mut r: ui.app.Runner<Win, Msg>, asked: std.sync.Channel<rycast.control.Asked>, mut held: Vec<Held>) -> bool
     needs { ui.WindowHost, std.sys.Clock } {
     let waiting: Vec<rycast.control.Asked> = []
     let _ = asked.drain(mut waiting)
@@ -22,34 +26,22 @@ fn answer_all(mut s: State, mut r: ui.app.Runner<Win, Msg>, asked: std.sync.Chan
         let start = std.sys.Clock.now()
         let reply: rycast.control.Reply = .Error { code: .Failed, message: "the window is closed" }
         // Any message will do: it only carries the answer to where commands to the window can go.
-        let _ = r.send(mut s, .Launcher, .ClickAway, { mut s, move _m, mut c => reply = answer(mut s, one.command, mut c) })
-        // What waits for a camera or the disk is answered when it lands.
-        if s.native.later is .Some(ticket) { s.native.later = .None; late.push(Late { ticket, asked: move one }); continue }
+        let _ = r.send(mut s, .Launcher, .ClickAway, { mut s, move _m, mut c => { reply = answer(mut s, one.command, mut c); host_settle(mut s, mut c) } })
         if one.command is .Panel(.Search { .. }) {
             if reply is .Items { items, .. } { reply = .Items { items: items.clone(), micros: (std.sys.Clock.now() - start) / 1000 } }
         }
-        one.reply(move reply)
+        if std.mem.replace(mut s.host.promises.made, .None) is .Some(promise) { held.push(Held { promise, asked: move one }) } else { one.reply(move reply) }
     }
     // `quit` ends the loop at its next turn, not at its next event.
     if any { r.wake_now() }
-    any
-}
-
-/// A command that is answered later, under `ticket`.
-pub linear struct Late { ticket: u64, asked: rycast.control.Asked }
-
-/// Answers the ones whose reply came in.
-fn answer_late(mut s: State, mut late: Vec<Late>) {
-    for (ticket, reply) in move std.mem.replace(mut s.native.replies, []) {
-        for one in move std.mem.replace(mut late, []) {
-            if one.ticket != ticket { late.push(move one); continue }
-            let Late { asked, .. } = move one
-            asked.reply(reply.clone())
-        }
+    if s.host.promises.kept.is_empty() { return any }
+    let kept = move std.mem.replace(mut s.host.promises.kept, [])
+    let waits: Vec<Held> = []
+    for h in move std.mem.replace(mut held, []) {
+        let reply: Option<rycast.control.Reply> = .None
+        for k in kept { if k.0 == h.promise { reply = .Some(k.1.clone()) } }
+        match move reply { .Some(r) => { let Held { asked, .. } = move h; asked.reply(move r) }, .None => waits.push(move h) }
     }
-}
-
-/// Nobody is left to answer them.
-fn drop_late(move late: Vec<Late>) {
-    for one in move late { let Late { asked, .. } = move one; asked.reply(.Error { code: .NotRunning, message: "Rycast is quitting" }) }
+    for h in move waits { held.push(move h) }
+    true
 }

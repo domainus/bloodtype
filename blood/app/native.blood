@@ -11,14 +11,7 @@ pub struct Native {
     pub capture: Capture = .Idle
     /// Whether Quick AI was ever asked anything, for the welcome card. Set by whoever keeps the chats.
     pub asked_ai: bool = false
-    /// The ticket of the command being answered, when its answer has to wait; and the answers that came.
-    pub later: Option<u64> = .None
-    pub replies: Vec<(u64, rycast.control.Reply)> = []
-    priv tickets: u64 = 0
 }
-
-/// Has the command line wait for the command being answered now, and names its place in the queue.
-pub fn Native.answer_later(mut n: Native) -> u64 { n.tickets += 1; n.later = .Some(n.tickets); n.tickets }
 
 /// What was saved of it.
 pub fn Native.load(store: rycast.store.Store) -> Native needs { std.sys.Fs } {

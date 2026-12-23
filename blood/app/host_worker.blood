@@ -1,0 +1,92 @@
+/// What the host's own features wait for, done on a service worker.
+namespace rycast
+
+pub enum HostJob {
+    /// Read the system's time zones, for reading typed dates with what `sets` add (`next fri`).
+    Zones { tz: Option<str>, sets: Vec<rycast.calc.Added> }
+    /// Show the system's panel for field `at` of the form at `depth`.
+    Choose { pick: rycast.os.Pick, depth: u64, at: u64 }
+    /// Put `text` where the `chars` just typed are, the caret `back` from its end; or only take
+    /// them away, and then go where `value` says.
+    Expand { chars: u64, text: str, back: u64 }
+    Erase { chars: u64, plugin: str, value: std.json.Value }
+    /// A plugin's data changed on disk.
+    ReadStore { plugin: str, path: str }
+    StampPlugin { id: str, folder: str }
+    WritePlugin { id: str, root: str, files: Vec<(str, str)>, promise: u64 }
+    ReadPlugin { id: str, folder: str, builtin: bool, promise: u64 }
+    DeletePlugin { id: str, folder: str, data: str }
+    /// A secret preference typed in Settings, for the system's keychain.
+    KeepSecret { plugin: str, id: str, value: str }
+}
+
+pub enum HostDone {
+    Zones { calc: rycast.calc.Calculator }
+    /// `.None` when the user cancelled, or there is no panel to show and `why` says so.
+    Chosen { depth: u64, at: u64, paths: Option<Vec<str>>, why: str }
+    Erased { plugin: str, value: std.json.Value }
+    StoreRead { plugin: str, text: str }
+    PluginStamped { id: str, stamp: u64 }
+    PluginWritten { id: str, files: Vec<str>, stamp: u64, why: Option<str>, promise: u64 }
+    PluginDeleted { id: str, why: Option<str> }
+    SecretKept { why: Option<str> }
+    Kept { promise: u64, reply: rycast.control.Reply }
+    /// It went wrong, or had nothing to say.
+    Trouble { plugin: str, why: str }
+    Nothing
+    /// A watcher noticed something (`watches.blood`).
+    Heard { what: Heard }
+}
+
+pub fn host_work(session: rycast.platform.Session, move job: HostJob) -> HostDone needs { std.sys.Fs, std.sys.Clock, rycast.os.Files, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Secrets } {
+    match move job {
+        .Zones { tz, sets } => {
+            let calc = rycast.calc.Calculator.new(rycast.calc.Zones.load_with(tz))
+            let _ = calc.sync(move sets)
+            .Zones(move calc)
+        }
+        .Choose { pick, depth, at } => {
+            let why = ""
+            let paths = try { rycast.os.Files.pick(pick)? } catch { rycast.os.Refused { why: said } => { why = said; [] } }
+            .Chosen { depth, at, paths: if paths.is_empty() { .None } else { .Some(paths) }, why }
+        }
+        .Expand { chars, text, back } => try { rycast.os.replace_typed(session, chars, text, back)?; .Nothing } catch { rycast.os.Refused { why } => .Trouble { plugin: "", why: "text expansion: ${why}" } }
+        .Erase { chars, plugin, value } => try { rycast.os.Desktop.press_backspace(session, chars)?; .Erased { plugin, value } } catch { rycast.os.Refused { why } => .Trouble { plugin, why: "text expansion: ${why}" } }
+        .ReadStore { plugin, path } => try { .StoreRead { plugin, text: std.sys.Fs.read_text(path)? } } catch { _ => .Nothing }
+        .StampPlugin { id, folder } => { let stamp = plugin_stamp(folder); .PluginStamped { id, stamp } }
+        .WritePlugin { id, root, files, promise } => {
+            let why: Option<str> = try { write_plugin(root, id, files)?; .None } catch { std.sys.IoError { kind, path } => .Some("${std.sys.IoError { kind, path }}") }
+            .PluginWritten { id, files: [f.0.clone() for f in files], stamp: plugin_stamp("${root}/${id}"), why, promise }
+        }
+        .ReadPlugin { id, folder, builtin, promise } => .Kept { promise, reply: read_plugin(folder, id, builtin) }
+        .DeletePlugin { id, folder, data } => {
+            let why: Option<str> = try { remove_folder(folder)?; remove_folder(data)?; .None } catch { std.sys.IoError { kind, path } => .Some("${std.sys.IoError { kind, path }}") }
+            .PluginDeleted { id, why }
+        }
+        .KeepSecret { plugin, id, value } => {
+            let key = secret_key(plugin, "secret", id)
+            let why: Option<str> = try { if value.is_empty() { rycast.os.Secrets.delete(key)? } else { rycast.os.Secrets.write(key, id, value)? }; .None } catch { rycast.os.Refused { why } => .Some(why) }
+            .SecretKept(why)
+        }
+    }
+}
+
+fn host_landed(mut s: State, move done: HostDone, mut cmds: ui.Cmds<Msg>) {
+    match move done {
+        .Zones(calc) => { s.host.reader = .Ready(move calc); read_dates(mut s); retype_dates(mut s) }
+        .Chosen { depth, at, paths, why } => {
+            paths_chosen(mut s, depth, at, paths)
+            if !why.is_empty() { toast_event(mut s, .Show(Toast { title: why, style: .Failure })) }
+        }
+        .Erased { plugin, value } => { let _ = navigate(mut s, plugin, value, mut cmds) }
+        .StoreRead { plugin, text } => store_read(mut s, plugin, text)
+        .PluginStamped { id, stamp } => plugin_stamped(mut s, id, stamp)
+        .PluginWritten { id, files, stamp, why, promise } => { keep_stamp(mut s, id, stamp); plugin_written(mut s, id, files, why, promise) }
+        .PluginDeleted { id, why } => plugin_deleted(mut s, id, why)
+        .SecretKept(why) => s.settings.notice = .Some(why ?? "Saved to the system keychain")
+        .Kept { promise, reply } => keep_promise(mut s, promise, reply)
+        .Trouble { plugin, why } => note(mut s, plugin, .Error, why)
+        .Nothing => {}
+        .Heard(what) => heard(mut s, move what)
+    }
+}

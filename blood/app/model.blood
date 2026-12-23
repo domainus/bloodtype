@@ -5,7 +5,7 @@ namespace rycast
 
 /// The windows Rycast opens.
 @derive(Copy, Eq)
-pub enum Win { Launcher, Guides, Settings }
+pub enum Win { Launcher, Guides, Settings, Hud, Banner }
 
 pub enum Msg {
     Typed { change: ui.FieldChange }
@@ -41,6 +41,8 @@ pub enum Msg {
     Tick
     Native { msg: NativeMsg }
     Settings { does: SettingsMsg }
+    /// Toasts, the HUD, banners and questions (`host.blood`).
+    Host { msg: HostMsg }
     /// What finished off the UI thread.
     Landed { done: Landed }
 }
@@ -65,7 +67,11 @@ pub enum Job {
     Theme { does: ThemeJob }
     Settings { does: SettingsJob }
     /// What plugin `plugin`'s service call asks for, in installed app `app` when it names one.
-    Serve { plugin: str, does: rycast.plugins.Method, call: rycast.plugins.Call, app: Option<str> }
+    Serve { plugin: str, does: rycast.plugins.Method, call: rycast.plugins.Call, app: Option<str>, front: Option<rycast.os.Running> = .None, after: After = .Nothing }
+    /// Note the app in front, as the launcher opens over it.
+    Front
+    /// What the host's own features wait for.
+    Host { job: HostJob }
     Native { job: NativeJob }
 }
 
@@ -78,7 +84,9 @@ pub enum Landed {
     Peek { path: str, holds: Holds }
     /// Plugin news, with the items it changed already folded.
     Plugin { news: rycast.plugins.News, slice: Option<rycast.catalog.Slice> }
-    Served { plugin: str, id: u64, ok: bool, value: std.json.Value }
+    Served { plugin: str, id: u64, ok: bool, value: std.json.Value, after: After }
+    Front { app: Option<rycast.os.Running> }
+    Host { done: HostDone }
     Theme { news: ThemeNews }
     Settings { news: SettingsNews }
     Native { done: NativeDone }
@@ -112,9 +120,11 @@ pub struct State {
     /// The home folder, which paths on screen shorten to `~`.
     pub home: str = ""
     /// A quiet word at the panel's foot.
+    /// It becomes a toast (`toast.blood`) at the end of the update that left it.
     pub toast: Option<str> = .None
     pub plugins: Plugins
     pub native: Native
+    pub host: Host
     /// Text on its way to the clipboard.
     pub copied: Option<str> = .None
     /// For the worker, in order.
@@ -137,7 +147,7 @@ priv const FAVORITES: str = "favorites"
 priv const APPS: str = "apps"
 
 /// The app as it was left: usage, aliases, favorites and the last scan's apps.
-pub fn State.load(move store: rycast.store.Store, resources: str, config: str, now_ms: u64, pid: u32) -> State needs { std.sys.Fs } {
+pub fn State.load(move store: rycast.store.Store, resources: str, config: str, now_ms: u64, pid: u32) -> State needs { std.sys.Fs, std.sys.Clock } {
     let visits = store.read<rycast.search.Visits>("usage") ?? rycast.search.Visits { visits: [] }
     visits.prune(now_ms)
     let aliases = store.read<rycast.catalog.Aliases>("aliases") ?? rycast.catalog.Aliases.new()
@@ -148,8 +158,10 @@ pub fn State.load(move store: rycast.store.Store, resources: str, config: str, n
     let theme = Theming.load(store, resources, config)
     let native = Native.load(store)
     let settings = Settings.load(store)
+    let host = Host.load(store, now_ms)
     let prefs = store.read<std.json.Value>("preferences") ?? .Null
-    let s = State { settings: move settings, native: move native, theme: move theme, store: move store, resources: resources.clone(), config: config.clone(), catalog: move catalog, plugins: Plugins { calls: [], prefs }, list: Lines.empty(), menu: Lines.empty(), now_ms, started_ms: now_ms, pid }
+    let disabled = store.read<Vec<str>>("disabled-plugins") ?? []
+    let s = State { settings: move settings, native: move native, theme: move theme, host: move host, store: move store, resources: resources.clone(), config: config.clone(), catalog: move catalog, plugins: Plugins { calls: [], prefs, disabled }, list: Lines.empty(), menu: Lines.empty(), now_ms, started_ms: now_ms, pid }
     restyle(mut s)
     refresh(mut s)
     load_plugins(mut s)
@@ -161,6 +173,7 @@ priv fn commands() -> Vec<rycast.catalog.Item> {
     let own = native_commands()
     own.append_move([
         command("settings.open", "Open Settings", "settings", ["preferences", "hotkeys", "shortcuts", "extensions", "aliases"])
+        command("shell.reload-plugins", "Reload Plugins", "refresh-cw", ["javascript", "refresh", "extensions"])
         command("shell.rescan-apps", "Rescan Applications", "layout-grid", ["refresh", "index", "apps"])
         command("shell.quit", "Quit Rycast", "power", ["exit"])
     ])

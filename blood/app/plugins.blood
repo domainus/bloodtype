@@ -7,6 +7,8 @@ pub struct Plugin {
     pub manifest: rycast.plugins.Manifest
     pub builtin: bool
     pub adds: rycast.plugins.Contributions
+    /// Counts every plugin's starts, so each start is told from the one before.
+    pub starts: u64 = 0
 }
 
 /// Why a plugin's function was called, so its answer lands in the right place.
@@ -19,6 +21,10 @@ pub enum Purpose {
     Root { plugin: str }
     /// The data of frame `depth`, asked with the search text `query`.
     Render { depth: u64, generation: u64, query: str }
+    /// Run `run` of background task `id`.
+    Task { id: str, run: u64 }
+    /// What a keyword `chars` characters long becomes.
+    Expand { plugin: str, chars: u64 }
 }
 
 /// A line of the journal `rycast-blood plugins log` reads.
@@ -35,6 +41,22 @@ pub struct Plugins {
     pub asks: Vec<rycast.plugins.Ask> = []
     /// Plugin → preference → value.
     pub prefs: std.json.Value = .Null
+    /// The ids the user switched off (`disabled-plugins.json`); every plugin there is; and those of
+    /// them that are Rycast's own.
+    pub disabled: Vec<str> = []
+    pub found: Vec<str> = []
+    pub builtin: Vec<str> = []
+    /// What went wrong at the last start: a plugin and why.
+    pub errors: Vec<(str, str)> = []
+    /// What Rycast lately wrote as plugins' data: a plugin and the text's hash.
+    pub written: Vec<(str, u64)> = []
+    /// What the user's plugins' folders held when last looked at: a plugin and its files' hash.
+    pub stamps: Vec<(str, u64)> = []
+    /// Starts counted so far, and how many there were when the load under way began.
+    pub starts: u64 = 0
+    pub before: u64 = 0
+    /// Loads not finished yet.
+    pub loading: u64 = 0
 }
 
 /// How many journal lines are kept, across all plugins.
@@ -98,6 +120,12 @@ pub fn plugin_items(manifest: rycast.plugins.Manifest, adds: rycast.plugins.Cont
     out
 }
 
+/// The icon that stands for a plugin: its first command's that has one.
+fn plugin_mark(s: State, plugin: str) -> rycast.catalog.Icon {
+    if s.plugins.get(plugin) is .Some(p) { for c in p.adds.commands { let i = plugin_icon(c.icon); if !(i is .None) { return i } } }
+    .None
+}
+
 fn plugin_icon(v: std.json.Value) -> rycast.catalog.Icon { try { rycast.catalog.Icon.from_json(v)? } catch { rycast.catalog.BadImage { .. } => .None } }
 
 fn slice_name(plugin: str) -> str { "plugin ${plugin}" }
@@ -106,14 +134,23 @@ fn slice_name(plugin: str) -> str { "plugin ${plugin}" }
 pub fn load_plugins(mut s: State) {
     s.plugins.asks.push(.Load {
         folders: [rycast.plugins.Folder { dir: "${s.resources}/plugins", builtin: true }, rycast.plugins.Folder { dir: "${s.config}/plugins", builtin: false }]
-        given: rycast.plugins.Given {
-            runtime: ""
-            data: s.store.dir.clone()
-            off: s.settings.consent.off.clone()
-            prefs: s.plugins.prefs.clone()
-            environment: environment(s)
-        }
+        given: plugin_world(s)
     })
+    s.plugins.before = s.plugins.starts
+    s.plugins.loading += 1
+    s.plugins.errors.clear()
+}
+
+/// What starting a plugin needs to know.
+fn plugin_world(s: State) -> rycast.plugins.Given {
+    rycast.plugins.Given {
+        runtime: ""
+        data: s.store.dir.clone()
+        off: s.plugins.disabled.clone()
+        prefs: s.plugins.prefs.clone()
+        environment: environment(s)
+        writes: s.store.mode is .Keep
+    }
 }
 
 priv fn environment(s: State) -> std.json.Value {
@@ -141,17 +178,41 @@ fn environment_change(s: State) -> std.json.Value {
 /// What the plugin worker reports. `slice` is the plugin's items, folded there.
 pub fn plugin_news(mut s: State, move news: rycast.plugins.News, move slice: Option<rycast.catalog.Slice>, mut cmds: ui.Cmds<Msg>) {
     match move news {
-        .Loaded(off) => s.plugins.off = move off
+        .Loaded { off, found, builtin } => {
+            s.plugins.off = move off
+            s.plugins.found = move found
+            s.plugins.builtin = move builtin
+            if s.host.reader is .Ready(_) { s.host.reader = .Unasked }
+            // Those that didn't start again are gone.
+            let gone = [s.plugins.running[i].manifest.id.clone() for i in 0..s.plugins.running.len() if s.plugins.running[i].starts <= s.plugins.before]
+            for id in gone { drop_plugin(mut s, id) }
+            s.plugins.loading = s.plugins.loading.saturating_sub(1)
+            if s.plugins.loading == 0 { keep_loads(mut s) }
+        }
+        .Gone(plugin) => { drop_plugin(mut s, plugin); while !s.stack.is_empty() && top_is_of(s, plugin) { pop(mut s, mut cmds) } }
         .Started { manifest, builtin, step } => {
             let id = manifest.id.clone()
             s.plugins.running = without(move std.mem.replace(mut s.plugins.running, []), id)
-            s.plugins.running.push(Plugin { manifest, builtin, adds: rycast.plugins.Contributions {} })
+            s.plugins.starts += 1
+            s.plugins.running.push(Plugin { manifest, builtin, adds: rycast.plugins.Contributions {}, starts: s.plugins.starts })
+            if !s.plugins.found.contains(id) { s.plugins.found.push(id.clone()) }
+            s.plugins.errors.retain { e => e.0 != id }
             stepped(mut s, id, move step, move slice, mut cmds)
+            // One that adds nothing still loses what it added before.
+            sync_tasks(mut s, id)
+            // A view of its own on screen shows what is new.
+            if top_is_of(s, id) { render(mut s, .Render) }
         }
         .Stepped { plugin, step, .. } => stepped(mut s, plugin, move step, move slice, mut cmds)
-        .Failed { plugin, why } => note(mut s, plugin, .Error, why)
+        .Failed { plugin, why } => { note(mut s, plugin, .Error, why); s.plugins.errors.push((plugin, why)) }
         .Refused { plugin, id, why } => settled(mut s, plugin, id, .Err(why), mut cmds)
     }
+}
+
+/// Whether the view showing is `plugin`'s.
+priv fn top_is_of(s: State, plugin: str) -> bool {
+    if s.stack.is_empty() { return false }
+    match s.stack[s.stack.len() - 1].source { .Plugin { plugin: p, .. } => p == plugin, _ => false }
 }
 
 priv fn without(move running: Vec<Plugin>, id: str) -> Vec<Plugin> {
@@ -164,11 +225,16 @@ priv fn stepped(mut s: State, plugin: str, move step: rycast.plugins.Step, move 
     let rycast.plugins.Step { contributions, results, calls, logs, store, .. } = move step
     if move contributions is .Some(adds) {
         for i in 0..s.plugins.running.len() { if s.plugins.running[i].manifest.id == plugin { s.plugins.running[i].adds = move adds; break } }
+        sync_tasks(mut s, plugin)
     }
     if move slice is .Some(items) {
         if s.catalog.publish(slice_name(plugin), move items) && s.stack.is_empty() { refresh(mut s) }
     }
-    if store is .Some(data) { save(mut s, s.store.scope("plugins/${plugin}").save("store", data)) }
+    if store is .Some(data) {
+        let change = s.store.scope("plugins/${plugin}").save("store", data)
+        wrote_store(mut s, plugin, change)
+        save(mut s, move change)
+    }
     for l in logs { note(mut s, plugin, if l.level == "warning" { .Warning } else { .Info }, l.text) }
     for c in move calls { service(mut s, plugin, move c, mut cmds) }
     for r in move results { settled(mut s, plugin, r.id, if r.ok { .Ok(r.value.clone()) } else { .Err(r.error.clone()) }, mut cmds) }
@@ -185,6 +251,8 @@ fn invoke(mut s: State, plugin: str, target: rycast.plugins.Target, move args: V
 priv fn settled(mut s: State, plugin: str, id: u64, result: Result<std.json.Value, str>, mut cmds: ui.Cmds<Msg>) {
     let .Some(purpose) = s.plugins.calls.remove(id) else { return }
     match purpose {
+        .Task { id, run } => task_settled(mut s, plugin, id, run, result)
+        .Expand { chars, .. } => expanded(mut s, plugin, chars, result)
         .Render { depth, generation, query } => rendered(mut s, depth, generation, query, result, mut cmds)
         .Nav(_) => match result {
             .Ok(value) => { let _ = navigate(mut s, plugin, value, mut cmds) }
@@ -203,11 +271,11 @@ priv fn settled(mut s: State, plugin: str, id: u64, result: Result<std.json.Valu
 /// The first line of an error, for the toast; all of it for the journal.
 priv fn failed(mut s: State, plugin: str, why: str) {
     note(mut s, plugin, .Error, why)
-    s.toast = .Some(why.split("\n")[0].clone())
+    toast_event(mut s, .Show(Toast { title: why.split("\n")[0].clone(), style: .Failure }))
 }
 
 /// Goes where an answer says. True when that pushed a view.
-priv fn navigate(mut s: State, plugin: str, value: std.json.Value, mut cmds: ui.Cmds<Msg>) -> bool {
+fn navigate(mut s: State, plugin: str, value: std.json.Value, mut cmds: ui.Cmds<Msg>) -> bool {
     let nav = try { rycast.views.Nav.from_json(value)? } catch { rycast.views.BadView { .. } => rycast.views.Nav {} }
     let pushed = false
     // Popping restores the query below, which `clearSearchBar` then empties.
@@ -266,8 +334,17 @@ priv fn rendered(mut s: State, depth: u64, generation: u64, query: str, result: 
     match move shows {
         .Ok(page) => {
             let picked = page.selected.clone()
-            s.stack[depth].land(move page, [])
+            let text = page.search_text.clone()
+            let seeds: std.json.Value = .Null
+            if first && page.is_form() { if s.stack[depth].source is .Plugin { plugin, view_id } { seeds = form_seeds(s, plugin, view_id, page.drafts) } }
+            let form = page.is_form()
+            s.stack[depth].land(move page, seeds)
+            if form && depth + 1 == s.stack.len() { read_dates(mut s) }
             if depth + 1 != s.stack.len() { return }
+            // A remembered pick replaces the plugin's default the first time the view lands.
+            if first { if remembered(s) is .Some(kept) { s.stack[depth].filter = .Some(kept); cmds.focus(home_id(s)); render(mut s, .Render); return } }
+            // Controlled search text: only a change the plugin made, never an echo of older typing.
+            if text is .Some(t) { if t != query && t != s.query.value { s.query.set(t); dispatch(mut s, .QueryEdited, mut cmds) } }
             refresh(mut s)
             if picked is .Some(id) { pick_item(mut s, id, mut cmds) }
             else if s.phase.row() >= s.rows.len() && !s.rows.is_empty() { dispatch(mut s, .Pick { index: s.rows.len() - 1, count: s.rows.len() }, mut cmds) }
@@ -294,6 +371,14 @@ priv fn pick_item(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) {
     }
 }
 
+/// Tells the plugin which dropdown choice was picked (`onDropdownChange`).
+fn tell_filter(mut s: State, plugin: str, view_id: str, value: str) {
+    let .Some(info) = s.plugins.view_info(plugin, view_id) else { return }
+    if !info.has(.DropdownChange) { return }
+    let props = s.stack[s.stack.len() - 1].props.clone()
+    invoke(mut s, plugin, .View { id: view_id.clone(), hook: .DropdownChange }, [.Str(value.clone()), props], .Nav(plugin.clone()))
+}
+
 /// Tells the plugin which row is picked, when that changed (`onSelectionChange`), and asks for the
 /// next page once the pick nears the end (`onLoadMore`).
 pub fn told_selection(mut s: State) {
@@ -317,23 +402,33 @@ pub fn told_selection(mut s: State) {
     invoke(mut s, plugin, .View { id: view_id, hook: .SelectionChange }, [id, props], .Nav(plugin.clone()))
 }
 
+/// How long typing must pause before a throttled `onSearch`.
+priv const THROTTLE_MS: u64 = 200
+
 /// The search text of a plugin's view changed: one that searches for itself is asked.
 pub fn view_searched(mut s: State) {
     if s.stack.is_empty() { return }
-    if s.stack[s.stack.len() - 1].content is .Ready(page) {
-        // A throttled search waits for a pause; the runner's timer isn't wired yet, so it asks now.
-        if !(page.shows.searching is .Host) { render(mut s, .Search) }
+    if s.stack[s.stack.len() - 1].source is .PickDate { .. } { retype_dates(mut s); return }
+    let how: rycast.views.Searching = .Host
+    if s.stack[s.stack.len() - 1].content is .Ready(page) { how = page.shows.searching }
+    match how {
+        .Host => {}
+        .Plugin => render(mut s, .Search)
+        // Raycast's `throttle`: once typing pauses.
+        .PluginThrottled => { s.host.search += 1; ring_in(mut s, THROTTLE_MS, .SearchDue(s.host.search)) }
     }
 }
 
-/// Runs a plugin's own action of the view showing.
-pub fn view_action(mut s: State, id: str, item: Option<str>) {
+/// Runs a plugin's own action of the view showing, with the date picked for a Pick Date action.
+pub fn view_action(mut s: State, id: str, item: Option<str>, date: Option<str> = .None) {
     if s.stack.is_empty() { return }
     let top = s.stack.len() - 1
     let .Plugin { plugin, view_id } = s.stack[top].source.clone() else { return }
     let on: std.json.Value = if item is .Some(i) { .Str(i.clone()) } else { .Null }
     let props = s.stack[top].props.clone()
-    invoke(mut s, plugin, .View { id: view_id, hook: .Action }, [.Str(id.clone()), on, props], .Nav(plugin.clone()))
+    let args: Vec<std.json.Value> = [.Str(id.clone()), on, props]
+    if date is .Some(d) { args.push(.Str(d.clone())) }
+    invoke(mut s, plugin, .View { id: view_id, hook: .Action }, move args, .Nav(plugin.clone()))
 }
 
 /// Hands a form's values to its plugin.
@@ -354,66 +449,61 @@ pub fn field_changed(mut s: State, at: u64) {
     let args: Vec<std.json.Value> = []
     if s.stack[top].content is .Ready(page) {
         if at >= page.shows.fields.len() { return }
-        args = [.Str(page.shows.fields[at].id.clone()), form_values(page.shows.fields, page.fields), s.stack[top].props.clone()]
+        args = [.Str(page.shows.fields[at].id.clone()), form_values(page.shows.fields, page.fields, s.host.clock), s.stack[top].props.clone()]
     }
     if !args.is_empty() { invoke(mut s, plugin, .View { id: view_id, hook: .Change }, move args, .Nav(plugin.clone())) }
-}
-
-/// Runs plugin command `command` with `text` for its first text argument.
-pub fn run_plugin_command(mut s: State, plugin: str, command: str, text: Option<str>, launch: str, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
-    let id = "${plugin}.${command}"
-    let found: Option<rycast.plugins.Command> = .None
-    if s.plugins.get(plugin) is .Some(p) { for c in p.adds.commands { if c.id == id { found = .Some(c.clone()); break } } }
-    let .Some(info) = found else { return .Err("no command `${id}`") }
-    if info.opens_view is .Some(view_id) { push_view(mut s, plugin, view_id, .Null, mut cmds); return .Ok(()) }
-    let left = text.clone()
-    let values = std.json.object()
-    for a in info.arguments {
-        let value = match a.kind {
-            "dropdown" => if a.choices.is_empty() { "" } else { a.choices[0].value.clone() }
-            "text" => { let given = left.clone() ?? ""; left = .None; given }
-            _ => ""
-        }
-        if a.required && value.trim().is_empty() { return .Err("`${id}` needs its `${a.name}` argument") }
-        values.push(a.name, .Str(value))
-    }
-    let props = std.json.object()
-    props.push("arguments", std.json.ObjectBuilder.finish(move values))
-    props.push("launchType", .Str(launch.clone()))
-    props.push("context", .Null)
-    invoke(mut s, plugin, .Command(id), [std.json.ObjectBuilder.finish(move props)], .Root(plugin.clone()))
-    .Ok(())
-}
-
-/// Runs a plugin's root item, with the text typed after its keyword.
-pub fn run_plugin_item(mut s: State, plugin: str, group: str, item: str, text: Option<str>) {
-    let args: Vec<std.json.Value> = [.Str(item.clone())]
-    if text is .Some(t) { args.push(.Str(t.clone())) }
-    invoke(mut s, plugin, .Group(group.clone()), move args, .Root(plugin.clone()))
 }
 
 /// Does what a row's or view's action says.
 pub fn run_view_action(mut s: State, does: rycast.views.Does, item: Option<str>, mut cmds: ui.Cmds<Msg>) {
     match does {
-        .Plugin(id) => view_action(mut s, id, item)
-        .Copy(content) => { s.copied = .Some(content.clone()); dispatch(mut s, .Dismiss, mut cmds) }
+        .Plugin(id) => if !s.stack.is_empty() && s.stack[s.stack.len() - 1].source is .PickDate { .. } { date_picked(mut s, id, mut cmds) } else { view_action(mut s, id, item) }
+        .Copy(content) => { s.copied = .Some(content.clone()); toast_done(mut s, "Copied to Clipboard") }
+        // Close the panel and hand focus back first, so the paste lands in the user's app.
+        .Paste(content) => { dispatch(mut s, .Dismiss, mut cmds); own_service(mut s, .PasteText, [.Str(content.clone())]) }
         .Open { target, app } => {
-            let args: Vec<std.json.Value> = [.Str(target.clone())]
-            let m: rycast.plugins.Method = if app is .Some(_) { .OpenWith } else if target.contains("://") || target.starts_with("mailto:") { .OpenUrl } else { .OpenPath }
-            let chosen: Option<str> = if app is .Some(a) { app_path(s, a) } else { .None }
-            s.jobs.push(.Serve { plugin: "", does: m, call: rycast.plugins.Call { id: 0, method: "", args }, app: chosen })
+            if app is .Some(a) {
+                let .Some(path) = app_path(s, a) else { toast_event(mut s, .Show(Toast { title: "no installed app is called ${a}", style: .Failure })); return }
+                send_service(mut s, "", .OpenWith, rycast.plugins.Call { id: 0, method: "", args: [.Str(target.clone())] }, .Some(path), .Nothing)
+            } else { own_service(mut s, if is_link(target) { .OpenUrl } else { .OpenPath }, [.Str(target.clone())]) }
             dispatch(mut s, .Dismiss, mut cmds)
         }
-        .OpenInBrowser(url) => {
-            s.jobs.push(.Serve { plugin: "", does: .OpenUrl, call: rycast.plugins.Call { id: 0, method: "", args: [.Str(url.clone())] }, app: .None })
-            dispatch(mut s, .Dismiss, mut cmds)
+        .OpenInBrowser(url) => { own_service(mut s, .OpenUrl, [.Str(url.clone())]); dispatch(mut s, .Dismiss, mut cmds) }
+        .OpenWith(target) => open_with(mut s, target, mut cmds)
+        .ShowInFinder(path) => { s.jobs.push(.Reveal(expand(s.home, path))); dispatch(mut s, .Dismiss, mut cmds) }
+        .Trash(paths) => {
+            let items = std.buf.new<std.json.Value>()
+            for p in paths { items.push(.Str(p.clone())) }
+            own_service(mut s, .FilesTrash, [.List { items: move items }], .Say { text: "Moved to Trash", reload: true })
         }
-        .ShowInFinder(path) => { s.jobs.push(.Reveal(path.clone())); dispatch(mut s, .Dismiss, mut cmds) }
         .Push { view_id, props } => {
             let owner = if s.stack.is_empty() { "" } else { match s.stack[s.stack.len() - 1].source { .Plugin { plugin, .. } => plugin.clone(), _ => "" } }
             push_view(mut s, owner, view_id, props, mut cmds)
         }
+        .PickDate(id) => pick_date(mut s, id, item, mut cmds)
+        .CreateSnippet { text, name, keyword } => push_view(mut s, "snippets", "edit", named_texts([("text", text.clone()), ("name", name.clone()), ("keyword", keyword.clone())]), mut cmds)
+        .CreateQuicklink { link, name, keyword } => push_view(mut s, "quicklinks", "edit", named_texts([("link", link.clone()), ("name", name.clone()), ("keyword", keyword.clone())]), mut cmds)
         .ToggleQuickLook => toggle_peek(mut s, mut cmds)
-        _ => s.toast = .Some("That can't run yet")
+        // Opened by the panel itself.
+        .Submenu(_) => {}
     }
+}
+
+priv fn named_texts(pairs: [(str, str)]) -> std.json.Value {
+    let o = std.json.object()
+    for p in pairs { o.push(p.0, .Str(p.1.clone())) }
+    std.json.ObjectBuilder.finish(move o)
+}
+
+/// Any `scheme:` link (`https:`, `mailto:`, `x-apple.systempreferences:`, `zoommtg:`) opens as a
+/// URL. A path never has one; a drive letter is one letter.
+priv fn is_link(target: str) -> bool {
+    let end: u64 = 0
+    while end < target.len() && target.byte(end) != ':' {
+        let b = target.byte(end)
+        let letter = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+        if !letter && !(end > 0 && ((b >= '0' && b <= '9') || b == '+' || b == '-' || b == '.')) { return false }
+        end += 1
+    }
+    end > 1 && end < target.len()
 }

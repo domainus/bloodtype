@@ -1,0 +1,227 @@
+/// What plugins ask for that waits, done on a service worker.
+namespace rycast
+
+/// The longest a plugin's `Process.Run` may ask to wait: ten minutes.
+priv const MAX_PROCESS_MS: f64 = 600_000.0
+
+/// What a service worker remembers between jobs: the login shell's `PATH`, once somebody needed it.
+pub enum LoginPath { Unasked, Known { path: Option<str> } }
+
+priv fn LoginPath.get(mut p: LoginPath, session: rycast.platform.Session) -> Option<str> needs { std.sys.Process } {
+    if p is .Known(path) { return path.clone() }
+    let path = rycast.os.login_path(session)
+    p = .Known(path.clone())
+    path
+}
+
+/// One call, with what it needs of the app: the installed app it names, and the app in front.
+struct Asked { does: rycast.plugins.Method, plugin: str, call: rycast.plugins.Call, app: Option<str>, front: Option<rycast.os.Running> }
+
+fn serve(session: rycast.platform.Session, mut path: LoginPath, a: Asked, quit: || -> bool) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets }
+    fails { rycast.os.Refused } {
+    let call = a.call
+    let front: Option<i64> = if a.front is .Some(f) { .Some(f.pid) } else { .None }
+    match a.does {
+        .OpenUrl => { rycast.os.open(text_arg(call, 0))?; .Null }
+        .OpenPath => {
+            let file = expand_home(session, text_arg(call, 0))
+            // Checked first, so a moved file names itself instead of opening nothing (Tinycast's
+            // `QuicklinkLauncher.open` does the same).
+            if !(std.sys.Fs.exists(file) ?? false) { fail rycast.os.Refused { why: "nothing exists at ${file}" } }
+            rycast.os.open(file)?
+            .Null
+        }
+        .OpenWith => { rycast.os.launch(a.app.clone() ?? "", .Some(expand_home(session, text_arg(call, 0))))?; .Null }
+        .FilesReveal => { rycast.os.reveal(expand_home(session, text_arg(call, 0)))?; .Null }
+        .FilesTrash => {
+            let files = texts(arg(call, 0))
+            for f in files { rycast.os.trash(session, expand_home(session, f))? }
+            .Null
+        }
+        .FilesSearch => found_files(session, call)?
+        .HttpFetch => fetched(call)?
+        .ProcessRun => ran_process(session, mut path, call)?
+        .NotifyShow => {
+            // One id for each, so a plugin's notifications stack rather than replace.
+            rycast.os.Notices.post("${a.plugin}.${std.sys.Clock.wall().ns}", text_arg(call, 0), text_arg(call, 1))?
+            .Null
+        }
+        .PreferencesGetSecret => secret(a.plugin, "pref", text_arg(call, 0))?
+        .SecretsGet => secret(a.plugin, "secret", text_arg(call, 0))?
+        .SecretsSet => { rycast.os.Secrets.write(secret_key(a.plugin, "secret", text_arg(call, 0)), text_arg(call, 0), text_arg(call, 1))?; .Null }
+        .SecretsDelete => { rycast.os.Secrets.delete(secret_key(a.plugin, "secret", text_arg(call, 0)))?; .Null }
+        .OAuthSignOut => { rycast.os.Secrets.delete(secret_key(a.plugin, "oauth", text_arg(call, 0)))?; .Null }
+        .OAuthSignIn => signed_in(a.plugin, arg(call, 0), quit)?
+        .ClipboardReadText => {
+            let clip = rycast.os.Clipboard.read(session)?
+            .Str(clip.readable() ?? "")
+        }
+        .PasteText => {
+            let back = if arg(call, 1).get_view("cursor") is .Some(c) { std.num.max(c.as_f64() ?? 0.0, 0.0).to_u64() } else { 0 }
+            if text_arg(call, 0).is_empty() { return .Null }
+            rycast.os.paste_into(session, front, text_arg(call, 0), back)?
+            .Null
+        }
+        .SelectionGet => .Str(rycast.os.Accessibility.selected_text(session)?)
+        .SelectionFiles => list_of_text(rycast.os.finder_selection()?)
+        .SystemRun => .Str(rycast.os.run_system(session, rycast.os.SystemAction.parse(text_arg(call, 0))?)?)
+        // Where the OS has no such switch (Linux), there is nothing to grant.
+        .AccessibilityGranted => .Bool(!std.os.macos() || rycast.os.Accessibility.trusted(false))
+        .AccessibilityRequest => { rycast.os.open_accessibility_settings()?; .Null }
+        .WindowsList | .WindowsFocused | .WindowsFocus | .WindowsMove | .WindowsSetFullscreen | .WindowsScreens => windows_call(session, a.does, call, front)?
+        .MenusList => {
+            let out: Vec<std.json.Value> = []
+            for m in rycast.os.Accessibility.menus(front ?? 0)? {
+                let o = std.json.object()
+                o.push("path", list_of_text(m.path))
+                o.push("enabled", .Bool(m.enabled))
+                o.push("shortcut", if m.keycaps.is_empty() { .Null } else { list_of_text(m.keycaps) })
+                out.push(std.json.ObjectBuilder.finish(move o))
+            }
+            listed(move out)
+        }
+        .MenusPress => { rycast.os.Accessibility.press_menu(front ?? 0, texts(arg(call, 0)))?; .Null }
+        .AppsRunning => {
+            let out: Vec<std.json.Value> = []
+            for r in rycast.os.Desktop.running() { out.push(running(r)) }
+            listed(move out)
+        }
+        .AppsQuit => { rycast.os.Desktop.quit(number(arg(call, 0)).to_i64(), arg(call, 1).as_bool() ?? false)?; .Null }
+        .CalendarAccess => .Str(rycast.os.Calendars.access().name())
+        .CalendarRequestAccess => .Str(rycast.os.Calendars.request().name())
+        .CalendarCalendars | .CalendarEvents | .CalendarAttendees => calendar_call(a.does, call)?
+        _ => fail rycast.os.Refused { why: "${call.method} isn't in the Blood version yet" }
+    }
+}
+
+priv fn number(v: std.json.Value) -> f64 { v.as_f64() ?? 0.0 }
+
+priv fn number_at(v: std.json.Value, key: str) -> f64 { match v.get_view(key) { .Some(x) => x.as_f64() ?? 0.0, .None => 0.0 } }
+
+/// A list's texts, or a text on its own.
+fn texts(v: std.json.Value) -> Vec<str> {
+    if v.as_str() is .Some(one) { return [one] }
+    let out: Vec<str> = []
+    if v is .List { items } { for i in 0..items.len() { if items[i].as_str() is .Some(t) { out.push(t) } } }
+    out
+}
+
+fn listed(move items: Vec<std.json.Value>) -> std.json.Value {
+    let out = std.buf.new<std.json.Value>()
+    for i in move items { out.push(move i) }
+    .List { items: move out }
+}
+
+fn list_of_text(all: [str]) -> std.json.Value { listed([std.json.Value.Str(t.clone()) for t in all]) }
+
+fn text_or_null(t: Option<str>) -> std.json.Value { if t is .Some(x) { .Str(x.clone()) } else { .Null } }
+
+priv fn running(r: rycast.os.Running) -> std.json.Value {
+    let o = std.json.object()
+    o.push("pid", std.json.Value.from_i64(r.pid))
+    o.push("name", .Str(r.name.clone()))
+    o.push("path", text_or_null(r.path))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+/// A plugin's place in the OS's secret store. Each plugin sees only its own.
+fn secret_key(plugin: str, kind: str, name: str) -> str { "rycast/${plugin}/${kind}/${name}" }
+
+priv fn secret(plugin: str, kind: str, name: str) -> std.json.Value needs { rycast.os.Secrets } fails { rycast.os.Refused } { text_or_null(rycast.os.Secrets.read(secret_key(plugin, kind, name))?) }
+
+priv fn signed_in(plugin: str, spec: std.json.Value, quit: || -> bool) -> std.json.Value needs { rycast.os.Secrets, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } fails { rycast.os.Refused } {
+    let provider = member(spec, "provider") ?? ""
+    let key = secret_key(plugin, "oauth", provider)
+    // A stored token is reused; the plugin signs out to force a new sign-in.
+    if rycast.os.Secrets.read(key)? is .Some(saved) { if decoded(saved) is .Some(token) { return token } }
+    let answer = rycast.os.sign_in(rycast.os.SignIn {
+        authorize_url: member(spec, "authorizeUrl") ?? ""
+        token_url: member(spec, "tokenUrl") ?? ""
+        client_id: member(spec, "clientId") ?? ""
+        scopes: if spec.get_view("scopes") is .Some(list) { texts(list) } else { [] }
+    }, { => quit() })?
+    let .Some(token) = decoded(answer) else { fail rycast.os.Refused { why: "the token response isn't JSON" } }
+    rycast.os.Secrets.write(key, provider, answer)?
+    token
+}
+
+fn decoded(text: str) -> Option<std.json.Value> { try { .Some(std.json.decode<std.json.Value>(text)?) } catch { std.json.Bad { .. } => .None } }
+
+priv fn fetched(call: rycast.plugins.Call) -> std.json.Value needs { std.sys.Process } fails { rycast.os.Refused } {
+    let init = arg(call, 1)
+    let headers: Vec<(str, str)> = []
+    if init.get_view("headers") is .Some(given) {
+        if given is .Object { keys, values } { for i in 0..keys.len() { headers.push((keys[i].clone(), values[i].as_str() ?? "")) } }
+    }
+    let r = rycast.os.fetch(rycast.os.Request { url: text_arg(call, 0), method: member(init, "method") ?? "GET", headers, body: member(init, "body") })?
+    let got = std.json.object()
+    for h in r.headers { got.push(h.0, .Str(h.1.clone())) }
+    let o = std.json.object()
+    o.push("status", std.json.Value.from_u64(r.status))
+    o.push("headers", std.json.ObjectBuilder.finish(move got))
+    o.push("body", .Str(r.body.clone()))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+priv fn ran_process(session: rycast.platform.Session, mut path: LoginPath, call: rycast.plugins.Call) -> std.json.Value needs { std.sys.Process } fails { rycast.os.Refused } {
+    let options = arg(call, 2)
+    let env: Vec<str> = []
+    let own_path = false
+    if options.get_view("env") is .Some(given) {
+        if given is .Object { keys, values } { for i in 0..keys.len() { if keys[i] == "PATH" { own_path = true }; env.push("${keys[i]}=${values[i].as_str() ?? ""}") } }
+    }
+    // The login shell's PATH, so `cargo` or `brew` are found from an app started by the Dock; a PATH
+    // the plugin gives wins.
+    if !own_path { if path.get(session) is .Some(p) { env.push("PATH=${p}") } }
+    let seconds: f64 = if options.get_view("timeout") is .Some(t) { t.as_f64() ?? 30.0 } else { 30.0 }
+    let ran = rycast.os.run(rycast.os.Program {
+        name: text_arg(call, 0)
+        args: texts(arg(call, 1))
+        stdin: member(options, "stdin")
+        cwd: if member(options, "cwd") is .Some(d) { .Some(expand_home(session, d)) } else { .None }
+        env
+        timeout_ms: std.num.clamp(seconds * 1000.0, 100.0, MAX_PROCESS_MS).to_u64()
+    })?
+    let o = std.json.object()
+    o.push("status", std.json.Value.from_i64(ran.status))
+    o.push("stdout", .Str(ran.stdout.clone()))
+    o.push("stderr", .Str(ran.stderr.clone()))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+/// `Files.Search`: names under the home folder, the best matches first.
+priv fn found_files(session: rycast.platform.Session, call: rycast.plugins.Call) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { rycast.os.Refused } {
+    let limit = if arg(call, 1).as_f64() is .Some(n) { std.num.clamp(n, 1.0, 500.0).to_u64() } else { 50 }
+    let query = text_arg(call, 0)
+    let typed = rycast.os.FileQuery.parse(query, session.home)
+    let paths: Vec<str> = match typed {
+        .Path(p) => rycast.os.complete(p, limit)
+        .Name(text) => ranked(text, rycast.os.find(text, rycast.os.FileScope.new([session.home.clone()], [], session.home), limit, { => false })?)
+        .Ignored => []
+    }
+    let out: Vec<std.json.Value> = []
+    for p in paths {
+        if out.len() == limit { break }
+        let .Some(info) = rycast.os.file_info(p) else { continue }
+        let folder = std.path.parent(p) ?? ""
+        let o = std.json.object()
+        o.push("path", .Str(p.clone()))
+        o.push("name", .Str(std.path.file_name(p) ?? p.clone()))
+        o.push("folder", .Bool(info.folder))
+        o.push("where", .Str(if folder.starts_with(session.home) { "~${folder[session.home.len()..folder.len()]}" } else { folder.clone() }))
+        out.push(std.json.ObjectBuilder.finish(move o))
+    }
+    listed(move out)
+}
+
+/// Whole names first, then names that start with what was typed, then the rest; shorter paths first.
+priv fn ranked(text: str, move paths: Vec<str>) -> Vec<str> {
+    let low = text.lower()
+    paths.sort_by_key { p =>
+        let name = (std.path.file_name(p) ?? "").lower()
+        let tier: u64 = if name == low || name.starts_with("${low}.") { 0 } else if name.starts_with(low) { 1 } else { 2 }
+        tier * 100_000 + p.len()
+    }
+    paths
+}

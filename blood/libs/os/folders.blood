@@ -1,0 +1,38 @@
+/// Watching folders: the OS says which files change in them and in the folders below, so nothing
+/// polls. A burst (a file created, then written several times) is told once. Plain functions, not a
+/// service: the compiler refuses to build a layer that reaches FSEvents for a Mac.
+namespace rycast.os
+
+pub struct FolderWatch { on: watch.Watch }
+
+/// How long to wait for the first change, and how long quiet ends a burst.
+priv const FOLDER_WAIT_MS: u64 = 500
+priv const QUIET_MS: u64 = 300
+
+/// Watches `dirs`. The ones that couldn't be watched (not there, say) come back too.
+pub fn FolderWatch.open(dirs: Vec<str>) -> (FolderWatch, Vec<str>) needs { std.os.Libc, std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let on = try { watch.Watch.open(watch.Config.new())? } catch { std.sys.IoError { .. } => fail Refused { why: "Folders can't be watched here" } }
+    let lost: Vec<str> = []
+    for d in dirs { if on.attach(d) is .None { lost.push(d.clone()) } }
+    (FolderWatch { on: move on }, move lost)
+}
+
+/// Waits up to half a second for a change, and answers the paths that changed: call it over and
+/// over on a worker.
+pub fn FolderWatch.next(mut on: FolderWatch) -> Vec<str> needs { std.os.Libc, std.sys.Fs, std.sys.Clock } {
+    let paths: Vec<str> = []
+    let wait = FOLDER_WAIT_MS
+    loop {
+        let batch: Vec<watch.Event> = []
+        let _: u64 = try { on.on.next_batch(mut batch, wait)? } catch { std.sys.IoError { .. } => { std.sys.Clock.sleep(std.time.millis(FOLDER_WAIT_MS.to_i64())); 0 } }
+        // The OS dropped some: what they were can't be known.
+        let dropped: Vec<watch.Overflow> = []
+        let _ = on.on.take_overflow(mut dropped)
+        if batch.is_empty() { break }
+        for e in batch { if !paths.contains(e.path) { paths.push(e.path.clone()) } }
+        wait = QUIET_MS
+    }
+    paths
+}
+
+pub fn FolderWatch.close(move on: FolderWatch) needs { std.sys.Fs } { let FolderWatch { on: w } = move on; w.close() }

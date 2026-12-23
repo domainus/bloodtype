@@ -1,0 +1,183 @@
+/// What Rycast remembers of the plugins' forms: what was typed when one was last left unsubmitted
+/// (views with `drafts`), and the last submitted value of each `storeValue` field. Kept in each
+/// plugin's own store folder (`forms.json`), beside its `Store` data; in memory by plugin.
+namespace rycast
+
+/// Every plugin's, read at startup.
+fn read_forms(store: rycast.store.Store) -> std.json.Value needs { std.sys.Fs } {
+    let out = std.json.object()
+    for e in std.sys.Fs.list("${store.dir}/plugins") ?? [] {
+        if store.scope("plugins/${e.name}").read<std.json.Value>("forms") is .Some(v) { out.push(e.name, v) }
+    }
+    std.json.ObjectBuilder.finish(move out)
+}
+
+/// The plugin and view of the form showing.
+priv fn form_owner(s: State) -> Option<(str, str)> {
+    if s.stack.is_empty() { return .None }
+    match s.stack[s.stack.len() - 1].source { .Plugin { plugin, view_id } => .Some((plugin.clone(), view_id.clone())), _ => .None }
+}
+
+priv fn held(v: std.json.Value, key: str) -> std.json.Value { if v.get_view(key) is .Some(x) { x.to_owned() } else { .Null } }
+
+/// Where a form's first render starts: its stored values, then its draft over them.
+fn form_seeds(s: State, plugin: str, view_id: str, drafts: bool) -> std.json.Value {
+    let mine = held(held(s.host.forms, plugin), view_id)
+    let out = held(mine, "stored")
+    if drafts { if held(mine, "draft") is .Object { keys, values } { for i in 0..keys.len() { out = with_member(out, keys[i], .Some(values[i].clone())) } } }
+    out
+}
+
+priv fn keep_form(mut s: State, plugin: str, view_id: str, move mine: std.json.Value) {
+    s.host.forms = with_member_at(s.host.forms, plugin, view_id, .Some(mine))
+    save(mut s, s.store.scope("plugins/${plugin}").save("forms", held(s.host.forms, plugin)))
+}
+
+/// The form showing is being submitted: keeps its `storeValue` fields and drops its draft.
+fn form_submitted(mut s: State) {
+    let .Some((plugin, view_id)) = form_owner(s) else { return }
+    let mine = held(held(s.host.forms, plugin), view_id)
+    let stored = held(mine, "stored")
+    let any = !(held(mine, "draft") is .Null)
+    if s.stack[s.stack.len() - 1].content is .Ready(page) {
+        for i in 0..page.shows.fields.len() {
+            let f = page.shows.fields[i]
+            if !f.store_value { continue }
+            any = true
+            stored = with_member(stored, f.id, value_of(f, page.fields[i].input, s.host.clock))
+        }
+    }
+    if !any { return }
+    let next = std.json.object()
+    next.push("draft", std.json.ObjectBuilder.finish(std.json.object()))
+    next.push("stored", stored)
+    keep_form(mut s, plugin, view_id, std.json.ObjectBuilder.finish(move next))
+}
+
+/// Field `at` of the form showing changed: a date is read again, the draft is kept, and the
+/// plugin's `onChange` hears of it.
+fn field_edited(mut s: State, at: u64) {
+    read_dates(mut s)
+    let draft: Option<std.json.Value> = .None
+    if !s.stack.is_empty() { if s.stack[s.stack.len() - 1].content is .Ready(page) { if page.shows.drafts { draft = .Some(form_values(page.shows.fields, page.fields, s.host.clock)) } } }
+    if draft is .Some(d) {
+        if form_owner(s) is .Some((plugin, view_id)) { keep_form(mut s, plugin, view_id, with_member(held(held(s.host.forms, plugin), view_id), "draft", .Some(d))) }
+    }
+    field_changed(mut s, at)
+}
+
+/// Reads the dates of the form showing: a value that just came in is written out in local time, a
+/// typed one is left as typed.
+fn read_dates(mut s: State) {
+    if s.stack.is_empty() { return }
+    let top = s.stack.len() - 1
+    // What each date field holds, and what it reads as.
+    let found: Vec<(u64, str, DateRead)> = []
+    let dated = false
+    if s.stack[top].content is .Ready(page) {
+        for i in 0..page.shows.fields.len() {
+            let .Date(precision) = page.shows.fields[i].kind else { continue }
+            let .Date { edit, read } = page.fields[i].input else { continue }
+            dated = true
+            let text = edit.value.clone()
+            let day = read_day(s, text)
+            if read is .Fresh { if day is .Some(d) { text = s.host.clock.typed(d.ms, precision is .Minute) } }
+            found.push((i, text, match day { .Some(d) => .Is(d.ms), .None => .Not }))
+        }
+    }
+    if dated { want_reader(mut s) }
+    for f in found {
+        change_input(mut s, f.0) { mut input =>
+            input = match move std.mem.replace(mut input, .Shown) {
+                .Date { edit, .. } => { if edit.value != f.1 { edit.set(f.1); edit.select(f.1.len(), f.1.len()) }; .Date { edit: move edit, read: f.2 } }
+                other => move other
+            }
+        }
+    }
+}
+
+/// ↑ and ↓ in a date field: a day later or earlier, from today when it holds no date.
+fn step_date(mut s: State, at: u64, days: i64) {
+    let from = s.host.clock.day_start(s.now_ms.to_i64())
+    let next = ""
+    if !s.stack.is_empty() {
+        if s.stack[s.stack.len() - 1].content is .Ready(page) {
+            let .Date(precision) = page.shows.fields[at].kind else { return }
+            if page.fields[at].input is .Date { read: .Is(ms), .. } { from = ms }
+            next = s.host.clock.typed(s.host.clock.add_days(from, days), precision is .Minute)
+        }
+    }
+    if next.is_empty() { return }
+    edit_field(mut s, at) { mut input =>
+        let edit = ui.TextField {}
+        edit.set(next)
+        edit.select(next.len(), next.len())
+        input = .Date { edit: move edit, read: .Not }
+        true
+    }
+    field_edited(mut s, at)
+}
+
+/// Opens the system's panel for path field `at`. The launcher stays while it shows.
+fn choose_paths(mut s: State, at: u64) {
+    let depth = s.stack.len()
+    if depth == 0 { return }
+    let pick = rycast.os.Pick {}
+    let ready = false
+    if s.stack[depth - 1].content is .Ready(page) {
+        let f = page.shows.fields[at]
+        if f.kind is .Paths { pick: what, multiple } {
+            pick = rycast.os.Pick { title: f.title.clone(), kind: if what is .Folders { .Folders } else { .Files }, many: multiple }
+            ready = page.fields[at].input is .Paths { choosing: false, .. }
+        }
+    }
+    if !ready { return }
+    change_input(mut s, at) { mut input => if input is .Paths { paths, .. } { input = .Paths { paths: paths.clone(), choosing: true } } }
+    s.jobs.push(.Host(.Choose { pick, depth, at }))
+}
+
+/// The panel closed; its answer lands on the same field if its form is still on top.
+fn paths_chosen(mut s: State, depth: u64, at: u64, chosen: Option<Vec<str>>) {
+    if s.stack.len() != depth { return }
+    change_input(mut s, at) { mut input => if input is .Paths { paths, .. } { input = .Paths { paths: chosen.clone() ?? paths.clone(), choosing: false } } }
+    if chosen is .Some(_) { field_edited(mut s, at) }
+}
+
+/// ⌫ on a path field takes away what was chosen.
+fn clear_paths(mut s: State, at: u64) {
+    edit_field(mut s, at) { mut input => if input is .Paths { .. } { input = .Paths { paths: [], choosing: false }; true } else { false } }
+    field_edited(mut s, at)
+}
+
+/// Whether the system's panel is showing: losing the keyboard to it mustn't close the launcher.
+fn choosing(s: State) -> bool {
+    if s.stack.is_empty() { return false }
+    match s.stack[s.stack.len() - 1].content { .Ready(page) => page.fields.any({ f => f.input is .Paths { choosing: true, .. } }), _ => false }
+}
+
+/// Changes a control without the user having done so: its error stays.
+priv fn change_input(mut s: State, at: u64, change: |mut Input| -> ()) {
+    let top = s.stack.len() - 1
+    s.stack[top].content = match move std.mem.replace(mut s.stack[top].content, .Loading) {
+        .Ready(page) => { if at < page.fields.len() { change(mut page.fields[at].input) }; .Ready(move page) }
+        other => move other
+    }
+}
+
+/// Types into line `line` of area `at`, or does what a key means to its lines.
+fn edit_area(mut s: State, at: u64, line: u64, edit: AreaEdit, mut cmds: ui.Cmds<Msg>) {
+    let to = line
+    let changed = false
+    edit_field(mut s, at) { mut input =>
+        input = match move std.mem.replace(mut input, .Shown) {
+            .Area(area) => { let (l, c) = match edit { .Change(change) => area.apply(line, change), .Press(key) => area.press(line, key) }; to = l; changed = c; .Area(move area) }
+            other => move other
+        }
+        changed
+    }
+    if to != line { cmds.focus(field_id(at).child("line-${to}")) }
+    if changed { field_edited(mut s, at) }
+}
+
+/// What happens in one line of an area.
+pub enum AreaEdit { Change { change: ui.FieldChange }, Press { key: kit.AreaKey } }

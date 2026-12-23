@@ -205,7 +205,7 @@ pub fn camera_event(mut s: State, event: CameraEvent) {
             .Grab => { s.native.camera.wants_still = true; s.native.camera.flashed = s.now_ms }
             .Clear => { s.native.camera.shows = false; s.native.camera.frame = .None }
             .Toast(text) => s.toast = .Some(text.clone())
-            .Reply { to, reply } => s.native.replies.push((to, reply.clone()))
+            .Reply { to, reply } => keep_promise(mut s, to, reply)
             .Remember(id) => save(mut s, s.store.save("camera", LastCamera { camera: .Some(id.clone()) }))
         }
     }
@@ -248,7 +248,7 @@ pub fn camera_act(mut s: State, does: rycast.launcher.CameraDoes, reply: Option<
             let on = !s.native.camera.mirrored
             s.native.camera.mirrored = on
             s.toast = .Some(if on { "Mirrored" } else { "Not mirrored" })
-            if reply is .Some(to) { s.native.replies.push((to, rycast.control.Reply.done(if on { "mirrored" } else { "not mirrored" }))) }
+            if reply is .Some(to) { keep_promise(mut s, to, rycast.control.Reply.done(if on { "mirrored" } else { "not mirrored" })) }
         }
     }
 }
@@ -264,7 +264,7 @@ pub fn camera_answer(mut s: State, command: rycast.control.AppCommand, mut cmds:
         .CameraSwitch(to) => .Switch(to.clone())
         _ => .Mirror
     }
-    let ticket = s.native.answer_later()
+    let ticket = promise(mut s)
     camera_act(mut s, does, .Some(ticket))
     .Done("asked the camera")
 }

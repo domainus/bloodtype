@@ -3,27 +3,26 @@
 /// apart.
 namespace rycast
 
-pub fn answer(mut s: State, command: rycast.control.Command, mut cmds: ui.Cmds<Msg>) -> rycast.control.Reply {
-    s.native.later = .None
+pub fn answer(mut s: State, command: rycast.control.Command, mut cmds: ui.Cmds<Msg>, from: How = .Cli) -> rycast.control.Reply {
     match command {
-        .Panel { does } => panel_answer(mut s, does, mut cmds)
+        .Panel { does } => panel_answer(mut s, does, from, mut cmds)
         .Items { does } => item_answer(mut s, does)
+        .Plugins { does } => plugin_answer(mut s, does)
         .App(.AppsRescan) => { rescan(mut s); .Done("scanning installed apps") }
         .App(.Quit) => { cmds.quit(); .Done("quitting") }
         .App(.CameraOpen) | .App(.CameraClose) | .App(.CameraPhoto) | .App(.CameraCopy) | .App(.CameraMirror) | .App(.CameraSwitch(_)) => {
             let .App(does) = command else { return .Unchanged("") }
             camera_answer(mut s, does, mut cmds)
         }
-        .App(.DiagCapture { path }) => { let ticket = s.native.answer_later(); capture(mut s, path, .Some(ticket)); .Done("saving") }
+        .App(.DiagCapture { path }) => { let ticket = promise(mut s); capture(mut s, path, .Some(ticket)); .Done("saving") }
         .App(.WelcomeReset) => { welcome_event(mut s, .Restart); .Done("the welcome card shows on the next summon") }
         .App(.WindowReset) => { reset_position(mut s); .Done("the launcher opens at its default spot") }
-        .Plugins { does } => plugin_answer(mut s, does)
         .App { does } => app_answer(mut s, does, mut cmds)
         other => .Error { code: .Failed, message: "${other.name()} isn't in the Blood version yet" }
     }
 }
 
-priv fn panel_answer(mut s: State, command: rycast.control.PanelCommand, mut cmds: ui.Cmds<Msg>) -> rycast.control.Reply {
+priv fn panel_answer(mut s: State, command: rycast.control.PanelCommand, from: How, mut cmds: ui.Cmds<Msg>) -> rycast.control.Reply {
     match command {
         .Status => return .Status(status(s))
         .Open { query } => {
@@ -49,12 +48,14 @@ priv fn panel_answer(mut s: State, command: rycast.control.PanelCommand, mut cmd
             items.sort_by { (a: rycast.control.ItemInfo, b: rycast.control.ItemInfo) -> Ordering => std.text.cmp(a.action, b.action) }
             return .Items { items, micros: 0 }
         }
-        .Run { action, .. } => return match rycast.launcher.ActionId.parse(action) {
-            .Some(id) => match run(mut s, id, mut cmds) {
-                .Ok(_) => .Done("ran ${action}")
-                .Err(why) => .Error { code: .NotFound, message: why }
-            }
-            .None => .Error { code: .NotFound, message: "`${action}` isn't an action id" }
+        .Run { action, query, argument, arguments, context, then } => {
+            let .Some(id) = rycast.launcher.ActionId.parse(action) else { return .Error { code: .NotFound, message: "`${action}` isn't an action id" } }
+            let launch = Launch { how: from, text: argument.clone(), query: query.clone(), context: context.clone() ?? .Null }
+            if arguments is .Some(named) { for pair in named.entries() { launch.arguments.push((pair.0.clone(), pair.1.clone())) } }
+            let depth = s.stack.len()
+            if run(mut s, id, launch, mut cmds) is .Err(why) { return .Error { code: .NotFound, message: why } }
+            if then is .Some(next) { if attach_then(mut s, depth, next, mut cmds) is .Err(why) { return .Error { code: .NotFound, message: why } } }
+            return .Done("ran ${action}")
         }
         _ => {}
     }
@@ -78,9 +79,16 @@ priv fn panel_answer(mut s: State, command: rycast.control.PanelCommand, mut cmd
             dispatch(mut s, .Pick { index: row, count: n }, mut cmds)
             .Done("picked row ${row}")
         }
+        .FormSet { field, value } if inline(s) || s.phase is .Arguments(_) => match set_argument(mut s, field, value.as_str() ?? std.json.encode<std.json.Value>(value)) {
+            .Ok(_) => .Done("set ${field}")
+            .Err(why) => .Error { code: .NotFound, message: why }
+        }
+        .Filter { value } => pick_choice(mut s, value)
         .FormSet { field, value } => set_field(mut s, field, value)
         .Submit => { press(mut s, .Enter, mut cmds); .Done("submitted; the launcher is ${phase_name(s.phase)}") }
         .Back => { press(mut s, .Escape, mut cmds); .Done("the launcher is ${phase_name(s.phase)}") }
+        // ⌘Y, as the keyboard sends it.
+        .QuickLook => { press(mut s, .Peek, mut cmds); .Done("the launcher is ${phase_name(s.phase)}") }
         // ⌘K, as the keyboard sends it.
         .Panel => {
             if row_actions(s).is_empty() && !(s.phase is .Actions { .. }) { return .Error { code: .NotFound, message: "the picked row has no actions" } }
@@ -112,6 +120,7 @@ priv fn set_field(mut s: State, id: str, value: std.json.Value) -> rycast.contro
             }
         }
         edit_field(mut s, at) { mut input => input = seed(f, given); true }
+        field_edited(mut s, at)
         return .Done("set ${id}")
     }
     let ids = [f.id.clone() for f in specs if !f.kind.is_shown_only()]
@@ -194,7 +203,7 @@ priv fn status(s: State) -> rycast.control.StatusReport {
         launcher: phase_name(s.phase)
         items: s.catalog.len()
         plugins: s.plugins.running.len()
-        plugin_errors: []
+        plugin_errors: plugin_errors(s)
         refused_hotkeys: ["${r.0}: ${r.1}" for r in s.native.hotkeys.refused]
         uptime_ms: s.now_ms.saturating_sub(s.started_ms)
     }
@@ -219,7 +228,8 @@ priv fn report(s: State) -> rycast.control.LauncherReport {
             let a = s.actions[i]
             let badge: Option<str> = .None
             if a.shortcut is .Some(c) { badge = .Some(c.text()) }
-            actions.push(rycast.control.Row { target: "action:${i}", title: a.title.clone(), detail: "", badge: move badge })
+            let at = if rycast.launcher.submenu(a.does).is_empty() { "action:${i}" } else { "submenu:${i}" }
+            actions.push(rycast.control.Row { target: at, title: a.title.clone(), detail: a.heading.clone() ?? "", badge: move badge })
         }
     }
     rycast.control.LauncherReport {
@@ -227,6 +237,8 @@ priv fn report(s: State) -> rycast.control.LauncherReport {
         picked: match s.phase { .Actions { picked, .. } | .Dropdown { picked, .. } => picked, other => other.row() }
         query: s.query.value.clone()
         depth: s.stack.len()
+        screen: screen_of(s)
+        asking: question_line(s)
         view: if s.stack.is_empty() { .None } else { .Some(s.stack[s.stack.len() - 1].title.clone()) }
         rows: if hidden { [] } else { [rycast.control.Row { target: target(r.target), title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone() } for r in s.rows] }
         actions: move actions

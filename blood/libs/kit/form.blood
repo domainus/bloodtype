@@ -14,9 +14,9 @@ pub fn paragraph<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, type
 }
 
 /// One field: its label, and `body` beside it.
-pub fn labelled<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, title: str, body: |mut Look, mut ui.View<Msg>| -> ()) {
+pub fn labelled<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, title: str, mark: |mut Look, mut ui.View<Msg>| -> (), body: |mut Look, mut ui.View<Msg>| -> ()) {
     v.row(key, ui.Box { w: .Hug, gap: 20.0, align: .Start }) { mut v =>
-        v.row("label", ui.Box { w: .Fixed(LABEL_W), h: .Fixed(FIELD_H), align: .Center, justify: .End }) { mut v => label(look, mut v, "text", title, LABEL, .Text) }
+        v.row("label", ui.Box { w: .Fixed(LABEL_W), h: .Fixed(FIELD_H), gap: 5.0, align: .Center, justify: .End }) { mut v => label(look, mut v, "text", title, LABEL, .Text); mark(mut look, mut v) }
         v.col("control", ui.Box { w: .Fixed(FIELD_W), gap: 4.0 }) { mut v => body(mut look, mut v) }
     }
 }
@@ -53,6 +53,24 @@ pub fn form_field<Msg>(look: Look, mut v: ui.View<Msg>, key: str, hint: str, f: 
     v.text_field(key, hint, f, ui.FieldSpec { h: .Fixed(FIELD_H), style }, send)
 }
 
+/// A command's argument beside the search bar: a filled chip whose outline shows while it has the
+/// keyboard.
+pub fn chip_field<Msg>(look: Look, mut v: ui.View<Msg>, key: str, hint: str, f: ui.TextField, type_: Type, h: f32, on: bool, send: |move ui.FieldChange| -> Msg) {
+    let ground = look.palette.ground()
+    let fill = look.palette.over(ground, .Control)
+    let style = v.style(ui.Style {
+        font: type_.face()
+        color: .Some(look.palette.of(if f.value.is_empty() { .TertiaryText } else { .Text }))
+        caret_ink: .Some(look.palette.of(.Text))
+        radius: 7.0
+        pad: ui.Insets.xy(9.0, std.f32.floor((h - std.f32.ceil(type_.size * 1.25)) / 2.0))
+        bg: .Some(fill), hover_bg: .Some(fill), pressed_bg: .Some(fill)
+        border_w: if on { 1.0 } else { 0.0 }
+        border: .Some(look.palette.over(ground, .Focus))
+    })
+    v.text_field(key, hint, f, ui.FieldSpec { h: .Fixed(h), style }, send)
+}
+
 /// A dropdown field: a press moves on to the next choice.
 pub fn choice<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, text: str, move press: Msg) {
     let style = v.style(boxed(look, look.style.types.body, .Text))
@@ -60,6 +78,25 @@ pub fn choice<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, text: str, mov
         v.on_click(move press)
         label(look, mut v, "text", text, look.style.types.body, .Text, .Fill)
         look.icons.draw(mut v, "chevron", "rycast-chevron-down", 14.0, look.palette.rgba(.SecondaryText))
+    }
+}
+
+/// A plain button on the panel, as wide as its words.
+pub fn plain_button<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, move press: Msg) {
+    let ground = look.palette.ground()
+    let style = v.style(ui.Style { radius: look.style.rounder(30.0, 3.0), pad: ui.Insets.xy(14.0, 0.0), bg: .Some(look.palette.over(ground, .Control)), hover_bg: .Some(look.palette.over(ground, .Control, 1.4)) })
+    v.row(key, ui.Box { style, w: .Hug, h: .Fixed(30.0), align: .Center }) { mut v =>
+        v.on_click(move press)
+        label(look, mut v, "text", text, look.style.types.label, .Text)
+    }
+}
+
+/// A small mark that says more while the pointer is on it. The toolkit has no tooltips, so the words
+/// float under it. `press` is only there to make it a thing the pointer can be on.
+pub fn info_mark<Msg>(mut look: Look, mut v: ui.View<Msg>, on: bool, move press: Msg) {
+    v.row("info", ui.Box { w: .Fixed(13.0), h: .Fixed(13.0) }) { mut v =>
+        v.on_click(move press)
+        look.icons.draw(mut v, "mark", "rycast-info", 13.0, look.palette.rgba(if on { .Text } else { .SecondaryText }))
     }
 }
 

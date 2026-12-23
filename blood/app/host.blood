@@ -1,0 +1,144 @@
+/// What Rycast itself shows and asks around the plugins: toasts, the HUD, banners and questions.
+/// Each is a small machine of its own; this holds them, and the timers they set.
+namespace rycast
+
+/// What they hear from the user and from their timers. A timer names the showing it was set for, so
+/// one that rings late finds something else and does nothing.
+pub enum HostMsg {
+    /// A toast's button.
+    PressToast { at: u64 }
+    ToastOver { serial: u64 }
+    HudOver { serial: u64 }
+    /// A banner's button, or `.None` for Cancel.
+    PressBanner { at: Option<u64> }
+    BannerOver { serial: u64 }
+    /// The question showing: yes or no.
+    Answer { yes: bool }
+    /// Argument field `at` was typed in, or clicked; a key moved among the fields.
+    TypeArgument { at: u64, change: ui.FieldChange }
+    PressArgument { at: u64 }
+    StepArgument { step: ArgStep }
+    /// Typing paused in a view that searches for itself.
+    SearchDue { serial: u64 }
+    /// Line `line` of a form's area; a date field's arrows; a path field's button.
+    EditArea { at: u64, line: u64, edit: AreaEdit }
+    StepDate { at: u64, days: i64 }
+    ChoosePaths { at: u64 }
+    ClearPaths { at: u64 }
+    /// A background task comes due.
+    TasksDue { wake: u64 }
+}
+
+/// The usable part of a screen, in points.
+@derive(Copy, Eq)
+pub struct Screen { pub x: f32 = 0.0, pub y: f32 = 0.0, pub w: f32 = 1440.0, pub h: f32 = 900.0, pub from_bottom: bool = false }
+
+/// Where a window `tall` points high sits `down` points from the screen's top. macOS counts from the
+/// bottom.
+fn Screen.top(s: Screen, down: f32, tall: f32) -> f32 { if s.from_bottom { s.y + s.h - down - tall } else { s.y + down } }
+
+/// A message to come back after a while.
+pub struct Later { pub ms: u64, pub msg: HostMsg }
+
+pub struct Host {
+    pub toasts: Toasts = Toasts {}
+    pub hud: Hud = Hud {}
+    pub banner: Banners = Banners {}
+    pub gate: Gate
+    /// Timers to start once this update is done.
+    pub later: Vec<Later> = []
+    /// The app in front when the panel opened: pasting and window commands act on it.
+    pub front: Option<rycast.os.Running> = .None
+    /// The usable part of the screen the pointer is on.
+    pub screen: Screen = Screen {}
+    pub clock: LocalTime = LocalTime {}
+    /// A command's argument fields, while some show.
+    pub filling: Option<Filling> = .None
+    /// Which pause in typing a throttled search waits for.
+    pub search: u64 = 0
+    /// `plugin/view` → the dropdown choice remembered for it (`storeValue`).
+    pub filters: std.json.Value = .Null
+    /// Plugin → view → what is remembered of its form (`drafts.blood`).
+    pub forms: std.json.Value = .Null
+    pub reader: DateReader = .Unasked
+    /// `$TZ`, which only the main thread may read.
+    pub tz: Option<str> = .None
+    pub tasks: Tasks = Tasks {}
+    pub watch: Watches = Watches {}
+    pub promises: Promises = Promises {}
+    /// The plugins start again at the end of this update.
+    pub reload: bool = false
+}
+
+/// What was saved: the user's answers to permission questions.
+fn Host.load(store: rycast.store.Store, now_ms: u64) -> Host needs { std.sys.Fs, std.sys.Clock } {
+    Host { gate: Gate { grants: store.read<std.json.Value>("grants") ?? .Null }, filters: store.read<std.json.Value>("filters") ?? .Null, forms: read_forms(store), tasks: Tasks { kept: store.read<std.json.Value>("tasks") ?? .Null }, clock: LocalTime.read(now_ms) }
+}
+
+fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .PressToast(at) => toast_event(mut s, .Press(at))
+        .ToastOver(serial) => toast_event(mut s, .Over(serial))
+        .HudOver(serial) => if s.host.hud.serial == serial { s.host.hud.text = .None }
+        .PressBanner(at) => banner_event(mut s, .Press(at))
+        .BannerOver(serial) => banner_event(mut s, .Over(serial))
+        .Answer(yes) => answer_question(mut s, yes, mut cmds)
+        .TypeArgument { at, change } => type_argument(mut s, at, change, mut cmds)
+        .PressArgument(at) => enter_argument(mut s, at, mut cmds)
+        .StepArgument(step) => step_argument(mut s, step, mut cmds)
+        .EditArea { at, line, edit } => edit_area(mut s, at, line, edit, mut cmds)
+        .StepDate { at, days } => step_date(mut s, at, days)
+        .ChoosePaths(at) => choose_paths(mut s, at)
+        .ClearPaths(at) => clear_paths(mut s, at)
+        .TasksDue(wake) => tasks_due(mut s, wake)
+        .SearchDue(serial) => if s.host.search == serial { render(mut s, .Search) }
+    }
+}
+
+/// The end of every update: a quiet word anything left becomes a toast, and the timers start.
+fn host_settle(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    for a in move std.mem.replace(mut s.host.gate.said, []) { set_grant(mut s, a.0, a.1, a.2, mut cmds) }
+    if s.host.reload { s.host.reload = false; reload_plugins(mut s, mut cmds) }
+    if move std.mem.replace(mut s.toast, .None) is .Some(text) { toast_event(mut s, .Show(Toast { title: text.clone() })) }
+    for l in move std.mem.replace(mut s.host.later, []) { cmds.after(std.time.millis(l.ms.to_i64()), .Host(l.msg)) }
+}
+
+/// Wakes `msg` in `ms`.
+fn ring_in(mut s: State, ms: u64, move msg: HostMsg) { s.host.later.push(Later { ms, msg }) }
+
+/// A plugin's call whose Promise is still waiting.
+pub struct Caller { pub plugin: str, pub id: u64 }
+
+/// Member `key` of a call's argument, as text.
+fn member(v: std.json.Value, key: str) -> Option<str> { match v.get_view(key) { .Some(x) => x.as_str(), .None => .None } }
+
+/// Argument `i` of a call; `.Null` when it has none.
+fn arg(call: rycast.plugins.Call, i: u64) -> std.json.Value { if i < call.args.len() { call.args[i].clone() } else { .Null } }
+
+/// `v` with member `key` set to `to`, or taken out. Anything but an object starts as an empty one.
+fn with_member(v: std.json.Value, key: str, to: Option<std.json.Value>) -> std.json.Value {
+    let o = std.json.object()
+    let placed = false
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys[i] != key { o.push(keys[i], values[i].clone()); continue }
+            placed = true
+            if to is .Some(x) { o.push(key, x.clone()) }
+        }
+    }
+    if !placed { if to is .Some(x) { o.push(key, x.clone()) } }
+    std.json.ObjectBuilder.finish(move o)
+}
+
+/// `v`'s member at `outer`, then `inner`.
+fn member_at(v: std.json.Value, outer: str, inner: str) -> Option<std.json.Value> {
+    if v.get_view(outer) is .Some(m) { if m.get_view(inner) is .Some(x) { return .Some(x.to_owned()) } }
+    .None
+}
+
+/// `v` with the member at `outer`, then `inner`, set or taken out.
+fn with_member_at(v: std.json.Value, outer: str, inner: str, to: Option<std.json.Value>) -> std.json.Value {
+    let own: std.json.Value = .Null
+    if v.get_view(outer) is .Some(m) { own = m.to_owned() }
+    with_member(v, outer, .Some(with_member(own, inner, to)))
+}

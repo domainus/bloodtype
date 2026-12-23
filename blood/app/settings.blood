@@ -68,11 +68,10 @@ pub struct Settings {
     pub reach: Reach = .Nowhere
     pub login: LoginState = .Unknown
     pub hyper: Hyper
-    pub consent: Consent
 }
 
 pub fn Settings.load(store: rycast.store.Store) -> Settings needs { std.sys.Fs } {
-    Settings { hyper: Hyper.load(store), consent: Consent.load(store) }
+    Settings { hyper: Hyper.load(store) }
 }
 
 pub enum SettingsMsg {

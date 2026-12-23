@@ -17,6 +17,9 @@ pub enum Does {
     /// Forgets the item's usage.
     ResetRanking { key: str }
     Favorite { key: str, how: Pin }
+    /// Turns the plugin off, or asks whether to uninstall it.
+    DisablePlugin { plugin: str }
+    UninstallPlugin { plugin: str }
     /// What the top view listed, for its item `item` when the row is one.
     View { does: rycast.views.Does, item: Option<str> }
     Camera { does: CameraDoes }
@@ -60,6 +63,8 @@ pub fn Does.symbol(d: Does) -> str {
         .SetAlias(_) => "tag"
         .SetHotkey(_) => "command"
         .ResetRanking(_) => "rotate-ccw"
+        .DisablePlugin(_) => "ban"
+        .UninstallPlugin(_) => "trash-2"
         .Favorite { how, .. } => match how { .Add => "star", .Remove => "star-off", .Up => "arrow-up", .Down => "arrow-down" }
         .View { does, .. } => match does {
             .Copy(_) => "copy"
@@ -79,13 +84,14 @@ pub fn act(title: str, chord: str, move does: Does) -> Action {
     Action { title: title.clone(), shortcut: Chord.parse(chord), does }
 }
 
-/// The actions for `row`, the primary one first.
-pub fn for_row(catalog: rycast.catalog.Catalog, row: Row, macos: bool) -> Vec<Action> {
+/// The actions for `row`, the primary one first. `own` are the plugins the user installed.
+pub fn for_row(catalog: rycast.catalog.Catalog, row: Row, macos: bool, own: [str]) -> Vec<Action> {
     let groups: Vec<Vec<Action>> = []
     match row.target {
         .AskAi => groups.push([act("Ask AI", "enter", .Primary)])
         .Argument { .. } => groups.push([act("Run", "enter", .Primary)])
         .ViewItem(_) => {}
+        .Action(.Fallback { .. }) => groups.push([act("Run", "enter", .Primary)])
         .Action(id) => {
             let key = id.text()
             let item = catalog.get(key)
@@ -95,9 +101,16 @@ pub fn for_row(catalog: rycast.catalog.Catalog, row: Row, macos: bool) -> Vec<Ac
             }
             groups.push(move first)
             groups.push(favorite_actions(catalog, key))
-            let own: Vec<Action> = [act("Set Alias…", "", .SetAlias(key.clone())), act("Set Hotkey…", "", .SetHotkey(key.clone()))]
-            if catalog.visits().contains(key) { own.push(act("Reset Ranking", "", .ResetRanking(key.clone()))) }
-            groups.push(move own)
+            let about: Vec<Action> = [act("Set Alias…", "", .SetAlias(key.clone())), act("Set Hotkey…", "", .SetHotkey(key.clone()))]
+            if catalog.visits().contains(key) { about.push(act("Reset Ranking", "", .ResetRanking(key.clone()))) }
+            groups.push(move about)
+            // After Raycast's "Disable Command" and "Uninstall Extension" on a root command: any
+            // plugin can be turned off; only the user's own can be uninstalled.
+            if id is .PluginCommand { plugin, .. } {
+                let manage: Vec<Action> = [act("Disable Plugin", "", .DisablePlugin(plugin.clone()))]
+                if own.any({ o => o == plugin }) { manage.push(Action { title: "Uninstall Plugin…", destructive: true, does: .UninstallPlugin(plugin.clone()) }) }
+                groups.push(move manage)
+            }
         }
     }
     let out: Vec<Action> = []
@@ -150,7 +163,8 @@ pub fn view_actions(v: rycast.views.View, at: Option<u64>) -> Vec<Action> {
         let section = if out.is_empty() { 0 } else { out[out.len() - 1].section + 1 }
         out.push(Action { title: "Quick Look", shortcut: Chord.parse("cmd+y"), section, does: .View { does: .ToggleQuickLook, item: id } })
     }
-    if !out.is_empty() { out[0].shortcut = Chord.parse("enter") }
+    // On an item ↵ shows on the first; the view's own keep the shortcuts they have.
+    if at is .Some(_) && !out.is_empty() { out[0].shortcut = Chord.parse("enter") }
     out
 }
 

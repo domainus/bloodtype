@@ -158,7 +158,7 @@ priv fn knob_row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, k: kit.Knob,
     let now = if values.get_view(key) is .Some(x) { x.to_owned() } else { std.json.Value.Null }
     kit.setting(mut look, mut v, "knob-${key}", kit.Words { title: key_title(key), about: k.doc.clone(), first: first }) { mut look, mut v =>
         match k.kind {
-            .Number { min, max, step } => number(look, mut v, (now.as_f64() ?? 0.0).to_f32(), kit.Span { min, max, step }, { to => change(.Setting { key: key.clone(), value: number_json(to) }) })
+            .Number { min, max, step } => slid(look, mut v, (now.as_f64() ?? 0.0).to_f32(), kit.Span { min, max, step }, { to => change(.Setting { key: key.clone(), value: number_json(to) }) })
             .Flag => { let on = now is .Bool(true); kit.switch(look, mut v, "switch", on, .Some(change(.Setting { key: key.clone(), value: .Bool(!on) })), kit.card_ground(look)) }
             .Choice(words) => {
                 let all = [w.clone() for w in words.split(", ")]
@@ -198,7 +198,7 @@ fn index_in(all: [str], one: str) -> u64 {
     0
 }
 
-priv fn number(look: kit.Look, mut v: ui.View<Msg>, n: f32, span: kit.Span, send: |f32| -> Msg) {
+priv fn slid(look: kit.Look, mut v: ui.View<Msg>, n: f32, span: kit.Span, send: |f32| -> Msg) {
     kit.slider(look, mut v, "slider", n, span, 150.0, send)
     v.row("value", ui.Box { w: .Fixed(34.0) }) { mut v => kit.label(look, mut v, "text", if span.step < 1.0 { fixed(n) } else { "${std.f32.round(n).to_i64()}" }, code_type(look), .SecondaryText) }
 }
@@ -221,14 +221,14 @@ priv fn type_row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, k: kit.TypeK
     if !open { return }
     let ground = kit.card_ground(look)
     v.col("type-editor", ui.Box { gap: 6.0, pad: ui.Insets { left: 24.0, right: 24.0, top: 0.0, bottom: 12.0, specified: true } }) { mut v =>
-        type_part(look, mut v, "Size") { mut v => number(look, mut v, t.size, kit.Span { min: 8.0, max: 60.0, step: 0.5 }, { n => let to = t; to.size = n; change(.Type { key: key.clone(), to }) }) }
-        type_part(look, mut v, "Weight") { mut v => number(look, mut v, t.weight, kit.Span { min: 100.0, max: 900.0, step: 50.0 }, { n => let to = t; to.weight = n; change(.Type { key: key.clone(), to }) }) }
+        type_part(look, mut v, "Size") { mut v => slid(look, mut v, t.size, kit.Span { min: 8.0, max: 60.0, step: 0.5 }, { n => let to = t; to.size = n; change(.Type { key: key.clone(), to }) }) }
+        type_part(look, mut v, "Weight") { mut v => slid(look, mut v, t.weight, kit.Span { min: 100.0, max: 900.0, step: 50.0 }, { n => let to = t; to.weight = n; change(.Type { key: key.clone(), to }) }) }
         type_part(look, mut v, "Font") { mut v =>
             kit.segments(look, mut v, "fonts", ["Sans", "Mono", "Display"], match t.font { .Sans => 0, .Mono => 1, .Display => 2 }, { i => let to = t; to.font = match i { 0 => .Sans, 1 => .Mono, _ => .Display }; change(.Type { key: key.clone(), to }) })
         }
         type_part(look, mut v, "Italic") { mut v => let to = t; to.italic = !t.italic; kit.switch(look, mut v, "switch", t.italic, .Some(change(.Type { key: key.clone(), to })), ground) }
-        type_part(look, mut v, "Tracking") { mut v => number(look, mut v, t.tracking, kit.Span { min: -2.0, max: 6.0, step: 0.1 }, { n => let to = t; to.tracking = n; change(.Type { key: key.clone(), to }) }) }
-        type_part(look, mut v, "Line height") { mut v => number(look, mut v, t.line_height, kit.Span { min: 0.0, max: 80.0, step: 1.0 }, { n => let to = t; to.line_height = n; change(.Type { key: key.clone(), to }) }) }
+        type_part(look, mut v, "Tracking") { mut v => slid(look, mut v, t.tracking, kit.Span { min: -2.0, max: 6.0, step: 0.1 }, { n => let to = t; to.tracking = n; change(.Type { key: key.clone(), to }) }) }
+        type_part(look, mut v, "Line height") { mut v => slid(look, mut v, t.line_height, kit.Span { min: 0.0, max: 80.0, step: 1.0 }, { n => let to = t; to.line_height = n; change(.Type { key: key.clone(), to }) }) }
         v.row("done", ui.Box { justify: .End }) { mut v => kit.push(look, mut v, "button", "Done", .Some(change(.Shut)), ground) }
     }
 }

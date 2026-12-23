@@ -164,7 +164,7 @@ pub fn hotkey_heard(mut s: State, event: rycast.os.HotkeyEvent, mut cmds: ui.Cmd
                 return
             }
             if rycast.launcher.ActionId.parse(action) is .Some(does) {
-                if run_as(mut s, does, "hotkey", mut cmds) is .Err(why) { s.toast = .Some(why.clone()) }
+                if run(mut s, does, Launch { how: .Hotkey }, mut cmds) is .Err(why) { s.toast = .Some(why.clone()) }
             }
         }
     }

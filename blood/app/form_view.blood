@@ -2,33 +2,55 @@
 namespace rycast
 
 /// Where the control of field `at` sits, for giving it the keyboard.
-pub fn field_id(at: u64) -> ui.Id { kit.panel_id().child("content").child("form").child("fields").child("field-${at}").child("control").child("input") }
+pub fn field_id(at: u64) -> ui.Id { fields_id().child("field-${at}").child("control").child("input") }
 
-pub fn form(page: Page, mut look: kit.Look, mut v: ui.View<Msg>) {
+priv fn fields_id() -> ui.Id { kit.panel_id().child("content").child("form").child("fields") }
+
+pub fn form(s: State, page: Page, mut look: kit.Look, mut v: ui.View<Msg>) {
     v.scroll("form", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         let pad = ui.Insets { left: 0.0, right: 0.0, top: 20.0, bottom: 16.0 + look.style.foot_height(), specified: true }
         v.col("fields", ui.Box { w: .Fill, gap: 14.0, align: .Center, pad }) { mut v =>
             let specs = page.shows.fields
-            for i in 0..specs.len() { field(specs[i], page.fields[i], i, mut look, mut v) }
+            for i in 0..specs.len() { field(specs[i], page.fields[i], i, s.host.clock, mut look, mut v) }
         }
     }
 }
 
-priv fn field(f: rycast.views.FormField, now: Field, at: u64, mut look: kit.Look, mut v: ui.View<Msg>) {
+priv fn field(f: rycast.views.FormField, now: Field, at: u64, clock: LocalTime, mut look: kit.Look, mut v: ui.View<Msg>) {
     // Edge to edge, as Raycast's line between groups runs.
     if f.kind is .Separator {
         v.col("field-${at}", ui.Box { pad: ui.Insets.xy(0.0, 4.0) }) { mut v => kit.rule(look, mut v, "rule", look.palette.ground()) }
         return
     }
-    kit.labelled(mut look, mut v, "field-${at}", f.title) { mut look, mut v =>
+    let small = look.style.types.label
+    let told = f.info is .Some(_) && v.hover_within(fields_id().child("field-${at}").child("label").child("info"))
+    kit.labelled(mut look, mut v, "field-${at}", f.title, { mut look, mut v => if f.info is .Some(_) { kit.info_mark(mut look, mut v, told, .Active(true)) } }) { mut look, mut v =>
         control(f, now.input, at, mut look, mut v)
-        if now.error is .Some(why) { kit.paragraph(look, mut v, "error", why, look.style.types.label, .Danger) }
+        if now.input is .Date { edit, read } {
+            let timed = f.kind is .Date(.Minute)
+            match read {
+                .Is(ms) => kit.label(look, mut v, "read", clock.spoken(ms, timed), small, .SecondaryText)
+                _ => if !edit.value.trim().is_empty() { kit.label(look, mut v, "read", "Not a date: try 2026-12-24, tomorrow or next fri", small, .SecondaryText) }
+            }
+        }
+        if now.error is .Some(why) { kit.paragraph(look, mut v, "error", why, small, .Danger) }
+        // What the ⓘ says, while the pointer is on it.
+        if told { kit.paragraph(look, mut v, "told", f.info.clone() ?? "", small, .SecondaryText) }
     }
 }
 
 priv fn control(f: rycast.views.FormField, input: Input, at: u64, mut look: kit.Look, mut v: ui.View<Msg>) {
     match input {
         .Text(edit) => kit.form_field(look, mut v, "input", f.placeholder.clone() ?? "", edit, { move change => .Field { at, change } })
+        .Secret(edit) => kit.form_field(look, mut v, "input", f.placeholder.clone() ?? "", edit.shown, { move change => .Field { at, change } })
+        .Date { edit, .. } => {
+            kit.form_field(look, mut v, "input", f.placeholder.clone() ?? "", edit, { move change => .Field { at, change } })
+            v.on_key(.Up, ui.Mods {}, .Host(.StepDate { at, days: 1 }))
+            v.on_key(.Down, ui.Mods {}, .Host(.StepDate { at, days: -1 }))
+        }
+        .Area(area) => kit.form_area(look, mut v, "input", f.placeholder.clone() ?? "", area,
+            { line, move change => .Host(.EditArea { at, line, edit: .Change(change) }) },
+            { line, key => .Host(.EditArea { at, line, edit: .Press(key) }) })
         .Check(on) => kit.check(mut look, mut v, "input", on, f.placeholder.clone() ?? "", .Toggle { at, part: 0 })
         .Choice(k) => {
             let text = match f.kind { .Dropdown(options) if k < options.len() => options[k].clone(), _ => "" }
@@ -39,7 +61,14 @@ priv fn control(f: rycast.views.FormField, input: Input, at: u64, mut look: kit.
         .Tags(on) => v.row("input", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
             if f.kind is .Tags(options) { for k in 0..options.len() { kit.token(look, mut v, k, options[k], on[k], .Toggle { at, part: k }) } }
         }
-        .Paths(paths) => kit.choice(mut look, mut v, "input", if paths.is_empty() { f.placeholder.clone() ?? "Nothing chosen" } else { std.text.join(paths, ", ") }, .Toggle { at, part: 0 })
+        .Paths { paths, choosing } => v.row("chooser", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+            let folder = f.kind is .Paths { pick: .Folders, .. }
+            kit.plain_button(look, mut v, "input", if folder { "Choose Folder…" } else { "Choose…" }, .Host(.ChoosePaths(at)))
+            v.on_key(.Backspace, ui.Mods {}, .Host(.ClearPaths(at)))
+            let names = [std.path.file_name(p) ?? p.clone() for p in paths]
+            let said = if choosing { "Choosing…" } else if paths.is_empty() { f.placeholder.clone() ?? "Nothing chosen" } else { std.text.join(names, ", ") }
+            kit.label(look, mut v, "chosen", said, look.style.types.label, if paths.is_empty() { .SecondaryText } else { .Text }, .Fill)
+        }
         .Shown => if f.kind is .Description(text) {
             v.col("input", ui.Box { pad: ui.Insets { left: 0.0, right: 0.0, top: 4.0, bottom: 0.0, specified: true } }) { mut v => kit.paragraph(look, mut v, "text", text, look.style.types.body, .Text) }
         }

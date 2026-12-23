@@ -1,0 +1,90 @@
+/// Draws a command's argument fields in the search bar.
+namespace rycast
+
+/// The chips' text: a little smaller than the search field's.
+priv const CHIP: kit.Type = kit.Type { size: 16.0, weight: 400.0 }
+priv const HINT: kit.Type = kit.Type { size: 9.5, weight: 600.0 }
+priv const CHIP_H: f32 = 32.0
+
+/// The search bar while fields show: the magnifier, what was typed (still being typed for a row's
+/// own fields, else fixed, or the command's title), the command's icon anchoring the fields to it,
+/// then the fields.
+fn arguments_bar(s: State, f: Filling, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let type_ = look.style.types.search
+    kit.search_mark(mut look, mut v)
+    if f.origin is .Row {
+        // The field is as wide as what was typed, so the chips follow it (Tinycast's `.afterQuery`).
+        let wide = std.num.clamp(look.texts.widths.of(mut v, s.query.value, type_) + 4.0, 4.0, 360.0)
+        v.col("typed", ui.Box { w: .Fixed(wide) }) { mut v => kit.field(look, mut v, "query", "", s.query, type_, { move change => .Typed(change) }) }
+    } else {
+        let typed = s.query.value.trim().clone()
+        let lead = look.texts.widths.cut(mut v, if typed.is_empty() { f.title } else { typed }, type_, 240.0)
+        kit.label(look, mut v, "lead", lead, type_, .Text)
+    }
+    icon(s, mut look, mut v, "icon", f.icon, Slot.square(22.0, look.palette.ground()))
+    v.row("args", ui.Box { w: .Fill, gap: 5.0, align: .Center }) { mut v =>
+        for i in 0..f.specs.len() { chip(f.specs[i], f.inputs[i], i, f.focus == i && s.phase is .Arguments(_), mut look, mut v) }
+    }
+}
+
+/// ⇥ walks into the fields and among them; → and ← do at an edge of what is typed, continuing the
+/// ring (Tinycast's arrows).
+fn argument_keys(s: State, mut v: ui.View<Msg>) {
+    let shift = kit.mods(false, false, false, true)
+    if s.phase is .Arguments(_) {
+        v.key(.Tab, ui.Mods {}, .Host(.StepArgument(.Next)))
+        v.key(.Tab, shift, .Host(.StepArgument(.Back)))
+        if at_edge(s, true) { v.key(.Right, ui.Mods {}, .Host(.StepArgument(.Next))) }
+        if at_edge(s, false) { v.key(.Left, ui.Mods {}, .Host(.StepArgument(.Back))) }
+    } else if s.phase is .Open(_) && inline(s) {
+        v.key(.Tab, ui.Mods {}, .Host(.StepArgument(.Next)))
+        let q = s.query.selection
+        if q.empty() && q.caret == s.query.value.len() { v.key(.Right, ui.Mods {}, .Host(.StepArgument(.Next))) }
+    }
+}
+
+/// One field, as wide as its placeholder; an optional one wears a small "?" at its corner, as
+/// Raycast's do.
+priv fn chip(a: rycast.plugins.Argument, input: ArgInput, at: u64, on: bool, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let letters: u64 = 0
+    for _c in a.placeholder.chars() { letters += 1 }
+    let wide = std.num.clamp(letters.to_f32() * 9.5 + 26.0, 84.0, 200.0)
+    let ground = look.palette.ground()
+    if input is .Choice(k) {
+        let shown = if k < a.choices.len() { a.choices[k].title.clone() } else { "" }
+        wide = look.texts.widths.of(mut v, shown, CHIP) + 37.0
+    }
+    v.stack("arg-${at}", ui.Box { w: .Fixed(wide + 5.0), h: .Fixed(CHIP_H + 10.0) }) { mut v =>
+        v.col("field", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, right: 5.0, top: 5.0, bottom: 5.0, specified: true } }) { mut v =>
+            match input {
+                .Text(edit) => text_chip(a, edit, at, on, look, mut v)
+                .Secret(edit) => text_chip(a, edit.shown, at, on, look, mut v)
+                .Choice(k) => {
+                    let fill = look.palette.over(ground, .Control)
+                    let style = v.style(ui.Style {
+                        radius: 7.0
+                        pad: ui.Insets { left: 10.0, right: 7.0, top: 0.0, bottom: 0.0, specified: true }
+                        bg: .Some(fill), hover_bg: .Some(fill)
+                        border_w: if on { 1.0 } else { 0.0 }
+                        border: .Some(look.palette.over(ground, .Focus))
+                    })
+                    v.row("input", ui.Box { style, w: .Fill, h: .Fixed(CHIP_H), gap: 6.0, align: .Center }) { mut v =>
+                        v.on_click(.Host(.PressArgument(at)))
+                        kit.label(look, mut v, "text", if k < a.choices.len() { a.choices[k].title } else { "" }, CHIP, .Text)
+                        look.icons.draw(mut v, "chevron", "rycast-chevron-down", 14.0, look.palette.rgba(.SecondaryText))
+                    }
+                }
+            }
+        }
+        if !a.required {
+            v.col("corner", ui.Box { w: .Fill, h: .Fill, align: .End, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+                let style = v.style(ui.Style { radius: 7.0, bg: .Some(look.palette.of(.Raised)), border_w: 1.0, border: .Some(look.palette.over(ground, .Border)), blocks_input: false })
+                v.row("mark", ui.Box { style, w: .Fixed(14.0), h: .Fixed(14.0), align: .Center, justify: .Center }) { mut v => kit.label(look, mut v, "text", "?", HINT, .SecondaryText) }
+            }
+        }
+    }
+}
+
+priv fn text_chip(a: rycast.plugins.Argument, edit: ui.TextField, at: u64, on: bool, look: kit.Look, mut v: ui.View<Msg>) {
+    kit.chip_field(look, mut v, "input", a.placeholder, edit, CHIP, CHIP_H, on, { move change => .Host(.TypeArgument { at, change }) })
+}
