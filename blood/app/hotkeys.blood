@@ -149,7 +149,14 @@ pub fn hotkey_heard(mut s: State, event: rycast.os.HotkeyEvent, mut cmds: ui.Cmd
         }
         .Pressed(id) => {
             let action = ""
-            for b in s.native.hotkeys.bound { if b.id == id { action = b.action.clone() } }
+            let chord = ""
+            for b in s.native.hotkeys.bound { if b.id == id { action = b.action.clone(); chord = b.chord.clone() } }
+            // The system takes a bound chord before the window sees it: while recording, it is the chord recorded.
+            if s.settings.recorder is .Recording(wanted) {
+                let owner = s.native.hotkeys.changes.owner(chord, wanted)
+                record_hotkey(mut s, .Pressed { chord: normal(chord), owner })
+                return
+            }
             if rycast.launcher.ActionId.parse(action) is .Some(does) {
                 if run_as(mut s, does, "hotkey", mut cmds) is .Err(why) { s.toast = .Some(why.clone()) }
             }
