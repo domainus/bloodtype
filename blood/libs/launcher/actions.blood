@@ -152,7 +152,8 @@ pub fn view_actions(v: rycast.views.View, at: Option<u64>) -> Vec<Action> {
         let section = if out.is_empty() { 0 } else { out[out.len() - 1].section + 1 }
         out.push(Action { title: "Quick Look", shortcut: Chord.parse("cmd+y"), section, does: .View { does: .ToggleQuickLook, item: id } })
     }
-    if !out.is_empty() { out[0].shortcut = Chord.parse("enter") }
+    // On an item ↵ shows on the first; the view's own keep the shortcuts they have.
+    if at is .Some(_) && !out.is_empty() { out[0].shortcut = Chord.parse("enter") }
     out
 }
 

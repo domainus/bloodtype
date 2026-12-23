@@ -256,6 +256,10 @@ priv fn layout_menu(mut s: State) {
             lines.push(.Rule)
             heights.push(kit.MENU_RULE_H)
         }
+        if (i == 0 || s.actions[i].section != s.actions[i - 1].section) && s.actions[i].heading is .Some(_) {
+            lines.push(.Heading(i))
+            heights.push(kit.MENU_HEAD_H)
+        }
         lines.push(.Row(i))
         heights.push(kit.MENU_ROW_H)
     }
