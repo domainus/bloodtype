@@ -10,7 +10,7 @@ priv const HOTKEYS: str = "hotkeys"
 /// A chord Rycast binds out of the box.
 pub struct DefaultKey { pub action: str, pub title: str, pub chord: str }
 
-pub fn default_keys() -> Vec<DefaultKey> { [DefaultKey { action: rycast.launcher.SUMMON, title: "Open Rycast", chord: "alt+space" }] }
+pub fn default_keys() -> Vec<DefaultKey> { [DefaultKey { action: rycast.launcher.SUMMON, title: "Open Blood Type", chord: "alt+space" }] }
 
 @derive(std.Json, Eq, Show)
 @std.Json(transparent)
@@ -172,7 +172,7 @@ pub fn hotkey_heard(mut s: State, event: rycast.os.HotkeyEvent, mut cmds: ui.Cmd
     }
 }
 
-/// `rycast-blood hotkeys …`.
+/// `bloodtype hotkeys …`.
 pub fn hotkeys_answer(mut s: State, command: rycast.control.ItemCommand) -> rycast.control.Reply {
     match command {
         .HotkeysBind { action, chord } => {
@@ -214,7 +214,7 @@ priv fn is_known(s: State, action: str) -> bool {
     rycast.launcher.ActionId.parse(action) is .Some(.File(_))
 }
 
-priv fn unknown_action(action: str) -> rycast.control.Reply { .Error { code: .NotFound, message: "no action `${action}` (rycast-blood actions lists them)" } }
+priv fn unknown_action(action: str) -> rycast.control.Reply { .Error { code: .NotFound, message: "no action `${action}` (bloodtype actions lists them)" } }
 
 /// Waits for presses until the port closes.
 pub fn run_hotkeys(session: rycast.platform.Session, port: rycast.os.HotkeyPort, done: std.sync.Sink<Landed>) needs { rycast.os.Hotkeys, rycast.control.Poke } {

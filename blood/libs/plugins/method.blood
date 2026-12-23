@@ -326,7 +326,7 @@ pub fn permission(name: str) -> Option<Permission> {
         "text.expand" => .Some(Permission { doc: "Expand keywords wherever you type.", asks: true })
         "process" => .Some(Permission { doc: "Run programs on this computer.", asks: true })
         "mcp" => .Some(Permission { doc: "Call tools of the MCP servers set up in OpenCode.", asks: true })
-        "rycast" => .Some(Permission { doc: "Run Rycast's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.", asks: true })
+        "rycast" => .Some(Permission { doc: "Run Blood Type's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.", asks: true })
         _ => .None
     }
 }

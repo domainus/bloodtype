@@ -97,7 +97,7 @@ fn task_about(t: rycast.control.TaskInfo) -> str {
         _ => {}
     }
     if !t.on || t.status.starts_with("failed") { out = "${out} ${t.status[0..1].upper()}${t.status[1..t.status.len()]}." }
-    // The first line: a thrown error's stack is in `rycast-blood plugins log`.
+    // The first line: a thrown error's stack is in `bloodtype plugins log`.
     if t.last_error is .Some(e) {
         let line = [l.clone() for l in e.lines()][0]
         out = "${out} Last error: ${if line.starts_with("Error: ") { line[7..line.len()].clone() } else { line }}"

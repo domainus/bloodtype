@@ -40,7 +40,7 @@ pub fn capture(mut s: State, to: Option<str>, reply: Option<u64>) {
 priv fn captured(s: State) -> CaptureFile {
     let camera = match s.native.camera.machine.phase { .Off => "off", .Starting(_) => "starting", .Live { .. } => "live", .Unavailable(_) => "unavailable" }
     CaptureFile {
-        app: "rycast-blood", version: VERSION, control: rycast.control.VERSION, system: if std.os.macos() { "macos" } else { "linux" }
+        app: "bloodtype", version: VERSION, control: rycast.control.VERSION, system: if std.os.macos() { "macos" } else { "linux" }
         at_ms: s.now_ms, uptime_ms: s.now_ms.saturating_sub(s.started_ms)
         panel: CapturePanel {
             phase: phase_name(s.phase), picked: s.phase.row(), views: s.stack.len(), rows: s.rows.len(), lines: s.list.lines.len(), scroll: s.list.scroller.offset()

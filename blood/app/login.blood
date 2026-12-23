@@ -33,13 +33,13 @@ priv fn LoginState.text(l: LoginState) -> str {
         .Writing(on) => if on { "turning on" } else { "turning off" }
         .Known(.On) => "on"
         .Known(.Off) => "off"
-        .Known(.NeedsApproval) => "waiting for you to allow Rycast Blood in System Settings → General → Login Items"
-        .Known(.NeedsApp) => "unavailable: open Rycast.app (from /Applications), not the bare binary"
+        .Known(.NeedsApproval) => "waiting for you to allow Blood Type in System Settings → General → Login Items"
+        .Known(.NeedsApp) => "unavailable: open Blood Type.app (from /Applications), not the bare binary"
         .Known(.Unsupported) => "not supported on this system"
     }
 }
 
-/// `rycast-blood login [on|off]`. It says what is known now: a change is still on its way when this
+/// `bloodtype login [on|off]`. It says what is known now: a change is still on its way when this
 /// answers, and `login` asked again tells what it came to.
 fn login_answer(mut s: State, set: Option<rycast.control.Switch>) -> rycast.control.Reply {
     let .Some(to) = set else {
@@ -58,8 +58,8 @@ fn login_row(l: LoginState) -> (str, kit.Token, bool, Option<bool>) {
         .Writing(on) => (if on { "Turning on…" } else { "Turning off…" }, .SecondaryText, on, .None)
         .Known(.On) => ("", .SecondaryText, true, .Some(false))
         .Known(.Off) => ("", .SecondaryText, false, .Some(true))
-        .Known(.NeedsApproval) => ("Waiting for you to allow Rycast Blood in System Settings → General → Login Items.", .Orange, true, .Some(false))
-        .Known(.NeedsApp) => ("Works only when you open Rycast.app, not the rycast command on its own.", .Orange, false, .None)
+        .Known(.NeedsApproval) => ("Waiting for you to allow Blood Type in System Settings → General → Login Items.", .Orange, true, .Some(false))
+        .Known(.NeedsApp) => ("Works only when you open Blood Type.app, not the bloodtype command on its own.", .Orange, false, .None)
         .Known(.Unsupported) => ("Not supported on this system.", .Orange, false, .None)
     }
 }

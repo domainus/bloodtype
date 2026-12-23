@@ -111,5 +111,5 @@ fn mac_stay_responsive() needs { Cf, AppSys } {
     if !(std.os.target() is .MacOs) { return }
     let pool = Cf.pool_push()
     defer Cf.pool_pop(pool)
-    let _ = Cf.retain(AppSys.begin_activity(AppSys.process_info(AppSys.process_class()), USER_INITIATED, ns("Rycast answers global shortcuts")))
+    let _ = Cf.retain(AppSys.begin_activity(AppSys.process_info(AppSys.process_class()), USER_INITIATED, ns("Blood Type answers global shortcuts")))
 }

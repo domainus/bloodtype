@@ -189,7 +189,7 @@ priv fn commands() -> Vec<rycast.catalog.Item> {
         command("ai.quick", "Quick AI", "sparkles", ["ask", "chat", "opencode", "assistant", "llm", "gpt", "claude"])
         command("ai.history", "AI Chat History", "message-square-text", ["ask", "chats", "opencode", "previous"])
         command("shell.rescan-apps", "Rescan Applications", "layout-grid", ["refresh", "index", "apps"])
-        command("shell.quit", "Quit Rycast", "power", ["exit"])
+        command("shell.quit", "Quit Blood Type", "power", ["exit"])
     ])
     own
 }
@@ -199,7 +199,7 @@ fn command(id: str, title: str, symbol: str, move keywords: Vec<str>) -> rycast.
         key: "cmd:${id}"
         title: title.clone()
         kind: .Command
-        subtitle: .Some("Rycast")
+        subtitle: .Some("Blood Type")
         keywords
         icon: rycast.catalog.Icon.symbol(symbol)
     }

@@ -113,8 +113,8 @@ fn mac_camera_start(id: Option<str>) -> CameraPort needs { Cf, CameraSys, Calend
     defer Cf.pool_pop(pool)
     let kind = constant(CameraSys.video())
     // macOS stops a program that asks for the camera without saying why, and only an app can say.
-    if CalendarSys.info(CalendarSys.main_bundle(CalendarSys.bundle_class()), ns("NSCameraUsageDescription")) is .None { fail Refused { why: "The camera works only when you open Rycast as an app, not its program on its own" } }
-    if !camera_allowed(kind)? { fail Refused { why: "Rycast has no access to the camera. Allow it in System Settings → Privacy & Security → Camera." } }
+    if CalendarSys.info(CalendarSys.main_bundle(CalendarSys.bundle_class()), ns("NSCameraUsageDescription")) is .None { fail Refused { why: "The camera works only when you open Blood Type as an app, not its program on its own" } }
+    if !camera_allowed(kind)? { fail Refused { why: "Blood Type has no access to the camera. Allow it in System Settings → Privacy & Security → Camera." } }
     let asked: Option<Ref> = if id is .Some(i) { CameraSys.with_id(CameraSys.device_class(), ns(i)) } else { .None }
     let .Some(device) = (if asked.is_some() { asked } else { CameraSys.usual(CameraSys.device_class(), kind) }) else { fail Refused { why: "No camera found" } }
     let error: Option<Ref> = .None
@@ -155,8 +155,8 @@ fn mac_camera_start(id: Option<str>) -> CameraPort needs { Cf, CameraSys, Calend
 /// The delegate's class, made the first time.
 priv fn delegate_class() -> Option<Ref> needs { ObserveSys, CameraSys } {
     if !(std.os.target() is .MacOs) { return .None }
-    if ObserveSys.find_class(c"RycastBloodCamera") is .Some(made) { return .Some(made) }
-    let .Some(class) = ObserveSys.new_class(ObserveSys.object_class(), c"RycastBloodCamera", 0) else { return .None }
+    if ObserveSys.find_class(c"BloodTypeCamera") is .Some(made) { return .Some(made) }
+    let .Some(class) = ObserveSys.new_class(ObserveSys.object_class(), c"BloodTypeCamera", 0) else { return .None }
     CameraSys.add_method(class, ObserveSys.selector(c"captureOutput:didOutputSampleBuffer:fromConnection:"), CameraSys.frame_work(), c"v@:@^v@")
     ObserveSys.register(class)
     .Some(class)

@@ -43,7 +43,7 @@ pub enum Event {
     Escape { depth: u64 }
     QueryEdited
     Move { way: Move, count: u64 }
-    /// Pick row or action `index` directly (a click, `rycast-blood pick`).
+    /// Pick row or action `index` directly (a click, `bloodtype pick`).
     Pick { index: u64, count: u64 }
     /// Enter.
     Submit { count: u64 }

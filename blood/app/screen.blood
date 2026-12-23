@@ -21,7 +21,7 @@ priv fn list_notes(s: State, frame: Frame, shows: rycast.views.View) -> Option<s
     let notes: Vec<str> = []
     if shows.dropdown is .Some(d) {
         let choices = [o.value.clone() for o in d.options]
-        notes.push("${d.tooltip.clone() ?? "filter"}: ${frame.filter.clone() ?? "-"} (choices: ${std.text.join(choices, ", ")}; `rycast-blood filter VALUE`)")
+        notes.push("${d.tooltip.clone() ?? "filter"}: ${frame.filter.clone() ?? "-"} (choices: ${std.text.join(choices, ", ")}; `bloodtype filter VALUE`)")
     }
     if shows.loading { notes.push("loading") }
     if s.rows.is_empty() { if shows.empty is .Some(e) { notes.push("empty view: ${e.title.clone() ?? "No Results"}${if e.description is .Some(d) { " (${d})" } else { "" }}") } }

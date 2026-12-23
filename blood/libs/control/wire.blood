@@ -40,7 +40,7 @@ pub fn decode_request(line: str) -> Asking {
     try {
         let sent = std.json.decode<Version>(line)?.version
         if sent != VERSION {
-            return .Refused(Reply.error(.Outdated, "this Rycast speaks control protocol ${VERSION}, the command sent ${sent}"))
+            return .Refused(Reply.error(.Outdated, "this Blood Type speaks control protocol ${VERSION}, the command sent ${sent}"))
         }
         .Ready(std.json.decode<Command>(line)?)
     } catch { std.json.Bad { at, expected, .. } => .Refused(Reply.error(.Invalid, "not a control request: expected ${expected} at byte ${at}")) }
@@ -182,11 +182,11 @@ pub fn ask(ui: std.sync.Sink<Asked>, move command: Command) -> Reply needs { Pok
     match ui.try_send(Asked { command: move command, answer: answers.sink() }) {
         .Ok(_) => {}
         .Err(.Full { item }) | .Err(.Closed { item }) => {
-            item.reply(Reply.error(.Busy, "Rycast is busy; retry shortly"))
+            item.reply(Reply.error(.Busy, "Blood Type is busy; retry shortly"))
         }
     }
     Poke.poke()
-    match answers.recv_timeout(patience) { .Ok(reply) => reply, .Err(_) => Reply.error(.Timeout, "Rycast didn't answer in time") }
+    match answers.recv_timeout(patience) { .Ok(reply) => reply, .Err(_) => Reply.error(.Timeout, "Blood Type didn't answer in time") }
 }
 
 /// What `fd` sends up to a newline or its end, or `.None` if that is too much or too slow.
@@ -209,9 +209,9 @@ priv fn read_line(fd: std.os.Fd, patience_ns: u64) -> Option<str> needs { std.sy
 
 /// Sends `c` to the running Rycast and waits for its reply.
 pub fn send(data: str, c: Command) -> Reply needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Fs } {
-    let fd = try { std.sys.Unix.connect(socket_path(data))? } catch { std.sys.IoError { .. } => return Reply.error(.NotRunning, "Rycast isn't running") }
+    let fd = try { std.sys.Unix.connect(socket_path(data))? } catch { std.sys.IoError { .. } => return Reply.error(.NotRunning, "Blood Type isn't running") }
     defer std.sys.Fs.close_quiet(move fd)
     try { std.sys.Net.send(fd, "${encode_request(c)}\n")? } catch { std.sys.IoError { .. } => return Reply.error(.Failed, "can't send the command") }
-    let .Some(line) = read_line(fd, c.timeout_ns() + GRACE_NS) else { return Reply.error(.Timeout, "no answer from Rycast") }
-    try { std.json.decode<Reply>(line)? } catch { std.json.Bad { .. } => Reply.error(.Outdated, "can't read Rycast's answer") }
+    let .Some(line) = read_line(fd, c.timeout_ns() + GRACE_NS) else { return Reply.error(.Timeout, "no answer from Blood Type") }
+    try { std.json.decode<Reply>(line)? } catch { std.json.Bad { .. } => Reply.error(.Outdated, "can't read Blood Type's answer") }
 }

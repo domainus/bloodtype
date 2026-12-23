@@ -63,7 +63,7 @@ pub fn Ai.placeholder(ai: Ai) -> str {
 /// command.
 pub fn asking(ask: PermissionAsk) -> str {
     let what = match after(ask.action, "rycast_") {
-        .Some(tool) => "run Rycast's “${tool.replace("_", " ")}” command"
+        .Some(tool) => "run Blood Type's “${tool.replace("_", " ")}” command"
         .None => ask.action.clone()
     }
     if ask.resources.is_empty() { what } else { "${what}: ${std.text.join(ask.resources, ", ")}" }
@@ -81,8 +81,8 @@ pub fn Reply.tools_line(r: Reply) -> Option<str> {
         }
     }
     if names.is_empty() { return .None }
-    if own.len() == names.len() { return .Some("Used Rycast: ${std.text.join(own, ", ")}") }
-    let shown = names.map { n => match after(n, "rycast_") { .Some(tool) => "Rycast · ${tool.replace("_", " ")}", .None => n.clone() } }
+    if own.len() == names.len() { return .Some("Used Blood Type: ${std.text.join(own, ", ")}") }
+    let shown = names.map { n => match after(n, "rycast_") { .Some(tool) => "Blood Type · ${tool.replace("_", " ")}", .None => n.clone() } }
     .Some("Used ${std.text.join(shown, ", ")}")
 }
 

@@ -30,8 +30,8 @@ struct Observer { center: Ref, object: Ref }
 /// The class, made the first time.
 priv fn observer_class() -> Option<Ref> needs { ObserveSys } {
     if !(std.os.target() is .MacOs) { return .None }
-    if ObserveSys.find_class(c"RycastBloodObserver") is .Some(made) { return .Some(made) }
-    let .Some(class) = ObserveSys.new_class(ObserveSys.object_class(), c"RycastBloodObserver", 0) else { return .None }
+    if ObserveSys.find_class(c"BloodTypeObserver") is .Some(made) { return .Some(made) }
+    let .Some(class) = ObserveSys.new_class(ObserveSys.object_class(), c"BloodTypeObserver", 0) else { return .None }
     // Nothing back; itself, the selector and the notification in.
     ObserveSys.add_method(class, ObserveSys.selector(c"rycastNoted:"), ObserveSys.noted_work(), c"v@:@")
     ObserveSys.register(class)

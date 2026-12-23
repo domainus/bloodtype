@@ -45,7 +45,7 @@ priv fn bindables(s: State) -> Vec<Bindable> {
 
 priv fn bindable(s: State, action: str, suggested: Option<str>) -> Bindable {
     let info = hotkey_info(s, action)
-    let detail = if s.catalog.get(action) is .Some(item) { item.detail() } else { "Rycast" }
+    let detail = if s.catalog.get(action) is .Some(item) { item.detail() } else { "Blood Type" }
     Bindable { action: action.clone(), title: info.title.clone(), detail, chord: info.chord.clone(), suggested: suggested.clone(), changed: info.default is .Some(_) && s.native.hotkeys.changes.has(action) }
 }
 
@@ -159,7 +159,7 @@ priv fn hyper_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
         .Off => ("", .SecondaryText)
         .Starting => ("Starting…", .SecondaryText)
         .Active { .. } => ("On", .Green)
-        .NeedsAccess(_) => ("Rycast requires the two permissions below. If they're already on, quit and reopen Rycast.", .Orange)
+        .NeedsAccess(_) => ("Blood Type requires the two permissions below. If they're already on, quit and reopen Blood Type.", .Orange)
         .Failed(why) => (why.clone(), .Danger)
     }
     kit.card(mut look, mut v, "hyper") { mut look, mut v =>
@@ -167,8 +167,8 @@ priv fn hyper_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
             popup(s, mut look, mut v, .HyperKey, if c.key is .Some(k) { hyper_title(k) } else { "None" })
         }
         if s.settings.hyper.phase is .NeedsAccess(grants) {
-            permission_row(mut look, mut v, grants.accessibility, .Accessibility, "Accessibility", "Accessibility is required so Rycast can turn the keys you press into Hyper.")
-            permission_row(mut look, mut v, grants.input_monitoring, .InputMonitoring, "Input Monitoring", "Input Monitoring is required so Rycast can listen for your Hyper Key.")
+            permission_row(mut look, mut v, grants.accessibility, .Accessibility, "Accessibility", "Accessibility is required so Blood Type can turn the keys you press into Hyper.")
+            permission_row(mut look, mut v, grants.input_monitoring, .InputMonitoring, "Input Monitoring", "Input Monitoring is required so Blood Type can listen for your Hyper Key.")
         }
         if c.key == .Some("caps-lock") {
             kit.setting(mut look, mut v, "quick", kit.Words { title: "Quick press", about: "What pressing it on its own does." }) { mut look, mut v =>

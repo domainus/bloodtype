@@ -186,7 +186,7 @@ priv fn changed(mut s: State, change: rycast.os.Change) {
 
 priv fn find_task(s: State, key: str) -> Result<u64, str> {
     for i in 0..s.host.tasks.list.len() { if s.host.tasks.list[i].key() == key { return .Ok(i) } }
-    .Err("no background task `${key}` (`rycast-blood tasks` lists them)")
+    .Err("no background task `${key}` (`bloodtype tasks` lists them)")
 }
 
 /// Runs task `key` (`plugin.id`) now, as Settings' Run Now does.
@@ -207,7 +207,7 @@ pub fn switch_task(mut s: State, key: str, on: bool) -> Result<(), str> {
     .Ok(())
 }
 
-/// Every task as `rycast-blood tasks` and Settings show it.
+/// Every task as `bloodtype tasks` and Settings show it.
 pub fn task_rows(s: State) -> Vec<rycast.control.TaskInfo> {
     let out: Vec<rycast.control.TaskInfo> = []
     let clock = s.host.clock

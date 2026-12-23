@@ -38,8 +38,8 @@ pub fn Appearance.word(a: Appearance) -> str { match a { .Dark => "dark", .Light
 
 pub fn Theme.default_for(a: Appearance) -> Theme {
     match a {
-        .Dark => Theme { id: DEFAULT_DARK.clone(), name: "Rycast Dark", appearance: .Dark }
-        .Light => Theme { id: DEFAULT_LIGHT.clone(), name: "Rycast Light", appearance: .Light }
+        .Dark => Theme { id: DEFAULT_DARK.clone(), name: "Blood Type Dark", appearance: .Dark }
+        .Light => Theme { id: DEFAULT_LIGHT.clone(), name: "Blood Type Light", appearance: .Light }
     }
 }
 
@@ -192,7 +192,7 @@ priv fn push_tables(mut out: std.bytes.Bytes, name: str, v: std.json.Value) {
 pub fn Theme.to_file(t: Theme, name: str) -> str {
     let p = t.palette()
     let out = std.bytes.Bytes.new()
-    out.push_str("# A Rycast theme. Edit and save: Rycast picks the change up at once.\n# Colours are sRGB hex: #rgb, #rrggbb or #rrggbbaa. Leave a token out to keep the\n# default for this appearance.\n\nname = ${toml.format_toml_string(name)}\nappearance = \"${t.appearance.word()}\"\n\n[colors]\n")
+    out.push_str("# A Blood Type theme. Edit and save: Blood Type picks the change up at once.\n# Colours are sRGB hex: #rgb, #rrggbb or #rrggbbaa. Leave a token out to keep the\n# default for this appearance.\n\nname = ${toml.format_toml_string(name)}\nappearance = \"${t.appearance.word()}\"\n\n[colors]\n")
     for row in TOKENS { out.push_str("# ${row.doc}\n${row.key} = \"#${hex(p.rgba(row.token))}\"\n") }
     let style = json_of(t.style()) ?? nothing()
     let names = json_of(t.names()) ?? nothing()

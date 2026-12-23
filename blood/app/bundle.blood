@@ -1,5 +1,5 @@
-/// Running from `Rycast Blood.app` (`scripts/build-app.sh`). The installer links the bundle's program
-/// onto PATH as `rycast-blood`, so a command is a plain call; but a bare `rycast-blood` from a shell
+/// Running from `Blood Type.app` (`scripts/build-app.sh`). The installer links the bundle's program
+/// onto PATH as `bloodtype`, so a command is a plain call; but a bare `bloodtype` from a shell
 /// would start the app as the terminal's child, and macOS would ask the terminal for Accessibility and
 /// not Rycast. That launch goes to the bundle instead, so the app always runs as itself.
 namespace rycast

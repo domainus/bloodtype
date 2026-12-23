@@ -145,7 +145,7 @@ pub fn plugin_title(s: State, id: str) -> str {
     s.plugins.name(id)
 }
 
-priv fn no_plugin(id: str) -> rycast.control.Reply { .Error { code: .NotFound, message: "no plugin `${id}` (rycast-blood plugins lists them)" } }
+priv fn no_plugin(id: str) -> rycast.control.Reply { .Error { code: .NotFound, message: "no plugin `${id}` (bloodtype plugins lists them)" } }
 
 /// Turns plugin `id` off or on, built-in or the user's. An off one isn't loaded at all; its files and
 /// data stay.
@@ -168,8 +168,8 @@ fn set_disabled(mut s: State, id: str, off: bool) {
 /// Uninstalls the user's plugin `id`: its folder, data, preferences and answers, and its commands'
 /// aliases and Favorites. Secrets stay: the keychain is the user's to clear.
 pub fn uninstall_plugin(mut s: State, id: str) -> rycast.control.Reply {
-    if s.plugins.builtin.contains(id) { return .Error { code: .Invalid, message: "`${id}` is a built-in plugin: built-in plugins can't be uninstalled (rycast-blood plugins disable ${id} turns it off)" } }
-    if !is_plugin_id(id) || !s.plugins.found.contains(id) { return .Error { code: .NotFound, message: "no user plugin `${id}` (rycast-blood plugins lists them)" } }
+    if s.plugins.builtin.contains(id) { return .Error { code: .Invalid, message: "`${id}` is a built-in plugin: built-in plugins can't be uninstalled (bloodtype plugins disable ${id} turns it off)" } }
+    if !is_plugin_id(id) || !s.plugins.found.contains(id) { return .Error { code: .NotFound, message: "no user plugin `${id}` (bloodtype plugins lists them)" } }
     let name = plugin_title(s, id)
     // Stopped first, so nothing it saves brings the folder back.
     set_disabled(mut s, id, true)
@@ -251,7 +251,7 @@ pub fn set_pref(mut s: State, plugin: str, id: str, value: std.json.Value) {
 pub fn asks_first(permission: str) -> bool { if rycast.plugins.permission(permission) is .Some(p) { p.asks } else { true } }
 
 priv fn set_pref_answer(mut s: State, plugin: str, id: str, value: std.json.Value) -> rycast.control.Reply {
-    let .Some(p) = pref_of(s, plugin, id) else { return .Error { code: .NotFound, message: "no preference `${plugin}.${id}` (rycast-blood prefs lists them)" } }
+    let .Some(p) = pref_of(s, plugin, id) else { return .Error { code: .NotFound, message: "no preference `${plugin}.${id}` (bloodtype prefs lists them)" } }
     // The command line reads `50` as a number; everything but a checkbox holds text.
     let text = value.as_str() ?? std.json.encode<std.json.Value>(value)
     let to: std.json.Value = .Str(text.clone())
@@ -333,7 +333,7 @@ fn plugin_answer(mut s: State, command: rycast.control.PluginCommand) -> rycast.
         .PluginsLog { id } => .PluginLog { id: id.clone(), entries: [l.entry.clone() for l in s.plugins.journal if l.plugin == id] }
         .TasksList => .Tasks(task_rows(s))
         .TasksRun { id, data } => match run_task(mut s, id, data) {
-            .Ok(_) => .Done("running ${id} (`rycast-blood plugins log` shows what it logged)")
+            .Ok(_) => .Done("running ${id} (`bloodtype plugins log` shows what it logged)")
             .Err(why) => .Error { code: .NotFound, message: why }
         }
         .TasksSwitch { id, on } => match switch_task(mut s, id, on) {
@@ -346,7 +346,7 @@ fn plugin_answer(mut s: State, command: rycast.control.PluginCommand) -> rycast.
         .PermissionsSet { plugin, permission, grant } => {
             if rycast.plugins.permission(permission) is .None { return .Error { code: .Invalid, message: "unknown permission `${permission}`" } }
             let declared = if s.plugins.get(plugin) is .Some(p) { p.manifest.permissions.contains(permission) } else { false }
-            if !declared { return .Error { code: .NotFound, message: "`${plugin}` doesn't declare `${permission}` (rycast-blood permissions lists them)" } }
+            if !declared { return .Error { code: .NotFound, message: "`${plugin}` doesn't declare `${permission}` (bloodtype permissions lists them)" } }
             if !set_consent(mut s, plugin, permission, match grant { .Allow => .Some(true), .Deny => .Some(false), .Reset => .None }) { return .Unchanged("no change") }
             .Done("${plugin} ${permission}: ${match grant { .Allow => "allowed", .Deny => "denied", .Reset => "will ask again" }}")
         }

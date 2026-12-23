@@ -1,7 +1,7 @@
 /// What Rycast can be asked to do: one `Command` in, one `Reply` out, each a single JSON line. The
 /// CLI builds one, Quick AI's tools and plugins' `Rycast.Run` send one, and the running app answers
 /// it on its UI thread. A command's wire name is a dotted path of the CLI's words
-/// (`rycast-blood hotkeys bind` is `hotkeys.bind`); `COMMANDS` (`table.blood`) says who may send each.
+/// (`bloodtype hotkeys bind` is `hotkeys.bind`); `COMMANDS` (`table.blood`) says who may send each.
 namespace rycast.control
 
 /// Bumped on any breaking change to `Command` or `Reply`. An app and a CLI that disagree answer

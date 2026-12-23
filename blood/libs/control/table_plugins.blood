@@ -130,7 +130,7 @@ fn plugin_rows() -> Vec<Def> {
             name: "settings.open", usage: "settings [TAB]", example: "settings hotkeys"
             about: "open Settings (general, appearance, hotkeys, extensions, aliases)"
             ai: .Act, plugin: .Act, args: "{\"tab\":\"hotkeys\"}"
-            tool: "Open Rycast's Settings window, optionally on a tab."
+            tool: "Open Blood Type's Settings window, optionally on a tab."
             params: [
                 Param { name: "tab", kind: .Text, required: false, about: "`general`, `hotkeys`, `extensions` or `aliases`." }
             ]
@@ -143,7 +143,7 @@ fn plugin_rows() -> Vec<Def> {
             name: "window.reset", usage: "window reset", example: "window reset"
             about: "put the launcher back at its default spot (forget where it was dragged)"
             ai: .Act, plugin: .Act
-            tool: "Move Rycast's launcher window back to its default spot on every display, forgetting where it was dragged."
+            tool: "Move Blood Type's launcher window back to its default spot on every display, forgetting where it was dragged."
         }
         Def {
             name: "diag.capture", usage: "diag capture [PATH]", example: "diag capture"
@@ -159,7 +159,7 @@ fn plugin_rows() -> Vec<Def> {
             name: "theme.list", usage: "theme [list]", example: "theme"
             about: "the appearance (system, light, dark), the theme each uses, and every theme"
             ai: .Read, plugin: .Read, reply: "themes"
-            tool: "Rycast's appearance (follow the system, or always light or dark), the theme each appearance uses, every theme (built in, and the user's files in the themes folder) and theme files that failed to read."
+            tool: "Blood Type's appearance (follow the system, or always light or dark), the theme each appearance uses, every theme (built in, and the user's files in the themes folder) and theme files that failed to read."
         }
         Def {
             name: "theme.set", usage: "theme set THEME...", example: "theme set midnight"
@@ -213,7 +213,7 @@ fn plugin_rows() -> Vec<Def> {
         }
         Def {
             name: "login", usage: "login [on|off]", example: "login on"
-            about: "whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off"
+            about: "whether Blood Type launches at login (macOS: Blood Type.app only), or turn it on or off"
             plugin: .Act, args: "{\"set\":\"on\"}"
         }
         Def {
@@ -365,7 +365,7 @@ fn plugin_rows() -> Vec<Def> {
         }
         Def {
             name: "quit", usage: "quit", example: "quit"
-            about: "quit Rycast"
+            about: "quit Blood Type"
         }
     ]
 }

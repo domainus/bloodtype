@@ -100,14 +100,14 @@ fn perform_service(mut s: State, plugin: str, move call: rycast.plugins.Call, mu
         }
         // Close the panel and hand focus back first, so the paste lands in the user's app.
         .PasteText => { dispatch(mut s, .Dismiss, mut cmds); send_service(mut s, plugin, m, move call, .None, .Nothing) }
-        .MenusList | .MenusPress if s.host.front is .None => refuse(mut s, plugin, call.id, "no app was frontmost when Rycast opened")
+        .MenusList | .MenusPress if s.host.front is .None => refuse(mut s, plugin, call.id, "no app was frontmost when Blood Type opened")
         .MenusPress => { dispatch(mut s, .Dismiss, mut cmds); send_service(mut s, plugin, m, move call, .None, .Nothing) }
         .AppsFrontmost => frontmost(mut s, plugin, move call)
         .SelectionFiles => {
             // Raycast's `getSelectedFinderItems` reads Finder only while it is frontmost: a selection
             // in a Finder window behind other apps isn't what the user means.
             let finder = if s.host.front is .Some(f) { f.name == "Finder" } else { false }
-            if finder { send_service(mut s, plugin, m, move call, .None, .Nothing) } else { refuse(mut s, plugin, call.id, "Finder wasn't the frontmost app when Rycast opened") }
+            if finder { send_service(mut s, plugin, m, move call, .None, .Nothing) } else { refuse(mut s, plugin, call.id, "Finder wasn't the frontmost app when Blood Type opened") }
         }
         .NotifyShow => {
             let (title, body) = (text_arg(call, 0), text_arg(call, 1))

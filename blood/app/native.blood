@@ -105,7 +105,7 @@ pub fn native_windows(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     // On Linux an overlay can't be seen through, so the panel snaps there without its guides.
     if std.os.macos() && s.native.position.guides is .Some(show) {
         let on = show.drag.on
-        sh.window_with(.Guides, "Rycast Guides", ui.app.WindowSpec {
+        sh.window_with(.Guides, "Blood Type Guides", ui.app.WindowSpec {
             kind: .OverlayHud { size: ui.app.Size { w: on.w, h: on.h }, origin: .Some(from_top(s, on.at, on.h)), ignores_mouse: true, level: .Floating }
             capacity: 1024
         })

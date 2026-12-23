@@ -22,7 +22,7 @@ pub fn Unavailable.title(u: Unavailable) -> str {
     match u {
         .NotInstalled => "OpenCode Isn't Installed"
         .NotStarting { .. } => "OpenCode Didn't Start"
-        .Refused { .. } => "OpenCode Refused Rycast"
+        .Refused { .. } => "OpenCode Refused Blood Type"
         .Stopped => "OpenCode Stopped"
     }
 }
@@ -32,7 +32,7 @@ pub fn Unavailable.message(u: Unavailable) -> str {
     match u {
         .NotInstalled => "Quick AI runs on OpenCode. Install it from opencode.ai, then press ↵ to try again."
         .NotStarting { why } => "OpenCode didn't start: ${why}. Press ↵ to try again."
-        .Refused { why } => "OpenCode's service refused Rycast: ${why}. Press ↵ to try again."
+        .Refused { why } => "OpenCode's service refused Blood Type: ${why}. Press ↵ to try again."
         .Stopped => "OpenCode's service stopped. Quick AI picks it up again when it's back, or press ↵ to start it."
     }
 }
@@ -121,7 +121,7 @@ pub fn Lookout.find_service(l: Lookout) -> Server
     let until = std.sys.Clock.now() + 20000000000
     let last = Unavailable.NotStarting { why: "it never registered" }
     while std.sys.Clock.now() < until {
-        std.tasks.sleep(std.time.millis(250)) ?? fail Unavailable.NotStarting { why: "Rycast stopped waiting" }
+        std.tasks.sleep(std.time.millis(250)) ?? fail Unavailable.NotStarting { why: "Blood Type stopped waiting" }
         let .Some(server) = l.registered() else { continue }
         let answer = try server.answers()
         match answer {

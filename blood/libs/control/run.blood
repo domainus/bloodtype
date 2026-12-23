@@ -2,7 +2,7 @@
 namespace rycast.control
 
 /// The program's name on the command line.
-priv const NAME: str = "rycast-blood"
+priv const NAME: str = "bloodtype"
 
 pub fn usage() -> str {
     let rows = commands()
@@ -11,7 +11,7 @@ pub fn usage() -> str {
     let out: Vec<str> = [
         "Usage: ${NAME} [COMMAND] [--json]"
         ""
-        "With no command, starts Rycast Blood (or summons the one running)."
+        "With no command, starts Blood Type (or summons the one running)."
         ""
         "Commands:"
     ]
@@ -25,7 +25,7 @@ pub fn usage() -> str {
     out.push("${line}  This build's version, and the running app's when it's another build")
     out.push("")
     out.push("--json prints the reply as one JSON object.")
-    out.push("Exit codes: 0 done, 1 refused or failed, 2 usage, 3 Rycast isn't running.")
+    out.push("Exit codes: 0 done, 1 refused or failed, 2 usage, 3 Blood Type isn't running.")
     std.text.join(out, "\n")
 }
 
@@ -48,7 +48,7 @@ pub fn run(args: [str], version: str, data: str) -> u8
     }
 }
 
-/// Prints a line. A closed pipe (`rycast-blood actions | head`) is not an error worth words.
+/// Prints a line. A closed pipe (`bloodtype actions | head`) is not an error worth words.
 priv fn say(text: str) needs { std.sys.Stdio } {
     try { std.sys.Stdio.write_out("${text}\n")? } catch { std.sys.IoError { .. } => {} }
 }
@@ -64,7 +64,7 @@ priv fn versions(version: str, status: Reply, json: bool) -> str {
     }
     if json { return "{\"version\":${std.json.encode<str>(version.clone())},\"running\":${std.json.encode<Option<str>>(running)}}" }
     match running {
-        .Some(r) if r != version => "Rycast Blood ${version}\nrunning: ${if r == "unknown" { "another build" } else { r }} (quit and reopen it to run ${version})"
-        _ => "Rycast Blood ${version}"
+        .Some(r) if r != version => "Blood Type ${version}\nrunning: ${if r == "unknown" { "another build" } else { r }} (quit and reopen it to run ${version})"
+        _ => "Blood Type ${version}"
     }
 }

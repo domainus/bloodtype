@@ -8,7 +8,7 @@ namespace rycast.ai
 /// The newest revision Rycast speaks. An older one asked for is echoed back.
 priv const PROTOCOL: str = "2025-11-25"
 
-priv const ABOUT_RYCAST: str = "Rycast is the user's keyboard launcher on this computer. Its tools search and open apps, run launcher commands and plugin actions, and read or change Rycast's own settings (hotkeys, aliases, preferences). For anything about Rycast itself, including making or changing a Rycast plugin (commands, views, calculator units and phrases), load the `rycast` skill first."
+priv const ABOUT_RYCAST: str = "Blood Type is the user's keyboard launcher on this computer. Its tools search and open apps, run launcher commands and plugin actions, and read or change Blood Type's own settings (hotkeys, aliases, preferences). For anything about Blood Type itself, including making or changing a Blood Type plugin (commands, views, calculator units and phrases), load the `rycast` skill first."
 
 /// What a frame asks of Rycast.
 priv enum Heeded {

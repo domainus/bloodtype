@@ -144,7 +144,7 @@ priv fn failure(e: http.ClientError) -> WireError {
             .Cancelled => .Broke { why: "the request was stopped" }
             .Transport { detail } => .Broke { why: detail.clone() }
             .BodyRead { detail } => .Broke { why: detail.clone() }
-            _ => .Shape { why: "an address Rycast can't ask" }
+            _ => .Shape { why: "an address Blood Type can't ask" }
         }
         .Response { status, body, kind, .. } => match kind {
             .Status => .Status { status, body: std.text.from_utf8_lossy(body) }

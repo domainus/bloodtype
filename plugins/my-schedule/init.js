@@ -193,8 +193,8 @@ module.exports = plugin.defineLauncher((ctx) => {
             kind: "list",
             emptyView: {
                 icon: { asset: "assets/calendar.png" },
-                title: "Rycast Can't Read Your Calendars",
-                description: "Allow Rycast in System Settings → Privacy & Security → Calendars.",
+                title: "Can't Read Your Calendars",
+                description: "Allow calendar access in System Settings → Privacy & Security → Calendars.",
                 actions: [{ kind: "Open", title: "Open Privacy Settings", target: PRIVACY }],
             },
         };

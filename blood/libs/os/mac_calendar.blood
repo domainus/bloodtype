@@ -93,7 +93,7 @@ pub fn on_calendar_answer(block: Option<Ref>, _granted: u8, _error: Option<Ref>)
 
 fn mac_calendar_open() -> CalendarPort needs { CalendarSys } fails { Refused } {
     if !(std.os.target() is .MacOs) { fail Refused { why: "Calendars aren't supported on Linux yet" } }
-    if !(mac_calendar_access() is .Granted) { fail Refused { why: "Rycast can't read your calendars. Allow it in System Settings → Privacy & Security → Calendars." } }
+    if !(mac_calendar_access() is .Granted) { fail Refused { why: "Blood Type can't read your calendars. Allow it in System Settings → Privacy & Security → Calendars." } }
     CalendarPort { store: CalendarSys.new(CalendarSys.store_class()) }
 }
 

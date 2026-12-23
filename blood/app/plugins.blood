@@ -27,7 +27,7 @@ pub enum Purpose {
     Expand { plugin: str, chars: u64 }
 }
 
-/// A line of the journal `rycast-blood plugins log` reads.
+/// A line of the journal `bloodtype plugins log` reads.
 pub struct Logged { pub plugin: str, pub entry: rycast.control.LogEntry }
 
 pub struct Plugins {

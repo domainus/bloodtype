@@ -100,7 +100,7 @@ fn host_landed(mut s: State, move done: HostDone, mut cmds: ui.Cmds<Msg>) {
         .SecretKept(why) => s.settings.notice = .Some(why ?? "Saved to the system keychain")
         .Kept { promise, reply } => keep_promise(mut s, promise, reply)
         .Trouble { plugin, why } => note(mut s, plugin, .Error, why)
-        .OnlyCopied => show_hud(mut s, "Copied. To paste, allow Rycast Blood in Accessibility")
+        .OnlyCopied => show_hud(mut s, "Copied. To paste, allow Blood Type in Accessibility")
         .Nothing => {}
         .Heard(what) => heard(mut s, move what)
     }

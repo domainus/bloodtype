@@ -54,7 +54,7 @@ fn remembered(s: State) -> Option<str> {
     if kept == chosen(s) || !d.options.any({ o => o.value == kept }) { .None } else { .Some(kept) }
 }
 
-/// `rycast-blood filter`: a choice by its value, else by its title in any case.
+/// `bloodtype filter`: a choice by its value, else by its title in any case.
 fn pick_choice(mut s: State, wanted: str, mut cmds: ui.Cmds<Msg>) -> rycast.control.Reply {
     let .Some(d) = dropdown_of(s) else { return .Error { code: .NotFound, message: "the view showing has no dropdown" } }
     let word = wanted.trim()

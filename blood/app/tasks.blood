@@ -18,7 +18,7 @@ pub enum TaskTime {
 pub enum Fire {
     Start
     Timed { by: TaskTime, scheduled: u64, late: bool }
-    /// Settings' Run Now or `rycast-blood tasks run`, with the JSON given.
+    /// Settings' Run Now or `bloodtype tasks run`, with the JSON given.
     Manual { data: Option<std.json.Value> }
     Clipboard { text: str }
     Calendar
@@ -181,7 +181,7 @@ pub struct Task {
     pub runs: u64 = 0
 }
 
-/// `plugin.id`, as `rycast-blood tasks` names it.
+/// `plugin.id`, as `bloodtype tasks` names it.
 pub fn Task.key(t: Task) -> str { "${t.plugin}.${t.id}" }
 
 pub fn Task.is_off(t: Task) -> bool { t.phase is .Off(_) }
@@ -347,7 +347,7 @@ fn LocalTime.near(l: LocalTime, at: u64, now: u64) -> str {
 
 priv fn two_digits(n: i64) -> str { if n < 10 { "0${n}" } else { "${n}" } }
 
-/// One line on when a trigger fires, for Settings and `rycast-blood tasks`.
+/// One line on when a trigger fires, for Settings and `bloodtype tasks`.
 fn trigger_line(g: rycast.plugins.Trigger) -> str {
     match g.kind {
         "start" => "when it loads"

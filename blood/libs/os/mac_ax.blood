@@ -50,7 +50,7 @@ priv const API_DISABLED: i32 = -25211
 priv const AS_POINT: u32 = 1
 priv const AS_SIZE: u32 = 2
 
-priv const DENIED: str = "Rycast Blood needs Accessibility access: System Settings → Privacy & Security → Accessibility"
+priv const DENIED: str = "Blood Type needs Accessibility access: System Settings → Privacy & Security → Accessibility"
 
 fn mac_trusted(ask: bool) -> bool needs { Cf, AxSys } {
     if !(std.os.target() is .MacOs) { return false }

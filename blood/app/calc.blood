@@ -1,4 +1,4 @@
-/// The calculator in the app: its answer above root search, drawn as a card, and `rycast-blood calc`.
+/// The calculator in the app: its answer above root search, drawn as a card, and `bloodtype calc`.
 namespace rycast
 
 /// The answer to `query`, if it has one.
@@ -10,7 +10,7 @@ fn calc_answer(s: State, query: str) -> Option<rycast.calc.Answer> {
 
 priv fn calc_now(s: State) -> rycast.calc.Instant { rycast.calc.Instant.of(s.now_ms.to_i64() * 1_000_000) }
 
-/// `rycast-blood calc`. The caller, who has a clock, fills in how long it took.
+/// `bloodtype calc`. The caller, who has a clock, fills in how long it took.
 fn calc_report(s: State, query: str, explain: bool) -> rycast.control.Reply {
     let .Ready(calc) = s.host.reader else { return .Error { code: .Busy, message: "the calculator is still loading" } }
     let a = calc.analyze(calc_now(s), query, explain)

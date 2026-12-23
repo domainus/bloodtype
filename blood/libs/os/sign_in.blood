@@ -63,8 +63,8 @@ priv fn wait_for_code(listener: std.os.Fd, state: str, given_up: || -> bool) -> 
         if given_up() { fail Refused { why: "sign-in was given up" } }
         let fd = try { std.sys.Net.accept_nonblocking(listener)? } catch { std.sys.IoError { .. } => { std.sys.Clock.sleep(std.time.millis(50)); continue } }
         let got = came_back(request_line(fd), state)
-        let page = match got { .Code(_) => "Signed in. You can close this tab and return to Rycast.", .Refused(_) => "Sign-in was cancelled. You can close this tab.", .Other => "Waiting for sign-in…" }
-        let body = "<!doctype html><meta charset=utf-8><title>Rycast</title><p style=\"font:16px system-ui;margin:3em\">${page}</p>"
+        let page = match got { .Code(_) => "Signed in. You can close this tab and return to Blood Type.", .Refused(_) => "Sign-in was cancelled. You can close this tab.", .Other => "Waiting for sign-in…" }
+        let body = "<!doctype html><meta charset=utf-8><title>Blood Type</title><p style=\"font:16px system-ui;margin:3em\">${page}</p>"
         try { std.sys.Net.send(fd, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n\r\n${body}")? } catch { std.sys.IoError { .. } => {} }
         std.sys.Net.close_quiet(move fd)
         match got { .Code(code) => return code.clone(), .Refused(why) => fail Refused { why: "sign-in refused: ${why}" }, .Other => {} }

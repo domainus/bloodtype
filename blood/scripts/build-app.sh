@@ -1,26 +1,27 @@
 #!/usr/bin/env bash
-# Builds "Rycast Blood.app", signed, and optionally installs it and puts `rycast-blood` on your PATH.
+# Builds "Blood Type.app", signed, and optionally installs it and puts `bloodtype` on your PATH.
+# An installed "Rycast Blood", the app's first name, is replaced and its settings are kept.
 # After the Rust app's apps/desktop/scripts/build-app.sh; the two apps live side by side, with their
 # own names, bundle ids, folders and commands.
 #
-#   blood/scripts/build-app.sh             build blood/build/app/Rycast Blood.app
-#   blood/scripts/build-app.sh --install   ...then quit any running Rycast Blood, replace the one in
+#   blood/scripts/build-app.sh             build blood/build/app/Blood Type.app
+#   blood/scripts/build-app.sh --install   ...then quit any running Blood Type, replace the one in
 #                                          /Applications, link the CLI, open it
 #
 # macOS grants Accessibility, the camera and calendars to the app that asks, so it has to be a bundle:
 # a bare program run from Terminal borrows Terminal's.
 #
 # Environment:
-#   RYCAST_BLOOD             the compiler (default: blood)
-#   RYCAST_BLOOD_BUNDLE_ID   (default: app.rycast.RycastBlood)
+#   BLOODTYPE_COMPILER             the compiler (default: blood)
+#   BLOODTYPE_BUNDLE_ID   (default: app.rycast.BloodType)
 #   RYCAST_SIGN              codesign identity (default: "Rycast Code Signing" when your keychain has
 #                            it, else "-", ad hoc: macOS then forgets the app's permissions at every
 #                            rebuild). Import the certificate with scripts/signing-cert.sh.
 #   RYCAST_SIGN_REQUIRED=1   refuse to build ad hoc instead of warning
 #   RYCAST_APPS_DIR          where --install puts the app (default: /Applications)
-#   RYCAST_CLI_DIR           where --install links `rycast-blood` (default: the first writable of
+#   RYCAST_CLI_DIR           where --install links `bloodtype` (default: the first writable of
 #                            /opt/homebrew/bin and /usr/local/bin on PATH, else ~/.local/bin)
-#   RYCAST_SKIP_BUILD=1      bundle blood/build/rycast-blood as it is
+#   RYCAST_SKIP_BUILD=1      bundle blood/build/bloodtype as it is
 #   RYCAST_BUILD             the build number (default: the commit count of HEAD)
 #   RYCAST_PLIST_ONLY=1      print the Info.plist and stop (works anywhere)
 set -euo pipefail
@@ -30,7 +31,7 @@ OUT=
 for arg in "$@"; do
   case "$arg" in
     --install) INSTALL=1 ;;
-    -h|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "build-app.sh: unknown flag $arg" >&2; exit 2 ;;
     *) OUT=$arg ;;
   esac
@@ -39,9 +40,9 @@ done
 BLOOD_DIR=$(cd "$(dirname "$0")/.." && pwd)
 ROOT=$(cd "$BLOOD_DIR/.." && pwd)
 OUT=${OUT:-$BLOOD_DIR/build/app}
-APP_NAME="Rycast Blood"
-NAME=rycast-blood
-BUNDLE_ID=${RYCAST_BLOOD_BUNDLE_ID:-app.rycast.RycastBlood}
+APP_NAME="Blood Type"
+NAME=bloodtype
+BUNDLE_ID=${BLOODTYPE_BUNDLE_ID:-app.rycast.BloodType}
 BIN="$BLOOD_DIR/build/$NAME"
 VERSION=$(sed -n 's/^pub const VERSION: str = "\(.*\)"$/\1/p' "$BLOOD_DIR/app/server.blood")
 [ -n "$VERSION" ] || { echo "build-app.sh: no VERSION in app/server.blood" >&2; exit 1; }
@@ -72,7 +73,7 @@ plist() {
   <key>NSCameraUseContinuityCameraDeviceType</key><true/>
   <key>NSCalendarsFullAccessUsageDescription</key><string>My Schedule shows your meetings and offers to join them when they start.</string>
   <key>NSCalendarsUsageDescription</key><string>My Schedule shows your meetings and offers to join them when they start.</string>
-  <key>NSAppleEventsUsageDescription</key><string>Rycast runs system actions (lock, empty trash, dark mode) through System Events and Finder.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Blood Type runs system actions (lock, empty trash, dark mode) through System Events and Finder.</string>
   <key>NSHumanReadableCopyright</key><string>MIT License</string>
 </dict></plist>
 PLIST
@@ -99,7 +100,7 @@ fi
 if [ "${RYCAST_SKIP_BUILD:-0}" != 1 ]; then
   "$BLOOD_DIR/scripts/deps.sh"
   mkdir -p "$BLOOD_DIR/build"
-  (cd "$BLOOD_DIR" && "${RYCAST_BLOOD:-blood}" build rycast.main --release -o "$BIN")
+  (cd "$BLOOD_DIR" && "${BLOODTYPE_COMPILER:-blood}" build rycast.main --release -o "$BIN")
 fi
 [ -x "$BIN" ] || { echo "build-app.sh: no program at $BIN" >&2; exit 1; }
 
@@ -122,6 +123,37 @@ codesign --display --requirements - "$APP" 2>/dev/null | sed -n 's/^designated =
 echo "built $APP ($(du -sh "$APP" | cut -f1), signed ${SIGN/#-/ad hoc})"
 
 [ "$INSTALL" = 1 ] || exit 0
+
+# Until Dec 23 the app was called Rycast Blood. Its settings and data move to the new name's folders
+# (never over ones already there), and the old app and its command go.
+LOGIN=0
+OLD_APP="${RYCAST_APPS_DIR:-/Applications}/Rycast Blood.app"
+if [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$OLD_APP/Contents/Info.plist" 2>/dev/null)" = app.rycast.RycastBlood ]; then
+  old="$OLD_APP/Contents/MacOS/rycast-blood"
+  # Its login item goes with it; the new app gets one below if it had one.
+  # The first ask only starts reading the setting; the second has it.
+  "$old" login >/dev/null 2>&1 && sleep 1
+  case "$("$old" login 2>/dev/null || true)" in *": on") LOGIN=1 ;; esac
+  "$old" login off >/dev/null 2>&1 && sleep 1
+  "$old" quit >/dev/null 2>&1 || true
+  for _ in $(seq 1 50); do
+    set +e; "$old" status >/dev/null 2>&1; code=$?; set -e
+    [ "$code" = 3 ] && break  # 3: not running
+    sleep 0.1
+  done
+  [ "$code" = 3 ] || { echo "build-app.sh: quit Rycast Blood, then run this again" >&2; exit 1; }
+  for dir in "$HOME/Library/Application Support" "$HOME/Library/Caches"; do
+    if [ -d "$dir/Rycast Blood" ] && [ ! -e "$dir/$APP_NAME" ]; then
+      mv "$dir/Rycast Blood" "$dir/$APP_NAME"
+      echo "moved $dir/Rycast Blood to $APP_NAME"
+    fi
+  done
+  for dir in /opt/homebrew/bin /usr/local/bin "$HOME/.local/bin" ${RYCAST_CLI_DIR:+"$RYCAST_CLI_DIR"}; do
+    if [ "$(readlink "$dir/rycast-blood" 2>/dev/null)" = "$old" ]; then rm "$dir/rycast-blood"; fi
+  done
+  rm -rf "$OLD_APP"
+  echo "removed $OLD_APP, which this app replaces"
+fi
 
 # Quit the running one, and wait for its socket to close, or the new one hands its launch to it.
 "$BIN" quit >/dev/null 2>&1 || true
@@ -152,3 +184,7 @@ echo "linked $CLI_DIR/$NAME -> $DEST/Contents/MacOS/$NAME"
 on_path "$CLI_DIR" || echo "note: $CLI_DIR isn't on your PATH; add it to use \`$NAME\` from a shell" >&2
 
 /usr/bin/open "$DEST"
+if [ "$LOGIN" = 1 ]; then
+  for _ in $(seq 1 50); do "$BIN" status >/dev/null 2>&1 && break; sleep 0.1; done
+  "$BIN" login on || true
+fi

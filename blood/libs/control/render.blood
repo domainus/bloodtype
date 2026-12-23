@@ -38,7 +38,7 @@ pub fn render(reply: Reply, now_ms: u64) -> str {
         .Chats { chats } => ["${c.id}  ${start("${c.turns}", 3)} turns  ${c.title}${if c.state is .Some(s) { "  (${word<AiState>(s)})" } else { "" }}" for c in chats]
         .Tools { tools } => ["${end(t.name, 16)} ${end(word<Policy>(t.policy), 5)} ${t.description}" for t in tools]
         .Models { models, picked_default } => {
-            let out: Vec<str> = if picked_default { ["asking with OpenCode's default (rycast-blood ai model MODEL picks another)"] } else { [] }
+            let out: Vec<str> = if picked_default { ["asking with OpenCode's default (bloodtype ai model MODEL picks another)"] } else { [] }
             for m in models { out.push("${star(m.picked)} ${end(m.id, 40)} ${m.name}  [${m.provider}]${if m.default { "  (default)" } else { "" }}") }
             out
         }
@@ -71,7 +71,7 @@ priv fn millis(micros: u64) -> str { std.text.fmt_f64_fixed(micros.to_f64() / 10
 
 priv fn status_text(st: StatusReport) -> Vec<str> {
     let out: Vec<str> = [
-        "Rycast Blood ${st.version} (pid ${st.pid}, protocol ${st.protocol}), up ${tenths(st.uptime_ms)} s"
+        "Blood Type ${st.version} (pid ${st.pid}, protocol ${st.protocol}), up ${tenths(st.uptime_ms)} s"
         "launcher: ${st.launcher}"
         "items indexed: ${st.items}"
         "plugins: ${st.plugins}"
@@ -84,7 +84,7 @@ priv fn status_text(st: StatusReport) -> Vec<str> {
 priv fn launcher_text(l: LauncherReport) -> Vec<str> {
     let out: Vec<str> = ["phase: ${l.phase} (picked ${l.picked})", "query: ${std.json.encode<str>(l.query.clone())}"]
     if l.view is .Some(v) { out.push("view: ${v} (depth ${l.depth})") }
-    if l.asking is .Some(a) { out.push("asking: ${a}  (answer with `rycast-blood permissions allow|deny PLUGIN PERMISSION`, or submit = Allow, back = Don't Allow)") }
+    if l.asking is .Some(a) { out.push("asking: ${a}  (answer with `bloodtype permissions allow|deny PLUGIN PERMISSION`, or submit = Allow, back = Don't Allow)") }
     if l.screen is .Some(s) { out.push("screen:\n${s}") }
     for i in 0..l.rows.len() {
         let r = l.rows[i]
@@ -134,7 +134,7 @@ priv fn themes_text(t: ThemesReport) -> Vec<str> {
 priv fn theme_text(t: ThemeReport) -> Vec<str> {
     [
         t.theme.trim_end().clone()
-        if t.changes.is_empty() { "\n# ${t.name} (${t.id}) has no changes." } else { "\n# Your changes to ${t.name} (${t.id}); `rycast-blood theme reset` drops them:\n${t.changes.trim_end()}" }
+        if t.changes.is_empty() { "\n# ${t.name} (${t.id}) has no changes." } else { "\n# Your changes to ${t.name} (${t.id}); `bloodtype theme reset` drops them:\n${t.changes.trim_end()}" }
     ]
 }
 
@@ -191,7 +191,7 @@ priv fn ai_text(a: AiReport) -> Vec<str> {
     if a.message is .Some(m) { out.push("  ${m}") }
     if a.service is .Some(s) { out.push("opencode: ${s} (tools ${if a.bridge is .Attached { "attached" } else { "not attached" }})") }
     if a.permission is .Some(p) { out.push("asking: ${p}") }
-    if a.question is .Some(q) { out.push("question: ${q}\n  (answer with `rycast-blood ai answer TEXT`, or `rycast-blood ai dismiss`)") }
+    if a.question is .Some(q) { out.push("question: ${q}\n  (answer with `bloodtype ai answer TEXT`, or `bloodtype ai dismiss`)") }
     if a.model is .Some(m) { out.push("model: ${m}") }
     if a.chat is .Some(c) { out.push("chat ${c.id}: ${c.title}") }
     for c in a.background { out.push("background chat ${c.id}: ${c.title} (${word<AiState>(c.state ?? .Idle)})") }

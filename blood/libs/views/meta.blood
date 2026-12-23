@@ -30,7 +30,7 @@ priv fn read_meta(v: std.json.Value) -> Meta fails { BadView } {
 
 priv fn read_tag(v: std.json.Value) -> Tag fails { BadView } { Tag { text: text_or(v, "text")?, color: color(v)?, icon: icon(v)? } }
 
-/// The lines as text, for `rycast-blood launcher`.
+/// The lines as text, for `bloodtype launcher`.
 pub fn describe_metadata(items: [Meta]) -> str {
     let out = ""
     for m in items {

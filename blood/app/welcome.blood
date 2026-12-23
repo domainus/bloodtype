@@ -18,7 +18,7 @@ pub enum WelcomeEvent {
     /// The launcher was summoned, with every lesson learned (`all`) or not.
     Summoned { all: bool }
     Close
-    /// `rycast-blood welcome reset`.
+    /// `bloodtype welcome reset`.
     Restart
 }
 
@@ -88,7 +88,7 @@ priv fn head(s: State, mut look: kit.Look, mut v: ui.View<Msg>, ground: ui.Color
     for l in all { if learned(s, l) { done += 1 } }
     v.row("head", ui.Box { w: .Fill, h: .Fixed(20.0), gap: 8.0, align: .Center }) { mut v =>
         look.icons.draw(mut v, "mark", "rycast-mark", 18.0, 0xffffffff)
-        kit.label(look, mut v, "title", if finished { "You know your way around Rycast" } else { "Get to know Rycast" }, t.body, .Text, .Fill)
+        kit.label(look, mut v, "title", if finished { "You know your way around Blood Type" } else { "Get to know Blood Type" }, t.body, .Text, .Fill)
         kit.label(look, mut v, "count", if finished { "All done" } else { "${done} of 4" }, t.label, if finished { .Accent } else { .TertiaryText })
         let close = v.style(ui.Style { radius: 10.0, bg: .Some(ground), hover_bg: .Some(look.palette.over(ground, .Control)) })
         v.row("close", ui.Box { style: close, w: .Fixed(20.0), h: .Fixed(20.0), align: .Center, justify: .Center }) { mut v =>

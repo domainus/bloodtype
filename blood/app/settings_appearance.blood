@@ -167,7 +167,7 @@ fn theme_preview(mut look: kit.Look, mut v: ui.View<Msg>) {
         }
         v.rect("rule", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.over(ground, .Separator)) }) })
         v.col("rows", ui.Box { pad: ui.Insets.xy(st.list_inset, 6.0) }) { mut v =>
-            sample_row(mut look, mut v, 0, kit.Row { title: "Open Settings", detail: "Rycast", badge: .Some("set"), kind: "Command" }, "settings")
+            sample_row(mut look, mut v, 0, kit.Row { title: "Open Settings", detail: "Blood Type", badge: .Some("set"), kind: "Command" }, "settings")
             sample_row(mut look, mut v, 1, kit.Row { title: "Open Camera", detail: "Camera", kind: "Command" }, "camera")
         }
         v.row("foot", ui.Box { h: .Fixed(st.foot_height()), align: .Center, pad: ui.Insets.xy(st.bar_inset, 0.0) }) { mut v =>

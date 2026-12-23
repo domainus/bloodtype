@@ -18,7 +18,7 @@ priv fn linux_notify(title: str, body: str) needs { std.sys.Process } fails { Re
             "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications"
             "--method", "org.freedesktop.Notifications.Notify"
             // The app, what it replaces, its icon, the words, no buttons, no hints, the server's own timeout.
-            variant_text("Rycast"), "uint32 0", variant_text(""), variant_text(title), variant_text(escape_markup(body)), "@as []", "@a{sv} {}", "int32 -1"
+            variant_text("Blood Type"), "uint32 0", variant_text(""), variant_text(title), variant_text(escape_markup(body)), "@as []", "@a{sv} {}", "int32 -1"
         ]
         timeout_ms: 5_000
     })?

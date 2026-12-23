@@ -1,4 +1,4 @@
-// The JavaScript side of a plugin's sandbox. Rycast Blood puts this in front of a plugin's own
+// The JavaScript side of a plugin's sandbox. Blood Type puts this in front of a plugin's own
 // modules and runs both as one session of the engine, with no host functions at all: what a plugin
 // asks for (a service call, a log line, a changed contribution) is written down here and read by
 // `take()` after each call. A plugin can't reach anything Rycast didn't hand it as data.

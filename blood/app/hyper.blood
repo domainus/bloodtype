@@ -153,7 +153,7 @@ priv fn hyper_text(s: State) -> str {
     let how = match s.settings.hyper.phase {
         .Off | .Starting => "starting"
         .Active { .. } => "on"
-        .NeedsAccess(g) => "Rycast requires Accessibility (${granted_word(g.accessibility)}) and Input Monitoring (${granted_word(g.input_monitoring)}): System Settings → Privacy & Security; if both are on, quit and reopen Rycast"
+        .NeedsAccess(g) => "Blood Type requires Accessibility (${granted_word(g.accessibility)}) and Input Monitoring (${granted_word(g.input_monitoring)}): System Settings → Privacy & Security; if both are on, quit and reopen Blood Type"
         .Failed(why) => "failed: ${why}"
     }
     let out = "hyper key: ${hyper_title(key)} sends ${c.glyphs()} (${how})"
@@ -162,7 +162,7 @@ priv fn hyper_text(s: State) -> str {
     out
 }
 
-/// `rycast-blood hyper [<key>|off] [shift on|off] [quick-press <what>] [glyph on|off]`: the change
+/// `bloodtype hyper [<key>|off] [shift on|off] [quick-press <what>] [glyph on|off]`: the change
 /// Settings makes.
 fn hyper_answer(mut s: State, key: Option<str>, shift: Option<rycast.control.Switch>, quick_press: Option<str>, glyph: Option<rycast.control.Switch>) -> rycast.control.Reply {
     let choice = s.settings.hyper.choice.clone()

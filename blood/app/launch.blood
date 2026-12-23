@@ -9,7 +9,7 @@ pub enum How {
     /// Picked in the launcher.
     Launcher
     Hotkey
-    /// `rycast-blood run`.
+    /// `bloodtype run`.
     Cli
     /// A Quick AI tool call.
     Ai

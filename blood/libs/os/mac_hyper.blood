@@ -61,12 +61,12 @@ fn mac_hyper_ask(grant: HyperGrant) needs { TapSys, std.sys.Process } fails { Re
 fn mac_hyper_start(config: HyperConfig) -> HyperPort needs { Cf, TapSys, MainSys, LockSys, std.os.Libc, std.sys.Net, std.sys.Process } fails { Refused } {
     // Without Input Monitoring the tap still sees modifiers move but no key, so Hyper would seem to do
     // nothing. (Tinycast asks for Accessibility alone.)
-    if mac_grants().missing().is_some() { fail Refused { why: "The Hyper Key needs Rycast turned on under System Settings → Privacy & Security → Accessibility and Input Monitoring" } }
+    if mac_grants().missing().is_some() { fail Refused { why: "The Hyper Key needs Blood Type turned on under System Settings → Privacy & Security → Accessibility and Input Monitoring" } }
     let pipe = pipe_open()?
     let .Some(context) = tap_start(pipe, true, [(AT_CONFIG, pack_config(config))]) else {
         pipe_finish(pipe)
         close_raw(pipe.read)
-        fail Refused { why: "macOS wouldn't let Rycast change key presses" }
+        fail Refused { why: "macOS wouldn't let Blood Type change key presses" }
     }
     let kept: Vec<Mapping> = []
     if config.key is .CapsLock {

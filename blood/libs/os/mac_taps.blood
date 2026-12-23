@@ -133,7 +133,7 @@ fn mac_monitor_start() -> KeyPort needs { Cf, TapSys, std.os.Libc, std.sys.Net }
     let .Some(context) = tap_start(pipe, false, []) else {
         pipe_finish(pipe)
         close_raw(pipe.read)
-        fail Refused { why: "Text expansion needs Rycast turned on under System Settings → Privacy & Security → Accessibility" }
+        fail Refused { why: "Text expansion needs Blood Type turned on under System Settings → Privacy & Security → Accessibility" }
     }
     KeyPort { pipe, context }
 }

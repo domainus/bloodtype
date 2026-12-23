@@ -211,7 +211,7 @@ test "an MCP tool is called without a model, in a new session when OpenCode lost
             link.close()
         }?
         assert(notes[..3] == ["{\"n\":1}", "\"two\"", "${mcp_namespace("Linear EU")}.get: no such issue"])
-        assert(notes[3].contains("didn't load Rycast's MCP bridge"))
+        assert(notes[3].contains("didn't load Blood Type's MCP bridge"))
         assert(world.heard.filter({ h => h.starts_with("POST /api/session {") }).len() == 2)
         // The skills' links were made to fit.
         assert(read_file_text("${places.workspace()}/.opencode/skills/rycast/SKILL.md") == .Some("see calculator.md"))

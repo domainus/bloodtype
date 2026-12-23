@@ -315,9 +315,6 @@ priv fn run_row(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
             if inline(s) { submit_arguments(mut s, mut cmds); return }
             let typed = s.query.value.trim().clone()
             if id is .Fallback { .. } { run_or_say(mut s, id, Launch { query: .Some(typed) }, mut cmds); return }
-            let key = id.text()
-            s.catalog.visit(key, if typed.is_empty() { .None } else { .Some(typed.clone()) }, s.now_ms)
-            keep_usage(mut s)
             run_or_say(mut s, id, Launch { query: .Some(typed) }, mut cmds)
         }
         .Argument { id, text, .. } => run_with(mut s, id, text, mut cmds)
@@ -338,8 +335,6 @@ priv fn run_row(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
 
 /// Runs an item with the text typed after its keyword.
 priv fn run_with(mut s: State, id: rycast.launcher.ActionId, text: str, mut cmds: ui.Cmds<Msg>) {
-    s.catalog.visit(id.text(), .None, s.now_ms)
-    keep_usage(mut s)
     run_or_say(mut s, id, Launch { text: .Some(text.clone()) }, mut cmds)
 }
 
@@ -349,6 +344,13 @@ priv fn run_or_say(mut s: State, id: rycast.launcher.ActionId, launch: Launch, m
 
 /// Runs an action id, wherever it came from, or says why it can't.
 pub fn run(mut s: State, id: rycast.launcher.ActionId, launch: Launch, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
+    // However it is started, it was used: Suggestions and the ranking follow.
+    let key = id.text()
+    if s.catalog.get(key) is .Some(_) {
+        let typed = (launch.query.clone() ?? "").trim().clone()
+        s.catalog.visit(key, if typed.is_empty() { .None } else { .Some(typed.clone()) }, s.now_ms)
+        keep_usage(mut s)
+    }
     match id {
         .Summon => dispatch(mut s, .Summon, mut cmds)
         .App(_) => {

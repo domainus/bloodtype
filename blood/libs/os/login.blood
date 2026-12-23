@@ -23,7 +23,7 @@ pub layer Login.Native: Login needs { Cf, LoginSys, std.sys.Fs, std.sys.Process 
     fn set(session: rycast.platform.Session, on: bool) -> LoginItem fails { Refused } {
         if std.os.macos() { return mac_login_set(on)? }
         let program = if session.appimage.is_empty() { std.sys.Process.self_path() ?? "" } else { session.appimage.clone() }
-        if program.is_empty() { fail Refused { why: "Can't tell where Rycast runs from" } }
+        if program.is_empty() { fail Refused { why: "Can't tell where Blood Type runs from" } }
         autostart_set(session, program, on)?
     }
 }
@@ -35,7 +35,7 @@ pub fn open_login_settings() needs { std.sys.Process } fails { Refused } {
 }
 
 /// The XDG autostart entry (Desktop Application Autostart Specification).
-priv fn autostart_file(session: rycast.platform.Session) -> str { "${session.config}/autostart/rycast-blood.desktop" }
+priv fn autostart_file(session: rycast.platform.Session) -> str { "${session.config}/autostart/bloodtype.desktop" }
 
 priv fn autostart_read(session: rycast.platform.Session) -> LoginItem needs { std.sys.Fs } {
     if session.config.is_empty() { return .Unsupported }
@@ -50,7 +50,7 @@ priv fn autostart_set(session: rycast.platform.Session, program: str, on: bool) 
     try {
         if on {
             std.sys.Fs.make_dir_all("${session.config}/autostart")?
-            let entry: [u8] = "[Desktop Entry]\nType=Application\nVersion=1.0\nName=Rycast\nExec=${exec_word(program)}\nTerminal=false\n"
+            let entry: [u8] = "[Desktop Entry]\nType=Application\nVersion=1.0\nName=Blood Type\nExec=${exec_word(program)}\nTerminal=false\n"
             std.sys.Fs.write_atomic(file, entry)?
         } else if std.sys.Fs.exists(file)? {
             std.sys.Fs.remove(file)?

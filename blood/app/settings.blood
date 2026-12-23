@@ -18,10 +18,10 @@ pub enum Tab { General, Appearance, Hotkeys, Aliases, Extensions }
 pub struct TabRow { pub tab: Tab, pub title: str, pub group: str, pub icon: str, pub keywords: str }
 
 pub const TABS: [TabRow; 5] = [
-    TabRow { tab: .General, title: "General", group: "Rycast", icon: "rycast-settings-gear", keywords: "open launch login startup index rescan rankings folder data reload" }
-    TabRow { tab: .Appearance, title: "Appearance", group: "Rycast", icon: "rycast-settings-appearance", keywords: "theme dark light colors colours editor accent look" }
-    TabRow { tab: .Hotkeys, title: "Hotkeys", group: "Rycast", icon: "rycast-settings-command", keywords: "shortcuts keyboard record bind chord hyper caps lock" }
-    TabRow { tab: .Aliases, title: "Aliases", group: "Rycast", icon: "rycast-settings-alias", keywords: "alias abbreviation keyword" }
+    TabRow { tab: .General, title: "General", group: "Blood Type", icon: "rycast-settings-gear", keywords: "open launch login startup index rescan rankings folder data reload" }
+    TabRow { tab: .Appearance, title: "Appearance", group: "Blood Type", icon: "rycast-settings-appearance", keywords: "theme dark light colors colours editor accent look" }
+    TabRow { tab: .Hotkeys, title: "Hotkeys", group: "Blood Type", icon: "rycast-settings-command", keywords: "shortcuts keyboard record bind chord hyper caps lock" }
+    TabRow { tab: .Aliases, title: "Aliases", group: "Blood Type", icon: "rycast-settings-alias", keywords: "alias abbreviation keyword" }
     TabRow { tab: .Extensions, title: "Extensions", group: "Plugins", icon: "rycast-settings-puzzle", keywords: "plugins permissions preferences commands" }
 ]
 

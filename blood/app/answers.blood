@@ -1,4 +1,4 @@
-/// Answers to `rycast-blood <command>`: each goes through the launcher's own state machine
+/// Answers to `bloodtype <command>`: each goes through the launcher's own state machine
 /// (`dispatch`) or the function a key press calls, so the command line and the panel can't drift
 /// apart.
 namespace rycast
@@ -60,7 +60,7 @@ priv fn panel_answer(mut s: State, command: rycast.control.PanelCommand, from: H
         }
         _ => {}
     }
-    if s.phase is .Hidden { return .Error { code: .Busy, message: "the launcher is hidden (rycast-blood open)" } }
+    if s.phase is .Hidden { return .Error { code: .Busy, message: "the launcher is hidden (bloodtype open)" } }
     match command {
         // With ⌘K open, the text goes to the menu's search field, as typing does.
         .Type { text } => {
@@ -174,7 +174,7 @@ fn item_answer(mut s: State, command: rycast.control.ItemCommand) -> rycast.cont
     }
 }
 
-priv fn missing(action: str) -> rycast.control.Reply { .Error { code: .NotFound, message: "no item `${action}` (rycast-blood actions lists them)" } }
+priv fn missing(action: str) -> rycast.control.Reply { .Error { code: .NotFound, message: "no item `${action}` (bloodtype actions lists them)" } }
 
 priv fn title_of(s: State, action: str) -> str { if s.catalog.get(action) is .Some(item) { item.title.clone() } else { action.clone() } }
 

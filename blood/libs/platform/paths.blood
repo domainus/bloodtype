@@ -1,16 +1,16 @@
 /// Where Rycast keeps its files.
 namespace rycast.platform
 
-/// Overrides every folder for throwaway runs: `RYCAST_BLOOD_HOME=/tmp/x`. Its own name, so a run
+/// Overrides every folder for throwaway runs: `BLOODTYPE_HOME=/tmp/x`. Its own name, so a run
 /// of this app never lands in the Rust app's folders.
-pub const HOME_ENV: str = "RYCAST_BLOOD_HOME"
+pub const HOME_ENV: str = "BLOODTYPE_HOME"
 
 /// The folder name under each of the OS's own folders. Not `rycast`, which is the Rust app's: both
 /// can be installed at once.
-priv const FOLDER: str = "rycast-blood"
+priv const FOLDER: str = "bloodtype"
 
 /// The same on macOS, where these folders are named as the app is.
-priv const MAC_FOLDER: str = "Rycast Blood"
+priv const MAC_FOLDER: str = "Blood Type"
 
 pub struct Paths {
     /// Settings, themes and the user's own plugins (`plugins/<id>/`).
@@ -22,7 +22,7 @@ pub struct Paths {
 }
 
 pub fn Paths.resolve() -> Paths needs { std.sys.Env } {
-    if set("RYCAST_BLOOD_HOME") is .Some(root) { return Paths.under(root) }
+    if set("BLOODTYPE_HOME") is .Some(root) { return Paths.under(root) }
     let .Some(home) = set("HOME") else { return Paths.under("/tmp/${FOLDER}") }
     if std.os.macos() {
         let support = "${home}/Library/Application Support/${MAC_FOLDER}"

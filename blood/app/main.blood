@@ -29,7 +29,7 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
     let state = State.load(rycast.store.Store { dir: paths.data.clone(), mode }, start.resources, paths.config, now_ms(), std.sys.Process.pid())
     if start.appearance is .Some(mode) { state.theme.themes.choice.mode = mode; restyle(mut state) }
     if start.theme is .Some(name) {
-        if state.theme.themes.find(name, .Dark) is .Err(why) { std.sys.Stdio.eprintln("rycast-blood: ${why.text()}"); return 2 }
+        if state.theme.themes.find(name, .Dark) is .Err(why) { std.sys.Stdio.eprintln("bloodtype: ${why.text()}"); return 2 }
         let _ = choose_theme(mut state, name)
     }
     state.home = session.home.clone()
@@ -261,14 +261,14 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders:
         ask.take(mut s)
         if again { r.invalidate_all() }
     }
-    for h in move held { let Held { asked: one, .. } = move h; one.reply(.Error { code: .NotRunning, message: "Rycast is quitting" }) }
+    for h in move held { let Held { asked: one, .. } = move h; one.reply(.Error { code: .NotRunning, message: "Blood Type is quitting" }) }
     host.store(0, .Release)
     0
 }
 
 /// The windows showing now.
 fn declare(s: State, mut sh: ui.app.Shell<Win, Msg>) {
-    sh.window_with(.Launcher, "Rycast Blood", ui.app.WindowSpec {
+    sh.window_with(.Launcher, "Blood Type", ui.app.WindowSpec {
         kind: .FloatingPanel { size: ui.app.Size { w: kit.PANEL_W, h: kit.PANEL_H }, origin: host_origin(s), visible: !(s.phase is .Hidden) }
     })
     sh.on_change { info => .Active(info.focused) }
@@ -295,7 +295,7 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
     // Until a few turns pass with nothing left to land.
     while quiet < 4 && std.sys.Clock.now() < deadline {
         let _ = r.next(mut s,
-            { _, sh => sh.window(.Launcher, "Rycast", kit.PANEL_W, kit.PANEL_H) },
+            { _, sh => sh.window(.Launcher, "Blood Type", kit.PANEL_W, kit.PANEL_H) },
             { _, s, mut v => if over { draw_overlay(s, mut look, mut v) } else if s.settings.display is .InLauncher { kit.panel(mut look, mut v, { mut look, mut v => draw_settings(s, mut look, mut v) }) } else { draw_launcher(s, mut look, mut v) } },
             { mut s, move m, mut c => update(mut s, move m, mut c) })
         if first {
@@ -379,10 +379,10 @@ fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
         match rycast.control.bind(paths.data) {
             .Running => {
                 let reply = rycast.control.send(paths.data, .Panel(.Open {}))
-                if reply is .Error { message, .. } { std.sys.Stdio.eprintln("rycast-blood: another Rycast Blood is running but didn't answer: ${message}"); 1 } else { 0 }
+                if reply is .Error { message, .. } { std.sys.Stdio.eprintln("bloodtype: another Blood Type is running but didn't answer: ${message}"); 1 } else { 0 }
             }
             .Failed(why) => {
-                std.sys.Stdio.eprintln("rycast-blood: no command line this run: ${why}")
+                std.sys.Stdio.eprintln("bloodtype: no command line this run: ${why}")
                 run_app(start, paths, host, asked)
             }
             .Ours(listener) => {
@@ -403,7 +403,7 @@ fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
             }
         }
     }
-    for one in move std.sync.Channel.into_vec(move asked) { one.reply(.Error { code: .NotRunning, message: "Rycast is quitting" }) }
+    for one in move std.sync.Channel.into_vec(move asked) { one.reply(.Error { code: .NotRunning, message: "Blood Type is quitting" }) }
     code
 }
 
@@ -437,7 +437,7 @@ pub fn main() -> u8 {
                 "--look" => paint = match args[i + 1] { "raw" => .Some(.Raw), "native" => .Some(.Native), _ => .None }
                 "--theme" => named = .Some(args[i + 1].clone())
                 "--scene" => scene = args[i + 1].clone()
-                other => { std.sys.Stdio.eprintln("rycast-blood: unknown option ${other}"); return 2 }
+                other => { std.sys.Stdio.eprintln("bloodtype: unknown option ${other}"); return 2 }
             }
             i += 2
         }

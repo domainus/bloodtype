@@ -86,7 +86,7 @@ fn dialog_hints(s: State) -> Vec<kit.Hint> {
     [kit.Hint { title: yes, caps: ["↵"] }, kit.Hint { title: no, caps: ["esc"] }]
 }
 
-/// The question showing, in one line, for `rycast-blood launcher`.
+/// The question showing, in one line, for `bloodtype launcher`.
 fn question_line(s: State) -> Option<str> {
     let g = s.host.gate
     if !g.wishes.is_empty() {

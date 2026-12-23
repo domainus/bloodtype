@@ -101,7 +101,7 @@ priv fn write_files(dir: str, files: Vec<(str, str)>) -> Option<str> needs { std
 priv fn post_notice(line: str) needs { std.sys.Process } {
     let p = if std.os.macos() {
         rycast.os.Program { name: "osascript", args: ["-e", "on run argv", "-e", "display notification (item 1 of argv) with title \"Quick AI\"", "-e", "end run", line.clone()] }
-    } else { rycast.os.Program { name: "notify-send", args: ["--app-name=Rycast", "--", "Quick AI", line.clone()] } }
+    } else { rycast.os.Program { name: "notify-send", args: ["--app-name=Blood Type", "--", "Quick AI", line.clone()] } }
     // Without one nothing is said; the chat waits all the same.
     try { let _ = rycast.os.run(p)? } catch { rycast.os.Refused { .. } => {} }
 }

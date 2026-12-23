@@ -52,9 +52,9 @@ priv fn launcher_rows() -> Vec<Def> {
     [
         Def {
             name: "status", usage: "status", example: "status"
-            about: "what the running Rycast is doing"
+            about: "what the running Blood Type is doing"
             ai: .Read, plugin: .Read, reply: "status"
-            tool: "What the running Rycast is doing: version, launcher phase, how many items are indexed, plugins and their errors."
+            tool: "What the running Blood Type is doing: version, launcher phase, how many items are indexed, plugins and their errors."
         }
         // The panel's own controls drive what the user is looking at, and Quick AI is in it; a plugin
         // drives its own views with `Nav`, but may summon or close the launcher.
@@ -128,7 +128,7 @@ priv fn launcher_rows() -> Vec<Def> {
             name: "calc", usage: "calc QUERY... [--explain]", example: "calc 2 + 2 --explain"
             about: "the calculator's answer to QUERY (root search's first row); --explain lists every reading, ranked"
             ai: .Read, plugin: .Read, args: "{\"query\":\"1 m to ft\",\"explain\":true}", reply: "calc"
-            tool: "Ask Rycast's calculator, as typing in the launcher does: arithmetic, units, currency, dates and time zones, and the phrases plugins add (`20% tip on 85 usd`). `explain` lists every reading it found, best first, to see why an answer came out as it did."
+            tool: "Ask Blood Type's calculator, as typing in the launcher does: arithmetic, units, currency, dates and time zones, and the phrases plugins add (`20% tip on 85 usd`). `explain` lists every reading it found, best first, to see why an answer came out as it did."
             params: [
                 Param { name: "query", kind: .Text, required: true, about: "What to calculate, as a person would type it." }
                 Param { name: "explain", kind: .Bool, required: false, about: "true to list every reading." }
@@ -152,7 +152,7 @@ priv fn launcher_rows() -> Vec<Def> {
             name: "actions", usage: "actions [PREFIX]", example: "actions cmd:"
             about: "every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX"
             ai: .Read, plugin: .Read, args: "{\"prefix\":\"cmd:\"}", reply: "items"
-            tool: "Every action id Rycast knows (`app:` apps, `cmd:` built-in commands, `plugin:` plugin commands, `item:` plugin items), with its title and the app or file it opens, optionally only those starting with `prefix`."
+            tool: "Every action id Blood Type knows (`app:` apps, `cmd:` built-in commands, `plugin:` plugin commands, `item:` plugin items), with its title and the app or file it opens, optionally only those starting with `prefix`."
             params: [
                 Param { name: "prefix", kind: .Text, required: false, about: "Only ids starting with this, such as `cmd:` or `app:`." }
             ]

@@ -9,7 +9,7 @@ namespace rycast
 @derive(Copy, Eq, Show)
 pub enum Keep { Save, Copy }
 
-/// A photo in progress. `reply` is the ticket of a waiting `rycast-blood camera photo`.
+/// A photo in progress. `reply` is the ticket of a waiting `bloodtype camera photo`.
 @derive(Copy, Eq, Show)
 pub enum Shot { Idle, Taking { how: Keep, reply: Option<u64> } }
 
@@ -253,10 +253,10 @@ pub fn camera_act(mut s: State, does: rycast.launcher.CameraDoes, reply: Option<
     }
 }
 
-/// `rycast-blood camera …`. What has to wait for a frame answers later.
+/// `bloodtype camera …`. What has to wait for a frame answers later.
 pub fn camera_answer(mut s: State, command: rycast.control.AppCommand, mut cmds: ui.Cmds<Msg>) -> rycast.control.Reply {
     if command is .CameraOpen { open_camera(mut s, mut cmds); return .Done("camera open") }
-    if !camera_showing(s) { return .Error { code: .Busy, message: "the camera isn't open (`rycast-blood camera open`)" } }
+    if !camera_showing(s) { return .Error { code: .Busy, message: "the camera isn't open (`bloodtype camera open`)" } }
     let does: rycast.launcher.CameraDoes = match command {
         .CameraClose => { pop(mut s, mut cmds); return .Done("camera closed") }
         .CameraPhoto => .Photo
@@ -329,7 +329,7 @@ pub fn keep_photo(session: rycast.platform.Session, picture: rycast.os.Picture, 
     let bytes = picture.png()?
     if how is .Copy {
         // The clipboard takes pictures as files; the runtime folder is this user's alone.
-        let file = "${session.runtime}/rycast-blood-photo.png"
+        let file = "${session.runtime}/bloodtype-photo.png"
         write_photo(file, bytes)?
         rycast.os.Clipboard.write_image(session, file)?
         return file
@@ -337,7 +337,7 @@ pub fn keep_photo(session: rycast.platform.Session, picture: rycast.os.Picture, 
     if session.pictures.is_empty() { fail rycast.os.Refused { why: "there's no Pictures folder" } }
     try { std.sys.Fs.make_dir_all(session.pictures)? } catch { std.sys.IoError { .. } => fail rycast.os.Refused { why: "can't make ${session.pictures}" } }
     let t = LocalTime.read(at_ms).at(at_ms.to_i64())
-    let name = "Rycast Photo ${t.date.year}-${two(t.date.month.to_u64())}-${two(t.date.day.to_u64())} at ${two(t.time.hour.to_u64())}.${two(t.time.minute.to_u64())}.${two(t.time.second.to_u64())}"
+    let name = "Blood Type Photo ${t.date.year}-${two(t.date.month.to_u64())}-${two(t.date.day.to_u64())} at ${two(t.time.hour.to_u64())}.${two(t.time.minute.to_u64())}.${two(t.time.second.to_u64())}"
     // Two photos in one second: "… (2).png", as macOS names screenshots.
     let file = "${session.pictures}/${name}.png"
     let n: u64 = 1

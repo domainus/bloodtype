@@ -83,17 +83,17 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
 
 ## The app itself
 
-`scripts/build-app.sh --install` makes and opens `Rycast Blood.app`.
+`scripts/build-app.sh --install` makes and opens `Blood Type.app`.
 
 - It builds, signs and opens beside `Rycast.app`; no Dock icon, not even for a moment, and no Rycast menu
   bar; fonts, icons and plugins are there (they come from the bundle's `Resources`).
-- A bare `rycast-blood` in a terminal opens the app and returns, and Accessibility names Rycast Blood,
-  not the terminal. `rycast-blood status` answers.
-- ⌥Space opens and closes the panel. While the Rust app holds it, `rycast-blood hotkeys list` says so.
+- A bare `bloodtype` in a terminal opens the app and returns, and Accessibility names Blood Type,
+  not the terminal. `bloodtype status` answers.
+- ⌥Space opens and closes the panel. While the Rust app holds it, `bloodtype hotkeys list` says so.
 - The panel opens on the main display (the one with the menu bar in System Settings → Displays), a little
   above the middle, or where it was last dropped there; over full-screen apps too.
 - Escape, a click elsewhere and the hotkey each close it, and typing goes on in the app it came from. The
-  same the first time after opening Rycast Blood from Finder, when Rycast itself is the app in front.
+  same the first time after opening Blood Type from Finder, when Rycast itself is the app in front.
 - ⌘Q, ⌘W, ⌘H and ⌘M in the launcher don't quit, close or hide anything. ⌘A, ⌘C, ⌘X, ⌘V and ⌘Z work in its
   fields, and an input method (Japanese, or ⌥E then E) composes in place.
 - ⌘, opens Settings in front with the keyboard, a Dock icon and a menu bar. Clicking another app leaves it

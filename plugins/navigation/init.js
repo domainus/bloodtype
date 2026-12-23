@@ -24,7 +24,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             const app = await Apps.Frontmost();
             const placeholder = "Filter by menu item title…";
             if (!app) {
-                return { kind: "list", placeholder, emptyView: { icon: "☰", title: "No App in Front", description: "Open Rycast from the app whose menus you want to search." } };
+                return { kind: "list", placeholder, emptyView: { icon: "☰", title: "No App in Front", description: "Open the launcher from the app whose menus you want to search." } };
             }
             /** @type {MenuItemInfo[]} */
             let items;

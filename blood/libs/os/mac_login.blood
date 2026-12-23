@@ -42,11 +42,11 @@ fn mac_login_read() -> LoginItem needs { Cf, LoginSys } {
 
 fn mac_login_set(on: bool) -> LoginItem needs { Cf, LoginSys } fails { Refused } {
     if !(std.os.target() is .MacOs) { return .Unsupported }
-    if !in_bundle() { fail Refused { why: "Launch at login needs Rycast.app, not the program inside it" } }
+    if !in_bundle() { fail Refused { why: "Launch at login needs Blood Type.app, not the program inside it" } }
     let pool = Cf.pool_push()
     defer Cf.pool_pop(pool)
     let .Some(class) = LoginSys.class(c"SMAppService") else { fail Refused { why: "Launch at login needs macOS 13" } }
-    let .Some(service) = LoginSys.main_app(class) else { fail Refused { why: "macOS has no login item for Rycast" } }
+    let .Some(service) = LoginSys.main_app(class) else { fail Refused { why: "macOS has no login item for Blood Type" } }
     let error: Option<Ref> = .None
     let done = if on { LoginSys.register(service, mut error) } else { LoginSys.unregister(service, mut error) }
     let now = mac_login_read()

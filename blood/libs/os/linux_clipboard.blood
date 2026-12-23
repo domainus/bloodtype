@@ -94,7 +94,7 @@ fn linux_selected(session: rycast.platform.Session) -> str needs { std.sys.Proce
 
 /// Linux has no mark for a passing copy that others know, so Rycast notes its own: which text, as a
 /// number that doesn't give it away, in this session's private folder.
-priv fn mark_file(session: rycast.platform.Session) -> str { "${session.runtime}/rycast-blood-transient" }
+priv fn mark_file(session: rycast.platform.Session) -> str { "${session.runtime}/bloodtype-transient" }
 
 fn mark_transient(session: rycast.platform.Session, text: str) needs { std.sys.Fs } {
     let mark: [u8] = "${std.hash.xxh64(text, 0)}"

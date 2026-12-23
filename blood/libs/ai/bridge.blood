@@ -31,7 +31,7 @@ pub fn Link.call_tool(l: Link, places: Places, server: str, tool: str, args: std
         .None => try { places.lookout.find_service()? } catch { e => fail CantCall { why: e.message() } }
     }
     let folder = places.workspace()
-    try { install(places)? } catch { std.sys.IoError { kind, .. } => fail CantCall { why: "can't write Rycast's MCP bridge for OpenCode: ${kind}" } }
+    try { install(places)? } catch { std.sys.IoError { kind, .. } => fail CantCall { why: "can't write Blood Type's MCP bridge for OpenCode: ${kind}" } }
     for _ in 0..2 {
         let kept = l.linked.with { mut s => s.calls.clone() }
         let session = match kept {
@@ -48,13 +48,13 @@ pub fn Link.call_tool(l: Link, places: Places, server: str, tool: str, args: std
             .Refused { why } => fail CantCall { why: "${called}: ${why}" }
         }
     }
-    fail CantCall { why: "${called}: OpenCode keeps losing Rycast's session" }
+    fail CantCall { why: "${called}: OpenCode keeps losing Blood Type's session" }
 }
 
 priv fn Server.call_session(s: Server, folder: str) -> str
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { WireError } {
     let id = new_id("ses_", true)?
-    s.create_session(folder, id, "Rycast tool calls", .None, .None)?
+    s.create_session(folder, id, "Blood Type tool calls", .None, .None)?
     id
 }
 
@@ -84,7 +84,7 @@ priv fn refused(status: u16, body: str) -> Answered {
     let kind = text_at(v, "type") ?? ""
     if why.contains("Session not found") || (text_at(v, "_tag") ?? "") == "SessionNotFoundError" { return .NoSession }
     if status == 404 || kind.starts_with("rpc.") && kind != "rpc.invalid_output" {
-        return .Refused { why: "OpenCode didn't load Rycast's MCP bridge (is it new enough for plugin RPC?): ${why}" }
+        return .Refused { why: "OpenCode didn't load Blood Type's MCP bridge (is it new enough for plugin RPC?): ${why}" }
     }
     .Refused { why }
 }

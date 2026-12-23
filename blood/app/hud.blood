@@ -109,7 +109,7 @@ priv fn Banner.height(b: Banner) -> f32 {
 fn declare_overlays(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     let screen = s.host.screen
     let middle = screen.x + screen.w / 2.0
-    sh.window_with(.Hud, "Rycast HUD", ui.app.WindowSpec { kind: .OverlayHud {
+    sh.window_with(.Hud, "Blood Type HUD", ui.app.WindowSpec { kind: .OverlayHud {
         size: ui.app.Size { w: HUD_W, h: HUD_H }
         origin: .Some(ui.app.Point { x: middle - HUD_W / 2.0, y: screen.top(screen.h - HUD_LIFT - HUD_H, HUD_H) })
         ignores_mouse: true
@@ -117,7 +117,7 @@ fn declare_overlays(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     } })
     let tall = if s.host.banner.now is .Some(b) { b.height() } else { 240.0 }
     let wide = CARD_W + 2.0 * MARGIN
-    sh.window_with(.Banner, "Rycast Banner", ui.app.WindowSpec { kind: .OverlayHud {
+    sh.window_with(.Banner, "Blood Type Banner", ui.app.WindowSpec { kind: .OverlayHud {
         size: ui.app.Size { w: wide, h: tall }
         // A little above the middle, where macOS puts its alerts and Raycast its window.
         origin: .Some(ui.app.Point { x: middle - wide / 2.0, y: screen.top(std.num.max(screen.h * 0.45 - tall / 2.0, MARGIN), tall) })

@@ -237,7 +237,7 @@ fn at_edge(s: State, end: bool) -> bool {
     }
 }
 
-/// `rycast-blood launcher`'s lines for the fields: each placeholder and its value.
+/// `bloodtype launcher`'s lines for the fields: each placeholder and its value.
 fn argument_lines(s: State) -> Vec<str> {
     let .Some(f) = s.host.filling else { return [] }
     let out: Vec<str> = []
@@ -249,7 +249,7 @@ fn argument_lines(s: State) -> Vec<str> {
     out
 }
 
-/// `rycast-blood form set NAME VALUE` while the fields show: sets the argument named (or
+/// `bloodtype form set NAME VALUE` while the fields show: sets the argument named (or
 /// placeholdered) `field`.
 fn set_argument(mut s: State, field: str, value: str) -> Result<(), str> {
     let .Some(f) = s.host.filling else { return .Err("no arguments are showing") }

@@ -69,7 +69,7 @@ test "an answer streams in, ends and is saved" {
     let done = heard(mut ai, .Finished { how: .Succeeded })
     let reply = ai.live.chat.turns[0].reply.clone()
     assert(reply.end is .Done && reply.text() == "Because")
-    assert(reply.tools_line() == .Some("Used Rycast: hotkeys list") && !reply.tool_failed())
+    assert(reply.tools_line() == .Some("Used Blood Type: hotkeys list") && !reply.tool_failed())
     assert(done.any { e => e is .Store { task: .Write { change } } && change.path() == "/d/ai/c1000.json" })
     assert(ai.chats.len() == 1 && ai.chats[0].title == "why?")
 }
@@ -109,7 +109,7 @@ test "OpenCode's question is asked field by field, and answered once" {
 test "a permission is decided once, and asked for again when OpenCode didn't take the answer" {
     let ai = answering()
     let _ = heard(mut ai, .Permission { ask: PermissionAsk { request: "p", action: "rycast_theme_set", resources: [], message: .None } })
-    if ai.live.run is .Approving { ask } { assert(asking(ask) == "run Rycast's “theme set” command") } else { assert(false) }
+    if ai.live.run is .Approving { ask } { assert(asking(ask) == "run Blood Type's “theme set” command") } else { assert(false) }
     assert(jobs(step(mut ai, .Decide { decision: .Always })).len() == 1)
     assert(step(mut ai, .Decide { decision: .Once }).is_empty())
     let again = step(mut ai, .Unanswered { session: "s1", why: "no" })

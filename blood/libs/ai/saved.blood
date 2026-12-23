@@ -90,10 +90,10 @@ priv fn callees(code: str) -> Vec<Callee> fails { CantSave } {
 priv fn own_command(tool: str) -> str fails { CantSave } {
     for d in rycast.control.commands() {
         if rycast.control.tool_name(d.name) != tool { continue }
-        if d.plugin is .Hidden { fail CantSave { code: .Invalid, why: "Rycast's ${tool} can't run from a command" } }
+        if d.plugin is .Hidden { fail CantSave { code: .Invalid, why: "Blood Type's ${tool} can't run from a command" } }
         return d.name.clone()
     }
-    fail CantSave { code: .Invalid, why: "Rycast has no tool ${tool}" }
+    fail CantSave { code: .Invalid, why: "Blood Type has no tool ${tool}" }
 }
 
 priv fn word_byte(b: u8) -> bool {
@@ -121,7 +121,7 @@ priv fn calls_search(code: str) -> bool {
 /// The plugin's files for every saved program.
 priv fn plugin_files(programs: Vec<Program>, contract: str) -> Vec<(str, str)> fails { CantSave } {
     let files: Vec<(str, str)> = [("plugin.toml", "id = \"${SAVED_PLUGIN}\"\nname = \"Saved Commands\"\nversion = \"0.1.0\"\ncontract = \"${contract}\"\ndescription = \"Code Mode programs saved from Quick AI answers, rerun with no model.\"\npermissions = [\"mcp\", \"rycast\"]\n")]
-    let init = "// Written by Rycast (Quick AI → ⌘K → Save as Command) and rewritten on every save: edit the\n// programs in programs/, not this file.\nconst plugin = require(\"@rycast/plugin\");\n"
+    let init = "// Written by Blood Type (Quick AI → ⌘K → Save as Command) and rewritten on every save: edit the\n// programs in programs/, not this file.\nconst plugin = require(\"@rycast/plugin\");\n"
     for p in programs { init.push("const ${program_var(p.id)} = require(\"./programs/${p.id}.js\");\n") }
     init.push(LAUNCHER)
     for p in programs {
