@@ -55,10 +55,10 @@ test "every built-in theme reads" {
     provide { std.sys.SystemFs } {
         let t = shipped()
         for b in t.broken { assert(b.text() == "") }
-        assert(t.all.len() == 12)
-        assert(t.all[4].id == "brutalist")
-        assert(t.all[4].style().panel_shadow is .Hard)
-        assert(t.all[4].names().search_icon == "→")
+        assert(t.all.len() == 14)
+        assert(t.all[6].id == "brutalist")
+        assert(t.all[6].style().panel_shadow is .Hard)
+        assert(t.all[6].names().search_icon == "→")
     }
 }
 
