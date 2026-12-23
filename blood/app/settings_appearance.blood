@@ -44,8 +44,8 @@ fn draft_buttons(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     }
 }
 
-/// How many themes stand side by side: as many as the card has room for at the window's usual width.
-priv const SWATCHES: u64 = 5
+/// A swatch's width with its ring.
+priv const SWATCH_W: f32 = 100.0
 
 priv fn themes_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     kit.section(mut look, mut v, "Appearance") { mut look, mut v =>
@@ -65,10 +65,11 @@ priv fn theme_swatches(s: State, look: kit.Look, mut v: ui.View<Msg>, a: kit.App
     let at = [i for i in 0..s.theme.themes.all.len() if s.theme.themes.all[i].appearance == a]
     v.col("swatches-${a.word()}", ui.Box { gap: 10.0, pad: ui.Insets.xy(12.0, 10.0) }) { mut v =>
         kit.label(look, mut v, "title", if a is .Dark { "Dark theme" } else { "Light theme" }, look.style.types.body, .Text)
+        let across = std.num.max(((card_room(mut v) + 12.0) / (SWATCH_W + 12.0)).to_u64(), 1)
         let line: u64 = 0
-        while line * SWATCHES < at.len() {
+        while line * across < at.len() {
             v.row_ix(line, ui.Box { gap: 12.0 }) { mut v =>
-                for n in line * SWATCHES..std.num.min((line + 1) * SWATCHES, at.len()) { theme_swatch(s, look, mut v, at[n]) }
+                for n in line * across..std.num.min((line + 1) * across, at.len()) { theme_swatch(s, look, mut v, at[n]) }
             }
             line += 1
         }
@@ -101,7 +102,7 @@ priv fn theme_swatch(s: State, look: kit.Look, mut v: ui.View<Msg>, at: u64) {
     let ring = if used { look.palette.of(.Accent).with_alpha(1.0) } else { ui.Color.clear() }
     v.col(one.id, ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
         v.on_click(.Settings(.Theme(one.id.clone())))
-        v.col("ring", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets.all(4.0), style: v.style(ui.Style { radius: 11.0, border_w: 2.0, border: .Some(ring) }) }) { mut v =>
+        v.col("ring", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets.all(2.0), style: v.style(ui.Style { radius: 10.0, border_w: 2.0, border: .Some(ring) }) }) { mut v =>
             let ground = p.ground().with_alpha(1.0)
             let face = v.style(ui.Style { radius: 8.0, bg: .Some(ground), border_w: 1.0, border: .Some(p.over(ground, .Border)) })
             v.col("face", ui.Box { style: face, w: .Fixed(96.0), h: .Fixed(58.0), gap: 5.0, pad: ui.Insets.all(8.0) }) { mut v =>
@@ -155,7 +156,9 @@ fn theme_preview(mut look: kit.Look, mut v: ui.View<Msg>) {
     v.col("preview-panel", ui.Box { w: .Fill, style: v.style(surface) }) { mut v =>
         v.row("search", ui.Box { h: .Fixed(st.search_height), gap: 12.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
             kit.search_mark(mut look, mut v)
-            kit.label(look, mut v, "hint", "Search for apps and commands…", st.types.search, .TertiaryText)
+            let room = card_room(mut v) - 165.0
+            let hint = look.texts.widths.cut(mut v, "Search for apps and commands…", st.types.search, room)
+            kit.label(look, mut v, "hint", hint, st.types.search, .TertiaryText)
             v.spacer("space", .Fill, .Fixed(1.0))
             kit.label(look, mut v, "ask", "Quick AI", st.types.body, .TertiaryText)
             kit.keys(mut look, mut v, ["⇥"], ground)
@@ -169,28 +172,33 @@ fn theme_preview(mut look: kit.Look, mut v: ui.View<Msg>) {
             kit.action_bar(mut look, mut v, [kit.Hint { title: "Open Command", caps: ["↵"] }, kit.Hint { title: "Actions", caps: kit.caps("cmd+k") }], { _i => .Settings(.Focus) })
         }
     }
+    let wide = card_room(mut v) > 480.0
     v.row("strip", ui.Box { gap: 14.0, align: .Center, pad: ui.Insets { left: 4.0, right: 4.0, top: 10.0, bottom: 0.0, specified: true } }) { mut v =>
         kit.push(look, mut v, "primary", "Primary", .Some(.Settings(.Focus)), ground, .Primary)
         let field = v.style(ui.Style { radius: 6.0, bg: .Some(p.over(ground, .Control)), border_w: 2.0, border: .Some(p.over(ground, .Focus)), pad: ui.Insets.xy(8.0, 0.0) })
         v.row("focused", ui.Box { style: field, w: .Fixed(150.0), h: .Fixed(26.0), align: .Center }) { mut v => kit.label(look, mut v, "text", "Focused field", st.types.body, .Text) }
         kit.label(look, mut v, "wrong", "Something went wrong", st.types.body, .Danger)
-        v.spacer("space", .Fill, .Fixed(1.0))
-        v.row("hues", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
-            for t in [kit.Token.Red, .Orange, .Yellow, .Green, .Blue, .Purple, .Magenta] { bar(mut v, kit.TOKENS[std.arena.Ordinal.index(t)].key, 12.0, 12.0, p.of(t)) }
-        }
+        if wide { v.spacer("space", .Fill, .Fixed(1.0)); hues(look, mut v) }
+    }
+    // At the window's narrowest they'd run off the edge.
+    if !wide { v.row("hues-line", ui.Box { pad: ui.Insets { left: 4.0, right: 4.0, top: 14.0, bottom: 0.0, specified: true } }) { mut v => hues(look, mut v) } }
+}
+
+priv fn hues(look: kit.Look, mut v: ui.View<Msg>) {
+    v.row("hues", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+        for t in [kit.Token.Red, .Orange, .Yellow, .Green, .Blue, .Purple, .Magenta] { bar(mut v, kit.TOKENS[std.arena.Ordinal.index(t)].key, 12.0, 12.0, look.palette.of(t)) }
     }
 }
 
 priv fn sample_row(mut look: kit.Look, mut v: ui.View<Msg>, at: u64, row: kit.Row, symbol: str) {
     let ground = kit.row_ground(look, at == 0)
     kit.result_row(mut look, mut v, at, row, at == 0, .Settings(.Focus)
-        { mut look, mut v => sample_icon(mut look, mut v, symbol, ground) }
+        { mut look, mut v => sample_icon(mut look, mut v, symbol) }
         { mut look, mut v => if at == 1 { kit.tag(look, mut v, "new", "New", look.palette.rgba(.Green), ground) } }
     )
 }
 
-priv fn sample_icon(mut look: kit.Look, mut v: ui.View<Msg>, symbol: str, ground: ui.Color) {
+priv fn sample_icon(mut look: kit.Look, mut v: ui.View<Msg>, symbol: str) {
     let size = look.style.icon_size
-    let style = v.style(ui.Style { radius: look.style.icon_radius, bg: .Some(look.palette.over(ground, .Control)) })
-    v.row("tile", ui.Box { style, w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "icon", symbol, size * 0.64, look.palette.rgba(.Text)) }
+    v.row("icon", ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "symbol", symbol, size * 0.8, look.palette.rgba(.Text)) }
 }

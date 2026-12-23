@@ -212,7 +212,7 @@ pub fn settings_step(mut s: State, move msg: SettingsMsg, mut cmds: ui.Cmds<Msg>
         }
         .Find => { s.settings.search.select_all(); s.settings.reach = .Search }
         .Focus => {
-            let page = settings_id().child("main").child("page-${s.settings.tab.title()}").child("center").child("page")
+            let page = settings_id().child("main").child("body").child("page-${s.settings.tab.title()}").child("center").child("page")
             match std.mem.replace(mut s.settings.reach, .Nowhere) {
                 .Nowhere => {}
                 .Search => cmds.focus(settings_id().child("sidebar-place").child("sidebar").child("search-box").child("search"))
@@ -221,7 +221,7 @@ pub fn settings_step(mut s: State, move msg: SettingsMsg, mut cmds: ui.Cmds<Msg>
                 .KnobText => cmds.focus(page.child("knob-box").child("knob"))
             }
         }
-        .Preview(tab) => { s.settings.display = .InLauncher; s.settings.tab = tab; s.settings.login = .Known(.NeedsApp); load_edits(mut s) }
+        .Preview(tab) => { s.settings.display = .InLauncher; s.settings.tab = tab; s.settings.login = .Known(.On); load_edits(mut s) }
         .PreviewHyper => {
             s.settings.display = .InLauncher
             s.settings.tab = .Hotkeys

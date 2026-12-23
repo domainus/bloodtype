@@ -73,14 +73,16 @@ priv fn refusal(look: kit.Look, mut v: ui.View<Msg>, action: str, why: str) {
 priv fn binding(s: State, b: Bindable, live: bool, mut look: kit.Look, mut v: ui.View<Msg>) {
     let ground = kit.card_ground(look)
     v.row("words", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
-        // The words share what the controls leave; a long title is cut rather than pushing them out.
-        let title = look.texts.widths.cut(mut v, b.title, look.style.types.body, 230.0)
-        kit.label(look, mut v, "title", title, look.style.types.body, .Text)
-        let left = 250.0 - look.texts.widths.of(mut v, title, look.style.types.body)
-        if left > 24.0 {
-            let detail = look.texts.widths.cut(mut v, b.detail, look.style.types.caption, left)
-            kit.label(look, mut v, "detail", detail, look.style.types.caption, .SecondaryText)
-        }
+        // The words share what the controls leave; what doesn't fit is cut rather than wrapped.
+        let types = look.style.types
+        let room = card_room(mut v) - 186.0 - (if b.changed { 80.0 } else { 0.0 })
+        if b.suggested is .Some(chord) { if b.chord is .None && !live { for cap in caps_of(s, .Some(chord.clone())) { room -= look.texts.widths.of(mut v, cap, types.cap) + 14.0 }; room -= 56.0 } }
+        let want = look.texts.widths.of(mut v, b.title, types.body)
+        let title = look.texts.widths.cut(mut v, b.title, types.body, if want + 60.0 > room { room * 0.6 } else { want + 1.0 })
+        kit.label(look, mut v, "title", title, types.body, .Text)
+        let left = room - look.texts.widths.of(mut v, title, types.body) - 8.0
+        let detail = look.texts.widths.cut(mut v, b.detail, types.caption, left)
+        if left > 24.0 { kit.label(look, mut v, "detail", detail, types.caption, .SecondaryText) }
     }
     if b.suggested is .Some(chord) {
         if b.chord is .None && !live { suggestion(s, mut look, mut v, b.action, chord, ground) }
