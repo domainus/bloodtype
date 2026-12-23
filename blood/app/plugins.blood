@@ -186,7 +186,8 @@ pub fn plugin_news(mut s: State, move news: rycast.plugins.News, move slice: Opt
             let gone = [s.plugins.running[i].manifest.id.clone() for i in 0..s.plugins.running.len() if s.plugins.running[i].starts <= s.plugins.before]
             for id in gone { drop_plugin(mut s, id) }
             s.plugins.loading = s.plugins.loading.saturating_sub(1)
-            if s.plugins.loading == 0 { keep_loads(mut s); sync_calc(mut s) }
+            sync_calc(mut s)
+            keep_loads(mut s)
         }
         .Gone(plugin) => { drop_plugin(mut s, plugin); while !s.stack.is_empty() && top_is_of(s, plugin) { pop(mut s, mut cmds) } }
         .Started { manifest, builtin, step } => {

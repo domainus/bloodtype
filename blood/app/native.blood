@@ -11,6 +11,7 @@ pub struct Native {
     pub capture: Capture = .Idle
     /// The panel had the keyboard when its window last said.
     pub focused: bool = false
+    pub trail: Vec<Moment> = []
 }
 
 /// What was saved of it.

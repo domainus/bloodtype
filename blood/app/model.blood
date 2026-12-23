@@ -15,7 +15,7 @@ pub enum Msg {
     /// A row was clicked.
     ClickRow { row: u64 }
     ClickAction { at: u64 }
-    /// A hint of the action bar was clicked: 0 is what Enter does, 1 opens or closes ⌘K.
+    /// A hint of the action bar was clicked: it does what the keys on it do.
     ClickHint { at: u64 }
     /// A row's own shortcut: action `at` of the picked row.
     Shortcut { at: u64 }
@@ -45,6 +45,8 @@ pub enum Msg {
     Host { msg: HostMsg }
     /// Quick AI.
     Ai { does: AiMsg }
+    /// Digits on the rows, and tooltips.
+    Aid { does: AidMsg }
     /// What finished off the UI thread.
     Landed { done: Landed }
 }
@@ -130,6 +132,7 @@ pub struct State {
     pub native: Native
     pub host: Host
     pub ai: QuickAi
+    pub aids: Aids = Aids {}
     /// Text on its way to the clipboard.
     pub copied: Option<str> = .None
     /// For the worker, in order.

@@ -95,6 +95,7 @@ priv fn head(s: State, mut look: kit.Look, mut v: ui.View<Msg>, ground: ui.Color
             v.on_click(.Native(.CloseWelcome))
             kit.label(look, mut v, "cross", "✕", t.label, .SecondaryText)
         }
+        tip(s, mut v, "Hide these tips")
     }
 }
 

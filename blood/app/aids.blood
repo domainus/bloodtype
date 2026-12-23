@@ -1,0 +1,98 @@
+/// What helps the eye and hand while the launcher shows: the digits on the rows while ⌘ is held, and
+/// tooltips.
+namespace rycast
+
+pub struct Aids { pub digits: rycast.launcher.Digits = rycast.launcher.Digits {}, pub tips: rycast.launcher.Tips = rycast.launcher.Tips {} }
+
+pub enum AidMsg {
+    /// The modifiers held changed: ⌘ alone is, or it isn't.
+    Mods { alone: bool }
+    Held { hold: u64 }
+    /// The pointer is on something with a tooltip, or left it.
+    Over { what: rycast.launcher.Tipped }
+    Left
+    Rested { wait: u64 }
+}
+
+fn aid_step(mut s: State, msg: AidMsg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .Mods(alone) => if s.aids.digits.step(if alone && has_digits(s) { .Down } else { .Cancel }) is .Some(hold) { cmds.after(std.time.millis(rycast.launcher.HOLD_MS.to_i64()), .Aid(.Held(hold))) }
+        .Held(hold) => { let _ = s.aids.digits.step(.Held(hold)) }
+        .Over(what) => if s.aids.tips.step(.Over(what.clone())) is .Some(wait) { cmds.after(std.time.millis(rycast.launcher.REST_MS.to_i64()), .Aid(.Rested(wait))) }
+        .Left => { let _ = s.aids.tips.step(.Left) }
+        .Rested(wait) => { let _ = s.aids.tips.step(.Rested(wait)) }
+    }
+}
+
+/// What the user does puts them away: ⌘ with another key is a chord, not a hold.
+fn aids_hush(mut s: State, msg: Msg) {
+    let done = match msg {
+        .Scroll(_) | .ScrollMenu(_) | .Read(_) => { let _ = s.aids.tips.step(.Hush); return }
+        .Typed(_) | .Found(_) | .Key(_) | .ClickRow(_) | .ClickAction(_) | .ClickHint(_) | .Shortcut(_) | .ClickAway | .Active(_) | .Summon | .Ai(_) | .Settings(_) => true
+        _ => false
+    }
+    if !done { return }
+    let _ = s.aids.tips.step(.Hush)
+    let _ = s.aids.digits.step(.Cancel)
+}
+
+// The digits.
+
+/// Whether a list shows whose rows digits can reach. A grid's cells have no place for them.
+fn has_digits(s: State) -> bool { s.phase is .Open(_) && !s.rows.is_empty() && !on_ai(s) && grid_of(s) is .None }
+
+/// The number row `n` shows while ⌘ is held.
+fn digit_of(s: State, n: u64) -> Option<u64> { if s.aids.digits.reveal is .Shown && n < rycast.launcher.DIGITS && has_digits(s) { .Some(n + 1) } else { .None } }
+
+/// ⌘1 to ⌘9 run a row, held or not. After the picked row's own shortcuts, so a plugin's `cmd+1`
+/// still wins.
+fn digit_keys(s: State, mut v: ui.View<Msg>) {
+    if !has_digits(s) { return }
+    let one: u32 = '1'
+    for i in 0..std.num.min(s.rows.len(), rycast.launcher.DIGITS) { v.key(.Char(one + i.to_u32()), kit.primary(), .ClickRow(i)) }
+}
+
+/// Hears ⌘ alone from the field just drawn, which has the keyboard.
+fn hears_mods(mut v: ui.View<Msg>) {
+    v.on_input { move e => if e.kind is .Mods { .Send(.Aid(.Mods(e.mods == kit.primary()))) } else { .Pass } }
+}
+
+// Tooltips.
+
+/// Gives what was just drawn a tooltip. It takes the wheel from what lies under it, so `scrolls`
+/// says when that is a list of rows.
+fn tip(s: State, mut v: ui.View<Msg>, text: str, scrolls: bool = false) {
+    let on = s.aids.tips.tip.clone()
+    let ai = on_ai(s)
+    v.on_input { move e => match e.kind {
+        .Move => {
+            let what = rycast.launcher.Tipped { text: text.clone(), x: e.rect.x, y: e.rect.y, w: e.rect.w, h: e.rect.h }
+            if on.is_over(what) { .Pass } else { .Send(.Aid(.Over(what))) }
+        }
+        .Leave => .Send(.Aid(.Left))
+        .Wheel { dy, .. } if scrolls => .Send(if ai { .Ai(.Scroll(dy)) } else { .Scroll(dy) })
+        _ => .Pass
+    } }
+}
+
+priv const TIP: kit.Type = kit.Type { size: 12.0, line_height: 16.0 }
+priv const TIP_MOST: f32 = 300.0
+
+/// The words of the tooltip showing, over everything else: Rune's look, its grey whatever the theme.
+fn draw_tip(s: State, mut look: kit.Look, mut v: ui.View<Msg>, wide: f32, tall: f32) {
+    let .Shown(over) = s.aids.tips.tip else { return }
+    let dark = look.palette.appearance is .Dark
+    let (fill, ink, edge): (u32, u32, u32) = if dark { (0x2b2b2bff, 0xededefff, 0x494949ff) } else { (0xfafafaff, 0x1c1c1cff, 0xd2d2d2ff) }
+    let set = kit.set_runs(mut look.texts.widths, mut v, [kit.Run { text: over.text.clone(), type_: TIP, ink: kit.color(ink) }], TIP_MOST)
+    let w = std.f32.ceil(set.widest) + 14.0
+    let h = set.lines.to_f32() * TIP.line_height + 8.0
+    let x = std.num.clamp(over.x + (over.w - w) / 2.0, 4.0, std.num.max(wide - w - 4.0, 4.0))
+    // Under it, or over it at the window's foot.
+    let below = over.y + over.h + 6.0
+    let y = if below + h > tall - 4.0 { over.y - h - 6.0 } else { below }
+    v.col("tip-place", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: std.num.max(y, 4.0), right: 0.0, bottom: 0.0, specified: true }, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        v.col("tip", ui.Box { w: .Fixed(w), h: .Fixed(h), pad: ui.Insets.xy(7.0, 4.0), style: v.style(ui.Style { radius: 5.0, bg: .Some(kit.color(fill)), border_w: 1.0, border: .Some(kit.color(edge)), blocks_input: false }) }) { mut v =>
+            set.draw(mut v, "text", TIP.line_height, .Start, 0, set.lines, { _ => .None })
+        }
+    }
+}

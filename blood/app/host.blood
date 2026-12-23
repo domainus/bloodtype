@@ -66,6 +66,8 @@ pub struct Host {
     /// What the calculator was last given, and which load that was: an older one landing late is dropped.
     pub sets: Vec<rycast.calc.Added> = []
     pub loads: u64 = 0
+    /// The last of them to land.
+    pub loaded: u64 = 0
     pub files: rycast.launcher.Lookup = .Empty
     /// `$TZ`, which only the main thread may read.
     pub tz: Option<str> = .None

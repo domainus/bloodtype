@@ -85,9 +85,15 @@ priv fn start_of(text: str, most: u64) -> str {
     out
 }
 
+/// The names and phrases of `id`'s that the calculator couldn't use, and why.
+priv fn calc_errors(s: State, id: str) -> Vec<str> {
+    let .Ready(calc) = s.host.reader else { return [] }
+    [r.text() for r in calc.refused if r.plugin == id]
+}
+
 /// What `id` adds now that it started again.
 fn plugin_report(s: State, id: str, files: Vec<str>) -> rycast.control.PluginReport {
-    let r = rycast.control.PluginReport { id: id.clone(), loaded: false, errors: [e.1.clone() for e in s.plugins.errors if e.0 == id], calc_errors: [], commands: [], calc_sets: [], fallbacks: [], tasks: [], prefs: [], triggers: [], permissions: [], files: files.clone() }
+    let r = rycast.control.PluginReport { id: id.clone(), loaded: false, errors: [e.1.clone() for e in s.plugins.errors if e.0 == id], calc_errors: calc_errors(s, id), commands: [], calc_sets: [], fallbacks: [], tasks: [], prefs: [], triggers: [], permissions: [], files: files.clone() }
     if s.plugins.get(id) is .Some(p) {
         r.loaded = true
         r.commands = ["plugin:${c.id}" for c in p.adds.commands]

@@ -1,0 +1,54 @@
+/// The launcher's last 30 seconds, for a diagnostic capture: what happened and where it left the
+/// launcher, by names and counts only. Nothing typed, no titles, no paths.
+namespace rycast
+
+priv const KEEP_MS: u64 = 30_000
+priv const MOST: u64 = 600
+
+/// One change, `at_ms` since 1970. `did` is the kind of message that made it.
+@derive(Eq, std.Json)
+pub struct Moment { pub at_ms: u64, pub did: str, pub phase: str, pub picked: u64, pub rows: u64, pub lines: u64, pub scroll: i64, pub views: u64, pub actions: u64 }
+
+/// Notes where `did` left the launcher, when that is somewhere else.
+fn leave_trail(mut s: State, did: str) {
+    let now = Moment { at_ms: s.now_ms, did: did.clone(), phase: phase_name(s.phase), picked: s.phase.row(), rows: s.rows.len(), lines: s.list.lines.len(), scroll: s.list.scroller.offset(), views: s.stack.len(), actions: s.actions.len() }
+    let n = s.native.trail.len()
+    if n > 0 {
+        let was = s.native.trail[n - 1]
+        if was.phase == now.phase && was.picked == now.picked && was.rows == now.rows && was.lines == now.lines && was.scroll == now.scroll && was.views == now.views && was.actions == now.actions { return }
+    }
+    if n >= MOST { let _ = s.native.trail.try_remove(0) }
+    s.native.trail.push(move now)
+}
+
+/// Those of the last 30 seconds, and the one before them: where the launcher was by then.
+fn recent(s: State) -> Vec<Moment> {
+    let trail = s.native.trail
+    let from = trail.len()
+    while from > 0 && trail[from - 1].at_ms + KEEP_MS >= s.now_ms { from -= 1 }
+    [trail[i].clone() for i in from.saturating_sub(1)..trail.len()]
+}
+
+fn message_name(msg: Msg) -> str {
+    match msg {
+        .Typed(_) | .Found(_) => "typed"
+        .Key(key) => match key { .Up => "up", .Down => "down", .Left => "left", .Right => "right", .Enter => "enter", .Escape => "escape", .Actions => "actions", .Dropdown => "dropdown", .Backspace => "backspace", .PageUp => "pageup", .PageDown => "pagedown", .Peek => "peek" }
+        .ClickRow(_) => "click row"
+        .ClickAction(_) => "click action"
+        .ClickHint(_) => "click hint"
+        .ClickAway => "click away"
+        .Shortcut(_) => "shortcut"
+        .Field { .. } | .Toggle { .. } | .Choose { .. } => "form"
+        .Scroll(_) | .ScrollMenu(_) | .Read(_) => "wheel"
+        .Follow(_) | .CopyCode(_) => "text"
+        .Active(on) => if on { "active" } else { "inactive" }
+        .Summon => "summon"
+        .Tick => "frame"
+        .Aid(_) => "aid"
+        .Native(_) => "native"
+        .Settings(_) => "settings"
+        .Host(_) => "host"
+        .Ai(_) => "ai"
+        .Landed(done) => match done { .Apps { .. } => "apps landed", .Plugin { .. } => "plugin landed", .Host(_) => "host landed", .Ai(_) => "ai landed", _ => "landed" }
+    }
+}
