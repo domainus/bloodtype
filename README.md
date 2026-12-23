@@ -65,7 +65,7 @@ build/bloodtype --resources resources --snap out.png --scene open   # draw it in
 
 [`AGENTS.md`](AGENTS.md) has the rules and [`ARCHITECTURE.md`](ARCHITECTURE.md) where code goes. Run `scripts/guardrails.sh` before pushing. It also builds and runs on Linux, which is how it is developed without a Mac at hand: that needs Clang 19 (`BLOOD_CC=clang-19`), a Vulkan driver, wgpu-native, and the Wayland, XCB and HarfBuzz development packages.
 
-Blood Type began as Rycast, a Rust app. The last commit with that code is tagged [`rust-app`](https://github.com/ryanmiville/bloodtype/tree/rust-app).
+Blood Type began as Rycast, a Rust app. [`ca789d0`](https://github.com/ryanmiville/bloodtype/tree/ca789d03055f7420ebb302d8ec43cd8fe75d8ca7) is the last commit with that code.
 
 ## License
 

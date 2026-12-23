@@ -1,6 +1,6 @@
 # Blood Type
 
-`ryanmiville/bloodtype` is **Blood Type**, a fast keyboard launcher (a Raycast alternative) written in [Blood](https://github.com/anomalyco/blood) and extended with JavaScript plugins that run on [Psychoscript](https://github.com/anomalyco/psychoscript). It was ported from Rycast, a Rust app; the tag `rust-app` has that code, and nothing here depends on it.
+`ryanmiville/bloodtype` is **Blood Type**, a fast keyboard launcher (a Raycast alternative) written in [Blood](https://github.com/anomalyco/blood) and extended with JavaScript plugins that run on [Psychoscript](https://github.com/anomalyco/psychoscript). It was ported from Rycast, a Rust app; commit `ca789d0` is the last with that code, and nothing here depends on it.
 
 ## Layout
 
