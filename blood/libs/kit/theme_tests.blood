@@ -13,7 +13,7 @@ priv fn text_bytes(text: str) -> Vec<u8> {
 }
 
 priv fn ours() -> Found needs { std.sys.Fs } { built_in("resources/themes") }
-priv fn shipped() -> Themes needs { std.sys.Fs } { Themes.new(Choice {}, .Null, ours(), Found {}) }
+fn shipped() -> Themes needs { std.sys.Fs } { Themes.new(Choice {}, .Null, ours(), Found {}) }
 
 test "a theme sets colours, style and type over Rycast's own" {
     let t = Theme.parse("mine", "name = \"My Dark\"\nappearance = \"dark\"\n[colors]\naccent = \"#7c5cff\"\nbackground = \"#123\"\n[style]\nrow_height = 44\npick = \"bar\"\nicons = \"none\"\nfont = \"Space Grotesk\"\n[type]\nheading = { tracking = 1.5, font = \"mono\" }\n")?

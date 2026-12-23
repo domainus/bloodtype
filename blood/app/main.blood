@@ -23,7 +23,7 @@ priv struct Start {
 priv enum Paint { Raw, Native }
 
 fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop, rycast.os.Camera, rycast.os.Clipboard, std.tasks.Tasks, rycast.control.Poke, std.sys.Stdio, std.os.Libc, rycast.os.Login, rycast.os.Hyper, std.sys.Net, std.sys.Random, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.os.Changes, rycast.os.KeyMonitor, std.sys.Poll } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop, rycast.os.Camera, rycast.os.Clipboard, std.tasks.Tasks, rycast.control.Poke, std.sys.Stdio, Looks, std.os.Libc, rycast.os.Login, rycast.os.Hyper, std.sys.Net, std.sys.Random, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.os.Changes, rycast.os.KeyMonitor, std.sys.Poll } {
     let session = rycast.platform.Session.resolve()
     let mode: rycast.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
     let state = State.load(rycast.store.Store { dir: paths.data.clone(), mode }, start.resources, paths.config, now_ms(), std.sys.Process.pid())
@@ -199,7 +199,7 @@ fn settle(mut s: State, mut look: kit.Look, mut worn: u64, resources: str, mut w
 }
 
 fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders: Orders, done: std.sync.Channel<Landed>, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>, keys: Option<rycast.os.HotkeyPort>, wires: Wires) -> u8
-    needs { ui.WindowHost, std.sys.Clock, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop, rycast.os.Changes, rycast.os.Calendars, rycast.os.KeyMonitor } {
+    needs { ui.WindowHost, std.sys.Clock, Looks, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop, rycast.os.Changes, rycast.os.Calendars, rycast.os.KeyMonitor } {
     rycast.os.Desktop.stay_responsive()
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
@@ -210,6 +210,7 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders:
     // The theme each window is dressed in (`Theming.turn`). Pictures and faces belong to the window
     // they were uploaded to, so Settings and the overlays have a look each.
     let worn: u64 = 0
+    let (panel_put, pane_put): (u64, u64) = (0, 0)
     let pane = look.fresh()
     let pane_worn: u64 = 0
     let hud = look.fresh()
@@ -243,8 +244,10 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders:
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut worn, resources, mut w) { again = true } }
         // Before Settings' window is made, so that it opens in an app with a menu bar.
         tend_dock(s, mut r, mut docked)
-        if s.settings.display is .Closed { if pane_worn != 0 { pane = look.fresh(); pane_worn = 0 } }
+        if s.settings.display is .Closed { if pane_worn != 0 { pane = look.fresh(); pane_worn = 0; pane_put = 0 } }
         else if settle_settings(mut s, mut r, mut pane, mut pane_worn, resources) { again = true }
+        if opened { put_look(s, s.theme.shades.panel, r.window_handle(.Launcher), mut panel_put) }
+        if r.is_open(.Settings) { put_look(s, s.theme.shades.settings, r.window_handle(.Settings), mut pane_put) }
         if opened && camera_turn(mut s, mut r, wires) { again = true }
         if opened && native_turn(mut s, mut r, keys) { again = true }
         if r.is_open(.Hud) { let _ = r.with_window(.Hud) { mut w => if dress(s.theme, mut hud, mut hud_worn, resources, mut w) { again = true } } }
@@ -277,11 +280,12 @@ fn declare(s: State, mut sh: ui.app.Shell<Win, Msg>) {
 
 /// Draws `scene` offscreen and saves the frame.
 fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str, paint: Option<Paint>, ask: Hands, done: std.sync.Channel<Landed>, wires: Wires) -> u8
-    needs { ui.WindowHost, std.sys.Clock } {
+    needs { ui.WindowHost, std.sys.Clock, Looks } {
     let r = ui.app.Runner.open_headless<Win, Msg>(.Retina2x)
     defer r.close()
     let quiet: u64 = 0
     let worn: u64 = 0
+    let put: u64 = 0
     let first = true
     // The scene is played once what was there at the start has landed.
     let over = overlay_scene(mut s, scene)
@@ -306,6 +310,7 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
         r.wake_now()
         let again = exchange(mut s, mut r, ask, done)
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut worn, resources, mut w) { again = true } }
+        put_look(s, if s.settings.display is .InLauncher { s.theme.shades.settings } else { s.theme.shades.panel }, r.window_handle(.Launcher), mut put)
         let drew = camera_turn(mut s, mut r, wires)
         if drew { r.invalidate_all() }
         let waiting = camera_asks(s) || camera_showing(s) && !s.native.camera.shows && s.native.camera.machine.phase is .Live { .. } || !(s.scan is .Idle) || !s.jobs.is_empty() || !s.plugins.calls.is_empty() || ai_waits(s) || look.pictures.waiting() || s.host.reader is .Loading || s.preview is .Loading { .. }
@@ -366,7 +371,7 @@ priv fn typing(text: str) -> ui.FieldChange { ui.FieldChange { operation: .Type,
 
 /// Runs the one live Rycast and its command line, or summons the one already running.
 fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop, rycast.os.Camera, rycast.os.Clipboard, std.sys.Stdio, std.tasks.Tasks, Wake, rycast.os.Login, rycast.os.Hyper, std.os.Libc, std.sys.Random, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.os.Changes, rycast.os.KeyMonitor } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop, rycast.os.Camera, rycast.os.Clipboard, std.sys.Stdio, std.tasks.Tasks, Wake, Looks, rycast.os.Login, rycast.os.Hyper, std.os.Libc, std.sys.Random, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.os.Changes, rycast.os.KeyMonitor } {
     let paths = rycast.platform.Paths.resolve()
     let start = Start { mode: .Window, resources: move resources }
     let asked = std.sync.Channel.new<rycast.control.Asked>(16)
@@ -404,7 +409,7 @@ fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
 
 /// Draws one picture and leaves. Nobody can send it commands, and the camera is a test card.
 fn still(start: Start, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop, rycast.os.Camera, rycast.os.Clipboard, std.tasks.Tasks, Wake, std.sys.Stdio, std.os.Libc, rycast.os.Login, rycast.os.Hyper, std.sys.Net, std.sys.Random, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.os.Changes, rycast.os.KeyMonitor, std.sys.Poll } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop, rycast.os.Camera, rycast.os.Clipboard, std.tasks.Tasks, Wake, std.sys.Stdio, Looks, std.os.Libc, rycast.os.Login, rycast.os.Hyper, std.sys.Net, std.sys.Random, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.os.Changes, rycast.os.KeyMonitor, std.sys.Poll } {
     let asked = std.sync.Channel.new<rycast.control.Asked>(1)
     let code: u8 = provide { PokeWindow(host), rycast.os.Camera.TestCard(std.sync.Atomic.new<bool>(false)) } { run_app(start, rycast.platform.Paths.resolve(), host, asked) }
     for one in move std.sync.Channel.into_vec(move asked) { one.reply(.Error { code: .NotRunning, message: "" }) }
@@ -412,7 +417,7 @@ fn still(start: Start, host: std.sync.Atomic<u64>) -> u8
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost, Wake, rycast.os.Native } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost, Wake, Looks, rycast.os.Native } {
         let args = std.os.args()
         if rycast.control.is_command(args) { return rycast.control.run(args, VERSION, rycast.platform.Paths.resolve().data) }
         let resources = own_resources()

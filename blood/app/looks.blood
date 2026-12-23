@@ -1,0 +1,30 @@
+/// The theme's shader and glow over the launcher and Settings, handed to `ui`'s two hosts
+/// (`patches/ui-looks.patch`), which draw them over each finished frame.
+namespace rycast
+
+/// `v` is `kit.Shade.at`'s numbers; none takes the look off the window.
+pub extern service Looks {
+    fn set(host: u64, @ptr v: [f32], count: u64) -> u64 = "rycast_look"
+}
+
+/// What the theme showing draws over each window.
+pub struct Shades { pub panel: kit.Shade, pub settings: kit.Shade }
+
+fn Shades.of(t: kit.Theme) -> Shades { Shades { panel: t.shade(.Panel), settings: t.shade(.Settings) } }
+
+/// The shaders' own clock. It runs only while a window that moves can be seen, and at 30 frames a
+/// second, the rate the tape's grain and lines change at.
+fn looks_clock(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    let moves = s.theme.shades.panel.moves() && !(s.phase is .Hidden) || s.theme.shades.settings.moves() && s.settings.display is .Window
+    if moves { sh.every("looks", std.time.millis(33), .Native(.Look)) }
+}
+
+/// Puts the look for this moment on a window. `put` is the theme it wears (`Theming.turn`), so that
+/// a still one is handed over once.
+fn put_look(s: State, shade: kit.Shade, host: u64, mut put: u64) needs { Looks } {
+    if put == s.theme.turn && !shade.moves() { return }
+    let count: u64 = if shade.shows() { kit.SHADE_FLOATS } else { 0 }
+    // Counted from ten minutes, as a shader's numbers lose their fractions when they grow.
+    let v = shade.at((s.now_ms % 600_000).to_f32() / 1000.0)
+    if Looks.set(host, v, count) == 1 { put = s.theme.turn }
+}

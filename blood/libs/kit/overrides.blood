@@ -14,7 +14,7 @@ pub struct Overrides {
     priv style: std.json.Value = nothing()
     /// Each text style's parts.
     priv type_: std.json.Value = nothing()
-    /// Shaders by surface and effects by id: checked and kept, not drawn yet.
+    /// Shaders by surface and effects by id: checked and kept; `Theme.shade` draws some.
     priv shaders: std.json.Value = nothing()
     priv effects: std.json.Value = nothing()
 }

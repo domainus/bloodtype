@@ -9,6 +9,7 @@ pub struct Theming {
     pub system_dark: bool = true
     /// Which change is showing, from 1. A window's `Look` keeps the one it was dressed for.
     pub turn: u64 = 1
+    pub shades: Shades
 }
 
 /// Theme work for the disk worker.
@@ -39,7 +40,9 @@ pub fn themes_folder(config: str) -> str { "${config}/themes" }
 pub fn Theming.load(store: rycast.store.Store, resources: str, config: str) -> Theming needs { std.sys.Fs } {
     let choice = store.read<kit.Choice>("appearance") ?? kit.Choice {}
     let changes = store.read<std.json.Value>("theme-changes") ?? .Null
-    Theming { themes: kit.Themes.new(move choice, changes, kit.built_in("${resources}/themes"), kit.user_themes(themes_folder(config))) }
+    let themes = kit.Themes.new(move choice, changes, kit.built_in("${resources}/themes"), kit.user_themes(themes_folder(config)))
+    let shades = Shades.of(themes.shown(themes.choice.mode.shows(true)))
+    Theming { themes: move themes, shades }
 }
 
 /// The appearance showing.
@@ -48,7 +51,9 @@ pub fn Theming.showing(t: Theming) -> kit.Appearance { t.themes.choice.mode.show
 /// Draws everything in the theme now chosen: at once here, and in each window before its next frame.
 pub fn restyle(mut s: State) {
     s.theme.turn += 1
-    let style = s.theme.themes.shown(s.theme.showing()).style()
+    let shown = s.theme.themes.shown(s.theme.showing())
+    let style = shown.style()
+    s.theme.shades = Shades.of(shown)
     if style != s.style { s.style = style; laid_out_again(mut s) }
     s.plugins.asks.push(.Update { plugin: .None, world: environment_change(s) })
 }

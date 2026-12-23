@@ -24,6 +24,8 @@ pub enum NativeMsg {
     Drag { handle: Handle }
     /// The frame clock, while `is_busy`.
     Tick
+    /// The theme's shaders want another frame.
+    Look
     CloseWelcome
 }
 
@@ -61,6 +63,7 @@ pub fn native_step(mut s: State, move msg: NativeMsg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Drag(handle) => s.native.position.handles.push(handle)
         .Tick => position_tick(mut s)
+        .Look => {}
         .CloseWelcome => welcome_event(mut s, .Close)
     }
 }
@@ -98,6 +101,7 @@ pub fn native_opens(mut s: State) { s.native.position.opens = true; welcome_summ
 
 /// The windows beside the launcher, and the clock they and the panel's drag run on.
 pub fn native_windows(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    looks_clock(s, mut sh)
     // On Linux an overlay can't be seen through, so the panel snaps there without its guides.
     if std.os.macos() && s.native.position.guides is .Some(show) {
         let on = show.drag.on
