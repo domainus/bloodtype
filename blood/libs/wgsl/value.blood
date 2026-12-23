@@ -1,0 +1,320 @@
+/// Constants and the arithmetic on them, as WGSL asks: whole numbers in 64 bits and floats in `f64`
+/// until a constant's type is settled, then rounded as the GPU's `f32` would be.
+namespace rycast.wgsl
+
+fn Unit.val(mut u: Unit, ty: Ty, xs: [Lane]) -> u32 {
+    let at = u.lanes.len().to_u32()
+    for x in xs { u.lanes.push(x) }
+    u.vals.push(Val { ty, at, n: xs.len().to_u32() })
+    (u.vals.len() - 1).to_u32()
+}
+fn Unit.lanes_of(u: Unit, v: u32) -> Vec<Lane> {
+    let x = u.vals[v]
+    u.lanes.slice(x.at.to_u64(), (x.at + x.n).to_u64())
+}
+/// The part of `v` that begins at its number `at`, as a constant of type `ty`.
+fn Unit.part(mut u: Unit, v: u32, at: u64, ty: Ty) -> u32 {
+    let from = u.vals[v].at.to_u64() + at
+    u.vals.push(Val { ty, at: from.to_u32(), n: u.size(ty).to_u32() })
+    (u.vals.len() - 1).to_u32()
+}
+fn Unit.zero(mut u: Unit, ty: Ty) -> u32 {
+    let xs: Vec<Lane> = Vec.filled(u.size(ty), Lane {})
+    u.val(ty, xs)
+}
+
+/// The kind of number at the bottom of `t`, for the types that hold only one.
+fn Unit.leaf(u: Unit, t: Ty) -> Option<Kind> {
+    match t { .Array { of, .. } => u.leaf(u.types[of]), _ => t.kind() }
+}
+
+fn wrap(k: Kind, i: i64) -> i64 {
+    match k { .I32 => i.to_i32().to_i64(), .U32 => i.to_u32().to_i64(), _ => i }
+}
+
+fn Lane.show(l: Lane, k: Kind) -> str {
+    match k { .Bool => if l.i != 0 { "true" } else { "false" }, _ => if k.is_float() { "${l.f}" } else { "${l.i}" } }
+}
+
+/// `v` as type `to`, which it can become by itself: refuses to lose any of it.
+fn Unit.turn(mut u: Unit, v: u32, to: Ty, tok: u32) -> u32 fails { Oops } {
+    let was = u.vals[v].ty
+    if was == to { return v }
+    let from = u.leaf(was) ?? return v
+    let kind = u.leaf(to) ?? return v
+    let xs = u.lanes_of(v)
+    for x in mut xs {
+        let i = x.i
+        if from == .AbsInt {
+            let fits = match kind {
+                .I32 => i >= -2147483648 && i <= 2147483647
+                .U32 => i >= 0 && i <= 4294967295
+                _ => true
+            }
+            if !fits { fail u.oops(tok, "the concrete type `${kind.show()}` cannot represent the abstract value `$i` accurately") }
+            x.f = i.to_f64()
+        }
+        if kind == .F32 {
+            x.f = x.f.to_f32().to_f64()
+            if !x.f.is_finite() { fail u.oops(tok, "the concrete type `f32` cannot represent the abstract value accurately") }
+        }
+    }
+    u.val(to, xs)
+}
+
+/// One number asked to become another kind: `i32(2.7)`.
+fn Lane.cast(l: Lane, from: Kind, to: Kind) -> Lane {
+    if to == .Bool { return Lane { i: if (if from.is_float() { l.f != 0.0 } else { l.i != 0 }) { 1 } else { 0 } } }
+    if to.is_float() {
+        let f = if from.is_float() { l.f } else { l.i.to_f64() }
+        return Lane { f: if to == .F32 { f.to_f32().to_f64() } else { f } }
+    }
+    if !from.is_float() { return Lane { i: wrap(to, l.i) } }
+    // Past the ends, the nearest `f32` that fits, as the GPU's own conversion below does.
+    match to {
+        .I32 => Lane { i: std.f64.clamp(l.f, -2147483648.0, 2147483520.0).to_i64() }
+        .U32 => Lane { i: std.f64.clamp(l.f, 0.0, 4294967040.0).to_i64() }
+        _ => Lane { i: l.f.to_i64() }
+    }
+}
+
+/// A float worked out from others, rounded to `k`.
+priv fn Unit.float(u: Unit, k: Kind, f: f64, tok: u32) -> Lane fails { Oops } {
+    let r = if k == .F32 { f.to_f32().to_f64() } else { f }
+    if r.is_nan() { fail u.oops(tok, "Float literal is NaN") }
+    if !r.is_finite() { fail u.oops(tok, "Float literal is infinite") }
+    Lane { f: r }
+}
+
+priv fn yes(b: bool) -> Lane { Lane { i: if b { 1 } else { 0 } } }
+
+priv fn Unit.whole(u: Unit, op: Op, k: Kind, a: i64, b: i64, tok: u32) -> Lane fails { Oops } {
+    let bad = u.oops(tok, "this whole number is too large to work out")
+    let i = match op {
+        .Add => a.checked_add(b) catch { _ => fail bad }
+        .Sub => a.checked_sub(b) catch { _ => fail bad }
+        .Mul => a.checked_mul(b) catch { _ => fail bad }
+        .Div | .Rem => {
+            if b == 0 { fail u.oops(tok, if op == .Div { "Division by zero" } else { "Remainder by zero" }) }
+            if b == -1 { if op == .Div { a.checked_mul(-1) catch { _ => fail bad } } else { 0 } } else if op == .Div { a / b } else { a % b }
+        }
+        .BitAnd => a & b, .BitOr => a | b, .BitXor => a ^ b
+        .Shl => {
+            if k != .AbsInt && b >= 32 { fail u.oops(tok, "Shift amount exceeds the bit width of `${k.show()}`") }
+            if b >= 63 || (k == .AbsInt && ((a << b) >> b) != a) { fail bad }
+            a << b
+        }
+        .Shr => {
+            if k != .AbsInt && b >= 32 { fail u.oops(tok, "Shift amount exceeds the bit width of `${k.show()}`") }
+            if b >= 63 { if a < 0 { -1 } else { 0 } } else { a >> b }
+        }
+        _ => 0
+    }
+    Lane { i: wrap(k, i) }
+}
+
+/// `a op b`, both of kind `k`.
+priv fn Unit.apply(u: Unit, op: Op, k: Kind, a: Lane, b: Lane, tok: u32) -> Lane fails { Oops } {
+    let f = k.is_float()
+    match op {
+        .Eq => yes(if f { a.f == b.f } else { a.i == b.i })
+        .Ne => yes(if f { a.f != b.f } else { a.i != b.i })
+        .Lt => yes(if f { a.f < b.f } else { a.i < b.i })
+        .Le => yes(if f { a.f <= b.f } else { a.i <= b.i })
+        .Gt => yes(if f { a.f > b.f } else { a.i > b.i })
+        .Ge => yes(if f { a.f >= b.f } else { a.i >= b.i })
+        .And => yes(a.i != 0 && b.i != 0)
+        .Or => yes(a.i != 0 || b.i != 0)
+        _ => {
+            if !f { return u.whole(op, k, a.i, b.i, tok)? }
+            let r = match op { .Add => a.f + b.f, .Sub => a.f - b.f, .Mul => a.f * b.f, .Div => a.f / b.f, _ => a.f - b.f * (a.f / b.f).trunc() }
+            u.float(k, r, tok)?
+        }
+    }
+}
+
+/// `a op b` for constants whose kinds already agree; `ty` is what it gives.
+fn Unit.fold(mut u: Unit, op: Op, a: u32, b: u32, ty: Ty, tok: u32) -> u32 fails { Oops } {
+    let ta = u.vals[a].ty
+    let tb = u.vals[b].ty
+    let k = u.leaf(ta) ?? Kind.Bool
+    let xa = u.lanes_of(a)
+    let xb = u.lanes_of(b)
+    let out: Vec<Lane> = []
+    if op == .Mul && ((ta.is_mat() && !tb.is_scalar()) || (tb.is_mat() && !ta.is_scalar())) {
+        // Rows of `a` by columns of `b`; a vector is a row on the left and a column on the right.
+        let (cols_a, rows_a) = shape(ta, true)
+        let (cols_b, _) = shape(tb, false)
+        for c in 0..cols_b {
+            for r in 0..rows_a {
+                let sum = 0.0f64
+                for i in 0..cols_a { sum += xa[i * rows_a + r].f * xb[c * cols_a + i].f }
+                out.push(u.float(k, sum, tok)?)
+            }
+        }
+        return u.val(ty, out)
+    }
+    let n = std.num.max(xa.len(), xb.len())
+    for i in 0..n {
+        let x = xa[if xa.len() == 1 { 0 } else { i }]
+        let y = xb[if xb.len() == 1 { 0 } else { i }]
+        out.push(u.apply(op, k, x, y, tok)?)
+    }
+    u.val(ty, out)
+}
+
+/// Columns and rows of a matrix, or of a vector standing as one.
+priv fn shape(t: Ty, row: bool) -> (u32, u32) {
+    match t { .Mat { cols, rows, .. } => (cols, rows), .Vec { n, .. } => if row { (n, 1) } else { (1, n) }, _ => (1, 1) }
+}
+
+fn Unit.fold_unary(mut u: Unit, op: Un, v: u32, tok: u32) -> u32 fails { Oops } {
+    let ty = u.vals[v].ty
+    let k = u.leaf(ty) ?? Kind.Bool
+    let xs = u.lanes_of(v)
+    for x in mut xs {
+        match op {
+            .Not => { x.i = 1 - x.i }
+            .Flip => { x.i = wrap(k, ~x.i) }
+            _ => if k.is_float() { x.f = 0.0 - x.f } else {
+                x.i = wrap(k, (0i64).checked_sub(x.i) catch { _ => fail u.oops(tok, "this whole number is too large to work out") })
+            }
+        }
+    }
+    u.val(ty, xs)
+}
+
+// ---------------------------------------------------------------- functions
+
+/// Those of one float that the constant evaluator knows, each number on its own.
+priv fn of_one(name: str, x: f64) -> Option<f64> {
+    .Some(match name {
+        "abs" => if x < 0.0 { 0.0 - x } else { x }
+        "saturate" => std.f64.clamp(x, 0.0, 1.0)
+        "cos" => x.cos(), "cosh" => x.cosh(), "sin" => x.sin(), "sinh" => x.sinh(), "tan" => x.tan(), "tanh" => x.tanh()
+        "acos" => x.acos(), "asin" => x.asin(), "atan" => x.atan()
+        "asinh" => if x < 0.0 { 0.0 - (0.0 - x + (x * x + 1.0).sqrt()).ln() } else { (x + (x * x + 1.0).sqrt()).ln() }
+        "acosh" => (x + (x * x - 1.0).sqrt()).ln()
+        "atanh" => 0.5 * ((1.0 + x) / (1.0 - x)).ln()
+        "radians" => x * 0.017453292519943295
+        "degrees" => x * 57.29577951308232
+        "ceil" => x.ceil(), "floor" => x.floor(), "round" => x.round_ties_even(), "trunc" => x.trunc()
+        "fract" => x - x.floor()
+        "exp" => x.exp(), "exp2" => x.exp2(), "log" => x.ln(), "log2" => x.log2()
+        "sqrt" => x.sqrt(), "inverseSqrt" => 1.0 / x.sqrt()
+        "sign" => if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 }
+        _ => return .None
+    })
+}
+
+priv fn of_whole(name: str, k: Kind, i: i64) -> Option<i64> {
+    let bits = i.to_u32()
+    .Some(match name {
+        "abs" => if i < 0 { wrap(k, std.i64.wrapping_sub(0, i)) } else { i }
+        "sign" => if i > 0 { 1 } else if i < 0 { -1 } else { 0 }
+        "countOneBits" => ones(bits)
+        "reverseBits" => wrap(k, bits.reverse_bits().to_i64())
+        "countTrailingZeros" => low_zeros(bits)
+        "countLeadingZeros" => low_zeros(bits.reverse_bits())
+        "firstTrailingBit" => if bits == 0 { wrap(k, -1) } else { low_zeros(bits) }
+        "firstLeadingBit" => {
+            let b = if k == .I32 && i < 0 { ~bits } else { bits }
+            if b == 0 { wrap(k, -1) } else { 31 - low_zeros(b.reverse_bits()) }
+        }
+        _ => return .None
+    })
+}
+priv fn ones(b: u32) -> i64 {
+    let n: i64 = 0
+    for i in 0u32..32 { if (b >> i) & 1 == 1 { n += 1 } }
+    n
+}
+priv fn low_zeros(b: u32) -> i64 {
+    for i in 0u32..32 { if (b >> i) & 1 == 1 { return i.to_i64() } }
+    32
+}
+
+/// The functions naga works out while compiling. The others can't be in a `const`, on Linux or here.
+priv const FOLDS: str = " abs min max clamp saturate cos cosh sin sinh tan tanh acos asin atan atan2 asinh acosh atanh radians degrees ceil floor round fract trunc exp exp2 log log2 pow sign fma step sqrt inverseSqrt countTrailingZeros countLeadingZeros countOneBits reverseBits firstTrailingBit firstLeadingBit cross dot length distance normalize "
+fn folds(name: str) -> bool { FOLDS.contains(" $name ") }
+
+/// `name(args)`, all of them constants of the same kind; `ty` is what it gives.
+fn Unit.fold_call(mut u: Unit, name: str, args: [u32], ty: Ty, tok: u32) -> u32 fails { Oops } {
+    let k = u.leaf(u.vals[args[0]].ty) ?? Kind.Bool
+    let a = u.lanes_of(args[0])
+    let b = if args.len() > 1 { u.lanes_of(args[1]) } else { [] }
+    let c = if args.len() > 2 { u.lanes_of(args[2]) } else { [] }
+    let out: Vec<Lane> = []
+    if name == "dot" || name == "length" || name == "distance" || name == "normalize" || name == "cross" {
+        return u.fold_vector(name, k, a, b, ty, tok)?
+    }
+    for i in 0..a.len() {
+        let x = a[i]
+        if k.is_float() {
+            let y = if b.len() > 0 { b[i].f } else { 0.0 }
+            let z = if c.len() > 0 { c[i].f } else { 0.0 }
+            let r = match name {
+                "min" => if y < x.f { y } else { x.f }
+                "max" => if y > x.f { y } else { x.f }
+                "clamp" => {
+                    if y > z { fail u.oops(tok, "value of `low` is greater than `high` for clamp built-in function") }
+                    std.f64.clamp(x.f, y, z)
+                }
+                "atan2" => x.f.atan2(y)
+                "pow" => {
+                    if x.f < 0.0 || (x.f == 0.0 && y == 0.0) { fail u.oops(tok, "`pow` built-in function argument is out of valid range") }
+                    x.f.pow(y)
+                }
+                "fma" => x.f * y + z
+                "step" => if x.f <= y { 1.0 } else { 0.0 }
+                _ => of_one(name, x.f) ?? 0.0
+            }
+            if r.is_nan() { fail u.oops(tok, "`$name` built-in function argument is out of valid range") }
+            out.push(u.float(k, r, tok)?)
+        } else {
+            let y = if b.len() > 0 { b[i].i } else { 0 }
+            let z = if c.len() > 0 { c[i].i } else { 0 }
+            out.push(Lane { i: match name {
+                "min" => std.num.min(x.i, y)
+                "max" => std.num.max(x.i, y)
+                "clamp" => {
+                    if y > z { fail u.oops(tok, "value of `low` is greater than `high` for clamp built-in function") }
+                    std.num.clamp(x.i, y, z)
+                }
+                _ => of_whole(name, k, x.i) ?? 0
+            } })
+        }
+    }
+    u.val(ty, out)
+}
+
+priv fn Unit.fold_vector(mut u: Unit, name: str, k: Kind, a: [Lane], b: [Lane], ty: Ty, tok: u32) -> u32 fails { Oops } {
+    if name == "cross" {
+        let out: Vec<Lane> = []
+        for i in 0..3u64 {
+            let p = (i + 1) % 3
+            let q = (i + 2) % 3
+            out.push(u.float(k, a[p].f * b[q].f - a[q].f * b[p].f, tok)?)
+        }
+        return u.val(ty, out)
+    }
+    if !k.is_float() {
+        let sum = Lane {}
+        for i in 0..a.len() {
+            let p = u.whole(.Mul, k, a[i].i, b[i].i, tok)?
+            sum = u.whole(.Add, k, sum.i, p.i, tok)?
+        }
+        return u.val(ty, [sum])
+    }
+    let sum = 0.0f64
+    for i in 0..a.len() {
+        let x = if name == "distance" { a[i].f - b[i].f } else { a[i].f }
+        sum += x * (if name == "dot" { b[i].f } else { x })
+    }
+    if name == "dot" { return u.val(ty, [u.float(k, sum, tok)?]) }
+    let len = sum.sqrt()
+    if name != "normalize" { return u.val(ty, [u.float(k, len, tok)?]) }
+    let out: Vec<Lane> = []
+    for x in a { out.push(u.float(k, x.f / len, tok)?) }
+    u.val(ty, out)
+}

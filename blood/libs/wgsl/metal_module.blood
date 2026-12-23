@@ -1,0 +1,194 @@
+/// Statements, functions and the whole library in Metal.
+namespace rycast.wgsl
+
+fn Unit.write_steps(u: Unit, mut m: Metal, body: Span) { for s in u.items(body) { u.write_step(mut m, s) } }
+
+/// Starts a statement that works out `es`: whether what they call changes something decides how.
+priv fn Unit.begin(u: Unit, mut m: Metal, es: [u32]) {
+    m.ordered = false
+    for e in es { if u.stirs(e) { m.ordered = true } }
+}
+
+priv fn Unit.write_step(u: Unit, mut m: Metal, s: u32) {
+    match u.steps[s] {
+        .Declare { bind, value, slot, .. } => {
+            if bind == .Const { return }
+            let ty = u.locals[slot].ty
+            let t = u.metal(mut m, ty)
+            u.begin(mut m, [value])
+            let text = if value == NONE { "{}" } else { u.write(mut m, value) }
+            m.line("$t ${u.slot_name(slot)} = $text;")
+        }
+        .Assign { to, value } => {
+            u.begin(mut m, [to, value])
+            let place = u.place(mut m, to)
+            let text = u.write(mut m, value)
+            m.line("$place = $text;")
+        }
+        .Update { to, value, op, whole } => {
+            u.begin(mut m, [to, value])
+            let place = u.place(mut m, to)
+            // What was there counts from before `value` is worked out.
+            let was = if m.ordered { m.hold(u.metal(mut m, u.ty(to)), place) } else { place.clone() }
+            let text = u.write(mut m, value)
+            m.line("$place = ${u.binary_text(mut m, op, u.ty(to), was, u.ty(value), text, u.ty(whole))};")
+        }
+        .Drop(value) => {
+            u.begin(mut m, [value])
+            let handle = u.ty(value) == .Texture || u.ty(value) == .Sampler
+            let text = u.write(mut m, value)
+            if !handle { m.line("(void)($text);") }
+        }
+        .If { cond, then, other } => {
+            u.begin(mut m, [cond])
+            let text = u.write(mut m, cond)
+            m.open("if ($text) {")
+            u.write_steps(mut m, then)
+            if other.n > 0 {
+                m.pad -= 1
+                m.open("} else {")
+                u.write_steps(mut m, other)
+            }
+            m.close("}")
+        }
+        .Switch { on, cases } => {
+            u.begin(mut m, [on])
+            let text = u.write(mut m, on)
+            m.open("switch ($text) {")
+            for c in u.items(cases) {
+                let one = u.cases[c]
+                for v in u.items(one.values) { m.line("case ${u.write(mut m, v)}:") }
+                if one.default { m.line("default:") }
+                m.open("{")
+                u.write_steps(mut m, one.body)
+                m.line("break;")
+                m.close("}")
+            }
+            m.close("}")
+        }
+        .Loop { before, cond, body, next, until } => u.write_loop(mut m, before, cond, body, next, until)
+        .Break => m.line("break;")
+        .Continue => {
+            u.turn_over(mut m)
+            m.line("continue;")
+        }
+        .Return(value) => {
+            if value == NONE { return m.line("return;") }
+            u.begin(mut m, [value])
+            let text = u.write(mut m, value)
+            m.line("return $text;")
+        }
+        .Discard => m.line("discard_fragment();")
+        .Call(e) => {
+            u.begin(mut m, [e])
+            let text = u.write(mut m, e)
+            // Held already, if it gives something and changes something.
+            if !text.starts_with("ryT") { m.line("$text;") }
+        }
+        .Block(body) => {
+            m.open("{")
+            u.write_steps(mut m, body)
+            m.close("}")
+        }
+        .Assert(_) => {}
+    }
+}
+
+/// Every loop is `while (true)`, its test the first thing in it and what runs between turns the
+/// last, and before each `continue` too. A `break if` there sets a flag the `while` reads, since a
+/// `continue` may be inside a `switch`, where `break` would only leave that.
+priv fn Unit.write_loop(u: Unit, mut m: Metal, before: Span, cond: u32, body: Span, next: Span, until: u32) {
+    if before.n > 0 {
+        m.open("{")
+        u.write_steps(mut m, before)
+    }
+    let flag: u32 = 0
+    if until != NONE {
+        m.temps += 1
+        flag = m.temps
+        m.line("bool ryT$flag = true;")
+        m.open("while (ryT$flag) {")
+    } else {
+        m.open("while (true) {")
+    }
+    if cond != NONE {
+        u.begin(mut m, [cond])
+        let text = u.write(mut m, cond)
+        m.line("if (!$text) { break; }")
+    }
+    m.loops.push(Turn { next, until, flag })
+    u.write_steps(mut m, body)
+    u.turn_over(mut m)
+    m.loops.truncate(m.loops.len() - 1)
+    m.close("}")
+    if before.n > 0 { m.close("}") }
+}
+
+/// What the innermost loop does between turns.
+priv fn Unit.turn_over(u: Unit, mut m: Metal) {
+    let n = m.loops.len()
+    if n == 0 { return }
+    let t = m.loops[n - 1]
+    if t.next.n == 0 && t.until == NONE { return }
+    // Loops inside it have their own.
+    let held = std.mem.take(mut m.loops)
+    u.write_steps(mut m, t.next)
+    if t.until != NONE {
+        u.begin(mut m, [t.until])
+        let text = u.write(mut m, t.until)
+        m.line("ryT${t.flag} = !$text;")
+    }
+    m.loops = move held
+}
+
+// ---------------------------------------------------------------- the library
+
+priv fn Unit.write_fn(u: Unit, mut m: Metal, i: u32) {
+    let params: Vec<str> = []
+    for slot in u.fns[i].params { params.push("${u.metal(mut m, u.locals[slot].ty)} ${u.slot_name(slot)}") }
+    for x in u.extras(mut m, i) { params.push(x.0.clone()) }
+    let gives = u.metal(mut m, u.fns[i].gives)
+    m.open("$gives ${safe(u.fns[i].name)}(${std.text.join(params, ", ")}) {")
+    let body = u.fn_decls[i].body
+    u.write_steps(mut m, body)
+    // Where WGSL knows the end can't be reached (or was discarded), C++ may not.
+    let last_returns = body.n > 0 && (u.steps[u.at(body, body.n - 1)] is .Return(_))
+    if u.fns[i].gives != .Void && !last_returns { m.line("return {};") }
+    m.close("}")
+    m.line("")
+}
+
+/// The whole library: `rune_vs_main` and `fs_main`, and what they need.
+fn Unit.library(u: Unit) -> str {
+    let vertex = u.entry("rune_vs_main") ?? 0
+    let fragment = u.entry("fs_main") ?? 0
+    let m = Metal {}
+    let order: Vec<u32> = []
+    u.reached(vertex, mut order)
+    u.reached(fragment, mut order)
+    let own = ""
+    let set = ""
+    for i in 0..u.globals.len() {
+        let g: view Global = u.globals[i]
+        if g.space != .Private || !u.is_data(g.ty) || !u.fns[fragment].uses.contains(i.to_u32()) { continue }
+        own.push(" ${u.metal(mut m, g.ty)} ${safe(g.name)};")
+        if g.value != NONE { set.push(" ryP.${safe(g.name)} = ${u.constant_text(mut m, u.value(g.value))};") }
+    }
+    for i in order { u.write_fn(mut m, i) }
+    u.write_entries(mut m, vertex, fragment, if own == "" { "" } else { "ryPrivate ryP = {};$set" })
+    let out = "#include <metal_stdlib>\nusing namespace metal;\n\n"
+    for t in m.types { out.push("$t\n") }
+    out.push("static_assert(sizeof(RuneShaderUniforms_) == 496, \"RuneShaderUniforms\");\n")
+    if own != "" { out.push("struct ryPrivate {$own };\n") }
+    for c in m.constants { out.push("$c\n") }
+    out.push("\n")
+    for h in m.helpers { out.push("$h\n") }
+    out.push("\n")
+    out.push(m.out)
+    out
+}
+
+fn Unit.entry(u: Unit, name: str) -> Option<u32> {
+    for i in 0..u.fns.len() { if u.fns[i].name == name && u.fns[i].stage != .None { return .Some(i.to_u32()) } }
+    .None
+}

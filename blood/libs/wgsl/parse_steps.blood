@@ -1,0 +1,268 @@
+/// Statements.
+namespace rycast.wgsl
+
+fn Unit.step(mut u: Unit, s: Step, tok: u32) -> u32 {
+    u.steps.push(s)
+    u.step_from.push(tok)
+    (u.steps.len() - 1).to_u32()
+}
+
+/// `{ … }`.
+fn Unit.block_of(mut u: Unit) -> Span fails { Oops } {
+    u.need("{")?
+    u.deeper()?
+    let steps: Vec<u32> = []
+    while !u.eat("}") {
+        if u.eat(";") { continue }
+        if u.toks[u.pos].lex == .End { fail u.expected("`}`") }
+        steps.push(u.statement()?)
+    }
+    u.depth -= 1
+    u.span(steps)
+}
+
+priv fn Unit.statement(mut u: Unit) -> u32 fails { Oops } {
+    let tok = u.pos
+    let _ = u.attrs()?
+    if u.is("{") {
+        let body = u.block_of()?
+        return u.step(.Block(body), tok)
+    }
+    if u.toks[tok].lex == .Word {
+        match u.word(tok) {
+            "if" => return u.if_step()?
+            "switch" => return u.switch_step()?
+            "loop" => return u.loop_step()?
+            "while" => {
+                u.pos += 1
+                let cond = u.expr()?
+                let _ = u.attrs()?
+                let body = u.block_of()?
+                let none = u.span([])
+                return u.step(.Loop { before: none, cond, body, next: none, until: NONE }, tok)
+            }
+            "for" => return u.for_step()?
+            _ => {}
+        }
+    }
+    let s = u.simple()?
+    u.need(";")?
+    s
+}
+
+/// A statement that ends with a `;` (or, in a `for`, without one).
+priv fn Unit.simple(mut u: Unit) -> u32 fails { Oops } {
+    let tok = u.pos
+    if u.eat_word("return") {
+        let value = if u.is(";") { NONE } else { u.expr()? }
+        return u.step(.Return(value), tok)
+    }
+    if u.eat_word("break") {
+        if u.is_word("if") { fail u.oops(u.pos, "A break if is only allowed in a continuing block") }
+        return u.step(.Break, tok)
+    }
+    if u.eat_word("continue") { return u.step(.Continue, tok) }
+    if u.eat_word("discard") { return u.step(.Discard, tok) }
+    if u.eat_word("const_assert") {
+        let cond = u.expr()?
+        return u.step(.Assert(cond), tok)
+    }
+    if u.eat_word("let") { return u.declaration(.Let, tok)? }
+    if u.eat_word("const") { return u.declaration(.Const, tok)? }
+    if u.eat_word("var") {
+        if u.toks[u.pos].lex == .Open {
+            if u.word(u.pos + 1) != "function" { fail u.oops(u.pos + 1, "invalid address space for local variable: `${u.word(u.pos + 1)}`") }
+            u.pos += 3
+        }
+        return u.declaration(.Var, tok)?
+    }
+    if u.is_word("_") {
+        u.pos += 1
+        u.need("=")?
+        let value = u.expr()?
+        return u.step(.Drop(value), tok)
+    }
+    u.assignment()?
+}
+
+priv fn Unit.declaration(mut u: Unit, bind: Bind, tok: u32) -> u32 fails { Oops } {
+    let name = u.name()?
+    let ty = if u.eat(":") { u.type_name()? } else { NONE }
+    let value = NONE
+    if u.eat("=") { value = u.expr()? } else if bind != .Var { fail u.expected("operation (`=`)") }
+    if ty == NONE && value == NONE { fail u.oops(name, "declaration of `${u.word(name)}` needs a type specifier or initializer") }
+    u.step(.Declare { bind, name, ty, value, slot: NONE }, tok)
+}
+
+/// `a = b`, `a += b`, `a++` or a call.
+priv fn Unit.assignment(mut u: Unit) -> u32 fails { Oops } {
+    let tok = u.pos
+    let starts = u.toks[tok].lex == .Word || u.is("*") || u.is("(") || u.is("&")
+    if !starts || u.is_word("true") || u.is_word("false") { fail u.expected("statement") }
+    let stars: Vec<(Un, u32)> = []
+    while u.is("*") || u.is("&") {
+        stars.push((if u.is("*") { Un.Deref } else { Un.Address }, u.pos))
+        u.pos += 1
+        if stars.len() > 8 { fail u.expected("statement") }
+    }
+    let to = u.postfix()?
+    while stars.len() > 0 {
+        let s = stars.pop() ?? break
+        to = u.node(.Unary { op: s.0, of: to }, s.1)
+    }
+    if u.eat("=") {
+        let value = u.expr()?
+        return u.step(.Assign { to, value }, tok)
+    }
+    let at = u.pos
+    if u.eat("++") || u.eat("--") {
+        // `a += 1`, whose 1 is made up on the spot.
+        let up = u.word(at) == "++"
+        u.nums.push(Num { kind: .AbsInt, i: 1 })
+        let one = u.node(.Num((u.nums.len() - 1).to_u32()), at)
+        return u.update(to, one, if up { .Add } else { .Sub }, at)
+    }
+    let op = u.update_operator()
+    if op is .Some(o) {
+        let value = u.expr()?
+        return u.update(to, value, o, at)
+    }
+    if u.nodes[to] is .Call { .. } { return u.step(.Call(to), tok) }
+    fail u.expected("assignment or increment/decrement")
+}
+
+priv fn Unit.update(mut u: Unit, to: u32, value: u32, op: Op, tok: u32) -> u32 {
+    let whole = u.node(.Binary { op, a: to, b: value }, tok)
+    u.step(.Update { to, value, op, whole }, tok)
+}
+
+/// The operator of `+=` and its like, stepped past.
+priv fn Unit.update_operator(mut u: Unit) -> Option<Op> {
+    if u.toks[u.pos].lex != .Sym { return .None }
+    let word = u.word(u.pos)
+    if word == ">" && u.toks[u.pos + 1].at == u.toks[u.pos].end && u.word(u.pos + 1) == ">" && u.toks[u.pos + 2].at == u.toks[u.pos + 1].end && u.word(u.pos + 2) == "=" {
+        u.pos += 3
+        return .Some(.Shr)
+    }
+    let op: Option<Op> = match word {
+        "+=" => .Some(.Add), "-=" => .Some(.Sub), "*=" => .Some(.Mul), "/=" => .Some(.Div), "%=" => .Some(.Rem)
+        "&=" => .Some(.BitAnd), "|=" => .Some(.BitOr), "^=" => .Some(.BitXor), "<<=" => .Some(.Shl)
+        _ => .None
+    }
+    if op.is_some() { u.pos += 1 }
+    op
+}
+
+priv fn Unit.if_step(mut u: Unit) -> u32 fails { Oops } {
+    let tok = u.pos
+    u.deeper()?
+    u.pos += 1
+    let cond = u.expr()?
+    let then = u.block_of()?
+    let other = Span { at: 0, n: 0 }
+    if u.eat_word("else") {
+        if u.is_word("if") {
+            let next = u.if_step()?
+            other = u.span([next])
+        } else {
+            other = u.block_of()?
+        }
+    }
+    u.depth -= 1
+    u.step(.If { cond, then, other }, tok)
+}
+
+priv fn Unit.switch_step(mut u: Unit) -> u32 fails { Oops } {
+    let tok = u.pos
+    u.pos += 1
+    let on = u.expr()?
+    let _ = u.attrs()?
+    u.need("{")?
+    let cases: Vec<u32> = []
+    let defaults: u32 = 0
+    while !u.eat("}") {
+        let at = u.pos
+        let values: Vec<u32> = []
+        let default = false
+        if u.eat_word("default") {
+            default = true
+        } else if u.eat_word("case") {
+            while !u.is(":") && !u.is("{") {
+                if u.eat_word("default") { default = true } else { values.push(u.expr()?) }
+                if !u.eat(",") { break }
+            }
+        } else {
+            fail u.expected("switch item (`case` or `default`)")
+        }
+        if default { defaults += 1 }
+        if defaults > 1 { fail u.oops(at, "the `switch` has more than one `default`") }
+        let _ = u.eat(":")
+        let body = u.block_of()?
+        u.cases.push(Case { values: u.span(values), default, body })
+        cases.push((u.cases.len() - 1).to_u32())
+    }
+    if defaults == 0 { fail u.oops(tok, "The `switch` is missing a `default` case") }
+    let span = u.span(cases)
+    u.step(.Switch { on, cases: span }, tok)
+}
+
+/// `loop { … continuing { … break if c; } }`.
+priv fn Unit.loop_step(mut u: Unit) -> u32 fails { Oops } {
+    let tok = u.pos
+    u.pos += 1
+    let _ = u.attrs()?
+    u.need("{")?
+    u.deeper()?
+    let body: Vec<u32> = []
+    let next: Vec<u32> = []
+    let until = NONE
+    while !u.eat("}") {
+        if u.eat(";") { continue }
+        if u.toks[u.pos].lex == .End { fail u.expected("`}`") }
+        if !u.eat_word("continuing") {
+            body.push(u.statement()?)
+            continue
+        }
+        let _ = u.attrs()?
+        u.need("{")?
+        while !u.is("}") {
+            if u.eat(";") { continue }
+            if u.toks[u.pos].lex == .End { fail u.expected("`}`") }
+            if u.is_word("break") {
+                u.pos += 1
+                if !u.eat_word("if") { fail u.expected("if") }
+                until = u.expr()?
+                u.need(";")?
+                break
+            }
+            next.push(u.statement()?)
+        }
+        u.need("}")?
+        u.need("}")?
+        break
+    }
+    u.depth -= 1
+    let none = u.span([])
+    let body_span = u.span(body)
+    let next_span = u.span(next)
+    u.step(.Loop { before: none, cond: NONE, body: body_span, next: next_span, until }, tok)
+}
+
+priv fn Unit.for_step(mut u: Unit) -> u32 fails { Oops } {
+    let tok = u.pos
+    u.pos += 1
+    u.need("(")?
+    let before: Vec<u32> = []
+    if !u.is(";") { before.push(u.simple()?) }
+    u.need(";")?
+    let cond = if u.is(";") { NONE } else { u.expr()? }
+    u.need(";")?
+    let next: Vec<u32> = []
+    if !u.is(")") { next.push(u.simple()?) }
+    u.need(")")?
+    let _ = u.attrs()?
+    let body = u.block_of()?
+    let before_span = u.span(before)
+    let next_span = u.span(next)
+    u.step(.Loop { before: before_span, cond, body, next: next_span, until: NONE }, tok)
+}

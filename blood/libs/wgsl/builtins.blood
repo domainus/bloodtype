@@ -1,0 +1,190 @@
+/// Rycast's own shaders, the text of `looks/shaders/*.wgsl` (a test holds the two together).
+namespace rycast.wgsl
+
+/// The built-in shaders' names, in the order Settings lists them.
+pub const BUILTINS: [str; 4] = ["vhs", "crt", "dither", "hologram"]
+
+/// The WGSL of the built-in called `name`.
+pub fn builtin(name: str) -> Option<str> {
+    match name { "vhs" => .Some(VHS), "crt" => .Some(CRT), "dither" => .Some(DITHER), "hologram" => .Some(HOLOGRAM), _ => .None }
+}
+
+priv const VHS: str = r##"// VHS tape: the surface as a worn tape plays it. Lines jitter sideways, colour bleeds past
+// edges, scanlines and grain sit over everything, a tracking band rolls down the picture
+// tearing it as it passes, and now and then a line drops out white.
+// @param scanline = 3.0
+// @param scan_depth = 0.3
+// @param noise = 0.1
+// @param bleed = 2.5
+// @param jitter = 1.2
+// @param roll = 1.0
+// @param tear = 16.0
+// @param dropout = 1.0
+// @param vignette = 0.6
+// @param tint = [1.0, 1.0, 1.0, 0.0]
+
+fn vhs_hash(p: vec2<f32>) -> f32 {
+    return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453);
+}
+
+@fragment
+fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
+    let t = u_rune.time;
+    let size = max(u_rune.size, vec2<f32>(1.0));
+    let pt = in.uv * size;
+    // 30 tape frames a second: the noise and jitter step, the band glides.
+    let frame = floor(t * 30.0);
+    let line = floor(pt.y / 1.5);
+
+    // The tracking band rolls down and off, then comes round again.
+    let band_y = fract(t * 0.07 * p_roll()) * 1.6 - 0.3;
+    let d = in.uv.y - band_y;
+    let band = exp(-d * d / 0.0016);
+
+    // Each line slips sideways a little; in the band, a lot.
+    let wobble = (vhs_hash(vec2<f32>(line, frame)) - 0.5) * p_jitter();
+    let tear = band * (vhs_hash(vec2<f32>(line * 0.37, frame + 3.0)) - 0.2) * p_tear();
+    let uv = vec2<f32>(in.uv.x + (wobble + tear) / size.x, in.uv.y);
+
+    // Colour bleeds: red lags, blue leads, and the picture smears right.
+    let b = p_bleed() / size.x;
+    let base = rune_sample_srgb(uv);
+    let smear = (rune_sample_srgb(uv - vec2<f32>(b, 0.0)) + rune_sample_srgb(uv - vec2<f32>(2.0 * b, 0.0))) * 0.5;
+    var rgb = vec3<f32>(
+        rune_sample_srgb(uv - vec2<f32>(1.2 * b, 0.0)).r,
+        base.g,
+        rune_sample_srgb(uv + vec2<f32>(b, 0.0)).b,
+    );
+    rgb = mix(rgb, max(rgb, smear.rgb), 0.3);
+    let alpha = max(base.a, smear.a * 0.85);
+
+    // Washed-out tape: a little less colour, lifted blacks.
+    let luma = dot(rgb, vec3<f32>(0.299, 0.587, 0.114));
+    rgb = mix(vec3<f32>(luma), rgb, 0.8) * 0.94 + 0.03;
+    rgb = mix(rgb, rgb * p_tint().rgb, p_tint().a);
+
+    // Scanlines.
+    let s = 0.5 + 0.5 * cos(pt.y * 6.2831853 / max(p_scanline(), 0.5));
+    rgb *= 1.0 - p_scan_depth() * s;
+
+    // Grain, and the band's snow.
+    let grain = vhs_hash(floor(pt * 1.5) + vec2<f32>(frame * 17.0, frame * 31.0)) - 0.5;
+    rgb += grain * p_noise();
+    let snow = vhs_hash(vec2<f32>(floor(pt.x * 0.5), line + frame * 7.0));
+    rgb = mix(rgb, vec3<f32>(snow), band * 0.25);
+    rgb += band * 0.06;
+
+    // Now and then a line drops out: a white streak part of the way across.
+    let drop = vhs_hash(vec2<f32>(line, floor(t * 12.0)));
+    let start = vhs_hash(vec2<f32>(line + 1.0, floor(t * 12.0)));
+    if (drop > 1.0 - 0.004 * p_dropout() && in.uv.x > start && in.uv.x < start + 0.35) {
+        rgb = mix(rgb, vec3<f32>(0.95), 0.75);
+    }
+
+    // The tube's dark corners.
+    let v = in.uv * (1.0 - in.uv);
+    let vig = clamp(pow(v.x * v.y * 16.0, 0.3), 0.0, 1.0);
+    rgb *= mix(1.0, vig, p_vignette());
+
+    return rune_from_srgb(vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), alpha));
+}
+"##
+
+priv const CRT: str = r##"// An old CRT monitor: the picture bulges toward you, sits behind an RGB phosphor mask and
+// scanlines, glows a little, and darkens toward the tube's edges.
+// @param bulge = 0.06
+// @param scanline = 2.5
+// @param scan_depth = 0.35
+// @param mask = 0.25
+// @param glow = 0.35
+// @param vignette = 0.7
+// @param flicker = 0.03
+
+@fragment
+fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
+    let size = max(u_rune.size, vec2<f32>(1.0));
+    // Barrel distortion about the middle.
+    let c = in.uv * 2.0 - 1.0;
+    let r2 = dot(c, c);
+    let uv = (c * (1.0 + p_bulge() * r2)) * 0.5 + 0.5;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+        return vec4<f32>(0.0);
+    }
+    let src = rune_sample_srgb(uv);
+    var rgb = src.rgb;
+    // A soft bloom from four neighbours.
+    let o = 1.5 / size;
+    let bloom = (rune_sample_srgb(uv + vec2<f32>(o.x, 0.0)).rgb + rune_sample_srgb(uv - vec2<f32>(o.x, 0.0)).rgb
+        + rune_sample_srgb(uv + vec2<f32>(0.0, o.y)).rgb + rune_sample_srgb(uv - vec2<f32>(0.0, o.y)).rgb) * 0.25;
+    rgb += bloom * p_glow() * 0.6;
+    let pt = uv * size;
+    // Scanlines and the phosphor mask (red, green, blue columns).
+    rgb *= 1.0 - p_scan_depth() * (0.5 + 0.5 * cos(pt.y * 6.2831853 / max(p_scanline(), 0.5)));
+    let col = i32(floor(in.pos.x)) % 3;
+    var m = vec3<f32>(1.0 - p_mask());
+    if (col == 0) { m.r = 1.0; } else if (col == 1) { m.g = 1.0; } else { m.b = 1.0; }
+    rgb *= m * (1.0 + p_mask() * 0.5);
+    rgb *= 1.0 - p_flicker() * (0.5 + 0.5 * sin(u_rune.time * 120.0));
+    let v = uv * (1.0 - uv);
+    rgb *= mix(1.0, clamp(pow(v.x * v.y * 16.0, 0.35), 0.0, 1.0), p_vignette());
+    return rune_from_srgb(vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), src.a));
+}
+"##
+
+priv const DITHER: str = r##"// One-bit print: the surface in two inks, shaded by an ordered (Bayer) dither, like a
+// newspaper or an early Mac.
+// @param ink = "#111111"
+// @param paper = "#f2efe6"
+// @param size = 1.0
+// @param contrast = 1.2
+
+fn bayer4(p: vec2<i32>) -> f32 {
+    var m = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+    let i = (p.y & 3) * 4 + (p.x & 3);
+    return (m[i] + 0.5) / 16.0;
+}
+
+@fragment
+fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
+    let src = rune_sample_srgb(in.uv);
+    let l = clamp((dot(src.rgb, vec3<f32>(0.299, 0.587, 0.114)) - 0.5) * p_contrast() + 0.5, 0.0, 1.0);
+    let cell = vec2<i32>(floor(in.pos.xy / max(p_size() * u_rune.scale, 1.0)));
+    let on = l > bayer4(cell);
+    let c = select(p_ink(), p_paper(), on);
+    return rune_from_srgb(vec4<f32>(c.rgb, src.a * c.a));
+}
+"##
+
+priv const HOLOGRAM: str = r##"// A hologram: one glowing hue, bright edges, bands of light running up the surface, a
+// flicker, and the picture splitting now and then.
+// @param hue = "#38e8ff"
+// @param bands = 0.6
+// @param speed = 1.0
+// @param flicker = 0.12
+// @param split = 2.0
+
+fn holo_hash(x: f32) -> f32 {
+    return fract(sin(x * 91.7) * 43758.5453);
+}
+
+@fragment
+fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
+    let t = u_rune.time;
+    let size = max(u_rune.size, vec2<f32>(1.0));
+    let glitch = step(0.93, holo_hash(floor(t * 8.0)));
+    let off = (p_split() + glitch * 6.0) / size.x;
+    let a = rune_sample_srgb(in.uv - vec2<f32>(off, 0.0));
+    let b = rune_sample_srgb(in.uv + vec2<f32>(off, 0.0));
+    let src = rune_sample_srgb(in.uv);
+    let l = max(dot(src.rgb, vec3<f32>(0.3, 0.59, 0.11)), max(a.r, b.b) * 0.6);
+    let pt = in.uv * size;
+    let band = 0.5 + 0.5 * sin(pt.y * 0.35 - t * 6.0 * p_speed());
+    let sweep = exp(-pow(fract(in.uv.y + t * 0.15 * p_speed()) - 0.5, 2.0) * 60.0);
+    var rgb = p_hue().rgb * (0.25 + 1.1 * l) * (1.0 - p_bands() * 0.5 * band) + sweep * 0.25 * p_hue().rgb;
+    let edge = min(min(in.uv.x, 1.0 - in.uv.x) * size.x, min(in.uv.y, 1.0 - in.uv.y) * size.y);
+    rgb += p_hue().rgb * exp(-edge / 6.0) * 0.6;
+    rgb *= 1.0 - p_flicker() * holo_hash(floor(t * 24.0));
+    let alpha = max(src.a, max(a.a, b.a)) * (0.82 + 0.18 * band);
+    return rune_from_srgb(vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), alpha));
+}
+"##

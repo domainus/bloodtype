@@ -1,0 +1,43 @@
+/// `rycast.wgsl`: the WGSL fragment shader a theme's author wrote, as what each system draws with.
+///
+/// `build` puts Rycast's prelude and the theme's params before the author's text, checks the whole
+/// and writes it again as Metal. Linux hands `wgsl` to wgpu as it is; macOS compiles `msl` with
+/// `newLibraryWithSource:` (language version 2.4 or later). `MTLMathModeSafe` is the mode to compile
+/// it with (`fastMathEnabled = NO` before macOS 15): fast maths may assume no NaN or infinity ever
+/// appears, which only matters to a shader that makes one.
+///
+/// Both have the entry points `rune_vs_main` (three vertices, no buffers) and `fs_main`, and bind the
+/// same three things: the surface (`t_src`, texture 0) as linear, premultiplied light, its sampler
+/// (`s_src`; binding 1, sampler 0 on Metal) and `RuneShaderUniforms` (`u_rune`; binding 2, buffer 0
+/// of both stages on Metal), 496 bytes with `srgb_blend` 1.
+namespace rycast.wgsl
+
+pub struct Shader {
+    /// A whole WGSL module.
+    pub wgsl: str
+    /// A whole Metal library.
+    pub msl: str
+    /// The params' numbers, for `u_rune.params`: at most 64.
+    pub floats: Vec<f32>
+}
+
+/// Why a shader can't be drawn, in one line, ending `(line N)` when it is at a line of the author's.
+pub struct Wrong { pub message: str }
+
+pub fn build(body: str, params: std.json.Value, colour: str -> Option<[f32; 4]>) -> Shader fails { Wrong } {
+    let given = gather_params(body, params, { name => colour(name) })?
+    let head = "$PRELUDE\n${given.functions}\n"
+    let hosts: u32 = 0
+    for i in 0..head.len() { if head.byte(i) == '\n' { hosts += 1 } }
+    let wgsl = "$head$body"
+    let msl = translate(wgsl, hosts) catch { Oops { text, line } => fail Wrong { message: if line > hosts { "$text (line ${line - hosts})" } else { text } } }
+    Shader { wgsl, msl, floats: given.floats }
+}
+
+/// Checks the module `wgsl`, whose first `hosts` lines are Rycast's, and writes it as Metal.
+fn translate(wgsl: str, hosts: u32) -> str fails { Oops } {
+    let u = parse(wgsl)?
+    u.check(hosts)?
+    u.check_entries()?
+    u.library()
+}

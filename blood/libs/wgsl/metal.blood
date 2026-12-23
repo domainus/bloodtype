@@ -1,0 +1,289 @@
+/// A checked shader as Metal's shading language (2.4 and up).
+///
+/// A name of the author's always ends in `_` or `_` and a number, and one made up here starts with
+/// `ry` and has no `_`, so neither meets the other, a Metal keyword or a function of its library.
+/// Arrays travel in structures, since C++ won't pass or return them, and `u_rune`, the texture, the
+/// sampler and a structure of the module's own variables are handed down to the functions that use
+/// them, since Metal has no variables outside functions. Whole numbers wrap, divide and convert, and
+/// places in arrays are held inside them, as naga's Metal does it: what C++ leaves undefined, WGSL
+/// doesn't.
+namespace rycast.wgsl
+
+struct Metal {
+    out: str = ""
+    pad: u32 = 0
+    temps: u32 = 0
+    /// While an expression's calls change things: every read and call gets a name, in order.
+    ordered: bool = false
+    helpers: Vec<str> = []
+    helper_names: Set<str> = Set.new()
+    /// Array types used, by place in `Unit.types`, each after what it holds; and structures.
+    types: Vec<str> = []
+    types_done: Set<str> = Set.new()
+    constants: Vec<str> = []
+    constant_of: Map<u32, str> = Map.new()
+    /// The continuing parts of the loops being written, innermost last.
+    loops: Vec<Turn> = []
+}
+
+/// What a `continue` has to do first.
+@derive(Copy)
+struct Turn { next: Span, until: u32, flag: u32 }
+
+fn Metal.line(mut m: Metal, text: str) {
+    for _ in 0..m.pad { m.out.push("    ") }
+    m.out.push(text)
+    m.out.push("\n")
+}
+fn Metal.open(mut m: Metal, text: str) {
+    m.line(text)
+    m.pad += 1
+}
+fn Metal.close(mut m: Metal, text: str) {
+    m.pad -= 1
+    m.line(text)
+}
+/// A new name, holding `value` from here on.
+fn Metal.hold(mut m: Metal, ty: str, value: str) -> str {
+    m.temps += 1
+    let name = "ryT${m.temps}"
+    m.line("$ty $name = $value;")
+    name
+}
+
+/// An author's name, safe in Metal. Metal's names are ASCII, so another letter is spelt by its bytes.
+fn safe(name: str) -> str {
+    let plain = true
+    for i in 0..name.len() { if name.byte(i) >= 128 { plain = false } }
+    if plain { return "${name}_" }
+    let out = ""
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if c >= 128 { out.push("x${c.to_u64()}") } else { out.push(name[i..i + 1]) }
+    }
+    "${out}_u"
+}
+fn Unit.slot_name(u: Unit, slot: u32) -> str { "${safe(u.locals[slot].name)}$slot" }
+
+// ---------------------------------------------------------------- types and constants
+
+fn Kind.metal(k: Kind) -> str { match k { .U32 => "uint", .F32 | .AbsFloat => "float", .Bool => "bool", _ => "int" } }
+
+fn Unit.metal(u: Unit, mut m: Metal, t: Ty) -> str {
+    match t {
+        .Void => "void"
+        .Scalar(k) => k.metal()
+        .Vec { n, kind } => "${kind.metal()}$n"
+        .Mat { cols, rows, .. } => "float${cols}x$rows"
+        .Array { of, len } => {
+            let inner = u.metal(mut m, u.types[of])
+            let name = "ryA${len}$inner"
+            if m.types_done.insert(name.clone()) { m.types.push("struct $name { $inner v[$len]; };") }
+            name
+        }
+        .Struct(s) => {
+            let name = if u.structs[s].builtin { "ry${u.structs[s].name.replace("__", "").replace("<", "").replace(">", "").replace("_", "")}" } else { safe(u.structs[s].name) }
+            if m.types_done.insert(name.clone()) {
+                let fields = ""
+                for f in u.structs[s].fields { fields.push(" ${u.metal(mut m, f.ty)} ${safe(f.name)};") }
+                m.types.push("struct $name {$fields };")
+            }
+            name
+        }
+        .Ptr { to, space } => "${if space == .Uniform { "constant" } else { "thread" }} ${u.metal(mut m, u.types[to])}*"
+        .Texture => "texture2d<float>"
+        .Sampler => "sampler"
+    }
+}
+
+fn number_text(l: Lane, k: Kind) -> str {
+    match k.settled() {
+        .Bool => if l.i != 0 { "true" } else { "false" }
+        .U32 => "${l.i}u"
+        // C++ reads `-2147483648` as a number too large, negated.
+        .I32 => if l.i == -2147483648 { "(-2147483647 - 1)" } else if l.i < 0 { "(${l.i})" } else { "${l.i}" }
+        _ => {
+            let text = "${l.f}"
+            let whole = !text.contains(".") && !text.contains("e")
+            let f = if whole { "$text.0f" } else { "${text}f" }
+            if l.f < 0.0 || text.starts_with("-") { "($f)" } else { f }
+        }
+    }
+}
+
+/// The constant `ty` whose numbers begin at `at`.
+priv fn Unit.literal(u: Unit, mut m: Metal, ty: Ty, mut at: u64) -> str {
+    match ty {
+        .Scalar(k) => {
+            at += 1
+            number_text(u.lanes[at - 1], k)
+        }
+        .Vec { n, kind } => "${u.metal(mut m, ty)}(${u.literals(mut m, .Scalar(kind), n, mut at)})"
+        .Mat { cols, rows, kind } => "${u.metal(mut m, ty)}(${u.literals(mut m, vec(rows, kind), cols, mut at)})"
+        .Array { of, len } => "${u.metal(mut m, ty)}{{${u.literals(mut m, u.types[of], len, mut at)}}}"
+        .Struct(s) => {
+            let parts: Vec<str> = []
+            for f in u.structs[s].fields { parts.push(u.literal(mut m, f.ty, mut at)) }
+            "${u.metal(mut m, ty)}{${std.text.join(parts, ", ")}}"
+        }
+        _ => ""
+    }
+}
+priv fn Unit.literals(u: Unit, mut m: Metal, of: Ty, n: u32, mut at: u64) -> str {
+    let parts: Vec<str> = []
+    for _ in 0..n { parts.push(u.literal(mut m, of, mut at)) }
+    std.text.join(parts, ", ")
+}
+
+fn Unit.constant_text(u: Unit, mut m: Metal, v: u32) -> str {
+    let val = u.vals[v]
+    let at = val.at.to_u64()
+    if !(val.ty is .Array { .. }) { return u.literal(mut m, val.ty, mut at) }
+    let empty = true
+    for x in u.lanes_of(v) { if x.i != 0 || x.f != 0.0 { empty = false } }
+    if empty { return "${u.metal(mut m, val.ty)}{}" }
+    // An array is written once, where every function can look into it.
+    if m.constant_of.lookup(v) is .Some(name) { return name }
+    let text = u.literal(mut m, val.ty, mut at)
+    let name = "ryC${m.constants.len()}"
+    m.constants.push("constant ${u.metal(mut m, val.ty)} $name = $text;")
+    m.constant_of.insert(v, name.clone())
+    name
+}
+
+// ---------------------------------------------------------------- expressions
+
+/// Whether working out `e` calls a function that changes something.
+fn Unit.stirs(u: Unit, e: u32) -> bool {
+    if e == NONE { return false }
+    if u.info[e].val != NONE { return false }
+    match u.nodes[e] {
+        .Member { of, .. } | .Unary { of, .. } => u.stirs(of)
+        .Index { of, at } => u.stirs(of) || u.stirs(at)
+        .Binary { a, b, .. } => u.stirs(a) || u.stirs(b)
+        .Call { args, .. } => {
+            if u.info[e].means is .Fn(f) { if u.fns[f].changes { return true } }
+            for i in 0..args.n { if u.stirs(u.at(args, i)) { return true } }
+            false
+        }
+        _ => false
+    }
+}
+
+/// `e` as a value.
+fn Unit.write(u: Unit, mut m: Metal, e: u32) -> str {
+    let i = u.info[e]
+    if i.val != NONE { return u.constant_text(mut m, i.val) }
+    let moves = match i.mem { .Place(s) | .Lane(s) => s != .Uniform, _ => false }
+    if moves && m.ordered {
+        let text = u.place(mut m, e)
+        return m.hold(u.metal(mut m, i.ty), text)
+    }
+    u.place(mut m, e)
+}
+
+/// `e` as the place it is, where it is one.
+fn Unit.place(u: Unit, mut m: Metal, e: u32) -> str {
+    let i = u.info[e]
+    match u.nodes[e] {
+        .Name(_) => match i.means {
+            .Local(s) => u.slot_name(s)
+            .Global(g) => if u.globals[g].space == .Private && u.is_data(i.ty) { "ryP.${safe(u.globals[g].name)}" } else { safe(u.globals[g].name) }
+            _ => ""
+        }
+        .Member { of, name } => {
+            let inner = u.inside(mut m, of)
+            let word = u.word(name)
+            if u.base(of).is_vec() { "$inner.$word" } else { "$inner.${safe(word)}" }
+        }
+        .Index { of, at } => {
+            let base = u.base(of)
+            let inner = u.inside(mut m, of)
+            let v = if base is .Array { .. } { ".v" } else { "" }
+            "$inner$v[${u.held(mut m, at, base)}]"
+        }
+        .Unary { op, of } => match op {
+            .Deref => "(*${u.write(mut m, of)})"
+            .Address => "&${u.place(mut m, of)}"
+            _ => u.unary_text(op, u.ty(of), u.write(mut m, of))
+        }
+        .Binary { op, a, b } => {
+            if (op == .And || op == .Or) && u.stirs(b) { return u.either(mut m, op, a, b) }
+            let left = u.write(mut m, a)
+            let right = u.write(mut m, b)
+            u.binary_text(mut m, op, u.ty(a), left, u.ty(b), right, i.ty)
+        }
+        .Call { what, args } => u.call_text(mut m, e, what, args)
+        _ => ""
+    }
+}
+
+/// The type `.x` or `[i]` on `of` looks into, past a pointer.
+fn Unit.base(u: Unit, of: u32) -> Ty { if u.ty(of) is .Ptr { to, .. } { u.types[to] } else { u.ty(of) } }
+
+/// What `.x` or `[i]` is written after: `of`, a whole place still if it is one.
+priv fn Unit.inside(u: Unit, mut m: Metal, of: u32) -> str {
+    if u.ty(of) is .Ptr { .. } { return "(*${u.write(mut m, of)})" }
+    if u.info[of].val != NONE { return u.constant_text(mut m, u.info[of].val) }
+    u.place(mut m, of)
+}
+
+/// Index `at`, kept inside `base`.
+priv fn Unit.held(u: Unit, mut m: Metal, at: u32, base: Ty) -> str {
+    let text = u.write(mut m, at)
+    if u.is_const(at) { return text }
+    let last = match base { .Array { len, .. } => len - 1, .Vec { n, .. } => n - 1, .Mat { cols, .. } => cols - 1, _ => 0 }
+    if u.ty(at) == I32 { "min(uint($text), ${last}u)" } else { "min($text, ${last}u)" }
+}
+
+/// `a && b` where `b` changes things, so it mustn't run unless `a` says so.
+priv fn Unit.either(u: Unit, mut m: Metal, op: Op, a: u32, b: u32) -> str {
+    let left = u.write(mut m, a)
+    let name = m.hold("bool", left)
+    m.open("if (${if op == .And { name.clone() } else { "!$name" }}) {")
+    let right = u.write(mut m, b)
+    m.line("$name = $right;")
+    m.close("}")
+    name
+}
+
+fn Unit.unary_text(u: Unit, op: Un, t: Ty, x: str) -> str {
+    match op {
+        .Not => "(!$x)"
+        .Flip => "(~$x)"
+        _ => if t.is_mat() { "($x * -1.0f)" } else if t.kind() == .Some(.I32) { "${wide("int", t)}(0u - ${wide("uint", t)}($x))" } else { "(-$x)" }
+    }
+}
+/// `int3` for a `t` three wide.
+fn wide(scalar: str, t: Ty) -> str { if t.wide() == 1 { scalar.clone() } else { "$scalar${t.wide()}" } }
+
+/// `a op b`, both written already.
+fn Unit.binary_text(u: Unit, mut m: Metal, op: Op, ta: Ty, a: str, tb: Ty, b: str, ty: Ty) -> str {
+    let k = ta.kind() ?? Kind.Bool
+    let sign = op_text(op)
+    match op {
+        .And | .Or | .Eq | .Ne | .Lt | .Le | .Gt | .Ge => return "($a $sign $b)"
+        .BitAnd | .BitOr | .BitXor => return if ty == BOOL { "bool($a $sign $b)" } else { "($a $sign $b)" }
+        .Shl | .Shr => {
+            let by = "($b & ${wide("uint", tb)}(31u))"
+            return if k == .I32 && op == .Shl { "${wide("int", ta)}(${wide("uint", ta)}($a) << $by)" } else { "($a $sign $by)" }
+        }
+        _ => {}
+    }
+    if k == .F32 {
+        if op != .Rem { return "($a $sign $b)" }
+        return "fmod(${spread(ta, ty, a)}, ${spread(tb, ty, b)})"
+    }
+    let x = spread(ta, ty, a)
+    let y = spread(tb, ty, b)
+    if op == .Div || op == .Rem {
+        m.divide(ty)
+        return "${if op == .Div { "ryDiv" } else { "ryRem" }}($x, $y)"
+    }
+    if k == .I32 { "${wide("int", ty)}(${wide("uint", ty)}($x) $sign ${wide("uint", ty)}($y))" } else { "($x $sign $y)" }
+}
+
+/// `x`, made as wide as `to` if it is one number and that is a vector.
+fn spread(t: Ty, to: Ty, x: str) -> str {
+    if t.is_scalar() && to.is_vec() { "${wide((to.kind() ?? .F32).metal(), to)}($x)" } else { x.clone() }
+}

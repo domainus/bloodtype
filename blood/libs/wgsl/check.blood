@@ -1,0 +1,521 @@
+/// What each expression is: its type, its value when it is constant, and what its names mean.
+/// Follows the WGSL specification where naga does, and naga where they differ, since naga is what
+/// compiles the module on Linux.
+namespace rycast.wgsl
+
+fn Unit.ty(u: Unit, e: u32) -> Ty { u.info[e].ty }
+fn Unit.value(u: Unit, e: u32) -> u32 { u.info[e].val }
+fn Unit.is_const(u: Unit, e: u32) -> bool { u.info[e].val != NONE }
+
+/// Expression `e` is a constant.
+fn Unit.set_val(mut u: Unit, e: u32, v: u32) {
+    u.info[e].val = v
+    u.info[e].ty = u.vals[v].ty
+}
+
+/// Makes `e` a `to`, if it is one already or is a constant that can become one.
+fn Unit.become(mut u: Unit, e: u32, to: Ty) -> bool fails { Oops } {
+    let i = u.info[e]
+    if i.ty == to { return true }
+    if i.val == NONE || !u.can_become(i.ty, to) { return false }
+    let v = u.turn(i.val, to, u.from[e])?
+    u.set_val(e, v)
+    true
+}
+fn Unit.can_become(u: Unit, a: Ty, b: Ty) -> bool {
+    if a == b { return true }
+    if both_arrays(a, b) is .Some(p) { return u.can_become(u.types[p.0], u.types[p.1]) }
+    let .Some(k) = b.kind() else { return false }
+    let .Some(from) = a.kind() else { return false }
+    a.of_kind(k) == b && from.becomes(k)
+}
+priv fn both_arrays(a: Ty, b: Ty) -> Option<(u32, u32)> {
+    if a is .Array { of, len } {
+        if b is .Array { of: of_b, len: len_b } { if len == len_b { return .Some((of, of_b)) } }
+    }
+    .None
+}
+/// Gives a constant with no type of its own yet the one it takes by default.
+fn Unit.settle(mut u: Unit, e: u32) fails { Oops } {
+    let to = u.settled(u.ty(e))
+    let _ = u.become(e, to)?
+}
+
+/// The names of the block being checked are those from here on; ends with `leave`.
+fn Unit.enter(mut u: Unit) -> (u32, u32) {
+    let was = (u.scope.len().to_u32(), u.block)
+    u.block = was.0
+    was
+}
+fn Unit.leave(mut u: Unit, was: (u32, u32)) {
+    u.scope.truncate(was.0.to_u64())
+    u.block = was.1
+}
+fn Unit.bind(mut u: Unit, name: u32, bind: Bind, ty: Ty, val: u32) -> u32 fails { Oops } {
+    let word = u.word(name)
+    for i in u.block.to_u64()..u.scope.len() {
+        if u.locals[u.scope[i]].name == word { fail u.oops(name, "redefinition of `$word`") }
+    }
+    u.locals.push(Local { name: word, bind, ty, val })
+    let slot = (u.locals.len() - 1).to_u32()
+    u.scope.push(slot)
+    slot
+}
+fn Unit.local(u: Unit, word: str) -> Option<u32> {
+    let i = u.scope.len()
+    while i > 0 {
+        i -= 1
+        if u.locals[u.scope[i]].name == word { return .Some(u.scope[i]) }
+    }
+    .None
+}
+
+// ---------------------------------------------------------------- constants
+
+fn Unit.const_val(mut u: Unit, i: u32, usage: u32) -> u32 fails { Oops } {
+    let was = u.const_looks[i]
+    if was.look == .Done { return was.val }
+    let name = u.consts[i].name
+    if was.look == .Doing { fail u.oops(name, "declaration of `${u.word(name)}` is recursive") }
+    u.const_looks[i].look = .Doing
+    let ty = u.consts[i].ty
+    let value = u.consts[i].value
+    // A module's constant sees none of the names of the function that asked for it.
+    let scope = std.mem.take(mut u.scope)
+    let val = u.typed_const(name, ty, value)?
+    u.scope = move scope
+    u.const_looks[i] = Lazy { look: .Done, val }
+    val
+}
+
+/// The value of a `const name: ty = value`.
+fn Unit.typed_const(mut u: Unit, name: u32, ty: u32, value: u32) -> u32 fails { Oops } {
+    u.expr_of(value)?
+    if ty != NONE {
+        let t = u.type_of(ty)?
+        u.fit(value, t, name)?
+    }
+    u.constant(value)?
+}
+/// The value of `e`, which has to be a constant.
+fn Unit.constant(mut u: Unit, e: u32) -> u32 fails { Oops } {
+    let v = u.value(e)
+    if v == NONE { fail u.wrong(e, "this operation is not supported in a const context") }
+    v
+}
+/// A constant whole number, for a size or a place.
+fn Unit.whole_const(mut u: Unit, e: u32) -> i64 fails { Oops } {
+    u.expr_of(e)?
+    let v = u.constant(e)?
+    if u.ty(e) is .Scalar(k) { if k.is_int() { return u.lanes[u.vals[v].at].i } }
+    fail u.wrong(e, "must be a const-expression that resolves to a concrete integer scalar (`u32` or `i32`)")
+}
+
+/// `value` has to be a `t`, being what `name` is said to be.
+fn Unit.fit(mut u: Unit, value: u32, t: Ty, name: u32) fails { Oops } {
+    if !u.become(value, t)? { fail u.oops(name, "the type of `${u.word(name)}` is expected to be `${u.show(t)}`, but got `${u.show(u.ty(value))}`") }
+}
+
+// ---------------------------------------------------------------- types
+
+/// What a type's name means: a whole type, or one that wants its parts (`vec3`, `array`).
+@derive(Copy)
+enum Made { Whole(Ty), Vec(u32), Mat { cols: u32, rows: u32 }, Array, Ptr }
+
+priv fn number_at(s: str, i: u64) -> u32 {
+    if i >= s.len() || s.byte(i) < '2' || s.byte(i) > '4' { 0 } else { (s.byte(i) - '0').to_u32() }
+}
+priv fn suffix(s: str, at: u64) -> Option<Kind> {
+    if s.len() != at + 1 { return .None }
+    match s.byte(at) { 'f' => .Some(.F32), 'i' => .Some(.I32), 'u' => .Some(.U32), _ => .None }
+}
+
+/// The type a word of WGSL's own names.
+fn made(s: str) -> Option<Made> {
+    match s {
+        "f32" => return .Some(.Whole(F32)), "i32" => return .Some(.Whole(I32)), "u32" => return .Some(.Whole(U32)), "bool" => return .Some(.Whole(BOOL))
+        "array" => return .Some(.Array), "ptr" => return .Some(.Ptr), "sampler" => return .Some(.Whole(.Sampler))
+        _ => {}
+    }
+    if s.starts_with("vec") && number_at(s, 3) > 0 {
+        let n = number_at(s, 3)
+        if s.len() == 4 { return .Some(.Vec(n)) }
+        if suffix(s, 4) is .Some(k) { return .Some(.Whole(.Vec { n, kind: k })) }
+    }
+    if s.starts_with("mat") && number_at(s, 3) > 0 && s.len() >= 6 && s.byte(4) == 'x' && number_at(s, 5) > 0 {
+        let cols = number_at(s, 3)
+        let rows = number_at(s, 5)
+        if s.len() == 6 { return .Some(.Mat { cols, rows }) }
+        if (suffix(s, 6) is .Some(k)) && k == .F32 { return .Some(.Whole(.Mat { cols, rows, kind: .F32 })) }
+    }
+    .None
+}
+
+/// Types WGSL has and a theme's shader can't use.
+priv fn unsupported(s: str) -> bool {
+    s == "f16" || s == "atomic" || s.starts_with("texture_") || s == "sampler_comparison" || ((s.starts_with("vec") || s.starts_with("mat")) && s.ends_with("h") && s.len() <= 7)
+}
+
+/// What the type written at `e` means; `None` when its word is no type.
+fn Unit.made_at(mut u: Unit, e: u32) -> Option<Made> fails { Oops } {
+    let .Name(args) = u.nodes[e] else { return .None }
+    let word = u.spelt(e)
+    if u.local(word).is_some() { return .None }
+    let m: Option<Made> = .None
+    if u.decls.lookup(word) is .Some(d) {
+        match d {
+            .Alias(i) => { m = .Some(.Whole(u.alias(i)?)) }
+            .Struct(i) => { m = .Some(.Whole(u.structure_of(i)?)) }
+            _ => return .None
+        }
+    } else if word == "texture_2d" {
+        if args.n != 1 || u.type_of(u.at(args, 0))? != F32 { fail u.wrong(e, "only `texture_2d<f32>` is supported here") }
+        return .Some(.Whole(.Texture))
+    } else if unsupported(word) {
+        fail u.wrong(e, "`$word` isn't supported here")
+    } else {
+        m = made(word)
+    }
+    let .Some(which) = m else { return .None }
+    if args.n == 0 { return m }
+    match which {
+        .Whole(_) => fail u.wrong(e, "`$word` takes no template arguments")
+        .Vec(n) => {
+            u.count(e, args, 1, 1)?
+            let .Scalar(kind) = u.type_of(u.at(args, 0))? else { fail u.wrong(u.at(args, 0), "unknown scalar type: `${u.spelt(u.at(args, 0))}`") }
+            .Some(.Whole(.Vec { n, kind }))
+        }
+        .Mat { cols, rows } => {
+            u.count(e, args, 1, 1)?
+            let t = u.type_of(u.at(args, 0))?
+            if t != F32 { fail u.wrong(u.at(args, 0), "matrix scalar type must be floating-point, but found `${u.show(t)}`") }
+            .Some(.Whole(.Mat { cols, rows, kind: .F32 }))
+        }
+        .Array => {
+            let of = u.type_of(u.at(args, 0))?
+            if !u.is_data(of) { fail u.wrong(u.at(args, 0), "an array can't hold `${u.show(of)}`") }
+            if args.n == 1 { fail u.wrong(e, "an array here needs its size: `array<${u.show(of)}, 8>`") }
+            u.count(e, args, 2, 2)?
+            let len = u.whole_const(u.at(args, 1))?
+            if len <= 0 { fail u.wrong(e, "array element count must be positive (> 0)") }
+            // Far more than a GPU gives a shader's own variables; past it only this checker would suffer.
+            if len.to_u64() * std.num.max(u.size(of), 1) > 65536 { fail u.wrong(e, "type is too large") }
+            .Some(.Whole(u.array(of, len.to_u32())))
+        }
+        .Ptr => {
+            u.count(e, args, 2, 2)?
+            let space = u.space(u.from[u.at(args, 0)])?
+            let to = u.type_of(u.at(args, 1))?
+            if !u.is_data(to) { fail u.wrong(e, "a pointer can't be to `${u.show(to)}`") }
+            .Some(.Whole(.Ptr { to: u.keep(to), space }))
+        }
+    }
+}
+
+priv fn Unit.space(u: Unit, tok: u32) -> Space fails { Oops } {
+    match u.word(tok) {
+        "function" => .Function, "private" => .Private, "uniform" => .Uniform
+        "storage" | "workgroup" | "handle" => fail u.oops(tok, "`${u.word(tok)}` variables aren't supported here")
+        _ => fail u.oops(tok, "unknown address space: `${u.word(tok)}`")
+    }
+}
+
+/// The whole type written at `e`.
+fn Unit.type_of(mut u: Unit, e: u32) -> Ty fails { Oops } {
+    let m = u.made_at(e)?
+    if m is .Some(.Whole(t)) { return t }
+    let word = u.spelt(e)
+    if m.is_some() { fail u.wrong(e, "`$word` needs to say what it is made of, as in `$word<${if word == "array" { "f32, 4" } else { "f32" }}>`") }
+    if u.decls.contains(word) || u.local(word).is_some() || !(u.nodes[e] is .Name(_)) { fail u.wrong(e, "expected a type, found \"$word\"") }
+    fail u.wrong(e, "no definition in scope for identifier: `$word`")
+}
+
+fn Unit.alias(mut u: Unit, i: u32) -> Ty fails { Oops } {
+    let was = u.alias_looks[i]
+    if was.look == .Done { return was.ty }
+    let name = u.aliases[i].name
+    if was.look == .Doing { fail u.oops(name, "declaration of `${u.word(name)}` is recursive") }
+    u.alias_looks[i].look = .Doing
+    let scope = std.mem.take(mut u.scope)
+    let ty = u.type_of(u.aliases[i].value)?
+    u.scope = move scope
+    u.alias_looks[i] = Lazy { look: .Done, ty }
+    ty
+}
+
+/// The structure declared `i`th, its fields looked at when first asked for.
+fn Unit.structure_of(mut u: Unit, i: u32) -> Ty fails { Oops } {
+    let was = u.struct_looks[i]
+    if was.look == .Done { return .Struct(i) }
+    let name = u.struct_decls[i].name
+    if was.look == .Doing { fail u.oops(name, "declaration of `${u.word(name)}` is recursive") }
+    u.struct_looks[i].look = .Doing
+    let scope = std.mem.take(mut u.scope)
+    let fields: Vec<Field> = []
+    for f in 0..u.struct_decls[i].fields.len() {
+        let field = u.struct_decls[i].fields[f].name
+        let written = u.struct_decls[i].fields[f].ty
+        let ty = u.type_of(written)?
+        if !u.is_data(ty) { fail u.wrong(written, "a structure can't hold `${u.show(ty)}`") }
+        fields.push(Field { name: u.word(field), ty })
+    }
+    u.scope = move scope
+    u.structs[i].fields = move fields
+    u.struct_looks[i].look = .Done
+    .Struct(i)
+}
+
+/// Whether a call or a list was given between `least` and `most` things.
+fn Unit.count(u: Unit, e: u32, args: Span, least: u32, most: u32) fails { Oops } {
+    if args.n >= least && args.n <= most { return }
+    let want = if least == most { "$least" } else { "$least to $most" }
+    fail u.wrong(e, "wrong number of arguments: expected $want, found ${args.n}")
+}
+
+// ---------------------------------------------------------------- expressions
+
+/// Works out expression `e`, which has a value.
+fn Unit.expr_of(mut u: Unit, e: u32) fails { Oops } {
+    let known = match u.nodes[e] {
+        .Num(n) => {
+            let x = u.nums[n]
+            let v = u.val(.Scalar(x.kind), [Lane { f: x.f, i: x.i }])
+            Info { ty: .Scalar(x.kind), val: v }
+        }
+        .Bool(b) => {
+            let v = u.val(BOOL, [Lane { i: if b { 1 } else { 0 } }])
+            Info { ty: BOOL, val: v }
+        }
+        .Name(_) => u.name_of(e)?
+        .Member { of, name } => u.member(of, name)?
+        .Index { of, at } => u.index(e, of, at)?
+        .Call { what, args } => {
+            let i = u.call(e, what, args)?
+            if i.ty is .Void { fail u.wrong(e, "function does not return any value") }
+            i
+        }
+        .Unary { op, of } => u.unary_of(e, op, of)?
+        .Binary { op, a, b } => u.binary_of(e, op, a, b)?
+    }
+    u.info[e] = known
+}
+
+/// Uses the module's variable `i`, in the function being checked.
+fn Unit.use_global(mut u: Unit, i: u32) {
+    let here = u.here
+    if !u.fns[here].uses.contains(i) { u.fns[here].uses.push(i) }
+}
+
+priv fn Unit.name_of(mut u: Unit, e: u32) -> Info fails { Oops } {
+    let word = u.spelt(e)
+    if u.local(word) is .Some(slot) {
+        let l: view Local = u.locals[slot]
+        let mem: Mem = if l.bind == .Var { .Place(.Function) } else { .Value }
+        let val = if l.bind == .Const { l.val } else { NONE }
+        return Info { ty: l.ty, val, mem, means: .Local(slot) }
+    }
+    let .Some(d) = u.decls.lookup(word) else {
+        if made(word).is_some() { fail u.wrong(e, "expected variable access, found \"$word\"") }
+        fail u.wrong(e, "no definition in scope for identifier: `$word`")
+    }
+    match d {
+        .Const(i) => {
+            let v = u.const_val(i, e)?
+            Info { ty: u.vals[v].ty, val: v }
+        }
+        .Var(i) => {
+            if u.here == NONE { fail u.wrong(e, "this operation is not supported in a const context") }
+            u.use_global(i)
+            let ty = u.globals[i].ty
+            Info { ty, mem: if u.is_data(ty) { Mem.Place(u.globals[i].space) } else { .Value }, means: .Global(i) }
+        }
+        _ => fail u.wrong(e, "expected variable access, found \"$word\"")
+    }
+}
+
+/// What a pointer points at, for `p.x` and `p[i]`, which go through it as `(*p).x` does.
+priv fn Unit.through(u: Unit, i: Info) -> Info {
+    if i.ty is .Ptr { to, space } { Info { ty: u.types[to], mem: .Place(space) } } else { i }
+}
+
+priv fn letter_place(c: u8) -> Option<(u32, bool)> {
+    match c {
+        'x' => .Some((0, true)), 'y' => .Some((1, true)), 'z' => .Some((2, true)), 'w' => .Some((3, true))
+        'r' => .Some((0, false)), 'g' => .Some((1, false)), 'b' => .Some((2, false)), 'a' => .Some((3, false))
+        _ => .None
+    }
+}
+
+priv fn Unit.member(mut u: Unit, of: u32, name: u32) -> Info fails { Oops } {
+    u.expr_of(of)?
+    let i = u.through(u.info[of])
+    let word = u.word(name)
+    let bad = u.oops(name, "invalid field accessor `$word`")
+    match i.ty {
+        .Struct(s) => {
+            let at: u64 = 0
+            for f in 0..u.structs[s].fields.len() {
+                let ty = u.structs[s].fields[f].ty
+                if u.structs[s].fields[f].name == word {
+                    let val = if i.val == NONE { NONE } else { u.part(i.val, at, ty) }
+                    return Info { ty, val, mem: i.mem }
+                }
+                at += u.size(ty)
+            }
+            fail bad
+        }
+        .Vec { n, kind } => {
+            if word.len() > 4 { fail bad }
+            let lanes: Vec<Lane> = []
+            let from = if i.val == NONE { [] } else { u.lanes_of(i.val) }
+            let xyzw = true
+            for j in 0..word.len() {
+                let .Some(p) = letter_place(word.byte(j)) else { fail bad }
+                if j == 0 { xyzw = p.1 }
+                if p.0 >= n || p.1 != xyzw { fail bad }
+                if from.len() > 0 { lanes.push(from[p.0]) }
+            }
+            let ty = vec(word.len().to_u32(), kind)
+            let val = if i.val == NONE { NONE } else { u.val(ty, lanes) }
+            let mem: Mem = if word.len() > 1 { .Value } else { lane_of(i.mem) }
+            Info { ty, val, mem }
+        }
+        _ => fail bad
+    }
+}
+priv fn lane_of(m: Mem) -> Mem { match m { .Place(s) => .Lane(s), _ => m } }
+
+/// The value `e` is known to have: its own, or that of the `let` it names. A `let` is no constant,
+/// but naga looks through one for a place outside an array and for a division by zero.
+fn Unit.known(u: Unit, e: u32) -> u32 {
+    let i = u.info[e]
+    if i.val != NONE { return i.val }
+    if i.means is .Local(s) { if u.locals[s].bind == .Let { return u.locals[s].val } }
+    NONE
+}
+
+priv fn Unit.index(mut u: Unit, e: u32, of: u32, at: u32) -> Info fails { Oops } {
+    u.expr_of(of)?
+    u.expr_of(at)?
+    let i = u.through(u.info[of])
+    let (ty, len) = match i.ty {
+        .Array { of: t, len } => (u.types[t], len)
+        .Vec { n, kind } => (Ty.Scalar(kind), n)
+        .Mat { cols, rows, kind } => (Ty.Vec { n: rows, kind }, cols)
+        _ => fail u.wrong(of, "`${u.show(i.ty)}` can't be indexed")
+    }
+    let k = if u.ty(at) is .Scalar(k) { k } else { Kind.Bool }
+    if !k.is_int() { fail u.wrong(at, "an index has to be an `i32` or a `u32`, not `${u.show(u.ty(at))}`") }
+    let mem = if i.ty.is_vec() { lane_of(i.mem) } else { i.mem }
+    let place = u.known(at)
+    if place != NONE {
+        let n = u.lanes[u.vals[place].at].i
+        if n < 0 || n >= len.to_i64() { fail u.wrong(at, "index $n is out of bounds: `${u.show(i.ty)}` has $len") }
+        if u.is_const(at) && i.val != NONE { return Info { ty, val: u.part(i.val, n.to_u64() * u.size(ty), ty) } }
+    }
+    u.settle(at)?
+    if i.val == NONE { return Info { ty, mem } }
+    // A constant looked into at a place only known when it draws.
+    u.settle(of)?
+    Info { ty: u.settled(ty) }
+}
+
+priv fn Unit.unary_of(mut u: Unit, e: u32, op: Un, of: u32) -> Info fails { Oops } {
+    u.expr_of(of)?
+    let i = u.info[of]
+    if op == .Address {
+        if i.mem is .Lane(_) { fail u.wrong(e, "cannot take the address of a vector component") }
+        let .Place(space) = i.mem else { fail u.wrong(e, "the operand of the `&` operator must be a reference") }
+        return Info { ty: .Ptr { to: u.keep(i.ty), space } }
+    }
+    if op == .Deref {
+        let .Ptr { to, space } = i.ty else { fail u.wrong(e, "the operand of the `*` operator must be a pointer") }
+        return Info { ty: u.types[to], mem: .Place(space) }
+    }
+    let k = i.ty.kind()
+    let ok = match op {
+        .Neg => (k is .Some(x)) && x != .Bool && x != .U32
+        .Not => k == .Some(.Bool)
+        _ => (k is .Some(x)) && x.is_int() && !i.ty.is_mat()
+    }
+    if !ok { fail u.wrong(e, "`${u.spelt(e)}` can't be used on `${u.show(i.ty)}`") }
+    if i.val == NONE { return Info { ty: i.ty } }
+    Info { ty: i.ty, val: u.fold_unary(op, i.val, u.from[e])? }
+}
+
+/// What `a op b` gives for operands whose kinds agree, or `None` when their shapes don't.
+priv fn result(op: Op, a: Ty, b: Ty, k: Kind) -> Option<Ty> {
+    let compares = op == .Eq || op == .Ne || op == .Lt || op == .Le || op == .Gt || op == .Ge
+    if op == .And || op == .Or { return if a == BOOL && b == BOOL { .Some(BOOL) } else { .None } }
+    let flat = !a.is_mat() && !b.is_mat()
+    if compares {
+        if a != b || !flat || (k == .Bool && op != .Eq && op != .Ne) { return .None }
+        return .Some(a.of_kind(.Bool))
+    }
+    if op == .BitAnd || op == .BitOr || op == .BitXor {
+        return if a == b && flat && (k.is_int() || (k == .Bool && op != .BitXor)) { .Some(a) } else { .None }
+    }
+    if k == .Bool { return .None }
+    if flat {
+        if a == b || b.is_scalar() { return .Some(a) }
+        return if a.is_scalar() { .Some(b) } else { .None }
+    }
+    if op == .Add || op == .Sub { return if a == b { .Some(a) } else { .None } }
+    if op != .Mul { return .None }
+    if a.is_scalar() { return .Some(b) }
+    if b.is_scalar() { return .Some(a) }
+    match a {
+        .Mat { cols, rows, .. } => match b {
+            .Mat { cols: more, rows: inner, .. } => if cols == inner { .Some(.Mat { cols: more, rows, kind: k }) } else { .None }
+            .Vec { n, .. } => if cols == n { .Some(vec(rows, k)) } else { .None }
+            _ => .None
+        }
+        .Vec { n, .. } => if b is .Mat { cols, rows, .. } { if rows == n { .Some(vec(cols, k)) } else { .None } } else { .None }
+        _ => .None
+    }
+}
+
+priv fn Unit.binary_of(mut u: Unit, e: u32, op: Op, a: u32, b: u32) -> Info fails { Oops } {
+    u.expr_of(a)?
+    u.expr_of(b)?
+    u.joined(e, op, a, b)?
+}
+
+/// `a op b`, once both are known.
+fn Unit.joined(mut u: Unit, e: u32, op: Op, a: u32, b: u32) -> Info fails { Oops } {
+    let ta = u.ty(a)
+    let tb = u.ty(b)
+    let sign = op_text(op)
+    let mismatch = u.wrong(e, "`$sign` can't be used between `${u.show(ta)}` and `${u.show(tb)}`")
+    let .Some(ka) = ta.kind() else { fail mismatch }
+    let .Some(kb) = tb.kind() else { fail mismatch }
+    if op == .Shl || op == .Shr {
+        // The amount is a `u32` whatever is shifted, one for each number of a vector.
+        if !ka.is_int() || ta.is_mat() || ta.wide() != tb.wide() { fail mismatch }
+        if !kb.becomes(.U32) || !u.become(b, tb.of_kind(.U32))? { fail u.wrong(e, "`$sign` shifts by a `u32`, not `${kb.show()}`: write `u32(…)`") }
+        if u.is_const(a) && u.is_const(b) { return u.const_info(u.fold(op, u.value(a), u.value(b), ta, u.from[e])?) }
+        u.settle(a)?
+        let by = u.known(b)
+        if by != NONE { for x in u.lanes_of(by) { if x.i >= 32 { fail u.wrong(e, "Shift amount exceeds the bit width of `${ka.settled().show()}`") } } }
+        return Info { ty: u.ty(a) }
+    }
+    let .Some(k) = ka.meet(kb) else { fail mismatch }
+    let .Some(ty) = result(op, ta.of_kind(k), tb.of_kind(k), k) else { fail mismatch }
+    if !u.become(a, ta.of_kind(k))? || !u.become(b, tb.of_kind(k))? { fail mismatch }
+    if u.is_const(a) && u.is_const(b) { return u.const_info(u.fold(op, u.value(a), u.value(b), ty, u.from[e])?) }
+    if (op == .Div || op == .Rem) && k.is_int() {
+        let by = u.known(b)
+        if by != NONE { for x in u.lanes_of(by) { if x.i == 0 { fail u.wrong(e, if op == .Div { "Division by zero" } else { "Remainder by zero" }) } } }
+    }
+    Info { ty }
+}
+
+fn Unit.const_info(u: Unit, v: u32) -> Info { Info { ty: u.vals[v].ty, val: v } }
+
+fn op_text(op: Op) -> str {
+    match op {
+        .Add => "+", .Sub => "-", .Mul => "*", .Div => "/", .Rem => "%"
+        .BitAnd => "&", .BitOr => "|", .BitXor => "^", .Shl => "<<", .Shr => ">>"
+        .And => "&&", .Or => "||", .Eq => "==", .Ne => "!=", .Lt => "<", .Le => "<=", .Gt => ">", .Ge => ">="
+    }
+}

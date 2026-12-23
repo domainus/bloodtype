@@ -1,0 +1,476 @@
+/// Calls: of the shader's own functions, of types (which build a value) and of WGSL's functions.
+namespace rycast.wgsl
+
+/// A call of `what`; its type is `Void` when it gives nothing.
+fn Unit.call(mut u: Unit, e: u32, what: u32, args: Span) -> Info fails { Oops } {
+    let word = u.spelt(what)
+    if u.nodes[what] is .Name(list) {
+        if u.local(word).is_some() { fail u.wrong(what, "local declaration cannot be called") }
+        if u.decls.lookup(word) is .Some(.Fn(i)) { return u.call_own(e, i, args)? }
+        if u.made_at(what)? is .Some(m) {
+            for i in 0..args.n { u.expr_of(u.at(args, i))? }
+            return u.make(e, m, args)?
+        }
+        if u.decls.contains(word) { fail u.wrong(what, "`$word` isn't a function") }
+        if word == "bitcast" {
+            if list.n != 1 { fail u.wrong(what, "`bitcast` needs the type to become, as in `bitcast<u32>(x)`") }
+            return u.bitcast(e, u.at(list, 0), args)?
+        }
+        for i in 0..args.n { u.expr_of(u.at(args, i))? }
+        return u.builtin(e, word, args)?
+    }
+    fail u.wrong(e, "this can't be called")
+}
+
+priv fn Unit.call_own(mut u: Unit, e: u32, i: u32, args: Span) -> Info fails { Oops } {
+    if u.here == NONE { fail u.wrong(e, "this operation is not supported in a const context") }
+    if u.fns[i].stage != .None { fail u.wrong(e, "entry point cannot be called") }
+    let want = u.fns[i].params.len().to_u32()
+    if args.n != want { fail u.wrong(e, "`${u.fns[i].name}` takes $want argument${if want == 1 { "" } else { "s" }}, but was given ${args.n}") }
+    for j in 0..args.n {
+        let a = u.at(args, j)
+        u.expr_of(a)?
+        let ty = u.locals[u.fns[i].params[j]].ty
+        if !u.become(a, ty)? { fail u.wrong(a, "argument ${j + 1} of `${u.fns[i].name}` is a `${u.show(ty)}`, but was given `${u.show(u.ty(a))}`") }
+    }
+    let here = u.here
+    if !u.fns[here].calls.contains(i) { u.fns[here].calls.push(i) }
+    Info { ty: u.fns[i].gives, means: .Fn(i) }
+}
+
+// ---------------------------------------------------------------- building values
+
+/// Whether every one of `args` is a constant.
+priv fn Unit.all_const(u: Unit, args: Span) -> bool {
+    for i in 0..args.n { if !u.is_const(u.at(args, i)) { return false } }
+    true
+}
+
+/// The constant `ty` whose parts are `args`, one after another.
+priv fn Unit.gather(mut u: Unit, ty: Ty, args: Span) -> Info {
+    let xs: Vec<Lane> = []
+    for i in 0..args.n { for x in u.lanes_of(u.value(u.at(args, i))) { xs.push(x) } }
+    Info { ty, val: u.val(ty, xs), means: .Make(ty) }
+}
+
+/// The kind the numbers of `args` meet in.
+priv fn Unit.meet(u: Unit, e: u32, args: Span) -> Kind fails { Oops } {
+    let k: Option<Kind> = .None
+    for i in 0..args.n {
+        let a = u.at(args, i)
+        let .Some(own) = u.ty(a).kind() else { fail u.wrong(a, "invalid type for constructor component at index [$i]") }
+        k = if k is .Some(so_far) { so_far.meet(own) } else { .Some(own) }
+        if k.is_none() { fail u.wrong(a, "the parts of `${u.spelt(e)}` are of different types: `${u.show(u.ty(u.at(args, 0)))}` and `${u.show(u.ty(a))}`") }
+    }
+    k ?? .AbsInt
+}
+
+priv fn Unit.make(mut u: Unit, e: u32, m: Made, args: Span) -> Info fails { Oops } {
+    match m {
+        .Whole(ty) => u.make_whole(e, ty, args)?
+        .Vec(n) => {
+            let k = u.meet(e, args)?
+            u.make_whole(e, .Vec { n, kind: k }, args)?
+        }
+        .Mat { cols, rows } => {
+            let k = u.meet(e, args)?
+            u.make_whole(e, .Mat { cols, rows, kind: if k == .AbsInt { .AbsFloat } else { k } }, args)?
+        }
+        .Array => {
+            if args.n == 0 { fail u.wrong(e, "`array()` needs something in it to tell its type") }
+            let of = u.ty(u.at(args, 0))
+            for i in 1..args.n {
+                let t = u.ty(u.at(args, i))
+                if u.can_become(of, t) { of = t }
+            }
+            u.make_whole(e, u.array(of, args.n), args)?
+        }
+        .Ptr => fail u.wrong(e, "type `ptr` is not constructible")
+    }
+}
+
+priv fn Unit.make_whole(mut u: Unit, e: u32, ty: Ty, args: Span) -> Info fails { Oops } {
+    if !u.is_data(ty) { fail u.wrong(e, "type `${u.show(ty)}` is not constructible") }
+    if args.n == 0 { return Info { ty, val: u.zero(ty), means: .Make(ty) } }
+    let one = u.at(args, 0)
+    match ty {
+        .Scalar(k) => {
+            u.count(e, args, 1, 1)?
+            if !u.ty(one).is_scalar() { fail u.wrong(one, "`${u.show(u.ty(one))}` can't be made a `${k.show()}`") }
+            return u.cast(one, ty)?
+        }
+        .Vec { n, kind } => {
+            if args.n == 1 {
+                let t = u.ty(one)
+                if t.is_vec() && t.wide() == n { return u.cast(one, ty)? }
+                if t.is_scalar() {
+                    if !u.become(one, .Scalar(kind))? { fail u.wrong(one, "a `${u.show(ty)}` can't be made of a `${u.show(t)}`: convert it first, `${kind.show()}(…)`") }
+                    if !u.is_const(one) { return Info { ty, means: .Make(ty) } }
+                    let xs: Vec<Lane> = Vec.filled(n.to_u64(), u.lanes[u.vals[u.value(one)].at])
+                    return Info { ty, val: u.val(ty, xs), means: .Make(ty) }
+                }
+            }
+            let wide: u32 = 0
+            for i in 0..args.n {
+                let a = u.at(args, i)
+                let t = u.ty(a)
+                if (!t.is_scalar() && !t.is_vec()) || !u.become(a, t.of_kind(kind))? { fail u.wrong(a, "wrong type passed as argument #${i + 1} to `${u.show(ty)}`: `${u.show(t)}`") }
+                wide += t.wide()
+            }
+            if wide != n { fail u.wrong(e, "`${u.show(ty)}` needs $n numbers, but was given $wide") }
+        }
+        .Mat { cols, rows, kind } => {
+            if args.n == 1 && u.ty(one).is_mat() {
+                if !u.become(one, ty)? { fail u.wrong(one, "a `${u.show(ty)}` can't be made of a `${u.show(u.ty(one))}`") }
+                return Info { ty, val: u.value(one), means: .Make(ty) }
+            }
+            let part = if u.ty(one).is_vec() { vec(rows, kind) } else { Ty.Scalar(kind) }
+            let want = if part.is_vec() { cols } else { cols * rows }
+            if args.n != want { fail u.wrong(e, "`${u.show(ty)}` needs $cols columns of $rows numbers") }
+            u.each(e, ty, part, args)?
+        }
+        .Array { of, len } => {
+            if args.n != len { fail u.wrong(e, "`${u.show(ty)}` needs $len values, but was given ${args.n}") }
+            u.each(e, ty, u.types[of], args)?
+        }
+        .Struct(s) => {
+            let want = u.structs[s].fields.len().to_u32()
+            if args.n != want { fail u.wrong(e, "`${u.show(ty)}` needs $want values, but was given ${args.n}") }
+            for i in 0..args.n {
+                let a = u.at(args, i)
+                let t = u.structs[s].fields[i].ty
+                if !u.become(a, t)? { fail u.wrong(a, "`${u.structs[s].fields[i].name}` of `${u.show(ty)}` is a `${u.show(t)}`, but was given `${u.show(u.ty(a))}`") }
+            }
+        }
+        _ => {}
+    }
+    if u.all_const(args) { u.gather(ty, args) } else {
+        // Nothing half settled is left for the GPU: `array(x, 1)`.
+        if u.is_abstract(ty) { fail u.wrong(e, "failed to convert expression to a concrete type") }
+        Info { ty, means: .Make(ty) }
+    }
+}
+
+/// Every one of `args` has to be a `part`.
+priv fn Unit.each(mut u: Unit, e: u32, ty: Ty, part: Ty, args: Span) fails { Oops } {
+    for i in 0..args.n {
+        let a = u.at(args, i)
+        if !u.become(a, part)? { fail u.wrong(a, "wrong type passed as argument #${i + 1} to `${u.show(ty)}`: `${u.show(u.ty(a))}`") }
+    }
+}
+
+/// `to(e)`: another kind of number, asked for by name.
+priv fn Unit.cast(mut u: Unit, e: u32, to: Ty) -> Info fails { Oops } {
+    let from = u.ty(e).kind() ?? Kind.Bool
+    let kind = to.kind() ?? Kind.Bool
+    let v = u.value(e)
+    if v == NONE { return Info { ty: to, means: .Make(to) } }
+    if from == .AbsInt && kind == .U32 { return Info { ty: to, val: u.turn(v, to, u.from[e])?, means: .Make(to) } }
+    if from == .AbsInt && kind == .I32 { return Info { ty: to, val: u.turn(v, to, u.from[e])?, means: .Make(to) } }
+    let xs = [x.cast(from, kind) for x in u.lanes_of(v)]
+    Info { ty: to, val: u.val(to, xs), means: .Make(to) }
+}
+
+priv fn Unit.bitcast(mut u: Unit, e: u32, ty: u32, args: Span) -> Info fails { Oops } {
+    let to = u.type_of(ty)?
+    u.count(e, args, 1, 1)?
+    let a = u.at(args, 0)
+    u.expr_of(a)?
+    u.settle(a)?
+    let from = u.ty(a)
+    let ok = (from.is_scalar() || from.is_vec()) && (to.is_scalar() || to.is_vec()) && from.wide() == to.wide() && from.kind() != .Some(.Bool) && to.kind() != .Some(.Bool)
+    if !ok { fail u.wrong(e, "`bitcast` can't make a `${u.show(to)}` of a `${u.show(from)}`") }
+    Info { ty: to, means: .Builtin }
+}
+
+// ---------------------------------------------------------------- WGSL's functions
+
+/// Those that take floats and give one of the same shape, and how many they take.
+priv const ONE_FLOAT: str = " saturate cos cosh sin sinh tan tanh acos acosh asin asinh atan atanh radians degrees ceil floor round fract trunc exp exp2 log log2 sqrt inverseSqrt quantizeToF16 "
+priv const TWO_FLOATS: str = " atan2 pow step "
+priv const SLOPES: str = " dpdx dpdy fwidth dpdxCoarse dpdyCoarse fwidthCoarse dpdxFine dpdyFine fwidthFine "
+priv const BITS: str = " countOneBits countLeadingZeros countTrailingZeros firstLeadingBit firstTrailingBit reverseBits "
+
+priv enum Takes { Float, Int, Signed, Number }
+
+/// Gives `args` the kind they meet in, which has to be what the function takes, and one shape.
+priv fn Unit.agree(mut u: Unit, word: str, args: Span, takes: Takes) -> Ty fails { Oops } {
+    let shape = u.ty(u.at(args, 0))
+    let k = shape.kind() ?? Kind.Bool
+    for i in 0..args.n {
+        let a = u.at(args, i)
+        let t = u.ty(a)
+        let own = t.kind() ?? Kind.Bool
+        if takes is .Float && own == .AbsInt { own = .AbsFloat }
+        let right = !t.is_mat() && t.kind().is_some() && match takes { .Float => own.is_float(), .Int => own.is_int(), .Signed => own != .U32 && own != .Bool, .Number => own != .Bool }
+        if !right { fail u.wrong(a, "wrong type passed as argument #${i + 1} to `$word`: `${u.show(t)}`") }
+        if i == 0 { k = own }
+        let .Some(met) = k.meet(own) else { fail u.wrong(a, "inconsistent type passed as argument #${i + 1} to `$word`: `${u.show(t)}`") }
+        if t.wide() != shape.wide() { fail u.wrong(a, "inconsistent type passed as argument #${i + 1} to `$word`: `${u.show(t)}` beside `${u.show(shape)}`") }
+        k = met
+    }
+    let ty = shape.of_kind(k)
+    for i in 0..args.n { let _ = u.become(u.at(args, i), ty)? }
+    ty
+}
+
+/// The result of a function whose arguments agree: worked out now if it can be.
+priv fn Unit.result_of(mut u: Unit, e: u32, word: str, args: Span, ty: Ty) -> Info fails { Oops } {
+    if folds(word) && u.all_const(args) {
+        let vals: Vec<u32> = []
+        for i in 0..args.n { vals.push(u.value(u.at(args, i))) }
+        return u.const_info(u.fold_call(word, vals, ty, u.from[e])?)
+    }
+    for i in 0..args.n { u.settle(u.at(args, i))? }
+    Info { ty: u.settled(ty), means: .Builtin }
+}
+
+/// Argument `i` has to be a `ty`.
+priv fn Unit.want(mut u: Unit, word: str, args: Span, i: u32, ty: Ty) fails { Oops } {
+    let a = u.at(args, i)
+    if !u.become(a, ty)? { fail u.wrong(a, "wrong type passed as argument #${i + 1} to `$word`: `${u.show(u.ty(a))}`, not `${u.show(ty)}`") }
+}
+
+priv fn has(list: str, word: str) -> bool { list.contains(" $word ") }
+
+priv fn Unit.builtin(mut u: Unit, e: u32, word: str, args: Span) -> Info fails { Oops } {
+    if has(ONE_FLOAT, word) || has(SLOPES, word) {
+        u.count(e, args, 1, 1)?
+        let ty = u.agree(word, args, .Float)?
+        return u.result_of(e, word, args, ty)?
+    }
+    if has(TWO_FLOATS, word) {
+        u.count(e, args, 2, 2)?
+        let ty = u.agree(word, args, .Float)?
+        return u.result_of(e, word, args, ty)?
+    }
+    if has(BITS, word) {
+        u.count(e, args, 1, 1)?
+        u.settle(u.at(args, 0))?
+        let ty = u.agree(word, args, .Int)?
+        return u.result_of(e, word, args, ty)?
+    }
+    if word.starts_with("texture") { return u.texture(e, word, args)? }
+    if word.starts_with("pack") || word.starts_with("unpack") || word.starts_with("dot4") { return u.packing(e, word, args)? }
+    let one = Span { at: args.at, n: 1 }
+    let two = Span { at: args.at, n: 2 }
+    let n: u32 = match word {
+        "abs" | "sign" | "length" | "normalize" | "any" | "all" | "transpose" | "determinant" | "modf" | "frexp" => 1
+        "min" | "max" | "dot" | "cross" | "distance" | "reflect" | "ldexp" => 2
+        "clamp" | "mix" | "smoothstep" | "fma" | "faceForward" | "refract" | "select" | "extractBits" => 3
+        "insertBits" => 4
+        _ => {
+            if word.starts_with("atomic") || word.starts_with("subgroup") || word.starts_with("quad") || word == "arrayLength" || word.ends_with("Barrier") || word == "workgroupUniformLoad" { fail u.wrong(e, "`$word` isn't supported here") }
+            fail u.wrong(e, "no definition in scope for identifier: `$word`")
+        }
+    }
+    u.count(e, args, n, n)?
+    let first = u.ty(u.at(args, 0))
+    match word {
+        "abs" | "min" | "max" | "clamp" => {
+            let ty = u.agree(word, args, .Number)?
+            u.result_of(e, word, args, ty)?
+        }
+        "sign" => {
+            let ty = u.agree(word, args, .Signed)?
+            u.result_of(e, word, args, ty)?
+        }
+        "fma" | "smoothstep" => {
+            let ty = u.agree(word, args, .Float)?
+            u.result_of(e, word, args, ty)?
+        }
+        "length" | "distance" => {
+            let ty = u.agree(word, args, .Float)?
+            u.result_of(e, word, args, .Scalar(ty.kind() ?? .F32))?
+        }
+        "normalize" | "reflect" | "faceForward" => {
+            u.vectors(word, one)?
+            let ty = u.agree(word, args, .Float)?
+            u.result_of(e, word, args, ty)?
+        }
+        "cross" => {
+            if first.wide() != 3 { fail u.wrong(u.at(args, 0), "wrong type passed as argument #1 to `cross`: `${u.show(first)}`") }
+            let ty = u.agree(word, args, .Float)?
+            u.result_of(e, word, args, ty)?
+        }
+        "dot" => {
+            u.vectors(word, one)?
+            let ty = u.agree(word, args, .Number)?
+            u.result_of(e, word, args, .Scalar(ty.kind() ?? .F32))?
+        }
+        "mix" => {
+            // The last may be one number for a whole vector.
+            let ty = u.agree(word, if u.ty(u.at(args, 2)).is_scalar() { two } else { args }, .Float)?
+            let k = ty.kind() ?? .F32
+            let by = u.at(args, 2)
+            let by_kind = u.ty(by).kind() ?? Kind.Bool
+            let .Some(met) = k.meet(by_kind) else { fail u.wrong(by, "inconsistent type passed as argument #3 to `mix`: `${u.show(u.ty(by))}`") }
+            u.want(word, args, 0, ty.of_kind(met))?
+            u.want(word, args, 1, ty.of_kind(met))?
+            u.want(word, args, 2, u.ty(by).of_kind(met))?
+            u.result_of(e, word, args, ty.of_kind(met))?
+        }
+        "refract" => {
+            u.vectors(word, one)?
+            let ty = u.agree(word, two, .Float)?
+            for i in 0..2u32 { u.settle(u.at(args, i))? }
+            u.want(word, args, 2, F32)?
+            Info { ty: u.settled(ty), means: .Builtin }
+        }
+        "ldexp" => {
+            let ty = u.agree(word, one, .Float)?
+            u.settle(u.at(args, 0))?
+            u.want(word, args, 1, ty.of_kind(.I32))?
+            Info { ty: u.settled(ty), means: .Builtin }
+        }
+        "extractBits" | "insertBits" => {
+            let ints = Span { at: args.at, n: n - 2 }
+            let ty = u.agree(word, ints, .Int)?
+            for i in 0..n - 2 { u.settle(u.at(args, i))? }
+            u.want(word, args, n - 2, U32)?
+            u.want(word, args, n - 1, U32)?
+            Info { ty: u.settled(ty), means: .Builtin }
+        }
+        "any" | "all" => {
+            if first.kind() != .Some(.Bool) { fail u.wrong(e, "wrong type passed as argument #1 to `$word`: `${u.show(first)}`") }
+            Info { ty: BOOL, means: .Builtin }
+        }
+        "transpose" | "determinant" => {
+            let .Mat { cols, rows, .. } = first else { fail u.wrong(e, "wrong type passed as argument #1 to `$word`: `${u.show(first)}`") }
+            if word == "determinant" && cols != rows { fail u.wrong(e, "`determinant` needs a square matrix, not `${u.show(first)}`") }
+            u.settle(u.at(args, 0))?
+            Info { ty: if word == "determinant" { F32 } else { Ty.Mat { cols: rows, rows: cols, kind: .F32 } }, means: .Builtin }
+        }
+        "select" => u.select(e, args)?
+        _ => u.halves(word, args)?
+    }
+}
+
+priv fn Unit.vectors(u: Unit, word: str, args: Span) fails { Oops } {
+    for i in 0..args.n {
+        let a = u.at(args, i)
+        if !u.ty(a).is_vec() { fail u.wrong(a, "wrong type passed as argument #${i + 1} to `$word`: `${u.show(u.ty(a))}`") }
+    }
+}
+
+priv fn Unit.select(mut u: Unit, e: u32, args: Span) -> Info fails { Oops } {
+    let a = u.at(args, 0)
+    let b = u.at(args, 1)
+    let on = u.at(args, 2)
+    let ta = u.ty(a)
+    let tb = u.ty(b)
+    let ka = ta.kind() ?? Kind.Bool
+    let kb = tb.kind() ?? Kind.Bool
+    for x in [a, b] { if !u.ty(x).is_scalar() && !u.ty(x).is_vec() { fail u.wrong(x, "unexpected argument type for `select` call") } }
+    let met = ka.meet(kb)
+    if met.is_none() || ta.wide() != tb.wide() { fail u.wrong(e, "type mismatch for reject and accept values in `select` call: `${u.show(ta)}` and `${u.show(tb)}`") }
+    let ty = ta.of_kind(met ?? ka)
+    let _ = u.become(a, ty)?
+    let _ = u.become(b, ty)?
+    let c = u.ty(on)
+    if c.kind() != .Some(.Bool) || (!c.is_scalar() && c != ty.of_kind(.Bool)) { fail u.wrong(on, "`select` chooses by a `bool`, or one for each number of the values, not `${u.show(c)}`") }
+    if u.all_const(args) {
+        let xa = u.lanes_of(u.value(a))
+        let xb = u.lanes_of(u.value(b))
+        let xc = u.lanes_of(u.value(on))
+        let out: Vec<Lane> = []
+        for i in 0..xa.len() { out.push(if xc[if xc.len() == 1 { 0 } else { i }].i != 0 { xb[i] } else { xa[i] }) }
+        return u.const_info(u.val(ty, out))
+    }
+    u.settle(a)?
+    u.settle(b)?
+    Info { ty: u.settled(ty), means: .Builtin }
+}
+
+/// `frexp` and `modf`, which give a structure of their own.
+priv fn Unit.halves(mut u: Unit, word: str, args: Span) -> Info fails { Oops } {
+    let _ = u.agree(word, args, .Float)?
+    u.settle(u.at(args, 0))?
+    let ty = u.ty(u.at(args, 0))
+    let name = "__${word}_result_${u.show(ty)}"
+    for i in 0..u.structs.len() { if u.structs[i].name == name { return Info { ty: .Struct(i.to_u32()), means: .Builtin } } }
+    let second = if word == "frexp" { Field { name: "exp", ty: ty.of_kind(.I32) } } else { Field { name: "whole", ty } }
+    u.structs.push(Struct { name, fields: [Field { name: "fract", ty }, second], builtin: true })
+    Info { ty: .Struct((u.structs.len() - 1).to_u32()), means: .Builtin }
+}
+
+/// The packing functions: what each takes and gives.
+priv fn Unit.packing(mut u: Unit, e: u32, word: str, args: Span) -> Info fails { Oops } {
+    let ints = Ty.Vec { n: 4, kind: .I32 }
+    let words = Ty.Vec { n: 4, kind: .U32 }
+    let four = Ty.Vec { n: 4, kind: .F32 }
+    let two = Ty.Vec { n: 2, kind: .F32 }
+    let (takes, gives) = match word {
+        "pack4x8snorm" | "pack4x8unorm" => (four, U32)
+        "pack2x16snorm" | "pack2x16unorm" | "pack2x16float" => (two, U32)
+        "pack4xI8" | "pack4xI8Clamp" => (ints, U32)
+        "pack4xU8" | "pack4xU8Clamp" => (words, U32)
+        "unpack4x8snorm" | "unpack4x8unorm" => (U32, four)
+        "unpack2x16snorm" | "unpack2x16unorm" | "unpack2x16float" => (U32, two)
+        "unpack4xI8" => (U32, ints)
+        "unpack4xU8" => (U32, words)
+        "dot4U8Packed" => (U32, U32)
+        "dot4I8Packed" => (U32, I32)
+        _ => fail u.wrong(e, "no definition in scope for identifier: `$word`")
+    }
+    let n: u32 = if word.starts_with("dot4") { 2 } else { 1 }
+    u.count(e, args, n, n)?
+    for i in 0..n { u.want(word, args, i, takes)? }
+    Info { ty: gives, means: .Builtin }
+}
+
+/// The functions on a texture.
+priv fn Unit.texture(mut u: Unit, e: u32, word: str, args: Span) -> Info fails { Oops } {
+    let place = Ty.Vec { n: 2, kind: .F32 }
+    let whole = Ty.Vec { n: 2, kind: .I32 }
+    let colour = Ty.Vec { n: 4, kind: .F32 }
+    let (least, most): (u32, u32) = match word {
+        "textureDimensions" => (1, 2), "textureNumLevels" => (1, 1), "textureLoad" => (3, 3)
+        "textureSample" => (3, 4), "textureSampleLevel" | "textureSampleBias" => (4, 5), "textureSampleGrad" => (5, 6)
+        "textureSampleBaseClampToEdge" => (3, 3), "textureGather" => (4, 5)
+        _ => fail u.wrong(e, "`$word` isn't supported here")
+    }
+    u.count(e, args, least, most)?
+    if word == "textureGather" {
+        let c = u.at(args, 0)
+        let v = u.value(c)
+        let ok = u.is_const(c) && (u.ty(c) is .Scalar(k)) && k.is_int()
+        if !ok || u.lanes[u.vals[v].at].i < 0 || u.lanes[u.vals[v].at].i > 3 { fail u.wrong(c, "textureGather component `${u.spelt(c)}` doesn't exist, must be 0, 1, 2, or 3") }
+        u.settle(c)?
+    }
+    let at: u32 = if word == "textureGather" { 1 } else { 0 }
+    let t = u.at(args, at)
+    if u.ty(t) != .Texture { fail u.wrong(t, "expected an image, but found `${u.spelt(t)}` which is not an image") }
+    if word == "textureNumLevels" { return Info { ty: U32, means: .Builtin } }
+    if word == "textureDimensions" || word == "textureLoad" {
+        for i in 1..args.n {
+            let a = u.at(args, i)
+            u.settle(a)?
+            let two = word == "textureLoad" && i == 1
+            let k = u.ty(a).kind() ?? Kind.Bool
+            if !k.is_int() || u.ty(a) != (if two { whole } else { I32 }).of_kind(k) { fail u.wrong(a, "wrong type passed as argument #${i + 1} to `$word`: `${u.show(u.ty(a))}`") }
+        }
+        return Info { ty: if word == "textureLoad" { colour } else { Ty.Vec { n: 2, kind: .U32 } }, means: .Builtin }
+    }
+    if u.ty(u.at(args, at + 1)) != .Sampler { fail u.wrong(u.at(args, at + 1), "wrong type passed as argument #${at + 2} to `$word`: a sampler goes here") }
+    u.want(word, args, at + 2, place)?
+    let i = at + 3
+    match word {
+        "textureSampleLevel" | "textureSampleBias" => {
+            u.want(word, args, i, F32)?
+            i += 1
+        }
+        "textureSampleGrad" => {
+            u.want(word, args, i, place)?
+            u.want(word, args, i + 1, place)?
+            i += 2
+        }
+        _ => {}
+    }
+    if i < args.n {
+        // A step of whole pixels, which the hardware wants to know beforehand.
+        u.want(word, args, i, whole)?
+        let _ = u.constant(u.at(args, i))?
+    }
+    Info { ty: colour, means: .Builtin }
+}
