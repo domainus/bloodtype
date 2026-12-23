@@ -98,6 +98,12 @@ pub fn plugin_items(manifest: rycast.plugins.Manifest, adds: rycast.plugins.Cont
     out
 }
 
+/// The icon that stands for a plugin: its first command's that has one.
+fn plugin_mark(s: State, plugin: str) -> rycast.catalog.Icon {
+    if s.plugins.get(plugin) is .Some(p) { for c in p.adds.commands { let i = plugin_icon(c.icon); if !(i is .None) { return i } } }
+    .None
+}
+
 fn plugin_icon(v: std.json.Value) -> rycast.catalog.Icon { try { rycast.catalog.Icon.from_json(v)? } catch { rycast.catalog.BadImage { .. } => .None } }
 
 fn slice_name(plugin: str) -> str { "plugin ${plugin}" }
@@ -190,7 +196,7 @@ priv fn settled(mut s: State, plugin: str, id: u64, result: Result<std.json.Valu
 /// The first line of an error, for the toast; all of it for the journal.
 priv fn failed(mut s: State, plugin: str, why: str) {
     note(mut s, plugin, .Error, why)
-    s.toast = .Some(why.split("\n")[0].clone())
+    toast_event(mut s, .Show(Toast { title: why.split("\n")[0].clone(), style: .Failure }))
 }
 
 /// Goes where an answer says. True when that pushed a view.

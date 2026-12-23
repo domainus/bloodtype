@@ -5,7 +5,7 @@ pub fn draw_launcher(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     kit.panel(mut look, mut v, { mut look, mut v => inside(s, mut look, mut v) })
 }
 
-priv fn inside(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+fn inside(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     keys(s, mut v)
     v.col("content", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         search_bar(s, mut look, mut v)
@@ -16,6 +16,7 @@ priv fn inside(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     match s.phase {
         .Actions { picked, .. } => menu(s, mut look, mut v, picked)
         .Dropdown { picked, .. } => dropdown_menu(s, mut look, mut v, picked)
+        .Asking(_) => dialog(s, mut look, mut v)
         _ => {}
     }
 }
@@ -41,6 +42,7 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Char('n'), control, .Key(.Down))
     v.key(.Char('p'), control, .Key(.Up))
     v.key(.Char('k'), kit.primary(), .Key(.Actions))
+    toast_keys(s, mut v)
     if dropdown_of(s) is .Some(_) { v.key(.Char('p'), kit.primary(), .Key(.Dropdown)) }
     // A grid owns all four directions while it shows: the caret stays put, as in Raycast's.
     if s.phase is .Open(_) && grid_of(s) is .Some(_) {
@@ -154,7 +156,7 @@ priv fn foot(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
             let edge = st.bar_inset - drop
             v.row("bar", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { left: st.bar_inset, top: 0.0, right: edge, bottom: edge, specified: true } }) { mut v =>
                 v.row("pill", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: drop, specified: true } }) { mut v =>
-                    if s.toast is .Some(text) { kit.status_pill(mut look, mut v, text, { mut _look, mut _v => {} }) }
+                    if s.host.toasts.now is .Some(t) { draw_toast(s, t, mut look, mut v) }
                     else if !s.stack.is_empty() { command_pill(s, mut look, mut v) }
                 }
                 v.spacer("space", .Fill, .Fixed(1.0))
@@ -176,6 +178,7 @@ priv fn command_pill(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 }
 
 priv fn hints(s: State) -> Vec<kit.Hint> {
+    if s.phase is .Asking(_) { return dialog_hints(s) }
     let toggle = kit.caps("cmd+k")
     if s.phase is .Actions { .. } { return [kit.Hint { title: "Run", caps: ["↵"] }, kit.Hint { title: "Close", caps: toggle }] }
     if s.phase is .Dropdown { .. } { return [kit.Hint { title: "Pick", caps: ["↵"] }, kit.Hint { title: "Close", caps: kit.caps("cmd+p") }] }

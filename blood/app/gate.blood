@@ -1,0 +1,173 @@
+/// Whether a plugin's service call may run, and the questions that cover the launcher until the user
+/// answers: a permission a plugin wants for the first time, its `Alert.Confirm`, and Rycast's own
+/// before uninstalling. Built-in plugins need no answer, and neither do harmless permissions.
+namespace rycast
+
+@derive(Copy, Eq)
+pub enum Grant { Granted, Denied }
+
+/// Calls waiting behind one permission question.
+pub struct Wish { pub plugin: str, pub permission: str, pub calls: Vec<rycast.plugins.Call> }
+
+/// How an alert's button looks.
+@derive(Copy, Eq)
+pub enum ButtonTone { Plain, Primary, Danger }
+
+pub struct AlertButton { pub title: str, pub tone: ButtonTone }
+
+/// Who hears an alert's answer.
+pub enum Then {
+    /// A plugin's `Alert.Confirm`: its Promise resolves with the answer.
+    Tell { to: Caller }
+    /// Yes uninstalls this plugin.
+    Uninstall { plugin: str }
+}
+
+/// A question with its own words.
+pub struct Alert {
+    pub plugin: str
+    pub title: str
+    pub message: Option<str> = .None
+    pub yes: AlertButton
+    pub no: AlertButton
+    pub then: Then
+}
+
+pub struct Gate {
+    /// Plugin → permission → "Granted" or "Denied". Saved as `grants.json`.
+    pub grants: std.json.Value = .Null
+    /// Permission questions, the first one showing; then the plugins' own, in the order asked.
+    pub wishes: Vec<Wish> = []
+    pub alerts: Vec<Alert> = []
+    /// When each plugin's recent `Rycast.Run`s were, newest last.
+    pub runs: Vec<(str, u64)> = []
+}
+
+pub fn Gate.grant(g: Gate, plugin: str, permission: str) -> Option<Grant> {
+    let .Some(v) = member_at(g.grants, plugin, permission) else { return .None }
+    match v.as_str() { .Some("Granted") => .Some(.Granted), .Some("Denied") => .Some(.Denied), _ => .None }
+}
+
+/// Parks `call` behind the question for `permission`. True when that is a new question.
+priv fn Gate.park(mut g: Gate, plugin: str, permission: str, move call: rycast.plugins.Call) -> bool {
+    for i in 0..g.wishes.len() {
+        if g.wishes[i].plugin == plugin && g.wishes[i].permission == permission { g.wishes[i].calls.push(move call); return false }
+    }
+    g.wishes.push(Wish { plugin: plugin.clone(), permission: permission.clone(), calls: [move call] })
+    true
+}
+
+/// The calls that waited for `permission`, taken out with their question.
+priv fn Gate.settle(mut g: Gate, plugin: str, permission: str) -> Vec<rycast.plugins.Call> {
+    let kept: Vec<Wish> = []
+    let calls: Vec<rycast.plugins.Call> = []
+    for w in move std.mem.replace(mut g.wishes, []) {
+        if w.plugin == plugin && w.permission == permission { for c in w.calls { calls.push(c.clone()) } } else { kept.push(move w) }
+    }
+    g.wishes = move kept
+    calls
+}
+
+fn Gate.asks(g: Gate) -> bool { !g.wishes.is_empty() || !g.alerts.is_empty() }
+
+/// A plugin that runs itself again and again would never stop.
+priv const RUNS_A_SECOND: u64 = 20
+
+/// Counts one more `Rycast.Run` of `plugin`; false when that is too many.
+fn Gate.spend(mut g: Gate, plugin: str, now_ms: u64) -> bool {
+    let recent: Vec<(str, u64)> = []
+    let mine: u64 = 0
+    for r in g.runs {
+        if r.1 + 1000 <= now_ms { continue }
+        if r.0 == plugin { mine += 1 }
+        recent.push(r.clone())
+    }
+    if mine < RUNS_A_SECOND { recent.push((plugin.clone(), now_ms)) }
+    g.runs = move recent
+    mine < RUNS_A_SECOND
+}
+
+/// What to do with a call that needs `permission`.
+@derive(Eq)
+enum Verdict { Allow, Ask, Refuse { why: str } }
+
+fn verdict(s: State, plugin: str, permission: str) -> Verdict {
+    let .Some(p) = s.plugins.get(plugin) else { return .Refuse("${plugin} isn't running") }
+    if !p.manifest.permissions.contains(permission) { return .Refuse("`${permission}` is not in ${plugin}'s plugin.toml permissions") }
+    let asks = if rycast.plugins.permission(permission) is .Some(known) { known.asks } else { true }
+    if p.builtin || !asks { return .Allow }
+    match s.host.gate.grant(plugin, permission) {
+        .Some(.Granted) => .Allow
+        .Some(.Denied) => .Refuse("${plugin} was denied `${permission}` (Settings → Extensions resets it)")
+        .None => .Ask
+    }
+}
+
+/// Asks the user for `permission`; `call` runs once they say yes.
+fn ask_permission(mut s: State, plugin: str, permission: str, move call: rycast.plugins.Call, mut cmds: ui.Cmds<Msg>) {
+    if s.host.gate.park(plugin, permission, move call) { dispatch(mut s, .Ask, mut cmds) }
+}
+
+/// Shows `alert` once the questions before it are answered, opening the launcher if it is hidden.
+fn ask_user(mut s: State, move alert: Alert, mut cmds: ui.Cmds<Msg>) {
+    s.host.gate.alerts.push(move alert)
+    dispatch(mut s, .Ask, mut cmds)
+}
+
+/// Remembers (or with `.None` forgets) an answer, from the question, the command line or Settings,
+/// and settles whatever waited for it.
+pub fn set_grant(mut s: State, plugin: str, permission: str, grant: Option<Grant>, mut cmds: ui.Cmds<Msg>) {
+    let word: Option<std.json.Value> = match grant { .Some(.Granted) => .Some(.Str("Granted")), .Some(.Denied) => .Some(.Str("Denied")), .None => .None }
+    s.host.gate.grants = with_member_at(s.host.gate.grants, plugin, permission, word)
+    save(mut s, s.store.save("grants", s.host.gate.grants))
+    let .Some(answer) = grant else { return }
+    for call in move s.host.gate.settle(plugin, permission) {
+        if answer is .Granted { perform_service(mut s, plugin, move call, mut cmds) } else { refuse(mut s, plugin, call.id, "the user denied `${permission}`") }
+    }
+    answered(mut s, mut cmds)
+}
+
+/// The launcher leaves its question once nothing more waits.
+priv fn answered(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if !s.host.gate.asks() && s.phase is .Asking(_) { dispatch(mut s, .Answered, mut cmds); cmds.focus(home_id(s)) }
+}
+
+/// The user answered the question showing: yes (↵, the primary button) or no (esc).
+fn answer_question(mut s: State, yes: bool, mut cmds: ui.Cmds<Msg>) {
+    if !s.host.gate.wishes.is_empty() {
+        let (plugin, permission) = (s.host.gate.wishes[0].plugin.clone(), s.host.gate.wishes[0].permission.clone())
+        set_grant(mut s, plugin, permission, .Some(if yes { .Granted } else { .Denied }), mut cmds)
+        return
+    }
+    if s.host.gate.alerts.is_empty() { return }
+    let was = try { s.host.gate.alerts.remove(0)? } catch { std.NotFound { .. } => return }
+    answered(mut s, mut cmds)
+    match was.then {
+        .Tell(to) => answer_call(mut s, to.plugin, to.id, .Bool(yes))
+        .Uninstall(plugin) => if yes { uninstall_answered(mut s, plugin, mut cmds) }
+    }
+}
+
+/// Reads a plugin's `AlertSpec` once, here.
+fn read_alert(plugin: str, call: rycast.plugins.Call) -> Result<Alert, str> {
+    let spec = arg(call, 0)
+    let .Some(title) = member(spec, "title") else { return .Err("Alert.Confirm needs a `title`") }
+    let yes = AlertButton { title: "Confirm", tone: .Primary }
+    let no = AlertButton { title: "Cancel", tone: .Plain }
+    for key in ["primaryAction", "dismissAction"] {
+        let .Some(b) = spec.get_view(key) else { continue }
+        let red = match member(b, "style") {
+            .None | .Some("default") => false
+            .Some("destructive") => true
+            .Some(other) => return .Err("Alert.Confirm: `${key}` has unknown style `${other}` (default, destructive)")
+        }
+        let button = if key == "primaryAction" { yes.clone() } else { no.clone() }
+        if member(b, "title") is .Some(t) { button.title = t }
+        if red { button.tone = .Danger }
+        if key == "primaryAction" { yes = move button } else { no = move button }
+    }
+    .Ok(Alert { plugin: plugin.clone(), title, message: member(spec, "message"), yes, no, then: .Tell(Caller { plugin: plugin.clone(), id: call.id }) })
+}
+
+fn uninstall_answered(mut s: State, _plugin: str, mut _cmds: ui.Cmds<Msg>) { s.toast = .Some("Uninstalling isn't in the Blood version yet") }
+fn calendar_asked(mut _s: State, _access: std.json.Value) {}

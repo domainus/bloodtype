@@ -34,12 +34,12 @@ priv fn perform(move job: Job, session: rycast.platform.Session, icons: str) -> 
         .Reveal(path) => try { rycast.os.reveal(path)?; .None } catch { rycast.os.Refused { why } => .Some(.Failed(why)) }
         .Peek(path) => .Some(.Peek { path, holds: read_peek(expand_home(session, path)) })
         // The service workers' (`run_services`).
-        .Serve { .. } => .None
+        .Serve { .. } | .Front => .None
     }
 }
 
 /// Whether a job may take seconds, so belongs on a service worker.
-pub fn Job.slow(j: Job) -> bool { match j { .Serve { .. } => true, .Picture(key) => key.from.starts_with("http"), _ => false } }
+pub fn Job.slow(j: Job) -> bool { match j { .Serve { .. } | .Front => true, .Picture(key) => key.from.starts_with("http"), _ => false } }
 
 /// The picture `key` names, scaled to its box; a web picture is kept in the cache folder.
 pub fn decode(session: rycast.platform.Session, cache: str, key: kit.PictureKey) -> Option<rycast.os.Picture> needs { std.sys.Fs, std.sys.Process, rycast.os.Icons } {

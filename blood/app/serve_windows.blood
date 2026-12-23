@@ -1,0 +1,135 @@
+/// The `Windows` and `Calendar` services: the contract's shapes over `rycast.os`.
+namespace rycast
+
+priv fn at(v: std.json.Value, key: str) -> Option<f64> { match v.get_view(key) { .Some(x) => x.as_f64(), .None => .None } }
+
+priv fn rect(v: std.json.Value) -> rycast.os.Rect { rycast.os.Rect { x: at(v, "x") ?? 0.0, y: at(v, "y") ?? 0.0, w: at(v, "w") ?? 0.0, h: at(v, "h") ?? 0.0 } }
+
+priv fn frame_json(r: rycast.os.Rect) -> std.json.Value {
+    let o = std.json.object()
+    o.push("x", std.json.Value.from_f64(r.x))
+    o.push("y", std.json.Value.from_f64(r.y))
+    o.push("w", std.json.Value.from_f64(r.w))
+    o.push("h", std.json.Value.from_f64(r.h))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+priv fn window_json(w: rycast.os.WindowInfo) -> std.json.Value {
+    let o = std.json.object()
+    o.push("pid", std.json.Value.from_i64(w.at.pid))
+    o.push("index", std.json.Value.from_u64(w.at.index))
+    o.push("id", if w.at.id is .Some(id) { std.json.Value.from_u64(id.to_u64()) } else { .Null })
+    o.push("app", .Str(w.app.clone()))
+    o.push("title", .Str(w.title.clone()))
+    o.push("frame", frame_json(w.frame))
+    o.push("minimized", .Bool(w.minimized))
+    o.push("fullscreen", .Bool(w.fullscreen))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+/// A `WindowRef` (any `WindowInfo` will do).
+priv fn window_ref(v: std.json.Value) -> rycast.os.WindowRef {
+    rycast.os.WindowRef { pid: (at(v, "pid") ?? 0.0).to_i64(), index: (at(v, "index") ?? 0.0).to_u64(), id: if at(v, "id") is .Some(id) { .Some(id.to_u32()) } else { .None } }
+}
+
+/// `Windows.Move`'s frame and `MoveOptions`, read once here.
+priv fn placement(frame: std.json.Value, options: std.json.Value) -> rycast.os.Placement {
+    let (across, down): (rycast.os.Align, rycast.os.Align) = match member(options, "anchor") ?? "topLeft" {
+        "top" => (.Center, .Start)
+        "topRight" => (.End, .Start)
+        "left" => (.Start, .Center)
+        "center" => (.Center, .Center)
+        "right" => (.End, .Center)
+        "bottomLeft" => (.Start, .End)
+        "bottom" => (.Center, .End)
+        "bottomRight" => (.End, .End)
+        _ => (.Start, .Start)
+    }
+    let within: Option<rycast.os.Rect> = if options.get_view("within") is .Some(w) { if w is .Object { .. } { .Some(rect(w)) } else { .None } } else { .None }
+    let resize = if options.get_view("resize") is .Some(r) { r.as_bool() ?? true } else { true }
+    rycast.os.Placement { frame: rect(frame), across, down, resize, within }
+}
+
+fn windows_call(session: rycast.platform.Session, m: rycast.plugins.Method, call: rycast.plugins.Call, front: Option<i64>) -> std.json.Value
+    needs { rycast.os.Accessibility, rycast.os.Desktop, std.sys.Process } fails { rycast.os.Refused } {
+    match m {
+        .WindowsList => {
+            let of: Option<i64> = if arg(call, 0).as_bool() ?? false { .None } else { front }
+            let out: Vec<std.json.Value> = []
+            for w in rycast.os.Accessibility.windows(of)? { out.push(window_json(w)) }
+            listed(move out)
+        }
+        .WindowsFocused => {
+            // A named app (a layout placing the apps it opened), else the app in front now (a hotkey
+            // fires over it), unless that is Rycast itself: then the app it opened over (Tinycast's
+            // `WindowTarget`).
+            let target: Option<i64> = if arg(call, 0).as_f64() is .Some(pid) { .Some(pid.to_i64()) } else { .None }
+            if target is .None {
+                if rycast.os.Desktop.frontmost(session) is .Some(f) { if f.pid != std.sys.Process.pid().to_i64() { target = .Some(f.pid) } }
+            }
+            if target is .None { target = front }
+            let .Some(pid) = target else { return .Null }
+            if rycast.os.Accessibility.focused_window(pid)? is .Some(w) { window_json(w) } else { .Null }
+        }
+        .WindowsFocus => { rycast.os.Accessibility.focus(window_ref(arg(call, 0)))?; .Null }
+        .WindowsMove => frame_json(rycast.os.Accessibility.place(window_ref(arg(call, 0)), placement(arg(call, 1), arg(call, 2)))?)
+        .WindowsSetFullscreen => { rycast.os.Accessibility.set_fullscreen(window_ref(arg(call, 0)), arg(call, 1).as_bool() ?? false)?; .Null }
+        _ => {
+            let out: Vec<std.json.Value> = []
+            for d in rycast.os.Accessibility.screens()? {
+                let o = std.json.object()
+                o.push("id", std.json.Value.from_u64(d.id.to_u64()))
+                o.push("frame", frame_json(d.frame))
+                o.push("visible", frame_json(d.visible))
+                out.push(std.json.ObjectBuilder.finish(move o))
+            }
+            listed(move out)
+        }
+    }
+}
+
+/// One read of the calendars, over a connection of its own.
+fn calendar_call(m: rycast.plugins.Method, call: rycast.plugins.Call) -> std.json.Value needs { rycast.os.Calendars } fails { rycast.os.Refused } {
+    let port = rycast.os.Calendars.open()?
+    defer rycast.os.Calendars.close(port)
+    let out: Vec<std.json.Value> = []
+    match m {
+        .CalendarCalendars => for c in rycast.os.Calendars.calendars(port) {
+            let o = std.json.object()
+            o.push("id", .Str(c.id.clone()))
+            o.push("title", .Str(c.title.clone()))
+            o.push("color", .Str(c.color.clone()))
+            o.push("source", .Str(c.source.clone()))
+            out.push(std.json.ObjectBuilder.finish(move o))
+        }
+        .CalendarEvents => for e in rycast.os.Calendars.events(port, (arg(call, 0).as_f64() ?? 0.0).to_i64(), (arg(call, 1).as_f64() ?? 0.0).to_i64()) { out.push(event_json(e)) }
+        _ => for a in rycast.os.Calendars.attendees(port, text_arg(call, 0))? {
+            let o = std.json.object()
+            o.push("name", .Str(a.name.clone()))
+            o.push("email", text_or_null(a.email))
+            o.push("status", .Str(a.status.name()))
+            o.push("organizer", .Bool(a.organizer))
+            o.push("me", .Bool(a.me))
+            out.push(std.json.ObjectBuilder.finish(move o))
+        }
+    }
+    listed(move out)
+}
+
+fn event_json(e: rycast.os.CalendarEvent) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", .Str(e.id.clone()))
+    o.push("itemId", .Str(e.item.clone()))
+    o.push("title", .Str(e.title.clone()))
+    o.push("start", std.json.Value.from_i64(e.start))
+    o.push("end", std.json.Value.from_i64(e.end))
+    o.push("allDay", .Bool(e.all_day))
+    o.push("calendar", .Str(e.calendar.clone()))
+    o.push("status", .Str(e.status.name()))
+    o.push("attendees", std.json.Value.from_u64(e.attendees))
+    o.push("account", text_or_null(e.account))
+    o.push("url", text_or_null(e.url))
+    o.push("location", text_or_null(e.location))
+    o.push("notes", text_or_null(e.notes))
+    std.json.ObjectBuilder.finish(move o)
+}

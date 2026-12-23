@@ -62,6 +62,10 @@ pub fn Icons.new(move source: str, scale: f32) -> Icons {
     Icons { at: move at, source, drawn: [], wanted: [], scale }
 }
 
+/// The same icons with none drawn yet, for another window: a picture belongs to the window it was
+/// uploaded to.
+pub fn Icons.twin(icons: Icons) -> Icons { Icons { at: icons.at.clone(), source: icons.source.clone(), drawn: [], wanted: [], scale: icons.scale } }
+
 /// Whether there is an icon called `name`.
 pub fn Icons.has(icons: Icons, name: str) -> bool { icons.at.contains_str(name) }
 

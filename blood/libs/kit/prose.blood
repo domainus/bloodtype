@@ -236,6 +236,12 @@ priv fn piece<Msg>(mut v: ui.View<Msg>, i: u64, run: Run, p: Piece, press: |str|
     }
 }
 
+/// `text` wrapped to `width`, each of its lines in the middle.
+pub fn centred<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, text: str, type_: Type, ink: Token, width: f32) {
+    let set = set_runs(mut look.texts.widths, mut v, [Run { text: text.clone(), type_, ink: look.palette.of(ink) }], width)
+    set.draw(mut v, key, std.f32.ceil(type_.size * 1.2), .Center, 0, set.lines, { _ => .None })
+}
+
 /// `text` with its `**…**` spans bold in `strong`, the rest in `base`.
 pub fn marked<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, type_: Type, base: Token, strong: Token, width: f32) {
     let runs: Vec<Run> = []

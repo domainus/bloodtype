@@ -1,9 +1,6 @@
-/// What plugins ask Rycast to do. Each call is checked against the plugin's permissions first; what
-/// waits goes to a service worker, and the rest answers here.
+/// What plugins ask Rycast to do. Each call is checked against the plugin's permissions first
+/// (`gate.blood`); what waits goes to a service worker (`serve.blood`), and the rest answers here.
 namespace rycast
-
-/// The longest a plugin's `Process.Run` may ask to wait: ten minutes.
-priv const MAX_PROCESS_MS: f64 = 600_000.0
 
 priv fn method(name: str) -> Option<rycast.plugins.Method> {
     for m in rycast.plugins.METHODS { if "${m.service()}.${m.name()}" == name { return .Some(m) } }
@@ -32,60 +29,138 @@ priv fn needed(m: rycast.plugins.Method, call: rycast.plugins.Call) -> Result<Op
     match m.need() { .Some(name) => .Ok(.Some(name)), .None => .Ok(.None) }
 }
 
-/// Does one service call of `plugin`, or refuses it.
+/// Does one service call of `plugin`, asks the user about it first, or refuses it.
 pub fn service(mut s: State, plugin: str, move call: rycast.plugins.Call, mut cmds: ui.Cmds<Msg>) {
     let .Some(m) = method(call.method) else { refuse(mut s, plugin, call.id, "no service method `${call.method}`"); return }
     match needed(m, call) {
         .Err(why) => { refuse(mut s, plugin, call.id, why); return }
-        .Ok(.Some(permission)) => {
-            let .Some(p) = s.plugins.get(plugin) else { return }
-            if !p.manifest.permissions.contains(permission) {
-                refuse(mut s, plugin, call.id, "`${permission}` is not in ${plugin}'s plugin.toml permissions")
-                return
-            }
-            let asks = if rycast.plugins.permission(permission) is .Some(known) { known.asks } else { true }
-            if !p.builtin && asks {
-                refuse(mut s, plugin, call.id, "${plugin} hasn't been allowed `${permission}`")
-                return
-            }
+        .Ok(.Some(permission)) => match verdict(s, plugin, permission) {
+            .Allow => {}
+            .Ask => { ask_permission(mut s, plugin, permission, move call, mut cmds); return }
+            .Refuse(why) => { refuse(mut s, plugin, call.id, why); return }
         }
         _ => {}
     }
+    perform_service(mut s, plugin, move call, mut cmds)
+}
+
+/// What a finished job of Rycast's own does next: nobody's Promise is waiting for it.
+pub enum After {
+    Nothing
+    /// Say so at the foot, with a tick; `reload` also renders the view showing again.
+    Say { text: str, reload: bool }
+    /// The user was asked about their calendars.
+    CalendarAsked
+}
+
+/// Hands a call to a service worker.
+fn send_service(mut s: State, plugin: str, m: rycast.plugins.Method, move call: rycast.plugins.Call, app: Option<str>, after: After) {
+    s.jobs.push(.Serve { plugin: plugin.clone(), does: m, call, app: app.clone(), front: s.host.front.clone(), after: after.clone() })
+}
+
+/// Runs an action of Rycast's own through a service: no plugin asked, so an error is a toast.
+fn own_service(mut s: State, m: rycast.plugins.Method, move args: Vec<std.json.Value>, after: After = .Nothing) {
+    send_service(mut s, "", m, rycast.plugins.Call { id: 0, method: "", args: move args }, .None, after)
+}
+
+/// Does a call that is allowed.
+fn perform_service(mut s: State, plugin: str, move call: rycast.plugins.Call, mut cmds: ui.Cmds<Msg>) {
+    let .Some(m) = method(call.method) else { return }
     match m {
-        .HUDShow | .ToastShow => {
-            let title = if call.args.is_empty() { "" } else { call.args[0].as_str() ?? (if call.args[0].get_view("title") is .Some(t) { t.as_str() ?? "" } else { "" }) }
-            note(mut s, plugin, .Toast, title)
-            s.toast = .Some(title)
+        .ToastShow => match read_toast(plugin, call) {
+            .Ok(toast) => { note(mut s, plugin, .Toast, toast.title); toast_event(mut s, .Show(toast)) }
+            .Err(why) => refuse(mut s, plugin, call.id, why)
+        }
+        .ToastHide => toast_event(mut s, .Hide { plugin: plugin.clone(), id: arg(call, 0).as_str() })
+        // The launcher closes first: the HUD is for what finishes out of sight.
+        .HUDShow => {
+            dispatch(mut s, .Dismiss, mut cmds)
+            note(mut s, plugin, .Toast, text_arg(call, 0))
+            show_hud(mut s, text_arg(call, 0))
             answer_call(mut s, plugin, call.id, .Null)
         }
-        .ToastHide => s.toast = .None
-        .EnvironmentGet | .LogInfo | .LogWarn => {}
+        .BannerShow => match read_banner(s, plugin, call) {
+            .Ok(event) => banner_event(mut s, event)
+            .Err(why) => refuse(mut s, plugin, call.id, why)
+        }
+        .BannerHide => { banner_event(mut s, .Hide { plugin: plugin.clone(), id: text_arg(call, 0) }); answer_call(mut s, plugin, call.id, .Null) }
+        .AlertConfirm => match read_alert(plugin, call) {
+            .Ok(alert) => ask_user(mut s, alert, mut cmds)
+            .Err(why) => refuse(mut s, plugin, call.id, why)
+        }
+        // Answered inside the sandbox (`resources/runtime.js`).
+        .LogInfo | .LogWarn | .StoreGet | .StoreSet | .StoreDelete | .StoreKeys | .PreferencesGet => {}
+        // The sandbox knows the rest; the folder has to be there before the plugin uses it.
+        .EnvironmentGet => {}
         .ClipboardWriteText => { s.copied = .Some(text_arg(call, 0)); answer_call(mut s, plugin, call.id, .Null) }
-        .RycastRun => {
-            let args: std.json.Value = if call.args.len() > 1 { call.args[1].clone() } else { std.json.ObjectBuilder.finish(std.json.object()) }
-            let command = try { rycast.control.command(text_arg(call, 0), std.json.encode<std.json.Value>(args))? } catch { rycast.control.Usage { why } => { refuse(mut s, plugin, call.id, why); return } }
-            match answer(mut s, command, mut cmds) {
-                .Error { message, .. } => refuse(mut s, plugin, call.id, message)
-                reply => {
-                    let value = try { std.json.decode<std.json.Value>(std.json.encode(reply))? } catch { std.json.Bad { .. } => .Null }
-                    answer_call(mut s, plugin, call.id, value)
-                }
-            }
+        .RycastRun => run_for_plugin(mut s, plugin, call, mut cmds)
+        .OpenWith => match app_path(s, text_arg(call, 1)) {
+            .Some(app) => send_service(mut s, plugin, m, move call, .Some(app), .Nothing)
+            .None => refuse(mut s, plugin, call.id, "no installed app is called ${text_arg(call, 1)}")
         }
-        .OpenPath | .OpenUrl | .OpenWith | .HttpFetch | .ProcessRun | .FilesReveal | .AppsRunning => {
-            let app: Option<str> = .None
-            if m is .OpenWith {
-                app = app_path(s, text_arg(call, 1))
-                if app is .None { refuse(mut s, plugin, call.id, "no installed app is called ${text_arg(call, 1)}"); return }
-            }
-            s.jobs.push(.Serve { plugin: plugin.clone(), does: m, call, app })
+        // Close the panel and hand focus back first, so the paste lands in the user's app.
+        .PasteText => { dispatch(mut s, .Dismiss, mut cmds); send_service(mut s, plugin, m, move call, .None, .Nothing) }
+        .MenusList | .MenusPress if s.host.front is .None => refuse(mut s, plugin, call.id, "no app was frontmost when Rycast opened")
+        .MenusPress => { dispatch(mut s, .Dismiss, mut cmds); send_service(mut s, plugin, m, move call, .None, .Nothing) }
+        .AppsFrontmost => frontmost(mut s, plugin, move call)
+        .SelectionFiles => {
+            // Raycast's `getSelectedFinderItems` reads Finder only while it is frontmost: a selection
+            // in a Finder window behind other apps isn't what the user means.
+            let finder = if s.host.front is .Some(f) { f.name == "Finder" } else { false }
+            if finder { send_service(mut s, plugin, m, move call, .None, .Nothing) } else { refuse(mut s, plugin, call.id, "Finder wasn't the frontmost app when Rycast opened") }
         }
-        _ => refuse(mut s, plugin, call.id, "${call.method} isn't in the Blood version yet")
+        .NotifyShow => {
+            let (title, body) = (text_arg(call, 0), text_arg(call, 1))
+            note(mut s, plugin, .Notification, if body.is_empty() { title } else { "${title}: ${body}" })
+            send_service(mut s, plugin, m, move call, .None, .Nothing)
+        }
+        .CalendarRequestAccess => send_service(mut s, plugin, m, move call, .None, .CalendarAsked)
+        .MCPCall => refuse(mut s, plugin, call.id, "${call.method} isn't in the Blood version yet")
+        _ => send_service(mut s, plugin, m, move call, .None, .Nothing)
+    }
+}
+
+/// `Apps.Frontmost`: the app the launcher opened over.
+priv fn frontmost(mut s: State, plugin: str, move call: rycast.plugins.Call) {
+    let .Some(front) = s.host.front else { answer_call(mut s, plugin, call.id, .Null); return }
+    let o = std.json.object()
+    o.push("pid", std.json.Value.from_i64(front.pid))
+    o.push("name", .Str(front.name.clone()))
+    let path = front.path.clone()
+    // The bundle id is the catalog key of the app by that name (`app:<bundle id>`).
+    let bundle: std.json.Value = .Null
+    for i in s.catalog.items() {
+        if !(i.kind is .App) || i.title != front.name { continue }
+        if !i.key.starts_with("app:/") { bundle = .Str(i.key[4..i.key.len()].clone()) }
+        if path is .None { path = i.target.clone() }
+        break
+    }
+    o.push("path", if path is .Some(p) { .Str(p) } else { .Null })
+    o.push("bundleId", bundle)
+    answer_call(mut s, plugin, call.id, std.json.ObjectBuilder.finish(move o))
+}
+
+/// `Rycast.Run`: any command of the command line but the few plugins may not send.
+priv fn run_for_plugin(mut s: State, plugin: str, call: rycast.plugins.Call, mut cmds: ui.Cmds<Msg>) {
+    let name = text_arg(call, 0)
+    let args: std.json.Value = if call.args.len() > 1 { call.args[1].clone() } else { std.json.ObjectBuilder.finish(std.json.object()) }
+    if name == "run" && !s.host.gate.spend(plugin, s.now_ms) {
+        refuse(mut s, plugin, call.id, "${plugin} ran more than 20 actions in a second: stopped (does a command run itself?)")
+        return
+    }
+    let command = try { rycast.control.command(name, std.json.encode<std.json.Value>(args))? } catch { rycast.control.Usage { why } => { refuse(mut s, plugin, call.id, why); return } }
+    match answer(mut s, command, mut cmds) {
+        .Error { message, .. } => refuse(mut s, plugin, call.id, message)
+        reply => {
+            let value = try { std.json.decode<std.json.Value>(std.json.encode(reply))? } catch { std.json.Bad { .. } => .Null }
+            answer_call(mut s, plugin, call.id, value)
+        }
     }
 }
 
 /// An installed app by its path, or by its name as the launcher lists it (any case).
 fn app_path(s: State, app: str) -> Option<str> {
+    if app.starts_with("/") || app.starts_with("~/") { return .Some(expand(s.home, app)) }
     let wanted = app.trim().replace(".app", "").lower()
     for i in s.catalog.items() {
         if !(i.kind is .App) { continue }
@@ -102,72 +177,18 @@ fn refuse(mut s: State, plugin: str, id: u64, why: str) {
     if id != 0 { s.plugins.asks.push(.Settle { plugin: plugin.clone(), id, ok: false, value: .Str(why.clone()) }) }
 }
 
-/// Does what waits, on a service worker.
-fn serve(session: rycast.platform.Session, m: rycast.plugins.Method, call: rycast.plugins.Call, app: Option<str>) -> std.json.Value
-    needs { std.sys.Fs, std.sys.Process } fails { rycast.os.Refused } {
-    match m {
-        .OpenUrl => { rycast.os.open(text_arg(call, 0))?; .Null }
-        .OpenPath => {
-            let path = expand_home(session, text_arg(call, 0))
-            // Checked first, so a moved file names itself instead of opening nothing (Tinycast's
-            // `QuicklinkLauncher.open` does the same).
-            if !(std.sys.Fs.exists(path) ?? false) { fail rycast.os.Refused { why: "nothing exists at ${path}" } }
-            rycast.os.open(path)?
-            .Null
-        }
-        .OpenWith => { rycast.os.launch(app.clone() ?? "", .Some(expand_home(session, text_arg(call, 0))))?; .Null }
-        .FilesReveal => { rycast.os.reveal(expand_home(session, text_arg(call, 0)))?; .Null }
-        .HttpFetch => {
-            let init: std.json.Value = if call.args.len() > 1 { call.args[1].clone() } else { .Null }
-            let headers: Vec<(str, str)> = []
-            if init.get_view("headers") is .Some(given) {
-                if given is .Object { keys, values } { for i in 0..keys.len() { headers.push((keys[i].clone(), values[i].as_str() ?? "")) } }
-            }
-            let r = rycast.os.fetch(rycast.os.Request {
-                url: text_arg(call, 0)
-                method: member_text(init, "method") ?? "GET"
-                headers
-                body: member_text(init, "body")
-            })?
-            let got = std.json.object()
-            for h in r.headers { got.push(h.0, .Str(h.1.clone())) }
-            let o = std.json.object()
-            o.push("status", std.json.Value.from_u64(r.status))
-            o.push("headers", std.json.ObjectBuilder.finish(move got))
-            o.push("body", .Str(r.body.clone()))
-            std.json.ObjectBuilder.finish(move o)
-        }
-        .ProcessRun => {
-            let args: Vec<str> = []
-            if call.args.len() > 1 { if call.args[1] is .List { items } { for i in 0..items.len() { if items[i].as_str() is .Some(a) { args.push(a) } } } }
-            let options: std.json.Value = if call.args.len() > 2 { call.args[2].clone() } else { .Null }
-            let env: Vec<str> = []
-            if options.get_view("env") is .Some(given) {
-                if given is .Object { keys, values } { for i in 0..keys.len() { env.push("${keys[i]}=${values[i].as_str() ?? ""}") } }
-            }
-            let seconds: f64 = if options.get_view("timeout") is .Some(t) { t.as_f64() ?? 30.0 } else { 30.0 }
-            let ran = rycast.os.run(rycast.os.Program {
-                name: text_arg(call, 0)
-                args
-                stdin: member_text(options, "stdin")
-                cwd: if member_text(options, "cwd") is .Some(d) { .Some(expand_home(session, d)) } else { .None }
-                env
-                timeout_ms: std.num.clamp(seconds * 1000.0, 100.0, MAX_PROCESS_MS).to_u64()
-            })?
-            let o = std.json.object()
-            o.push("status", std.json.Value.from_i64(ran.status))
-            o.push("stdout", .Str(ran.stdout.clone()))
-            o.push("stderr", .Str(ran.stderr.clone()))
-            std.json.ObjectBuilder.finish(move o)
-        }
-        _ => fail rycast.os.Refused { why: "${call.method} isn't in the Blood version yet" }
+/// A finished job of a service worker: it settles the plugin's Promise, or says how Rycast's own went.
+fn served(mut s: State, plugin: str, id: u64, ok: bool, value: std.json.Value, after: After) {
+    if after is .CalendarAsked { calendar_asked(mut s, value) }
+    if id != 0 { if ok { answer_call(mut s, plugin, id, value) } else { refuse(mut s, plugin, id, value.as_str() ?? "") }; return }
+    if !ok { let why = value.as_str() ?? ""; if !plugin.is_empty() { note(mut s, plugin, .Error, why) }; toast_event(mut s, .Show(Toast { title: why, style: .Failure })); return }
+    if after is .Say { text, reload } {
+        toast_done(mut s, text)
+        if reload { render(mut s, .Render) }
     }
 }
 
-fn member_text(v: std.json.Value, key: str) -> Option<str> { match v.get_view(key) { .Some(x) => x.as_str(), .None => .None } }
-
 /// `~` and `~/…` as the user's home folder; any other path unchanged.
-fn expand_home(session: rycast.platform.Session, path: str) -> str {
-    if path == "~" || path.starts_with("~/") { return "${session.home}${path[1..path.len()]}" }
-    path.clone()
-}
+fn expand(home: str, path: str) -> str { if path == "~" || path.starts_with("~/") { "${home}${path[1..path.len()]}" } else { path.clone() } }
+
+fn expand_home(session: rycast.platform.Session, path: str) -> str { expand(session.home, path) }

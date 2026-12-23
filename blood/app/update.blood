@@ -7,8 +7,9 @@ pub fn find_id() -> ui.Id { kit.panel_id().child("menu-place").child("menu").chi
 
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     step_msg(mut s, move msg, mut cmds)
+    host_settle(mut s, mut cmds)
     // The sweep of a loading view draws anew every frame for as long as it shows.
-    if s.sweep is .Still && sweeps(s) { s.sweep = .Running; cmds.after(FRAME, .Tick) }
+    if s.sweep is .Still && (sweeps(s) || pulses(s)) { s.sweep = .Running; cmds.after(FRAME, .Tick) }
 }
 
 priv const FRAME: std.time.Duration = std.time.Duration { ns: 16_000_000 }
@@ -48,9 +49,10 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .ScrollMenu(dy) => { let _ = s.menu.scroller.scroll_by(dy) }
         .Read(dy) => s.reader.scroll(dy)
         .Follow(url) => s.jobs.push(.Serve { plugin: "", does: .OpenUrl, call: rycast.plugins.Call { id: 0, method: "", args: [.Str(url.clone())] }, app: .None })
-        .CopyCode(text) => { s.copied = .Some(text.clone()); s.toast = .Some("Code copied") }
+        .CopyCode(text) => { s.copied = .Some(text.clone()); toast_done(mut s, "Code copied") }
         .Active(on) => if !on { dispatch(mut s, .Dismiss, mut cmds) }
         .Summon => dispatch(mut s, .Summon, mut cmds)
+        .Host(m) => host_msg(mut s, m, mut cmds)
         .Landed(done) => land(mut s, move done, mut cmds)
     }
 }
@@ -71,7 +73,8 @@ priv fn land(mut s: State, move done: Landed, mut cmds: ui.Cmds<Msg>) {
         .Failed(why) => s.toast = .Some(why)
         .Peek { path, holds } => peek_landed(mut s, move path, move holds)
         .Plugin { news, slice } => plugin_news(mut s, move news, move slice, mut cmds)
-        .Served { plugin, id, ok, value } => if ok { answer_call(mut s, plugin, id, value) } else { refuse(mut s, plugin, id, value.as_str() ?? "") }
+        .Served { plugin, id, ok, value, after } => served(mut s, plugin, id, ok, value, after)
+        .Front(app) => s.host.front = move app
     }
 }
 
@@ -85,6 +88,8 @@ priv fn stride(s: State) -> u64 {
 }
 
 fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
+    // A question takes only its answers: ↵ and the primary button say yes, esc no.
+    if s.phase is .Asking(_) { if key is .Enter | .Escape { answer_question(mut s, key is .Enter, mut cmds) }; return }
     if scroll_key(mut s, key) { return }
     let n = count(s)
     match key {
@@ -123,7 +128,9 @@ pub fn dispatch(mut s: State, event: rycast.launcher.Event, mut cmds: ui.Cmds<Ms
     if event is .QueryEdited | .Summon | .Pushed | .Popped(_) { refresh(mut s) }
     for effect in effects {
         match effect {
-            .ShowWindow => { s.toast = .None; cmds.focus(home_id(s)) }
+            .RecordFrontmost => s.jobs.push(.Front)
+            .ShowWindow => { toast_event(mut s, .Clear); cmds.focus(home_id(s)) }
+            .HideWindow => toast_event(mut s, .Clear)
             .ClearQuery => { s.query.set(""); refresh(mut s) }
             .Rescan => rescan(mut s)
             .Run(row) => run_row(mut s, row, mut cmds)
@@ -148,6 +155,8 @@ pub fn dispatch(mut s: State, event: rycast.launcher.Event, mut cmds: ui.Cmds<Ms
     if s.phase.row() != before.row() || event is .QueryEdited | .Pushed | .Popped(_) { s.reader.offset = 0.0 }
     follow(mut s, before, event)
     if event is .QueryEdited { view_searched(mut s) }
+    // A question asked while the panel was hidden shows on the next open.
+    if event is .Summon && s.phase is .Open(_) && s.host.gate.asks() { dispatch(mut s, .Ask, mut cmds); return }
     told_selection(mut s)
 }
 

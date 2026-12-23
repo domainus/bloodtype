@@ -46,14 +46,19 @@ priv fn tell_of(move news: rycast.plugins.News, mut known: Map<str, rycast.plugi
 }
 
 /// One of the service workers: does what plugins asked for that waits.
-pub fn run_services(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: rycast.platform.Session, cache: str) needs { std.sys.Fs, std.sys.Process, rycast.os.Icons, rycast.control.Poke } {
+pub fn run_services(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: rycast.platform.Session, cache: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.control.Poke } {
+    let path: LoginPath = .Unasked
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => break }
         let landed: Landed = match move job {
             .Picture(key) => { let picture = decode(session, cache, key); .Picture { key, picture } }
-            .Serve { plugin, does, call, app } => try { .Served { plugin: plugin.clone(), id: call.id, ok: true, value: serve(session, does, call, app)? } } catch {
-                rycast.os.Refused { why } => .Served { plugin: plugin.clone(), id: call.id, ok: false, value: .Str(why) }
+            .Serve { plugin, does, call, app, front, after } => {
+                let asked = Asked { does, plugin, call, app, front }
+                let (ok, value): (bool, std.json.Value) = try { (true, serve(session, mut path, asked)?) } catch { rycast.os.Refused { why } => (false, .Str(why)) }
+                .Served { plugin: asked.plugin.clone(), id: asked.call.id, ok, value, after }
             }
+            .Front => .Front(rycast.os.Desktop.frontmost(session))
             _ => continue
         }
         if done.send(move landed) is .Err(_) { break }

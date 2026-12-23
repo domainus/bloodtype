@@ -42,6 +42,9 @@ pub fn pop(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let gone = try { s.stack.pop()? } catch { std.NotFound { .. } => return }
     s.query.set(gone.saved_query)
     dispatch(mut s, .Popped(gone.saved_row), mut cmds)
+    // The view underneath may be stale (a form above it saved something): its rows stay until the
+    // new ones land.
+    render(mut s, .Render)
     cmds.focus(home_id(s))
 }
 

@@ -11,7 +11,7 @@ priv enum Mode {
 priv struct Start { mode: Mode, resources: str, palette: kit.Palette, style: kit.Style = kit.Style {}, names: kit.Names = kit.Names {} }
 
 fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, std.tasks.Tasks, rycast.control.Poke } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, std.tasks.Tasks, rycast.control.Poke } {
     let session = rycast.platform.Session.resolve()
     let mode: rycast.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
     let state = State.load(rycast.store.Store { dir: paths.data.clone(), mode }, start.resources, paths.config, now_ms(), std.sys.Process.pid())
@@ -112,9 +112,12 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, done: s
     // The first turn only opens the window; the second summons it, at once.
     r.wake_now()
     let opened = false
+    // Pictures belong to the window they were uploaded to, so the overlays keep their own.
+    let over = kit.Look { palette: look.palette, style: look.style, names: look.names.clone(), icons: kit.Icons.new("", 2.0) }
+    let overlaid = false
     while r.next(mut s,
         { s, sh => declare(s, mut sh) },
-        { _, s, mut v => draw_launcher(s, mut look, mut v) },
+        { win, s, mut v => match win { .Launcher => draw_launcher(s, mut look, mut v), .Hud => draw_hud(s, over, mut v), .Banner => draw_banner(s, mut over, mut v) } },
         { mut s, move m, mut c => update(mut s, move m, mut c) }) {
         s.now_ms = now_ms()
         if !opened && r.is_open(.Launcher) {
@@ -127,6 +130,15 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, done: s
         let again = opened && answer_all(mut s, mut r, asked)
         if opened && exchange(mut s, mut r, ask, done) { again = true }
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut w) { again = true } }
+        // Faces are a window's own too.
+        if !overlaid && r.is_open(.Hud) {
+            overlaid = true
+            over.icons = look.icons.twin()
+            for win in [Win.Hud, Win.Banner] { let _ = r.with_window(win) { mut w => kit.install_faces(mut w, "${resources}/fonts", look.names, look.style) } }
+            again = true
+        }
+        if s.host.banner.now is .Some(_) { let _ = r.with_window(.Banner) { mut w => if over.icons.settle(mut w) { again = true } } }
+        let _ = r.with_window(.Launcher) { mut w => if w.display_at_pointer() is .Some(d) { let r = d.visible_rect(); s.host.screen = Screen { x: r.x, y: r.y, w: r.w, h: r.h, from_bottom: !d.top_left_origin() } } }
         ask.take(mut s)
         if again { r.invalidate_all() }
     }
@@ -140,6 +152,8 @@ fn declare(s: State, mut sh: ui.app.Shell<Win, Msg>) {
         kind: .FloatingPanel { size: ui.app.Size { w: kit.PANEL_W, h: kit.PANEL_H }, visible: !(s.phase is .Hidden) }
     })
     sh.on_change { info => .Active(info.focused) }
+    // The overlays are made the first time one has something to say.
+    if s.host.hud.serial > 0 || s.host.banner.serial > 0 { declare_overlays(s, mut sh) }
 }
 
 /// Draws `scene` offscreen and saves the frame.
@@ -213,7 +227,7 @@ priv fn typing(text: str) -> ui.FieldChange { ui.FieldChange { operation: .Type,
 
 /// Runs the one live Rycast and its command line, or summons the one already running.
 fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, rycast.os.Icons, std.sys.Stdio, std.tasks.Tasks, Wake } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, std.sys.Stdio, std.tasks.Tasks, Wake } {
     let paths = rycast.platform.Paths.resolve()
     let start = Start { mode: .Window, resources: move resources, palette: kit.Palette.base(.Dark) }
     let asked = std.sync.Channel.new<rycast.control.Asked>(16)
@@ -251,7 +265,7 @@ fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
 
 /// Draws one picture and leaves. Nobody can send it commands.
 fn still(start: Start, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, std.tasks.Tasks, Wake } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, std.tasks.Tasks, Wake } {
     let asked = std.sync.Channel.new<rycast.control.Asked>(1)
     let code: u8 = provide { PokeWindow(host) } { run_app(start, rycast.platform.Paths.resolve(), host, asked) }
     for one in move std.sync.Channel.into_vec(move asked) { one.reply(.Error { code: .NotRunning, message: "" }) }

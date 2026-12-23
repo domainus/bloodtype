@@ -1,0 +1,190 @@
+/// The toast at the launcher's foot (Raycast's `showToast`): a style, a title and message, and up to
+/// two buttons whose press settles the plugin's `Toast.Show` Promise.
+namespace rycast
+
+@derive(Copy, Eq)
+pub enum ToastStyle {
+    Plain
+    Success
+    Failure
+    /// Still working: it pulses, and has no timer.
+    Animated
+}
+
+pub struct ToastButton { pub id: str, pub title: str, pub chord: Option<rycast.launcher.Chord> }
+
+pub struct Toast {
+    pub title: str
+    pub message: Option<str> = .None
+    pub style: ToastStyle = .Plain
+    pub buttons: Vec<ToastButton> = []
+    pub id: Option<str> = .None
+    /// Who hears which button was pressed, or that it went away; `.None` for Rycast's own.
+    pub from: Option<Caller> = .None
+}
+
+/// The toast showing, and how many there have been.
+pub struct Toasts { pub now: Option<Toast> = .None, pub serial: u64 = 0 }
+
+pub enum ToastEvent {
+    Show { toast: Toast }
+    /// `Toast.Hide(id?)` from `plugin`.
+    Hide { plugin: str, id: Option<str> }
+    /// Button `at` was pressed (clicked, or its chord).
+    Press { at: u64 }
+    /// The timer of showing `serial` ran out.
+    Over { serial: u64 }
+    /// The launcher opened or closed.
+    Clear
+}
+
+pub enum ToastEffect {
+    /// Settle a `Toast.Show`: the pressed button's id, or nothing.
+    Settle { to: Caller, pressed: Option<str> }
+    Ring { serial: u64, ms: u64 }
+}
+
+/// The primary button's chord when the plugin names none (T for toast).
+priv const PRIMARY_KEYS: str = "cmd+t"
+
+/// How long it shows; `.None` until it is replaced or hidden.
+priv fn Toast.lasts(t: Toast) -> Option<u64> {
+    if t.style is .Animated { .None } else if t.buttons.is_empty() { .Some(3_000) } else { .Some(8_000) }
+}
+
+/// The one transition function.
+pub fn Toasts.step(mut t: Toasts, move event: ToastEvent) -> Vec<ToastEffect> {
+    match move event {
+        .Show(toast) => {
+            let effects = t.end(.None)
+            t.serial += 1
+            if toast.lasts() is .Some(ms) { effects.push(.Ring { serial: t.serial, ms }) }
+            t.now = .Some(move toast)
+            effects
+        }
+        .Hide { plugin, id } => {
+            let mine = if t.now is .Some(now) { if now.from is .Some(from) { from.plugin == plugin && (id is .None || id == now.id) } else { false } } else { false }
+            if mine { t.end(.None) } else { [] }
+        }
+        .Press(at) => {
+            let pressed: Option<str> = .None
+            if t.now is .Some(now) { if at < now.buttons.len() { pressed = .Some(now.buttons[at].id.clone()) } }
+            if pressed is .None { [] } else { t.end(pressed) }
+        }
+        .Over(serial) => if serial == t.serial { t.end(.None) } else { [] }
+        .Clear => t.end(.None)
+    }
+}
+
+/// Takes the toast down and says how it ended.
+priv fn Toasts.end(mut t: Toasts, pressed: Option<str>) -> Vec<ToastEffect> {
+    let effects: Vec<ToastEffect> = []
+    if move std.mem.replace(mut t.now, .None) is .Some(was) {
+        if was.from is .Some(from) { effects.push(.Settle { to: Caller { plugin: from.plugin.clone(), id: from.id }, pressed: pressed.clone() }) }
+    }
+    effects
+}
+
+fn toast_event(mut s: State, move event: ToastEvent) {
+    for e in move s.host.toasts.step(move event) {
+        match e {
+            .Settle { to, pressed } => answer_call(mut s, to.plugin, to.id, if pressed is .Some(id) { .Str(id.clone()) } else { .Null })
+            .Ring { serial, ms } => ring_in(mut s, ms, .ToastOver(serial))
+        }
+    }
+}
+
+/// Rycast's own word that something worked: a tick before it.
+fn toast_done(mut s: State, text: str) { toast_event(mut s, .Show(Toast { title: text.clone(), style: .Success })) }
+
+/// A plugin's `Toast.Show` argument: a string, or a `ToastSpec`. Read once, here.
+fn read_toast(plugin: str, call: rycast.plugins.Call) -> Result<Toast, str> {
+    let spec = arg(call, 0)
+    let from = Caller { plugin: plugin.clone(), id: call.id }
+    if spec.as_str() is .Some(title) { return .Ok(Toast { title, from: .Some(move from) }) }
+    let .Some(title) = member(spec, "title") else { return .Err("Toast.Show needs a string or a `title`") }
+    let style: ToastStyle = match member(spec, "style") {
+        .None => .Plain
+        .Some("success") => .Success
+        .Some("failure") => .Failure
+        .Some("animated") => .Animated
+        .Some(other) => return .Err("Toast.Show: unknown style `${other}` (success, failure, animated)")
+    }
+    let buttons: Vec<ToastButton> = []
+    for key in ["primaryAction", "secondaryAction"] {
+        let .Some(b) = spec.get_view(key) else { continue }
+        if b is .Null { continue }
+        let (id, name) = (member(b, "id"), member(b, "title"))
+        if id is .None || name is .None { return .Err("Toast.Show: `${key}` needs an `id` and a `title`") }
+        let chord: Option<rycast.launcher.Chord> = .None
+        let keys = member(b, "shortcut") ?? (if key == "primaryAction" { PRIMARY_KEYS } else { "" })
+        if !keys.is_empty() {
+            chord = rycast.launcher.Chord.parse(keys)
+            let known = if chord is .Some(c) { kit.key_of(c.key) is .Some(_) } else { false }
+            if !known { return .Err("Toast.Show: `${key}` has a bad shortcut: ${keys}") }
+        }
+        buttons.push(ToastButton { id: id ?? "", title: name ?? "", chord })
+    }
+    .Ok(Toast { title, message: member(spec, "message"), style, buttons, id: member(spec, "id"), from: .Some(move from) })
+}
+
+/// Whether an animated toast is drawing: its dot needs frames.
+fn pulses(s: State) -> bool { if s.phase is .Hidden { false } else if s.host.toasts.now is .Some(t) { t.style is .Animated } else { false } }
+
+/// The chords of the toast's buttons, while it shows.
+fn toast_keys(s: State, mut v: ui.View<Msg>) {
+    if s.host.toasts.now is .Some(t) {
+        for i in 0..t.buttons.len() {
+            if t.buttons[i].chord is .Some(c) {
+                if kit.key_of(c.key) is .Some(key) { v.key(key, kit.mods(c.cmd, c.ctrl, c.alt, c.shift), .Host(.PressToast(i))) }
+            }
+        }
+    }
+}
+
+/// The dot's strength over its one-second beat: 0.3 to 1 and back.
+priv fn beat(now_ms: u64) -> f32 {
+    let t = (now_ms % 1000).to_f32() / 1000.0
+    let up = if t < 0.5 { t * 2.0 } else { 2.0 - t * 2.0 }
+    0.3 + 0.7 * (up * up * (3.0 - 2.0 * up))
+}
+
+/// The pill: the style's mark, title and message, then the buttons with their keycaps.
+fn draw_toast(s: State, t: Toast, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let st = look.style
+    let raised = look.palette.of(.Raised)
+    let style = v.style(ui.Style {
+        radius: st.pill()
+        pad: ui.Insets { left: if t.style is .Plain { 14.0 } else { 10.0 }, right: if t.buttons.is_empty() { 14.0 } else { 4.0 }, top: 0.0, bottom: 0.0, specified: true }
+        bg: .Some(raised)
+        border_w: std.num.min(st.border_width, 2.0)
+        border: .Some(look.palette.over(raised, .Border))
+    })
+    v.row("toast", ui.Box { style, w: .Hug, h: .Fixed(st.bar_height), gap: 8.0, align: .Center }) { mut v =>
+        match t.style {
+            .Plain => {}
+            .Success => badge(mut look, mut v, "rycast-tick", .Green)
+            .Failure => badge(mut look, mut v, "rycast-cross", .Danger)
+            .Animated => v.row("mark", ui.Box { w: .Fixed(15.0), h: .Fixed(15.0), align: .Center, justify: .Center }) { mut v =>
+                v.rect("dot", ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(ui.Style { radius: 4.0, bg: .Some(look.palette.over(raised, .Accent, beat(s.now_ms))) }) })
+            }
+        }
+        kit.label(look, mut v, "title", kit.shorten(t.title, 60), st.types.label, .Text)
+        if t.message is .Some(m) { kit.label(look, mut v, "message", kit.shorten(m, 60), st.types.label, .SecondaryText) }
+        for i in 0..t.buttons.len() {
+            let h = st.bar_height - 8.0
+            let fill = v.style(ui.Style { radius: std.num.min(st.pill(), h / 2.0), pad: ui.Insets.xy(8.0, 0.0), bg: .Some(look.palette.over(raised, .Control)), hover_bg: .Some(look.palette.over(raised, .Control, 1.6)) })
+            v.row_ix(i, ui.Box { style: fill, w: .Hug, h: .Fixed(h), gap: 6.0, align: .Center }) { mut v =>
+                v.on_click(.Host(.PressToast(i)))
+                kit.label(look, mut v, "text", t.buttons[i].title, st.types.label, .Text)
+                if t.buttons[i].chord is .Some(c) { kit.keys(mut look, mut v, c.caps(std.os.macos()), look.palette.over(raised, .Control)) }
+            }
+        }
+    }
+}
+
+priv fn badge(mut look: kit.Look, mut v: ui.View<Msg>, symbol: str, ground: kit.Token) {
+    v.row("mark", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 8.0, bg: .Some(look.palette.of(ground)) }) }) { mut v =>
+        look.icons.draw(mut v, "symbol", symbol, 12.0, 0xffffffff)
+    }
+}
