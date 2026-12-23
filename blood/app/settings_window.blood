@@ -23,10 +23,12 @@ fn declare_settings(s: State, mut sh: ui.app.Shell<Win, Msg>) {
 fn settle_settings(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut pane: kit.Look, mut worn: u64, resources: str) -> bool needs { ui.WindowHost } {
     if !r.is_open(.Settings) { return false }
     let again = false
+    let raise = std.mem.replace(mut s.settings.raise, false)
     let _ = r.with_window(.Settings) { mut w =>
+        // Showing a window that shows already raises it and gives it the keyboard.
+        if raise { w.set_visible(true) }
         if dress(s.theme, mut pane, mut worn, resources, mut w) { again = true }
         if pane.icons.settle(mut w) { again = true }
-        if std.mem.replace(mut s.settings.comes_forward, false) { w.set_visible(true) }
     }
     // A command's focus goes to the window it was sent from, so this one has to come from here.
     if !(s.settings.reach is .Nowhere) && !again {

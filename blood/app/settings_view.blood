@@ -12,15 +12,20 @@ pub fn draw_settings(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     if p.fades() { ground = ui.Style { gradient: .Some(ui.Gradient { from: p.of(.Background).with_alpha(1.0), to: p.of(.BackgroundEnd).with_alpha(1.0), vertical: true }) } }
     v.key(.Char('f'), kit.primary(), .Settings(.Find))
     if s.settings.recorder is .Idle { v.key(.Char('w'), kit.primary(), .Settings(.Close)) }
-    v.row("settings", ui.Box { style: v.style(ground), w: .Fill, h: .Fill }) { mut v =>
-        kit.sidebar(mut look, mut v) { mut look, mut v => sidebar_rows(s, mut look, mut v) }
-        v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            settings_bar(s, mut look, mut v)
-            // The colours stay in view while the page that changes them scrolls.
-            if s.settings.tab is .Appearance { v.row("preview", ui.Box { justify: .Center }) { mut v => v.col("place", ui.Box { w: .Fill, max_w: kit.PAGE_MAX_W, pad: ui.Insets { left: 24.0, right: 24.0, top: 0.0, bottom: 10.0, specified: true } }) { mut v => theme_preview(mut look, mut v) } } }
-            // Keyed by tab, so each opens at its top.
-            v.stack("body", ui.Box { w: .Fill, h: .Fill }) { mut v => settings_page(s, mut look, mut v) }
-        }
+    v.stack("settings", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.row("page", ui.Box { style: v.style(ground), w: .Fill, h: .Fill }) { mut v => settings_panes(s, mut look, mut v) }
+        settings_menu(s, mut look, mut v)
+    }
+}
+
+priv fn settings_panes(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    kit.sidebar(mut look, mut v) { mut look, mut v => sidebar_rows(s, mut look, mut v) }
+    v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        settings_bar(s, mut look, mut v)
+        // The colours stay in view while the page that changes them scrolls.
+        if s.settings.tab is .Appearance { v.row("preview", ui.Box { justify: .Center }) { mut v => v.col("place", ui.Box { w: .Fill, max_w: kit.PAGE_MAX_W, pad: ui.Insets { left: 24.0, right: 24.0, top: 0.0, bottom: 10.0, specified: true } }) { mut v => theme_preview(mut look, mut v) } } }
+        // Keyed by tab, so each opens at its top.
+        v.stack("body", ui.Box { w: .Fill, h: .Fill }) { mut v => settings_page(s, mut look, mut v) }
     }
 }
 
@@ -48,8 +53,8 @@ fn card_room(mut v: ui.View<Msg>) -> f32 { std.num.min(v.width() - kit.SIDEBAR_W
 
 priv fn sidebar_rows(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     v.spacer("lights", .Fill, .Fixed(kit.TOP_H - kit.SIDEBAR_INSET))
-    kit.search_box(mut look, mut v, "search", "Search", s.settings.search, 28.0, look.palette.ground(), { move change => .Settings(.Search(change)) })
-    v.on_input { move e => match e.kind { .Key { key: .Enter, .. } => .Send(.Settings(.Go)), _ => .Pass } }
+    kit.search_box(mut look, mut v, "search", "Search", s.settings.search, 28.0, kit.sidebar_ground(look), { move change => .Settings(.Search(change)) })
+    v.on_key(.Enter, ui.Mods {}, .Settings(.Go))
     let group = ""
     for row in TABS {
         if !row.found(s.settings.search.value) { continue }

@@ -159,7 +159,7 @@ priv fn hyper_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     }
     kit.card(mut look, mut v, "hyper") { mut look, mut v =>
         kit.setting(mut look, mut v, "key", kit.Words { title: "Hyper Key", about: about.clone(), state: state.clone(), ink, first: true }) { mut look, mut v =>
-            kit.popup(mut look, mut v, "pick", if c.key is .Some(k) { hyper_title(k) } else { "None" }, .Settings(.Hyper(c.with_key(next_key(c.key)))))
+            popup(s, mut look, mut v, .HyperKey, if c.key is .Some(k) { hyper_title(k) } else { "None" })
         }
         if s.settings.hyper.phase is .NeedsAccess(grants) {
             permission_row(mut look, mut v, grants.accessibility, .Accessibility, "Accessibility", "Accessibility is required so Rycast can turn the keys you press into Hyper.")
@@ -169,9 +169,7 @@ priv fn hyper_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
             kit.setting(mut look, mut v, "quick", kit.Words { title: "Quick press", about: "What pressing it on its own does." }) { mut look, mut v =>
                 let at: u64 = 0
                 for i in 0..rycast.os.QUICK_PRESSES.len() { if rycast.os.QUICK_PRESSES[i].1 == c.quick_press { at = i } }
-                let next = c.clone()
-                next.quick_press = rycast.os.QUICK_PRESSES[(at + 1) % rycast.os.QUICK_PRESSES.len()].1.clone()
-                kit.popup(mut look, mut v, "pick", rycast.os.QUICK_PRESSES[at].2, .Settings(.Hyper(next)))
+                popup(s, mut look, mut v, .QuickPress, rycast.os.QUICK_PRESSES[at].2)
             }
         }
         kit.setting(mut look, mut v, "shift", kit.Words { title: "Include Shift (⇧)", about: "Off: Hyper is ⌃⌥⌘, and Hyper with Shift is a chord of its own." }) { mut look, mut v =>
@@ -185,13 +183,6 @@ priv fn hyper_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
             kit.switch(look, mut v, "switch", c.glyph, if set { Option.Some(Msg.Settings(.Hyper(next))) } else { .None }, ground)
         }
     }
-}
-
-/// The key after `now` in the list, "None" after the last.
-priv fn next_key(now: Option<str>) -> Option<str> {
-    let .Some(name) = now else { return .Some(rycast.os.HYPER_KEYS[0].1.clone()) }
-    for i in 0..rycast.os.HYPER_KEYS.len() - 1 { if rycast.os.HYPER_KEYS[i].1 == name { return .Some(rycast.os.HYPER_KEYS[i + 1].1.clone()) } }
-    .None
 }
 
 priv fn permission_row(mut look: kit.Look, mut v: ui.View<Msg>, has: bool, grant: rycast.os.HyperGrant, title: str, about: str) {

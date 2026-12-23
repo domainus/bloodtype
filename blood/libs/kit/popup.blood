@@ -1,0 +1,172 @@
+/// A pop-up button and its menu, as macOS draws one in a form: the menu opens over the button with
+/// the choice now in force on top of it, and a press can be held, dragged to a choice and let go.
+namespace rycast.kit
+
+priv const POPUP_ROW_H: f32 = 28.0
+/// Between the menu's edge and its rows.
+priv const POPUP_PAD: f32 = 5.0
+/// Where a row's title starts: past its padding and the tick.
+priv const POPUP_LEAD: f32 = 28.0
+/// The menu stays this far inside the window.
+priv const POPUP_MARGIN: f32 = 8.0
+
+/// An open menu. Its window may be too low for every row, so it shows them from `first`.
+@derive(Copy)
+pub struct PopMenu {
+    /// The button it opened from, in the window.
+    pub at: ui.Rect
+    /// The row the pointer or the arrow keys are on.
+    pub picked: u64
+    pub first: u64 = 0
+    /// The press that opened it is still held and has moved to another row, so letting go chooses.
+    pub dragged: bool = false
+}
+
+@derive(Copy)
+pub enum PopEvent {
+    /// Opened, or another row picked.
+    Open { menu: PopMenu }
+    Choose { row: u64 }
+    Shut
+}
+
+/// How many rows a window `h` high has room for.
+fn popup_fit(count: u64, h: f32) -> u64 {
+    std.num.clamp(((h - 2.0 * (POPUP_MARGIN + POPUP_PAD)) / POPUP_ROW_H).to_u64(), 1, std.num.max(count, 1))
+}
+
+/// The menu on `row`, scrolled so it shows among the `fit` that do.
+fn PopMenu.on(m: PopMenu, row: u64, fit: u64) -> PopMenu {
+    let out = m
+    out.picked = row
+    if row < out.first { out.first = row }
+    if row >= out.first + fit { out.first = row + 1 - fit }
+    out
+}
+
+/// The menu's top in a window `h` high: the row of choice `now` over the button, or as near as fits.
+fn PopMenu.top(m: PopMenu, now: u64, fit: u64, h: f32) -> f32 {
+    let row = if now > m.first { std.num.min(now - m.first, fit - 1) } else { 0 }
+    let want = m.at.y + m.at.h / 2.0 - POPUP_PAD - (row.to_f32() + 0.5) * POPUP_ROW_H
+    let high = 2.0 * POPUP_PAD + fit.to_f32() * POPUP_ROW_H
+    std.num.max(std.num.min(want, h - POPUP_MARGIN - high), POPUP_MARGIN)
+}
+
+/// The row `y` below the menu's top.
+fn PopMenu.row_at(m: PopMenu, y: f32, fit: u64) -> Option<u64> {
+    let down = (y - POPUP_PAD) / POPUP_ROW_H
+    if down < 0.0 || down >= fit.to_f32() { .None } else { .Some(m.first + down.to_u64()) }
+}
+
+/// The button: `text`, the choice now, and the chevrons. `now` is which of the `count` choices that
+/// is, and `open` its menu. The button keeps the keyboard and the pointer while the menu is open, so
+/// the keys and a held press are answered here.
+pub fn popup<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, text: str, count: u64, now: u64, open: Option<PopMenu>, send: |PopEvent| -> Msg) {
+    let ground = card_ground(look)
+    let (hover, high) = (look.palette.over(ground, .Control, 0.6), v.height())
+    let style = v.style(ui.Style { radius: look.style.rounder(PUSH_H, 2.0), pad: insets(10.0, 0.0, 4.0, 0.0), hover_bg: .Some(hover), bg: if open is .Some(_) { .Some(hover) } else { .None } })
+    v.row(key, ui.Box { style, w: .Hug, h: .Fixed(PUSH_H), gap: 8.0, align: .Center }) { mut v =>
+        label(look, mut v, "text", text, look.style.types.body, .Text)
+        let box = v.style(ui.Style { radius: std.num.min(look.style.control_radius, 9.0), bg: .Some(look.palette.over(ground, .Control)) })
+        v.row("chevrons", ui.Box { style: box, w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "icon", "rycast-settings-up-down", 12.0, look.palette.rgba(.Text)) }
+    }
+    v.on_input { move e =>
+        if count == 0 { return .Pass }
+        let fit = popup_fit(count, high)
+        let fresh = PopMenu { at: e.rect, picked: now }.on(now, fit)
+        let .Some(m) = open else {
+            return match e.kind {
+                .Down { button: .Left, .. } => .Send(send(.Open(fresh)))
+                .Key { key: .Enter | .Space | .Up | .Down, .. } => .Send(send(.Open(fresh)))
+                _ => .Pass
+            }
+        }
+        match e.kind {
+            .Move => {
+                let .Some(row) = m.row_at(e.rect.y + e.y - m.top(now, fit, high), fit) else { return .Take }
+                if row == m.picked { return .Take }
+                let to = m.on(row, fit)
+                to.dragged = true
+                .Send(send(.Open(to)))
+            }
+            .Up { .. } => if m.dragged { .Send(send(.Choose(m.picked))) } else { .Take }
+            .Key { key, .. } => match key {
+                .Up => .Send(send(.Open(m.on(if m.picked == 0 { 0 } else { m.picked - 1 }, fit))))
+                .Down => .Send(send(.Open(m.on(std.num.min(m.picked + 1, count - 1), fit))))
+                .Home => .Send(send(.Open(m.on(0, fit))))
+                .End => .Send(send(.Open(m.on(count - 1, fit))))
+                .Enter | .Space => .Send(send(.Choose(m.picked)))
+                .Escape | .Tab => .Send(send(.Shut))
+                _ => .Take
+            }
+            _ => .Pass
+        }
+    }
+}
+
+/// The open menu, over everything in the window. A press outside it shuts it.
+pub fn popup_menu<Msg>(mut look: Look, mut v: ui.View<Msg>, titles: [str], now: Option<u64>, m: PopMenu, send: |PopEvent| -> Msg) {
+    let (wide, high) = (v.width(), v.height())
+    let fit = popup_fit(titles.len(), high)
+    let need = m.at.w
+    for t in titles { need = std.num.max(need, look.texts.widths.of(mut v, t, look.style.types.body) + POPUP_LEAD + 16.0 + 2.0 * POPUP_PAD) }
+    let (w, h) = (std.num.min(std.f32.ceil(need), wide - 2.0 * POPUP_MARGIN), 2.0 * POPUP_PAD + fit.to_f32() * POPUP_ROW_H)
+    // Its titles line up with the button's.
+    let x = std.num.max(std.num.min(m.at.x + 10.0 - POPUP_LEAD - POPUP_PAD, wide - POPUP_MARGIN - w), POPUP_MARGIN)
+    let y = m.top(now ?? 0, fit, high)
+    v.rect("popup-scrim", ui.Box { w: .Fill, h: .Fill })
+    v.on_click(send(.Shut))
+    menu_shadow(look, mut v, x, y, w, h)
+    v.col("popup-place", ui.Box { w: .Fill, h: .Fill, pad: insets(x, y, 0.0, 0.0) }) { mut v =>
+        v.col("popup-menu", ui.Box { style: floating(look, mut v), w: .Fixed(w), h: .Fixed(h), pad: ui.Insets.xy(POPUP_PAD, POPUP_PAD) }) { mut v =>
+            for i in m.first..std.num.min(m.first + fit, titles.len()) { popup_row(mut look, mut v, i, titles[i], now == .Some(i), i == m.picked) }
+        }
+        v.on_input { move e => match e.kind {
+            .Move => match m.row_at(e.y, fit) { .Some(row) => if row == m.picked { .Pass } else { .Send(send(.Open(m.on(row, fit)))) }, .None => .Pass }
+            .Down { button: .Left, .. } => .Take
+            .Up { .. } => match m.row_at(e.y, fit) { .Some(row) => .Send(send(.Choose(row))), .None => .Take }
+            .Wheel { dy, .. } => {
+                let to = m
+                if dy > 0.0 && m.first + fit < titles.len() { to.first += 1 } else if dy < 0.0 && m.first > 0 { to.first -= 1 } else { return .Take }
+                .Send(send(.Open(to)))
+            }
+            // The press took the keyboard from the button.
+            .Key { key: .Escape, .. } => .Send(send(.Shut))
+            _ => .Pass
+        } }
+    }
+}
+
+priv fn popup_row<Msg>(mut look: Look, mut v: ui.View<Msg>, i: u64, title: str, on: bool, picked: bool) {
+    let ground = look.palette.over(look.palette.of(.Raised), .Selection)
+    let ink: Token = if picked { .SelectionText } else { .Text }
+    let fill = ui.Style { radius: std.num.min(look.style.row_radius, 6.0), corners: look.style.corners.shape(), pad: ui.Insets.xy(8.0, 0.0), blocks_input: false }
+    if picked { fill.bg = .Some(ground); fill = ringed(look, move fill) }
+    v.row_ix(i, ui.Box { style: v.style(fill), h: .Fixed(POPUP_ROW_H), align: .Center }) { mut v =>
+        v.row("tick", ui.Box { w: .Fixed(POPUP_LEAD - 8.0), align: .Center }) { mut v => if on { look.icons.draw(mut v, "mark", "rycast-check", 12.0, look.palette.rgba(ink)) } }
+        label(look, mut v, "title", title, look.style.types.body, ink, .Fill)
+    }
+}
+
+test "a pop-up's menu lies over its button, and stays in the window" {
+    let m = PopMenu { at: ui.Rect { x: 500.0, y: 100.0, w: 120.0, h: 26.0 }, picked: 2 }
+    let fit = popup_fit(5, 600.0)
+    assert fit == 5
+    // Row 2 is centred on the button.
+    let top = m.top(2, fit, 600.0)
+    assert top + 5.0 + 2.5 * 28.0 == 113.0
+    assert m.row_at(113.0 - top, fit) == .Some(2)
+    assert m.row_at(2.0, fit) == .None
+    assert m.row_at(5.0 + 5.0 * 28.0, fit) == .None
+    let low = PopMenu { at: ui.Rect { x: 0.0, y: 570.0, w: 120.0, h: 26.0 }, picked: 0 }
+    assert low.top(0, fit, 600.0) == 600.0 - 8.0 - 150.0
+}
+
+test "a menu too tall for its window follows the pick" {
+    let fit = popup_fit(40, 166.0)
+    assert fit == 5
+    let m = PopMenu { at: ui.Rect { x: 0.0, y: 0.0, w: 9.0, h: 9.0 }, picked: 0 }.on(7, fit)
+    assert m.first == 3
+    assert m.on(1, fit).first == 1
+    assert m.row_at(6.0, fit) == .Some(3)
+}

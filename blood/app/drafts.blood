@@ -164,20 +164,19 @@ priv fn change_input(mut s: State, at: u64, change: |mut Input| -> ()) {
     }
 }
 
-/// Types into line `line` of area `at`, or does what a key means to its lines.
-fn edit_area(mut s: State, at: u64, line: u64, edit: AreaEdit, mut cmds: ui.Cmds<Msg>) {
-    let to = line
-    let changed = false
+/// Does `edit` in area `at`. What moves the caret gives the keyboard back to its row, which a press
+/// took it from.
+fn edit_area(mut s: State, at: u64, edit: kit.AreaEdit, mut cmds: ui.Cmds<Msg>) {
+    let done = kit.AreaDone {}
     edit_field(mut s, at) { mut input =>
         input = match move std.mem.replace(mut input, .Shown) {
-            .Area(area) => { let (l, c) = match edit { .Change(change) => area.apply(line, change), .Press(key) => area.press(line, key) }; to = l; changed = c; .Area(move area) }
+            .Area(area) => { done = area.apply(edit); .Area(move area) }
             other => move other
         }
-        changed
+        done.changed
     }
-    if to != line { cmds.focus(field_id(at).child("line-${to}")) }
-    if changed { field_edited(mut s, at) }
+    if edit is .Place(_) { cmds.focus(kit.area_caret(field_id(at))) }
+    if done.copied is .Some(text) { s.copied = .Some(text.clone()) }
+    if done.pastes { s.pasting = .Some(at) }
+    if done.changed { field_edited(mut s, at) }
 }
-
-/// What happens in one line of an area.
-pub enum AreaEdit { Change { change: ui.FieldChange }, Press { key: kit.AreaKey } }

@@ -1,0 +1,181 @@
+/// The rows a text area's text wraps into, and what is where in them.
+namespace rycast.kit
+
+pub struct AreaRow {
+    pub from: u64
+    /// Its end, before the line break.
+    pub to: u64
+    /// The next row goes on with the same line.
+    pub wraps: bool = false
+    /// Each place the caret can be, and its x.
+    pub stops: Vec<(u64, f32)> = []
+}
+
+/// Never without a row.
+pub struct AreaRows { pub all: Vec<AreaRow> = [] }
+
+/// Spaces hang this far past the edge before they start a row.
+priv const HANG: f32 = 8.0
+
+/// Wraps `text` to `room`, between words as far as it can. `width` measures.
+pub fn area_rows(text: str, room: f32, width: |str| -> f32) -> AreaRows {
+    let out = AreaRows {}
+    let from: u64 = 0
+    for line in text.split("\n") {
+        let row = AreaRow { from, to: from, stops: [(from, 0.0)] }
+        let (x, at): (f32, u64) = (0.0, 0)
+        while at < line.len() {
+            let end = word_end(line, at)
+            let word = line[at..end].clone()
+            let blank = word.starts_with(" ") || word.starts_with("\t")
+            let w = width(word)
+            if x > 0.0 && x + w > (if blank { room + HANG } else { room }) { row = turn(mut out, move row, from + at); x = 0.0 }
+            // Its characters share the word's width as their own say, kerning and all.
+            let marks: Vec<(u64, f32)> = []
+            let sum: f32 = 0.0
+            let k = at
+            while k < end {
+                let next = std.num.max(ui.doc.boundary(line, k + 1, .After), k + 1)
+                let one = width(line[k..next].clone())
+                sum += one
+                marks.push((next, one))
+                k = next
+            }
+            let scale: f32 = if sum > 0.0 { w / sum } else { 1.0 }
+            for i in 0..marks.len() {
+                let one = marks[i].1 * scale
+                // A word longer than a row breaks wherever it must.
+                if x > 0.0 && w > room && x + one > room { row = turn(mut out, move row, if i == 0 { from + at } else { from + marks[i - 1].0 }); x = 0.0 }
+                x += one
+                row.to = from + marks[i].0
+                row.stops.push((row.to, x))
+            }
+            at = end
+        }
+        out.all.push(move row)
+        from += line.len() + 1
+    }
+    out
+}
+
+/// Ends a row whose line goes on, and starts the next at `at`.
+priv fn turn(mut out: AreaRows, move row: AreaRow, at: u64) -> AreaRow {
+    row.wraps = true
+    out.all.push(move row)
+    AreaRow { from: at, to: at, stops: [(at, 0.0)] }
+}
+
+/// The end of the word at `at`: a run without spaces, up to a hyphen, or one space, or one character of
+/// a script that is written without them.
+priv fn word_end(line: str, at: u64) -> u64 {
+    let k = at
+    while k < line.len() {
+        let c = std.text.decode_char(line, k)
+        let next = std.num.max(ui.doc.boundary(line, k + 1, .After), k + 1)
+        let alone = c.c == ' ' || c.c == '\t' || (c.c >= 0x2E80 && c.c < 0xFB00) || c.c >= 0x20000
+        if alone { return if k == at { next } else { k } }
+        k = next
+        if c.c == '-' { return k }
+    }
+    k
+}
+
+/// The hard line around `at`, without its break.
+pub fn hard_line(text: str, at: u64) -> (u64, u64) {
+    let from: u64 = 0
+    for line in text.split("\n") {
+        if at <= from + line.len() { return (from, from + line.len()) }
+        from += line.len() + 1
+    }
+    (text.len(), text.len())
+}
+
+/// The row the caret at `at` shows in; `tail` as `TextArea.tail`.
+pub fn AreaRows.row_of(rows: AreaRows, at: u64, tail: bool) -> u64 {
+    for i in 0..rows.all.len() {
+        let r = rows.all[i]
+        if at < r.to || (at == r.to && (tail || !r.wraps)) { return i }
+    }
+    rows.all.len() - 1
+}
+
+pub fn AreaRow.x_of(r: AreaRow, at: u64) -> f32 {
+    let x: f32 = 0.0
+    for s in r.stops { if s.0 > at { break }; x = s.1 }
+    x
+}
+
+/// The place in row `i` nearest to `x`, and whether that is the end of a wrapped row.
+pub fn AreaRows.place(rows: AreaRows, i: u64, x: f32) -> (u64, bool) {
+    let r = rows.all[i]
+    let best = r.stops[0]
+    for s in r.stops { if std.f32.abs(s.1 - x) < std.f32.abs(best.1 - x) { best = s } }
+    (best.0, r.wraps && best.0 == r.to)
+}
+
+/// The place under `x`, `y`; above the first row and below the last are those rows.
+pub fn AreaRows.hit(rows: AreaRows, x: f32, y: f32) -> (u64, bool) {
+    let i = if y <= 0.0 { 0 } else { std.num.min((y / LINE_H).to_u64(), rows.all.len() - 1) }
+    rows.place(i, x)
+}
+
+/// The character under `x`, `y`, where a double click means the word it is in.
+pub fn AreaRows.under(rows: AreaRows, x: f32, y: f32) -> u64 {
+    let near = rows.hit(x, y).0
+    let r = rows.all[rows.row_of(near, rows.hit(x, y).1)]
+    let at = r.from
+    for s in r.stops { if s.1 <= x && s.0 < r.to { at = s.0 } }
+    at
+}
+
+/// Every byte 10 wide.
+priv fn tens(text: str, room: f32) -> AreaRows { area_rows(text, room, { t => t.len().to_f32() * 10.0 }) }
+
+priv fn rows_text(rows: AreaRows, text: str) -> Vec<str> { [text[r.from..r.to].clone() for r in rows.all] }
+
+test "long lines wrap between words, and longer words anywhere" {
+    let text = "one two three\n\nabcdefghijkl x"
+    assert(rows_text(tens(text, 80.0), text) == ["one two ", "three", "", "abcdefgh", "ijkl x"])
+    assert(rows_text(tens("", 80.0), "") == [""])
+    assert(rows_text(tens("a\n", 80.0), "a\n") == ["a", ""])
+    assert(rows_text(tens("漢字漢字", 80.0), "漢字漢字") == ["漢字", "漢字"])
+}
+
+priv fn press(mut a: TextArea, rows: AreaRows, key: ui.KeyIn, mods: ui.Mods) { if area_key(a, rows, key, mods) is .Some(e) { let _ = a.apply(e) } }
+
+test "the caret goes by the rows drawn" {
+    let a = TextArea.of("one two three")
+    let rows = tens(a.text, 80.0)
+    // Offset 8 is the end of the first row and the start of the second.
+    assert(rows.row_of(8, true) == 0 && rows.row_of(8, false) == 1)
+    assert(rows.hit(500.0, 5.0) == (8, true) && rows.hit(0.0, 25.0) == (8, false) && rows.hit(21.0, 99.0) == (10, false))
+    // The last half of a letter is nearer to the next, but still that letter.
+    assert(rows.hit(28.0, 5.0).0 == 3 && rows.under(28.0, 5.0) == 2 && rows.under(500.0, 25.0) == 12)
+    press(mut a, rows, .Up, ui.Mods {})
+    assert(a.selection.caret == 5)
+    press(mut a, rows, .Down, ui.Mods { shift: true })
+    assert(a.selection.caret == 13 && a.selection.anchor == 5)
+    press(mut a, rows, .Home, ui.Mods {})
+    assert(a.selection.caret == 8 && !a.tail)
+    press(mut a, rows, .Left, ui.Mods {})
+    press(mut a, rows, .End, ui.Mods {})
+    assert(a.selection.caret == 8 && a.tail)
+}
+
+test "an area edits across its rows, and undoes" {
+    let a = TextArea.of("one two three")
+    let _ = a.apply(.Place(AreaPlace { anchor: 2, caret: 10 }))
+    let typed = AreaEdit.Field { from: 8, shown: ui.FieldSelection { anchor: 0, caret: 2 }, change: ui.FieldChange { operation: .Type, selection: ui.FieldSelection { anchor: 0, caret: 2 }, text: "X" } }
+    assert(a.apply(typed).changed && a.text == "onXree" && a.selection.caret == 3)
+    assert(a.apply(.Break).changed && a.text == "onX\nree")
+    assert(a.apply(.Delete { from: 3, to: 4 }).changed && a.text == "onXree")
+    let _ = a.apply(.Undo)
+    let _ = a.apply(.Undo)
+    let _ = a.apply(.Undo)
+    assert(a.text == "one two three" && a.selection.anchor == 2)
+    let _ = a.apply(.Redo)
+    assert(a.text == "onXree")
+    let _ = a.apply(.Place(AreaPlace { anchor: 0, caret: 2 }))
+    let cut = a.apply(.Cut)
+    assert(cut.copied == .Some("on") && a.text == "Xree")
+}

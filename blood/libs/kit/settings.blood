@@ -122,11 +122,13 @@ fn quiet_field<Msg>(look: Look, mut v: ui.View<Msg>, key: str, hint: str, f: ui.
     v.text_field(key, hint, f, ui.FieldSpec { h: .Fixed(std.f32.ceil(type_.size * 1.25)), style }, send)
 }
 
-/// A field in a box: a preference's text, a font's name, a colour's code.
-pub fn boxed_field<Msg>(look: Look, mut v: ui.View<Msg>, key: str, hint: str, f: ui.TextField, w: ui.Sizing, send: |move ui.FieldChange| -> Msg) {
+/// A field in a box: a preference's text, a colour's code; `ringed` for one that opened to be typed in
+/// (a font's name).
+pub fn boxed_field<Msg>(look: Look, mut v: ui.View<Msg>, key: str, hint: str, f: ui.TextField, w: ui.Sizing, send: |move ui.FieldChange| -> Msg, ringed: bool = false) {
     let ground = card_ground(look)
-    let style = v.style(outlined(look, ui.Style { radius: 6.0, corners: look.style.corners.shape(), bg: .Some(look.palette.over(ground, .Control)), pad: ui.Insets.xy(8.0, 0.0) }, ground))
-    v.row("${key}-box", ui.Box { style, w, h: .Fixed(PUSH_H), align: .Center }) { mut v => quiet_field(look, mut v, key, hint, f, .SecondaryText, send) }
+    let box = outlined(look, ui.Style { radius: if ringed { look.style.rounder(28.0, 3.0) } else { 6.0 }, corners: look.style.corners.shape(), bg: .Some(look.palette.over(ground, .Control)), pad: ui.Insets.xy(8.0, 0.0) }, ground)
+    if ringed { box.border_w = 1.0; box.border = .Some(look.palette.over(ground, .Focus)) }
+    v.row("${key}-box", ui.Box { style: v.style(box), w, h: .Fixed(if ringed { 28.0 } else { PUSH_H }), align: .Center }) { mut v => quiet_field(look, mut v, key, hint, f, if ringed { .TertiaryText } else { .SecondaryText }, send) }
 }
 
 // Pages.
@@ -143,7 +145,7 @@ pub fn section<Msg>(mut look: Look, mut v: ui.View<Msg>, title: str, body: |mut 
 /// the first start with a `hairline`.
 pub fn card<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, body: |mut Look, mut ui.View<Msg>| -> ()) {
     let (s, p) = (look.style, look.palette)
-    let line = p.over(p.ground(), .Separator)
+    let line = p.over(card_ground(look), .Separator)
     let style = ui.Style { radius: s.card_radius, corners: s.corners.shape() }
     if !(s.card_fill is .None) { style.bg = .Some(card_ground(look)) }
     if s.card_border > 0.0 && s.card_edges is .Box { style.border_w = s.card_border; style.border = .Some(line) }
@@ -211,11 +213,14 @@ pub fn caption<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, ink: T
 /// `move press` is `.None` for a switch that can't be moved now.
 pub fn switch<Msg>(look: Look, mut v: ui.View<Msg>, key: str, on: bool, move press: Option<Msg>, ground: ui.Color) {
     let r = look.style.switch_radius
-    let fill = if on { accent(look) } else { look.palette.over(ground, .Control, 2.0) }
-    let style = outlined(look, ui.Style { radius: r, bg: .Some(fill), hover_bg: .Some(fill), pressed_bg: .Some(fill), pad: ui.Insets.xy(2.0, 2.0), opacity: if press is .None { 0.45 } else { 1.0 } }, ground)
+    // A style's opacity stops at its own box, so what lies on it is dimmed alike here.
+    let k: f32 = if press is .None { 0.45 } else { 1.0 }
+    let fill = look.palette.wash(ground, if on { accent(look) } else { look.palette.over(ground, .Control, 2.0) }, k)
+    let white = look.palette.wash(ground, WHITE, k)
+    let style = outlined(look, ui.Style { radius: r, bg: .Some(fill), hover_bg: .Some(fill), pressed_bg: .Some(fill), pad: ui.Insets.xy(2.0, 2.0) }, ground)
     v.row(key, ui.Box { style: v.style(style), w: .Fixed(38.0), h: .Fixed(22.0), align: .Center, justify: if on { .End } else { .Start } }) { mut v =>
         if move press is .Some(msg) { v.on_click(move msg); v.describe_switch(on) }
-        v.rect("knob", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), style: v.style(ui.Style { radius: std.num.max(r - 2.0, 0.0), bg: .Some(WHITE), shadow_blur: 2.0, shadow_dy: 1.0, shadow_alpha: 0.25, blocks_input: false }) })
+        v.rect("knob", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), style: v.style(ui.Style { radius: std.num.max(r - 2.0, 0.0), bg: .Some(white), shadow_blur: 2.0, shadow_dy: 1.0, shadow_alpha: 0.25 * k, blocks_input: false }) })
     }
 }
 
@@ -232,12 +237,13 @@ pub fn push<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, move pres
     let style = outlined(look, ui.Style {
         radius: s.rounder(PUSH_H, 2.0)
         corners: s.corners.shape()
-        pad: ui.Insets.xy(12.0, 0.0)
+        pad: ui.Insets.xy(if main { 14.0 } else { 12.0 }, 0.0)
         bg: .Some(fill)
         hover_bg: .Some(if main { p.wash(fill, WHITE, 0.08) } else { p.over(ground, .Control, 1.7) })
-        opacity: if press is .None { 0.45 } else { 1.0 }
     }, ground)
     let ink = match how { .Plain => p.of(.Text), .Primary => WHITE, .Danger => p.of(.Danger) }
+    // Dimmed alike, the button and its words.
+    if press is .None { style.bg = .Some(p.wash(ground, fill, 0.45)); style.hover_bg = style.bg; ink = p.wash(ground, ink, 0.45) }
     v.stack(key, ui.Box { w: .Hug, h: .Hug }) { mut v =>
         if off > 0.0 {
             v.col("ghost", ui.Box { w: .Fill, h: .Fill, pad: insets(off, off, 0.0, 0.0) }) { mut v =>
@@ -250,18 +256,6 @@ pub fn push<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, move pres
                 words(mut v, "text", s.button_case.of(text), if main { s.types.label } else { s.types.button }, ink)
             }
         }
-    }
-}
-
-/// A pop-up button: the choice now and the chevrons. A press moves on to the next one.
-pub fn popup<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, text: str, move press: Msg) {
-    let ground = card_ground(look)
-    let style = v.style(ui.Style { radius: look.style.rounder(PUSH_H, 2.0), pad: insets(10.0, 0.0, 4.0, 0.0), hover_bg: .Some(look.palette.over(ground, .Control, 0.6)) })
-    v.row(key, ui.Box { style, w: .Hug, h: .Fixed(PUSH_H), gap: 8.0, align: .Center }) { mut v =>
-        v.on_click(move press)
-        label(look, mut v, "text", text, look.style.types.body, .Text)
-        let box = v.style(ui.Style { radius: std.num.min(look.style.control_radius, 9.0), bg: .Some(look.palette.over(ground, .Control)) })
-        v.row("chevrons", ui.Box { style: box, w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "icon", "rycast-settings-up-down", 12.0, look.palette.rgba(.Text)) }
     }
 }
 

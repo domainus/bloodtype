@@ -104,7 +104,7 @@ pub fn value_of(f: rycast.views.FormField, input: Input, clock: LocalTime = Loca
     match input {
         .Shown => .None
         .Text(edit) => .Some(.Str(edit.value.clone()))
-        .Area(area) => .Some(.Str(area.text()))
+        .Area(area) => .Some(.Str(area.text.clone()))
         .Secret(edit) => .Some(.Str(edit.text()))
         .Date { read, .. } => {
             let timed = f.kind is .Date(.Minute)

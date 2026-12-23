@@ -14,6 +14,9 @@ pub enum PluginEdit {
     /// A text or secret preference is being typed in; Enter keeps a secret.
     Typed { plugin: str, id: str, change: ui.FieldChange }
     KeepSecret { plugin: str, id: str }
+    /// A background task by its `plugin.id`.
+    RunTask { key: str }
+    SwitchTask { key: str, on: bool }
 }
 
 pub fn edit_plugin(mut s: State, move does: PluginEdit) {
@@ -28,12 +31,15 @@ pub fn edit_plugin(mut s: State, move does: PluginEdit) {
             let text: Option<str> = .None
             for i in 0..s.settings.edits.len() {
                 if s.settings.edits[i].plugin == plugin && s.settings.edits[i].id == id {
-                    if s.settings.edits[i].field.apply_change(change) is .Changed { text = .Some(s.settings.edits[i].field.value.clone()) }
+                    if is_secret(s, plugin, id) { let _ = s.settings.edits[i].secret.apply(change) }
+                    else if s.settings.edits[i].typed.apply_change(change) is .Changed { text = .Some(s.settings.edits[i].typed.value.clone()) }
                 }
             }
-            if text is .Some(now) { if !is_secret(s, plugin, id) { set_pref(mut s, plugin, id, .Str(now)) } }
+            if text is .Some(now) { set_pref(mut s, plugin, id, .Str(now)) }
         }
         .KeepSecret { plugin, id } => keep_secret(mut s, plugin, id)
+        .RunTask(key) => if run_task(mut s, key, .None) is .Err(why) { s.settings.notice = .Some(why) }
+        .SwitchTask { key, on } => if switch_task(mut s, key, on) is .Err(why) { s.settings.notice = .Some(why) }
     }
 }
 
@@ -44,8 +50,8 @@ priv fn words_of(reply: rycast.control.Reply) -> str { match reply { .Done(messa
 priv fn keep_secret(mut s: State, plugin: str, id: str) {
     for i in 0..s.settings.edits.len() {
         if s.settings.edits[i].plugin != plugin || s.settings.edits[i].id != id { continue }
-        s.jobs.push(.Host(.KeepSecret { plugin: plugin.clone(), id: id.clone(), value: s.settings.edits[i].field.value.clone() }))
-        s.settings.edits[i].field.set("")
+        s.jobs.push(.Host(.KeepSecret { plugin: plugin.clone(), id: id.clone(), value: s.settings.edits[i].secret.text() }))
+        s.settings.edits[i].secret = kit.SecretField.of("")
     }
 }
 
@@ -59,7 +65,7 @@ fn load_edits(mut s: State) {
             if p.kind != "text" && p.kind != "secret" { continue }
             let field = ui.TextField {}
             if p.kind == "text" { field.set(pref_value(s, plugin.manifest.id, p).as_str() ?? "") }
-            edits.push(Edit { plugin: plugin.manifest.id.clone(), id: p.id.clone(), field })
+            edits.push(Edit { plugin: plugin.manifest.id.clone(), id: p.id.clone(), typed: field })
         }
     }
     s.settings.edits = move edits
