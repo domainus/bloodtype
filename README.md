@@ -1,7 +1,7 @@
 # Blood Type
 
 > [!CAUTION]
-> **This is experimental personal software.** I build it for myself. You are free to use it, but I make no guarantees or promises about anything: it may break, change or lose your data at any time, and there may be no support or fixes. Use it at your own risk.
+> **This is experimental personal software.** I build it for myself. You are free to use it, but I make no guarantees or promises about anything: it may break or change at any time, and there may be no support or fixes. Use it at your own risk.
 
 A fast keyboard launcher for macOS, in the spirit of Raycast, written in [Blood](https://github.com/anomalyco/blood) and extended with JavaScript plugins that run on [Psychoscript](https://github.com/anomalyco/psychoscript).
 
