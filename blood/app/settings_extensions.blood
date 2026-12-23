@@ -143,7 +143,7 @@ priv fn pref_control(s: State, plugin: str, p: rycast.plugins.Preference, mut lo
         _ => for one in s.settings.edits {
             if one.plugin != plugin || one.id != p.id { continue }
             let secret = p.kind == "secret"
-            kit.boxed_field(look, mut v, "edit", if secret { "Stored in the system keychain" } else { "" }, one.field, .Fixed(260.0), { move change => plugin_msg(.Typed { plugin: plugin.clone(), id: p.id.clone(), change }) })
+            kit.boxed_field(look, mut v, "edit", if secret { "Stored in the system keychain" } else { "" }, if secret { one.secret.shown } else { one.typed }, .Fixed(260.0), { move change => plugin_msg(.Typed { plugin: plugin.clone(), id: p.id.clone(), change }) })
             if secret { v.on_key(.Enter, ui.Mods {}, plugin_msg(.KeepSecret { plugin: plugin.clone(), id: p.id.clone() })) }
         }
     }

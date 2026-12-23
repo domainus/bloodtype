@@ -48,9 +48,7 @@ priv fn control(f: rycast.views.FormField, input: Input, at: u64, mut look: kit.
             v.on_key(.Up, ui.Mods {}, .Host(.StepDate { at, days: 1 }))
             v.on_key(.Down, ui.Mods {}, .Host(.StepDate { at, days: -1 }))
         }
-        .Area(area) => kit.form_area(look, mut v, "input", f.placeholder.clone() ?? "", area,
-            { line, move change => .Host(.EditArea { at, line, edit: .Change(change) }) },
-            { line, key => .Host(.EditArea { at, line, edit: .Press(key) }) })
+        .Area(area) => kit.form_area(mut look, mut v, "input", f.placeholder.clone() ?? "", area, kit.FIELD_W, { move edit => .Host(.EditArea { at, edit }) })
         .Check(on) => kit.check(mut look, mut v, "input", on, f.placeholder.clone() ?? "", .Toggle { at, part: 0 })
         .Choice(k) => {
             let text = match f.kind { .Dropdown(options) if k < options.len() => options[k].clone(), _ => "" }
@@ -58,8 +56,13 @@ priv fn control(f: rycast.views.FormField, input: Input, at: u64, mut look: kit.
             v.on_key(.Down, ui.Mods {}, .Choose { at, way: .On(1) })
             v.on_key(.Up, ui.Mods {}, .Choose { at, way: .Back(1) })
         }
-        .Tags(on) => v.row("input", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
-            if f.kind is .Tags(options) { for k in 0..options.len() { kit.token(look, mut v, k, options[k], on[k], .Toggle { at, part: k }) } }
+        .Tags(on) => if f.kind is .Tags(options) {
+            let wide: Vec<f32> = []
+            for k in 0..options.len() { wide.push(look.texts.widths.of(mut v, options[k], look.style.types.label) + 20.0) }
+            let lines = lines_of_tags(wide)
+            v.col("input", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                for i in 0..lines.len() { v.row_ix(i, ui.Box { w: .Fill, gap: 6.0 }) { mut v => for k in lines[i].0..lines[i].1 { kit.token(look, mut v, k, options[k], on[k], .Toggle { at, part: k }) } } }
+            }
         }
         .Paths { paths, choosing } => v.row("chooser", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
             let folder = f.kind is .Paths { pick: .Folders, .. }
@@ -73,4 +76,21 @@ priv fn control(f: rycast.views.FormField, input: Input, at: u64, mut look: kit.
             v.col("input", ui.Box { pad: ui.Insets { left: 0.0, right: 0.0, top: 4.0, bottom: 0.0, specified: true } }) { mut v => kit.paragraph(look, mut v, "text", text, look.style.types.body, .Text) }
         }
     }
+}
+
+/// Which tags, `wide` each, go on each line of a field.
+priv fn lines_of_tags(wide: [f32]) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let (from, x): (u64, f32) = (0, 0.0)
+    for k in 0..wide.len() {
+        if k > from && x + wide[k] > kit.FIELD_W { out.push((from, k)); from = k; x = 0.0 }
+        x += wide[k] + 6.0
+    }
+    out.push((from, wide.len()))
+    out
+}
+
+test "tags go on to another line when one is full" {
+    assert(lines_of_tags([200.0, 150.0, 100.0]) == [(0, 2), (2, 3)])
+    assert(lines_of_tags([400.0, 10.0]) == [(0, 1), (1, 2)])
 }

@@ -156,19 +156,23 @@ fn theme_preview(mut look: kit.Look, mut v: ui.View<Msg>) {
     v.col("preview-panel", ui.Box { w: .Fill, style: v.style(surface) }) { mut v =>
         v.row("search", ui.Box { h: .Fixed(st.search_height), gap: 12.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
             kit.search_mark(mut look, mut v)
-            let room = card_room(mut v) - 165.0
+            // What the mark, the gaps and "Quick AI" with its key leave.
+            let room = card_room(mut v) + 24.0 - 36.0 - 22.0 - 24.0 - look.texts.widths.of(mut v, "Quick AI", st.types.body) - 28.0
             let hint = look.texts.widths.cut(mut v, "Search for apps and commands…", st.types.search, room)
-            kit.label(look, mut v, "hint", hint, st.types.search, .TertiaryText)
-            v.spacer("space", .Fill, .Fixed(1.0))
-            kit.label(look, mut v, "ask", "Quick AI", st.types.body, .TertiaryText)
-            kit.keys(mut look, mut v, ["⇥"], ground)
+            v.row("hint", ui.Box { w: .Fill, align: .Center }) { mut v => kit.label(look, mut v, "text", hint, st.types.search, .TertiaryText) }
+            v.row("ask", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                kit.label(look, mut v, "text", "Quick AI", st.types.body, .TertiaryText)
+                kit.keys(mut look, mut v, ["⇥"], ground)
+            }
         }
         v.rect("rule", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.over(ground, .Separator)) }) })
         v.col("rows", ui.Box { pad: ui.Insets.xy(st.list_inset, 6.0) }) { mut v =>
             sample_row(mut look, mut v, 0, kit.Row { title: "Open Settings", detail: "Rycast", badge: .Some("set"), kind: "Command" }, "settings")
             sample_row(mut look, mut v, 1, kit.Row { title: "Open Camera", detail: "Camera", kind: "Command" }, "camera")
         }
-        v.row("foot", ui.Box { h: .Fixed(st.foot_height()), align: .Center, justify: .End, pad: ui.Insets.xy(st.bar_inset, 0.0) }) { mut v =>
+        v.row("foot", ui.Box { h: .Fixed(st.foot_height()), align: .Center, pad: ui.Insets.xy(st.bar_inset, 0.0) }) { mut v =>
+            v.row("mark", ui.Box { w: .Fixed(st.bar_height), h: .Fixed(st.bar_height), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "icon", "rycast-mark", 20.0, 0xffffffff) }
+            v.spacer("space", .Fill, .Fixed(1.0))
             kit.action_bar(mut look, mut v, [kit.Hint { title: "Open Command", caps: ["↵"] }, kit.Hint { title: "Actions", caps: kit.caps("cmd+k") }], { _i => .Settings(.Focus) })
         }
     }

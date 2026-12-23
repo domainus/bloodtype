@@ -43,8 +43,8 @@ pub fn TabRow.found(row: TabRow, typed: str) -> bool {
 @derive(Eq)
 pub enum Uninstall { Idle, Confirming { plugin: str } }
 
-/// A plugin's text or secret preference being typed.
-pub struct Edit { pub plugin: str, pub id: str, pub field: ui.TextField }
+/// A plugin's preference being typed: a text one in `typed`, a secret one in `secret`.
+pub struct Edit { pub plugin: str, pub id: str, pub typed: ui.TextField = ui.TextField {}, pub secret: kit.SecretField = kit.SecretField.of("") }
 
 /// What takes the keyboard at the window's next turn.
 @derive(Copy, Eq)

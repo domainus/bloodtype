@@ -132,6 +132,8 @@ pub struct State {
     pub ai: QuickAi
     /// Text on its way to the clipboard.
     pub copied: Option<str> = .None
+    /// The form's text area that waits for what the clipboard holds.
+    pub pasting: Option<u64> = .None
     /// For the worker, in order.
     pub jobs: Vec<Job> = []
     /// Wall-clock time, read once per turn.

@@ -81,7 +81,7 @@ pub fn edit_theme(mut s: State, move does: ThemeEdit) {
             s.settings.picker = .Text { key: key.clone(), field: typed }
         }
         .KeepText => if s.settings.picker is .Text { key, field } {
-            let (name, value) = (key.clone(), field.value.clone())
+            let (name, value) = (key.clone(), field.value.trim_end().clone())
             drawn(mut s, try { s.theme.themes.edit(s.theme.showing()) { mut o => o.set_style(name, .Str(value.clone()))? }?; "" } catch { kit.BadTheme { why } => why })
             s.settings.picker = .Closed
         }
@@ -174,7 +174,7 @@ priv fn knob_row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, k: kit.Knob,
     if s.settings.picker is .Text { key: open, field } {
         if open == key {
             v.row("knob-line", ui.Box { gap: 12.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0, top: 0.0, bottom: 12.0, specified: true } }) { mut v =>
-                kit.boxed_field(look, mut v, "knob", "Empty", field, .Fill, { move change => .Settings(.Edit(.TypedText(change))) })
+                kit.boxed_field(look, mut v, "knob", "Empty", field, .Fill, { move change => .Settings(.Edit(.TypedText(change))) }, true)
                 v.on_key(.Enter, ui.Mods {}, .Settings(.Edit(.KeepText)))
                 kit.label(look, mut v, "hint", "↵ to set", look.style.types.caption, .SecondaryText)
             }
@@ -221,14 +221,14 @@ priv fn type_row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, k: kit.TypeK
     if !open { return }
     let ground = kit.card_ground(look)
     v.col("type-editor", ui.Box { gap: 6.0, pad: ui.Insets { left: 24.0, right: 24.0, top: 0.0, bottom: 12.0, specified: true } }) { mut v =>
-        type_part(look, mut v, "Size") { mut v => slid(look, mut v, t.size, kit.Span { min: 8.0, max: 60.0, step: 0.5 }, { n => let to = t; to.size = n; change(.Type { key: key.clone(), to }) }) }
+        type_part(look, mut v, "Size") { mut v => slid(look, mut v, t.size, kit.Span { min: 8.0, max: 64.0, step: 0.5 }, { n => let to = t; to.size = n; change(.Type { key: key.clone(), to }) }) }
         type_part(look, mut v, "Weight") { mut v => slid(look, mut v, t.weight, kit.Span { min: 100.0, max: 900.0, step: 50.0 }, { n => let to = t; to.weight = n; change(.Type { key: key.clone(), to }) }) }
         type_part(look, mut v, "Font") { mut v =>
             kit.segments(look, mut v, "fonts", ["Sans", "Mono", "Display"], match t.font { .Sans => 0, .Mono => 1, .Display => 2 }, { i => let to = t; to.font = match i { 0 => .Sans, 1 => .Mono, _ => .Display }; change(.Type { key: key.clone(), to }) })
         }
         type_part(look, mut v, "Italic") { mut v => let to = t; to.italic = !t.italic; kit.switch(look, mut v, "switch", t.italic, .Some(change(.Type { key: key.clone(), to })), ground) }
         type_part(look, mut v, "Tracking") { mut v => slid(look, mut v, t.tracking, kit.Span { min: -2.0, max: 6.0, step: 0.1 }, { n => let to = t; to.tracking = n; change(.Type { key: key.clone(), to }) }) }
-        type_part(look, mut v, "Line height") { mut v => slid(look, mut v, t.line_height, kit.Span { min: 0.0, max: 80.0, step: 1.0 }, { n => let to = t; to.line_height = n; change(.Type { key: key.clone(), to }) }) }
+        type_part(look, mut v, "Line height") { mut v => slid(look, mut v, t.line_height, kit.Span { min: 0.0, max: 64.0, step: 1.0 }, { n => let to = t; to.line_height = n; change(.Type { key: key.clone(), to }) }) }
         v.row("done", ui.Box { justify: .End }) { mut v => kit.push(look, mut v, "button", "Done", .Some(change(.Shut)), ground) }
     }
 }

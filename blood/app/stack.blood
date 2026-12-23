@@ -10,7 +10,7 @@ fn home_id(s: State) -> ui.Id {
             if page.shows.is_form() {
                 let at = first_field(page.shows.fields) ?? 0
                 let area = at < page.shows.fields.len() && page.shows.fields[at].kind is .TextArea
-                return if area { field_id(at).child("line-0") } else { field_id(at) }
+                return if area { kit.area_caret(field_id(at)) } else { field_id(at) }
             }
         }
     }

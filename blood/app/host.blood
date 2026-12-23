@@ -22,8 +22,8 @@ pub enum HostMsg {
     SearchDue { serial: u64 }
     /// Typing paused in root search since `query`.
     FilesDue { query: str }
-    /// Line `line` of a form's area; a date field's arrows; a path field's button.
-    EditArea { at: u64, line: u64, edit: AreaEdit }
+    /// A form's text area; a date field's arrows; a path field's button.
+    EditArea { at: u64, edit: kit.AreaEdit }
     StepDate { at: u64, days: i64 }
     ChoosePaths { at: u64 }
     ClearPaths { at: u64 }
@@ -92,7 +92,7 @@ fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {
         .TypeArgument { at, change } => type_argument(mut s, at, change, mut cmds)
         .PressArgument(at) => enter_argument(mut s, at, mut cmds)
         .StepArgument(step) => step_argument(mut s, step, mut cmds)
-        .EditArea { at, line, edit } => edit_area(mut s, at, line, edit, mut cmds)
+        .EditArea { at, edit } => edit_area(mut s, at, edit, mut cmds)
         .StepDate { at, days } => step_date(mut s, at, days)
         .ChoosePaths(at) => choose_paths(mut s, at)
         .ClearPaths(at) => clear_paths(mut s, at)

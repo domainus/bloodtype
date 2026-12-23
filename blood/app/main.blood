@@ -176,6 +176,9 @@ fn exchange(mut s: State, mut r: ui.app.Runner<Win, Msg>, ask: Hands, done: std.
     let _ = done.drain(mut landed)
     let any = !landed.is_empty()
     for l in move landed { let _ = r.send(mut s, .Launcher, .Landed(move l), { mut s, move m, mut c => update(mut s, move m, mut c) }) }
+    if std.mem.replace(mut s.pasting, .None) is .Some(at) {
+        if ui.engine.host_clipboard_read(r.window_handle(.Launcher)) is .Some(text) { let _ = r.send(mut s, .Launcher, .Host(.EditArea { at, edit: .Pasted(text) }), { mut s, move m, mut c => update(mut s, move m, mut c) }) }
+    }
     if move std.mem.replace(mut s.copied, .None) is .Some(text) { let _ = ui.engine.host_clipboard_write(r.window_handle(.Launcher), text) }
     any
 }
