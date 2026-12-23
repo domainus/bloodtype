@@ -1,0 +1,187 @@
+/// Accessibility: other apps' windows and menus, and the text selected in them. On macOS each needs
+/// the Accessibility permission, which the user gives in System Settings. Every call asks another
+/// app and may wait on it: call them on a worker.
+namespace rycast.os
+
+/// A rectangle in points from the main display's top left, down the page.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Rect { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
+
+/// Rounds the four edges, not the corner and the size, so two tiles that share an edge round it the
+/// same way (`Tinycast/Features/WindowManagement/Model/WindowPlacementEngine.swift`).
+pub fn Rect.rounded(r: Rect) -> Rect {
+    let (left, top) = (std.f64.round(r.x), std.f64.round(r.y))
+    let (right, bottom) = (std.f64.round(r.x + r.w), std.f64.round(r.y + r.h))
+    Rect { x: left, y: top, w: std.num.max(right - left, 0.0), h: std.num.max(bottom - top, 0.0) }
+}
+
+/// Moved, never resized, to lie inside `bounds`; one too big keeps its top left corner there.
+pub fn Rect.clamped(r: Rect, bounds: Rect) -> Rect {
+    let x = std.num.min(std.num.max(r.x, bounds.x), std.num.max(bounds.x + bounds.w - r.w, bounds.x))
+    let y = std.num.min(std.num.max(r.y, bounds.y), std.num.max(bounds.y + bounds.h - r.h, bounds.y))
+    Rect { x, y, w: r.w, h: r.h }
+}
+
+/// Whether every edge is within `slack` points of `other`'s.
+pub fn Rect.near(r: Rect, other: Rect, slack: f64) -> bool {
+    apart(r.x, other.x) <= slack && apart(r.y, other.y) <= slack && apart(r.w, other.w) <= slack && apart(r.h, other.h) <= slack
+}
+
+priv fn apart(a: f64, b: f64) -> f64 { if a > b { a - b } else { b - a } }
+
+/// A display: all of it, and the part windows may use (without the menu bar and the Dock).
+@derive(Copy, Eq, Show, std.Json)
+pub struct Screen {
+    /// The OS's number for it, the same while it stays connected.
+    pub id: u32
+    pub frame: Rect
+    pub visible: Rect
+}
+
+/// Which window a call acts on: by `id` while that still finds one, else by its place in its app's
+/// list, which changes as windows come forward.
+@derive(Copy, Eq, Show, std.Json)
+pub struct WindowRef { pub pid: i64, pub index: u64, pub id: Option<u32> }
+
+@derive(Eq, Show, std.Json)
+pub struct WindowInfo {
+    pub at: WindowRef
+    pub app: str
+    pub title: str
+    pub frame: Rect
+    pub minimized: bool
+    /// In the OS's own fullscreen (its own Space on macOS).
+    pub fullscreen: bool
+}
+
+/// Where along one axis a window sits in its slot when it is smaller or bigger than the slot.
+@derive(Copy, Eq, Show)
+pub enum Align { Start, Center, End }
+
+/// How `place` moves a window.
+@derive(Copy, Eq, Show)
+pub struct Placement {
+    pub frame: Rect
+    /// Where a window that won't take the size sits in `frame`, so a left half that refused to shrink
+    /// stays at the left.
+    pub across: Align = .Start
+    pub down: Align = .Start
+    /// False to move it only, keeping its size.
+    pub resize: bool = true
+    /// Where a window that kept another size must stay: its display's usable part, say.
+    pub within: Option<Rect> = .None
+}
+
+/// A box of `w` by `h` in `p`'s slot.
+fn Placement.seat(p: Placement, w: f64, h: f64) -> Rect {
+    Rect { x: along(p.across, p.frame.x, p.frame.w, w), y: along(p.down, p.frame.y, p.frame.h, h), w, h }
+}
+
+/// The same, kept inside `within` and on whole points.
+fn Placement.fit(p: Placement, w: f64, h: f64) -> Rect {
+    let r = p.seat(w, h)
+    if p.within is .Some(bounds) { r.clamped(bounds).rounded() } else { r.rounded() }
+}
+
+priv fn along(a: Align, start: f64, room: f64, size: f64) -> f64 {
+    match a { .Start => start, .Center => start + (room - size) / 2.0, .End => start + room - size }
+}
+
+/// One menu item that can be chosen, by its titles from the menu bar down (`File`, `Export`, `PDF…`).
+@derive(Eq, Show, std.Json)
+pub struct MenuItem {
+    pub path: Vec<str>
+    pub enabled: bool
+    /// Its shortcut, one keycap each: modifiers in the order macOS draws them, then the key.
+    pub keycaps: Vec<str>
+}
+
+pub shareable service Accessibility {
+    /// Whether Rycast may use it. `ask` has macOS show its own question, once.
+    fn trusted(ask: bool) -> bool
+    /// Every window of the app `pid`, or of every app.
+    fn windows(pid: Option<i64>) -> Vec<WindowInfo> fails { Refused }
+    /// The window of `pid` that a command acts on: its focused one, else its main one, else its first
+    /// real one; never a sheet, a popover or a minimized window.
+    fn focused_window(pid: i64) -> Option<WindowInfo> fails { Refused }
+    fn focus(window: WindowRef) fails { Refused }
+    /// Moves and resizes a window. Answers where it landed, read back from it: apps round sizes to
+    /// their own grid or refuse to shrink.
+    fn place(window: WindowRef, how: Placement) -> Rect fails { Refused }
+    /// Enters or leaves the OS's own fullscreen. The switch itself animates on for a while after.
+    fn set_fullscreen(window: WindowRef, on: bool) fails { Refused }
+    /// Every display, in the OS's order. Never call it on the main thread: it waits for that thread.
+    fn screens() -> Vec<Screen> fails { Refused }
+    /// Everything in the app's menu bar but the Apple menu, in order.
+    fn menus(pid: i64) -> Vec<MenuItem> fails { Refused }
+    /// Brings the app forward and chooses the item at `path`, as `menus` gave it.
+    fn press_menu(pid: i64, path: Vec<str>) fails { Refused }
+    /// The text selected in the app in front.
+    fn selected_text(session: rycast.platform.Session) -> str fails { Refused }
+}
+
+pub layer Accessibility.Native: Accessibility needs { Cf, AxSys, IconSys, AppSys, std.sys.Process, std.sys.Clock } {
+    fn trusted(ask: bool) -> bool { mac_trusted(ask) }
+    fn windows(pid: Option<i64>) -> Vec<WindowInfo> fails { Refused } { mac_windows(pid)? }
+    fn focused_window(pid: i64) -> Option<WindowInfo> fails { Refused } { mac_focused_window(pid)? }
+    fn focus(window: WindowRef) fails { Refused } { mac_focus(window)? }
+    fn place(window: WindowRef, how: Placement) -> Rect fails { Refused } { mac_place(window, how)? }
+    fn set_fullscreen(window: WindowRef, on: bool) fails { Refused } { mac_fullscreen(window, on)? }
+    fn screens() -> Vec<Screen> fails { Refused } { mac_screens()? }
+    fn menus(pid: i64) -> Vec<MenuItem> fails { Refused } { mac_menus(pid)? }
+    fn press_menu(pid: i64, path: Vec<str>) fails { Refused } { mac_press_menu(pid, path)? }
+    fn selected_text(session: rycast.platform.Session) -> str fails { Refused } {
+        if std.os.macos() { mac_selected_text()? } else { linux_selected(session)? }
+    }
+}
+
+/// Opens System Settings at the Accessibility list. macOS lists an app there only once it has asked.
+pub fn open_accessibility_settings() needs { Accessibility, std.sys.Process } fails { Refused } {
+    if !std.os.macos() { fail Refused { why: "There are no accessibility settings here" } }
+    let _ = Accessibility.trusted(true)
+    open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")?
+}
+
+/// A menu item's keycaps from the attributes `AXMenuItemCmdChar`, `AXMenuItemCmdGlyph` (set instead
+/// for a key that types nothing) and `AXMenuItemCmdModifiers`: bit 0 is Shift, 1 Option, 2 Control,
+/// and 3 takes away the ⌘ a menu shortcut otherwise has
+/// (`Tinycast/Features/MenuSearch/Model/MenuSearchShortcut.swift`). Other bits mean something this
+/// can't read, and no shortcut is better than a wrong one.
+fn menu_keycaps(character: str, glyph: i64, modifiers: i64) -> Vec<str> {
+    let key = if character.trim().is_empty() && character != " " { glyph_cap(glyph) } else { char_cap(character) }
+    if key.is_empty() || modifiers < 0 || modifiers > 15 { return [] }
+    let out: Vec<str> = []
+    if modifiers & 4 != 0 { out.push("⌃") }
+    if modifiers & 2 != 0 { out.push("⌥") }
+    if modifiers & 1 != 0 { out.push("⇧") }
+    if modifiers & 8 == 0 { out.push("⌘") }
+    out.push(key)
+    out
+}
+
+/// Carbon's `kMenu…Glyph` numbers.
+priv fn glyph_cap(glyph: i64) -> str {
+    match glyph {
+        0x02 => "⇥", 0x03 => "⇤", 0x04 => "⌤", 0x09 => "␣", 0x0A => "⌦", 0x0B | 0x0D => "↩", 0x17 => "⌫", 0x1B => "⎋"
+        0x1C => "⌧", 0x62 => "⇞", 0x63 => "⇪", 0x64 => "←", 0x65 => "→", 0x66 => "↖", 0x68 => "↑", 0x69 => "↘", 0x6A => "↓", 0x6B => "⇟"
+        n => if n >= 0x6F && n <= 0x7A { "F${n - 0x6E}" } else if n >= 0x87 && n <= 0x89 { "F${n - 0x87 + 13}" } else { "" }
+    }
+}
+
+/// AppKit gives keys that type nothing a character of their own, which no font can draw.
+priv fn char_cap(character: str) -> str {
+    let points = scalars(character)
+    if points.len() != 1 { return character.trim().upper() }
+    match points[0] {
+        0x03 => "⌤", 0x08 | 0x7F => "⌫", 0x09 => "⇥", 0x0D => "↩", 0x19 => "⇤", 0x1B => "⎋", 0x20 => "␣"
+        0xF700 => "↑", 0xF701 => "↓", 0xF702 => "←", 0xF703 => "→", 0xF728 => "⌦", 0xF729 => "↖", 0xF72B => "↘", 0xF72C => "⇞", 0xF72D => "⇟", 0xF739 => "⌧"
+        n => if n >= 0xF704 && n <= 0xF726 { "F${n - 0xF703}" } else if n < 0x20 { "" } else { character.upper() }
+    }
+}
+
+/// A text's characters as numbers.
+fn scalars(text: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in std.text.chars(text) { let n: u32 = c; out.push(n) }
+    out
+}

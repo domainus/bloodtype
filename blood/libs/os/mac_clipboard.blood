@@ -1,0 +1,142 @@
+/// The general pasteboard. `NSPasteboard` may be used from any thread.
+namespace rycast.os
+
+@target(os: "macos")
+pub shareable extern service ClipSys {
+    @objc_class("NSPasteboard") fn board_class() -> Ref
+    @objc("generalPasteboard") fn general(class: Ref) -> Ref
+    @objc("changeCount") fn change_count(board: Ref) -> i64
+    @objc("types") fn types(board: Ref) -> Option<Ref>
+    @objc("clearContents") fn clear(board: Ref) -> i64
+    @objc("stringForType:") fn string(board: Ref, kind: Ref) -> Option<Ref>
+    @objc("setString:forType:") fn set_string(board: Ref, text: Ref, kind: Ref) -> u8
+    @objc("dataForType:") fn data(board: Ref, kind: Ref) -> Option<Ref>
+    @objc("setData:forType:") fn set_data(board: Ref, data: Ref, kind: Ref) -> u8
+    @objc("pasteboardItems") fn items(board: Ref) -> Option<Ref>
+    @objc("writeObjects:") fn write_objects(board: Ref, objects: Ref) -> u8
+    @objc_class("NSURL") fn url_class() -> Ref
+    @objc("fileURLWithPath:") fn file_url(class: Ref, path: Ref) -> Ref
+    @objc("URLWithString:") fn url(class: Ref, text: Ref) -> Option<Ref>
+    @objc("filePathURL") fn file_path_url(url: Ref) -> Option<Ref>
+    @objc_class("NSMutableArray") fn array_class() -> Ref
+    @objc("array") fn array(class: Ref) -> Ref
+    @objc("addObject:") fn add(array: Ref, object: Ref)
+    @objc_class("NSData") fn data_class() -> Ref
+    @objc("dataWithContentsOfFile:") fn read_file(class: Ref, path: Ref) -> Option<Ref>
+    @objc("writeToFile:atomically:") fn write_file(data: Ref, path: Ref, atomically: u8) -> u8
+    @objc_class("NSBitmapImageRep") fn bitmap_class() -> Ref
+    @objc("imageRepWithData:") fn bitmap(class: Ref, data: Ref) -> Option<Ref>
+    @objc_class("NSDictionary") fn dictionary_class() -> Ref
+    @objc("dictionary") fn dictionary(class: Ref) -> Ref
+    @objc("representationUsingType:properties:") fn encode(bitmap: Ref, kind: u64, properties: Ref) -> Option<Ref>
+}
+
+/// The forms, by the names `NSPasteboardTypeString` and its kind stand for.
+priv const TEXT: str = "public.utf8-plain-text"
+priv const FILE: str = "public.file-url"
+priv const PNG: str = "public.png"
+priv const TIFF: str = "public.tiff"
+/// nspasteboard.org's marks: a password manager's copy, and one that is there only for a moment.
+priv const CONCEALED: str = "org.nspasteboard.ConcealedType"
+priv const TRANSIENT: str = "org.nspasteboard.TransientType"
+
+priv fn board() -> Ref needs { ClipSys } {
+    if !(std.os.target() is .MacOs) { return NIL }
+    ClipSys.general(ClipSys.board_class())
+}
+
+/// Moves whenever anything is copied.
+fn mac_clip_count() -> i64 needs { Cf, ClipSys } {
+    if !(std.os.target() is .MacOs) { return 0 }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    ClipSys.change_count(board())
+}
+
+fn mac_clip_read() -> Clip needs { Cf, ClipSys, AppSys } {
+    if !(std.os.target() is .MacOs) { return Clip {} }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let b = board()
+    let kinds: Vec<str> = []
+    if ClipSys.types(b) is .Some(list) { for i in 0..Cf.count(list) { kinds.push(text_of(.Some(Cf.at(list, i))) ?? "") } }
+    let has = "\n${std.text.join(kinds, "\n")}\n"
+    // Its text isn't even read.
+    if has.contains("\n${CONCEALED}\n") { return Clip { origin: .Concealed } }
+    let origin: ClipOrigin = if has.contains("\n${TRANSIENT}\n") { .Transient } else { .Normal }
+    if has.contains("\n${FILE}\n") {
+        let files = copied_files(b)
+        if !files.is_empty() { return Clip { origin, files } }
+    }
+    if text_of(ClipSys.string(b, ns(TEXT))) is .Some(text) { return Clip { origin, text: .Some(text.clone()) } }
+    if has.contains("\n${PNG}\n") || has.contains("\n${TIFF}\n") { return Clip { origin, image: .Some(ClipSys.change_count(b).to_u64()) } }
+    Clip { origin }
+}
+
+/// Finder's items hold URLs that name a file by number; `filePathURL` turns one into its path.
+priv fn copied_files(b: Ref) -> Vec<str> needs { Cf, ClipSys, AppSys } {
+    let out: Vec<str> = []
+    if !(std.os.target() is .MacOs) { return out }
+    let .Some(items) = ClipSys.items(b) else { return out }
+    for i in 0..Cf.count(items) {
+        let .Some(text) = ClipSys.string(Cf.at(items, i), ns(FILE)) else { continue }
+        let .Some(url) = ClipSys.url(ClipSys.url_class(), text) else { continue }
+        let .Some(file) = ClipSys.file_path_url(url) else { continue }
+        if text_of(AppSys.url_path(file)) is .Some(path) { out.push(path.clone()) }
+    }
+    out
+}
+
+fn mac_clip_write(text: str, transient: bool) needs { Cf, ClipSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let b = board()
+    let _ = ClipSys.clear(b)
+    if ClipSys.set_string(b, ns(text), ns(TEXT)) == 0 { fail Refused { why: "The clipboard didn't take the text" } }
+    if transient { let _ = ClipSys.set_string(b, ns(""), ns(TRANSIENT)) }
+}
+
+fn mac_clip_write_files(paths: [str]) needs { Cf, ClipSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let list = ClipSys.array(ClipSys.array_class())
+    for p in paths { ClipSys.add(list, ClipSys.file_url(ClipSys.url_class(), ns(p))) }
+    let b = board()
+    let _ = ClipSys.clear(b)
+    if ClipSys.write_objects(b, list) == 0 { fail Refused { why: "The clipboard didn't take the files" } }
+}
+
+fn mac_clip_write_image(path: str) needs { Cf, ClipSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let .Some(data) = ClipSys.read_file(ClipSys.data_class(), ns(path)) else { fail Refused { why: "Can't read ${path}" } }
+    let b = board()
+    let _ = ClipSys.clear(b)
+    if ClipSys.set_data(b, data, ns(PNG)) == 0 { fail Refused { why: "The clipboard didn't take the picture" } }
+}
+
+/// `NSBitmapImageFileTypePNG`.
+priv const AS_PNG: u64 = 4
+
+fn mac_clip_save(path: str) needs { Cf, ClipSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let b = board()
+    let png: Option<Ref> = match ClipSys.data(b, ns(PNG)) {
+        .Some(data) => .Some(data)
+        // Screenshots and many apps only copy TIFF.
+        .None => match ClipSys.data(b, ns(TIFF)) {
+            .Some(tiff) => match ClipSys.bitmap(ClipSys.bitmap_class(), tiff) {
+                .Some(rep) => ClipSys.encode(rep, AS_PNG, ClipSys.dictionary(ClipSys.dictionary_class()))
+                .None => .None
+            }
+            .None => .None
+        }
+    }
+    let .Some(data) = png else { fail Refused { why: "There is no picture on the clipboard" } }
+    if ClipSys.write_file(data, ns(path), 1) == 0 { fail Refused { why: "Can't save ${path}" } }
+}

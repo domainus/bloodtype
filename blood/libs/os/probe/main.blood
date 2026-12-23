@@ -3,26 +3,57 @@
 namespace rycast.os.probe
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, rycast.os.Native } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, rycast.os.Native, AppLoop } {
         let words: Vec<str> = []
         let i: u64 = 0
         while std.sys.Env.arg(i) is .Some(word) { words.push(word.clone()); i += 1 }
-        try { say(command(words)?); 0 } catch {
-            rycast.os.Refused { why } => { std.sys.Stdio.eprintln(why); 1 }
-        }
+        let session = rycast.platform.Session.resolve()
+        try {
+            let first = word(words, 0)?
+            if first == "hotkeys" { hotkeys(session, words)? } else { say(command(session, first, words)?) }
+            0
+        } catch { rycast.os.Refused { why } => { std.sys.Stdio.eprintln(why); 1 } }
     }
 }
 
-priv fn say(line: str) needs { std.sys.Stdio } { if !line.is_empty() { try { std.sys.Stdio.write_out("${line}\n")? } catch { std.sys.IoError { .. } => {} } } }
+priv fn say(line: str) needs { std.sys.Stdio } {
+    if line.is_empty() { return }
+    let _ = try { std.sys.Stdio.write_out("${line}\n")?; true } catch { std.sys.IoError { .. } => false }
+}
 
 priv fn word(words: [str], i: u64) -> str fails { rycast.os.Refused } {
     if i < words.len() { words[i].clone() } else { fail rycast.os.Refused { why: "say what to do it to" } }
 }
 
-priv fn command(words: [str]) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, rycast.os.Icons } fails { rycast.os.Refused } {
-    let session = rycast.platform.Session.resolve()
-    match word(words, 0)? {
-        "apps" => std.text.join([ "${a.name}\t${a.ident()}\t${std.text.join(a.alternate_names, ", ")}\t${a.path}" for a in rycast.os.scan(session)], "\n")
+priv fn number(words: [str], i: u64) -> i64 fails { rycast.os.Refused } {
+    let text = word(words, i)?
+    try { std.num.parse_i64(text)? } catch { _ => fail rycast.os.Refused { why: "`${text}` isn't a number" } }
+}
+
+/// `hotkeys cmd+alt+j ctrl+space`: says which is pressed, until stopped.
+priv fn hotkeys(session: rycast.platform.Session, words: [str]) needs { AppLoop, rycast.os.Hotkeys, std.sys.Stdio, std.tasks.Tasks } fails { rycast.os.Refused } {
+    let port = rycast.os.Hotkeys.open()?
+    let keys: Vec<rycast.os.Hotkey> = [rycast.os.Hotkey { id: i.to_u32(), chord: words[i].clone() } for i in 1..words.len()]
+    rycast.os.Hotkeys.bind(port, keys)
+    scope {
+        let listener = fork {
+            let watch = rycast.os.HotkeyWatch.new()
+            while true {
+                let event = rycast.os.Hotkeys.next(session, port, mut watch)
+                std.sys.Stdio.eprintln("${event}")
+                if event is .Closed { break }
+            }
+        }
+        run_app()
+        let _ = listener.join()
+    }
+}
+
+priv fn command(session: rycast.platform.Session, name: str, words: [str]) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Login, rycast.os.Accessibility }
+    fails { rycast.os.Refused } {
+    match name {
+        "apps" => std.text.join(["${a.name}\t${a.ident()}\t${std.text.join(a.alternate_names, ", ")}\t${a.path}" for a in rycast.os.scan(session)], "\n")
         "icon" => {
             let .Some(p) = rycast.os.app_icon(session, "/tmp/rycast-os-probe", word(words, 1)?) else { fail rycast.os.Refused { why: "no icon" } }
             "${p.w}x${p.h} ${if p.shows() { "drawn" } else { "blank" }}"
@@ -31,6 +62,43 @@ priv fn command(words: [str]) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Pr
         "open" => { rycast.os.open(word(words, 1)?)?; "" }
         "reveal" => { rycast.os.reveal(word(words, 1)?)?; "" }
         "path" => rycast.os.login_path(session) ?? "the shell didn't say"
+        "front" => "${rycast.os.Desktop.frontmost(session)}"
+        "running" => std.text.join(["${a.pid}\t${a.name}\t${a.path ?? ""}" for a in rycast.os.Desktop.running()], "\n")
+        "activate" => { rycast.os.Desktop.activate(session, number(words, 1)?)?; "" }
+        "quit" => { rycast.os.Desktop.quit(number(words, 1)?, false)?; "" }
+        "paste" => { rycast.os.paste_into(session, .Some(number(words, 1)?), word(words, 2)?, 0)?; "" }
+        "expand" => { rycast.os.replace_typed(session, number(words, 1)?.to_u64(), word(words, 2)?, 0)?; "" }
+        "clip" => "${rycast.os.Clipboard.read(session)?}"
+        "copy" => { rycast.os.Clipboard.write_text(session, word(words, 1)?)?; "" }
+        "copy-files" => { rycast.os.Clipboard.write_files(session, words[1..words.len()].to_vec())?; "" }
+        "copy-image" => { rycast.os.Clipboard.write_image(session, word(words, 1)?)?; "" }
+        "save-image" => { rycast.os.Clipboard.save_image(session, word(words, 1)?)?; "" }
+        "watch-clip" => {
+            // For as many seconds as asked.
+            let watch = rycast.os.ClipWatch.new()
+            let until = std.sys.Clock.now() + number(words, 1)?.to_u64() * 1_000_000_000
+            while std.sys.Clock.now() < until { if rycast.os.next_clip(session, mut watch) is .Some(clip) { say("${clip}") } }
+            rycast.os.Clipboard.stop(mut watch)
+            ""
+        }
+        "login" => if words.len() > 1 { "${rycast.os.Login.set(session, words[1] == "on")?}" } else { "${rycast.os.Login.read(session)}" }
+        "trusted" => "${rycast.os.Accessibility.trusted(false)}"
+        "access" => { rycast.os.open_accessibility_settings()?; "" }
+        "selected" => rycast.os.Accessibility.selected_text(session)?
+        "windows" => std.text.join(["${w}" for w in rycast.os.Accessibility.windows(.None)?], "\n")
+        "screens" => std.text.join(["${s}" for s in rycast.os.Accessibility.screens()?], "\n")
+        "left-half" => {
+            let .Some(w) = rycast.os.Accessibility.focused_window(number(words, 1)?)? else { fail rycast.os.Refused { why: "no window" } }
+            let screen = rycast.os.Accessibility.screens()?[0].visible
+            "${rycast.os.Accessibility.place(w.at, rycast.os.Placement { frame: rycast.os.Rect { x: screen.x, y: screen.y, w: screen.w / 2.0, h: screen.h }, within: .Some(screen) })?}"
+        }
+        "fullscreen" => {
+            let .Some(w) = rycast.os.Accessibility.focused_window(number(words, 1)?)? else { fail rycast.os.Refused { why: "no window" } }
+            rycast.os.Accessibility.set_fullscreen(w.at, !w.fullscreen)?
+            ""
+        }
+        "menus" => std.text.join(["${std.text.join(m.path, " → ")}\t${std.text.join(m.keycaps, "")}" for m in rycast.os.Accessibility.menus(number(words, 1)?)?], "\n")
+        "menu" => { rycast.os.Accessibility.press_menu(number(words, 1)?, words[2..words.len()].to_vec())?; "" }
         other => fail rycast.os.Refused { why: "no command `${other}`" }
     }
 }

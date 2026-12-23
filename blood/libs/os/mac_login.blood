@@ -1,0 +1,57 @@
+/// The login item on macOS 13 and later: `SMAppService`, so Rycast shows under System Settings →
+/// General → Login Items like any other app. Only an app bundle can have one.
+namespace rycast.os
+
+@target(os: "macos")
+pub shareable extern service LoginSys {
+    /// By name, since macOS 12 has no such class.
+    fn class(name: std.ffi.CStr) -> Option<Ref> = "objc_getClass"
+    @objc("mainAppService") fn main_app(class: Ref) -> Option<Ref>
+    @objc("status") fn status(service: Ref) -> i64
+    @objc("registerAndReturnError:") fn register(service: Ref, mut error: Ref) -> u8
+    @objc("unregisterAndReturnError:") fn unregister(service: Ref, mut error: Ref) -> u8
+    @objc("localizedDescription") fn describe(error: Ref) -> Option<Ref>
+    @objc_class("NSBundle") fn bundle_class() -> Ref
+    @objc("mainBundle") fn main_bundle(class: Ref) -> Ref
+    @objc("bundlePath") fn bundle_path(bundle: Ref) -> Option<Ref>
+}
+
+/// Whether this process is an app, `Rycast.app` and not the program inside it on its own.
+fn in_bundle() -> bool needs { Cf, LoginSys } {
+    if !(std.os.target() is .MacOs) { return false }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    match text_of(LoginSys.bundle_path(LoginSys.main_bundle(LoginSys.bundle_class()))) { .Some(path) => path.ends_with(".app"), .None => false }
+}
+
+fn mac_login_read() -> LoginItem needs { Cf, LoginSys } {
+    if !(std.os.target() is .MacOs) { return .Unsupported }
+    if !in_bundle() { return .NeedsApp }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let .Some(class) = LoginSys.class(c"SMAppService") else { return .Unsupported }
+    let .Some(service) = LoginSys.main_app(class) else { return .Unsupported }
+    match LoginSys.status(service) {
+        1 => .On
+        2 => .NeedsApproval
+        // `NotFound` too: macOS has no record of an ad-hoc-signed build until it registers, and
+        // registering works (sindresorhus/LaunchAtLogin#100).
+        _ => .Off
+    }
+}
+
+fn mac_login_set(on: bool) -> LoginItem needs { Cf, LoginSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return .Unsupported }
+    if !in_bundle() { fail Refused { why: "Launch at login needs Rycast.app, not the program inside it" } }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let .Some(class) = LoginSys.class(c"SMAppService") else { fail Refused { why: "Launch at login needs macOS 13" } }
+    let .Some(service) = LoginSys.main_app(class) else { fail Refused { why: "macOS has no login item for Rycast" } }
+    let error = NIL
+    let done = if on { LoginSys.register(service, mut error) } else { LoginSys.unregister(service, mut error) }
+    let now = mac_login_read()
+    // Turned off before in System Settings, it is refused but waits for the user there; and one that
+    // was never on can't be taken off, which is what was asked.
+    if done != 0 || now is .NeedsApproval || !on && now is .Off { return now }
+    fail Refused { why: if error.raw == 0 { "macOS refused the login item" } else { text_of(LoginSys.describe(error)) ?? "macOS refused the login item" } }
+}

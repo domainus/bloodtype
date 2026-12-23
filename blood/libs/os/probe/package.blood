@@ -1,1 +1,7 @@
-Package { name: "rycast.os.probe", entry: "rycast.os.probe.main", deps: [Dep { name: "rycast.os", allow_ffi: true }, Dep { name: "rycast.platform" }] }
+/// `rycast.os.probe`: a program that does one thing the OS layer can do, for trying it by hand.
+Package {
+    name: "rycast.os.probe"
+    entry: "rycast.os.probe.main"
+    deps: [Dep { name: "rycast.os", allow_ffi: true }, Dep { name: "rycast.platform" }]
+    ffi: .Some { value: Ffi { symbols: ["NSApplication", "sharedApplication", "run"], macos: Link { frameworks: ["AppKit"] } } }
+}

@@ -1,0 +1,147 @@
+/// Global shortcuts on macOS: Carbon's hotkeys, which need no permission and reach a hidden app. They
+/// arrive on the application's event target, so everything here but the wait is for the main thread.
+namespace rycast.os
+
+@target(os: "macos")
+pub shareable extern service Carbon {
+    fn target() -> Ref = "GetApplicationEventTarget"
+    fn install(target: Ref, handler: std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>) -> i32>, count: u64, @ptr types: [u8], data: Ref, mut out: Ref) -> i32 = "InstallEventHandler"
+    fn remove(handler: Ref) -> i32 = "RemoveEventHandler"
+    /// `EventHotKeyID` is two 32-bit numbers, handed over in one register: the signature, then the id.
+    fn register(code: u32, mods: u32, id: u64, target: Ref, options: u32, mut out: Ref) -> i32 = "RegisterEventHotKey"
+    fn unregister(key: Ref) -> i32 = "UnregisterEventHotKey"
+    fn parameter(event: Ref, name: u32, kind: u32, actual: Option<Ref>, size: u64, actual_size: Option<Ref>, @ptr mut out: [u8]) -> i32 = "GetEventParameter"
+    fn symbolic(mut out: Ref) -> i32 = "CopySymbolicHotKeys"
+    @c_symbol("rycast_os_hotkey") fn hotkey_handler() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>) -> i32>
+    @objc("objectForKey:") fn value(dictionary: Ref, key: Ref) -> Option<Ref>
+    @objc("longLongValue") fn whole(number: Ref) -> i64
+}
+
+/// `RyBl`: tells these from the hotkeys `ui`'s own host registers on the same target.
+priv const SIGNATURE: u32 = 0x5279_426C
+/// `kEventClassKeyboard`, `kEventHotKeyPressed`, `kEventParamDirectObject`, `typeEventHotKeyID`.
+priv const KEYBOARD: u32 = 0x6B65_7962
+priv const HOTKEY_PRESSED: u32 = 5
+priv const DIRECT_OBJECT: u32 = 0x2D2D_2D2D
+priv const HOTKEY_ID: u32 = 0x686B_6964
+priv const NOT_HANDLED: i32 = -9874
+priv const EXISTS: i32 = -9878
+/// Without it Carbon lets two apps take one chord, and both answer it.
+priv const EXCLUSIVE: u32 = 1
+
+/// The callback's memory: where to write, its own handler, then how many keys are bound and each one.
+priv const AT_FD: u64 = 0
+priv const AT_HANDLER: u64 = 8
+priv const AT_COUNT: u64 = 16
+priv const AT_KEYS: u64 = 24
+priv const MOST: u64 = 256
+
+fn poke(memory: Ref, at: u64, n: u64) needs { Cf } {
+    if !(std.os.target() is .MacOs) { return }
+    let out = std.bytes.Bytes.new()
+    out.push_u64_le(n)
+    let _ = Cf.put(Ref { raw: memory.raw + at }, out.view_of())
+}
+
+fn peek(memory: Ref, at: u64) -> u64 needs { Cf } { number_le(copy_out(Ref { raw: memory.raw + at }, 8)) }
+
+fn mac_hotkeys_open(pipe: Pipe) -> Ref needs { Cf, Carbon } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return NIL }
+    let context = Cf.calloc(AT_KEYS + MOST * 8, 1)
+    poke(context, AT_FD, pipe.write.to_u64())
+    let types = std.bytes.Bytes.new()
+    types.push_u32_le(KEYBOARD)
+    types.push_u32_le(HOTKEY_PRESSED)
+    let handler = NIL
+    if Carbon.install(Carbon.target(), Carbon.hotkey_handler(), 1, types.view_of(), context, mut handler) != 0 {
+        Cf.free(context)
+        fail Refused { why: "macOS wouldn't listen for shortcuts" }
+    }
+    poke(context, AT_HANDLER, handler.raw)
+    context
+}
+
+/// Carbon calls this on the main thread, inside whatever is running the event loop.
+@c_fn("rycast_os_hotkey")
+pub fn on_hotkey(_next: Option<Ref>, event: Option<Ref>, context: Option<Ref>) -> i32 {
+    if !(std.os.target() is .MacOs) { return NOT_HANDLED }
+    let (.Some(event), .Some(context)) = (event, context) else { return NOT_HANDLED }
+    provide { Cf, Carbon, std.os.Libc } {
+        let id: [u8; 8] = [0u8; 8]
+        if Carbon.parameter(event, DIRECT_OBJECT, HOTKEY_ID, .None, 8, .None, mut id[0..8]) != 0 { return NOT_HANDLED }
+        if number_le(id[0..4]) != SIGNATURE.to_u64() { return NOT_HANDLED }
+        let fd = peek(context, AT_FD).to_i32()
+        pipe_send(Pipe { read: -1, write: fd }, PRESSED, id[4..8])
+        0
+    }
+}
+
+priv fn mac_hotkeys_drop(context: Ref) needs { Cf, Carbon } {
+    if !(std.os.target() is .MacOs) { return }
+    for i in 0..peek(context, AT_COUNT) { let _ = Carbon.unregister(Ref { raw: peek(context, AT_KEYS + i * 8) }) }
+    poke(context, AT_COUNT, 0)
+}
+
+fn mac_hotkeys_bind(context: Ref, keys: [(u32, Keys)], mut refused: Vec<HotkeyRefusal>) needs { Cf, Carbon } {
+    if !(std.os.target() is .MacOs) { return }
+    mac_hotkeys_drop(context)
+    let n: u64 = 0
+    for k in keys {
+        if n == MOST { refused.push(HotkeyRefusal { id: k.0, why: "Too many shortcuts" }); continue }
+        let (code, mods) = (k.1.code.to_u32(), carbon_mods(k.1))
+        let id = SIGNATURE.to_u64() | k.0.to_u64() << 32
+        let key = NIL
+        let status = Carbon.register(code, mods, id, Carbon.target(), EXCLUSIVE, mut key)
+        let owner: Owner = if status == EXISTS { system_owner(code, mods) } else { .Free }
+        // macOS keeps ⌘Space for Spotlight even when its box is unticked in System Settings, but then
+        // it lets others share it.
+        if owner is .TurnedOff { status = Carbon.register(code, mods, id, Carbon.target(), 0, mut key) }
+        if status == 0 {
+            poke(context, AT_KEYS + n * 8, key.raw)
+            n += 1
+        } else if status != EXISTS {
+            refused.push(HotkeyRefusal { id: k.0, why: "macOS wouldn't take this shortcut (${status})" })
+        } else {
+            refused.push(HotkeyRefusal { id: k.0, why: if owner is .System { "macOS uses this shortcut: change it in System Settings → Keyboard → Keyboard Shortcuts" } else { "Another app uses this shortcut" } })
+        }
+    }
+    poke(context, AT_COUNT, n)
+}
+
+/// `cmdKey`, `shiftKey`, `optionKey`, `controlKey`.
+fn carbon_mods(k: Keys) -> u32 {
+    (if k.logo { 256 } else { 0 }) | (if k.shift { 512 } else { 0 }) | (if k.alt { 2048 } else { 0 }) | (if k.ctrl { 4096 } else { 0 })
+}
+
+/// Whether macOS itself holds a chord.
+@derive(Copy, Eq)
+priv enum Owner { Free, TurnedOff, System }
+
+priv fn system_owner(code: u32, mods: u32) -> Owner needs { Cf, Carbon } {
+    if !(std.os.target() is .MacOs) { return .Free }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let list = NIL
+    if Carbon.symbolic(mut list) != 0 || list.raw == 0 { return .Free }
+    defer Cf.release(list)
+    let owner: Owner = .Free
+    for i in 0..Cf.count(list) {
+        let entry = Cf.at(list, i)
+        if entry_number(entry, "kHISymbolicHotKeyCode") != code.to_i64() || entry_number(entry, "kHISymbolicHotKeyModifiers") & 0x1B00 != mods.to_i64() { continue }
+        if entry_number(entry, "kHISymbolicHotKeyEnabled") != 0 { return .System }
+        owner = .TurnedOff
+    }
+    owner
+}
+
+priv fn entry_number(entry: Ref, key: str) -> i64 needs { Cf, Carbon } {
+    if !(std.os.target() is .MacOs) { return -1 }
+    match Carbon.value(entry, ns(key)) { .Some(n) => Carbon.whole(n), .None => -1 }
+}
+
+fn mac_hotkeys_close(context: Ref) needs { Cf, Carbon } {
+    if !(std.os.target() is .MacOs) { return }
+    mac_hotkeys_drop(context)
+    let _ = Carbon.remove(Ref { raw: peek(context, AT_HANDLER) })
+    Cf.free(context)
+}

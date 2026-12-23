@@ -1,0 +1,65 @@
+/// A pipe that carries small messages from an OS callback to the worker waiting for them. A C
+/// callback can hold a descriptor but no Blood value, and a worker can wait on one, so every engine
+/// that is told things by the OS (hotkeys, the key monitor, changes) tells them on through this.
+namespace rycast.os
+
+/// Both ends, by number: a copy goes to the callback and another to the worker.
+@derive(Copy, Eq)
+pub struct Pipe { priv read: i32, priv write: i32 }
+
+/// One message: what it is, and its bytes.
+struct Message { kind: u32, body: Vec<u8> }
+
+/// Longer than anything sent; a bigger length means the stream is broken.
+priv const LONGEST: u64 = 1_048_576
+
+fn pipe_open() -> Pipe needs { std.os.Libc } fails { Refused } {
+    let (read, write) = try { std.os.unix_pair()? } catch { std.os.Errno { .. } => fail Refused { why: "Too many files are open" } }
+    Pipe { read: std.os.into_raw(move read), write: std.os.into_raw(move write) }
+}
+
+/// Sends in one write, so messages from two threads never mix. A message nobody can take is lost.
+fn pipe_send(p: Pipe, kind: u32, body: [u8]) needs { std.os.Libc } {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_le(kind)
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body)
+    try { let _ = std.os.Libc.write(p.write, out.view_of())? } catch { std.os.Errno { .. } => {} }
+}
+
+/// The next message, or `.None` once the pipe is closed. Waits: call it on a worker.
+fn pipe_next(p: Pipe) -> Option<Message> needs { std.sys.Net } {
+    let .Some(head) = read_exact(p.read, 8) else { return .None }
+    let size = number_le(head[4..8])
+    if size > LONGEST { return .None }
+    let .Some(body) = read_exact(p.read, size) else { return .None }
+    .Some(Message { kind: number_le(head[0..4]).to_u32(), body: body.clone() })
+}
+
+/// Ends the stream: the worker reads what is queued, then `.None`. It closes its own end.
+fn pipe_finish(p: Pipe) needs { std.os.Libc } { close_raw(p.write) }
+
+fn close_raw(raw: i32) needs { std.os.Libc } {
+    if raw < 0 { return }
+    try { std.os.close(std.os.from_raw(raw))? } catch { std.os.Errno { .. } => {} }
+}
+
+/// Exactly `n` bytes from the socket `raw`, or `.None` when it ends first.
+fn read_exact(raw: i32, n: u64) -> Option<Vec<u8>> needs { std.sys.Net } {
+    let into = std.bytes.Bytes.new()
+    let fd = std.os.from_raw(raw)
+    let whole = true
+    while whole && into.len() < n {
+        whole = try { std.sys.Net.recv_upto(fd, mut into, n - into.len())? > 0 } catch { std.sys.IoError { .. } => false }
+    }
+    // Only borrowed: the engine that opened it closes it.
+    let _ = std.os.into_raw(move fd)
+    if whole { .Some(into.view_of().to_vec()) } else { .None }
+}
+
+fn write_socket(raw: i32, bytes: [u8]) -> bool needs { std.sys.Net } {
+    let fd = std.os.from_raw(raw)
+    let sent = try { std.sys.Net.send(fd, bytes)?; true } catch { std.sys.IoError { .. } => false }
+    let _ = std.os.into_raw(move fd)
+    sent
+}

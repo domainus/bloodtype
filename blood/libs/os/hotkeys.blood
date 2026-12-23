@@ -1,0 +1,98 @@
+/// Global shortcuts: keys that reach Rycast whatever app is in front.
+///
+/// The main thread opens a port and binds chords to it; a worker waits on it in a loop and turns
+/// each press into a message. On macOS Carbon does the registering (no permission needed), on X11 the
+/// worker's own connection grabs the keys.
+namespace rycast.os
+
+/// A chord and the number its presses come back with.
+@derive(Eq, Show)
+pub struct Hotkey { pub id: u32, pub chord: str }
+
+/// A chord the OS wouldn't give, and why, for the shortcut editor to show.
+@derive(Eq, Show, std.Json)
+pub struct HotkeyRefusal { pub id: u32, pub why: str }
+
+@derive(Eq, Show)
+pub enum HotkeyEvent {
+    Pressed(u32)
+    /// The last `bind` has taken hold; these chords didn't.
+    Bound(Vec<HotkeyRefusal>)
+    /// The port is closed: stop waiting.
+    Closed
+}
+
+@derive(Copy, Eq)
+pub struct HotkeyPort { pipe: Pipe, context: Ref }
+
+/// What the waiting worker keeps between presses: its connection to the X server and the keys it
+/// holds there. Nothing on macOS.
+pub struct HotkeyWatch { x: Option<X11> = .None, grabs: Vec<Grab> = [], held: Held = .Up, refused: Vec<HotkeyRefusal> = [] }
+
+pub fn HotkeyWatch.new() -> HotkeyWatch { HotkeyWatch {} }
+
+pub shareable service Hotkeys {
+    /// Main thread on macOS.
+    fn open() -> HotkeyPort fails { Refused }
+    /// Lets go of every chord bound before and takes these. What came of it arrives as `.Bound`.
+    /// Main thread on macOS.
+    fn bind(port: HotkeyPort, keys: Vec<Hotkey>)
+    /// Lets go of every chord and ends the worker's wait. Main thread on macOS.
+    fn close(port: HotkeyPort)
+    /// Waits for what happens next: call it on a worker of its own, always with the same `watch`.
+    fn next(session: rycast.platform.Session, port: HotkeyPort, mut watch: HotkeyWatch) -> HotkeyEvent
+}
+
+pub layer Hotkeys.Native: Hotkeys needs { Cf, Carbon, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs } {
+    fn open() -> HotkeyPort fails { Refused } {
+        let pipe = pipe_open()?
+        if std.os.macos() { HotkeyPort { pipe, context: mac_hotkeys_open(pipe)? } } else { HotkeyPort { pipe, context: NIL } }
+    }
+    fn bind(port: HotkeyPort, keys: Vec<Hotkey>) {
+        let refused: Vec<HotkeyRefusal> = []
+        let ready: Vec<(u32, Keys)> = []
+        for k in keys {
+            try { ready.push((k.id, Keys.parse(k.chord, std.os.macos())?)) } catch { Refused { why } => refused.push(HotkeyRefusal { id: k.id, why }) }
+        }
+        if std.os.macos() {
+            mac_hotkeys_bind(port.context, ready, mut refused)
+            pipe_send(port.pipe, BOUND, pack_refusals(refused))
+        } else {
+            // The worker adds these to what the X server refuses.
+            pipe_send(port.pipe, REFUSED, pack_refusals(refused))
+            pipe_send(port.pipe, BIND, pack_keys(ready))
+        }
+    }
+    fn close(port: HotkeyPort) {
+        if std.os.macos() { mac_hotkeys_close(port.context) }
+        pipe_finish(port.pipe)
+    }
+    fn next(session: rycast.platform.Session, port: HotkeyPort, mut watch: HotkeyWatch) -> HotkeyEvent {
+        if !std.os.macos() { return x11_hotkeys_next(session, port.pipe, mut watch) }
+        let .Some(m) = pipe_next(port.pipe) else { close_raw(port.pipe.read); return .Closed }
+        if m.kind == PRESSED { .Pressed(number_le(m.body).to_u32()) } else { .Bound(unpack_refusals(m.body)) }
+    }
+}
+
+/// The messages on a hotkey port.
+const PRESSED: u32 = 1
+const BOUND: u32 = 2
+const BIND: u32 = 3
+const REFUSED: u32 = 4
+
+priv fn pack_refusals(list: Vec<HotkeyRefusal>) -> Vec<u8> { let text: [u8] = std.json.encode(list); text.to_vec() }
+
+priv fn unpack_refusals(body: [u8]) -> Vec<HotkeyRefusal> {
+    try { std.json.decode<Vec<HotkeyRefusal>>(std.text.from_utf8_lossy(body))? } catch { _ => [] }
+}
+
+/// Six bytes a key: its number, its code and its modifiers.
+priv fn pack_keys(keys: [(u32, Keys)]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for k in keys {
+        out.push_u32_le(k.0)
+        out.push_byte(k.1.code.to_u8())
+        out.push_byte(x11_mods(k.1).to_u8())
+    }
+    out.view_of().to_vec()
+}

@@ -8,11 +8,22 @@ Package {
     test_caps: [.Process]
     ffi: .Some { value: Ffi {
         symbols: [
-            "CF*", "kCF*", "CG*", "kCG*", "objc_*", "rycast_os_*", "calloc", "free", "memcpy"
-            "NSWorkspace"
-            "UTF8String", "count", "objectAtIndex:"
-            "sharedWorkspace", "iconForFile:", "CGImageForProposedRect:context:hints:"
+            "CF*", "kCF*", "CG*", "kCG*", "objc_*", "rycast_os_*", "AX*", "kAX*", "@indirect"
+            "CopySymbolicHotKeys", "GetApplicationEventTarget", "GetEventParameter", "InstallEventHandler"
+            "NSBitmapImageRep", "NSBundle", "NSData", "NSDictionary", "NSMutableArray", "NSPasteboard"
+            "NSRunningApplication", "NSScreen", "NSURL", "NSWorkspace", "RegisterEventHotKey", "RemoveEventHandler"
+            "URLWithString:", "UTF8String", "UnregisterEventHotKey", "_AXUIElementGetWindow", "_dispatch_main_q"
+            "activateWithOptions:", "activationPolicy", "addObject:", "array", "bundlePath", "bundleURL", "calloc"
+            "changeCount", "clearContents", "count", "dataForType:", "dataWithContentsOfFile:", "dictionary"
+            "dictionaryWithObject:forKey:", "dispatch_sync_f", "filePathURL", "fileURLWithPath:", "forceTerminate"
+            "frame", "free", "frontmostApplication", "generalPasteboard", "iconForFile:", "imageRepWithData:"
+            "isVoiceOverEnabled", "localizedDescription", "localizedName", "longLongValue", "mainAppService"
+            "mainBundle", "memcpy", "objectAtIndex:", "objectForKey:", "pasteboardItems", "path", "processIdentifier"
+            "pthread_main_np", "registerAndReturnError:", "representationUsingType:properties:"
+            "runningApplicationWithProcessIdentifier:", "runningApplications", "screens", "setData:forType:"
+            "setString:forType:", "sharedWorkspace", "status", "stringForType:", "terminate", "types"
+            "unregisterAndReturnError:", "visibleFrame", "writeObjects:", "writeToFile:atomically:"
         ]
-        macos: Link { frameworks: ["AppKit", "Carbon"] }
+        macos: Link { frameworks: ["AppKit", "Carbon", "ApplicationServices", "ServiceManagement"] }
     } }
 }

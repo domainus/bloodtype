@@ -1,0 +1,76 @@
+/// Starting at login. The OS is the only record: nothing is saved here, so a change made in System
+/// Settings shows the next time it is read. Every call can wait, so call them on a worker.
+namespace rycast.os
+
+@derive(Copy, Eq, Show)
+pub enum LoginItem {
+    On
+    Off
+    /// macOS waits for the user to allow it in System Settings → General → Login Items.
+    NeedsApproval
+    /// macOS only starts an app: this runs as a bare program.
+    NeedsApp
+    Unsupported
+}
+
+pub shareable service Login {
+    fn read(session: rycast.platform.Session) -> LoginItem
+    fn set(session: rycast.platform.Session, on: bool) -> LoginItem fails { Refused }
+}
+
+pub layer Login.Native: Login needs { Cf, LoginSys, std.sys.Fs, std.sys.Process } {
+    fn read(session: rycast.platform.Session) -> LoginItem { if std.os.macos() { mac_login_read() } else { autostart_read(session) } }
+    fn set(session: rycast.platform.Session, on: bool) -> LoginItem fails { Refused } {
+        if std.os.macos() { return mac_login_set(on)? }
+        let program = if session.appimage.is_empty() { std.sys.Process.self_path() ?? "" } else { session.appimage.clone() }
+        if program.is_empty() { fail Refused { why: "Can't tell where Rycast runs from" } }
+        autostart_set(session, program, on)?
+    }
+}
+
+/// Shows the page where the user allows it.
+pub fn open_login_settings() needs { std.sys.Process } fails { Refused } {
+    if !std.os.macos() { fail Refused { why: "There are no login item settings here" } }
+    open("x-apple.systempreferences:com.apple.LoginItems-Settings.extension")?
+}
+
+/// The XDG autostart entry (Desktop Application Autostart Specification).
+priv fn autostart_file(session: rycast.platform.Session) -> str { "${session.config}/autostart/rycast-blood.desktop" }
+
+priv fn autostart_read(session: rycast.platform.Session) -> LoginItem needs { std.sys.Fs } {
+    if session.config.is_empty() { return .Unsupported }
+    let text = try { std.sys.Fs.read_text(autostart_file(session))? } catch { _ => return .Off }
+    let e = Entry.parse(text)
+    // Desktops' own settings switch an entry off by either key.
+    if e.is_true("Hidden") || e.get("X-GNOME-Autostart-enabled") == .Some("false") { .Off } else { .On }
+}
+
+priv fn autostart_set(session: rycast.platform.Session, program: str, on: bool) -> LoginItem needs { std.sys.Fs } fails { Refused } {
+    let file = autostart_file(session)
+    try {
+        if on {
+            std.sys.Fs.make_dir_all("${session.config}/autostart")?
+            let entry: [u8] = "[Desktop Entry]\nType=Application\nVersion=1.0\nName=Rycast\nExec=${exec_word(program)}\nTerminal=false\n"
+            std.sys.Fs.write_atomic(file, entry)?
+        } else if std.sys.Fs.exists(file)? {
+            std.sys.Fs.remove(file)?
+        }
+    } catch { std.sys.IoError { path, .. } => fail Refused { why: "Can't change ${path}" } }
+    autostart_read(session)
+}
+
+/// One word of an `Exec` line: quoted, with the characters the spec reserves escaped, and those
+/// backslashes escaped again as every string in the file is.
+fn exec_word(word: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte('"')
+    for i in 0..word.len() {
+        let c = word.byte(i)
+        if c == '%' { out.push_byte('%') }
+        if c == '"' || c == '`' || c == '$' { out.push_str("\\\\") }
+        if c == '\\' { out.push_str("\\\\\\") }
+        out.push_byte(c)
+    }
+    out.push_byte('"')
+    std.text.from_utf8_lossy(out.view_of())
+}

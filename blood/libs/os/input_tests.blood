@@ -1,0 +1,159 @@
+/// Shortcuts, the clipboard's memory, typing, windows' geometry and menu keycaps.
+namespace rycast.os
+
+priv fn refusal(chord: str, macos: bool) -> str { try { let _ = Keys.parse(chord, macos)?; "" } catch { Refused { why } => why } }
+
+test "a chord is a place on the keyboard with what is held" {
+    assert(Keys.parse("cmd+shift+space", true)? == Keys { code: 49, shift: true, logo: true })
+    assert(Keys.parse("cmd+shift+space", false)? == Keys { code: 57, shift: true, ctrl: true })
+    assert(Keys.parse("super+/", false)? == Keys { code: 53, logo: true })
+    assert(Keys.parse("f5", true)? == Keys { code: 96 })
+    assert(refusal("shift+a", true) == "shift+a needs ⌘, ⌃ or ⌥")
+    assert(refusal("cmd+printscreen", true) == "`cmd+printscreen` isn't a shortcut")
+    for bad in ["", "cmd", "cmd+a+b", "cmd+nope", "ctrl++"] { assert(refusal(bad, false).contains("isn't a shortcut")) }
+    assert(carbon_mods(Keys { code: 0, ctrl: true, alt: true, shift: true, logo: true }) == 0x1B00)
+}
+
+test "a held key's repeats are one press" {
+    let held: Held = .Up
+    assert(key_step(mut held, .Press { code: 9, time: 1 }))
+    for t in [5u32, 6, 7] {
+        assert(!key_step(mut held, .Release { code: 9, time: t }))
+        assert(!key_step(mut held, .Press { code: 9, time: t }))
+    }
+    assert(!key_step(mut held, .Release { code: 9, time: 9 }))
+    assert(key_step(mut held, .Press { code: 9, time: 12 }))
+    assert(key_step(mut held, .Press { code: 10, time: 13 }))
+}
+
+priv fn copied(text: str) -> Clip { Clip { text: .Some(text.clone()) } }
+
+test "only new, open copies are reported" {
+    let seen: Seen = .Unprimed
+    assert(clip_step(mut seen, copied("before")) is .None)
+    assert(clip_step(mut seen, copied("before")) is .None)
+    assert(clip_step(mut seen, copied("a")) == .Some(copied("a")))
+    // A paste through the clipboard, then what was there again.
+    assert(clip_step(mut seen, Clip { origin: .Transient, text: .Some("snippet") }) is .None)
+    assert(clip_step(mut seen, copied("a")) is .None)
+    // A password, then the same text copied openly.
+    assert(clip_step(mut seen, Clip { origin: .Concealed, text: .Some("a") }) is .None)
+    assert(clip_step(mut seen, copied("a")) == .Some(copied("a")))
+    assert(clip_step(mut seen, copied(" \n")) is .None)
+    let picture = Clip { image: .Some(1) }
+    assert(clip_step(mut seen, picture) == .Some(picture))
+}
+
+/// Every order of three texts, each copied openly, in passing or by a password manager.
+@derive(Eq, Hash, Show)
+priv struct Watching { seen: Seen, leaked: bool, twice: bool }
+
+@derive(Copy, Eq, Hash, Show)
+priv struct CopyAction { origin: ClipOrigin, text: u64 }
+
+priv struct Copies {}
+
+impl verify.Model<Watching, CopyAction> for Copies {
+    fn init(_m: Self, mut out: Vec<Watching>) { out.push(Watching { seen: .Unprimed, leaked: false, twice: false }) }
+    fn actions(_m: Self, _s: Watching, mut out: Vec<CopyAction>) {
+        for text in 0u64..3 { for origin in [ClipOrigin.Normal, .Concealed, .Transient] { out.push(CopyAction { origin, text }) } }
+    }
+    fn step(_m: Self, s: Watching, a: CopyAction) -> Option<Watching> {
+        let seen = s.seen.clone()
+        let clip = Clip { origin: a.origin, text: .Some("${a.text}") }
+        let told = clip_step(mut seen, clip)
+        let known = s.seen == Seen.Primed(clip)
+        .Some(Watching { seen, leaked: told.is_some() && !(a.origin is .Normal), twice: told.is_some() && known })
+    }
+    fn check(_m: Self, s: Watching, mut broken: Vec<verify.FailureId>) {
+        if s.leaked { broken.push(verify.FailureId.invariant("clip", .Custom("a password or a passing copy is never reported"))) }
+        if s.twice { broken.push(verify.FailureId.invariant("clip", .Custom("nothing is reported twice in a row"))) }
+    }
+}
+
+test "no order of copies leaks one that isn't to be kept" {
+    let _ = verify.spec<Copies, Watching, CopyAction>(Copies {}).explore(name: "clip")
+}
+
+test "paths and file URLs turn into each other" {
+    assert(file_url("/tmp/a b/é.txt") == "file:///tmp/a%20b/%C3%A9.txt")
+    assert(file_path("file:///tmp/a%20b/%C3%A9.txt") == .Some("/tmp/a b/é.txt"))
+    assert(file_path("file://localhost/x") == .Some("/x"))
+    assert(file_path("https://x/y") is .None)
+}
+
+test "autostart words survive the desktop file's two layers of quoting" {
+    assert(exec_word("/opt/a b") == "\"/opt/a b\"")
+    assert(exec_word("a\"b$$c%d\\") == "\"a\\\\\"b\\\\$$c%%d\\\\\\\\\"")
+}
+
+test "the X server's key is found by display number" {
+    let file: Vec<u8> = []
+    for entry in [("5", "XXXX"), ("7", "good")] {
+        file.append_cloned([1u8, 0])
+        for part in ["host", entry.0.clone(), "MIT-MAGIC-COOKIE-1", entry.1.clone()] {
+            file.push(0)
+            file.push(part.len().to_u8())
+            let b: [u8] = part
+            for x in b { file.push(x) }
+        }
+    }
+    assert(std.text.from_utf8_lossy(x_cookie(file, display_number("unix:7.0"))) == "good")
+    assert(x_cookie(file, "9").is_empty())
+    for n in 0..file.len() { assert(x_cookie(file[0..n], "7").is_empty()) }
+}
+
+test "a window that keeps its size sits where its slot says" {
+    let slot = Rect { x: 500.0, y: 0.0, w: 500.0, h: 800.0 }
+    let how = Placement { frame: slot, across: .End, within: .Some(Rect { x: 0.0, y: 0.0, w: 1000.0, h: 800.0 }) }
+    assert(how.fit(600.0, 700.0) == Rect { x: 400.0, y: 0.0, w: 600.0, h: 700.0 })
+    assert(how.fit(1200.0, 900.0) == Rect { x: 0.0, y: 0.0, w: 1200.0, h: 900.0 })
+    // Neighbours that share an edge round it alike.
+    let left = Rect { x: 0.0, y: 0.0, w: 333.4, h: 10.0 }.rounded()
+    let right = Rect { x: 333.4, y: 0.0, w: 333.4, h: 10.0 }.rounded()
+    assert(left.x + left.w == right.x)
+}
+
+test "a second display's frame turns over about the main one's height" {
+    // 1440x900 to the right of a 1920x1080 main display, bottoms level.
+    assert(turned_over(Rect { x: 1920.0, y: 0.0, w: 1440.0, h: 900.0 }, 1080.0) == Rect { x: 1920.0, y: 180.0, w: 1440.0, h: 900.0 })
+}
+
+test "menu shortcuts read as macOS draws them" {
+    assert(menu_keycaps("s", 0, 0) == ["⌘", "S"])
+    assert(menu_keycaps("", 0x17, 1) == ["⇧", "⌘", "⌫"])
+    assert(menu_keycaps("\u{F708}", 0, 8) == ["F5"])
+    assert(menu_keycaps(" ", 0, 4) == ["⌃", "⌘", "␣"])
+    assert(menu_keycaps("a", 0, 16).is_empty())
+    assert(menu_keycaps("", 0, 0).is_empty())
+}
+
+/// Notes what is asked of the desktop, in order.
+priv layer Quiet: Desktop {
+    fn frontmost(_session: rycast.platform.Session) -> Option<Running> { .None }
+    fn activate(_session: rycast.platform.Session, _pid: i64) fails { Refused } { fail Refused { why: "no" } }
+    fn quit(_pid: i64, _force: bool) fails { Refused } {}
+    fn running() -> Vec<Running> { [] }
+    fn press_paste(_session: rycast.platform.Session) fails { Refused } { fail Refused { why: "paste" } }
+    fn press_backspace(_session: rycast.platform.Session, _count: u64) fails { Refused } {}
+    fn press_left(_session: rycast.platform.Session, _count: u64) fails { Refused } {}
+}
+
+priv layer Empty: Clipboard {
+    fn read(_session: rycast.platform.Session) -> Clip fails { Refused } { Clip {} }
+    fn write_text(_session: rycast.platform.Session, _text: str) fails { Refused } {}
+    fn write_transient(_session: rycast.platform.Session, _text: str) fails { Refused } {}
+    fn write_files(_session: rycast.platform.Session, _paths: Vec<str>) fails { Refused } {}
+    fn write_image(_session: rycast.platform.Session, _path: str) fails { Refused } {}
+    fn save_image(_session: rycast.platform.Session, _path: str) fails { Refused } {}
+    fn changed(_session: rycast.platform.Session, mut _watch: ClipWatch) -> bool { true }
+    fn stop(mut _watch: ClipWatch) {}
+}
+
+test "a paste goes ahead when the app won't come forward, and says when it fails" {
+    provide { Desktop = Quiet, Clipboard = Empty, std.sys.Clock = std.sys.Clock.Fixed } {
+        let session = rycast.platform.Session { home: "/", data_dirs: [], desktops: [], display: .X11, pictures: "", shell: "", path: [] }
+        assert((try { paste_into(session, .Some(4), "x", 0)?; "" } catch { Refused { why } => why }) == "paste")
+        assert((try { replace_typed(session, 3, "x", 0)?; "" } catch { Refused { why } => why }) == "paste")
+    }
+}

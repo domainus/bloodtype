@@ -1,0 +1,125 @@
+/// Running apps, and typing into the one in front: how a paste gets back to where the user came from.
+namespace rycast.os
+
+/// An app with windows of its own.
+@derive(Eq, Show, std.Json)
+pub struct Running {
+    pub pid: i64
+    pub name: str
+    /// Its bundle, where the OS says.
+    pub path: Option<str> = .None
+}
+
+pub shareable service Desktop {
+    /// The app in front, kept when the launcher opens so commands act on the app the user came from.
+    fn frontmost(session: rycast.platform.Session) -> Option<Running>
+    /// Brings the app with this process id forward.
+    fn activate(session: rycast.platform.Session, pid: i64) fails { Refused }
+    /// Asks the app to quit (it may save, ask or refuse), or with `force` ends it.
+    fn quit(pid: i64, force: bool) fails { Refused }
+    /// Every app with windows. Empty on Linux, where nothing lists them.
+    fn running() -> Vec<Running>
+    /// Presses the platform's paste chord (⌘V, Ctrl+V) in the app in front.
+    fn press_paste(session: rycast.platform.Session) fails { Refused }
+    /// Presses Backspace `count` times.
+    fn press_backspace(session: rycast.platform.Session, count: u64) fails { Refused }
+    /// Presses the Left arrow `count` times.
+    fn press_left(session: rycast.platform.Session, count: u64) fails { Refused }
+}
+
+pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, std.sys.Process, std.sys.Fs } {
+    fn frontmost(session: rycast.platform.Session) -> Option<Running> { if std.os.macos() { mac_frontmost() } else { x11_frontmost(session) } }
+    fn activate(session: rycast.platform.Session, pid: i64) fails { Refused } {
+        if std.os.macos() { mac_activate(pid)?; return }
+        if session.display is .Wayland { fail Refused { why: "Bringing another app forward isn't supported on Wayland" } }
+        // The newest window of the process: older ones are often helpers without a frame.
+        let ids = run_ok("xdotool", ["search", "--onlyvisible", "--pid", "${pid}"])?.lines()
+        if ids.is_empty() { fail Refused { why: "Process ${pid} has no window" } }
+        let _ = run_ok("xdotool", ["windowactivate", "--sync", ids[ids.len() - 1].clone()])?
+    }
+    fn quit(pid: i64, force: bool) fails { Refused } {
+        if pid <= 1 { fail Refused { why: "No such app" } }
+        if std.os.macos() { mac_quit(pid, force)?; return }
+        try { std.sys.Process.kill(pid.to_u64(), if force { 9 } else { 15 })? } catch { std.os.Errno { .. } => fail Refused { why: "Process ${pid} can't be ended" } }
+    }
+    fn running() -> Vec<Running> { if std.os.macos() { mac_running() } else { [] } }
+    fn press_paste(session: rycast.platform.Session) fails { Refused } {
+        if std.os.macos() { mac_chord(KEY_V, COMMAND)?; return }
+        linux_keys(session, ["key", "--clearmodifiers", "ctrl+v"], ["-M", "ctrl", "v", "-m", "ctrl"])?
+    }
+    fn press_backspace(session: rycast.platform.Session, count: u64) fails { Refused } { press_times(session, count, KEY_DELETE, "BackSpace")? }
+    fn press_left(session: rycast.platform.Session, count: u64) fails { Refused } { press_times(session, count, KEY_LEFT, "Left")? }
+}
+
+/// US key codes (`kVK_ANSI_V`, `kVK_Delete`, `kVK_LeftArrow`). Every app matches ⌘V by its key
+/// code, whatever the layout.
+priv const KEY_V: u16 = 9
+const KEY_DELETE: u16 = 51
+priv const KEY_LEFT: u16 = 123
+/// `kCGEventFlagMaskCommand`.
+const COMMAND: u64 = 0x10_0000
+
+priv fn press_times(session: rycast.platform.Session, count: u64, code: u16, name: str) needs { Cf, KeySys, std.sys.Process } fails { Refused } {
+    if count == 0 { return }
+    if std.os.macos() { for _ in 0..count { mac_chord(code, 0)? }; return }
+    let presses: Vec<str> = []
+    for _ in 0..count { presses.push("-k"); presses.push(name.clone()) }
+    linux_keys(session, ["key", "--clearmodifiers", "--repeat", "${count}", name.clone()], move presses)?
+}
+
+/// Types through the session's own tool: `xdotool` on X11, `wtype` on Wayland.
+priv fn linux_keys(session: rycast.platform.Session, move xdotool: Vec<str>, move wtype: Vec<str>) needs { std.sys.Process } fails { Refused } {
+    let (tool, args) = if session.display is .X11 { ("xdotool", move xdotool) } else { ("wtype", move wtype) }
+    try { let _ = run_ok(tool, move args)? } catch {
+        Refused { why } => fail Refused { why: if why.ends_with("is not installed") { "Typing into other apps needs `${tool}`" } else { why } }
+    }
+}
+
+priv fn x11_frontmost(session: rycast.platform.Session) -> Option<Running> needs { std.sys.Process, std.sys.Fs } {
+    if session.display is .Wayland { return .None }
+    try {
+        let pid = std.num.parse_i64(run_ok("xdotool", ["getactivewindow", "getwindowpid"])?.trim())?
+        let name = try { std.sys.Fs.read_text("/proc/${pid}/comm")?.trim().clone() } catch { _ => "" }
+        .Some(Running { pid, name })
+    } catch { _ => .None }
+}
+
+/// How long an app needs to be in front before it takes keys.
+priv const SETTLE_MS: u64 = 120
+/// How long an app gets to read the clipboard before what was there comes back.
+priv const READ_MS: u64 = 250
+/// Keeps apps that paste a moment later (Electron) from taking the arrows first.
+priv const CARET_MS: u64 = 60
+
+fn pause(ms: u64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.millis(ms.to_i64())) }
+
+/// Puts `text` on the clipboard and pastes it into the app `pid`, or into the one in front. `back`
+/// characters from its end is where the caret goes. Close the launcher first.
+pub fn paste_into(session: rycast.platform.Session, pid: Option<i64>, text: str, back: u64) needs { Desktop, Clipboard, std.sys.Clock } fails { Refused } {
+    if pid is .Some(app) {
+        // An app that won't come forward may still be the one in front.
+        let _ = try { Desktop.activate(session, app)?; true } catch { Refused { .. } => false }
+        pause(SETTLE_MS)
+    }
+    Clipboard.write_text(session, text)?
+    Desktop.press_paste(session)?
+    caret_back(session, back)?
+}
+
+/// Replaces the `typed` characters before the caret with `text` (text expansion), by way of the
+/// clipboard, which gets back what it held. Neither step reaches clipboard history.
+pub fn replace_typed(session: rycast.platform.Session, typed: u64, text: str, back: u64) needs { Desktop, Clipboard, std.sys.Clock } fails { Refused } {
+    let before: Clip = try { Clipboard.read(session)? } catch { Refused { .. } => Clip {} }
+    Desktop.press_backspace(session, typed)?
+    Clipboard.write_transient(session, text)?
+    let failure: Option<str> = try { Desktop.press_paste(session)?; caret_back(session, back)?; Option.None } catch { Refused { why } => .Some(why) }
+    pause(READ_MS)
+    if !(before.origin is .Concealed) { if before.text is .Some(kept) { Clipboard.write_transient(session, kept)? } }
+    if failure is .Some(why) { fail Refused { why: why.clone() } }
+}
+
+priv fn caret_back(session: rycast.platform.Session, back: u64) needs { Desktop, std.sys.Clock } fails { Refused } {
+    if back == 0 { return }
+    pause(CARET_MS)
+    Desktop.press_left(session, back)?
+}

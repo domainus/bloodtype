@@ -1,0 +1,163 @@
+/// The clipboard on Linux, through `xclip` on X11 and `wl-clipboard` on Wayland, which also stay
+/// behind to hand out what was copied, as somebody must once Rycast has quit.
+namespace rycast.os
+
+/// What KeePassXC and KDE's own wallet add to a password they copy.
+priv const SECRET_HINT: str = "x-kde-passwordManagerHint"
+
+priv fn clip_tool(session: rycast.platform.Session) -> str { if session.display is .Wayland { "wl-clipboard" } else { "xclip" } }
+
+priv fn paste_args(session: rycast.platform.Session, kind: str, primary: bool) -> (str, Vec<str>) {
+    if session.display is .Wayland {
+        let args: Vec<str> = ["--no-newline"]
+        if primary { args.push("--primary") }
+        // `TARGETS` is X11's name for the list of forms.
+        if kind == "TARGETS" { args.push("--list-types") } else { args.push("--type"); args.push(kind.clone()) }
+        return ("wl-paste", args)
+    }
+    ("xclip", ["-selection", if primary { "primary" } else { "clipboard" }, "-target", kind.clone(), "-out"])
+}
+
+/// What the clipboard holds as `kind`. Nothing there reads as nothing.
+priv fn linux_paste(session: rycast.platform.Session, kind: str, primary: bool) -> str needs { std.sys.Process } fails { Refused } {
+    let (name, args) = paste_args(session, kind, primary)
+    let ran = try { run(Program { name, args, timeout_ms: 3_000 })? } catch {
+        Refused { why } => fail Refused { why: if why.ends_with("is not installed") { "The clipboard needs `${clip_tool(session)}`" } else { why } }
+    }
+    if ran.status == 0 { ran.stdout.clone() } else { "" }
+}
+
+fn linux_clip_read(session: rycast.platform.Session) -> Clip needs { std.sys.Process, std.sys.Fs } fails { Refused } {
+    let forms = linux_paste(session, "TARGETS", false)?.lines()
+    let has = "\n${std.text.join(forms, "\n")}\n"
+    if has.contains("\n${SECRET_HINT}\n") { return Clip { origin: .Concealed } }
+    if has.contains("\ntext/uri-list\n") {
+        let files: Vec<str> = []
+        for line in linux_paste(session, "text/uri-list", false)?.lines() { if file_path(line.trim()) is .Some(p) { files.push(p.clone()) } }
+        if !files.is_empty() { return Clip { files } }
+    }
+    let wanted = if session.display is .Wayland { "text/plain;charset=utf-8" } else { "UTF8_STRING" }
+    if has.contains("\n${wanted}\n") || has.contains("\nSTRING\n") || has.contains("\ntext/plain\n") {
+        let text = linux_paste(session, wanted, false)?
+        return Clip { origin: if is_transient(session, text) { .Transient } else { .Normal }, text: .Some(text) }
+    }
+    if has.contains("\nimage/png\n") {
+        let (name, args) = paste_args(session, "image/png", false)
+        let sum = run_ok("sh", through_shell("exec \"$$@\" | cksum", name, move args))?
+        return Clip { image: .Some(std.hash.xxh64(sum, 0)) }
+    }
+    Clip {}
+}
+
+/// `script`, a line of `sh` in which `"$@"` is `name` and its `args`.
+priv fn through_shell(script: str, name: str, move args: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = ["-c", script.clone(), "sh", name.clone()]
+    out.append_move(move args)
+    out
+}
+
+/// The tool forks to stand behind the copy, so its output must not be ours: waiting for it to close
+/// would last until the next copy.
+priv fn linux_copy(session: rycast.platform.Session, kind: str, from: Option<str>, text: Option<str>) needs { std.sys.Process } fails { Refused } {
+    let script = if from is .Some(_) { "f=$$1; shift; exec \"$$@\" <\"$$f\" >/dev/null 2>&1" } else { "exec \"$$@\" >/dev/null 2>&1" }
+    let args: Vec<str> = ["-c", script, "sh"]
+    if from is .Some(path) { args.push(path.clone()) }
+    if session.display is .Wayland {
+        for a in ["wl-copy", "--type", kind.clone()] { args.push(a.clone()) }
+    } else {
+        for a in ["xclip", "-selection", "clipboard", "-target", kind.clone(), "-in"] { args.push(a.clone()) }
+    }
+    let ran = run(Program { name: "sh", args, stdin: text.clone() })?
+    if ran.status == 127 { fail Refused { why: "The clipboard needs `${clip_tool(session)}`" } }
+    if ran.status != 0 { fail Refused { why: "The clipboard didn't take it" } }
+}
+
+fn linux_clip_write(session: rycast.platform.Session, kind: str, text: str) needs { std.sys.Process } fails { Refused } {
+    // `wl-copy` offers the plain spellings itself when told it is text.
+    let kind = if session.display is .Wayland && kind == "UTF8_STRING" { "text/plain" } else { kind }
+    linux_copy(session, kind, .None, .Some(text.clone()))?
+}
+
+fn linux_clip_write_file(session: rycast.platform.Session, kind: str, path: str) needs { std.sys.Process } fails { Refused } { linux_copy(session, kind, .Some(path.clone()), .None)? }
+
+fn linux_clip_save(session: rycast.platform.Session, path: str) needs { std.sys.Process } fails { Refused } {
+    let (name, args) = paste_args(session, "image/png", false)
+    let words: Vec<str> = ["-c", "f=$$1; shift; \"$$@\" >\"$$f.part\" 2>/dev/null && [ -s \"$$f.part\" ] && mv \"$$f.part\" \"$$f\" || { rm -f \"$$f.part\"; exit 1; }", "sh", path.clone(), name]
+    words.append_move(move args)
+    if run(Program { name: "sh", args: words })?.status != 0 { fail Refused { why: "There is no picture on the clipboard" } }
+}
+
+/// Selecting text on Linux is what puts it in the primary selection.
+fn linux_selected(session: rycast.platform.Session) -> str needs { std.sys.Process } fails { Refused } {
+    linux_paste(session, if session.display is .Wayland { "text/plain;charset=utf-8" } else { "UTF8_STRING" }, true)?
+}
+
+/// Linux has no mark for a passing copy that others know, so Rycast notes its own: which text, as a
+/// number that doesn't give it away, in this session's private folder.
+priv fn mark_file(session: rycast.platform.Session) -> str { "${session.runtime}/rycast-blood-transient" }
+
+fn mark_transient(session: rycast.platform.Session, text: str) needs { std.sys.Fs } {
+    let mark: [u8] = "${std.hash.xxh64(text, 0)}"
+    // Unmarked, it would only show up in clipboard history.
+    try { std.sys.Fs.write_atomic(mark_file(session), mark)? } catch { std.sys.IoError { .. } => {} }
+}
+
+priv fn is_transient(session: rycast.platform.Session, text: str) -> bool needs { std.sys.Fs } {
+    let kept = try { std.sys.Fs.read_text(mark_file(session))? } catch { _ => return false }
+    if kept == "${std.hash.xxh64(text, 0)}" { return true }
+    // Something else was copied since, so the same text again is an ordinary copy.
+    try { std.sys.Fs.remove(mark_file(session))? } catch { std.sys.IoError { .. } => {} }
+    false
+}
+
+/// Waits up to `LOOK_MS`: for the X server's word where it gives it, else just the time.
+fn linux_clip_changed(session: rycast.platform.Session, mut watch: ClipWatch) -> bool needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock } {
+    if watch.server is .Untried { watch.server = if session.display is .X11 { listen_for_copies(session) } else { .Absent } }
+    let .Listening(x) = std.mem.replace(mut watch.server, .Absent) else { pause(LOOK_MS); return true }
+    if x.seen.is_empty() && !readable_within(x.fd, LOOK_MS) { watch.server = .Listening(move x); return false }
+    // One copy can bring several events; each packet read here is one the server has already sent.
+    let heard = x.event().is_some()
+    if heard { watch.server = .Listening(move x) } else { close_raw(x.fd) }
+    true
+}
+
+priv fn listen_for_copies(session: rycast.platform.Session) -> ClipServer needs { std.os.Libc, std.sys.Net, std.sys.Fs } {
+    let x = try { X11.connect(session)? } catch { Refused { .. } => return .Absent }
+    let extension = "XFIXES"
+    let asked = x.request(98, 0, name_words(extension))
+    if x.answer(asked) is .Some(there) && there[8] == 1 {
+        let xfixes = there[9]
+        let clipboard = "CLIPBOARD"
+        let named = x.request(16, 0, name_words(clipboard))
+        if x.answer(named) is .Some(atom) {
+            // Its version has to be asked before anything else. Then: a new owner of the clipboard.
+            let version = x.request(xfixes, 0, [5, 0])
+            let _ = x.answer(version)
+            let _ = x.request(xfixes, 2, [x.root, field(atom, 8, 4).to_u32(), 1])
+            if x.settle() && x.errors.is_empty() { return .Listening(move x) }
+        }
+    }
+    close_raw(x.fd)
+    .Absent
+}
+
+/// A name as `InternAtom` and `QueryExtension` take it: its length, then its bytes in whole words.
+priv fn name_words(name: str) -> Vec<u32> {
+    let bytes = std.bytes.Bytes.new()
+    push_padded(mut bytes, name)
+    let out: Vec<u32> = [name.len().to_u32()]
+    let at: u64 = 0
+    while at < bytes.len() { out.push(number_le(bytes.view_of()[at..at + 4]).to_u32()); at += 4 }
+    out
+}
+
+/// Whether `fd` has something to read within `ms`.
+priv fn readable_within(fd: i32, ms: u64) -> bool needs { std.sys.Poll } {
+    try {
+        let poll = std.sys.Poll.open()?
+        defer { try { std.sys.Poll.close(mut poll)? } catch { std.sys.IoError { .. } => {} } }
+        std.sys.Poll.register(mut poll, fd, std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+        let ready: Vec<std.sys.PollEvent> = []
+        std.sys.Poll.wait(mut poll, mut ready, .Some(ms * 1_000_000))? > 0
+    } catch { std.sys.IoError { .. } => true }
+}

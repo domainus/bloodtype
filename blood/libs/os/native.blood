@@ -1,4 +1,7 @@
 /// The machine itself, for `main` to provide next to `std.sys.Host`.
 namespace rycast.os
 
-pub bundle Native = { Icons.Native, Cf, IconSys }
+pub bundle Native = {
+    Icons.Native, Hotkeys.Native, Desktop.Native, Clipboard.Native, Login.Native, Accessibility.Native,
+    Cf, IconSys, Carbon, AppSys, KeySys, ClipSys, LoginSys, AxSys, std.os.Libc
+}

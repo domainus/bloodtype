@@ -1,0 +1,96 @@
+/// Running apps on macOS, through `NSWorkspace` and `NSRunningApplication`, which answer on any
+/// thread; and key presses through Core Graphics, which need Accessibility permission.
+namespace rycast.os
+
+@target(os: "macos")
+pub shareable extern service AppSys {
+    @objc("frontmostApplication") fn frontmost(workspace: Ref) -> Option<Ref>
+    @objc("runningApplications") fn running(workspace: Ref) -> Ref
+    @objc_class("NSRunningApplication") fn app_class() -> Ref
+    @objc("runningApplicationWithProcessIdentifier:") fn with_pid(class: Ref, pid: i32) -> Option<Ref>
+    @objc("processIdentifier") fn pid(app: Ref) -> i32
+    @objc("localizedName") fn name(app: Ref) -> Option<Ref>
+    @objc("bundleURL") fn bundle(app: Ref) -> Option<Ref>
+    @objc("path") fn url_path(url: Ref) -> Option<Ref>
+    @objc("activationPolicy") fn policy(app: Ref) -> i64
+    @objc("activateWithOptions:") fn activate(app: Ref, options: u64) -> u8
+    @objc("terminate") fn terminate(app: Ref) -> u8
+    @objc("forceTerminate") fn force_terminate(app: Ref) -> u8
+}
+
+@target(os: "macos")
+pub shareable extern service KeySys {
+    fn keyboard_event(source: Option<Ref>, code: u16, down: u8) -> Option<Ref> = "CGEventCreateKeyboardEvent"
+    fn set_flags(event: Ref, flags: u64) = "CGEventSetFlags"
+    fn post(tap: u32, event: Ref) = "CGEventPost"
+    fn event(source: Option<Ref>) -> Option<Ref> = "CGEventCreate"
+    fn location(event: Ref) -> CgPoint = "CGEventGetLocation"
+}
+
+priv fn mac_app(app: Ref) -> Running needs { Cf, AppSys } {
+    if !(std.os.target() is .MacOs) { return Running { pid: 0, name: "" } }
+    let path: Option<Ref> = if AppSys.bundle(app) is .Some(url) { AppSys.url_path(url) } else { .None }
+    Running { pid: AppSys.pid(app).to_i64(), name: text_of(AppSys.name(app)) ?? "", path: text_of(path) }
+}
+
+fn mac_frontmost() -> Option<Running> needs { Cf, IconSys, AppSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    match AppSys.frontmost(IconSys.shared_workspace(IconSys.workspace_class())) { .Some(app) => .Some(mac_app(app)), .None => .None }
+}
+
+/// The apps in the Dock: `NSApplicationActivationPolicyRegular` leaves out agents and helpers.
+fn mac_running() -> Vec<Running> needs { Cf, IconSys, AppSys } {
+    let out: Vec<Running> = []
+    if !(std.os.target() is .MacOs) { return out }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let list = AppSys.running(IconSys.shared_workspace(IconSys.workspace_class()))
+    for i in 0..Cf.count(list) {
+        let app = Cf.at(list, i)
+        if AppSys.policy(app) == 0 { out.push(mac_app(app)) }
+    }
+    out
+}
+
+priv const ALL_WINDOWS: u64 = 1
+
+fn mac_activate(pid: i64) needs { Cf, AppSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let .Some(app) = AppSys.with_pid(AppSys.app_class(), pid.to_i32()) else { fail Refused { why: "No running app has process id ${pid}" } }
+    if AppSys.activate(app, ALL_WINDOWS) == 0 { fail Refused { why: "${mac_app(app).name} wouldn't come forward" } }
+}
+
+fn mac_quit(pid: i64, force: bool) needs { Cf, AppSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let .Some(app) = AppSys.with_pid(AppSys.app_class(), pid.to_i32()) else { fail Refused { why: "No running app has process id ${pid}" } }
+    let done = if force { AppSys.force_terminate(app) } else { AppSys.terminate(app) }
+    if done == 0 { fail Refused { why: "${mac_app(app).name} refused to quit" } }
+}
+
+/// Presses and lets go of `code` with `flags` held, where the hardware's own presses come in.
+fn mac_chord(code: u16, flags: u64) needs { Cf, KeySys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return }
+    for down in [1u8, 0] {
+        let .Some(event) = KeySys.keyboard_event(.None, code, down) else { fail Refused { why: "macOS wouldn't make a key press" } }
+        KeySys.set_flags(event, flags)
+        KeySys.post(0, event)
+        Cf.release(event)
+    }
+}
+
+/// Where the pointer is, in points from the main display's top left, for a window dragged by hand: the
+/// pointer stays put inside a window that follows it, so that window's events can't say. One quick
+/// call, fine on the main thread. `.None` on Linux, where a drag reads its window's events.
+fn mac_pointer() -> Option<(f64, f64)> needs { Cf, KeySys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let .Some(event) = KeySys.event(.None) else { return .None }
+    let at = KeySys.location(event)
+    Cf.release(event)
+    .Some((at.x, at.y))
+}

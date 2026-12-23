@@ -1,0 +1,162 @@
+/// Other apps' windows on macOS: listing, focusing and placing them. The order things are done in is
+/// Tinycast's (`Tinycast/Features/WindowManagement/Service/AXWindowAccess.swift`, explained in its
+/// `docs/features/window-management.md`).
+namespace rycast.os
+
+priv const WINDOW_SECONDS: f32 = 1.0
+/// How far off an app may be and still count as having taken the frame.
+priv const SLACK: f64 = 2.0
+
+priv fn window_info(pid: i64, index: u64, app: str, w: Ref) -> WindowInfo needs { Cf, AxSys } {
+    WindowInfo {
+        at: WindowRef { pid, index, id: window_number(w) }
+        app: app.clone()
+        title: ax_text(w, "AXTitle") ?? ""
+        frame: window_frame(w) ?? Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+        minimized: ax_flag(w, "AXMinimized") ?? false
+        fullscreen: ax_flag(w, "AXFullScreen") ?? false
+    }
+}
+
+fn mac_windows(pid: Option<i64>) -> Vec<WindowInfo> needs { Cf, AxSys, IconSys, AppSys } fails { Refused } {
+    ax_allowed()?
+    if !(std.os.target() is .MacOs) { return [] }
+    let apps: Vec<Running> = match pid { .Some(only) => [Running { pid: only, name: "" }], .None => mac_running() }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let out: Vec<WindowInfo> = []
+    for a in apps {
+        let app = ax_app(a.pid, WINDOW_SECONDS)
+        let name = if a.name.is_empty() { ax_text(app, "AXTitle") ?? "" } else { a.name.clone() }
+        let index: u64 = 0
+        for w in ax_children(app, "AXWindows") {
+            ax_timeout(w, WINDOW_SECONDS)
+            out.push(window_info(a.pid, index, name, w))
+            index += 1
+        }
+    }
+    out
+}
+
+/// A real window: not a sheet or popover, not minimized, and it says where it is.
+priv fn is_window(w: Ref) -> bool needs { Cf, AxSys } {
+    ax_text(w, "AXRole") == .Some("AXWindow") && ax_flag(w, "AXMinimized") != .Some(true) && window_frame(w).is_some()
+}
+
+fn mac_focused_window(pid: i64) -> Option<WindowInfo> needs { Cf, AxSys } fails { Refused } {
+    ax_allowed()?
+    if !(std.os.target() is .MacOs) { return .None }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let app = ax_app(pid, WINDOW_SECONDS)
+    let windows = ax_children(app, "AXWindows")
+    let tries: Vec<Ref> = []
+    for name in ["AXFocusedWindow", "AXMainWindow"] { if ax_child(app, name) is .Some(w) { tries.push(w) } }
+    tries.append_cloned(windows)
+    for w in tries {
+        if !is_window(w) { continue }
+        for i in 0..windows.len() {
+            if AxSys.same(windows[i], w) != 0 { return .Some(window_info(pid, i, ax_text(app, "AXTitle") ?? "", w)) }
+        }
+        return .None
+    }
+    .None
+}
+
+/// The window `at` names: by its number first, since the list is reordered as windows come forward.
+priv fn find_window(at: WindowRef) -> Ref needs { Cf, AxSys } fails { Refused } {
+    let windows = ax_children(ax_app(at.pid, WINDOW_SECONDS), "AXWindows")
+    let found: Option<Ref> = if at.index < windows.len() { .Some(windows[at.index]) } else { .None }
+    if at.id is .Some(id) { for w in windows { if window_number(w) == .Some(id) { found = .Some(w) } } }
+    let .Some(w) = found else { fail Refused { why: "That window is gone" } }
+    ax_timeout(w, WINDOW_SECONDS)
+    w
+}
+
+fn mac_focus(at: WindowRef) needs { Cf, AxSys, AppSys } fails { Refused } {
+    ax_allowed()?
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let w = find_window(at)?
+    if ax_flag(w, "AXMinimized") == .Some(true) { ax_check(ax_set_flag(w, "AXMinimized", false))? }
+    ax_act(w, "AXRaise")?
+    mac_activate(at.pid)?
+}
+
+fn mac_place(at: WindowRef, how: Placement) -> Rect needs { Cf, AxSys, IconSys } fails { Refused } {
+    ax_allowed()?
+    if !(std.os.target() is .MacOs) { return how.frame }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let w = find_window(at)?
+    let .Some(now) = window_frame(w) else { fail Refused { why: "That window has no position or size" } }
+    // Asked before anything is written, so a window that can't move is left as it was.
+    if !ax_can_set(w, "AXPosition") { fail Refused { why: "That window can't be moved" } }
+    if !how.resize || !ax_can_set(w, "AXSize") {
+        let slot = how.fit(now.w, now.h)
+        set_position(w, slot)?
+        return window_frame(w) ?? slot
+    }
+    // Some apps animate or reinterpret writes while this is on. VoiceOver needs it, so then it stays.
+    let app = ax_app(at.pid, WINDOW_SECONDS)
+    let enhanced = AxSys.voice_over(IconSys.shared_workspace(IconSys.workspace_class())) == 0 && ax_flag(app, "AXEnhancedUserInterface") == .Some(true)
+    if enhanced { let _ = ax_set_flag(app, "AXEnhancedUserInterface", false) }
+    defer { if enhanced { let _ = ax_set_flag(app, "AXEnhancedUserInterface", true) } }
+    write_frame(w, how, now)?
+}
+
+priv fn attempt(done: bool) { let _ = done }
+
+/// Size, position, size: growing first fails when the display it is on is smaller than the size, and
+/// shrinking first leaves a move between displays small. One of the two sizes always changes nothing.
+/// Then one look back and at most one correction: more would only fight a window that fights back.
+priv fn write_frame(w: Ref, how: Placement, now: Rect) -> Rect needs { Cf, AxSys } fails { Refused } {
+    let to = how.frame
+    let sized = try { set_size(w, to)?; true } catch { Refused { .. } => false }
+    try { set_position(w, to)? } catch {
+        Refused { why } => {
+            // Undone, so nothing seems to have moved.
+            if sized { attempt(try { set_size(w, now)?; true } catch { Refused { .. } => false }) }
+            fail Refused { why }
+        }
+    }
+    attempt(try { set_size(w, to)?; true } catch { Refused { .. } => false })
+    let landed = window_frame(w) ?? to
+    // Some apps keep another corner still as they resize.
+    if apart(landed.x, to.x) > SLACK || apart(landed.y, to.y) > SLACK {
+        attempt(try { set_position(w, to)?; true } catch { Refused { .. } => false })
+        landed = window_frame(w) ?? landed
+    }
+    // It has a smallest size, which nothing tells beforehand.
+    if landed.w > to.w + SLACK || landed.h > to.h + SLACK {
+        attempt(try { set_position(w, how.fit(landed.w, landed.h))?; true } catch { Refused { .. } => false })
+        landed = window_frame(w) ?? landed
+    }
+    landed
+}
+
+fn mac_fullscreen(at: WindowRef, on: bool) needs { Cf, AxSys, std.sys.Clock } fails { Refused } {
+    ax_allowed()?
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let w = find_window(at)?
+    if ax_flag(w, "AXFullScreen") == .Some(on) { return }
+    // The attribute isn't documented; the green button is what is left (Tinycast's `requestFullScreen`).
+    if !ax_can_set(w, "AXFullScreen") {
+        let .Some(button) = ax_child(w, "AXFullScreenButton") else { fail Refused { why: "That window can't go fullscreen" } }
+        ax_act(button, "AXPress")?
+        return
+    }
+    if ax_set_flag(w, "AXFullScreen", on) == 0 { return }
+    // It may switch all the same, so it is asked for 2 seconds, and never pressed: that would switch it
+    // back.
+    ax_timeout(w, 0.5)
+    let until = std.sys.Clock.now() + 2_000_000_000
+    while std.sys.Clock.now() < until {
+        if ax_flag(w, "AXFullScreen") == .Some(on) { return }
+        pause(100)
+    }
+    fail Refused { why: if on { "The window didn't go fullscreen" } else { "The window didn't leave fullscreen" } }
+}

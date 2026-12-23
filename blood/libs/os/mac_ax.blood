@@ -1,0 +1,258 @@
+/// The Accessibility API's elements, and the windows among them. `AXUIElement` calls work on any
+/// thread. An app that has hung answers after a timeout, so each element gets a short one: they are
+/// never inherited.
+namespace rycast.os
+
+@target(os: "macos")
+pub shareable extern service AxSys {
+    fn trusted(options: Option<Ref>) -> u8 = "AXIsProcessTrustedWithOptions"
+    fn application(pid: i32) -> Ref = "AXUIElementCreateApplication"
+    fn system_wide() -> Ref = "AXUIElementCreateSystemWide"
+    fn copy_value(element: Ref, name: Ref, mut out: Ref) -> i32 = "AXUIElementCopyAttributeValue"
+    fn set_value(element: Ref, name: Ref, value: Ref) -> i32 = "AXUIElementSetAttributeValue"
+    fn settable(element: Ref, name: Ref, mut out: u8) -> i32 = "AXUIElementIsAttributeSettable"
+    fn copy_actions(element: Ref, mut out: Ref) -> i32 = "AXUIElementCopyActionNames"
+    fn act(element: Ref, action: Ref) -> i32 = "AXUIElementPerformAction"
+    fn set_timeout(element: Ref, seconds: f32) -> i32 = "AXUIElementSetMessagingTimeout"
+    fn point(value: Ref, kind: u32, mut out: CgPoint) -> u8 = "AXValueGetValue"
+    fn new_point(kind: u32, from: CgPoint) -> Option<Ref> = "AXValueCreate"
+    fn element_type() -> u64 = "AXUIElementGetTypeID"
+    fn value_type() -> u64 = "AXValueGetTypeID"
+    fn type_of(o: Ref) -> u64 = "CFGetTypeID"
+    fn string_type() -> u64 = "CFStringGetTypeID"
+    fn number_type() -> u64 = "CFNumberGetTypeID"
+    fn boolean_type() -> u64 = "CFBooleanGetTypeID"
+    fn array_type() -> u64 = "CFArrayGetTypeID"
+    fn same(a: Ref, b: Ref) -> u8 = "CFEqual"
+    @objc("longLongValue") fn whole(number: Ref) -> i64
+    @objc("isVoiceOverEnabled") fn voice_over(workspace: Ref) -> u8
+    @objc_class("NSDictionary") fn dictionary_class() -> Ref
+    @objc("dictionaryWithObject:forKey:") fn dictionary(class: Ref, value: Ref, key: Ref) -> Ref
+    @c_symbol("kCFBooleanTrue") fn yes() -> std.ffi.Ptr<u8>
+    @c_symbol("kCFBooleanFalse") fn no() -> std.ffi.Ptr<u8>
+    /// Not in Apple's headers, though window managers have linked it for years.
+    fn window_number(element: Ref, mut out: u32) -> i32 = "_AXUIElementGetWindow"
+    fn displays(most: u32, @ptr mut out: [u8], mut count: u32) -> i32 = "CGGetActiveDisplayList"
+    fn bounds(display: u32) -> CgRect = "CGDisplayBounds"
+    @objc_class("NSScreen") fn screen_class() -> Ref
+    @objc("screens") fn screens(class: Ref) -> Ref
+    @objc("frame") fn frame(screen: Ref) -> CgRect
+    @objc("visibleFrame") fn visible(screen: Ref) -> CgRect
+    @c_symbol("_dispatch_main_q") fn main_queue() -> std.ffi.Ptr<u8>
+    fn on_queue(queue: Ref, context: Ref, work: std.ffi.CFn<fn(Option<Ref>) -> ()>) = "dispatch_sync_f"
+    fn is_main() -> i32 = "pthread_main_np"
+    @c_symbol("rycast_os_screens") fn screens_work() -> std.ffi.CFn<fn(Option<Ref>) -> ()>
+}
+
+/// `kAXErrorAPIDisabled`.
+priv const API_DISABLED: i32 = -25211
+/// `kAXValueCGPointType`, `kAXValueCGSizeType`. A size is two numbers like a point, so both cross as one.
+priv const AS_POINT: u32 = 1
+priv const AS_SIZE: u32 = 2
+
+priv const DENIED: str = "Rycast needs Accessibility access: System Settings → Privacy & Security → Accessibility"
+
+fn mac_trusted(ask: bool) -> bool needs { Cf, AxSys } {
+    if !(std.os.target() is .MacOs) { return false }
+    if !ask { return AxSys.trusted(.None) != 0 }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    AxSys.trusted(.Some(AxSys.dictionary(AxSys.dictionary_class(), constant(AxSys.yes()), ns("AXTrustedCheckOptionPrompt")))) != 0
+}
+
+/// Stops with the reason when Rycast may not, or when this isn't a Mac.
+fn ax_allowed() needs { Cf, AxSys } fails { Refused } {
+    if !std.os.macos() { fail Refused { why: "Controlling other apps' windows and menus isn't supported on Linux yet" } }
+    if !mac_trusted(false) { fail Refused { why: DENIED } }
+}
+
+fn ax_check(code: i32) fails { Refused } {
+    if code == API_DISABLED { fail Refused { why: DENIED } }
+    if code != 0 { fail Refused { why: "The app didn't answer (accessibility error ${code})" } }
+}
+
+/// An app's element, given `seconds` for each answer. An unknown pid makes one whose calls all fail.
+fn ax_app(pid: i64, seconds: f32) -> Ref needs { Cf, AxSys } {
+    if !(std.os.target() is .MacOs) { return NIL }
+    let app = Cf.autorelease(AxSys.application(pid.to_i32()))
+    ax_timeout(app, seconds)
+    app
+}
+
+/// Failing to set it leaves macOS's own 6 seconds.
+fn ax_timeout(element: Ref, seconds: f32) needs { AxSys } { if std.os.target() is .MacOs { let _ = AxSys.set_timeout(element, seconds) } }
+
+/// An attribute's value for the rest of this pool, if it is of the type `kind`.
+priv fn ax_get(element: Ref, name: str, kind: u64) -> Option<Ref> needs { Cf, AxSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let out = NIL
+    if AxSys.copy_value(element, ns(name), mut out) != 0 || out.raw == 0 { return .None }
+    let value = Cf.autorelease(out)
+    if AxSys.type_of(value) == kind { .Some(value) } else { .None }
+}
+
+fn ax_text(element: Ref, name: str) -> Option<str> needs { Cf, AxSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    text_of(ax_get(element, name, AxSys.string_type()))
+}
+
+fn ax_flag(element: Ref, name: str) -> Option<bool> needs { Cf, AxSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let .Some(value) = ax_get(element, name, AxSys.boolean_type()) else { return .None }
+    .Some(AxSys.whole(value) != 0)
+}
+
+fn ax_number(element: Ref, name: str) -> Option<i64> needs { Cf, AxSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let .Some(value) = ax_get(element, name, AxSys.number_type()) else { return .None }
+    .Some(AxSys.whole(value))
+}
+
+fn ax_child(element: Ref, name: str) -> Option<Ref> needs { Cf, AxSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    ax_get(element, name, AxSys.element_type())
+}
+
+fn ax_children(element: Ref, name: str) -> Vec<Ref> needs { Cf, AxSys } {
+    let out: Vec<Ref> = []
+    if !(std.os.target() is .MacOs) { return out }
+    let .Some(list) = ax_get(element, name, AxSys.array_type()) else { return out }
+    for i in 0..Cf.count(list) {
+        let item = Cf.at(list, i)
+        if AxSys.type_of(item) == AxSys.element_type() { out.push(item) }
+    }
+    out
+}
+
+fn ax_set_flag(element: Ref, name: str, on: bool) -> i32 needs { Cf, AxSys } {
+    if !(std.os.target() is .MacOs) { return 0 }
+    AxSys.set_value(element, ns(name), constant(if on { AxSys.yes() } else { AxSys.no() }))
+}
+
+fn ax_can_set(element: Ref, name: str) -> bool needs { Cf, AxSys } {
+    if !(std.os.target() is .MacOs) { return false }
+    let can: u8 = 0
+    AxSys.settable(element, ns(name), mut can) == 0 && can != 0
+}
+
+fn ax_act(element: Ref, action: str) needs { Cf, AxSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return }
+    ax_check(AxSys.act(element, ns(action)))?
+}
+
+fn ax_can_press(element: Ref) -> bool needs { Cf, AxSys } {
+    if !(std.os.target() is .MacOs) { return false }
+    let out = NIL
+    if AxSys.copy_actions(element, mut out) != 0 || out.raw == 0 { return false }
+    let list = Cf.autorelease(out)
+    for i in 0..Cf.count(list) { if text_of(.Some(Cf.at(list, i))) == .Some("AXPress") { return true } }
+    false
+}
+
+priv fn ax_point(element: Ref, name: str, kind: u32) -> Option<CgPoint> needs { Cf, AxSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let .Some(value) = ax_get(element, name, AxSys.value_type()) else { return .None }
+    let out = CgPoint { x: 0.0, y: 0.0 }
+    if AxSys.point(value, kind, mut out) != 0 { .Some(out) } else { .None }
+}
+
+priv fn ax_set_point(element: Ref, name: str, kind: u32, to: CgPoint) needs { Cf, AxSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return }
+    let .Some(value) = AxSys.new_point(kind, to) else { return }
+    ax_check(AxSys.set_value(element, ns(name), Cf.autorelease(value)))?
+}
+
+fn window_frame(w: Ref) -> Option<Rect> needs { Cf, AxSys } {
+    let .Some(at) = ax_point(w, "AXPosition", AS_POINT) else { return .None }
+    let .Some(size) = ax_point(w, "AXSize", AS_SIZE) else { return .None }
+    .Some(Rect { x: at.x, y: at.y, w: size.x, h: size.y })
+}
+
+fn set_position(w: Ref, r: Rect) needs { Cf, AxSys } fails { Refused } { ax_set_point(w, "AXPosition", AS_POINT, CgPoint { x: r.x, y: r.y })? }
+fn set_size(w: Ref, r: Rect) needs { Cf, AxSys } fails { Refused } { ax_set_point(w, "AXSize", AS_SIZE, CgPoint { x: r.w, y: r.h })? }
+
+/// The window server's number for a window (as Tinycast's `AXWindowAccess.windowID`).
+fn window_number(w: Ref) -> Option<u32> needs { AxSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let id: u32 = 0
+    if AxSys.window_number(w, mut id) == 0 && id != 0 { .Some(id) } else { .None }
+}
+
+fn mac_selected_text() -> str needs { Cf, AxSys } fails { Refused } {
+    ax_allowed()?
+    if !(std.os.target() is .MacOs) { return "" }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let .Some(focused) = ax_child(Cf.autorelease(AxSys.system_wide()), "AXFocusedUIElement") else { fail Refused { why: "Nothing is focused" } }
+    ax_text(focused, "AXSelectedText") ?? ""
+}
+
+/// The most displays asked about, and the room each takes: its whole frame, then its usable one.
+priv const MOST_SCREENS: u64 = 16
+priv const SCREEN_BYTES: u64 = 64
+
+/// `fill_screens` on the main thread, the only one `NSScreen` may be used on.
+@c_fn("rycast_os_screens")
+pub fn read_screens(context: Option<Ref>) {
+    if !(std.os.target() is .MacOs) { return }
+    let .Some(memory) = context else { return }
+    provide { Cf, AxSys } { fill_screens(memory) }
+}
+
+/// Writes how many screens there are, then each one's frames.
+priv fn fill_screens(memory: Ref) needs { Cf, AxSys } {
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let list = AxSys.screens(AxSys.screen_class())
+    let n = std.num.min(Cf.count(list), MOST_SCREENS)
+    for i in 0..n {
+        let screen = Cf.at(list, i)
+        let at = 8 + i * SCREEN_BYTES
+        poke_rect(memory, at, AxSys.frame(screen))
+        poke_rect(memory, at + 32, AxSys.visible(screen))
+    }
+    poke(memory, 0, n)
+}
+
+priv fn poke_rect(memory: Ref, at: u64, r: CgRect) needs { Cf } {
+    poke(memory, at, std.f64.to_bits(r.x))
+    poke(memory, at + 8, std.f64.to_bits(r.y))
+    poke(memory, at + 16, std.f64.to_bits(r.w))
+    poke(memory, at + 24, std.f64.to_bits(r.h))
+}
+
+priv fn peek_rect(memory: Ref, at: u64) -> Rect needs { Cf } {
+    let n = [std.f64.from_bits(peek(memory, at + i * 8)) for i in 0u64..4]
+    Rect { x: n[0], y: n[1], w: n[2], h: n[3] }
+}
+
+/// Cocoa measures up from the bottom of the main display, so turning a frame over needs that display's
+/// height, never the screen's own: the mistake shows only with displays of different heights
+/// (Tinycast's `AXScreens.AXGeometry`).
+fn turned_over(r: Rect, main_height: f64) -> Rect { Rect { x: r.x, y: main_height - (r.y + r.h), w: r.w, h: r.h } }
+
+fn mac_screens() -> Vec<Screen> needs { Cf, AxSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { fail Refused { why: "Listing displays isn't supported on Linux yet" } }
+    let ids: [u8; 64] = [0u8; 64]
+    let count: u32 = 0
+    if AxSys.displays(16, mut ids[0..64], mut count) != 0 { fail Refused { why: "macOS wouldn't list the displays" } }
+    let memory = Cf.calloc(8 + MOST_SCREENS * SCREEN_BYTES, 1)
+    defer Cf.free(memory)
+    if AxSys.is_main() != 0 { fill_screens(memory) } else { AxSys.on_queue(Ref { raw: AxSys.main_queue().raw() }, memory, AxSys.screens_work()) }
+    let main_height = peek_rect(memory, 8).h
+    let out: Vec<Screen> = []
+    for i in 0..count.to_u64() {
+        let id = number_le(ids[i * 4..i * 4 + 4]).to_u32()
+        // Core Graphics already measures from the main display's top left, as windows do.
+        let b = AxSys.bounds(id)
+        let frame = Rect { x: b.x, y: b.y, w: b.w, h: b.h }
+        let visible = frame
+        for s in 0..peek(memory, 0) {
+            let at = 8 + s * SCREEN_BYTES
+            if turned_over(peek_rect(memory, at), main_height).near(frame, 1.0) { visible = turned_over(peek_rect(memory, at + 32), main_height) }
+        }
+        out.push(Screen { id, frame, visible })
+    }
+    out
+}

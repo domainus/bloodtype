@@ -1,0 +1,15 @@
+namespace rycast.os.probe
+
+@target(os: "macos")
+extern service AppLoop {
+    @objc_class("NSApplication") fn class() -> rycast.os.Ref
+    @objc("sharedApplication") fn shared(class: rycast.os.Ref) -> rycast.os.Ref
+    @objc("run") fn run(app: rycast.os.Ref)
+}
+
+/// Runs the main thread's event loop, which is where macOS delivers global shortcuts. Never returns
+/// there; does nothing elsewhere.
+fn run_app() needs { AppLoop } {
+    if !(std.os.target() is .MacOs) { return }
+    AppLoop.run(AppLoop.shared(AppLoop.class()))
+}

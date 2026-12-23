@@ -1,0 +1,168 @@
+/// Just enough of the X11 protocol, over the server's own socket, for what needs a connection that
+/// stays: global key grabs and being told when the clipboard changes. Everything asked once goes
+/// through `xdotool` and `xclip` instead. All of it waits, so all of it runs on workers.
+///
+/// Numbers are from the X Window System Protocol, X Version 11, appendix B.
+namespace rycast.os
+
+/// A connection. `seen` holds events that came while an answer was awaited.
+struct X11 {
+    fd: i32
+    root: u32
+    low_key: u8
+    high_key: u8
+    /// The last request's number: answers and errors carry it.
+    sent: u16 = 0
+    seen: Vec<Vec<u8>> = []
+    /// Error codes with the number of the request each belongs to.
+    errors: Vec<(u16, u8)> = []
+}
+
+priv const ERROR: u8 = 0
+priv const REPLY: u8 = 1
+const KEY_PRESS: u8 = 2
+const KEY_RELEASE: u8 = 3
+priv const GENERIC: u8 = 35
+
+/// Connects to `$DISPLAY`. Local servers only: a socket in `/tmp/.X11-unix`.
+fn X11.connect(session: rycast.platform.Session) -> X11 needs { std.os.Libc, std.sys.Net, std.sys.Fs } fails { Refused } {
+    if session.x11.is_empty() { fail Refused { why: "There is no X display" } }
+    let number = display_number(session.x11)
+    let fd = try { std.os.into_raw(std.os.unix_connect("/tmp/.X11-unix/X${number}")?) } catch { std.os.Errno { .. } => fail Refused { why: "Can't reach the X display ${session.x11}" } }
+    let cookie = x_cookie(std.sys.Fs.read(session.xauthority) ?? [], number)
+    let hello = std.bytes.Bytes.new()
+    // `l` for little-endian, protocol 11.0.
+    for b in [108u8, 0, 11, 0, 0, 0] { hello.push_byte(b) }
+    let name = if cookie.is_empty() { "" } else { "MIT-MAGIC-COOKIE-1" }
+    hello.push_u16_le(name.len().to_u16())
+    hello.push_u16_le(cookie.len().to_u16())
+    hello.push_u16_le(0)
+    push_padded(mut hello, name)
+    push_padded(mut hello, cookie)
+    let setup: Option<Vec<u8>> = if write_socket(fd, hello.view_of()) { read_exact(fd, 8) } else { .None }
+    if setup is .Some(head) {
+        if read_exact(fd, number_le(head[6..8]) * 4) is .Some(body) {
+            // The vendor's name and the pixmap formats stand before the first screen.
+            let screen = 32 + padded(field(body, 16, 2)) + field(body, 21, 1) * 8
+            if head[0] == 1 && body.len() >= screen + 4 {
+                return X11 { fd, root: field(body, screen, 4).to_u32(), low_key: body[26], high_key: body[27] }
+            }
+        }
+    }
+    close_raw(fd)
+    fail Refused { why: "The X display ${session.x11} turned Rycast away" }
+}
+
+/// `7` of `:7`, `:7.0` or `unix:7`.
+fn display_number(display: str) -> str {
+    let parts = display.split(":")
+    parts[parts.len() - 1].split(".")[0].clone()
+}
+
+/// The `MIT-MAGIC-COOKIE-1` an `.Xauthority` file holds for the display `number`, or nothing.
+fn x_cookie(file: [u8], number: str) -> Vec<u8> {
+    let at: u64 = 2
+    while at < file.len() {
+        let parts: Vec<Vec<u8>> = []
+        // Address, display number, the scheme's name, its data: each after its big-endian length.
+        for _ in 0..4 {
+            if at + 2 > file.len() { return [] }
+            let n = file[at].to_u64() << 8 | file[at + 1].to_u64()
+            if at + 2 + n > file.len() { return [] }
+            parts.push(file[at + 2..at + 2 + n].to_vec())
+            at += 2 + n
+        }
+        at += 2
+        let mine = parts[1].is_empty() || std.text.from_utf8_lossy(parts[1]) == number
+        if mine && std.text.from_utf8_lossy(parts[2]) == "MIT-MAGIC-COOKIE-1" { return parts[3].clone() }
+    }
+    []
+}
+
+fn padded(n: u64) -> u64 { (n + 3) / 4 * 4 }
+
+fn push_padded(mut out: std.bytes.Bytes, bytes: [u8]) {
+    out.push_bytes(bytes)
+    for _ in bytes.len()..padded(bytes.len()) { out.push_byte(0) }
+}
+
+/// The little-endian number `width` bytes wide at `at`, 0 past the end.
+fn field(bytes: [u8], at: u64, width: u64) -> u64 { if at + width > bytes.len() { 0 } else { number_le(bytes[at..at + width]) } }
+
+/// Sends one request: its opcode, its second byte, and the rest in whole words. Answers its number.
+fn X11.request(mut x: X11, opcode: u8, detail: u8, words: [u32]) -> u16 needs { std.sys.Net } {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(opcode)
+    out.push_byte(detail)
+    out.push_u16_le((words.len() + 1).to_u16())
+    for w in words { out.push_u32_le(w) }
+    let _ = write_socket(x.fd, out.view_of())
+    x.sent = if x.sent == std.u16.MAX { 0 } else { x.sent + 1 }
+    x.sent
+}
+
+/// The answer to request `number`, keeping events that come first. `.None` for an error or a closed
+/// connection.
+fn X11.answer(mut x: X11, number: u16) -> Option<Vec<u8>> needs { std.sys.Net } {
+    while true {
+        let .Some(packet) = x.packet() else { return .None }
+        let about = field(packet, 2, 2).to_u16()
+        if packet[0] == ERROR {
+            x.errors.push((about, packet[1]))
+            if about == number { return .None }
+        } else if packet[0] == REPLY {
+            if about == number { return .Some(packet.clone()) }
+        } else {
+            x.seen.push(packet.clone())
+        }
+    }
+    .None
+}
+
+/// Waits until the server has handled everything sent (`GetInputFocus`, the shortest question).
+/// False when the connection has gone.
+fn X11.settle(mut x: X11) -> bool needs { std.sys.Net } {
+    let number = x.request(43, 0, [])
+    x.answer(number).is_some()
+}
+
+/// The next packet as the server sent it, whole.
+priv fn X11.packet(x: X11) -> Option<Vec<u8>> needs { std.sys.Net } {
+    let .Some(head) = read_exact(x.fd, 32) else { return .None }
+    let more = if head[0] == REPLY || head[0] & 0x7F == GENERIC { field(head, 4, 4) * 4 } else { 0 }
+    if more == 0 { return .Some(head.clone()) }
+    if more > LONGEST { return .None }
+    let .Some(rest) = read_exact(x.fd, more) else { return .None }
+    let whole = head.clone()
+    whole.append_cloned(rest)
+    .Some(whole)
+}
+
+/// The next event. `.None` when the connection has gone. Stray answers are skipped, errors dropped.
+fn X11.event(mut x: X11) -> Option<Vec<u8>> needs { std.sys.Net } {
+    if !x.seen.is_empty() { return x.seen.try_remove(0) }
+    while true {
+        let .Some(packet) = x.packet() else { return .None }
+        if packet[0] != ERROR && packet[0] != REPLY { return .Some(packet.clone()) }
+    }
+    .None
+}
+
+/// What woke a wait on a pipe and an X connection.
+@derive(Copy, Eq)
+enum Woke { ByPipe, ByServer, Lost }
+
+/// Waits until either can be read; the pipe goes first, so a new binding isn't kept waiting.
+fn wait_either(pipe: Pipe, x: X11) -> Woke needs { std.sys.Poll } {
+    if !x.seen.is_empty() { return .ByServer }
+    try {
+        let poll = std.sys.Poll.open()?
+        defer { try { std.sys.Poll.close(mut poll)? } catch { std.sys.IoError { .. } => {} } }
+        let readable = std.sys.Interest.of(.Readable)
+        std.sys.Poll.register(mut poll, pipe.read, std.sys.Token { raw: 1 }, readable)?
+        std.sys.Poll.register(mut poll, x.fd, std.sys.Token { raw: 2 }, readable)?
+        let ready: Vec<std.sys.PollEvent> = []
+        while ready.is_empty() { let _ = std.sys.Poll.wait(mut poll, mut ready, .None)? }
+        if ready.any({ e => e.token.raw == 1 }) { .ByPipe } else { .ByServer }
+    } catch { std.sys.IoError { .. } => .Lost }
+}

@@ -1,0 +1,118 @@
+/// An app's menu bar on macOS, read element by element. A menu bar item holds an untitled menu, which
+/// holds items, any of which may hold a menu of its own. The limits are Tinycast's
+/// (`Tinycast/Features/MenuSearch/Model/MenuSnapshotPolicy.swift`, `Service/AXMenuAccess.swift`), with
+/// room for Safari's 2,800 items.
+namespace rycast.os
+
+priv const MOST_ITEMS: u64 = 4000
+/// Levels of elements: an item and its menu are two, so about ten menus deep.
+priv const DEEPEST_MENU: u64 = 20
+/// One menu like History can't fill the list.
+priv const MOST_IN_MENU: u64 = 200
+/// For the whole walk: a huge or hung menu bar comes back cut short, not late.
+priv const WALK_NS: u64 = 1_000_000_000
+/// For each element, so an app that stops answering can't use up the walk.
+priv const MENU_SECONDS: f32 = 0.2
+
+/// A walk under way.
+priv struct Walk {
+    until: u64
+    /// Some menus list one path twice; it is kept once.
+    seen: Map<str, bool>
+    items: Vec<MenuItem> = []
+}
+
+fn mac_menus(pid: i64) -> Vec<MenuItem> needs { Cf, AxSys, std.sys.Clock } fails { Refused } {
+    ax_allowed()?
+    if !(std.os.target() is .MacOs) { return [] }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let tops = menu_tops(pid)?
+    let walk = Walk { until: std.sys.Clock.now() + WALK_NS, seen: [] }
+    // The Apple menu is always first, and the same in every app.
+    if !tops.is_empty() { walk_menus(mut walk, tops[1..tops.len()], [], 0) }
+    walk.items.clone()
+}
+
+priv fn menu_tops(pid: i64) -> Vec<Ref> needs { Cf, AxSys } fails { Refused } {
+    let .Some(bar) = ax_child(ax_app(pid, MENU_SECONDS), "AXMenuBar") else { fail Refused { why: "That app has no menu bar" } }
+    ax_children(bar, "AXChildren")
+}
+
+priv fn item_title(e: Ref) -> str needs { Cf, AxSys } { (ax_text(e, "AXTitle") ?? "").trim().clone() }
+
+priv fn with_title(trail: [str], title: str) -> Vec<str> {
+    let out = [t.clone() for t in trail]
+    if !title.is_empty() { out.push(title.clone()) }
+    out
+}
+
+/// Titles can hold any text but this.
+priv fn trail_key(path: [str]) -> str { joined(path, "\u{1}") }
+
+priv fn joined(path: [str], between: str) -> str {
+    let out = ""
+    for i in 0..path.len() {
+        if i > 0 { out.push(between) }
+        out.push(path[i])
+    }
+    out
+}
+
+priv fn walk_menus(mut walk: Walk, nodes: [Ref], trail: [str], depth: u64) needs { Cf, AxSys, std.sys.Clock } {
+    if depth >= DEEPEST_MENU { return }
+    let listed: u64 = 0
+    for node in nodes {
+        if walk.items.len() >= MOST_ITEMS || std.sys.Clock.now() >= walk.until { return }
+        ax_timeout(node, MENU_SECONDS)
+        let children = ax_children(node, "AXChildren")
+        if !children.is_empty() {
+            walk_menus(mut walk, children, with_title(trail, item_title(node)), depth + 1)
+            continue
+        }
+        // Only a menu's own items count, not what its submenus hold.
+        if depth > 0 && listed >= MOST_IN_MENU { continue }
+        let title = item_title(node)
+        // Separators have no title. Hidden items and labels can't be chosen.
+        if title.is_empty() || ax_flag(node, "AXHidden") == .Some(true) || !ax_can_press(node) { continue }
+        let path = with_title(trail, title)
+        let key = trail_key(path)
+        if walk.seen.contains_str(key) { continue }
+        walk.seen.insert(key, true)
+        listed += 1
+        let keycaps = menu_keycaps(ax_text(node, "AXMenuItemCmdChar") ?? "", ax_number(node, "AXMenuItemCmdGlyph") ?? 0, ax_number(node, "AXMenuItemCmdModifiers") ?? 0)
+        walk.items.push(MenuItem { path, enabled: ax_flag(node, "AXEnabled") ?? true, keycaps })
+    }
+}
+
+/// The item at `path`, found the way the walk lists it, so what was listed is found while the menu
+/// stays as it was (Tinycast's `AXMenuAccess.resolveLeaf`).
+priv fn find_item(nodes: [Ref], trail: [str], path: [str], depth: u64) -> Option<Ref> needs { Cf, AxSys } {
+    if depth >= DEEPEST_MENU { return .None }
+    let above = path[0..path.len() - 1]
+    for node in nodes {
+        ax_timeout(node, MENU_SECONDS)
+        let children = ax_children(node, "AXChildren")
+        let here = with_title(trail, item_title(node))
+        if children.is_empty() {
+            if trail_key(here) == trail_key(path) { return .Some(node) }
+        } else if here.len() <= above.len() && trail_key(here) == trail_key(above[0..here.len()]) {
+            if find_item(children, here, path, depth + 1) is .Some(found) { return .Some(found) }
+        }
+    }
+    .None
+}
+
+fn mac_press_menu(pid: i64, path: [str]) needs { Cf, AxSys, AppSys } fails { Refused } {
+    ax_allowed()?
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let name = joined(path, " → ")
+    let found: Option<Ref> = if path.is_empty() { .None } else { find_item(menu_tops(pid)?, [], path, 0) }
+    let .Some(item) = found else { fail Refused { why: "There is no menu item `${name}` now: search again" } }
+    if ax_flag(item, "AXEnabled") == .Some(false) { fail Refused { why: "`${name}` is disabled right now" } }
+    // It acts on the app's key window, so the app comes forward first; one that won't still gets it.
+    attempt(try { mac_activate(pid)?; true } catch { Refused { .. } => false })
+    ax_act(item, "AXPress")?
+}

@@ -1,0 +1,146 @@
+/// Global shortcuts on X11: passive grabs on the root window, held by the waiting worker's connection.
+namespace rycast.os
+
+/// A chord held at the X server: its keycode and modifiers, locks aside.
+@derive(Copy, Eq)
+struct Grab { id: u32, code: u8, mods: u8 }
+
+priv const SHIFT: u16 = 1
+priv const LOCK: u16 = 2
+priv const CONTROL: u16 = 4
+priv const MOD1: u16 = 8
+priv const MOD4: u16 = 64
+
+/// Its modifiers as an X event's state holds them.
+fn x11_mods(k: Keys) -> u16 {
+    (if k.shift { SHIFT } else { 0 }) | (if k.ctrl { CONTROL } else { 0 }) | (if k.alt { MOD1 } else { 0 }) | (if k.logo { MOD4 } else { 0 })
+}
+
+/// Key repeat. The server sends each repeat of a held key as a release and a press at the same
+/// moment, so a press only counts when the last release was at another one.
+@derive(Copy, Eq, Hash, Show)
+enum Held {
+    /// Every key is up.
+    Up
+    Down { code: u8 }
+    /// `code` was let go at `time`, unless a press says it was a repeat.
+    MaybeUp { code: u8, time: u32 }
+}
+
+@derive(Copy, Eq, Hash, Show)
+enum KeyEvent { Press { code: u8, time: u32 }, Release { code: u8, time: u32 } }
+
+/// Whether this event is a fresh press.
+fn key_step(mut held: Held, event: KeyEvent) -> bool {
+    match event {
+        .Press { code, time } => {
+            let repeat = match held {
+                .Up => false
+                .Down { code: down } => down == code
+                .MaybeUp { code: up, time: at } => up == code && at == time
+            }
+            held = .Down { code }
+            !repeat
+        }
+        .Release { code, time } => {
+            if held is .Down { code: down } && down == code { held = .MaybeUp { code, time } }
+            false
+        }
+    }
+}
+
+fn x11_hotkeys_next(session: rycast.platform.Session, pipe: Pipe, mut watch: HotkeyWatch) -> HotkeyEvent needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs } {
+    while true {
+        let woke: Woke = if watch.x is .Some(x) { wait_either(pipe, x) } else { .ByPipe }
+        if woke is .ByPipe {
+            let .Some(m) = pipe_next(pipe) else { break }
+            if m.kind == REFUSED { watch.refused = unpack_refusals(m.body); continue }
+            return .Bound(rebind(session, m.body, mut watch))
+        }
+        let .Some(x) = std.mem.replace(mut watch.x, Option.None) else { continue }
+        let packet: Option<Vec<u8>> = if woke is .ByServer { x.event() } else { .None }
+        let .Some(event) = packet else {
+            // The server went away: the next `bind` tries again.
+            close_raw(x.fd)
+            watch.grabs = []
+            continue
+        }
+        watch.x = .Some(move x)
+        let (code, time) = (event[1], field(event, 4, 4).to_u32())
+        let kind = event[0] & 0x7F
+        if kind == KEY_RELEASE { let _ = key_step(mut watch.held, .Release { code, time }) }
+        if kind != KEY_PRESS || !key_step(mut watch.held, .Press { code, time }) { continue }
+        let mods = field(event, 28, 2).to_u16() & (SHIFT | CONTROL | MOD1 | MOD4)
+        for g in watch.grabs { if g.code == code && g.mods.to_u16() == mods { return .Pressed(g.id) } }
+    }
+    if watch.x is .Some(x) { close_raw(x.fd) }
+    watch.x = .None
+    close_raw(pipe.read)
+    .Closed
+}
+
+/// Lets go of the old chords and takes the ones in `body`. Answers every one that didn't take.
+priv fn rebind(session: rycast.platform.Session, body: [u8], mut watch: HotkeyWatch) -> Vec<HotkeyRefusal> needs { std.os.Libc, std.sys.Net, std.sys.Fs } {
+    let refused = std.mem.replace(mut watch.refused, [])
+    let wanted: Vec<Grab> = []
+    let at: u64 = 0
+    while at + 6 <= body.len() {
+        // X keycodes are Linux input codes plus 8.
+        wanted.push(Grab { id: field(body, at, 4).to_u32(), code: body[at + 4] + 8, mods: body[at + 5] })
+        at += 6
+    }
+    if watch.x is .None {
+        try {
+            if session.display is .Wayland { fail Refused { why: "Global shortcuts aren't supported on Wayland yet" } }
+            watch.x = .Some(X11.connect(session)?)
+        } catch { Refused { why } => { for g in wanted { refused.push(HotkeyRefusal { id: g.id, why: why.clone() }) }; return refused } }
+    }
+    let .Some(x) = std.mem.replace(mut watch.x, Option.None) else { return refused }
+    let locks = lock_states(mut x)
+    for g in watch.grabs { for lock in locks { ungrab(mut x, g, lock) } }
+    watch.grabs = []
+    for g in wanted {
+        let requests = [x.request(33, 1, [x.root, (g.mods.to_u16() | lock).to_u32() | g.code.to_u32() << 16 | 1 << 24, 1]) for lock in locks]
+        let _ = x.settle()
+        // Only `BadAccess` is another program's grab; either way none of it is kept.
+        if x.errors.any({ e => requests.contains(e.0) }) {
+            for lock in locks { ungrab(mut x, g, lock) }
+            refused.push(HotkeyRefusal { id: g.id, why: "Another app uses this shortcut" })
+        } else {
+            watch.grabs.push(g)
+        }
+        x.errors = []
+    }
+    let _ = x.settle()
+    watch.x = .Some(move x)
+    refused
+}
+
+priv fn ungrab(mut x: X11, g: Grab, lock: u16) needs { std.sys.Net } {
+    let _ = x.request(34, g.code, [x.root, (g.mods.to_u16() | lock).to_u32()])
+}
+
+/// Every mix of Caps Lock and Num Lock: a grab holds for one exact set of modifiers, and a lock that
+/// is on is one of them.
+priv fn lock_states(mut x: X11) -> Vec<u16> needs { std.sys.Net } {
+    let num = num_lock(mut x)
+    if num == 0 || num == LOCK { [0, LOCK] } else { [0, LOCK, num, num | LOCK] }
+}
+
+/// The modifier Num Lock (keysym 0xFF7F) sits on: asked, since it differs between keymaps.
+priv fn num_lock(mut x: X11) -> u16 needs { std.sys.Net } {
+    let count = (x.high_key - x.low_key).to_u32() + 1
+    let asked = x.request(101, 0, [x.low_key.to_u32() | count << 8])
+    let .Some(keymap) = x.answer(asked) else { return 0 }
+    let asked = x.request(119, 0, [])
+    let .Some(modifiers) = x.answer(asked) else { return 0 }
+    let (syms, per) = (keymap[1].to_u64(), modifiers[1].to_u64())
+    for slot in 0..8 * per {
+        let code = field(modifiers, 32 + slot, 1)
+        if code < x.low_key.to_u64() { continue }
+        for i in 0..syms {
+            if field(keymap, 32 + ((code - x.low_key.to_u64()) * syms + i) * 4, 4) == 0xFF7F { return 1u16 << (slot / per).to_u16() }
+        }
+    }
+    0
+}
