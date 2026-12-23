@@ -115,7 +115,7 @@ fn quiet_field<Msg>(look: Look, mut v: ui.View<Msg>, key: str, hint: str, f: ui.
     let style = v.style(ui.Style {
         font: type_.face()
         color: .Some(look.palette.of(if f.value.is_empty() { hint_ink } else { .Text }))
-        caret_ink: .Some(look.palette.of(.Text))
+        caret_ink: .Some(look.caret())
         pad: insets(0.0, 0.0, 0.0, 0.0)
         bg: .Some(ui.Color.clear())
     })

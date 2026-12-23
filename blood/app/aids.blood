@@ -2,7 +2,11 @@
 /// tooltips.
 namespace rycast
 
-pub struct Aids { pub digits: rycast.launcher.Digits = rycast.launcher.Digits {}, pub tips: rycast.launcher.Tips = rycast.launcher.Tips {} }
+pub struct Aids {
+    pub digits: rycast.launcher.Digits = rycast.launcher.Digits {}
+    pub tips: rycast.launcher.Tips = rycast.launcher.Tips {}
+    pub caret: rycast.launcher.Caret = rycast.launcher.Caret {}
+}
 
 pub enum AidMsg {
     /// The modifiers held changed: ⌘ alone is, or it isn't.
@@ -12,6 +16,8 @@ pub enum AidMsg {
     Over { what: rycast.launcher.Tipped }
     Left
     Rested { wait: u64 }
+    /// Half a blink of the text cursor went by.
+    Beat { run: u64 }
 }
 
 fn aid_step(mut s: State, msg: AidMsg, mut cmds: ui.Cmds<Msg>) {
@@ -21,6 +27,22 @@ fn aid_step(mut s: State, msg: AidMsg, mut cmds: ui.Cmds<Msg>) {
         .Over(what) => if s.aids.tips.step(.Over(what.clone())) is .Some(wait) { cmds.after(std.time.millis(rycast.launcher.REST_MS.to_i64()), .Aid(.Rested(wait))) }
         .Left => { let _ = s.aids.tips.step(.Left) }
         .Rested(wait) => { let _ = s.aids.tips.step(.Rested(wait)) }
+        .Beat(run) => blink(mut s, if s.phase is .Hidden && s.settings.display is .Closed { .Rest } else { .Beat(run) }, mut cmds)
+    }
+}
+
+/// Steps the text cursor's blink, and asks for its next half.
+fn blink(mut s: State, event: rycast.launcher.CaretEvent, mut cmds: ui.Cmds<Msg>) {
+    if s.aids.caret.step(event) is .Some(run) { cmds.after(std.time.millis(rycast.launcher.BLINK_MS.to_i64()), .Aid(.Beat(run))) }
+}
+
+/// Whether `msg` is the user's doing, which turns the cursor solid.
+fn touches_caret(msg: Msg) -> bool {
+    match msg {
+        .Scroll(_) | .ScrollMenu(_) | .Read(_) | .Tick | .Aid(_) | .Landed(_) | .Native(_) | .Active(false) => false
+        .Host(does) => does is .TypeArgument { .. } | .StepArgument(_) | .PressArgument(_)
+        .Ai(does) => !(does is .Scroll(_))
+        _ => true
     }
 }
 

@@ -116,7 +116,6 @@ pub fn popup_menu<Msg>(mut look: Look, mut v: ui.View<Msg>, titles: [str], now: 
     let y = m.top(now ?? 0, fit, high)
     v.rect("popup-scrim", ui.Box { w: .Fill, h: .Fill })
     v.on_click(send(.Shut))
-    menu_shadow(look, mut v, x, y, w, h)
     v.col("popup-place", ui.Box { w: .Fill, h: .Fill, pad: insets(x, y, 0.0, 0.0) }) { mut v =>
         v.col("popup-menu", ui.Box { style: floating(look, mut v), w: .Fixed(w), h: .Fixed(h), pad: ui.Insets.xy(POPUP_PAD, POPUP_PAD) }) { mut v =>
             for i in m.first..std.num.min(m.first + fit, titles.len()) { popup_row(mut look, mut v, i, titles[i], now == .Some(i), i == m.picked) }

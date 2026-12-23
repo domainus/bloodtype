@@ -97,8 +97,8 @@ priv const BANNER_W: f32 = 260.0
 /// Round the card, for its shadow.
 priv const MARGIN: f32 = 24.0
 priv const TILE: f32 = 52.0
-priv const TITLE: kit.Type = kit.Type { size: 13.0, weight: 600.0 }
-priv const WORDS: kit.Type = kit.Type { size: 12.0, weight: 400.0 }
+priv const TITLE: kit.Type = kit.Type { size: 13.0, weight: 600.0, line_height: 16.5 }
+priv const WORDS: kit.Type = kit.Type { size: 12.0, weight: 400.0, line_height: 15.0 }
 priv const BUTTON: kit.Type = kit.Type { size: 13.0, weight: 500.0 }
 
 /// The card's height for its words, wrapped roughly as they are drawn.
@@ -129,6 +129,32 @@ fn declare_overlays(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     } })
 }
 
+/// Shows the overlay `scene` names, for `--snap`: a meeting's banner, or the HUD.
+fn overlay_scene(mut s: State, scene: str) -> bool {
+    match scene {
+        "hud" => { s.host.hud.text = .Some("Copied to Clipboard"); true }
+        "banner" => {
+            s.host.banner.now = .Some(Banner {
+                from: Caller { plugin: "my-schedule", id: 0 }
+                title: "Eng Demos + Customer Stories (Bi-Weekly)"
+                message: .Some("Starts in 1 min. Do you want to join the Google Meet event?")
+                date: .Some(day_tile(s.host.clock, s.now_ms.to_i64()))
+                buttons: [BannerButton { id: "join", title: "Join Event" }]
+            })
+            true
+        }
+        _ => false
+    }
+}
+
+/// The overlay showing, in the middle of a window as big as the launcher's.
+fn draw_overlay(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let .Some(b) = s.host.banner.now else { draw_hud(s, look, mut v); return }
+    v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.col("window", ui.Box { w: .Fixed(BANNER_W + 2.0 * MARGIN), h: .Fixed(b.height()) }) { mut v => draw_banner(s, mut look, mut v) }
+    }
+}
+
 /// A tall dark pill with a hairline border and medium-weight text.
 fn draw_hud(s: State, look: kit.Look, mut v: ui.View<Msg>) {
     let .Some(text) = s.host.hud.text else { return }
@@ -138,9 +164,9 @@ fn draw_hud(s: State, look: kit.Look, mut v: ui.View<Msg>) {
             radius: 23.0
             bg: .Some(raised)
             border_w: 1.0
-            border: .Some(look.palette.of(.Border))
+            border: .Some(look.palette.over(look.palette.of(.Raised), .Border))
             pad: ui.Insets.xy(22.0, 0.0)
-            shadow_blur: 10.0
+            shadow_blur: 20.0
             shadow_dy: 6.0
             shadow_alpha: look.palette.shadow_alpha(look.palette.ground())
         })
@@ -162,7 +188,7 @@ fn draw_banner(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
             border_w: 1.0
             border: .Some(look.palette.over(raised, .Border))
             pad: ui.Insets.all(16.0)
-            shadow_blur: 15.0
+            shadow_blur: 30.0
             shadow_dy: 10.0
             shadow_alpha: look.palette.shadow_alpha(look.palette.ground())
         })
@@ -170,8 +196,8 @@ fn draw_banner(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
             if b.date is .Some(day) { date_tile(look, mut v, day.0, day.1) }
             else { icon(s, mut look, mut v, "icon", if b.icon is .None { plugin_mark(s, b.from.plugin) } else { b.icon.clone() }, Slot.square(TILE, raised)) }
             v.spacer("above", .Fixed(1.0), .Fixed(8.0))
-            kit.paragraph(look, mut v, "title", b.title, TITLE, .Text)
-            if b.message is .Some(m) { kit.paragraph(look, mut v, "message", m, WORDS, .SecondaryText) }
+            let _ = wrapped(mut look, mut v, "title", b.title, TITLE, look.palette.of(.Text), BANNER_W - 32.0)
+            if b.message is .Some(m) { let _ = wrapped(mut look, mut v, "message", m, WORDS, look.palette.over(raised, .Text, 0.85), BANNER_W - 32.0) }
             v.spacer("below", .Fixed(1.0), .Fixed(10.0))
             if b.buttons.len() > 1 {
                 v.col("buttons", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>

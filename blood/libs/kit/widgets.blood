@@ -9,7 +9,12 @@ pub struct Look {
     pub icons: Icons
     pub pictures: Pictures = Pictures.new()
     pub texts: Texts = Texts.new()
+    /// Whether the blinking text cursor is on.
+    pub caret_on: bool = true
 }
+
+/// The text cursor's colour: none in the dark half of its blink.
+fn Look.caret(look: Look) -> ui.Color { if look.caret_on { look.palette.of(.Text) } else { ui.Color.clear() } }
 
 /// The same look for another window: pictures belong to the window they were uploaded to.
 pub fn Look.fresh(look: Look) -> Look { Look { palette: look.palette, style: look.style, names: look.names.clone(), icons: look.icons.fresh() } }
@@ -119,7 +124,7 @@ pub fn result_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, row: Row, s
 }
 
 /// `box` outlined as the theme outlines its keycaps, chips and buttons, if it does.
-fn outlined(look: Look, move box: ui.Style, ground: ui.Color) -> ui.Style {
+pub fn outlined(look: Look, move box: ui.Style, ground: ui.Color) -> ui.Style {
     let out = move box
     if look.style.control_border > 0.0 { out.border_w = look.style.control_border; out.border = .Some(look.palette.over(ground, .Border)) }
     out
@@ -141,8 +146,8 @@ pub fn chip<Msg>(look: Look, mut v: ui.View<Msg>, text: str, ground: ui.Color) {
 }
 
 /// A section heading over a group of rows.
-pub fn heading<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, about: str = "") {
-    v.row(key, ui.Box { h: .Fixed(look.style.section_height), gap: 8.0, align: .End, pad: ui.Insets { left: 8.0, right: 8.0, bottom: 4.0, top: 0.0, specified: true } }) { mut v =>
+pub fn heading<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, about: str = "", side: f32 = 8.0) {
+    v.row(key, ui.Box { h: .Fixed(look.style.section_height), gap: 8.0, align: .End, pad: ui.Insets { left: side, right: side, bottom: 4.0, top: 0.0, specified: true } }) { mut v =>
         label(look, mut v, "text", look.names.heading(look.style, text), look.style.types.heading, if look.style.heading_accent { .Accent } else { .SecondaryText })
         if !about.is_empty() { label(look, mut v, "about", about, look.style.types.heading, .TertiaryText) }
     }

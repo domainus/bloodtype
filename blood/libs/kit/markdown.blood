@@ -259,7 +259,8 @@ pub fn markdown<Msg>(mut look: Look, mut v: ui.View<Msg>, r: Reading, link: |str
         let at = over
         for i in first..end {
             let b = sheet.blocks[i]
-            block(mut look, mut v, i, b, sheet.laid[i], r, r.top - at - b.above, link, copy, picture)
+            let on = if i + 1 < sheet.blocks.len() { sheet.blocks[i + 1].joined } else { 0 }
+            block(mut look, mut v, i, b, on, sheet.laid[i], r, r.top - at - b.above, link, copy, picture)
             at += b.above + sheet.laid[i].h
         }
         if y > at { v.spacer("under", .Fill, .Fixed(y - at)) }
@@ -270,14 +271,16 @@ pub fn markdown<Msg>(mut look: Look, mut v: ui.View<Msg>, r: Reading, link: |str
 
 priv fn at_insets(left: f32, top: f32) -> ui.Insets { ui.Insets { left, top, right: 0.0, bottom: 0.0, specified: true } }
 
-/// `from` is how far into the block's body the view starts.
-priv fn block<Msg>(mut look: Look, mut v: ui.View<Msg>, i: u64, b: Block, laid: Laid, r: Reading, from: f32, link: |str| -> Option<Msg>, copy: |str| -> Option<Msg>, picture: |mut Look, mut ui.View<Msg>, move Still| -> ()) {
+/// `from` is how far into the block's body the view starts, and `on` how many of its quotes run on
+/// into the next.
+priv fn block<Msg>(mut look: Look, mut v: ui.View<Msg>, i: u64, b: Block, on: u64, laid: Laid, r: Reading, from: f32, link: |str| -> Option<Msg>, copy: |str| -> Option<Msg>, picture: |mut Look, mut ui.View<Msg>, move Still| -> ()) {
     let p = look.palette
     v.stack_ix(i, ui.Box { w: .Fixed(r.width), h: .Fixed(b.above + laid.h) }) { mut v =>
         for k in 0..b.bars.len() {
             let top = if k < b.joined { 0.0 } else { b.above }
+            let (over, under): (f32, f32) = (if k < b.joined { 0.0 } else { 1.0 }, if k < on { 0.0 } else { 1.0 })
             v.col_at("bar", k, ui.Box { pad: at_insets(b.bars[k], top) }) { mut v =>
-                v.rect("bar", ui.Box { w: .Fixed(QUOTE_BAR), h: .Fixed(laid.h + b.above - top), style: v.style(ui.Style { bg: .Some(p.over(r.ground, .Separator)) }) })
+                v.rect("bar", ui.Box { w: .Fixed(QUOTE_BAR), h: .Fixed(laid.h + b.above - top), style: v.style(ui.Style { bg: .Some(p.over(r.ground, .Separator)), radii: .Some(ui.CornerRadii { tl: over, tr: over, br: under, bl: under }) }) })
             }
         }
         for k in 0..b.marks.len() {
@@ -350,8 +353,8 @@ priv fn body<Msg>(mut look: Look, mut v: ui.View<Msg>, b: Body, laid: Laid, r: R
     }
 }
 
-/// Where a hairline at `at` covers the middle of a pixel, so it shows on a plain display too.
-priv fn on_pixel(at: f32) -> f32 { std.f32.floor(at) + 0.25 }
+/// Where a hairline near `at` fills one row of a Retina display's pixels, not half of two.
+priv fn on_pixel(at: f32) -> f32 { std.f32.floor(at * 2.0) / 2.0 }
 
 priv fn table<Msg>(look: Look, mut v: ui.View<Msg>, sides: [Side], laid: Laid, r: Reading, from: f32, link: |str| -> Option<Msg>) {
     let p = look.palette

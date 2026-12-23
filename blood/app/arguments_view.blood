@@ -14,8 +14,10 @@ fn arguments_bar(s: State, f: Filling, mut look: kit.Look, mut v: ui.View<Msg>) 
     kit.search_mark(mut look, mut v)
     if f.origin is .Row {
         // The field is as wide as what was typed, so the chips follow it (Tinycast's `.afterQuery`).
-        let wide = std.num.clamp(look.texts.widths.of(mut v, s.query.value, type_) + 4.0, 4.0, 360.0)
-        v.col("typed", ui.Box { w: .Fixed(wide) }) { mut v => kit.field(look, mut v, "query", "", s.query, type_, { move change => .Typed(change) }); hears_mods(mut v) }
+        let wide = std.num.clamp(look.texts.widths.of(mut v, s.query.value, type_) + 2.0, 4.0, 360.0)
+        // The same node as without fields: under another it would lose the keyboard as they appear.
+        kit.field(look, mut v, "query", "", s.query, type_, { move change => .Typed(change) }, .Fixed(wide))
+        hears_mods(mut v)
     } else {
         let typed = s.query.value.trim().clone()
         let lead = look.texts.widths.cut(mut v, if typed.is_empty() { f.title } else { typed }, type_, 240.0)

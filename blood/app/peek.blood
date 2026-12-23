@@ -176,7 +176,7 @@ priv fn peek_body(path: str, holds: Holds, mut look: kit.Look, mut v: ui.View<Ms
     let ground = p.of(.Background)
     let fill = p.over(ground, .Control, 0.4)
     let card = ui.Box { h: .Fixed(tall), pad: ui.Insets.all(14.0), style: v.style(ui.Style { radius: 10.0, bg: .Some(fill), border_w: 1.0, border: .Some(p.over(fill, .Border)), clip_children: true }) }
-    let width = kit.PANEL_W - 56.0
+    let width = look.style.panel_w() - 56.0
     match holds.body {
         .Text { text, more } => v.col("card", card) { mut v =>
             let runs: Vec<kit.Run> = [kit.Run { text: text.clone(), type_: PEEK_TEXT, ink: p.of(.Text) }]

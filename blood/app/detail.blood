@@ -91,7 +91,7 @@ priv fn foot_fade(look: kit.Look, mut v: ui.View<Msg>) {
 }
 
 priv fn reading(s: State, look: kit.Look, key: str, text: str, width: f32, from: f32) -> kit.Reading {
-    kit.Reading { key: key.clone(), text: text.clone(), width, top: s.reader.offset - from, view: body_height(look.style), ground: look.palette.of(.Background) }
+    kit.Reading { key: key.clone(), text: text.clone(), width, top: s.reader.offset - from, view: body_height(look.style), ground: look.palette.ground() }
 }
 
 priv fn draw_text(s: State, mut look: kit.Look, mut v: ui.View<Msg>, r: kit.Reading) -> f32 {
@@ -131,7 +131,7 @@ pub fn still_picture(s: State, mut look: kit.Look, mut v: ui.View<Msg>, still: k
 /// `Detail.Metadata`). Both scroll on their own.
 pub fn detail(s: State, text: str, facts: [rycast.views.Meta], mut look: kit.Look, mut v: ui.View<Msg>) {
     let foot = look.style.foot_height() + 8.0
-    let w = kit.PANEL_W - (if facts.is_empty() { 0.0 } else { META_W + 1.0 })
+    let w = look.style.panel_w() - (if facts.is_empty() { 0.0 } else { META_W + 1.0 })
     let r = reading(s, look, "detail", text, w - 36.0, 16.0)
     v.row("detail", ui.Box { h: .Fill }) { mut v =>
         let port = Port.open(s, mut v, ui.Box { w: .Fixed(w), h: .Fill }, ui.Box { pad: at_insets(18.0, 16.0, 18.0, foot) })
@@ -159,7 +159,7 @@ pub fn split(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     if row < s.rows.len() { if s.rows[row].target is .ViewItem(i) { at = i } }
     let text = showing(s) { page => if at < page.shows.items.len() { page.shows.items[at].detail.clone() ?? "" } else { "" } } ?? ""
     let facts: Vec<rycast.views.Meta> = showing(s) { page => if at < page.shows.items.len() { page.shows.items[at].metadata.clone() } else { [] } } ?? []
-    let w = kit.PANEL_W - SPLIT_W - 1.0
+    let w = look.style.panel_w() - SPLIT_W - 1.0
     let inner = w - 2.0 * SPLIT_PAD
     let r = reading(s, look, "split", text, inner, SPLIT_PAD)
     v.row("split", ui.Box { h: .Fixed(tall) }) { mut v =>

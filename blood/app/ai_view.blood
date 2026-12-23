@@ -200,7 +200,7 @@ priv fn answer_of(s: State, i: u64, turn: rycast.ai.Turn, y: f32, mut look: kit.
             if value.trim().is_empty() { continue }
             if parts > 0 { h += BLOCK_GAP }
             parts += 1
-            let r = kit.Reading { key: "${live.chat.id}-${i}-${b}", text: value.clone(), flow: if on { .Streaming } else { .Whole }, width: w, top: s.ai.reader.offset - y - h, view: s.ai.reader.view, ground: look.palette.of(.Background) }
+            let r = kit.Reading { key: "${live.chat.id}-${i}-${b}", text: value.clone(), flow: if on { .Streaming } else { .Whole }, width: w, top: s.ai.reader.offset - y - h, view: s.ai.reader.view, ground: look.palette.ground() }
             h += kit.markdown(mut look, mut v, r, { url => .Some(.Follow(url.clone())) }, { text => .Some(.CopyCode(text.clone())) }) { mut look, mut v, move still => still_picture(s, mut look, mut v, still) }
         }
         // While it comes in one line shimmers under it, whatever it is doing; its tool calls fold into
@@ -233,7 +233,7 @@ priv fn answer_of(s: State, i: u64, turn: rycast.ai.Turn, y: f32, mut look: kit.
                 if copies {
                     v.row("copy", ui.Box { style: v.style(ui.Style { radius: 6.0, hover_bg: .Some(look.palette.over(look.palette.ground(), .Control)) }), w: .Fixed(24.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v =>
                         v.on_click(.Ai(.CopyAnswer(i)))
-                        look.icons.draw(mut v, "mark", "rycast-copy", 14.0, look.palette.rgba(.SecondaryText))
+                        look.icons.draw(mut v, "mark", "rycast-copy", 13.0, look.palette.rgba(.SecondaryText))
                     }
                     tip(s, mut v, "Copy Answer", true)
                 }

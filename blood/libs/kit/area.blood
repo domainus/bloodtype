@@ -188,7 +188,7 @@ pub fn form_area<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, hint: str, 
     let plain = ui.Style {
         font: type_.face()
         color: .Some(ink)
-        caret_ink: .Some(look.palette.of(.Text))
+        caret_ink: .Some(look.caret())
         pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: 0.0, specified: true }
         bg: .Some(ui.Color.clear())
         blocks_input: false

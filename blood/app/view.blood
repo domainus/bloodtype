@@ -2,6 +2,7 @@
 namespace rycast
 
 pub fn draw_launcher(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    look.caret_on = s.aids.caret.shows()
     kit.panel(mut look, mut v, { mut look, mut v => inside(s, mut look, mut v) })
 }
 
@@ -84,13 +85,32 @@ priv fn search_bar(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     }
 }
 
+priv const ROOT_HINT: str = "Search for apps and commands…"
+
+/// What a view's search field says while it is empty.
+priv fn view_hint(s: State, frame: Frame) -> str {
+    if frame.source is .Ai { return s.ai.engine.placeholder() }
+    if frame.content is .Ready(page) { if page.shows.placeholder is .Some(own) { return own.clone() } }
+    "Search ${frame.title}…"
+}
+
 priv fn search_row(s: State, side: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
     let st = look.style
-    v.row("search", ui.Box { h: .Fixed(st.search_height), gap: 12.0, align: .Center, pad: ui.Insets.xy(side, 0.0) }) { mut v =>
+    // Argument fields stand a little closer than a lone query does.
+    let fields = s.stack.is_empty() && s.host.filling is .Some(_) && (inline(s) || s.phase is .Arguments(_))
+    v.row("search", ui.Box { h: .Fixed(st.search_height), gap: if fields { 10.0 } else { 12.0 }, align: .Center, pad: ui.Insets.xy(side, 0.0) }) { mut v =>
+        if s.phase is .Asking(_) {
+            // Under a question the text stays as it was, but typing can't change it.
+            if s.stack.is_empty() { kit.search_mark(mut look, mut v) } else { kit.back(mut look, mut v, .Host(.Answer(false)), { mut v => tip(s, mut v, "Back") }) }
+            let typed = s.query.value.clone()
+            let hint = if s.stack.is_empty() { ROOT_HINT } else { view_hint(s, s.stack[s.stack.len() - 1]) }
+            kit.label(look, mut v, "still", if typed.is_empty() { hint } else { typed }, st.types.search, if typed.is_empty() { .TertiaryText } else { .Text }, .Fill)
+            return
+        }
         if !s.stack.is_empty() && !(s.phase is .Arguments(_)) { view_bar(s, s.stack[s.stack.len() - 1], mut look, mut v); return }
         if s.host.filling is .Some(f) { if inline(s) || s.phase is .Arguments(_) { arguments_bar(s, f, mut look, mut v); return } }
         kit.search_mark(mut look, mut v)
-        kit.field(look, mut v, "query", "Search for apps and commands…", s.query, st.types.search, { move change => .Typed(change) })
+        kit.field(look, mut v, "query", ROOT_HINT, s.query, st.types.search, { move change => .Typed(change) })
         hears_mods(mut v)
         v.row("ask", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
             v.on_click(.Ai(.Tab))
@@ -105,14 +125,11 @@ priv fn search_row(s: State, side: f32, mut look: kit.Look, mut v: ui.View<Msg>)
 priv fn view_bar(s: State, frame: Frame, mut look: kit.Look, mut v: ui.View<Msg>) {
     kit.back(mut look, mut v, .Key(.Escape), { mut v => tip(s, mut v, "Back") })
     if frame.source is .Camera { kit.label(look, mut v, "title", frame.title, look.style.types.search, .Text); return }
-    let hint = "Search ${frame.title}…"
     if frame.content is .Ready(page) {
         if page.shows.is_form() { kit.label(look, mut v, "title", frame.title, look.style.types.search, .Text); v.spacer("space", .Fill, .Fixed(1.0)); link(page.shows, look, mut v); return }
         if !page.shows.has_rows() { v.spacer("space", .Fill, .Fixed(1.0)); link(page.shows, look, mut v); return }
-        if page.shows.placeholder is .Some(own) { hint = own.clone() }
-        if frame.source is .Ai { hint = s.ai.engine.placeholder() }
     }
-    kit.field(look, mut v, "query", hint, s.query, look.style.types.search, { move change => .Typed(change) })
+    kit.field(look, mut v, "query", view_hint(s, frame), s.query, look.style.types.search, { move change => .Typed(change) })
     hears_mods(mut v)
     if dropdown_of(s) is .Some(d) { dropdown_button(s, d, mut look, mut v) }
     if frame.content is .Ready(page) { link(page.shows, look, mut v) }
@@ -152,7 +169,7 @@ priv fn empty(s: State, shows: rycast.views.View, mut look: kit.Look, mut v: ui.
         kit.empty_state(mut look, mut v, plain, e.title.clone() ?? "No Results", e.description.clone() ?? "") { mut look, mut v =>
             match e.icon {
                 .None => {}
-                .Glyph(text) if text != "✦" => kit.glyph(mut v, "mark", text, look.style.types.hero, look.palette.of(.Text))
+                .Glyph(text) => if text == "✦" { look.icons.draw(mut v, "mark", "rycast-sparkle", 28.0, look.palette.rgba(.Accent)) } else { kit.glyph(mut v, "mark", text, look.style.types.hero, look.palette.of(.Text)) }
                 _ => icon(s, mut look, mut v, "mark", e.icon, Slot.square(if plain { 28.0 } else { 48.0 }, ground))
             }
         }
@@ -160,7 +177,10 @@ priv fn empty(s: State, shows: rycast.views.View, mut look: kit.Look, mut v: ui.
     }
     let typed = s.query.value.trim().clone()
     let short = kit.shorten(typed, 40)
-    kit.empty_mark(mut look, mut v, "rycast-magnifier", false, if typed.is_empty() { "Nothing Here Yet" } else { "No Results" }, if typed.is_empty() { "" } else { "Nothing matches “${short}”" })
+    let ink = look.palette.of(.SecondaryText)
+    // A little quieter than an empty state's own mark.
+    let quiet = look.palette.rgba(.SecondaryText) & 0xffffff00 | (look.palette.linear_alpha(ground, ink, ink.a * 0.8) * 255.0).to_u32()
+    kit.empty_state(mut look, mut v, true, if typed.is_empty() { "Nothing Here Yet" } else { "No Results" }, if typed.is_empty() { "" } else { "Nothing matches “${short}”" }) { mut look, mut v => look.icons.draw(mut v, "mark", "rycast-magnifier", 26.0, quiet) }
 }
 
 /// Whether the top view is waiting: for its first answer, or for more.
@@ -175,7 +195,8 @@ priv fn foot(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let st = look.style
     v.col("foot", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
         v.stack("band", ui.Box { w: .Fill, h: .Fixed(st.foot_height() + 12.0) }) { mut v =>
-            kit.fade(look, mut v, "fade", st.foot_height() + 12.0, false)
+            // Only over what runs on under the bar: the rest stops above it.
+            if !(s.phase is .Peek(_) || splits(s) || in_form(s) || camera_showing(s)) { kit.foot_fade(look, mut v, st.foot_height() + 12.0) }
             // Its free space moves the panel too, as Raycast's does; the fade over the rows doesn't.
             v.col("grip-place", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v => v.stack("room", ui.Box { w: .Fill, h: .Fixed(st.foot_height()) }) { mut v => grip(mut v) } }
             if on_ai(s) && s.ai.tail is .ScrolledUp { to_newest(s, mut look, mut v) }
@@ -203,6 +224,8 @@ priv fn command_pill(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let title = if grid_of(s) is .Some(_) && row < s.rows.len() { s.rows[row].title.clone() } else { top.title.clone() }
     let lead: rycast.catalog.Icon = match top.source { .Plugin { plugin, view_id } => view_icon(s, plugin, view_id), _ => .None }
     if top.source is .Camera { kit.status_pill(mut look, mut v, title, true) { mut look, mut v => look.icons.draw(mut v, "icon", "camera", 18.0, look.palette.rgba(.SecondaryText)) }; return }
+    let own = match top.source { .PickDate { .. } => "calendar", .OpenWith => "folder-open", _ => "" }
+    if !own.is_empty() { kit.status_pill(mut look, mut v, title, true) { mut look, mut v => look.icons.draw(mut v, "icon", own, std.f32.round(look.style.icon_size * kit.IN_BOX), look.palette.rgba(.Text)) }; return }
     if lead is .None { kit.status_pill(mut look, mut v, title, false, { mut _look, mut _v => {} }); return }
     kit.status_pill(mut look, mut v, title, true) { mut look, mut v => icon(s, mut look, mut v, "icon", lead, Slot.square(18.0, look.palette.of(.Raised))) }
 }
@@ -234,9 +257,13 @@ fn hints(s: State) -> Vec<kit.Hint> {
         let area = showing(s, { page => page.shows.fields.any({ f => f.kind is .TextArea }) }) ?? false
         return [kit.Hint { title: if actions.is_empty() { "Submit" } else { actions[0].title.clone() }, caps: if area { kit.caps("cmd+enter") } else { ["↵"] } }, kit.Hint { title: "Actions", caps: toggle }]
     }
+    // With no rows, ↵ runs only an empty view's own action: the view's own stay behind ⌘K.
+    let bare = s.rows.is_empty() && !camera_showing(s) && (showing(s) { page => page.shows.has_rows() && (if page.shows.empty is .Some(e) { e.actions.is_empty() } else { true }) } ?? false)
+    // A row that says nothing about it opens.
+    if actions.is_empty() && !s.rows.is_empty() { return [kit.Hint { title: "Open", caps: ["↵"] }, kit.Hint { title: "Actions", caps: toggle }] }
     // No photo to take while the camera can't show.
-    if s.rows.is_empty() && (actions.is_empty() || only_menu(s)) || camera_showing(s) && s.native.camera.machine.phase is .Unavailable(_) { return [kit.Hint { title: "Actions", caps: toggle }] }
-    [kit.Hint { title: if actions.is_empty() { "Open" } else { actions[0].title.clone() }, caps: ["↵"] }, kit.Hint { title: "Actions", caps: toggle }]
+    if bare || actions.is_empty() || s.rows.is_empty() && only_menu(s) || camera_showing(s) && s.native.camera.machine.phase is .Unavailable(_) { return [kit.Hint { title: "Actions", caps: toggle }] }
+    [kit.Hint { title: actions[0].title.clone(), caps: ["↵"] }, kit.Hint { title: "Actions", caps: toggle }]
 }
 
 /// The action panel (⌘K) as Raycast draws it: a small menu over the launcher's bottom-right corner.
@@ -254,13 +281,12 @@ priv fn menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: u64) {
     let empty = s.actions.is_empty()
     let lines_h = if empty { kit.MENU_ROW_H } else { s.menu.view }
     let menu_h = lines_h + kit.MENU_CHROME_H
-    kit.menu_shadow(look, mut v, look.style.panel_w() - kit.MENU_INSET - kit.MENU_W, look.style.panel_h() - kit.MENU_INSET - menu_h, kit.MENU_W, menu_h)
     v.col("menu-place", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, pad: ui.Insets.all(kit.MENU_INSET) }) { mut v =>
         let raised = look.palette.of(.Raised)
         v.col("menu", ui.Box { style: kit.floating(look, mut v), w: .Fixed(kit.MENU_W), h: .Fixed(menu_h) }) { mut v =>
             v.spacer("above", .Fill, .Fixed(kit.MENU_PAD))
             if sub is .Some(_) { kit.submenu_heading(mut look, mut v, title, .Key(.Escape), { mut v => tip(s, mut v, "Back  esc") }) } else { kit.menu_heading(look, mut v, title) }
-            v.col("wheel", ui.Box { w: .Fill, h: .Fixed(lines_h) }) { mut v =>
+            v.stack("wheel", ui.Box { w: .Fill, h: .Fixed(lines_h) }) { mut v =>
                 if empty {
                     v.row("none", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v => kit.label(look, mut v, "text", "No actions", look.style.types.body, .TertiaryText) }
                 } else {
@@ -288,6 +314,7 @@ priv fn menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: u64) {
                         }
                     }
                 }
+                menu_edges(s, look, mut v)
             }
             v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.ScrollMenu(dy)), _ => .Pass } }
             v.spacer("below", .Fill, .Fixed(kit.MENU_PAD))

@@ -154,6 +154,8 @@ fn submit_arguments(mut s: State, mut cmds: ui.Cmds<Msg>) {
 fn run_arguments(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let .Some(f) = move std.mem.replace(mut s.host.filling, .None) else { return }
     let launch = Launch { how: f.launch.how, query: f.launch.query.clone(), context: f.launch.context.clone() }
+    // The fields are done with; what the command shows may move the keyboard on.
+    cmds.focus(home_id(s))
     // Searched for, the command learns what found it.
     if f.origin is .Row { launch.query = .Some(s.query.value.clone()) }
     for i in 0..f.specs.len() {

@@ -23,6 +23,7 @@ pub fn rows(s: State, mut look: kit.Look, mut v: ui.View<Msg>, inset: f32) {
         v.col("wheel", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             if welcomes(s) { welcome_card(s, mut look, mut v) }
             if header_of(s) is .Some(h) { greeting(h, look, mut v) }
+            if grid_of(s) is .Some(g) { if !g.pictures { v.spacer("above", .Fill, .Fixed(GRID_TOP)) } }
             let at = s.list.scroller.shown()
             v.list("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(inset, 0.0) }, at) { mut v =>
                 for i in at.first..at.end { line(s, mut look, mut v, i) }
@@ -36,7 +37,7 @@ pub fn rows(s: State, mut look: kit.Look, mut v: ui.View<Msg>, inset: f32) {
 
 priv fn line(s: State, mut look: kit.Look, mut v: ui.View<Msg>, i: u64) {
     match s.list.lines[i] {
-        .Heading(n) => v.col_at("line", i, ui.Box {}) { mut v => kit.heading(look, mut v, "heading", heading_of(s, s.rows[n]), subheading_of(s, s.rows[n])) }
+        .Heading(n) => v.col_at("line", i, ui.Box {}) { mut v => kit.heading(look, mut v, "heading", heading_of(s, s.rows[n]), subheading_of(s, s.rows[n]), if grid_of(s) is .Some(g) { if g.pictures { 2.0 } else { 8.0 } } else { 8.0 }) }
         .Row(n) => v.col_at("line", i, ui.Box {}) { mut v => row(s, mut look, mut v, n) }
         .Cells { first, count } => v.row_at("line", i, ui.Box { w: .Fill, h: .Fixed(s.list.heights[i]), gap: if grid_of(s) is .Some(g) { g.gap } else { 0.0 } }) { mut v =>
             for n in first..first + count { 
@@ -60,12 +61,12 @@ priv fn row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
     if r.target is .ViewItem(at) {
         extras = showing(s) { page => let it = page.shows.items[at]; Extras { own: true, dimmed: it.dimmed, tooltip: it.tooltip.clone(), column: it.lead.clone(), accessories: it.accessories.clone() } } ?? extras
     }
-    let all = if splits(s) { SPLIT_W - 2.0 * ROWS_PAD } else { kit.PANEL_W - 2.0 * look.style.list_inset }
+    let all = if splits(s) { SPLIT_W - 2.0 * ROWS_PAD } else { look.style.panel_w() - 2.0 * look.style.list_inset }
     let room = all - 16.0 - look.style.icon_size - 13.0 - ends_width(s, mut look, mut v, r, extras, digit_of(s, n))
     let what = kit.Row { room,  title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone(), kind: if extras.own { "" } else { r.kind.clone() }, column: extras.column.clone(), faded: extras.dimmed && !picked, digit: digit_of(s, n) }
     kit.result_row(mut look, mut v, n, what, picked, .ClickRow(n)
         { mut v => if extras.tooltip is .Some(text) { tip(s, mut v, text, true) } }
-        { mut look, mut v => row_icon(s, mut look, mut v, r, Slot.square(look.style.icon_size, ground, picked)) }
+        { mut look, mut v => row_icon(s, mut look, mut v, r, Slot { leads: true, ..Slot.square(look.style.icon_size, ground, picked) }) }
         { mut look, mut v => for k in 0..extras.accessories.len() { accessory(s, mut look, mut v, n, k, extras.accessories[k], picked, ground) } }
     )
 }

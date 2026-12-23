@@ -76,8 +76,8 @@ priv fn Plugins.view_info(p: Plugins, id: str, view_id: str) -> Option<rycast.pl
 
 /// The icon of the command that opens a view: the foot shows it.
 pub fn view_icon(s: State, plugin: str, view_id: str) -> rycast.catalog.Icon {
-    if s.plugins.get(plugin) is .Some(p) { for c in p.adds.commands { if c.opens_view == .Some(view_id.clone()) { return plugin_icon(c.icon) } } }
-    .None
+    if s.plugins.get(plugin) is .Some(p) { for c in p.adds.commands { if c.opens_view == .Some(view_id.clone()) { let i = plugin_icon(c.icon); if !(i is .None) { return i } } } }
+    plugin_mark(s, plugin)
 }
 
 /// Notes a plugin's log line, toast or error.
