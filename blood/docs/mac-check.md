@@ -107,3 +107,9 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
 - Open Camera: the panel stays while macOS asks; ↵ puts a photo in Pictures; the light goes out when the
   view closes, when Rycast quits, and when it closes while the camera is still starting.
 - Save Diagnostic Capture shows its file in Finder.
+
+## Theme shaders and effects
+
+- Dead Air: the tape effect and red glow, in the launcher and Settings.
+- A theme with its own `.wgsl` file, and one with a shader on `search`, `picked` or `bar` alone.
+- The window's corners and shadow stay as they are with a shader on.
