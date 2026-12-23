@@ -107,7 +107,6 @@ pub fn dropdown_menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: 
     v.on_click(.ClickAway)
     let top = look.style.search_height - 6.0
     let menu_h = kit.MENU_FIND_H + 13.0 + (if s.places.is_empty() { CHOICE_H } else { s.menu.view })
-    kit.menu_shadow(look, mut v, look.style.panel_w() - look.style.bar_inset - CHOICES_W, top, CHOICES_W, menu_h)
     v.col("menu-place", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { left: 0.0, right: look.style.bar_inset, top, bottom: 0.0, specified: true } }) { mut v =>
         let raised = look.palette.of(.Raised)
         let empty = s.places.is_empty()
@@ -151,13 +150,18 @@ priv fn choice_line(s: State, d: rycast.views.Dropdown, mut look: kit.Look, mut 
             let selected = k == picked
             let ground = if selected { look.palette.over(raised, .Selection) } else { raised }
             v.col_at("line", i, ui.Box { pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
-                let style = v.style(ui.Style { radius: look.style.row_radius, pad: ui.Insets.xy(8.0, 0.0), bg: if selected { .Some(ground) } else { .None }, hover_bg: .Some(if selected { ground } else { look.palette.over(raised, .Control, 0.5) }) })
-                v.row_ix(k, ui.Box { style, h: .Fixed(CHOICE_H), gap: 9.0, align: .Center }) { mut v =>
-                    v.on_click(.ClickAction(k))
-                    // One choice at a time: a tick, not a checkbox (which reads as many).
-                    v.row("tick", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), align: .Center, justify: .Center }) { mut v => if o.value == chosen(s) { look.icons.draw(mut v, "mark", "rycast-check", 13.0, look.palette.rgba(.Accent) | 0xff) } }
-                    if !(o.icon is .None) { icon(s, mut look, mut v, "icon", o.icon, Slot.square(16.0, ground, selected)) }
-                    kit.label(look, mut v, "title", o.title, look.style.types.body, if selected { .SelectionText } else { .Text }, .Fill)
+                let fill = ui.Style { radius: look.style.row_radius, corners: look.style.corners.shape(), pad: ui.Insets.xy(8.0, 0.0), bg: if selected { .Some(ground) } else { .None }, hover_bg: .Some(if selected { ground } else { look.palette.over(raised, .Control, 0.5) }) }
+                if selected { fill = kit.ringed(look, move fill) }
+                v.stack("pick", ui.Box { h: .Fixed(CHOICE_H) }) { mut v =>
+                    if selected { kit.under_pick(look, mut v, CHOICES_W - 12.0, CHOICE_H, raised, false) }
+                    v.row_ix(k, ui.Box { style: v.style(fill), h: .Fixed(CHOICE_H), gap: 9.0, align: .Center }) { mut v =>
+                        v.on_click(.ClickAction(k))
+                        // One choice at a time: a tick, not a checkbox (which reads as many).
+                        v.row("tick", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), align: .Center, justify: .Center }) { mut v => if o.value == chosen(s) { look.icons.draw(mut v, "mark", "rycast-check", 13.0, look.palette.rgba(.Accent) | 0xff) } }
+                        if !(o.icon is .None) { icon(s, mut look, mut v, "icon", o.icon, Slot.square(16.0, ground, selected)) }
+                        kit.label(look, mut v, "title", o.title, look.style.types.body, if selected { .SelectionText } else { .Text }, .Fill)
+                    }
+                    if selected { kit.over_pick(look, mut v) }
                 }
             }
         }

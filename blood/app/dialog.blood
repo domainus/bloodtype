@@ -73,6 +73,7 @@ fn dialog(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let st = look.style
     let raised = look.palette.of(.Raised)
     let veil = look.palette.veil(.Dim)
+    let tinted = look.palette.tints_shadow()
     v.stack("asking", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         // Clicks beside the card go nowhere: a question wants an answer.
         v.rect("veil", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(veil), radius: st.panel_radius, corners: st.corners.shape() }) })
@@ -84,25 +85,42 @@ fn dialog(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
                 border_w: 1.0
                 border: .Some(look.palette.over(raised, .Border))
                 pad: ui.Insets { left: CARD_PAD, right: CARD_PAD, top: 20.0, bottom: 16.0, specified: true }
-                shadow_blur: 20.0
+                shadow_blur: 40.0
                 shadow_dy: 12.0
-                shadow_alpha: look.palette.shadow_alpha(look.palette.ground())
+                shadow_alpha: if tinted { 0.0 } else { look.palette.shadow_alpha(look.palette.ground()) }
             })
-            v.col("card", ui.Box { style: card, w: .Fixed(CARD_W), h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                let mark = asking_icon(s, q.plugin)
-                if mark is .None { look.icons.draw(mut v, "mark", "rycast-mark", MARK, look.palette.rgba(.Accent)) }
-                else { icon(s, mut look, mut v, "mark", mark, Slot.square(MARK, raised)) }
-                v.spacer("above", .Fixed(1.0), .Fixed(6.0))
-                kit.centred(mut look, mut v, "title", q.title, st.types.body.at(600.0), .Text, CARD_W - 2.0 * CARD_PAD)
-                if q.message is .Some(m) { kit.centred(mut look, mut v, "message", m, st.types.label, .SecondaryText, CARD_W - 2.0 * CARD_PAD) }
-                v.spacer("below", .Fixed(1.0), .Fixed(10.0))
-                v.row("buttons", ui.Box { w: .Fill, h: .Fixed(30.0), gap: 8.0 }) { mut v =>
-                    push_button(look, mut v, "no", q.no, .Host(.Answer(false)))
-                    push_button(look, mut v, "yes", q.yes, .Host(.Answer(true)))
+            v.stack("thrown-on", ui.Box { w: .Fixed(CARD_W), h: .Hug }) { mut v =>
+                if tinted { let tall = card_h(q, mut look, mut v); kit.card_shadow(look, mut v, CARD_W, tall, 14.0, 40.0, 12.0) }
+                v.col("card", ui.Box { style: card, w: .Fixed(CARD_W), h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    let mark = asking_icon(s, q.plugin)
+                    if mark is .None { look.icons.draw(mut v, "mark", "rycast-mark", MARK, look.palette.rgba(.Accent)) }
+                    else { icon(s, mut look, mut v, "mark", mark, Slot.square(MARK, raised)) }
+                    v.spacer("above", .Fixed(1.0), .Fixed(6.0))
+                    kit.centred(mut look, mut v, "title", q.title, st.types.body.at(600.0), .Text, CARD_W - 2.0 * CARD_PAD)
+                    if q.message is .Some(m) { kit.centred(mut look, mut v, "message", m, st.types.label, .SecondaryText, CARD_W - 2.0 * CARD_PAD) }
+                    v.spacer("below", .Fixed(1.0), .Fixed(10.0))
+                    v.row("buttons", ui.Box { w: .Fill, h: .Fixed(30.0), gap: 8.0 }) { mut v =>
+                        push_button(look, mut v, "no", q.no, .Host(.Answer(false)))
+                        push_button(look, mut v, "yes", q.yes, .Host(.Answer(true)))
+                    }
                 }
             }
         }
     }
+}
+
+/// How high the card is for its words.
+priv fn card_h(q: Alert, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+    let t = look.style.types
+    let ink = look.palette.of(.Text)
+    let h = 20.0 + MARK + 6.0 + 10.0 + 30.0 + 16.0 + 4.0 * 6.0
+    let title = kit.set_runs(mut look.texts.widths, mut v, [kit.Run { text: q.title.clone(), type_: t.body.at(600.0), ink }], CARD_W - 2.0 * CARD_PAD)
+    h += title.lines.to_f32() * std.f32.ceil(t.body.size * 1.2)
+    if q.message is .Some(m) {
+        let words = kit.set_runs(mut look.texts.widths, mut v, [kit.Run { text: m.clone(), type_: t.label, ink }], CARD_W - 2.0 * CARD_PAD)
+        h += 6.0 + words.lines.to_f32() * std.f32.ceil(t.label.size * 1.2)
+    }
+    h
 }
 
 priv fn push_button(look: kit.Look, mut v: ui.View<Msg>, key: str, b: AlertButton, move press: Msg) {
@@ -113,7 +131,7 @@ priv fn push_button(look: kit.Look, mut v: ui.View<Msg>, key: str, b: AlertButto
         .Primary => (look.palette.of(.Accent), kit.color(0xffffffff))
         .Danger => (look.palette.over(raised, .Danger, 0.24), look.palette.of(.Danger))
     }
-    let style = v.style(ui.Style { radius: look.style.rounder(30.0, 3.0), bg: .Some(fill), hover_bg: .Some(look.palette.wash(fill, look.palette.of(.Text), 0.08)) })
+    let style = v.style(kit.outlined(look, ui.Style { radius: look.style.rounder(30.0, 3.0), bg: .Some(fill), hover_bg: .Some(look.palette.wash(fill, look.palette.of(.Text), 0.08)) }, raised))
     v.row(key, ui.Box { style, w: .Fill, h: .Fixed(30.0), align: .Center, justify: .Center }) { mut v =>
         v.on_click(move press)
         kit.words(mut v, "text", b.title, look.style.types.label, ink)

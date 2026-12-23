@@ -113,7 +113,7 @@ pub fn result_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, row: Row, s
 }
 
 /// `box` outlined as the theme outlines its keycaps, chips and buttons, if it does.
-fn outlined(look: Look, move box: ui.Style, ground: ui.Color) -> ui.Style {
+pub fn outlined(look: Look, move box: ui.Style, ground: ui.Color) -> ui.Style {
     let out = move box
     if look.style.control_border > 0.0 { out.border_w = look.style.control_border; out.border = .Some(look.palette.over(ground, .Border)) }
     out

@@ -170,7 +170,10 @@ priv fn empty(s: State, shows: rycast.views.View, mut look: kit.Look, mut v: ui.
     }
     let typed = s.query.value.trim().clone()
     let short = kit.shorten(typed, 40)
-    kit.empty_mark(mut look, mut v, "rycast-magnifier", false, if typed.is_empty() { "Nothing Here Yet" } else { "No Results" }, if typed.is_empty() { "" } else { "Nothing matches “${short}”" })
+    let ink = look.palette.of(.SecondaryText)
+    // A little quieter than an empty state's own mark.
+    let quiet = look.palette.rgba(.SecondaryText) & 0xffffff00 | (look.palette.linear_alpha(ground, ink, ink.a * 0.8) * 255.0).to_u32()
+    kit.empty_state(mut look, mut v, true, if typed.is_empty() { "Nothing Here Yet" } else { "No Results" }, if typed.is_empty() { "" } else { "Nothing matches “${short}”" }) { mut look, mut v => look.icons.draw(mut v, "mark", "rycast-magnifier", 26.0, quiet) }
 }
 
 /// Whether the top view is waiting: for its first answer, or for more.
@@ -185,7 +188,8 @@ priv fn foot(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let st = look.style
     v.col("foot", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
         v.stack("band", ui.Box { w: .Fill, h: .Fixed(st.foot_height() + 12.0) }) { mut v =>
-            kit.foot_fade(look, mut v, st.foot_height() + 12.0)
+            // Only over what runs on under the bar: the rest stops above it.
+            if !(s.phase is .Peek(_) || splits(s) || in_form(s) || camera_showing(s)) { kit.foot_fade(look, mut v, st.foot_height() + 12.0) }
             // Its free space moves the panel too, as Raycast's does; the fade over the rows doesn't.
             v.col("grip-place", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v => v.stack("room", ui.Box { w: .Fill, h: .Fixed(st.foot_height()) }) { mut v => grip(mut v) } }
             if on_ai(s) && s.ai.tail is .ScrolledUp { to_newest(mut look, mut v) }
@@ -262,7 +266,6 @@ priv fn menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: u64) {
     let empty = s.actions.is_empty()
     let lines_h = if empty { kit.MENU_ROW_H } else { s.menu.view }
     let menu_h = lines_h + kit.MENU_CHROME_H
-    kit.menu_shadow(look, mut v, look.style.panel_w() - kit.MENU_INSET - kit.MENU_W, look.style.panel_h() - kit.MENU_INSET - menu_h, kit.MENU_W, menu_h)
     v.col("menu-place", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, pad: ui.Insets.all(kit.MENU_INSET) }) { mut v =>
         let raised = look.palette.of(.Raised)
         v.col("menu", ui.Box { style: kit.floating(look, mut v), w: .Fixed(kit.MENU_W), h: .Fixed(menu_h) }) { mut v =>

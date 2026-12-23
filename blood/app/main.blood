@@ -278,14 +278,15 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
     let worn: u64 = 0
     let first = true
     // The scene is played once what was there at the start has landed.
-    let script = play(scene)
+    let over = overlay_scene(mut s, scene)
+    let script = if over { [] } else { play(scene) }
     r.wake_now()
     let deadline = std.sys.Clock.now() + 10_000_000_000
     // Until a few turns pass with nothing left to land.
     while quiet < 4 && std.sys.Clock.now() < deadline {
         let _ = r.next(mut s,
             { _, sh => sh.window(.Launcher, "Rycast", kit.PANEL_W, kit.PANEL_H) },
-            { _, s, mut v => if s.settings.display is .InLauncher { kit.panel(mut look, mut v, { mut look, mut v => draw_settings(s, mut look, mut v) }) } else { draw_launcher(s, mut look, mut v) } },
+            { _, s, mut v => if over { draw_overlay(s, mut look, mut v) } else if s.settings.display is .InLauncher { kit.panel(mut look, mut v, { mut look, mut v => draw_settings(s, mut look, mut v) }) } else { draw_launcher(s, mut look, mut v) } },
             { mut s, move m, mut c => update(mut s, move m, mut c) })
         if first {
             first = false

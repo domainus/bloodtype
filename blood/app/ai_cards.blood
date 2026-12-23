@@ -18,7 +18,7 @@ priv fn card(key: str, look: kit.Look, mut v: ui.View<Msg>) -> ui.Group {
 priv fn button(key: str, title: str, first: bool, move msg: Msg, mut look: kit.Look, mut v: ui.View<Msg>) {
     let ground = card_ground(look)
     let fill = if first { look.palette.of(.Accent) } else { look.palette.over(ground, .Control) }
-    let style = v.style(ui.Style { radius: look.style.rounder(30.0, 2.0), bg: .Some(fill), hover_bg: .Some(if first { fill } else { look.palette.over(ground, .Selection) }) })
+    let style = v.style(kit.outlined(look, ui.Style { radius: look.style.rounder(30.0, 3.0), bg: .Some(fill), hover_bg: .Some(if first { fill } else { look.palette.over(ground, .Selection) }) }, ground))
     v.row(key, ui.Box { style, w: .Hug, h: .Fixed(30.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
         v.on_click(move msg)
         kit.words(mut v, "title", title, look.style.types.label, if first { kit.color(0xffffffff) } else { look.palette.of(.Text) })

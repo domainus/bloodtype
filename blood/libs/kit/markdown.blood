@@ -353,8 +353,8 @@ priv fn body<Msg>(mut look: Look, mut v: ui.View<Msg>, b: Body, laid: Laid, r: R
     }
 }
 
-/// Where a hairline at `at` covers the middle of a pixel, so it shows on a plain display too.
-priv fn on_pixel(at: f32) -> f32 { std.f32.floor(at) + 0.25 }
+/// Where a hairline near `at` fills one row of a Retina display's pixels, not half of two.
+priv fn on_pixel(at: f32) -> f32 { std.f32.floor(at * 2.0) / 2.0 }
 
 priv fn table<Msg>(look: Look, mut v: ui.View<Msg>, sides: [Side], laid: Laid, r: Reading, from: f32, link: |str| -> Option<Msg>) {
     let p = look.palette

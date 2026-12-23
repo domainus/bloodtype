@@ -58,7 +58,7 @@ priv fn row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
     if r.target is .ViewItem(at) {
         extras = showing(s) { page => let it = page.shows.items[at]; Extras { own: true, dimmed: it.dimmed, column: it.lead.clone(), accessories: it.accessories.clone() } } ?? extras
     }
-    let all = if splits(s) { SPLIT_W - 2.0 * ROWS_PAD } else { kit.PANEL_W - 2.0 * look.style.list_inset }
+    let all = if splits(s) { SPLIT_W - 2.0 * ROWS_PAD } else { look.style.panel_w() - 2.0 * look.style.list_inset }
     let room = all - 16.0 - look.style.icon_size - 13.0 - ends_width(s, mut look, mut v, r, extras)
     let what = kit.Row { room,  title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone(), kind: if extras.own { "" } else { r.kind.clone() }, column: extras.column.clone(), faded: extras.dimmed && !picked }
     kit.result_row(mut look, mut v, n, what, picked, .ClickRow(n)
