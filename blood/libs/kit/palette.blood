@@ -88,6 +88,9 @@ pub enum Mix {
     Srgb
     /// In linear light, as Blood's `ui` blends by itself.
     Linear
+    /// As sRGB, but left translucent: for what a theme's shader is drawn over, which reads what is there
+    /// before it lies on the panel.
+    Through
 }
 
 /// The tokens' colours in one appearance, as `0xRRGGBBAA`.
@@ -141,12 +144,13 @@ pub fn Palette.faded(p: Palette, token: Token, k: f32) -> ui.Color { p.of(token)
 pub fn Palette.over(p: Palette, ground: ui.Color, token: Token, k: f32 = 1.0) -> ui.Color {
     let top = p.of(token)
     if p.mix is .Linear { return top.scale_alpha(k) }
+    if p.mix is .Through { return top.with_alpha(p.linear_alpha(ground, top, top.a * k)) }
     ui.Color.over_srgb(ground, top, top.a * k)
 }
 
 /// Any colour laid over the opaque `ground` at opacity `k`, mixed as `over` does.
 pub fn Palette.wash(p: Palette, ground: ui.Color, top: ui.Color, k: f32) -> ui.Color {
-    if p.mix is .Linear { top.scale_alpha(k) } else { ui.Color.over_srgb(ground, top, top.a * k) }
+    if p.mix is .Linear { top.scale_alpha(k) } else if p.mix is .Through { top.with_alpha(p.linear_alpha(ground, top, top.a * k)) } else { ui.Color.over_srgb(ground, top, top.a * k) }
 }
 
 pub fn Palette.is_dark(p: Palette) -> bool { p.appearance is .Dark }

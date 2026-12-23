@@ -11,7 +11,12 @@ fn inside(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     v.col("content", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         search_bar(s, mut look, mut v)
         if sweeps(s) { kit.sweep(look, mut v, s.now_ms) } else { v.spacer("sweep", .Fill, .Fixed(2.0)) }
-        body(s, mut look, mut v)
+        v.col("view", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { look: look.mark(.List) }) }) { mut v =>
+            let mix = look.palette.mix
+            if look.list_shaded { look.palette.mix = .Through }
+            body(s, mut look, mut v)
+            look.palette.mix = mix
+        }
     }
     foot(s, mut look, mut v)
     match s.phase {
@@ -76,7 +81,7 @@ priv fn search_bar(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let st = look.style
     // The field lines up with the rows under it.
     let side = std.num.max(st.list_inset + 10.0, 18.0)
-    v.stack("search-band", ui.Box { h: .Fixed(st.search_height) }) { mut v =>
+    v.stack("search-band", ui.Box { h: .Fixed(st.search_height), style: v.style(ui.Style { look: look.mark(.Search) }) }) { mut v =>
         grip(mut v)
         if st.search_rule > 0.0 {
             v.col("rule", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v => v.rect("line", ui.Box { h: .Fixed(st.search_rule), style: v.style(ui.Style { bg: .Some(look.palette.on_panel(.Border)) }) }) }

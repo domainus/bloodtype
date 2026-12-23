@@ -9,7 +9,8 @@ pub struct Theming {
     pub system_dark: bool = true
     /// Which change is showing, from 1. A window's `Look` keeps the one it was dressed for.
     pub turn: u64 = 1
-    pub shades: Shades
+    /// Its shaders and effects.
+    pub looks: kit.Looks
 }
 
 /// Theme work for the disk worker.
@@ -41,19 +42,28 @@ pub fn Theming.load(store: rycast.store.Store, resources: str, config: str) -> T
     let choice = store.read<kit.Choice>("appearance") ?? kit.Choice {}
     let changes = store.read<std.json.Value>("theme-changes") ?? .Null
     let themes = kit.Themes.new(move choice, changes, kit.built_in("${resources}/themes"), kit.user_themes(themes_folder(config)))
-    let shades = Shades.of(themes.shown(themes.choice.mode.shows(true)))
-    Theming { themes: move themes, shades }
+    let looks = themes.shown(themes.choice.mode.shows(true)).looks(themes.shaders)
+    Theming { themes: move themes, looks: move looks }
 }
 
 /// The appearance showing.
 pub fn Theming.showing(t: Theming) -> kit.Appearance { t.themes.choice.mode.shows(t.system_dark) }
+
+/// What is wrong with the theme files, and with what the theme showing would draw.
+fn Theming.broken(t: Theming) -> Vec<str> {
+    let out = [b.text() for b in t.themes.broken]
+    if t.looks.problems.is_empty() { return out }
+    let id = t.themes.shown(t.showing()).id
+    for p in t.looks.problems { out.push("${id}: ${p}") }
+    out
+}
 
 /// Draws everything in the theme now chosen: at once here, and in each window before its next frame.
 pub fn restyle(mut s: State) {
     s.theme.turn += 1
     let shown = s.theme.themes.shown(s.theme.showing())
     let style = shown.style()
-    s.theme.shades = Shades.of(shown)
+    s.theme.looks = shown.looks(s.theme.themes.shaders)
     if style != s.style { s.style = style; laid_out_again(mut s) }
     s.plugins.asks.push(.Update { plugin: .None, world: environment_change(s) })
 }
@@ -68,6 +78,8 @@ fn dress(t: Theming, mut look: kit.Look, mut worn: u64, resources: str, mut w: u
     look.palette = now.palette
     look.style = now.style
     look.names = now.names.clone()
+    look.wears = t.looks.wears()
+    look.list_shaded = t.looks.shades(.List)
     if fonts {
         kit.install_faces(mut w, "${resources}/fonts", look.names, look.style)
         look.texts = kit.Texts.new()
@@ -101,8 +113,15 @@ priv fn choice_made(mut s: State) {
     restyle(mut s)
 }
 
-fn change_theme(mut s: State, set: std.json.Value) -> kit.Answer { let answer = s.theme.themes.change(set, s.theme.showing()); changes_made(mut s); answer }
+fn change_theme(mut s: State, set: std.json.Value) -> kit.Answer { let answer = s.theme.themes.change(set, s.theme.showing()); changes_made(mut s); checked_looks(s, move answer) }
 fn reset_theme(mut s: State, named: str) -> kit.Answer { let answer = s.theme.themes.reset(named, s.theme.showing()); changes_made(mut s); answer }
+
+/// A shader that doesn't compile or an effect that doesn't exist is kept, to fix with the next change,
+/// but can't draw: this says why.
+priv fn checked_looks(s: State, move answer: kit.Answer) -> kit.Answer {
+    if s.theme.looks.problems.is_empty() { return move answer }
+    match answer { .Done(text) => .Invalid("${text}; but these can't draw: ${std.text.join(s.theme.looks.problems, "; ")}"), _ => move answer }
+}
 
 fn changes_made(mut s: State) {
     save(mut s, s.store.save("theme-changes", s.theme.themes.changes_json()))
@@ -237,7 +256,7 @@ priv fn theme_list(s: State) -> rycast.control.ThemesReport {
             id: t.all[i].id.clone(), name: t.all[i].name.clone(), appearance: t.all[i].appearance.word()
             user: t.all[i].origin is .User, current: s.theme.is_used(i), changed: t.is_changed(t.all[i].id)
         } for i in 0..t.all.len()]
-        broken: [b.text() for b in t.broken]
+        broken: s.theme.broken()
     }
 }
 

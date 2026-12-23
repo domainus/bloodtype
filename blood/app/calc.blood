@@ -39,7 +39,7 @@ fn answer_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64, text: 
     let copied: Option<str> = if copy == text { .None } else { .Some(copy.clone()) }
     let captions = !(note is .None) || !(copied is .None)
     let half = (st.panel_w() - 2.0 * st.list_inset - BADGE) / 2.0
-    let fill = ui.Style { radius: st.card_radius, corners: st.corners.shape(), bg: .Some(p.on_panel(token, k)) }
+    let fill = ui.Style { radius: st.card_radius, corners: st.corners.shape(), bg: .Some(p.on_panel(token, k)), look: look.mark(.Card) }
     v.row("answer", ui.Box { w: .Fill, h: .Fixed(st.card_height), style: v.style(fill) }) { mut v =>
         v.on_click(.ClickRow(n))
         half_card(mut look, mut v, "question", question_runs(s.query.value.trim(), look), note, captions, half, ground)

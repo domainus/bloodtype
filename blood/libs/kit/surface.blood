@@ -86,7 +86,7 @@ pub fn Style.panel_h(s: Style) -> f32 { PANEL_H - s.margins().0 - s.margins().1 
 pub fn panel_id() -> ui.Id { ui.key("backing").child("panel") }
 
 /// The launcher's panel, filling its window but for its shadow. `body` stacks what is in it.
-pub fn panel<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui.View<Msg>| -> ()) {
+pub fn panel<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui.View<Msg>| -> (), of: Surface = .Panel) {
     let s = look.style
     let p = look.palette
     let (before, after) = s.margins()
@@ -96,6 +96,7 @@ pub fn panel<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui.V
         border_w: s.border_width
         border: if s.border_width > 0.0 { .Some(p.over(p.ground(), .Border)) } else { .None }
         clip_children: true
+        look: look.mark(of)
     }
     if p.fades() { surface.gradient = .Some(ui.Gradient { from: p.of(.Background), to: p.of(.BackgroundEnd), vertical: true }) } else { surface.bg = .Some(p.of(.Background)) }
     v.stack("backing", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: before, top: before, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
@@ -232,6 +233,14 @@ pub fn under_pick<Msg>(look: Look, mut v: ui.View<Msg>, w: f32, row_h: f32, grou
     if s.pick is .Pillow { h.dy = 6.0 }
     if !(s.pick is .Glow) && !(s.pick is .Pillow) { return }
     halo(mut v, "mark", 0.0, 0.0, h, |a| ink.with_alpha(p.linear_alpha(ground, ink, ink.a * a * k)))
+}
+
+/// The picked row's fill, in the stack the row is in: behind what is in the row, so that a theme can
+/// draw over it and leave the words alone.
+pub fn highlight<Msg>(look: Look, mut v: ui.View<Msg>, fill: ui.Color) {
+    let s = look.style
+    let box = ui.Style { radius: s.row_radius, corners: s.corners.shape(), bg: .Some(fill), blocks_input: false, look: look.mark(.Picked) }
+    v.rect("pick", ui.Box { w: .Fill, h: .Fill, style: v.style(ringed(look, move box)) })
 }
 
 /// `fill` outlined as the theme marks a pick, if that is how it does: a heavy outline in the ink, a

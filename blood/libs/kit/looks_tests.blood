@@ -1,0 +1,38 @@
+namespace rycast.kit
+
+priv fn theme_with(tables: str) -> Theme fails { BadTheme } { Theme.parse("mine", "name = \"Mine\"\nappearance = \"dark\"\n${tables}")? }
+
+test "Dead Air plays a tape and breathes" {
+    provide { std.sys.SystemFs } {
+        let t = shipped()
+        let .Ok(at) = t.find("dead-air", .Dark) else { assert(false); return }
+        let l = t.all[at].looks([])
+        assert(l.problems.is_empty() && l.shaders.len() == 2 && l.effects.len() == 1)
+        assert(l.moves(.Panel) && l.moves(.Settings))
+        let wears = l.wears()
+        assert(wears[0] && wears[1] && !wears[2])
+        // Nothing to lay the glow out over before the first frame.
+        assert(l.records([], 1.0).len() == 2 * 69)
+        let all = l.records([Place { surface: 0, x: 0.0, y: 0.0, w: 700.0, h: 400.0 }], 1.5)
+        assert(all.len() == 2 * 69 + 74 && all[3] == 1.5 && all[138] == 2.0)
+    }
+}
+
+test "what can't be drawn says why" {
+    let l = theme_with("[shaders.door]\nbuiltin = \"crt\"\n[shaders.list]\nbuiltin = \"tv\"\n[shaders.bar]\nfile = \"mine.wgsl\"\n[shaders.card]\nclock = true\n[effects.a]\nfx = \"glow\"\non = \"door\"\n[effects.b]\nfx = \"smoke\"\n")?.looks([])
+    assert(l.is_empty() && l.problems.len() == 6)
+    assert(l.problems[0] == "shaders.bar: mine.wgsl could not be read: put it beside the theme, in the themes folder")
+    assert(l.problems[1] == "shaders.card: give the shader a `builtin`, a `file` or its `wgsl`")
+    assert(l.problems[2] == "shaders.door: no surface `door` (one of panel, settings, search, list, picked, card, bar)")
+    assert(l.problems[3] == "shaders.list: no built-in shader `tv` (one of vhs, crt, dither, hologram)")
+    assert(l.problems[4].starts_with("effects.a: no surface `door`"))
+    assert(l.problems[5].starts_with("effects.b: no effect `smoke`"))
+}
+
+test "a shader comes from a file beside the theme" {
+    let text = "// @param ink = [1.0, 0.0, 0.0]\n@fragment\nfn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> { return p_ink(); }\n"
+    let l = theme_with("[shaders.search]\nfile = \"red.wgsl\"\nparams = { ink = \"#00ff00\" }\n[effects.off]\nfx = \"nothing\"\noff = true\n")?.looks([ShaderFile { name: "red.wgsl", text }])
+    assert(l.problems.is_empty() && l.shaders[0].surface is .Search && l.shaders[0].shader.floats[1] == 1.0)
+    // Still: no clock, whichever window asks.
+    assert(!l.moves(.Panel) && !l.moves(.Settings))
+}

@@ -5,6 +5,8 @@ Package {
     test_caps: [.Fs]
     deps: [
         Dep { name: "rycast.launcher" }
+        Dep { name: "rycast.fx" }
+        Dep { name: "rycast.wgsl" }
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.tokens" }
         Dep { name: "svg" }

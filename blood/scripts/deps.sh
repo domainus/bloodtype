@@ -14,7 +14,7 @@ packages=(abi ansi color http image md rational regex schedule svg syntax time t
 # `rt_*` sessions are public, which the one anomalyco/thorn pins lacks.
 engine=02a954549d25e0fe9feaaa66fe1cdd1566300155
 
-stamp="$tag $engine ${packages[*]} $(cat patches/*.patch | cksum)"
+stamp="$tag $engine ${packages[*]} $(cat patches/*.patch looks/host/* | cksum)"
 if [[ "$(cat pkg/.tag 2>/dev/null)" == "$stamp" ]]; then exit 0; fi
 source=$(mktemp -d)
 trap 'rm -rf "$source"' EXIT
@@ -44,4 +44,8 @@ find pkg/walk pkg/watch -name '*_tests.blood' -delete
 rm -rf pkg/watch/{refusals,cabi}
 sed -i.bak '/unloaded:/d' pkg/watch/package.blood && rm pkg/watch/package.blood.bak
 for patch in patches/*.patch; do patch --quiet --directory pkg --strip 1 < "$patch"; done
+# How a theme's shaders and effects are drawn: ours, beside the hosts ui-looks.patch hooks them into.
+cp looks/host/looks_plan.h pkg/ui/
+cp looks/host/{looks_linux,looks_wgsl}.h pkg/ui/linux/
+cp looks/host/{looks_mac,looks_msl}.h pkg/ui/mac/
 echo "$stamp" > pkg/.tag

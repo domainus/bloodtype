@@ -77,9 +77,10 @@ priv fn theme_swatches(s: State, look: kit.Look, mut v: ui.View<Msg>, a: kit.App
 }
 
 priv fn broken_files(s: State, look: kit.Look, mut v: ui.View<Msg>) {
-    for i in 0..s.theme.themes.broken.len() {
+    let broken = s.theme.broken()
+    for i in 0..broken.len() {
         kit.hairline(look, mut v, "broken-${i}")
-        kit.note(look, mut v, "broken-${i}", s.theme.themes.broken[i].text(), .Danger)
+        kit.note(look, mut v, "broken-${i}", broken[i], .Danger)
     }
 }
 

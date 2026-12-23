@@ -4,7 +4,7 @@ namespace rycast
 /// Where the control of field `at` sits, for giving it the keyboard.
 pub fn field_id(at: u64) -> ui.Id { fields_id().child("field-${at}").child("control").child("input") }
 
-priv fn fields_id() -> ui.Id { kit.panel_id().child("content").child("form").child("fields") }
+priv fn fields_id() -> ui.Id { kit.panel_id().child("content").child("view").child("form").child("fields") }
 
 pub fn form(s: State, page: Page, mut look: kit.Look, mut v: ui.View<Msg>) {
     v.scroll("form", ui.Box { w: .Fill, h: .Fill }) { mut v =>

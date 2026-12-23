@@ -62,12 +62,10 @@ pub fn menu_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, item: MenuIte
         radius: look.style.row_radius
         corners: look.style.corners.shape()
         pad: ui.Insets.xy(8.0, 0.0)
-        bg: if selected { .Some(ground) } else { .None }
-        hover_bg: .Some(if selected { ground } else { look.palette.over(raised, .Control, 0.5) })
+        hover_bg: if selected { .None } else { .Some(look.palette.over(raised, .Control, 0.5)) }
     }
-    if selected { fill = ringed(look, move fill) }
     v.stack_ix(ix, ui.Box { h: .Fixed(MENU_ROW_H) }) { mut v =>
-        if selected { under_pick(look, mut v, MENU_W - 2.0 * MENU_PAD, MENU_ROW_H, raised, false) }
+        if selected { under_pick(look, mut v, MENU_W - 2.0 * MENU_PAD, MENU_ROW_H, raised, false); highlight(look, mut v, ground) }
         v.row("row", ui.Box { style: v.style(fill), h: .Fixed(MENU_ROW_H), gap: 10.0, align: .Center }) { mut v =>
             v.on_click(move press)
             if item.slot {

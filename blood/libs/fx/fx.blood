@@ -34,6 +34,22 @@ pub struct Fx {
 /// The effects a theme can name (`crates/rycast-ui/src/effects.rs`).
 priv const NAMES: str = "glow, pulse, electric, fire, aurora, grain, shimmer, sparkles, crt, chroma_split, heat_haze, fill"
 
+/// What each is, for the comments in a theme file.
+pub const HELP: [(str, str); 12] = [
+    ("glow", "light around the surface; style soft, neon, aura or mask")
+    ("pulse", "rings or a heartbeat around it; style radar, breathe or heartbeat")
+    ("electric", "arcs crawling along its edge; style border or charged")
+    ("fire", "flames; style top, border, heat or embers")
+    ("aurora", "drifting northern lights")
+    ("grain", "film grain")
+    ("shimmer", "a band of light sweeping across")
+    ("sparkles", "twinkling sparks")
+    ("crt", "a CRT: scanlines, bulge, colour fringes, vignette and a rolling band")
+    ("chroma_split", "colour channels pulled apart, with glitch slices")
+    ("heat_haze", "air shimmering over heat")
+    ("fill", "a procedural fill: `style` is one of rune-fx's fill styles (glass, dither, halftone, liquid metal…)")
+]
+
 /// The table's keys that say where the effect goes rather than what it is: the caller's.
 priv fn placing(key: str) -> bool { match key { "fx" | "style" | "on" | "place" | "off" | "id" => true, _ => false } }
 

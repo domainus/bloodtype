@@ -13,7 +13,7 @@ pub fn draw_settings(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     if p.fades() { ground = ui.Style { gradient: .Some(ui.Gradient { from: p.of(.Background).with_alpha(1.0), to: p.of(.BackgroundEnd).with_alpha(1.0), vertical: true }) } }
     v.key(.Char('f'), kit.primary(), .Settings(.Find))
     if s.settings.recorder is .Idle { v.key(.Char('w'), kit.primary(), .Settings(.Close)) }
-    v.stack("settings", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+    v.stack("settings", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { look: look.mark(.Settings) }) }) { mut v =>
         v.row("page", ui.Box { style: v.style(ground), w: .Fill, h: .Fill }) { mut v => settings_panes(s, mut look, mut v) }
         settings_menu(s, mut look, mut v)
         let (wide, tall) = (v.width(), v.height())

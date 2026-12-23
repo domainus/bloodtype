@@ -2,7 +2,7 @@
 Package {
     name: "rycast"
     entry: "rycast.main"
-    ffi: .Some { value: Ffi { symbols: ["blood_ui_post_event", "rycast_look"] } }
+    ffi: .Some { value: Ffi { symbols: ["blood_ui_post_event", "rycast_look_shader", "rycast_looks", "rycast_look_error", "rycast_look_places"] } }
     deps: [
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.app", allow_ffi: true }

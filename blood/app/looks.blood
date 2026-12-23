@@ -1,30 +1,75 @@
-/// The theme's shader and glow over the launcher and Settings, handed to `ui`'s two hosts
-/// (`patches/ui-looks.patch`), which draw them over each finished frame.
+/// The theme's shaders and effects over the launcher and Settings, handed to `ui`'s two hosts
+/// (`patches/ui-looks.patch`, `looks/host/`), which draw them into each frame.
 namespace rycast
 
-/// `v` is `kit.Shade.at`'s numbers; none takes the look off the window.
 pub extern service Looks {
-    fn set(host: u64, @ptr v: [f32], count: u64) -> u64 = "rycast_look"
+    /// The shader over a surface: WGSL on Linux, Metal's language on macOS, nothing to take it away.
+    /// 0 when it can't be compiled.
+    fn shader(host: u64, surface: u64, @ptr text: [u8], len: u64) -> u64 = "rycast_look_shader"
+    /// `kit.Looks.records` for the frames from now on. 0 when the window can't draw yet.
+    fn set(host: u64, @ptr v: [f32], count: u64) -> u64 = "rycast_looks"
+    /// Why the last shader couldn't be compiled: the length of what it wrote.
+    fn error(host: u64, @ptr mut out: [u8], cap: u64) -> u64 = "rycast_look_error"
+    /// Where the last frame's surfaces were, five numbers each: how many it wrote.
+    fn places(host: u64, @ptr mut out: [f32], cap: u64) -> u64 = "rycast_look_places"
 }
 
-/// What the theme showing draws over each window.
-pub struct Shades { pub panel: kit.Shade, pub settings: kit.Shade }
-
-fn Shades.of(t: kit.Theme) -> Shades { Shades { panel: t.shade(.Panel), settings: t.shade(.Settings) } }
+/// What a window's host was last given.
+pub struct Worn {
+    /// The theme (`Theming.turn`); 0 for none.
+    turn: u64 = 0
+    /// Each surface's shader, by its index.
+    shaders: Vec<str> = ["", "", "", "", "", "", ""]
+    /// Where the surfaces were that its effects are laid out over.
+    places: Vec<kit.Place> = []
+}
 
 /// The shaders' own clock. It runs only while a window that moves can be seen, and at 30 frames a
 /// second, the rate the tape's grain and lines change at.
 fn looks_clock(s: State, mut sh: ui.app.Shell<Win, Msg>) {
-    let moves = s.theme.shades.panel.moves() && !(s.phase is .Hidden) || s.theme.shades.settings.moves() && s.settings.display is .Window
+    let moves = s.theme.looks.moves(.Panel) && !(s.phase is .Hidden) || s.theme.looks.moves(.Settings) && s.settings.display is .Window
     if moves { sh.every("looks", std.time.millis(33), .Native(.Look)) }
 }
 
-/// Puts the look for this moment on a window. `put` is the theme it wears (`Theming.turn`), so that
-/// a still one is handed over once.
-fn put_look(s: State, shade: kit.Shade, host: u64, mut put: u64) needs { Looks } {
-    if put == s.theme.turn && !shade.moves() { return }
-    let count: u64 = if shade.shows() { kit.SHADE_FLOATS } else { 0 }
+/// Hands a window's host what the theme draws this moment; `home` is the window. True when the frame
+/// showing was drawn without it.
+fn put_look(mut s: State, home: kit.Surface, host: u64, mut worn: Worn) -> bool needs { Looks } {
+    let fresh = worn.turn != s.theme.turn
+    if !fresh && s.theme.looks.is_empty() { return false }
+    let places: Vec<kit.Place> = if s.theme.looks.effects.is_empty() { [] } else { places_of(host) }
+    let moved = places != worn.places
+    if !fresh && !moved && !s.theme.looks.moves(home) { return false }
     // Counted from ten minutes, as a shader's numbers lose their fractions when they grow.
-    let v = shade.at((s.now_ms % 600_000).to_f32() / 1000.0)
-    if Looks.set(host, v, count) == 1 { put = s.theme.turn }
+    let v = s.theme.looks.records(places, (s.now_ms % 600_000).to_f32() / 1000.0)
+    if Looks.set(host, v, v.len()) == 0 { return false }
+    if fresh { put_shaders(mut s, host, mut worn) }
+    worn.turn = s.theme.turn
+    worn.places = move places
+    fresh || moved
+}
+
+/// Compiles the shaders that aren't what the window has.
+priv fn put_shaders(mut s: State, host: u64, mut worn: Worn) needs { Looks } {
+    let mac = std.os.macos()
+    for i in 0..worn.shaders.len() {
+        let text = ""
+        for one in s.theme.looks.shaders { if one.surface.index() == i { text = if mac { one.shader.msl.clone() } else { one.shader.wgsl.clone() } } }
+        if text == worn.shaders[i] { continue }
+        let ok = Looks.shader(host, i, text, text.len()) == 1
+        worn.shaders[i] = text
+        // Rycast's own check let it through and the system's compiler didn't.
+        if !ok { let why = "a shader can't be drawn here: ${why_not(host)}"; if !s.theme.looks.problems.contains(why) { s.theme.looks.problems.push(why) } }
+    }
+}
+
+priv fn why_not(host: u64) -> str needs { Looks } {
+    let out: [u8; 400] = [0; 400]
+    let n = std.num.min(Looks.error(host, mut out, 400), 400)
+    std.bytes.to_str(out[0..n]) ?? ""
+}
+
+priv fn places_of(host: u64) -> Vec<kit.Place> needs { Looks } {
+    let v: [f32; 80] = [0.0; 80]
+    let n = std.num.min(Looks.places(host, mut v, 80), 80)
+    [kit.Place { surface: v[i * 5].to_u64(), x: v[i * 5 + 1], y: v[i * 5 + 2], w: v[i * 5 + 3], h: v[i * 5 + 4] } for i in 0..n / 5]
 }

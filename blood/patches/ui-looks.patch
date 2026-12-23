@@ -1,189 +1,158 @@
---- a/ui/linux/look_wgsl.h
-+++ b/ui/linux/look_wgsl.h
-@@ -0,0 +1,161 @@
-+// Written by Rycast's blood/looks/to-headers from look.wgsl. Don't edit.
-+static const char rycast_look_wgsl[] =
-+    "struct Look { v: array<vec4<f32>, 9> }\n"
-+    "@group(0) @binding(0) var<uniform> look: Look;\n"
-+    "@group(0) @binding(1) var frame: texture_2d<f32>;\n"
-+    "@group(0) @binding(2) var near: sampler;\n"
-+    "\n"
-+    "struct At { @builtin(position) pos: vec4<f32> }\n"
-+    "\n"
-+    "@vertex\n"
-+    "fn look_vertex(@builtin(vertex_index) i: u32) -> At {\n"
-+    "    let x = f32((i << 1u) & 2u);\n"
-+    "    let y = f32(i & 2u);\n"
-+    "    return At(vec4<f32>(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0));\n"
-+    "}\n"
-+    "\n"
-+    "fn to_srgb(c: vec3<f32>) -> vec3<f32> {\n"
-+    "    let v = max(c, vec3<f32>(0.0));\n"
-+    "    return select(1.055 * pow(v, vec3<f32>(1.0 / 2.4)) - 0.055, v * 12.92, v <= vec3<f32>(0.0031308));\n"
-+    "}\n"
-+    "fn to_linear(c: vec3<f32>) -> vec3<f32> {\n"
-+    "    let v = max(c, vec3<f32>(0.0));\n"
-+    "    return select(pow((v + 0.055) / 1.055, vec3<f32>(2.4)), v / 12.92, v <= vec3<f32>(0.04045));\n"
-+    "}\n"
-+    "fn from_srgb(c: vec4<f32>) -> vec4<f32> { return vec4<f32>(to_linear(c.rgb) * c.a, c.a); }\n"
-+    "fn bump(x: f32, w: f32) -> f32 { return exp(-(x * x) / max(w * w, 0.000001)); }\n"
-+    "\n"
-+    "fn glow(px: vec2<f32>) -> vec4<f32> {\n"
-+    "    let radius = look.v[2].w;\n"
-+    "    let points = look.v[0].z;\n"
-+    "    let half_size = look.v[1].zw * 0.5 / points;\n"
-+    "    let q = abs((px - look.v[1].xy) / points - half_size) - half_size + look.v[4].w;\n"
-+    "    let away = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - look.v[4].w;\n"
-+    "    let d = min(away, 0.0);\n"
-+    "    let hot = bump(0.0, 0.3 * radius) * look.v[4].z;\n"
-+    "    let light = look.v[4].x * 0.7 * exp(d / (0.4 * radius));\n"
-+    "    let e = (1.0 - exp(-light * look.v[3].w * 1.1)) * clamp(0.5 - away * points, 0.0, 1.0);\n"
-+    "    return vec4<f32>(mix(look.v[2].rgb, look.v[3].rgb, hot * 0.8) * e, e * look.v[4].y);\n"
-+    "}\n"
-+    "\n"
-+    "fn surface(uv: vec2<f32>) -> vec4<f32> {\n"
-+    "    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { return vec4<f32>(0.0); }\n"
-+    "    let px = look.v[1].xy + uv * look.v[1].zw;\n"
-+    "    var c = textureSampleLevel(frame, near, px / vec2<f32>(textureDimensions(frame)), 0.0);\n"
-+    "    if (look.v[2].w > 0.0) {\n"
-+    "        let g = glow(px);\n"
-+    "        c = vec4<f32>(c.rgb * (1.0 - g.a) + g.rgb, c.a + g.a * (1.0 - c.a));\n"
-+    "    }\n"
-+    "    if (c.a <= 0.0) { return vec4<f32>(0.0); }\n"
-+    "    return vec4<f32>(to_srgb(c.rgb / c.a), c.a);\n"
-+    "}\n"
-+    "\n"
-+    "fn hash(p: vec2<f32>) -> f32 { return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453); }\n"
-+    "fn step_of(t: f32, rate: f32) -> f32 { let n = floor(t * rate); return n - 101.0 * floor(n / 101.0); }\n"
-+    "fn hash1(x: f32) -> f32 { return fract(sin(x * 91.7) * 43758.5453); }\n"
-+    "\n"
-+    "fn vhs(at: vec2<f32>, size: vec2<f32>, t: f32) -> vec4<f32> {\n"
-+    "    let a = look.v[5];\n"
-+    "    let b = look.v[6];\n"
-+    "    let tint = look.v[7];\n"
-+    "    let pt = at * size;\n"
-+    "    let step30 = step_of(t, 30.0);\n"
-+    "    let line = floor(pt.y / 1.5);\n"
-+    "    let d = at.y - (fract(t * 0.07 * b.y) * 1.6 - 0.3);\n"
-+    "    let band = exp(-d * d / 0.0016);\n"
-+    "    let wobble = (hash(vec2<f32>(line, step30)) - 0.5) * b.x;\n"
-+    "    let tear = band * (hash(vec2<f32>(line * 0.37, step30 + 3.0)) - 0.2) * b.z;\n"
-+    "    let uv = vec2<f32>(at.x + (wobble + tear) / size.x, at.y);\n"
-+    "    let bleed = a.w / size.x;\n"
-+    "    let base = surface(uv);\n"
-+    "    let smear = (surface(uv - vec2<f32>(bleed, 0.0)) + surface(uv - vec2<f32>(2.0 * bleed, 0.0))) * 0.5;\n"
-+    "    var rgb = vec3<f32>(surface(uv - vec2<f32>(1.2 * bleed, 0.0)).r, base.g, surface(uv + vec2<f32>(bleed, 0.0)).b);\n"
-+    "    rgb = mix(rgb, max(rgb, smear.rgb), 0.3);\n"
-+    "    let alpha = max(base.a, smear.a * 0.85);\n"
-+    "    let luma = dot(rgb, vec3<f32>(0.299, 0.587, 0.114));\n"
-+    "    rgb = mix(vec3<f32>(luma), rgb, 0.8) * 0.94 + 0.03;\n"
-+    "    rgb = mix(rgb, rgb * tint.rgb, tint.a);\n"
-+    "    rgb *= 1.0 - a.y * (0.5 + 0.5 * cos(pt.y * 6.2831853 / max(a.x, 0.5)));\n"
-+    "    rgb += (hash(floor(pt * 1.5) + vec2<f32>(step30 * 17.0, step30 * 31.0)) - 0.5) * a.z;\n"
-+    "    rgb = mix(rgb, vec3<f32>(hash(vec2<f32>(floor(pt.x * 0.5), line + step30 * 7.0))), band * 0.25) + band * 0.06;\n"
-+    "    let drop = hash(vec2<f32>(line, step_of(t, 12.0)));\n"
-+    "    let start = hash(vec2<f32>(line + 1.0, step_of(t, 12.0)));\n"
-+    "    if (drop > 1.0 - 0.004 * b.w && at.x > start && at.x < start + 0.35) { rgb = mix(rgb, vec3<f32>(0.95), 0.75); }\n"
-+    "    let v = at * (1.0 - at);\n"
-+    "    rgb *= mix(1.0, clamp(pow(max(v.x * v.y * 16.0, 0.0), 0.3), 0.0, 1.0), look.v[8].x);\n"
-+    "    return vec4<f32>(rgb, alpha);\n"
-+    "}\n"
-+    "\n"
-+    "fn crt(at: vec2<f32>, size: vec2<f32>, t: f32, column: f32) -> vec4<f32> {\n"
-+    "    let a = look.v[5];\n"
-+    "    let b = look.v[6];\n"
-+    "    let c = at * 2.0 - 1.0;\n"
-+    "    let uv = c * (1.0 + a.x * dot(c, c)) * 0.5 + 0.5;\n"
-+    "    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { return vec4<f32>(0.0); }\n"
-+    "    let src = surface(uv);\n"
-+    "    let o = 1.5 / size;\n"
-+    "    let bloom = (surface(uv + vec2<f32>(o.x, 0.0)).rgb + surface(uv - vec2<f32>(o.x, 0.0)).rgb\n"
-+    "        + surface(uv + vec2<f32>(0.0, o.y)).rgb + surface(uv - vec2<f32>(0.0, o.y)).rgb) * 0.25;\n"
-+    "    var rgb = src.rgb + bloom * b.x * 0.6;\n"
-+    "    rgb *= 1.0 - a.z * (0.5 + 0.5 * cos(uv.y * size.y * 6.2831853 / max(a.y, 0.5)));\n"
-+    "    let third = floor(column) - 3.0 * floor(floor(column) / 3.0);\n"
-+    "    let lit = vec3<f32>(f32(third < 0.5), f32(third > 0.5 && third < 1.5), f32(third > 1.5));\n"
-+    "    rgb *= mix(vec3<f32>(1.0 - a.w), vec3<f32>(1.0), lit) * (1.0 + a.w * 0.5);\n"
-+    "    rgb *= 1.0 - b.z * (0.5 + 0.5 * sin(t * 120.0));\n"
-+    "    let v = uv * (1.0 - uv);\n"
-+    "    rgb *= mix(1.0, clamp(pow(max(v.x * v.y * 16.0, 0.0), 0.35), 0.0, 1.0), b.y);\n"
-+    "    return vec4<f32>(rgb, src.a);\n"
-+    "}\n"
-+    "\n"
-+    "fn bayer(p: vec2<u32>) -> f32 {\n"
-+    "    let x = p.x & 3u;\n"
-+    "    let y = p.y & 3u;\n"
-+    "    let z = x ^ y;\n"
-+    "    let m = ((z & 1u) << 3u) | ((y & 1u) << 2u) | (z & 2u) | (y >> 1u);\n"
-+    "    return (f32(m) + 0.5) / 16.0;\n"
-+    "}\n"
-+    "\n"
-+    "fn dither(at: vec2<f32>, px: vec2<f32>) -> vec4<f32> {\n"
-+    "    let src = surface(at);\n"
-+    "    let l = clamp((dot(src.rgb, vec3<f32>(0.299, 0.587, 0.114)) - 0.5) * look.v[7].y + 0.5, 0.0, 1.0);\n"
-+    "    let cell = vec2<u32>(floor(px / max(look.v[7].x * look.v[0].z, 1.0)));\n"
-+    "    let c = select(look.v[5], look.v[6], l > bayer(cell));\n"
-+    "    return vec4<f32>(c.rgb, src.a * c.a);\n"
-+    "}\n"
-+    "\n"
-+    "fn hologram(at: vec2<f32>, size: vec2<f32>, t: f32) -> vec4<f32> {\n"
-+    "    let hue = look.v[5].rgb;\n"
-+    "    let k = look.v[6];\n"
-+    "    let off = (k.w + step(0.93, hash1(step_of(t, 8.0))) * 6.0) / size.x;\n"
-+    "    let a = surface(at - vec2<f32>(off, 0.0));\n"
-+    "    let b = surface(at + vec2<f32>(off, 0.0));\n"
-+    "    let src = surface(at);\n"
-+    "    let l = max(dot(src.rgb, vec3<f32>(0.3, 0.59, 0.11)), max(a.r, b.b) * 0.6);\n"
-+    "    let band = 0.5 + 0.5 * sin(at.y * size.y * 0.35 - t * 6.0 * k.y);\n"
-+    "    let s = fract(at.y + t * 0.15 * k.y) - 0.5;\n"
-+    "    var rgb = hue * (0.25 + 1.1 * l) * (1.0 - k.x * 0.5 * band) + exp(-s * s * 60.0) * 0.25 * hue;\n"
-+    "    let edge = min(min(at.x, 1.0 - at.x) * size.x, min(at.y, 1.0 - at.y) * size.y);\n"
-+    "    rgb += hue * exp(-edge / 6.0) * 0.6;\n"
-+    "    rgb *= 1.0 - k.z * hash1(step_of(t, 24.0));\n"
-+    "    return vec4<f32>(rgb, max(src.a, max(a.a, b.a)) * (0.82 + 0.18 * band));\n"
-+    "}\n"
-+    "\n"
-+    "@fragment\n"
-+    "fn look_fragment(in: At) -> @location(0) vec4<f32> {\n"
-+    "    let r = look.v[1];\n"
-+    "    let at = (in.pos.xy - r.xy) / r.zw;\n"
-+    "    if (at.x < 0.0 || at.x > 1.0 || at.y < 0.0 || at.y > 1.0) {\n"
-+    "        return textureSampleLevel(frame, near, in.pos.xy / vec2<f32>(textureDimensions(frame)), 0.0);\n"
-+    "    }\n"
-+    "    let size = max(r.zw / look.v[0].z, vec2<f32>(1.0));\n"
-+    "    let kind = look.v[0].x;\n"
-+    "    let t = look.v[0].y;\n"
-+    "    var c = vec4<f32>(0.0);\n"
-+    "    if (kind < 0.5) { c = surface(at); }\n"
-+    "    else if (kind < 1.5) { c = vhs(at, size, t); }\n"
-+    "    else if (kind < 2.5) { c = crt(at, size, t, in.pos.x - r.x); }\n"
-+    "    else if (kind < 3.5) { c = dither(at, in.pos.xy - r.xy); }\n"
-+    "    else { c = hologram(at, size, t); }\n"
-+    "    return from_srgb(clamp(c, vec4<f32>(0.0), vec4<f32>(1.0)));\n"
-+    "}\n"
-+    ;
+--- a/ui/gpu/abi.blood
++++ b/ui/gpu/abi.blood
+@@ -789,6 +789,9 @@
+     images: Vec<ui.engine.ImageInst>
+     /// `shown.clips`, the frame's clip table that stroke and triangle `meta[0]` index.
+     clips: Vec<ui.engine.ClipRect>
++    /// Rycast: where the surfaces a theme can draw over are (`Style.look`), two entries each: its rectangle
++    /// with `[surface, first band, band after the last, corner radius]`, then what clips it.
++    looks: Vec<ui.engine.ClipRect> = []
+     /// Spliced frame UTF-8 text when an active IME preedit extends `decl.bytes`; empty otherwise.
+     text: Vec<u8> = []
+     /// Bit 0: base, bit 1: overlay. Written alongside instances; no second quad scan.
+@@ -811,6 +814,7 @@
+         strokes: Vec.with_capacity<ui.engine.StrokeInst>(2048u64)
+         images: Vec.with_capacity<ui.engine.ImageInst>(64u64)
+         clips: Vec.with_capacity<ui.engine.ClipRect>(ui.engine.MAX_CLIPS)
++        looks: Vec.with_capacity<ui.engine.ClipRect>(32u64)
+         text: Vec.with_capacity<u8>(2048u64)
+     }
+ }
+@@ -848,6 +852,7 @@
+     fb.strokes.clear()
+     fb.images.clear()
+     fb.clips.clear()
++    fb.looks.clear()
+     fb.text.clear()
+     fb.glass_layers = 0
+     fb.glyph_layers = 0
+--- a/ui/gpu/encode.blood
++++ b/ui/gpu/encode.blood
+@@ -524,6 +524,53 @@
+     saw_ov_stroke: bool = false
+     strokes_mixed: bool = false
+     clip_n: u64 = 0u64
++    /// Rycast: the surfaces open here (`looks_at`): where each one's marks are, and its subtree's end.
++    looks: u64 = 0u64
++    look_at: [u64; 4] = [0u64; 4]
++    look_end: [u64; 4] = [0u64; 4]
++}
++
++/// Rycast: starts a band nothing before it is in. False when there are none left.
++@budget(max_heap_allocs: 0)
++priv fn LayerBand.fresh(mut lb: LayerBand) -> bool {
++    if lb.band + 1u32 >= ui.engine.MAX_DRAW_BAND { return false }
++    lb.band += 1u32
++    lb.count = 0u32
++    true
++}
++
++/// Rycast: before row `i` draws, closes the surfaces it is no longer inside and opens the one it is.
++/// Later rows, and what `emit_sidecars_before` still owes for earlier ones, stay on their own side.
++priv fn looks_at(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens.Theme, gctx: GhostTextCtx, i: u64, mut bands: DrawBands, mut fb: FrameBuffers) {
++    while bands.looks > 0u64 && i >= bands.look_end[bands.looks - 1u64] {
++        emit_sidecars_before(decl, shown, theme, gctx, bands.look_end[bands.looks - 1u64], mut bands, mut fb)
++        bands.looks -= 1u64
++        let at = bands.look_at[bands.looks]
++        let mark = fb.looks[at]
++        let radii = std.simd.f32x4.to_array(mark.radii)
++        radii[2u64] = (bands.base.band + 1u32).to_f32()
++        fb.looks[at] = ui.engine.ClipRect { rect: mark.rect, radii: std.simd.f32x4.from_array(radii) }
++        let _ = LayerBand.fresh(mut bands.base)
++    }
++    let n = decl.len()
++    if i >= n || i >= shown.style.len() || shown.style[i].look == 0u8 || shown.style[i].overlay || bands.looks == 4u64 || fb.looks.len() >= 32u64 { return }
++    emit_sidecars_before(decl, shown, theme, gctx, i, mut bands, mut fb)
++    if !LayerBand.fresh(mut bands.base) { return }
++    let end = i + 1u64
++    while end < n && decl.parent[end] != ui.NO_NODE && decl.parent[end].to_u64() >= i { end += 1u64 }
++    let at = shown.presented[i]
++    let clip = safe_clip(shown.clip[i])
++    let clip_r = shown.clip_radii_at(i)
++    let (radii, _) = resolve_corners(shown.style[i], at)
++    bands.look_at[bands.looks] = fb.looks.len()
++    bands.look_end[bands.looks] = end
++    bands.looks += 1u64
++    let band = bands.base.band.to_f32()
++    fb.looks.push(ui.engine.ClipRect {
++        rect: std.simd.f32x4.from_array([at.x, at.y, at.w, at.h])
++        radii: std.simd.f32x4.from_array([shown.style[i].look.to_f32(), band, band + 1.0, radii[0u64]])
++    })
++    fb.looks.push(ui.engine.ClipRect { rect: std.simd.f32x4.from_array([clip.x, clip.y, clip.w, clip.h]), radii: std.simd.f32x4.from_array(clip_r) })
+ }
+ 
+ @inline
+@@ -1210,6 +1257,7 @@
+     let n = decl.len()
+     for i in first..end {
+         let live = i < n
++        if bands.looks > 0u64 || shown.style[i].look != 0u8 { looks_at(decl, shown, theme, gctx, i, mut bands, mut fb) }
+         let k = shown.kind[i]
+         let is_btn = k is ui.engine.Kind.Button
+         let (is_ml_field_live, _) = if live && is_btn && decl.msg[i] is .None {
+@@ -1362,6 +1410,7 @@
+             if i >= end { break }
+             if cur.row < i { encode_rows(decl, shown, theme, gctx, cur.row, i, mut cur.slide, mut cur.field_slide, mut bands, mut fb) }
+             let at = shown.presented[i]
++            looks_at(decl, shown, theme, gctx, i, mut bands, mut fb)
+             emit_sidecars_before(decl, shown, theme, gctx, i, mut bands, mut fb)
+             if at.w > 0.0 && at.h > 0.0 && emit_surface(shown, theme, i, false, true, at, safe_clip(shown.clip[i]), shown.clip_radii_at(i), shown.alpha[i], mut bands, mut fb, paint_state(shown.state[i], shown.focus_visible)) {
+                 record_live(mut fb, item, shown)
+@@ -1472,6 +1521,7 @@
+         }
+     }
+     encode_through(decl, shown, theme, gctx, shown.id.len(), mut cur, mut bands, mut fb)
++    looks_at(decl, shown, theme, gctx, std.u64.MAX, mut bands, mut fb)
+     emit_sidecars_before(decl, shown, theme, gctx, std.u64.MAX, mut bands, mut fb)
+     if bands.tris_mixed { stable_partition_tris_base_first(mut fb.tris) }
+     if bands.strokes_mixed { stable_partition_strokes_base_first(mut fb.strokes) }
 --- a/ui/linux/shell_linux.c
 +++ b/ui/linux/shell_linux.c
-@@ -1044,6 +1044,13 @@
+@@ -1044,6 +1044,26 @@
      return s && s->gpu && ui_gpu_post_next(s->gpu, fn, ctx);
  }
  
-+uint64_t rycast_look(uint64_t host, const float *v, uint64_t count) {
++// Rycast: a theme's shaders and effects, for `app/looks.blood`.
++uint64_t rycast_look_shader(uint64_t host, uint64_t surface, const uint8_t *text, uint64_t len) {
 +    BORROW_SHELL(s, host);
-+    if (!s || !s->gpu) return 0uLL;
-+    ui_gpu_set_look(s->gpu, v, count);
-+    return 1uLL;
++    return s && s->gpu && ui_gpu_set_shader(s->gpu, (uint32_t)surface, text, len);
++}
++uint64_t rycast_looks(uint64_t host, const float *v, uint64_t count) {
++    BORROW_SHELL(s, host);
++    if (!s || !s->gpu) return 0;
++    ui_gpu_set_looks(s->gpu, v, count);
++    return 1;
++}
++uint64_t rycast_look_error(uint64_t host, uint8_t *out, uint64_t cap) {
++    BORROW_SHELL(s, host);
++    return s && s->gpu ? ui_gpu_look_error(s->gpu, out, cap) : 0;
++}
++uint64_t rycast_look_places(uint64_t host, float *out, uint64_t cap) {
++    BORROW_SHELL(s, host);
++    return s && s->gpu ? ui_gpu_look_places(s->gpu, out, cap) : 0;
 +}
 +
  uint64_t blood_linux_read_pixels(uint64_t host, uint8_t *dst, uint64_t dst_cap) {
      BORROW_SHELL(s, host);
      if (!s || !s->gpu) return 0uLL;
-@@ -1762,6 +1769,10 @@
+@@ -1762,6 +1782,22 @@
      (void)host; (void)fn; (void)ctx;
      return 0;
  }
-+uint64_t rycast_look(uint64_t host, const float *v, uint64_t count) {
++uint64_t rycast_look_shader(uint64_t host, uint64_t surface, const uint8_t *text, uint64_t len) {
++    (void)host; (void)surface; (void)text; (void)len;
++    return 0;
++}
++uint64_t rycast_looks(uint64_t host, const float *v, uint64_t count) {
 +    (void)host; (void)v; (void)count;
++    return 0;
++}
++uint64_t rycast_look_error(uint64_t host, uint8_t *out, uint64_t cap) {
++    (void)host; (void)out; (void)cap;
++    return 0;
++}
++uint64_t rycast_look_places(uint64_t host, float *out, uint64_t cap) {
++    (void)host; (void)out; (void)cap;
 +    return 0;
 +}
  uint64_t blood_linux_read_pixels(uint64_t host, uint8_t *dst, uint64_t dst_cap) {
@@ -191,767 +160,266 @@
      errno = ENOSYS;
 --- a/ui/linux/ui_linux.h
 +++ b/ui/linux/ui_linux.h
-@@ -202,6 +202,11 @@
+@@ -202,6 +202,14 @@
  bool ui_gpu_post_next(UiGpu *g, UiLinuxPostPass fn, void *ctx);
  uint64_t blood_linux_post_next(uint64_t host, UiLinuxPostPass fn, void *ctx);
  
-+// Rycast: a theme's shaders and glow over the finished frame (look.wgsl), from the next draw on.
-+// `v` is the shader's `look` with the surface in points; no pixels of scale and size are needed.
-+#define RYCAST_LOOK_FLOATS 36u
-+void     ui_gpu_set_look(UiGpu *g, const float *v, uint64_t count);
++// Rycast: a theme's shaders and effects (looks_linux.h). A surface's shader as WGSL, none to take it
++// away (false: refused, and why is `ui_gpu_look_error`'s), the records that go with it, and where the
++// surfaces were in the last frame.
++bool     ui_gpu_set_shader(UiGpu *g, uint32_t surface, const uint8_t *text, uint64_t len);
++void     ui_gpu_set_looks(UiGpu *g, const float *v, uint64_t count);
++uint64_t ui_gpu_look_error(UiGpu *g, uint8_t *out, uint64_t cap);
++uint64_t ui_gpu_look_places(UiGpu *g, float *out, uint64_t cap);
 +
  UiGpu   *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale);
  void     ui_gpu_resize(UiGpu *g, uint32_t width_pt, uint32_t height_pt, float scale);
  // Every slice is copied inside the call; answers the encode and submit time in microseconds.
 --- a/ui/linux/wgpu_linux.c
 +++ b/ui/linux/wgpu_linux.c
-@@ -39,6 +39,7 @@
+@@ -60,7 +60,10 @@
+     WGPUBindGroup   group;
+ } Image;
  
- // C23 embeds shaders.wgsl.inc as the NUL-terminated ui_shaders_wgsl array.
- #include "shaders_wgsl.h"
-+#include "look_wgsl.h"
- #include "../ui_clips.h"
- 
- #define MAX_QUADS       4096u
-@@ -63,6 +64,14 @@
++typedef struct UiLooks UiLooks;
++
  struct UiGpu {
++    UiLooks            *looks;
      UiLinuxPostPass     post_next;
      void               *post_ctx;
-+    // The look over the frame: drawn into scene_tex first, then through look_pso into the target.
-+    float               look[RYCAST_LOOK_FLOATS];
-+    bool                look_on;
-+    WGPURenderPipeline  look_pso;
-+    WGPUBuffer          look_buf;
-+    WGPUTexture         scene_tex;
-+    WGPUTextureView     scene_view;
-+    WGPUBindGroup       look_bg;
      WGPUInstance        instance;
-     WGPUSurface         surface;
-     WGPUAdapter         adapter;
-@@ -840,6 +849,96 @@
-     return NULL;
+@@ -753,6 +756,7 @@
+     return total;
  }
  
-+void ui_gpu_set_look(UiGpu *g, const float *v, uint64_t count) {
-+    if (!g) return;
-+    g->look_on = v && count == RYCAST_LOOK_FLOATS;
-+    if (g->look_on) memcpy(g->look, v, sizeof(g->look));
-+}
-+
-+static void drop_scene(UiGpu *g) {
-+    if (g->look_bg) wgpuBindGroupRelease(g->look_bg);
-+    if (g->scene_view) wgpuTextureViewRelease(g->scene_view);
-+    if (g->scene_tex) wgpuTextureRelease(g->scene_tex);
-+    g->look_bg = NULL; g->scene_view = NULL; g->scene_tex = NULL;
-+}
-+
-+// What the look needs at this size, made when first wanted. False: the frame goes without it.
-+static bool look_ready(UiGpu *g) {
-+    if (!g->look_on) return false;
-+    if (!g->look_pso) {
-+        WGPUShaderSourceWGSL wgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
-+        wgsl.code = sv(rycast_look_wgsl);
-+        WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
-+        smd.nextInChain = &wgsl.chain;
-+        WGPUShaderModule mod = wgpuDeviceCreateShaderModule(g->device, &smd);
-+        if (!mod) return false;
-+        WGPUColorTargetState target = WGPU_COLOR_TARGET_STATE_INIT;
-+        target.format = g->view_fmt;
-+        target.writeMask = WGPUColorWriteMask_All;
-+        WGPUFragmentState frag = WGPU_FRAGMENT_STATE_INIT;
-+        frag.module = mod;
-+        frag.entryPoint = sv("look_fragment");
-+        frag.targetCount = 1;
-+        frag.targets = &target;
-+        WGPURenderPipelineDescriptor desc = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-+        desc.vertex.module = mod;
-+        desc.vertex.entryPoint = sv("look_vertex");
-+        desc.primitive.topology = WGPUPrimitiveTopology_TriangleList;
-+        desc.multisample.count = 1;
-+        desc.multisample.mask = 0xFFFFFFFFu;
-+        desc.fragment = &frag;
-+        g->look_pso = wgpuDeviceCreateRenderPipeline(g->device, &desc);
-+        wgpuShaderModuleRelease(mod);
-+        if (!g->look_pso) return false;
-+    }
-+    if (!g->look_buf) g->look_buf = make_buffer(g, WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst, sizeof(g->look));
-+    if (g->scene_tex && (wgpuTextureGetWidth(g->scene_tex) != g->px_w || wgpuTextureGetHeight(g->scene_tex) != g->px_h)) drop_scene(g);
-+    if (!g->scene_tex) {
-+        WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
-+        td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
-+        td.size = (WGPUExtent3D){ g->px_w, g->px_h, 1 };
-+        td.format = g->view_fmt;
-+        g->scene_tex = wgpuDeviceCreateTexture(g->device, &td);
-+        g->scene_view = g->scene_tex ? wgpuTextureCreateView(g->scene_tex, NULL) : NULL;
-+        if (!g->scene_view || !g->look_buf) { drop_scene(g); return false; }
-+        WGPUBindGroupEntry e[3] = { WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT };
-+        e[0].binding = 0; e[0].buffer = g->look_buf; e[0].size = sizeof(g->look);
-+        e[1].binding = 1; e[1].textureView = g->scene_view;
-+        e[2].binding = 2; e[2].sampler = g->linear;
-+        WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
-+        bd.layout = wgpuRenderPipelineGetBindGroupLayout(g->look_pso, 0);
-+        bd.entryCount = 3;
-+        bd.entries = e;
-+        g->look_bg = wgpuDeviceCreateBindGroup(g->device, &bd);
-+        wgpuBindGroupLayoutRelease(bd.layout);
-+        if (!g->look_bg) { drop_scene(g); return false; }
-+    }
-+    float v[RYCAST_LOOK_FLOATS];
-+    memcpy(v, g->look, sizeof(v));
-+    v[2] = g->scale;
-+    for (int i = 4; i < 8; i++) v[i] *= g->scale;
-+    if (!(v[6] > 0.0f)) { v[6] = (float)g->px_w; v[7] = (float)g->px_h; }
-+    wgpuQueueWriteBuffer(g->queue, g->look_buf, 0, v, sizeof(v));
-+    return true;
-+}
-+
-+static void draw_look(UiGpu *g, WGPUCommandEncoder enc, WGPUTextureView view) {
-+    WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
-+    ca.view = view;
-+    ca.loadOp = WGPULoadOp_Clear;
-+    ca.storeOp = WGPUStoreOp_Store;
-+    WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
-+    rpd.colorAttachmentCount = 1;
-+    rpd.colorAttachments = &ca;
-+    WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rpd);
-+    if (!rp) return;
-+    wgpuRenderPassEncoderSetPipeline(rp, g->look_pso);
-+    wgpuRenderPassEncoderSetBindGroup(rp, 0, g->look_bg, 0, NULL);
-+    wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
-+    wgpuRenderPassEncoderEnd(rp);
-+    wgpuRenderPassEncoderRelease(rp);
-+}
-+
- static uint64_t present_elapsed_us(bool presented, uint64_t t0, uint64_t t1) {
-     if (!presented) return 0uLL;
-     uint64_t us = t1 > t0 ? (t1 - t0) / 1000uLL : 0uLL;
-@@ -1024,8 +1123,9 @@
-     g->prev_clip_count = cn;
++// Rycast: only the bands from `lo` up to `hi`.
+ static void draw_layer(
+     UiGpu *g, WGPURenderPassEncoder rp,
+     uint32_t q_start, uint32_t q_count,
+@@ -762,9 +766,11 @@
+     uint32_t g_start, uint32_t g_count,
+     uint32_t max_band, const uint32_t mask[UI_BAND_MASK_WORDS],
+     const uint32_t g_mask[UI_BAND_MASK_WORDS],
+-    const uint32_t *g_first, const uint32_t *g_count_by_band
++    const uint32_t *g_first, const uint32_t *g_count_by_band,
++    uint32_t lo, uint32_t hi
+ ) {
+     if (max_band == 0u) {
++        if (lo > 0u) return;
+         draw_quads(g, rp, q_start, q_count);
+         if (t_count) {
+             wgpuRenderPassEncoderSetPipeline(rp, g->tri_pso);
+@@ -780,14 +786,16 @@
+     uint32_t ii = i_start, ie = i_start + i_count;
+     uint32_t si = s_start, se = s_start + s_count;
+     for (uint32_t b = ui_band_mask_next(mask, 0u); b <= UI_MAX_DRAW_BAND; b = ui_band_mask_next(mask, b + 1u)) {
++        if (b >= hi) return;
++        bool on = b >= lo;
+         if (qi < qe) {
+             uint32_t q_end = ui_quad_band_end(g->quads, qi, qe, b);
+-            draw_quads(g, rp, qi, q_end - qi);
++            if (on) draw_quads(g, rp, qi, q_end - qi);
+             qi = q_end;
+         }
+         if (ti < te) {
+             uint32_t t_end = ui_tri_band_end(g->tris, ti, te, b);
+-            if (t_end > ti) {
++            if (on && t_end > ti) {
+                 wgpuRenderPassEncoderSetPipeline(rp, g->tri_pso);
+                 wgpuRenderPassEncoderDraw(rp, 3, t_end - ti, 0, ti);
+             }
+@@ -795,20 +803,22 @@
+         }
+         if (ii < ie) {
+             uint32_t i_end = ui_image_band_end(g->imgs, ii, ie, b);
+-            draw_images(g, rp, ii, i_end - ii);
++            if (on) draw_images(g, rp, ii, i_end - ii);
+             ii = i_end;
+         }
+         if (si < se) {
+             uint32_t s_end = ui_stroke_band_end(s_src, si, se, b);
+-            draw(rp, g->stroke_pso, si, s_end - si);
++            if (on) draw(rp, g->stroke_pso, si, s_end - si);
+             si = s_end;
+         }
+-        if (ui_band_mask_has(g_mask, b)) {
++        if (on && ui_band_mask_has(g_mask, b)) {
+             draw(rp, g->glyph_pso, g_first[b], g_count_by_band[b]);
+         }
+     }
+ }
  
-     // The opaque backing the Mac window keeps behind its content (sRGB 22, 22, 24).
-+    bool looks = look_ready(g);
-     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
--    ca.view = view;
-+    ca.view = looks ? g->scene_view : view;
-     ca.loadOp = WGPULoadOp_Clear;
-     ca.storeOp = WGPUStoreOp_Store;
-     ca.clearValue = g->post_next ? (WGPUColor){0} : (WGPUColor){ srgb_to_lin(22), srgb_to_lin(22), srgb_to_lin(24), 1.0 };
-@@ -1048,6 +1148,7 @@
-         ov_max_band ? ov_g_first : NULL, ov_max_band ? ov_g_count : NULL);
-     wgpuRenderPassEncoderEnd(rp);
-     wgpuRenderPassEncoderRelease(rp);
-+    if (looks) draw_look(g, enc, view);
++#include "looks_linux.h"
++
+ // The view this frame draws into: the offscreen target, or the swapchain's next texture. Retries
+ // once after reconfiguring when the swapchain reports Outdated or Lost.
+ static WGPUTextureView acquire(UiGpu *g, WGPUTexture *frame_tex) {
+@@ -878,6 +888,10 @@
+     }
+     // The frame's own clips take slots 0..fb_cn; the clips ui_text_shape appends for TextRuns
+     // follow them, so neither overwrites the other.
++    LookMarks look_at = { 0 };
++    clip_count = look_marks(clips, clip_count, &look_at);
++    if (g->looks) g->looks->marks = look_at;
++    else if (look_at.n > 0u && looks_of(g)) g->looks->marks = look_at;
+     uint32_t fb_cn = clips ? (clip_count < MAX_CLIPS ? clip_count : MAX_CLIPS) : 0u;
+     if (fb_cn > 0u) memcpy(g->clips, clips, (size_t)fb_cn * sizeof(ClipRect));
+ 
+@@ -1032,22 +1046,72 @@
+     WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+     rpd.colorAttachmentCount = 1;
+     rpd.colorAttachments = &ca;
+-    WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rpd);
+-    if (!rp) {
+-        wgpuCommandEncoderRelease(enc);
+-        if (!g->headless) { wgpuTextureViewRelease(view); wgpuTextureRelease(frame_tex); }
+-        return 0;
+-    }
+-    wgpuRenderPassEncoderSetBindGroup(rp, 0, g->frame_bg, 0, NULL);
+     const StrokeInst *s_src = strokes_sorted ? strokes : g->strokes;
+-    draw_layer(g, rp, 0u, base_q, 0u, base_t, 0u, base_i, s_src, 0u, base_s, 0u, base_g,
+-        base_max_band, base_mask, base_g_mask,
+-        base_max_band ? base_g_first : NULL, base_max_band ? base_g_count : NULL);
+-    draw_layer(g, rp, base_q, ov_q, base_t, ov_t, base_i, ov_i, s_src, base_s, ov_s, base_g, ov_g,
+-        ov_max_band, ov_mask, ov_g_mask,
+-        ov_max_band ? ov_g_first : NULL, ov_max_band ? ov_g_count : NULL);
+-    wgpuRenderPassEncoderEnd(rp);
+-    wgpuRenderPassEncoderRelease(rp);
++    LookPlan plan;
++    if (looks_ready(g, &plan)) {
++        // One texture a surface with a shader, the window's at the bottom: that one, and the window's own
++        // surface over it, blend as Rune does.
++        UiLooks *l = g->looks;
++        uint32_t depth = 0u, seen = 1u;
++        WGPURenderPassEncoder rp = look_pass(enc, l->target[0].linear, &ca.clearValue);
++        for (uint32_t i = 0u; i < plan.n; i++) {
++            const LookStep *s = &plan.step[i];
++            bool bytes = depth < seen;
++            switch (s->what) {
++            case LOOK_BANDS:
++            case LOOK_OVERLAY:
++                if (!rp) rp = look_pass(enc, l->target[depth].linear, NULL);
++                if (!rp) break;
++                wgpuRenderPassEncoderSetBindGroup(rp, 0, g->frame_bg, 0, NULL);
++                if (s->what == LOOK_BANDS) {
++                draw_layer(g, rp, 0u, base_q, 0u, base_t, 0u, base_i, s_src, 0u, base_s, 0u, base_g,
++                    base_max_band, base_mask, base_g_mask,
++                    base_max_band ? base_g_first : NULL, base_max_band ? base_g_count : NULL, s->lo, s->hi);
++                } else {
++                draw_layer(g, rp, base_q, ov_q, base_t, ov_t, base_i, ov_i, s_src, base_s, ov_s, base_g, ov_g,
++                    ov_max_band, ov_mask, ov_g_mask,
++                    ov_max_band ? ov_g_first : NULL, ov_max_band ? ov_g_count : NULL, 0u, UINT32_MAX);
++                }
++                break;
++            case LOOK_PUSH:
++                end_pass(rp);
++                rp = look_pass(enc, l->target[++depth].linear, &(WGPUColor){ 0 });
++                if (s->mark->surface < LOOK_WINDOWS) seen = 2u;
++                break;
++            case LOOK_DRAW:
++                end_pass(rp);
++                rp = NULL;
++                look_draw_effect(g, l, enc, &l->target[depth], bytes, s);
++                break;
++            case LOOK_SHADE:
++                end_pass(rp);
++                rp = NULL;
++                depth--;
++                look_shade(g, l, enc, &l->target[depth + 1u], &l->target[depth], depth < seen, s->mark);
++                break;
++            }
++        }
++        end_pass(rp);
++        rp = look_pass(enc, view, &(WGPUColor){ 0 });
++        if (rp) look_lay(g, l, rp, l->target[0].linear, false, LOOK_AS_IS, NULL);
++        end_pass(rp);
++    } else {
++        WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rpd);
++        if (!rp) {
++            wgpuCommandEncoderRelease(enc);
++            if (!g->headless) { wgpuTextureViewRelease(view); wgpuTextureRelease(frame_tex); }
++            return 0;
++        }
++        wgpuRenderPassEncoderSetBindGroup(rp, 0, g->frame_bg, 0, NULL);
++        draw_layer(g, rp, 0u, base_q, 0u, base_t, 0u, base_i, s_src, 0u, base_s, 0u, base_g,
++            base_max_band, base_mask, base_g_mask,
++            base_max_band ? base_g_first : NULL, base_max_band ? base_g_count : NULL, 0u, UINT32_MAX);
++        draw_layer(g, rp, base_q, ov_q, base_t, ov_t, base_i, ov_i, s_src, base_s, ov_s, base_g, ov_g,
++            ov_max_band, ov_mask, ov_g_mask,
++            ov_max_band ? ov_g_first : NULL, ov_max_band ? ov_g_count : NULL, 0u, UINT32_MAX);
++        wgpuRenderPassEncoderEnd(rp);
++        wgpuRenderPassEncoderRelease(rp);
++    }
      if (g->post_next) {
          UiLinuxPostPass fn = g->post_next;
          void *ctx = g->post_ctx;
-@@ -1455,6 +1556,9 @@
+@@ -1455,6 +1519,7 @@
      if (g->tri_pso) wgpuRenderPipelineRelease(g->tri_pso);
      free(g->quads); free(g->glyphs); free(g->clips); free(g->strokes); free(g->imgs);
      if (g->readback_buf) wgpuBufferRelease(g->readback_buf);
-+    drop_scene(g);
-+    if (g->look_buf) wgpuBufferRelease(g->look_buf);
-+    if (g->look_pso) wgpuRenderPipelineRelease(g->look_pso);
++    looks_destroy(g);
      if (g->target_view) wgpuTextureViewRelease(g->target_view);
      if (g->target_tex) wgpuTextureRelease(g->target_tex);
      if (g->frame_bg) wgpuBindGroupRelease(g->frame_bg);
-@@ -1554,6 +1658,10 @@
+@@ -1554,6 +1619,22 @@
      return 0uLL;
  }
  
-+void ui_gpu_set_look(UiGpu *g, const float *v, uint64_t count) {
++bool ui_gpu_set_shader(UiGpu *g, uint32_t surface, const uint8_t *text, uint64_t len) {
++    (void)g; (void)surface; (void)text; (void)len;
++    return false;
++}
++void ui_gpu_set_looks(UiGpu *g, const float *v, uint64_t count) {
 +    (void)g; (void)v; (void)count;
++}
++uint64_t ui_gpu_look_error(UiGpu *g, uint8_t *out, uint64_t cap) {
++    (void)g; (void)out; (void)cap;
++    return 0;
++}
++uint64_t ui_gpu_look_places(UiGpu *g, float *out, uint64_t cap) {
++    (void)g; (void)out; (void)cap;
++    return 0;
 +}
 +
  void ui_gpu_destroy(UiGpu *g) {
      (void)g;
  }
---- a/ui/mac/look_msl.h
-+++ b/ui/mac/look_msl.h
-@@ -0,0 +1,447 @@
-+// Written by Rycast's blood/looks/to-headers from look.wgsl. Don't edit.
-+static const char rycast_look_msl[] =
-+    "#include <metal_stdlib>\n"
-+    "#include <simd/simd.h>\n"
-+    "\n"
-+    "using metal::uint;\n"
-+    "\n"
-+    "struct type_2 {\n"
-+    "    metal::float4 inner[9];\n"
-+    "};\n"
-+    "struct Look {\n"
-+    "    type_2 v;\n"
-+    "};\n"
-+    "struct At {\n"
-+    "    metal::float4 pos;\n"
-+    "};\n"
-+    "\n"
-+    "metal::float3 to_srgb(\n"
-+    "    metal::float3 c_1\n"
-+    ") {\n"
-+    "    metal::float3 v = metal::max(c_1, metal::float3(0.0));\n"
-+    "    return metal::select((1.055 * metal::pow(v, metal::float3(0.41666666))) - metal::float3(0.055), v * 12.92, v <= metal::float3(0.0031308));\n"
-+    "}\n"
-+    "\n"
-+    "metal::float3 to_linear(\n"
-+    "    metal::float3 c_2\n"
-+    ") {\n"
-+    "    metal::float3 v_1 = metal::max(c_2, metal::float3(0.0));\n"
-+    "    return metal::select(metal::pow((v_1 + metal::float3(0.055)) / metal::float3(1.055), metal::float3(2.4)), v_1 / metal::float3(12.92), v_1 <= metal::float3(0.04045));\n"
-+    "}\n"
-+    "\n"
-+    "metal::float4 from_srgb(\n"
-+    "    metal::float4 c_3\n"
-+    ") {\n"
-+    "    metal::float3 _e2 = to_linear(c_3.xyz);\n"
-+    "    return metal::float4(_e2 * c_3.w, c_3.w);\n"
-+    "}\n"
-+    "\n"
-+    "float bump(\n"
-+    "    float x,\n"
-+    "    float w\n"
-+    ") {\n"
-+    "    return metal::exp(-((x * x)) / metal::max(w * w, 0.000001));\n"
-+    "}\n"
-+    "\n"
-+    "metal::float4 glow(\n"
-+    "    metal::float2 px,\n"
-+    "    constant Look& look\n"
-+    ") {\n"
-+    "    float radius = look.v.inner[2].w;\n"
-+    "    float points = look.v.inner[0].z;\n"
-+    "    metal::float4 _e14 = look.v.inner[1];\n"
-+    "    metal::float2 half_size = (_e14.zw * 0.5) / metal::float2(points);\n"
-+    "    metal::float4 _e23 = look.v.inner[1];\n"
-+    "    float _e35 = look.v.inner[4].w;\n"
-+    "    metal::float2 q = (metal::abs(((px - _e23.xy) / metal::float2(points)) - half_size) - half_size) + metal::float2(_e35);\n"
-+    "    float _e52 = look.v.inner[4].w;\n"
-+    "    float away = (metal::length(metal::max(q, metal::float2(0.0))) + metal::min(metal::max(q.x, q.y), 0.0)) - _e52;\n"
-+    "    float d = metal::min(away, 0.0);\n"
-+    "    float _e59 = bump(0.0, 0.3 * radius);\n"
-+    "    float _e64 = look.v.inner[4].z;\n"
-+    "    float hot = _e59 * _e64;\n"
-+    "    float _e70 = look.v.inner[4].x;\n"
-+    "    float light = (_e70 * 0.7) * metal::exp(d / (0.4 * radius));\n"
-+    "    float _e83 = look.v.inner[3].w;\n"
-+    "    float e = (1.0 - metal::exp((-(light) * _e83) * 1.1)) * metal::clamp(0.5 - (away * points), 0.0, 1.0);\n"
-+    "    metal::float4 _e100 = look.v.inner[2];\n"
-+    "    metal::float4 _e105 = look.v.inner[3];\n"
-+    "    float _e115 = look.v.inner[4].y;\n"
-+    "    return metal::float4(metal::mix(_e100.xyz, _e105.xyz, hot * 0.8) * e, e * _e115);\n"
-+    "}\n"
-+    "\n"
-+    "metal::float4 surface(\n"
-+    "    metal::float2 uv,\n"
-+    "    constant Look& look,\n"
-+    "    metal::texture2d<float, metal::access::sample> frame,\n"
-+    "    metal::sampler near\n"
-+    ") {\n"
-+    "    bool local_3 = {};\n"
-+    "    bool local_4 = {};\n"
-+    "    bool local_5 = {};\n"
-+    "    metal::float4 c_4 = {};\n"
-+    "    if (!((uv.x < 0.0))) {\n"
-+    "        local_3 = uv.x > 1.0;\n"
-+    "    } else {\n"
-+    "        local_3 = true;\n"
-+    "    }\n"
-+    "    bool _e11 = local_3;\n"
-+    "    if (!(_e11)) {\n"
-+    "        local_4 = uv.y < 0.0;\n"
-+    "    } else {\n"
-+    "        local_4 = true;\n"
-+    "    }\n"
-+    "    bool _e19 = local_4;\n"
-+    "    if (!(_e19)) {\n"
-+    "        local_5 = uv.y > 1.0;\n"
-+    "    } else {\n"
-+    "        local_5 = true;\n"
-+    "    }\n"
-+    "    bool _e27 = local_5;\n"
-+    "    if (_e27) {\n"
-+    "        return metal::float4(0.0);\n"
-+    "    }\n"
-+    "    metal::float4 _e33 = look.v.inner[1];\n"
-+    "    metal::float4 _e38 = look.v.inner[1];\n"
-+    "    metal::float2 px_2 = _e33.xy + (uv * _e38.zw);\n"
-+    "    metal::float4 _e49 = frame.sample(near, px_2 / static_cast<metal::float2>(metal::uint2(frame.get_width(), frame.get_height())), metal::level(0.0));\n"
-+    "    c_4 = _e49;\n"
-+    "    float _e55 = look.v.inner[2].w;\n"
-+    "    if (_e55 > 0.0) {\n"
-+    "        metal::float4 _e58 = glow(px_2, look);\n"
-+    "        metal::float4 _e59 = c_4;\n"
-+    "        float _e68 = c_4.w;\n"
-+    "        float _e71 = c_4.w;\n"
-+    "        c_4 = metal::float4((_e59.xyz * (1.0 - _e58.w)) + _e58.xyz, _e68 + (_e58.w * (1.0 - _e71)));\n"
-+    "    }\n"
-+    "    float _e78 = c_4.w;\n"
-+    "    if (_e78 <= 0.0) {\n"
-+    "        return metal::float4(0.0);\n"
-+    "    }\n"
-+    "    metal::float4 _e83 = c_4;\n"
-+    "    float _e86 = c_4.w;\n"
-+    "    metal::float3 _e89 = to_srgb(_e83.xyz / metal::float3(_e86));\n"
-+    "    float _e91 = c_4.w;\n"
-+    "    return metal::float4(_e89, _e91);\n"
-+    "}\n"
-+    "\n"
-+    "float hash(\n"
-+    "    metal::float2 p\n"
-+    ") {\n"
-+    "    return metal::fract(metal::sin(metal::dot(p, metal::float2(127.1, 311.7))) * 43758.547);\n"
-+    "}\n"
-+    "\n"
-+    "float step_of(\n"
-+    "    float t,\n"
-+    "    float rate\n"
-+    ") {\n"
-+    "    float n = metal::floor(t * rate);\n"
-+    "    return n - (101.0 * metal::floor(n / 101.0));\n"
-+    "}\n"
-+    "\n"
-+    "float hash1_(\n"
-+    "    float x_1\n"
-+    ") {\n"
-+    "    return metal::fract(metal::sin(x_1 * 91.7) * 43758.547);\n"
-+    "}\n"
-+    "\n"
-+    "metal::float4 vhs(\n"
-+    "    metal::float2 at,\n"
-+    "    metal::float2 size,\n"
-+    "    float t_1,\n"
-+    "    constant Look& look,\n"
-+    "    metal::texture2d<float, metal::access::sample> frame,\n"
-+    "    metal::sampler near\n"
-+    ") {\n"
-+    "    metal::float3 rgb = {};\n"
-+    "    bool local_6 = {};\n"
-+    "    bool local_7 = {};\n"
-+    "    metal::float4 a = look.v.inner[5];\n"
-+    "    metal::float4 b = look.v.inner[6];\n"
-+    "    metal::float4 tint = look.v.inner[7];\n"
-+    "    metal::float2 pt = at * size;\n"
-+    "    float _e17 = step_of(t_1, 30.0);\n"
-+    "    float line = metal::floor(pt.y / 1.5);\n"
-+    "    float d_1 = at.y - ((metal::fract((t_1 * 0.07) * b.y) * 1.6) - 0.3);\n"
-+    "    float band = metal::exp((-(d_1) * d_1) / 0.0016);\n"
-+    "    float _e39 = hash(metal::float2(line, _e17));\n"
-+    "    float wobble = (_e39 - 0.5) * b.x;\n"
-+    "    float _e49 = hash(metal::float2(line * 0.37, _e17 + 3.0));\n"
-+    "    float tear = (band * (_e49 - 0.2)) * b.z;\n"
-+    "    metal::float2 uv_1 = metal::float2(at.x + ((wobble + tear) / size.x), at.y);\n"
-+    "    float bleed = a.w / size.x;\n"
-+    "    metal::float4 _e65 = surface(uv_1, look, frame, near);\n"
-+    "    metal::float4 _e69 = surface(uv_1 - metal::float2(bleed, 0.0), look, frame, near);\n"
-+    "    metal::float4 _e75 = surface(uv_1 - metal::float2(2.0 * bleed, 0.0), look, frame, near);\n"
-+    "    metal::float4 smear = (_e69 + _e75) * 0.5;\n"
-+    "    metal::float4 _e84 = surface(uv_1 - metal::float2(1.2 * bleed, 0.0), look, frame, near);\n"
-+    "    metal::float4 _e90 = surface(uv_1 + metal::float2(bleed, 0.0), look, frame, near);\n"
-+    "    rgb = metal::float3(_e84.x, _e65.y, _e90.z);\n"
-+    "    metal::float3 _e94 = rgb;\n"
-+    "    metal::float3 _e95 = rgb;\n"
-+    "    rgb = metal::mix(_e94, metal::max(_e95, smear.xyz), 0.3);\n"
-+    "    float alpha = metal::max(_e65.w, smear.w * 0.85);\n"
-+    "    metal::float3 _e105 = rgb;\n"
-+    "    float luma = metal::dot(_e105, metal::float3(0.299, 0.587, 0.114));\n"
-+    "    metal::float3 _e112 = rgb;\n"
-+    "    rgb = (metal::mix(metal::float3(luma), _e112, 0.8) * 0.94) + metal::float3(0.03);\n"
-+    "    metal::float3 _e120 = rgb;\n"
-+    "    metal::float3 _e121 = rgb;\n"
-+    "    rgb = metal::mix(_e120, _e121 * tint.xyz, tint.w);\n"
-+    "    metal::float3 _e126 = rgb;\n"
-+    "    rgb = _e126 * (1.0 - (a.y * (0.5 + (0.5 * metal::cos((pt.y * 6.2831855) / metal::max(a.x, 0.5))))));\n"
-+    "    metal::float3 _e144 = rgb;\n"
-+    "    float _e154 = hash(metal::floor(pt * 1.5) + metal::float2(_e17 * 17.0, _e17 * 31.0));\n"
-+    "    rgb = _e144 + metal::float3((_e154 - 0.5) * a.z);\n"
-+    "    metal::float3 _e161 = rgb;\n"
-+    "    float _e170 = hash(metal::float2(metal::floor(pt.x * 0.5), line + (_e17 * 7.0)));\n"
-+    "    rgb = metal::mix(_e161, metal::float3(_e170), band * 0.25) + metal::float3(band * 0.06);\n"
-+    "    float _e180 = step_of(t_1, 12.0);\n"
-+    "    float _e182 = hash(metal::float2(line, _e180));\n"
-+    "    float _e186 = step_of(t_1, 12.0);\n"
-+    "    float _e188 = hash(metal::float2(line + 1.0, _e186));\n"
-+    "    if (_e182 > (1.0 - (0.004 * b.w))) {\n"
-+    "        local_6 = at.x > _e188;\n"
-+    "    } else {\n"
-+    "        local_6 = false;\n"
-+    "    }\n"
-+    "    bool _e200 = local_6;\n"
-+    "    if (_e200) {\n"
-+    "        local_7 = at.x < (_e188 + 0.35);\n"
-+    "    } else {\n"
-+    "        local_7 = false;\n"
-+    "    }\n"
-+    "    bool _e208 = local_7;\n"
-+    "    if (_e208) {\n"
-+    "        metal::float3 _e209 = rgb;\n"
-+    "        rgb = metal::mix(_e209, metal::float3(0.95), 0.75);\n"
-+    "    }\n"
-+    "    metal::float2 v_2 = at * (metal::float2(1.0) - at);\n"
-+    "    metal::float3 _e218 = rgb;\n"
-+    "    float _e235 = look.v.inner[8].x;\n"
-+    "    rgb = _e218 * metal::mix(1.0, metal::clamp(metal::pow(metal::max((v_2.x * v_2.y) * 16.0, 0.0), 0.3), 0.0, 1.0), _e235);\n"
-+    "    metal::float3 _e239 = rgb;\n"
-+    "    return metal::float4(_e239, alpha);\n"
-+    "}\n"
-+    "\n"
-+    "metal::float4 crt(\n"
-+    "    metal::float2 at_1,\n"
-+    "    metal::float2 size_1,\n"
-+    "    float t_2,\n"
-+    "    float column,\n"
-+    "    constant Look& look,\n"
-+    "    metal::texture2d<float, metal::access::sample> frame,\n"
-+    "    metal::sampler near\n"
-+    ") {\n"
-+    "    bool local_8 = {};\n"
-+    "    bool local_9 = {};\n"
-+    "    bool local_10 = {};\n"
-+    "    metal::float3 rgb_1 = {};\n"
-+    "    bool local_11 = {};\n"
-+    "    metal::float4 a_1 = look.v.inner[5];\n"
-+    "    metal::float4 b_1 = look.v.inner[6];\n"
-+    "    metal::float2 c_5 = (at_1 * 2.0) - metal::float2(1.0);\n"
-+    "    metal::float2 uv_2 = ((c_5 * (1.0 + (a_1.x * metal::dot(c_5, c_5)))) * 0.5) + metal::float2(0.5);\n"
-+    "    if (!((uv_2.x < 0.0))) {\n"
-+    "        local_8 = uv_2.x > 1.0;\n"
-+    "    } else {\n"
-+    "        local_8 = true;\n"
-+    "    }\n"
-+    "    bool _e38 = local_8;\n"
-+    "    if (!(_e38)) {\n"
-+    "        local_9 = uv_2.y < 0.0;\n"
-+    "    } else {\n"
-+    "        local_9 = true;\n"
-+    "    }\n"
-+    "    bool _e46 = local_9;\n"
-+    "    if (!(_e46)) {\n"
-+    "        local_10 = uv_2.y > 1.0;\n"
-+    "    } else {\n"
-+    "        local_10 = true;\n"
-+    "    }\n"
-+    "    bool _e54 = local_10;\n"
-+    "    if (_e54) {\n"
-+    "        return metal::float4(0.0);\n"
-+    "    }\n"
-+    "    metal::float4 _e57 = surface(uv_2, look, frame, near);\n"
-+    "    metal::float2 o = metal::float2(1.5) / size_1;\n"
-+    "    metal::float4 _e65 = surface(uv_2 + metal::float2(o.x, 0.0), look, frame, near);\n"
-+    "    metal::float4 _e71 = surface(uv_2 - metal::float2(o.x, 0.0), look, frame, near);\n"
-+    "    metal::float4 _e78 = surface(uv_2 + metal::float2(0.0, o.y), look, frame, near);\n"
-+    "    metal::float4 _e85 = surface(uv_2 - metal::float2(0.0, o.y), look, frame, near);\n"
-+    "    metal::float3 bloom = (((_e65.xyz + _e71.xyz) + _e78.xyz) + _e85.xyz) * 0.25;\n"
-+    "    rgb_1 = _e57.xyz + ((bloom * b_1.x) * 0.6);\n"
-+    "    metal::float3 _e97 = rgb_1;\n"
-+    "    rgb_1 = _e97 * (1.0 - (a_1.z * (0.5 + (0.5 * metal::cos(((uv_2.y * size_1.y) * 6.2831855) / metal::max(a_1.y, 0.5))))));\n"
-+    "    float third = metal::floor(column) - (3.0 * metal::floor(metal::floor(column) / 3.0));\n"
-+    "    if (third > 0.5) {\n"
-+    "        local_11 = third < 1.5;\n"
-+    "    } else {\n"
-+    "        local_11 = false;\n"
-+    "    }\n"
-+    "    bool _e135 = local_11;\n"
-+    "    metal::float3 lit = metal::float3(static_cast<float>(third < 0.5), static_cast<float>(_e135), static_cast<float>(third > 1.5));\n"
-+    "    metal::float3 _e141 = rgb_1;\n"
-+    "    rgb_1 = _e141 * (metal::mix(metal::float3(1.0 - a_1.w), metal::float3(1.0), lit) * (1.0 + (a_1.w * 0.5)));\n"
-+    "    metal::float3 _e156 = rgb_1;\n"
-+    "    rgb_1 = _e156 * (1.0 - (b_1.z * (0.5 + (0.5 * metal::sin(t_2 * 120.0)))));\n"
-+    "    metal::float2 v_3 = uv_2 * (metal::float2(1.0) - uv_2);\n"
-+    "    metal::float3 _e173 = rgb_1;\n"
-+    "    rgb_1 = _e173 * metal::mix(1.0, metal::clamp(metal::pow(metal::max((v_3.x * v_3.y) * 16.0, 0.0), 0.35), 0.0, 1.0), b_1.y);\n"
-+    "    metal::float3 _e190 = rgb_1;\n"
-+    "    return metal::float4(_e190, _e57.w);\n"
-+    "}\n"
-+    "\n"
-+    "float bayer(\n"
-+    "    metal::uint2 p_1\n"
-+    ") {\n"
-+    "    uint x_2 = p_1.x & 3u;\n"
-+    "    uint y = p_1.y & 3u;\n"
-+    "    uint z = x_2 ^ y;\n"
-+    "    uint m = ((((z & 1u) << 3u) | ((y & 1u) << 2u)) | (z & 2u)) | (y >> 1u);\n"
-+    "    return (static_cast<float>(m) + 0.5) / 16.0;\n"
-+    "}\n"
-+    "\n"
-+    "metal::uint2 naga_f2u32(metal::float2 value) {\n"
-+    "    return static_cast<metal::uint2>(metal::clamp(value, 0.0, 4294967000.0));\n"
-+    "}\n"
-+    "\n"
-+    "metal::float4 dither(\n"
-+    "    metal::float2 at_2,\n"
-+    "    metal::float2 px_1,\n"
-+    "    constant Look& look,\n"
-+    "    metal::texture2d<float, metal::access::sample> frame,\n"
-+    "    metal::sampler near\n"
-+    ") {\n"
-+    "    metal::float4 _e2 = surface(at_2, look, frame, near);\n"
-+    "    float _e15 = look.v.inner[7].y;\n"
-+    "    float l = metal::clamp(((metal::dot(_e2.xyz, metal::float3(0.299, 0.587, 0.114)) - 0.5) * _e15) + 0.5, 0.0, 1.0);\n"
-+    "    float _e26 = look.v.inner[7].x;\n"
-+    "    float _e31 = look.v.inner[0].z;\n"
-+    "    metal::uint2 cell = naga_f2u32(metal::floor(px_1 / metal::float2(metal::max(_e26 * _e31, 1.0))));\n"
-+    "    metal::float4 _e42 = look.v.inner[5];\n"
-+    "    metal::float4 _e46 = look.v.inner[6];\n"
-+    "    float _e47 = bayer(cell);\n"
-+    "    metal::float4 c_6 = (l > _e47) ? _e46 : _e42;\n"
-+    "    return metal::float4(c_6.xyz, _e2.w * c_6.w);\n"
-+    "}\n"
-+    "\n"
-+    "metal::float4 hologram(\n"
-+    "    metal::float2 at_3,\n"
-+    "    metal::float2 size_2,\n"
-+    "    float t_3,\n"
-+    "    constant Look& look,\n"
-+    "    metal::texture2d<float, metal::access::sample> frame,\n"
-+    "    metal::sampler near\n"
-+    ") {\n"
-+    "    metal::float3 rgb_2 = {};\n"
-+    "    metal::float4 _e6 = look.v.inner[5];\n"
-+    "    metal::float3 hue = _e6.xyz;\n"
-+    "    metal::float4 k = look.v.inner[6];\n"
-+    "    float _e14 = step_of(t_3, 8.0);\n"
-+    "    float _e15 = hash1_(_e14);\n"
-+    "    float off = (k.w + (metal::step(0.93, _e15) * 6.0)) / size_2.x;\n"
-+    "    metal::float4 _e26 = surface(at_3 - metal::float2(off, 0.0), look, frame, near);\n"
-+    "    metal::float4 _e30 = surface(at_3 + metal::float2(off, 0.0), look, frame, near);\n"
-+    "    metal::float4 _e31 = surface(at_3, look, frame, near);\n"
-+    "    float l_1 = metal::max(metal::dot(_e31.xyz, metal::float3(0.3, 0.59, 0.11)), metal::max(_e26.x, _e30.z) * 0.6);\n"
-+    "    float band_1 = 0.5 + (0.5 * metal::sin(((at_3.y * size_2.y) * 0.35) - ((t_3 * 6.0) * k.y)));\n"
-+    "    float s = metal::fract(at_3.y + ((t_3 * 0.15) * k.y)) - 0.5;\n"
-+    "    rgb_2 = ((hue * (0.25 + (1.1 * l_1))) * (1.0 - ((k.x * 0.5) * band_1))) + ((metal::exp((-(s) * s) * 60.0) * 0.25) * hue);\n"
-+    "    float edge = metal::min(metal::min(at_3.x, 1.0 - at_3.x) * size_2.x, metal::min(at_3.y, 1.0 - at_3.y) * size_2.y);\n"
-+    "    metal::float3 _e105 = rgb_2;\n"
-+    "    rgb_2 = _e105 + ((hue * metal::exp(-(edge) / 6.0)) * 0.6);\n"
-+    "    metal::float3 _e114 = rgb_2;\n"
-+    "    float _e117 = step_of(t_3, 24.0);\n"
-+    "    float _e118 = hash1_(_e117);\n"
-+    "    rgb_2 = _e114 * (1.0 - (k.z * _e118));\n"
-+    "    metal::float3 _e123 = rgb_2;\n"
-+    "    return metal::float4(_e123, metal::max(_e31.w, metal::max(_e26.w, _e30.w)) * (0.82 + (0.18 * band_1)));\n"
-+    "}\n"
-+    "\n"
-+    "struct look_vertexInput {\n"
-+    "};\n"
-+    "struct look_vertexOutput {\n"
-+    "    metal::float4 pos [[position]];\n"
-+    "};\n"
-+    "vertex look_vertexOutput look_vertex(\n"
-+    "  uint i [[vertex_id]]\n"
-+    ") {\n"
-+    "    float x_3 = static_cast<float>((i << 1u) & 2u);\n"
-+    "    float y_1 = static_cast<float>(i & 2u);\n"
-+    "    const auto _tmp = At {metal::float4((x_3 * 2.0) - 1.0, 1.0 - (y_1 * 2.0), 0.0, 1.0)};\n"
-+    "    return look_vertexOutput { _tmp.pos };\n"
-+    "}\n"
-+    "\n"
-+    "\n"
-+    "struct look_fragmentInput {\n"
-+    "};\n"
-+    "struct look_fragmentOutput {\n"
-+    "    metal::float4 member_1 [[color(0)]];\n"
-+    "};\n"
-+    "fragment look_fragmentOutput look_fragment(\n"
-+    "  metal::float4 pos [[position]]\n"
-+    ", constant Look& look [[buffer(0)]]\n"
-+    ", metal::texture2d<float, metal::access::sample> frame [[texture(0)]]\n"
-+    ", metal::sampler near [[sampler(0)]]\n"
-+    ") {\n"
-+    "    const At in = { pos };\n"
-+    "    bool local = {};\n"
-+    "    bool local_1 = {};\n"
-+    "    bool local_2 = {};\n"
-+    "    metal::float4 c = metal::float4(0.0);\n"
-+    "    metal::float4 r = look.v.inner[1];\n"
-+    "    metal::float2 at_4 = (in.pos.xy - r.xy) / r.zw;\n"
-+    "    if (!((at_4.x < 0.0))) {\n"
-+    "        local = at_4.x > 1.0;\n"
-+    "    } else {\n"
-+    "        local = true;\n"
-+    "    }\n"
-+    "    bool _e21 = local;\n"
-+    "    if (!(_e21)) {\n"
-+    "        local_1 = at_4.y < 0.0;\n"
-+    "    } else {\n"
-+    "        local_1 = true;\n"
-+    "    }\n"
-+    "    bool _e29 = local_1;\n"
-+    "    if (!(_e29)) {\n"
-+    "        local_2 = at_4.y > 1.0;\n"
-+    "    } else {\n"
-+    "        local_2 = true;\n"
-+    "    }\n"
-+    "    bool _e37 = local_2;\n"
-+    "    if (_e37) {\n"
-+    "        metal::float4 _e47 = frame.sample(near, in.pos.xy / static_cast<metal::float2>(metal::uint2(frame.get_width(), frame.get_height())), metal::level(0.0));\n"
-+    "        return look_fragmentOutput { _e47 };\n"
-+    "    }\n"
-+    "    float _e53 = look.v.inner[0].z;\n"
-+    "    metal::float2 size_3 = metal::max(r.zw / metal::float2(_e53), metal::float2(1.0));\n"
-+    "    float kind = look.v.inner[0].x;\n"
-+    "    float t_4 = look.v.inner[0].y;\n"
-+    "    if (kind < 0.5) {\n"
-+    "        metal::float4 _e74 = surface(at_4, look, frame, near);\n"
-+    "        c = _e74;\n"
-+    "    } else {\n"
-+    "        if (kind < 1.5) {\n"
-+    "            metal::float4 _e77 = vhs(at_4, size_3, t_4, look, frame, near);\n"
-+    "            c = _e77;\n"
-+    "        } else {\n"
-+    "            if (kind < 2.5) {\n"
-+    "                metal::float4 _e84 = crt(at_4, size_3, t_4, in.pos.x - r.x, look, frame, near);\n"
-+    "                c = _e84;\n"
-+    "            } else {\n"
-+    "                if (kind < 3.5) {\n"
-+    "                    metal::float4 _e91 = dither(at_4, in.pos.xy - r.xy, look, frame, near);\n"
-+    "                    c = _e91;\n"
-+    "                } else {\n"
-+    "                    metal::float4 _e92 = hologram(at_4, size_3, t_4, look, frame, near);\n"
-+    "                    c = _e92;\n"
-+    "                }\n"
-+    "            }\n"
-+    "        }\n"
-+    "    }\n"
-+    "    metal::float4 _e93 = c;\n"
-+    "    metal::float4 _e99 = from_srgb(metal::clamp(_e93, metal::float4(0.0), metal::float4(1.0)));\n"
-+    "    return look_fragmentOutput { _e99 };\n"
-+    "}\n"
-+    ;
---- a/ui/mac/shell_mac.m
-+++ b/ui/mac/shell_mac.m
-@@ -24,6 +24,8 @@
- #import <Cocoa/Cocoa.h>
- #import <Carbon/Carbon.h>
- #import <QuartzCore/CAMetalLayer.h>
-+#import <Metal/Metal.h>
-+#include "look_msl.h"
- #import <QuartzCore/CADisplayLink.h>
- #import <QuartzCore/CATransaction.h>
- #include <crt_externs.h>
-@@ -84,6 +86,88 @@
-     EventHotKeyRef ref;
- } HotkeySlot;
- 
-+// Rycast: a theme's shaders and glow (look_msl.h) over a window's finished frame.
-+#define RYCAST_LOOK_FLOATS 36u
-+
-+@interface RycastLook : NSObject {
-+    // Written by the app's thread, read by the one that draws.
-+    float _v[RYCAST_LOOK_FLOATS];
-+    id<MTLRenderPipelineState> _pipeline;
-+    id<MTLSamplerState> _sampler;
-+    id<MTLTexture> _frame;
-+    bool _failed;
-+}
-+- (void)take:(const float *)v;
-+- (void)drawOn:(id<MTLTexture>)target with:(id<MTLCommandBuffer>)commands scale:(float)scale;
-+@end
-+
-+@implementation RycastLook
-+- (void)take:(const float *)v {
-+    @synchronized(self) { memcpy(_v, v, sizeof(_v)); }
-+}
-+
-+- (bool)prepare:(id<MTLDevice>)device target:(id<MTLTexture>)target {
-+    if (_failed) return false;
-+    if (!_pipeline) {
-+        NSError *error = nil;
-+        id<MTLLibrary> library = [device newLibraryWithSource:@(rycast_look_msl) options:nil error:&error];
-+        MTLRenderPipelineDescriptor *about = [MTLRenderPipelineDescriptor new];
-+        about.vertexFunction = [library newFunctionWithName:@"look_vertex"];
-+        about.fragmentFunction = [library newFunctionWithName:@"look_fragment"];
-+        about.colorAttachments[0].pixelFormat = target.pixelFormat;
-+        if (about.vertexFunction && about.fragmentFunction) _pipeline = [device newRenderPipelineStateWithDescriptor:about error:&error];
-+        MTLSamplerDescriptor *near = [MTLSamplerDescriptor new];
-+        near.minFilter = MTLSamplerMinMagFilterLinear;
-+        near.magFilter = MTLSamplerMinMagFilterLinear;
-+        _sampler = [device newSamplerStateWithDescriptor:near];
-+        if (!_pipeline || !_sampler) {
-+            _failed = true;
-+            fprintf(stderr, "rycast: no theme shaders: %s\n", error.localizedDescription.UTF8String ?: "no pipeline");
-+            return false;
-+        }
+--- a/ui/slab/slab.blood
++++ b/ui/slab/slab.blood
+@@ -382,6 +382,9 @@
+     shadow_alpha: f32 = 0.0
+     /// Opacity of the subtree, multiplied through its ancestors.
+     opacity: f32 = 1.0
++    /// Rycast: which of a theme's surfaces the subtree is, from 1 (0: none). It draws in bands of its
++    /// own, and its place goes to the host with the frame (`FrameBuffers.looks`).
++    look: u8 = 0u8
+     /// Optional explicit opacity (`0..=1`) used on the Paint-only path while hovered (and while
+     /// pressed or keyboard-focus-visible when `pressed_opacity` is `.None`), replacing `opacity`
+     /// before `opacity_window` and ancestor opacity multiplication. Sanitized via `clamp01` in `View.style`.
+--- a/ui/window/shell.blood
++++ b/ui/window/shell.blood
+@@ -1278,6 +1278,16 @@
+     if onscreen { sh.last_onscreen_active = active }
+     let prev = ui.WindowHost.gpu_fence(sh.core.host_handle(), 0)
+     let frame_text: [u8] = if sh.core.fb.text.len() > 0u64 { sh.core.fb.text.view_of() } else { text_bytes }
++    // Rycast: the marks travel after the frame's own clips, ended by one whose height no clip has.
++    let clip_n = sh.core.fb.clips.len()
++    let marks = sh.core.fb.looks.len()
++    if marks > 0u64 && clip_n + marks < ui.engine.MAX_CLIPS {
++        for i in 0u64..marks { sh.core.fb.clips.push(sh.core.fb.looks[i]) }
++        sh.core.fb.clips.push(ui.engine.ClipRect {
++            rect: std.simd.f32x4.from_array([(marks / 2u64).to_f32(), 0.0, 0.0, -7777.0])
++            radii: std.simd.f32x4.from_array([0.0, 0.0, 0.0, 0.0])
++        })
 +    }
-+    if (!_frame || _frame.width != target.width || _frame.height != target.height) {
-+        MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:target.pixelFormat width:target.width height:target.height mipmapped:NO];
-+        td.usage = MTLTextureUsageShaderRead;
-+        td.storageMode = MTLStorageModePrivate;
-+        _frame = [device newTextureWithDescriptor:td];
-+    }
-+    return _frame != nil;
-+}
-+
-+- (void)drawOn:(id<MTLTexture>)target with:(id<MTLCommandBuffer>)commands scale:(float)scale {
-+    if (target.framebufferOnly || ![self prepare:commands.device target:target]) return;
-+    float v[RYCAST_LOOK_FLOATS];
-+    @synchronized(self) { memcpy(v, _v, sizeof(v)); }
-+    v[2] = scale;
-+    for (int i = 4; i < 8; i++) v[i] *= scale;
-+    if (!(v[6] > 0.0f)) { v[6] = (float)target.width; v[7] = (float)target.height; }
-+    id<MTLBlitCommandEncoder> copy = [commands blitCommandEncoder];
-+    if (!copy) return;
-+    [copy copyFromTexture:target toTexture:_frame];
-+    [copy endEncoding];
-+    MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
-+    pass.colorAttachments[0].texture = target;
-+    // Kept when the draw can't start, so the frame shows without the look.
-+    pass.colorAttachments[0].loadAction = MTLLoadActionLoad;
-+    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-+    id<MTLRenderCommandEncoder> draw = [commands renderCommandEncoderWithDescriptor:pass];
-+    if (!draw) return;
-+    [draw setRenderPipelineState:_pipeline];
-+    [draw setFragmentBytes:v length:sizeof(v) atIndex:0];
-+    [draw setFragmentTexture:_frame atIndex:0];
-+    [draw setFragmentSamplerState:_sampler atIndex:0];
-+    [draw drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-+    [draw endEncoding];
-+}
-+@end
-+
-+static void rycast_look_pass(void *ctx, void *device, void *commands, void *target, uint32_t w, uint32_t h, float scale) {
-+    (void)device; (void)w; (void)h;
-+    if (!ctx || !commands || !target) return;
-+    [(__bridge RycastLook *)ctx drawOn:(__bridge id<MTLTexture>)target with:(__bridge id<MTLCommandBuffer>)commands scale:scale];
-+}
-+
- typedef struct MacShell {
-     bool               headless;
-     bool               custom_headless;
-@@ -138,6 +222,8 @@
-     bool               theme_light;
-     bool               glass_was_active;
-     GlassKnobs         glass;
-+    // A theme's shaders and glow over each frame, made the first time rycast_look asks.
-+    RycastLook        *look;
-     UiMetal         *metal;
-     bool               metal_trace;
-     // CADisplayLink instance on macOS 14.0+ (typed as id for pre-14 deployment-target safety).
-@@ -2097,6 +2183,7 @@
-     s->content_bg = nil;
-     s->glass_view = nil;
-     s->frost_view = nil;
-+    s->look = nil;
- }
- 
- // Installs standard macOS App, Edit, View, and Window menus. Edit items target the first responder
-@@ -4814,6 +4901,22 @@
-     return (void *)CFAutorelease(CFBridgingRetain(s->window));
- }
- 
-+uint64_t rycast_look(uint64_t host, const float *v, uint64_t count) {
-+    BORROW_SHELL(s, host);
-+    if (!s || !s->metal) return 0;
-+    @autoreleasepool {
-+        if (!v || count != RYCAST_LOOK_FLOATS) {
-+            ui_metal_set_post_pass(s->metal, NULL, NULL);
-+            return 1;
-+        }
-+        if (!s->look) s->look = [RycastLook new];
-+        [s->look take:v];
-+        // The hook only borrows the look: the window lets go of the hook first.
-+        ui_metal_set_post_pass(s->metal, rycast_look_pass, (__bridge void *)s->look);
-+    }
-+    return 1;
-+}
-+
- void blood_mac_set_post_pass(uint64_t host, UiMetalPostPassFn fn, void *ctx) {
-     BORROW_SHELL(s, host);
-     if (!s || !s->metal) return;
+     let us = ui.WindowHost.present_frame(
+         sh.core.host_handle(),
+         sh.core.fb.quads.view_of(),
+@@ -1291,6 +1301,7 @@
+         args.flags | extra_flags,
+         args.sidebar_w_milli,
+     )
++    sh.core.fb.clips.truncate(clip_n)
+     if onscreen { sh.core.restore_auto_loose() }
+     sh.core.clear_submit(req_flags)
+     let handle = sh.core.host_handle()

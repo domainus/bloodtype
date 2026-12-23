@@ -46,6 +46,8 @@ pub struct Themes {
     pub all: Vec<Theme> = []
     /// Files that couldn't be read, for Settings to show.
     pub broken: Vec<Broken> = []
+    /// The shader files beside the user's themes.
+    pub shaders: Vec<ShaderFile> = []
     /// Kept changes by theme.
     priv saved: Vec<Change> = []
     /// Changes made in Settings' editor and not kept yet: all a theme draws with until they are.
@@ -83,8 +85,9 @@ pub fn Themes.new(move choice: Choice, changes: std.json.Value, move built_in: F
 /// Takes the themes read again after a file changed. The user's replace built-in ones of the same
 /// id. Changes are by id, so they stay on a theme whose file is rewritten.
 pub fn Themes.landed(mut t: Themes, move built_in: Found, move user: Found) {
-    let Found { themes: own, broken } = move user
-    let Found { themes: base, broken: unread } = move built_in
+    let Found { themes: own, broken, shaders } = move user
+    let Found { themes: base, broken: unread, .. } = move built_in
+    t.shaders = move shaders
     let all: Vec<Theme> = []
     for b in move base { if !has_id(own, b.id) { all.push(move b) } }
     for u in move own { all.push(move u) }

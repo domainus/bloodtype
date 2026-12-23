@@ -151,10 +151,9 @@ priv fn choice_line(s: State, d: rycast.views.Dropdown, mut look: kit.Look, mut 
             let selected = k == picked
             let ground = if selected { look.palette.over(raised, .Selection) } else { raised }
             v.col_at("line", i, ui.Box { pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
-                let fill = ui.Style { radius: look.style.row_radius, corners: look.style.corners.shape(), pad: ui.Insets.xy(8.0, 0.0), bg: if selected { .Some(ground) } else { .None }, hover_bg: .Some(if selected { ground } else { look.palette.over(raised, .Control, 0.5) }) }
-                if selected { fill = kit.ringed(look, move fill) }
+                let fill = ui.Style { radius: look.style.row_radius, corners: look.style.corners.shape(), pad: ui.Insets.xy(8.0, 0.0), hover_bg: if selected { .None } else { .Some(look.palette.over(raised, .Control, 0.5)) } }
                 v.stack("pick", ui.Box { h: .Fixed(CHOICE_H) }) { mut v =>
-                    if selected { kit.under_pick(look, mut v, CHOICES_W - 12.0, CHOICE_H, raised, false) }
+                    if selected { kit.under_pick(look, mut v, CHOICES_W - 12.0, CHOICE_H, raised, false); kit.highlight(look, mut v, ground) }
                     v.row_ix(k, ui.Box { style: v.style(fill), h: .Fixed(CHOICE_H), gap: 9.0, align: .Center }) { mut v =>
                         v.on_click(.ClickAction(k))
                         // One choice at a time: a tick, not a checkbox (which reads as many).

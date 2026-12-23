@@ -11,13 +11,20 @@ pub struct Look {
     pub texts: Texts = Texts.new()
     /// Whether the blinking text cursor is on.
     pub caret_on: bool = true
+    /// Whether the theme draws over each surface, by `Surface.index`.
+    pub wears: [bool; 7] = [false; 7]
+    /// Whether a shader is over the launcher's list.
+    pub list_shaded: bool = false
 }
+
+/// What the box that is `surface` says of it (`ui.Style.look`): nothing unless the theme draws there.
+pub fn Look.mark(look: Look, surface: Surface) -> u8 { if look.wears[surface.index()] { surface.mark() } else { 0 } }
 
 /// The text cursor's colour: none in the dark half of its blink.
 fn Look.caret(look: Look) -> ui.Color { if look.caret_on { look.palette.of(.Text) } else { ui.Color.clear() } }
 
 /// The same look for another window: pictures belong to the window they were uploaded to.
-pub fn Look.fresh(look: Look) -> Look { Look { palette: look.palette, style: look.style, names: look.names.clone(), icons: look.icons.fresh() } }
+pub fn Look.fresh(look: Look) -> Look { Look { palette: look.palette, style: look.style, names: look.names.clone(), icons: look.icons.fresh(), wears: look.wears, list_shaded: look.list_shaded } }
 
 /// Text in one of the theme's styles, on one line.
 pub fn label<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, type_: Type, ink: Token, w: ui.Sizing = .Hug) {
@@ -79,14 +86,12 @@ pub fn result_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, row: Row, s
         radius: s.row_radius
         corners: s.corners.shape()
         pad: ui.Insets.xy(side, 0.0)
-        bg: if selected { .Some(look.palette.on_panel(.Selection)) } else { .None }
-        hover_bg: .Some(if selected { look.palette.on_panel(.Selection) } else { look.palette.on_panel(.Control, 0.5) })
+        hover_bg: if selected { .None } else { .Some(look.palette.on_panel(.Control, 0.5)) }
         opacity: if row.faded { 0.5 } else { 1.0 }
     }
-    if selected { fill = ringed(look, move fill) }
     let gap: f32 = match s.icons { .Tiles => 12.0, .Caret => 6.0, .None => 14.0 }
     v.stack_ix(ix, ui.Box { h: .Fixed(s.row_height) }) { mut v =>
-        if selected { under_pick(look, mut v, s.panel_w() - 2.0 * s.list_inset, s.row_height, look.palette.ground(), true) }
+        if selected { under_pick(look, mut v, s.panel_w() - 2.0 * s.list_inset, s.row_height, look.palette.ground(), true); highlight(look, mut v, look.palette.on_panel(.Selection)) }
         v.row("row", ui.Box { style: v.style(fill), h: .Fixed(s.row_height), gap, align: .Center }) { mut v =>
             v.on_click(move press)
             match s.icons {
@@ -187,6 +192,7 @@ pub fn action_bar<Msg>(mut look: Look, mut v: ui.View<Msg>, hints: [Hint], press
         shadow_blur: 16.0
         shadow_dy: 4.0
         shadow_alpha: look.palette.shadow_alpha(look.palette.ground(), 0.5)
+        look: look.mark(.Bar)
     })
     v.stack("action-bar", ui.Box { w: .Hug, h: .Hug }) { mut v =>
         if off > 0.0 {
