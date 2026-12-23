@@ -1,0 +1,117 @@
+/// Calling one MCP tool with no model, through OpenCode (`MCP.Call`, and the programs `Ai.save_command`
+/// saves).
+///
+/// OpenCode holds every MCP connection and sign-in, and has no route that calls a tool outside a
+/// model's turn. So Rycast puts a small OpenCode plugin in its own folder (`rycast-mcp.ts`)
+/// that offers one over plugin RPC. Calls name a session of Rycast's own, so OpenCode's permission
+/// rules run as they do for a model's.
+namespace rycast.ai
+
+/// A tool may take a while (a search across a big workspace).
+priv const CALL_MS: u64 = 120000
+
+/// Why a tool call failed, for whoever called it.
+@derive(Eq, Show)
+pub struct CantCall { pub why: str }
+
+priv enum Answered {
+    Output { value: std.json.Value }
+    /// The session calls run in is gone: make another and call again.
+    NoSession
+    Refused { why: str }
+}
+
+/// Calls `tool` of the MCP server `server` with `args`, an object. Gives its structured result, or the
+/// JSON its text holds, or the text. Finds or starts the service when Quick AI hasn't yet.
+pub fn Link.call_tool(l: Link, places: Places, server: str, tool: str, args: std.json.Value) -> std.json.Value
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { CantCall } {
+    let called = "${mcp_namespace(server)}.${tool}"
+    let service = match l.server() {
+        .Some(known) => known
+        .None => try { find_service()? } catch { e => fail CantCall { why: e.message() } }
+    }
+    let folder = places.workspace()
+    try { install(places)? } catch { std.sys.IoError { kind, .. } => fail CantCall { why: "can't write Rycast's MCP bridge for OpenCode: ${kind}" } }
+    for _ in 0..2 {
+        let kept = l.linked.with { mut s => s.calls.clone() }
+        let session = match kept {
+            .Some(id) => id
+            .None => {
+                let id = try { service.call_session(folder)? } catch { e => fail CantCall { why: "OpenCode couldn't start a session for tool calls: ${e.message()}" } }
+                l.linked.with { mut s => { s.calls = .Some(id.clone()); () } }
+                id
+            }
+        }
+        match service.call(folder, session, "${mcp_namespace(server)}_${tool}", args) {
+            .Output { value } => return value.clone()
+            .NoSession => l.linked.with { mut s => { s.calls = .None; () } }
+            .Refused { why } => fail CantCall { why: "${called}: ${why}" }
+        }
+    }
+    fail CantCall { why: "${called}: OpenCode keeps losing Rycast's session" }
+}
+
+priv fn Server.call_session(s: Server, folder: str) -> str
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { WireError } {
+    let id = new_id("ses_", true)?
+    s.create_session(folder, id, "Rycast tool calls", .None, .None)?
+    id
+}
+
+priv fn Server.call(s: Server, folder: str, session: str, tool: str, args: std.json.Value) -> Answered
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let input = json_object([("input", json_object([("sessionID", .Str(session.clone())), ("tool", .Str(tool.clone())), ("args", args.clone())]))])
+    let answer = try s.json(.Post, "/api/rpc/rycast.mcp/call?${located(folder)}", .Some(input), CALL_MS)
+    match answer {
+        .Ok(v) => .Output { value: output(if at(v, "output") is .Null { v.clone() } else { at(v, "output") }) }
+        .Err(.Status { status, body }) => refused(status, body)
+        .Err(why) => .Refused { why: why.message() }
+    }
+}
+
+/// What the plugin answered with: `{ output, text }`.
+priv fn output(v: std.json.Value) -> std.json.Value {
+    let whole = at(v, "output")
+    if !(whole is .Null) { return whole }
+    let .Some(text) = text_at(v, "text") else { return .Null }
+    std.json.Value.parse(text.trim()) ?? std.json.Value.Str(text)
+}
+
+/// An error answer: OpenCode's RPC error, a missing session, or a route that isn't there.
+priv fn refused(status: u16, body: str) -> Answered {
+    let v = std.json.Value.parse(body) ?? .Null
+    let why = text_at(v, "message") ?? first_chars(body.trim(), 200)
+    let kind = text_at(v, "type") ?? ""
+    if why.contains("Session not found") || (text_at(v, "_tag") ?? "") == "SessionNotFoundError" { return .NoSession }
+    if status == 404 || kind.starts_with("rpc.") && kind != "rpc.invalid_output" {
+        return .Refused { why: "OpenCode didn't load Rycast's MCP bridge (is it new enough for plugin RPC?): ${why}" }
+    }
+    .Refused { why }
+}
+
+/// What Rycast gives OpenCode, by where it goes in the chats' folder and where the resources have it.
+/// `AGENTS.md` says who Quick AI is and how to answer, on top of the user's own agent rather than
+/// instead of it; the skills are this build's own docs, so they always match the running app.
+/// OpenCode reloads all of it live.
+priv const GIVEN: [(str, str); 8] = [
+    ("AGENTS.md", "AGENTS.md")
+    (".opencode/plugins/rycast-mcp.ts", "rycast-mcp.ts")
+    (".opencode/skills/rycast-ui/SKILL.md", "skills/rycast-ui/SKILL.md")
+    (".opencode/skills/rycast/SKILL.md", "skills/rycast/SKILL.md")
+    (".opencode/skills/rycast/references/writing-a-plugin.md", "skills/rycast/references/writing-a-plugin.md")
+    (".opencode/skills/rycast/references/api.md", "skills/rycast/references/api.md")
+    (".opencode/skills/rycast/references/calculator.md", "skills/rycast/references/calculator.md")
+    (".opencode/skills/rycast/references/rycast.d.ts", "skills/rycast/references/rycast.d.ts")
+]
+
+/// Writes what Rycast gives OpenCode where it changed.
+priv fn install(places: Places) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for (to, from) in GIVEN {
+        // The docs link each other by where they are in the repository; here they sit side by side.
+        let text = std.text.from_utf8_lossy(std.sys.Fs.read("${places.opencode}/${from}")?).replace("../../../docs/calculator.md", "calculator.md")
+        let path = "${places.workspace()}/${to}"
+        if (read_file_text(path) ?? "") == text { continue }
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? places.workspace())?
+        std.sys.Fs.write_atomic(path, text)?
+    }
+}

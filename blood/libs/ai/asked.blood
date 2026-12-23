@@ -102,8 +102,8 @@ priv fn take_input(move a: Asked, input: Input) -> Next {
     let field = a.field()
     let rows = a.rows()
     let choosing = input is .Choose || (input is .Text { text } && text.trim().is_empty())
-    let input = if choosing { chosen(a, field, rows) } else { Option.Some(input.clone()) }
-    let .Some(did) = input else { return .Wrong { asked: move a, why: "Type your answer, then press ↵" } }
+    let meant = if choosing { chosen(a, field, rows) } else { Option.Some(input.clone()) }
+    let .Some(did) = meant else { return .Wrong { asked: move a, why: "Type your answer, then press ↵" } }
     match did {
         .Up => { if a.cursor > 0 { a.cursor -= 1 }; return .Ask { asked: move a } }
         .Down => { if a.cursor + 1 < rows.len() { a.cursor += 1 }; return .Ask { asked: move a } }

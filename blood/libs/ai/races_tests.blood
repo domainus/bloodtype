@@ -199,7 +199,7 @@ test "a chat and its session agree, however late anything comes in" { explore(Ra
 test "chats behind the one showing agree with their sessions" { explore(Races { chats: true }) }
 
 priv fn explore(races: Races) {
-    let proof = verify.spec<Races, Whole, Move>(races.clone()).try_explore(.{ name: "races" }).verdict
+    let proof = verify.spec<Races, Whole, Move>(races).try_explore(.{ name: "races" }).verdict
     if proof is .Violated { id, witness: .Trace { steps, .. }, .. } { replay(races, id.text(), steps) }
     assert(proof is .Proved { .. })
 }

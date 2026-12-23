@@ -1,0 +1,141 @@
+/// Files in the composer: each becomes Rycast's own copy, and goes to OpenCode inside the question.
+///
+/// Any file attaches. A large picture is scaled down first (a Retina screenshot is 5 MB and
+/// thousands of pixels wide; models look at about 1,600 at most), so a question stays small. OpenCode
+/// decides what reaches the model, and tells the user about a type it can't take.
+namespace rycast.ai
+
+/// The largest file that attaches, after a picture is scaled down.
+priv const MOST_ATTACHED: u64 = 20971520
+
+/// A picture's longest side after scaling down: Anthropic's guidance. The API scales larger ones down
+/// itself, after the upload.
+priv const MAX_SIDE: u32 = 1568
+
+/// Why a file didn't attach, as a sentence for a toast.
+priv struct CantAttach { why: str }
+
+/// Keeps Rycast's copy of `from` in a folder of its own, `dir`.
+priv fn prepare(dir: str, from: Pasted) -> Attachment needs { std.sys.Fs } fails { CantAttach } {
+    let (name, bytes) = match from {
+        .Image { png } => ("Image.png", png.clone())
+        .File { path } => {
+            let name = file_name(path)
+            let stat = try { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)? } catch { e => fail unread(name, e) }
+            if stat.kind is .Dir { fail CantAttach { why: "${name} is a folder: only files attach" } }
+            // A big picture may fit once it is scaled down; anything else this big won't.
+            let picture = (mime_by_name(name) ?? "").starts_with("image/")
+            if stat.len > MOST_ATTACHED && !picture { fail too_big(name) }
+            (name, try { std.sys.Fs.read(path)? } catch { e => fail unread(name, e) })
+        }
+    }
+    let (kept, data, mime) = shrink(name, move bytes)
+    if data.len() > MOST_ATTACHED { fail too_big(kept) }
+    let path = "${dir}/${kept}"
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.Fs.write_atomic(path, data)?
+    } catch { std.sys.IoError { kind, .. } => fail CantAttach { why: "Couldn't keep ${kept}: ${kind}" } }
+    Attachment { path, name: kept, mime }
+}
+
+priv fn unread(name: str, e: std.sys.IoError) -> CantAttach { CantAttach { why: "Couldn't read ${name}: ${e.kind}" } }
+
+priv fn too_big(name: str) -> CantAttach { CantAttach { why: "${name} is too big to attach (the limit is 20 MB)" } }
+
+/// What to send, and its name and type. A picture that is too large, or of a type models don't take,
+/// is redrawn: a photo as JPEG, anything else as PNG. What Rycast can't read goes as it is.
+priv fn shrink(name: str, move bytes: Vec<u8>) -> (str, Vec<u8>, str) {
+    let mime = mime_of(name, bytes)
+    let caps = image.Caps { max_pixels: 100000000 }
+    let .Some(head) = image.probe(bytes, caps) else { return (name.clone(), move bytes, mime) }
+    let long = std.num.max(head.w, head.h)
+    let sendable = match head.format { .Png | .Jpeg | .Gif | .Webp => true, _ => false }
+    if sendable && long <= MAX_SIDE { return (name.clone(), move bytes, mime) }
+    let redrawn = try { Option.Some(redraw(bytes, head, caps)?) } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => .None }
+    let .Some(out) = move redrawn else { return (name.clone(), move bytes, mime) }
+    let stem = try { name.rsplit_once(".")?.before.clone() } catch { std.NotFound {} => name.clone() }
+    if head.format is .Jpeg { ("${stem}.jpg", move out, "image/jpeg") } else { ("${stem}.png", move out, "image/png") }
+}
+
+priv fn redraw(bytes: [u8], head: image.Header, caps: image.Caps) -> Vec<u8> fails { image.Error } {
+    let long = std.num.max(head.w, head.h)
+    let picture = if head.format is .Jpeg {
+        // A JPEG decodes to an eighth, a quarter or half its size for a fraction of the work.
+        let scale: u32 = 1
+        while scale < 8 && long / 8 * scale < MAX_SIDE { scale *= 2 }
+        image.jpeg_decode_with(bytes, caps, image.JpegOptions { scale })?
+    } else { image.decode(bytes, caps)? }
+    let fitted = if long <= MAX_SIDE { move picture } else {
+        image.resample(picture, fit(head.w, long), fit(head.h, long), .Bilinear)?
+    }
+    if head.format is .Jpeg { image.jpeg_encode_420(fitted, 80)? } else { image.png_encode(fitted)? }
+}
+
+/// `side` scaled so that `long` becomes `MAX_SIDE`.
+priv fn fit(side: u32, long: u32) -> u32 {
+    let scaled = (side.to_u64() * MAX_SIDE.to_u64() + long.to_u64() / 2) / std.num.max(long.to_u64(), 1)
+    std.num.max(scaled, 1).to_u32()
+}
+
+/// A file's type: by its name, then by its first bytes.
+priv fn mime_of(name: str, bytes: [u8]) -> str {
+    if mime_by_name(name) is .Some(mime) { return mime }
+    if image.probe(bytes, image.Caps {}) is .Some(head) { return head.format.mime() }
+    if bytes.len >= 5 && std.text.from_utf8_lossy(bytes[..5]) == "%PDF-" { return "application/pdf" }
+    if is_text(bytes) { "text/plain" } else { "application/octet-stream" }
+}
+
+priv fn mime_by_name(name: str) -> Option<str> {
+    let ext = try { name.rsplit_once(".")?.after.lower() } catch { std.NotFound {} => return .None }
+    let mime = match ext {
+        "png" => "image/png"
+        "jpg" | "jpeg" => "image/jpeg"
+        "gif" => "image/gif"
+        "webp" => "image/webp"
+        "heic" => "image/heic"
+        "heif" => "image/heif"
+        "tif" | "tiff" => "image/tiff"
+        "bmp" => "image/bmp"
+        "svg" => "image/svg+xml"
+        "pdf" => "application/pdf"
+        "json" => "application/json"
+        "csv" => "text/csv"
+        "md" | "markdown" => "text/markdown"
+        "html" | "htm" => "text/html"
+        "mp3" => "audio/mpeg"
+        "wav" => "audio/wav"
+        "m4a" => "audio/mp4"
+        "mp4" => "video/mp4"
+        "mov" => "video/quicktime"
+        _ => return .None
+    }
+    .Some(mime)
+}
+
+/// UTF-8 with no NUL, as far as the first 8 KB says (which may end inside a character).
+priv fn is_text(bytes: [u8]) -> bool {
+    if bytes.len == 0 { return false }
+    let head = bytes[..std.num.min(bytes.len, 8192)]
+    for b in head { if b == 0 { return false } }
+    for cut in 0..std.num.min(head.len, 4) {
+        let read = try std.text.from_utf8_slice(head[..head.len - cut])
+        if read is .Ok(_) { return true }
+    }
+    false
+}
+
+/// The file as OpenCode's prompt takes it.
+priv fn attachment_wire(a: Attachment) -> std.json.Value needs { std.sys.Fs } fails { CantAttach } {
+    let bytes = try { std.sys.Fs.read(a.path)? } catch { e => fail unread(a.name, e) }
+    let data = ""
+    std.enc.push_base64(mut data, bytes, bytes.len(), std.enc.Base64.Standard)
+    json_object([("data", .Str(data)), ("mime", .Str(a.mime.clone())), ("source", json_object([("type", .Str("inline"))])), ("name", .Str(a.name.clone()))])
+}
+
+/// Deletes Rycast's copy and its folder, when it is one of Rycast's: in a folder right under `root`.
+priv fn remove_attachment(root: str, a: Attachment) needs { std.sys.Fs } {
+    let dir = std.path.parent(a.path) ?? ""
+    if (std.path.parent(dir) ?? "") != root || dir.contains("/../") || dir.ends_with("/..") { return }
+    std.sys.Fs.remove_tree(dir) ?? ()
+}

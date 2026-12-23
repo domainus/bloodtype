@@ -157,7 +157,7 @@ pub fn Reply.tool_started(mut r: Reply, call: str, name: str) {
 /// Keeps the program a Code Mode call ran, for Save as Command.
 pub fn Reply.tool_code(mut r: Reply, call: str, program: str) {
     let .Some(i) = r.tool_at(call) else { return }
-    if r.blocks[i] is .Tool { call, name, state, .. } {
+    if r.blocks[i] is .Tool { name, state, .. } {
         r.blocks[i] = .Tool { call: call.clone(), name: name.clone(), state, code: .Some(program.clone()) }
     }
 }

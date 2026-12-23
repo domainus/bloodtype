@@ -206,6 +206,8 @@ pub enum Event {
     /// OpenCode didn't take an answer to its permission request or question.
     Unanswered { session: str, why: str }
     CaughtUp { whom: Whom, result: Result<Snapshot, str> }
+    /// Something behind the scenes failed that the user should know of.
+    Trouble { why: str }
     Prepared { id: u64, result: Result<Attachment, str> }
     ModelsChanged
     ModelsCame { result: Result<Catalog, str> }

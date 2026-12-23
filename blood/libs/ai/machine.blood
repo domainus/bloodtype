@@ -56,6 +56,7 @@ priv fn turn(mut ai: Ai, event: Event, mut out: Out) {
             .Headless { ask } => headless_caught_up(mut ai, ask, result, mut out)
             .Chat { chat, ask } => on_chat(mut ai, chat, mut out) { mut l, core, mut o => l.caught_up(core, ask, result, mut o) }
         }
+        .Trouble { why } => out.toast(why)
         .ModelsChanged => load_models(mut ai, mut out)
         .ModelsCame { result } => models_came(mut ai, result, mut out)
         .ServersCame { result } => servers_came(mut ai, result, mut out)

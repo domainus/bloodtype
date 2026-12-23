@@ -7,14 +7,14 @@ namespace rycast.ai
 priv const NOBODY: str = "Nobody can answer questions here. Go on with your best judgment, and say what you assumed."
 
 priv fn ask_headless(mut ai: Ai, ask: u64, prompt: str, mut out: Out) {
-    let prompt = prompt.trim().clone()
-    if prompt.is_empty() { out.effects.push(settled(ask, .Err("nothing to ask"))); return }
+    let question = prompt.trim().clone()
+    if question.is_empty() { out.effects.push(settled(ask, .Err("nothing to ask"))); return }
     if ai.service is .Ready { server } {
-        out.work(.SendHeadless { server: server.clone(), ask, model: ai.wanted(), prompt })
+        out.work(.SendHeadless { server: server.clone(), ask, model: ai.wanted(), prompt: question })
         ai.asks.push(Headless { ask, asking: .Creating })
         return
     }
-    ai.asks.push(Headless { ask, asking: .Queued { prompt } })
+    ai.asks.push(Headless { ask, asking: .Queued { prompt: question } })
     connect(mut ai, mut out)
 }
 

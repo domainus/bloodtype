@@ -1,0 +1,78 @@
+/// Rycast as an MCP server that OpenCode reaches over its own WebSocket.
+///
+/// OpenCode lets a client host MCP tools for it: the client opens `/api/experimental/client-mcp` and
+/// answers JSON-RPC there. The tools join the model's others as `rycast_<name>`, and each call passes
+/// OpenCode's own permission rules first, so Rycast adds no prompts of its own.
+namespace rycast.ai
+
+/// The newest revision Rycast speaks. An older one asked for is echoed back.
+priv const PROTOCOL: str = "2025-11-25"
+
+priv const ABOUT_RYCAST: str = "Rycast is the user's keyboard launcher on this computer. Its tools search and open apps, run launcher commands and plugin actions, and read or change Rycast's own settings (hotkeys, aliases, preferences). For anything about Rycast itself, including making or changing a Rycast plugin (commands, views, calculator units and phrases), load the `rycast` skill first."
+
+/// What a frame asks of Rycast.
+priv enum Heeded {
+    Reply { frame: str }
+    /// The answer that hands OpenCode the tools: from then on it has them.
+    Tools { frame: str }
+    /// Run a tool, then send `tool_result` with this `id`.
+    Call { id: std.json.Value, tool: str, arguments: std.json.Value }
+    /// A notification, or an answer to nothing.
+    Nothing
+}
+
+/// Reads one text frame.
+priv fn heed(frame: str) -> Heeded {
+    let msg = try { std.json.Value.parse(frame)? } catch { std.json.Bad { .. } => return .Reply { frame: rpc_error(.Null, -32700, "parse error") } }
+    let .Some(method) = text_at(msg, "method") else { return .Nothing }
+    // A request without an id is a notification.
+    if msg.get_view("id") is .None { return .Nothing }
+    let id = at(msg, "id")
+    match method {
+        "initialize" => {
+            let asked = text_at(msg, "params/protocolVersion") ?? PROTOCOL
+            let version = if std.text.cmp(asked, PROTOCOL) is .Less { asked } else { PROTOCOL }
+            .Reply { frame: rpc_ok(id, json_object([
+                ("protocolVersion", .Str(version))
+                ("capabilities", json_object([("tools", json_object([("listChanged", .Bool(true))]))]))
+                ("serverInfo", json_object([("name", .Str(RYCAST)), ("version", .Str("0.1.0"))]))
+                ("instructions", .Str(ABOUT_RYCAST))
+            ])) }
+        }
+        "ping" => .Reply { frame: rpc_ok(id, json_object([])) }
+        "tools/list" => .Tools { frame: rpc_ok(id, json_object([("tools", json_list(rycast.control.offered().map { d => listed(d) }))])) }
+        "tools/call" => {
+            let .Some(tool) = text_at(msg, "params/name") else { return .Reply { frame: rpc_error(id, -32602, "tools/call needs a name") } }
+            if !(rycast.control.offered().any { d => rycast.control.tool_name(d.name) == tool }) {
+                return .Reply { frame: rpc_error(id, -32602, "unknown tool ${tool}") }
+            }
+            let given = at(msg, "params/arguments")
+            .Call { id, tool, arguments: if given is .Null { json_object([]) } else { given } }
+        }
+        _ => .Reply { frame: rpc_error(id, -32601, "method not found: ${method}") }
+    }
+}
+
+/// The answer to a call: `text` is what the model reads.
+priv fn tool_result(id: std.json.Value, text: str, failed: bool) -> str {
+    let content = json_object([("type", .Str("text")), ("text", .Str(text.clone()))])
+    rpc_ok(id, json_object([("content", json_list([content])), ("isError", .Bool(failed))]))
+}
+
+priv fn listed(d: rycast.control.Def) -> std.json.Value {
+    json_object([
+        ("name", .Str(rycast.control.tool_name(d.name)))
+        ("description", .Str(rycast.control.description(d)))
+        ("inputSchema", rycast.control.schema(d))
+        ("annotations", json_object([("readOnlyHint", .Bool(d.ai is .Read)), ("destructiveHint", .Bool(false)), ("openWorldHint", .Bool(false))]))
+    ])
+}
+
+priv fn rpc_ok(id: std.json.Value, result: std.json.Value) -> str {
+    json_object([("jsonrpc", .Str("2.0")), ("id", id.clone()), ("result", result.clone())]).encode()
+}
+
+priv fn rpc_error(id: std.json.Value, code: i64, message: str) -> str {
+    let error = json_object([("code", std.json.Value.parse("${code}") ?? .Null), ("message", .Str(message.clone()))])
+    json_object([("jsonrpc", .Str("2.0")), ("id", id.clone()), ("error", error)]).encode()
+}

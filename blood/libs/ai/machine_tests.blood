@@ -1,0 +1,201 @@
+/// The state machine, one situation at a time. `races_tests.blood` covers the orders things come in.
+namespace rycast.ai
+
+priv const NOW: u64 = 1000
+
+priv fn a_server() -> Server { Server.local("http://localhost:4096", .Some("hunter2")) ?? Server { port: 1 } }
+
+priv fn empty() -> Ai { Ai.new(rycast.store.Store { dir: "/d/ai" }, NOW) }
+
+priv fn ready() -> Ai {
+    let ai = empty()
+    let _ = step(mut ai, .Connected { found: .Ok(a_server()) })
+    ai
+}
+
+/// An `Ai` whose first question, in session `s1`, is being answered.
+priv fn answering() -> Ai {
+    let ai = ready()
+    let _ = step(mut ai, .Ask { text: "why?", now_ms: NOW })
+    let _ = step(mut ai, .SessionCreated { chat: "c1000", ask: ai.live.ask, session: "s1" })
+    let _ = step(mut ai, .Sent { chat: "c1000", ask: ai.live.ask, session: .Some("s1"), result: .Ok(()) })
+    ai
+}
+
+priv fn heard(mut ai: Ai, did: Did) -> Vec<Effect> { step(mut ai, .Session { session: "s1", did: did.clone() }) }
+
+priv fn jobs(effects: Vec<Effect>) -> Vec<Job> {
+    let out: Vec<Job> = []
+    for e in effects { if e is .Work { job } { out.push(job.clone()) } }
+    out
+}
+
+priv fn toasts(effects: Vec<Effect>) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in effects { if e is .Toast { text } { out.push(text.clone()) } }
+    out
+}
+
+priv fn settled_with(effects: Vec<Effect>) -> Vec<rycast.control.Reply> {
+    let out: Vec<rycast.control.Reply> = []
+    for e in effects { if e is .Settle { reply, .. } { out.push(reply.clone()) } }
+    out
+}
+
+test "a question asked before the service is there is sent once it is" {
+    let ai = empty()
+    let asked = step(mut ai, .Ask { text: " hi ", now_ms: NOW })
+    assert(jobs(asked) == [Job.Connect] && ai.live.run is .Queued { .. })
+    let found = jobs(step(mut ai, .Connected { found: .Ok(a_server()) }))
+    assert(found.any { j => j is .Send { out, .. } && out.question.text == "hi" })
+    assert(ai.live.run is .Sending)
+}
+
+test "without a service, a waiting question fails and says what to do" {
+    let ai = empty()
+    let _ = step(mut ai, .Ask { text: "hi", now_ms: NOW })
+    let _ = step(mut ai, .Connected { found: .Err(.NotInstalled) })
+    assert(ai.live.last_end() == .Failed { why: Unavailable.NotInstalled.message() })
+    assert(jobs(step(mut ai, .Retry)) == [Job.Connect])
+}
+
+test "an answer streams in, ends and is saved" {
+    let ai = answering()
+    let _ = heard(mut ai, .Started)
+    let _ = heard(mut ai, .Text { delta: "Be" })
+    let _ = heard(mut ai, .Text { delta: "cause" })
+    let _ = heard(mut ai, .ToolStarted { call: "t", name: "rycast_hotkeys_list" })
+    let _ = heard(mut ai, .ToolEnded { call: "t", failed: false })
+    let done = heard(mut ai, .Finished { how: .Succeeded })
+    let reply = ai.live.chat.turns[0].reply.clone()
+    assert(reply.end is .Done && reply.text() == "Because")
+    assert(reply.tools_line() == .Some("Used Rycast: hotkeys list") && !reply.tool_failed())
+    assert(done.any { e => e is .Store { task: .Write { change } } && change.path() == "/d/ai/c1000.json" })
+    assert(ai.chats.len() == 1 && ai.chats[0].title == "why?")
+}
+
+test "a file being added holds the question, and one taken out loses its copy" {
+    let ai = ready()
+    let file = Attachment { path: "/d/ai/attachments/1-1/a.txt", name: "a.txt", mime: "text/plain" }
+    let _ = step(mut ai, .Attach { files: [.File { path: "/x/a.txt" }, .File { path: "/x/b.txt" }] })
+    let (first, second) = (ai.tray[0].id(), ai.tray[1].id())
+    assert(toasts(step(mut ai, .Ask { text: "hi", now_ms: NOW })) == ["Still adding the files…"])
+    let _ = step(mut ai, .Prepared { id: first, result: .Ok(file.clone()) })
+    // `b.txt` is taken out while it's still being copied.
+    let _ = step(mut ai, .Unattach { id: second })
+    let late = step(mut ai, .Prepared { id: second, result: .Ok(file.clone()) })
+    assert(late == [Effect.Store { task: .Discard { file: file.clone() } }])
+    let sent = jobs(step(mut ai, .Ask { text: "", now_ms: NOW }))
+    assert(sent.any { j => j is .Send { out, .. } && out.question.files.len() == 1 })
+    assert(ai.tray.is_empty())
+}
+
+test "OpenCode's question is asked field by field, and answered once" {
+    let ai = answering()
+    let form = Form.read(json("{\"id\":\"f\",\"sessionID\":\"s1\",\"title\":\"Q\",\"fields\":[{\"key\":\"kind\",\"type\":\"string\",\"required\":true,\"options\":[{\"value\":\"a\",\"label\":\"Apple\"},{\"value\":\"b\",\"label\":\"Pear\"}]},{\"key\":\"n\",\"type\":\"integer\",\"required\":true}]}"))
+    let .Some(f) = form else { assert(false); return }
+    let _ = heard(mut ai, .Form { form: f })
+    assert(ai.live.standing() is .Waiting)
+    let _ = step(mut ai, .Answer { input: .Down })
+    let _ = step(mut ai, .Answer { input: .Choose })
+    assert(ai.placeholder() == "Type your answer…")
+    let wrong = step(mut ai, .Answer { input: .Text { text: "lots" } })
+    assert(toasts(wrong) == ["Type a whole number"] && ai.live.run is .Asked { .. })
+    let done = jobs(step(mut ai, .Answer { input: .Text { text: "3" } }))
+    assert(done.len() == 1 && ai.live.run is .Answering)
+    if done[0] is .ReplyForm { answers, .. } { assert(answers.object().encode() == "{\"kind\":\"b\",\"n\":3}") } else { assert(false) }
+}
+
+test "a permission is decided once, and asked for again when OpenCode didn't take the answer" {
+    let ai = answering()
+    let _ = heard(mut ai, .Permission { ask: PermissionAsk { request: "p", action: "rycast_theme_set", resources: [], message: .None } })
+    if ai.live.run is .Approving { ask } { assert(asking(ask) == "run Rycast's “theme set” command") } else { assert(false) }
+    assert(jobs(step(mut ai, .Decide { decision: .Always })).len() == 1)
+    assert(step(mut ai, .Decide { decision: .Once }).is_empty())
+    let again = step(mut ai, .Unanswered { session: "s1", why: "no" })
+    assert(toasts(again) == ["no"] && jobs(again).any({ j => j is .CatchUp { .. } }))
+}
+
+test "a chat left while it answers goes on behind, and says when it needs the user or ends" {
+    let ai = answering()
+    let left = step(mut ai, .New { now_ms: NOW })
+    assert(toasts(left) == ["“why?” keeps going · ⌘J to go back"])
+    assert(ai.live.chat.id == "c1001" && ai.background.len() == 1)
+    let _ = heard(mut ai, .Started)
+    let wants = heard(mut ai, .Permission { ask: PermissionAsk { request: "p", action: "bash", resources: ["ls"], message: .None } })
+    assert(wants.any { e => e is .Notice { notice } && notice.line() == "“why?” needs you" })
+    let _ = heard(mut ai, .PermissionSettled { request: "p" })
+    let ended = heard(mut ai, .Finished { how: .Succeeded })
+    assert(ended.any { e => e is .Notice { notice } && notice.line() == "“why?” is done" })
+    let _ = step(mut ai, .Focus { chat: .None })
+    assert(ai.live.chat.id == "c1000" && ai.background.is_empty())
+}
+
+test "deleting every chat stops them and saves none again" {
+    let ai = answering()
+    let _ = step(mut ai, .New { now_ms: NOW })
+    let gone = step(mut ai, .Delete { chat: .None, now_ms: NOW })
+    assert(jobs(gone).any({ j => j is .Interrupt { session, .. } && session == "s1" }))
+    assert(gone.any { e => e == .Store { task: .Forget { chat: "c1000" } } })
+    assert(!(gone.any { e => e is .Store { task: .Write { change } } && change.path().contains("c1000") }))
+    assert(ai.background.is_empty() && ai.chats.is_empty())
+    // What the worker still says of it changes nothing.
+    assert(heard(mut ai, .Text { delta: "x" }).is_empty())
+}
+
+test "a headless question is answered once, and nobody is asked anything for it" {
+    let ai = ready()
+    let _ = step(mut ai, .AskHeadless { ask: 7, prompt: "hi" })
+    let _ = step(mut ai, .HeadlessCreated { ask: 7, session: "s1" })
+    let refused = jobs(heard(mut ai, .Permission { ask: PermissionAsk { request: "p", action: "bash", resources: [], message: .None } }))
+    assert(refused.any { j => j is .Reply { decision: .Reject, .. } })
+    let _ = heard(mut ai, .Text { delta: "42" })
+    let read = jobs(heard(mut ai, .Finished { how: .Succeeded }))
+    assert(read.any { j => j is .CatchUp { whom: .Headless { ask: 7 }, ended: true, .. } })
+    // It couldn't be read back, so what streamed in is the answer.
+    let first = settled_with(step(mut ai, .CaughtUp { whom: .Headless { ask: 7 }, result: .Err("no") }))
+    let second = settled_with(step(mut ai, .CaughtUp { whom: .Headless { ask: 7 }, result: .Err("no") }))
+    assert(first.len() == 1 && second.is_empty() && ai.asks.is_empty())
+    assert(std.json.encode(first[0]).contains("42"))
+}
+
+test "the service going away ends what was in flight" {
+    let ai = answering()
+    let _ = step(mut ai, .AskHeadless { ask: 7, prompt: "hi" })
+    assert(settled_with(step(mut ai, .Lost)).len() == 1)
+    assert(ai.live.last_end() is .Failed { .. } && ai.asks.is_empty())
+}
+
+test "the command line does what the keys do" {
+    let ai = answering()
+    let effects: Vec<Effect> = []
+    let stop = ai.command(.Stop { chat: .None }, 1, NOW, mut effects)
+    assert(stop == .Reply { reply: rycast.control.Reply.done("stopped") } && jobs(effects).len() == 1)
+    assert(ai.command(.Stop { chat: .None }, 1, NOW, mut effects) == .Reply { reply: rycast.control.Reply.unchanged("nothing to stop") })
+    assert(ai.command(.Model { model: "a/b" }, 1, NOW, mut effects) == .Reply { reply: rycast.control.Reply.done("asking with a/b") })
+    assert(ai.pick == .Model { model: ModelRef { provider: "a", id: "b" } })
+    assert(ai.command(.Paste, 1, NOW, mut effects) is .App)
+    assert(ai.command(.Show { chat: .Some("c9") }, 5, NOW, mut effects) is .Later)
+    assert(!std.json.encode(ai.report()).contains("hunter2") && !std.json.encode(ai.report()).contains("aHVudGVy"))
+}
+
+priv fn file_of(files: Vec<(str, str)>, path: str) -> str {
+    for f in files { if f.0 == path { return f.1.clone() } }
+    ""
+}
+
+test "a program an answer ran becomes a command" {
+    let ai = answering()
+    let _ = heard(mut ai, .Started)
+    let _ = heard(mut ai, .ToolStarted { call: "t", name: "execute" })
+    let _ = heard(mut ai, .ToolCalled { call: "t", program: .Some("const r = await tools.linear.list_issues({ mine: true });\ntools.rycast.hotkeys_list({});\nr.issues") })
+    let _ = heard(mut ai, .ToolEnded { call: "t", failed: false })
+    let _ = heard(mut ai, .Finished { how: .Succeeded })
+    let saving = ai.save_command(.None, .Some("My Issues"), "1.0", NOW)?
+    assert(saving.program.id == "my-issues")
+    assert(file_of(saving.files, "programs/my-issues.js").contains("\nreturn r.issues\n"))
+    assert(file_of(saving.files, "init.js").contains("linear: { list_issues: mcp(\"linear\", \"list_issues\") }, rycast: { hotkeys_list: run(\"hotkeys.list\") }"))
+    let _ = step(mut ai, .SavedCommand { program: saving.program.clone() })
+    assert(ai.save_command(.None, .Some("My Issues"), "1.0", NOW)?.program.id == "my-issues-2")
+    assert((try callees("tools.a.b(); fetch(1)")) is .Err(_))
+}

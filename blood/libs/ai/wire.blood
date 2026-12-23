@@ -59,7 +59,7 @@ pub fn Server.local(base: str, password: Option<str>) -> Option<Server> {
         (parts.before.clone(), parts.after.clone())
     } catch { std.NotFound {} => { return .None } }
     match host { "" | "0.0.0.0" | "localhost" | "127.0.0.1" => {}, _ => return .None }
-    let port = try { std.text.parse_u64(digits)? } catch { _ => { return .None } }
+    let port = try { std.text.parse_u64(digits)? } catch { std.Malformed { .. } | std.Overflow { .. } => { return .None } }
     if port == 0 || port > 65535 { return .None }
     let secret = (password ?? "").trim().clone()
     let auth = ""

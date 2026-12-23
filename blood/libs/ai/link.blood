@@ -1,0 +1,155 @@
+/// What the workers share: the service in use, and the two tasks that hold a connection to it for as
+/// long as the app runs.
+namespace rycast.ai
+
+priv const LEAST_WAIT_MS: i64 = 500
+priv const MOST_WAIT_MS: i64 = 10000
+
+/// Where Quick AI keeps things.
+pub struct Places {
+    /// `<data>/ai`.
+    pub dir: str
+    /// The `opencode` folder of the app's resources: the instructions, skills and plugin (`GIVEN`)
+    /// Rycast gives OpenCode.
+    pub opencode: str
+}
+
+/// The folder chats run in: Rycast's own, so OpenCode never works in a project of the user's by
+/// accident.
+pub fn Places.workspace(p: Places) -> str { "${p.dir}/workspace" }
+
+/// The folder headless questions run in: apart from the chats and without Rycast's tools, which are
+/// offered for the chats' folder only, so a question is only answered.
+pub fn Places.asks(p: Places) -> str { "${p.dir}/asks" }
+
+pub linear struct Link { priv linked: std.sync.Mutex<Linked>, priv pointed: std.sync.WaitFlag }
+
+priv struct Linked {
+    server: Option<Server> = .None
+    /// The session `MCP.Call` runs tools in, made for the first call.
+    calls: Option<str> = .None
+}
+
+pub fn Link.new() -> Link { Link { linked: std.sync.Mutex.new(Linked {}), pointed: std.sync.WaitFlag.new() } }
+
+/// Gives it up, once nothing uses it.
+pub fn Link.close(move l: Link) {
+    let Link { linked, pointed } = move l
+    let _ = std.sync.Mutex.into_inner(move linked)
+    pointed.close()
+}
+
+/// Points the event stream and the tools at `server`, starting them the first time.
+pub fn Link.point(l: Link, server: Server) {
+    l.linked.with { mut s => { s.server = .Some(server.clone()); () } }
+    l.pointed.notify_all()
+}
+
+pub fn Link.server(l: Link) -> Option<Server> { l.linked.with { mut s => s.server.clone() } }
+
+/// Hands over what happens in OpenCode as it happens. It reconnects by itself: OpenCode restarted (an
+/// upgrade, say) may have a new port or password, so the registration is read again each time. Each
+/// opening posts `.Resync`, which has the chats read what they missed.
+pub fn follow_events(link: Link, places: Places, post: |Event| -> ())
+    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } {
+    if !link.pointed.wait_cancel(.None) { return }
+    let folder = places.workspace()
+    let gone = false
+    let wait = LEAST_WAIT_MS
+    while !std.tasks.scope_cancelled() {
+        let .Some(server) = link.server() else { return }
+        // While it's gone only its registration is looked at, so the chats hear when it's back.
+        if !gone {
+            let _ = try server.follow { e =>
+                wait = LEAST_WAIT_MS
+                match e {
+                    .Connected => post(.Resync)
+                    .Session { session, did } => post(.Session { session: session.clone(), did: did.clone() })
+                    .Models { directory } => if directory is .None || same_folder(directory ?? "", folder) { post(.ModelsChanged) }
+                }
+                true
+            }
+        }
+        if std.tasks.scope_cancelled() { return }
+        let found = registered()
+        if found is .Some(now) && now.up() {
+            // Back, or somewhere else: followed at once.
+            if gone || now != server {
+                gone = false
+                wait = LEAST_WAIT_MS
+                link.point(now)
+                post(.Connected { found: .Ok(now.clone()) })
+                continue
+            }
+        } else if !gone {
+            // Nothing is started here: the next question starts it.
+            gone = true
+            post(.Lost)
+        }
+        std.tasks.sleep(std.time.millis(wait)) ?? return
+        wait = std.num.min(wait * 2, MOST_WAIT_MS)
+    }
+}
+
+/// Whether OpenCode's `directory` is `folder`; it may name it with links resolved.
+priv fn same_folder(directory: str, folder: str) -> bool needs { std.sys.Fs } {
+    directory == folder || (std.sys.Fs.resolve(folder) ?? "") == directory
+}
+
+/// Offers Rycast's commands to the model as tools. `run` has the UI thread answer a command, just as
+/// it does for `rycast <command>`, and gives up in its own time.
+pub fn offer_tools(link: Link, places: Places, run: |rycast.control.Command| -> rycast.control.Reply, post: |Event| -> ())
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    if !link.pointed.wait_cancel(.None) { return }
+    let folder = places.workspace()
+    let wait = LEAST_WAIT_MS
+    while !std.tasks.scope_cancelled() {
+        let .Some(server) = link.server() else { return }
+        std.sys.Fs.make_dir_all(folder) ?? ()
+        let served = server.host_tools(folder, { c => run(c) }, { on => post(.Bridge { state: if on { .Attached } else { .Detached } }) })
+        if served { wait = LEAST_WAIT_MS }
+        std.tasks.sleep(std.time.millis(wait)) ?? return
+        wait = std.num.min(wait * 2, MOST_WAIT_MS)
+    }
+}
+
+/// Hosts the tools on one connection until it closes, and says whether there was one. `having` hears
+/// when OpenCode has them, and when it no longer does.
+priv fn Server.host_tools(s: Server, folder: str, run: |rycast.control.Command| -> rycast.control.Reply, having: |bool| -> ()) -> bool
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    let url = "ws://127.0.0.1:${s.port}/api/experimental/client-mcp?${located(folder)}&name=${RYCAST}"
+    let headers: Vec<(str, str)> = if s.auth.is_empty() { [] } else { [("Authorization", s.auth.clone())] }
+    let config = http.WsDialConfig { allow_insecure: true, allow_private_ips: true, connect_timeout_ms: 3000, client: http.WsClientConfig { max_frame_bytes: 16777216, max_message_bytes: 16777216 } }
+    let dialled = provide { http.LiteralLookup } { try http.WsConn.connect_with_roots(url, headers, .None, config, tls.TrustStore.new()) }
+    let .Ok(conn) = move dialled else { return false }
+    loop {
+        let next = try conn.next_event(in_ms(60000))
+        let text = match next {
+            .Ok(.Some(.Message(.Text(t)))) => t.clone()
+            .Ok(.Some(.Closed(_))) | .Ok(.None) => { break }
+            .Ok(.Some(_)) => { continue }
+            // Quiet is fine: OpenCode pings when it wants to know.
+            .Err(.Transport(.Timeout {})) => { continue }
+            .Err(_) => { break }
+        }
+        let answer = match heed(text) {
+            .Nothing => { continue }
+            .Reply { frame } => frame
+            .Tools { frame } => { having(true); frame }
+            .Call { id, tool, arguments } => {
+                let (said, failed) = try {
+                    let reply = run(rycast.control.tool_command(tool, arguments.encode())?)
+                    (std.json.encode_pretty(reply), reply is .Error { .. })
+                } catch { rycast.control.Usage { why } => (why.clone(), true) }
+                tool_result(id, said, failed)
+            }
+        }
+        let sent = try conn.send_text(answer, in_ms(10000))
+        if sent is .Err(_) { break }
+    }
+    http.WsConn.abort(move conn)
+    having(false)
+    true
+}
+
+priv fn in_ms(ms: u64) -> u64 needs { std.sys.Clock } { std.sys.Clock.now() + ms * 1000000 }

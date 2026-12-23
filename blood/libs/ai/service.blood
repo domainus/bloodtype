@@ -74,6 +74,9 @@ pub fn Server.answers(s: Server) needs { std.sys.Net, std.sys.Poll, std.sys.Cloc
     if !(info is .Object { .. }) { fail Unavailable.Refused { why: "its /api/info isn't OpenCode's" } }
 }
 
+/// Whether `s` answers at all.
+pub fn Server.up(s: Server) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } { let answer = try s.answers(); answer is .Ok(_) }
+
 /// A file, or a link to one.
 priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?.kind is .File } catch { std.sys.IoError { .. } => false }
