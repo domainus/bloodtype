@@ -1,0 +1,181 @@
+/// The parts of the macOS engines that decide things: typing, the Hyper key, remaps, calendars, frames.
+namespace rycast.os
+
+/// Which keywords fire as `text` is typed; `<` is Backspace and `|` a click.
+priv fn typing(text: str, keywords: [str]) -> Vec<Fired> {
+    let typed = Typed.new()
+    let out: Vec<Fired> = []
+    for c in std.text.chars(text) {
+        let stroke: Stroke = if c == '<' { .Backspace } else if c == '|' { .Break } else { .Char(c) }
+        if type_step(mut typed, stroke, keywords) is .Some(f) { out.push(f) }
+    }
+    out
+}
+
+test "a keyword fires where it is typed whole" {
+    let words = [";sig", "é!", "g", ""]
+    assert(typing("x;sig", words) == [Fired { index: 0, chars: 4 }])
+    assert(typing(";six<g", words[0..2]) == [Fired { index: 0, chars: 4 }])
+    assert(typing("é!é!", words[0..2]).len() == 2)
+    for never in [";s|ig", ";si", "sig;", "<<"] { assert(typing(never, words[0..2]).is_empty()) }
+    // Once fired, nothing of it is left to complete another.
+    assert(typing("ab", ["a", "ab"]) == [Fired { index: 0, chars: 1 }])
+    let long = "y".repeat(64)
+    assert(typing("x${long}", [long]) == [Fired { index: 0, chars: 64 }])
+    assert(typing("y".repeat(65), ["y".repeat(65)]).is_empty())
+}
+
+test "every system action has a name of its own" {
+    for a in SYSTEM_ACTIONS { assert(SystemAction.parse(a.0.name())? == a.0) }
+    assert(try { let _ = SystemAction.parse("rm")?; false } catch { Refused { .. } => true })
+}
+
+priv const CAPS: HyperConfig = HyperConfig { key: HyperKey.CapsLock }
+priv const ALL_MODS: u64 = 0x1E_002B
+
+test "Caps Lock held is the chord, and alone a quick press" {
+    let hold: HyperHold = .Up
+    let down = hyper_step(mut hold, CAPS, HyperEvent { kind: .KeyDown, code: CODE_F18, flags: FLAG_FN, at: 100 })
+    assert(down == (Decision.Rewrite { flags: ALL_MODS, edge: true }, Option<HyperEffect>.None))
+    let again = hyper_step(mut hold, CAPS, HyperEvent { kind: .KeyDown, code: CODE_F18, flags: FLAG_FN, autorepeat: true, at: 150 })
+    assert(again.0 is .Suppress)
+    let up = hyper_step(mut hold, CAPS, HyperEvent { kind: .KeyUp, code: CODE_F18, flags: FLAG_FN, at: 190 })
+    assert(up == (Decision.Rewrite { flags: 0, edge: true }, Option.Some(HyperEffect.QuickPress { held_ms: 90 })))
+    // Used with J, it isn't one.
+    hyper_step(mut hold, CAPS, HyperEvent { kind: .KeyDown, code: CODE_F18, flags: 0, at: 200 })
+    assert(hyper_step(mut hold, CAPS, HyperEvent { kind: .KeyDown, code: 38, flags: 0, at: 210 }).0 == .Rewrite { flags: ALL_MODS, edge: false })
+    assert(hyper_step(mut hold, CAPS, HyperEvent { kind: .KeyUp, code: CODE_F18, flags: 0, at: 220 }).1 is .None)
+    assert(hyper_step(mut hold, CAPS, HyperEvent { kind: .KeyDown, code: 38, flags: 0, at: 230 }).0 is .Pass)
+    assert(hyper_step(mut hold, CAPS, HyperEvent { kind: .FlagsChanged, code: CODE_CAPS_LOCK, flags: FLAG_CAPS_LOCK }).1 == .Some(.RawCapsLock))
+}
+
+test "a modifier held is the chord even when keys come without its own bit" {
+    let control = HyperConfig { key: .LeftControl, include_shift: false }
+    let hold: HyperHold = .Up
+    hyper_step(mut hold, control, HyperEvent { kind: .FlagsChanged, code: 59, flags: FLAG_CONTROL | 1 })
+    assert(hyper_step(mut hold, control, HyperEvent { kind: .KeyDown, code: 38, flags: FLAG_CONTROL }).0 == .Rewrite { flags: 0x1C_0029, edge: false })
+    // Its release was missed, and the next key says so.
+    assert(hyper_step(mut hold, control, HyperEvent { kind: .KeyDown, code: 38, flags: 0 }).0 is .Pass)
+    assert(hold is .Up)
+    // Right Shift as Hyper without shift leaves none of its shift behind.
+    let shift = HyperConfig { key: .RightShift, include_shift: false }
+    assert(hyper_step(mut hold, shift, HyperEvent { kind: .KeyDown, code: 38, flags: FLAG_SHIFT | 4 }).0 == .Rewrite { flags: 0x1C_0029, edge: false })
+}
+
+test "a quick press moves Caps Lock as macOS does" {
+    assert(caps_lock_after(10, true) == .Some(false))
+    assert(caps_lock_after(74, false) is .None)
+    assert(caps_lock_after(75, false) == .Some(true))
+}
+
+@derive(Eq, Hash, Show)
+priv struct Keyboard { key: HyperKey, down: bool, hold: HyperHold, wrong: bool }
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Finger { Hyper, Letter, TapOff }
+
+priv struct Fingers {}
+
+/// Fingers on Caps Lock, or on Left Control whose moves may go unseen while macOS has the tap off.
+impl verify.Model<Keyboard, Finger> for Fingers {
+    fn init(_m: Self, mut out: Vec<Keyboard>) { for key in [HyperKey.CapsLock, .LeftControl] { out.push(Keyboard { key, down: false, hold: .Up, wrong: false }) } }
+    fn actions(_m: Self, s: Keyboard, mut out: Vec<Finger>) {
+        out.push(.Hyper)
+        out.push(.Letter)
+        if s.key is .LeftControl { out.push(.TapOff) }
+    }
+    fn step(_m: Self, s: Keyboard, a: Finger) -> Option<Keyboard> {
+        let config = HyperConfig { key: s.key }
+        let caps = s.key is .CapsLock
+        let hold = s.hold
+        let down = if a is .Letter { s.down } else { !s.down }
+        let flags = if down && !caps { FLAG_CONTROL | 1 } else { 0u64 }
+        let wrong = false
+        match a {
+            .TapOff => { hyper_reset(mut hold, config); () }
+            .Hyper => { let _ = hyper_step(mut hold, config, HyperEvent { kind: if !caps { .FlagsChanged } else if down { .KeyDown } else { .KeyUp }, code: if caps { CODE_F18 } else { 59 }, flags }) }
+            .Letter => { wrong = down != (hyper_step(mut hold, config, HyperEvent { kind: .KeyDown, code: 38, flags }).0 is .Rewrite) }
+        }
+        .Some(Keyboard { key: s.key, down, hold, wrong })
+    }
+    fn check(_m: Self, s: Keyboard, mut broken: Vec<verify.FailureId>) {
+        if s.wrong { broken.push(verify.FailureId.invariant("hyper", .Custom("a key is changed exactly while Hyper is down"))) }
+        if !s.down && !(s.hold is .Up) { broken.push(verify.FailureId.invariant("hyper", .Custom("no hold outlives the finger"))) }
+    }
+}
+
+test "no order of presses leaves the Hyper key stuck" {
+    let _ = verify.spec<Fingers, Keyboard, Finger>(Fingers {}).explore(name: "hyper")
+}
+
+test "the Caps Lock remap leaves others' alone, and is told from theirs" {
+    let text = "(\n        {\n        HIDKeyboardModifierMappingDst = 30064771181;\n        HIDKeyboardModifierMappingSrc = 30064771129;\n    },\n        {\n        HIDKeyboardModifierMappingDst = 0x7000000E0;\n        HIDKeyboardModifierMappingSrc = 0x700000064;\n    }\n)\n"
+    let both = parse_mappings(text)
+    let other = Mapping { from: 0x7_0000_0064, to: 0x7_0000_00E0 }
+    assert(both == [Mapping { from: 0x7_0000_0039, to: 0x7_0000_006D }, other])
+    assert(is_ours(both))
+    let theirs = Mapping { from: 0x7_0000_0039, to: 0x7_0000_00E0 }
+    assert(with_caps(both, [theirs]) == [other, theirs])
+    assert(!is_ours([theirs]))
+    assert(parse_mappings("(null)\n").is_empty())
+    assert(parse_mappings("{ HIDKeyboardModifierMappingDst = ; }").is_empty())
+    assert(mappings_json([other]) == "{\"UserKeyMapping\":[{\"HIDKeyboardModifierMappingSrc\":30064771172,\"HIDKeyboardModifierMappingDst\":30064771296}]}")
+}
+
+test "what a watch sends is read back" {
+    let power = Power { on_battery: true, level: .Some(80), charging: false }
+    let sent: [u8] = std.json.encode(power)
+    assert(read_change(Message { kind: POWER, body: sent.to_vec() }) == .Some(.Power(power)))
+    let network = Network { online: true, by: .Some(.Wifi) }
+    let sent: [u8] = std.json.encode(network)
+    assert(read_change(Message { kind: NETWORK, body: sent.to_vec() }) == .Some(.Network(network)))
+    let sent: [u8] = std.json.encode(NamedApp { bundle: "a.b", name: "\"é\"" })
+    assert(read_change(Message { kind: QUITTED, body: sent.to_vec() }) == .Some(.App { change: .Quit, bundle: "a.b", name: "\"é\"" }))
+    assert(read_change(Message { kind: LAUNCHED, body: [] }) is .None)
+    assert(read_change(Message { kind: WOKE, body: [] }) == .Some(.Wake))
+}
+
+test "calendar odds and ends" {
+    assert(occurrence_start(occurrence_id("a|b", -5)) == .Some(-5))
+    assert(occurrence_start("none") is .None)
+    assert(mail_address("mailto:a%2Bb@c.d") == .Some("a+b@c.d"))
+    assert(mail_address("mailto:nobody") is .None)
+    assert(mail_address("https://a@b") is .None)
+    assert(hex_color(1.2, 0.5, -1.0) == "#FF8000")
+}
+
+test "the sample day always has a meeting under way and one next" {
+    for now in [1_800_000_000_000i64, 1_800_000_599_999, 1_800_001_799_999] {
+        let day = sample_events(now)
+        assert(day.any({ e => e.start > now }) && day.any({ e => e.end < now }))
+    }
+    provide { std.sys.Clock = std.sys.Clock.Fixed, Calendars = Calendars.Sample } {
+        let port = Calendars.open()?
+        let day = Calendars.events(port, -86_400_000, 86_400_000)
+        let guests = Calendars.attendees(port, day[0].id)?
+        assert(guests.len() == 6 && guests[0].organizer && guests[1].me)
+    }
+}
+
+test "cameras go around, and one that is gone starts over" {
+    let all = [CameraDevice { id: "a", name: "A" }, CameraDevice { id: "b", name: "B" }]
+    let after = [(if next_camera(all, .Some(id.clone())) is .Some(d) { d.id.clone() } else { "" }) for id in ["a", "b", "gone"]]
+    assert(after == ["b", "a", "a"])
+    assert(next_camera([], .None) is .None)
+}
+
+priv fn pixel(p: Picture, x: u64, y: u64) -> Vec<u8> {
+    let at = (y * p.w.to_u64() + x) * 4
+    p.pixels[at..at + 4].to_vec()
+}
+
+test "a still has the card's colours, and turns over" {
+    let card = test_card(160, 90, 8, 5)
+    assert(card.is_whole())
+    let (straight, flipped) = (card.still(false), card.still(true))
+    assert(pixel(straight, 2, 2) == [255, 255, 255, 255])
+    // Red, by HD's numbers.
+    let red = pixel(straight, 110, 2)
+    assert(red == [230, 6, 6, 255])
+    assert(pixel(flipped, 159 - 110, 2) == red)
+}
