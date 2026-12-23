@@ -1,0 +1,91 @@
+/// The Trash and the open dialog on macOS.
+namespace rycast.os
+
+@target(os: "macos")
+pub shareable extern service FileSys {
+    @objc_class("NSFileManager") fn manager_class() -> Ref
+    @objc("defaultManager") fn manager(class: Ref) -> Ref
+    @objc("trashItemAtURL:resultingItemURL:error:") fn trash(manager: Ref, url: Ref, landed: Option<Ref>, mut error: Ref) -> u8
+    @objc_class("NSURL") fn url_class() -> Ref
+    @objc("fileURLWithPath:") fn url(class: Ref, path: Ref) -> Ref
+    @objc("path") fn path(url: Ref) -> Option<Ref>
+    @objc("localizedDescription") fn describe(error: Ref) -> Option<Ref>
+    @objc_class("NSApplication") fn app_class() -> Ref
+    @objc("sharedApplication") fn app(class: Ref) -> Ref
+    @objc("activateIgnoringOtherApps:") fn come_forward(app: Ref, yes: u8)
+    @objc_class("NSOpenPanel") fn panel_class() -> Ref
+    @objc("openPanel") fn panel(class: Ref) -> Ref
+    @objc("setMessage:") fn set_message(panel: Ref, text: Ref)
+    @objc("setCanChooseFiles:") fn set_files(panel: Ref, yes: u8)
+    @objc("setCanChooseDirectories:") fn set_folders(panel: Ref, yes: u8)
+    @objc("setCanCreateDirectories:") fn set_new_folders(panel: Ref, yes: u8)
+    @objc("setAllowsMultipleSelection:") fn set_many(panel: Ref, yes: u8)
+    @objc("runModal") fn run(panel: Ref) -> i64
+    @objc("URLs") fn urls(panel: Ref) -> Ref
+    @c_symbol("rycast_os_pick") fn pick_work() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>) -> ()>
+}
+
+fn mac_trash(path: str) needs { Cf, FileSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let error = NIL
+    if FileSys.trash(FileSys.manager(FileSys.manager_class()), FileSys.url(FileSys.url_class(), ns(path)), .None, mut error) != 0 { return }
+    fail Refused { why: if error.raw == 0 { "Can't move ${path} to the Trash" } else { text_of(FileSys.describe(error)) ?? "Can't move ${path} to the Trash" } }
+}
+
+/// What the main thread needs to show the dialog: where to answer, the choices, and the title.
+priv const AT_KIND: u64 = 8
+priv const AT_MANY: u64 = 16
+priv const AT_TITLE: u64 = 24
+
+fn mac_pick(p: Pick) -> Vec<str> needs { Cf, FileSys, MainSys, std.os.Libc, std.sys.Net } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return [] }
+    let pipe = pipe_open()?
+    let memory = Cf.calloc(32, 1)
+    poke(memory, 0, pipe.write.to_u64())
+    poke(memory, AT_KIND, match p.kind { .Files => 0, .Folders => 1, .Either => 2 })
+    poke(memory, AT_MANY, if p.many { 1 } else { 0 })
+    let title = Cf.string(.None, p.title, 0x0800_0100, 0) ?? NIL
+    poke(memory, AT_TITLE, title.raw)
+    on_main(FileSys.pick_work(), memory)
+    let answer = pipe_next(pipe)
+    pipe_finish(pipe)
+    close_raw(pipe.read)
+    if title.raw != 0 { Cf.release(title) }
+    Cf.free(memory)
+    let .Some(m) = answer else { fail Refused { why: "The file dialog didn't answer" } }
+    try { std.json.decode<Vec<str>>(std.text.from_utf8_lossy(m.body))? } catch { _ => [] }
+}
+
+/// The dialog, on the main thread: a modal loop of its own, in which the app's windows still draw.
+@c_fn("rycast_os_pick")
+pub fn show_dialog(_timer: Option<Ref>, context: Option<Ref>) {
+    if !(std.os.target() is .MacOs) { return }
+    let .Some(memory) = context else { return }
+    provide { Cf, FileSys, std.os.Libc } {
+        let chosen: [u8] = std.json.encode(run_dialog(memory))
+        pipe_send(Pipe { read: -1, write: peek(memory, 0).to_i32() }, 1, chosen)
+    }
+}
+
+priv fn run_dialog(memory: Ref) -> Vec<str> needs { Cf, FileSys } {
+    let out: Vec<str> = []
+    if !(std.os.target() is .MacOs) { return out }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    // An app without a Dock icon isn't in front, and its dialog would open behind the one that is.
+    FileSys.come_forward(FileSys.app(FileSys.app_class()), 1)
+    let panel = FileSys.panel(FileSys.panel_class())
+    let kind = peek(memory, AT_KIND)
+    FileSys.set_files(panel, if kind == 1 { 0 } else { 1 })
+    FileSys.set_folders(panel, if kind == 0 { 0 } else { 1 })
+    FileSys.set_new_folders(panel, if kind == 0 { 0 } else { 1 })
+    FileSys.set_many(panel, peek(memory, AT_MANY).to_u8())
+    let title = Ref { raw: peek(memory, AT_TITLE) }
+    if title.raw != 0 { FileSys.set_message(panel, title) }
+    if FileSys.run(panel) != 1 { return out }
+    let urls = FileSys.urls(panel)
+    for i in 0..Cf.count(urls) { if text_of(FileSys.path(Cf.at(urls, i))) is .Some(path) { out.push(path.clone()) } }
+    out
+}

@@ -50,7 +50,7 @@ priv fn hotkeys(session: rycast.platform.Session, words: [str]) needs { AppLoop,
 }
 
 priv fn command(session: rycast.platform.Session, name: str, words: [str]) -> str
-    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Login, rycast.os.Accessibility }
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Login, rycast.os.Accessibility, rycast.os.Files }
     fails { rycast.os.Refused } {
     match name {
         "apps" => std.text.join(["${a.name}\t${a.ident()}\t${std.text.join(a.alternate_names, ", ")}\t${a.path}" for a in rycast.os.scan(session)], "\n")
@@ -99,6 +99,17 @@ priv fn command(session: rycast.platform.Session, name: str, words: [str]) -> st
         }
         "menus" => std.text.join(["${std.text.join(m.path, " → ")}\t${std.text.join(m.keycaps, "")}" for m in rycast.os.Accessibility.menus(number(words, 1)?)?], "\n")
         "menu" => { rycast.os.Accessibility.press_menu(number(words, 1)?, words[2..words.len()].to_vec())?; "" }
+        "find" => {
+            let scope = rycast.os.FileScope.new([session.home.clone()], [], session.home)
+            let began = std.sys.Clock.now()
+            let found = rycast.os.find(word(words, 1)?, scope, 20, { => false })?
+            "${std.text.join(found, "\n")}\n${found.len()} in ${(std.sys.Clock.now() - began) / 1_000_000} ms"
+        }
+        "complete" => std.text.join(rycast.os.complete(word(words, 1)?, 20), "\n")
+        "info" => "${rycast.os.file_info(word(words, 1)?)}"
+        "finder" => std.text.join(rycast.os.finder_selection()?, "\n")
+        "trash" => { rycast.os.trash(session, word(words, 1)?)?; "" }
+        "pick" => std.text.join(rycast.os.Files.pick(rycast.os.Pick { title: "Choose something", kind: .Either, many: true })?, "\n")
         other => fail rycast.os.Refused { why: "no command `${other}`" }
     }
 }

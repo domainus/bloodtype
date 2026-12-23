@@ -2,6 +2,6 @@
 namespace rycast.os
 
 pub bundle Native = {
-    Icons.Native, Hotkeys.Native, Desktop.Native, Clipboard.Native, Login.Native, Accessibility.Native,
-    Cf, IconSys, Carbon, AppSys, KeySys, ClipSys, LoginSys, AxSys, std.os.Libc
+    Icons.Native, Hotkeys.Native, Desktop.Native, Clipboard.Native, Login.Native, Accessibility.Native, Files.Native,
+    Cf, IconSys, Carbon, AppSys, KeySys, ClipSys, LoginSys, AxSys, FileSys, MainSys, std.os.Libc
 }

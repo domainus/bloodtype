@@ -1,0 +1,214 @@
+/// File search over the OS's own index, after Nanolight's `src/files.zig`
+/// (github.com/justrach/nanolight, MIT). Spotlight owns the index on macOS: it is asked short
+/// questions, from the strictest to the loosest, and the caller ranks the names it gets. Linux asks
+/// `plocate` or `locate` once, which knows what its daily `updatedb` saw. A query that reads as a path
+/// lists that one folder instead. Everything here reads the disk: call it on a worker.
+namespace rycast.os
+
+/// The most lines read from one question: enough to rank well, never a flood.
+priv const MOST_LINES: u64 = 256
+/// The longest one question may take, and a whole search.
+priv const TIER_NS: u64 = 500_000_000
+priv const SEARCH_NS: u64 = 2_000_000_000
+/// The most entries looked at in one folder when completing a path.
+priv const MOST_LISTED: u64 = 2048
+
+/// Folders whose insides a search for one's own files never wants, by name.
+priv const SKIPPED: [str; 11] = ["node_modules", ".git", ".cache", ".Trash", ".zig-cache", "zig-cache", "zig-out", "target", ".venv", "__pycache__", "DerivedData"]
+
+/// What a typed query asks for.
+@derive(Eq, Show)
+pub enum FileQuery {
+    /// Too short, too long, or holding control characters: nothing is asked.
+    Ignored
+    /// File names matching this text.
+    Name(str)
+    /// A path (`/…`, `~`, `~/…`), home already expanded.
+    Path(str)
+}
+
+pub fn FileQuery.parse(typed: str, home: str) -> FileQuery {
+    let text = typed.trim().clone()
+    if text.len() > 256 { return .Ignored }
+    let bytes: [u8] = text
+    if bytes.any({ b => b < 32 || b == 127 }) { return .Ignored }
+    if text == "~" { return .Path(home.clone()) }
+    if text.starts_with("~/") { return .Path("${home}${text[1..text.len()]}") }
+    if text.starts_with("~") { return .Ignored }
+    if text.starts_with("/") { return .Path(text) }
+    if std.text.char_count(text) < 2 { .Ignored } else { .Name(text) }
+}
+
+/// Where a name search looks, and what it leaves out.
+pub struct FileScope {
+    /// The folders searched; none searches nothing.
+    pub folders: Vec<str>
+    /// Whole paths left out, and folder names left out wherever they are.
+    priv paths: Vec<str> = []
+    priv names: Vec<str> = []
+}
+
+/// `folders` and `skips` as the user wrote them (`~` allowed). A skip that is a path skips what is
+/// under it, any other skips every folder of that name.
+pub fn FileScope.new(folders: [str], skips: [str], home: str) -> FileScope {
+    // The app data in `~/Library` would drown one's own files.
+    let scope = FileScope { folders: [], paths: ["${home}/Library"] }
+    for f in folders { if FileQuery.parse(f, home) is .Path(p) { scope.folders.push(bare_path(p)) } }
+    for s in skips {
+        let skip = bare_path(s.trim())
+        if skip.is_empty() { continue }
+        if FileQuery.parse(skip, home) is .Path(p) { scope.paths.push(bare_path(p)) } else { scope.names.push(skip) }
+    }
+    scope
+}
+
+/// Without the slashes at its end.
+priv fn bare_path(path: str) -> str {
+    let end = path.len()
+    while end > 1 && path.byte(end - 1) == '/' { end -= 1 }
+    path[0..end].clone()
+}
+
+/// Whether `path` is `folder` or inside it.
+priv fn within(path: str, folder: str) -> bool {
+    folder == "/" || path == folder || path.len() > folder.len() && path.starts_with(folder) && path.byte(folder.len()) == '/'
+}
+
+/// Whether `path` is left out of results.
+pub fn FileScope.skips(scope: FileScope, path: str) -> bool {
+    if scope.paths.any({ p => within(path, p) }) { return true }
+    path.split("/").any({ part => SKIPPED.any({ s => s == part }) || scope.names.any({ n => n == part }) })
+}
+
+/// How loosely a question matches a name, strictest first.
+@derive(Copy, Eq)
+enum Tier { Exact, Prefix, WordStart, InOrder }
+
+priv const TIERS: [Tier; 4] = [Tier.Exact, .Prefix, .WordStart, .InOrder]
+
+/// A Spotlight predicate that ignores case and accents (`cd`). The text is escaped, and never passes
+/// through a shell's reading.
+fn Tier.predicate(tier: Tier, text: str) -> str {
+    let out = "kMDItemFSName == \""
+    if tier is .WordStart { out.push("* ") }
+    if tier is .InOrder { out.push("*") }
+    for c in std.text.chars(text) {
+        if c == '"' || c == '*' || c == '\\' || c == '?' { out.push("\\") }
+        std.text.push_char(mut out, c)
+        if tier is .InOrder { out.push("*") }
+    }
+    if tier is .Prefix || tier is .WordStart { out.push("*") }
+    "${out}\"cd"
+}
+
+/// Paths whose name matches `text`, inside `scope` and not left out, in the order found and without
+/// repeats: the caller ranks them. Stops early once `want` exact names are in, when `stop` says a
+/// newer query replaced this one (answering what it has), or after 2 seconds.
+pub fn find(text: str, scope: FileScope, want: u64, stop: || -> bool) -> Vec<str> needs { std.sys.Process, std.sys.Clock } fails { Refused } {
+    let found: Vec<str> = []
+    if scope.folders.is_empty() { return found }
+    let until = std.sys.Clock.now() + SEARCH_NS
+    if !std.os.macos() {
+        // `--` last: a name may start with a dash.
+        let args: Vec<str> = ["-i", "-b", "-l", "${MOST_LINES}", "--", text.clone()]
+        let lines = try { first_lines("plocate", args, until, stop)? } catch {
+            Refused { .. } => try { first_lines("locate", args, until, stop)? } catch { Refused { .. } => fail Refused { why: "File search needs `plocate` or `locate`" } }
+        }
+        for line in lines { if scope.folders.any({ f => within(line, f) }) { keep(line, scope, mut found) } }
+        return found
+    }
+    for tier in TIERS {
+        let now = std.sys.Clock.now()
+        if now >= until || stop() { break }
+        let args: Vec<str> = []
+        for f in scope.folders { args.push("-onlyin"); args.push(f.clone()) }
+        args.push(tier.predicate(text))
+        for line in first_lines("/usr/bin/mdfind", args, std.num.min(now + TIER_NS, until), stop)? { keep(line, scope, mut found) }
+        // Nothing a looser question finds would rank above a full list of exact names.
+        if tier is .Exact && found.len() >= want { break }
+    }
+    found
+}
+
+priv fn keep(path: str, scope: FileScope, mut found: Vec<str>) {
+    if path.starts_with("/") && !scope.skips(path) && !found.any({ f => f == path }) { found.push(path.clone()) }
+}
+
+/// What `name` prints, up to `MOST_LINES`, until it ends, `until` passes or `stop` says so. It is
+/// stopped however this answers.
+priv fn first_lines(name: str, args: [str], until: u64, stop: || -> bool) -> Vec<str> needs { std.sys.Process, std.sys.Clock } fails { Refused } {
+    let cmd = std.sys.command("/bin/sh")
+    for a in ["-c", "command -v \"$$0\" >/dev/null 2>&1 || exit 127; exec \"$$0\" \"$$@\" 2>/dev/null", name.clone()] { std.sys.arg(mut cmd, a) }
+    for a in args { std.sys.arg(mut cmd, a) }
+    let how = std.sys.SpawnOptions.piped()
+    how.stdin = .Null
+    let child = try { std.sys.spawn_io(cmd, how)? } catch { std.sys.IoError { .. } => fail Refused { why: "Can't start ${name}" } }
+    let printed = std.bytes.Bytes.new()
+    let (lines, ended): (u64, bool) = (0, false)
+    while lines < MOST_LINES && !stop() {
+        let now = std.sys.Clock.now()
+        if now >= until { break }
+        let before = printed.len()
+        let got = try { child.read_stdout_within(mut printed, std.num.min(until - now, 20_000_000))? } catch {
+            std.sys.IoError { kind, .. } => { if kind is .TimedOut { continue }; 0 }
+        }
+        if got == 0 { ended = true; break }
+        for i in before..printed.len() { if printed.view_of()[i] == '\n' { lines += 1 } }
+    }
+    if ended {
+        let exit: Option<std.sys.Exit> = try { .Some(child.close_exit()?) } catch { std.sys.IoError { .. } => .None }
+        if exit == .Some(std.sys.Exit.Code(127)) { fail Refused { why: "`${name}` is not installed" } }
+    } else {
+        child.abort()
+    }
+    let out: Vec<str> = []
+    let whole = std.text.from_utf8_lossy(printed.view_of())
+    for line in whole.lines() { if !line.is_empty() && out.len() < MOST_LINES { out.push(line.clone()) } }
+    // The last line may be cut short.
+    if !ended && !whole.ends_with("\n") && !out.is_empty() { out.truncate(out.len() - 1) }
+    out
+}
+
+/// A path query's entries: the path itself when it exists, then (when it names nothing, or ends in
+/// `/`) its folder's children whose name starts with the last part. Hidden ones only when that part
+/// starts with a dot.
+pub fn complete(path: str, limit: u64) -> Vec<str> needs { std.sys.Fs } {
+    let open = path.len() > 1 && path.ends_with("/")
+    let out: Vec<str> = []
+    if file_info(path).is_some() {
+        out.push(path.clone())
+        if !open && path != "/" { return out }
+    }
+    let listed = open || path == "/"
+    let dir = if listed { bare_path(path) } else { std.path.parent(path) ?? "/" }
+    let prefix = if listed { "" } else { (std.path.file_name(path) ?? "").lower() }
+    let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => return out }
+    let names: Vec<(str, str)> = []
+    for i in 0..std.num.min(entries.len(), MOST_LISTED) {
+        let lower = entries[i].name.lower()
+        if lower.starts_with(prefix) && (!lower.starts_with(".") || prefix.starts_with(".")) { names.push((lower, entries[i].name.clone())) }
+    }
+    names.sort()
+    for n in names { if out.len() < limit { out.push(if dir == "/" { "/${n.1}" } else { "${dir}/${n.1}" }) } }
+    out
+}
+
+/// What is at a path, for a row's icon and the preview's facts.
+@derive(Copy, Eq, Show)
+pub struct FileInfo { pub folder: bool, pub bytes: u64, pub modified: std.time.Timestamp }
+
+/// What `path` is now, following links, or `.None` when nothing is there.
+pub fn file_info(path: str) -> Option<FileInfo> needs { std.sys.Fs } {
+    try {
+        let stat = std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?
+        .Some(FileInfo { folder: stat.kind is .Dir, bytes: stat.len, modified: stat.modified })
+    } catch { std.sys.IoError { .. } => .None }
+}
+
+/// The files selected in Finder's front window, asked of Finder through AppleScript. The first time,
+/// macOS asks the user whether Rycast may control Finder.
+pub fn finder_selection() -> Vec<str> needs { std.sys.Process } fails { Refused } {
+    if !std.os.macos() { fail Refused { why: "The file manager's selection can't be read on Linux" } }
+    let script = "tell application \"Finder\"\nset out to \"\"\nrepeat with f in (get selection)\nset out to out & POSIX path of (f as alias) & linefeed\nend repeat\nreturn out\nend tell"
+    run_ok("/usr/bin/osascript", ["-e", script])?.lines().filter { l => !l.is_empty() }
+}

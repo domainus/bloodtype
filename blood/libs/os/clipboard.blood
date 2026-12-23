@@ -135,8 +135,11 @@ pub layer Clipboard.Native: Clipboard needs { Cf, ClipSys, LoginSys, AppSys, std
 }
 
 /// A path as a `file:` URL.
-pub fn file_url(path: str) -> str {
-    let out = "file://"
+pub fn file_url(path: str) -> str { "file://${percent_path(path)}" }
+
+/// A path with everything but its slashes percent-encoded.
+fn percent_path(path: str) -> str {
+    let out = ""
     let first = true
     for part in path.split("/") {
         if !first { out.push("/") }

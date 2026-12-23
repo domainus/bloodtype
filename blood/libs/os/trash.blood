@@ -1,0 +1,44 @@
+/// Moving things to the Trash, where the user can put them back. `NSFileManager` does it on macOS, so
+/// Finder's own Put Back works. Linux follows the freedesktop.org Trash specification for the home
+/// trash, and leaves anything on another disk to `gio`.
+namespace rycast.os
+
+/// Moves `path` to the Trash. Waits for the disk: call it on a worker.
+pub fn trash(session: rycast.platform.Session, path: str) needs { Files, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Refused } {
+    let there = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+    if !there { fail Refused { why: "Nothing exists at ${path}" } }
+    if std.os.macos() { Files.trash(path)?; return }
+    let moved = try { trash_at_home("${session.data_dirs[0]}/Trash", path)?; true } catch { std.sys.IoError { .. } => false }
+    // Another disk can't rename into the home trash: `gio` finds that disk's own.
+    if !moved { let _ = run_ok("gio", ["trash", path.clone()])? }
+}
+
+/// Claims `info/<name>.trashinfo` (only one can make it, so two moves never take one name), then
+/// renames the file into `files/<name>`.
+fn trash_at_home(home_trash: str, path: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let (files, info) = ("${home_trash}/files", "${home_trash}/info")
+    std.sys.Fs.make_dir_all(files)?
+    std.sys.Fs.make_dir_all(info)?
+    let base = std.path.file_name(path) ?? "item"
+    for n in 1u64..1000 {
+        let name = if n == 1 { base.clone() } else { "${base}.${n}" }
+        let note = "${info}/${name}.trashinfo"
+        let fd = try { std.sys.Fs.open(note, .CreateNew)? } catch { std.sys.IoError { kind, .. } => { if kind is .Exists { continue }; fail std.sys.io(kind, note) } }
+        let when = std.time.format_civil(local_now(), "%Y-%m-%dT%H:%M:%S")
+        let text: [u8] = "[Trash Info]\nPath=${percent_path(path)}\nDeletionDate=${when}\n"
+        let done = try {
+            defer std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.write_all(fd, text)?
+            if std.sys.Fs.exists("${files}/${name}")? { false } else { std.sys.Fs.rename(path, "${files}/${name}")?; true }
+        } catch { std.sys.IoError { kind, path: at, .. } => { std.sys.Fs.remove(note)?; fail std.sys.io(kind, at) } }
+        if done { return }
+        std.sys.Fs.remove(note)?
+    }
+    fail std.sys.io(.Exists, "${files}/${base}")
+}
+
+/// Local time, as the spec asks; UTC on a machine with no time zones.
+priv fn local_now() -> std.time.DateTime needs { std.sys.Clock } {
+    let now = std.time.Timestamp { ns: std.time.wall_ns() }
+    try { std.time.local(now)? } catch { std.sys.IoError { .. } => std.time.utc(now) }
+}

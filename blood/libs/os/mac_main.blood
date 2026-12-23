@@ -1,0 +1,37 @@
+/// Run loops on macOS: handing work to the main thread's, and running one on a worker for an engine
+/// whose callbacks need it.
+namespace rycast.os
+
+@target(os: "macos")
+pub shareable extern service MainSys {
+    fn main_loop() -> Ref = "CFRunLoopGetMain"
+    fn current_loop() -> Ref = "CFRunLoopGetCurrent"
+    fn wake(loop_: Ref) = "CFRunLoopWakeUp"
+    fn run_loop() = "CFRunLoopRun"
+    fn stop_loop(loop_: Ref) = "CFRunLoopStop"
+    fn timer(alloc: Option<Ref>, at: f64, every: f64, flags: u64, order: i64, work: std.ffi.CFn<fn(Option<Ref>, Option<Ref>) -> ()>, context: Ref) -> Option<Ref> = "CFRunLoopTimerCreate"
+    fn add_timer(loop_: Ref, timer: Ref, mode: Ref) = "CFRunLoopAddTimer"
+    fn add_source(loop_: Ref, source: Ref, mode: Ref) = "CFRunLoopAddSource"
+    fn remove_source(loop_: Ref, source: Ref, mode: Ref) = "CFRunLoopRemoveSource"
+    @c_symbol("kCFRunLoopCommonModes") fn common_modes() -> std.ffi.Ptr<u8>
+}
+
+/// Calls `work` once on the main thread with `context`, soon, and doesn't wait for it. A timer rather
+/// than the main queue: a block on that queue which runs a loop of its own, as a dialog does, holds up
+/// every other block until it ends.
+fn on_main(work: std.ffi.CFn<fn(Option<Ref>, Option<Ref>) -> ()>, context: Ref) needs { Cf, MainSys } { on_loop(work, context, .None) }
+
+/// The same on `loop_`, which another thread runs.
+fn on_loop(work: std.ffi.CFn<fn(Option<Ref>, Option<Ref>) -> ()>, context: Ref, loop_: Option<Ref>) needs { Cf, MainSys } {
+    if !(std.os.target() is .MacOs) { return }
+    // `CFRunLoopTimerContext`: a version, the pointer handed over, and three functions left out.
+    let about = Cf.calloc(5, 8)
+    defer Cf.free(about)
+    poke(about, 8, context.raw)
+    let .Some(timer) = MainSys.timer(.None, 0.0, 0.0, 0, 0, work, about) else { return }
+    let to = loop_ ?? MainSys.main_loop()
+    MainSys.add_timer(to, timer, constant(MainSys.common_modes()))
+    // The loop holds it until it has fired.
+    Cf.release(timer)
+    MainSys.wake(to)
+}

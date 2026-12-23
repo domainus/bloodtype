@@ -1,0 +1,44 @@
+/// Asking the user for files or folders with the OS's own dialog, and the other things only a native
+/// framework does with files.
+namespace rycast.os
+
+@derive(Copy, Eq, Show)
+pub enum PickKind { Files, Folders, Either }
+
+pub struct Pick {
+    /// What the dialog says it is for.
+    pub title: str = ""
+    pub kind: PickKind = .Files
+    pub many: bool = false
+}
+
+pub shareable service Files {
+    /// Shows the dialog and waits for the user: call it on a worker, never on the main thread, which
+    /// draws the dialog. Nothing when they cancel.
+    fn pick(p: Pick) -> Vec<str> fails { Refused }
+    /// Moves a file to the Trash on macOS. Call `trash`, which knows Linux too.
+    fn trash(path: str) fails { Refused }
+}
+
+pub layer Files.Native: Files needs { Cf, FileSys, MainSys, std.os.Libc, std.sys.Net, std.sys.Process } {
+    fn pick(p: Pick) -> Vec<str> fails { Refused } { if std.os.macos() { mac_pick(p)? } else { linux_pick(p)? } }
+    fn trash(path: str) fails { Refused } { mac_trash(path)? }
+}
+
+/// GNOME's dialog, or KDE's.
+priv fn linux_pick(p: Pick) -> Vec<str> needs { std.sys.Process } fails { Refused } {
+    let zenity: Vec<str> = ["--file-selection", "--separator=\n", "--title=${p.title}"]
+    if !(p.kind is .Files) { zenity.push("--directory") }
+    if p.many { zenity.push("--multiple") }
+    let kdialog: Vec<str> = ["--title", p.title.clone(), if p.kind is .Files { "--getopenfilename" } else { "--getexistingdirectory" }, "."]
+    if p.many && p.kind is .Files { kdialog.push(""); kdialog.push("--multiple"); kdialog.push("--separate-output") }
+    // The user takes as long as they like.
+    let ran = try { run(Program { name: "zenity", args: zenity, timeout_ms: 0 })? } catch {
+        Refused { .. } => try { run(Program { name: "kdialog", args: kdialog, timeout_ms: 0 })? } catch { Refused { .. } => fail Refused { why: "Choosing files needs `zenity` or `kdialog`" } }
+    }
+    match ran.status {
+        0 => ran.stdout.lines().filter { l => !l.is_empty() }
+        1 => []
+        _ => fail Refused { why: if ran.stderr.trim().is_empty() { "The file dialog didn't open" } else { ran.stderr.trim().clone() } }
+    }
+}

@@ -1,0 +1,58 @@
+/// Searching for files, listing them, throwing them away.
+namespace rycast.os
+
+test "a query is a name, a path or nothing" {
+    assert(FileQuery.parse(" ~ ", "/h") == .Path("/h"))
+    assert(FileQuery.parse("~/a b", "/h") == .Path("/h/a b"))
+    assert(FileQuery.parse("/etc/", "/h") == .Path("/etc/"))
+    assert(FileQuery.parse("né", "/h") == .Name("né"))
+    for nothing in ["", "é", "~bob", "a\tb", "x".repeat(257)] { assert(FileQuery.parse(nothing, "/h") is .Ignored) }
+}
+
+test "a search leaves out app data, build folders and the user's own skips" {
+    let scope = FileScope.new(["~/", "/srv", "nonsense"], ["~/Private/", "Old", " "], "/h")
+    assert(scope.folders == ["/h", "/srv"])
+    for out in ["/h/Library/x", "/h/a/node_modules/x", "/h/Private", "/h/Private/x", "/srv/Old/x"] { assert(scope.skips(out)) }
+    for kept in ["/h/Library2/x", "/h/PrivateX", "/h/Older", "/srv/node_modules2"] { assert(!scope.skips(kept)) }
+    assert(within("/h/a", "/h/") == false)
+    assert(within("/anything", "/"))
+}
+
+test "Spotlight's questions loosen, and text can't end one early" {
+    assert(Tier.Exact.predicate("a\"b*") == "kMDItemFSName == \"a\\\"b\\*\"cd")
+    assert(Tier.Prefix.predicate("né") == "kMDItemFSName == \"né*\"cd")
+    assert(Tier.WordStart.predicate("n") == "kMDItemFSName == \"* n*\"cd")
+    assert(Tier.InOrder.predicate("ab") == "kMDItemFSName == \"*a*b*\"cd")
+}
+
+test "completing a path lists one folder" {
+    provide { std.sys.MemFs } {
+        for f in ["/h/Beta", "/h/alpha", "/h/.hid", "/h/sub/x"] {
+            std.sys.Fs.make_dir_all(std.path.parent(f) ?? "/")?
+            std.sys.write_text(f, "1")?
+        }
+        assert(complete("/h/", 9) == ["/h/", "/h/alpha", "/h/Beta", "/h/sub"])
+        assert(complete("/h/", 2) == ["/h/", "/h/alpha"])
+        assert(complete("/h", 9) == ["/h"])
+        assert(complete("/h/b", 9) == ["/h/Beta"])
+        assert(complete("/h/.h", 9) == ["/h/.hid"])
+        assert(complete("/nope/x", 9).is_empty())
+    }
+}
+
+test "two files of one name both go to the Trash, and say where they came from" {
+    provide { std.sys.MemFs, std.sys.Clock = std.sys.Clock.Fixed } {
+        std.sys.Fs.make_dir_all("/d")?
+        for text in ["one", "two"] {
+            std.sys.write_text("/d/a b", text)?
+            trash_at_home("/t", "/d/a b")?
+        }
+        assert(std.sys.Fs.read_text("/t/files/a b")? == "one")
+        assert(std.sys.Fs.read_text("/t/files/a b.2")? == "two")
+        assert(std.sys.Fs.read_text("/t/info/a b.2.trashinfo")?.contains("Path=/d/a%20b\n"))
+        assert(!std.sys.Fs.exists("/d/a b")?)
+        // One that can't be moved leaves no note behind.
+        assert(try { trash_at_home("/t", "/d/gone")?; false } catch { std.sys.IoError { .. } => true })
+        assert(!std.sys.Fs.exists("/t/info/gone.trashinfo")?)
+    }
+}
