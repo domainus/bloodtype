@@ -1,0 +1,98 @@
+/// The parameters of an effect as a theme writes them, and what is wrong with them in words.
+namespace rycast.fx
+
+/// Why an effect can't be drawn, worded for whoever wrote the theme.
+@derive(Eq, Show)
+pub struct BadEffect { pub why: str }
+
+/// One `key = value` line, read every way it can be: the effect's field picks the one it needs.
+struct Arg {
+    key: str
+    /// True and false count as 1 and 0.
+    num: Option<f32> = .None
+    pair: Option<[f32; 2]> = .None
+    word: Option<str> = .None
+    /// A colour, in linear light.
+    rgb: Option<[f32; 3]> = .None
+}
+
+priv fn numbers(v: std.json.Value) -> Option<[f32; 2]> {
+    if !v.is_array() || v.len() != 2 { return .None }
+    let out: [f32; 2] = [0.0, 0.0]
+    for i in 0..2 {
+        let .Some(item) = v.at_view(i) else { return .None }
+        let .Some(n) = item.as_f64() else { return .None }
+        out[i] = n.to_f32()
+    }
+    .Some(out)
+}
+
+fn Arg.read(key: str, v: std.json.Value, colour: str -> Option<[f32; 3]>) -> Arg {
+    let arg = Arg { key: key.clone() }
+    if v.as_bool() is .Some(on) { arg.num = .Some(if on { 1.0 } else { 0.0 }) }
+    if v.as_f64() is .Some(n) { arg.num = .Some(n.to_f32()) }
+    arg.pair = numbers(v)
+    if v.as_str() is .Some(text) {
+        arg.rgb = colour(text)
+        arg.word = .Some(text)
+    }
+    arg
+}
+
+fn Arg.number(a: Arg) -> f32 fails { BadEffect } { a.num ?? fail BadEffect { why: "`${a.key}` is a number" } }
+
+fn Arg.count(a: Arg) -> u32 fails { BadEffect } { a.number()?.max(0.0).round().to_u32() }
+
+fn Arg.color(a: Arg) -> [f32; 3] fails { BadEffect } {
+    a.rgb ?? fail BadEffect { why: "`${a.key}` is a colour: `#rrggbb` or a theme colour's name" }
+}
+
+fn Arg.point(a: Arg) -> [f32; 2] fails { BadEffect } { a.pair ?? fail BadEffect { why: "`${a.key}` is two numbers, [x, y]" } }
+
+/// Where in `ids` the word is.
+fn Arg.choice(a: Arg, ids: [str]) -> u64 fails { BadEffect } {
+    if a.word is .Some(word) { for i in 0..ids.len() { if ids[i] == word { return i } } }
+    fail BadEffect { why: "`${a.key}` is one of ${listed(ids)}" }
+}
+
+/// A fill's number: one too large for the shader is refused, as rune-fx's catalogue does.
+fn Arg.finite(a: Arg) -> f32 fails { BadEffect } {
+    let n = a.number()?
+    if n.is_finite() { n } else { fail a.untaken() }
+}
+
+fn Arg.untaken(a: Arg) -> BadEffect { BadEffect { why: "`${a.key}` didn't take that value" } }
+
+fn Arg.finite_point(a: Arg) -> [f32; 2] fails { BadEffect } {
+    let p = a.point()?
+    if p[0].is_finite() && p[1].is_finite() { p } else { fail a.untaken() }
+}
+
+fn Arg.unknown(a: Arg, known: str) -> BadEffect { BadEffect { why: "no parameter `${a.key}` (it has $known)" } }
+
+/// Lists of colours and of points.
+fn Arg.unset(a: Arg) -> BadEffect { BadEffect { why: "`${a.key}` can't be set from a theme yet" } }
+
+fn listed(ids: [str]) -> str {
+    let out = ""
+    for i in 0..ids.len() {
+        if i > 0 { out.push(", ") }
+        out.push(ids[i])
+    }
+    out
+}
+
+/// The place of `style` in `ids`, the first when the theme names none.
+fn pick(style: Option<str>, ids: [str]) -> u64 fails { BadEffect } {
+    let .Some(name) = style else { return 0 }
+    for i in 0..ids.len() { if ids[i] == name { return i } }
+    fail BadEffect { why: "no style `$name` (${listed(ids)})" }
+}
+
+/// sRGB hex (0xRRGGBB) in linear light.
+fn hex(h: u32) -> [f32; 3] { [part(h >> 16), part(h >> 8), part(h)] }
+
+priv fn part(bits: u32) -> f32 {
+    let c = (bits & 255).to_f32() / 255.0
+    if c <= 0.040_45 { c / 12.92 } else { std.f32.pow((c + 0.055) / 1.055, 2.4) }
+}

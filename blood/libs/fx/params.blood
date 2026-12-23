@@ -1,0 +1,339 @@
+/// Every effect but the fills: its parameters, their starting values and how a theme sets them.
+/// The names and numbers are rune-fx's (`params.rs`); what only an app's code can ask of it (arcs,
+/// pings, lenses, one-shots, motion blur) is left out.
+namespace rycast.fx
+
+@derive(Copy, Eq)
+enum GlowStyle { Soft, Neon, Aura, Mask }
+
+struct Glow {
+    style: GlowStyle = GlowStyle.Soft
+    color: [f32; 3] = hex(0x7c5cff)
+    core: [f32; 3] = hex(0xf4f0ff)
+    third: [f32; 3] = hex(0x22d3ee)
+    radius: f32 = 14.0
+    intensity: f32 = 1.0
+    inner: f32 = 0.0
+    occlusion: f32 = 0.15
+    breathe: f32 = 0.0
+    breathe_period: f32 = 2.6
+    heat: f32 = 1.0
+    hot: f32 = 0.6
+    aura_speed: f32 = 0.12
+    rim_width: f32 = 0.6
+    reach: f32 = 4.5
+}
+
+fn Glow.set(mut g: Glow, a: Arg) fails { BadEffect } {
+    match a.key {
+        "radius" => g.radius = a.number()?
+        "intensity" => g.intensity = a.number()?
+        "inner" => g.inner = a.number()?
+        "occlusion" => g.occlusion = a.number()?
+        "breathe" => g.breathe = a.number()?
+        "breathe_period" => g.breathe_period = a.number()?
+        "heat" => g.heat = a.number()?
+        "hot" => g.hot = a.number()?
+        "aura_speed" => g.aura_speed = a.number()?
+        "rim_width" => g.rim_width = a.number()?
+        "reach" => g.reach = a.number()?
+        "color" => g.color = a.color()?
+        "core" => g.core = a.color()?
+        "third" => g.third = a.color()?
+        _ => fail a.unknown("radius, intensity, inner, occlusion, breathe, breathe_period, heat, hot, aura_speed, rim_width, reach, color, core, third")
+    }
+}
+
+@derive(Copy, Eq)
+enum PulseStyle { Radar, Breathe, Heartbeat }
+
+struct Pulse {
+    style: PulseStyle = PulseStyle.Radar
+    color: [f32; 3] = hex(0x3b82f6)
+    core: [f32; 3] = hex(0xe8f1ff)
+    count: u32 = 3
+    period: f32 = 2.4
+    reach: f32 = 36.0
+    width: f32 = 1.6
+    intensity: f32 = 1.0
+    duration: f32 = 0.75
+    repeat: f32 = 0.0
+    lag: f32 = 0.16
+    head_radius: f32 = 2.6
+    occlusion: f32 = 0.15
+}
+
+fn Pulse.set(mut g: Pulse, a: Arg) fails { BadEffect } {
+    match a.key {
+        "period" => g.period = a.number()?
+        "reach" => g.reach = a.number()?
+        "width" => g.width = a.number()?
+        "intensity" => g.intensity = a.number()?
+        "duration" => g.duration = a.number()?
+        "repeat" => g.repeat = a.number()?
+        "lag" => g.lag = a.number()?
+        "head_radius" => g.head_radius = a.number()?
+        "occlusion" => g.occlusion = a.number()?
+        "color" => g.color = a.color()?
+        "core" => g.core = a.color()?
+        "count" => g.count = a.count()?
+        _ => fail a.unknown("period, reach, width, intensity, duration, repeat, lag, head_radius, occlusion, color, core, count")
+    }
+}
+
+@derive(Copy, Eq)
+enum ElectricStyle { Border, Charged }
+
+struct Electric {
+    style: ElectricStyle = ElectricStyle.Border
+    color: [f32; 3] = hex(0x4f8dff)
+    core: [f32; 3] = hex(0xeaf3ff)
+    cool: [f32; 3] = hex(0x7a4dff)
+    amplitude: f32 = 5.0
+    frequency: f32 = 2.4
+    speed: f32 = 3.2
+    core_width: f32 = 0.6
+    intensity: f32 = 1.0
+    glow: f32 = 5.0
+    forks: f32 = 0.55
+    flicker: f32 = 0.45
+    strands: u32 = 2
+    gap: f32 = 2.0
+    fork_len: f32 = 20.0
+    occlusion: f32 = 0.12
+}
+
+/// The calm border: a charged hairline that crawls.
+fn Electric.charged() -> Electric {
+    Electric {
+        style: .Charged, amplitude: 1.1, frequency: 3.0, speed: 2.0, core_width: 0.5, glow: 4.0
+        forks: 0.25, flicker: 0.0, strands: 1, gap: 0.5, fork_len: 14.0, intensity: 0.9
+    }
+}
+
+fn Electric.set(mut g: Electric, a: Arg) fails { BadEffect } {
+    match a.key {
+        "amplitude" => g.amplitude = a.number()?
+        "frequency" => g.frequency = a.number()?
+        "speed" => g.speed = a.number()?
+        "core_width" => g.core_width = a.number()?
+        "intensity" => g.intensity = a.number()?
+        "glow" => g.glow = a.number()?
+        "forks" => g.forks = a.number()?
+        "flicker" => g.flicker = a.number()?
+        "gap" => g.gap = a.number()?
+        "fork_len" => g.fork_len = a.number()?
+        "occlusion" => g.occlusion = a.number()?
+        "color" => g.color = a.color()?
+        "core" => g.core = a.color()?
+        "cool" => g.cool = a.color()?
+        "strands" => g.strands = a.count()?
+        _ => fail a.unknown("amplitude, frequency, speed, core_width, intensity, glow, forks, flicker, gap, fork_len, occlusion, color, core, cool, strands")
+    }
+}
+
+@derive(Copy, Eq)
+enum FireStyle { Top, Border, Heat, Embers }
+
+struct Fire {
+    style: FireStyle = FireStyle.Top
+    low: [f32; 3] = hex(0x8a1405)
+    mid: [f32; 3] = hex(0xff5a14)
+    hot: [f32; 3] = hex(0xffc65a)
+    height: f32 = 54.0
+    scale: f32 = 20.0
+    speed: f32 = 1.5
+    intensity: f32 = 1.0
+    embers: u32 = 16
+    ember_rise: f32 = 58.0
+    ember_size: f32 = 0.8
+    ember_life: f32 = 1.5
+    warp: f32 = 1.0
+    sides: f32 = 0.32
+    base_glow: f32 = 0.5
+    occlusion: f32 = 0.25
+    swirl: f32 = 0.0
+}
+
+/// Subtle warm tongues.
+fn Fire.heat() -> Fire {
+    Fire {
+        style: .Heat, low: hex(0x7a1606), mid: hex(0xf0601a), hot: hex(0xffc062)
+        height: 15.0, scale: 7.0, speed: 1.3, intensity: 0.8, embers: 4, ember_rise: 30.0
+        ember_size: 0.55, ember_life: 1.1, warp: 0.8, base_glow: 0.35, occlusion: 0.1
+    }
+}
+
+fn Fire.set(mut g: Fire, a: Arg) fails { BadEffect } {
+    match a.key {
+        "height" => g.height = a.number()?
+        "scale" => g.scale = a.number()?
+        "speed" => g.speed = a.number()?
+        "intensity" => g.intensity = a.number()?
+        "ember_rise" => g.ember_rise = a.number()?
+        "ember_size" => g.ember_size = a.number()?
+        "ember_life" => g.ember_life = a.number()?
+        "warp" => g.warp = a.number()?
+        "sides" => g.sides = a.number()?
+        "base_glow" => g.base_glow = a.number()?
+        "occlusion" => g.occlusion = a.number()?
+        "swirl" => g.swirl = a.number()?
+        // Only simulated fire smokes, and Rycast's never was: a number, read and not used.
+        "smoke" => { let _ = a.number()? }
+        "low" => g.low = a.color()?
+        "mid" => g.mid = a.color()?
+        "hot" => g.hot = a.color()?
+        "embers" => g.embers = a.count()?
+        _ => fail a.unknown("height, scale, speed, intensity, ember_rise, ember_size, ember_life, warp, sides, base_glow, occlusion, swirl, smoke, low, mid, hot, embers")
+    }
+}
+
+@derive(Copy)
+struct Aurora {
+    a: [f32; 3] = hex(0x16c79a)
+    b: [f32; 3] = hex(0x3b6cff)
+    c: [f32; 3] = hex(0xa23bff)
+    scale: f32 = 120.0
+    speed: f32 = 0.25
+    intensity: f32 = 0.5
+    feather: f32 = 40.0
+}
+
+fn Aurora.set(mut g: Aurora, a: Arg) fails { BadEffect } {
+    match a.key {
+        "scale" => g.scale = a.number()?
+        "speed" => g.speed = a.number()?
+        "intensity" => g.intensity = a.number()?
+        "feather" => g.feather = a.number()?
+        "a" => g.a = a.color()?
+        "b" => g.b = a.color()?
+        "c" => g.c = a.color()?
+        _ => fail a.unknown("scale, speed, intensity, feather, a, b, c")
+    }
+}
+
+@derive(Copy)
+struct Grain {
+    amount: f32 = 0.03
+    /// How often the grain changes; 0 keeps it still.
+    fps: f32 = 0.0
+    feather: f32 = 0.0
+}
+
+fn Grain.set(mut g: Grain, a: Arg) fails { BadEffect } {
+    match a.key {
+        "amount" => g.amount = a.number()?
+        "fps" => g.fps = a.number()?
+        "feather" => g.feather = a.number()?
+        _ => fail a.unknown("amount, fps, feather")
+    }
+}
+
+@derive(Copy)
+struct Shimmer {
+    color: [f32; 3] = hex(0xffffff)
+    base: [f32; 3] = hex(0x1c1f26)
+    base_alpha: f32 = 0.0
+    period: f32 = 1.8
+    band: f32 = 28.0
+    angle: f32 = 0.35
+    intensity: f32 = 0.16
+    use_mask: bool = false
+    pause: f32 = 0.3
+    feather: f32 = 0.0
+}
+
+fn Shimmer.set(mut g: Shimmer, a: Arg) fails { BadEffect } {
+    match a.key {
+        "use_mask" => {
+            let .Some(n) = a.num else { fail BadEffect { why: "`use_mask` is true or false" } }
+            g.use_mask = n != 0.0
+        }
+        "base_alpha" => g.base_alpha = a.number()?
+        "period" => g.period = a.number()?
+        "band" => g.band = a.number()?
+        "angle" => g.angle = a.number()?
+        "intensity" => g.intensity = a.number()?
+        "pause" => g.pause = a.number()?
+        "feather" => g.feather = a.number()?
+        "color" => g.color = a.color()?
+        "base" => g.base = a.color()?
+        _ => fail a.unknown("base_alpha, period, band, angle, intensity, pause, feather, color, base")
+    }
+}
+
+@derive(Copy)
+struct Sparkles {
+    color: [f32; 3] = hex(0xffe6a8)
+    count: u32 = 6
+    life: f32 = 1.5
+    size: f32 = 7.0
+    intensity: f32 = 1.0
+    margin: f32 = 10.0
+}
+
+fn Sparkles.set(mut g: Sparkles, a: Arg) fails { BadEffect } {
+    match a.key {
+        "life" => g.life = a.number()?
+        "size" => g.size = a.number()?
+        "intensity" => g.intensity = a.number()?
+        "margin" => g.margin = a.number()?
+        "color" => g.color = a.color()?
+        "count" => g.count = a.count()?
+        _ => fail a.unknown("life, size, intensity, margin, color, count")
+    }
+}
+
+@derive(Copy)
+struct Crt {
+    bulge: f32 = 0.08
+    scanline: f32 = 1.5
+    scan_depth: f32 = 0.28
+    chroma: f32 = 0.8
+    vignette: f32 = 0.6
+    glow: f32 = 0.35
+    roll: f32 = 1.0
+    feather: f32 = 2.0
+}
+
+fn Crt.set(mut g: Crt, a: Arg) fails { BadEffect } {
+    // A CRT is numbers alone, so a wrong kind is said before a wrong name.
+    let n = a.number()?
+    match a.key {
+        "bulge" => g.bulge = n
+        "scanline" => g.scanline = n
+        "scan_depth" => g.scan_depth = n
+        "chroma" => g.chroma = n
+        "vignette" => g.vignette = n
+        "glow" => g.glow = n
+        "roll" => g.roll = n
+        "feather" => g.feather = n
+        _ => fail a.unknown("bulge, scanline, scan_depth, chroma, vignette, glow, roll, feather")
+    }
+}
+
+@derive(Copy)
+struct ChromaSplit { offset: [f32; 2] = [2.0, 0.0], glitch: f32 = 0.0, feather: f32 = 2.0 }
+
+fn ChromaSplit.set(mut g: ChromaSplit, a: Arg) fails { BadEffect } {
+    match a.key {
+        "offset" => g.offset = a.point()?
+        "glitch" => g.glitch = a.number()?
+        "feather" => g.feather = a.number()?
+        _ => fail a.unknown("offset, glitch, feather")
+    }
+}
+
+@derive(Copy)
+struct HeatHaze { height: f32 = 60.0, scale: f32 = 18.0, speed: f32 = 1.2, amount: f32 = 3.0, whole_shape: bool = true }
+
+fn HeatHaze.set(mut g: HeatHaze, a: Arg) fails { BadEffect } {
+    match a.key {
+        "height" => g.height = a.number()?
+        "scale" => g.scale = a.number()?
+        "speed" => g.speed = a.number()?
+        "amount" => g.amount = a.number()?
+        "whole_shape" => g.whole_shape = a.number()? != 0.0
+        _ => fail a.unknown("height, scale, speed, amount, whole_shape")
+    }
+}

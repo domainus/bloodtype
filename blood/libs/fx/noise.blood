@@ -1,0 +1,102 @@
+/// The hashes and the gradient noise the tables are made from. They are `common.wgsl`'s, bit for
+/// bit (rune-fx's `cpu.rs`), so what is worked out here agrees with what the shaders work out.
+namespace rycast.fx
+
+@overflow(wrap)
+priv fn pcg(v: u32) -> u32 {
+    let s = v * 747796405 + 2891336453
+    let w = ((s >> ((s >> 28) + 4)) ^ s) * 277803737
+    (w >> 22) ^ w
+}
+
+/// Two numbers hashed to one.
+@overflow(wrap)
+fn mixed(a: u32, b: u32) -> u32 { pcg(a ^ pcg(b + 0x9E3779B9)) }
+
+/// Draw `i` of the hash `h`, in 0..1.
+@overflow(wrap)
+fn draw(h: u32, i: u32 = 0) -> f32 { unit(pcg(h + i)) }
+
+priv fn unit(h: u32) -> f32 { (h >> 8).to_f32() * (1.0 / 16777216.0) }
+
+/// Roughly a unit gaussian, from three draws.
+fn gauss(h: u32) -> f32 { (draw(h) + draw(h, 1) + draw(h, 2) - 1.5) * 2.0 }
+
+/// 0 to 1 as `x` goes from `a` to `b`, eased at both ends.
+fn eased(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Gradient noise in about -1..1, repeating every `per` cells across when that isn't 0.
+/// It keeps the corners of the cell it last looked in: the tables walk a line in small steps, and
+/// four sines a step would be most of a border's cost.
+@derive(Copy)
+struct Noise {
+    seed: u32
+    per: i32 = 0
+    priv x: i32 = 0
+    priv y: i32 = 0
+    /// The four corners' gradients, two numbers each; none before the first look.
+    priv corners: Option<[f32; 8]> = Option.None
+}
+
+priv fn quintic(f: f32) -> f32 { f * f * f * (f * (f * 6.0 - 15.0) + 10.0) }
+
+@overflow(wrap)
+priv fn Noise.gradients(n: Noise, x: i32, y: i32) -> [f32; 8] {
+    let left = x
+    let right = x + 1
+    if n.per > 0 {
+        left = ((x % n.per) + n.per) % n.per
+        right = (left + 1) % n.per
+    }
+    let out: [f32; 8] = [0.0; 8]
+    let ends: [i32; 2] = [left, right]
+    for i in 0..4 {
+        let row = if i < 2 { y } else { y + 1 }
+        let turn = unit(pcg(ends[i % 2].to_u32() ^ pcg(row.to_u32() ^ pcg(n.seed))))
+        let (s, c) = std.f32.sin_cos(turn * std.f32.TAU)
+        out[2 * i] = c
+        out[2 * i + 1] = s
+    }
+    out
+}
+
+fn Noise.at(mut n: Noise, x: f32, y: f32) -> f32 {
+    let (left, top) = (x.floor(), y.floor())
+    let (cx, cy) = (left.to_i32(), top.to_i32())
+    let g: [f32; 8] = [0.0; 8]
+    if n.x == cx && n.y == cy && n.corners is .Some(kept) { g = kept } else {
+        g = n.gradients(cx, cy)
+        n.x = cx
+        n.y = cy
+        n.corners = .Some(g)
+    }
+    let (fx, fy) = (x - left, y - top)
+    let a = g[0] * fx + g[1] * fy
+    let b = g[2] * (fx - 1.0) + g[3] * fy
+    let c = g[4] * fx + g[5] * (fy - 1.0)
+    let d = g[6] * (fx - 1.0) + g[7] * (fy - 1.0)
+    let ux = quintic(fx)
+    let ab = a + (b - a) * ux
+    let cd = c + (d - c) * ux
+    (ab + (cd - ab) * quintic(fy)) * 1.414_213_6
+}
+
+/// One look, where there is no line to walk.
+fn noise(x: f32, y: f32, seed: u32) -> f32 {
+    let n = Noise { seed }
+    n.at(x, y)
+}
+
+/// Time folded into 0..512 s and back again without a jump, so hours of uptime keep their
+/// precision.
+fn folded(t: f32) -> f32 {
+    if !t.is_finite() { return 0.0 }
+    let u = (t.to_f64() * (1.0 / 1024.0)).rem_euclid(1.0)
+    (if u <= 0.5 { u * 1024.0 } else { (1.0 - u) * 1024.0 }).to_f32()
+}
+
+/// `x`, or `other` when it is no number.
+fn sound(x: f32, other: f32) -> f32 { if x.is_finite() { x } else { other } }

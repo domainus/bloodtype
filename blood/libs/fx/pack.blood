@@ -1,0 +1,316 @@
+/// An effect at a time over a shape, as rune-fx's instance (`Inst` in `looks/fx/common.wgsl`) and
+/// the tables beside it. Follows rune-fx's `pack.rs` and `fill/pack.rs` number for number.
+namespace rycast.fx
+
+/// Where it is drawn, in points.
+@derive(Copy)
+pub struct Shape { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub radius: f32 = 0.0 }
+
+pub struct Packed {
+    pub kind: Kind
+    /// The instance's sixteen rows of four. The caller fills in what is the frame's: `shape.y` (the
+    /// scale, 1 here), `bounds`, `clip` and `fade` (whose bits are integers).
+    pub inst: [f32; 64]
+    /// All it can touch, in points and not clipped: left, top, right, bottom.
+    pub bounds: [f32; 4]
+    /// The tables, four floats a row. `xf` counts rows from the start of these.
+    pub data: Vec<f32>
+}
+
+// The rows of an instance, by their first float.
+priv const SHAPE: u64 = 4
+priv const C0: u64 = 12
+priv const C1: u64 = 16
+priv const C2: u64 = 20
+priv const P0: u64 = 24
+priv const P1: u64 = 28
+priv const P2: u64 = 32
+priv const P3: u64 = 36
+priv const T: u64 = 40
+priv const AUX: u64 = 44
+priv const AUX2: u64 = 48
+priv const XF: u64 = 52
+priv const CLIP: u64 = 56
+
+/// What Rune gives every layer it isn't told otherwise about.
+const SEED: u32 = 1
+/// The moment looping effects are held at under reduced motion.
+priv const CALM: f32 = 2.37
+/// How far beyond its size a sparkle pops, at its largest.
+priv const POP: f32 = 1.16 * 1.35
+
+priv fn Packed.row(mut p: Packed, at: u64, a: f32, b: f32 = 0.0, c: f32 = 0.0, d: f32 = 0.0) {
+    p.inst[at] = a
+    p.inst[at + 1] = b
+    p.inst[at + 2] = c
+    p.inst[at + 3] = d
+}
+
+priv fn Packed.color(mut p: Packed, at: u64, c: [f32; 3], fourth: f32 = 1.0) { p.row(at, c[0], c[1], c[2], fourth) }
+
+/// It can draw `m` beyond the shape on every side.
+priv fn Packed.reach(mut p: Packed, s: Shape, m: f32) { p.bounds = [s.x - m, s.y - m, s.x + s.w + m, s.y + s.h + m] }
+
+priv fn flag(on: bool) -> f32 { if on { 1.0 } else { 0.0 } }
+
+/// The effect over `shape`, `seconds` into the app's clock; nothing when there is nothing to draw.
+/// `reduced` holds it still.
+pub fn Fx.pack(f: Fx, shape: Shape, seconds: f32, opacity: f32 = 1.0, reduced: bool = false) -> Option<Packed> {
+    if opacity.is_nan() || opacity <= 0.0 || f.silent() { return .None }
+    let p = Packed { kind: .Glow, inst: [0.0; 64], bounds: [0.0; 4], data: [] }
+    let radius = shape.radius.min(shape.w * 0.5).min(shape.h * 0.5).max(0.0)
+    p.row(0, shape.x, shape.y, shape.w, shape.h)
+    p.row(SHAPE, radius, 1.0, opacity.min(1.0))
+    p.row(T, seconds, SEED.to_f32(), 0.0, flag(reduced))
+    p.row(AUX2, 0.0, 0.0, 1.0, 1.0)
+    p.row(CLIP, -1000000.0, -1000000.0, 1000000.0, 1000000.0)
+    let looped = if reduced { CALM } else { seconds }
+    match f.effect {
+        .Glow(g) => p.glow(g, shape)
+        .Pulse(g) => p.pulse(g, shape)
+        .Electric(g) => {
+            p.inst[T] = looped
+            p.electric(g, shape)
+            let xf = lightning(g, shape, looped, SEED, reduced, mut p.data)
+            p.row(XF, xf[0], xf[1], xf[2], xf[3])
+        }
+        .Fire(g) => {
+            p.inst[T] = looped
+            p.fire(g, shape, reduced)
+            if !reduced && g.embers > 0 { p.row(XF, 0.0, embers(g, shape, radius, looped, SEED, mut p.data)) }
+        }
+        .Aurora(g) => {
+            p.kind = .Extras
+            p.inst[T + 2] = 2.0
+            p.color(C0, g.a)
+            p.color(C1, g.b)
+            p.color(C2, g.c)
+            p.row(P0, g.scale, g.speed, g.intensity, g.feather)
+            p.reach(shape, 1.0)
+            aurora(g, shape, looped, SEED, mut p.data)
+            p.row(XF, 0.0, AURORA_SAMPLES.to_f32())
+        }
+        .Grain(g) => {
+            p.kind = .Extras
+            p.inst[T + 2] = 3.0
+            p.row(P0, g.amount, g.fps, g.feather)
+            p.reach(shape, 1.0)
+        }
+        .Shimmer(g) => {
+            p.kind = .Extras
+            p.color(C0, g.color)
+            p.color(C1, g.base, g.base_alpha)
+            p.row(P0, g.period, g.band, g.angle, g.intensity)
+            p.row(P1, flag(g.use_mask), g.pause, g.feather)
+            p.reach(shape, 1.0)
+        }
+        .Sparkles(g) => {
+            p.kind = .Extras
+            p.inst[T + 2] = 1.0
+            p.color(C0, g.color)
+            p.row(P0, std.num.min(g.count, 64).to_f32(), g.life, g.size, g.intensity)
+            p.row(P1, g.margin)
+            p.reach(shape, g.margin + g.size * POP + 2.0)
+            p.row(XF, 0.0, sparkles(g, shape, seconds, SEED, reduced, mut p.data))
+        }
+        .Crt(g) => {
+            p.kind = .Distort
+            p.inst[T + 2] = 3.0
+            p.row(P0, g.bulge, g.scanline, g.scan_depth, g.chroma)
+            p.row(P1, g.vignette, g.glow, g.roll, g.feather)
+            p.reach(shape, g.feather)
+        }
+        .ChromaSplit(g) => {
+            p.kind = .Distort
+            p.inst[T + 2] = 4.0
+            p.row(P0, g.offset[0], g.offset[1], g.glitch, g.feather)
+            p.reach(shape, g.feather)
+        }
+        .HeatHaze(g) => {
+            p.kind = .Distort
+            p.inst[T] = looped
+            p.row(P0, g.height, g.scale, g.speed, g.amount)
+            p.row(P1, flag(g.whole_shape))
+            if g.whole_shape { p.reach(shape, g.amount + 2.0) } else {
+                p.bounds = [shape.x - 4.0, shape.y - g.height - 4.0, shape.x + shape.w + 4.0, shape.y + 8.0]
+            }
+        }
+        .Fill(g) => {
+            // The shader has no use for a shape with no inside.
+            if !(shape.w > 0.0) || !(shape.h > 0.0) { return .None }
+            p.kind = .Fill
+            let t = if reduced { CALM } else { folded(seconds) }
+            p.inst[T] = t
+            // A theme can set neither a border band nor a fill's own opacity: the whole shape, opaque.
+            p.row(AUX, 0.0, 1.0)
+            p.reach(shape, 1.0)
+            p.fill(g, shape, t, reduced, f.tile)
+        }
+    }
+    .Some(p)
+}
+
+priv fn Packed.glow(mut p: Packed, g: Glow, shape: Shape) {
+    p.kind = .Glow
+    p.inst[T + 2] = match g.style { .Soft => 0.0, .Neon => 1.0, .Aura => 2.0, .Mask => 3.0 }
+    p.color(C0, g.color)
+    p.color(C1, g.core)
+    p.color(C2, g.third)
+    p.row(P0, g.radius, g.intensity, g.inner, g.occlusion)
+    p.row(P1, g.breathe, g.breathe_period, g.heat.clamp(0.0, 1.0), g.hot)
+    p.row(P2, g.aura_speed, g.rim_width, g.reach)
+    p.reach(shape, g.radius * g.reach * (1.0 + 0.22 * g.breathe))
+}
+
+priv fn Packed.pulse(mut p: Packed, g: Pulse, shape: Shape) {
+    p.kind = .Pulse
+    p.color(C0, g.color)
+    p.color(C1, g.core)
+    p.row(P0, g.count.to_f32(), g.period, g.reach, g.width)
+    p.row(P1, g.intensity, 0.0, g.duration, g.repeat)
+    p.row(P2, 0.0, g.lag, g.head_radius, g.occlusion)
+    match g.style {
+        .Radar => p.reach(shape, g.reach + g.width * 3.2 * 4.0)
+        .Breathe => { p.inst[T + 2] = 1.0; p.reach(shape, g.reach * 5.0) }
+        .Heartbeat => { p.inst[T + 2] = 2.0; p.reach(shape, g.reach + g.width * 16.0 + 2.0) }
+    }
+}
+
+priv fn Packed.electric(mut p: Packed, g: Electric, shape: Shape) {
+    p.kind = .Electric
+    p.color(C0, g.color)
+    p.color(C1, g.core)
+    p.color(C2, g.cool)
+    p.row(P0, g.amplitude, g.frequency, g.speed, g.core_width)
+    p.row(P1, g.intensity, g.glow, g.forks, g.flicker)
+    p.row(P2, std.num.clamp(g.strands, 1, 3).to_f32(), g.gap, g.fork_len, g.occlusion)
+    let (style, forks): (f32, f32) = match g.style { .Border => (1.0, 1.3), .Charged => (2.0, 0.6) }
+    p.inst[T + 2] = style
+    p.reach(shape, g.amplitude * 1.7 + g.glow * 5.0 + g.gap.max(0.0) + g.fork_len * forks)
+}
+
+priv fn Packed.fire(mut p: Packed, g: Fire, shape: Shape, reduced: bool) {
+    p.kind = .Fire
+    p.inst[T + 2] = match g.style { .Top | .Heat => 0.0, .Border => 1.0, .Embers => 3.0 }
+    p.color(C0, g.low)
+    p.color(C1, g.mid)
+    p.color(C2, g.hot)
+    p.row(P0, g.height, g.scale, g.speed, g.intensity)
+    let flying = !reduced && g.embers > 0
+    p.row(P1, if flying { std.num.min(g.embers, 40).to_f32() } else { 0.0 }, g.ember_rise, g.ember_size, g.ember_life)
+    p.row(P2, g.warp, g.sides, g.base_glow, g.occlusion)
+    p.row(P3, g.swirl)
+    if g.style == .Border { p.reach(shape, (g.height * g.sides * 0.3).max(2.5) * 4.6 + 2.0); return }
+    // Embers start up to 0.55 of the flame's height, are flung, then drift for the rest of their life.
+    let life = g.ember_life.max(0.1) * 1.4
+    let risen = if flying { g.height * 0.55 + g.ember_rise * (1.48 / EMBER_DRAG + 0.32 * life) + g.ember_size * 4.0 } else { 0.0 }
+    let side = if flying { 7.5 * life + 9.0 } else { 0.0 }
+    let up = (g.height * 2.6 + 8.0).max(risen) + 4.0
+    p.bounds = [shape.x - side, shape.y - up, shape.x + shape.w + side, shape.y + 4.0]
+}
+
+priv fn Packed.fill(mut p: Packed, fill: Fill, shape: Shape, t: f32, reduced: bool, tile: [f32]) {
+    // The colours come first in the table; a style with none leaves `xf` alone.
+    match fill {
+        .LiquidMetal(g) => {
+            p.color(C0, g.tint)
+            p.color(C1, g.light)
+            p.row(P0, g.flow.max(0.0), g.scale.max(1.0), g.speed, g.bevel.max(0.0))
+            p.row(P1, g.dome, g.angle, g.iridescence.max(0.0), g.contrast.max(0.1))
+            p.row(P2, flag(g.pinned))
+        }
+        .Mesh(g) => {
+            p.inst[T + 2] = 1.0
+            p.row(P0, g.drift, g.speed, g.sharpness.clamp(0.1, 8.0), g.warp)
+            p.stops(g.colors, mesh_points(g, t, SEED))
+        }
+        .Dither(g) => {
+            p.inst[T + 2] = 2.0
+            p.row(P0, g.pattern.code(), g.input.code(), g.pixel.max(0.25), g.angle)
+            p.row(P1, g.scale.max(1.0), g.speed, g.bias, g.contrast)
+            p.stops(g.colors, STILL)
+            if g.pattern == .BlueNoise {
+                p.inst[XF + 2] = (p.data.len() / 4).to_f32()
+                p.inst[XF + 3] = TILE_SIDE.to_f32()
+                add(mut p.data, tile)
+            }
+        }
+        .GrainGradient(g) => {
+            p.inst[T + 2] = 3.0
+            p.row(P0, g.kind.to_f32(), g.angle, g.center[0], g.center[1])
+            p.row(P1, g.amount, g.size.max(0.25), flag(g.mono), if reduced { 0.0 } else { g.fps })
+            p.stops(g.colors, STILL)
+        }
+        .FlutedGlass(g) => {
+            p.inst[T + 2] = 4.0
+            p.color(C0, g.tint)
+            p.row(P0, g.rib.max(1.0), g.angle, g.refraction, g.frost)
+            p.row(P1, g.dispersion, g.highlight, g.tint_amount)
+        }
+        .Metaballs(g) => {
+            p.inst[T + 2] = 5.0
+            p.color(C0, g.base)
+            let count = std.num.clamp(g.count, 1, 8)
+            p.row(P0, count.to_f32(), g.size, g.speed, g.gloss)
+            p.stops(g.colors, STILL)
+            p.inst[XF + 2] = (p.data.len() / 4).to_f32()
+            p.inst[XF + 3] = count.to_f32()
+            metaballs(g, count, shape, t, SEED, mut p.data)
+        }
+        .Swirl(g) => {
+            p.inst[T + 2] = 6.0
+            p.row(P0, g.scale.max(1.0), g.speed, g.twist, g.warp)
+            p.stops(g.colors, STILL)
+        }
+        .Voronoi(g) => {
+            p.inst[T + 2] = 7.0
+            p.color(C0, g.edge_color)
+            p.row(P0, g.scale.max(2.0), g.speed, g.edge, g.depth)
+            p.stops(g.colors, STILL)
+        }
+        .Waves(g) => {
+            p.inst[T + 2] = 8.0
+            p.row(P0, g.amplitude, g.frequency, g.speed, g.angle)
+            p.row(P1, g.softness)
+            p.stops(g.colors, STILL)
+        }
+        .Halftone(g) => {
+            p.inst[T + 2] = 9.0
+            p.color(C0, g.ink)
+            p.color(C1, g.base)
+            p.row(P0, 0.0, g.input.code(), g.cell.max(1.0), g.ramp_angle)
+            p.row(P1, g.scale.max(1.0), g.speed, g.bias, g.contrast)
+            p.row(P2, g.angle)
+        }
+        .Plastic(g) => {
+            p.inst[T + 2] = 10.0
+            p.color(C0, g.color)
+            p.row(P0, g.roughness.clamp(0.0, 1.0), g.dome, g.bevel.max(0.0), g.angle)
+        }
+    }
+}
+
+/// Colours that aren't pinned anywhere.
+priv const STILL: [[f32; 2]; 6] = [[0.0, 0.0]; 6]
+
+/// Two rows a colour: linear light, then OKLab, with its point in the fourth numbers.
+priv fn Packed.stops(mut p: Packed, s: Stops, points: [[f32; 2]; 6]) {
+    p.row(XF, 0.0, s.n.to_f32())
+    for i in 0..s.n {
+        let c = s.c[i]
+        let lab = oklab(c)
+        let rows: [f32; 8] = [c[0], c[1], c[2], points[i][0], lab[0], lab[1], lab[2], points[i][1]]
+        add(mut p.data, rows)
+    }
+}
+
+priv fn oklab(c: [f32; 3]) -> [f32; 3] {
+    let l = std.f32.cbrt(0.412_221_46 * c[0] + 0.536_332_55 * c[1] + 0.051_445_995 * c[2])
+    let m = std.f32.cbrt(0.211_903_5 * c[0] + 0.680_699_5 * c[1] + 0.107_396_96 * c[2])
+    let s = std.f32.cbrt(0.088_302_46 * c[0] + 0.281_718_85 * c[1] + 0.629_978_7 * c[2])
+    [
+        0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s
+        1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s
+        0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s
+    ]
+}

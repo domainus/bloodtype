@@ -1,0 +1,504 @@
+/// The fills: styles that paint the whole shape. Names, starting values and presets are rune-fx's
+/// (`fill/styles.rs`, `catalog.rs`).
+namespace rycast.fx
+
+/// Up to six colours in order, in linear light.
+struct Stops { n: u64, c: [[f32; 3]; 6] }
+
+priv fn stops(hexes: [u32]) -> Stops {
+    let out = Stops { n: hexes.len(), c: [[0.0, 0.0, 0.0]; 6] }
+    for i in 0..hexes.len() { out.c[i] = hex(hexes[i]) }
+    out
+}
+
+/// What a dither or a halftone reads as its tone: a ramp, noise, what is behind it, or a picture
+/// (which a theme has no way to give, so it reads as nothing).
+@derive(Copy, Eq)
+enum Input { Linear, Radial, Noise, Backdrop, Image }
+
+priv const INPUTS: [Input; 5] = [Input.Linear, Input.Radial, Input.Noise, Input.Backdrop, Input.Image]
+priv const INPUT_IDS: [str; 5] = ["linear", "radial", "noise", "backdrop", "image"]
+
+fn Input.code(i: Input) -> f32 { match i { .Linear => 0.0, .Radial => 1.0, .Noise => 2.0, .Backdrop => 3.0, .Image => 4.0 } }
+
+@derive(Copy, Eq)
+enum Pattern { Bayer2, Bayer4, Bayer8, BlueNoise, White }
+
+priv const PATTERNS: [Pattern; 5] = [Pattern.Bayer2, Pattern.Bayer4, Pattern.Bayer8, Pattern.BlueNoise, Pattern.White]
+priv const PATTERN_IDS: [str; 5] = ["bayer2", "bayer4", "bayer8", "blue_noise", "white"]
+
+fn Pattern.code(p: Pattern) -> f32 { match p { .Bayer2 => 1.0, .Bayer4 => 2.0, .Bayer8 => 3.0, .BlueNoise => 4.0, .White => 5.0 } }
+
+/// Metal reflecting a studio, flowing like liquid.
+@derive(Copy)
+struct LiquidMetal {
+    tint: [f32; 3] = hex(0xe9ecf0)
+    light: [f32; 3] = hex(0xffffff)
+    flow: f32 = 0.6
+    scale: f32 = 100.0
+    speed: f32 = 0.35
+    bevel: f32 = 14.0
+    dome: f32 = 0.55
+    angle: f32 = -0.12
+    iridescence: f32 = 0.08
+    contrast: f32 = 1.0
+    /// Its ripples go with the shape rather than with the window.
+    pinned: bool = false
+}
+
+priv fn LiquidMetal.preset(i: u64) -> LiquidMetal {
+    match i {
+        1 => LiquidMetal { tint: hex(0xf3c56b), light: hex(0xfff4dc), iridescence: 0.0 }
+        2 => LiquidMetal { tint: hex(0xf2b7a2), light: hex(0xfff0ea), iridescence: 0.05 }
+        3 => LiquidMetal { tint: hex(0x8d949e), light: hex(0xe8f0ff), contrast: 1.35, iridescence: 0.12 }
+        _ => LiquidMetal {}
+    }
+}
+
+fn LiquidMetal.set(mut p: LiquidMetal, a: Arg) fails { BadEffect } {
+    match a.key {
+        "tint" => p.tint = a.color()?
+        "light" => p.light = a.color()?
+        "flow" => p.flow = a.finite()?
+        "scale" => p.scale = a.finite()?
+        "speed" => p.speed = a.finite()?
+        "bevel" => p.bevel = a.finite()?
+        "dome" => p.dome = a.finite()?
+        "angle" => p.angle = a.finite()?
+        "iridescence" => p.iridescence = a.finite()?
+        "contrast" => p.contrast = a.finite()?
+        "anchor" => p.pinned = a.choice(["world", "element"])? == 1
+        _ => fail a.unknown("tint, light, flow, scale, speed, bevel, dome, angle, iridescence, contrast, anchor")
+    }
+}
+
+/// Colours pinned to points that drift.
+struct Mesh {
+    colors: Stops
+    points: [[f32; 2]; 6] = [[0.12, 0.18], [0.86, 0.12], [0.5, 0.55], [0.14, 0.9], [0.9, 0.86], [0.62, 0.3]]
+    drift: f32 = 0.12
+    speed: f32 = 0.25
+    sharpness: f32 = 1.6
+    warp: f32 = 0.35
+}
+
+priv fn Mesh.preset(i: u64) -> Mesh {
+    match i {
+        1 => Mesh { colors: stops([0x0b3d5c, 0x2ec4b6, 0xcbf3f0, 0x1b6ca8]) }
+        2 => Mesh { colors: stops([0xf9d5e5, 0xc06c84, 0x6c5b7b, 0xf8b195, 0x355c7d, 0xeeac99]), sharpness: 2.0 }
+        3 => Mesh { colors: stops([0x15171c, 0x3a3f4b, 0x8a93a3, 0x22262e]), drift: 0.08, warp: 0.2 }
+        _ => Mesh { colors: stops([0x2b1b5a, 0xff6f91, 0xffc46b, 0x6a4cff, 0xff9a5a]) }
+    }
+}
+
+fn Mesh.set(mut p: Mesh, a: Arg) fails { BadEffect } {
+    match a.key {
+        "colors" | "points" => fail a.unset()
+        "drift" => p.drift = a.finite()?
+        "speed" => p.speed = a.finite()?
+        "sharpness" => p.sharpness = a.finite()?
+        "warp" => p.warp = a.finite()?
+        _ => fail a.unknown("colors, points, drift, speed, sharpness, warp")
+    }
+}
+
+/// A tone in square pixels of a few colours.
+struct Dither {
+    pattern: Pattern = Pattern.Bayer4
+    input: Input = Input.Linear
+    colors: Stops
+    pixel: f32 = 2.0
+    angle: f32 = 0.6
+    scale: f32 = 90.0
+    speed: f32 = 0.2
+    bias: f32 = 0.0
+    contrast: f32 = 1.0
+}
+
+priv fn Dither.preset(i: u64) -> Dither {
+    match i {
+        1 => Dither { pattern: .Bayer8, input: .Noise, colors: stops([0x0f380f, 0x306230, 0x8bac0f, 0x9bbc0f]), pixel: 3.0 }
+        2 => Dither { pattern: .BlueNoise, input: .Radial, colors: stops([0x1b1530, 0xffd7a8]), pixel: 1.0 }
+        3 => Dither { input: .Backdrop, colors: stops([0x101418, 0xf2efe6]), contrast: 1.35, bias: -0.1 }
+        _ => Dither { colors: stops([0x14161c, 0xe8e4d8]) }
+    }
+}
+
+fn Dither.set(mut p: Dither, a: Arg) fails { BadEffect } {
+    match a.key {
+        "pattern" => p.pattern = PATTERNS[a.choice(PATTERN_IDS)?]
+        "input" => p.input = INPUTS[a.choice(INPUT_IDS)?]
+        "colors" => fail a.unset()
+        "pixel" => p.pixel = a.finite()?
+        "angle" => p.angle = a.finite()?
+        "scale" => p.scale = a.finite()?
+        "speed" => p.speed = a.finite()?
+        "bias" => p.bias = a.finite()?
+        "contrast" => p.contrast = a.finite()?
+        _ => fail a.unknown("pattern, input, colors, pixel, angle, scale, speed, bias, contrast")
+    }
+}
+
+/// A gradient scattered into film grain.
+struct GrainGradient {
+    /// Linear, radial or conic.
+    kind: u64 = 0
+    colors: Stops
+    angle: f32 = 1.2
+    center: [f32; 2] = [0.5, 0.5]
+    amount: f32 = 0.4
+    size: f32 = 0.5
+    mono: bool = true
+    fps: f32 = 12.0
+}
+
+priv fn GrainGradient.preset(i: u64) -> GrainGradient {
+    match i {
+        1 => GrainGradient { kind: 1, colors: stops([0xe9f1ff, 0x7aa2ff, 0x2a2f7a, 0x0b0d1f]), center: [0.5, 0.35] }
+        2 => GrainGradient { kind: 2, colors: stops([0x00c2a8, 0x3a86ff, 0x8338ec, 0xff006e, 0xffbe0b]), angle: -1.57, mono: false }
+        _ => GrainGradient { colors: stops([0x1a0b2e, 0xc2185b, 0xff8a3d, 0xffe1a8]) }
+    }
+}
+
+fn GrainGradient.set(mut p: GrainGradient, a: Arg) fails { BadEffect } {
+    match a.key {
+        "kind" => p.kind = a.choice(["linear", "radial", "conic"])?
+        "colors" => fail a.unset()
+        "angle" => p.angle = a.finite()?
+        "center" => p.center = a.finite_point()?
+        "amount" => p.amount = a.finite()?
+        "size" => p.size = a.finite()?
+        "mono" => p.mono = a.number()? != 0.0
+        "fps" => p.fps = a.finite()?
+        _ => fail a.unknown("kind, colors, angle, center, amount, size, mono, fps")
+    }
+}
+
+/// Reeded glass over what is behind.
+@derive(Copy)
+struct FlutedGlass {
+    rib: f32 = 14.0
+    angle: f32 = 0.0
+    refraction: f32 = 9.0
+    frost: f32 = 0.0
+    dispersion: f32 = 0.15
+    highlight: f32 = 0.5
+    tint: [f32; 3] = hex(0xffffff)
+    tint_amount: f32 = 0.0
+}
+
+priv fn FlutedGlass.preset(i: u64) -> FlutedGlass {
+    match i {
+        1 => FlutedGlass { rib: 6.0, refraction: 5.0 }
+        2 => FlutedGlass { frost: 0.6 }
+        3 => FlutedGlass { rib: 32.0, refraction: 18.0, dispersion: 0.25 }
+        _ => FlutedGlass {}
+    }
+}
+
+fn FlutedGlass.set(mut p: FlutedGlass, a: Arg) fails { BadEffect } {
+    match a.key {
+        "rib" => p.rib = a.finite()?
+        "angle" => p.angle = a.finite()?
+        "refraction" => p.refraction = a.finite()?
+        "frost" => p.frost = a.finite()?
+        "dispersion" => p.dispersion = a.finite()?
+        "highlight" => p.highlight = a.finite()?
+        "tint" => p.tint = a.color()?
+        "tint_amount" => p.tint_amount = a.finite()?
+        _ => fail a.unknown("rib, angle, refraction, frost, dispersion, highlight, tint, tint_amount")
+    }
+}
+
+/// Glossy blobs that drift and merge.
+struct Metaballs {
+    colors: Stops
+    base: [f32; 3] = hex(0x1a0f1f)
+    count: u32 = 6
+    size: f32 = 0.2
+    speed: f32 = 0.4
+    gloss: f32 = 0.5
+}
+
+priv fn Metaballs.preset(i: u64) -> Metaballs {
+    match i {
+        1 => Metaballs { colors: stops([0x7cf2c4, 0x37d0e8, 0xb8f36b]), base: hex(0x0d1b1e) }
+        _ => Metaballs { colors: stops([0xff5e3a, 0xff9a3c, 0xff2d6f]) }
+    }
+}
+
+fn Metaballs.set(mut p: Metaballs, a: Arg) fails { BadEffect } {
+    match a.key {
+        "colors" => fail a.unset()
+        "base" => p.base = a.color()?
+        "count" => p.count = a.count()?
+        "size" => p.size = a.finite()?
+        "speed" => p.speed = a.finite()?
+        "gloss" => p.gloss = a.finite()?
+        _ => fail a.unknown("colors, base, count, size, speed, gloss")
+    }
+}
+
+/// Colours stirred into a slow swirl.
+struct Swirl {
+    colors: Stops
+    scale: f32 = 140.0
+    speed: f32 = 0.2
+    twist: f32 = 0.6
+    warp: f32 = 1.0
+}
+
+priv fn Swirl.preset(i: u64) -> Swirl {
+    match i {
+        1 => Swirl { colors: stops([0xf4f1ea, 0xc9c2b4, 0x6f6a61, 0xf4f1ea]), scale: 90.0, twist: 0.3, warp: 1.6 }
+        _ => Swirl { colors: stops([0x0b1026, 0x3b2c85, 0x2fb3c9, 0xf2f6ff]) }
+    }
+}
+
+fn Swirl.set(mut p: Swirl, a: Arg) fails { BadEffect } {
+    match a.key {
+        "colors" => fail a.unset()
+        "scale" => p.scale = a.finite()?
+        "speed" => p.speed = a.finite()?
+        "twist" => p.twist = a.finite()?
+        "warp" => p.warp = a.finite()?
+        _ => fail a.unknown("colors, scale, speed, twist, warp")
+    }
+}
+
+/// Cells around drifting points, with seams.
+struct Voronoi {
+    colors: Stops
+    edge_color: [f32; 3] = hex(0x0b0f1a)
+    scale: f32 = 36.0
+    speed: f32 = 0.25
+    edge: f32 = 1.5
+    depth: f32 = 0.4
+}
+
+priv fn Voronoi.preset(i: u64) -> Voronoi {
+    match i {
+        1 => Voronoi { colors: stops([0xd7263d, 0xf46036, 0x2e294e, 0x1b998b, 0xc5d86d]), edge_color: hex(0x111111), scale: 20.0, edge: 2.0, depth: 0.25 }
+        _ => Voronoi { colors: stops([0x1f2a44, 0x2c3e66, 0x3d5a8a, 0x5577b0]) }
+    }
+}
+
+fn Voronoi.set(mut p: Voronoi, a: Arg) fails { BadEffect } {
+    match a.key {
+        "colors" => fail a.unset()
+        "edge_color" => p.edge_color = a.color()?
+        "scale" => p.scale = a.finite()?
+        "speed" => p.speed = a.finite()?
+        "edge" => p.edge = a.finite()?
+        "depth" => p.depth = a.finite()?
+        _ => fail a.unknown("colors, edge_color, scale, speed, edge, depth")
+    }
+}
+
+/// Bands of colour with rolling edges.
+struct Waves {
+    colors: Stops
+    amplitude: f32 = 0.05
+    frequency: f32 = 1.6
+    speed: f32 = 0.4
+    angle: f32 = 0.0
+    softness: f32 = 0.006
+}
+
+priv fn Waves.preset(i: u64) -> Waves {
+    match i {
+        1 => Waves { colors: stops([0xfde6c4, 0xf4b77c, 0xe08a4f, 0xb35a3a, 0x6e3226]), amplitude: 0.07, frequency: 1.1, speed: 0.15 }
+        _ => Waves { colors: stops([0xbfe7ff, 0x5fb3e8, 0x2a7bbf, 0x154a85, 0x0a2649]) }
+    }
+}
+
+fn Waves.set(mut p: Waves, a: Arg) fails { BadEffect } {
+    match a.key {
+        "colors" => fail a.unset()
+        "amplitude" => p.amplitude = a.finite()?
+        "frequency" => p.frequency = a.finite()?
+        "speed" => p.speed = a.finite()?
+        "angle" => p.angle = a.finite()?
+        "softness" => p.softness = a.finite()?
+        _ => fail a.unknown("colors, amplitude, frequency, speed, angle, softness")
+    }
+}
+
+/// Print dots on a turned grid, sized by a tone.
+@derive(Copy)
+struct Halftone {
+    input: Input = Input.Radial
+    ink: [f32; 3] = hex(0x1b1b1f)
+    base: [f32; 3] = hex(0xf1ece1)
+    cell: f32 = 6.0
+    angle: f32 = 0.785
+    ramp_angle: f32 = 0.6
+    scale: f32 = 90.0
+    speed: f32 = 0.2
+    bias: f32 = 0.0
+    contrast: f32 = 1.0
+}
+
+priv fn Halftone.preset(i: u64) -> Halftone {
+    match i { 1 => Halftone { input: .Backdrop, cell: 4.0 }, _ => Halftone {} }
+}
+
+fn Halftone.set(mut p: Halftone, a: Arg) fails { BadEffect } {
+    match a.key {
+        "input" => p.input = INPUTS[a.choice(INPUT_IDS)?]
+        "ink" => p.ink = a.color()?
+        "base" => p.base = a.color()?
+        "cell" => p.cell = a.finite()?
+        "angle" => p.angle = a.finite()?
+        "ramp_angle" => p.ramp_angle = a.finite()?
+        "scale" => p.scale = a.finite()?
+        "speed" => p.speed = a.finite()?
+        "bias" => p.bias = a.finite()?
+        "contrast" => p.contrast = a.finite()?
+        _ => fail a.unknown("input, ink, base, cell, angle, ramp_angle, scale, speed, bias, contrast")
+    }
+}
+
+/// Moulded plastic under a soft light.
+@derive(Copy)
+struct Plastic {
+    color: [f32; 3] = hex(0xece8de)
+    roughness: f32 = 0.15
+    dome: f32 = 0.35
+    bevel: f32 = 6.0
+    angle: f32 = -0.5
+}
+
+priv fn Plastic.preset(i: u64) -> Plastic {
+    match i {
+        1 => Plastic { color: hex(0x2e3036), roughness: 0.8 }
+        2 => Plastic { color: hex(0xd8d2c4), roughness: 0.7, dome: -0.45 }
+        _ => Plastic {}
+    }
+}
+
+fn Plastic.set(mut p: Plastic, a: Arg) fails { BadEffect } {
+    match a.key {
+        "color" => p.color = a.color()?
+        "roughness" => p.roughness = a.finite()?
+        "dome" => p.dome = a.finite()?
+        "bevel" => p.bevel = a.finite()?
+        "angle" => p.angle = a.finite()?
+        _ => fail a.unknown("color, roughness, dome, bevel, angle")
+    }
+}
+
+enum Fill {
+    LiquidMetal(LiquidMetal)
+    Mesh(Mesh)
+    Dither(Dither)
+    GrainGradient(GrainGradient)
+    FlutedGlass(FlutedGlass)
+    Metaballs(Metaballs)
+    Swirl(Swirl)
+    Voronoi(Voronoi)
+    Waves(Waves)
+    Halftone(Halftone)
+    Plastic(Plastic)
+}
+
+/// The styles by the names themes use, in the order `fill.wgsl` numbers them.
+const FILLS: [str; 11] = ["liquid_metal", "mesh_gradient", "dither", "grain_gradient", "fluted_glass", "metaballs", "swirl", "voronoi", "waves", "halftone", "plastic"]
+
+/// The preset the theme names, by its place in `ids`; a style's first is what it starts from.
+priv fn preset(args: [Arg], style: str, ids: [str]) -> u64 fails { BadEffect } {
+    for a in args {
+        if a.key != "preset" { continue }
+        let .Some(id) = a.word else { fail BadEffect { why: "`preset` is a word" } }
+        for i in 0..ids.len() { if ids[i] == id { return i } }
+        fail BadEffect { why: "no $style preset `$id` (${listed(ids)})" }
+    }
+    0
+}
+
+fn read_fill(style: Option<str>, args: [Arg]) -> Fill fails { BadEffect } {
+    let .Some(name) = style else { fail BadEffect { why: "a fill needs a `style` (${listed(FILLS)})" } }
+    match name {
+        "liquid_metal" => {
+            let p = LiquidMetal.preset(preset(args, name, ["chrome", "gold", "rose", "gunmetal"])?)
+            for a in args { if a.key != "preset" { p.set(a)? } }
+            .LiquidMetal(p)
+        }
+        "mesh_gradient" => {
+            let p = Mesh.preset(preset(args, name, ["dusk", "lagoon", "orchid", "graphite"])?)
+            for a in args { if a.key != "preset" { p.set(a)? } }
+            .Mesh(p)
+        }
+        "dither" => {
+            let p = Dither.preset(preset(args, name, ["bayer", "handheld", "grain", "backdrop"])?)
+            for a in args { if a.key != "preset" { p.set(a)? } }
+            .Dither(p)
+        }
+        "grain_gradient" => {
+            let p = GrainGradient.preset(preset(args, name, ["ember", "halo", "sweep"])?)
+            for a in args { if a.key != "preset" { p.set(a)? } }
+            .GrainGradient(p)
+        }
+        "fluted_glass" => {
+            let p = FlutedGlass.preset(preset(args, name, ["reeded", "fine", "frosted", "wide"])?)
+            for a in args { if a.key != "preset" { p.set(a)? } }
+            .FlutedGlass(p)
+        }
+        "metaballs" => {
+            let p = Metaballs.preset(preset(args, name, ["lava", "mint"])?)
+            for a in args { if a.key != "preset" { p.set(a)? } }
+            .Metaballs(p)
+        }
+        "swirl" => {
+            let p = Swirl.preset(preset(args, name, ["ink", "marble"])?)
+            for a in args { if a.key != "preset" { p.set(a)? } }
+            .Swirl(p)
+        }
+        "voronoi" => {
+            let p = Voronoi.preset(preset(args, name, ["cells", "stained"])?)
+            for a in args { if a.key != "preset" { p.set(a)? } }
+            .Voronoi(p)
+        }
+        "waves" => {
+            let p = Waves.preset(preset(args, name, ["sea", "dunes"])?)
+            for a in args { if a.key != "preset" { p.set(a)? } }
+            .Waves(p)
+        }
+        "halftone" => {
+            let p = Halftone.preset(preset(args, name, ["print", "backdrop"])?)
+            for a in args { if a.key != "preset" { p.set(a)? } }
+            .Halftone(p)
+        }
+        "plastic" => {
+            let p = Plastic.preset(preset(args, name, ["glossy", "matte", "dished"])?)
+            for a in args { if a.key != "preset" { p.set(a)? } }
+            .Plastic(p)
+        }
+        _ => fail BadEffect { why: "no fill style `$name` (${listed(FILLS)})" }
+    }
+}
+
+/// Whether it reads what is behind it.
+fn Fill.reads_backdrop(f: Fill) -> bool {
+    match f {
+        .FlutedGlass(_) => true
+        .Dither(p) => p.input == .Backdrop
+        .Halftone(p) => p.input == .Backdrop
+        _ => false
+    }
+}
+
+fn Fill.moves(f: Fill) -> bool {
+    match f {
+        .LiquidMetal(p) => p.speed > 0.0 && p.flow > 0.0
+        .Mesh(p) => p.speed > 0.0 && (p.drift > 0.0 || p.warp > 0.0)
+        .Dither(p) => p.input == .Noise && p.speed > 0.0
+        .GrainGradient(p) => p.fps > 0.0 && p.amount > 0.0
+        .Metaballs(p) => p.speed > 0.0
+        .Swirl(p) => p.speed > 0.0
+        .Voronoi(p) => p.speed > 0.0
+        .Waves(p) => p.speed > 0.0 && p.amplitude > 0.0
+        .Halftone(p) => p.input == .Noise && p.speed > 0.0
+        .FlutedGlass(_) | .Plastic(_) => false
+    }
+}

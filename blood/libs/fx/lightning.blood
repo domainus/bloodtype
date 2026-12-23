@@ -1,0 +1,258 @@
+/// `electric`'s tables: bolts that strike, hold and strike again down the same channel round the
+/// shape's edge, their afterimages and forks, and the calm border that only crawls. Follows
+/// rune-fx's `cpu/lightning.rs`; arcs between two points and single zaps are left out.
+namespace rycast.fx
+
+/// A fork's wander is this many samples.
+priv const FORK_SAMPLES: u64 = 16
+
+/// When strikes come. Strike `k` starts somewhere in the first third of beat `k`; at speed 0 there
+/// is one, for good.
+@derive(Copy)
+priv struct Strikes { period: f32, seed: u32 }
+
+priv fn Strikes.of(speed: f32, seed: u32) -> Strikes {
+    Strikes { period: if speed > 0.0 { (0.55 / speed).clamp(0.05, 4.0) } else { std.f32.INFINITY }, seed: mixed(seed, 0x5157) }
+}
+
+priv fn Strikes.still(s: Strikes) -> bool { s.period.is_infinite() }
+
+priv fn Strikes.start(s: Strikes, k: i32) -> f32 {
+    if s.still() { return if k <= 0 { 0.0 } else { std.f32.INFINITY } }
+    (k.to_f32() + 0.35 * draw(mixed(s.seed, k.to_u32()))) * s.period
+}
+
+/// The strike at `t`.
+priv fn Strikes.at(s: Strikes, t: f32) -> i32 {
+    if s.still() { return 0 }
+    let k = (t / s.period).floor().to_i32()
+    if t < s.start(k) { k.wrapping_sub(1) } else { k }
+}
+
+/// Strikes keep to one channel for a few beats, then it wanders off.
+priv fn Strikes.channel(s: Strikes, k: i32) -> u32 {
+    let c = (k.to_f32() / 3.0 + 0.5 * draw(mixed(s.seed, 77))).floor().to_i32()
+    mixed(s.seed ^ 0xC4A2, c.to_u32())
+}
+
+priv fn Strikes.own(s: Strikes, k: i32) -> u32 { mixed(s.seed ^ 0x3D1F, k.to_u32()) }
+
+/// How bright a strike is: a flash, sometimes a second one down the same channel, then it settles.
+priv fn struck(age: f32, lasts: f32, flicker: f32, h: u32) -> f32 {
+    let flash = 1.0 + 0.65 * std.f32.exp(-age / 0.022)
+    let settled = 0.72 + 0.28 * std.f32.exp(-age / 0.12)
+    let again = if lasts.is_finite() { lasts * (0.3 + 0.4 * draw(h)) } else { std.f32.INFINITY }
+    let back = if draw(h, 1) < 0.6 && age > again { 0.7 * flicker * std.f32.exp(-(age - again) / 0.03) } else { 0.0 }
+    flash * settled + back
+}
+
+/// A strike's afterimage, `age` after the next one took its place.
+priv fn ghost(age: f32) -> f32 { 0.9 * std.f32.exp(-age / 0.07) }
+
+/// The way round a rounded rectangle.
+priv fn perimeter(s: Shape) -> f32 {
+    let r = s.radius.max(0.0).min(s.w.min(s.h) * 0.5)
+    4.0 * (s.h * 0.5 - r + r * std.f32.PI * 0.5 + (s.w * 0.5 - r))
+}
+
+/// Three box blurs round a loop, which is near enough a gaussian: the halo follows this path, so it
+/// never streaks. `radius` is in samples.
+priv fn blurred(v: Vec<f32>, radius: f32) -> Vec<f32> {
+    let n = v.len()
+    let r = std.num.clamp((radius * 0.58).round().to_i64(), 0, n.to_i64() / 2 - 1).to_u64()
+    let a = v.clone()
+    if r == 0 { return a }
+    let b: Vec<f32> = Vec.filled(n, 0.0)
+    let share = 1.0 / (2 * r + 1).to_f32()
+    for _ in 0..3 {
+        let sum: f32 = 0.0
+        for k in 0..(2 * r + 1) { sum += a[(n - r + k) % n] }
+        let leaving = n - r
+        let entering = r + 1
+        for i in 0..n {
+            b[i] = sum * share
+            sum += a[entering] - a[leaving % n]
+            entering = if entering + 1 == n { 0 } else { entering + 1 }
+            leaving = if leaving + 1 >= n { 0 } else { leaving + 1 }
+        }
+        std.mem.swap(mut a, mut b)
+    }
+    a
+}
+
+/// A bolt round the border in `n` samples: `cells` coarse points, halved three times with ever
+/// smaller kicks. The coarsest kicks are the channel's, the finest the strike's own.
+@overflow(wrap)
+priv fn bolt(p: Electric, s: Strikes, k: i32, cells: u64, n: u64) -> Vec<f32> {
+    let limit = p.amplitude * 1.7
+    let out: Vec<f32> = Vec.filled(n, 0.0)
+    if limit <= 0.0 { return out }
+    let channel = s.channel(k)
+    let points: Vec<f32> = Vec.with_capacity(cells * 8)
+    for i in 0..cells { points.push(p.amplitude * 0.7 * gauss(mixed(channel, i.to_u32() * 3 + 5))) }
+    for level in 0u32..3 {
+        let own = mixed(if level == 0 { channel } else { s.own(k) }, level * 7919 + 1)
+        let kick = p.amplitude * 0.7 * std.f32.pow(2.0, -0.62 * (level + 1).to_f32())
+        let finer: Vec<f32> = Vec.with_capacity(cells * 8)
+        for i in 0..points.len() {
+            let next = points[if i + 1 == points.len() { 0 } else { i + 1 }]
+            finer.push(points[i])
+            finer.push((points[i] + next) * 0.5 + kick * gauss(mixed(own, i.to_u32() * 3)))
+        }
+        points = finer
+    }
+    // Straight lines between the points keep the kinks sharp.
+    let m = points.len()
+    for i in 0..n {
+        let x = i.to_f32() / n.to_f32() * m.to_f32()
+        let from = std.num.min(x.floor().to_u64(), m - 1)
+        let to = if from + 1 == m { 0 } else { from + 1 }
+        let d = points[from] + (points[to] - points[from]) * (x - from.to_f32())
+        out[i] = limit * std.f32.tanh(d / limit)
+    }
+    out
+}
+
+/// Brightness that travels round the border, so the current is seen to flow.
+@overflow(wrap)
+priv fn crawl(p: Electric, cells: u64, n: u64, t: f32, seed: u32, which: f32, mut data: Vec<f32>) {
+    let calm = p.style == .Charged
+    let round = std.num.max(cells.to_i32() / 3, 2)
+    let speed = if calm { p.speed * 0.35 } else { p.speed }
+    let lattice = Noise { seed: seed + 3, per: round }
+    for i in 0..n {
+        let x = i.to_f32() / n.to_f32() * round.to_f32()
+        let c = 0.5 + 0.5 * lattice.at(x - t * speed * 0.08 * round.to_f32(), t * 0.35 + which * 5.0)
+        data.push(if calm { 0.45 + 0.55 * eased(0.2, 0.8, c) } else { 0.3 + 0.7 * eased(0.25, 0.75, c) })
+    }
+}
+
+/// The calm border's line: three octaves of noise that slide along.
+@overflow(wrap)
+priv fn hairline(p: Electric, cells: u64, n: u64, t: f32, seed: u32) -> Vec<f32> {
+    let out: Vec<f32> = Vec.with_capacity(n)
+    let per = cells.to_i32()
+    let octaves: [Noise; 3] = [Noise { seed, per }, Noise { seed: seed + 101, per: per * 2 }, Noise { seed: seed + 202, per: per * 4 }]
+    for i in 0..n {
+        let x = i.to_f32() / n.to_f32() * cells.to_f32()
+        let y = t * p.speed * 0.35
+        let sum: f32 = 0.0
+        let weight: f32 = 1.0
+        for o in 0..3 {
+            sum += weight * octaves[o].at(x, y)
+            x *= 2.0
+            y *= 1.55
+            weight *= 0.5
+        }
+        out.push(sum / 1.75 * 1.6 * p.amplitude)
+    }
+    out
+}
+
+/// A fork `age` into its `life`: where it leaves the border, how far it reaches, how it has grown and
+/// cooled, and its wander.
+@overflow(wrap)
+priv fn fork(h: u32, root: [f32; 3], len: f32, age: f32, life: f32, dim: f32, mut data: Vec<f32>) {
+    let left = 1.0 - (age / 0.035).min(1.0)
+    let light = eased(0.0, 0.01, age) * std.f32.exp(-age / (life * 0.4)) * (1.0 - eased(0.75 * life, life, age))
+    let rows: [f32; 8] = [root[0], root[1], root[2], 0.0, len, 1.0 - left * left * left, light * dim, 1.0 - age / life]
+    add(mut data, rows)
+    let off: f32 = 0.0
+    data.push(off)
+    for i in 1u32..FORK_SAMPLES.to_u32() {
+        off = (off + gauss(mixed(h, 100 + i)) * len * 0.07).min(len * 0.3).max(-len * 0.3)
+        data.push(off)
+    }
+}
+
+/// The tables, and what `xf` says of them: first row, samples, forks, strands. Two rows of counts
+/// and brightness; every strand's path, its blur and its crawl; then the forks, six rows each.
+@overflow(wrap)
+fn lightning(p: Electric, shape: Shape, t: f32, seed: u32, reduced: bool, mut data: Vec<f32>) -> [f32; 4] {
+    let total = perimeter(shape)
+    // Whole rows of four.
+    let n = (std.num.clamp(total.ceil().to_u64(), 64, 2048) + 3) / 4 * 4
+    // More bends than samples can't be seen, and would only cost.
+    let cells = std.num.clamp((total * (p.frequency / 100.0)).round().to_u64(), 3, 4096)
+    let halo = p.glow * 1.2 / (total / n.to_f32())
+    let head: [f32; 8] = [0.0; 8]
+    add(mut data, head)
+    let calm = p.style == .Charged
+    let strands: u64 = if calm { 1 } else { std.num.clamp(p.strands, 1, 3).to_u64() }
+    let forks = if calm { calm_border(p, cells, n, total, halo, t, seed, reduced, mut data) } else {
+        struck_border(p, strands, cells, n, total, halo, t, seed, reduced, mut data)
+    }
+    data[0] = n.to_f32()
+    data[1] = strands.to_f32()
+    data[2] = forks
+    [0.0, n.to_f32(), forks, strands.to_f32()]
+}
+
+@overflow(wrap)
+priv fn calm_border(p: Electric, cells: u64, n: u64, total: f32, halo: f32, t: f32, seed: u32, reduced: bool, mut data: Vec<f32>) -> f32 {
+    data[4] = 1.0
+    let time = if reduced { 0.0 } else { t }
+    let line = hairline(p, cells, n, time, seed)
+    add(mut data, line)
+    add(mut data, blurred(line, halo))
+    crawl(p, cells, n, time, seed, 0.0, mut data)
+    let rate = if reduced { 0.0 } else { p.forks }
+    let forks: f32 = 0.0
+    for j in 0u32..5 {
+        // Each slot has its own beat, and a small spark on some of them.
+        let slot = mixed(seed, j * 977 + 13)
+        let beat = 0.3 + 0.25 * draw(slot)
+        let turns = t / beat + draw(slot, 1)
+        let age = (turns - turns.floor()) * beat
+        let h = mixed(slot, turns.floor().to_i32().to_u32())
+        let life = 0.15 + 0.1 * draw(h, 2)
+        if draw(h) > rate * 0.5 || age > life { continue }
+        fork(h, [draw(h, 3) * total, total, 0.0], p.fork_len * 0.4 * (0.6 + 0.6 * draw(h, 4)), age, life, 1.0, mut data)
+        forks += 1.0
+    }
+    forks
+}
+
+@overflow(wrap)
+priv fn struck_border(p: Electric, strands: u64, cells: u64, n: u64, total: f32, halo: f32, t: f32, seed: u32, reduced: bool, mut data: Vec<f32>) -> f32 {
+    let strikes = Strikes.of(if reduced { 0.0 } else { p.speed }, seed)
+    let k = strikes.at(t)
+    // The live strike, then the two before it as afterimages.
+    let light: [f32; 3] = [1.0, 0.0, 0.0]
+    if !reduced {
+        let wavering = Noise { seed: seed + 17 }
+        let started = strikes.start(k)
+        for j in 0..3 { light[j] = 1.0 - p.flicker * 0.25 * (0.5 + 0.5 * wavering.at(t * 14.0, j.to_f32() * 3.7)) }
+        if strikes.still() {
+            light = [light[0] * struck(t.max(0.0), std.f32.INFINITY, p.flicker, strikes.own(0)), 0.0, 0.0]
+        } else {
+            light[0] *= struck(t - started, strikes.start(k + 1) - started, p.flicker, strikes.own(k))
+            light[1] *= ghost(t - started)
+            light[2] *= ghost(t - started + started - strikes.start(k - 1))
+        }
+    }
+    for j in 0..3 { data[4 + j] = light[j] }
+    // Two at least: the strike before still has forks when its afterimage isn't drawn.
+    let paths: Vec<Vec<f32>> = []
+    for j in 0..std.num.max(strands, 2) { paths.push(bolt(p, strikes, k - j.to_i32(), cells, n)) }
+    for j in 0..strands { add(mut data, paths[j]) }
+    for j in 0..strands { add(mut data, blurred(paths[j], halo)) }
+    for j in 0..strands { crawl(p, cells, n, t, seed + j.to_u32() * 7919, j.to_f32(), mut data) }
+    let forks: f32 = 0.0
+    let rate = if reduced { 0.0 } else { p.forks }
+    for j in 0..2 {
+        let strike = k - j.to_i32()
+        let age = t - strikes.start(strike)
+        for c in 0u32..3 {
+            if forks == 5.0 { break }
+            let h = mixed(strikes.own(strike) ^ 0xF04C, c)
+            let life = 0.07 + 0.13 * draw(h, 2)
+            if draw(h) > rate || age > life || age < 0.0 { continue }
+            let at = std.num.min((draw(h, 3) * n.to_f32()).to_u64(), n - 1)
+            let root: [f32; 3] = [at.to_f32() * (total / n.to_f32()), total, paths[j][at]]
+            fork(h, root, p.fork_len * (0.6 + 0.6 * draw(h, 4)), age, life, light[0].max(0.6), mut data)
+            forks += 1.0
+        }
+    }
+    forks
+}
