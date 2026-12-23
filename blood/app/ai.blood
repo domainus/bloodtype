@@ -47,6 +47,8 @@ pub enum AiMsg {
     /// ⌘V: files and pictures go in the tray, text in the field.
     Paste
     Switch
+    /// The toast `text` has shown long enough.
+    Quiet { text: str }
     Scroll { dy: f32 }
     ToNewest
 }
@@ -75,9 +77,18 @@ pub fn ai_step(mut s: State, msg: AiMsg, mut cmds: ui.Cmds<Msg>) {
         .Unattach(id) => tell(mut s, .Unattach { id }, mut cmds)
         .Paste => s.jobs.push(.Ai(.Clip))
         .Switch => run_ai(mut s, .Switch, .None, mut cmds)
+        .Quiet(text) => if s.toast == .Some(text.clone()) { s.toast = .None }
         .Scroll(dy) => scroll_ai(mut s, dy)
         .ToNewest => s.ai.tail = .AtNewest
     }
+}
+
+/// How long a word at the panel's foot stays.
+priv const TOAST: std.time.Duration = std.time.Duration { ns: 4_000_000_000 }
+
+/// Takes a new toast away in a while; `before` is the one that showed.
+pub fn fade_toast(s: State, before: Option<str>, mut cmds: ui.Cmds<Msg>) {
+    if s.toast is .Some(text) && s.toast != before { cmds.after(TOAST, .Ai(.Quiet { text: text.clone() })) }
 }
 
 /// How near its foot still counts as at the newest line.

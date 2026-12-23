@@ -6,7 +6,9 @@ pub fn query_id() -> ui.Id { kit.panel_id().child("content").child("search-band"
 pub fn find_id() -> ui.Id { kit.panel_id().child("menu-place").child("menu").child("find-row").child("find") }
 
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let said = s.toast.clone()
     step_msg(mut s, move msg, mut cmds)
+    fade_toast(s, said, mut cmds)
     // The sweep of a loading view draws anew every frame for as long as it shows.
     if s.sweep is .Still && (sweeps(s) || ai_works(s)) { s.sweep = .Running; cmds.after(FRAME, .Tick) }
 }

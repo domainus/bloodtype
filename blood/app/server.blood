@@ -24,7 +24,7 @@ fn answer_all(mut s: State, mut r: ui.app.Runner<Win, Msg>, asked: std.sync.Chan
     for one in move waiting {
         if one.command is .Ai(does) {
             let got: AiReply = .Now(rycast.control.Reply.error(.Failed, "the window is closed"))
-            let _ = r.send(mut s, .Launcher, .ClickAway, { mut s, move _m, mut c => got = ai_command(mut s, does, mut c) })
+            let _ = r.send(mut s, .Launcher, .ClickAway, { mut s, move _m, mut c => { let said = s.toast.clone(); got = ai_command(mut s, does, mut c); fade_toast(s, said, mut c) } })
             match move got { .Now(reply) => one.reply(move reply), .Later(ask) => held.push(Held { ask, asked: move one }) }
             continue
         }

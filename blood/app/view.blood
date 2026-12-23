@@ -36,10 +36,7 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
         v.key(.PageDown, ui.Mods {}, .Key(.PageDown))
     }
     if s.phase is .Peek(_) { v.key(.Char('y'), kit.primary(), .Key(.Peek)) }
-    // The Emacs keys every macOS field and Raycast know.
     let control = kit.mods(false, true, false, false)
-    v.key(.Char('n'), control, .Key(.Down))
-    v.key(.Char('p'), control, .Key(.Up))
     v.key(.Char('k'), kit.primary(), .Key(.Actions))
     ai_keys(s, mut v)
     if dropdown_of(s) is .Some(_) { v.key(.Char('p'), kit.primary(), .Key(.Dropdown)) }
@@ -62,6 +59,10 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
             }
         }
     }
+    // The Emacs keys every macOS field and Raycast know. The first to take a key has it, and where ⌘ is
+    // Ctrl an action's ⌘N or the dropdown's ⌘P comes before them.
+    v.key(.Char('n'), control, .Key(.Down))
+    v.key(.Char('p'), control, .Key(.Up))
 }
 
 priv fn search_bar(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
@@ -200,7 +201,7 @@ priv fn hints(s: State) -> Vec<kit.Hint> {
 /// at its foot narrows them.
 priv fn menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: u64) {
     let row = s.phase.row()
-    let title = if row < s.rows.len() { s.rows[row].title.clone() } else { "" }
+    let title = if row < s.rows.len() { s.rows[row].title.clone() } else if on_ai(s) { "Quick AI" } else { "" }
     // A click outside closes it rather than reaching the rows beneath.
     v.rect("scrim", ui.Box { w: .Fill, h: .Fill })
     v.on_click(.ClickAway)
