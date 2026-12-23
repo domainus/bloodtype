@@ -5,6 +5,9 @@ namespace bloodtype
 
 fn removal_showing(s: State) -> bool { !s.stack.is_empty() && s.stack[s.stack.len() - 1].source is .Removal }
 
+/// Whether the screen is about to change by itself.
+fn removal_waits(s: State) -> bool { match s.host.removal.phase { .Scanning(_) | .Removing(_) => true, .Choosing(plan) => plan.items.any({ i => i.size is .None && i.mark != .Locked(.Private) }), _ => false } }
+
 /// Lists what the app `key` would leave behind. From ⌘K and the command line.
 fn uninstall_app(mut s: State, key: str, mut cmds: ui.Cmds<Msg>) -> Result<str, str> {
     let missing = "That app isn't installed any more"
@@ -159,8 +162,18 @@ priv fn removal_question(plan: bloodtype.uninstall.Plan) -> Alert {
     }
 }
 
-/// How many of the files that didn't go are named.
-priv const MOST_NAMED: u64 = 5
+/// How many of the files that didn't go are named, and how much of each reason: the card has to fit the
+/// panel, its button too.
+priv const MOST_NAMED: u64 = 3
+priv const MOST_SAID: u64 = 110
+
+/// `text` cut to `most` bytes, between two characters.
+priv fn clipped(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    let end = most
+    while end > 0 && text.byte(end) & 0xC0 == 0x80 { end -= 1 }
+    "${text[0..end]}…"
+}
 
 priv fn removal_done(mut s: State, plan: bloodtype.uninstall.Plan, report: bloodtype.uninstall.Report, mut cmds: ui.Cmds<Msg>) {
     let name = bloodtype.uninstall.name_of(plan.app)
@@ -180,7 +193,7 @@ priv fn removal_done(mut s: State, plan: bloodtype.uninstall.Plan, report: blood
                 return
             }
             if moved > 0 { notice.title = "Some Items Weren't Moved" }
-            let lines = ["${f.0}: ${f.1}" for f in failed.view_of()[0..std.num.min(failed.len(), MOST_NAMED)]]
+            let lines = [clipped("${f.0}: ${f.1}", MOST_SAID) for f in failed.view_of()[0..std.num.min(failed.len(), MOST_NAMED)]]
             if failed.len() > MOST_NAMED { lines.push("and ${failed.len() - MOST_NAMED} more.") }
             notice.message = .Some(std.text.join(lines, "\n"))
             ask_user(mut s, move notice, mut cmds)
