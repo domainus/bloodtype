@@ -5,16 +5,31 @@ namespace rycast
 
 pub struct Native {
     pub hotkeys: HotkeyState
+    pub position: Placement
 }
 
 /// What was saved of it.
 pub fn Native.load(store: rycast.store.Store) -> Native needs { std.sys.Fs } {
-    Native { hotkeys: HotkeyState.load(store) }
+    Native { hotkeys: HotkeyState.load(store), position: Placement.load(store) }
+}
+
+pub enum NativeMsg {
+    /// A drag handle of the panel was pressed, moved or let go.
+    Drag { handle: Handle }
+    /// The frame clock, while `is_busy`.
+    Tick
 }
 
 /// What the native workers finished.
 pub enum NativeDone {
     Hotkey { event: rycast.os.HotkeyEvent }
+}
+
+pub fn native_step(mut s: State, move msg: NativeMsg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Drag(handle) => s.native.position.handles.push(handle)
+        .Tick => position_tick(mut s)
+    }
 }
 
 pub fn native_landed(mut s: State, move done: NativeDone, mut cmds: ui.Cmds<Msg>) {
@@ -23,7 +38,41 @@ pub fn native_landed(mut s: State, move done: NativeDone, mut cmds: ui.Cmds<Msg>
     }
 }
 
-/// What only the window's own thread may do, once a turn.
-pub fn native_turn(mut s: State, keys: Option<rycast.os.HotkeyPort>) needs { rycast.os.Hotkeys } {
+/// Rycast's own commands about the machine. `.None` when `name` isn't one.
+pub fn native_command(mut s: State, name: str, mut cmds: ui.Cmds<Msg>) -> Option<Result<(), str>> {
+    match name {
+        "window.reset" => { reset_position(mut s); s.toast = .Some("Window position reset") }
+        _ => return .None
+    }
+    .Some(.Ok(()))
+}
+
+pub fn native_commands() -> Vec<rycast.catalog.Item> {
+    [command("window.reset", "Reset Window Position", "move", ["move", "drag", "center", "centre", "default", "place"])]
+}
+
+/// The panel is about to show.
+pub fn native_opens(mut s: State) { s.native.position.opens = true }
+
+/// The windows beside the launcher, and the clock they and the panel's drag run on.
+pub fn native_windows(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    // On Linux an overlay can't be seen through, so the panel snaps there without its guides.
+    if std.os.macos() && s.native.position.guides is .Some(show) {
+        let on = show.drag.on
+        sh.window_with(.Guides, "Rycast Guides", ui.app.WindowSpec {
+            kind: .OverlayHud { size: ui.app.Size { w: on.w, h: on.h }, origin: .Some(from_top(s, on.at, on.h)), ignores_mouse: true, level: .Floating }
+            capacity: 1024
+        })
+    }
+    if s.native.position.is_moving() { sh.every("native", std.time.millis(8), .Native(.Tick)) }
+}
+
+/// What only the window's own thread may do, once a turn. True when the windows changed.
+pub fn native_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, keys: Option<rycast.os.HotkeyPort>) -> bool
+    needs { ui.WindowHost, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop } {
     if keys is .Some(port) { if s.native.hotkeys.take() is .Some(chords) { rycast.os.Hotkeys.bind(port, chords) } }
+    if !s.native.position.is_curious() { return false }
+    let before = s.native.position.at
+    let _ = r.with_window(.Launcher) { mut w => position_turn(mut s, look_around(mut w)) }
+    s.native.position.at != before
 }

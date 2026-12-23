@@ -110,7 +110,7 @@ pub shareable service Accessibility {
     fn place(window: WindowRef, how: Placement) -> Rect fails { Refused }
     /// Enters or leaves the OS's own fullscreen. The switch itself animates on for a while after.
     fn set_fullscreen(window: WindowRef, on: bool) fails { Refused }
-    /// Every display, in the OS's order. Never call it on the main thread: it waits for that thread.
+    /// Every display, in the OS's order. From a worker it waits for the main thread.
     fn screens() -> Vec<Screen> fails { Refused }
     /// Everything in the app's menu bar but the Apple menu, in order.
     fn menus(pid: i64) -> Vec<MenuItem> fails { Refused }

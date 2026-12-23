@@ -1,0 +1,50 @@
+namespace rycast
+
+priv fn a_screen() -> Monitor { Monitor { key: "a", at: Spot { x: 0.0, y: 0.0 }, w: 1600.0, h: 1000.0 } }
+
+priv const E: Extent = Extent { w: 800.0, h: 500.0, bar: 56.0 }
+
+priv fn pressed(at: Spot) -> Dragging {
+    let d: Dragging = .Resting
+    let _ = drag_step(mut d, E, .Press { on: a_screen(), at, grab: Spot { x: 10.0, y: 10.0 }, now: 0 })
+    d
+}
+
+test "it opens at home until it is dropped where enough of it shows" {
+    let saved = Spots { spots: [] }
+    assert(opening(saved, a_screen(), E) == Spot { x: 400.0, y: 180.0 })
+    saved.spots.insert("a", [20.0, 30.0])
+    assert(opening(saved, a_screen(), E) == Spot { x: 20.0, y: 30.0 })
+    saved.spots.insert("a", [1570.0, 30.0])
+    assert(opening(saved, a_screen(), E) == Spot { x: 400.0, y: 180.0 })
+}
+
+test "a slow drag snaps to the centre line and then home, and holds on" {
+    let h = Spot { x: 400.0, y: 180.0 }
+    assert(snapped(Spot { x: 407.0, y: 300.0 }, h, .Free, 100.0) is .Centred)
+    assert(snapped(Spot { x: 407.0, y: 300.0 }, h, .Free, 900.0) is .Free)
+    assert(snapped(Spot { x: 414.0, y: 300.0 }, h, .Centred, 900.0) is .Centred)
+    assert(snapped(Spot { x: 417.0, y: 300.0 }, h, .Centred, 100.0) is .Free)
+    assert(snapped(Spot { x: 400.0, y: 186.0 }, h, .Centred, 100.0) is .Home)
+}
+
+test "a drop keeps the spot, a drop at home forgets it, and Escape puts the panel back" {
+    let d = pressed(Spot { x: 100.0, y: 100.0 })
+    let first = drag_step(mut d, E, .Move { on: a_screen(), pointer: Spot { x: 210.0, y: 160.0 }, now: 1000 })
+    assert(first == [.Place { on: a_screen(), at: Spot { x: 200.0, y: 150.0 } }, .Guides])
+    assert(drag_step(mut d, E, .Release) == [.HideGuides, .Keep { on: a_screen(), at: Spot { x: 200.0, y: 150.0 } }])
+    assert(d is .Resting)
+
+    let d = pressed(Spot { x: 390.0, y: 175.0 })
+    let _ = drag_step(mut d, E, .Move { on: a_screen(), pointer: Spot { x: 408.0, y: 188.0 }, now: 1000 })
+    assert(d is .Moving(m) && m.lit is .Both && m.lit_until == 1480)
+    assert(drag_step(mut d, E, .Tick(1480)) == [.Guides])
+    assert(drag_step(mut d, E, .Release) == [.HideGuides, .Forget(a_screen())])
+
+    let d = pressed(Spot { x: 100.0, y: 100.0 })
+    let _ = drag_step(mut d, E, .Move { on: a_screen(), pointer: Spot { x: 210.0, y: 160.0 }, now: 1000 })
+    assert(drag_step(mut d, E, .Cancel) == [.Place { on: a_screen(), at: Spot { x: 100.0, y: 100.0 } }, .HideGuides])
+    // A click moves nothing.
+    let d = pressed(Spot { x: 100.0, y: 100.0 })
+    assert(drag_step(mut d, E, .Release).is_empty())
+}

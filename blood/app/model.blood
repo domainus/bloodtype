@@ -5,7 +5,7 @@ namespace rycast
 
 /// The windows Rycast opens.
 @derive(Copy, Eq)
-pub enum Win { Launcher }
+pub enum Win { Launcher, Guides }
 
 pub enum Msg {
     Typed { change: ui.FieldChange }
@@ -39,6 +39,7 @@ pub enum Msg {
     Summon
     /// The sweep's next frame.
     Tick
+    Native { msg: NativeMsg }
     /// What finished off the UI thread.
     Landed { done: Landed }
 }
@@ -145,13 +146,15 @@ pub fn State.load(move store: rycast.store.Store, resources: str, config: str, n
 
 /// Rycast's own commands.
 priv fn commands() -> Vec<rycast.catalog.Item> {
-    [
+    let own = native_commands()
+    own.append_move([
         command("shell.rescan-apps", "Rescan Applications", "layout-grid", ["refresh", "index", "apps"])
         command("shell.quit", "Quit Rycast", "power", ["exit"])
-    ]
+    ])
+    own
 }
 
-priv fn command(id: str, title: str, symbol: str, move keywords: Vec<str>) -> rycast.catalog.Item {
+fn command(id: str, title: str, symbol: str, move keywords: Vec<str>) -> rycast.catalog.Item {
     rycast.catalog.Item {
         key: "cmd:${id}"
         title: title.clone()

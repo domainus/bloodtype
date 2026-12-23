@@ -68,6 +68,7 @@ priv fn search_bar(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     // The field lines up with the rows under it.
     let side = std.num.max(st.list_inset + 10.0, 18.0)
     v.stack("search-band", ui.Box { h: .Fixed(st.search_height) }) { mut v =>
+        grip(mut v)
         if st.search_rule > 0.0 {
             v.col("rule", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v => v.rect("line", ui.Box { h: .Fixed(st.search_rule), style: v.style(ui.Style { bg: .Some(look.palette.on_panel(.Border)) }) }) }
         }
@@ -149,6 +150,8 @@ priv fn foot(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     v.col("foot", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
         v.stack("band", ui.Box { w: .Fill, h: .Fixed(st.foot_height() + 12.0) }) { mut v =>
             kit.fade(look, mut v, "fade", st.foot_height() + 12.0, false)
+            // Its free space moves the panel too, as Raycast's does; the fade over the rows doesn't.
+            v.col("grip-place", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v => v.stack("room", ui.Box { w: .Fill, h: .Fixed(st.foot_height()) }) { mut v => grip(mut v) } }
             // The action bar's hard shadow falls into the band's margin.
             let drop = std.num.min(st.drop(kit.BAR_DROP), st.bar_inset)
             let edge = st.bar_inset - drop

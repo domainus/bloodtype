@@ -1,0 +1,123 @@
+diff --git a/ui/linux/shell_linux.c b/ui/linux/shell_linux.c
+index eb2e3f7..db0623d 100644
+--- a/ui/linux/shell_linux.c
++++ b/ui/linux/shell_linux.c
+@@ -1124,7 +1124,7 @@ uint64_t blood_ui_capabilities(void) {
+     return 0uLL;
+ #endif
+ #if UI_LINUX_HAS_WGPU
+-    uint64_t caps = UI_CAP_UI_SCALE;
++    uint64_t caps = UI_CAP_UI_SCALE | UI_CAP_PANEL_ORIGIN;
+     // UI_CAP_A11Y stays gated off until a real org.a11y.Bus AT-SPI2 adapter with object
+     // registration and siiva{sv} signals is wired (UI_LINUX_A11Y_ENABLED == 0).
+ #if UI_LINUX_HAS_ATSPI && UI_LINUX_A11Y_ENABLED
+@@ -1498,10 +1498,15 @@ uint64_t blood_ui_haptic(uint64_t host, uint64_t kind) { (void)host; (void)kind;
+ uint64_t blood_ui_set_screen_share_private(uint64_t host, uint64_t hidden) { (void)host; (void)hidden; return 0u; }
+ uint64_t blood_ui_set_dock_icon_visible(uint64_t host, uint64_t visible) { (void)host; (void)visible; return 0u; }
+ uint64_t blood_ui_panel_has_key_focus(uint64_t host) { (void)host; return 0u; }
++// X11 only: Wayland neither says nor takes a window's place.
+ uint64_t blood_ui_panel_origin(uint64_t host, float *xy_out, uint64_t xy_cap) {
+-    (void)host; (void)xy_out; (void)xy_cap; return 0u;
++    BORROW_SHELL(s, host);
++    return s && !s->dead && s->kind == UI_SURFACE_XCB ? x11_panel_origin(s, xy_out, xy_cap) : 0u;
++}
++uint64_t blood_ui_set_panel_origin(uint64_t host, float x, float y) {
++    BORROW_SHELL(s, host);
++    return s && !s->dead && s->kind == UI_SURFACE_XCB ? x11_set_panel_origin(s, x, y) : 0u;
+ }
+-uint64_t blood_ui_set_panel_origin(uint64_t host, float x, float y) { (void)host; (void)x; (void)y; return 0u; }
+ uint64_t blood_ui_hide_to_app(uint64_t host, int32_t target_pid) { (void)host; (void)target_pid; return 0u; }
+ int32_t  blood_ui_launch_prev_pid(uint64_t host) { (void)host; return 0; }
+ uint64_t blood_ui_reload_shaders(uint64_t host, const uint8_t *msl_src, uint64_t msl_len) {
+diff --git a/ui/linux/shell_linux.h b/ui/linux/shell_linux.h
+index 32490e5..0f0403b 100644
+--- a/ui/linux/shell_linux.h
++++ b/ui/linux/shell_linux.h
+@@ -177,6 +177,8 @@ typedef struct LinuxShell {
+     xcb_window_t      xwin;
+     xcb_window_t      xroot;
+     uint16_t          xscr_w, xscr_h;
++    // The app said where the window goes: the window manager must not choose at the next map.
++    bool              x11_placed;
+     xcb_atom_t        wm_protocols, wm_delete, net_state, net_full, net_above, net_workarea;
+     uint32_t          x11_last_rel_time;
+     uint8_t           x11_last_rel_detail;
+@@ -290,6 +292,8 @@ UI_LINUX_INTERNAL void     teardown_x11(LinuxShell *s);
+ UI_LINUX_INTERNAL void     pump_x11(LinuxShell *s);
+ UI_LINUX_INTERNAL void     x11_wait(LinuxShell *s, int timeout);
+ UI_LINUX_INTERNAL void     x11_set_visible(LinuxShell *s);
++UI_LINUX_INTERNAL uint64_t x11_set_panel_origin(LinuxShell *s, float x, float y);
++UI_LINUX_INTERNAL uint64_t x11_panel_origin(LinuxShell *s, float *xy_out, uint64_t xy_cap);
+ UI_LINUX_INTERNAL uint64_t x11_set_window_level(LinuxShell *s, uint64_t level);
+ UI_LINUX_INTERNAL uint64_t x11_toggle_fullscreen(LinuxShell *s);
+ UI_LINUX_INTERNAL void     x11_set_title(LinuxShell *s);
+diff --git a/ui/linux/x11_linux.c b/ui/linux/x11_linux.c
+index c1646b0..0b3ec74 100644
+--- a/ui/linux/x11_linux.c
++++ b/ui/linux/x11_linux.c
+@@ -107,6 +107,8 @@ static inline size_t x11_format_wm_class(const char *inst, char buf[512]) {
+ static void x11_apply_min_size(LinuxShell *s) {
+     uint32_t hints[18];
+     x11_pack_size_hints(s->min_w_pt, s->min_h_pt, effective_scale(s), hints);
++    // USPosition and PPosition: where it is, is where it goes.
++    if (s->x11_placed) hints[0] |= 1u | (1u << 2);
+     xcb_change_property(s->xcb, XCB_PROP_MODE_REPLACE, s->xwin,
+                         XCB_ATOM_WM_NORMAL_HINTS, XCB_ATOM_WM_SIZE_HINTS, 32u, 18u, hints);
+     xcb_flush(s->xcb);
+@@ -1435,8 +1437,55 @@ UI_LINUX_INTERNAL void x11_wait(LinuxShell *s, int timeout) {
+ 
+ UI_LINUX_INTERNAL void x11_set_visible(LinuxShell *s) {
+     if (!ui_shell_core_is_visible(&s->core)) xcb_unmap_window(s->xcb, s->xwin);
+-    else xcb_map_window(s->xcb, s->xwin);
++    else {
++        xcb_map_window(s->xcb, s->xwin);
++        // A panel summoned by a hotkey is what the user types into next. Source 2 (a pager) asks as
++        // the user, which focus-stealing prevention lets through.
++        xcb_atom_t active = s->is_panel && !s->no_key ? intern(s->xcb, "_NET_ACTIVE_WINDOW") : XCB_ATOM_NONE;
++        if (active != XCB_ATOM_NONE) {
++            xcb_client_message_event_t cm;
++            memset(&cm, 0, sizeof(cm));
++            cm.response_type = XCB_CLIENT_MESSAGE;
++            cm.format = 32;
++            cm.window = s->xwin;
++            cm.type = active;
++            cm.data.data32[0] = 2u;
++            xcb_send_event(s->xcb, 0, s->xroot,
++                           XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
++                           (const char *)&cm);
++        }
++    }
++    xcb_flush(s->xcb);
++}
++
++// Origins are points from the screen's top left, as `fill_x11_display` reports displays.
++UI_LINUX_INTERNAL uint64_t x11_set_panel_origin(LinuxShell *s, float x, float y) {
++    if (!s->xcb || !s->xwin || !isfinite(x) || !isfinite(y)) return 0u;
++    float sc = s->scale > 0.0f ? s->scale : 1.0f;
++    float px = x * sc, py = y * sc;
++    if (px < -32768.0f || px > 32767.0f || py < -32768.0f || py > 32767.0f) return 0u;
++    if (!s->x11_placed) { s->x11_placed = true; x11_apply_min_size(s); }
++    int32_t vals[2] = { (int32_t)lroundf(px), (int32_t)lroundf(py) };
++    xcb_configure_window(s->xcb, s->xwin, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, vals);
+     xcb_flush(s->xcb);
++    return 1u;
++}
++
++// With room for four floats, the last two are where the pointer is, from the same reply: a window
++// that moves under a held pointer can't tell from its own events, which lag its moves.
++UI_LINUX_INTERNAL uint64_t x11_panel_origin(LinuxShell *s, float *xy_out, uint64_t xy_cap) {
++    if (!s->xcb || !s->xwin || !xy_out || xy_cap < 2u) return 0u;
++    xcb_query_pointer_reply_t *qp = xcb_query_pointer_reply(s->xcb, xcb_query_pointer(s->xcb, s->xwin), NULL);
++    if (!qp) return 0u;
++    float sc = s->scale > 0.0f ? s->scale : 1.0f;
++    xy_out[0] = (float)(qp->root_x - qp->win_x) / sc;
++    xy_out[1] = (float)(qp->root_y - qp->win_y) / sc;
++    if (xy_cap >= 4u) {
++        xy_out[2] = (float)qp->root_x / sc;
++        xy_out[3] = (float)qp->root_y / sc;
++    }
++    free(qp);
++    return 1u;
+ }
+ 
+ UI_LINUX_INTERNAL uint64_t x11_set_window_level(LinuxShell *s, uint64_t level) {

@@ -51,6 +51,7 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .CopyCode(text) => { s.copied = .Some(text.clone()); s.toast = .Some("Code copied") }
         .Active(on) => if !on { dispatch(mut s, .Dismiss, mut cmds) }
         .Summon => dispatch(mut s, .Summon, mut cmds)
+        .Native(m) => native_step(mut s, move m, mut cmds)
         .Landed(done) => land(mut s, move done, mut cmds)
     }
 }
@@ -86,7 +87,7 @@ priv fn stride(s: State) -> u64 {
 }
 
 fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
-    if scroll_key(mut s, key) { return }
+    if scroll_key(mut s, key) || key is .Escape && cancel_drag(mut s) { return }
     let n = count(s)
     match key {
         .PageUp | .PageDown => {}
@@ -124,6 +125,7 @@ pub fn dispatch(mut s: State, event: rycast.launcher.Event, mut cmds: ui.Cmds<Ms
     if event is .QueryEdited | .Summon | .Pushed | .Popped(_) { refresh(mut s) }
     for effect in effects {
         match effect {
+            .RecordFrontmost => native_opens(mut s)
             .ShowWindow => { s.toast = .None; cmds.focus(home_id(s)) }
             .ClearQuery => { s.query.set(""); refresh(mut s) }
             .Rescan => rescan(mut s)
@@ -301,7 +303,7 @@ pub fn run_as(mut s: State, id: rycast.launcher.ActionId, launch: str, mut cmds:
             "shell.quit" => cmds.quit()
             "shell.rescan-apps" => { rescan(mut s); dispatch(mut s, .Dismiss, mut cmds) }
             "plugins.reload" => { load_plugins(mut s); dispatch(mut s, .Dismiss, mut cmds) }
-            _ => return .Err("There is no command `${name}`")
+            _ => return native_command(mut s, name, mut cmds) ?? .Err("There is no command `${name}`")
         }
         .PluginCommand { plugin, command } => return run_plugin_command(mut s, plugin, command, .None, launch, mut cmds)
         .PluginItem { plugin, group, item } => run_plugin_item(mut s, plugin, group, item, .None)
