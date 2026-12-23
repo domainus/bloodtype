@@ -27,7 +27,8 @@
 /// commands as the model's tools). Both end when their task is cancelled. `Link.new` makes what they
 /// share, and `Link.call_tool` is plugins' `MCP.Call`, for any worker.
 ///
-/// **At startup**, `Ai.load` reads what was kept: a few small files.
+/// **At startup**, `Ai.load` reads what was kept: a few small files. `Places` is made then too, with
+/// `Lookout.resolve()`, as only the main task can read the environment.
 ///
 /// **Files**, all under `<data>/ai/` and as the Rust app writes them: `chats.json` (the list),
 /// `<chat>.json`, `model.json`, `mcp-servers.json`, `saved-programs.json`, `attachments/<key>/<name>`,

@@ -12,6 +12,7 @@ pub struct Places {
     /// The `opencode` folder of the app's resources: the instructions, skills and plugin (`GIVEN`)
     /// Rycast gives OpenCode.
     pub opencode: str
+    pub lookout: Lookout
 }
 
 /// The folder chats run in: Rycast's own, so OpenCode never works in a project of the user's by
@@ -22,7 +23,7 @@ pub fn Places.workspace(p: Places) -> str { "${p.dir}/workspace" }
 /// offered for the chats' folder only, so a question is only answered.
 pub fn Places.asks(p: Places) -> str { "${p.dir}/asks" }
 
-pub linear struct Link { priv linked: std.sync.Mutex<Linked>, priv pointed: std.sync.WaitFlag }
+pub struct Link { priv linked: std.sync.Mutex<Linked>, priv pointed: std.sync.WaitFlag }
 
 priv struct Linked {
     server: Option<Server> = .None
@@ -51,7 +52,7 @@ pub fn Link.server(l: Link) -> Option<Server> { l.linked.with { mut s => s.serve
 /// upgrade, say) may have a new port or password, so the registration is read again each time. Each
 /// opening posts `.Resync`, which has the chats read what they missed.
 pub fn follow_events(link: Link, places: Places, post: |Event| -> ())
-    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } {
     if !link.pointed.wait_cancel(.None) { return }
     let folder = places.workspace()
     let gone = false
@@ -71,7 +72,7 @@ pub fn follow_events(link: Link, places: Places, post: |Event| -> ())
             }
         }
         if std.tasks.scope_cancelled() { return }
-        let found = registered()
+        let found = places.lookout.registered()
         if found is .Some(now) && now.up() {
             // Back, or somewhere else: followed at once.
             if gone || now != server {

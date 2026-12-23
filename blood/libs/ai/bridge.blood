@@ -24,11 +24,11 @@ priv enum Answered {
 /// Calls `tool` of the MCP server `server` with `args`, an object. Gives its structured result, or the
 /// JSON its text holds, or the text. Finds or starts the service when Quick AI hasn't yet.
 pub fn Link.call_tool(l: Link, places: Places, server: str, tool: str, args: std.json.Value) -> std.json.Value
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { CantCall } {
+    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { CantCall } {
     let called = "${mcp_namespace(server)}.${tool}"
     let service = match l.server() {
         .Some(known) => known
-        .None => try { find_service()? } catch { e => fail CantCall { why: e.message() } }
+        .None => try { places.lookout.find_service()? } catch { e => fail CantCall { why: e.message() } }
     }
     let folder = places.workspace()
     try { install(places)? } catch { std.sys.IoError { kind, .. } => fail CantCall { why: "can't write Rycast's MCP bridge for OpenCode: ${kind}" } }

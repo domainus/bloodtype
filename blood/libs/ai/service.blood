@@ -37,18 +37,35 @@ pub fn Unavailable.message(u: Unavailable) -> str {
     }
 }
 
-/// The service OpenCode says is running, without asking it anything. `$OPENCODE_SERVER_URL` names one
-/// server and nothing else; then the registration, then the CLI's own config.
-pub fn registered() -> Option<Server> needs { std.sys.Env, std.sys.Fs } {
-    if rycast.platform.set("OPENCODE_SERVER_URL") is .Some(url) {
-        return Server.local(url, rycast.platform.set("OPENCODE_SERVER_PASSWORD"))
-    }
+/// Where OpenCode may be on this computer, from the environment. Read once at startup, on the main
+/// task: workers can't read the environment.
+pub struct Lookout {
+    /// `$OPENCODE_SERVER_URL` names one server and nothing else.
+    priv url: Option<str> = .None
+    priv password: Option<str> = .None
+    /// Folders a `service.json` may be in: OpenCode's registration, then its CLI's config.
+    priv registrations: Vec<str> = []
+    /// Where the `opencode` program may be.
+    priv programs: Vec<str> = []
+}
+
+pub fn Lookout.resolve() -> Lookout needs { std.sys.Env } {
     let home = rycast.platform.set("HOME") ?? ""
-    let places: Vec<str> = []
-    places.push("${rycast.platform.set("XDG_STATE_HOME") ?? "${home}/.local/state"}/opencode")
-    if rycast.platform.set("OPENCODE_CONFIG_DIR") is .Some(dir) { places.push(dir.clone()) }
-    places.push("${rycast.platform.set("XDG_CONFIG_HOME") ?? "${home}/.config"}/opencode")
-    for dir in places { if read_registration("${dir}/service.json") is .Some(server) { return .Some(server) } }
+    let registrations: Vec<str> = ["${rycast.platform.set("XDG_STATE_HOME") ?? "${home}/.local/state"}/opencode"]
+    if rycast.platform.set("OPENCODE_CONFIG_DIR") is .Some(dir) { registrations.push(dir.clone()) }
+    registrations.push("${rycast.platform.set("XDG_CONFIG_HOME") ?? "${home}/.config"}/opencode")
+    // `$PATH`, then where OpenCode's installers put it: an app started from the Dock gets a short one.
+    let programs: Vec<str> = []
+    for dir in (rycast.platform.set("PATH") ?? "").split(":") { if !dir.is_empty() { programs.push("${dir}/opencode") } }
+    if !home.is_empty() { for at in [".opencode/bin", ".bun/bin", ".local/bin"] { programs.push("${home}/${at}/opencode") } }
+    for dir in ["/opt/homebrew/bin", "/usr/local/bin"] { programs.push("${dir}/opencode") }
+    Lookout { url: rycast.platform.set("OPENCODE_SERVER_URL"), password: rycast.platform.set("OPENCODE_SERVER_PASSWORD"), registrations, programs }
+}
+
+/// The service OpenCode says is running, without asking it anything.
+pub fn Lookout.registered(l: Lookout) -> Option<Server> needs { std.sys.Fs } {
+    if l.url is .Some(url) { return Server.local(url, l.password) }
+    for dir in l.registrations { if read_registration("${dir}/service.json") is .Some(server) { return .Some(server) } }
     .None
 }
 
@@ -82,40 +99,30 @@ priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?.kind is .File } catch { std.sys.IoError { .. } => false }
 }
 
-/// Where `opencode` is: `$PATH`, then where its installers put it (an app started from the Dock gets
-/// a short `PATH`).
-priv fn opencode_program() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
-    let home = rycast.platform.set("HOME") ?? ""
-    let places: Vec<str> = []
-    for dir in (rycast.platform.set("PATH") ?? "").split(":") { if !dir.is_empty() { places.push("${dir}/opencode") } }
-    if !home.is_empty() { for at in [".opencode/bin", ".bun/bin", ".local/bin"] { places.push("${home}/${at}/opencode") } }
-    for dir in ["/opt/homebrew/bin", "/usr/local/bin"] { places.push("${dir}/opencode") }
-    for path in places { if is_file(path) { return .Some(path.clone()) } }
-    .None
-}
-
 /// The running service, starting `opencode serve --service` when none answers. Takes up to 20 s. The
 /// service makes its own password and registers it: none is ever passed to it.
-pub fn find_service() -> Server
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { Unavailable } {
-    if registered() is .Some(server) {
+pub fn Lookout.find_service(l: Lookout) -> Server
+    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { Unavailable } {
+    if l.registered() is .Some(server) {
         let answer = try server.answers()
         match answer {
             .Ok(_) => { return server.clone() }
             // The override names one server: another isn't started behind it. A stale registration
             // is just a service that died.
-            .Err(why) => if rycast.platform.set("OPENCODE_SERVER_URL").is_some() { fail why.clone() }
+            .Err(why) => if l.url.is_some() { fail why.clone() }
         }
-    } else if rycast.platform.set("OPENCODE_SERVER_URL").is_some() {
+    } else if l.url.is_some() {
         fail Unavailable.Refused { why: "$$OPENCODE_SERVER_URL isn't a server on this computer" }
     }
-    let .Some(program) = opencode_program() else { fail Unavailable.NotInstalled }
+    let program = ""
+    for path in l.programs { if program.is_empty() && is_file(path) { program = path.clone() } }
+    if program.is_empty() { fail Unavailable.NotInstalled }
     start_service(program)?
     let until = std.sys.Clock.now() + 20000000000
     let last = Unavailable.NotStarting { why: "it never registered" }
     while std.sys.Clock.now() < until {
         std.tasks.sleep(std.time.millis(250)) ?? fail Unavailable.NotStarting { why: "Rycast stopped waiting" }
-        let .Some(server) = registered() else { continue }
+        let .Some(server) = l.registered() else { continue }
         let answer = try server.answers()
         match answer {
             .Ok(_) => { return server.clone() }

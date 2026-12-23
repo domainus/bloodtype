@@ -4,11 +4,11 @@ namespace rycast.ai
 /// Runs `job`, posting what comes of it. Any worker may run any job, several at once; cancelling its
 /// task ends the wait.
 pub fn perform(job: Job, places: Places, post: |Event| -> ())
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
     match job {
         .Connect => {
             try { install(places)? } catch { std.sys.IoError { kind, .. } => post(.Trouble { why: "Quick AI can't write its instructions for OpenCode: ${kind}" }) }
-            post(.Connected { found: try find_service() })
+            post(.Connected { found: try places.lookout.find_service() })
         }
         .Send { server, out } => server.send(out, places, { e => post(e) })
         .SendHeadless { server, ask, model, prompt } => server.send_headless(ask, model, prompt, places, { e => post(e) })

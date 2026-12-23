@@ -78,8 +78,8 @@ priv fn talk(move fd: std.os.Fd, world: std.sync.Mutex<World>) needs { std.sys.N
 priv fn answer(mut w: World, route: str) -> (u16, str) {
     let .Some(queue) = w.answers.remove(route) else { return (200, "{}") }
     let first = queue[0].clone()
-    if queue.len() > 1 { let _ = try std.Vec.take(mut queue, 0) }
-    w.answers.insert(route.clone(), move queue)
+    let rest: Vec<(u16, str)> = if queue.len() > 1 { queue[1..].to_vec() } else { queue.clone() }
+    w.answers.insert(route.clone(), move rest)
     first
 }
 
