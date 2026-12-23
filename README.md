@@ -11,7 +11,17 @@ It finds apps, files and commands, answers math, units, dates and currencies as 
 
 ## Install on a Mac
 
-Blood Type is built from source. You need Apple Silicon, macOS 15 or later, and the Xcode Command Line Tools (`xcode-select --install`).
+You need Apple Silicon and macOS 15 or later. With [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask ryanmiville/tap/blood-type
+```
+
+That puts `Blood Type.app` in `/Applications` and the `bloodtype` command on your `PATH`. Open the app once to start it. To update, run `brew update && brew upgrade --cask blood-type`; to remove it, `brew uninstall --cask blood-type` (with `--zap`, your settings go too).
+
+### Or build it from source
+
+This also needs the Xcode Command Line Tools (`xcode-select --install`).
 
 ```sh
 # Blood, once
@@ -25,9 +35,11 @@ cd bloodtype
 scripts/build-app.sh --install
 ```
 
-That builds `Blood Type.app`, puts it in `/Applications`, links the `bloodtype` command and opens the app. To update, run `git pull && scripts/build-app.sh --install`.
+That builds `Blood Type.app`, puts it in `/Applications`, links the `bloodtype` command and opens the app. To update, run `git pull && scripts/build-app.sh --install`. Keep one copy or the other: before switching to Homebrew, quit Blood Type and delete the app and the `bloodtype` link. Your settings stay.
 
-macOS asks for Accessibility and Input Monitoring when something first needs them: pasting, text expansion, window management, the Hyper Key. Grant them to **Blood Type**, not your terminal. Builds are signed ad hoc unless your keychain has the certificate `scripts/signing-cert.sh` makes, and macOS forgets those permissions at each ad hoc build.
+### Permissions
+
+macOS asks for Accessibility and Input Monitoring when something first needs them: pasting, text expansion, window management, the Hyper Key. Grant them to **Blood Type**, not your terminal. Builds are signed ad hoc unless your keychain has the certificate `scripts/signing-cert.sh` makes, and macOS forgets those permissions at each ad hoc build, Homebrew's included. If one is on in System Settings but doesn't work, remove Blood Type from that list and add it again.
 
 Some of the macOS side has not been tried on a Mac yet: [`docs/mac-check.md`](docs/mac-check.md) lists what.
 
