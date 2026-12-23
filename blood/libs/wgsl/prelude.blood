@@ -1,0 +1,132 @@
+/// What a theme's shader finds already there: Rune's names (`ELEMENT_SHADER_PRELUDE_WGSL` in its
+/// `rune-paint/src/shader_spec.rs`), over what Rycast's hosts bind. Two things differ. The surface is
+/// kept in linear light here, so `rune_sample` turns it into the sRGB a shader works in, and no
+/// textures of a shader's own exist, so `rune_tex0..3` are clear. Metal's form is made from this
+/// text along with the shader's, so the two can't drift.
+namespace rycast.wgsl
+
+const PRELUDE: str = r#"struct RuneShaderTex {
+    atlas_uv: vec4<f32>,
+    place_rect: vec4<f32>,
+    size: vec2<f32>,
+    flags: u32,
+    _pad: u32,
+};
+
+struct RuneShaderUniforms {
+    size: vec2<f32>,
+    pixel_size: vec2<f32>,
+    layer_offset: vec2<f32>,
+    layer_size: vec2<f32>,
+    scale: f32,
+    time: f32,
+    param_count: u32,
+    srgb_blend: u32,
+    params: array<vec4<f32>, 16>,
+    tex: array<RuneShaderTex, 4>,
+};
+
+struct RuneShaderIn {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@group(0) @binding(0) var t_src: texture_2d<f32>;
+@group(0) @binding(1) var s_src: sampler;
+@group(0) @binding(2) var<uniform> u_rune: RuneShaderUniforms;
+
+@vertex
+fn rune_vs_main(@builtin(vertex_index) vi: u32) -> RuneShaderIn {
+    let x = f32((vi << 1u) & 2u);
+    let y = f32(vi & 2u);
+    let layer_uv = vec2<f32>(x, 1.0 - y);
+    let el_px = layer_uv * u_rune.layer_size + u_rune.layer_offset;
+    let safe_size = max(u_rune.pixel_size, vec2<f32>(1.0));
+    var out: RuneShaderIn;
+    out.pos = vec4<f32>(x * 2.0 - 1.0, y * 2.0 - 1.0, 0.0, 1.0);
+    out.uv = el_px / safe_size;
+    return out;
+}
+
+fn rune_src_uv(uv: vec2<f32>) -> vec2<f32> {
+    let tex_px = uv * u_rune.pixel_size - u_rune.layer_offset;
+    let max_px = max(u_rune.layer_size - vec2<f32>(0.5), vec2<f32>(0.5));
+    let clamped = clamp(tex_px, vec2<f32>(0.5), max_px);
+    return clamped / vec2<f32>(textureDimensions(t_src));
+}
+
+// The surface's own light is linear and premultiplied; a shader works on it in sRGB.
+fn rune_sample(uv: vec2<f32>) -> vec4<f32> {
+    let tex_px = uv * u_rune.pixel_size - u_rune.layer_offset;
+    if (tex_px.x < 0.0 || tex_px.y < 0.0 || tex_px.x > u_rune.layer_size.x || tex_px.y > u_rune.layer_size.y) {
+        return vec4<f32>(0.0);
+    }
+    let c = textureSampleLevel(t_src, s_src, rune_src_uv(uv), 0.0);
+    if (c.a <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(rune_linear_to_srgb(c.rgb / c.a) * c.a, c.a);
+}
+
+fn rune_linear_to_srgb(x: vec3<f32>) -> vec3<f32> {
+    let v = clamp(x, vec3<f32>(0.0), vec3<f32>(1.0));
+    return select(1.055 * pow(v, vec3<f32>(1.0 / 2.4)) - 0.055, v * 12.92, v <= vec3<f32>(0.0031308));
+}
+
+fn rune_srgb_to_linear(x: vec3<f32>) -> vec3<f32> {
+    let v = clamp(x, vec3<f32>(0.0), vec3<f32>(1.0));
+    return select(pow((v + 0.055) / 1.055, vec3<f32>(2.4)), v / 12.92, v <= vec3<f32>(0.04045));
+}
+
+fn rune_to_srgb(c: vec4<f32>) -> vec4<f32> {
+    if (c.a <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let straight = c.rgb / c.a;
+    if (u_rune.srgb_blend != 0u) {
+        return vec4<f32>(straight, c.a);
+    }
+    return vec4<f32>(rune_linear_to_srgb(straight), c.a);
+}
+
+fn rune_from_srgb(c: vec4<f32>) -> vec4<f32> {
+    let a = clamp(c.a, 0.0, 1.0);
+    if (u_rune.srgb_blend != 0u) {
+        return vec4<f32>(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * a, a);
+    }
+    return vec4<f32>(rune_srgb_to_linear(c.rgb) * a, a);
+}
+
+fn rune_sample_srgb(uv: vec2<f32>) -> vec4<f32> {
+    return rune_to_srgb(rune_sample(uv));
+}
+
+fn rune_tex0(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(0.0); }
+fn rune_tex1(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(0.0); }
+fn rune_tex2(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(0.0); }
+fn rune_tex3(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(0.0); }
+
+fn rune_tex0_srgb(uv: vec2<f32>) -> vec4<f32> { return rune_to_srgb(rune_tex0(uv)); }
+fn rune_tex1_srgb(uv: vec2<f32>) -> vec4<f32> { return rune_to_srgb(rune_tex1(uv)); }
+fn rune_tex2_srgb(uv: vec2<f32>) -> vec4<f32> { return rune_to_srgb(rune_tex2(uv)); }
+fn rune_tex3_srgb(uv: vec2<f32>) -> vec4<f32> { return rune_to_srgb(rune_tex3(uv)); }
+
+fn rune_tex0_size() -> vec2<f32> { return u_rune.tex[0].size; }
+fn rune_tex1_size() -> vec2<f32> { return u_rune.tex[1].size; }
+fn rune_tex2_size() -> vec2<f32> { return u_rune.tex[2].size; }
+fn rune_tex3_size() -> vec2<f32> { return u_rune.tex[3].size; }
+
+fn rune_tex_size(index: u32) -> vec2<f32> {
+    return u_rune.tex[min(index, 3u)].size;
+}
+
+fn rune_param(index: u32) -> f32 {
+    let clamped = min(index, 63u);
+    let v = u_rune.params[clamped >> 2u];
+    let lane = clamped & 3u;
+    if (lane == 0u) { return v.x; }
+    if (lane == 1u) { return v.y; }
+    if (lane == 2u) { return v.z; }
+    return v.w;
+}
+"#

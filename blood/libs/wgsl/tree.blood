@@ -1,0 +1,93 @@
+/// What the parser makes of a shader: expressions and statements in flat lists, each naming its
+/// parts by place. A type is an expression too (`vec3<f32>` is a word with a list), as in the
+/// specification, so what a word means is settled once, by the checker.
+namespace rycast.wgsl
+
+const NONE: u32 = 0xffffffff
+
+/// Part of `Unit.refs`: places of expressions or statements.
+@derive(Copy)
+struct Span { at: u32, n: u32 }
+
+@derive(Copy, Eq)
+enum Op {
+    Add, Sub, Mul, Div, Rem
+    BitAnd, BitOr, BitXor, Shl, Shr
+    And, Or
+    Eq, Ne, Lt, Le, Gt, Ge
+}
+
+@derive(Copy, Eq)
+enum Un { Neg, Not, Flip, Address, Deref }
+
+/// An expression.
+@derive(Copy)
+enum Node {
+    Num(u32)
+    Bool(bool)
+    /// A word, with the types and sizes in its `<…>`.
+    Name(Span)
+    /// `of.name`, the name being token `name`.
+    Member { of: u32, name: u32 }
+    Index { of: u32, at: u32 }
+    Call { what: u32, args: Span }
+    Unary { op: Un, of: u32 }
+    Binary { op: Op, a: u32, b: u32 }
+}
+
+@derive(Copy, Eq)
+enum Bind { Let, Var, Const, Param }
+
+/// A statement.
+@derive(Copy)
+enum Step {
+    /// A declaration: its name's token, its type and value (`NONE` for what it leaves out).
+    Declare { bind: Bind, name: u32, ty: u32, value: u32, slot: u32 }
+    Assign { to: u32, value: u32 }
+    /// `to op= value`; `whole` is the same as an expression, `to op value`.
+    Update { to: u32, value: u32, op: Op, whole: u32 }
+    /// `_ = value`.
+    Drop(u32)
+    If { cond: u32, then: Span, other: Span }
+    /// `cases` are places in `Unit.cases`.
+    Switch { on: u32, cases: Span }
+    /// Any loop: `for`, `while` and `loop` alike. `next` runs before each turn but the first, and
+    /// then `until` may end it.
+    Loop { before: Span, cond: u32, body: Span, next: Span, until: u32 }
+    Break
+    Continue
+    Return(u32)
+    Discard
+    Call(u32)
+    Block(Span)
+    Assert(u32)
+}
+
+/// A `case`: its values, whether it is also the default, and what it does.
+@derive(Copy)
+struct Case { values: Span, default: bool, body: Span }
+
+/// `@name(args)` on a function, parameter, field or variable.
+@derive(Copy)
+struct Attr { name: u32, args: Span }
+
+struct Param { name: u32, ty: u32, attrs: Vec<Attr> }
+
+struct FnDecl {
+    name: u32
+    params: Vec<Param>
+    /// The type it returns, `NONE` for none, and where that value goes.
+    gives: u32
+    gives_attrs: Vec<Attr>
+    attrs: Vec<Attr>
+    body: Span
+}
+
+struct StructDecl { name: u32, fields: Vec<Param> }
+
+/// A module's `const`, `var` or `alias` (whose `value` is its type).
+struct GlobalDecl { name: u32, ty: u32, value: u32, space: u32, attrs: Vec<Attr> }
+
+/// What a name at the top of the module is, by its place in its own list.
+@derive(Copy)
+enum Decl { Const(u32), Var(u32), Alias(u32), Fn(u32), Struct(u32) }

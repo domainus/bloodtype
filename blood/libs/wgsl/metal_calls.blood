@@ -1,0 +1,223 @@
+/// Calls in Metal: the shader's own functions, built values and WGSL's functions, with small helpers
+/// where Metal has no function that does the same.
+namespace rycast.wgsl
+
+/// Has `text` written once, above the shader.
+fn Metal.help(mut m: Metal, name: str, move text: str) {
+    if m.helper_names.insert(name.clone()) { m.helpers.push(text) }
+}
+
+/// Whole division by a number that may be 0, or the one that overflows: both give what WGSL says.
+fn Metal.divide(mut m: Metal, ty: Ty) {
+    let t = wide((ty.kind() ?? .I32).metal(), ty)
+    let bad = if ty.kind() == .Some(.I32) { "(b == $t(0)) | ((a == $t(-2147483647 - 1)) & (b == $t(-1)))" } else { "b == $t(0)" }
+    m.help("div$t", """
+        $t ryDiv($t a, $t b) { return a / select(b, $t(1), $bad); }
+        $t ryRem($t a, $t b) { return a - ryDiv(a, b) * b; }
+        """)
+}
+
+/// `x`, of type `from`, asked to become `to`.
+fn Metal.convert(mut m: Metal, from: Ty, to: Ty, x: str) -> str {
+    let kf = from.kind() ?? Kind.F32
+    let kt = to.kind() ?? Kind.F32
+    let t = wide(kt.metal(), to)
+    if kf == kt { return x.clone() }
+    if kf != .F32 || kt == .Bool { return "$t($x)" }
+    // Past the ends of a whole number C++ promises nothing.
+    let f = wide("float", to)
+    let (low, high) = if kt == .I32 { ("-2147483648.0f", "2147483520.0f") } else { ("0.0f", "4294967040.0f") }
+    let name = if kt == .I32 { "ryInt" } else { "ryUint" }
+    m.help("$name$t", "$t $name($f x) { return $t(clamp(x, $f($low), $f($high))); }")
+    "$name($x)"
+}
+
+/// The things a function needs handed to it besides its own parameters: how to declare each and how
+/// to pass it on.
+fn Unit.extras(u: Unit, mut m: Metal, f: u32) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let own = false
+    for i in 0..u.globals.len() {
+        if !u.fns[f].uses.contains(i.to_u32()) { continue }
+        let name = safe(u.globals[i].name)
+        let ty = u.globals[i].ty
+        match ty {
+            .Texture | .Sampler => out.push(("${u.metal(mut m, ty)} $name", name))
+            _ => if u.globals[i].space == .Uniform { out.push(("constant ${u.metal(mut m, ty)}& $name", name)) } else { own = true }
+        }
+    }
+    if own { out.push(("thread ryPrivate& ryP", "ryP")) }
+    out
+}
+
+fn Unit.call_text(u: Unit, mut m: Metal, e: u32, what: u32, args: Span) -> str {
+    let xs: Vec<str> = []
+    for i in 0..args.n { xs.push(u.write(mut m, u.at(args, i))) }
+    let ty = u.ty(e)
+    match u.info[e].means {
+        .Fn(f) => {
+            for x in u.extras(mut m, f) { xs.push(x.1.clone()) }
+            let text = "${safe(u.fns[f].name)}(${std.text.join(xs, ", ")})"
+            if m.ordered && ty != .Void { m.hold(u.metal(mut m, ty), text) } else { text }
+        }
+        .Make(_) => u.make_text(mut m, ty, args, xs)
+        _ => {
+            let word = u.spelt(what)
+            if word == "bitcast" { return if u.ty(u.at(args, 0)) == ty { xs[0].clone() } else { "as_type<${u.metal(mut m, ty)}>(${xs[0]})" } }
+            let first = if args.n > 0 { u.ty(u.at(args, 0)) } else { Ty.Void }
+            u.builtin_text(mut m, word, args, xs, first, ty)
+        }
+    }
+}
+
+priv fn Unit.make_text(u: Unit, mut m: Metal, ty: Ty, args: Span, xs: Vec<str>) -> str {
+    let t = u.metal(mut m, ty)
+    let first = u.ty(u.at(args, 0))
+    let all = std.text.join(xs, ", ")
+    match ty {
+        .Scalar(_) => m.convert(first, ty, xs[0])
+        .Vec { .. } => if xs.len() == 1 && first.is_vec() { m.convert(first, ty, xs[0]) } else { "$t($all)" }
+        .Mat { cols, rows, .. } => {
+            if first.is_mat() || first.is_vec() { return if first.is_mat() { xs[0].clone() } else { "$t($all)" } }
+            let parts: Vec<str> = []
+            for c in 0..cols { parts.push("float$rows(${std.text.join(xs.slice((c * rows).to_u64(), ((c + 1) * rows).to_u64()), ", ")})") }
+            "$t(${std.text.join(parts, ", ")})"
+        }
+        .Array { .. } => "$t{{$all}}"
+        _ => "$t{$all}"
+    }
+}
+
+/// Functions whose Metal name is another, all else being the same.
+priv fn renamed(word: str) -> str {
+    match word {
+        "inverseSqrt" => "rsqrt", "round" => "rint", "faceForward" => "faceforward"
+        "dpdx" | "dpdxCoarse" | "dpdxFine" => "dfdx", "dpdy" | "dpdyCoarse" | "dpdyFine" => "dfdy", "fwidthCoarse" | "fwidthFine" => "fwidth"
+        "countOneBits" => "popcount", "countLeadingZeros" => "clz", "countTrailingZeros" => "ctz", "reverseBits" => "reverse_bits"
+        "pack4x8snorm" => "pack_float_to_snorm4x8", "pack4x8unorm" => "pack_float_to_unorm4x8"
+        "pack2x16snorm" => "pack_float_to_snorm2x16", "pack2x16unorm" => "pack_float_to_unorm2x16"
+        "unpack4x8snorm" => "unpack_snorm4x8_to_float", "unpack4x8unorm" => "unpack_unorm4x8_to_float"
+        "unpack2x16snorm" => "unpack_snorm2x16_to_float", "unpack2x16unorm" => "unpack_unorm2x16_to_float"
+        _ => word.clone()
+    }
+}
+
+priv fn Unit.builtin_text(u: Unit, mut m: Metal, word: str, args: Span, xs: Vec<str>, first: Ty, ty: Ty) -> str {
+    let k = first.kind() ?? Kind.Bool
+    let t = u.metal(mut m, first)
+    if word.starts_with("texture") { return u.texture_text(mut m, word, args, xs) }
+    let all = std.text.join(xs, ", ")
+    match word {
+        "degrees" => "(${xs[0]} * 57.29577951308232f)"
+        "radians" => "(${xs[0]} * 0.017453292519943295f)"
+        "quantizeToF16" => "$t(${wide("half", first)}(${xs[0]}))"
+        // Metal's own are for vectors only.
+        "length" => if first.is_scalar() { "abs(${xs[0]})" } else { "length(${xs[0]})" }
+        "distance" => if first.is_scalar() { "abs(${xs[0]} - ${xs[1]})" } else { "distance($all)" }
+        "any" | "all" => if first.is_scalar() { xs[0].clone() } else { "$word(${xs[0]})" }
+        "mix" => "mix(${xs[0]}, ${xs[1]}, ${spread(u.ty(u.at(args, 2)), first, xs[2])})"
+        "select" => {
+            let on = u.at(args, 2)
+            "select(${xs[0]}, ${xs[1]}, ${if u.ty(on).is_scalar() && first.is_vec() { "${wide("bool", first)}(${xs[2]})" } else { xs[2].clone() }})"
+        }
+        "sign" => {
+            if k == .F32 { return "sign(${xs[0]})" }
+            m.help("sign$t", "$t rySign($t x) { return select(select($t(-1), $t(1), x > $t(0)), $t(0), x == $t(0)); }")
+            "rySign(${xs[0]})"
+        }
+        "abs" => if k == .U32 { xs[0].clone() } else { "abs(${xs[0]})" }
+        "dot" => {
+            if k == .F32 { return "dot($all)" }
+            let w = wide("uint", first)
+            let parts = [("a.$c * b.$c") for c in std.text.split("x,y,z,w"[0..(first.wide() * 2 - 1).to_u64()], ",")]
+            m.help("dot$t", "${k.metal()} ryDot($t p, $t q) { $w a = $w(p); $w b = $w(q); return ${k.metal()}(${std.text.join(parts, " + ")}); }")
+            "ryDot($all)"
+        }
+        "firstTrailingBit" => {
+            m.help("low$t", "$t ryLowBit($t x) { return select(ctz(x), $t(-1), x == $t(0)); }")
+            "ryLowBit(${xs[0]})"
+        }
+        "firstLeadingBit" => {
+            let bits = if k == .I32 { "select(x, ~x, x < $t(0))" } else { "x" }
+            m.help("high$t", "$t ryHighBit($t x) { $t b = $bits; return select($t(31) - $t(clz(b)), $t(-1), b == $t(0)); }")
+            "ryHighBit(${xs[0]})"
+        }
+        "extractBits" | "insertBits" => {
+            // Metal leaves a part past the 32 bits undefined; WGSL cuts it short.
+            m.help("bits", "uint ryFrom(uint o) { return min(o, 32u); }\nuint ryCount(uint o, uint c) { return min(c, 32u - min(o, 32u)); }")
+            let n = xs.len()
+            let o = xs[n - 2].clone()
+            let c = xs[n - 1].clone()
+            "${if word == "extractBits" { "extract_bits" } else { "insert_bits" }}(${std.text.join(xs.slice(0, n - 2), ", ")}, ryFrom($o), ryCount($o, $c))"
+        }
+        "modf" | "frexp" => {
+            let out = u.metal(mut m, ty)
+            let second = if word == "modf" { t.clone() } else { wide("int", first) }
+            let name = if word == "modf" { "ryModf" } else { "ryFrexp" }
+            m.help("$word$t", "$out $name($t x) { $second b; $t a = $word(x, b); return $out{a, b}; }")
+            "$name(${xs[0]})"
+        }
+        "pack2x16float" => "as_type<uint>(half2(${xs[0]}))"
+        "unpack2x16float" => "float2(as_type<half2>(${xs[0]}))"
+        "pack4xI8" | "pack4xU8" => {
+            m.help("pack", "uint ryPack(uint4 x) { uint4 b = (x & 255u) << uint4(0u, 8u, 16u, 24u); return b.x | b.y | b.z | b.w; }")
+            "ryPack(uint4(${xs[0]}))"
+        }
+        "pack4xI8Clamp" | "pack4xU8Clamp" => {
+            m.help("pack", "uint ryPack(uint4 x) { uint4 b = (x & 255u) << uint4(0u, 8u, 16u, 24u); return b.x | b.y | b.z | b.w; }")
+            if word == "pack4xI8Clamp" { "ryPack(uint4(clamp(${xs[0]}, int4(-128), int4(127))))" } else { "ryPack(min(${xs[0]}, uint4(255u)))" }
+        }
+        "unpack4xI8" | "unpack4xU8" => { Metal.unpack(mut m, word, xs[0]) }
+        "dot4U8Packed" | "dot4I8Packed" => {
+            let each = if word == "dot4U8Packed" { "unpack4xU8" } else { "unpack4xI8" }
+            let a = m.unpack(each, xs[0])
+            let b = m.unpack(each, xs[1])
+            let s = u.metal(mut m, ty)
+            m.help("dot4$s", "$s ryDot4(${s}4 a, ${s}4 b) { ${s}4 p = a * b; return p.x + p.y + p.z + p.w; }")
+            "ryDot4($a, $b)"
+        }
+        _ => "${renamed(word)}($all)"
+    }
+}
+
+/// A word's four bytes, each a whole number.
+priv fn Metal.unpack(mut m: Metal, word: str, x: str) -> str {
+    if word == "unpack4xI8" {
+        m.help(word, "int4 ryBytesI(uint x) { return int4(uint4(x) << uint4(24u, 16u, 8u, 0u)) >> 24; }")
+        return "ryBytesI($x)"
+    }
+    m.help(word, "uint4 ryBytesU(uint x) { return (uint4(x) >> uint4(0u, 8u, 16u, 24u)) & 255u; }")
+    "ryBytesU($x)"
+}
+
+priv fn Unit.texture_text(u: Unit, mut m: Metal, word: str, args: Span, xs: Vec<str>) -> str {
+    let t = xs[if word == "textureGather" { 1 } else { 0 }].clone()
+    match word {
+        "textureNumLevels" => "$t.get_num_mip_levels()"
+        "textureDimensions" => {
+            let level = if xs.len() > 1 { "uint(${xs[1]})" } else { "0u" }
+            "uint2($t.get_width($level), $t.get_height($level))"
+        }
+        "textureLoad" => {
+            // Outside the picture, nothing, as wgpu has it.
+            m.help("load", "float4 ryLoad(texture2d<float> t, uint2 p, uint l) { return l < t.get_num_mip_levels() && p.x < t.get_width(l) && p.y < t.get_height(l) ? t.read(p, l) : float4(0.0f); }")
+            "ryLoad($t, uint2(${xs[1]}), uint(${xs[2]}))"
+        }
+        "textureSampleBaseClampToEdge" => {
+            m.help("edge", "float4 ryEdge(texture2d<float> t, sampler s, float2 p) { float2 h = float2(0.5f) / float2(t.get_width(), t.get_height()); return t.sample(s, clamp(p, h, float2(1.0f) - h), level(0.0f)); }")
+            "ryEdge($t, ${xs[1]}, ${xs[2]})"
+        }
+        "textureGather" => {
+            let part = ["x", "y", "z", "w"][u.lanes[u.vals[u.value(u.at(args, 0))].at].i.to_u64()]
+            "$t.gather(${xs[2]}, ${xs[3]}, ${if xs.len() > 4 { xs[4].clone() } else { "int2(0)" }}, component::$part)"
+        }
+        _ => {
+            let (how, n): (str, u64) = match word {
+                "textureSampleLevel" => (", level(${xs[3]})", 4), "textureSampleBias" => (", bias(${xs[3]})", 4)
+                "textureSampleGrad" => (", gradient2d(${xs[3]}, ${xs[4]})", 5)
+                _ => ("", 3)
+            }
+            "$t.sample(${xs[1]}, ${xs[2]}$how${if xs.len() > n { ", ${xs[n]}" } else { "" }})"
+        }
+    }
+}

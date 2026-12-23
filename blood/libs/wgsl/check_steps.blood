@@ -1,0 +1,310 @@
+/// Statements, functions and the module as a whole.
+namespace rycast.wgsl
+
+/// Checks the module in `u`. Its first `hosts` lines are Rycast's own, the only ones that may
+/// declare what the host binds.
+fn Unit.check(mut u: Unit, hosts: u32) fails { Oops } {
+    u.info = Vec.filled(u.nodes.len(), Info {})
+    u.const_looks = Vec.filled(u.consts.len(), Lazy {})
+    u.alias_looks = Vec.filled(u.aliases.len(), Lazy {})
+    u.struct_looks = Vec.filled(u.struct_decls.len(), Lazy {})
+    u.here = NONE
+    for i in 0..u.struct_decls.len() { u.structs.push(Struct { name: u.word(u.struct_decls[i].name), fields: [], size: 0 }) }
+    for i in 0..u.struct_decls.len() { let _ = u.structure_of(i.to_u32())? }
+    for i in 0..u.aliases.len() { let _ = u.alias(i.to_u32())? }
+    for i in 0..u.consts.len() { let _ = u.const_val(i.to_u32(), 0)? }
+    for i in 0..u.vars.len() { u.variable(i.to_u32(), hosts)? }
+    for i in 0..u.asserts.len() { u.assert_holds(u.asserts[i])? }
+    for i in 0..u.fn_decls.len() { u.signature(i)? }
+    for i in 0..u.fn_decls.len() { u.body_of(i.to_u32())? }
+    u.settle_calls()?
+}
+
+priv fn Unit.assert_holds(mut u: Unit, e: u32) fails { Oops } {
+    u.expr_of(e)?
+    if u.ty(e) != BOOL { fail u.wrong(e, "must be a const-expression that resolves to a `bool`") }
+    if u.lanes[u.vals[u.constant(e)?].at].i == 0 { fail u.wrong(e, "`const_assert` failure") }
+}
+
+priv fn Unit.variable(mut u: Unit, i: u32, hosts: u32) fails { Oops } {
+    let name = u.vars[i].name
+    let word = u.word(name)
+    let space_at = u.vars[i].space
+    let value = u.vars[i].value
+    let written = u.vars[i].ty
+    let bound = u.vars[i].attrs.len() > 0
+    if u.line(name) > hosts {
+        // Only what `RuneShaderUniforms` and the surface's own texture give reaches a shader.
+        if bound || (space_at != NONE && u.word(space_at) != "private") { fail u.oops(name, "a shader here can't bind `$word`: it has the surface (`t_src`, `s_src`), `u_rune` and `var<private>`") }
+        if space_at == NONE { fail u.oops(name, "`$word` outside a function has to be a `const` or a `var<private>`") }
+    }
+    let space: Space = if space_at != NONE && u.word(space_at) == "uniform" { .Uniform } else { .Private }
+    let ty = if written == NONE { Ty.Void } else { u.type_of(written)? }
+    if value != NONE {
+        u.expr_of(value)?
+        if written == NONE {
+            u.settle(value)?
+            ty = u.ty(value)
+        } else {
+            u.fit(value, ty, name)?
+        }
+        let _ = u.constant(value)?
+    }
+    if ty is .Void { fail u.oops(name, "declaration of `$word` needs a type specifier or initializer") }
+    u.globals.push(Global { name: word, ty, value, space })
+}
+
+priv fn Unit.signature(mut u: Unit, i: u64) fails { Oops } {
+    let name = u.fn_decls[i].name
+    let attrs = u.fn_decls[i].attrs.clone()
+    let stage: Stage = if u.attr(attrs, "fragment").is_some() { .Fragment } else if u.attr(attrs, "vertex").is_some() { .Vertex } else if u.attr(attrs, "compute").is_some() { .Compute } else { .None }
+    for a in attrs {
+        let word = u.word(a.name)
+        if !" fragment vertex compute must_use workgroup_size diagnostic ".contains(" $word ") { fail u.oops(a.name, "unknown attribute: `$word`") }
+    }
+    let params: Vec<u32> = []
+    let changes = false
+    for j in 0..u.fn_decls[i].params.len() {
+        let param = u.fn_decls[i].params[j].name
+        let ty = u.type_of(u.fn_decls[i].params[j].ty)?
+        if ty is .Ptr { space, .. } {
+            changes = true
+            if space == .Uniform { fail u.oops(param, "`${u.word(param)}` is a pointer to a uniform, which can't be passed to a function") }
+        }
+        if stage == .None && u.fn_decls[i].params[j].attrs.len() > 0 { fail u.oops(param, "only an entry point's parameters can have attributes, not `${u.word(param)}`") }
+        u.locals.push(Local { name: u.word(param), bind: .Param, ty, val: NONE })
+        params.push((u.locals.len() - 1).to_u32())
+    }
+    let gives: Ty = if u.fn_decls[i].gives == NONE { .Void } else { u.type_of(u.fn_decls[i].gives)? }
+    if !u.is_data(gives) && gives != .Void { fail u.oops(name, "`${u.word(name)}` can't return `${u.show(gives)}`") }
+    u.fns.push(Fn { name: u.word(name), line: u.line(name), params, gives, stage, changes })
+}
+
+priv fn Unit.body_of(mut u: Unit, i: u32) fails { Oops } {
+    u.here = i
+    u.scope.clear()
+    u.block = 0
+    for j in 0..u.fns[i].params.len() {
+        let slot = u.fns[i].params[j]
+        let word = u.locals[slot].name.clone()
+        if u.local(word).is_some() { fail u.oops(u.fn_decls[i].params[j].name, "redefinition of `$word`") }
+        u.scope.push(slot)
+    }
+    let body = u.fn_decls[i].body
+    // A function's own block shares its parameters' names, so `let x` can't hide one.
+    for s in u.items(body) { u.step_of(s)? }
+    if u.fns[i].gives != .Void && !u.returns(body) {
+        fail u.oops(u.fn_decls[i].name, "`${u.fns[i].name}` returns `${u.show(u.fns[i].gives)}`, but can reach its end without a `return`")
+    }
+}
+
+/// Whether every way through `body` returns.
+priv fn Unit.returns(u: Unit, body: Span) -> bool {
+    for i in 0..body.n { if u.step_returns(u.at(body, i)) { return true } }
+    false
+}
+/// A loop counts as falling through, as it does for naga.
+priv fn Unit.step_returns(u: Unit, s: u32) -> bool {
+    match u.steps[s] {
+        .Return(_) | .Discard | .Continue => true
+        .Block(b) => u.returns(b)
+        .If { then, other, .. } => u.returns(then) && u.returns(other)
+        .Switch { cases, .. } => {
+            for c in 0..cases.n { if !u.returns(u.cases[u.at(cases, c)].body) { return false } }
+            true
+        }
+        _ => false
+    }
+}
+
+priv fn Unit.steps_of(mut u: Unit, body: Span) fails { Oops } {
+    let was = u.enter()
+    for s in u.items(body) { u.step_of(s)? }
+    u.leave(was)
+}
+
+priv fn Unit.condition(mut u: Unit, e: u32, what: str) fails { Oops } {
+    u.expr_of(e)?
+    if u.ty(e) != BOOL { fail u.wrong(e, "the `$what` condition has to be a `bool`, not `${u.show(u.ty(e))}`") }
+}
+
+priv fn Unit.step_of(mut u: Unit, s: u32) fails { Oops } {
+    let tok = u.step_from[s]
+    match u.steps[s] {
+        .Declare { bind, name, ty, value, .. } => {
+            let slot = u.declared(bind, name, ty, value)?
+            u.steps[s] = .Declare { bind, name, ty, value, slot }
+        }
+        .Assign { to, value } => {
+            let t = u.target(to)?
+            u.expr_of(value)?
+            if !u.become(value, t)? { fail u.wrong(value, "`${u.show(u.ty(value))}` can't be put in a `${u.show(t)}`") }
+        }
+        .Update { to, value, op, whole } => {
+            let t = u.target(to)?
+            let step = u.word(u.from[whole])
+            if (step == "++" || step == "--") && t != I32 && t != U32 { fail u.oops(tok, "increment/decrement operation requires reference type to be one of i32 or u32") }
+            u.expr_of(value)?
+            u.info[whole] = u.joined(whole, op, to, value)?
+            if u.ty(whole) != t { fail u.wrong(whole, "`${op_text(op)}=` gives a `${u.show(u.ty(whole))}`, which can't be put in a `${u.show(t)}`") }
+        }
+        .Drop(value) => {
+            u.expr_of(value)?
+            u.settle(value)?
+        }
+        .If { cond, then, other } => {
+            u.condition(cond, "if")?
+            u.steps_of(then)?
+            u.steps_of(other)?
+        }
+        .Switch { on, cases } => u.switch_of(on, cases)?
+        .Loop { before, cond, body, next, until } => {
+            let was = u.enter()
+            for x in u.items(before) { u.step_of(x)? }
+            if cond != NONE { u.condition(cond, "loop")? }
+            u.loops += 1
+            // What runs between turns sees the names of the turn itself, but only a `loop` has both.
+            let inner = u.enter()
+            for x in u.items(body) { u.step_of(x)? }
+            if cond != NONE || before.n > 0 { u.leave(inner) }
+            // It can't leave the loop it is part of but by `break if`.
+            let held = (u.loops, u.switches, u.closing)
+            u.loops = 0
+            u.switches = 0
+            u.closing = true
+            for x in u.items(next) { u.step_of(x)? }
+            u.loops = held.0
+            u.switches = held.1
+            u.closing = held.2
+            if until != NONE { u.condition(until, "break if")? }
+            u.leave(was)
+            u.loops -= 1
+        }
+        .Break => if u.loops == 0 && u.switches == 0 { fail u.oops(tok, "The `break` is used outside of a `loop` or `switch` context") }
+        .Continue => if u.loops == 0 { fail u.oops(tok, "The `continue` is used outside of a `loop` context") }
+        .Return(value) => {
+            if u.closing { fail u.oops(tok, "a `continuing` block can't `return`") }
+            let gives = u.fns[u.here].gives
+            let name = u.fns[u.here].name.clone()
+            if value == NONE {
+                if gives != .Void { fail u.oops(tok, "`$name` has to return a `${u.show(gives)}`") }
+                return
+            }
+            if gives == .Void { fail u.oops(tok, "`$name` returns nothing: give it a `-> type`") }
+            u.expr_of(value)?
+            if !u.become(value, gives)? { fail u.oops(tok, "`$name` returns a `${u.show(gives)}`, but this is a `${u.show(u.ty(value))}`") }
+        }
+        .Discard => {}
+        .Call(e) => {
+            let .Call { what, args } = u.nodes[e] else { return }
+            let i = u.call(e, what, args)?
+            u.info[e] = i
+            let unused = if i.means is .Fn(f) { u.attr(u.fn_decls[f].attrs, "must_use").is_some() } else { true }
+            if unused { fail u.wrong(e, "unused return value from function annotated with @must_use") }
+        }
+        .Block(body) => u.steps_of(body)?
+        .Assert(e) => u.assert_holds(e)?
+    }
+}
+
+priv fn Unit.declared(mut u: Unit, bind: Bind, name: u32, ty: u32, value: u32) -> u32 fails { Oops } {
+    if bind == .Const {
+        let v = u.typed_const(name, ty, value)?
+        return u.bind(name, bind, u.vals[v].ty, v)?
+    }
+    let t: Ty = if ty == NONE { .Void } else { u.type_of(ty)? }
+    if value != NONE {
+        u.expr_of(value)?
+        if ty == NONE {
+            u.settle(value)?
+            t = u.ty(value)
+        } else {
+            u.fit(value, t, name)?
+        }
+    }
+    let passes = bind == .Let && !(t is .Void)
+    if !u.is_data(t) && !passes { fail u.oops(name, "a `var` can't hold `${u.show(t)}`") }
+    let val = if value == NONE || bind == .Var { NONE } else { u.value(value) }
+    let slot = u.bind(name, bind, t, val)?
+    if t is .Ptr { .. } { u.locals[slot].part = u.is_part(value) }
+    slot
+}
+
+/// Where `=` and `+=` put a value: its type, once it is known to be a place that can be written.
+priv fn Unit.target(mut u: Unit, e: u32) -> Ty fails { Oops } {
+    u.expr_of(e)?
+    let i = u.info[e]
+    let bad = "invalid left-hand side of assignment"
+    match i.mem {
+        .Place(s) | .Lane(s) => {
+            if s == .Uniform { fail u.wrong(e, "$bad: `u_rune` can only be read") }
+            if s == .Private { u.fns[u.here].changes = true }
+            i.ty
+        }
+        .Value => {
+            if (u.nodes[e] is .Member { of, .. }) && i.ty.is_vec() && u.ty(of).is_vec() { fail u.wrong(e, "$bad: WGSL sets one part of a vector at a time") }
+            if i.means is .Local(s) {
+                let was = match u.locals[s].bind { .Param => "a parameter", .Const => "a `const`", _ => "a `let`" }
+                fail u.wrong(e, "$bad: `${u.locals[s].name}` is $was, copy it to a `var` to change it")
+            }
+            fail u.wrong(e, bad)
+        }
+    }
+}
+
+priv fn Unit.switch_of(mut u: Unit, on: u32, cases: Span) fails { Oops } {
+    u.expr_of(on)?
+    let k = if u.ty(on) is .Scalar(k) { k } else { Kind.Bool }
+    if !k.is_int() { fail u.wrong(on, "invalid `switch` selector") }
+    // Unsettled numbers all round make it a switch on an `i32`; one `2u` among them settles it.
+    for c in 0..cases.n {
+        let values = u.cases[u.at(cases, c)].values
+        for i in 0..values.n {
+            let v = u.at(values, i)
+            let _ = u.whole_const(v)?
+            if k == .AbsInt { k = u.ty(v).kind() ?? k }
+        }
+    }
+    let ty: Ty = .Scalar(k.settled())
+    if !u.become(on, ty)? { fail u.wrong(on, "invalid `switch` selector") }
+    let seen: Set<i64> = Set.new()
+    for c in 0..cases.n {
+        let values = u.cases[u.at(cases, c)].values
+        for i in 0..values.n {
+            let v = u.at(values, i)
+            if !u.become(v, ty)? { fail u.wrong(v, "invalid `switch` case selector value: it has to be a `${u.show(ty)}`") }
+            let n = u.lanes[u.vals[u.value(v)].at].i
+            if !seen.insert(n) { fail u.wrong(v, "Multiple `switch` cases for $n are present") }
+        }
+    }
+    u.switches += 1
+    for c in 0..cases.n { u.steps_of(u.cases[u.at(cases, c)].body)? }
+    u.switches -= 1
+}
+
+// ---------------------------------------------------------------- who calls whom
+
+/// Refuses recursion, and hands each function what the ones it calls use and change.
+priv fn Unit.settle_calls(mut u: Unit) fails { Oops } {
+    let looks: Vec<Look> = Vec.filled(u.fns.len(), Look.Todo)
+    for i in 0..u.fns.len() { u.visit(i.to_u32(), mut looks)? }
+}
+
+priv fn Unit.visit(mut u: Unit, i: u32, mut looks: Vec<Look>) fails { Oops } {
+    if looks[i] == .Done { return }
+    if looks[i] == .Doing { fail Oops { text: "declaration of `${u.fns[i].name}` is recursive: a shader's functions can't call themselves", line: u.fns[i].line } }
+    looks[i] = .Doing
+    for c in u.fns[i].calls.clone() {
+        u.visit(c, mut looks)?
+        for g in u.fns[c].uses.clone() { if !u.fns[i].uses.contains(g) { u.fns[i].uses.push(g) } }
+        if u.fns[c].changes { u.fns[i].changes = true }
+    }
+    looks[i] = .Done
+}
+
+/// The functions `i` reaches, itself last, each after those it calls.
+fn Unit.reached(u: Unit, i: u32, mut out: Vec<u32>) {
+    if out.contains(i) { return }
+    for c in u.fns[i].calls { u.reached(c, mut out) }
+    out.push(i)
+}

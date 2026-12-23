@@ -1,0 +1,113 @@
+/// `fs_main`'s way in and out: what the host's own vertex function hands it, and the one colour it
+/// gives back.
+namespace rycast.wgsl
+
+/// What an entry point is handed or gives.
+@derive(Copy, Eq)
+enum Port { Position, Uv, Front, Colour }
+
+priv const WANTED: str = "no `@fragment fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32>`"
+
+/// Refuses a module without a usable `fs_main`.
+fn Unit.check_entries(mut u: Unit) fails { Oops } {
+    let found = u.entry("fs_main")
+    let .Some(i) = found else { fail Oops { text: WANTED, line: 0 } }
+    if u.fns[i].stage != .Fragment { fail Oops { text: WANTED, line: 0 } }
+    // Nothing would ever call another one, and wgpu refuses the whole module for a mistake in it.
+    for j in 0..u.fns.len() {
+        let name = u.fns[j].name.clone()
+        if u.fns[j].stage != .None && name != "fs_main" && name != "rune_vs_main" { fail u.oops(u.fn_decls[j].name, "`$name`: `fs_main` is the only entry point a shader here has") }
+    }
+    u.ports_in = u.ways_in(i)?
+    u.colour_in_struct = u.way_out(i)?
+}
+
+/// What a `@builtin` or `@location` asks for; `out` for a result.
+priv fn Unit.port(mut u: Unit, name: u32, attrs: [Attr], ty: Ty, out: bool) -> Port fails { Oops } {
+    let word = u.word(name)
+    if u.attr(attrs, "builtin") is .Some(a) {
+        let what = if a.args.n == 1 { u.spelt(u.at(a.args, 0)) } else { "" }
+        if !out && what == "position" && ty == vec(4, .F32) { return .Position }
+        if !out && what == "front_facing" && ty == BOOL { return .Front }
+        fail u.oops(name, "`$word`: a shader here can't use `@builtin($what)` as a `${u.show(ty)}`")
+    }
+    let .Some(a) = u.attr(attrs, "location") else { fail u.oops(name, "`$word` needs `@builtin(position)` or `@location(0)`") }
+    if a.args.n != 1 || u.whole_const(u.at(a.args, 0))? != 0 { fail u.oops(name, "`$word`: a shader here has only `@location(0)`") }
+    if u.attr(attrs, "interpolate") is .Some(how) {
+        // Even `(perspective)` alone is refused when wgpu matches it with what the vertices give.
+        let fits = how.args.n == 2 && u.spelt(u.at(how.args, 0)) == "perspective" && u.spelt(u.at(how.args, 1)) == "center"
+        if !fits { fail u.oops(name, "`$word`: leave `@interpolate` out, it doesn't fit what the surface hands over") }
+    }
+    let want = if out { vec(4, .F32) } else { vec(2, .F32) }
+    if ty != want { fail u.oops(name, "`$word` at `@location(0)` has to be a `${u.show(want)}`, not `${u.show(ty)}`") }
+    if out { .Colour } else { .Uv }
+}
+
+/// The attributes and type of each field of structure `s`.
+priv fn Unit.ports(mut u: Unit, s: u32, out: bool) -> Vec<Port> fails { Oops } {
+    let ports: Vec<Port> = []
+    for f in 0..u.structs[s].fields.len() {
+        let attrs = u.struct_decls[s].fields[f].attrs.clone()
+        ports.push(u.port(u.struct_decls[s].fields[f].name, attrs, u.structs[s].fields[f].ty, out)?)
+    }
+    ports
+}
+
+/// For each parameter, what it is made of: a structure's fields, or itself.
+priv fn Unit.ways_in(mut u: Unit, i: u32) -> Vec<Vec<Port>> fails { Oops } {
+    let out: Vec<Vec<Port>> = []
+    let seen: Vec<Port> = []
+    for j in 0..u.fns[i].params.len() {
+        let name = u.fn_decls[i].params[j].name
+        let ty = u.locals[u.fns[i].params[j]].ty
+        let attrs = u.fn_decls[i].params[j].attrs.clone()
+        let ports: Vec<Port> = if ty is .Struct(s) { u.ports(s, false)? } else { [u.port(name, attrs, ty, false)?] }
+        for p in ports {
+            if seen.contains(p) { fail u.oops(name, "`${u.word(name)}` asks for something another parameter already has") }
+            seen.push(p)
+        }
+        out.push(move ports)
+    }
+    out
+}
+
+/// Whether the colour comes in a structure.
+priv fn Unit.way_out(mut u: Unit, i: u32) -> bool fails { Oops } {
+    let name = u.fn_decls[i].name
+    let ty = u.fns[i].gives
+    if ty == .Void { fail Oops { text: WANTED, line: u.fns[i].line } }
+    if ty is .Struct(s) {
+        let ports = u.ports(s, true)?
+        if ports.len() != 1 { fail u.oops(name, "`fs_main` gives one colour, at `@location(0)`") }
+        return true
+    }
+    let attrs = u.fn_decls[i].gives_attrs.clone()
+    let _ = u.port(name, attrs, ty, true)?
+    false
+}
+
+/// The two functions Metal is asked for by name.
+fn Unit.write_entries(u: Unit, mut m: Metal, vertex: u32, fragment: u32, own: str) {
+    let stage = "constant RuneShaderUniforms_& u_rune_ [[buffer(0)]]"
+    m.line("struct ryStage { float4 at [[position]]; float2 uv [[user(loc0)]]; };")
+    m.line("")
+    m.open("vertex ryStage rune_vs_main(uint n [[vertex_id]], $stage) {")
+    m.line("RuneShaderIn_ o = rune_vs_main_(n, u_rune_);")
+    m.line("return ryStage{o.pos_, o.uv_};")
+    m.close("}")
+    m.line("")
+    m.open("fragment float4 fs_main(ryStage in [[stage_in]], bool front [[front_facing]], $stage, texture2d<float> t_src_ [[texture(0)]], sampler s_src_ [[sampler(0)]]) {")
+    if own != "" { m.line(own) }
+    let xs: Vec<str> = []
+    for j in 0..u.ports_in.len() {
+        let parts: Vec<str> = []
+        for p in u.ports_in[j] { parts.push(match p { .Position => "in.at", .Uv => "in.uv", _ => "front" }) }
+        let all = std.text.join(parts, ", ")
+        let ty = u.locals[u.fns[fragment].params[j]].ty
+        xs.push(if ty is .Struct(_) { "${u.metal(mut m, ty)}{$all}" } else { all })
+    }
+    for x in u.extras(mut m, fragment) { xs.push(x.1.clone()) }
+    let call = "fs_main_(${std.text.join(xs, ", ")})"
+    m.line(if u.colour_in_struct && (u.fns[fragment].gives is .Struct(s)) { "return $call.${safe(u.structs[s].fields[0].name)};" } else { "return $call;" })
+    m.close("}")
+}

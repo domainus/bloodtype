@@ -1,0 +1,250 @@
+/// WGSL's types, and the shader as the parser and the checker fill it in.
+namespace rycast.wgsl
+
+/// The kinds of number (and truth). `AbsInt` and `AbsFloat` are those of a constant that hasn't
+/// had to choose a type yet: `1`, `2.5` and whatever is worked out from them.
+@derive(Copy, Eq)
+enum Kind { AbsInt, AbsFloat, I32, U32, F32, Bool }
+
+@derive(Copy, Eq)
+enum Space { Function, Private, Uniform }
+
+/// A type. What it is made of is named by place in `Unit.types`, which holds each type once.
+@derive(Copy, Eq)
+enum Ty {
+    Void
+    Scalar(Kind)
+    Vec { n: u32, kind: Kind }
+    Mat { cols: u32, rows: u32, kind: Kind }
+    Array { of: u32, len: u32 }
+    Struct(u32)
+    Ptr { to: u32, space: Space }
+    Texture
+    Sampler
+}
+
+struct Field { name: str, ty: Ty }
+
+/// `builtin` is what the result of `frexp` or `modf` is: a structure no shader can name.
+/// `size`: how many numbers it holds.
+struct Struct { name: str, fields: Vec<Field>, size: u64, builtin: bool = false }
+
+/// One number of a constant: `f` for the float kinds, `i` for the rest (0 or 1 for a bool).
+@derive(Copy)
+struct Lane { f: f64 = 0.0, i: i64 = 0 }
+
+/// A constant: its type and its numbers, all in a row in `Unit.lanes`.
+@derive(Copy)
+struct Val { ty: Ty, at: u32, n: u32 }
+
+/// Where an expression's value lives.
+@derive(Copy, Eq)
+enum Mem {
+    /// Nowhere: it can only be read.
+    Value
+    Place(Space)
+    /// One number of a vector: can be written, but has no address.
+    Lane(Space)
+}
+
+/// What a name or a call turned out to mean.
+@derive(Copy, Eq)
+enum Means { Nothing, Local(u32), Global(u32), Fn(u32), Make(Ty), Builtin }
+
+/// What the checker found out about an expression. `val` is its value when that is constant.
+@derive(Copy)
+struct Info { ty: Ty = .Void, val: u32 = 0xffffffff, mem: Mem = .Value, means: Means = .Nothing }
+
+/// `part`: it points inside a variable, not at the whole of one.
+struct Local { name: str, bind: Bind, ty: Ty, val: u32, part: bool = false }
+
+@derive(Copy, Eq)
+enum Stage { None, Vertex, Fragment, Compute }
+
+struct Fn {
+    name: str
+    line: u32
+    /// The parameters' places in `Unit.locals`.
+    params: Vec<u32>
+    gives: Ty
+    stage: Stage
+    calls: Vec<u32> = []
+    /// The module's variables it uses, itself or through what it calls.
+    uses: Vec<u32> = []
+    /// Whether calling it can change something its caller sees.
+    changes: bool = false
+}
+
+struct Global { name: str, ty: Ty, value: u32, space: Space }
+
+@derive(Copy, Eq)
+enum Look { Todo, Doing, Done }
+
+/// A `const` or `alias`, looked at when first needed: they may come in any order.
+@derive(Copy)
+struct Lazy { look: Look = .Todo, val: u32 = 0xffffffff, ty: Ty = .Void }
+
+/// A whole shader, from its text to what the checker knows of it.
+struct Unit {
+    text: str
+    toks: Vec<Tok>
+    nums: Vec<Num>
+    pos: u32 = 0
+    depth: u32 = 0
+    nodes: Vec<Node> = []
+    /// Each expression's token.
+    from: Vec<u32> = []
+    refs: Vec<u32> = []
+    steps: Vec<Step> = []
+    step_from: Vec<u32> = []
+    cases: Vec<Case> = []
+    decls: Map<str, Decl> = Map.new()
+    consts: Vec<GlobalDecl> = []
+    vars: Vec<GlobalDecl> = []
+    aliases: Vec<GlobalDecl> = []
+    fn_decls: Vec<FnDecl> = []
+    struct_decls: Vec<StructDecl> = []
+    asserts: Vec<u32> = []
+
+    types: Vec<Ty> = []
+    structs: Vec<Struct> = []
+    struct_looks: Vec<Lazy> = []
+    const_looks: Vec<Lazy> = []
+    alias_looks: Vec<Lazy> = []
+    vals: Vec<Val> = []
+    lanes: Vec<Lane> = []
+    info: Vec<Info> = []
+    fns: Vec<Fn> = []
+    globals: Vec<Global> = []
+    locals: Vec<Local> = []
+    /// The names that can be seen from here, innermost last, by place in `locals`.
+    scope: Vec<u32> = []
+    /// Where the innermost block's names begin in `scope`.
+    block: u32 = 0
+    /// The function being checked.
+    here: u32 = 0
+    loops: u32 = 0
+    switches: u32 = 0
+    /// In a loop's `continuing` part.
+    closing: bool = false
+    /// What each of `fs_main`'s parameters is made of, and whether its colour comes in a structure.
+    ports_in: Vec<Vec<Port>> = []
+    colour_in_struct: bool = false
+}
+
+fn Unit.word(u: Unit, tok: u32) -> str {
+    let t = u.toks[tok]
+    u.text[t.at.to_u64()..t.end.to_u64()].clone()
+}
+fn Unit.line(u: Unit, tok: u32) -> u32 { u.toks[tok].line }
+/// What's wrong at token `tok`.
+fn Unit.oops(u: Unit, tok: u32, move text: str) -> Oops { Oops { text, line: u.toks[tok].line } }
+/// What's wrong with expression `e`.
+fn Unit.wrong(u: Unit, e: u32, move text: str) -> Oops { u.oops(u.from[e], text) }
+
+/// Expression `e` as its author wrote its last word (for messages).
+fn Unit.spelt(u: Unit, e: u32) -> str { u.word(u.from[e]) }
+
+// ---------------------------------------------------------------- types
+
+const F32: Ty = Ty.Scalar(Kind.F32)
+const I32: Ty = Ty.Scalar(Kind.I32)
+const U32: Ty = Ty.Scalar(Kind.U32)
+const BOOL: Ty = Ty.Scalar(Kind.Bool)
+
+fn Kind.is_abstract(k: Kind) -> bool { k == .AbsInt || k == .AbsFloat }
+fn Kind.is_float(k: Kind) -> bool { k == .AbsFloat || k == .F32 }
+fn Kind.is_int(k: Kind) -> bool { k == .AbsInt || k == .I32 || k == .U32 }
+/// The kind a constant takes when nothing asks for another.
+fn Kind.settled(k: Kind) -> Kind { match k { .AbsInt => .I32, .AbsFloat => .F32, _ => k } }
+/// Whether a constant of kind `a` can become `b` by itself.
+fn Kind.becomes(a: Kind, b: Kind) -> bool {
+    a == b || (a == .AbsInt && b != .Bool) || (a == .AbsFloat && b == .F32)
+}
+/// The kind two operands meet in.
+fn Kind.meet(a: Kind, b: Kind) -> Option<Kind> {
+    if a.becomes(b) { return .Some(b) }
+    if b.becomes(a) { .Some(a) } else { .None }
+}
+
+fn Unit.keep(mut u: Unit, t: Ty) -> u32 {
+    for i in 0..u.types.len() { if u.types[i] == t { return i.to_u32() } }
+    u.types.push(t)
+    (u.types.len() - 1).to_u32()
+}
+fn Unit.array(mut u: Unit, of: Ty, len: u32) -> Ty { Ty.Array { of: u.keep(of), len } }
+
+/// The kind of number `t` is made of, for a scalar, vector or matrix.
+fn Ty.kind(t: Ty) -> Option<Kind> {
+    match t { .Scalar(k) => .Some(k), .Vec { kind, .. } => .Some(kind), .Mat { kind, .. } => .Some(kind), _ => .None }
+}
+/// `t` made of `k`.
+fn Ty.of_kind(t: Ty, k: Kind) -> Ty {
+    match t { .Scalar(_) => .Scalar(k), .Vec { n, .. } => .Vec { n, kind: k }, .Mat { cols, rows, .. } => .Mat { cols, rows, kind: k }, _ => t }
+}
+fn Ty.is_scalar(t: Ty) -> bool { t is .Scalar(_) }
+fn Ty.is_vec(t: Ty) -> bool { t is .Vec { .. } }
+fn Ty.is_mat(t: Ty) -> bool { t is .Mat { .. } }
+/// How many numbers wide: 1 for a scalar.
+fn Ty.wide(t: Ty) -> u32 { match t { .Vec { n, .. } => n, _ => 1 } }
+fn vec(n: u32, kind: Kind) -> Ty { if n == 1 { Ty.Scalar(kind) } else { Ty.Vec { n, kind } } }
+
+fn Unit.is_abstract(u: Unit, t: Ty) -> bool {
+    match t {
+        .Array { of, .. } => u.is_abstract(u.types[of])
+        _ => if t.kind() is .Some(k) { k.is_abstract() } else { false }
+    }
+}
+/// `t` with its numbers settled on a kind a GPU has.
+fn Unit.settled(mut u: Unit, t: Ty) -> Ty {
+    match t {
+        .Array { of, len } => {
+            let inner = u.types[of]
+            let s = u.settled(inner)
+            u.array(s, len)
+        }
+        _ => if t.kind() is .Some(k) { t.of_kind(k.settled()) } else { t }
+    }
+}
+
+/// The most numbers one value may hold.
+const MOST_NUMBERS: u64 = 65536
+
+/// How many numbers a value of type `t` holds.
+fn Unit.size(u: Unit, t: Ty) -> u64 {
+    match t {
+        .Scalar(_) => 1
+        .Vec { n, .. } => n.to_u64()
+        .Mat { cols, rows, .. } => (cols * rows).to_u64()
+        .Array { of, len } => u.size(u.types[of]) * len.to_u64()
+        .Struct(s) => u.structs[s].size
+        _ => 0
+    }
+}
+
+/// Whether a value of type `t` can be built, stored and passed about.
+fn Unit.is_data(u: Unit, t: Ty) -> bool {
+    match t { .Void | .Ptr { .. } | .Texture | .Sampler => false, _ => true }
+}
+
+fn Kind.show(k: Kind) -> str {
+    match k { .AbsInt => "{AbstractInt}", .AbsFloat => "{AbstractFloat}", .I32 => "i32", .U32 => "u32", .F32 => "f32", .Bool => "bool" }
+}
+
+/// `t` as WGSL spells it.
+fn Unit.show(u: Unit, t: Ty) -> str {
+    match t {
+        .Void => "nothing"
+        .Scalar(k) => k.show()
+        .Vec { n, kind } => "vec$n<${kind.show()}>"
+        .Mat { cols, rows, kind } => "mat${cols}x$rows<${kind.show()}>"
+        .Array { of, len } => "array<${u.show(u.types[of])}, $len>"
+        .Struct(s) => u.structs[s].name.clone()
+        .Ptr { to, space } => {
+            let s = match space { .Function => "function", .Private => "private", .Uniform => "uniform" }
+            "ptr<$s, ${u.show(u.types[to])}>"
+        }
+        .Texture => "texture_2d<f32>"
+        .Sampler => "sampler"
+    }
+}
