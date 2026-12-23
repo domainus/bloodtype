@@ -50,6 +50,7 @@ priv struct Extras { own: bool = false, dimmed: bool = false, column: Option<str
 
 priv fn row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
     let r = s.rows[n]
+    if r.target is .Answer { text, copy, note } { answer_card(s, mut look, mut v, n, text, copy, note); return }
     let picked = n == s.phase.row()
     let ground = kit.row_ground(look, picked)
     let extras = Extras {}

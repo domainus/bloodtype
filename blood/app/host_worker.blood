@@ -3,7 +3,9 @@ namespace rycast
 
 pub enum HostJob {
     /// Read the system's time zones, for reading typed dates with what `sets` add (`next fri`).
-    Zones { tz: Option<str>, sets: Vec<rycast.calc.Added> }
+    Zones { load: u64, tz: Option<str>, sets: Vec<rycast.calc.Added> }
+    /// Root search's files for `query`.
+    Files { query: str, folders: Vec<str>, skip: Vec<str> }
     /// Show the system's panel for field `at` of the form at `depth`.
     Choose { pick: rycast.os.Pick, depth: u64, at: u64 }
     /// Put `text` where the `chars` just typed are, the caret `back` from its end; or only take
@@ -21,7 +23,8 @@ pub enum HostJob {
 }
 
 pub enum HostDone {
-    Zones { calc: rycast.calc.Calculator }
+    Zones { load: u64, calc: rycast.calc.Calculator }
+    Files { hits: Vec<rycast.launcher.FileHit> }
     /// `.None` when the user cancelled, or there is no panel to show and `why` says so.
     Chosen { depth: u64, at: u64, paths: Option<Vec<str>>, why: str }
     Erased { plugin: str, value: std.json.Value }
@@ -38,12 +41,13 @@ pub enum HostDone {
     Heard { what: Heard }
 }
 
-pub fn host_work(session: rycast.platform.Session, move job: HostJob) -> HostDone needs { std.sys.Fs, std.sys.Clock, rycast.os.Files, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Secrets } {
+pub fn host_work(session: rycast.platform.Session, move job: HostJob) -> HostDone needs { std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Files, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Secrets } {
     match move job {
-        .Zones { tz, sets } => {
+        .Files { query, folders, skip } => .Files(try { file_hits(session, query, folders, skip, ROOT_FILES)? } catch { rycast.os.Refused { .. } => [] })
+        .Zones { load, tz, sets } => {
             let calc = rycast.calc.Calculator.new(rycast.calc.Zones.load_with(tz))
             let _ = calc.sync(move sets)
-            .Zones(move calc)
+            .Zones { load, calc }
         }
         .Choose { pick, depth, at } => {
             let why = ""
@@ -73,7 +77,13 @@ pub fn host_work(session: rycast.platform.Session, move job: HostJob) -> HostDon
 
 fn host_landed(mut s: State, move done: HostDone, mut cmds: ui.Cmds<Msg>) {
     match move done {
-        .Zones(calc) => { s.host.reader = .Ready(move calc); read_dates(mut s); retype_dates(mut s) }
+        .Zones { load, calc } => if load == s.host.loads {
+            s.host.reader = .Ready(move calc)
+            read_dates(mut s)
+            retype_dates(mut s)
+            if s.stack.is_empty() && !s.query.value.is_empty() { relist(mut s) }
+        }
+        .Files(hits) => files_event(mut s, .Found(hits))
         .Chosen { depth, at, paths, why } => {
             paths_chosen(mut s, depth, at, paths)
             if !why.is_empty() { toast_event(mut s, .Show(Toast { title: why, style: .Failure })) }

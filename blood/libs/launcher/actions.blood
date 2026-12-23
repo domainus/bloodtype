@@ -119,6 +119,17 @@ pub fn for_row(catalog: rycast.catalog.Catalog, row: Row, macos: bool, own: [str
         .Mention(_) => groups.push([act("Complete", "enter", .Primary)])
         .Argument { .. } => groups.push([act("Run", "enter", .Primary)])
         .ViewItem(_) => {}
+        .Answer { copy, .. } => groups.push([act("Copy Answer", "enter", .Primary), act("Paste Answer", "cmd+enter", .View { does: .Paste(copy.clone()), item: .None })])
+        .Action(.File(path)) => {
+            groups.push([
+                act(if row.kind == "Folder" { "Open Folder" } else { "Open File" }, "enter", .Primary)
+                act(reveal_label(macos), "cmd+enter", .Reveal(path.clone()))
+                on_file("Open With…", "cmd+shift+o", .OpenWith(path.clone()))
+                on_file("Quick Look", "cmd+y", .ToggleQuickLook)
+            ])
+            groups.push([on_file("Copy Path", "cmd+shift+c", .Copy(path.clone())), on_file("Copy Name", "cmd+alt+c", .Copy(row.title.clone()))])
+            groups.push([Action { title: "Move to Trash", shortcut: Chord.parse("ctrl+x"), destructive: true, does: .View { does: .Trash([path.clone()]), item: .None } }])
+        }
         .Action(.Fallback { .. }) => groups.push([act("Run", "enter", .Primary)])
         .Action(id) => {
             let key = id.text()
@@ -152,6 +163,9 @@ pub fn for_row(catalog: rycast.catalog.Catalog, row: Row, macos: bool, own: [str
     }
     out
 }
+
+/// One of the built-in actions a plugin's row can have, on a file root search found.
+priv fn on_file(title: str, chord: str, move does: rycast.views.Does) -> Action { act(title, chord, .View { does, item: .None }) }
 
 /// Raycast's favorites actions and their chords: ⇧⌘F pins, ⌃⌘↑ and ⌃⌘↓ reorder.
 priv fn favorite_actions(catalog: rycast.catalog.Catalog, key: str) -> Vec<Action> {

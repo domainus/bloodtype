@@ -141,13 +141,13 @@ test "an empty query lists favorites, then what was opened, then the rest" {
     let c = sample()
     c.visit("app:notes", .None, 1000)
     let _ = c.edit_favorites { mut f => f.add("cmd:settings.open") }
-    let rows = root_rows(c, "", 2000, [])
+    let rows = root_rows(c, "", 2000, [], [])
     assert([r.title.clone() for r in rows] == ["Settings", "Notes", "Safari", "GitHub"])
     assert(rows[0].group is .Favorites && rows[1].group is .Suggestions && rows[2].group is .Applications && rows[3].group is .Items)
 }
 
 test "a keyword and text run an item, and Quick AI comes last" {
-    let rows = root_rows(sample(), "gh rycast", 0, [])
+    let rows = root_rows(sample(), "gh rycast", 0, [], [])
     assert(rows[0].detail == "Query: rycast")
     assert(rows[rows.len() - 1].target is .AskAi)
 }
@@ -155,6 +155,6 @@ test "a keyword and text run an item, and Quick AI comes last" {
 test "a favorite offers to move only where it can" {
     let c = sample()
     let _ = c.edit_favorites { mut f => f.add("app:safari") }
-    let rows = root_rows(c, "", 0, [])
+    let rows = root_rows(c, "", 0, [], [])
     assert([a.title.clone() for a in for_row(c, rows[0], true, [])] == ["Open Application", "Show in Finder", "Remove from Favorites", "Set Alias…", "Set Hotkey…"])
 }

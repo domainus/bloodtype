@@ -43,6 +43,7 @@ priv fn panel_answer(mut s: State, command: rycast.control.PanelCommand, from: H
             // The caller, who has a clock, fills in how long it took.
             return .Items { items: [info(s, s.catalog.items()[i]) for i in s.catalog.rank(query, s.now_ms, most)], micros: 0 }
         }
+        .Calc { query, explain } => return calc_report(s, query, explain)
         .Actions { prefix } => {
             let items = [info(s, i) for i in s.catalog.items() if i.key.starts_with(prefix ?? "")]
             items.sort_by { (a: rycast.control.ItemInfo, b: rycast.control.ItemInfo) -> Ordering => std.text.cmp(a.action, b.action) }
@@ -251,6 +252,7 @@ priv fn target(t: rycast.launcher.Target) -> str {
         .Argument { id, text, .. } => "${id.text()} ${text}".trim_end().clone()
         .AskAi => "ask-ai"
         .Mention(server) => "mention:${server}"
+        .Answer { copy, .. } => "answer:${copy}"
         .ViewItem(i) => "view-item:${i}"
     }
 }

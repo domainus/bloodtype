@@ -114,6 +114,14 @@ fn perform_service(mut s: State, plugin: str, move call: rycast.plugins.Call, mu
             note(mut s, plugin, .Notification, if body.is_empty() { title } else { "${title}: ${body}" })
             send_service(mut s, plugin, m, move call, .None, .Nothing)
         }
+        // Where to look is the Files plugin's settings, whoever asks.
+        .FilesSearch => {
+            let (folders, skip) = file_scope(s)
+            while call.args.len() < 2 { call.args.push(.Null) }
+            call.args.push(list_json(folders))
+            call.args.push(list_json(skip))
+            send_service(mut s, plugin, m, move call, .None, .Nothing)
+        }
         .CalendarRequestAccess => send_service(mut s, plugin, m, move call, .None, .CalendarAsked)
         .MCPCall => s.jobs.push(.Ai(.Call { plugin: plugin.clone(), id: call.id, server: text_arg(call, 0), tool: text_arg(call, 1), args: if call.args.len() > 2 { call.args[2].clone() } else { std.json.ObjectBuilder.finish(std.json.object()) } }))
         _ => send_service(mut s, plugin, m, move call, .None, .Nothing)

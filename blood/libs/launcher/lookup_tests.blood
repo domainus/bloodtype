@@ -1,0 +1,58 @@
+/// Proves the file lookup over every order typing, pauses and answers can come in.
+namespace rycast.launcher
+
+/// The lookup beside the world: the question the index is working on, and the pauses still to come.
+@derive(Eq, Hash, Show)
+priv struct Desk { lookup: Lookup, running: Option<str>, pauses: Vec<str>, typed: Option<str>, twice: bool }
+
+priv struct Typing {}
+
+priv fn one(name: str) -> FileHit { FileHit { path: "/${name}", name: name.clone(), folder: false, place: "/" } }
+
+priv fn told(d: Desk, move event: LookupEvent) -> Desk {
+    let next = d.clone()
+    match event {
+        .Typed(q) => next.typed = .Some(q.clone())
+        .Cleared => next.typed = .None
+        .Paused(q) => { let left: Vec<str> = []; for p in next.pauses { if p != q { left.push(p.clone()) } }; next.pauses = left }
+        .Found(_) => next.running = .None
+    }
+    match next.lookup.step(move event) {
+        .Some(.Wait(q)) => if !next.pauses.contains(q) { next.pauses.push(q); next.pauses.sort() }
+        .Some(.Ask(q)) => { if next.running is .Some(_) { next.twice = true }; next.running = .Some(q) }
+        .None => {}
+    }
+    next
+}
+
+impl verify.Model<Desk, LookupEvent> for Typing {
+    fn init(_m: Self, mut out: Vec<Desk>) { out.push(Desk { lookup: .Empty, running: .None, pauses: [], typed: .None, twice: false }) }
+
+    fn actions(_m: Self, d: Desk, mut out: Vec<LookupEvent>) {
+        for q in ["a", "b", "c"] { out.push(.Typed(q.clone())) }
+        out.push(.Cleared)
+        for p in d.pauses { out.push(.Paused(p.clone())) }
+        if d.running is .Some(q) { out.push(.Found([one(q)])) }
+    }
+
+    fn step(_m: Self, d: Desk, a: LookupEvent) -> Option<Desk> { .Some(told(d, a.clone())) }
+
+    fn check(_m: Self, d: Desk, mut broken: Vec<verify.FailureId>) {
+        if d.twice { broken.push(verify.FailureId.invariant("files", .Custom("one question at a time"))) }
+        // With nothing left to wait for, what shows is the answer to what is typed.
+        if d.running is .None && d.pauses.is_empty() {
+            let right = match d.typed { .None => d.lookup is .Empty, .Some(q) => match d.lookup { .Answered { query, hits } => query == q && hits[0].name == q, _ => false } }
+            if !right { broken.push(verify.FailureId.invariant("files", .Custom("it settles on what is typed"))) }
+        }
+    }
+}
+
+test "the file lookup asks once at a time and settles on what is typed" {
+    let _ = verify.spec<Typing, Desk, LookupEvent>(Typing {}).explore(name: "files")
+}
+
+test "stale hits that still match stay until the answer" {
+    let l: Lookup = .Pausing { query: "not", previous: [one("photo.png"), one("notes.txt")] }
+    let shown = l.shown("not")
+    assert(shown.len() == 1 && shown[0].name == "notes.txt")
+}

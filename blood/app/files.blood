@@ -1,0 +1,118 @@
+/// File search in the app: root search's rows and a plugin's `Files.Search` ask the same way. The
+/// Files plugin (`plugins/files`) owns the settings, as its preferences.
+namespace rycast
+
+/// The most file rows root search shows (Nanolight's `max_rows`).
+const ROOT_FILES: u64 = 5
+/// How long typing must pause before root search asks the index (Nanolight's `pause_ms`).
+priv const PAUSE_MS: u64 = 90
+
+/// Root search's text changed, or the panel closed.
+fn files_typed(mut s: State) {
+    if !s.stack.is_empty() { return }
+    let asks = !(s.phase is .Hidden) && !(rycast.os.FileQuery.parse(s.query.value, s.home) is .Ignored) && (files_pref(s, "rootSearch").as_bool() ?? false)
+    files_event(mut s, if asks { .Typed(s.query.value.trim().clone()) } else { .Cleared })
+}
+
+fn files_event(mut s: State, move event: rycast.launcher.LookupEvent) {
+    let found = event is .Found(_)
+    match s.host.files.step(move event) {
+        .Some(.Wait(query)) => ring_in(mut s, PAUSE_MS, .FilesDue(query))
+        .Some(.Ask(query)) => { let (folders, skip) = file_scope(s); s.jobs.push(.Host(.Files { query, folders, skip })) }
+        .None => {}
+    }
+    if found && s.stack.is_empty() && !(s.phase is .Hidden) { relist(mut s) }
+}
+
+/// Root search's rows: the calculator's answer, the catalog's, then files.
+fn root_list(s: State) -> Vec<rycast.launcher.Row> {
+    let query = s.query.value
+    let rows: Vec<rycast.launcher.Row> = []
+    if calc_answer(s, query) is .Some(a) {
+        let icon = rycast.catalog.Icon.Image(Box.new(rycast.catalog.Image { source: .Symbol("equal"), dark: .None, mask: .None, tint: .None, fallback: .None }))
+        rows.push(rycast.launcher.Row { target: .Answer { text: a.text.clone(), copy: a.copy.clone(), note: a.note() }, title: a.text.clone(), detail: a.note() ?? "Calculator", icon, group: .Calculator, kind: "Calculator" })
+    }
+    rows.append_move(rycast.launcher.root_rows(s.catalog, query, s.now_ms, offers(s, query), s.host.files.shown(query.trim())))
+    rows
+}
+
+/// Lists root search again under the pick, for rows that came late.
+fn relist(mut s: State) {
+    let at = s.list.scroller.offset()
+    refresh(mut s)
+    let _ = s.list.scroller.scroll_by(at.to_f32())
+    let n = s.rows.len()
+    if n > 0 && s.phase.row() >= n { let _ = rycast.launcher.step(mut s.phase, .Pick { index: n - 1, count: n }) }
+}
+
+priv fn files_pref(s: State, id: str) -> std.json.Value { match pref_of(s, "files", id) { .Some(p) => pref_value(s, "files", p), .None => .Null } }
+
+/// The folders to look in and what to leave out, as the user wrote them.
+fn file_scope(s: State) -> (Vec<str>, Vec<str>) {
+    let folders = entries(files_pref(s, "folders"))
+    if folders.is_empty() { folders.push("~") }
+    (folders, entries(files_pref(s, "skip")))
+}
+
+/// A preference's text split at commas and new lines.
+priv fn entries(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in (v.as_str() ?? "").replace("\n", ",").split(",") { let one = part.trim(); if !one.is_empty() { out.push(one.clone()) } }
+    out
+}
+
+fn list_json(items: [str]) -> std.json.Value {
+    let out: Vec<std.json.Value> = [.Str(i.clone()) for i in items]
+    listed(move out)
+}
+
+/// Runs one search to the end, on a worker: a path lists that path, a name asks the index and is
+/// ranked by the launcher's matcher, then come the names only the index matches (Spotlight also
+/// ignores accents).
+fn file_hits(session: rycast.platform.Session, query: str, folders: [str], skip: [str], limit: u64) -> Vec<rycast.launcher.FileHit> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { rycast.os.Refused } {
+    match rycast.os.FileQuery.parse(query, session.home) {
+        .Ignored => []
+        .Path(p) => hits_at(session, rycast.os.complete(p, limit), limit)
+        .Name(text) => {
+            let paths = rycast.os.find(text, rycast.os.FileScope.new(folders, skip, session.home), limit, { => false })?
+            let named: Vec<rycast.launcher.FileHit> = [rycast.launcher.FileHit { path: p.clone(), name: std.path.file_name(p) ?? p.clone(), folder: false, place: "" } for p in paths]
+            let best = rycast.launcher.ranked_hits(text, named)
+            let order: Vec<str> = [h.path.clone() for h in best]
+            let ranked: Set<str> = []
+            for p in order { ranked.insert(p.clone()) }
+            for p in paths { if !ranked.contains(p) { order.push(p.clone()) } }
+            hits_at(session, order, limit)
+        }
+    }
+}
+
+/// What is at each path now; one with nothing there any more is left out.
+priv fn hits_at(session: rycast.platform.Session, paths: [str], limit: u64) -> Vec<rycast.launcher.FileHit> needs { std.sys.Fs } {
+    let out: Vec<rycast.launcher.FileHit> = []
+    for path in paths {
+        if out.len() == limit { break }
+        let end = path.len()
+        while end > 1 && path.byte(end - 1) == '/' { end -= 1 }
+        let p = path[0..end].clone()
+        let .Some(info) = rycast.os.file_info(p) else { continue }
+        let place = std.path.parent(p) ?? "/"
+        if place == session.home { place = "~" } else if place.starts_with("${session.home}/") { place = "~${place[session.home.len()..place.len()]}" }
+        out.push(rycast.launcher.FileHit { name: std.path.file_name(p) ?? p.clone(), path: p, folder: info.folder, place })
+    }
+    out
+}
+
+/// `Files.Search`, whose folders and skips the app added to the call.
+fn found_files(session: rycast.platform.Session, call: rycast.plugins.Call) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { rycast.os.Refused } {
+    let limit = if arg(call, 1).as_f64() is .Some(n) { std.num.clamp(n, 1.0, 500.0).to_u64() } else { 50 }
+    let out: Vec<std.json.Value> = []
+    for h in file_hits(session, text_arg(call, 0), texts(arg(call, 2)), texts(arg(call, 3)), limit)? {
+        let o = std.json.object()
+        o.push("path", .Str(h.path.clone()))
+        o.push("name", .Str(h.name.clone()))
+        o.push("folder", .Bool(h.folder))
+        o.push("where", .Str(h.place.clone()))
+        out.push(std.json.ObjectBuilder.finish(move o))
+    }
+    listed(move out)
+}

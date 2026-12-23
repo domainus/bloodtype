@@ -1,0 +1,112 @@
+/// The calculator in the app: its answer above root search, drawn as a card, and `rycast-blood calc`.
+namespace rycast
+
+/// The answer to `query`, if it has one.
+fn calc_answer(s: State, query: str) -> Option<rycast.calc.Answer> {
+    if query.trim().is_empty() { return .None }
+    let .Ready(calc) = s.host.reader else { return .None }
+    calc.answer(calc_now(s), query)
+}
+
+priv fn calc_now(s: State) -> rycast.calc.Instant { rycast.calc.Instant.of(s.now_ms.to_i64() * 1_000_000) }
+
+/// `rycast-blood calc`. The caller, who has a clock, fills in how long it took.
+fn calc_report(s: State, query: str, explain: bool) -> rycast.control.Reply {
+    let .Ready(calc) = s.host.reader else { return .Error { code: .Busy, message: "the calculator is still loading" } }
+    let a = calc.analyze(calc_now(s), query, explain)
+    let r = rycast.control.CalcReport { query: query.clone(), as_of: [], tokens: a.tokens.clone(), readings: [], micros: 0 }
+    match a.outcome {
+        .Answer(x) => { r.answer = .Some(x.text.clone()); r.copy = .Some(x.copy.clone()); r.as_of = x.as_of.clone() }
+        .Silent(why) => r.silence = .Some(why.text())
+    }
+    for x in a.readings {
+        let result: rycast.control.Outcome = match x.result { .Ok(value) => .Ok { value: value.clone() }, .Err(why) => .Err { why: why.clone() } }
+        r.readings.push(rycast.control.CalcReading { text: x.text.clone(), phrase_words: x.phrase_words, phrases: x.phrases, result })
+    }
+    .Calc { report: r }
+}
+
+priv const BADGE: f32 = 26.0
+
+/// The answer as Raycast draws it: the question on the left and the answer on the right, large, an
+/// arrow between, and a caption under each that has one.
+fn answer_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64, text: str, copy: str, note: Option<str>) {
+    let (st, p) = (look.style, look.palette)
+    let picked = n == s.phase.row()
+    let (token, k): (kit.Token, f32) = if picked { (.Selection, 1.0) } else { (.Control, 0.5) }
+    let ground = p.over(p.ground(), token, k)
+    // Under the answer, what ↵ copies when it differs from what shows.
+    let copied: Option<str> = if copy == text { .None } else { .Some(copy.clone()) }
+    let captions = !(note is .None) || !(copied is .None)
+    let half = (kit.PANEL_W - 2.0 * st.list_inset - BADGE) / 2.0
+    let fill = ui.Style { radius: st.card_radius, corners: st.corners.shape(), bg: .Some(p.on_panel(token, k)) }
+    v.row("answer", ui.Box { w: .Fill, h: .Fixed(st.card_height), style: v.style(fill) }) { mut v =>
+        v.on_click(.ClickRow(n))
+        half_card(mut look, mut v, "question", question_runs(s.query.value.trim(), look), note, captions, half, ground)
+        v.col("middle", ui.Box { w: .Fixed(BADGE), h: .Fill, pad: ui.Insets.xy(0.0, 14.0), gap: 6.0, align: .Center }) { mut v =>
+            let line = ui.Style { bg: .Some(p.over(ground, .Separator)) }
+            v.rect("above", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(line) })
+            let badge = ui.Style { radius: BADGE / 2.0, bg: .Some(p.over(ground, .Raised)), border_w: 1.0, border: .Some(p.over(ground, .Border)) }
+            v.row("badge", ui.Box { w: .Fixed(BADGE), h: .Fixed(BADGE), align: .Center, justify: .Center, style: v.style(badge) }) { mut v =>
+                look.icons.draw(mut v, "arrow", "rycast-arrow-right", 14.0, p.rgba(.SecondaryText))
+            }
+            v.rect("below", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(line) })
+        }
+        half_card(mut look, mut v, "result", [kit.Run { text: text.clone(), type_: st.types.hero, ink: p.of(.Text) }], copied, captions, half, ground)
+    }
+}
+
+priv fn half_card(mut look: kit.Look, mut v: ui.View<Msg>, key: str, runs: Vec<kit.Run>, caption: Option<str>, captions: bool, width: f32, ground: ui.Color) {
+    let hero = look.style.types.hero
+    let room = width - 32.0
+    v.col(key, ui.Box { w: .Fixed(width), h: .Fill, align: .Center, justify: .Center, gap: 14.0 }) { mut v =>
+        v.row("big", ui.Box { w: .Hug, h: .Hug, align: .Center }) { mut v =>
+            let left = room
+            for i in 0..runs.len() {
+                if left <= 0.0 { break }
+                let words = look.texts.widths.cut(mut v, runs[i].text, hero, left)
+                left -= look.texts.widths.of(mut v, words, hero)
+                v.row_ix(i, ui.Box { w: .Hug }) { mut v => kit.words(mut v, "run", words, hero, runs[i].ink) }
+                if words != runs[i].text { break }
+            }
+        }
+        if caption is .Some(c) {
+            let pill = ui.Style { radius: 12.0, bg: .Some(look.palette.over(ground, .Control)), pad: ui.Insets.xy(10.0, 0.0) }
+            v.row("caption", ui.Box { w: .Hug, h: .Fixed(24.0), align: .Center, style: v.style(pill) }) { mut v =>
+                let t = look.style.types.label
+                kit.words(mut v, "text", look.texts.widths.cut(mut v, c, t, room - 20.0), t, look.palette.of(.SecondaryText))
+            }
+        } else if captions {
+            // An empty pill's height, so both halves line up; with no captions at all, none.
+            v.spacer("caption", .Fixed(1.0), .Fixed(24.0))
+        }
+    }
+}
+
+priv const JOINING: [str; 10] = ["in", "to", "as", "of", "at", "into", "on", "plus", "minus", "times"]
+priv const OPERATORS: str = "+-*/×÷^%=()"
+
+/// The question with its operators and joining words dimmed (`2 + 2`, `now in utc`), as Raycast's
+/// calculator shows it.
+priv fn question_runs(text: str, look: kit.Look) -> Vec<kit.Run> {
+    let out: Vec<kit.Run> = []
+    let word = ""
+    for c in std.text.chars(text) {
+        let one = ""
+        std.text.push_char(mut one, c)
+        let sign = OPERATORS.contains(one)
+        let first = one.byte(0)
+        let letter = !sign && (first >= 0x80 || first == '.' || (first >= '0' && first <= '9') || (first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z'))
+        if letter { word.push(one); continue }
+        add_run(mut out, look, word, JOINING.any({ j => j == word.lower() }))
+        word = ""
+        add_run(mut out, look, one, sign)
+    }
+    add_run(mut out, look, word, JOINING.any({ j => j == word.lower() }))
+    out
+}
+
+priv fn add_run(mut out: Vec<kit.Run>, look: kit.Look, part: str, dim: bool) {
+    if part.is_empty() { return }
+    out.push(kit.Run { text: part.clone(), type_: look.style.types.hero, ink: look.palette.of(if dim { .SecondaryText } else { .Text }) })
+}

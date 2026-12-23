@@ -30,6 +30,7 @@ fn answer_all(mut s: State, mut r: ui.app.Runner<Win, Msg>, asked: std.sync.Chan
         if one.command is .Panel(.Search { .. }) {
             if reply is .Items { items, .. } { reply = .Items { items: items.clone(), micros: (std.sys.Clock.now() - start) / 1000 } }
         }
+        if reply is .Calc { report } { let r = report.clone(); r.micros = (std.sys.Clock.now() - start) / 1000; reply = .Calc { report: r } }
         if std.mem.replace(mut s.host.promises.made, .None) is .Some(promise) { held.push(Held { promise, asked: move one }) } else { one.reply(move reply) }
     }
     // `quit` ends the loop at its next turn, not at its next event.

@@ -12,6 +12,8 @@ pub enum Target {
     AskAi
     /// An MCP server whose `@` mention is being typed: picking it completes the mention.
     Mention { server: str }
+    /// The calculator's answer: `text` as shown, `copy` as copied.
+    Answer { text: str, copy: str, note: Option<str> }
     /// Item `index` of the top view.
     ViewItem { index: u64 }
 }
@@ -27,8 +29,11 @@ pub enum Group {
     Applications
     Commands
     Items
+    /// The calculator's answer, above everything (as Raycast and Tinycast put it).
+    Calculator
     /// The matches for what is typed.
     Results
+    Files
     /// What runs with the text typed.
     UseWith
     /// With `@` typed: the MCP servers to ask with.
@@ -44,7 +49,9 @@ pub fn Group.heading(g: Group, query: str) -> str {
         .Applications => "Applications"
         .Commands => "Commands"
         .Items => "Items"
+        .Calculator => "Calculator"
         .Results => "Results"
+        .Files => "Files"
         .UseWith => "Use “${query.trim()}” with…"
         .Mentions => "Ask Quick AI with"
         .Section(_) => ""
@@ -71,8 +78,9 @@ pub struct Offer {
     pub icon: rycast.catalog.Icon
 }
 
-/// The rows for `query`. `now_ms` is read once per pass by the caller.
-pub fn root_rows(catalog: rycast.catalog.Catalog, query: str, now_ms: u64, offers: [Offer]) -> Vec<Row> {
+/// The rows for `query`. `now_ms` is read once per pass by the caller; `files` go after every
+/// catalog row, as Nanolight lists files under apps (`results.zig`).
+pub fn root_rows(catalog: rycast.catalog.Catalog, query: str, now_ms: u64, offers: [Offer], files: [FileHit]) -> Vec<Row> {
     let typed = !query.trim().is_empty()
     let by_alias: Vec<Row> = []
     let by_keyword: Vec<Row> = []
@@ -113,11 +121,24 @@ pub fn root_rows(catalog: rycast.catalog.Catalog, query: str, now_ms: u64, offer
         if item_row(catalog, i, group) is .Some(row) { rows.push(row.clone()) }
     }
     rows.append_move(move by_keyword)
+    for f in files { rows.push(file_row(f)) }
     if typed {
         for o in offers { rows.push(Row { target: .Action(o.id.clone()), title: o.title.clone(), detail: o.detail.clone(), icon: o.icon.clone(), group: .UseWith, kind: "Command" }) }
         rows.push(Row { target: .AskAi, title: "Ask AI “${query.trim()}”", icon: .Glyph("✦"), group: .UseWith, kind: "Quick AI" })
     }
     rows
+}
+
+/// The endings of pictures that show themselves as their row's icon.
+priv const PICTURES: [str; 7] = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"]
+
+/// A picture shows itself, small and rounded (Finder's and Raycast's file rows); anything else has
+/// the file's own icon, a glyph until it lands or where the OS gives none.
+priv fn file_row(f: FileHit) -> Row {
+    let low = f.name.lower()
+    let plain: rycast.catalog.Icon = .Image(Box.new(rycast.catalog.Image { source: .FileIcon(f.path.clone()), dark: .None, mask: .None, tint: .None, fallback: .Glyph(if f.folder { "📁" } else { "📄" }) }))
+    let icon = if !f.folder && PICTURES.any({ e => low.ends_with(e) }) { rycast.catalog.Icon.Image(Box.new(rycast.catalog.Image { source: .File(f.path.clone()), dark: .None, mask: .RoundedRectangle, tint: .None, fallback: plain })) } else { plain }
+    Row { target: .Action(.File(f.path.clone())), title: f.name.clone(), detail: f.place.clone(), icon, group: .Files, kind: if f.folder { "Folder" } else { "File" } }
 }
 
 priv fn first_word(query: str) -> str {

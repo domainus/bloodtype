@@ -182,12 +182,11 @@ pub fn plugin_news(mut s: State, move news: rycast.plugins.News, move slice: Opt
             s.plugins.off = move off
             s.plugins.found = move found
             s.plugins.builtin = move builtin
-            if s.host.reader is .Ready(_) { s.host.reader = .Unasked }
             // Those that didn't start again are gone.
             let gone = [s.plugins.running[i].manifest.id.clone() for i in 0..s.plugins.running.len() if s.plugins.running[i].starts <= s.plugins.before]
             for id in gone { drop_plugin(mut s, id) }
             s.plugins.loading = s.plugins.loading.saturating_sub(1)
-            if s.plugins.loading == 0 { keep_loads(mut s) }
+            if s.plugins.loading == 0 { keep_loads(mut s); sync_calc(mut s) }
         }
         .Gone(plugin) => { drop_plugin(mut s, plugin); while !s.stack.is_empty() && top_is_of(s, plugin) { pop(mut s, mut cmds) } }
         .Started { manifest, builtin, step } => {
@@ -226,6 +225,7 @@ priv fn stepped(mut s: State, plugin: str, move step: rycast.plugins.Step, move 
     if move contributions is .Some(adds) {
         for i in 0..s.plugins.running.len() { if s.plugins.running[i].manifest.id == plugin { s.plugins.running[i].adds = move adds; break } }
         sync_tasks(mut s, plugin)
+        sync_calc(mut s)
     }
     if move slice is .Some(items) {
         if s.catalog.publish(slice_name(plugin), move items) && s.stack.is_empty() { refresh(mut s) }

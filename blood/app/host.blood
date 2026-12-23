@@ -20,6 +20,8 @@ pub enum HostMsg {
     StepArgument { step: ArgStep }
     /// Typing paused in a view that searches for itself.
     SearchDue { serial: u64 }
+    /// Typing paused in root search since `query`.
+    FilesDue { query: str }
     /// Line `line` of a form's area; a date field's arrows; a path field's button.
     EditArea { at: u64, line: u64, edit: AreaEdit }
     StepDate { at: u64, days: i64 }
@@ -61,6 +63,10 @@ pub struct Host {
     /// Plugin → view → what is remembered of its form (`drafts.blood`).
     pub forms: std.json.Value = .Null
     pub reader: DateReader = .Unasked
+    /// What the calculator was last given, and which load that was: an older one landing late is dropped.
+    pub sets: Vec<rycast.calc.Added> = []
+    pub loads: u64 = 0
+    pub files: rycast.launcher.Lookup = .Empty
     /// `$TZ`, which only the main thread may read.
     pub tz: Option<str> = .None
     pub tasks: Tasks = Tasks {}
@@ -91,6 +97,7 @@ fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {
         .ChoosePaths(at) => choose_paths(mut s, at)
         .ClearPaths(at) => clear_paths(mut s, at)
         .TasksDue(wake) => tasks_due(mut s, wake)
+        .FilesDue(query) => files_event(mut s, .Paused(query.clone()))
         .SearchDue(serial) => if s.host.search == serial { render(mut s, .Search) }
     }
 }

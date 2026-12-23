@@ -143,13 +143,13 @@ fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
 pub fn dispatch(mut s: State, event: rycast.launcher.Event, mut cmds: ui.Cmds<Msg>) {
     let before = s.phase
     let effects = rycast.launcher.step(mut s.phase, event)
-    if event is .QueryEdited | .Summon | .Pushed | .Popped(_) { refresh(mut s) }
+    if event is .QueryEdited | .Summon | .Pushed | .Popped(_) { files_typed(mut s); refresh(mut s) }
     for effect in effects {
         match effect {
             .RecordFrontmost => { s.jobs.push(.Front); native_opens(mut s) }
             .ShowWindow => { toast_event(mut s, .Clear); s.jobs.push(.Theme(.System)); cmds.focus(home_id(s)) }
             .HideWindow => toast_event(mut s, .Clear)
-            .ClearQuery => { s.query.set(""); refresh(mut s) }
+            .ClearQuery => { s.query.set(""); files_typed(mut s); refresh(mut s) }
             .Rescan => rescan(mut s)
             .Run(row) => run_row(mut s, row, mut cmds)
             .RunAction { menu, action, .. } => if action < s.actions.len() {
@@ -211,7 +211,7 @@ pub fn rescan(mut s: State) {
 
 /// The rows again, for a new query, view or catalog, from the top.
 pub fn refresh(mut s: State) {
-    let rows: Vec<rycast.launcher.Row> = if s.stack.is_empty() { mention_rows(s.ai.engine.servers.list, s.query.value) ?? rycast.launcher.root_rows(s.catalog, s.query.value, s.now_ms, offers(s, s.query.value)) }
+    let rows: Vec<rycast.launcher.Row> = if s.stack.is_empty() { mention_rows(s.ai.engine.servers.list, s.query.value) ?? root_list(s) }
         else { match s.stack[s.stack.len() - 1].content { .Ready(page) => page.rows(s.query.value, s.now_ms), _ => [] } }
     s.rows = move rows
     layout_rows(mut s)
@@ -237,7 +237,7 @@ priv fn layout_rows(mut s: State) {
             i = end
         } else {
             lines.push(.Row(i))
-            heights.push(s.style.row_height)
+            heights.push(if s.rows[i].target is .Answer { .. } { s.style.card_height } else { s.style.row_height })
             i += 1
         }
     }
@@ -311,6 +311,12 @@ priv fn run_row(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
             let actions = row_actions(s)
             if actions.is_empty() { s.toast = .Some("This item has no actions") } else { run_action(mut s, actions[0].does.clone(), mut cmds) }
         }
+        .Answer { text, copy, .. } => {
+            s.copied = .Some(copy.clone())
+            dispatch(mut s, .Dismiss, mut cmds)
+            // The panel is gone: say so where the eye is, as Raycast's HUD does.
+            show_hud(mut s, "Copied ${text}")
+        }
         .AskAi => ask_from_root(mut s, s.query.value.clone(), mut cmds)
         .Mention(server) => complete_mention(mut s, server, mut cmds)
     }
@@ -350,8 +356,8 @@ pub fn run(mut s: State, id: rycast.launcher.ActionId, launch: Launch, mut cmds:
         .PluginCommand { plugin, command } => return run_plugin_command(mut s, plugin, command, launch, mut cmds)
         .PluginItem { plugin, group, item } => run_plugin_item(mut s, plugin, group, item, launch.text)
         .Fallback { plugin, fallback } => run_fallback(mut s, plugin, fallback, launch.query ?? launch.text ?? "")
+        .File(path) => { own_service(mut s, .OpenPath, [.Str(path.clone())]); dispatch(mut s, .Dismiss, mut cmds) }
         .Ask(server) => ask_server(mut s, server, launch.text ?? "", mut cmds)
-        _ => return .Err("That can't run yet")
     }
     .Ok(())
 }

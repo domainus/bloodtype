@@ -11,15 +11,29 @@ pub struct Day { pub ms: i64, pub timed: bool }
 pub enum DateReader { Unasked, Loading, Ready { calc: rycast.calc.Calculator } }
 
 /// Asks for the reader, if nothing has.
-fn want_reader(mut s: State) {
-    if !(s.host.reader is .Unasked) { return }
+fn want_reader(mut s: State) { if s.host.reader is .Unasked { load_calc(mut s) } }
+
+/// Loads the calculator again when the plugins' names and phrases aren't those it was last given.
+/// The one in use answers until then.
+fn sync_calc(mut s: State) {
+    if s.plugins.loading > 0 || (!(s.host.reader is .Unasked) && calc_sets(s) == s.host.sets) { return }
+    load_calc(mut s)
+}
+
+priv fn load_calc(mut s: State) {
+    s.host.sets = calc_sets(s)
+    s.host.loads += 1
+    if s.host.reader is .Unasked { s.host.reader = .Loading }
+    s.jobs.push(.Host(.Zones { load: s.host.loads, tz: s.host.tz.clone(), sets: s.host.sets.clone() }))
+}
+
+priv fn calc_sets(s: State) -> Vec<rycast.calc.Added> {
     let sets: Vec<rycast.calc.Added> = []
     for i in 0..s.plugins.running.len() {
         let p = s.plugins.running[i]
         for c in p.adds.calcs { sets.push(rycast.calc.Added { plugin: p.manifest.id.clone(), id: c.id.clone(), spec: c.spec.clone() }) }
     }
-    s.host.reader = .Loading
-    s.jobs.push(.Host(.Zones { tz: s.host.tz.clone(), sets }))
+    sets
 }
 
 /// Digits `from..to` of `t` as a number.
