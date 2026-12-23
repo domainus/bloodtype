@@ -1,0 +1,34 @@
+namespace rycast
+
+test "a chord has one action, and its default needs no entry" {
+    let o = Overrides { chords: [] }
+    assert(o.chord("launcher.summon") == .Some("alt+space"))
+    assert(o.bind("cmd:camera.open", .Some("option+space")) is .Err(_))
+    assert(o.bind("cmd:camera.open", .Some("cmd+shift+c")) is .Ok(_))
+    assert(o.owner("shift+cmd+C", "") == .Some("cmd:camera.open"))
+    assert(o.actions() == ["launcher.summon", "cmd:camera.open"])
+    let _ = o.bind("launcher.summon", .None)
+    assert(o.chord("launcher.summon") is .None && o.has("launcher.summon"))
+    let _ = o.bind("launcher.summon", .Some("alt+space"))
+    assert(!o.has("launcher.summon"))
+    let _ = o.bind("cmd:camera.open", .None)
+    assert(!o.has("cmd:camera.open"))
+}
+
+test "the document reads like the Rust one's, and is repaired" {
+    let read = try { std.json.decode<Overrides>("{\"cmd:b\":\"cmd+shift+!\",\"cmd:c\":\"shift+cmd+1\",\"launcher.summon\":null}")? } catch { _ => { assert(false); return } }
+    let o = clean(read)
+    assert(o.chord("cmd:b") == .Some("cmd+shift+1"))
+    // The same chord twice: the earlier id keeps it.
+    assert(o.chord("cmd:c") is .None)
+    assert(o.has("launcher.summon") && o.chord("launcher.summon") is .None)
+}
+
+test "presses are numbered anew at each registration" {
+    let h = HotkeyState { changes: Overrides { chords: [] } }
+    let .Some(first) = h.take() else { assert(false); return }
+    assert(h.take() is .None)
+    h.registration = .Pending
+    let .Some(second) = h.take() else { assert(false); return }
+    assert(first.len() == 1 && second.len() == 1 && first[0].id != second[0].id)
+}

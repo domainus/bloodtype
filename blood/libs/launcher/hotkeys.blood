@@ -1,133 +1,5 @@
-/// The hotkeys: chords that run an action from any app. Rycast has defaults and the user's changes
-/// lie over them. A plugin may suggest a chord for its command, which is never bound until the user
-/// takes it, so plugins can't fight over keys.
-///
-/// Data only: whoever registers chords with the OS takes `Hotkeys.bindings`, again after each change
-/// (`turn` says when).
+/// Recording and showing hotkeys: chords that run an action from any app.
 namespace rycast.launcher
-
-/// A chord Rycast binds out of the box, and what the shortcut editor lists it as.
-@derive(Eq, Show)
-pub struct HotkeyDefault { pub action: str, pub title: str, pub chord: str }
-
-@derive(Eq, Show)
-pub struct Binding { pub action: str, pub chord: str }
-
-/// The chord another action holds, which it keeps.
-@derive(Eq, Show)
-pub struct Taken { pub chord: str, pub by: str }
-
-pub fn Taken.text(t: Taken) -> str { "${t.chord} is already bound to ${t.by}" }
-
-pub struct Hotkeys {
-    pub defaults: Vec<HotkeyDefault>
-    /// Goes up with each change to the bindings.
-    pub turn: u64 = 1
-    /// By action id, in order: its chord, or `.None` where the user cleared a default.
-    priv changes: Vec<(str, Option<str>)> = []
-}
-
-/// `chord` as every equal one is written.
-pub fn plain_chord(chord: str) -> str { match Chord.parse(chord) { .Some(c) => c.text(), .None => chord.lower() } }
-
-/// The user's changes as the store has them, laid over `defaults`. Of two actions with one chord
-/// the first keeps it.
-pub fn Hotkeys.new(move defaults: Vec<HotkeyDefault>, saved: Map<str, Option<str>>) -> Hotkeys {
-    let h = Hotkeys { defaults }
-    let actions = [a.clone() for a in saved.keys()]
-    actions.sort()
-    for action in actions {
-        let chord = saved.get_str(action) ?? .None
-        if chord is .Some(c) { let _ = h.bind(action, .Some(unshifted(c))) } else { h.changes.push((action.clone(), .None)) }
-    }
-    h
-}
-
-/// What the store keeps.
-pub fn Hotkeys.saved(h: Hotkeys) -> Map<str, Option<str>> {
-    let out: Map<str, Option<str>> = []
-    for c in h.changes { out.insert(c.0.clone(), c.1.clone()) }
-    out
-}
-
-/// The Rust app once saved the character Shift typed (`cmd+shift+!` for ⌘⇧1), which names no key.
-priv fn unshifted(chord: str) -> str {
-    let .Some(c) = Chord.parse(chord) else { return chord.clone() }
-    let key = us_key(c.key) ?? return chord.clone()
-    Chord { key, ..c }.text()
-}
-
-/// The key of a US keyboard that types `typed`, when that takes Shift or is a symbol's name.
-pub fn us_key(typed: str) -> Option<str> {
-    match typed {
-        "!" => .Some("1"), "@" => .Some("2"), "#" => .Some("3"), "$$" => .Some("4"), "%" => .Some("5")
-        "^" => .Some("6"), "&" => .Some("7"), "*" => .Some("8"), "(" => .Some("9"), ")" => .Some("0")
-        "_" | "-" => .Some("minus")
-        "+" | "=" => .Some("equal")
-        "{" | "[" => .Some("bracketleft")
-        "}" | "]" => .Some("bracketright")
-        "|" | "\\" => .Some("backslash")
-        ":" | ";" => .Some("semicolon")
-        "\"" | "'" => .Some("quote")
-        "<" | "," => .Some("comma")
-        ">" | "." => .Some("period")
-        "?" | "/" => .Some("slash")
-        "~" | "`" => .Some("backquote")
-        _ => .None
-    }
-}
-
-priv fn Hotkeys.change_at(h: Hotkeys, action: str) -> Option<u64> {
-    for i in 0..h.changes.len() { if h.changes[i].0 == action { return .Some(i) } }
-    .None
-}
-
-/// The chord `action` comes with.
-pub fn Hotkeys.default_of(h: Hotkeys, action: str) -> Option<str> {
-    for d in h.defaults { if d.action == action { return .Some(d.chord.clone()) } }
-    .None
-}
-
-/// The chord that runs `action` now.
-pub fn Hotkeys.chord(h: Hotkeys, action: str) -> Option<str> {
-    match h.change_at(action) { .Some(i) => h.changes[i].1.clone(), .None => h.default_of(action) }
-}
-
-/// Every bound chord: the defaults in their order, then the user's own by action id.
-pub fn Hotkeys.bindings(h: Hotkeys) -> Vec<Binding> {
-    let out: Vec<Binding> = []
-    for d in h.defaults { if h.chord(d.action) is .Some(chord) { out.push(Binding { action: d.action.clone(), chord }) } }
-    for c in h.changes { if c.1 is .Some(chord) && h.default_of(c.0) is .None { out.push(Binding { action: c.0.clone(), chord: chord.clone() }) } }
-    out
-}
-
-/// The action that holds `chord`, if it isn't `but`.
-pub fn Hotkeys.owner(h: Hotkeys, chord: str, but: str) -> Option<str> {
-    let want = plain_chord(chord)
-    for b in h.bindings() { if b.action != but && plain_chord(b.chord) == want { return .Some(b.action.clone()) } }
-    .None
-}
-
-/// Binds `chord` to `action`, or with `.None` clears it.
-pub fn Hotkeys.bind(mut h: Hotkeys, action: str, chord: Option<str>) -> Result<(), Taken> {
-    if chord is .Some(c) { if h.owner(c, action) is .Some(by) { return .Err(Taken { chord: c.clone(), by }) } }
-    let own = h.default_of(action)
-    let same = match (chord, own) { (.Some(c), .Some(d)) => plain_chord(c) == plain_chord(d), (.None, .None) => true, _ => false }
-    h.reset(action)
-    if !same {
-        h.changes.push((action.clone(), if chord is .Some(c) { .Some(plain_chord(c)) } else { Option.None }))
-        h.changes.sort_by({ a, b => std.Ord.cmp(a.0, b.0) })
-    }
-    .Ok(())
-}
-
-/// Gives `action` its default again, or nothing when it has none.
-pub fn Hotkeys.reset(mut h: Hotkeys, action: str) {
-    h.turn += 1
-    h.changes.retain({ c => c.0 != action })
-}
-
-// Recording a chord.
 
 /// What the shortcut editor is doing.
 @derive(Eq, Show, Hash)
@@ -166,6 +38,26 @@ pub fn record(mut r: Recorder, event: RecorderEvent) -> Option<Recorded> {
         (other, _) => r = other.clone()
     }
     .None
+}
+
+/// The key of a US keyboard that types `typed`, when that takes Shift or is a symbol's name.
+pub fn us_key(typed: str) -> Option<str> {
+    match typed {
+        "!" => .Some("1"), "@" => .Some("2"), "#" => .Some("3"), "$$" => .Some("4"), "%" => .Some("5")
+        "^" => .Some("6"), "&" => .Some("7"), "*" => .Some("8"), "(" => .Some("9"), ")" => .Some("0")
+        "_" | "-" => .Some("minus")
+        "+" | "=" => .Some("equal")
+        "{" | "[" => .Some("bracketleft")
+        "}" | "]" => .Some("bracketright")
+        "|" | "\\" => .Some("backslash")
+        ":" | ";" => .Some("semicolon")
+        "\"" | "'" => .Some("quote")
+        "<" | "," => .Some("comma")
+        ">" | "." => .Some("period")
+        "?" | "/" => .Some("slash")
+        "~" | "`" => .Some("backquote")
+        _ => .None
+    }
 }
 
 // Showing a chord.

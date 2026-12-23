@@ -96,3 +96,8 @@ priv fn pack_keys(keys: [(u32, Keys)]) -> Vec<u8> {
     }
     out.view_of().to_vec()
 }
+
+/// Why `chord` can't be a global shortcut here, or `.None` when it can be asked for.
+pub fn chord_problem(chord: str) -> Option<str> {
+    try { let _ = Keys.parse(chord, std.os.macos())?; .None } catch { Refused { why } => .Some(why) }
+}
