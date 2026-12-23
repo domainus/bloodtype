@@ -1,0 +1,119 @@
+/// What Quick AI waits for, off the UI thread: requests to OpenCode, its files, the clipboard, and the
+/// two connections that live as long as the app.
+namespace rycast
+
+pub enum AiWork {
+    /// A request to OpenCode.
+    Work { job: rycast.ai.Job }
+    /// A read or write of the chats' files in `dir`: these go to the disk worker, in order.
+    Store { task: rycast.ai.Disk, dir: str, mode: rycast.store.Mode }
+    /// Follow this service from now on.
+    Point { server: rycast.ai.Server }
+    /// Look at what is on the clipboard.
+    Clip
+    /// Paste into the app in front.
+    Paste { text: str }
+    /// Say so in a system notification.
+    Notify { line: str }
+    /// Whether `files` are all there, for `rycast ai attach`.
+    Check { ask: u64, files: Vec<str> }
+    /// Write the saved commands' plugin into `dir`.
+    Save { ask: u64, program: rycast.ai.Program, files: Vec<(str, str)>, dir: str }
+    /// A plugin's `MCP.Call`.
+    Call { plugin: str, id: u64, server: str, tool: str, args: std.json.Value }
+}
+
+pub enum AiLanded {
+    Did { event: rycast.ai.Event }
+    /// The clipboard had only text.
+    Text { text: str }
+    Checked { ask: u64, files: Vec<str>, missing: Option<str> }
+    Saved { ask: u64, program: rycast.ai.Program, trouble: Option<str> }
+}
+
+priv fn land_ai(done: std.sync.Sink<Landed>, move what: Landed) needs { rycast.control.Poke } {
+    let _ = done.send(move what)
+    rycast.control.Poke.poke()
+}
+
+/// Does jobs until the app closes the channel. Several run at once, so a stop isn't kept waiting.
+pub fn work_ai(jobs: std.sync.Channel<AiWork>, done: std.sync.Sink<Landed>, link: rycast.ai.Link, places: rycast.ai.Places, session: rycast.platform.Session)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks, rycast.os.Clipboard, rycast.os.Desktop, rycast.control.Poke } {
+    loop {
+        let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => break }
+        match job {
+            .Work { job } => rycast.ai.perform(job, places, { e => land_ai(done, .Ai(.Did { event: e.clone() })) })
+            .Store { .. } => {}
+            .Point { server } => link.point(server)
+            .Clip => if read_clip(session, places.dir) is .Some(found) { land_ai(done, .Ai(found)) }
+            .Paste { text } => try { rycast.os.paste_into(session, .None, text, 0)? } catch { rycast.os.Refused { why } => land_ai(done, .Failed(why.clone())) }
+            .Notify { line } => post_notice(line)
+            .Check { ask, files } => {
+                let missing: Option<str> = .None
+                for f in files { if missing is .None && (!f.starts_with("/") || !(std.sys.Fs.exists(f) ?? false)) { missing = .Some(f.clone()) } }
+                land_ai(done, .Ai(.Checked { ask, files: files.clone(), missing }))
+            }
+            .Save { ask, program, files, dir } => land_ai(done, .Ai(.Saved { ask, program: program.clone(), trouble: write_files(dir, files) }))
+            .Call { plugin, id, server, tool, args } => {
+                let (ok, value) = try { (true, link.call_tool(places, server, tool, args)?) } catch { rycast.ai.CantCall { why } => (false, std.json.Value.Str(why.clone())) }
+                land_ai(done, .Served { plugin: plugin.clone(), id, ok, value, after: .Nothing })
+            }
+        }
+    }
+}
+
+/// Runs a read or write of the chats' files (the disk worker does).
+pub fn keep_ai(work: AiWork) -> Option<Landed> needs { std.sys.Fs } {
+    let .Store { task, dir, mode } = work else { return .None }
+    match task.run(rycast.store.Store { dir: dir.clone(), mode }) { .Some(event) => .Some(.Ai(.Did { event })), .None => .None }
+}
+
+/// Files copied in a file manager, or a picture alone (a screenshot), are for the tray. Text wins over
+/// the picture of itself that a document's copy carries.
+priv fn read_clip(session: rycast.platform.Session, dir: str) -> Option<AiLanded> needs { std.sys.Fs, std.sys.Clock, rycast.os.Clipboard } {
+    let clip: rycast.os.Clip = try { rycast.os.Clipboard.read(session)? } catch { rycast.os.Refused { .. } => return .None }
+    if !clip.files.is_empty() { return .Some(.Did { event: .Attach { files: clip.files.map { f => rycast.ai.Pasted.File { path: f.clone() } } } }) }
+    if clip.text is .Some(text) && !text.is_empty() { return .Some(.Text { text: text.clone() }) }
+    if clip.image is .None { return .None }
+    let path = "${dir}/pasted-${std.sys.Clock.now()}.png"
+    defer { std.sys.Fs.remove(path) ?? () }
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        rycast.os.Clipboard.save_image(session, path)?
+        .Some(.Did { event: .Attach { files: [.Image { png: std.sys.Fs.read(path)? }] } })
+    } catch { _ => .None }
+}
+
+/// Writes `files`, by their paths within `dir`, and gives why it couldn't.
+priv fn write_files(dir: str, files: Vec<(str, str)>) -> Option<str> needs { std.sys.Fs } {
+    try {
+        for (name, text) in files {
+            let path = "${dir}/${name}"
+            std.sys.Fs.make_dir_all(std.path.parent(path) ?? dir)?
+            std.sys.Fs.write_atomic(path, text)?
+        }
+        .None
+    } catch { std.sys.IoError { kind, .. } => .Some("Couldn't save the command: ${kind}") }
+}
+
+/// The desktop's own notification, by the program each system has for it: the text goes as an argument,
+/// never as part of a script.
+priv fn post_notice(line: str) needs { std.sys.Process } {
+    let p = if std.os.macos() {
+        rycast.os.Program { name: "osascript", args: ["-e", "on run argv", "-e", "display notification (item 1 of argv) with title \"Quick AI\"", "-e", "end run", line.clone()] }
+    } else { rycast.os.Program { name: "notify-send", args: ["--app-name=Rycast", "--", "Quick AI", line.clone()] } }
+    // Without one nothing is said; the chat waits all the same.
+    try { let _ = rycast.os.run(p)? } catch { rycast.os.Refused { .. } => {} }
+}
+
+/// Hands over what happens in OpenCode as it happens, until its task is cancelled.
+pub fn follow_ai(link: rycast.ai.Link, places: rycast.ai.Places, done: std.sync.Sink<Landed>)
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks, rycast.control.Poke } {
+    rycast.ai.follow_events(link, places, { e => land_ai(done, .Ai(.Did { event: e.clone() })) })
+}
+
+/// Offers Rycast's commands to the model. One it runs goes to the UI thread as the command line's do.
+pub fn offer_ai(link: rycast.ai.Link, places: rycast.ai.Places, asked: std.sync.Sink<rycast.control.Asked>, done: std.sync.Sink<Landed>)
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks, rycast.control.Poke } {
+    rycast.ai.offer_tools(link, places, { c => rycast.control.ask(asked, c.clone()) }, { e => land_ai(done, .Ai(.Did { event: e.clone() })) })
+}

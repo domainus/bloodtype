@@ -20,6 +20,8 @@ pub enum Does {
     /// Turns the plugin off, or asks whether to uninstall it.
     DisablePlugin { plugin: str }
     UninstallPlugin { plugin: str }
+    /// Something Quick AI does; `chat` is the one of Chat History it is about.
+    Ai { does: AiDoes, chat: Option<str> }
     /// What the top view listed, for its item `item` when the row is one.
     View { does: rycast.views.Does, item: Option<str> }
     Camera { does: CameraDoes }
@@ -34,6 +36,30 @@ pub enum CameraDoes { Photo, Copy, Switch { to: Option<str> }, Mirror }
 /// What a favorites action does with its item (after Raycast's root actions).
 @derive(Copy, Eq, Show)
 pub enum Pin { Add, Remove, Up, Down }
+
+/// Quick AI's own actions, on its chat or in Chat History.
+@derive(Copy, Eq, Show)
+pub enum AiDoes { Stop, Switch, Paste, Copy, Regenerate, Save, New, History, Open, Delete, DeleteAll }
+
+pub fn AiDoes.symbol(d: AiDoes) -> str {
+    match d {
+        .Stop => "circle-stop"
+        .Switch => "arrow-right"
+        .Paste => "clipboard-paste"
+        .Copy => "copy"
+        .Regenerate => "rotate-ccw"
+        .Save => "square-terminal"
+        .New => "square-pen"
+        .History => "message-square-text"
+        .Open => "message-square"
+        .Delete | .DeleteAll => "trash-2"
+    }
+}
+
+/// An action of Quick AI's with its chord.
+pub fn Action.ai(title: str, chord: str, does: AiDoes, chat: Option<str> = .None) -> Action {
+    Action { title: title.clone(), shortcut: Chord.parse(chord), destructive: does is .Delete | .DeleteAll, does: .Ai { does, chat: chat.clone() } }
+}
 
 pub struct Action {
     pub title: str
@@ -66,6 +92,7 @@ pub fn Does.symbol(d: Does) -> str {
         .DisablePlugin(_) => "ban"
         .UninstallPlugin(_) => "trash-2"
         .Favorite { how, .. } => match how { .Add => "star", .Remove => "star-off", .Up => "arrow-up", .Down => "arrow-down" }
+        .Ai { does, .. } => does.symbol()
         .View { does, .. } => match does {
             .Copy(_) => "copy"
             .Paste(_) => "clipboard-paste"
@@ -89,6 +116,7 @@ pub fn for_row(catalog: rycast.catalog.Catalog, row: Row, macos: bool, own: [str
     let groups: Vec<Vec<Action>> = []
     match row.target {
         .AskAi => groups.push([act("Ask AI", "enter", .Primary)])
+        .Mention(_) => groups.push([act("Complete", "enter", .Primary)])
         .Argument { .. } => groups.push([act("Run", "enter", .Primary)])
         .ViewItem(_) => {}
         .Action(.Fallback { .. }) => groups.push([act("Run", "enter", .Primary)])

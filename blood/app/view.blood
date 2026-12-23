@@ -38,13 +38,11 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     }
     if s.phase is .Peek(_) { v.key(.Char('y'), kit.primary(), .Key(.Peek)) }
     argument_keys(s, mut v)
-    // The Emacs keys every macOS field and Raycast know.
     let control = kit.mods(false, true, false, false)
-    v.key(.Char('n'), control, .Key(.Down))
-    v.key(.Char('p'), control, .Key(.Up))
     v.key(.Char('k'), kit.primary(), .Key(.Actions))
     v.key(.Char(','), kit.primary(), .Settings(.Open))
     toast_keys(s, mut v)
+    ai_keys(s, mut v)
     if dropdown_of(s) is .Some(_) { v.key(.Char('p'), kit.primary(), .Key(.Dropdown)) }
     // A grid owns all four directions while it shows: the caret stays put, as in Raycast's.
     if s.phase is .Open(_) && grid_of(s) is .Some(_) {
@@ -65,6 +63,10 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
             }
         }
     }
+    // The Emacs keys every macOS field and Raycast know. The first to take a key has it, and where ⌘ is
+    // Ctrl an action's ⌘N or the dropdown's ⌘P comes before them.
+    v.key(.Char('n'), control, .Key(.Down))
+    v.key(.Char('p'), control, .Key(.Up))
 }
 
 priv fn search_bar(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
@@ -88,6 +90,7 @@ priv fn search_row(s: State, side: f32, mut look: kit.Look, mut v: ui.View<Msg>)
         kit.search_mark(mut look, mut v)
         kit.field(look, mut v, "query", "Search for apps and commands…", s.query, st.types.search, { move change => .Typed(change) })
         v.row("ask", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            v.on_click(.Ai(.Tab))
             kit.label(look, mut v, "label", "Quick AI", st.types.body, .TertiaryText)
             kit.keys(mut look, mut v, ["⇥"], look.palette.ground())
         }
@@ -104,6 +107,7 @@ priv fn view_bar(s: State, frame: Frame, mut look: kit.Look, mut v: ui.View<Msg>
         if page.shows.is_form() { kit.label(look, mut v, "title", frame.title, look.style.types.search, .Text); v.spacer("space", .Fill, .Fixed(1.0)); link(page.shows, look, mut v); return }
         if !page.shows.has_rows() { v.spacer("space", .Fill, .Fixed(1.0)); link(page.shows, look, mut v); return }
         if page.shows.placeholder is .Some(own) { hint = own.clone() }
+        if frame.source is .Ai { hint = s.ai.engine.placeholder() }
     }
     kit.field(look, mut v, "query", hint, s.query, look.style.types.search, { move change => .Typed(change) })
     if dropdown_of(s) is .Some(d) { dropdown_button(s, d, mut look, mut v) }
@@ -124,6 +128,7 @@ priv fn body(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     if s.stack.is_empty() { rows(s, mut look, mut v, look.style.list_inset); return }
     let frame = s.stack[s.stack.len() - 1]
     if frame.source is .Camera { camera_stage(s, mut look, mut v); return }
+    if frame.source is .Ai { draw_ai(s, mut look, mut v); return }
     match frame.content {
         // The sweep under the search field says it's loading; the body stays calm.
         .Loading => {}
@@ -169,6 +174,7 @@ priv fn foot(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
             kit.fade(look, mut v, "fade", st.foot_height() + 12.0, false)
             // Its free space moves the panel too, as Raycast's does; the fade over the rows doesn't.
             v.col("grip-place", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v => v.stack("room", ui.Box { w: .Fill, h: .Fixed(st.foot_height()) }) { mut v => grip(mut v) } }
+            if on_ai(s) && s.ai.tail is .ScrolledUp { to_newest(mut look, mut v) }
             // The action bar's hard shadow falls into the band's margin.
             let drop = std.num.min(st.drop(kit.BAR_DROP), st.bar_inset)
             let edge = st.bar_inset - drop
@@ -188,6 +194,7 @@ priv fn foot(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 /// may be a glyph alone.
 priv fn command_pill(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let top = s.stack[s.stack.len() - 1]
+    if top.source is .Ai | .AiHistory { kit.status_pill(mut look, mut v, top.title) { mut look, mut v => look.icons.draw(mut v, "icon", "rycast-sparkle", 16.0, look.palette.rgba(.Accent)) }; return }
     let row = s.phase.row()
     let title = if grid_of(s) is .Some(_) && row < s.rows.len() { s.rows[row].title.clone() } else { top.title.clone() }
     let lead: rycast.catalog.Icon = match top.source { .Plugin { plugin, view_id } => view_icon(s, plugin, view_id), _ => .None }
@@ -207,6 +214,7 @@ priv fn hints(s: State) -> Vec<kit.Hint> {
     }
     if s.phase is .Arguments(_) { return [kit.Hint { title: "Run", caps: ["↵"] }, kit.Hint { title: "Next", caps: ["⇥"] }, kit.Hint { title: "Back", caps: ["esc"] }] }
     if then_title(s) is .Some(title) { return [kit.Hint { title, caps: ["↵"] }, kit.Hint { title: "Actions", caps: toggle }] }
+    if on_ai(s) { return ai_hints(s) }
     let actions = row_actions(s)
     // The form's first action names what submitting does ("Save Alias"), as Raycast's bar does.
     if in_form(s) {
@@ -225,7 +233,7 @@ priv fn menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: u64) {
     let row = s.phase.row()
     let sub: Option<u64> = if s.phase is .Actions { menu: .Sub(i), .. } { .Some(i) } else { .None }
     let title = if sub is .Some(i) { let all = row_actions(s); if i < all.len() { all[i].title.clone() } else { "" } }
-        else if row < s.rows.len() { s.rows[row].title.clone() } else if !s.stack.is_empty() { s.stack[s.stack.len() - 1].title.clone() } else { "" }
+        else if row < s.rows.len() { s.rows[row].title.clone() } else if on_ai(s) { "Quick AI" } else if !s.stack.is_empty() { s.stack[s.stack.len() - 1].title.clone() } else { "" }
     let slot = s.actions.any({ a => !(a.icon is .None) || !a.does.symbol().is_empty() })
     // A click outside closes it rather than reaching the rows beneath.
     v.rect("scrim", ui.Box { w: .Fill, h: .Fill })

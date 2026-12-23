@@ -7,6 +7,7 @@ Package {
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.app", allow_ffi: true }
         Dep { name: "ui.tokens" }
+        Dep { name: "rycast.ai", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "rycast.kit", allow_ffi: true }
         Dep { name: "rycast.calc", caps: [.Fs, .Env, .Clock] }
         Dep { name: "rycast.catalog" }

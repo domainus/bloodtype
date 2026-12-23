@@ -37,6 +37,7 @@ priv fn perform(move job: Job, session: rycast.platform.Session, icons: str, res
         .Settings(does) => match move settings_job(session, does) { .Some(news) => .Some(.Settings(news)), .None => .None }
         // The service workers' (`run_services`).
         .Serve { .. } | .Native(_) | .Front | .Host(_) => .None
+        .Ai(does) => keep_ai(does)
     }
 }
 

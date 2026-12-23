@@ -11,6 +11,8 @@ pub enum Source {
     /// The apps to open something in, and the dates for a plugin's action (`pickers.blood`).
     OpenWith
     PickDate { id: str, item: Option<str> }
+    Ai
+    AiHistory
 }
 
 /// Never "ready" with stale data or "loading" with none.

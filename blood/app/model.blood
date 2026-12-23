@@ -43,6 +43,8 @@ pub enum Msg {
     Settings { does: SettingsMsg }
     /// Toasts, the HUD, banners and questions (`host.blood`).
     Host { msg: HostMsg }
+    /// Quick AI.
+    Ai { does: AiMsg }
     /// What finished off the UI thread.
     Landed { done: Landed }
 }
@@ -73,6 +75,7 @@ pub enum Job {
     /// What the host's own features wait for.
     Host { job: HostJob }
     Native { job: NativeJob }
+    Ai { does: AiWork }
 }
 
 /// What the worker finished.
@@ -90,6 +93,7 @@ pub enum Landed {
     Theme { news: ThemeNews }
     Settings { news: SettingsNews }
     Native { done: NativeDone }
+    Ai { done: AiLanded }
 }
 
 pub struct State {
@@ -125,6 +129,7 @@ pub struct State {
     pub plugins: Plugins
     pub native: Native
     pub host: Host
+    pub ai: QuickAi
     /// Text on its way to the clipboard.
     pub copied: Option<str> = .None
     /// For the worker, in order.
@@ -161,9 +166,11 @@ pub fn State.load(move store: rycast.store.Store, resources: str, config: str, n
     let host = Host.load(store, now_ms)
     let prefs = store.read<std.json.Value>("preferences") ?? .Null
     let disabled = store.read<Vec<str>>("disabled-plugins") ?? []
-    let s = State { settings: move settings, native: move native, theme: move theme, host: move host, store: move store, resources: resources.clone(), config: config.clone(), catalog: move catalog, plugins: Plugins { calls: [], prefs, disabled }, list: Lines.empty(), menu: Lines.empty(), now_ms, started_ms: now_ms, pid }
+    let ai = QuickAi.load(store.scope("ai"), now_ms)
+    let s = State { ai: move ai, settings: move settings, native: move native, theme: move theme, host: move host, store: move store, resources: resources.clone(), config: config.clone(), catalog: move catalog, plugins: Plugins { calls: [], prefs, disabled }, list: Lines.empty(), menu: Lines.empty(), now_ms, started_ms: now_ms, pid }
     restyle(mut s)
     refresh(mut s)
+    publish_servers(mut s)
     load_plugins(mut s)
     s
 }
@@ -174,6 +181,8 @@ priv fn commands() -> Vec<rycast.catalog.Item> {
     own.append_move([
         command("settings.open", "Open Settings", "settings", ["preferences", "hotkeys", "shortcuts", "extensions", "aliases"])
         command("shell.reload-plugins", "Reload Plugins", "refresh-cw", ["javascript", "refresh", "extensions"])
+        command("ai.quick", "Quick AI", "sparkles", ["ask", "chat", "opencode", "assistant", "llm", "gpt", "claude"])
+        command("ai.history", "AI Chat History", "message-square-text", ["ask", "chats", "opencode", "previous"])
         command("shell.rescan-apps", "Rescan Applications", "layout-grid", ["refresh", "index", "apps"])
         command("shell.quit", "Quit Rycast", "power", ["exit"])
     ])

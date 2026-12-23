@@ -358,9 +358,9 @@ pub fn grip(mut v: ui.View<Msg>) {
 }
 
 /// The guides' look (`dropGuideWidth`, `dropGuideDash`, `dropGuideGap`, which Raycast's match).
-priv const LINE: f32 = 2.0
+priv const GUIDE: f32 = 2.0
 priv const DASH: f32 = 8.0
-priv const GAP: f32 = 12.0
+priv const GUIDE_GAP: f32 = 12.0
 
 /// The overlay: home's left and right edges, top to bottom, and its top edge, side to side, stopping
 /// where the panel covers them.
@@ -376,17 +376,17 @@ pub fn draw_guides(s: State, look: kit.Look, mut v: ui.View<Msg>) {
         if sides > 0.0 {
             let c = tint(look, d.lit is .Sides | .Both, sides)
             for i in 0..2 {
-                let x = if i == 0 { h.x - LINE } else { h.x + e.w }
-                let covered = x + LINE > d.at.x && x < d.at.x + e.w
+                let x = if i == 0 { h.x - GUIDE } else { h.x + e.w }
+                let covered = x + GUIDE > d.at.x && x < d.at.x + e.w
                 // Each line's dashes are phased so one is centred where the lines cross
                 // (`strokeStyle(dash:crossing:)`).
                 dashes(mut v, i, true, x, h.y, d.on.h, if covered { (d.at.y, d.at.y + e.h) } else { (0.0, 0.0) }, c)
             }
         }
         if top > 0.0 {
-            let y = h.y - LINE / 2.0
-            let covered = y + LINE > d.at.y && y < d.at.y + e.h
-            dashes(mut v, 2, false, y, h.x - LINE / 2.0, d.on.w, if covered { (d.at.x, d.at.x + e.w) } else { (0.0, 0.0) }, tint(look, d.lit is .Top | .Both, top))
+            let y = h.y - GUIDE / 2.0
+            let covered = y + GUIDE > d.at.y && y < d.at.y + e.h
+            dashes(mut v, 2, false, y, h.x - GUIDE / 2.0, d.on.w, if covered { (d.at.x, d.at.x + e.w) } else { (0.0, 0.0) }, tint(look, d.lit is .Top | .Both, top))
         }
     }
 }
@@ -398,7 +398,7 @@ priv fn faded(distance: f32) -> f32 { std.num.max(std.num.min(1.0 - std.num.max(
 
 /// One dashed line, `across` from the edge it runs beside, with none between `hidden`'s two ends.
 priv fn dashes(mut v: ui.View<Msg>, key: u64, down: bool, across: f32, cross: f32, length: f32, hidden: (f32, f32), color: ui.Color) {
-    let period = DASH + GAP
+    let period = DASH + GUIDE_GAP
     let start = cross - DASH / 2.0
     start -= std.f32.floor(start / period) * period + period
     let style = v.style(ui.Style { bg: .Some(color) })
@@ -413,12 +413,12 @@ priv fn dash_run(mut v: ui.View<Msg>, down: bool, first: f32, length: f32, hidde
     let i: u64 = 0
     while start < length {
         let (from, to) = (std.num.max(start, 0.0), std.num.min(start + DASH, length))
-        start += DASH + GAP
+        start += DASH + GUIDE_GAP
         if to <= from || (to > hidden.0 && from < hidden.1) { continue }
         // The room before it goes inside the dash's own box, so one line is one run of nodes.
         let (before, long) = (from - at, to - at)
-        if down { v.col_at("dash", i, ui.Box { w: .Fixed(LINE), h: .Fixed(long), pad: ui.Insets { left: 0.0, top: before, right: 0.0, bottom: 0.0, specified: true } }) { mut v => v.rect("ink", ui.Box { w: .Fill, h: .Fill, style }) } }
-        else { v.row_at("dash", i, ui.Box { w: .Fixed(long), h: .Fixed(LINE), pad: ui.Insets { left: before, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v => v.rect("ink", ui.Box { w: .Fill, h: .Fill, style }) } }
+        if down { v.col_at("dash", i, ui.Box { w: .Fixed(GUIDE), h: .Fixed(long), pad: ui.Insets { left: 0.0, top: before, right: 0.0, bottom: 0.0, specified: true } }) { mut v => v.rect("ink", ui.Box { w: .Fill, h: .Fill, style }) } }
+        else { v.row_at("dash", i, ui.Box { w: .Fixed(long), h: .Fixed(GUIDE), pad: ui.Insets { left: before, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v => v.rect("ink", ui.Box { w: .Fill, h: .Fill, style }) } }
         at = to
         i += 1
     }

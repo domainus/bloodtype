@@ -55,7 +55,7 @@ priv fn learned(s: State, lesson: Lesson) -> bool {
         .Actions => !(s.native.tour is .Fresh)
         .Alias => !s.catalog.aliases().entries().is_empty()
         .Hotkey => s.native.hotkeys.changes.binds_more()
-        .QuickAi => s.native.asked_ai
+        .QuickAi => !s.ai.engine.chats.is_empty()
     }
 }
 

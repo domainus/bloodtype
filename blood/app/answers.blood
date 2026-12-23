@@ -18,7 +18,7 @@ pub fn answer(mut s: State, command: rycast.control.Command, mut cmds: ui.Cmds<M
         .App(.WelcomeReset) => { welcome_event(mut s, .Restart); .Done("the welcome card shows on the next summon") }
         .App(.WindowReset) => { reset_position(mut s); .Done("the launcher opens at its default spot") }
         .App { does } => app_answer(mut s, does, mut cmds)
-        other => .Error { code: .Failed, message: "${other.name()} isn't in the Blood version yet" }
+        .Ai { does } => match ai_command(mut s, does, mut cmds) { .Now(reply) => { s.host.promises.made = .None; reply }, .Later => .Done("asked") }
     }
 }
 
@@ -83,7 +83,7 @@ priv fn panel_answer(mut s: State, command: rycast.control.PanelCommand, from: H
             .Ok(_) => .Done("set ${field}")
             .Err(why) => .Error { code: .NotFound, message: why }
         }
-        .Filter { value } => pick_choice(mut s, value)
+        .Filter { value } => pick_choice(mut s, value, mut cmds)
         .FormSet { field, value } => set_field(mut s, field, value)
         .Submit => { press(mut s, .Enter, mut cmds); .Done("submitted; the launcher is ${phase_name(s.phase)}") }
         .Back => { press(mut s, .Escape, mut cmds); .Done("the launcher is ${phase_name(s.phase)}") }
@@ -250,6 +250,7 @@ priv fn target(t: rycast.launcher.Target) -> str {
         .Action(id) => id.text()
         .Argument { id, text, .. } => "${id.text()} ${text}".trim_end().clone()
         .AskAi => "ask-ai"
+        .Mention(server) => "mention:${server}"
         .ViewItem(i) => "view-item:${i}"
     }
 }

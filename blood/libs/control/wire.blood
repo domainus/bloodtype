@@ -173,7 +173,9 @@ priv fn client(move fd: std.os.Fd, ui: std.sync.Sink<Asked>) needs { Poke, std.s
     std.sys.Fs.close_quiet(move fd)
 }
 
-priv fn ask(ui: std.sync.Sink<Asked>, move command: Command) -> Reply needs { Poke } {
+/// Has the UI thread run `command` and waits for its reply: for whoever isn't on that thread (a
+/// socket's client, Quick AI's tools).
+pub fn ask(ui: std.sync.Sink<Asked>, move command: Command) -> Reply needs { Poke } {
     let patience = command.timeout_ns()
     let answers = std.sync.Channel.new<Reply>(1)
     defer { let _ = std.sync.Channel.into_vec(move answers) }

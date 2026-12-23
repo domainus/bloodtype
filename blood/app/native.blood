@@ -9,8 +9,6 @@ pub struct Native {
     pub camera: CameraState
     pub tour: Tour
     pub capture: Capture = .Idle
-    /// Whether Quick AI was ever asked anything, for the welcome card. Set by whoever keeps the chats.
-    pub asked_ai: bool = false
 }
 
 /// What was saved of it.

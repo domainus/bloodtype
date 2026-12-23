@@ -115,7 +115,7 @@ fn perform_service(mut s: State, plugin: str, move call: rycast.plugins.Call, mu
             send_service(mut s, plugin, m, move call, .None, .Nothing)
         }
         .CalendarRequestAccess => send_service(mut s, plugin, m, move call, .None, .CalendarAsked)
-        .MCPCall => refuse(mut s, plugin, call.id, "${call.method} isn't in the Blood version yet")
+        .MCPCall => s.jobs.push(.Ai(.Call { plugin: plugin.clone(), id: call.id, server: text_arg(call, 0), tool: text_arg(call, 1), args: if call.args.len() > 2 { call.args[2].clone() } else { std.json.ObjectBuilder.finish(std.json.object()) } }))
         _ => send_service(mut s, plugin, m, move call, .None, .Nothing)
     }
 }
