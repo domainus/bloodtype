@@ -6,11 +6,14 @@ namespace rycast.kit
 priv struct Cut { family: str, weight: f32, italic: bool = false, file: str }
 
 /// The fonts that come with Rycast, in `resources/fonts`.
-priv const CUTS: [Cut; 19] = [
+priv const CUTS: [Cut; 21] = [
     Cut { family: "inter", weight: 400.0, file: "Inter-Regular.ttf" }
     Cut { family: "inter", weight: 500.0, file: "Inter-Medium.ttf" }
     Cut { family: "inter", weight: 600.0, file: "Inter-SemiBold.ttf" }
     Cut { family: "inter", weight: 700.0, file: "Inter-Bold.ttf" }
+    // Leaned from the upright cuts by `scripts/lean-fonts.py`, for Markdown's emphasis.
+    Cut { family: "inter", weight: 400.0, italic: true, file: "Inter-Italic.ttf" }
+    Cut { family: "inter", weight: 600.0, italic: true, file: "Inter-SemiBoldItalic.ttf" }
     Cut { family: "archivo black", weight: 400.0, file: "archivo-black-400-normal.ttf" }
     Cut { family: "instrument serif", weight: 400.0, file: "instrument-serif-400-normal.ttf" }
     Cut { family: "instrument serif", weight: 400.0, italic: true, file: "instrument-serif-400-italic.ttf" }

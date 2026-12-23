@@ -28,6 +28,11 @@ pub enum Msg {
     ClickAway
     Scroll { dy: f32 }
     ScrollMenu { dy: f32 }
+    /// The wheel over a detail's text.
+    Read { dy: f32 }
+    /// A link in it was clicked; a code block's copy button was.
+    Follow { url: str }
+    CopyCode { text: str }
     /// The panel gained or lost the keyboard.
     Active { on: bool }
     /// The system-wide hotkey.
@@ -40,7 +45,7 @@ pub enum Msg {
 
 /// The keys that drive the panel, whatever has the keyboard.
 @derive(Copy, Eq)
-pub enum Key { Up, Down, Left, Right, Enter, Escape, Actions, Dropdown, Backspace }
+pub enum Key { Up, Down, Left, Right, Enter, Escape, Actions, Dropdown, Backspace, PageUp, PageDown, Peek }
 
 /// Whether a loading view's sweep is drawing its next frame.
 @derive(Copy, Eq)
@@ -53,6 +58,8 @@ pub enum Job {
     Save { change: rycast.store.Change }
     Launch { path: str }
     Reveal { path: str }
+    /// Read what Quick Look shows of a file.
+    Peek { path: str }
     /// What plugin `plugin`'s service call asks for, in installed app `app` when it names one.
     Serve { plugin: str, does: rycast.plugins.Method, call: rycast.plugins.Call, app: Option<str> }
 }
@@ -63,6 +70,7 @@ pub enum Landed {
     /// `.None` when there is no picture to be had.
     Picture { key: kit.PictureKey, picture: Option<rycast.os.Picture> }
     Failed { why: str }
+    Peek { path: str, holds: Holds }
     /// Plugin news, with the items it changed already folded.
     Plugin { news: rycast.plugins.News, slice: Option<rycast.catalog.Slice> }
     Served { plugin: str, id: u64, ok: bool, value: std.json.Value }
@@ -91,6 +99,10 @@ pub struct State {
     /// Decoded pictures waiting for a frame to upload them.
     pub decoded: Vec<(kit.PictureKey, Option<rycast.os.Picture>)> = []
     pub sweep: Sweep = .Still
+    pub reader: Reader = Reader {}
+    pub preview: Preview = .Closed
+    /// The home folder, which paths on screen shorten to `~`.
+    pub home: str = ""
     /// A quiet word at the panel's foot.
     pub toast: Option<str> = .None
     pub plugins: Plugins

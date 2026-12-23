@@ -1,0 +1,30 @@
+/// What Quick Look reads.
+namespace rycast
+
+priv fn peek(path: str) -> Holds needs { std.sys.Fs, std.sys.Clock } { read_peek(path) }
+
+test "a text file shows its start and says there is more" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let fifty = std.text.repeat("line\n", 50)
+        let bytes: Vec<u8> = [fifty.byte(i) for i in 0..fifty.len()]
+        std.sys.Fs.write("/a.txt", bytes)?
+        let holds = peek("/a.txt")
+        assert(holds.facts[0] == "250 bytes")
+        assert(holds.body is .Text { more: true, .. })
+        std.sys.Fs.write("/b.bin", b"\x01\x00")?
+        assert(peek("/b.bin").body is .Binary)
+        assert(peek("/c.PNG").body is .Failed(_))
+    }
+}
+
+test "sizes read as Finder's do" {
+    assert(size_of(999) == "999 bytes")
+    assert(size_of(2271) == "2.3 KB")
+    assert(size_of(1_250_000) == "1.3 MB")
+}
+
+test "a character the byte limit cut is left out" {
+    let whole: [u8] = "aé"
+    assert(text_of(whole[0..2]) == .Some("a"))
+    assert(text_of([0xff, 0x61, 0x61, 0x61, 0x61]) is .None)
+}

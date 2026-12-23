@@ -1,0 +1,38 @@
+namespace rycast.kit
+
+priv fn why(text: str) -> str { (try { let _ = read_outline(text, false)?; "" } catch { BadOutline.Line { n, why } => "${n}: ${why}" }) }
+
+test "parts nest by indent" {
+    let parts = read_outline("row\n  box Status\n    item {done} Parser · landed\n  arrow\nrule", false)?
+    assert(parts == [
+        Part.Row { kids: [Part.Frame { title: "Status", kids: [Part.Item { status: .Done, label: "Parser", detail: "landed" }] }, Part.Arrow] }
+        Part.Rule
+    ])
+}
+
+test "a chat line takes its tools" {
+    let parts = read_outline("say Claude {fast}: done\n  tools read, write", false)?
+    assert(parts == [Part.Say { who: "Claude", how: "fast", words: "done", tools: ["read", "write"] }])
+}
+
+test "facts, controls and chips" {
+    let parts = read_outline("kv State: {risk} blocked · by CI\ntoggle {on} Sync\nbutton {primary} Save\nfield Search\nchips a, b", false)?
+    assert(parts == [
+        Part.Fact { label: "State", status: .Risk, value: "blocked", detail: "by CI" }
+        Part.Toggle { on: true, label: "Sync" }
+        Part.Button { primary: true, label: "Save" }
+        Part.Field { hint: "Search" }
+        Part.Chips { names: ["a", "b"] }
+    ])
+}
+
+test "mistakes name their line" {
+    assert(why("title Hi\n   text x") == "2: indent by two spaces per level")
+    assert(why("title Hi\n  text x") == "2: the line above takes nothing under it")
+    assert(why("tools a") == "1: `tools` goes under a `say` line")
+    assert(why("box\n  box\n    box\n      box\n        box").starts_with("5: at most 4 frames"))
+}
+
+test "a line cut off by the stream waits" {
+    assert(read_outline("title Hi\nte", true)? == [Part.Title { text: "Hi" }])
+}

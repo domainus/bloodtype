@@ -1,0 +1,220 @@
+/// Draws a read outline with the theme's palette and type: frames like the launcher's cards, items
+/// with a status dot, facts ruled like a detail view's metadata, chat lines as Quick AI's bubbles,
+/// and Settings-style toggles and buttons. Nothing in it can be pressed: it is a picture of a UI.
+namespace rycast.kit
+
+priv const PART_GAP: f32 = 10.0
+priv const FRAME_PAD: f32 = 14.0
+priv const BAR_H: f32 = 30.0
+priv const CHIP_H: f32 = 22.0
+priv const BUBBLE_W: f32 = 420.0
+/// A fact's label column.
+priv const FACT_W: f32 = 110.0
+
+/// The height one line of `t` takes.
+priv fn line_of(t: Type) -> f32 { if t.line_height > 0.0 { t.line_height } else { t.size * 1.25 } }
+
+priv fn status_token(s: Status) -> Token {
+    match s { .Done => .Green, .Risk => .Danger, .Proposal => .Orange, .Working => .Blue, .Accent => .Accent, .None => .TertiaryText }
+}
+
+/// How high an outline's parts, stacked, come out `width` wide.
+fn outline_height<Msg>(mut look: Look, mut v: ui.View<Msg>, parts: [Part], width: f32) -> f32 { stacked(mut look, mut v, parts, width, PART_GAP) + 8.0 }
+
+priv fn stacked<Msg>(mut look: Look, mut v: ui.View<Msg>, kids: [Part], width: f32, gap: f32) -> f32 {
+    let h: f32 = 0.0
+    for i in 0..kids.len() { h += part_height(mut look, mut v, kids[i], width) + (if i > 0 { gap } else { 0.0 }) }
+    h
+}
+
+/// Text in one style over several lines, and what they take.
+priv fn wrapped<Msg>(mut look: Look, mut v: ui.View<Msg>, text: str, type_: Type, ink: Token, width: f32) -> Setting {
+    let runs: Vec<Run> = [Run { text: text.clone(), type_, ink: look.palette.of(ink) }]
+    set_runs(mut look.texts.widths, mut v, move runs, width)
+}
+
+/// Each kid's width in a row: arrows and buttons keep their own, the rest share what is left.
+priv fn shares<Msg>(mut look: Look, mut v: ui.View<Msg>, kids: [Part], width: f32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let own: f32 = 0.0
+    let sharing: f32 = 0.0
+    for k in kids {
+        let w: f32 = match k {
+            .Arrow => 24.0
+            .Button { label, .. } => look.texts.widths.of(mut v, label, look.style.types.label) + 29.0
+            _ => 0.0
+        }
+        if w == 0.0 { sharing += 1.0 } else { own += w }
+        out.push(w)
+    }
+    if kids.len() > 1 { own += PART_GAP * (kids.len() - 1).to_f32() }
+    let each = std.f32.max((width - own) / std.f32.max(sharing, 1.0), 40.0)
+    [if w == 0.0 { each } else { w } for w in out]
+}
+
+/// Chips' rows: where each starts a new one.
+priv fn chip_rows<Msg>(mut look: Look, mut v: ui.View<Msg>, names: [str], width: f32) -> Vec<u64> {
+    let starts: Vec<u64> = [0]
+    let x: f32 = 0.0
+    for i in 0..names.len() {
+        let w = look.texts.widths.of(mut v, names[i], look.style.types.row_detail) + 14.0
+        if x > 0.0 && x + w > width { starts.push(i); x = 0.0 }
+        x += w + 6.0
+    }
+    starts
+}
+
+priv fn chips_height<Msg>(mut look: Look, mut v: ui.View<Msg>, names: [str], width: f32) -> f32 {
+    let n = chip_rows(mut look, mut v, names, width).len().to_f32()
+    n * CHIP_H + (n - 1.0) * 6.0
+}
+
+priv fn part_height<Msg>(mut look: Look, mut v: ui.View<Msg>, part: Part, width: f32) -> f32 {
+    let t = look.style.types
+    match part {
+        .Row { kids } => {
+            let widths = shares(mut look, mut v, kids, width)
+            let h: f32 = 0.0
+            for i in 0..kids.len() { h = std.f32.max(h, part_height(mut look, mut v, kids[i], widths[i])) }
+            h
+        }
+        .Col { kids } => stacked(mut look, mut v, kids, width, 8.0)
+        .Frame { title, kids } => {
+            let over = if title.is_empty() { 0.0 } else { line_of(t.caption) + (if kids.is_empty() { 0.0 } else { 8.0 }) }
+            2.0 * FRAME_PAD + over + stacked(mut look, mut v, kids, width - 2.0 * FRAME_PAD, 8.0)
+        }
+        .Screen { kids, .. } => BAR_H + 2.0 * FRAME_PAD + stacked(mut look, mut v, kids, width - 2.0 * FRAME_PAD, PART_GAP)
+        .Arrow | .Title { .. } => line_of(t.title)
+        .Text { text } => wrapped(mut look, mut v, text, t.body, .Text, width).lines.to_f32() * line_of(t.body)
+        .Item { .. } => line_of(t.row)
+        .Fact { .. } => line_of(t.row) + 7.0
+        .Say { words, tools, .. } => {
+            let set = wrapped(mut look, mut v, words, t.body, .Text, std.f32.min(width, BUBBLE_W) - 24.0)
+            let under = if tools.is_empty() { 0.0 } else { 4.0 + chips_height(mut look, mut v, tools, width) }
+            line_of(t.caption) + 4.0 + 16.0 + set.lines.to_f32() * line_of(t.body) + under
+        }
+        .Toggle { .. } => 22.0
+        .Button { .. } | .Field { .. } => 30.0
+        .Chips { names } => chips_height(mut look, mut v, names, width)
+        .Rule => 1.0
+    }
+}
+
+fn draw_outline<Msg>(mut look: Look, mut v: ui.View<Msg>, parts: [Part], width: f32, ground: ui.Color) {
+    v.col("outline", ui.Box { pad: ui.Insets.xy(0.0, 4.0) }) { mut v => stack_parts(mut look, mut v, parts, width, PART_GAP, ground) }
+}
+
+priv fn stack_parts<Msg>(mut look: Look, mut v: ui.View<Msg>, kids: [Part], width: f32, gap: f32, ground: ui.Color) {
+    v.col("kids", ui.Box { w: .Fixed(width), gap }) { mut v => for i in 0..kids.len() { draw_part(mut look, mut v, i, kids[i], width, ground) } }
+}
+
+priv fn dot<Msg>(look: Look, mut v: ui.View<Msg>, key: str, side: f32, ink: ui.Color) {
+    v.rect(key, ui.Box { w: .Fixed(side), h: .Fixed(side), style: v.style(ui.Style { radius: side / 2.0, bg: .Some(ink) }) })
+}
+
+/// One line of text in a box as high as the line.
+priv fn line_text<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, type_: Type, ink: Token) {
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(line_of(type_)), align: .Center }) { mut v => label(look, mut v, "text", text, type_, ink) }
+}
+
+priv fn draw_part<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, part: Part, width: f32, ground: ui.Color) {
+    let t = look.style.types
+    let p = look.palette
+    let h = part_height(mut look, mut v, part, width)
+    let all = ui.Box { w: .Fixed(width), h: .Fixed(h) }
+    match part {
+        .Row { kids } => {
+            let widths = shares(mut look, mut v, kids, width)
+            v.row_ix(ix, ui.Box { gap: PART_GAP, align: .Center, ..all }) { mut v => for i in 0..kids.len() { draw_part(mut look, mut v, i, kids[i], widths[i], ground) } }
+        }
+        .Col { kids } => v.col_ix(ix, all) { mut v => stack_parts(mut look, mut v, kids, width, 8.0, ground) }
+        .Frame { title, kids } => {
+            let fill = p.over(ground, .Control, 0.4)
+            let style = v.style(ui.Style { radius: 10.0, bg: .Some(fill), border_w: 1.0, border: .Some(p.over(fill, .Border)) })
+            v.col_ix(ix, ui.Box { style, pad: ui.Insets.xy(FRAME_PAD, FRAME_PAD), gap: 8.0, ..all }) { mut v =>
+                if !title.is_empty() { line_text(look, mut v, "title", title, t.caption, .TertiaryText) }
+                stack_parts(mut look, mut v, kids, width - 2.0 * FRAME_PAD, 8.0, fill)
+            }
+        }
+        .Screen { title, kids } => {
+            let raised = p.of(.Raised)
+            let radius = look.style.control_radius + 6.0
+            let style = v.style(ui.Style { radius, bg: .Some(raised), shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: p.of(.Shadow).a * 0.5 })
+            let bar = v.style(ui.Style { bg: .Some(p.over(raised, .Control, 0.6)), radii: .Some(ui.CornerRadii { tl: radius, tr: radius, br: 0.0, bl: 0.0 }) })
+            v.col_ix(ix, ui.Box { style, ..all }) { mut v =>
+                v.stack("bar", ui.Box { h: .Fixed(BAR_H), style: bar }) { mut v =>
+                    v.row("title", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => label(look, mut v, "text", title, t.caption, .SecondaryText) }
+                    v.row("lights", ui.Box { h: .Fill, gap: 6.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                        let lights: [Token; 3] = [.Red, .Yellow, .Green]
+                        for i in 0..3u64 { v.rect("light${i}", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0), style: v.style(ui.Style { radius: 5.0, bg: .Some(p.over(raised, lights[i], 0.85)) }) }) }
+                    }
+                }
+                v.col("in", ui.Box { pad: ui.Insets.xy(FRAME_PAD, FRAME_PAD) }) { mut v => stack_parts(mut look, mut v, kids, width - 2.0 * FRAME_PAD, PART_GAP, raised) }
+            }
+        }
+        .Arrow => v.row_ix(ix, ui.Box { align: .Center, justify: .Center, ..all }) { mut v => look.icons.draw(mut v, "arrow", "rycast-arrow-right", 14.0, p.rgba(.SecondaryText)) }
+        .Title { text } => v.row_ix(ix, ui.Box { align: .Center, ..all }) { mut v => label(look, mut v, "text", text, t.title, .Text) }
+        .Text { text } => {
+            let set = wrapped(mut look, mut v, text, t.body, .Text, width)
+            v.col_ix(ix, all) { mut v => set.draw(mut v, "text", line_of(t.body), .Start, 0, set.lines, { _ => .None }) }
+        }
+        .Item { status, label: name, detail } => v.row_ix(ix, ui.Box { gap: 8.0, align: .Center, ..all }) { mut v =>
+            dot(look, mut v, "dot", 8.0, p.of(status_token(status)))
+            label(look, mut v, "label", name, t.row, .Text)
+            if !detail.is_empty() { label(look, mut v, "detail", detail, t.caption, .SecondaryText) }
+        }
+        .Fact { label: name, status, value, detail } => v.col_ix(ix, ui.Box { gap: 6.0, ..all }) { mut v =>
+            v.row("fact", ui.Box { h: .Fixed(line_of(t.row)), gap: 12.0, align: .Center }) { mut v =>
+                label(look, mut v, "label", name, t.caption, .SecondaryText, .Fixed(FACT_W))
+                v.row("value", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                    if !(status is .None) { dot(look, mut v, "dot", 8.0, p.of(status_token(status))) }
+                    label(look, mut v, "value", value, t.row, .Text)
+                    if !detail.is_empty() { label(look, mut v, "detail", detail, t.caption, .SecondaryText) }
+                }
+            }
+            rule(look, mut v, "rule", ground)
+        }
+        .Say { who, how, words, tools } => {
+            let name = who.lower()
+            let mine = name == "you" || name == "me" || name == "user"
+            let set = wrapped(mut look, mut v, words, t.body, .Text, std.f32.min(width, BUBBLE_W) - 24.0)
+            let fill = if mine { p.over(ground, .Accent, 0.22) } else { p.over(ground, .Control) }
+            let bubble = v.style(ui.Style { radius: 12.0, bg: .Some(fill) })
+            v.col_ix(ix, ui.Box { gap: 4.0, align: if mine { .End } else { .Start }, ..all }) { mut v =>
+                v.row("head", ui.Box { w: .Hug, h: .Fixed(line_of(t.caption)), gap: 6.0, align: .Center }) { mut v =>
+                    label(look, mut v, "who", who, t.caption, .SecondaryText)
+                    if !how.is_empty() { label(look, mut v, "how", how, t.caption, .TertiaryText) }
+                }
+                v.col("bubble", ui.Box { w: .Fixed(set.widest + 25.0), style: bubble, pad: ui.Insets.xy(12.0, 8.0) }) { mut v => set.draw(mut v, "text", line_of(t.body), .Start, 0, set.lines, { _ => .None }) }
+                if !tools.is_empty() { draw_chips(mut look, mut v, "tools", tools, width, ground) }
+            }
+        }
+        .Toggle { on, label: name } => v.row_ix(ix, ui.Box { gap: 10.0, align: .Center, ..all }) { mut v =>
+            label(look, mut v, "label", name, t.row, .Text)
+            v.spacer("space", .Fill, .Fixed(1.0))
+            let track = v.style(ui.Style { radius: 11.0, pad: ui.Insets.xy(2.0, 2.0), bg: .Some(if on { p.of(.Accent) } else { p.over(ground, .Control) }) })
+            v.row("track", ui.Box { w: .Fixed(38.0), h: .Fixed(22.0), style: track, justify: if on { .End } else { .Start } }) { mut v => dot(look, mut v, "knob", 18.0, color(0xffffffff)) }
+        }
+        .Button { primary, label: name } => {
+            let style = v.style(ui.Style { radius: look.style.control_radius + 3.0, bg: .Some(if primary { p.of(.Accent) } else { p.over(ground, .Control) }) })
+            let w = look.texts.widths.of(mut v, name, t.label) + 28.0
+            v.row_ix(ix, ui.Box { w: .Fixed(w), h: .Fixed(30.0), style, align: .Center, justify: .Center }) { mut v => words(mut v, "label", name, t.label, if primary { color(0xffffffff) } else { p.of(.Text) }) }
+        }
+        .Field { hint } => {
+            let style = v.style(ui.Style { radius: look.style.control_radius + 2.0, bg: .Some(p.over(ground, .Control, 0.6)) })
+            v.row_ix(ix, ui.Box { style, align: .Center, pad: ui.Insets.xy(10.0, 0.0), ..all }) { mut v => label(look, mut v, "hint", hint, t.row, .TertiaryText) }
+        }
+        .Chips { names } => v.col_ix(ix, all) { mut v => draw_chips(mut look, mut v, "chips", names, width, ground) }
+        .Rule => v.col_ix(ix, all) { mut v => rule(look, mut v, "rule", ground) }
+    }
+}
+
+priv fn draw_chips<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, names: [str], width: f32, ground: ui.Color) {
+    let starts = chip_rows(mut look, mut v, names, width)
+    v.col(key, ui.Box { w: .Hug, gap: 6.0 }) { mut v =>
+        for r in 0..starts.len() {
+            let end = if r + 1 < starts.len() { starts[r + 1] } else { names.len() }
+            v.row_ix(r, ui.Box { w: .Hug, gap: 6.0 }) { mut v => for i in starts[r]..end { v.row_ix(i, ui.Box { w: .Hug }) { mut v => chip(look, mut v, names[i], ground) } } }
+        }
+    }
+}

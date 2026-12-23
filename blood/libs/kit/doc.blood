@@ -1,0 +1,396 @@
+/// Markdown as a flat list of blocks: CommonMark with GFM's tables, task lists and strikethrough,
+/// read once per text by the `md` package. Quotes and lists become insets, bars and markers on the
+/// blocks inside them, and margins collapse here, so laying out and drawing only walk a list.
+namespace rycast.kit
+
+/// Whether the text is all there.
+@derive(Copy, Eq, Show)
+pub enum Flow {
+    Whole
+    /// Still arriving (an answer streaming in): an unclosed fence is a code block that keeps
+    /// growing, and a table's last row waits until its line ends.
+    Streaming
+}
+
+/// A stretch of text in one style.
+@derive(Eq, Show)
+pub struct Bit {
+    pub text: str
+    pub strong: bool = false
+    pub slanted: bool = false
+    pub struck: bool = false
+    pub code: bool = false
+    /// Where clicking it goes.
+    pub link: Option<str> = .None
+}
+
+/// What marks a list item, drawn left of its first block.
+@derive(Copy, Eq, Show)
+pub enum Mark { Bullet, Number { n: u64 }, Task { done: bool } }
+
+/// A mark, where its column starts and how wide that is.
+@derive(Copy, Eq, Show)
+pub struct Marked { pub mark: Mark, pub x: f32, pub w: f32 }
+
+@derive(Copy, Eq, Show)
+pub enum Side { Left, Middle, Right }
+
+/// An image alone on its line (`![alt](address)`), and the box it is drawn in.
+@derive(Eq, Show)
+pub struct Still { pub address: str, pub w: f32, pub h: f32 }
+
+@derive(Eq)
+pub enum Body {
+    Text { bits: Vec<Bit> }
+    Heading { level: u64, bits: Vec<Bit> }
+    /// `open`: its fence hasn't closed yet.
+    Code { language: str, text: str, open: bool }
+    Rule
+    /// The first row is the header. Every row has a cell per side.
+    Table { sides: Vec<Side>, rows: Vec<Vec<Vec<Bit>>> }
+    Still { still: Still }
+    Outline { parts: Vec<Part> }
+}
+
+@derive(Eq)
+pub struct Block {
+    pub body: Body
+    /// How far in it starts.
+    pub left: f32 = 0.0
+    /// The room above it.
+    pub above: f32 = 0.0
+    pub marks: Vec<Marked> = []
+    /// Where the bars of the quotes it is in stand; the first `joined` run on from the block above.
+    pub bars: Vec<f32> = []
+    pub joined: u64 = 0
+}
+
+/// Quotes: the bar, and the room between it and the text.
+pub const QUOTE_BAR: f32 = 2.0
+priv const QUOTE_PAD: f32 = 12.0
+priv const QUOTE_GAP: f32 = 16.0
+/// Lists: how far their text sits in, and the least room between items.
+priv const LIST_INSET: f32 = 26.0
+priv const ITEM_GAP: f32 = 10.0
+
+/// Room above and below a block.
+@derive(Copy)
+priv struct Margins { above: f32, below: f32 }
+
+priv fn heading_margins(level: u64) -> Margins {
+    match level {
+        1 => Margins { above: 4.0, below: 10.0 }
+        2 => Margins { above: 22.0, below: 10.0 }
+        3 => Margins { above: 18.0, below: 8.0 }
+        4 => Margins { above: 14.0, below: 6.0 }
+        _ => Margins { above: 20.0, below: 8.0 }
+    }
+}
+
+@derive(Copy)
+priv enum Nest {
+    Quote { left: f32 }
+    /// `first`: its first block. `last`: the highest number so far. `fresh`: its item has no block yet.
+    List { left: f32, first: u64, last: u64, ordered: bool, fresh: bool }
+}
+
+/// The document being built: what is open, and the largest margin seen since the last block.
+priv struct Builder {
+    blocks: Vec<Block> = []
+    nests: Vec<Nest> = []
+    gap: f32 = 0.0
+    /// The room a heading leaves below it, which the text it is over keeps to.
+    after_heading: Option<f32> = .None
+    marks: Vec<Marked> = []
+    /// Quotes open since before the last block.
+    joined: u64 = 0
+}
+
+priv fn Builder.left(b: Builder) -> f32 {
+    if b.nests.is_empty() { return 0.0 }
+    match b.nests[b.nests.len() - 1] { .Quote { left } => left + QUOTE_BAR + QUOTE_PAD, .List { left, .. } => left + LIST_INSET }
+}
+
+priv fn Builder.room(mut b: Builder, margin: f32) { b.gap = std.num.max(b.gap, margin) }
+
+priv fn Builder.put(mut b: Builder, move body: Body, margins: Margins) {
+    b.room(margins.above)
+    let keeps = match body { .Heading { .. } | .Rule | .Still { .. } => false, _ => true }
+    let above = if b.after_heading is .Some(room) && keeps { room } else { b.gap }
+    if b.blocks.is_empty() && !(body is .Still { .. }) { above = 0.0 }
+    b.after_heading = if body is .Heading { .. } { .Some(margins.below) } else { .None }
+    let left = b.left()
+    let bars: Vec<f32> = []
+    for i in 0..b.nests.len() {
+        match b.nests[i] {
+            .Quote { left } => bars.push(left)
+            .List { left, first, last, ordered, .. } => { b.nests[i] = .List { left, first, last, ordered, fresh: false } }
+        }
+    }
+    let joined = std.num.min(b.joined, bars.len())
+    b.joined = bars.len()
+    b.blocks.push(Block { body: move body, left, above, marks: std.mem.replace(mut b.marks, []), bars: move bars, joined })
+    b.gap = margins.below
+}
+
+/// A list ends: the numbers of a long one need a wider column, so its blocks move right.
+priv fn Builder.end_nest(mut b: Builder) {
+    let nest = b.nests.pop() catch { std.NotFound {} => return }
+    match nest {
+        .Quote { .. } => {
+            let open: u64 = 0
+            for n in b.nests { if n is .Quote { .. } { open += 1 } }
+            b.joined = std.num.min(b.joined, open)
+            b.room(QUOTE_GAP)
+        }
+        .List { left, first, last, ordered, .. } => {
+            let nested = b.in_list()
+            b.room(if nested { 4.0 } else { 12.0 })
+            // "10." in the body's figures, with two spaces after it.
+            let need = std.f32.ceil(digits(last).to_f32() * 9.4 + 4.2 + 8.5)
+            if !ordered || need <= LIST_INSET { return }
+            for i in first..b.blocks.len() {
+                b.blocks[i].left += need - LIST_INSET
+                for k in 0..b.blocks[i].marks.len() {
+                    if b.blocks[i].marks[k].x == left { b.blocks[i].marks[k].w = need } else { b.blocks[i].marks[k].x += need - LIST_INSET }
+                }
+                for k in 0..b.blocks[i].bars.len() { if b.blocks[i].bars[k] > left { b.blocks[i].bars[k] += need - LIST_INSET } }
+            }
+        }
+    }
+}
+
+priv fn Builder.in_list(b: Builder) -> bool {
+    for n in b.nests { if n is .List { .. } { return true } }
+    false
+}
+
+priv fn digits(n: u64) -> u64 {
+    let left = n
+    let count: u64 = 1
+    while left >= 10 { left = left / 10; count += 1 }
+    count
+}
+
+priv fn Builder.item(mut b: Builder, kind: md.ListKind, starts: bool, task: md.TaskState) {
+    if starts {
+        b.room(4.0)
+        let left = b.left()
+        let ordered = kind is .Ordered { .. }
+        let start: u64 = if kind is .Ordered { start } { start } else { 0 }
+        b.nests.push(.List { left, first: b.blocks.len(), last: start, ordered, fresh: true })
+    } else {
+        b.room(ITEM_GAP)
+        if b.nests.is_empty() { return }
+        let top = b.nests.len() - 1
+        if b.nests[top] is .List { left, first, last, ordered, .. } { b.nests[top] = .List { left, first, last: last + 1, ordered, fresh: true } }
+    }
+    if b.nests[b.nests.len() - 1] is .List { left, last, ordered, .. } {
+        let mark: Mark = match task {
+            .Unchecked => .Task { done: false }
+            .Checked => .Task { done: true }
+            .None => if ordered { .Number { n: last } } else { .Bullet }
+        }
+        b.marks.push(Marked { mark, x: left, w: LIST_INSET })
+    }
+}
+
+/// A paragraph's margins: tight at an item's start, looser further down it.
+priv fn Builder.paragraph_margins(b: Builder) -> Margins {
+    if !b.nests.is_empty() {
+        if b.nests[b.nests.len() - 1] is .List { fresh, .. } { return if fresh { Margins { above: 0.0, below: 0.0 } } else { Margins { above: 8.0, below: 12.0 } } }
+    }
+    Margins { above: 0.0, below: 12.0 }
+}
+
+/// Reads `text`.
+pub fn read_markdown(text: str, flow: Flow) -> Vec<Block> {
+    let b = Builder {}
+    let part = ""
+    let fenced = false
+    let at: u64 = 0
+    while at < text.len() {
+        let end = std.num.min((text.find_from("\n", at) ?? text.len()) + 1, text.len())
+        let line = text[at..end]
+        at = end
+        if line.trim_start_view().starts_with("```") { fenced = !fenced }
+        if !fenced {
+            if read_still(line.trim()) is .Some(still) {
+                read_part(part, .Whole, mut b)
+                part = ""
+                // A picture keeps its own room, whatever is over it.
+                b.gap = if b.blocks.is_empty() { 8.0 } else if b.blocks[b.blocks.len() - 1].body is .Still { .. } { 16.0 } else { 8.0 }
+                b.put(.Still { still }, Margins { above: 0.0, below: 8.0 })
+                continue
+            }
+        }
+        part.push(line)
+    }
+    read_part(part, flow, mut b)
+    move b.blocks
+}
+
+/// An image alone on a line. Its address is `http(s)://…`, `asset:<path>` (a plugin's own file) or
+/// `file:<path>`; `?w=120&h=80` after it sizes the box.
+fn read_still(line: str) -> Option<Still> {
+    if !line.starts_with("![") || !line.ends_with(")") { return .None }
+    let from = line.find("](") catch { std.NotFound {} => return .None }
+    let address = line[from + 2..line.len() - 1].trim()
+    let w: f32 = 320.0
+    let h: f32 = 180.0
+    let mark = address.rfind("?") ?? address.len()
+    if mark < address.len() {
+        let query = address[mark + 1..address.len()].clone()
+        let sizes = query.split("&")
+        // Only our own size keys: a URL's own query stays part of it.
+        let ours = true
+        for kv in sizes { if !kv.starts_with("w=") && !kv.starts_with("h=") { ours = false } }
+        if ours {
+            for kv in sizes {
+                let n = std.text.parse_u64(kv[2..kv.len()]) catch { std.Malformed {} | std.Overflow {} => continue }
+                let size = std.num.clamp(std.num.min(n, 9999).to_f32(), 8.0, 640.0)
+                if kv.starts_with("w=") { w = size } else { h = size }
+            }
+            address = address[0..mark].clone()
+        }
+    }
+    for scheme in ["https://", "http://", "asset:", "file:"] {
+        if address.starts_with(scheme) { return .Some(Still { address: move address, w, h }) }
+    }
+    .None
+}
+
+priv fn str_from(bytes: [u8]) -> str { std.text.from_utf8_lossy(bytes) }
+
+priv fn read_part(text: str, flow: Flow, mut b: Builder) {
+    if text.trim_view().is_empty() { return }
+    md.parse_events(text, .Gfm) { batch, mut inlines =>
+        for i in 0..batch.events.len() {
+            // Whether more of this block may still come.
+            let growing = flow is .Streaming && i + 1 == batch.events.len() && batch.sources[i].end + 1 >= text.len()
+            match batch.events[i] {
+                .Quote { count } => {
+                    b.room(QUOTE_GAP)
+                    for _n in 0..count { let left = b.left(); b.nests.push(.Quote { left }) }
+                }
+                .EndQuote { count } => for _n in 0..count { b.end_nest() }
+                .EndList { count, .. } => for _n in 0..count { b.end_nest() }
+                .Item { kind, position, task } => b.item(kind, position is .First { .. }, task)
+                .EndItem => b.room(ITEM_GAP)
+                .Heading { level, text: at } => b.put(.Heading { level, bits: read_bits(mut inlines, at.slice(batch.text), false) }, heading_margins(level))
+                .Para { text: at, .. } => b.put(.Text { bits: read_bits(mut inlines, at.slice(batch.text), false) }, b.paragraph_margins())
+                .Rule => b.put(.Rule, Margins { above: 32.0, below: 32.0 })
+                .Code { info, text: at } => {
+                    let source = str_from(at.slice(batch.text))
+                    let open = flow is .Streaming && !closed(str_from(batch.sources[i].slice(text)))
+                    b.put(read_code(first_word(str_from(info.slice(batch.text))), move source, open), Margins { above: 4.0, below: 14.0 })
+                }
+                .Raw { text: at } => {
+                    let raw = str_from(at.slice(batch.text)).trim()
+                    if !raw.starts_with("<!--") { b.put(.Text { bits: [Bit { text: move raw }] }, b.paragraph_margins()) }
+                }
+                .Table { text: at, layout } => {
+                    let source = at.slice(batch.text)
+                    let sides: Vec<Side> = []
+                    let head: Vec<Vec<Bit>> = []
+                    for c in layout.start..layout.end {
+                        let column = batch.columns[c]
+                        sides.push(match column.align { .Right => .Right, .Center => .Middle, _ => .Left })
+                        head.push(read_bits(mut inlines, column.cell.slice(source), true))
+                    }
+                    let rows: Vec<Vec<Vec<Bit>>> = [move head]
+                    let body = str_from(source[layout.body..source.len()])
+                    let lines = body.split("\n")
+                    let count = lines.len()
+                    while count > 0 && lines[count - 1].is_empty() { count -= 1 }
+                    if growing && !text.ends_with("\n") && count > 0 { count -= 1 }
+                    for n in 0..count { rows.push(read_row(mut inlines, lines[n], sides.len())) }
+                    b.put(.Table { sides: move sides, rows: move rows }, Margins { above: 8.0, below: 12.0 })
+                }
+            }
+        }
+    }
+}
+
+/// Whether a code block's source ends in the fence that closes it (or never had one).
+priv fn closed(source: str) -> bool {
+    let trimmed = source.trim()
+    if !trimmed.starts_with("```") && !trimmed.starts_with("~~~") { return true }
+    let from = trimmed.rfind("\n") catch { std.NotFound {} => return false }
+    let last = trimmed[from + 1..trimmed.len()].trim()
+    let fence: u64 = 0
+    while fence < trimmed.len() && trimmed.byte(fence) == trimmed.byte(0) { fence += 1 }
+    if last.len() < fence { return false }
+    for i in 0..last.len() { if last.byte(i) != trimmed.byte(0) { return false } }
+    true
+}
+
+priv fn read_code(move language: str, move text: str, open: bool) -> Body {
+    // An outline that doesn't parse stays code: the source shows instead of half a picture.
+    if language == "ui" { if (try { Option<Vec<Part>>.Some(read_outline(text, open)?) } catch { BadOutline.Line { .. } => .None }) is .Some(parts) { return .Outline { parts } } }
+    let end = text.len()
+    while end > 0 && text.byte(end - 1) == '\n' { end -= 1 }
+    .Code { language: move language, text: text[0..end].clone(), open }
+}
+
+priv fn first_word(info: str) -> str {
+    let word = info.trim()
+    let end: u64 = 0
+    while end < word.len() && word.byte(end) != ' ' && word.byte(end) != ',' && word.byte(end) != '{' { end += 1 }
+    word[0..end].clone()
+}
+
+/// A table line's cells: as many as there are columns, missing ones empty.
+priv fn read_row(mut inlines: md.Inlines, line: str, columns: u64) -> Vec<Vec<Bit>> {
+    let spans: Vec<md.Span> = []
+    md.split_table_row(line, mut spans)
+    let cells: Vec<Vec<Bit>> = []
+    for c in 0..columns { cells.push(if c < spans.len() { read_bits(mut inlines, spans[c].slice(line), true) } else { [] }) }
+    cells
+}
+
+/// Inline Markdown as stretches of one style. A hard break is a `\n`.
+priv fn read_bits(mut inlines: md.Inlines, text: [u8], cell: bool) -> Vec<Bit> {
+    let pen = Pen {}
+    if cell { inlines.parse_cell(text) { ev => pen.take(ev) } } else { inlines.parse(text) { ev => pen.take(ev) } }
+    move pen.bits
+}
+
+/// The styles open, and the stretches written so far.
+priv struct Pen { bits: Vec<Bit> = [], strong: u64 = 0, slanted: u64 = 0, struck: u64 = 0, link: Option<str> = .None }
+
+priv fn Pen.take(mut p: Pen, ev: md.Inline) {
+    match ev {
+        .Text { text } => p.write(str_from(text), false)
+        .Code { text } => p.write(str_from(text), true)
+        .Html { text } => {
+            let tag = str_from(text)
+            if tag.lower().starts_with("<br") { p.write("\n", false) } else if !tag.starts_with("<!--") { p.write(tag, false) }
+        }
+        .Autolink { kind, text, .. } => {
+            let shown = str_from(text)
+            p.link = .Some(match kind { .Uri => shown.clone(), .Www => "http://${shown}", _ => "mailto:${shown}" })
+            p.write(shown, false)
+            p.link = .None
+        }
+        .Open { tag } => match tag { .Em => p.slanted += 1, .Strong => p.strong += 1, .Del => p.struck += 1 }
+        .Close { tag } => match tag { .Em => p.slanted -= 1, .Strong => p.strong -= 1, .Del => p.struck -= 1 }
+        .Link { dest, .. } => p.link = .Some(str_from(dest))
+        .EndLink => p.link = .None
+        // Among words, an image is its description.
+        .Image { .. } | .EndImage => {}
+        .Break { kind } => p.write(if kind is .Hard { "\n" } else { " " }, false)
+    }
+}
+
+priv fn Pen.write(mut p: Pen, text: str, code: bool) {
+    if text.is_empty() { return }
+    let bit = Bit { text: "", strong: p.strong > 0, slanted: p.slanted > 0, struck: p.struck > 0, code, link: p.link.clone() }
+    let last = p.bits.len()
+    if last > 0 {
+        let was = p.bits[last - 1]
+        if was.strong == bit.strong && was.slanted == bit.slanted && was.struck == bit.struck && was.code == code && was.link == bit.link { p.bits[last - 1].text.push(text); return }
+    }
+    bit.text = text.clone()
+    p.bits.push(move bit)
+}

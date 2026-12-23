@@ -16,6 +16,7 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
     let mode: rycast.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
     let state = State.load(rycast.store.Store { dir: paths.data.clone(), mode }, start.resources, paths.config, now_ms(), std.sys.Process.pid())
     state.style = start.style
+    state.home = session.home.clone()
     let source = try { std.sys.Fs.read_text("${start.resources}/lucide/icons.txt")? } catch { _ => "" }
     let look = kit.Look { palette: start.palette, style: start.style, names: start.names.clone(), icons: kit.Icons.new(move source, 2.0) }
     let icons = "${paths.cache}/icons"
@@ -93,6 +94,7 @@ fn exchange(mut s: State, mut r: ui.app.Runner<Win, Msg>, ask: Hands, done: std.
 /// window has to draw again.
 fn settle(mut s: State, mut look: kit.Look, mut w: ui.Window) -> bool needs { ui.WindowHost } {
     let again = look.icons.settle(mut w)
+    if settle_reader(mut s, mut look) { again = true }
     for pair in move std.mem.replace(mut s.decoded, []) {
         let (key, picture) = move pair
         if picture is .Some(p) { look.pictures.landed(key, w.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64()), p.w, p.h) } else { look.pictures.missing(key) }
@@ -185,7 +187,7 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
 }
 
 /// What the user would have done to get to `scene`: its steps in order, `|` between them. A step is
-/// `enter`, `down`, `up`, `escape`, `actions`, or text to type (`/text` types in ⌘K's own search).
+/// `enter`, `down`, `up`, `escape`, `actions`, `peek`, `pagedown`, or text to type (`/text` types in ⌘K's own search).
 fn play(scene: str) -> Vec<Msg> {
     let steps: Vec<Msg> = []
     for step in scene.split("|") {
@@ -196,6 +198,8 @@ fn play(scene: str) -> Vec<Msg> {
             "up" => steps.push(.Key(.Up))
             "escape" => steps.push(.Key(.Escape))
             "actions" => steps.push(.Key(.Actions))
+            "peek" => steps.push(.Key(.Peek))
+            "pagedown" => steps.push(.Key(.PageDown))
             _ => {
                 let text = step.clone()
                 if text.starts_with("/") { steps.push(.Found(typing(text[1..text.len()].clone()))) } else { steps.push(.Typed(typing(text))) }

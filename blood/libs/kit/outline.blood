@@ -1,0 +1,206 @@
+/// UI outlines: a ```` ```ui ```` fence in Markdown (Quick AI's answers, plugin detail views) drawn
+/// as Rycast's own frames, rows, statuses and controls instead of a code block. One part per line,
+/// children indented two spaces under their frame:
+///
+///     box Status
+///       item {done} Parser · landed
+///       item {working} Views · on a branch
+///
+/// After anomalyco/opencode packages/desktop `skills/rune-ui` (the same grammar, less the phone
+/// frame). The grammar the model is taught is Quick AI's `ui` skill: keep the two in step.
+namespace rycast.kit
+
+/// Most lines one outline may have, and most frames (`box`, `screen`) it may nest.
+pub const MAX_LINES: u64 = 120
+pub const MAX_FRAMES: u64 = 4
+
+/// A status word: `{done}`, `{risk}`, and the rest.
+@derive(Copy, Eq, Show)
+pub enum Status { None, Done, Risk, Proposal, Working, Accent }
+
+/// One part of an outline.
+@derive(Eq, Show)
+pub enum Part {
+    /// Kids side by side.
+    Row { kids: Vec<Part> }
+    /// Kids stacked, as one column of a row.
+    Col { kids: Vec<Part> }
+    /// A quiet filled frame, its title a faint label.
+    Frame { title: str, kids: Vec<Part> }
+    /// A window around its kids.
+    Screen { title: str, kids: Vec<Part> }
+    /// Points from the kid before to the next.
+    Arrow
+    Title { text: str }
+    Text { text: str }
+    /// A row with a status mark and a quiet detail.
+    Item { status: Status, label: str, detail: str }
+    /// A label and its value.
+    Fact { label: str, status: Status, value: str, detail: str }
+    /// A chat line: you on the right, others on the left; `tools` it used under it.
+    Say { who: str, how: str, words: str, tools: Vec<str> }
+    Toggle { on: bool, label: str }
+    Button { primary: bool, label: str }
+    Field { hint: str }
+    Chips { names: Vec<str> }
+    Rule
+}
+
+/// Why an outline didn't parse, and on which line (from 1).
+@derive(Eq, Show)
+pub enum BadOutline { Line { n: u64, why: str } }
+
+priv const DONE: [str; 13] = ["done", "ship", "merged", "after", "works", "pass", "fixed", "live", "landed", "built", "ok", "yes", "on"]
+priv const RISK: [str; 11] = ["risk", "blocked", "broken", "bug", "fail", "error", "warning", "danger", "revert", "no", "off"]
+priv const PROPOSAL: [str; 10] = ["proposal", "hold", "draft", "plan", "next", "pending", "waiting", "todo", "review", "decide"]
+priv const WORKING: [str; 3] = ["working", "running", "building"]
+priv const ACCENT: [str; 4] = ["accent", "primary", "pick", "recommended"]
+
+priv fn Status.parse(word: str) -> Status {
+    for w in DONE { if w == word { return .Done } }
+    for w in RISK { if w == word { return .Risk } }
+    for w in PROPOSAL { if w == word { return .Proposal } }
+    for w in WORKING { if w == word { return .Working } }
+    for w in ACCENT { if w == word { return .Accent } }
+    .None
+}
+
+/// A line's part, before its kids are attached.
+priv struct Open { part: Part, depth: u64 }
+
+/// Reads an outline. With `partial` (the fence is still streaming in) the last line, which may be
+/// cut off, is left out.
+pub fn read_outline(text: str, partial: bool) -> Vec<Part> fails { BadOutline } {
+    let lines = text.split("\n")
+    let count = lines.len()
+    if partial && !text.ends_with("\n") { count -= 1 }
+    let used: u64 = 0
+    let roots: Vec<Part> = []
+    let stack: Vec<Open> = []
+    for i in 0..count {
+        let n = i + 1
+        let raw = lines[i].trim_end()
+        if raw.is_empty() { continue }
+        used += 1
+        if used > MAX_LINES { fail .Line { n, why: "an outline has at most ${MAX_LINES} lines" } }
+        let indent: u64 = 0
+        while raw.byte(indent) == ' ' { indent += 1 }
+        if raw.byte(indent) == '\t' { fail .Line { n, why: "indent with two spaces, not tabs" } }
+        if indent % 2 != 0 { fail .Line { n, why: "indent by two spaces per level" } }
+        let depth = indent / 2
+        while !stack.is_empty() && stack[stack.len() - 1].depth >= depth { attach(mut stack, mut roots) }
+        let most = if stack.is_empty() { 0 } else { stack[stack.len() - 1].depth + 1 }
+        if depth > most { fail .Line { n, why: "indented deeper than the line above allows" } }
+        let line = raw[indent..raw.len()]
+        let part = read_line(line, n)?
+        let tools = part is .Chips { .. } && line.starts_with("tools")
+        if stack.is_empty() {
+            if tools { fail .Line { n, why: "`tools` goes under a `say` line" } }
+        } else {
+            match stack[stack.len() - 1].part {
+                .Row { .. } | .Col { .. } | .Frame { .. } | .Screen { .. } => {}
+                .Say { .. } => if !(part is .Chips { .. }) { fail .Line { n, why: "only `tools` goes under `say`" } }
+                _ => fail .Line { n, why: "the line above takes nothing under it" }
+            }
+        }
+        let frames: u64 = if part is .Frame { .. } || part is .Screen { .. } { 1 } else { 0 }
+        for o in stack { if o.part is .Frame { .. } || o.part is .Screen { .. } { frames += 1 } }
+        if frames > MAX_FRAMES { fail .Line { n, why: "at most ${MAX_FRAMES} frames inside each other" } }
+        stack.push(Open { part: move part, depth })
+    }
+    while !stack.is_empty() { attach(mut stack, mut roots) }
+    roots
+}
+
+/// Moves the innermost open part into its parent, or the roots.
+priv fn attach(mut stack: Vec<Open>, mut roots: Vec<Part>) {
+    let done = stack.pop() catch { std.NotFound {} => return }
+    if stack.is_empty() { roots.push(move done.part); return }
+    let top = stack.len() - 1
+    let part = std.mem.replace(mut stack[top].part, .Rule)
+    stack[top].part = match move part {
+        .Row { kids } => { kids.push(move done.part); .Row { kids } }
+        .Col { kids } => { kids.push(move done.part); .Col { kids } }
+        .Frame { title, kids } => { kids.push(move done.part); .Frame { title, kids } }
+        .Screen { title, kids } => { kids.push(move done.part); .Screen { title, kids } }
+        .Say { who, how, words, tools } => {
+            if done.part is .Chips { names } { for name in names { tools.push(name.clone()) } }
+            .Say { who, how, words, tools }
+        }
+        other => other
+    }
+}
+
+/// `{status} rest` as the status and the rest.
+priv fn status_of(text: str) -> (Status, str) {
+    let rest = text.trim()
+    if rest.starts_with("{") {
+        let end = rest.find("}") catch { std.NotFound {} => return (.None, rest) }
+        let status = Status.parse(rest[1..end].trim())
+        if !(status is .None) { return (status, rest[end + 1..rest.len()].trim()) }
+    }
+    (.None, rest)
+}
+
+/// `text` cut at the first `mark`, both sides trimmed; the whole of it when there is none.
+priv fn cut(text: str, mark: str) -> (str, str) {
+    let at = text.find(mark) catch { std.NotFound {} => return (text.trim(), "") }
+    (text[0..at].trim(), text[at + mark.len()..text.len()].trim())
+}
+
+priv fn names_of(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in text.split(",") { let name = w.trim(); if !name.is_empty() { out.push(name) } }
+    out
+}
+
+priv fn read_line(line: str, n: u64) -> Part fails { BadOutline } {
+    let space = line.find(" ") ?? line.len()
+    let name = line[0..space]
+    let rest = line[space..line.len()].trim()
+    match name {
+        "row" => .Row { kids: [] }
+        "col" => .Col { kids: [] }
+        "box" => .Frame { title: move rest, kids: [] }
+        "screen" => .Screen { title: move rest, kids: [] }
+        "arrow" => .Arrow
+        "rule" => .Rule
+        "title" => .Title { text: need(move rest, name, n)? }
+        "text" => .Text { text: need(move rest, name, n)? }
+        "item" => {
+            let (status, words) = status_of(rest)
+            let (label, detail) = cut(words, "·")
+            .Item { status, label: need(move label, name, n)?, detail }
+        }
+        "kv" => {
+            if !rest.contains(":") { fail .Line { n, why: "`kv` needs `Label: value`" } }
+            let (label, words) = cut(rest, ":")
+            let (status, value) = status_of(words)
+            let (shown, detail) = cut(value, "·")
+            .Fact { label, status, value: shown, detail }
+        }
+        "say" => {
+            if !rest.contains(":") { fail .Line { n, why: "`say` needs `Who: words`" } }
+            let (from, words) = cut(rest, ":")
+            let (who, how) = cut(from, "{")
+            .Say { who, how: how.replace("}", "").trim(), words, tools: [] }
+        }
+        "toggle" => {
+            let (state, label) = cut(rest, " ")
+            if state != "{on}" && state != "{off}" { fail .Line { n, why: "`toggle` needs `{on}` or `{off}` first" } }
+            .Toggle { on: state == "{on}", label: need(move label, name, n)? }
+        }
+        "button" => {
+            let (status, label) = status_of(rest)
+            .Button { primary: status is .Accent, label: need(move label, name, n)? }
+        }
+        "field" => .Field { hint: move rest }
+        "tools" | "chips" => .Chips { names: names_of(rest) }
+        _ => fail .Line { n, why: "`${name}` isn't a part (row, col, box, screen, arrow, title, text, item, kv, say, tools, toggle, button, field, chips, rule)" }
+    }
+}
+
+priv fn need(move words: str, name: str, n: u64) -> str fails { BadOutline } {
+    if words.is_empty() { fail .Line { n, why: "`${name}` needs words" } }
+    words
+}

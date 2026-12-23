@@ -1,0 +1,38 @@
+/// Drawing Markdown, against `ui`'s headless widths.
+namespace rycast.kit
+
+priv enum Press { Never }
+
+priv fn look_for_tests() -> Look { Look { palette: Palette.base(.Dark), icons: Icons.new("", 2.0) } }
+
+/// How high `text` came out, and how many nodes a frame of its part from `top` on took.
+priv fn drawn(mut look: Look, text: str, flow: Flow, top: f32) -> (f32, u64) {
+    let v: ui.View<Press> = ui.View.new(64, 750.0, 475.0)
+    v.begin()
+    let r = Reading { key: "t", text: text.clone(), flow, width: 700.0, top, view: 400.0, ground: color(0x0d0d0fff) }
+    let h = markdown(mut look, mut v, r, { _ => .None }, { _ => .None }) { mut _look, mut _v, move _still => {} }
+    (h, v.node_count())
+}
+
+test "a long text draws only what is in view" {
+    let look = look_for_tests()
+    let text = std.text.repeat("## Part\n\nSome words of it.\n\n", 400)
+    let (h, nodes) = drawn(mut look, text, .Whole, 0.0)
+    assert(h > 20_000.0)
+    assert(nodes < 200)
+    let (again, further) = drawn(mut look, text, .Whole, 10_000.0)
+    assert(again == h && further < 200)
+}
+
+test "a text that grows only gets taller" {
+    let look = look_for_tests()
+    let text = "# Title\n\nWords\n\n```rust\nfn a() {\n}\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"
+    let last: f32 = 0.0
+    for end in 1..text.len() {
+        // A line's meaning can change while it arrives, a finished one's can't.
+        if text.byte(end - 1) != '\n' { continue }
+        let (h, _nodes) = drawn(mut look, text[0..end].clone(), .Streaming, 0.0)
+        assert(h >= last)
+        last = h
+    }
+}

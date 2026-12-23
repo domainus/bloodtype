@@ -1,0 +1,396 @@
+/// Markdown as the panel draws it, for detail views, list details and Quick AI's answers. After
+/// Raycast's detail Markdown: large bold headings, roomy paragraphs, links, bullets and task boxes
+/// in the accent, and tables in a hairline frame with a tinted header row.
+///
+/// A text is read and set in lines once and kept in the `Look`'s `Texts`; a frame draws the blocks
+/// in view. Lines need words' widths, which the window gives a pass at a time, so a long text's far
+/// blocks stand at a guessed height for the first frames (`Texts.settle` asks for those).
+namespace rycast.kit
+
+/// Text to draw as Markdown.
+pub struct Reading {
+    /// Names it among other texts on screen; the same text under the same key is only read once.
+    pub key: str
+    pub text: str
+    pub flow: Flow = .Whole
+    pub width: f32
+    /// The part in view, down from its own top: what is outside isn't drawn.
+    pub top: f32 = 0.0
+    pub view: f32 = 100_000.0
+    /// What it lies on.
+    pub ground: ui.Color
+}
+
+/// Body text: larger than a row's, as Raycast's detail text is.
+priv const BODY: Type = Type { size: 15.0, line_height: 21.0 }
+
+priv fn heading_type(level: u64) -> Type {
+    match level {
+        1 => Type { size: 26.0, weight: 600.0, line_height: 32.0 }
+        2 => Type { size: 20.0, weight: 600.0, line_height: 26.0 }
+        3 => Type { size: 17.0, weight: 600.0, line_height: 22.0 }
+        4 => Type { size: 15.0, weight: 600.0, line_height: 21.0 }
+        _ => Type { size: 13.0, weight: 600.0, line_height: 20.0 }
+    }
+}
+
+/// From a code block's edge to its text, the outline included.
+priv const CODE_INSET: f32 = 12.5
+priv const CELL_INSET: f32 = 10.0
+/// The widest a column's longest word can make it before it breaks.
+priv const WORD_CAP: f32 = 120.0
+priv const HAIR: f32 = 0.5
+
+/// A block in lines. `sure`: every width in it was measured.
+priv struct Laid {
+    h: f32
+    sure: bool = false
+    /// Its text; a table's cells, row by row.
+    settings: Vec<Setting> = []
+    columns: Vec<f32> = []
+    rows: Vec<f32> = []
+}
+
+/// A text, read and set.
+priv struct Sheet {
+    text: u64
+    flow: Flow
+    width: f32
+    palette: Palette
+    ground: ui.Color
+    blocks: Vec<Block>
+    laid: Vec<Laid>
+    /// Counts the frames drawn, so the longest unseen goes first.
+    used: u64 = 0
+    /// Blocks still at a guessed height.
+    guessed: bool = false
+}
+
+/// The texts on screen lately.
+pub struct Texts {
+    priv at: Map<str, Sheet>
+    pub widths: Widths
+    /// How high what scrolls came out in the last draw: whoever draws it sets this.
+    pub tall: f32 = 0.0
+    priv clock: u64 = 0
+    priv guessed: bool = false
+}
+
+priv const MOST_SHEETS: u64 = 48
+/// How many unseen blocks one pass sets, and how many new words it asks for.
+priv const AHEAD_BLOCKS: u64 = 40
+priv const AHEAD_WORDS: u64 = 200
+
+pub fn Texts.new() -> Texts { Texts { at: [], widths: Widths.new() } }
+
+/// Whether what was drawn last still needs a frame: some of it stood at a guessed height.
+pub fn Texts.settle(mut t: Texts) -> bool { std.mem.replace(mut t.guessed, false) }
+
+/// Takes the sheet out to draw from: the one kept if its text is the same, else a new one with the
+/// blocks that didn't change.
+priv fn Texts.open(mut t: Texts, r: Reading, palette: Palette) -> Sheet {
+    let hash = std.hash.fnv1a(r.text)
+    let old = t.at.take_or(r.key, Sheet { text: 0, flow: r.flow, width: 0.0, palette, ground: r.ground, blocks: [], laid: [] })
+    let same = old.width == r.width && old.palette == palette && old.ground == r.ground
+    if same && old.text == hash && old.flow == r.flow { return old }
+    let blocks = read_markdown(r.text, r.flow)
+    let laid: Vec<Laid> = []
+    for i in 0..blocks.len() {
+        if same && i < old.blocks.len() && old.blocks[i].left == blocks[i].left && old.blocks[i].body == blocks[i].body {
+            laid.push(std.mem.replace(mut old.laid[i], Laid { h: 0.0 }))
+        } else { laid.push(Laid { h: guess(blocks[i], r.width) }) }
+    }
+    Sheet { text: hash, flow: r.flow, width: r.width, palette, ground: r.ground, blocks: move blocks, laid: move laid, guessed: true }
+}
+
+priv fn Texts.close(mut t: Texts, key: str, move sheet: Sheet) {
+    t.clock += 1
+    sheet.used = t.clock
+    if sheet.guessed { t.guessed = true }
+    if t.at.len() >= MOST_SHEETS {
+        let stale = t.clock
+        t.at.for_each { _k, s => stale = std.num.min(stale, s.used) }
+        t.at.retain { _k, s => s.used > stale }
+    }
+    t.at.insert(key.clone(), move sheet)
+}
+
+/// About how high a block will be.
+priv fn guess(b: Block, width: f32) -> f32 {
+    match b.body {
+        .Text { bits } => rows_guess(bits, 7.4, width - b.left) * BODY.line_height
+        .Heading { level, bits } => { let t = heading_type(level); rows_guess(bits, t.size * 0.55, width) * t.line_height }
+        .Code { text, .. } => (text.count("\n") + 1).to_f32() * CODE_TYPE.line_height + 2.0 * CODE_INSET
+        .Rule => HAIR
+        .Table { rows, .. } => rows.len().to_f32() * (BODY.line_height + 2.0 * CELL_INSET)
+        .Still { still } => still.h
+        .Outline { parts } => parts.len().to_f32() * 30.0
+    }
+}
+
+priv fn rows_guess(bits: [Bit], each: f32, width: f32) -> f32 {
+    let n: u64 = 0
+    for b in bits { n += b.text.len() }
+    std.f32.max(std.f32.ceil(n.to_f32() * each / std.f32.max(width, 1.0)), 1.0)
+}
+
+/// `bits` as runs of `type_` in `ink`.
+priv fn runs_of(look: Look, bits: [Bit], type_: Type, ink: Token, ground: ui.Color) -> Vec<Run> {
+    let p = look.palette
+    [Run {
+        text: b.text.clone()
+        type_: Type {
+            size: if b.code { std.f32.round(type_.size * 9.0) / 10.0 } else { type_.size }
+            weight: if b.strong { std.f32.max(600.0, type_.weight) } else { type_.weight }
+            font: if b.code { .Mono } else { type_.font }
+            italic: b.slanted
+            line_height: type_.line_height
+        }
+        ink: p.of(if b.link is .None { ink } else { .Accent })
+        fill: if b.code { .Some(p.over(ground, .Control)) } else { .None }
+        link: b.link.clone()
+        struck: b.struck
+    } for b in bits]
+}
+
+/// Sets one block in lines.
+priv fn lay<Msg>(mut look: Look, mut v: ui.View<Msg>, b: Block, width: f32, ground: ui.Color) -> Laid {
+    let before = look.texts.widths.missed
+    let wide = std.f32.max(width - b.left, 40.0)
+    let out = Laid { h: 0.0 }
+    match b.body {
+        .Text { bits } => {
+            let runs = runs_of(look, bits, BODY, .Text, ground)
+            let set = set_runs(mut look.texts.widths, mut v, move runs, wide)
+            out.h = set.lines.to_f32() * BODY.line_height
+            out.settings = [move set]
+        }
+        .Heading { level, bits } => {
+            let t = heading_type(level)
+            let runs = runs_of(look, bits, t, .Text, ground)
+            let set = set_runs(mut look.texts.widths, mut v, move runs, wide)
+            out.h = set.lines.to_f32() * t.line_height
+            out.settings = [move set]
+        }
+        .Code { language, text, .. } => {
+            let runs = code_runs(language, text, look.palette)
+            let set = set_runs(mut look.texts.widths, mut v, move runs, wide - 2.0 * CODE_INSET)
+            out.h = set.lines.to_f32() * CODE_TYPE.line_height + 2.0 * CODE_INSET
+            out.settings = [move set]
+        }
+        .Rule => out.h = HAIR
+        .Table { sides, rows } => out = lay_table(mut look, mut v, sides, rows, wide, ground)
+        .Still { still } => out.h = still.h
+        .Outline { parts } => out.h = outline_height(mut look, mut v, parts, wide)
+    }
+    out.sure = look.texts.widths.missed == before
+    out
+}
+
+/// A table fills the width: its columns share what is left over as their text needs it, and break
+/// lines, then words, when there isn't enough.
+priv fn lay_table<Msg>(mut look: Look, mut v: ui.View<Msg>, sides: [Side], rows: [Vec<Vec<Bit>>], width: f32, ground: ui.Color) -> Laid {
+    let pad = 2.0 * CELL_INSET
+    let natural: Vec<f32> = [pad for _s in sides]
+    let least: Vec<f32> = [pad for _s in sides]
+    for r in 0..rows.len() {
+        let type_ = if r == 0 { Type { weight: 600.0, ..BODY } } else { BODY }
+        for c in 0..sides.len() {
+            let whole = set_runs(mut look.texts.widths, mut v, runs_of(look, rows[r][c], type_, .Text, ground), 1_000_000.0)
+            natural[c] = std.f32.max(natural[c], whole.widest + pad)
+            let word: f32 = 0.0
+            for b in rows[r][c] { for w in b.text.split(" ") { word = std.f32.max(word, look.texts.widths.of(mut v, w, type_)) } }
+            least[c] = std.f32.max(least[c], std.f32.min(word, WORD_CAP) + pad)
+        }
+    }
+    let widest: f32 = 0.0
+    let narrowest: f32 = 0.0
+    for c in 0..sides.len() { widest += natural[c]; narrowest += least[c] }
+    let columns: Vec<f32> = [if widest <= width { natural[c] * width / widest } else if narrowest >= width { least[c] * width / narrowest } else { least[c] + (natural[c] - least[c]) * (width - narrowest) / (widest - narrowest) } for c in 0..sides.len()]
+    let out = Laid { h: 0.0, columns: move columns }
+    for r in 0..rows.len() {
+        let type_ = if r == 0 { Type { weight: 600.0, ..BODY } } else { BODY }
+        let lines: u64 = 1
+        for c in 0..sides.len() {
+            // A hair over, so a column as wide as its text doesn't break it.
+            let set = set_runs(mut look.texts.widths, mut v, runs_of(look, rows[r][c], type_, .Text, ground), out.columns[c] - pad + 0.5)
+            lines = std.num.max(lines, set.lines)
+            out.settings.push(move set)
+        }
+        let h = lines.to_f32() * BODY.line_height + pad + HAIR
+        out.rows.push(h)
+        out.h += h
+    }
+    out
+}
+
+/// Draws `r`, and returns how high all of it is. `link` is what clicking a link sends, `copy` what a
+/// code block's copy button does with its text; `picture` draws an image alone on its line.
+pub fn markdown<Msg>(mut look: Look, mut v: ui.View<Msg>, r: Reading, link: |str| -> Option<Msg>, copy: |str| -> Option<Msg>, picture: |mut Look, mut ui.View<Msg>, move Still| -> ()) -> f32 {
+    let sheet = look.texts.open(r, look.palette)
+    let y: f32 = 0.0
+    let first: u64 = sheet.blocks.len()
+    let end: u64 = 0
+    let over: f32 = 0.0
+    // What is in view first, so it is right in the first frame.
+    for i in 0..sheet.blocks.len() {
+        let above = sheet.blocks[i].above
+        let seen = y + above + sheet.laid[i].h >= r.top && y <= r.top + r.view
+        if seen {
+            if !sheet.laid[i].sure { sheet.laid[i] = lay(mut look, mut v, sheet.blocks[i], r.width, r.ground) }
+            if i < first { first = i; over = y }
+            end = i + 1
+        }
+        y += above + sheet.laid[i].h
+    }
+    let ahead: u64 = 0
+    let missed = look.texts.widths.missed
+    sheet.guessed = false
+    for i in 0..sheet.blocks.len() {
+        if sheet.laid[i].sure { continue }
+        if ahead < AHEAD_BLOCKS && look.texts.widths.missed - missed < AHEAD_WORDS && (i < first || i >= end) {
+            ahead += 1
+            sheet.laid[i] = lay(mut look, mut v, sheet.blocks[i], r.width, r.ground)
+        }
+        if !sheet.laid[i].sure { sheet.guessed = true }
+    }
+    v.col(r.key, ui.Box { w: .Fixed(r.width) }) { mut v =>
+        if over > 0.0 { v.spacer("over", .Fill, .Fixed(over)) }
+        let at = over
+        for i in first..end {
+            let b = sheet.blocks[i]
+            block(mut look, mut v, i, b, sheet.laid[i], r, r.top - at - b.above, link, copy, picture)
+            at += b.above + sheet.laid[i].h
+        }
+        if y > at { v.spacer("under", .Fill, .Fixed(y - at)) }
+    }
+    look.texts.close(r.key, move sheet)
+    y
+}
+
+priv fn at_insets(left: f32, top: f32) -> ui.Insets { ui.Insets { left, top, right: 0.0, bottom: 0.0, specified: true } }
+
+/// `from` is how far into the block's body the view starts.
+priv fn block<Msg>(mut look: Look, mut v: ui.View<Msg>, i: u64, b: Block, laid: Laid, r: Reading, from: f32, link: |str| -> Option<Msg>, copy: |str| -> Option<Msg>, picture: |mut Look, mut ui.View<Msg>, move Still| -> ()) {
+    let p = look.palette
+    v.stack_ix(i, ui.Box { w: .Fixed(r.width), h: .Fixed(b.above + laid.h) }) { mut v =>
+        for k in 0..b.bars.len() {
+            let top = if k < b.joined { 0.0 } else { b.above }
+            v.col_at("bar", k, ui.Box { pad: at_insets(b.bars[k], top) }) { mut v =>
+                v.rect("bar", ui.Box { w: .Fixed(QUOTE_BAR), h: .Fixed(laid.h + b.above - top), style: v.style(ui.Style { bg: .Some(p.over(r.ground, .Separator)) }) })
+            }
+        }
+        for k in 0..b.marks.len() {
+            v.row_at("mark", k, ui.Box { pad: at_insets(b.marks[k].x, b.above) }) { mut v => mark(mut look, mut v, b.marks[k], r.ground) }
+        }
+        v.col("body", ui.Box { pad: at_insets(b.left, b.above) }) { mut v =>
+            v.col("in", ui.Box { w: .Fixed(r.width - b.left), h: .Fixed(laid.h) }) { mut v => body(mut look, mut v, b.body, laid, r, r.width - b.left, from, link, copy, picture) }
+        }
+    }
+}
+
+/// A list item's bullet, number or task box, centred on its first line.
+priv fn mark<Msg>(mut look: Look, mut v: ui.View<Msg>, m: Marked, ground: ui.Color) {
+    let p = look.palette
+    match m.mark {
+        .Task { done } => v.row("task", ui.Box { w: .Fixed(m.w), h: .Fixed(BODY.line_height), align: .Center, pad: at_insets(2.0, 0.0) }) { mut v =>
+            let style = ui.Style { radius: 5.0, border_w: 1.0, border: .Some(p.of(.Accent)) }
+            if done { style.bg = .Some(p.of(.Accent)) }
+            v.row("box", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), align: .Center, justify: .Center, style: v.style(style) }) { mut v =>
+                if done { look.icons.draw(mut v, "tick", "rycast-check", 11.0, p.rgba(.Raised) | 0xff) }
+            }
+        }
+        _ => v.row("sign", ui.Box { w: .Fixed(m.w), h: .Fixed(BODY.line_height), align: .Center, justify: .Center }) { mut v =>
+            words(mut v, "text", if m.mark is .Number { n } { "${n}." } else { "•" }, BODY, p.of(.Accent))
+        }
+    }
+}
+
+/// The lines of `count` in view, `line_h` each, when the view starts `from` below the first.
+priv fn in_view(count: u64, line_h: f32, from: f32, view: f32) -> (u64, u64) {
+    let first = if from <= line_h { 0 } else { (from / line_h).to_u64() - 1 }
+    let end = if from + view <= 0.0 { 0 } else { ((from + view) / line_h).to_u64() + 2 }
+    (std.num.min(first, count), std.num.min(std.num.max(end, first), count))
+}
+
+priv fn lines<Msg>(mut v: ui.View<Msg>, set: Setting, line_h: f32, justify: ui.Justify, from: f32, view: f32, link: |str| -> Option<Msg>) {
+    let (first, end) = in_view(set.lines, line_h, from, view)
+    if first > 0 { v.spacer("over", .Fill, .Fixed(first.to_f32() * line_h)) }
+    set.draw(mut v, "lines", line_h, justify, first, end, link)
+}
+
+priv fn body<Msg>(mut look: Look, mut v: ui.View<Msg>, b: Body, laid: Laid, r: Reading, width: f32, from: f32, link: |str| -> Option<Msg>, copy: |str| -> Option<Msg>, picture: |mut Look, mut ui.View<Msg>, move Still| -> ()) {
+    let p = look.palette
+    match b {
+        .Text { .. } => lines(mut v, laid.settings[0], BODY.line_height, .Start, from, r.view, link)
+        .Heading { level, .. } => lines(mut v, laid.settings[0], heading_type(level).line_height, .Start, from, r.view, link)
+        .Rule => v.rect("rule", ui.Box { h: .Fixed(HAIR), style: v.style(ui.Style { bg: .Some(p.over(r.ground, .Separator)) }) })
+        .Still { still } => picture(mut look, mut v, still.clone())
+        .Outline { parts } => draw_outline(mut look, mut v, parts, width, r.ground)
+        .Code { text, open, .. } => {
+            let fill = p.over(r.ground, .Control)
+            let style = v.style(ui.Style { radius: 6.0, bg: .Some(fill), border_w: HAIR, border: .Some(p.over(fill, .Separator)) })
+            v.stack("code", ui.Box { h: .Fill, style }) { mut v =>
+                v.col("text", ui.Box { pad: ui.Insets.xy(CODE_INSET, CODE_INSET) }) { mut v => lines(mut v, laid.settings[0], CODE_TYPE.line_height, .Start, from - CODE_INSET, r.view, link) }
+                // Once its fence has closed: half a block isn't worth copying.
+                if !open {
+                    if copy(text) is .Some(msg) {
+                        v.row("corner", ui.Box { justify: .End, pad: ui.Insets { left: 0.0, right: 8.0, top: 10.0, bottom: 0.0, specified: true } }) { mut v =>
+                            let button = v.style(ui.Style { radius: 6.0, hover_bg: .Some(p.over(fill, .Control)) })
+                            v.row("copy", ui.Box { w: .Fixed(26.0), h: .Fixed(26.0), align: .Center, justify: .Center, style: button }) { mut v =>
+                                v.on_click(msg)
+                                look.icons.draw(mut v, "pages", "rycast-copy", 13.0, p.rgba(.SecondaryText))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .Table { sides, .. } => table(look, mut v, sides, laid, r, from, link)
+    }
+}
+
+/// Where a hairline at `at` covers the middle of a pixel, so it shows on a plain display too.
+priv fn on_pixel(at: f32) -> f32 { std.f32.floor(at) + 0.25 }
+
+priv fn table<Msg>(look: Look, mut v: ui.View<Msg>, sides: [Side], laid: Laid, r: Reading, from: f32, link: |str| -> Option<Msg>) {
+    let p = look.palette
+    let line = v.style(ui.Style { bg: .Some(p.over(r.ground, .Border)) })
+    // The header's fill is lighter, so a line over it is too.
+    let head = v.style(ui.Style { bg: .Some(p.over(p.over(r.ground, .Control), .Border)) })
+    v.stack("table", ui.Box { h: .Fill }) { mut v =>
+        v.col("rows", ui.Box {}) { mut v =>
+            let y: f32 = 0.0
+            for n in 0..laid.rows.len() {
+                let h = laid.rows[n]
+                let seen = y + h >= from && y <= from + r.view
+                let radii = ui.CornerRadii { tl: 6.0, tr: 6.0, br: 0.0, bl: 0.0 }
+                let style = if n == 0 { v.style(ui.Style { bg: .Some(p.over(r.ground, .Control)), radii: .Some(radii) }) } else { ui.StyleId.none() }
+                v.row_ix(n, ui.Box { h: .Fixed(h), style }) { mut v =>
+                    for c in 0..sides.len() {
+                        v.col_ix(c, ui.Box { w: .Fixed(laid.columns[c]), h: .Fill, pad: ui.Insets { left: CELL_INSET, right: CELL_INSET, top: CELL_INSET + HAIR, bottom: CELL_INSET, specified: true } }) { mut v =>
+                            let set = laid.settings[n * sides.len() + c]
+                            let justify: ui.Justify = match sides[c] { .Left => .Start, .Middle => .Center, .Right => .End }
+                            if seen { set.draw(mut v, "cell", BODY.line_height, justify, 0, set.lines, link) }
+                        }
+                    }
+                }
+                y += h
+            }
+        }
+        let y: f32 = 0.0
+        for n in 1..laid.rows.len() {
+            y += laid.rows[n - 1]
+            v.col_at("across", n, ui.Box { pad: at_insets(0.0, on_pixel(y)) }) { mut v => v.rect("line", ui.Box { h: .Fixed(HAIR), style: line }) }
+        }
+        let x: f32 = 0.0
+        for c in 1..laid.columns.len() {
+            x += laid.columns[c - 1]
+            v.col_at("down", c, ui.Box { h: .Fill, pad: at_insets(on_pixel(x), 0.0) }) { mut v =>
+                v.rect("head", ui.Box { w: .Fixed(HAIR), h: .Fixed(laid.rows[0]), style: head })
+                v.rect("line", ui.Box { w: .Fixed(HAIR), h: .Fill, style: line })
+            }
+        }
+        v.rect("frame", ui.Box { h: .Fill, style: v.style(ui.Style { radius: 6.0, border_w: HAIR, border: .Some(p.over(r.ground, .Border)) }) })
+    }
+}

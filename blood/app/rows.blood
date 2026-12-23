@@ -55,11 +55,33 @@ priv fn row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
     if r.target is .ViewItem(at) {
         extras = showing(s) { page => let it = page.shows.items[at]; Extras { own: true, dimmed: it.dimmed, column: it.lead.clone(), accessories: it.accessories.clone() } } ?? extras
     }
-    let what = kit.Row { title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone(), kind: if extras.own { "" } else { r.kind.clone() }, column: extras.column.clone(), faded: extras.dimmed && !picked }
+    let all = if splits(s) { SPLIT_W - 2.0 * ROWS_PAD } else { kit.PANEL_W - 2.0 * look.style.list_inset }
+    let room = all - 16.0 - look.style.icon_size - 13.0 - ends_width(s, mut look, mut v, r, extras)
+    let what = kit.Row { room,  title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone(), kind: if extras.own { "" } else { r.kind.clone() }, column: extras.column.clone(), faded: extras.dimmed && !picked }
     kit.result_row(mut look, mut v, n, what, picked, .ClickRow(n)
         { mut look, mut v => row_icon(s, mut look, mut v, r, Slot.square(look.style.icon_size, ground, picked)) }
         { mut look, mut v => for k in 0..extras.accessories.len() { accessory(s, mut look, mut v, k, extras.accessories[k], picked, ground) } }
     )
+}
+
+/// What a row's right end and the gaps before it take from its title.
+priv fn ends_width(s: State, mut look: kit.Look, mut v: ui.View<Msg>, r: rycast.launcher.Row, x: Extras) -> f32 {
+    let t = look.style.types
+    let w: f32 = 12.0
+    if !(x.column is .None) { w += 156.0 + 12.0 }
+    if r.badge is .Some(b) { w += look.texts.widths.of(mut v, b, t.row_detail) + 14.0 + 12.0 }
+    if !x.own && !r.kind.is_empty() { w += look.texts.widths.of(mut v, r.kind, t.kind) + 12.0 }
+    for a in x.accessories {
+        w += 12.0 + (if a.icon is .None { 0.0 } else { 20.0 })
+        w += match a.content {
+            .None => 0.0
+            .Text(text) => look.texts.widths.of(mut v, text, t.row_detail)
+            .Date(ms) => look.texts.widths.of(mut v, ago(ms, s.now_ms.to_f64()), t.row_detail)
+            .Tag(text) => look.texts.widths.of(mut v, text, t.label) + 16.0
+            .Keys(keys) => { let all: f32 = 0.0; for k in keys { all += std.num.max(look.texts.widths.of(mut v, k, t.cap) + 10.0, 20.0) + 3.0 }; all }
+        }
+    }
+    w
 }
 
 /// An app whose picture hasn't landed (or has none) shows its initial.
