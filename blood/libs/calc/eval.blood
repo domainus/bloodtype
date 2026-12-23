@@ -312,6 +312,7 @@ fn World.convert(w: World, mut run: Run, a: u32, b: u32, typed: Typed, scope: u3
     let from = left.as_quantity("to")?
     let target = right.as_quantity("to")?
     if from.dims != target.dims { fail Wrong.Mismatch { doing: .Convert, a: from.dims, b: target.dims } }
+    if target.num.is_zero() { fail Wrong.Said("divide by zero") }
     let label = typed
     let zero: Option<Num> = .None
     if w.tree(b).nodes[b & (QUERY - 1)] is .Name { sym, .. } {

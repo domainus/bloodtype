@@ -243,7 +243,7 @@ priv fn grouped(digits: str) -> str {
     let out = ""
     for i in 0..digits.len() {
         if i > from && i < dot && (dot - i) % 3 == 0 { out.push(",") }
-        out.push_byte(digits.byte(i))
+        out.push(digits[i..i + 1])
     }
     out
 }
@@ -281,5 +281,5 @@ priv fn without_zeros(m: str) -> str {
 
 /// `+5`, `-5` or `5`.
 priv fn signed(text: str) -> Option<i64> {
-    try { .Some(std.num.parse_i64(if text.starts_with("+") { text[1..] } else { text[..] })?) } catch { _ => .None }
+    try { .Some(std.num.parse_i64(if text.starts_with("+") { text[1..] } else { text[..] })?) } catch { std.Malformed { .. } | std.Overflow { .. } => .None }
 }

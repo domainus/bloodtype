@@ -28,7 +28,8 @@ fn World.quantity(w: World, run: Run, q: Quantity, reading: Option<u32>, group: 
         let s = run.shown[q.shown - 1]
         let amount = q.num.clone()
         if s.zero is .Some(z) { amount = amount.sub(z) ?? amount.clone() }
-        let n = try { amount.div(s.factor)? } catch { _ => Num.int(0) }
+        // Never zero: `World.convert` refuses it.
+        let .Ok(n) = move (try amount.div(s.factor)) else { return "divide by zero" }
         return beside(written(n, w.g.decimals_of(q.dims, w.g.find(s.label)), group), s.label)
     }
     if q.dims.is_none() { return written(q.num, .None, group) }
@@ -122,7 +123,9 @@ fn World.unit_for(w: World, e: u32, dims: Dims) -> Option<Unit> {
         for t in typed {
             if t.1.dims != Dims.of(p.dim) { continue }
             unit = w.text(t.0)
-            size = try { size.mul(t.1.num.pow(Num.int(p.power.to_i64()))?)? } catch { _ => return .None }
+            let .Ok(power) = move (try t.1.num.pow(Num.int(p.power.to_i64()))) else { return .None }
+            let .Ok(all) = move (try size.mul(power)) else { return .None }
+            size = all
             used = true
             break
         }

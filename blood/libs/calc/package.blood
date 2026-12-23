@@ -2,7 +2,7 @@
 /// Pure: the clock and the time zones come in as values. Only `Zones.load` reads files.
 Package {
     name: "rycast.calc"
-    caps: [.Fs, .Env]
+    caps: [.Fs, .Env, .Clock]
     deps: [
         Dep { name: "rational" }
         Dep { name: "time", caps: [.Fs] }

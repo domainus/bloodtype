@@ -160,8 +160,8 @@ pub fn Instant.since(a: Instant, b: Instant) -> Num fails { Wrong } {
 pub fn Zones.show(z: Zones, m: Moment) -> str {
     let c = z.civil(m)
     let year = "${c.date.year.abs()}"
-    while year.len() < 4 { year = "0${year}" }
     let sign = if c.date.year < 0 { "-" } else { "" }
+    while sign.len() + year.len() < 4 { year = "0${year}" }
     let day = "${std.time.weekday_short(std.time.weekday(c.date))} ${c.date.day.to_i64()} ${std.time.month_short(c.date.month)} ${sign}${year}"
     match m.precision {
         .Day => day

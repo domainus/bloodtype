@@ -217,7 +217,7 @@ fn Grammar.prefix(mut g: Grammar, name: str, of: u32, set: u32, prefixes: Prefix
     for p in BINARY { g.make_name("${p.0}${name}", set, .Prefixed { factor: power_of(2, p.1), of }) }
 }
 
-priv fn power_of(base: i64, k: i64) -> Num { try { Num.int(base).pow(Num.int(k))? } catch { _ => Num.int(1) } }
+priv fn power_of(base: i64, k: i64) -> Num { if (try Num.int(base).pow(Num.int(k))) is .Ok(n) { n } else { Num.int(1) } }
 
 fn Grammar.compile(mut g: Grammar, name: str, means: Meaning, mut why: Vec<str>) -> Entry fails { Wrong } {
     match means {
