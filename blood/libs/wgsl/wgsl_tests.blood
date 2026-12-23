@@ -1,0 +1,110 @@
+/// The shaders Rycast ships and some of an author's own, as Metal, and what their mistakes are called.
+namespace rycast.wgsl
+
+priv const HEAD: str = "@fragment\nfn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {\n"
+
+/// `accent` is the only colour with a name, and every `#` is black.
+priv fn colours(name: str) -> Option<[f32; 4]> {
+    if name == "accent" { return .Some([0.25, 0.5, 0.75, 1.0]) }
+    if name.starts_with("#") { .Some([0.0, 0.0, 0.0, 1.0]) } else { .None }
+}
+
+/// `body` with the theme's `params`, written as JSON.
+priv fn with(body: str, params: str) -> Shader fails { Wrong } {
+    let v = std.json.Value.parse(params) ?? .Null
+    build(body, v, { name => colours(name) })?
+}
+
+/// The Metal of an `fs_main` whose body is `inside`.
+priv fn metal(inside: str) -> str fails { Wrong } { with("$HEAD$inside\n}\n", "{}")?.msl.clone() }
+
+/// What `body` is refused for.
+priv fn why(body: str, params: str = "{}") -> str {
+    let r = try with(body, params)
+    match r { .Ok(_) => "nothing", .Err(e) => e.message.clone() }
+}
+/// What an `fs_main` holding `inside`, which begins at line 3, is refused for.
+priv fn why_in(inside: str) -> str { why("$HEAD$inside\n}\n") }
+
+test "the built-in shaders are the files in looks/shaders, and all of them build" {
+    provide { std.sys.SystemFs } {
+        assert(BUILTINS.len() == 4)
+        for name in BUILTINS {
+            let text = builtin(name) ?? ""
+            assert(std.sys.Fs.read_text("looks/shaders/${name}.wgsl")? == text)
+            let made = with(text, "{}")?
+            assert(made.wgsl.ends_with(text))
+            assert(made.msl.contains("vertex ryStage rune_vs_main("))
+            assert(made.msl.contains("fragment float4 fs_main("))
+            assert(made.floats.len() > 0)
+        }
+        assert(builtin("nope").is_none())
+    }
+}
+
+test "a param is a function, the shader's own first and the theme's over it, by name" {
+    let body = "// @param size = 2.5\n  // @param tint = \"accent\"\n// @param on = true\n${HEAD}return p_tint() * p_size() * p_on() + p_at().xyxy;\n}\n"
+    let made = with(body, "{\"size\": 4, \"at\": [1, 2.5]}")?
+    // at, on, size, tint.
+    assert(made.floats == [1.0, 2.5, 1.0, 4.0, 0.25, 0.5, 0.75, 1.0])
+    assert(made.wgsl.contains("fn p_at() -> vec2<f32> { return vec2<f32>(rune_param(0u), rune_param(1u)); }\n"))
+    assert(made.wgsl.contains("fn p_size() -> f32 { return f32(rune_param(3u)); }\n"))
+}
+
+test "a param nothing can be made of" {
+    let body = "${HEAD}return vec4(1.0);\n}\n"
+    assert(why(body, "{\"a-b\": 1}") == "param `a-b`: use letters, digits and _")
+    assert(why(body, "{\"a\": [1]}") == "param `a`: a vector has 2 to 4 numbers")
+    assert(why(body, "{\"a\": [1, 2, 3, 4, 5]}") == "param `a`: a vector has 2 to 4 numbers")
+    assert(why(body, "{\"a\": \"mauve\"}") == "param `a`: a text value is a colour, `#rrggbb` or a theme colour's name")
+    let most: Vec<str> = ["\"c$i\": \"accent\"" for i in 0..17]
+    assert(why(body, "{${std.text.join(most, ", ")}}") == "params take 68 numbers, more than Rune's 64")
+    assert(why("\n// @param a = \n$body").starts_with("`// @param a =`: "))
+    assert(why("\n// @param a = \n$body").ends_with(" (line 2)"))
+}
+
+test "a mistake is told with the author's own line" {
+    assert(why_in("return vec4(colour, 1.0);") == "no definition in scope for identifier: `colour` (line 3)")
+    assert(why_in("let a = 1.0;\na = 2.0;\nreturn vec4(a);").ends_with("(line 4)"))
+    assert(why_in("let a: i32 = 1.5;\nreturn vec4(1.0);").ends_with("(line 3)"))
+    assert(why_in("return vec4(1.0) + vec3(1.0);").ends_with("(line 3)"))
+    assert(why_in("return vec4(1.0)\n").ends_with("(line 5)"))
+    assert(why("fn f(a: f32) -> f32 { return a; }\n${HEAD}return vec4(f(1.0, 2.0));\n}\n") == "`f` takes 1 argument, but was given 2 (line 4)")
+    assert(why("fn f(a: f32) -> f32 {\n  if a > 1.0 { return a; }\n}\n${HEAD}return vec4(f(1.0));\n}\n").ends_with("(line 1)"))
+    assert(why("fn f() { g(); }\nfn g() { f(); }\n${HEAD}return vec4(1.0);\n}\n").contains("(line "))
+    assert(why("fn draw() {}\n") == "no `@fragment fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32>`")
+}
+
+test "what can't be drawn here is named" {
+    let end = "${HEAD}return vec4(1.0);\n}\n"
+    assert(why("@group(0) @binding(3) var more: texture_2d<f32>;\n$end").contains("can't bind `more`"))
+    assert(why("@vertex fn vs() -> @builtin(position) vec4f { return vec4f(0.0); }\n$end") == "`vs`: `fs_main` is the only entry point a shader here has (line 1)")
+    assert(why("override size = 1.0;\n$end").starts_with("`override` isn't supported here"))
+    assert(why("fn f(p: ptr<function, f32>) { *p = 1.0; }\n${HEAD}var a = vec2(1.0); var b = array(1.0, 2.0);\nf(&b[1]);\nreturn vec4(1.0);\n}\n").contains("points inside a variable"))
+    assert(why_in("return ${"(".repeat(5000)}1.0;") == "this is nested too deeply (line 3)")
+    assert(why_in("var a: array<array<f32, 65535>, 65535>;\nreturn vec4(1.0);") == "type is too large (line 3)")
+}
+
+test "numbers mean in Metal what they mean in WGSL" {
+    // A float's remainder keeps the sign of what is divided, a shift stays in range, and an index can't leave its array.
+    assert(metal("return vec4(in.uv.x % 2.0);")?.contains("fmod("))
+    assert(metal("var a = array(1.0, 2.0, 3.0); let i = i32(in.uv.x);\nreturn vec4(a[i]);")?.contains("min(uint("))
+    let whole = metal("let a = 7 / 2; let b = 7 / 2.0; let c = 1;\nreturn vec4(f32(a), b, f32(c), 1.0);")?
+    assert(whole.contains("= 3;"))
+    assert(whole.contains("= 3.5f;"))
+    // A signed sum wraps rather than being undefined.
+    assert(metal("var a = i32(in.uv.x); a += 1;\nreturn vec4(f32(a));")?.contains("int(uint("))
+}
+
+test "a word Metal keeps to itself can still name something" {
+    let made = metal("let half = in.uv.x; let thread = half * 2.0; let float4 = thread;\nreturn vec4(float4);")?
+    for word in [" half =", " thread =", " float4 ="] { assert(!made.contains(word)) }
+}
+
+test "what a function uses of the module is handed to it" {
+    let body = "var<private> seed: f32 = 1.0;\nfn next() -> f32 { seed += u_rune.time; return seed; }\nfn look(uv: vec2f) -> vec4f { return textureSample(t_src, s_src, uv); }\n${HEAD}return look(in.uv) * next();\n}\n"
+    let made = with(body, "{}")?.msl.clone()
+    assert(made.contains("struct ryPrivate {"))
+    assert(made.contains("float next_(constant RuneShaderUniforms_& u_rune_, thread ryPrivate& ryP)") || made.contains("float next_(thread ryPrivate& ryP, constant RuneShaderUniforms_& u_rune_)"))
+    assert(made.contains("t_src_.sample(s_src_, "))
+}

@@ -13,6 +13,11 @@ fn Unit.check_entries(mut u: Unit) fails { Oops } {
     let found = u.entry("fs_main")
     let .Some(i) = found else { fail Oops { text: WANTED, line: 0 } }
     if u.fns[i].stage != .Fragment { fail Oops { text: WANTED, line: 0 } }
+    // Nothing would ever call another one, and wgpu refuses the whole module for a mistake in it.
+    for j in 0..u.fns.len() {
+        let name = u.fns[j].name.clone()
+        if u.fns[j].stage != .None && name != "fs_main" && name != "rune_vs_main" { fail u.oops(u.fn_decls[j].name, "`$name`: `fs_main` is the only entry point a shader here has") }
+    }
     u.ports_in = u.ways_in(i)?
     u.colour_in_struct = u.way_out(i)?
 }
@@ -28,7 +33,11 @@ priv fn Unit.port(mut u: Unit, name: u32, attrs: [Attr], ty: Ty, out: bool) -> P
     }
     let .Some(a) = u.attr(attrs, "location") else { fail u.oops(name, "`$word` needs `@builtin(position)` or `@location(0)`") }
     if a.args.n != 1 || u.whole_const(u.at(a.args, 0))? != 0 { fail u.oops(name, "`$word`: a shader here has only `@location(0)`") }
-    if u.attr(attrs, "interpolate") is .Some(how) { if how.args.n > 0 && u.spelt(u.at(how.args, 0)) != "perspective" { fail u.oops(name, "`$word`: only `@interpolate(perspective)` fits what the surface hands over") } }
+    if u.attr(attrs, "interpolate") is .Some(how) {
+        // Even `(perspective)` alone is refused when wgpu matches it with what the vertices give.
+        let fits = how.args.n == 2 && u.spelt(u.at(how.args, 0)) == "perspective" && u.spelt(u.at(how.args, 1)) == "center"
+        if !fits { fail u.oops(name, "`$word`: leave `@interpolate` out, it doesn't fit what the surface hands over") }
+    }
     let want = if out { vec(4, .F32) } else { vec(2, .F32) }
     if ty != want { fail u.oops(name, "`$word` at `@location(0)` has to be a `${u.show(want)}`, not `${u.show(ty)}`") }
     if out { .Colour } else { .Uv }

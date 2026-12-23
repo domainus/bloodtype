@@ -30,8 +30,15 @@ pub fn build(body: str, params: std.json.Value, colour: str -> Option<[f32; 4]>)
     let hosts: u32 = 0
     for i in 0..head.len() { if head.byte(i) == '\n' { hosts += 1 } }
     let wgsl = "$head$body"
-    let msl = translate(wgsl, hosts) catch { Oops { text, line } => fail Wrong { message: if line > hosts { "$text (line ${line - hosts})" } else { text } } }
+    let msl = translate(wgsl, hosts) catch { Oops { text, line } => fail Wrong { message: if line > hosts { "${short(text)} (line ${line - hosts})" } else { short(text) } } }
     Shader { wgsl, msl, floats: given.floats }
+}
+
+/// `text`, cut where a shader's own word is so long that nobody would read the rest.
+priv fn short(text: str) -> str {
+    let end = std.num.min(text.len(), 300)
+    while end < text.len() && text.byte(end) >= 0x80 && text.byte(end) < 0xc0 { end -= 1 }
+    if end < text.len() { "${text[0..end]}…" } else { text.clone() }
 }
 
 /// Checks the module `wgsl`, whose first `hosts` lines are Rycast's, and writes it as Metal.

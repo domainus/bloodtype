@@ -32,6 +32,8 @@ priv fn Unit.call_own(mut u: Unit, e: u32, i: u32, args: Span) -> Info fails { O
         u.expr_of(a)?
         let ty = u.locals[u.fns[i].params[j]].ty
         if !u.become(a, ty)? { fail u.wrong(a, "argument ${j + 1} of `${u.fns[i].name}` is a `${u.show(ty)}`, but was given `${u.show(u.ty(a))}`") }
+        // WGSL allows it, but naga, which translates it for Linux, stops the whole app on it.
+        if (ty is .Ptr { .. }) && u.is_part(a) { fail u.wrong(a, "argument ${j + 1} of `${u.fns[i].name}` points inside a variable: pass a pointer to a whole one, such as a copy") }
     }
     let here = u.here
     if !u.fns[here].calls.contains(i) { u.fns[here].calls.push(i) }
@@ -191,6 +193,7 @@ priv const TWO_FLOATS: str = " atan2 pow step "
 priv const SLOPES: str = " dpdx dpdy fwidth dpdxCoarse dpdyCoarse fwidthCoarse dpdxFine dpdyFine fwidthFine "
 priv const BITS: str = " countOneBits countLeadingZeros countTrailingZeros firstLeadingBit firstTrailingBit reverseBits "
 
+@derive(Copy)
 priv enum Takes { Float, Int, Signed, Number }
 
 /// Gives `args` the kind they meet in, which has to be what the function takes, and one shape.
@@ -390,7 +393,7 @@ priv fn Unit.halves(mut u: Unit, word: str, args: Span) -> Info fails { Oops } {
     let name = "__${word}_result_${u.show(ty)}"
     for i in 0..u.structs.len() { if u.structs[i].name == name { return Info { ty: .Struct(i.to_u32()), means: .Builtin } } }
     let second = if word == "frexp" { Field { name: "exp", ty: ty.of_kind(.I32) } } else { Field { name: "whole", ty } }
-    u.structs.push(Struct { name, fields: [Field { name: "fract", ty }, second], builtin: true })
+    u.structs.push(Struct { name, fields: [Field { name: "fract", ty }, second], size: 2 * u.size(ty), builtin: true })
     Info { ty: .Struct((u.structs.len() - 1).to_u32()), means: .Builtin }
 }
 

@@ -26,7 +26,8 @@ enum Ty {
 struct Field { name: str, ty: Ty }
 
 /// `builtin` is what the result of `frexp` or `modf` is: a structure no shader can name.
-struct Struct { name: str, fields: Vec<Field>, builtin: bool = false }
+/// `size`: how many numbers it holds.
+struct Struct { name: str, fields: Vec<Field>, size: u64, builtin: bool = false }
 
 /// One number of a constant: `f` for the float kinds, `i` for the rest (0 or 1 for a bool).
 @derive(Copy)
@@ -54,7 +55,8 @@ enum Means { Nothing, Local(u32), Global(u32), Fn(u32), Make(Ty), Builtin }
 @derive(Copy)
 struct Info { ty: Ty = .Void, val: u32 = 0xffffffff, mem: Mem = .Value, means: Means = .Nothing }
 
-struct Local { name: str, bind: Bind, ty: Ty, val: u32 }
+/// `part`: it points inside a variable, not at the whole of one.
+struct Local { name: str, bind: Bind, ty: Ty, val: u32, part: bool = false }
 
 @derive(Copy, Eq)
 enum Stage { None, Vertex, Fragment, Compute }
@@ -205,18 +207,17 @@ fn Unit.settled(mut u: Unit, t: Ty) -> Ty {
     }
 }
 
-/// How many numbers a value of type `t` holds; saturates, so a huge array isn't an overflow.
+/// The most numbers one value may hold.
+const MOST_NUMBERS: u64 = 65536
+
+/// How many numbers a value of type `t` holds.
 fn Unit.size(u: Unit, t: Ty) -> u64 {
     match t {
         .Scalar(_) => 1
         .Vec { n, .. } => n.to_u64()
         .Mat { cols, rows, .. } => (cols * rows).to_u64()
-        .Array { of, len } => std.num.min(u.size(u.types[of]) * len.to_u64(), 1u64 << 31)
-        .Struct(s) => {
-            let sum: u64 = 0
-            for f in u.structs[s].fields { sum += u.size(f.ty) }
-            std.num.min(sum, 1u64 << 31)
-        }
+        .Array { of, len } => u.size(u.types[of]) * len.to_u64()
+        .Struct(s) => u.structs[s].size
         _ => 0
     }
 }

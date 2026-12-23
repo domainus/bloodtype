@@ -9,7 +9,7 @@ fn Unit.check(mut u: Unit, hosts: u32) fails { Oops } {
     u.alias_looks = Vec.filled(u.aliases.len(), Lazy {})
     u.struct_looks = Vec.filled(u.struct_decls.len(), Lazy {})
     u.here = NONE
-    for i in 0..u.struct_decls.len() { u.structs.push(Struct { name: u.word(u.struct_decls[i].name), fields: [] }) }
+    for i in 0..u.struct_decls.len() { u.structs.push(Struct { name: u.word(u.struct_decls[i].name), fields: [], size: 0 }) }
     for i in 0..u.struct_decls.len() { let _ = u.structure_of(i.to_u32())? }
     for i in 0..u.aliases.len() { let _ = u.alias(i.to_u32())? }
     for i in 0..u.consts.len() { let _ = u.const_val(i.to_u32(), 0)? }
@@ -225,7 +225,9 @@ priv fn Unit.declared(mut u: Unit, bind: Bind, name: u32, ty: u32, value: u32) -
     let passes = bind == .Let && !(t is .Void)
     if !u.is_data(t) && !passes { fail u.oops(name, "a `var` can't hold `${u.show(t)}`") }
     let val = if value == NONE || bind == .Var { NONE } else { u.value(value) }
-    u.bind(name, bind, t, val)?
+    let slot = u.bind(name, bind, t, val)?
+    if t is .Ptr { .. } { u.locals[slot].part = u.is_part(value) }
+    slot
 }
 
 /// Where `=` and `+=` put a value: its type, once it is known to be a place that can be written.

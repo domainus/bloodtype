@@ -199,7 +199,7 @@ fn Unit.made_at(mut u: Unit, e: u32) -> Option<Made> fails { Oops } {
             let len = u.whole_const(u.at(args, 1))?
             if len <= 0 { fail u.wrong(e, "array element count must be positive (> 0)") }
             // Far more than a GPU gives a shader's own variables; past it only this checker would suffer.
-            if len.to_u64() * std.num.max(u.size(of), 1) > 65536 { fail u.wrong(e, "type is too large") }
+            if len.to_u64() * std.num.max(u.size(of), 1) > MOST_NUMBERS { fail u.wrong(e, "type is too large") }
             .Some(.Whole(u.array(of, len.to_u32())))
         }
         .Ptr => {
@@ -252,15 +252,19 @@ fn Unit.structure_of(mut u: Unit, i: u32) -> Ty fails { Oops } {
     u.struct_looks[i].look = .Doing
     let scope = std.mem.take(mut u.scope)
     let fields: Vec<Field> = []
+    let size: u64 = 0
     for f in 0..u.struct_decls[i].fields.len() {
         let field = u.struct_decls[i].fields[f].name
         let written = u.struct_decls[i].fields[f].ty
         let ty = u.type_of(written)?
         if !u.is_data(ty) { fail u.wrong(written, "a structure can't hold `${u.show(ty)}`") }
+        size += u.size(ty)
+        if size > MOST_NUMBERS { fail u.wrong(written, "type is too large") }
         fields.push(Field { name: u.word(field), ty })
     }
     u.scope = move scope
     u.structs[i].fields = move fields
+    u.structs[i].size = size
     u.struct_looks[i].look = .Done
     .Struct(i)
 }
@@ -330,6 +334,15 @@ priv fn Unit.name_of(mut u: Unit, e: u32) -> Info fails { Oops } {
             Info { ty, mem: if u.is_data(ty) { Mem.Place(u.globals[i].space) } else { .Value }, means: .Global(i) }
         }
         _ => fail u.wrong(e, "expected variable access, found \"$word\"")
+    }
+}
+
+/// Whether `e`, a pointer or what one points at, is only a part of a variable.
+fn Unit.is_part(u: Unit, e: u32) -> bool {
+    match u.nodes[e] {
+        .Unary { of, .. } => u.is_part(of)
+        .Name(_) => if u.info[e].means is .Local(slot) { u.locals[slot].part } else { false }
+        _ => true
     }
 }
 
