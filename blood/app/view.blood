@@ -98,12 +98,22 @@ priv fn view_bar(s: State, frame: Frame, mut look: kit.Look, mut v: ui.View<Msg>
     kit.back(mut look, mut v, .Key(.Escape))
     let hint = "Search ${frame.title}…"
     if frame.content is .Ready(page) {
-        if page.shows.is_form() { kit.label(look, mut v, "title", frame.title, look.style.types.search, .Text); return }
-        if !page.shows.has_rows() { return }
+        if page.shows.is_form() { kit.label(look, mut v, "title", frame.title, look.style.types.search, .Text); v.spacer("space", .Fill, .Fixed(1.0)); link(page.shows, look, mut v); return }
+        if !page.shows.has_rows() { v.spacer("space", .Fill, .Fixed(1.0)); link(page.shows, look, mut v); return }
         if page.shows.placeholder is .Some(own) { hint = own.clone() }
     }
     kit.field(look, mut v, "query", hint, s.query, look.style.types.search, { move change => .Typed(change) })
     if dropdown_of(s) is .Some(d) { dropdown_button(s, d, mut look, mut v) }
+    if frame.content is .Ready(page) { link(page.shows, look, mut v) }
+}
+
+/// A view's link (Raycast's `Form.LinkAccessory`) at the bar's right.
+priv fn link(shows: rycast.views.View, look: kit.Look, mut v: ui.View<Msg>) {
+    let .Some(l) = shows.link else { return }
+    v.row("link", ui.Box { w: .Hug, h: .Fixed(26.0), align: .Center }) { mut v =>
+        v.on_click(.Follow(l.url.clone()))
+        kit.label(look, mut v, "text", "${l.title} ↗", look.style.types.label, .Accent)
+    }
 }
 
 priv fn body(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
@@ -114,7 +124,7 @@ priv fn body(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
         // The sweep under the search field says it's loading; the body stays calm.
         .Loading => {}
         .Failed(why) => kit.empty_mark(mut look, mut v, "rycast-cross", true, "${frame.title} Couldn't Open", why)
-        .Ready(page) => if page.shows.kind is .Detail { markdown, metadata } { detail(s, markdown, metadata, mut look, mut v) } else if page.shows.is_form() { form(page, mut look, mut v) } else if s.rows.is_empty() { empty(s, page.shows, mut look, mut v) } else if splits(s) { split(s, mut look, mut v) } else { rows(s, mut look, mut v, look.style.list_inset) }
+        .Ready(page) => if page.shows.kind is .Detail { markdown, metadata } { detail(s, markdown, metadata, mut look, mut v) } else if page.shows.is_form() { form(s, page, mut look, mut v) } else if s.rows.is_empty() { empty(s, page.shows, mut look, mut v) } else if splits(s) { split(s, mut look, mut v) } else { rows(s, mut look, mut v, look.style.list_inset) }
     }
 }
 
@@ -191,6 +201,11 @@ priv fn hints(s: State) -> Vec<kit.Hint> {
     if s.phase is .Arguments(_) { return [kit.Hint { title: "Run", caps: ["↵"] }, kit.Hint { title: "Next", caps: ["⇥"] }, kit.Hint { title: "Back", caps: ["esc"] }] }
     if then_title(s) is .Some(title) { return [kit.Hint { title, caps: ["↵"] }, kit.Hint { title: "Actions", caps: toggle }] }
     let actions = row_actions(s)
+    // The form's first action names what submitting does ("Save Alias"), as Raycast's bar does.
+    if in_form(s) {
+        let area = showing(s, { page => page.shows.fields.any({ f => f.kind is .TextArea }) }) ?? false
+        return [kit.Hint { title: if actions.is_empty() { "Submit" } else { actions[0].title.clone() }, caps: if area { kit.caps("cmd+enter") } else { ["↵"] } }, kit.Hint { title: "Actions", caps: toggle }]
+    }
     if actions.is_empty() { return [kit.Hint { title: "Actions", caps: toggle }] }
     [kit.Hint { title: actions[0].title.clone(), caps: ["↵"] }, kit.Hint { title: "Actions", caps: toggle }]
 }

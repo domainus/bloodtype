@@ -7,6 +7,9 @@ pub enum Source {
     Plugin { plugin: str, view_id: str }
     /// The host's "Set Alias" form for a catalog item.
     Alias { key: str, title: str }
+    /// The apps to open something in, and the dates for a plugin's action (`pickers.blood`).
+    OpenWith
+    PickDate { id: str, item: Option<str> }
 }
 
 /// Never "ready" with stale data or "loading" with none.
@@ -50,7 +53,7 @@ pub enum Paging { Idle, Loading }
 pub fn Frame.is_form(f: Frame) -> bool { match f.content { .Ready(page) => page.shows.is_form(), _ => false } }
 
 /// Takes a render's view. A form's first starts from `seeds`; a later one keeps what was typed.
-pub fn Frame.land(mut f: Frame, move shows: rycast.views.View, seeds: Map<str, std.json.Value>) {
+pub fn Frame.land(mut f: Frame, move shows: rycast.views.View, seeds: std.json.Value) {
     let items: Vec<rycast.catalog.Item> = [rycast.catalog.Item {
         key: "${i}"
         title: shows.items[i].title.clone()
@@ -107,6 +110,6 @@ pub fn Frame.alias(key: str, title: str, current: str, saved_query: str, saved_r
         actions: [rycast.views.ActionGroup { actions: [rycast.views.ActionSpec.plugin("save", "Save Alias")] }]
     }
     let f = Frame { source: .Alias { key: key.clone(), title: title.clone() }, title: "Alias for ${title}", saved_query: saved_query.clone(), saved_row }
-    f.land(move form, [])
+    f.land(move form, .Null)
     f
 }

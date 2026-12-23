@@ -39,7 +39,10 @@ pub fn Zones.utc() -> Zones {
 
 /// Every zone the system has, and which one is home. About ten milliseconds of file reading, so
 /// call it from a worker; again when the system's zone changes.
-pub fn Zones.load() -> Zones needs { std.sys.Fs, std.sys.Env } {
+pub fn Zones.load() -> Zones needs { std.sys.Fs, std.sys.Env } { Zones.load_with(std.sys.Env.var("TZ")) }
+
+/// `Zones.load` where the environment can't be read, as on another thread: `tz` is `$TZ`.
+pub fn Zones.load_with(tz: Option<str>) -> Zones needs { std.sys.Fs } {
     let ids: Vec<str> = []
     zone_ids(ROOT, "", mut ids)
     ids.sort_by { a, b => std.text.lower(a).cmp(std.text.lower(b)) }
@@ -48,7 +51,7 @@ pub fn Zones.load() -> Zones needs { std.sys.Fs, std.sys.Env } {
         if id == "UTC" { continue }
         if zone_file("${ROOT}/${id}") is .Some(rules) { z.add(id, rules) }
     }
-    z.home = z.home_now()
+    z.home = z.home_now(tz)
     z
 }
 
@@ -74,9 +77,9 @@ fn Zones.add(mut z: Zones, id: str, move rules: time.TimeZone) -> u32 {
 }
 
 /// `TZ` when it names a zone, else what `/etc/localtime` links to, else that file itself.
-fn Zones.home_now(mut z: Zones) -> u32 needs { std.sys.Fs, std.sys.Env } {
-    if std.sys.Env.var("TZ") is .Some(tz) {
-        if z.find(if tz.starts_with(":") { tz[1..] } else { tz[..] }) is .Some(at) { return at }
+fn Zones.home_now(mut z: Zones, tz: Option<str>) -> u32 needs { std.sys.Fs } {
+    if tz is .Some(name) {
+        if z.find(if name.starts_with(":") { name[1..] } else { name[..] }) is .Some(at) { return at }
     }
     let link = std.sys.Fs.read_link("/etc/localtime") ?? ""
     if (try link.split_once("zoneinfo/")) is .Ok(cut) {

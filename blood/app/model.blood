@@ -66,6 +66,8 @@ pub enum Job {
     Serve { plugin: str, does: rycast.plugins.Method, call: rycast.plugins.Call, app: Option<str>, front: Option<rycast.os.Running> = .None, after: After = .Nothing }
     /// Note the app in front, as the launcher opens over it.
     Front
+    /// What the host's own features wait for.
+    Host { job: HostJob }
 }
 
 /// What the worker finished.
@@ -79,6 +81,7 @@ pub enum Landed {
     Plugin { news: rycast.plugins.News, slice: Option<rycast.catalog.Slice> }
     Served { plugin: str, id: u64, ok: bool, value: std.json.Value, after: After }
     Front { app: Option<rycast.os.Running> }
+    Host { done: HostDone }
 }
 
 pub struct State {

@@ -135,7 +135,7 @@ priv fn environment(s: State) -> std.json.Value {
 /// What the plugin worker reports. `slice` is the plugin's items, folded there.
 pub fn plugin_news(mut s: State, move news: rycast.plugins.News, move slice: Option<rycast.catalog.Slice>, mut cmds: ui.Cmds<Msg>) {
     match move news {
-        .Loaded(off) => s.plugins.off = move off
+        .Loaded(off) => { s.plugins.off = move off; if s.host.reader is .Ready(_) { s.host.reader = .Unasked } }
         .Started { manifest, builtin, step } => {
             let id = manifest.id.clone()
             s.plugins.running = without(move std.mem.replace(mut s.plugins.running, []), id)
@@ -261,7 +261,11 @@ priv fn rendered(mut s: State, depth: u64, generation: u64, query: str, result: 
         .Ok(page) => {
             let picked = page.selected.clone()
             let text = page.search_text.clone()
-            s.stack[depth].land(move page, [])
+            let seeds: std.json.Value = .Null
+            if first && page.is_form() { if s.stack[depth].source is .Plugin { plugin, view_id } { seeds = form_seeds(s, plugin, view_id, page.drafts) } }
+            let form = page.is_form()
+            s.stack[depth].land(move page, seeds)
+            if form && depth + 1 == s.stack.len() { read_dates(mut s) }
             if depth + 1 != s.stack.len() { return }
             // A remembered pick replaces the plugin's default the first time the view lands.
             if first { if remembered(s) is .Some(kept) { s.stack[depth].filter = .Some(kept); cmds.focus(home_id(s)); render(mut s, .Render); return } }
@@ -330,6 +334,7 @@ priv const THROTTLE_MS: u64 = 200
 /// The search text of a plugin's view changed: one that searches for itself is asked.
 pub fn view_searched(mut s: State) {
     if s.stack.is_empty() { return }
+    if s.stack[s.stack.len() - 1].source is .PickDate { .. } { retype_dates(mut s); return }
     let how: rycast.views.Searching = .Host
     if s.stack[s.stack.len() - 1].content is .Ready(page) { how = page.shows.searching }
     match how {
@@ -340,14 +345,16 @@ pub fn view_searched(mut s: State) {
     }
 }
 
-/// Runs a plugin's own action of the view showing.
-pub fn view_action(mut s: State, id: str, item: Option<str>) {
+/// Runs a plugin's own action of the view showing, with the date picked for a Pick Date action.
+pub fn view_action(mut s: State, id: str, item: Option<str>, date: Option<str> = .None) {
     if s.stack.is_empty() { return }
     let top = s.stack.len() - 1
     let .Plugin { plugin, view_id } = s.stack[top].source.clone() else { return }
     let on: std.json.Value = if item is .Some(i) { .Str(i.clone()) } else { .Null }
     let props = s.stack[top].props.clone()
-    invoke(mut s, plugin, .View { id: view_id, hook: .Action }, [.Str(id.clone()), on, props], .Nav(plugin.clone()))
+    let args: Vec<std.json.Value> = [.Str(id.clone()), on, props]
+    if date is .Some(d) { args.push(.Str(d.clone())) }
+    invoke(mut s, plugin, .View { id: view_id, hook: .Action }, move args, .Nav(plugin.clone()))
 }
 
 /// Hands a form's values to its plugin.
@@ -368,7 +375,7 @@ pub fn field_changed(mut s: State, at: u64) {
     let args: Vec<std.json.Value> = []
     if s.stack[top].content is .Ready(page) {
         if at >= page.shows.fields.len() { return }
-        args = [.Str(page.shows.fields[at].id.clone()), form_values(page.shows.fields, page.fields), s.stack[top].props.clone()]
+        args = [.Str(page.shows.fields[at].id.clone()), form_values(page.shows.fields, page.fields, s.host.clock), s.stack[top].props.clone()]
     }
     if !args.is_empty() { invoke(mut s, plugin, .View { id: view_id, hook: .Change }, move args, .Nav(plugin.clone())) }
 }
@@ -376,25 +383,53 @@ pub fn field_changed(mut s: State, at: u64) {
 /// Does what a row's or view's action says.
 pub fn run_view_action(mut s: State, does: rycast.views.Does, item: Option<str>, mut cmds: ui.Cmds<Msg>) {
     match does {
-        .Plugin(id) => view_action(mut s, id, item)
-        .Copy(content) => { s.copied = .Some(content.clone()); dispatch(mut s, .Dismiss, mut cmds) }
+        .Plugin(id) => if !s.stack.is_empty() && s.stack[s.stack.len() - 1].source is .PickDate { .. } { date_picked(mut s, id, mut cmds) } else { view_action(mut s, id, item) }
+        .Copy(content) => { s.copied = .Some(content.clone()); toast_done(mut s, "Copied to Clipboard") }
+        // Close the panel and hand focus back first, so the paste lands in the user's app.
+        .Paste(content) => { dispatch(mut s, .Dismiss, mut cmds); own_service(mut s, .PasteText, [.Str(content.clone())]) }
         .Open { target, app } => {
-            let args: Vec<std.json.Value> = [.Str(target.clone())]
-            let m: rycast.plugins.Method = if app is .Some(_) { .OpenWith } else if target.contains("://") || target.starts_with("mailto:") { .OpenUrl } else { .OpenPath }
-            let chosen: Option<str> = if app is .Some(a) { app_path(s, a) } else { .None }
-            s.jobs.push(.Serve { plugin: "", does: m, call: rycast.plugins.Call { id: 0, method: "", args }, app: chosen })
+            if app is .Some(a) {
+                let .Some(path) = app_path(s, a) else { toast_event(mut s, .Show(Toast { title: "no installed app is called ${a}", style: .Failure })); return }
+                send_service(mut s, "", .OpenWith, rycast.plugins.Call { id: 0, method: "", args: [.Str(target.clone())] }, .Some(path), .Nothing)
+            } else { own_service(mut s, if is_link(target) { .OpenUrl } else { .OpenPath }, [.Str(target.clone())]) }
             dispatch(mut s, .Dismiss, mut cmds)
         }
-        .OpenInBrowser(url) => {
-            s.jobs.push(.Serve { plugin: "", does: .OpenUrl, call: rycast.plugins.Call { id: 0, method: "", args: [.Str(url.clone())] }, app: .None })
-            dispatch(mut s, .Dismiss, mut cmds)
+        .OpenInBrowser(url) => { own_service(mut s, .OpenUrl, [.Str(url.clone())]); dispatch(mut s, .Dismiss, mut cmds) }
+        .OpenWith(target) => open_with(mut s, target, mut cmds)
+        .ShowInFinder(path) => { s.jobs.push(.Reveal(expand(s.home, path))); dispatch(mut s, .Dismiss, mut cmds) }
+        .Trash(paths) => {
+            let items = std.buf.new<std.json.Value>()
+            for p in paths { items.push(.Str(p.clone())) }
+            own_service(mut s, .FilesTrash, [.List { items: move items }], .Say { text: "Moved to Trash", reload: true })
         }
-        .ShowInFinder(path) => { s.jobs.push(.Reveal(path.clone())); dispatch(mut s, .Dismiss, mut cmds) }
         .Push { view_id, props } => {
             let owner = if s.stack.is_empty() { "" } else { match s.stack[s.stack.len() - 1].source { .Plugin { plugin, .. } => plugin.clone(), _ => "" } }
             push_view(mut s, owner, view_id, props, mut cmds)
         }
+        .PickDate(id) => pick_date(mut s, id, item, mut cmds)
+        .CreateSnippet { text, name, keyword } => push_view(mut s, "snippets", "edit", named_texts([("text", text.clone()), ("name", name.clone()), ("keyword", keyword.clone())]), mut cmds)
+        .CreateQuicklink { link, name, keyword } => push_view(mut s, "quicklinks", "edit", named_texts([("link", link.clone()), ("name", name.clone()), ("keyword", keyword.clone())]), mut cmds)
         .ToggleQuickLook => toggle_peek(mut s, mut cmds)
-        _ => s.toast = .Some("That can't run yet")
+        // Opened by the panel itself.
+        .Submenu(_) => {}
     }
+}
+
+priv fn named_texts(pairs: [(str, str)]) -> std.json.Value {
+    let o = std.json.object()
+    for p in pairs { o.push(p.0, .Str(p.1.clone())) }
+    std.json.ObjectBuilder.finish(move o)
+}
+
+/// Any `scheme:` link (`https:`, `mailto:`, `x-apple.systempreferences:`, `zoommtg:`) opens as a
+/// URL. A path never has one; a drive letter is one letter.
+priv fn is_link(target: str) -> bool {
+    let end: u64 = 0
+    while end < target.len() && target.byte(end) != ':' {
+        let b = target.byte(end)
+        let letter = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+        if !letter && !(end > 0 && ((b >= '0' && b <= '9') || b == '+' || b == '-' || b == '.')) { return false }
+        end += 1
+    }
+    end > 1 && end < target.len()
 }

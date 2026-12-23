@@ -1,0 +1,131 @@
+/// A field of several lines. Each line is a field of its own, so the caret and the keys behave as
+/// they do everywhere else; Enter splits one, and Backspace at a line's start joins it to the one
+/// above. A line longer than the box scrolls sideways.
+namespace rycast.kit
+
+pub struct TextArea { pub lines: Vec<ui.TextField> = [] }
+
+/// What a key does to the lines, with the caret in one of them.
+@derive(Copy, Eq)
+pub enum AreaKey { Split, JoinUp, JoinDown, Up, Down }
+
+const LINE_H: f32 = 20.0
+/// The least an area shows, as Raycast's: it grows with its lines.
+const AREA_H: f32 = 80.0
+
+priv fn edit_line(text: str, caret: u64) -> ui.TextField {
+    let f = ui.TextField {}
+    f.set(text)
+    f.select(caret, caret)
+    f
+}
+
+pub fn TextArea.of(text: str) -> TextArea {
+    let a = TextArea {}
+    for l in text.replace("\r\n", "\n").split("\n") { a.lines.push(edit_line(l, l.len())) }
+    a
+}
+
+pub fn TextArea.text(a: TextArea) -> str { std.text.join([l.value.clone() for l in a.lines], "\n") }
+
+/// Does `change` in line `at`. Pasted lines become lines. The line to give the keyboard, and
+/// whether the text changed.
+pub fn TextArea.apply(mut a: TextArea, at: u64, change: ui.FieldChange) -> (u64, bool) {
+    if at >= a.lines.len() { return (at, false) }
+    let text = change.text.replace("\r\n", "\n")
+    if change.operation is .Paste | .Commit | .Type && text.contains("\n") {
+        let old = a.lines[at].value.clone()
+        let (from, to) = (change.selection.start(), change.selection.end())
+        if to > old.len() { return (at, false) }
+        let parts = "${old[0..from]}${text}".split("\n")
+        let last = parts.len() - 1
+        let next: Vec<ui.TextField> = []
+        let i: u64 = 0
+        for l in move std.mem.replace(mut a.lines, []) {
+            if i != at { next.push(move l) } else {
+                for k in 0..parts.len() {
+                    let caret = parts[k].len()
+                    next.push(edit_line(if k == last { "${parts[k]}${old[to..old.len()]}" } else { parts[k].clone() }, caret))
+                }
+            }
+            i += 1
+        }
+        a.lines = move next
+        return (at + last, true)
+    }
+    (at, a.lines[at].apply_change(change) is .Changed)
+}
+
+/// Whether `key` means the lines rather than the field, with the caret where it is in line `at`.
+pub fn TextArea.takes(a: TextArea, at: u64, key: AreaKey) -> bool {
+    let s = a.lines[at].selection
+    match key {
+        .Split => true
+        .JoinUp => at > 0 && s.empty() && s.caret == 0
+        .JoinDown => at + 1 < a.lines.len() && s.empty() && s.caret == a.lines[at].value.len()
+        .Up => at > 0
+        .Down => at + 1 < a.lines.len()
+    }
+}
+
+/// Does `key` with the caret in line `at`: the line it goes to, and whether the text changed.
+pub fn TextArea.press(mut a: TextArea, at: u64, key: AreaKey) -> (u64, bool) {
+    if at >= a.lines.len() || !a.takes(at, key) { return (at, false) }
+    match key {
+        .Split => { let s = a.lines[at].selection; a.apply(at, ui.FieldChange { operation: .Paste, selection: s, text: "\n" }) }
+        .JoinUp => { a.join(at - 1); (at - 1, true) }
+        .JoinDown => { a.join(at); (at, true) }
+        .Up | .Down => {
+            let to = if key is .Up { at - 1 } else { at + 1 }
+            let caret = std.num.min(a.lines[at].selection.caret, a.lines[to].value.len())
+            // Never inside a character.
+            while caret > 0 && !a.lines[to].value.is_char_boundary(caret) { caret -= 1 }
+            a.lines[to].select(caret, caret)
+            (to, false)
+        }
+    }
+}
+
+/// Puts line `at + 1` at the end of line `at`, the caret where they meet.
+priv fn TextArea.join(mut a: TextArea, at: u64) {
+    let below = a.lines[at + 1].value.clone()
+    let caret = a.lines[at].value.len()
+    a.lines[at] = edit_line("${a.lines[at].value}${below}", caret)
+    let _ = a.lines.remove(at + 1) ?? ui.TextField {}
+}
+
+/// The area. `press` hears the keys that mean its lines, while the caret is where they do.
+pub fn form_area<Msg>(look: Look, mut v: ui.View<Msg>, key: str, hint: str, a: TextArea, send: |u64, move ui.FieldChange| -> Msg, press: |u64, AreaKey| -> Msg) {
+    let type_ = look.style.types.body
+    let empty = a.lines.len() == 1 && a.lines[0].value.is_empty()
+    let box = boxed(look, type_, .Text)
+    box.pad = ui.Insets.xy(12.0, 7.0)
+    let line = v.style(ui.Style {
+        font: type_.face()
+        color: .Some(look.palette.of(if empty { .SecondaryText } else { .Text }))
+        caret_ink: .Some(look.palette.of(.Text))
+        pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: 0.0, specified: true }
+        bg: .Some(ui.Color.clear())
+    })
+    let tall = std.num.max(AREA_H, a.lines.len().to_f32() * LINE_H + 14.0)
+    v.col(key, ui.Box { style: v.style(box), w: .Fill, h: .Fixed(tall) }) { mut v =>
+        for i in 0..a.lines.len() {
+            v.text_field("line-${i}", if empty { hint } else { "" }, a.lines[i], ui.FieldSpec { h: .Fixed(LINE_H), style: line }) { move change => send(i, move change) }
+            v.on_key(.Enter, ui.Mods {}, press(i, .Split))
+            if a.takes(i, .JoinUp) { v.on_key(.Backspace, ui.Mods {}, press(i, .JoinUp)) }
+            if a.takes(i, .JoinDown) { v.on_key(.Delete, ui.Mods {}, press(i, .JoinDown)) }
+            if a.takes(i, .Up) { v.on_key(.Up, ui.Mods {}, press(i, .Up)) }
+            if a.takes(i, .Down) { v.on_key(.Down, ui.Mods {}, press(i, .Down)) }
+        }
+    }
+}
+
+test "an area's lines split, join and take pasted lines" {
+    let a = TextArea.of("one\ntwo")
+    assert(a.press(1, .Up).0 == 0)
+    assert(a.press(0, .Split) == (1, true) && a.text() == "one\n\ntwo")
+    assert(a.press(1, .JoinUp) == (0, true) && a.text() == "one\ntwo")
+    let (at, _) = a.apply(0, ui.FieldChange { operation: .Paste, selection: ui.FieldSelection { anchor: 1, caret: 2 }, text: "A\nB" })
+    assert(at == 1 && a.text() == "oA\nBe\ntwo" && a.lines[1].selection.caret == 1)
+    assert(!a.takes(0, .JoinUp))
+}

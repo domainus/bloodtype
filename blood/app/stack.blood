@@ -7,7 +7,11 @@ fn in_form(s: State) -> bool { !s.stack.is_empty() && s.stack[s.stack.len() - 1]
 fn home_id(s: State) -> ui.Id {
     if !s.stack.is_empty() {
         if s.stack[s.stack.len() - 1].content is .Ready(page) {
-            if page.shows.is_form() { return field_id(first_field(page.shows.fields) ?? 0) }
+            if page.shows.is_form() {
+                let at = first_field(page.shows.fields) ?? 0
+                let area = at < page.shows.fields.len() && page.shows.fields[at].kind is .TextArea
+                return if area { field_id(at).child("line-0") } else { field_id(at) }
+            }
         }
     }
     query_id()
@@ -68,6 +72,8 @@ fn type_into(mut input: Input, change: ui.FieldChange) -> bool {
     let changed = false
     input = match move std.mem.replace(mut input, .Shown) {
         .Text(edit) => { changed = edit.apply_change(change) is .Changed; .Text(move edit) }
+        .Secret(edit) => { changed = edit.apply(change); .Secret(move edit) }
+        .Date { edit, .. } => { changed = edit.apply_change(change) is .Changed; .Date { edit: move edit, read: .Not } }
         other => move other
     }
     changed
@@ -93,12 +99,13 @@ fn choose(mut s: State, at: u64, way: rycast.launcher.Move) {
     }
     if count == 0 { return }
     edit_field(mut s, at) { mut input => if input is .Choice(k) { input = .Choice(rycast.launcher.wrap(k, way, count)); true } else { false } }
+    field_edited(mut s, at)
 }
 
 pub fn submit_form(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let frame = s.stack[s.stack.len() - 1]
     let .Ready(page) = frame.content else { return }
-    let values = form_values(page.shows.fields, page.fields)
+    let values = form_values(page.shows.fields, page.fields, s.host.clock)
     match frame.source.clone() {
         .Alias { key, title } => {
             let alias = if values.get_view("alias") is .Some(v) { (v.as_str() ?? "").trim().clone() } else { "" }
@@ -106,6 +113,7 @@ pub fn submit_form(mut s: State, mut cmds: ui.Cmds<Msg>) {
             let _ = set_alias(mut s, key, alias)
             s.toast = .Some(if alias.is_empty() { "Removed the alias for ${title}" } else { "“${alias}” now opens ${title}" })
         }
-        .Plugin { .. } => submit_view(mut s, values)
+        .Plugin { .. } => { form_submitted(mut s); submit_view(mut s, values) }
+        _ => {}
     }
 }

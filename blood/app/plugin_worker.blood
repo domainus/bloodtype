@@ -59,6 +59,7 @@ pub fn run_services(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, se
                 .Served { plugin: asked.plugin.clone(), id: asked.call.id, ok, value, after }
             }
             .Front => .Front(rycast.os.Desktop.frontmost(session))
+            .Host(job) => .Host(host_work(session, move job))
             _ => continue
         }
         if done.send(move landed) is .Err(_) { break }

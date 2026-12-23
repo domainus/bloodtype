@@ -1,0 +1,40 @@
+/// What the host's own features wait for, done on a service worker.
+namespace rycast
+
+pub enum HostJob {
+    /// Read the system's time zones, for reading typed dates with what `sets` add (`next fri`).
+    Zones { tz: Option<str>, sets: Vec<rycast.calc.Added> }
+    /// Show the system's panel for field `at` of the form at `depth`.
+    Choose { pick: rycast.os.Pick, depth: u64, at: u64 }
+}
+
+pub enum HostDone {
+    Zones { calc: rycast.calc.Calculator }
+    /// `.None` when the user cancelled, or there is no panel to show and `why` says so.
+    Chosen { depth: u64, at: u64, paths: Option<Vec<str>>, why: str }
+}
+
+pub fn host_work(_session: rycast.platform.Session, move job: HostJob) -> HostDone needs { std.sys.Fs, rycast.os.Files } {
+    match move job {
+        .Zones { tz, sets } => {
+            let calc = rycast.calc.Calculator.new(rycast.calc.Zones.load_with(tz))
+            let _ = calc.sync(move sets)
+            .Zones(move calc)
+        }
+        .Choose { pick, depth, at } => {
+            let why = ""
+            let paths = try { rycast.os.Files.pick(pick)? } catch { rycast.os.Refused { why: said } => { why = said; [] } }
+            .Chosen { depth, at, paths: if paths.is_empty() { .None } else { .Some(paths) }, why }
+        }
+    }
+}
+
+fn host_landed(mut s: State, move done: HostDone, mut _cmds: ui.Cmds<Msg>) {
+    match move done {
+        .Zones(calc) => { s.host.reader = .Ready(move calc); read_dates(mut s); retype_dates(mut s) }
+        .Chosen { depth, at, paths, why } => {
+            paths_chosen(mut s, depth, at, paths)
+            if !why.is_empty() { toast_event(mut s, .Show(Toast { title: why, style: .Failure })) }
+        }
+    }
+}

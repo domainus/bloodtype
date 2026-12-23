@@ -17,6 +17,7 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
     let state = State.load(rycast.store.Store { dir: paths.data.clone(), mode }, start.resources, paths.config, now_ms(), std.sys.Process.pid())
     state.style = start.style
     state.home = session.home.clone()
+    state.host.tz = std.sys.Env.var("TZ")
     let source = try { std.sys.Fs.read_text("${start.resources}/lucide/icons.txt")? } catch { _ => "" }
     let look = kit.Look { palette: start.palette, style: start.style, names: start.names.clone(), icons: kit.Icons.new(move source, 2.0) }
     let icons = "${paths.cache}/icons"
@@ -183,7 +184,7 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
         r.wake_now()
         let again = exchange(mut s, mut r, ask, done)
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut w) { again = true } }
-        let waiting = !(s.scan is .Idle) || !s.jobs.is_empty() || !s.plugins.calls.is_empty() || look.pictures.waiting()
+        let waiting = !(s.scan is .Idle) || !s.jobs.is_empty() || !s.plugins.calls.is_empty() || look.pictures.waiting() || s.host.reader is .Loading
         ask.take(mut s)
         if again { r.invalidate_all() }
         if again || waiting { quiet = 0; std.sys.Clock.sleep(std.time.Duration { ns: 5_000_000 }) } else { quiet += 1 }

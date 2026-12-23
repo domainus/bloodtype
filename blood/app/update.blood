@@ -40,9 +40,9 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Field { at, change } => {
             edit_field(mut s, at) { mut input => type_into(mut input, change) }
-            field_changed(mut s, at)
+            field_edited(mut s, at)
         }
-        .Toggle { at, part } => edit_field(mut s, at) { mut input => flip(mut input, part) }
+        .Toggle { at, part } => { edit_field(mut s, at) { mut input => flip(mut input, part) }; field_edited(mut s, at) }
         .Choose { at, way } => choose(mut s, at, way)
         .ClickAway => if s.phase is .Dropdown { .. } { toggle_dropdown(mut s, mut cmds) } else { dispatch(mut s, .ToggleActions(0), mut cmds) }
         .Scroll(dy) => { let _ = s.list.scroller.scroll_by(dy) }
@@ -50,7 +50,7 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Read(dy) => s.reader.scroll(dy)
         .Follow(url) => s.jobs.push(.Serve { plugin: "", does: .OpenUrl, call: rycast.plugins.Call { id: 0, method: "", args: [.Str(url.clone())] }, app: .None })
         .CopyCode(text) => { s.copied = .Some(text.clone()); toast_done(mut s, "Code copied") }
-        .Active(on) => if !on { dispatch(mut s, .Dismiss, mut cmds) }
+        .Active(on) => if !on && !choosing(s) { dispatch(mut s, .Dismiss, mut cmds) }
         .Summon => dispatch(mut s, .Summon, mut cmds)
         .Host(m) => host_msg(mut s, m, mut cmds)
         .Landed(done) => land(mut s, move done, mut cmds)
@@ -75,6 +75,7 @@ priv fn land(mut s: State, move done: Landed, mut cmds: ui.Cmds<Msg>) {
         .Plugin { news, slice } => plugin_news(mut s, move news, move slice, mut cmds)
         .Served { plugin, id, ok, value, after } => served(mut s, plugin, id, ok, value, after)
         .Front(app) => s.host.front = move app
+        .Host(done) => host_landed(mut s, move done, mut cmds)
     }
 }
 

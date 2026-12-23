@@ -10,7 +10,7 @@ fn screen_of(s: State) -> Option<str> {
         .Failed(why) => .Some("failed: ${why}")
         .Ready(page) => match page.shows.kind {
             .Detail { markdown, .. } => .Some(markdown.clone())
-            .Form => .Some("form:${std.text.join(form_lines(page), "")}")
+            .Form => .Some("form:${std.text.join(form_lines(page, s.host.clock), "")}")
             _ => list_notes(s, frame, page.shows)
         }
     }
@@ -30,15 +30,16 @@ priv fn list_notes(s: State, frame: Frame, shows: rycast.views.View) -> Option<s
 }
 
 /// Each field: its id, what it is, and its value; a password's stays hidden.
-priv fn form_lines(page: Page) -> Vec<str> {
+priv fn form_lines(page: Page, clock: LocalTime) -> Vec<str> {
     let out: Vec<str> = []
     for i in 0..page.shows.fields.len() {
         let f = page.shows.fields[i]
         if f.kind is .Description(text) { out.push("\n  ${text}"); continue }
         if f.kind is .Separator { continue }
-        let value = if f.kind is .Password { "••••" } else if value_of(f, page.fields[i].input) is .Some(v) { v.as_str() ?? std.json.encode<std.json.Value>(v) } else { "" }
+        let value = if f.kind is .Password { "••••" } else if value_of(f, page.fields[i].input, clock) is .Some(v) { v.as_str() ?? std.json.encode<std.json.Value>(v) } else { "" }
         let why = if page.fields[i].error is .Some(e) { " (error: ${e})" } else { "" }
         out.push("\n  ${f.id} (${if f.title.is_empty() { "untitled" } else { f.title }}): ${value}${why}")
     }
+    if page.shows.link is .Some(l) { out.push("\n  link: ${l.title} <${l.url}>") }
     out
 }

@@ -20,6 +20,11 @@ pub enum HostMsg {
     StepArgument { step: ArgStep }
     /// Typing paused in a view that searches for itself.
     SearchDue { serial: u64 }
+    /// Line `line` of a form's area; a date field's arrows; a path field's button.
+    EditArea { at: u64, line: u64, edit: AreaEdit }
+    StepDate { at: u64, days: i64 }
+    ChoosePaths { at: u64 }
+    ClearPaths { at: u64 }
 }
 
 /// The usable part of a screen, in points.
@@ -51,11 +56,16 @@ pub struct Host {
     pub search: u64 = 0
     /// `plugin/view` → the dropdown choice remembered for it (`storeValue`).
     pub filters: std.json.Value = .Null
+    /// Plugin → view → what is remembered of its form (`drafts.blood`).
+    pub forms: std.json.Value = .Null
+    pub reader: DateReader = .Unasked
+    /// `$TZ`, which only the main thread may read.
+    pub tz: Option<str> = .None
 }
 
 /// What was saved: the user's answers to permission questions.
 fn Host.load(store: rycast.store.Store, now_ms: u64) -> Host needs { std.sys.Fs, std.sys.Clock } {
-    Host { gate: Gate { grants: store.read<std.json.Value>("grants") ?? .Null }, filters: store.read<std.json.Value>("filters") ?? .Null, clock: LocalTime.read(now_ms) }
+    Host { gate: Gate { grants: store.read<std.json.Value>("grants") ?? .Null }, filters: store.read<std.json.Value>("filters") ?? .Null, forms: read_forms(store), clock: LocalTime.read(now_ms) }
 }
 
 fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {
@@ -69,6 +79,10 @@ fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {
         .TypeArgument { at, change } => type_argument(mut s, at, change, mut cmds)
         .PressArgument(at) => enter_argument(mut s, at, mut cmds)
         .StepArgument(step) => step_argument(mut s, step, mut cmds)
+        .EditArea { at, line, edit } => edit_area(mut s, at, line, edit, mut cmds)
+        .StepDate { at, days } => step_date(mut s, at, days)
+        .ChoosePaths(at) => choose_paths(mut s, at)
+        .ClearPaths(at) => clear_paths(mut s, at)
         .SearchDue(serial) => if s.host.search == serial { render(mut s, .Search) }
     }
 }

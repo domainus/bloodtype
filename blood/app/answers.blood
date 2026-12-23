@@ -111,6 +111,7 @@ priv fn set_field(mut s: State, id: str, value: std.json.Value) -> rycast.contro
             }
         }
         edit_field(mut s, at) { mut input => input = seed(f, given); true }
+        field_edited(mut s, at)
         return .Done("set ${id}")
     }
     let ids = [f.id.clone() for f in specs if !f.kind.is_shown_only()]
