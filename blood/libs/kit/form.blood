@@ -132,13 +132,14 @@ pub fn token<Msg>(look: Look, mut v: ui.View<Msg>, at: u64, text: str, on: bool,
 }
 
 /// The way back out of a pushed view, at the search bar's start.
-pub fn back<Msg>(mut look: Look, mut v: ui.View<Msg>, move press: Msg) {
+pub fn back<Msg>(mut look: Look, mut v: ui.View<Msg>, move press: Msg, over: |mut ui.View<Msg>| -> ()) {
     let ground = look.palette.ground()
     let style = v.style(ui.Style { radius: look.style.rounder(26.0, 2.0), bg: .Some(look.palette.over(ground, .Control)), hover_bg: .Some(look.palette.over(ground, .Control, 2.0)) })
     v.row("back", ui.Box { style, w: .Fixed(26.0), h: .Fixed(26.0), align: .Center, justify: .Center }) { mut v =>
         v.on_click(move press)
         look.icons.draw(mut v, "chevron", "rycast-chevron-left", 14.0, look.palette.rgba(.SecondaryText))
     }
+    over(mut v)
 }
 
 /// The tile an empty state's mark sits on.

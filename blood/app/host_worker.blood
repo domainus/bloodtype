@@ -79,6 +79,8 @@ fn host_landed(mut s: State, move done: HostDone, mut cmds: ui.Cmds<Msg>) {
     match move done {
         .Zones { load, calc } => if load == s.host.loads {
             s.host.reader = .Ready(move calc)
+            s.host.loaded = load
+            keep_loads(mut s)
             read_dates(mut s)
             retype_dates(mut s)
             if s.stack.is_empty() && !s.query.value.is_empty() { relist(mut s) }

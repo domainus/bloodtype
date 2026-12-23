@@ -1,0 +1,73 @@
+/// Tooltips: when the one under the pointer shows and goes, after Rune's (`El::help`). Resting on
+/// something for a moment shows its words; a press, a key or a scroll hides them until the pointer
+/// has been elsewhere.
+namespace rycast.launcher
+
+/// How long the pointer rests before the words show.
+pub const REST_MS: u64 = 500
+
+/// Something with a tooltip: its words, and where it is in the window.
+@derive(Eq, Show)
+pub struct Tipped { pub text: str, pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+
+@derive(Eq, Show)
+pub enum Tip {
+    Away
+    /// `wait` is which rest this is: the timer of an older one does nothing.
+    Resting { over: Tipped, wait: u64 }
+    Shown { over: Tipped }
+    /// Hidden while the pointer is still there.
+    Hushed { over: Tipped }
+}
+
+pub struct Tips { pub tip: Tip = .Away, waits: u64 = 0 }
+
+@derive(Eq, Show)
+pub enum TipEvent {
+    Over { what: Tipped }
+    Left
+    /// Rest `wait` has lasted `REST_MS`.
+    Rested { wait: u64 }
+    /// A press, a key or a scroll.
+    Hush
+}
+
+/// The rest to say `Rested` for in `REST_MS`, when one starts.
+pub fn Tips.step(mut t: Tips, move event: TipEvent) -> Option<u64> {
+    let was = std.mem.replace(mut t.tip, .Away)
+    match (move was, move event) {
+        (was, .Over(what)) => {
+            if was.is_over(what) { t.tip = move was; return .None }
+            t.waits += 1
+            t.tip = .Resting { over: what.clone(), wait: t.waits }
+            return .Some(t.waits)
+        }
+        (_, .Left) => {}
+        (.Resting { over, wait }, .Rested(done)) => t.tip = if wait == done { .Shown(over) } else { .Resting { over, wait } }
+        (.Resting { over, .. }, .Hush) | (.Shown(over), .Hush) => t.tip = .Hushed(over)
+        (other, _) => t.tip = other
+    }
+    .None
+}
+
+/// Whether the pointer is on `what`.
+pub fn Tip.is_over(t: Tip, what: Tipped) -> bool {
+    match t { .Away => false, .Resting { over, .. } | .Shown(over) | .Hushed(over) => over == what }
+}
+
+priv fn at(text: str) -> Tipped { Tipped { text: text.clone(), x: 0.0, y: 0.0, w: 10.0, h: 10.0 } }
+
+test "a tooltip waits for the pointer to rest, and stays away once hushed" {
+    let t = Tips {}
+    let first = t.step(.Over(at("a"))) ?? 0
+    assert(t.step(.Over(at("a"))) is .None)
+    let second = t.step(.Over(at("b"))) ?? 0
+    let _ = t.step(.Rested(first))
+    assert(t.tip is .Resting { .. })
+    let _ = t.step(.Rested(second))
+    assert(t.tip == .Shown(at("b")))
+    let _ = t.step(.Hush)
+    assert(t.step(.Over(at("b"))) is .None && t.tip == .Hushed(at("b")))
+    let _ = t.step(.Left)
+    assert(t.tip is .Away && t.step(.Over(at("b"))).is_some())
+}

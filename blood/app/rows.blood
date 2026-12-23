@@ -39,14 +39,17 @@ priv fn line(s: State, mut look: kit.Look, mut v: ui.View<Msg>, i: u64) {
         .Heading(n) => v.col_at("line", i, ui.Box {}) { mut v => kit.heading(look, mut v, "heading", heading_of(s, s.rows[n]), subheading_of(s, s.rows[n])) }
         .Row(n) => v.col_at("line", i, ui.Box {}) { mut v => row(s, mut look, mut v, n) }
         .Cells { first, count } => v.row_at("line", i, ui.Box { w: .Fill, h: .Fixed(s.list.heights[i]), gap: if grid_of(s) is .Some(g) { g.gap } else { 0.0 } }) { mut v =>
-            for n in first..first + count { cell(s, mut look, mut v, n) }
+            for n in first..first + count { 
+                cell(s, mut look, mut v, n)
+                if s.rows[n].target is .ViewItem(at) { if (showing(s, { page => page.shows.items[at].tooltip.clone() }) ?? .None) is .Some(text) { tip(s, mut v, text, true) } }
+            }
         }
         _ => v.spacer("foot", .Fill, .Fixed(s.list.heights[i]))
     }
 }
 
 /// What a view's row draws beside its title.
-priv struct Extras { own: bool = false, dimmed: bool = false, column: Option<str> = .None, accessories: Vec<rycast.views.Accessory> = [] }
+priv struct Extras { own: bool = false, dimmed: bool = false, tooltip: Option<str> = .None, column: Option<str> = .None, accessories: Vec<rycast.views.Accessory> = [] }
 
 priv fn row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
     let r = s.rows[n]
@@ -55,24 +58,26 @@ priv fn row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
     let ground = kit.row_ground(look, picked)
     let extras = Extras {}
     if r.target is .ViewItem(at) {
-        extras = showing(s) { page => let it = page.shows.items[at]; Extras { own: true, dimmed: it.dimmed, column: it.lead.clone(), accessories: it.accessories.clone() } } ?? extras
+        extras = showing(s) { page => let it = page.shows.items[at]; Extras { own: true, dimmed: it.dimmed, tooltip: it.tooltip.clone(), column: it.lead.clone(), accessories: it.accessories.clone() } } ?? extras
     }
     let all = if splits(s) { SPLIT_W - 2.0 * ROWS_PAD } else { kit.PANEL_W - 2.0 * look.style.list_inset }
-    let room = all - 16.0 - look.style.icon_size - 13.0 - ends_width(s, mut look, mut v, r, extras)
-    let what = kit.Row { room,  title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone(), kind: if extras.own { "" } else { r.kind.clone() }, column: extras.column.clone(), faded: extras.dimmed && !picked }
+    let room = all - 16.0 - look.style.icon_size - 13.0 - ends_width(s, mut look, mut v, r, extras, digit_of(s, n))
+    let what = kit.Row { room,  title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone(), kind: if extras.own { "" } else { r.kind.clone() }, column: extras.column.clone(), faded: extras.dimmed && !picked, digit: digit_of(s, n) }
     kit.result_row(mut look, mut v, n, what, picked, .ClickRow(n)
+        { mut v => if extras.tooltip is .Some(text) { tip(s, mut v, text, true) } }
         { mut look, mut v => row_icon(s, mut look, mut v, r, Slot.square(look.style.icon_size, ground, picked)) }
-        { mut look, mut v => for k in 0..extras.accessories.len() { accessory(s, mut look, mut v, k, extras.accessories[k], picked, ground) } }
+        { mut look, mut v => for k in 0..extras.accessories.len() { accessory(s, mut look, mut v, n, k, extras.accessories[k], picked, ground) } }
     )
 }
 
 /// What a row's right end and the gaps before it take from its title.
-priv fn ends_width(s: State, mut look: kit.Look, mut v: ui.View<Msg>, r: rycast.launcher.Row, x: Extras) -> f32 {
+priv fn ends_width(s: State, mut look: kit.Look, mut v: ui.View<Msg>, r: rycast.launcher.Row, x: Extras, digit: Option<u64>) -> f32 {
     let t = look.style.types
     let w: f32 = 12.0
     if !(x.column is .None) { w += 156.0 + 12.0 }
     if r.badge is .Some(b) { w += look.texts.widths.of(mut v, b, t.row_detail) + 14.0 + 12.0 }
-    if !x.own && !r.kind.is_empty() { w += look.texts.widths.of(mut v, r.kind, t.kind) + 12.0 }
+    if digit is .Some(n) { w += 12.0; for c in kit.caps("cmd+${n}") { w += std.num.max(look.texts.widths.of(mut v, c, t.cap) + 10.0, 20.0) + 3.0 } }
+    else if !x.own && !r.kind.is_empty() { w += look.texts.widths.of(mut v, r.kind, t.kind) + 12.0 }
     for a in x.accessories {
         w += 12.0 + (if a.icon is .None { 0.0 } else { 20.0 })
         w += match a.content {
@@ -101,7 +106,7 @@ priv fn initial(title: str) -> str {
 }
 
 /// One accessory: an icon, then its text, date or tag.
-priv fn accessory(s: State, mut look: kit.Look, mut v: ui.View<Msg>, at: u64, a: rycast.views.Accessory, picked: bool, ground: ui.Color) {
+priv fn accessory(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64, at: u64, a: rycast.views.Accessory, picked: bool, ground: ui.Color) {
     let ink = if a.color is .Some(c) { hue(c, look.palette) } else { look.palette.rgba(.SecondaryText) }
     v.row_at("accessory", at, ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
         if !(a.icon is .None) { icon(s, mut look, mut v, "icon", a.icon, Slot.square(16.0, ground, picked)) }
@@ -112,7 +117,10 @@ priv fn accessory(s: State, mut look: kit.Look, mut v: ui.View<Msg>, at: u64, a:
             .Tag(t) => kit.tag(look, mut v, "tag", t, ink, ground)
             .Keys(keys) => kit.keys(mut look, mut v, keys, ground)
         }
+        // With its own tooltip it is what the pointer is on, so it takes the row's clicks too.
+        if a.tooltip is .Some(_) { v.on_click(.ClickRow(n)) }
     }
+    if a.tooltip is .Some(text) { tip(s, mut v, text, true) }
 }
 
 /// `at` (ms since 1970) relative to `now`, as Raycast's date accessories read: "now", "5m", "3h",

@@ -322,7 +322,7 @@ priv fn repaint(mut look: kit.Look, paint: Paint) {
 }
 
 /// What the user would have done to get to `scene`: its steps in order, `|` between them. A step is
-/// `enter`, `down`, `up`, `escape`, `actions`, `peek`, `pagedown`, `tab`, or text to type (`/text` types in ⌘K's own search).
+/// `enter`, `down`, `up`, `escape`, `actions`, `peek`, `pagedown`, `tab`, `hold` (⌘ held), or text to type (`/text` types in ⌘K's own search).
 fn play(scene: str) -> Vec<Msg> {
     let steps: Vec<Msg> = []
     for step in scene.split("|") {
@@ -342,6 +342,7 @@ fn play(scene: str) -> Vec<Msg> {
             "general" | "appearance" | "aliases" | "extensions" => steps.push(.Settings(.Preview(Tab.parse(step) ?? .General)))
             "hyper-access" => steps.push(.Settings(.PreviewHyper))
             "hotkey-record" => steps.push(.Settings(.Record(.Start(rycast.launcher.SUMMON))))
+            "hold" => { steps.push(.Aid(.Mods(true))); steps.push(.Aid(.Held(1))) }
             "next" => steps.push(.Host(.StepArgument(.Next)))
             _ => {
                 let text = step.clone()

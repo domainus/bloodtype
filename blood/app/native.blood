@@ -9,6 +9,7 @@ pub struct Native {
     pub camera: CameraState
     pub tour: Tour
     pub capture: Capture = .Idle
+    pub trail: Vec<Moment> = []
 }
 
 /// What was saved of it.

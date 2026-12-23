@@ -1,7 +1,8 @@
 /// Save Diagnostic Capture: when something looks wrong, a file to send along. It says what state the
 /// launcher is in, by counts and names of states only: nothing typed, no titles, no paths.
 ///
-/// The Rust Rycast saves Rune's 30 second rewind here; `ui` records no frames to rewind.
+/// The Rust Rycast saves Rune's 30 second rewind here, frame by frame; `ui` records no frames, so
+/// this keeps what the launcher went through instead (`trail.blood`).
 namespace rycast
 
 @derive(Eq, Show)
@@ -24,6 +25,7 @@ priv struct CaptureFile {
     jobs: u64
     hotkeys: u64
     refused_hotkeys: u64
+    trail: Vec<Moment>
 }
 
 /// Asks for a capture at `to`, or a new file in Rycast's data folder.
@@ -47,6 +49,7 @@ priv fn captured(s: State) -> CaptureFile {
         }
         items: s.catalog.len(), plugin_calls: s.plugins.calls.len(), jobs: s.jobs.len()
         hotkeys: s.native.hotkeys.bound.len(), refused_hotkeys: s.native.hotkeys.refused.len()
+        trail: recent(s)
     }
 }
 

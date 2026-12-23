@@ -99,6 +99,7 @@ pub fn dropdown_button(s: State, d: rycast.views.Dropdown, mut look: kit.Look, m
         kit.label(look, mut v, "title", d.title_of(now) ?? "All", look.style.types.label, .Text)
         look.icons.draw(mut v, "chevron", if open { "rycast-chevron-up" } else { "rycast-chevron-down" }, 14.0, look.palette.rgba(.SecondaryText))
     }
+    if d.tooltip is .Some(text) { if !open { tip(s, mut v, text) } }
 }
 
 pub fn dropdown_menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: u64) {

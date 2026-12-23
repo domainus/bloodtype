@@ -127,6 +127,8 @@ pub fn reset_hotkey(mut s: State, action: str) {
 priv fn save_hotkeys(mut s: State) {
     save(mut s, s.store.save("hotkeys", s.native.hotkeys.changes))
     rebind(mut s)
+    // Root search's rows show them.
+    if s.stack.is_empty() && !(s.phase is .Hidden) { relist(mut s) }
 }
 
 /// The chords to register, numbered, when they changed since the OS last got them.

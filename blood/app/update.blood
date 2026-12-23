@@ -6,8 +6,11 @@ pub fn query_id() -> ui.Id { kit.panel_id().child("content").child("search-band"
 pub fn find_id() -> ui.Id { kit.panel_id().child("menu-place").child("menu").child("find-row").child("find") }
 
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let did = message_name(msg)
+    aids_hush(mut s, msg)
     step_msg(mut s, move msg, mut cmds)
     host_settle(mut s, mut cmds)
+    leave_trail(mut s, did)
     // The sweep of a loading view draws anew every frame for as long as it shows.
     if s.sweep is .Still && (sweeps(s) || pulses(s) || ai_works(s)) { s.sweep = .Running; cmds.after(FRAME, .Tick) }
 }
@@ -31,10 +34,7 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             dispatch(mut s, .Submit(count), mut cmds)
         }
         .ClickHint(at) if on_ai(s) && s.phase is .Open(_) => click_ai_hint(mut s, at, mut cmds)
-        .ClickHint(at) => {
-            let peeking = s.phase is .Peek(_)
-            press(mut s, if peeking && (at > 0 || s.preview is .Nothing) { .Peek } else if at == 0 { .Enter } else { .Actions }, mut cmds)
-        }
+        .ClickHint(at) => { let all = hints(s); if at < all.len() { press_caps(mut s, all[at].caps, mut cmds) } }
         .Shortcut(at) => {
             let list = row_actions(s)
             if at < list.len() { run_action(mut s, list[at].does.clone(), mut cmds) }
@@ -57,6 +57,7 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Settings(does) => settings_step(mut s, move does, mut cmds)
         .Host(m) => host_msg(mut s, m, mut cmds)
         .Ai(does) => ai_step(mut s, does, mut cmds)
+        .Aid(does) => aid_step(mut s, does, mut cmds)
         .Landed(done) => land(mut s, move done, mut cmds)
     }
 }
@@ -96,6 +97,16 @@ priv fn stride(s: State) -> u64 {
     match grid_of(s) { .Some(g) => g.columns, .None => 1 }
 }
 
+/// What the keys of a clicked hint do.
+priv fn press_caps(mut s: State, caps: Vec<str>, mut cmds: ui.Cmds<Msg>) {
+    let said = std.text.join(caps, "")
+    if said == "⇥" { step_argument(mut s, .Next, mut cmds); return }
+    if said == "esc" { press(mut s, .Escape, mut cmds); return }
+    if said.ends_with("↵") { press(mut s, .Enter, mut cmds); return }
+    let known: [(str, Key)] = [("cmd+k", .Actions), ("cmd+p", .Dropdown), ("cmd+y", .Peek)]
+    for k in known { if said == std.text.join(kit.caps(k.0), "") { press(mut s, k.1, mut cmds); return } }
+}
+
 fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
     // A question takes only its answers: ↵ and the primary button say yes, esc no.
     if s.phase is .Asking(_) { if key is .Enter | .Escape { answer_question(mut s, key is .Enter, mut cmds) }; return }
@@ -120,7 +131,7 @@ fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
         .Enter => if s.phase is .Open(_) && then_title(s).is_some() { run_then(mut s, mut cmds) }
         else if s.phase is .Open(_) && in_form(s) { submit_form(mut s, mut cmds) }
         // With no rows (a detail, an empty list) Enter is the view's own first action.
-        else if s.phase is .Open(_) && n == 0 && !row_actions(s).is_empty() { run_action(mut s, row_actions(s)[0].does.clone(), mut cmds) }
+        else if s.phase is .Open(_) && n == 0 && !row_actions(s).is_empty() && !only_menu(s) { run_action(mut s, row_actions(s)[0].does.clone(), mut cmds) }
         else { dispatch(mut s, .Submit(n), mut cmds) }
         .Actions => {
             let has = row_actions(s).len()

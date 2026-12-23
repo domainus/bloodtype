@@ -112,6 +112,7 @@ priv fn behind(s: State, i: u64, mut look: kit.Look, mut v: ui.View<Msg>) {
             }
             kit.keys(mut look, mut v, kit.caps("cmd+j"), ground)
         }
+        tip(s, mut v, "Go to that chat")
     }
 }
 
@@ -234,6 +235,7 @@ priv fn answer_of(s: State, i: u64, turn: rycast.ai.Turn, y: f32, mut look: kit.
                         v.on_click(.Ai(.CopyAnswer(i)))
                         look.icons.draw(mut v, "mark", "rycast-copy", 14.0, look.palette.rgba(.SecondaryText))
                     }
+                    tip(s, mut v, "Copy Answer", true)
                 }
                 if turn.asked_ms > 0 { kit.label(look, mut v, "clock", clock(turn.asked_ms, s.now_ms, s.ai.zone), t.cap, .TertiaryText) }
             }
@@ -356,6 +358,7 @@ priv fn tray(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
                         v.on_click(.Ai(.Unattach(drafts[i].id())))
                         kit.label(look, mut v, "mark", "×", t.cap, .SecondaryText)
                     }
+                    tip(s, mut v, "Remove")
                 }
             }
         }
@@ -366,7 +369,7 @@ priv fn tray(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 }
 
 /// The ↓ button that goes back to the newest line, in the foot's band so it never covers that line.
-pub fn to_newest(mut look: kit.Look, mut v: ui.View<Msg>) {
+pub fn to_newest(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let raised = look.palette.of(.Raised)
     let over = look.style.bar_inset + (look.style.bar_height - 28.0) / 2.0
     v.row("to-newest", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center, pad: insets(0.0, 0.0, 0.0, over) }) { mut v =>
@@ -375,5 +378,6 @@ pub fn to_newest(mut look: kit.Look, mut v: ui.View<Msg>) {
             v.on_click(.Ai(.ToNewest))
             look.icons.draw(mut v, "mark", "arrow-down", 14.0, look.palette.rgba(.SecondaryText))
         }
+        tip(s, mut v, "Scroll to Bottom")
     }
 }

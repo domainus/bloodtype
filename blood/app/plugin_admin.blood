@@ -42,8 +42,10 @@ fn keep_promise(mut s: State, n: u64, reply: rycast.control.Reply) {
     s.host.promises.kept.push((n, reply.clone()))
 }
 
-/// The plugins finished loading: the answers that waited for that go out.
+/// Once the plugins finished loading, and the calculator what they add to it, the answers that
+/// waited for that go out.
 fn keep_loads(mut s: State) {
+    if s.plugins.loading > 0 || s.host.loaded != s.host.loads { return }
     for owed in move std.mem.replace(mut s.host.promises.loads, []) {
         let reply: rycast.control.Reply = match owed.what { .Count => .Done("reloaded ${s.plugins.running.len()} plugins"), .Report { id, files } => .Plugin(plugin_report(s, id, files)) }
         keep_promise(mut s, owed.promise, reply)
@@ -190,12 +192,14 @@ fn plugin_deleted(mut s: State, id: str, why: Option<str>) {
     ask_reload(mut s)
 }
 
-/// Drops the aliases and Favorites of a plugin's commands and items.
+/// Drops the aliases, Favorites and hotkeys of a plugin's commands and items.
 priv fn forget_commands(mut s: State, id: str) {
     let aliased = [a.0.clone() for a in s.catalog.aliases().entries() if is_of(id, a.0)]
     let pinned = [k.clone() for k in s.catalog.favorites().keys() if is_of(id, k)]
+    let bound = [a.clone() for a in s.native.hotkeys.changes.actions() if is_of(id, a)]
     for key in aliased { let _ = set_alias(mut s, key, "") }
     for key in pinned { let _ = pin(mut s, key, false) }
+    for key in bound { let _ = bind_hotkey(mut s, key, .None) }
 }
 
 /// Whether the action `key` is one of plugin `id`'s.

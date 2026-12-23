@@ -1,0 +1,58 @@
+/// Hold ⌘ for a moment and the first nine rows show ⌘1 to ⌘9 (Alfred's ⌘-number hotkeys: a result you
+/// can see is one chord away). The hint waits, so ⌘K and every other chord don't flash it.
+namespace rycast.launcher
+
+/// The most rows a digit reaches.
+pub const DIGITS: u64 = 9
+/// How long ⌘ is held alone before the numbers show.
+pub const HOLD_MS: u64 = 400
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Reveal {
+    Idle
+    /// ⌘ is down alone.
+    Holding
+    Shown
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Digits {
+    pub reveal: Reveal = .Idle
+    /// Which hold this is: the timer of one let go of finds another, and does nothing.
+    pub hold: u64 = 0
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum DigitsEvent {
+    /// ⌘ went down on its own.
+    Down
+    /// ⌘ came up, or another key made a chord of it.
+    Cancel
+    /// `hold` has lasted `HOLD_MS`.
+    Held { hold: u64 }
+}
+
+/// The hold to say `Held` for in `HOLD_MS`, when one starts.
+pub fn Digits.step(mut d: Digits, event: DigitsEvent) -> Option<u64> {
+    match (d.reveal, event) {
+        (.Idle, .Down) => { d = Digits { reveal: .Holding, hold: d.hold + 1 }; return .Some(d.hold) }
+        (.Holding, .Held(hold)) => if hold == d.hold { d.reveal = .Shown }
+        (_, .Cancel) => d.reveal = .Idle
+        _ => {}
+    }
+    .None
+}
+
+test "the numbers show for a hold that lasts, and only for that one" {
+    let d = Digits {}
+    let first = d.step(.Down) ?? 0
+    let _ = d.step(.Cancel)
+    let second = d.step(.Down) ?? 0
+    let _ = d.step(.Held(first))
+    assert(d.reveal is .Holding)
+    let _ = d.step(.Held(second))
+    assert(d.reveal is .Shown && d.step(.Down) is .None)
+    let _ = d.step(.Cancel)
+    let _ = d.step(.Held(second))
+    assert(d.reveal is .Idle)
+}

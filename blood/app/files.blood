@@ -33,7 +33,21 @@ fn root_list(s: State) -> Vec<rycast.launcher.Row> {
         rows.push(rycast.launcher.Row { target: .Answer { text: a.text.clone(), copy: a.copy.clone(), note: a.note() }, title: a.text.clone(), detail: a.note() ?? "Calculator", icon, group: .Calculator, kind: "Calculator" })
     }
     rows.append_move(rycast.launcher.root_rows(s.catalog, query, s.now_ms, offers(s, query), s.host.files.shown(query.trim())))
+    hotkey_badges(s, mut rows)
     rows
+}
+
+/// A row that has its own hotkey says that rather than its alias: it's what saves the most typing.
+priv fn hotkey_badges(s: State, mut rows: Vec<rycast.launcher.Row>) {
+    let keys = s.native.hotkeys.changes
+    let named = keys.actions()
+    for i in 0..rows.len() {
+        if rows[i].group is .UseWith | .Files { continue }
+        let .Action(id) = rows[i].target else { continue }
+        let key = id.text()
+        if !named.any({ a => a == key }) { continue }
+        if keys.chord(key) is .Some(text) { if rycast.launcher.Chord.parse(text) is .Some(c) { rows[i].badge = .Some(c.hotkey_text(std.os.macos(), s.settings.hyper.choice.cap())) } }
+    }
 }
 
 /// Lists root search again under the pick, for rows that came late.

@@ -193,6 +193,7 @@ priv fn hues(look: kit.Look, mut v: ui.View<Msg>) {
 priv fn sample_row(mut look: kit.Look, mut v: ui.View<Msg>, at: u64, row: kit.Row, symbol: str) {
     let ground = kit.row_ground(look, at == 0)
     kit.result_row(mut look, mut v, at, row, at == 0, .Settings(.Focus)
+        { mut _v => {} }
         { mut look, mut v => sample_icon(mut look, mut v, symbol) }
         { mut look, mut v => if at == 1 { kit.tag(look, mut v, "new", "New", look.palette.rgba(.Green), ground) } }
     )

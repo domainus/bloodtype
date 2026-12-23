@@ -45,6 +45,8 @@ pub struct Row {
     pub faded: bool = false
     /// The width its title and subtitle share: what doesn't fit is cut. 0 leaves them be.
     pub room: f32 = 0.0
+    /// The digit that runs it, shown while ⌘ is held in place of `kind`.
+    pub digit: Option<u64> = .None
 }
 
 /// What a row's own contents lie on.
@@ -60,7 +62,8 @@ fn quiet_on(look: Look, selected: bool, ground: ui.Color) -> ui.Color {
 }
 
 /// `lead` draws the row's icon, `style.icon_size` square; `ends` whatever sits at its right end.
-pub fn result_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, row: Row, selected: bool, move press: Msg, lead: |mut Look, mut ui.View<Msg>| -> (), ends: |mut Look, mut ui.View<Msg>| -> ()) {
+/// `over` hangs a tooltip on the row just drawn.
+pub fn result_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, row: Row, selected: bool, move press: Msg, over: |mut ui.View<Msg>| -> (), lead: |mut Look, mut ui.View<Msg>| -> (), ends: |mut Look, mut ui.View<Msg>| -> ()) {
     let s = look.style
     let ink: Token = if selected { .SelectionText } else { .Text }
     let ground = row_ground(look, selected)
@@ -101,8 +104,11 @@ pub fn result_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, row: Row, s
             if row.badge is .Some(b) { chip(look, mut v, b, ground) }
             v.spacer("space", .Fill, .Fixed(1.0))
             ends(mut look, mut v)
-            if s.kinds && !row.kind.is_empty() { words(mut v, "kind", s.kind_case.of(row.kind), s.types.kind, quiet) }
+            if row.digit is .Some(n) {
+                v.row("digit", ui.Box { w: .Hug, style: v.style(ui.Style { fade_enter: true }) }) { mut v => keys(mut look, mut v, caps("cmd+${n}"), ground) }
+            } else if s.kinds && !row.kind.is_empty() { words(mut v, "kind", s.kind_case.of(row.kind), s.types.kind, quiet) }
         }
+        over(mut v)
         if selected { over_pick(look, mut v) }
         if s.row_rules && !selected {
             v.col("rule", ui.Box { w: .Fill, h: .Fill, justify: .End, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
