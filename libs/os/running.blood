@@ -19,6 +19,8 @@ pub shareable service Desktop {
     fn quit(pid: i64, force: bool) fails { Refused }
     /// Every app with windows. Empty on Linux, where nothing lists them.
     fn running() -> Vec<Running>
+    /// Every process of the app whose bundle is at `path`, those without windows too. Empty on Linux.
+    fn instances(path: str) -> Vec<Running>
     /// Presses the platform's paste chord (⌘V, Ctrl+V) in the app in front.
     fn press_paste(session: bloodtype.platform.Session) fails { Refused }
     /// Presses Backspace `count` times.
@@ -50,7 +52,12 @@ pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, std.sys.P
         if std.os.macos() { mac_quit(pid, force)?; return }
         try { std.sys.Process.kill(pid.to_u64(), if force { 9 } else { 15 })? } catch { std.os.Errno { .. } => fail Refused { why: "Process ${pid} can't be ended" } }
     }
-    fn running() -> Vec<Running> { if std.os.macos() { mac_running() } else { [] } }
+    fn running() -> Vec<Running> { if std.os.macos() { mac_running(.InDock) } else { [] } }
+    fn instances(path: str) -> Vec<Running> {
+        if !std.os.macos() { return [] }
+        let real = std.sys.Fs.resolve(path) ?? path.clone()
+        mac_running(.All).filter { r => if r.path is .Some(p) { p == path || (std.sys.Fs.resolve(p) ?? p.clone()) == real } else { false } }
+    }
     fn press_paste(session: bloodtype.platform.Session) fails { Refused } {
         if std.os.macos() { mac_chord(KEY_V, COMMAND)?; return }
         linux_keys(session, ["key", "--clearmodifiers", "ctrl+v"], ["-M", "ctrl", "v", "-m", "ctrl"])?
@@ -100,6 +107,30 @@ priv const SETTLE_MS: u64 = 120
 priv const READ_MS: u64 = 250
 /// Keeps apps that paste a moment later (Electron) from taking the arrows first.
 priv const CARET_MS: u64 = 60
+
+/// How often a quitting app is looked at.
+priv const QUIT_LOOK_MS: u64 = 50
+
+/// Asks the app whose bundle is at `path` to quit, and waits up to `most_ms` until it has. False when
+/// it is still there (it may be asking about unsaved work).
+pub fn quit_and_wait(path: str, most_ms: u64) -> bool needs { Desktop, std.sys.Clock, std.sys.Process } {
+    let left = [r.pid for r in Desktop.instances(path)]
+    // One that refuses may be on its way out already: waiting tells.
+    for pid in left { let _ = try { Desktop.quit(pid, false)?; true } catch { Refused { .. } => false } }
+    let waited: u64 = 0
+    loop {
+        left.retain { pid => is_alive(pid) }
+        if left.is_empty() { return true }
+        if waited >= most_ms { return false }
+        pause(QUIT_LOOK_MS)
+        waited += QUIT_LOOK_MS
+    }
+}
+
+priv fn is_alive(pid: i64) -> bool needs { std.sys.Process } {
+    if pid <= 1 { return false }
+    try { std.sys.Process.kill(pid.to_u64(), 0)?; true } catch { std.os.Errno { code } => code != std.os.ESRCH }
+}
 
 fn pause(ms: u64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.millis(ms.to_i64())) }
 

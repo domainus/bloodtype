@@ -211,7 +211,7 @@ fn ask_uninstall(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) {
         plugin: id.clone()
         title: "Uninstall ${plugin_title(s, id)}?"
         message: .Some("Its commands go, along with its saved data, preferences and permissions. This can't be undone.")
-        yes: AlertButton { title: "Uninstall", tone: .Danger }
+        yes: .Some(AlertButton { title: "Uninstall", tone: .Danger })
         no: AlertButton { title: "Cancel", tone: .Plain }
         then: .Uninstall(id.clone())
     }, mut cmds)

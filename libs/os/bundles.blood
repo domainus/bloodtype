@@ -20,7 +20,8 @@ priv const SCOPES: [str; 8] = [
 
 priv const EMBEDDED: [str; 2] = ["Contents/Applications", "Contents/Developer/Applications"]
 
-priv fn scan_bundles(home: str) -> Vec<App> needs { std.sys.Fs } {
+/// Every bundle there is, two copies of one app both.
+pub fn scan_bundles(home: str) -> Vec<App> needs { std.sys.Fs } {
     let bundles: Vec<str> = []
     for scope in SCOPES {
         let path = if scope.starts_with("~/") { "${home}${scope[1..scope.len()]}" } else { scope.clone() }

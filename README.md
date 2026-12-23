@@ -72,6 +72,6 @@ build/bloodtype --resources resources --snap out.png --scene open   # draw it in
 
 [MIT](LICENSE), except for these, which carry their own licences:
 
-- [`libs/search`](libs/search/LICENSE) and the [`window-management`](plugins/window-management/LICENSE) and [`my-schedule`](plugins/my-schedule/LICENSE) plugins are ported from [Tinycast](https://github.com/abue-ammar/tinycast): AGPL-3.0-or-later.
+- [`libs/search`](libs/search/LICENSE), [`libs/uninstall`](libs/uninstall/LICENSE) and the [`window-management`](plugins/window-management/LICENSE) and [`my-schedule`](plugins/my-schedule/LICENSE) plugins are ported from [Tinycast](https://github.com/abue-ammar/tinycast): AGPL-3.0-or-later.
 - [`looks/fx`](looks/fx/LICENSE) holds rune-fx's shaders (MIT).
 - Icons are [Lucide](https://lucide.dev) ([ISC](resources/lucide/LICENSE), some MIT from Feather), fonts are under the [SIL Open Font License](resources/fonts), and emoji data under the [Unicode License](plugins/emoji/UNICODE-LICENSE.txt).

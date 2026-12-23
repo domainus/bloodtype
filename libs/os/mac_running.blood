@@ -51,8 +51,14 @@ fn mac_frontmost() -> Option<Running> needs { Cf, IconSys, AppSys } {
     .None
 }
 
-/// The apps in the Dock: `NSApplicationActivationPolicyRegular` leaves out agents and helpers.
-fn mac_running() -> Vec<Running> needs { Cf, IconSys, AppSys } {
+@derive(Copy, Eq)
+enum Which {
+    /// `NSApplicationActivationPolicyRegular`: leaves out agents and helpers.
+    InDock
+    All
+}
+
+fn mac_running(which: Which) -> Vec<Running> needs { Cf, IconSys, AppSys } {
     let out: Vec<Running> = []
     if !(std.os.target() is .MacOs) { return out }
     let pool = Cf.pool_push()
@@ -60,7 +66,7 @@ fn mac_running() -> Vec<Running> needs { Cf, IconSys, AppSys } {
     let list = AppSys.running(IconSys.shared_workspace(IconSys.workspace_class()))
     for i in 0..Cf.count(list) {
         let app = Cf.at(list, i)
-        if AppSys.policy(app) == 0 { out.push(mac_app(app)) }
+        if which is .All || AppSys.policy(app) == 0 { out.push(mac_app(app)) }
     }
     out
 }

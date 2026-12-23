@@ -24,6 +24,7 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Typed(change) => if s.query.apply_change(change) is .Changed { dispatch(mut s, .QueryEdited, mut cmds) }
         .Found(change) => if s.find.apply_change(change) is .Changed { dispatch(mut s, .FindEdited, mut cmds) }
         .Key(key) => press(mut s, key, mut cmds)
+        .ClickRow(row) if removal_showing(s) => removal_click(mut s, row, mut cmds)
         .ClickRow(row) => {
             let count = s.rows.len()
             dispatch(mut s, .Pick { index: row, count }, mut cmds)
@@ -195,6 +196,7 @@ pub fn dispatch(mut s: State, event: bloodtype.launcher.Event, mut cmds: ui.Cmds
     if event is .Summon && s.phase is .Open(_) && s.host.gate.asks() { dispatch(mut s, .Ask, mut cmds); return }
     told_selection(mut s)
     camera_follow(mut s)
+    removal_follow(mut s, mut cmds)
 }
 
 /// Lays the menu out when it changed, and keeps the pick in view when it moved. A wheel scrolls
@@ -266,6 +268,7 @@ priv fn layout_rows(mut s: State) {
 pub fn row_actions(s: State) -> Vec<bloodtype.launcher.Action> {
     let row = s.phase.row()
     if camera_showing(s) { return camera_actions(s) }
+    if removal_showing(s) { return removal_actions(s) }
     if !s.stack.is_empty() {
         match s.stack[s.stack.len() - 1].source { .Ai => return ai_actions(s), .AiHistory => return history_actions(s), _ => {} }
         let .Ready(page) = s.stack[s.stack.len() - 1].content else { return [] }
@@ -394,6 +397,8 @@ priv fn run_action(mut s: State, does: bloodtype.launcher.Does, mut cmds: ui.Cmd
         .Camera(act) => camera_act(mut s, act, .None)
         .DisablePlugin(plugin) => { let reply = enable_plugin(mut s, plugin, false); toast_reply(mut s, reply, true) }
         .UninstallPlugin(plugin) => ask_uninstall(mut s, plugin, mut cmds)
+        .UninstallApp(key) => if uninstall_app(mut s, key, mut cmds) is .Err(why) { s.toast = .Some(why.clone()) }
+        .Removal(act) => removal_act(mut s, act, mut cmds)
         .Ai { does, chat } => run_ai(mut s, does, chat, mut cmds)
         .ResetRanking(key) => { forget(mut s, key); s.toast = .Some("Ranking reset") }
         .Favorite { key, how } => {

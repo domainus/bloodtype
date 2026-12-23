@@ -9,6 +9,7 @@ pub fn answer(mut s: State, command: bloodtype.control.Command, mut cmds: ui.Cmd
         .Items { does } => item_answer(mut s, does)
         .Plugins { does } => plugin_answer(mut s, does)
         .App(.AppsRescan) => { rescan(mut s); .Done("scanning installed apps") }
+        .App(.AppsUninstall { action }) => match uninstall_app(mut s, action, mut cmds) { .Ok(told) => .Done(told), .Err(why) => .Error { code: .Failed, message: why } }
         .App(.Quit) => { cmds.quit(); .Done("quitting") }
         .App(.CameraOpen) | .App(.CameraClose) | .App(.CameraPhoto) | .App(.CameraCopy) | .App(.CameraMirror) | .App(.CameraSwitch(_)) => {
             let .App(does) = command else { return .Unchanged("") }

@@ -1,0 +1,59 @@
+/// Where apps leave files. Only a folder's own entries are looked at, never what is inside them, and
+/// the home folder isn't one of these.
+namespace bloodtype.uninstall
+
+struct Place { path: str, by: By }
+
+/// Under `~/Library`.
+priv const HOME_BY_ID_OR_NAME: [str; 13] = [
+    "Application Support", "Caches", "Logs", "Internet Plug-Ins", "QuickLook", "Services", "PreferencePanes", "Screen Savers"
+    "Spotlight", "Automator", "Input Methods", "Audio/Plug-Ins/HAL", "Audio/Plug-Ins/Components"
+]
+priv const HOME_BY_ID: [str; 10] = [
+    "Containers", "Preferences", "Preferences/ByHost", "Saved Application State", "HTTPStorages", "WebKit", "Cookies"
+    "Autosave Information", "LaunchAgents"
+    "Application Support/com.apple.sharedfilelist/com.apple.LSSharedFileList.ApplicationRecentDocuments"
+]
+
+/// Under `/Library`.
+priv const SHARED_BY_ID_OR_NAME: [str; 7] = [
+    "Application Support", "Internet Plug-Ins", "QuickLook", "PreferencePanes", "Screen Savers", "Audio/Plug-Ins/HAL"
+    "Audio/Plug-Ins/Components"
+]
+priv const SHARED_BY_ID: [str; 6] = ["Caches", "Logs", "Preferences", "LaunchAgents", "LaunchDaemons", "PrivilegedHelperTools"]
+
+fn places(home: str) -> Vec<Place> {
+    let own = "${home}/Library"
+    let out: Vec<Place> = [Place { path: "${own}/Group Containers", by: .Group }, Place { path: "${own}/Application Scripts", by: .IdOrGroup }]
+    for p in HOME_BY_ID_OR_NAME { out.push(Place { path: "${own}/${p}", by: .IdOrName }) }
+    for p in HOME_BY_ID { out.push(Place { path: "${own}/${p}", by: .Id }) }
+    for p in SHARED_BY_ID_OR_NAME { out.push(Place { path: "/Library/${p}", by: .IdOrName }) }
+    for p in SHARED_BY_ID { out.push(Place { path: "/Library/${p}", by: .Id }) }
+    out
+}
+
+/// Where the links to apps' command-line tools are.
+fn tool_places(home: str) -> Vec<str> { ["/usr/local/bin", "/opt/homebrew/bin", "${home}/.local/bin", "${home}/bin"] }
+
+/// Under the home folder: what macOS keeps from apps without Full Disk Access. Wider than `places`,
+/// so a folder added there can't turn into a refused read.
+priv const PRIVATE: [str; 19] = [
+    "Containers/", "Group Containers/", "Cookies/", "Safari", "Mail", "Messages", "Calendars", "Suggestions", "HomeKit"
+    "IdentityServices", "Sharing", "Biome", "Trial", "Metadata/CoreSpotlight", "Application Support/AddressBook"
+    "Application Support/CallHistoryDB", "Application Support/com.apple.TCC", "Application Support/MobileSync"
+    "Application Support/com.apple.sharedfilelist/"
+]
+
+fn is_private(path: str, home: str) -> bool {
+    PRIVATE.any({ p => path.starts_with("${home}/Library/${p}") }) || path.starts_with("/Library/Application Support/com.apple.TCC")
+}
+
+/// Whether this process may read what macOS keeps private: whether it can open the list of who may.
+/// Asking never makes macOS ask the user.
+pub fn has_full_access(home: str) -> bool needs { std.sys.Fs } {
+    for path in ["${home}/Library/Application Support/com.apple.TCC/TCC.db", "/Library/Application Support/com.apple.TCC/TCC.db"] {
+        let opened = try { std.sys.Fs.close_quiet(std.sys.Fs.open(path, .Read)?); true } catch { std.sys.IoError { .. } => false }
+        if opened { return true }
+    }
+    false
+}

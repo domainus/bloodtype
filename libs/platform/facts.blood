@@ -1,0 +1,21 @@
+/// What decides whether a file may be moved to the Trash: read by `bloodtype.os`, judged by
+/// `bloodtype.uninstall`.
+namespace bloodtype.platform
+
+@derive(Copy, Eq, Show)
+pub enum Entry { File, Folder, Link }
+
+/// One path as it is on disk, a link being the link and not what it points at.
+@derive(Copy, Eq, Show)
+pub struct Facts {
+    pub entry: Entry
+    pub bytes: u64 = 0
+    /// Protected by macOS: System Integrity Protection, or a read-only disk.
+    pub system: bool = false
+    /// Finder's "Locked" checkbox.
+    pub locked: bool = false
+    pub mine: bool = true
+    pub writable: bool = true
+    /// A folder like `/tmp`, where only its owner may remove a thing.
+    pub sticky: bool = false
+}

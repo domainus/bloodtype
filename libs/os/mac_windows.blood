@@ -21,7 +21,7 @@ priv fn window_info(pid: i64, index: u64, app: str, w: Ref) -> WindowInfo needs 
 fn mac_windows(pid: Option<i64>) -> Vec<WindowInfo> needs { Cf, AxSys, IconSys, AppSys } fails { Refused } {
     ax_allowed()?
     if !(std.os.target() is .MacOs) { return [] }
-    let apps: Vec<Running> = match pid { .Some(only) => [Running { pid: only, name: "" }], .None => mac_running() }
+    let apps: Vec<Running> = match pid { .Some(only) => [Running { pid: only, name: "" }], .None => mac_running(.InDock) }
     let pool = Cf.pool_push()
     defer Cf.pool_pop(pool)
     let out: Vec<WindowInfo> = []

@@ -107,6 +107,7 @@ priv fn app_name(c: AppCommand) -> str {
     match c {
         .SettingsOpen { .. } => "settings.open"
         .AppsRescan => "apps.rescan"
+        .AppsUninstall(_) => "apps.uninstall"
         .WelcomeReset => "welcome.reset"
         .WindowReset => "window.reset"
         .DiagCapture { .. } => "diag.capture"

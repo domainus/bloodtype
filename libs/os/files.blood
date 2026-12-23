@@ -212,3 +212,12 @@ pub fn finder_selection() -> Vec<str> needs { std.sys.Process } fails { Refused 
     let script = "tell application \"Finder\"\nset out to \"\"\nrepeat with f in (get selection)\nset out to out & POSIX path of (f as alias) & linefeed\nend repeat\nreturn out\nend tell"
     run_ok("/usr/bin/osascript", ["-e", script])?.lines().filter { l => !l.is_empty() }
 }
+
+/// Opens Finder's Get Info window on `path`. The first time, macOS asks the user whether Blood Type may
+/// control Finder.
+pub fn show_info(path: str) needs { std.sys.Process } fails { Refused } {
+    if !std.os.macos() { fail Refused { why: "Finder's info window is only on macOS" } }
+    // The path is an argument, so nothing in it is read as script.
+    let script = "on run argv\ntell application \"Finder\"\nactivate\nopen information window of (POSIX file (item 1 of argv) as alias)\nend tell\nend run"
+    let _ = run_ok("/usr/bin/osascript", ["-e", script, path.clone()])?
+}

@@ -1,0 +1,59 @@
+/// What uninstalling an app waits for: finding its files, counting them, and moving them to the Trash.
+namespace bloodtype
+
+pub enum RemovalJob {
+    Scan { serial: u64, app: bloodtype.uninstall.Installed }
+    Count { serial: u64, path: str }
+    Move { app: bloodtype.uninstall.Installed, items: Vec<bloodtype.uninstall.Leftover> }
+    /// Finder's Get Info.
+    ShowInfo { path: str }
+}
+
+/// As Tinycast's: long enough for any app to quit.
+priv const QUIT_MS: u64 = 5_000
+
+fn removal_work(session: bloodtype.platform.Session, move job: RemovalJob) -> HostDone needs { std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Files, bloodtype.os.Desktop } {
+    match move job {
+        .Scan { serial, app } => .Removal(.Scanned { serial, found: find_leftovers(session, app) })
+        .Count { serial, path } => { let size = bloodtype.uninstall.count(path); .Removal(.Counted { serial, path, size }) }
+        .Move { app, items } => .Removal(.Removed(move_out(session, app, items)))
+        .ShowInfo(path) => try { bloodtype.os.show_info(path)?; .Nothing } catch { bloodtype.os.Refused { .. } => .InfoRefused }
+    }
+}
+
+/// Looks at every app afresh: the launcher's list leaves out second copies, whose files these are too.
+priv fn find_leftovers(session: bloodtype.platform.Session, app: bloodtype.uninstall.Installed) -> Result<bloodtype.uninstall.Plan, str> needs { std.sys.Fs, std.sys.Process, bloodtype.os.Files, bloodtype.os.Desktop } {
+    let target = app.clone()
+    let others: Vec<bloodtype.uninstall.Installed> = []
+    for a in bloodtype.os.scan_bundles(session.home) {
+        let names: Vec<str> = [a.name.clone()]
+        for n in a.alternate_names { names.push(n.clone()) }
+        let one = bloodtype.uninstall.Installed { path: a.path.clone(), id: a.id.clone(), names: move names }
+        if a.path == app.path { target = move one } else { others.push(move one) }
+    }
+    if own_bundle() is .Some(own) { if (std.sys.Fs.resolve(own) ?? own.clone()) == (std.sys.Fs.resolve(app.path) ?? app.path.clone()) { return .Err("Blood Type can't uninstall itself") } }
+    let who = bloodtype.uninstall.identify(target, others)
+    let items = bloodtype.uninstall.leftovers(who, session.home, bloodtype.uninstall.has_full_access(session.home)) { path => bloodtype.os.Files.facts(path) }
+    if items.is_empty() { return .Err("That app isn't installed any more") }
+    let running = !bloodtype.os.Desktop.instances(app.path).is_empty()
+    .Ok(bloodtype.uninstall.Plan { twin: bloodtype.uninstall.has_twin(target, others), app: move target, running, items })
+}
+
+/// Quits the app, then moves `items` in their order. An app still open writes its files again.
+priv fn move_out(session: bloodtype.platform.Session, app: bloodtype.uninstall.Installed, items: Vec<bloodtype.uninstall.Leftover>) -> bloodtype.uninstall.Report needs { std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Files, bloodtype.os.Desktop } {
+    if !bloodtype.os.quit_and_wait(app.path, QUIT_MS) { return .StillOpen }
+    let moved: u64 = 0
+    let size = bloodtype.uninstall.Size {}
+    let gone = false
+    let failed: Vec<(str, str)> = []
+    for i in items {
+        // What the app tidied away as it quit is no failure.
+        if bloodtype.os.Files.facts(i.path) is .None { continue }
+        let why: Option<str> = try { bloodtype.os.trash(session, i.path)?; .None } catch { bloodtype.os.Refused { why } => .Some(why) }
+        if why is .Some(said) { failed.push((i.name.clone(), said.clone())); continue }
+        moved += 1
+        if i.size is .Some(s) { size.bytes += s.bytes; size.least = size.least || s.least } else { size.least = true }
+        if i.evidence is .Bundle { gone = true }
+    }
+    .Done { moved, size, app: gone, failed }
+}

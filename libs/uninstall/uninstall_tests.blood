@@ -1,0 +1,202 @@
+namespace bloodtype.uninstall
+
+priv fn app(path: str, id: str, names: [str]) -> Installed {
+    Installed { path: path.clone(), id: if id.is_empty() { .None } else { .Some(id.clone()) }, names: [n.clone() for n in names] }
+}
+
+priv fn acme(others: [Installed]) -> Identity { identify(app("/Applications/Acme Editor.app", "com.acme.Editor", ["Acme Editor", "Acme"]), others) }
+
+test "an id takes its own files and those named after it" {
+    let who = acme([])
+    for name in ["com.acme.Editor", "com.acme.editor.plist", "com.acme.Editor.ShipIt", "com.acme.Editor-beta", "com.acme.editor.binarycookies", "com.acme.Editor.lockfile.plist"] { assert(evidence(name, .Id, who) == .Some(.Id)) }
+    for name in ["com.acme", "com.acme.EditorPlus", "com.acme.Edit", "org.com.acme.Editor", "com.acme.Viewer.plist", ""] { assert(evidence(name, .Id, who) is .None) }
+}
+
+test "another installed app keeps its files" {
+    let who = acme([app("/Applications/Acme Beta.app", "com.acme.Editor.Beta", ["Acme Beta"])])
+    assert(evidence("com.acme.Editor.Beta.plist", .Id, who) is .None)
+    assert(evidence("com.acme.Editor.Beta.helper", .Id, who) is .None)
+    assert(evidence("com.acme.Editor.helper", .Id, who) == .Some(.Id))
+}
+
+test "an id of two parts takes no vendor's files" {
+    let who = identify(app("/Applications/X.app", "com.adobe", ["X"]), [])
+    assert(evidence("com.adobe.plist", .Id, who) == .Some(.Id))
+    assert(evidence("com.adobe.Reader.plist", .Id, who) is .None)
+}
+
+test "names match whole, and never where they could be another's" {
+    let who = acme([app("/Applications/Other.app", "x.y.z", ["ACME"])])
+    assert(evidence("Acme Editor", .IdOrName, who) == .Some(.Name))
+    assert(evidence("acme editor.prefPane", .IdOrName, who) == .Some(.Name))
+    assert(evidence("Acme Editor 2", .IdOrName, who) is .None)
+    // Only where names count, and not one another app has too.
+    assert(evidence("Acme Editor", .Id, who) is .None)
+    assert(evidence("Acme", .IdOrName, who) is .None)
+    // Nor one too short, or a folder of macOS's own.
+    let bad = identify(app("/Applications/Logs.app", "", ["Logs", "ab", "Caches "]), [])
+    assert(bad.names.is_empty() && bad.id is .None)
+    assert(identify(app("/Applications/É.app", "", ["Éa", "Café"]), []).names == ["cafe"])
+}
+
+test "group containers match past their team and prefix" {
+    let who = acme([])
+    for name in ["group.com.acme.Editor", "ABCDE12345.com.acme.Editor", "ABCDE12345.group.com.acme.Editor.shared", "group.ABCDE12345.com.acme.Editor"] { assert(evidence(name, .Group, who) == .Some(.Id)) }
+    for name in ["abcde12345.com.acme.Editor", "ABCDE1234.com.acme.Editor", "ABCDE12345.com.other.App", "group."] { assert(evidence(name, .Group, who) is .None) }
+}
+
+test "with two copies installed only the one picked goes" {
+    let twin = app("/Users/me/Applications/Acme Editor.app", "com.acme.Editor", ["Acme Editor", "Acme"])
+    assert(has_twin(app("/Applications/Acme Editor.app", "com.acme.editor", []), [twin.clone()]))
+    let who = acme([twin])
+    assert(who.id is .None && who.names.is_empty())
+}
+
+test "a link is the app's when it leads into it" {
+    let app = "/Applications/Acme.app"
+    assert(leads_into("/Applications/Acme.app/Contents/bin/acme", "/usr/local/bin", app))
+    assert(leads_into("../../../Applications/Acme.app/x", "/usr/local/bin", app))
+    assert(!leads_into("/Applications/Acme.app.old/x", "/usr/local/bin", app))
+    assert(!leads_into("/Applications/Acme.app/../Other.app/x", "/usr/local/bin", app))
+}
+
+test "nothing that holds the home folder or the app is offered" {
+    assert(is_safe("x", "/Users/me/Library/Caches", "/Users/me", "/Applications/A.app"))
+    for bad in ["", ".", "..", "a/b"] { assert(!is_safe(bad, "/Users/me/Library", "/Users/me", "/Applications/A.app")) }
+    assert(!is_safe("me", "/Users", "/Users/me", "/Applications/A.app"))
+    assert(!is_safe("A.app", "/Applications", "/Users/me", "/Applications/A.app"))
+}
+
+test "a lock's reason is the one that explains most" {
+    let (it, folder) = (bloodtype.platform.Facts { entry: .Folder }, bloodtype.platform.Facts { entry: .Folder })
+    let home = "/Users/me"
+    let caches = "/Users/me/Library/Caches/x"
+    assert(lock_of(caches, it, folder, home, false) is .None)
+    assert(lock_of(caches, bloodtype.platform.Facts { system: true, locked: true, ..it }, folder, home, false) == .Some(.System))
+    assert(lock_of(caches, bloodtype.platform.Facts { locked: true, ..it }, folder, home, false) == .Some(.Finder))
+    assert(lock_of("/Users/me/Library/Containers/x", it, folder, home, false) == .Some(.Private))
+    assert(lock_of("/Users/me/Library/Containers/x", it, folder, home, true) is .None)
+    assert(lock_of(caches, it, bloodtype.platform.Facts { writable: false, ..folder }, home, false) == .Some(.Folder))
+    assert(lock_of(caches, bloodtype.platform.Facts { mine: false, ..it }, folder, home, false) is .None)
+    assert(lock_of(caches, bloodtype.platform.Facts { mine: false, ..it }, bloodtype.platform.Facts { sticky: true, ..folder }, home, false) == .Some(.Owner))
+    assert(lock_of(caches, bloodtype.platform.Facts { writable: false, ..it }, folder, home, false) == .Some(.Admin))
+    // A file's own permissions don't matter to a move.
+    assert(lock_of(caches, bloodtype.platform.Facts { entry: .File, writable: false }, folder, home, false) is .None)
+}
+
+test "a scan finds the app first, then what it left" {
+    provide { std.sys.MemFs } {
+        for dir in ["/Applications/Acme Editor.app/Contents", "/h/Library/Caches/com.acme.Editor/deep", "/h/Library/Application Support/Acme Editor", "/h/Library/Application Support/Acme Editor 2", "/h/Library/Containers/com.acme.Editor", "/h/Library/Preferences", "/Library/LaunchDaemons"] { std.sys.Fs.make_dir_all(dir)? }
+        let files: [(str, str); 6] = [
+            ("/Applications/Acme Editor.app/Contents/main", "12345"), ("/h/Library/Preferences/com.acme.Editor.plist", "123"), ("/h/Library/Preferences/com.other.plist", "1")
+            ("/h/Library/Caches/com.acme.Editor/deep/a", "1234"), ("/h/Library/Caches/com.acme.Editor/b", "12"), ("/Library/LaunchDaemons/com.acme.Editor.helper.plist", "1")
+        ]
+        for f in files { let b: [u8] = f.1; std.sys.Fs.write_atomic(f.0, b.to_vec())? }
+        let found = leftovers(acme([]), "/h", false) { path => facts_of(path) }
+        assert([i.path.clone() for i in found] == [
+            "/Applications/Acme Editor.app", "/Library/LaunchDaemons/com.acme.Editor.helper.plist", "/h/Library/Application Support/Acme Editor"
+            "/h/Library/Caches/com.acme.Editor", "/h/Library/Containers/com.acme.Editor", "/h/Library/Preferences/com.acme.Editor.plist"
+        ])
+        assert(found[0].name == "Acme Editor" && found[0].evidence is .Bundle && found[0].place == "/Applications")
+        assert(found[1].mark == .Locked(.Folder))
+        assert(found[2].evidence is .Name && found[2].place == "~/Library/Application Support" && found[2].mark is .Going)
+        assert(found[4].mark == .Locked(.Private))
+        assert(found[5].size == .Some(Size { bytes: 3 }))
+        assert(count("/h/Library/Caches/com.acme.Editor") == Size { bytes: 6 })
+        assert(count("/h/Library/Caches/com.acme.Editor", 1).least)
+        assert(leftovers(identify(app("/Applications/Gone.app", "a.b.c", ["Gone"]), []), "/h", false, { path => facts_of(path) }).is_empty())
+    }
+}
+
+/// `/Library/LaunchDaemons` is the administrator's.
+priv fn facts_of(path: str) -> Option<bloodtype.platform.Facts> needs { std.sys.Fs } {
+    try {
+        let st = std.sys.Fs.stat(path)?
+        .Some(bloodtype.platform.Facts { entry: match st.kind { .Dir => .Folder, .Symlink => .Link, _ => .File }, bytes: st.len, writable: path != "/Library/LaunchDaemons" })
+    } catch { std.sys.IoError { .. } => .None }
+}
+
+// The machine.
+
+/// A machine with what the world still owes it.
+@derive(Eq, Hash, Show)
+priv struct World { r: Removal, scans: Vec<u64>, counts: Vec<(u64, str)>, asked: bool, moving: bool, agreed: bool, broke: bool }
+
+priv struct Screens {}
+
+priv const APP: str = "/A.app"
+
+priv fn sample() -> Plan {
+    Plan { app: app(APP, "a.b.c", ["A"]), items: [
+        Leftover { path: APP, name: "A", place: "/", evidence: .Bundle, size: .None, mark: .Going }
+        Leftover { path: "/L/x", name: "x", place: "/L", evidence: .Id, size: .Some(Size { bytes: 1 }), mark: .Going }
+        Leftover { path: "/L/no", name: "no", place: "/L", evidence: .Id, size: .None, mark: .Locked(.Folder) }
+        Leftover { path: "/L/tcc", name: "tcc", place: "/L", evidence: .Id, size: .None, mark: .Locked(.Private) }
+    ] }
+}
+
+priv fn told(w: World, e: Event) -> World {
+    let n = w.clone()
+    match e {
+        .Scanned { serial, .. } => n.scans.retain({ s => s != serial })
+        .Counted { serial, path, .. } => n.counts.retain({ c => !(c.0 == serial && c.1 == path) })
+        .Answer(yes) => { n.asked = false; n.agreed = yes }
+        .Removed(_) => n.moving = false
+        _ => {}
+    }
+    for f in n.r.step(e.clone()) {
+        match f {
+            .Scan { serial, .. } => n.scans.push(serial)
+            .Count { serial, path } => { if path == "/L/tcc" { n.broke = true }; n.counts.push((serial, path.clone())) }
+            .Ask(_) => { if n.asked { n.broke = true }; n.asked = true }
+            .Drop => n.asked = false
+            .Move { items, .. } => {
+                // Only after a yes, one at a time, never a locked one, the app last.
+                if !n.agreed || n.moving || items.is_empty() || items.any({ i => !(i.mark is .Going) }) { n.broke = true }
+                for i in 0..items.len() { if items[i].evidence is .Bundle && i + 1 != items.len() { n.broke = true } }
+                n.moving = true
+                n.agreed = false
+            }
+            _ => {}
+        }
+    }
+    n.agreed = false
+    n
+}
+
+impl verify.Model<World, Event> for Screens {
+    fn init(_m: Self, mut out: Vec<World>) { out.push(World { r: Removal {}, scans: [], counts: [], asked: false, moving: false, agreed: false, broke: false }) }
+    fn actions(_m: Self, w: World, mut out: Vec<Event>) {
+        if w.r.serial < 2 { out.push(.Begin(app(APP, "a.b.c", ["A"]))) }
+        out.push(.Close)
+        out.push(.Submit)
+        for path in [APP, "/L/x", "/L/no"] { out.push(.Toggle(path.clone())) }
+        for s in w.scans { out.push(.Scanned { serial: s, found: .Ok(sample()) }); out.push(.Scanned { serial: s, found: .Err("no") }) }
+        for c in w.counts { out.push(.Counted { serial: c.0, path: c.1.clone(), size: Size { bytes: 2 } }) }
+        if w.asked { out.push(.Answer(true)); out.push(.Answer(false)) }
+        if w.moving { out.push(.Removed(.StillOpen)) }
+    }
+    fn step(_m: Self, w: World, e: Event) -> Option<World> { .Some(told(w, e)) }
+    fn check(_m: Self, w: World, mut broken: Vec<verify.FailureId>) {
+        if w.broke { broken.push(verify.FailureId.invariant("removal", .Custom("it moves only what was agreed to"))) }
+        if w.asked != (w.r.phase is .Confirming(_)) { broken.push(verify.FailureId.invariant("removal", .Custom("the question is up while confirming"))) }
+        if w.moving != (w.r.phase is .Removing(_)) { broken.push(verify.FailureId.invariant("removal", .Custom("it knows when it is moving"))) }
+        if w.r.phase is .Scanning(_) && !w.scans.any({ s => s == w.r.serial }) { broken.push(verify.FailureId.invariant("removal", .Custom("a scan under way will land"))) }
+        if w.r.phase is .Choosing(plan) {
+            // Until every folder is counted, one is being counted.
+            if plan.uncounted() is .Some(_) && !w.counts.any({ c => c.0 == w.r.serial }) { broken.push(verify.FailureId.invariant("removal", .Custom("counting goes on"))) }
+        }
+    }
+}
+
+test "nothing is moved without a yes, in every reachable state" {
+    let _ = verify.spec<Screens, World, Event>(Screens {}).explore(name: "removal")
+}
+
+test "the tally counts what is checked" {
+    let plan = sample()
+    assert(plan.tally() == Tally { going: 2, able: 2, size: Size { bytes: 1, least: true } })
+    assert(!plan.toggle("/L/no"))
+    assert(plan.toggle(APP))
+    assert(plan.tally() == Tally { going: 1, able: 2, size: Size { bytes: 1 } })
+}

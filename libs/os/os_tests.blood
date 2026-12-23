@@ -121,3 +121,19 @@ test "a program gets its input, folder and arguments as they are" {
         assert(why == "`no-such-program` is not installed")
     }
 }
+
+test "a path's facts are the link's own, and say who may write" {
+    provide { std.sys.SystemFs, MetaSys } {
+        let dir = "/tmp/bloodtype-facts-test"
+        std.sys.Fs.remove_tree(dir)?
+        std.sys.Fs.make_dir_all(dir)?
+        defer std.sys.Fs.remove_tree(dir) ?? ()
+        let b: [u8] = "123"
+        std.sys.Fs.write_atomic("${dir}/a", b.to_vec())?
+        let .Some(file) = read_facts("${dir}/a") else { assert(false); return }
+        assert(file.entry is .File && file.bytes == 3 && file.mine && file.writable && !file.system && !file.locked)
+        let .Some(folder) = read_facts("/tmp") else { assert(false); return }
+        assert(folder.entry is .Folder && folder.sticky)
+        assert(read_facts("${dir}/none") is .None)
+    }
+}

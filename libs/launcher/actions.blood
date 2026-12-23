@@ -20,6 +20,10 @@ pub enum Does {
     /// Turns the plugin off, or asks whether to uninstall it.
     DisablePlugin { plugin: str }
     UninstallPlugin { plugin: str }
+    /// Lists what the app `key` would leave behind, to uninstall it.
+    UninstallApp { key: str }
+    /// What that screen does.
+    Removal { does: RemovalDoes }
     /// Something Quick AI does; `chat` is the one of Chat History it is about.
     Ai { does: AiDoes, chat: Option<str> }
     /// What the top view listed, for its item `item` when the row is one.
@@ -32,6 +36,11 @@ pub enum Does {
 /// What the camera's view can do. `Switch` without an id goes to the next camera.
 @derive(Eq, Show)
 pub enum CameraDoes { Photo, Copy, Switch { to: Option<str> }, Mirror }
+
+/// What the uninstall screen can do: move what is checked, check the file at `path` or uncheck it, or
+/// show it in Finder's info window.
+@derive(Eq, Show)
+pub enum RemovalDoes { Uninstall, Toggle { path: str, on: bool }, ShowInfo { path: str } }
 
 /// What a favorites action does with its item (after Raycast's root actions).
 @derive(Copy, Eq, Show)
@@ -82,7 +91,8 @@ pub fn Does.symbol(d: Does) -> str {
         .SetHotkey(_) => "command"
         .ResetRanking(_) => "rotate-ccw"
         .DisablePlugin(_) => "ban"
-        .UninstallPlugin(_) => "trash-2"
+        .UninstallPlugin(_) | .UninstallApp(_) => "trash-2"
+        .Removal(does) => match does { .Uninstall => "trash-2", .Toggle { on, .. } => if on { "square" } else { "square-check" }, .ShowInfo(_) => "info" }
         .Favorite { how, .. } => match how { .Add => "star", .Remove => "star-off", .Up => "arrow-up", .Down => "arrow-down" }
         .Ai { does, .. } => does.symbol()
         .View { does, .. } => match does {
@@ -142,6 +152,8 @@ pub fn for_row(catalog: bloodtype.catalog.Catalog, row: Row, macos: bool, own: [
                 if own.any({ o => o == plugin }) { manage.push(Action { title: "Uninstall Plugin…", destructive: true, does: .UninstallPlugin(plugin.clone()) }) }
                 groups.push(move manage)
             }
+            // Tinycast's (`Tinycast/Features/Launcher/UI/AppActionsMenu.swift`): last, and in red.
+            if id is .App(_) && macos { groups.push([Action { title: "Uninstall Application", destructive: true, does: .UninstallApp(key.clone()) }]) }
         }
     }
     let out: Vec<Action> = []

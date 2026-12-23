@@ -134,6 +134,7 @@ priv layer Quiet: Desktop {
     fn activate(_session: bloodtype.platform.Session, _pid: i64) fails { Refused } { fail Refused { why: "no" } }
     fn quit(_pid: i64, _force: bool) fails { Refused } {}
     fn running() -> Vec<Running> { [] }
+    fn instances(_path: str) -> Vec<Running> { [] }
     fn press_paste(_session: bloodtype.platform.Session) fails { Refused } { fail Refused { why: "paste" } }
     fn press_backspace(_session: bloodtype.platform.Session, _count: u64) fails { Refused } {}
     fn press_left(_session: bloodtype.platform.Session, _count: u64) fails { Refused } {}

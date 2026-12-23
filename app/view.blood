@@ -229,7 +229,7 @@ priv fn command_pill(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let title = if grid_of(s) is .Some(_) && row < s.rows.len() { s.rows[row].title.clone() } else { top.title.clone() }
     let lead: bloodtype.catalog.Icon = match top.source { .Plugin { plugin, view_id } => view_icon(s, plugin, view_id), _ => .None }
     if top.source is .Camera { kit.status_pill(mut look, mut v, title, true) { mut look, mut v => look.icons.draw(mut v, "icon", "camera", 18.0, look.palette.rgba(.SecondaryText)) }; return }
-    let own = match top.source { .PickDate { .. } => "calendar", .OpenWith => "folder-open", _ => "" }
+    let own = match top.source { .PickDate { .. } => "calendar", .OpenWith => "folder-open", .Removal => "trash-2", _ => "" }
     if !own.is_empty() { kit.status_pill(mut look, mut v, title, true) { mut look, mut v => look.icons.draw(mut v, "icon", own, std.f32.round(look.style.icon_size * kit.IN_BOX), look.palette.rgba(.Text)) }; return }
     if lead is .None { kit.status_pill(mut look, mut v, title, false, { mut _look, mut _v => {} }); return }
     kit.status_pill(mut look, mut v, title, true) { mut look, mut v => icon(s, mut look, mut v, "icon", lead, Slot.square(18.0, look.palette.of(.Raised))) }

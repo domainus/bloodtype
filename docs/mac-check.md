@@ -23,6 +23,8 @@ First of all, that it links: the build names several frameworks and one undocume
 - `/tmp/probe find notes`: under a second; nothing from `~/Library`. `complete ~/Do`, `info ~/Documents`.
 - `/tmp/probe finder` with files selected: macOS asks once to control Finder, then lists them.
 - `/tmp/probe trash ~/junk.txt`: Finder's Put Back works.
+- `/tmp/probe facts PATH`: `system` for `/System/Applications/Chess.app`, `locked` for a file locked in Get
+  Info. `instances /Applications/X.app` lists a running app, menu bar ones too. `show-info PATH` opens Get Info.
 - The open dialog (`Files.pick`) needs the app's own loop, so only the app can show it: it comes up in
   front of the launcher, the app still draws behind it, Cancel gives nothing. The launcher stays, and
   typing goes to it at once when the dialog closes.
@@ -106,6 +108,9 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
   turns solid. Escape puts it back.
 - Open Camera: the panel stays while macOS asks; ↵ puts a photo in Pictures; the light goes out when the
   view closes, when Blood Type quits, and when it closes while the camera is still starting.
+- Uninstall Application (⌘K on an app, try it on one you can spare): the list has its files with sizes and
+  icons, an App Store app is locked and says why, a click checks and unchecks. After the question a
+  running app quits, everything checked is in the Trash with Put Back, and the app leaves the list.
 - Save Diagnostic Capture shows its file in Finder.
 
 ## Theme shaders and effects

@@ -1,0 +1,200 @@
+/// Uninstall Application: an app and the files it leaves behind, each with a checkbox, moved to the
+/// Trash after one more question. After Tinycast's (`Tinycast/Features/Uninstall/`). The rules and the
+/// machine are `bloodtype.uninstall`; here are its screen and what its effects do.
+namespace bloodtype
+
+fn removal_showing(s: State) -> bool { !s.stack.is_empty() && s.stack[s.stack.len() - 1].source is .Removal }
+
+/// Lists what the app `key` would leave behind. From ⌘K and the command line.
+fn uninstall_app(mut s: State, key: str, mut cmds: ui.Cmds<Msg>) -> Result<str, str> {
+    let missing = "That app isn't installed any more"
+    if !std.os.macos() { return .Err("Apps can only be uninstalled from here on macOS") }
+    let .Some(item) = s.catalog.get(key) else { return .Err(missing) }
+    if !(item.kind is .App) { return .Err("${item.title} isn't an app") }
+    let .Some(path) = item.target else { return .Err(missing) }
+    let title = item.title.clone()
+    let app = bloodtype.uninstall.Installed { path: path.clone(), names: [title.clone()] }
+    // Whose hotkey and alias go with it; the worker reads the rest from the bundle.
+    if key != "app:${path}" { app.id = .Some(key[4..key.len()].clone()) }
+    let f = own_frame(s, .Removal, "Uninstall ${title}")
+    let busy = s.host.removal.phase is .Removing(_)
+    removal_event(mut s, .Begin(app), mut cmds)
+    if busy { return .Err("Another app is still being uninstalled") }
+    push(mut s, move f, mut cmds)
+    .Ok("showing what uninstalling ${title} would move to the Trash")
+}
+
+/// Steps the machine and does what it asks.
+fn removal_event(mut s: State, move event: bloodtype.uninstall.Event, mut cmds: ui.Cmds<Msg>) {
+    for effect in s.host.removal.step(move event) {
+        match effect {
+            .Scan { serial, app } => s.jobs.push(.Host(.Removal(.Scan { serial, app: app.clone() })))
+            .Count { serial, path } => s.jobs.push(.Host(.Removal(.Count { serial, path: path.clone() })))
+            .Move { app, items } => s.jobs.push(.Host(.Removal(.Move { app: app.clone(), items: items.clone() })))
+            .Draw => draw_removal(mut s)
+            .Ask(plan) => ask_user(mut s, removal_question(plan), mut cmds)
+            .Drop => { s.host.gate.alerts.retain({ a => !(a.then is .Remove) }); answered(mut s, mut cmds) }
+            .Say(text) => s.toast = .Some(text.clone())
+            .Finish { plan, report } => removal_done(mut s, plan, report, mut cmds)
+        }
+    }
+}
+
+/// The screen went, by Escape or with the panel.
+fn removal_follow(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.host.removal.phase is .Idle | .Removing(_) || s.stack.any({ f => f.source is .Removal }) { return }
+    removal_event(mut s, .Close, mut cmds)
+}
+
+fn removal_act(mut s: State, does: bloodtype.launcher.RemovalDoes, mut cmds: ui.Cmds<Msg>) {
+    match does {
+        .Uninstall => removal_event(mut s, .Submit, mut cmds)
+        .Toggle { path, .. } => removal_event(mut s, .Toggle(path.clone()), mut cmds)
+        .ShowInfo(path) => { s.jobs.push(.Host(.Removal(.ShowInfo(path.clone())))); dispatch(mut s, .Dismiss, mut cmds) }
+    }
+}
+
+/// A click on row `row` checks or unchecks it: only ↵ uninstalls.
+fn removal_click(mut s: State, row: u64, mut cmds: ui.Cmds<Msg>) {
+    let count = s.rows.len()
+    dispatch(mut s, .Pick { index: row, count }, mut cmds)
+    if picked_leftover(s) is .Some(i) { removal_event(mut s, .Toggle(i.path.clone()), mut cmds) }
+}
+
+// The screen.
+
+priv fn removal_plan(s: State) -> Option<bloodtype.uninstall.Plan> { match s.host.removal.phase { .Choosing(plan) | .Confirming(plan) | .Removing(plan) => .Some(plan.clone()), _ => .None } }
+
+priv fn picked_leftover(s: State) -> Option<bloodtype.uninstall.Leftover> {
+    let row = s.phase.row()
+    if row >= s.rows.len() { return .None }
+    let .ViewItem(at) = s.rows[row].target else { return .None }
+    let .Some(plan) = removal_plan(s) else { return .None }
+    if at < plan.items.len() { .Some(plan.items[at].clone()) } else { .None }
+}
+
+/// The screen again, with the pick and the scroll where they were.
+priv fn draw_removal(mut s: State) {
+    let failed: Option<str> = if s.host.removal.phase is .Refused(why) { .Some(why.clone()) } else { .None }
+    let shows: Option<bloodtype.views.View> = if removal_plan(s) is .Some(plan) { .Some(removal_view(plan)) } else { .None }
+    for i in 0..s.stack.len() {
+        if !(s.stack[i].source is .Removal) { continue }
+        if failed is .Some(why) { s.stack[i].content = .Failed(why.clone()) }
+        if shows is .Some(v) { s.stack[i].land(v.clone(), .Null) }
+        if i + 1 == s.stack.len() { relist(mut s) }
+    }
+}
+
+priv fn removal_view(plan: bloodtype.uninstall.Plan) -> bloodtype.views.View {
+    let tally = plan.tally()
+    bloodtype.views.View {
+        placeholder: .Some("Filter files and folders by name…")
+        sections: [bloodtype.views.Section { title: .Some("${tally.going} of ${files(tally.able)} selected · ${size_text(tally.size)}") }]
+        items: [leftover_row(i) for i in plan.items]
+        empty: .Some(bloodtype.views.EmptyView { title: .Some("No matching files") })
+    }
+}
+
+priv fn leftover_row(i: bloodtype.uninstall.Leftover) -> bloodtype.views.ViewItem {
+    let ends: Vec<bloodtype.views.Accessory> = []
+    // Weak evidence names itself; an id is proof enough to say nothing.
+    match i.evidence {
+        .Name => ends.push(bloodtype.views.Accessory { content: .Text("matched by name") })
+        .Tool => ends.push(bloodtype.views.Accessory { content: .Text("command-line tool") })
+        .Bundle | .Id => {}
+    }
+    if i.size is .Some(size) { ends.push(bloodtype.views.Accessory { content: .Text(size_text(size)) }) }
+    ends.push(bloodtype.views.Accessory { icon: .File(i.path.clone()) })
+    let (symbol, tip): (str, Option<str>) = match i.mark { .Going => ("square-check", .None), .Kept => ("square", .None), .Locked(by) => ("lock", .Some(by.why())) }
+    bloodtype.views.ViewItem {
+        id: i.path.clone()
+        title: i.name.clone()
+        subtitle: .Some(i.place.clone())
+        keywords: [i.place.clone()]
+        icon: bloodtype.catalog.Icon.symbol(symbol)
+        accessories: move ends
+        tooltip: tip
+        dimmed: i.mark is .Locked(_)
+    }
+}
+
+/// ⌘K on the screen, with Tinycast's keys.
+fn removal_actions(s: State) -> Vec<bloodtype.launcher.Action> {
+    let .Some(i) = picked_leftover(s) else { return [] }
+    if !(s.host.removal.phase is .Choosing(_) | .Confirming(_)) { return [] }
+    let out: Vec<bloodtype.launcher.Action> = [bloodtype.launcher.act("Uninstall Application", "enter", .Removal(.Uninstall))]
+    out[0].destructive = true
+    match i.mark {
+        .Going => out.push(bloodtype.launcher.act("Unselect File", "cmd+enter", .Removal(.Toggle { path: i.path.clone(), on: true })))
+        .Kept => out.push(bloodtype.launcher.act("Select File", "cmd+enter", .Removal(.Toggle { path: i.path.clone(), on: false })))
+        .Locked(_) => {}
+    }
+    out.push(bloodtype.launcher.act("Copy Path", "cmd+alt+c", .View { does: .Copy(i.path.clone()), item: .None }))
+    out.push(bloodtype.launcher.act("Show in Finder", "cmd+shift+o", .Reveal(i.path.clone())))
+    out.push(bloodtype.launcher.act("Show Info in Finder", "cmd+shift+i", .Removal(.ShowInfo(i.path.clone()))))
+    for k in 1..out.len() { out[k].section = if out[k].does is .Removal(.Toggle { .. }) { 1 } else { 2 } }
+    out
+}
+
+// What is said.
+
+priv fn files(n: u64) -> str { if n == 1 { "1 file" } else { "${n} files" } }
+priv fn things(n: u64) -> str { if n == 1 { "1 item" } else { "${n} items" } }
+priv fn size_text(size: bloodtype.uninstall.Size) -> str { "${if size.least { "≥ " } else { "" }}${size_of(size.bytes)}" }
+
+priv fn app_mark(plan: bloodtype.uninstall.Plan) -> bloodtype.catalog.Icon { .File(plan.app.path.clone()) }
+
+priv fn removal_question(plan: bloodtype.uninstall.Plan) -> Alert {
+    let name = bloodtype.uninstall.name_of(plan.app)
+    let tally = plan.tally()
+    let first = if plan.running { " ${name} will quit first." } else { "" }
+    Alert {
+        plugin: ""
+        icon: app_mark(plan)
+        title: "Uninstall “${name}”?"
+        message: .Some("${things(tally.going)} (${size_text(tally.size)}) will be moved to the Trash, where you can put ${if tally.going == 1 { "it" } else { "them" }} back.${first}")
+        yes: .Some(AlertButton { title: "Uninstall", tone: .Danger })
+        no: AlertButton { title: "Cancel", tone: .Plain }
+        then: .Remove
+    }
+}
+
+/// How many of the files that didn't go are named.
+priv const MOST_NAMED: u64 = 5
+
+priv fn removal_done(mut s: State, plan: bloodtype.uninstall.Plan, report: bloodtype.uninstall.Report, mut cmds: ui.Cmds<Msg>) {
+    let name = bloodtype.uninstall.name_of(plan.app)
+    let notice = Alert { plugin: "", icon: app_mark(plan), title: "Nothing Was Moved", yes: .None, no: AlertButton { title: "OK", tone: .Plain }, then: .Nothing }
+    match report {
+        .StillOpen => { notice.message = .Some("${name} didn't quit. Quit it, then try again."); leave_removal(mut s, mut cmds); ask_user(mut s, move notice, mut cmds) }
+        .Done { moved, size, app, failed } => {
+            if app {
+                if !plan.twin { forget_app(mut s, "app:${plan.app.id.clone() ?? plan.app.path}") }
+                rescan(mut s)
+            }
+            leave_removal(mut s, mut cmds)
+            if failed.is_empty() {
+                let text = "Moved ${things(moved)} to the Trash · ${size_text(size)}"
+                // The panel may be gone by now: say so where the eye is.
+                if s.phase is .Hidden { show_hud(mut s, text) } else { toast_done(mut s, text) }
+                return
+            }
+            if moved > 0 { notice.title = "Some Items Weren't Moved" }
+            let lines = ["${f.0}: ${f.1}" for f in failed.view_of()[0..std.num.min(failed.len(), MOST_NAMED)]]
+            if failed.len() > MOST_NAMED { lines.push("and ${failed.len() - MOST_NAMED} more.") }
+            notice.message = .Some(std.text.join(lines, "\n"))
+            ask_user(mut s, move notice, mut cmds)
+        }
+    }
+}
+
+/// Back to where ⌘K was pressed, if the screen still shows.
+priv fn leave_removal(mut s: State, mut cmds: ui.Cmds<Msg>) { if removal_showing(s) { pop(mut s, mut cmds) } }
+
+/// Everything the user set on an app that is gone.
+priv fn forget_app(mut s: State, key: str) {
+    if s.native.hotkeys.changes.actions().any({ a => a == key }) { let _ = bind_hotkey(mut s, key, .None) }
+    let _ = pin(mut s, key, false)
+    let _ = set_alias(mut s, key, "")
+    forget(mut s, key)
+}

@@ -156,6 +156,12 @@ fn plugin_rows() -> Vec<Def> {
             tool: "Rescan installed applications."
         }
         Def {
+            name: "apps.uninstall", usage: "apps uninstall ACTION", example: "apps uninstall app:com.apple.Safari"
+            about: "show an app and the files it would leave behind, for you to move to the Trash (macOS only)"
+            ai: .Act, plugin: .Act, args: "{\"action\":\"app:com.apple.Safari\"}"
+            tool: "Open the launcher on the uninstall screen for an app (its action id, `app:...`): the app and the files it leaves behind. Nothing is removed until the user chooses and confirms there. macOS only."
+        }
+        Def {
             name: "theme.list", usage: "theme [list]", example: "theme"
             about: "the appearance (system, light, dark), the theme each uses, and every theme"
             ai: .Read, plugin: .Read, reply: "themes"

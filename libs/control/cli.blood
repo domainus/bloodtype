@@ -155,6 +155,7 @@ priv fn parse_words(w: [str], f: Flags) -> Command needs { std.sys.Fs, std.sys.E
         }
         "settings" if n < 3 => .App(.SettingsOpen { tab: given(w, 1) })
         "apps" if n == 2 && sub == "rescan" => .App(.AppsRescan)
+        "apps" if n == 3 && sub == "uninstall" => .App(.AppsUninstall(w[2].clone()))
         "welcome" if n == 2 && sub == "reset" => .App(.WelcomeReset)
         "window" if n == 2 && sub == "reset" => .App(.WindowReset)
         "diag" if sub == "capture" && n < 4 => .App(.DiagCapture { path: if n > 2 { .Some(absolute(third)) } else { .None } })

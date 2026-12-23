@@ -13,7 +13,7 @@ pub fn bundle_of(exe: str) -> Option<str> {
     .Some(exe[0..exe.len() - tail].clone())
 }
 
-priv fn own_bundle() -> Option<str> needs { std.sys.Process } {
+fn own_bundle() -> Option<str> needs { std.sys.Process } {
     if !std.os.macos() { return .None }
     let exe = try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => return .None }
     bundle_of(exe)

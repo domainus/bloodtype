@@ -1,0 +1,72 @@
+/// The app as the matching rules see it, with every guard against taking another app's files.
+namespace bloodtype.uninstall
+
+/// An installed app, as much of it as the rules need.
+@derive(Eq, Hash, Show)
+pub struct Installed {
+    /// Its bundle.
+    pub path: str
+    pub id: Option<str> = .None
+    /// The bundle's file name, and the names in its `Info.plist` that differ.
+    pub names: Vec<str> = []
+}
+
+/// Ready to match: everything folded, and only names that are safe to match on.
+@derive(Eq, Show)
+pub struct Identity {
+    pub bundle: str
+    /// `.None` too while another copy of the app is installed: the files are that copy's as well.
+    pub id: Option<str>
+    /// Whether `<id>.something` is its own. Not for an id of two parts: `com.adobe` would take a
+    /// whole vendor's files.
+    pub children: bool
+    /// The other installed apps' ids: a longer one owns its files (`com.a.b.beta` beside `com.a.b`).
+    pub others: Vec<str>
+    pub names: Vec<str>
+}
+
+/// Three, so a three-letter app's folder still matches.
+priv const SHORTEST_NAME: u64 = 3
+
+/// Folders of macOS's own in a Library: an app of that name can't claim them.
+priv const RESERVED: [str; 25] = [
+    "apple", "application support", "application scripts", "autosave information", "caches", "containers", "cookies"
+    "crashreporter", "fonts", "frameworks", "group containers", "httpstorages", "keychains", "launchagents"
+    "launchdaemons", "logs", "metadata", "mobilesync", "preferences", "privilegedhelpertools", "scripts", "services"
+    "sync", "syncservices", "webkit"
+]
+
+fn folded(text: str) -> str { bloodtype.search.fold(text.trim()) }
+
+/// `others` is every other installed app, other copies of this one included.
+pub fn identify(app: Installed, others: [Installed]) -> Identity {
+    let id: Option<str> = .None
+    if app.id is .Some(raw) { if !folded(raw).is_empty() { id = .Some(folded(raw)) } }
+    let ids: Vec<str> = []
+    let taken: Map<str, bool> = []
+    let twin = has_twin(app, others)
+    for o in others {
+        if o.id is .Some(raw) { if id != .Some(folded(raw)) { ids.push(folded(raw)) } }
+        for n in o.names { taken.insert(folded(n), true) }
+    }
+    let names: Vec<str> = []
+    for raw in app.names {
+        let name = folded(raw)
+        if letters(name) < SHORTEST_NAME || RESERVED.any({ r => r == name }) || taken.contains_str(name) || names.any({ n => n == name }) { continue }
+        names.push(name)
+    }
+    let parts: u64 = if id is .Some(i) { i.split(".").len() } else { 0 }
+    Identity { bundle: app.path.clone(), id: if twin { .None } else { id }, children: parts >= 3, others: ids, names }
+}
+
+/// Whether another copy of `app` is installed.
+pub fn has_twin(app: Installed, others: [Installed]) -> bool {
+    let .Some(id) = app.id else { return false }
+    others.any({ o => if o.id is .Some(other) { folded(other) == folded(id) } else { false } })
+}
+
+priv fn letters(text: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len() { if text.byte(i) & 0xC0 != 0x80 { n += 1 } }
+    n
+}

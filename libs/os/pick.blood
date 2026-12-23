@@ -18,11 +18,14 @@ pub shareable service Files {
     fn pick(p: Pick) -> Vec<str> fails { Refused }
     /// Moves a file to the Trash on macOS. Call `trash`, which knows Linux too.
     fn trash(path: str) fails { Refused }
+    /// What decides whether `path` may be moved, or `.None` when nothing is there. A link is the link.
+    fn facts(path: str) -> Option<bloodtype.platform.Facts>
 }
 
-pub layer Files.Native: Files needs { Cf, FileSys, MainSys, std.os.Libc, std.sys.Net, std.sys.Process } {
+pub layer Files.Native: Files needs { Cf, FileSys, MainSys, MetaSys, std.os.Libc, std.sys.Net, std.sys.Process } {
     fn pick(p: Pick) -> Vec<str> fails { Refused } { if std.os.macos() { mac_pick(p)? } else { linux_pick(p)? } }
     fn trash(path: str) fails { Refused } { mac_trash(path)? }
+    fn facts(path: str) -> Option<bloodtype.platform.Facts> { read_facts(path) }
 }
 
 /// GNOME's dialog, or KDE's.

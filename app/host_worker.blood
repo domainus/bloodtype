@@ -20,6 +20,7 @@ pub enum HostJob {
     DeletePlugin { id: str, folder: str, data: str }
     /// A secret preference typed in Settings, for the system's keychain.
     KeepSecret { plugin: str, id: str, value: str }
+    Removal { does: RemovalJob }
 }
 
 pub enum HostDone {
@@ -38,6 +39,9 @@ pub enum HostDone {
     Trouble { plugin: str, why: str }
     /// Blood Type may not type into other apps, so what it was to paste is on the clipboard.
     OnlyCopied
+    Removal { event: bloodtype.uninstall.Event }
+    /// Finder wouldn't show its info window.
+    InfoRefused
     Nothing
     /// A watcher noticed something (`watches.blood`).
     Heard { what: Heard }
@@ -74,6 +78,7 @@ pub fn host_work(session: bloodtype.platform.Session, move job: HostJob) -> Host
             let why: Option<str> = try { if value.is_empty() { bloodtype.os.Secrets.delete(key)? } else { bloodtype.os.Secrets.write(key, id, value)? }; .None } catch { bloodtype.os.Refused { why } => .Some(why) }
             .SecretKept(why)
         }
+        .Removal(does) => removal_work(session, move does)
     }
 }
 
@@ -101,6 +106,8 @@ fn host_landed(mut s: State, move done: HostDone, mut cmds: ui.Cmds<Msg>) {
         .Kept { promise, reply } => keep_promise(mut s, promise, reply)
         .Trouble { plugin, why } => note(mut s, plugin, .Error, why)
         .OnlyCopied => show_hud(mut s, "Copied. To paste, allow Blood Type in Accessibility")
+        .Removal(event) => removal_event(mut s, move event, mut cmds)
+        .InfoRefused => show_hud(mut s, "To show info, allow Blood Type to control Finder in Automation")
         .Nothing => {}
         .Heard(what) => heard(mut s, move what)
     }

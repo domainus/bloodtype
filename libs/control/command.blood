@@ -180,6 +180,8 @@ pub enum AppCommand {
     /// Open the Settings window, optionally on a tab (`general`, `hotkeys`, `extensions`, `aliases`).
     @std.Json(rename: "settings.open") SettingsOpen { @std.Json(omit_empty: true) tab: Option<str> = .None }
     @std.Json(rename: "apps.rescan") AppsRescan
+    /// Show what uninstalling an app would move to the Trash. The user picks, and says yes.
+    @std.Json(rename: "apps.uninstall") AppsUninstall { action: str }
     /// Show the first-run welcome card again, from its first lesson.
     @std.Json(rename: "welcome.reset") WelcomeReset
     /// Put the launcher back at its default spot on every display (Raycast's Reset Window

@@ -21,14 +21,22 @@ pub enum Then {
     Tell { to: Caller }
     /// Yes uninstalls this plugin.
     Uninstall { plugin: str }
+    /// Yes uninstalls the app whose files are listed (`removal.blood`).
+    Remove
+    /// Nobody: it only tells the user something.
+    Nothing
 }
 
 /// A question with its own words.
 pub struct Alert {
+    /// Who asks; empty for Blood Type itself.
     pub plugin: str
+    /// Drawn instead of the plugin's.
+    pub icon: bloodtype.catalog.Icon = .None
     pub title: str
     pub message: Option<str> = .None
-    pub yes: AlertButton
+    /// `.None` when there is nothing to agree to, only a way out.
+    pub yes: Option<AlertButton>
     pub no: AlertButton
     pub then: Then
 }
@@ -149,7 +157,7 @@ fn drop_questions(mut s: State, plugin: Option<str>, mut cmds: ui.Cmds<Msg>) {
 }
 
 /// The launcher leaves its question once nothing more waits.
-priv fn answered(mut s: State, mut cmds: ui.Cmds<Msg>) {
+fn answered(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if !s.host.gate.asks() && s.phase is .Asking(_) { dispatch(mut s, .Answered, mut cmds); cmds.focus(home_id(s)) }
 }
 
@@ -166,6 +174,8 @@ fn answer_question(mut s: State, yes: bool, mut cmds: ui.Cmds<Msg>) {
     match was.then {
         .Tell(to) => answer_call(mut s, to.plugin, to.id, .Bool(yes))
         .Uninstall(plugin) => if yes { let reply = uninstall_plugin(mut s, plugin); toast_reply(mut s, reply, false) }
+        .Remove => removal_event(mut s, .Answer(yes), mut cmds)
+        .Nothing => {}
     }
 }
 
@@ -187,7 +197,7 @@ fn read_alert(plugin: str, call: bloodtype.plugins.Call) -> Result<Alert, str> {
         if red { button.tone = .Danger }
         if key == "primaryAction" { yes = move button } else { no = move button }
     }
-    .Ok(Alert { plugin: plugin.clone(), title, message: member(spec, "message"), yes, no, then: .Tell(Caller { plugin: plugin.clone(), id: call.id }) })
+    .Ok(Alert { plugin: plugin.clone(), title, message: member(spec, "message"), yes: .Some(yes), no, then: .Tell(Caller { plugin: plugin.clone(), id: call.id }) })
 }
 
 /// The user was asked about their calendars. A grant starts the watch, and is news to the tasks.

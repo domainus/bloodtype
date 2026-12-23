@@ -1,0 +1,77 @@
+/// Finding an app's leftovers, and counting what they take. Waits for the disk: call it on a worker.
+namespace bloodtype.uninstall
+
+/// The app and everything it leaves behind, checked where it can go. Empty when the app is gone.
+/// `facts` reads one path (`bloodtype.os.Files.facts`).
+pub fn leftovers(who: Identity, home: str, full_access: bool, facts: |str| -> Option<bloodtype.platform.Facts>) -> Vec<Leftover> needs { std.sys.Fs } {
+    let out: Vec<Leftover> = []
+    let parent = std.path.parent(who.bundle) ?? "/"
+    if facts(parent) is .Some(folder) { if facts(who.bundle) is .Some(it) { out.push(leftover(who.bundle, .Bundle, it, folder, home, full_access)) } }
+    if out.is_empty() { return out }
+    let found: Vec<Leftover> = []
+    for place in places(home) {
+        let names = names_in(place.path)
+        if names.is_empty() { continue }
+        let .Some(folder) = facts(place.path) else { continue }
+        for name in names {
+            let .Some(why) = evidence(name, place.by, who) else { continue }
+            if !is_safe(name, place.path, home, who.bundle) { continue }
+            let path = "${place.path}/${name}"
+            if facts(path) is .Some(it) { found.push(leftover(path, why, it, folder, home, full_access)) }
+        }
+    }
+    for dir in tool_places(home) {
+        for name in names_in(dir) {
+            let path = "${dir}/${name}"
+            let to = try { std.sys.Fs.read_link(path)? } catch { std.sys.IoError { .. } => continue }
+            if !leads_into(to, dir, who.bundle) { continue }
+            let .Some(folder) = facts(dir) else { continue }
+            if facts(path) is .Some(it) { found.push(leftover(path, .Tool, it, folder, home, full_access)) }
+        }
+    }
+    found.sort_by { (a: Leftover, b: Leftover) -> Ordering => std.text.cmp(a.path, b.path) }
+    for f in move found { if f.path != out[out.len() - 1].path { out.push(move f) } }
+    out
+}
+
+/// Hidden ones too: those are what a user would never find.
+priv fn names_in(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    try { [e.name.clone() for e in std.sys.Fs.list(dir)?] } catch { std.sys.IoError { .. } => [] }
+}
+
+priv fn leftover(path: str, evidence: Evidence, it: bloodtype.platform.Facts, folder: bloodtype.platform.Facts, home: str, full_access: bool) -> Leftover {
+    let file = std.path.file_name(path) ?? path.clone()
+    let dir = std.path.parent(path) ?? "/"
+    Leftover {
+        path: path.clone()
+        name: if evidence is .Bundle && file.ends_with(".app") { file[0..file.len() - 4].clone() } else { file.clone() }
+        place: if is_within(dir, home) { "~${dir[home.len()..dir.len()]}" } else { dir.clone() }
+        evidence
+        // A link goes as the link, whatever it points at.
+        size: if it.entry is .Folder { .None } else { .Some(Size { bytes: it.bytes }) }
+        mark: match lock_of(path, it, folder, home, full_access) { .Some(by) => .Locked(by), .None => .Going }
+    }
+}
+
+/// Generous: an editor's support folder runs to 90,000 entries.
+priv const MOST_ENTRIES: u64 = 250_000
+
+/// What the files under `path` hold, as Finder counts them. Links aren't followed, and a folder that
+/// can't be read counts as empty.
+pub fn count(path: str, most: u64 = MOST_ENTRIES) -> Size needs { std.sys.Fs } {
+    let size = Size {}
+    let seen: u64 = 0
+    let dirs: Vec<str> = [path.clone()]
+    while !dirs.is_empty() {
+        let dir = dirs.pop() ?? ""
+        let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => continue }
+        for e in entries {
+            seen += 1
+            if seen > most { size.least = true; return size }
+            let at = "${dir}/${e.name}"
+            if e.kind is .Dir { dirs.push(at); continue }
+            size.bytes += try { std.sys.Fs.stat(at)?.len } catch { std.sys.IoError { .. } => 0 }
+        }
+    }
+    size
+}

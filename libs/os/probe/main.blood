@@ -154,6 +154,9 @@ priv fn command(session: bloodtype.platform.Session, name: str, words: [str]) ->
         "complete" => std.text.join(bloodtype.os.complete(word(words, 1)?, 20), "\n")
         "info" => "${bloodtype.os.file_info(word(words, 1)?)}"
         "finder" => std.text.join(bloodtype.os.finder_selection()?, "\n")
+        "facts" => "${bloodtype.os.Files.facts(word(words, 1)?)}"
+        "show-info" => { bloodtype.os.show_info(word(words, 1)?)?; "" }
+        "instances" => std.text.join(["${r.pid} ${r.name}" for r in bloodtype.os.Desktop.instances(word(words, 1)?)], "\n")
         "trash" => { bloodtype.os.trash(session, word(words, 1)?)?; "" }
         "pick" => std.text.join(bloodtype.os.Files.pick(bloodtype.os.Pick { title: "Choose something", kind: .Either, many: true })?, "\n")
         "pointer" => "${bloodtype.os.Desktop.pointer()}"

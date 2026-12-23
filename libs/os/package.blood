@@ -23,7 +23,7 @@ Package {
             "NSObject", "NSOpenPanel", "NSPasteboard", "NSProcessInfo", "NSRunningApplication", "NSScreen", "NSURL"
             "NSWorkspace", "RegisterEventHotKey", "RemoveEventHandler", "URL", "URLWithString:", "URLs", "UTF8String"
             "UnregisterEventHotKey", "_AXUIElementGetWindow", "_NSConcreteGlobalBlock", "_dispatch_main_q"
-            "absoluteString", "activateIgnoringOtherApps:", "activateWithOptions:", "activationPolicy", "addInput:"
+            "absoluteString", "access", "geteuid", "lstat", "activateIgnoringOtherApps:", "activateWithOptions:", "activationPolicy", "addInput:"
             "addObject:", "addObserver:selector:name:object:", "addOutput:", "array", "atexit", "attendees"
             "authorizationStatusForEntityType:", "authorizationStatusForMediaType:", "beginActivityWithOptions:reason:"
             "beginConfiguration", "blueComponent", "bundleIdentifier", "bundlePath", "bundleURL", "calendar"

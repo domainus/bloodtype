@@ -10,6 +10,8 @@ pub enum Source {
     Camera
     /// The apps to open something in, and the dates for a plugin's action (`pickers.blood`).
     OpenWith
+    /// An app and its leftovers, to uninstall it (`removal.blood`).
+    Removal
     PickDate { id: str, item: Option<str> }
     Ai
     AiHistory

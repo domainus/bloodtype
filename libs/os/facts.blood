@@ -1,0 +1,44 @@
+/// What says whether a file may be moved: its flags, its owner, and whether this process may write
+/// there. `std.sys.Fs.stat` leaves these out.
+namespace bloodtype.os
+
+@target(os: "macos", os: "linux")
+pub shareable extern service MetaSys {
+    fn lstat(path: std.ffi.CStr, mut st: std.sys.CStat) -> i32 fails { std.os.Errno } = "lstat"
+    fn access(path: std.ffi.CStr, mode: i32) -> i32 fails { std.os.Errno } = "access"
+    fn geteuid() -> u32 = "geteuid"
+}
+
+priv const W_OK: i32 = 2
+priv const S_ISVTX: u16 = 512
+/// macOS's `st_flags` (`<sys/stat.h>`). Linux has none.
+priv const UF_IMMUTABLE: u32 = 0x2
+priv const SF_IMMUTABLE: u32 = 0x2_0000
+priv const SF_RESTRICTED: u32 = 0x8_0000
+
+/// `.None` when nothing is at `path`.
+fn read_facts(path: str) -> Option<bloodtype.platform.Facts> needs { MetaSys } {
+    let st = std.sys.stat_of(0, 0)
+    // 0 when it may be written to.
+    let refused: i32 = 0
+    let there = provide { std.mem.Arena } {
+        try {
+            let c = std.ffi.CStr.from_str(path)?
+            let _ = MetaSys.lstat(c, mut st)?
+            refused = try { let _ = MetaSys.access(c, W_OK)?; 0 } catch { std.os.Errno { code } => code }
+            true
+        } catch { _ => false }
+    }
+    if !there { return .None }
+    let mode = std.sys.stat_mode(st)
+    let flags: u32 = if std.os.macos() { std.sys.stat_flags(st) } else { 0 }
+    .Some(bloodtype.platform.Facts {
+        entry: match std.sys.stat_meta(st).kind { .Dir => .Folder, .Symlink => .Link, _ => .File }
+        bytes: std.num.max(std.sys.stat_size(st), 0).to_u64()
+        system: flags & (SF_RESTRICTED | SF_IMMUTABLE) != 0 || refused == std.os.EROFS
+        locked: flags & UF_IMMUTABLE != 0
+        mine: std.sys.stat_uid(st) == MetaSys.geteuid()
+        writable: refused == 0
+        sticky: mode & S_ISVTX != 0
+    })
+}

@@ -118,7 +118,7 @@ priv fn text_of(bytes: [u8]) -> Option<str> {
 priv fn two(n: u64) -> str { if n < 10 { "0${n}" } else { "${n}" } }
 
 /// `2271` as `2.3 KB`.
-priv fn size_of(bytes: u64) -> str {
+fn size_of(bytes: u64) -> str {
     if bytes < 1000 { return "${bytes} bytes" }
     let units: [str; 4] = ["KB", "MB", "GB", "TB"]
     let tenths = (bytes + 50) / 100

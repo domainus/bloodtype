@@ -1,0 +1,12 @@
+/// `bloodtype.uninstall`: which files an app leaves behind, which of them may go, and the state machine of
+/// the screen that asks. It reads folders and changes nothing: `bloodtype.os` does the moving.
+///
+/// A port of Tinycast's uninstaller (github.com/abue-ammar/tinycast,
+/// `Tinycast/Features/Uninstall/`), so this package is AGPL-3.0-or-later (see LICENSE); the rest of
+/// Blood Type is MIT.
+Package {
+    name: "bloodtype.uninstall"
+    caps: []
+    deps: [Dep { name: "bloodtype.platform" }, Dep { name: "bloodtype.search" }]
+    test_deps: [Dep { name: "verify" }]
+}
