@@ -91,10 +91,10 @@ pub fn fade<Msg>(look: Look, mut v: ui.View<Msg>, key: str, height: f32, down: b
 pub fn status_pill<Msg>(mut look: Look, mut v: ui.View<Msg>, text: str, lead: |mut Look, mut ui.View<Msg>| -> ()) {
     let raised = look.palette.of(.Raised)
     let style = v.style(ui.Style {
-        radius: look.style.pill_radius
+        radius: look.style.pill()
         pad: ui.Insets.xy(14.0, 0.0)
         bg: .Some(raised)
-        border_w: look.style.border_width
+        border_w: std.num.min(look.style.border_width, 2.0)
         border: .Some(look.palette.over(raised, .Border))
     })
     v.row("status", ui.Box { style, w: .Hug, h: .Fixed(look.style.bar_height), gap: 8.0, align: .Center }) { mut v =>
@@ -112,13 +112,14 @@ priv fn rise(i: u64, along: f32) -> f32 { if i == 0 { along } else { 1.0 - along
 pub fn sweep<Msg>(look: Look, mut v: ui.View<Msg>, now_ms: u64) {
     let t = (now_ms % 1100).to_f32() / 1100.0
     let eased = t * t * (3.0 - 2.0 * t)
-    let half = PANEL_W * 0.15
+    let wide = look.style.panel_w()
+    let half = wide * 0.15
     let left = half * 2.0 * (4.4 * eased - 1.0)
     let accent = look.palette.of(.Accent)
-    v.row("sweep", ui.Box { h: .Fixed(2.0), pad: ui.Insets { left: std.num.clamp(left, 0.0, PANEL_W), right: 0.0, top: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+    v.row("sweep", ui.Box { h: .Fixed(2.0), pad: ui.Insets { left: std.num.clamp(left, 0.0, wide), right: 0.0, top: 0.0, bottom: 0.0, specified: true } }) { mut v =>
         for i in 0..2u64 {
             let from = left + half * i.to_f32()
-            let (a, b) = (std.num.clamp(from, 0.0, PANEL_W), std.num.clamp(from + half, 0.0, PANEL_W))
+            let (a, b) = (std.num.clamp(from, 0.0, wide), std.num.clamp(from + half, 0.0, wide))
             if b <= a { continue }
             let gradient = ui.Gradient { from: accent.scale_alpha(rise(i, (a - from) / half)), to: accent.scale_alpha(rise(i, (b - from) / half)), vertical: false }
             v.rect("half-${i}", ui.Box { w: .Fixed(b - a), h: .Fixed(2.0), style: v.style(ui.Style { gradient: .Some(gradient) }) })

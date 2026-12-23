@@ -128,7 +128,7 @@ priv fn greeting(h: rycast.views.Header, look: kit.Look, mut v: ui.View<Msg>) {
         if h.aside is .Some(a) {
             v.col("aside", ui.Box { w: .Fill, gap: 6.0, pad: ui.Insets { left: 0.0, right: 0.0, top: 6.0, bottom: 0.0, specified: true } }) { mut v =>
                 kit.label(look, mut v, "label", a.label, t.caption, .SecondaryText)
-                kit.marked(look, mut v, "body", a.body, t.row_detail, .SecondaryText, .Text, kit.PANEL_W - 32.0 - 36.0 - 360.0)
+                kit.marked(look, mut v, "body", a.body, t.row_detail, .SecondaryText, .Text, look.style.panel_w() - 32.0 - 36.0 - 360.0)
             }
         }
     }

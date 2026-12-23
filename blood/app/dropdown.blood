@@ -49,7 +49,7 @@ pub fn layout_choices(mut s: State) {
         lines.push(.Row(k))
         heights.push(CHOICE_H)
     }
-    let most = kit.PANEL_H - s.style.search_height - 2.0 - s.style.foot_height() - kit.MENU_FIND_H - 12.0
+    let most = s.style.panel_h() - s.style.search_height - 2.0 - s.style.foot_height() - kit.MENU_FIND_H - 12.0
     let all = Lines.new(move lines, move heights, 0.0, 0.0)
     let view = std.num.min(all.total(), most)
     s.menu = Lines.new(std.mem.replace(mut all.lines, []), std.mem.replace(mut all.heights, []), view, 0.0)
@@ -58,7 +58,7 @@ pub fn layout_choices(mut s: State) {
 /// The button: the choice in force and a chevron, on a quiet rounded fill.
 pub fn dropdown_button(s: State, d: rycast.views.Dropdown, mut look: kit.Look, mut v: ui.View<Msg>) {
     let open = s.phase is .Dropdown { .. }
-    let bg = look.palette.of(.Background)
+    let bg = look.palette.ground()
     let fill = look.palette.over(bg, if open { .Selection } else { .Control })
     let style = v.style(ui.Style { radius: 8.0, bg: .Some(fill), hover_bg: .Some(fill), pad: ui.Insets { left: 10.0, right: 8.0, top: 0.0, bottom: 0.0, specified: true } })
     v.row("dropdown", ui.Box { style, w: .Hug, max_w: 260.0, h: .Fixed(30.0), gap: 7.0, align: .Center }) { mut v =>
@@ -75,11 +75,13 @@ pub fn dropdown_menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: 
     v.rect("scrim", ui.Box { w: .Fill, h: .Fill })
     v.on_click(.ClickAway)
     let top = look.style.search_height - 6.0
+    let menu_h = kit.MENU_FIND_H + 13.0 + (if s.places.is_empty() { CHOICE_H } else { s.menu.view })
+    kit.menu_shadow(look, mut v, look.style.panel_w() - look.style.bar_inset - CHOICES_W, top, CHOICES_W, menu_h)
     v.col("menu-place", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { left: 0.0, right: look.style.bar_inset, top, bottom: 0.0, specified: true } }) { mut v =>
         let raised = look.palette.of(.Raised)
         let empty = s.places.is_empty()
         let lines_h = if empty { CHOICE_H } else { s.menu.view }
-        v.col("menu", ui.Box { style: kit.floating(look, mut v), w: .Fixed(CHOICES_W), h: .Fixed(kit.MENU_FIND_H + 13.0 + lines_h) }) { mut v =>
+        v.col("menu", ui.Box { style: kit.floating(look, mut v), w: .Fixed(CHOICES_W), h: .Fixed(menu_h) }) { mut v =>
             v.row("find-row", ui.Box { h: .Fixed(kit.MENU_FIND_H), align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
                 kit.field(look, mut v, "find", "Search…", s.find, look.style.types.body, { move change => .Found(change) })
             }

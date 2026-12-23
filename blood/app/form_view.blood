@@ -2,7 +2,7 @@
 namespace rycast
 
 /// Where the control of field `at` sits, for giving it the keyboard.
-pub fn field_id(at: u64) -> ui.Id { ui.key("panel").child("content").child("form").child("fields").child("field-${at}").child("control").child("input") }
+pub fn field_id(at: u64) -> ui.Id { kit.panel_id().child("content").child("form").child("fields").child("field-${at}").child("control").child("input") }
 
 pub fn form(page: Page, mut look: kit.Look, mut v: ui.View<Msg>) {
     v.scroll("form", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -17,7 +17,7 @@ pub fn form(page: Page, mut look: kit.Look, mut v: ui.View<Msg>) {
 priv fn field(f: rycast.views.FormField, now: Field, at: u64, mut look: kit.Look, mut v: ui.View<Msg>) {
     // Edge to edge, as Raycast's line between groups runs.
     if f.kind is .Separator {
-        v.col("field-${at}", ui.Box { pad: ui.Insets.xy(0.0, 4.0) }) { mut v => kit.rule(look, mut v, "rule", look.palette.of(.Background)) }
+        v.col("field-${at}", ui.Box { pad: ui.Insets.xy(0.0, 4.0) }) { mut v => kit.rule(look, mut v, "rule", look.palette.ground()) }
         return
     }
     kit.labelled(mut look, mut v, "field-${at}", f.title) { mut look, mut v =>

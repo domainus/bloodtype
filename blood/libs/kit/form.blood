@@ -24,7 +24,7 @@ pub fn labelled<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, title: str, 
 /// The rounded box a text field, a dropdown or a file chooser sits in; its outline brightens while
 /// it has the keyboard.
 priv fn boxed(look: Look, type_: Type, ink: Token) -> ui.Style {
-    let ground = look.palette.of(.Background)
+    let ground = look.palette.ground()
     let fill = look.palette.over(ground, .Control, 0.6)
     ui.Style {
         font: type_.face()
@@ -65,7 +65,7 @@ pub fn choice<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, text: str, mov
 
 /// A tick box and its words.
 pub fn check<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, on: bool, text: str, move press: Msg) {
-    let ground = look.palette.of(.Background)
+    let ground = look.palette.ground()
     v.row(key, ui.Box { w: .Hug, h: .Fixed(FIELD_H), gap: 8.0, align: .Center }) { mut v =>
         v.on_click(move press)
         let box = if on { ui.Style { radius: 3.5, bg: .Some(look.palette.of(.Accent)) } }
@@ -79,7 +79,7 @@ pub fn check<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, on: bool, text:
 
 /// One of a tag field's choices: tinted with the accent while it is on.
 pub fn token<Msg>(look: Look, mut v: ui.View<Msg>, at: u64, text: str, on: bool, move press: Msg) {
-    let ground = look.palette.of(.Background)
+    let ground = look.palette.ground()
     let fill = if on { look.palette.over(ground, .Accent, 0.22) } else { look.palette.over(ground, .Control) }
     let style = v.style(ui.Style {
         radius: 7.0
@@ -96,8 +96,8 @@ pub fn token<Msg>(look: Look, mut v: ui.View<Msg>, at: u64, text: str, on: bool,
 
 /// The way back out of a pushed view, at the search bar's start.
 pub fn back<Msg>(mut look: Look, mut v: ui.View<Msg>, move press: Msg) {
-    let ground = look.palette.of(.Background)
-    let style = v.style(ui.Style { radius: std.num.min(look.style.control_radius + 2.0, 13.0), bg: .Some(look.palette.over(ground, .Control)), hover_bg: .Some(look.palette.over(ground, .Control, 2.0)) })
+    let ground = look.palette.ground()
+    let style = v.style(ui.Style { radius: look.style.rounder(26.0, 2.0), bg: .Some(look.palette.over(ground, .Control)), hover_bg: .Some(look.palette.over(ground, .Control, 2.0)) })
     v.row("back", ui.Box { style, w: .Fixed(26.0), h: .Fixed(26.0), align: .Center, justify: .Center }) { mut v =>
         v.on_click(move press)
         look.icons.draw(mut v, "chevron", "rycast-chevron-left", 14.0, look.palette.rgba(.SecondaryText))
@@ -106,7 +106,7 @@ pub fn back<Msg>(mut look: Look, mut v: ui.View<Msg>, move press: Msg) {
 
 /// The tile an empty state's mark sits on.
 pub fn empty_ground(look: Look, failed: bool) -> ui.Color {
-    let ground = look.palette.of(.Background)
+    let ground = look.palette.ground()
     if failed { look.palette.over(ground, .Danger, 0.14) } else { look.palette.over(ground, .Control, 0.6) }
 }
 

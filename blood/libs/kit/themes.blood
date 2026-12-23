@@ -62,6 +62,8 @@ pub enum Answer {
     Invalid { text: str }
 }
 
+pub fn Answer.text(a: Answer) -> str { match a { .Done(text) | .Unchanged(text) | .NotFound(text) | .Invalid(text) => text.clone() } }
+
 /// Everything a surface needs to draw in a theme.
 pub struct Resolved { pub palette: Palette, pub style: Style, pub names: Names }
 

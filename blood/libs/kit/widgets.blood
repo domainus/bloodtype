@@ -5,6 +5,7 @@ namespace rycast.kit
 pub struct Look {
     pub palette: Palette
     pub style: Style = Style {}
+    pub names: Names = Names {}
     pub icons: Icons
     pub pictures: Pictures = Pictures.new()
 }
@@ -42,8 +43,14 @@ pub struct Row {
 
 /// What a row's own contents lie on.
 pub fn row_ground(look: Look, selected: bool) -> ui.Color {
-    let panel = look.palette.of(.Background)
+    let panel = look.palette.ground()
     if selected { look.palette.over(panel, .Selection) } else { panel }
+}
+
+/// Quiet text on a row. On an opaque pick (a solid block of colour) the secondary grey can vanish,
+/// so there it is the pick's own ink, faded.
+fn quiet_on(look: Look, selected: bool, ground: ui.Color) -> ui.Color {
+    if selected && look.palette.of(.Selection).a > 0.9 { look.palette.over(ground, .SelectionText, 0.7) } else { look.palette.of(.SecondaryText) }
 }
 
 /// `lead` draws the row's icon, `style.icon_size` square; `ends` whatever sits at its right end.
@@ -51,25 +58,60 @@ pub fn result_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, row: Row, s
     let s = look.style
     let ink: Token = if selected { .SelectionText } else { .Text }
     let ground = row_ground(look, selected)
+    let quiet = quiet_on(look, selected, ground)
+    // A bar sits in the row's leading padding: the content moves over for it.
+    let side = if s.pick is .Bar { 16.0 + s.pick_width } else { 8.0 }
     let fill = ui.Style {
         radius: s.row_radius
         corners: s.corners.shape()
-        pad: ui.Insets.xy(8.0, 0.0)
-        bg: if selected { .Some(ground) } else { .None }
-        hover_bg: .Some(if selected { ground } else { look.palette.over(ground, .Control, 0.5) })
+        pad: ui.Insets.xy(side, 0.0)
+        bg: if selected { .Some(look.palette.on_panel(.Selection)) } else { .None }
+        hover_bg: .Some(if selected { look.palette.on_panel(.Selection) } else { look.palette.on_panel(.Control, 0.5) })
         opacity: if row.faded { 0.5 } else { 1.0 }
     }
-    v.row_ix(ix, ui.Box { style: v.style(fill), h: .Fixed(s.row_height), gap: 12.0, align: .Center }) { mut v =>
-        v.on_click(move press)
-        lead(mut look, mut v)
-        if row.column is .Some(c) { v.col("column", ui.Box { w: .Fixed(156.0) }) { mut v => marked(look, mut v, "text", c, s.types.row_detail, .SecondaryText, ink, 156.0) } }
-        label(look, mut v, "title", row.title, s.types.row, ink)
-        if !row.detail.is_empty() { label(look, mut v, "detail", row.detail, s.types.row_detail, .SecondaryText) }
-        if row.badge is .Some(b) { chip(look, mut v, b, ground) }
-        v.spacer("space", .Fill, .Fixed(1.0))
-        ends(mut look, mut v)
-        if !row.kind.is_empty() { label(look, mut v, "kind", row.kind, s.types.kind, .SecondaryText) }
+    if selected && s.pick is .Boxed {
+        fill.border_w = s.pick_width
+        // A heavy outline in the ink, a hairline in the accent.
+        fill.border = .Some(look.palette.of(if s.pick_width >= 2.0 { .Text } else { .Accent }))
     }
+    let gap: f32 = match s.icons { .Tiles => 12.0, .Caret => 6.0, .None => 14.0 }
+    v.stack_ix(ix, ui.Box { h: .Fixed(s.row_height) }) { mut v =>
+        if selected { under_pick(look, mut v) }
+        v.row("row", ui.Box { style: v.style(fill), h: .Fixed(s.row_height), gap, align: .Center }) { mut v =>
+            v.on_click(move press)
+            match s.icons {
+                .Tiles => lead(mut look, mut v)
+                .Caret => v.row("caret", ui.Box { w: .Fixed(s.icon_size), h: .Fixed(s.icon_size), align: .Center, justify: .Center }) { mut v =>
+                    if selected { label(look, mut v, "prompt", ">", s.types.row, .SelectionText) }
+                }
+                .None => v.spacer("lead", .Fixed(0.0), .Fixed(1.0))
+            }
+            if row.column is .Some(c) { v.col("column", ui.Box { w: .Fixed(156.0) }) { mut v => marked(look, mut v, "text", c, s.types.row_detail, .SecondaryText, ink, 156.0) } }
+            label(look, mut v, "title", row.title, s.types.row, ink)
+            if !row.detail.is_empty() { words(mut v, "detail", row.detail, s.types.row_detail, quiet) }
+            if row.badge is .Some(b) { chip(look, mut v, b, ground) }
+            v.spacer("space", .Fill, .Fixed(1.0))
+            ends(mut look, mut v)
+            if s.kinds && !row.kind.is_empty() { words(mut v, "kind", s.kind_case.of(row.kind), s.types.kind, quiet) }
+        }
+        if selected && s.pick is .Bar {
+            v.col("mark", ui.Box { w: .Fixed(s.pick_width), h: .Fill, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
+                v.rect("bar", ui.Box { w: .Fixed(s.pick_width), h: .Fill, style: v.style(ui.Style { bg: .Some(look.palette.of(.Accent)), blocks_input: false }) })
+            }
+        }
+        if s.row_rules && !selected {
+            v.col("rule", ui.Box { w: .Fill, h: .Fill, justify: .End, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+                v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(look.palette.on_panel(.Separator)), blocks_input: false }) })
+            }
+        }
+    }
+}
+
+/// `box` outlined as the theme outlines its keycaps, chips and buttons, if it does.
+fn outlined(look: Look, move box: ui.Style, ground: ui.Color) -> ui.Style {
+    let out = move box
+    if look.style.control_border > 0.0 { out.border_w = look.style.control_border; out.border = .Some(look.palette.over(ground, .Border)) }
+    out
 }
 
 /// A rounded tag in its own hue (`0xRRGGBBAA`).
@@ -81,7 +123,7 @@ pub fn tag<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, rgba: u32,
 
 /// A small rounded label beside a title: an alias, a hotkey.
 pub fn chip<Msg>(look: Look, mut v: ui.View<Msg>, text: str, ground: ui.Color) {
-    let style = v.style(ui.Style { radius: look.style.control_radius, pad: ui.Insets.xy(7.0, 0.0), bg: .Some(look.palette.over(ground, .Control)) })
+    let style = v.style(outlined(look, ui.Style { radius: std.num.min(look.style.control_radius, 11.0), pad: ui.Insets.xy(7.0, 0.0), bg: .Some(look.palette.over(ground, .Control)) }, ground))
     v.row("chip", ui.Box { style, w: .Hug, h: .Fixed(22.0), align: .Center }) { mut v =>
         label(look, mut v, "label", text, look.style.types.row_detail, .SecondaryText)
     }
@@ -90,7 +132,7 @@ pub fn chip<Msg>(look: Look, mut v: ui.View<Msg>, text: str, ground: ui.Color) {
 /// A section heading over a group of rows.
 pub fn heading<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, about: str = "") {
     v.row(key, ui.Box { h: .Fixed(look.style.section_height), gap: 8.0, align: .End, pad: ui.Insets { left: 8.0, right: 8.0, bottom: 4.0, top: 0.0, specified: true } }) { mut v =>
-        label(look, mut v, "text", text, look.style.types.heading, .SecondaryText)
+        label(look, mut v, "text", look.names.heading(look.style, text), look.style.types.heading, if look.style.heading_accent { .Accent } else { .SecondaryText })
         if !about.is_empty() { label(look, mut v, "about", about, look.style.types.heading, .TertiaryText) }
     }
 }
@@ -99,7 +141,7 @@ pub fn heading<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, about:
 pub fn keys<Msg>(mut look: Look, mut v: ui.View<Msg>, caps: [str], ground: ui.Color) {
     v.row("keys", ui.Box { w: .Hug, gap: 3.0, align: .Center }) { mut v =>
         for i in 0..caps.len() {
-            let style = v.style(ui.Style { radius: 4.0, pad: ui.Insets.xy(5.0, 0.0), bg: .Some(look.palette.over(ground, .Control)) })
+            let style = v.style(outlined(look, ui.Style { radius: std.num.min(look.style.control_radius, 4.0), pad: ui.Insets.xy(5.0, 0.0), bg: .Some(look.palette.over(ground, .Control)) }, ground))
             v.row_ix(i, ui.Box { style, w: .Hug, min_w: 20.0, h: .Fixed(20.0), align: .Center, justify: .Center }) { mut v =>
                 label(look, mut v, "cap", caps[i], look.style.types.cap, .SecondaryText)
             }
@@ -110,29 +152,46 @@ pub fn keys<Msg>(mut look: Look, mut v: ui.View<Msg>, caps: [str], ground: ui.Co
 /// One hint of the action bar: what its keys do.
 pub struct Hint { pub title: str, pub caps: Vec<str> }
 
+/// The action bar's and status pills' corner radius.
+pub fn Style.pill(s: Style) -> f32 { std.num.min(s.pill_radius, s.bar_height / 2.0) }
+
 /// The floating bar at the launcher's bottom-right: the primary action and its keys, then the
-/// others quieter (`Actions ⌘K`). `press` is what clicking hint `i` sends.
+/// others quieter (`Actions ⌘K`). `press` is what clicking hint `i` sends. It reaches
+/// `style.drop(BAR_DROP)` past its right and foot, where a theme's hard shadow falls.
 pub fn action_bar<Msg>(mut look: Look, mut v: ui.View<Msg>, hints: [Hint], press: |u64| -> Msg) {
     let s = look.style
     let raised = look.palette.of(.Raised)
+    let off = s.drop(BAR_DROP)
     let bar = v.style(ui.Style {
-        radius: s.pill_radius
+        radius: s.pill()
         pad: ui.Insets { left: 8.0, right: 0.0, top: 0.0, bottom: 0.0, specified: true }
         bg: .Some(raised)
-        border_w: s.border_width
+        border_w: std.num.min(s.border_width, 2.0)
         border: .Some(look.palette.over(raised, .Border))
         shadow_blur: 16.0
         shadow_dy: 4.0
         shadow_alpha: look.palette.of(.Shadow).a * 0.5
     })
-    v.row("action-bar", ui.Box { style: bar, w: .Hug, h: .Fixed(s.bar_height), gap: 2.0, align: .Center }) { mut v =>
-        for i in 0..hints.len() {
-            let style = v.style(ui.Style { radius: (s.bar_height - 8.0) / 2.0, pad: ui.Insets.xy(6.0, 0.0), hover_bg: .Some(look.palette.over(raised, .Control)) })
-            v.row_ix(i, ui.Box { style, w: .Hug, h: .Fixed(s.bar_height - 8.0), gap: 8.0, align: .Center }) { mut v =>
-                v.on_click(press(i))
-                label(look, mut v, "title", hints[i].title, s.types.bar, if i == 0 { .Text } else { .SecondaryText })
-                keys(mut look, mut v, hints[i].caps, raised)
+    v.stack("action-bar", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+        if off > 0.0 {
+            v.col("ghost", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: off, top: off, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                v.rect("block", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: s.pill(), bg: .Some(look.palette.of(.Shadow)) }) })
+            }
+        }
+        v.row("place", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: 0.0, top: 0.0, right: off, bottom: off, specified: true } }) { mut v =>
+            v.row("bar", ui.Box { style: bar, w: .Hug, h: .Fixed(s.bar_height), gap: 2.0, align: .Center }) { mut v =>
+                for i in 0..hints.len() {
+                    let style = v.style(ui.Style { radius: std.num.min(s.pill(), (s.bar_height - 8.0) / 2.0), pad: ui.Insets.xy(6.0, 0.0), hover_bg: .Some(look.palette.over(raised, .Control)) })
+                    v.row_ix(i, ui.Box { style, w: .Hug, h: .Fixed(s.bar_height - 8.0), gap: 8.0, align: .Center }) { mut v =>
+                        v.on_click(press(i))
+                        label(look, mut v, "title", hints[i].title, s.types.bar, if i == 0 { .Text } else { .SecondaryText })
+                        keys(mut look, mut v, hints[i].caps, raised)
+                    }
+                }
             }
         }
     }
 }
+
+/// How much of the panel's hard shadow the action bar has.
+pub const BAR_DROP: f32 = 0.4

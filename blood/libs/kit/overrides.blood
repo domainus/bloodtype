@@ -380,7 +380,9 @@ pub fn Palette.with(base: Palette, o: Overrides) -> Palette {
 pub fn Style.with(base: Style, o: Overrides) -> Style {
     let .Some(whole) = json_of(base) else { return base }
     if whole.get_view("types") is .Some(types) { whole = put(whole, "types", laid(o.type_, types, { top, under => flat(top, under) })) }
-    try { std.json.decode<Style>(flat(o.style, whole).encode())? } catch { std.json.Bad { .. } => base }
+    let out = try { std.json.decode<Style>(flat(o.style, whole).encode())? } catch { std.json.Bad { .. } => base }
+    out.types = out.types.seated()
+    out
 }
 
 /// The fonts and bits of text it sets, over Rycast's own.

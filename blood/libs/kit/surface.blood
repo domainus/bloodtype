@@ -1,0 +1,194 @@
+/// The launcher's surface and what a theme puts under one: solid offset shadows, soft ones in any
+/// colour, and glows.
+namespace rycast.kit
+
+/// Whether the panel's surface fades from one colour to another.
+pub fn Palette.fades(p: Palette) -> bool { p.rgba(.Background) != p.rgba(.BackgroundEnd) }
+
+/// What lies under anything drawn on the panel: its colour, half way down when it fades.
+pub fn Palette.ground(p: Palette) -> ui.Color {
+    if p.fades() { ui.Color.mix_srgb(p.of(.Background), p.of(.BackgroundEnd), 0.5) } else { p.of(.Background) }
+}
+
+/// `token` laid on the panel itself. On a surface that fades no one colour is right all the way
+/// down, so there it stays translucent, tuned to come out as `over` has it half way.
+pub fn Palette.on_panel(p: Palette, token: Token, k: f32 = 1.0) -> ui.Color {
+    if !p.fades() || p.mix is .Linear { return p.over(p.ground(), token, k) }
+    tuned(p.ground(), p.over(p.ground(), token, k), p.of(token).a * k)
+}
+
+/// The translucent colour that, blended in linear light over `ground`, gives `want`: no more see
+/// through than `least`, and more solid only as far as it has to be.
+priv fn tuned(ground: ui.Color, want: ui.Color, least: f32) -> ui.Color {
+    let from = [ground.r, ground.g, ground.b]
+    let to = [want.r, want.g, want.b]
+    let a = std.num.clamp(least, 0.004, 1.0)
+    for i in 0..3u64 {
+        // An ink can't be darker than black nor brighter than white.
+        let need = if to[i] < from[i] { 1.0 - to[i] / from[i] } else if from[i] < 1.0 { (to[i] - from[i]) / (1.0 - from[i]) } else { 0.0 }
+        a = std.num.max(a, std.num.min(need, 1.0))
+    }
+    let ink: [f32; 3] = [0.0; 3]
+    for i in 0..3u64 { ink[i] = std.num.clamp((to[i] - from[i] * (1.0 - a)) / a, 0.0, 1.0) }
+    ui.Color { r: ink[0], g: ink[1], b: ink[2], a }
+}
+
+/// How much of the window the panel gives up for its shadow: at the left and top, then at the
+/// right and bottom.
+priv fn Style.margins(s: Style) -> (f32, f32) {
+    match s.panel_shadow { .None => (0.0, 0.0), .Hard => (0.0, s.shadow_offset), .Soft => (10.0, 10.0) }
+}
+
+/// The panel's own size inside its window.
+pub fn Style.panel_w(s: Style) -> f32 { PANEL_W - s.margins().0 - s.margins().1 }
+pub fn Style.panel_h(s: Style) -> f32 { PANEL_H - s.margins().0 - s.margins().1 }
+
+/// The panel's place in its window's tree, for naming what is inside it.
+pub fn panel_id() -> ui.Id { ui.key("backing").child("panel") }
+
+/// The launcher's panel, filling its window but for its shadow. `body` stacks what is in it.
+pub fn panel<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui.View<Msg>| -> ()) {
+    let s = look.style
+    let p = look.palette
+    let (before, after) = s.margins()
+    let surface = ui.Style {
+        radius: s.panel_radius
+        corners: s.corners.shape()
+        border_w: s.border_width
+        border: if s.border_width > 0.0 { .Some(p.over(p.ground(), .Border)) } else { .None }
+        clip_children: true
+    }
+    if p.fades() { surface.gradient = .Some(ui.Gradient { from: p.of(.Background), to: p.of(.BackgroundEnd), vertical: true }) } else { surface.bg = .Some(p.of(.Background)) }
+    v.stack("backing", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: before, top: before, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        match s.panel_shadow {
+            .None => {}
+            .Hard => {
+                if s.glow { halo(mut v, "halo", after, after, Halo { w: s.panel_w(), h: s.panel_h(), radius: s.panel_radius, blur: 18.0 }, p.of(.Shadow), 0.5) }
+                block(mut v, "ghost", after, after, s.panel_w(), s.panel_h(), s.panel_radius, p.of(.Shadow))
+            }
+            .Soft => halo(mut v, "halo", 0.0, 0.0, Halo { w: s.panel_w(), h: s.panel_h(), radius: s.panel_radius, blur: 24.0, dy: 8.0 }, p.of(.Shadow), 1.0)
+        }
+        v.stack("panel", ui.Box { w: .Fixed(s.panel_w()), h: .Fixed(s.panel_h()), style: v.style(surface) }) { mut v => body(mut look, mut v) }
+    }
+}
+
+/// A solid block `w` by `h` at `x`, `y` in the stack around it.
+priv fn block<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, radius: f32, ink: ui.Color) {
+    v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.rect("block", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius, bg: .Some(ink) }) })
+    }
+}
+
+/// How far a hard shadow falls under a surface that takes `k` of the panel's.
+pub fn Style.drop(s: Style, k: f32) -> f32 { s.shadow_offset * k }
+
+/// The hard shadow of a menu `w` by `h` whose corner is at `x`, `y` in the stack around it, for the
+/// themes whose cards have one. Draw it before the menu.
+pub fn menu_shadow<Msg>(look: Look, mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32) {
+    let off = look.style.drop(0.6)
+    if !(look.style.card_shadow is .Hard) || off <= 0.0 { return }
+    block(mut v, "menu-shadow", x + off, y + off, w, h, look.style.panel_radius * 0.75, look.palette.of(.Shadow))
+}
+
+/// The box a halo is thrown by. `blur` is the Gaussian's sigma.
+@derive(Copy)
+priv struct Halo { w: f32, h: f32, radius: f32, blur: f32, dy: f32 = 0.0 }
+
+/// `ui`'s own shadows are black, so a coloured one is drawn here: rings of shaded triangles round
+/// the box, whose corner is at `x`, `y`, each corner of them as strong as a blurred copy of the box
+/// `h.dy` lower would be there.
+priv fn halo<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, h: Halo, ink: ui.Color, k: f32) {
+    let outline = h.outline()
+    // Where the rings lie, in sigmas past the outline: closer where the blur bends most.
+    let rings: [f32; 7] = [0.0, 0.35, 0.75, 1.2, 1.7, 2.3, 3.0]
+    v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.stack("rings", ui.Box { w: .Fixed(h.w), h: .Fixed(h.h) }) { mut v =>
+            for r in 0..rings.len() - 1 {
+                v.canvas_static("ring-${r}", ui.Size { w: h.w, h: h.h }) { mut ctx =>
+                    let (near, far) = (rings[r] * h.blur, rings[r + 1] * h.blur + h.dy * (r + 1).to_f32() / 6.0)
+                    let start = near + h.dy * r.to_f32() / 6.0
+                    for i in 0..outline.len() {
+                        let (a, b) = (outline[i], outline[(i + 1) % outline.len()])
+                        let (a0, a1, b0, b1) = (a.out(start), a.out(far), b.out(start), b.out(far))
+                        let (ia0, ia1, ib0, ib1) = (h.shade(a0, ink, k), h.shade(a1, ink, k), h.shade(b0, ink, k), h.shade(b1, ink, k))
+                        ctx.tri(a0, a1, b0, ia0, ia1, ib0, 0)
+                        ctx.tri(a1, b1, b0, ia1, ib1, ib0, 0)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A point on the box's outline and the way out from it.
+@derive(Copy)
+priv struct Edge { x: f32, y: f32, nx: f32, ny: f32 }
+
+priv fn Edge.out(e: Edge, d: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(e.x + e.nx * d, e.y + e.ny * d) }
+
+/// The outline, clockwise from the top edge's left: a few points along each side, since the blur
+/// weakens towards its ends, and a few round each corner.
+priv fn Halo.outline(h: Halo) -> Vec<Edge> {
+    let r = std.num.min(h.radius, std.num.min(h.w, h.h) / 2.0)
+    let out: Vec<Edge> = []
+    // Each side's start, direction, length and normal.
+    let sides: [(f32, f32, f32, f32, f32); 4] = [(r, 0.0, 1.0, 0.0, h.w - 2.0 * r), (h.w, r, 0.0, 1.0, h.h - 2.0 * r), (h.w - r, h.h, -1.0, 0.0, h.w - 2.0 * r), (0.0, h.h - r, 0.0, -1.0, h.h - 2.0 * r)]
+    for i in 0..4u64 {
+        let (x, y, dx, dy, long) = sides[i]
+        let (nx, ny) = (dy, -dx)
+        let one = std.num.min(h.blur, long / 6.0)
+        let stops: [f32; 6] = [0.0, one, 2.0 * one, long - 2.0 * one, long - one, long]
+        for at in stops { out.push(Edge { x: x + dx * at, y: y + dy * at, nx, ny }) }
+        // The corner after it, turning from this side's normal to the next one's.
+        let (cx, cy) = (x + dx * long - nx * r, y + dy * long - ny * r)
+        for step in 1..4u64 {
+            let (sin, cos) = std.f32.sin_cos(step.to_f32() / 4.0 * 1.5707964)
+            let (ox, oy) = (nx * cos + dx * sin, ny * cos + dy * sin)
+            out.push(Edge { x: cx + ox * r, y: cy + oy * r, nx: ox, ny: oy })
+        }
+    }
+    out
+}
+
+priv fn Halo.shade(h: Halo, at: ui.canvas.Pt, ink: ui.Color, k: f32) -> ui.Color { ink.scale_alpha(h.strength(at.x, at.y - h.dy) * k) }
+
+/// How strong the blurred box is at a point: exact across, summed over a few slices down, so the
+/// round corners count (Evan Wallace's method, as `ui`'s own shadows use).
+priv fn Halo.strength(h: Halo, x: f32, y: f32) -> f32 {
+    let r = std.num.min(h.radius, std.num.min(h.w, h.h) / 2.0)
+    let from = std.num.max(0.0, y - 3.0 * h.blur)
+    let to = std.num.min(h.h, y + 3.0 * h.blur)
+    if to <= from { return 0.0 }
+    let slices: u64 = 12
+    let step = (to - from) / slices.to_f32()
+    let sum: f32 = 0.0
+    let root = h.blur * 1.4142135
+    for i in 0..slices {
+        let line = from + (i.to_f32() + 0.5) * step
+        // How far the round corners cut this slice in at each end.
+        let into = std.num.max(0.0, r - std.num.min(line, h.h - line))
+        let cut = r - std.f32.sqrt(std.num.max(0.0, r * r - into * into))
+        let across = 0.5 * (std.f32.erf((x - cut) / root) - std.f32.erf((x - h.w + cut) / root))
+        let away = (y - line) / h.blur
+        sum += across * std.f32.exp(-0.5 * away * away)
+    }
+    sum * step / (h.blur * 2.5066283)
+}
+
+/// The theme's mark on the picked row, under its content and over nothing: a glow or a raise.
+priv fn under_pick<Msg>(look: Look, mut v: ui.View<Msg>) {
+    let s = look.style
+    let h = Halo { w: s.panel_w() - 2.0 * s.list_inset, h: s.row_height, radius: s.row_radius, blur: 18.0 }
+    match s.pick {
+        .Glow => halo(mut v, "mark", 0.0, 0.0, h, look.palette.of(.Selection), 0.7)
+        .Pillow => { h.dy = 6.0; halo(mut v, "mark", 0.0, 0.0, h, look.palette.of(.Shadow), 1.0) }
+        _ => {}
+    }
+}
+
+/// What leads the search field: the magnifier, the theme's own text in its accent, or nothing.
+pub fn search_mark<Msg>(mut look: Look, mut v: ui.View<Msg>) {
+    if look.names.search_icon.is_empty() { return }
+    if look.names.search_icon == "magnifier" { look.icons.draw(mut v, "glass", "rycast-magnifier", 22.0, look.palette.rgba(.SecondaryText)); return }
+    label(look, mut v, "glass", look.names.search_icon, Type { tracking: 0.0, slot: 0, ..look.style.types.search }, .Accent)
+}
