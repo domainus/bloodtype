@@ -109,6 +109,9 @@ priv fn initial(title: str) -> str {
 priv fn accessory(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64, at: u64, a: rycast.views.Accessory, picked: bool, ground: ui.Color) {
     let ink = if a.color is .Some(c) { hue(c, look.palette) } else { look.palette.rgba(.SecondaryText) }
     v.row_at("accessory", at, ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+        // With its own tooltip it is what the pointer is on, so it takes the row's clicks too. Before its
+        // contents: after them `ui` no longer finds the handler `tip` hangs on it.
+        if a.tooltip is .Some(_) { v.on_click(.ClickRow(n)) }
         if !(a.icon is .None) { icon(s, mut look, mut v, "icon", a.icon, Slot.square(16.0, ground, picked)) }
         match a.content {
             .None => {}
@@ -117,8 +120,6 @@ priv fn accessory(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64, at:
             .Tag(t) => kit.tag(look, mut v, "tag", t, ink, ground)
             .Keys(keys) => kit.keys(mut look, mut v, keys, ground)
         }
-        // With its own tooltip it is what the pointer is on, so it takes the row's clicks too.
-        if a.tooltip is .Some(_) { v.on_click(.ClickRow(n)) }
     }
     if a.tooltip is .Some(text) { tip(s, mut v, text, true) }
 }

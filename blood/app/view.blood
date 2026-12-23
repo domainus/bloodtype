@@ -182,7 +182,7 @@ priv fn foot(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
             // The action bar's hard shadow falls into the band's margin.
             let drop = std.num.min(st.drop(kit.BAR_DROP), st.bar_inset)
             let edge = st.bar_inset - drop
-            v.row("bar", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { left: st.bar_inset, top: 0.0, right: edge, bottom: edge, specified: true } }) { mut v =>
+            v.row("bar", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { left: st.bar_inset + 8.0, top: 0.0, right: edge, bottom: edge, specified: true } }) { mut v =>
                 v.row("pill", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: drop, specified: true } }) { mut v =>
                     if s.host.toasts.now is .Some(t) { draw_toast(s, t, mut look, mut v) }
                     else if !s.stack.is_empty() { command_pill(s, mut look, mut v) }
