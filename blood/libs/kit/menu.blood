@@ -12,7 +12,7 @@ pub fn floating<Msg>(look: Look, mut v: ui.View<Msg>) -> ui.StyleId {
         border: .Some(look.palette.over(raised, .Border))
         shadow_blur: 28.0
         shadow_dy: 8.0
-        shadow_alpha: look.palette.of(.Shadow).a
+        shadow_alpha: look.palette.shadow_alpha(look.palette.ground())
         clip_children: true
     })
 }
@@ -43,20 +43,25 @@ pub fn menu_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, item: MenuIte
     let ground = if selected { look.palette.over(raised, .Selection) } else { raised }
     let ink: Token = if item.danger { .Danger } else if selected { .SelectionText } else { .Text }
     let quiet: Token = if item.danger { .Danger } else if selected { .SelectionText } else { .SecondaryText }
-    let style = v.style(ui.Style {
+    let fill = ui.Style {
         radius: look.style.row_radius
         corners: look.style.corners.shape()
         pad: ui.Insets.xy(8.0, 0.0)
         bg: if selected { .Some(ground) } else { .None }
         hover_bg: .Some(if selected { ground } else { look.palette.over(raised, .Control, 0.5) })
-    })
-    v.row_ix(ix, ui.Box { style, h: .Fixed(MENU_ROW_H), gap: 10.0, align: .Center }) { mut v =>
-        v.on_click(move press)
-        v.row("icon", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v =>
-            look.icons.draw(mut v, "symbol", item.symbol, 16.0, look.palette.rgba(quiet))
+    }
+    if selected { fill = ringed(look, move fill) }
+    v.stack_ix(ix, ui.Box { h: .Fixed(MENU_ROW_H) }) { mut v =>
+        if selected { under_pick(look, mut v, MENU_W - 2.0 * MENU_PAD, MENU_ROW_H, raised, false) }
+        v.row("row", ui.Box { style: v.style(fill), h: .Fixed(MENU_ROW_H), gap: 10.0, align: .Center }) { mut v =>
+            v.on_click(move press)
+            v.row("icon", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v =>
+                look.icons.draw(mut v, "symbol", item.symbol, 16.0, look.palette.rgba(quiet))
+            }
+            label(look, mut v, "title", item.title, look.style.types.body, ink, .Fill)
+            if !item.caps.is_empty() { keys(mut look, mut v, item.caps, ground) }
         }
-        label(look, mut v, "title", item.title, look.style.types.body, ink, .Fill)
-        if !item.caps.is_empty() { keys(mut look, mut v, item.caps, ground) }
+        if selected { over_pick(look, mut v) }
     }
 }
 

@@ -14,15 +14,15 @@ priv const CUTS: [Cut; 19] = [
     Cut { family: "archivo black", weight: 400.0, file: "archivo-black-400-normal.ttf" }
     Cut { family: "instrument serif", weight: 400.0, file: "instrument-serif-400-normal.ttf" }
     Cut { family: "instrument serif", weight: 400.0, italic: true, file: "instrument-serif-400-italic.ttf" }
-    Cut { family: "jetbrains mono", weight: 300.0, file: "jetbrains-mono-300-normal.ttf" }
+    Cut { family: "jetbrains mono light", weight: 300.0, file: "jetbrains-mono-300-normal.ttf" }
     Cut { family: "jetbrains mono", weight: 400.0, file: "jetbrains-mono-400-normal.ttf" }
     Cut { family: "jetbrains mono", weight: 700.0, file: "jetbrains-mono-700-normal.ttf" }
     Cut { family: "playfair display", weight: 400.0, file: "playfair-display-400-normal.ttf" }
     Cut { family: "playfair display", weight: 400.0, italic: true, file: "playfair-display-400-italic.ttf" }
-    Cut { family: "playfair display", weight: 500.0, file: "playfair-display-500-normal.ttf" }
-    Cut { family: "playfair display", weight: 500.0, italic: true, file: "playfair-display-500-italic.ttf" }
+    Cut { family: "playfair display medium", weight: 500.0, file: "playfair-display-500-normal.ttf" }
+    Cut { family: "playfair display medium", weight: 500.0, italic: true, file: "playfair-display-500-italic.ttf" }
     Cut { family: "space grotesk", weight: 400.0, file: "space-grotesk-400-normal.ttf" }
-    Cut { family: "space grotesk", weight: 500.0, file: "space-grotesk-500-normal.ttf" }
+    Cut { family: "space grotesk medium", weight: 500.0, file: "space-grotesk-500-normal.ttf" }
     Cut { family: "space grotesk", weight: 700.0, file: "space-grotesk-700-normal.ttf" }
     Cut { family: "space mono", weight: 400.0, file: "space-mono-400-normal.ttf" }
     Cut { family: "space mono", weight: 700.0, file: "space-mono-700-normal.ttf" }

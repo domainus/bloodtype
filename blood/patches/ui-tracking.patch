@@ -27,7 +27,7 @@ index a5e15a5..eb2e3f7 100644
  void blood_ui_wait(uint64_t wait_ms) {
      if (wait_ms == 0uLL || tl_linux_in_live_cb) return;
 diff --git a/ui/linux/text_linux.c b/ui/linux/text_linux.c
-index ce6091b..f6189ed 100644
+index ce6091b..f7b6681 100644
 --- a/ui/linux/text_linux.c
 +++ b/ui/linux/text_linux.c
 @@ -39,6 +39,8 @@ typedef struct {
@@ -71,21 +71,22 @@ index ce6091b..f6189ed 100644
      f->last_use = ++t->clock;
      f->used = true;
      return f;
-@@ -366,7 +379,12 @@ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s,
+@@ -366,7 +379,13 @@ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s,
      int hb_len = len > 0x7FFFFFFFu ? 0x7FFFFFFF : (int)len;
      hb_buffer_add_utf8(t->buf, (const char *)s, hb_len, 0, hb_len);
      hb_buffer_guess_segment_properties(t->buf);
 -    hb_shape(f->hb, t->buf, NULL, 0);
 +    // Spaced letters don't join: a ligature would leave a gap inside a word unspaced.
-+    const hb_feature_t apart[2] = {
++    const hb_feature_t apart[3] = {
 +        { HB_TAG('l','i','g','a'), 0, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END },
 +        { HB_TAG('c','l','i','g'), 0, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END },
++        { HB_TAG('c','a','l','t'), 0, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END },
 +    };
-+    hb_shape(f->hb, t->buf, apart, f->track_px != 0.0f ? 2u : 0u);
++    hb_shape(f->hb, t->buf, apart, f->track_px != 0.0f ? 3u : 0u);
      unsigned int count = 0;
      const hb_glyph_info_t *info = hb_buffer_get_glyph_infos(t->buf, &count);
      const hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(t->buf, &count);
-@@ -385,6 +403,7 @@ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s,
+@@ -385,6 +404,7 @@ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s,
                  g = (Shaped){ .gid = fg, .cluster = g.cluster, .adv = (float)fb->ft->glyph->advance.x / 64.0f, .fb = true };
              }
          }
@@ -93,7 +94,7 @@ index ce6091b..f6189ed 100644
          t->shaped[i] = g;
          w += g.adv;
      }
-@@ -693,6 +712,10 @@ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64
+@@ -693,6 +713,10 @@ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64
      return false;
  }
  
@@ -126,7 +127,7 @@ index 993273f..5a044be 100644
  void     ui_gpu_release_image(UiGpu *g, uint32_t image);
  // Headless only: the last frame as an 8-bit straight-alpha sRGB PNG.
 diff --git a/ui/linux/wgpu_linux.c b/ui/linux/wgpu_linux.c
-index 962a617..f9a4ae7 100644
+index 962a617..f232790 100644
 --- a/ui/linux/wgpu_linux.c
 +++ b/ui/linux/wgpu_linux.c
 @@ -22,6 +22,7 @@
@@ -188,22 +189,23 @@ index 962a617..f9a4ae7 100644
  static void ui_measure_forget_text(const UiText *t) {
      if (!t) return;
      pthread_mutex_lock(&g_measure_mu);
-@@ -1949,7 +1973,13 @@ float ui_text_measure(
+@@ -1949,7 +1973,14 @@ float ui_text_measure(
      hb_buffer_clear_contents(g_measure.buf);
      hb_buffer_add_utf8(g_measure.buf, (const char *)text, (int)text_len, 0, (int)text_len);
      hb_buffer_guess_segment_properties(g_measure.buf);
 -    hb_shape(f->hb, g_measure.buf, NULL, 0);
 +    // As ui_text_shape spaces them.
 +    const float track_px = ff->tracking * (float)px_q4 / 4.0f;
-+    const hb_feature_t apart[2] = {
++    const hb_feature_t apart[3] = {
 +        { HB_TAG('l','i','g','a'), 0, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END },
 +        { HB_TAG('c','l','i','g'), 0, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END },
++        { HB_TAG('c','a','l','t'), 0, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END },
 +    };
-+    hb_shape(f->hb, g_measure.buf, apart, track_px != 0.0f ? 2u : 0u);
++    hb_shape(f->hb, g_measure.buf, apart, track_px != 0.0f ? 3u : 0u);
      unsigned int count = 0;
      const hb_glyph_info_t *info = hb_buffer_get_glyph_infos(g_measure.buf, &count);
      const hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(g_measure.buf, &count);
-@@ -1958,11 +1988,12 @@ float ui_text_measure(
+@@ -1958,11 +1989,12 @@ float ui_text_measure(
          if (info[i].codepoint == 0u && fb && fb->used) {
              FT_UInt fg = FT_Get_Char_Index(fb->ft, ui_utf8_scalar_at(text, (uint32_t)text_len, info[i].cluster));
              if (fg != 0u && FT_Load_Glyph(fb->ft, fg, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) == 0) {

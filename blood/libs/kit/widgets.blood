@@ -69,14 +69,10 @@ pub fn result_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, row: Row, s
         hover_bg: .Some(if selected { look.palette.on_panel(.Selection) } else { look.palette.on_panel(.Control, 0.5) })
         opacity: if row.faded { 0.5 } else { 1.0 }
     }
-    if selected && s.pick is .Boxed {
-        fill.border_w = s.pick_width
-        // A heavy outline in the ink, a hairline in the accent.
-        fill.border = .Some(look.palette.of(if s.pick_width >= 2.0 { .Text } else { .Accent }))
-    }
+    if selected { fill = ringed(look, move fill) }
     let gap: f32 = match s.icons { .Tiles => 12.0, .Caret => 6.0, .None => 14.0 }
     v.stack_ix(ix, ui.Box { h: .Fixed(s.row_height) }) { mut v =>
-        if selected { under_pick(look, mut v) }
+        if selected { under_pick(look, mut v, s.panel_w() - 2.0 * s.list_inset, s.row_height, look.palette.ground(), true) }
         v.row("row", ui.Box { style: v.style(fill), h: .Fixed(s.row_height), gap, align: .Center }) { mut v =>
             v.on_click(move press)
             match s.icons {
@@ -94,11 +90,7 @@ pub fn result_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, row: Row, s
             ends(mut look, mut v)
             if s.kinds && !row.kind.is_empty() { words(mut v, "kind", s.kind_case.of(row.kind), s.types.kind, quiet) }
         }
-        if selected && s.pick is .Bar {
-            v.col("mark", ui.Box { w: .Fixed(s.pick_width), h: .Fill, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
-                v.rect("bar", ui.Box { w: .Fixed(s.pick_width), h: .Fill, style: v.style(ui.Style { bg: .Some(look.palette.of(.Accent)), blocks_input: false }) })
-            }
-        }
+        if selected { over_pick(look, mut v) }
         if s.row_rules && !selected {
             v.col("rule", ui.Box { w: .Fill, h: .Fill, justify: .End, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
                 v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(look.palette.on_panel(.Separator)), blocks_input: false }) })
@@ -170,7 +162,7 @@ pub fn action_bar<Msg>(mut look: Look, mut v: ui.View<Msg>, hints: [Hint], press
         border: .Some(look.palette.over(raised, .Border))
         shadow_blur: 16.0
         shadow_dy: 4.0
-        shadow_alpha: look.palette.of(.Shadow).a * 0.5
+        shadow_alpha: look.palette.shadow_alpha(look.palette.ground(), 0.5)
     })
     v.stack("action-bar", ui.Box { w: .Hug, h: .Hug }) { mut v =>
         if off > 0.0 {

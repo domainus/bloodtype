@@ -33,6 +33,29 @@ priv fn tuned(ground: ui.Color, want: ui.Color, least: f32) -> ui.Color {
     ui.Color { r: ink[0], g: ink[1], b: ink[2], a }
 }
 
+/// How solid `ink` must be, blended in linear light over `ground`, to look as it does at `a` when
+/// mixed as sRGB: judged where the two colours differ most. For shadows, which lie over text and
+/// can't be mixed by hand.
+pub fn Palette.linear_alpha(p: Palette, ground: ui.Color, ink: ui.Color, a: f32) -> f32 {
+    if p.mix is .Linear { return a }
+    let want = ui.Color.over_srgb(ground, ink, a)
+    let (from, to, full) = ([ground.r, ground.g, ground.b], [want.r, want.g, want.b], [ink.r, ink.g, ink.b])
+    let most: f32 = 0.0
+    let out = a
+    for i in 0..3u64 {
+        let gap = full[i] - from[i]
+        if std.f32.abs(gap) > most { most = std.f32.abs(gap); out = (to[i] - from[i]) / gap }
+    }
+    std.num.clamp(out, 0.0, 1.0)
+}
+
+/// How strong `ui`'s black shadow must be over `ground` to look as the theme's at `k`: right at
+/// half its strength, about where a shadow meets its surface.
+pub fn Palette.shadow_alpha(p: Palette, ground: ui.Color, k: f32 = 1.0) -> f32 {
+    let half = p.of(.Shadow).a * k / 2.0
+    std.num.min(1.0, 2.0 * p.linear_alpha(ground, color(0x000000ff), half))
+}
+
 /// How much of the window the panel gives up for its shadow: at the left and top, then at the
 /// right and bottom.
 priv fn Style.margins(s: Style) -> (f32, f32) {
@@ -63,10 +86,10 @@ pub fn panel<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui.V
         match s.panel_shadow {
             .None => {}
             .Hard => {
-                if s.glow { halo(mut v, "halo", after, after, Halo { w: s.panel_w(), h: s.panel_h(), radius: s.panel_radius, blur: 18.0 }, p.of(.Shadow), 0.5) }
+                if s.glow { halo(mut v, "halo", after, after, Halo { w: s.panel_w(), h: s.panel_h(), radius: s.panel_radius, blur: 9.0 }, |a| p.of(.Shadow).scale_alpha(a * 0.5)) }
                 block(mut v, "ghost", after, after, s.panel_w(), s.panel_h(), s.panel_radius, p.of(.Shadow))
             }
-            .Soft => halo(mut v, "halo", 0.0, 0.0, Halo { w: s.panel_w(), h: s.panel_h(), radius: s.panel_radius, blur: 24.0, dy: 8.0 }, p.of(.Shadow), 1.0)
+            .Soft => halo(mut v, "halo", 0.0, 0.0, Halo { w: s.panel_w(), h: s.panel_h(), radius: s.panel_radius, blur: 12.0, dy: 8.0 }, |a| p.of(.Shadow).scale_alpha(a))
         }
         v.stack("panel", ui.Box { w: .Fixed(s.panel_w()), h: .Fixed(s.panel_h()), style: v.style(surface) }) { mut v => body(mut look, mut v) }
     }
@@ -90,14 +113,16 @@ pub fn menu_shadow<Msg>(look: Look, mut v: ui.View<Msg>, x: f32, y: f32, w: f32,
     block(mut v, "menu-shadow", x + off, y + off, w, h, look.style.panel_radius * 0.75, look.palette.of(.Shadow))
 }
 
-/// The box a halo is thrown by. `blur` is the Gaussian's sigma.
+/// The box a halo is thrown by. `blur` is the Gaussian's sigma, half of what
+/// CSS and Rune call the blur. A `flush` one shows nothing past the box's sides, as a list cuts off
+/// what its rows throw.
 @derive(Copy)
-priv struct Halo { w: f32, h: f32, radius: f32, blur: f32, dy: f32 = 0.0 }
+priv struct Halo { w: f32, h: f32, radius: f32, blur: f32, dy: f32 = 0.0, flush: bool = false }
 
 /// `ui`'s own shadows are black, so a coloured one is drawn here: rings of shaded triangles round
 /// the box, whose corner is at `x`, `y`, each corner of them as strong as a blurred copy of the box
-/// `h.dy` lower would be there.
-priv fn halo<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, h: Halo, ink: ui.Color, k: f32) {
+/// `h.dy` lower would be there. `ink` is the colour at a strength.
+priv fn halo<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, h: Halo, ink: |f32| -> ui.Color) {
     let outline = h.outline()
     // Where the rings lie, in sigmas past the outline: closer where the blur bends most.
     let rings: [f32; 7] = [0.0, 0.35, 0.75, 1.2, 1.7, 2.3, 3.0]
@@ -109,8 +134,8 @@ priv fn halo<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, h: Halo, ink: u
                     let start = near + h.dy * r.to_f32() / 6.0
                     for i in 0..outline.len() {
                         let (a, b) = (outline[i], outline[(i + 1) % outline.len()])
-                        let (a0, a1, b0, b1) = (a.out(start), a.out(far), b.out(start), b.out(far))
-                        let (ia0, ia1, ib0, ib1) = (h.shade(a0, ink, k), h.shade(a1, ink, k), h.shade(b0, ink, k), h.shade(b1, ink, k))
+                        let (a0, a1, b0, b1) = (h.out(a, start), h.out(a, far), h.out(b, start), h.out(b, far))
+                        let (ia0, ia1, ib0, ib1) = (ink(h.at(a0)), ink(h.at(a1)), ink(h.at(b0)), ink(h.at(b1)))
                         ctx.tri(a0, a1, b0, ia0, ia1, ib0, 0)
                         ctx.tri(a1, b1, b0, ia1, ib1, ib0, 0)
                     }
@@ -124,7 +149,10 @@ priv fn halo<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, h: Halo, ink: u
 @derive(Copy)
 priv struct Edge { x: f32, y: f32, nx: f32, ny: f32 }
 
-priv fn Edge.out(e: Edge, d: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(e.x + e.nx * d, e.y + e.ny * d) }
+priv fn Halo.out(h: Halo, e: Edge, d: f32) -> ui.canvas.Pt {
+    let x = e.x + e.nx * d
+    ui.canvas.Pt.new(if h.flush { std.num.clamp(x, 0.0, h.w) } else { x }, e.y + e.ny * d)
+}
 
 /// The outline, clockwise from the top edge's left: a few points along each side, since the blur
 /// weakens towards its ends, and a few round each corner.
@@ -150,7 +178,7 @@ priv fn Halo.outline(h: Halo) -> Vec<Edge> {
     out
 }
 
-priv fn Halo.shade(h: Halo, at: ui.canvas.Pt, ink: ui.Color, k: f32) -> ui.Color { ink.scale_alpha(h.strength(at.x, at.y - h.dy) * k) }
+priv fn Halo.at(h: Halo, at: ui.canvas.Pt) -> f32 { h.strength(at.x, at.y - h.dy) }
 
 /// How strong the blurred box is at a point: exact across, summed over a few slices down, so the
 /// round corners count (Evan Wallace's method, as `ui`'s own shadows use).
@@ -176,13 +204,32 @@ priv fn Halo.strength(h: Halo, x: f32, y: f32) -> f32 {
 }
 
 /// The theme's mark on the picked row, under its content and over nothing: a glow or a raise.
-priv fn under_pick<Msg>(look: Look, mut v: ui.View<Msg>) {
-    let s = look.style
-    let h = Halo { w: s.panel_w() - 2.0 * s.list_inset, h: s.row_height, radius: s.row_radius, blur: 18.0 }
-    match s.pick {
-        .Glow => halo(mut v, "mark", 0.0, 0.0, h, look.palette.of(.Selection), 0.7)
-        .Pillow => { h.dy = 6.0; halo(mut v, "mark", 0.0, 0.0, h, look.palette.of(.Shadow), 1.0) }
-        _ => {}
+/// `flush` is for rows as wide as the list that cuts off what they throw.
+fn under_pick<Msg>(look: Look, mut v: ui.View<Msg>, w: f32, row_h: f32, ground: ui.Color, flush: bool) {
+    let (s, p) = (look.style, look.palette)
+    let h = Halo { w, h: row_h, radius: std.num.min(s.row_radius, row_h / 2.0), blur: 9.0, flush }
+    let ink = p.of(if s.pick is .Glow { .Selection } else { .Shadow })
+    let k = if s.pick is .Glow { 0.7 } else { 1.0 }
+    if s.pick is .Pillow { h.dy = 6.0 }
+    if !(s.pick is .Glow) && !(s.pick is .Pillow) { return }
+    halo(mut v, "mark", 0.0, 0.0, h, |a| ink.with_alpha(p.linear_alpha(ground, ink, ink.a * a * k)))
+}
+
+/// `fill` outlined as the theme marks a pick, if that is how it does: a heavy outline in the ink, a
+/// hairline in the accent.
+fn ringed(look: Look, move fill: ui.Style) -> ui.Style {
+    let out = move fill
+    let width = look.style.pick_width
+    if look.style.pick is .Boxed { out.border_w = width; out.border = .Some(look.palette.of(if width >= 2.0 { .Text } else { .Accent })) }
+    out
+}
+
+/// The bar down a picked row's side, over it, for the themes that mark it so.
+fn over_pick<Msg>(look: Look, mut v: ui.View<Msg>) {
+    if !(look.style.pick is .Bar) { return }
+    let w: ui.Sizing = .Fixed(look.style.pick_width)
+    v.col("mark", ui.Box { w, h: .Fill, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
+        v.rect("bar", ui.Box { w, h: .Fill, style: v.style(ui.Style { bg: .Some(look.palette.of(.Accent)), blocks_input: false }) })
     }
 }
 
