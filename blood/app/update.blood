@@ -71,6 +71,7 @@ priv fn land(mut s: State, move done: Landed, mut cmds: ui.Cmds<Msg>) {
         .Failed(why) => s.toast = .Some(why)
         .Peek { path, holds } => peek_landed(mut s, move path, move holds)
         .Plugin { news, slice } => plugin_news(mut s, move news, move slice, mut cmds)
+        .Native(done) => native_landed(mut s, move done, mut cmds)
         .Served { plugin, id, ok, value } => if ok { answer_call(mut s, plugin, id, value) } else { refuse(mut s, plugin, id, value.as_str() ?? "") }
     }
 }
@@ -283,7 +284,10 @@ priv fn run_or_say(mut s: State, id: rycast.launcher.ActionId, mut cmds: ui.Cmds
 }
 
 /// Runs an action id, wherever it came from, or says why it can't.
-pub fn run(mut s: State, id: rycast.launcher.ActionId, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
+pub fn run(mut s: State, id: rycast.launcher.ActionId, mut cmds: ui.Cmds<Msg>) -> Result<(), str> { run_as(mut s, id, "launcher", mut cmds) }
+
+/// The same, telling a plugin's command how it was started (its `launchType`).
+pub fn run_as(mut s: State, id: rycast.launcher.ActionId, launch: str, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
     match id {
         .Summon => dispatch(mut s, .Summon, mut cmds)
         .App(_) => {
@@ -299,7 +303,7 @@ pub fn run(mut s: State, id: rycast.launcher.ActionId, mut cmds: ui.Cmds<Msg>) -
             "plugins.reload" => { load_plugins(mut s); dispatch(mut s, .Dismiss, mut cmds) }
             _ => return .Err("There is no command `${name}`")
         }
-        .PluginCommand { plugin, command } => return run_plugin_command(mut s, plugin, command, .None, "launcher", mut cmds)
+        .PluginCommand { plugin, command } => return run_plugin_command(mut s, plugin, command, .None, launch, mut cmds)
         .PluginItem { plugin, group, item } => run_plugin_item(mut s, plugin, group, item, .None)
         _ => return .Err("That can't run yet")
     }

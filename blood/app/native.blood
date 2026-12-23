@@ -1,0 +1,29 @@
+/// The part of the state that is about the machine: hotkeys, where the panel stands, the camera, the
+/// Hyper Key and what shows beside the launcher. Each has its own file and its own machine; this one
+/// only joins them to the app's.
+namespace rycast
+
+pub struct Native {
+    pub hotkeys: HotkeyState
+}
+
+/// What was saved of it.
+pub fn Native.load(store: rycast.store.Store) -> Native needs { std.sys.Fs } {
+    Native { hotkeys: HotkeyState.load(store) }
+}
+
+/// What the native workers finished.
+pub enum NativeDone {
+    Hotkey { event: rycast.os.HotkeyEvent }
+}
+
+pub fn native_landed(mut s: State, move done: NativeDone, mut cmds: ui.Cmds<Msg>) {
+    match move done {
+        .Hotkey(event) => hotkey_heard(mut s, event, mut cmds)
+    }
+}
+
+/// What only the window's own thread may do, once a turn.
+pub fn native_turn(mut s: State, keys: Option<rycast.os.HotkeyPort>) needs { rycast.os.Hotkeys } {
+    if keys is .Some(port) { if s.native.hotkeys.take() is .Some(chords) { rycast.os.Hotkeys.bind(port, chords) } }
+}

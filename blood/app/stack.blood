@@ -31,6 +31,8 @@ pub fn subheading_of(s: State, row: rycast.launcher.Row) -> str {
 
 /// Shows `frame` over what shows now, with an empty search field.
 pub fn push(mut s: State, move frame: Frame, mut cmds: ui.Cmds<Msg>) {
+    // A hotkey or the command line can ask for a view while the panel is away.
+    if s.phase is .Hidden { dispatch(mut s, .Summon, mut cmds) }
     s.stack.push(move frame)
     s.query.set("")
     dispatch(mut s, .Pushed, mut cmds)

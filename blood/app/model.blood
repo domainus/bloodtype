@@ -74,6 +74,7 @@ pub enum Landed {
     /// Plugin news, with the items it changed already folded.
     Plugin { news: rycast.plugins.News, slice: Option<rycast.catalog.Slice> }
     Served { plugin: str, id: u64, ok: bool, value: std.json.Value }
+    Native { done: NativeDone }
 }
 
 pub struct State {
@@ -106,6 +107,7 @@ pub struct State {
     /// A quiet word at the panel's foot.
     pub toast: Option<str> = .None
     pub plugins: Plugins
+    pub native: Native
     /// Text on its way to the clipboard.
     pub copied: Option<str> = .None
     /// For the worker, in order.
@@ -134,7 +136,8 @@ pub fn State.load(move store: rycast.store.Store, resources: str, config: str, n
     let catalog = rycast.catalog.Catalog.new(move visits, aliases.clean(), favorites.clean())
     let _ = catalog.publish("commands", rycast.catalog.prepare(commands()))
     let _ = catalog.publish("apps", rycast.catalog.prepare(app_items(store.read<Vec<rycast.os.App>>("apps") ?? [])))
-    let s = State { store: move store, resources: resources.clone(), config: config.clone(), catalog: move catalog, plugins: Plugins { calls: [] }, list: Lines.empty(), menu: Lines.empty(), now_ms, started_ms: now_ms, pid }
+    let native = Native.load(store)
+    let s = State { store: move store, native: move native, resources: resources.clone(), config: config.clone(), catalog: move catalog, plugins: Plugins { calls: [] }, list: Lines.empty(), menu: Lines.empty(), now_ms, started_ms: now_ms, pid }
     refresh(mut s)
     load_plugins(mut s)
     s

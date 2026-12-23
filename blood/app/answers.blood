@@ -110,6 +110,7 @@ priv fn set_field(mut s: State, id: str, value: std.json.Value) -> rycast.contro
 
 fn item_answer(mut s: State, command: rycast.control.ItemCommand) -> rycast.control.Reply {
     match command {
+        .HotkeysList | .HotkeysBind { .. } | .HotkeysUnbind { .. } | .HotkeysReset { .. } => hotkeys_answer(mut s, command)
         .AliasesList => .Aliases([rycast.control.AliasInfo { action: a.0.clone(), alias: a.1.clone() } for a in s.catalog.aliases().entries()])
         .AliasesSet { action, alias } => {
             if s.catalog.get(action) is .None { return missing(action) }
@@ -150,10 +151,6 @@ fn item_answer(mut s: State, command: rycast.control.ItemCommand) -> rycast.cont
             keep_usage(mut s)
             .Done("forgot all usage")
         }
-        other => {
-            let whole: rycast.control.Command = .Items(other.clone())
-            .Error { code: .Failed, message: "${whole.name()} isn't in the Blood version yet" }
-        }
     }
 }
 
@@ -188,7 +185,7 @@ priv fn status(s: State) -> rycast.control.StatusReport {
         items: s.catalog.len()
         plugins: 0
         plugin_errors: []
-        refused_hotkeys: []
+        refused_hotkeys: ["${r.0}: ${r.1}" for r in s.native.hotkeys.refused]
         uptime_ms: s.now_ms.saturating_sub(s.started_ms)
     }
 }
