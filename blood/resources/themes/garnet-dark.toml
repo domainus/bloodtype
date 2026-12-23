@@ -1,0 +1,11 @@
+# Garnet Dark: Blood Type Dark with iris turned red, at the same lightness and chroma (OKLCH), so it
+# sits on the surface as gently. Platelet's default accent, kept in step with its `look.palette`.
+name = "Garnet Dark"
+appearance = "dark"
+
+[colors]
+selection = "#c2464a2e"
+accent = "#c2464a"
+focus = "#c2464ab3"
+# Orange, as red would blend into the accent.
+danger = "#f0954a"

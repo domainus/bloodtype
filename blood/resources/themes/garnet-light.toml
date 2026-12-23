@@ -1,0 +1,10 @@
+# Garnet Light: Blood Type Light with iris turned red, as Garnet Dark is.
+name = "Garnet Light"
+appearance = "light"
+
+[colors]
+selection = "#c2464a1a"
+accent = "#c2464a"
+focus = "#c2464a99"
+# Orange, as red would blend into the accent.
+danger = "#b85a0c"
