@@ -116,7 +116,7 @@ pub fn still_picture(s: State, mut look: kit.Look, mut v: ui.View<Msg>, still: k
         let path = from[6..from.len()].clone()
         let owner = if s.stack.is_empty() { "" } else { match s.stack[s.stack.len() - 1].source { .Plugin { plugin, .. } => plugin.clone(), _ => "" } }
         // `asset:<plugin>/<path>` names another plugin's file.
-        let slash = path.find("/") catch { _ => 0 }
+        let slash = path.find("/") ?? 0
         if s.plugins.get(path[0..slash]) is .Some(_) { owner = path[0..slash].clone(); path = path[slash + 1..path.len()].clone() }
         from = "${plugin_dir(s, owner)}/${path}"
     }

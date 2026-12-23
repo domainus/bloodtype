@@ -74,7 +74,7 @@ pub fn read_peek(path: str) -> Holds needs { std.sys.Fs, std.sys.Clock } {
 
 priv fn read_holds(path: str) -> Holds needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
     let stat = std.sys.Fs.stat(path)?
-    let changed = std.time.local(stat.modified) catch { _ => std.time.utc(stat.modified) }
+    let changed = std.time.local(stat.modified) catch { std.sys.IoError { .. } => std.time.utc(stat.modified) }
     let when = "Modified ${changed.date.day.to_u64()} ${std.time.month_short(changed.date.month)} ${changed.date.year}, ${two(changed.time.hour.to_u64())}:${two(changed.time.minute.to_u64())}"
     if stat.kind is .Dir {
         let folders: Vec<str> = []
@@ -110,7 +110,7 @@ priv fn text_of(bytes: [u8]) -> Option<str> {
     for b in bytes { if b == 0 { return .None } }
     let most = std.num.min(bytes.len(), 3)
     for cut in 0..most + 1 {
-        if (try { Option<str>.Some(std.text.from_utf8_slice(bytes[0..bytes.len() - cut])?) } catch { _ => .None }) is .Some(text) { return .Some(text) }
+        if (try { Option<str>.Some(std.text.from_utf8_slice(bytes[0..bytes.len() - cut])?) } catch { std.Malformed {} => .None }) is .Some(text) { return .Some(text) }
     }
     .None
 }

@@ -350,6 +350,9 @@ priv fn body<Msg>(mut look: Look, mut v: ui.View<Msg>, b: Body, laid: Laid, r: R
     }
 }
 
+/// Where a hairline at `at` covers the middle of a pixel, so it shows on a plain display too.
+priv fn on_pixel(at: f32) -> f32 { std.f32.floor(at) + 0.25 }
+
 priv fn table<Msg>(look: Look, mut v: ui.View<Msg>, sides: [Side], laid: Laid, r: Reading, from: f32, link: |str| -> Option<Msg>) {
     let p = look.palette
     let line = v.style(ui.Style { bg: .Some(p.over(r.ground, .Border)) })
@@ -378,12 +381,12 @@ priv fn table<Msg>(look: Look, mut v: ui.View<Msg>, sides: [Side], laid: Laid, r
         let y: f32 = 0.0
         for n in 1..laid.rows.len() {
             y += laid.rows[n - 1]
-            v.col_at("across", n, ui.Box { pad: at_insets(0.0, y) }) { mut v => v.rect("line", ui.Box { h: .Fixed(HAIR), style: line }) }
+            v.col_at("across", n, ui.Box { pad: at_insets(0.0, on_pixel(y)) }) { mut v => v.rect("line", ui.Box { h: .Fixed(HAIR), style: line }) }
         }
         let x: f32 = 0.0
         for c in 1..laid.columns.len() {
             x += laid.columns[c - 1]
-            v.col_at("down", c, ui.Box { h: .Fill, pad: at_insets(x, 0.0) }) { mut v =>
+            v.col_at("down", c, ui.Box { h: .Fill, pad: at_insets(on_pixel(x), 0.0) }) { mut v =>
                 v.rect("head", ui.Box { w: .Fixed(HAIR), h: .Fixed(laid.rows[0]), style: head })
                 v.rect("line", ui.Box { w: .Fixed(HAIR), h: .Fill, style: line })
             }
