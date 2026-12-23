@@ -11,7 +11,7 @@ It finds apps, files and commands, answers math, units, dates and currencies as 
 
 ## Install on a Mac
 
-You need Apple Silicon and macOS 15 or later. With [Homebrew](https://brew.sh):
+You need Apple Silicon and macOS 26 or later. With [Homebrew](https://brew.sh):
 
 ```sh
 brew install --cask ryanmiville/tap/blood-type
