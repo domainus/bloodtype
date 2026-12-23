@@ -75,7 +75,8 @@ pub fn Chord.caps(c: Chord, macos: bool) -> Vec<str> {
         if c.alt { out.push("Alt") }
         if c.shift { out.push("Shift") }
     }
-    out.push(key_cap(c.key))
+    // A PC keyboard spells it out.
+    out.push(if !macos && c.key == "backspace" { "Backspace" } else { key_cap(c.key) })
     out
 }
 

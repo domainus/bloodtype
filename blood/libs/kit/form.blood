@@ -152,7 +152,9 @@ pub fn empty_ground(look: Look, failed: bool) -> ui.Color {
 pub fn empty_state<Msg>(mut look: Look, mut v: ui.View<Msg>, tiled: bool, title: str, text: str, mark: |mut Look, mut ui.View<Msg>| -> ()) {
     v.col("empty", empty_box(look)) { mut v =>
         let tile = if tiled { v.style(ui.Style { radius: 16.0, bg: .Some(empty_ground(look, false)) }) } else { ui.StyleId.none() }
-        v.row("tile", ui.Box { style: tile, w: .Fixed(56.0), h: .Fixed(56.0), align: .Center, justify: .Center }) { mut v => mark(mut look, mut v) }
+        // A picture is its own tile, and a little smaller.
+        let side: f32 = if tiled { 56.0 } else { 48.0 }
+        v.row("tile", ui.Box { style: tile, w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center }) { mut v => mark(mut look, mut v) }
         empty_words(look, mut v, title, text)
     }
 }

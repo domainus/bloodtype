@@ -232,7 +232,7 @@ priv fn answer_of(s: State, i: u64, turn: rycast.ai.Turn, y: f32, mut look: kit.
                 if copies {
                     v.row("copy", ui.Box { style: v.style(ui.Style { radius: 6.0, hover_bg: .Some(look.palette.over(look.palette.ground(), .Control)) }), w: .Fixed(24.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v =>
                         v.on_click(.Ai(.CopyAnswer(i)))
-                        look.icons.draw(mut v, "mark", "rycast-copy", 14.0, look.palette.rgba(.SecondaryText))
+                        look.icons.draw(mut v, "mark", "rycast-copy", 13.0, look.palette.rgba(.SecondaryText))
                     }
                 }
                 if turn.asked_ms > 0 { kit.label(look, mut v, "clock", clock(turn.asked_ms, s.now_ms, s.ai.zone), t.cap, .TertiaryText) }

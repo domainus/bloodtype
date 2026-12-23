@@ -93,7 +93,9 @@ priv fn view_hint(s: State, frame: Frame) -> str {
 
 priv fn search_row(s: State, side: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
     let st = look.style
-    v.row("search", ui.Box { h: .Fixed(st.search_height), gap: 12.0, align: .Center, pad: ui.Insets.xy(side, 0.0) }) { mut v =>
+    // Argument fields stand a little closer than a lone query does.
+    let fields = s.stack.is_empty() && s.host.filling is .Some(_) && (inline(s) || s.phase is .Arguments(_))
+    v.row("search", ui.Box { h: .Fixed(st.search_height), gap: if fields { 10.0 } else { 12.0 }, align: .Center, pad: ui.Insets.xy(side, 0.0) }) { mut v =>
         if s.phase is .Asking(_) {
             // Under a question the text stays as it was, but typing can't change it.
             if s.stack.is_empty() { kit.search_mark(mut look, mut v) } else { kit.back(mut look, mut v, .Host(.Answer(false))) }

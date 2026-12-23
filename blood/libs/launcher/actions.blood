@@ -43,16 +43,11 @@ pub enum AiDoes { Stop, Switch, Paste, Copy, Regenerate, Save, New, History, Ope
 
 pub fn AiDoes.symbol(d: AiDoes) -> str {
     match d {
-        .Stop => "circle-stop"
-        .Switch => "arrow-right"
         .Paste => "clipboard-paste"
         .Copy => "copy"
         .Regenerate => "rotate-ccw"
-        .Save => "square-terminal"
-        .New => "square-pen"
-        .History => "message-square-text"
-        .Open => "message-square"
         .Delete | .DeleteAll => "trash-2"
+        _ => ""
     }
 }
 
@@ -81,10 +76,7 @@ pub fn Does.symbol(d: Does) -> str {
         .Primary => "square-arrow-out-up-right"
         .Reveal(_) => "folder"
         .Copy(_) => "copy"
-        .Camera(.Photo) => "camera"
-        .Camera(.Copy) => "copy"
-        .Camera(.Switch(_)) | .Cameras { .. } => "switch-camera"
-        .Camera(.Mirror) => "flip-horizontal-2"
+        .Camera(_) | .Cameras { .. } => ""
         .Paste(_) => "clipboard-paste"
         .SetAlias(_) => "tag"
         .SetHotkey(_) => "command"

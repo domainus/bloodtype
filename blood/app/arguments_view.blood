@@ -14,7 +14,7 @@ fn arguments_bar(s: State, f: Filling, mut look: kit.Look, mut v: ui.View<Msg>) 
     kit.search_mark(mut look, mut v)
     if f.origin is .Row {
         // The field is as wide as what was typed, so the chips follow it (Tinycast's `.afterQuery`).
-        let wide = std.num.clamp(look.texts.widths.of(mut v, s.query.value, type_) + 4.0, 4.0, 360.0)
+        let wide = std.num.clamp(look.texts.widths.of(mut v, s.query.value, type_) + 2.0, 4.0, 360.0)
         v.col("typed", ui.Box { w: .Fixed(wide) }) { mut v => kit.field(look, mut v, "query", "", s.query, type_, { move change => .Typed(change) }) }
     } else {
         let typed = s.query.value.trim().clone()
