@@ -9,7 +9,6 @@ priv const PLUGIN_FILES: [str; 4] = [".js", ".toml", ".json", ".md"]
 fn save_plugin(mut s: State, id: str, files: Map<str, str>) -> rycast.control.Reply {
     let all = [(f.0.clone(), f.1.clone()) for f in files.entries()]
     if check_plugin(s, id, all) is .Some(why) { return .Error { code: .Invalid, message: why } }
-    s.host.own_save_ms = s.now_ms
     s.jobs.push(.Host(.WritePlugin { id: id.clone(), root: own_folder(s), files: move all, promise: promise(mut s) }))
     .Done("saving ${id}")
 }
@@ -17,7 +16,6 @@ fn save_plugin(mut s: State, id: str, files: Map<str, str>) -> rycast.control.Re
 /// Its folder was swapped in, or `why` says why not. Saving a plugin means using it: one that was
 /// off comes back on, with a clean journal.
 fn plugin_written(mut s: State, id: str, files: Vec<str>, why: Option<str>, promised: u64) {
-    s.host.own_save_ms = s.now_ms
     if why is .Some(w) { keep_promise(mut s, promised, .Error { code: .Failed, message: "writing ${id}: ${w}" }); return }
     s.plugins.journal.retain { l => l.plugin != id }
     set_disabled(mut s, id, false)
@@ -133,6 +131,17 @@ fn read_plugin(dir: str, id: str, builtin: bool) -> rycast.control.Reply needs {
     let files: Map<str, str> = []
     collect_files(dir, "", mut files)
     .PluginFiles { id: id.clone(), origin: if builtin { .BuiltIn } else { .User }, files: move files }
+}
+
+/// Tells one content of a plugin's folder from another; 0 when it is gone.
+fn plugin_stamp(dir: str) -> u64 needs { std.sys.Fs } {
+    let files: Map<str, str> = []
+    collect_files(dir, "", mut files)
+    let names = [f.0.clone() for f in files.entries()]
+    names.sort()
+    let stamp: u64 = 0
+    for n in names { stamp = std.hash.xxh64("${n}\n${files.get_view_str(n) ?? ""}", stamp) }
+    stamp
 }
 
 priv fn collect_files(dir: str, under: str, mut out: Map<str, str>) needs { std.sys.Fs } {

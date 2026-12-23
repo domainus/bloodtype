@@ -68,8 +68,6 @@ pub struct Host {
     pub promises: Promises = Promises {}
     /// The plugins start again at the end of this update.
     pub reload: bool = false
-    /// When Rycast last wrote or deleted a plugin's folder itself.
-    pub own_save_ms: u64 = 0
 }
 
 /// What was saved: the user's answers to permission questions.

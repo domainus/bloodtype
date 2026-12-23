@@ -50,6 +50,8 @@ pub struct Plugins {
     pub errors: Vec<(str, str)> = []
     /// What Rycast lately wrote as plugins' data: a plugin and the text's hash.
     pub written: Vec<(str, u64)> = []
+    /// What the user's plugins' folders held when last looked at: a plugin and its files' hash.
+    pub stamps: Vec<(str, u64)> = []
     /// Starts counted so far, and how many there were when the load under way began.
     pub starts: u64 = 0
     pub before: u64 = 0

@@ -17,8 +17,8 @@ priv fn LoginPath.get(mut p: LoginPath, session: rycast.platform.Session) -> Opt
 /// One call, with what it needs of the app: the installed app it names, and the app in front.
 struct Asked { does: rycast.plugins.Method, plugin: str, call: rycast.plugins.Call, app: Option<str>, front: Option<rycast.os.Running> }
 
-fn serve(session: rycast.platform.Session, mut path: LoginPath, a: Asked) -> std.json.Value
-    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets }
+fn serve(session: rycast.platform.Session, mut path: LoginPath, a: Asked, quit: || -> bool) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets }
     fails { rycast.os.Refused } {
     let call = a.call
     let front: Option<i64> = if a.front is .Some(f) { .Some(f.pid) } else { .None }
@@ -52,7 +52,7 @@ fn serve(session: rycast.platform.Session, mut path: LoginPath, a: Asked) -> std
         .SecretsSet => { rycast.os.Secrets.write(secret_key(a.plugin, "secret", text_arg(call, 0)), text_arg(call, 0), text_arg(call, 1))?; .Null }
         .SecretsDelete => { rycast.os.Secrets.delete(secret_key(a.plugin, "secret", text_arg(call, 0)))?; .Null }
         .OAuthSignOut => { rycast.os.Secrets.delete(secret_key(a.plugin, "oauth", text_arg(call, 0)))?; .Null }
-        .OAuthSignIn => signed_in(a.plugin, arg(call, 0))?
+        .OAuthSignIn => signed_in(a.plugin, arg(call, 0), quit)?
         .ClipboardReadText => {
             let clip = rycast.os.Clipboard.read(session)?
             .Str(clip.readable() ?? "")
@@ -130,12 +130,20 @@ fn secret_key(plugin: str, kind: str, name: str) -> str { "rycast/${plugin}/${ki
 
 priv fn secret(plugin: str, kind: str, name: str) -> std.json.Value needs { rycast.os.Secrets } fails { rycast.os.Refused } { text_or_null(rycast.os.Secrets.read(secret_key(plugin, kind, name))?) }
 
-priv fn signed_in(plugin: str, spec: std.json.Value) -> std.json.Value needs { rycast.os.Secrets, std.sys.Process, std.sys.Clock } fails { rycast.os.Refused } {
+priv fn signed_in(plugin: str, spec: std.json.Value, quit: || -> bool) -> std.json.Value needs { rycast.os.Secrets, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } fails { rycast.os.Refused } {
     let provider = member(spec, "provider") ?? ""
     let key = secret_key(plugin, "oauth", provider)
     // A stored token is reused; the plugin signs out to force a new sign-in.
     if rycast.os.Secrets.read(key)? is .Some(saved) { if decoded(saved) is .Some(token) { return token } }
-    fail rycast.os.Refused { why: "OAuth.SignIn isn't in the Blood version yet" }
+    let answer = rycast.os.sign_in(rycast.os.SignIn {
+        authorize_url: member(spec, "authorizeUrl") ?? ""
+        token_url: member(spec, "tokenUrl") ?? ""
+        client_id: member(spec, "clientId") ?? ""
+        scopes: if spec.get_view("scopes") is .Some(list) { texts(list) } else { [] }
+    }, { => quit() })?
+    let .Some(token) = decoded(answer) else { fail rycast.os.Refused { why: "the token response isn't JSON" } }
+    rycast.os.Secrets.write(key, provider, answer)?
+    token
 }
 
 fn decoded(text: str) -> Option<std.json.Value> { try { .Some(std.json.decode<std.json.Value>(text)?) } catch { std.json.Bad { .. } => .None } }

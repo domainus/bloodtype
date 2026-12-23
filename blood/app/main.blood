@@ -11,7 +11,7 @@ priv enum Mode {
 priv struct Start { mode: Mode, resources: str, palette: kit.Palette, style: kit.Style = kit.Style {}, names: kit.Names = kit.Names {} }
 
 fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.os.Changes, rycast.os.KeyMonitor, rycast.os.Folders, std.tasks.Tasks, rycast.control.Poke } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Process, std.sys.Random, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.os.Changes, rycast.os.KeyMonitor, rycast.os.Folders, std.tasks.Tasks, rycast.control.Poke } {
     let session = rycast.platform.Session.resolve()
     let mode: rycast.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
     let state = State.load(rycast.store.Store { dir: paths.data.clone(), mode }, start.resources, paths.config, now_ms(), std.sys.Process.pid())
@@ -256,7 +256,7 @@ priv fn typing(text: str) -> ui.FieldChange { ui.FieldChange { operation: .Type,
 
 /// Runs the one live Rycast and its command line, or summons the one already running.
 fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.os.Changes, rycast.os.KeyMonitor, rycast.os.Folders, std.sys.Stdio, std.tasks.Tasks, Wake } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Random, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.os.Changes, rycast.os.KeyMonitor, rycast.os.Folders, std.sys.Stdio, std.tasks.Tasks, Wake } {
     let paths = rycast.platform.Paths.resolve()
     let start = Start { mode: .Window, resources: move resources, palette: kit.Palette.base(.Dark) }
     let asked = std.sync.Channel.new<rycast.control.Asked>(16)
@@ -294,7 +294,7 @@ fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
 
 /// Draws one picture and leaves. Nobody can send it commands.
 fn still(start: Start, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.os.Changes, rycast.os.KeyMonitor, rycast.os.Folders, std.tasks.Tasks, Wake } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Process, std.sys.Random, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.os.Changes, rycast.os.KeyMonitor, rycast.os.Folders, std.tasks.Tasks, Wake } {
     let asked = std.sync.Channel.new<rycast.control.Asked>(1)
     let code: u8 = provide { PokeWindow(host) } { run_app(start, rycast.platform.Paths.resolve(), host, asked) }
     for one in move std.sync.Channel.into_vec(move asked) { one.reply(.Error { code: .NotRunning, message: "" }) }

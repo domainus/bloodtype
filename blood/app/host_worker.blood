@@ -12,6 +12,7 @@ pub enum HostJob {
     Erase { chars: u64, plugin: str, value: std.json.Value }
     /// A plugin's data changed on disk.
     ReadStore { plugin: str, path: str }
+    StampPlugin { id: str, folder: str }
     WritePlugin { id: str, root: str, files: Vec<(str, str)>, promise: u64 }
     ReadPlugin { id: str, folder: str, builtin: bool, promise: u64 }
     DeletePlugin { id: str, folder: str, data: str }
@@ -23,7 +24,8 @@ pub enum HostDone {
     Chosen { depth: u64, at: u64, paths: Option<Vec<str>>, why: str }
     Erased { plugin: str, value: std.json.Value }
     StoreRead { plugin: str, text: str }
-    PluginWritten { id: str, files: Vec<str>, why: Option<str>, promise: u64 }
+    PluginStamped { id: str, stamp: u64 }
+    PluginWritten { id: str, files: Vec<str>, stamp: u64, why: Option<str>, promise: u64 }
     PluginDeleted { id: str, why: Option<str> }
     Kept { promise: u64, reply: rycast.control.Reply }
     /// It went wrong, or had nothing to say.
@@ -48,9 +50,10 @@ pub fn host_work(session: rycast.platform.Session, move job: HostJob) -> HostDon
         .Expand { chars, text, back } => try { rycast.os.replace_typed(session, chars, text, back)?; .Nothing } catch { rycast.os.Refused { why } => .Trouble { plugin: "", why: "text expansion: ${why}" } }
         .Erase { chars, plugin, value } => try { rycast.os.Desktop.press_backspace(session, chars)?; .Erased { plugin, value } } catch { rycast.os.Refused { why } => .Trouble { plugin, why: "text expansion: ${why}" } }
         .ReadStore { plugin, path } => try { .StoreRead { plugin, text: std.sys.Fs.read_text(path)? } } catch { _ => .Nothing }
+        .StampPlugin { id, folder } => { let stamp = plugin_stamp(folder); .PluginStamped { id, stamp } }
         .WritePlugin { id, root, files, promise } => {
             let why: Option<str> = try { write_plugin(root, id, files)?; .None } catch { std.sys.IoError { kind, path } => .Some("${std.sys.IoError { kind, path }}") }
-            .PluginWritten { id, files: [f.0.clone() for f in files], why, promise }
+            .PluginWritten { id, files: [f.0.clone() for f in files], stamp: plugin_stamp("${root}/${id}"), why, promise }
         }
         .ReadPlugin { id, folder, builtin, promise } => .Kept { promise, reply: read_plugin(folder, id, builtin) }
         .DeletePlugin { id, folder, data } => {
@@ -69,7 +72,8 @@ fn host_landed(mut s: State, move done: HostDone, mut cmds: ui.Cmds<Msg>) {
         }
         .Erased { plugin, value } => { let _ = navigate(mut s, plugin, value, mut cmds) }
         .StoreRead { plugin, text } => store_read(mut s, plugin, text)
-        .PluginWritten { id, files, why, promise } => plugin_written(mut s, id, files, why, promise)
+        .PluginStamped { id, stamp } => plugin_stamped(mut s, id, stamp)
+        .PluginWritten { id, files, stamp, why, promise } => { keep_stamp(mut s, id, stamp); plugin_written(mut s, id, files, why, promise) }
         .PluginDeleted { id, why } => plugin_deleted(mut s, id, why)
         .Kept { promise, reply } => keep_promise(mut s, promise, reply)
         .Trouble { plugin, why } => note(mut s, plugin, .Error, why)

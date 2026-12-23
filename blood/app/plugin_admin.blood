@@ -2,8 +2,6 @@
 /// are. The command line, ⌘K and Settings all come here.
 namespace rycast
 
-pub struct OffPlugin { pub id: str, pub name: str, pub builtin: bool }
-
 /// A command's answer that has to wait: for plugins to load, or for the disk.
 pub struct Owed { pub promise: u64, pub what: OwedAnswer }
 
@@ -89,13 +87,24 @@ fn files_changed(mut s: State, paths: [str]) {
             let id = p[data.len()..p.len() - "/store.json".len()].clone()
             if !id.contains("/") { s.jobs.push(.Host(.ReadStore { plugin: id, path: p.clone() })) }
         }
-        // Rycast's own save reloads by itself.
-        if !p.starts_with(own) || s.now_ms < s.host.own_save_ms + 2000 { continue }
+        if !p.starts_with(own) { continue }
         let below = p[own.len()..p.len()].clone()
         let id = below.split("/")[0].clone()
         if is_plugin_id(id) && !again.contains(id) && !s.plugins.builtin.contains(id) { again.push(id) }
     }
-    for id in again { restart_plugin(mut s, id) }
+    for id in again { s.jobs.push(.Host(.StampPlugin { folder: "${own_folder(s)}/${id}", id: id.clone() })) }
+}
+
+/// What a plugin's folder holds now. After Rycast's own save it is what is known, and nothing starts again.
+fn plugin_stamped(mut s: State, id: str, stamp: u64) {
+    if s.plugins.stamps.contains((id.clone(), stamp)) { return }
+    keep_stamp(mut s, id, stamp)
+    restart_plugin(mut s, id)
+}
+
+fn keep_stamp(mut s: State, id: str, stamp: u64) {
+    s.plugins.stamps.retain { x => x.0 != id }
+    s.plugins.stamps.push((id.clone(), stamp))
 }
 
 /// A plugin's data as it is on disk. Rycast's own writes are told too; only someone else's matter.
@@ -160,7 +169,6 @@ pub fn uninstall_plugin(mut s: State, id: str) -> rycast.control.Reply {
     if s.plugins.builtin.contains(id) { return .Error { code: .Invalid, message: "`${id}` is a built-in plugin: built-in plugins can't be uninstalled (rycast-blood plugins disable ${id} turns it off)" } }
     if !is_plugin_id(id) || !s.plugins.found.contains(id) { return .Error { code: .NotFound, message: "no user plugin `${id}` (rycast-blood plugins lists them)" } }
     let name = plugin_title(s, id)
-    s.host.own_save_ms = s.now_ms
     // Stopped first, so nothing it saves brings the folder back.
     set_disabled(mut s, id, true)
     drop_plugin(mut s, id)
@@ -170,7 +178,6 @@ pub fn uninstall_plugin(mut s: State, id: str) -> rycast.control.Reply {
 
 /// Its folders are gone, or `why` says why not.
 fn plugin_deleted(mut s: State, id: str, why: Option<str>) {
-    s.host.own_save_ms = s.now_ms
     set_disabled(mut s, id, false)
     if why is .Some(w) { toast_event(mut s, .Show(Toast { title: "Couldn't delete ${id}", message: .Some(w.clone()), style: .Failure })) } else {
         s.host.gate.grants = with_member(s.host.gate.grants, id, .None)
