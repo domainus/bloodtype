@@ -23,7 +23,7 @@ priv struct Start {
 priv enum Paint { Raw, Native }
 
 fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, rycast.os.Icons, rycast.os.Hotkeys, std.tasks.Tasks, rycast.control.Poke } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, rycast.os.Icons, rycast.os.Hotkeys, rycast.os.Login, rycast.os.Hyper, std.tasks.Tasks, rycast.control.Poke } {
     let session = rycast.platform.Session.resolve()
     let mode: rycast.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
     let state = State.load(rycast.store.Store { dir: paths.data.clone(), mode }, start.resources, paths.config, now_ms(), std.sys.Process.pid())
@@ -42,13 +42,14 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
     let done = std.sync.Channel.new<Landed>(256)
     let services = std.sync.Channel.new<Job>(256)
     let asks = std.sync.Channel.new<rycast.plugins.Ask>(256)
-    let ask = Hands { disk: jobs.sink(), services: services.sink(), plugins: asks.sink() }
+    let hypers = std.sync.Channel.new<Option<rycast.os.HyperConfig>>(16)
+    let ask = Hands { disk: jobs.sink(), services: services.sink(), plugins: asks.sink(), hyper: hypers.sink() }
     let tell = done.sink()
     // A drawn scene must not take keys from the Rycast the user has running.
     let keys: Option<rycast.os.HotkeyPort> = if start.mode is .Window { try { .Some(rycast.os.Hotkeys.open()?) } catch { rycast.os.Refused { why } => { state.toast = .Some(why); .None } } } else { .None }
     let door = "${paths.cache}/closing"
     let live = start.mode is .Window
-    let code: u8 = scope(max_concurrency = 7) {
+    let code: u8 = scope(max_concurrency = 8) {
         let disk = fork { work(jobs, tell, session, icons, start.resources, paths.config) }
         let sandboxes = fork { run_plugins(asks, tell, start.resources) }
         // Three, so a slow web request doesn't hold up the next plugin's.
@@ -57,6 +58,8 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
         let third = fork { run_services(services, tell, session, icons) }
         let watcher = fork { if live { watch_themes(paths.config, door, session, tell) } }
         let hotkeys = fork { if keys is .Some(port) { run_hotkeys(session, port, tell) } }
+        let hyper = fork { if live { run_hyper(hypers, tell) } }
+        if live { ask_login(mut state); start_hyper(mut state) }
         let code = match start.mode {
             .Window => windows(mut state, mut look, start.resources, ask, done, host, asked, keys)
             .Snap { path, scene } => snap(mut state, mut look, start.resources, path, scene, start.paint, ask, done)
@@ -65,6 +68,7 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
         if live { end_watch(door, now_ms()) }
         ask.close()
         done.close()
+        stop_hyper(state.settings.hyper, done)
         let _ = disk.join()
         let _ = sandboxes.join()
         let _ = first.join()
@@ -72,6 +76,7 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
         let _ = third.join()
         let _ = watcher.join()
         let _ = hotkeys.join()
+        let _ = hyper.join()
         code
     }
     ask.release()
@@ -79,6 +84,7 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
     let _ = std.sync.Channel.into_vec(move jobs)
     let _ = std.sync.Channel.into_vec(move services)
     let _ = std.sync.Channel.into_vec(move asks)
+    let _ = std.sync.Channel.into_vec(move hypers)
     let _ = std.sync.Channel.into_vec(move done)
     code
 }
@@ -86,7 +92,7 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
 fn now_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
 
 /// Where work goes: the disk worker, the service workers and the plugins' own.
-priv struct Hands { disk: std.sync.Sink<Job>, services: std.sync.Sink<Job>, plugins: std.sync.Sink<rycast.plugins.Ask> }
+priv struct Hands { disk: std.sync.Sink<Job>, services: std.sync.Sink<Job>, plugins: std.sync.Sink<rycast.plugins.Ask>, hyper: std.sync.Sink<Option<rycast.os.HyperConfig>> }
 
 /// Hands out what the state asked for.
 priv fn Hands.take(h: Hands, mut s: State) {
@@ -94,15 +100,17 @@ priv fn Hands.take(h: Hands, mut s: State) {
         if job.slow() { let _ = h.services.send(move job) } else { let _ = h.disk.send(move job) }
     }
     for ask in move std.mem.replace(mut s.plugins.asks, []) { let _ = h.plugins.send(move ask) }
+    for wish in move std.mem.replace(mut s.settings.hyper.wishes, []) { let _ = h.hyper.send(wish) }
 }
 
-priv fn Hands.close(h: Hands) { h.disk.close(); h.services.close(); h.plugins.close() }
+priv fn Hands.close(h: Hands) { h.disk.close(); h.services.close(); h.plugins.close(); h.hyper.close() }
 
 priv fn Hands.release(move h: Hands) {
-    let Hands { disk, services, plugins } = move h
+    let Hands { disk, services, plugins, hyper } = move h
     disk.release()
     services.release()
     plugins.release()
+    hyper.release()
 }
 
 /// Hands the workers what the state asked for, and the state what they finished. True when
@@ -142,9 +150,12 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, done: s
     let opened = false
     // The theme each window is dressed in (`Theming.turn`).
     let worn: u64 = 0
+    // Settings' own: pictures and faces belong to one window.
+    let pane = look.fresh()
+    let pane_worn: u64 = 0
     while r.next(mut s,
         { s, sh => declare(s, mut sh) },
-        { _, s, mut v => draw_launcher(s, mut look, mut v) },
+        { win, s, mut v => if win is .Settings { draw_settings(s, mut pane, mut v) } else { draw_launcher(s, mut look, mut v) } },
         { mut s, move m, mut c => update(mut s, move m, mut c) }) {
         s.now_ms = now_ms()
         if !opened && r.is_open(.Launcher) {
@@ -158,6 +169,8 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, done: s
         native_turn(mut s, keys)
         if opened && exchange(mut s, mut r, ask, done) { again = true }
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut worn, resources, mut w) { again = true } }
+        if s.settings.display is .Closed { if pane_worn != 0 { pane = look.fresh(); pane_worn = 0 } }
+        else if settle_settings(mut s, mut r, mut pane, mut pane_worn, resources) { again = true }
         ask.take(mut s)
         if again { r.invalidate_all() }
     }
@@ -171,6 +184,7 @@ fn declare(s: State, mut sh: ui.app.Shell<Win, Msg>) {
         kind: .FloatingPanel { size: ui.app.Size { w: kit.PANEL_W, h: kit.PANEL_H }, visible: !(s.phase is .Hidden) }
     })
     sh.on_change { info => .Active(info.focused) }
+    if s.settings.display is .Window { declare_settings(s, mut sh) }
 }
 
 /// Draws `scene` offscreen and saves the frame.
@@ -189,7 +203,7 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
     while quiet < 4 && std.sys.Clock.now() < deadline {
         let _ = r.next(mut s,
             { _, sh => sh.window(.Launcher, "Rycast", kit.PANEL_W, kit.PANEL_H) },
-            { _, s, mut v => draw_launcher(s, mut look, mut v) },
+            { _, s, mut v => if s.settings.display is .InLauncher { kit.panel(mut look, mut v, { mut look, mut v => draw_settings(s, mut look, mut v) }) } else { draw_launcher(s, mut look, mut v) } },
             { mut s, move m, mut c => update(mut s, move m, mut c) })
         if first {
             first = false
@@ -237,9 +251,13 @@ fn play(scene: str) -> Vec<Msg> {
             "actions" => steps.push(.Key(.Actions))
             "peek" => steps.push(.Key(.Peek))
             "pagedown" => steps.push(.Key(.PageDown))
+            "settings" | "hotkeys" => steps.push(.Settings(.Preview(.Hotkeys)))
+            "general" | "appearance" | "aliases" | "extensions" => steps.push(.Settings(.Preview(Tab.parse(step) ?? .General)))
+            "hyper-access" => steps.push(.Settings(.PreviewHyper))
+            "hotkey-record" => steps.push(.Settings(.Record(.Start(rycast.launcher.SUMMON))))
             _ => {
                 let text = step.clone()
-                if text.starts_with("/") { steps.push(.Found(typing(text[1..text.len()].clone()))) } else { steps.push(.Typed(typing(text))) }
+                if text.starts_with("?") { steps.push(.Settings(.Filter(typing(text[1..text.len()].clone())))) } else if text.starts_with("/") { steps.push(.Found(typing(text[1..text.len()].clone()))) } else { steps.push(.Typed(typing(text))) }
             }
         }
     }
@@ -250,7 +268,7 @@ priv fn typing(text: str) -> ui.FieldChange { ui.FieldChange { operation: .Type,
 
 /// Runs the one live Rycast and its command line, or summons the one already running.
 fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Hotkeys, std.sys.Stdio, std.os.Libc, std.tasks.Tasks, Wake } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Hotkeys, rycast.os.Login, rycast.os.Hyper, std.sys.Stdio, std.os.Libc, std.tasks.Tasks, Wake } {
     let paths = rycast.platform.Paths.resolve()
     let start = Start { mode: .Window, resources: move resources }
     let asked = std.sync.Channel.new<rycast.control.Asked>(16)
@@ -288,7 +306,7 @@ fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
 
 /// Draws one picture and leaves. Nobody can send it commands.
 fn still(start: Start, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, rycast.os.Icons, rycast.os.Hotkeys, std.tasks.Tasks, Wake } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, rycast.os.Icons, rycast.os.Hotkeys, rycast.os.Login, rycast.os.Hyper, std.tasks.Tasks, Wake } {
     let asked = std.sync.Channel.new<rycast.control.Asked>(1)
     let code: u8 = provide { PokeWindow(host) } { run_app(start, rycast.platform.Paths.resolve(), host, asked) }
     for one in move std.sync.Channel.into_vec(move asked) { one.reply(.Error { code: .NotRunning, message: "" }) }

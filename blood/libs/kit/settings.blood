@@ -173,12 +173,13 @@ pub fn hairline<Msg>(look: Look, mut v: ui.View<Msg>, key: str) {
     }
 }
 
-/// What a row says: a title, a quieter line, and a state in its own colour (why a switch is off).
-pub struct Words { pub title: str, pub about: str = "", pub state: str = "", pub ink: Token = .SecondaryText }
+/// What a row says: a title, a quieter line, and a state in its own colour (why a switch is off). The
+/// `first` row of a card has no line over it.
+pub struct Words { pub title: str, pub about: str = "", pub state: str = "", pub ink: Token = .SecondaryText, pub first: bool = false }
 
-/// A row of a card, its control at the right. `divided` draws the line over it.
-pub fn setting<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, w: Words, control: |mut Look, mut ui.View<Msg>| -> (), divided: bool = true) {
-    if divided { hairline(look, mut v, key) }
+/// A row of a card, its control at the right.
+pub fn setting<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, w: Words, control: |mut Look, mut ui.View<Msg>| -> ()) {
+    if !w.first { hairline(look, mut v, key) }
     v.row(key, ui.Box { min_h: 44.0, gap: 16.0, align: .Center, pad: ui.Insets.xy(12.0, 8.0) }) { mut v =>
         v.col("words", ui.Box { w: .Fill, gap: 2.0, min_w: WORDS_MIN_W }) { mut v =>
             paragraph(look, mut v, "title", w.title, look.style.types.body, .Text)
@@ -190,8 +191,8 @@ pub fn setting<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, w: Words, con
 }
 
 /// A row of anything, padded as a setting is: hotkeys, aliases.
-pub fn plain_row<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, body: |mut Look, mut ui.View<Msg>| -> (), divided: bool = true) {
-    if divided { hairline(look, mut v, key) }
+pub fn plain_row<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, first: bool, body: |mut Look, mut ui.View<Msg>| -> ()) {
+    if !first { hairline(look, mut v, key) }
     v.row(key, ui.Box { min_h: 40.0, gap: 8.0, align: .Center, pad: ui.Insets.xy(12.0, 6.0) }) { mut v => body(mut look, mut v) }
 }
 

@@ -109,7 +109,7 @@ pub fn load_plugins(mut s: State) {
         given: rycast.plugins.Given {
             runtime: ""
             data: s.store.dir.clone()
-            off: []
+            off: s.settings.consent.off.clone()
             prefs: s.plugins.prefs.clone()
             environment: environment(s)
         }

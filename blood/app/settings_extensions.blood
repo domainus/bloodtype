@@ -1,0 +1,96 @@
+/// Settings → Extensions: each plugin with its permissions, its preferences and its switch.
+namespace rycast
+
+fn extensions_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    if s.plugins.running.is_empty() && s.plugins.off.is_empty() {
+        kit.card(mut look, mut v, "none") { mut look, mut v => kit.note(look, mut v, "text", "No plugins are installed") }
+        return
+    }
+    let order = [i for i in 0..s.plugins.running.len()]
+    order.sort_by { (a: u64, b: u64) -> Ordering => std.text.cmp(std.text.lower(s.plugins.running[a].manifest.name), std.text.lower(s.plugins.running[b].manifest.name)) }
+    for i in order { plugin_card(s, s.plugins.running[i], mut look, mut v) }
+    if s.plugins.off.is_empty() { return }
+    // One that is off isn't loaded: all that is known of it is its name.
+    kit.section(mut look, mut v, "Disabled") { mut look, mut v =>
+        for i in 0..s.plugins.off.len() {
+            let m = s.plugins.off[i]
+            kit.setting(mut look, mut v, "off-${m.id}", kit.Words { title: m.name.clone(), about: m.id.clone(), first: i == 0 }) { mut look, mut v => kit.switch(look, mut v, "switch", false, .Some(plugin_msg(.Enable { plugin: m.id.clone(), on: true })), kit.card_ground(look)) }
+        }
+    }
+}
+
+fn plugin_msg(move does: PluginEdit) -> Msg { .Settings(.Plugin(does)) }
+
+priv fn plugin_card(s: State, p: Plugin, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let id = p.manifest.id.clone()
+    let ground = look.palette.ground()
+    v.col("plugin-${id}", ui.Box { gap: 8.0 }) { mut v =>
+        v.row("head", ui.Box { gap: 8.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            kit.label(look, mut v, "name", p.manifest.name, look.style.types.section, .Text)
+            kit.keys(mut look, mut v, [if p.builtin { "built-in" } else { "user" }], ground)
+            v.spacer("space", .Fill, .Fixed(1.0))
+            let n = p.adds.commands.len() + p.adds.views.len()
+            if n > 0 { kit.label(look, mut v, "count", if n == 1 { "1 command" } else { "${n} commands" }, look.style.types.caption, .SecondaryText) }
+            if !p.builtin {
+                if s.settings.uninstall == .Confirming(id.clone()) {
+                    kit.push(look, mut v, "keep", "Cancel", .Some(plugin_msg(.KeepIt)), ground)
+                    kit.push(look, mut v, "uninstall", "Uninstall", .Some(plugin_msg(.Uninstall(id.clone()))), ground, .Danger)
+                } else { kit.push(look, mut v, "ask", "Uninstall…", .Some(plugin_msg(.AskUninstall(id.clone()))), ground) }
+            }
+            kit.switch(look, mut v, "switch", true, .Some(plugin_msg(.Enable { plugin: id.clone(), on: false })), ground)
+        }
+        kit.card(mut look, mut v, "card") { mut look, mut v =>
+            if p.manifest.permissions.is_empty() && p.adds.prefs.is_empty() { kit.note(look, mut v, "none", "No permissions or preferences") }
+            for i in 0..p.manifest.permissions.len() { consent_row(s, p, p.manifest.permissions[i], mut look, mut v, i == 0) }
+            for i in 0..p.adds.prefs.len() { pref_row(s, id, p.adds.prefs[i], mut look, mut v, i == 0 && p.manifest.permissions.is_empty()) }
+        }
+    }
+}
+
+/// What a permission allows, in words, over its name in plugin.toml.
+priv fn consent_row(s: State, p: Plugin, name: str, mut look: kit.Look, mut v: ui.View<Msg>, first: bool) {
+    let plugin = p.manifest.id.clone()
+    let what = if name.starts_with("net:") { "Send HTTP requests to ${name[4..name.len()]}" }
+        else if name.starts_with("files.watch:") { "See which files change in ${name[12..name.len()]}" }
+        else if rycast.plugins.permission(name) is .Some(known) { if known.doc.ends_with(".") { known.doc[0..known.doc.len() - 1].clone() } else { known.doc.clone() } }
+        else { name.clone() }
+    let answer = s.settings.consent.allows(plugin, name)
+    let asked = !p.builtin && asks_first(name)
+    kit.setting(mut look, mut v, "allows-${name}", kit.Words { title: what, about: name.clone(), first: first }) { mut look, mut v =>
+        let ground = kit.card_ground(look)
+        // Built-in plugins are trusted, so theirs read plainly Allowed.
+        let (word, dot): (str, kit.Token) = if !asked { ("Allowed", .Green) } else { match answer { .Some(true) => ("Allowed", .Green), .Some(false) => ("Denied", .Danger), .None => ("Asks first", .TertiaryText) } }
+        kit.state(look, mut v, "state", word, dot)
+        if asked && answer is .None { kit.push(look, mut v, "allow", "Allow", .Some(plugin_msg(.Grant { plugin: plugin.clone(), permission: name.clone(), allow: .Some(true) })), ground) }
+        if answer is .Some(_) { kit.push(look, mut v, "reset", "Reset", .Some(plugin_msg(.Grant { plugin: plugin.clone(), permission: name.clone(), allow: .None })), ground) }
+    }
+}
+
+priv fn pref_row(s: State, plugin: str, p: rycast.plugins.Preference, mut look: kit.Look, mut v: ui.View<Msg>, first: bool) {
+    kit.setting(mut look, mut v, "pref-${p.id}", kit.Words { title: p.title.clone(), about: p.description.clone() ?? "", first: first }) { mut look, mut v =>
+        pref_control(s, plugin, p, mut look, mut v)
+    }
+}
+
+priv fn pref_control(s: State, plugin: str, p: rycast.plugins.Preference, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let now = pref_value(s, plugin, p)
+    match p.kind {
+        "checkbox" => {
+            let on = now is .Bool(true)
+            kit.switch(look, mut v, "switch", on, .Some(plugin_msg(.Pref { plugin: plugin.clone(), id: p.id.clone(), value: .Bool(!on) })), kit.card_ground(look))
+        }
+        // A press steps to the next choice, as Settings' other pop-ups do.
+        "dropdown" => {
+            let text = now.as_str() ?? ""
+            let next = if p.options.contains(text) { (index_in(p.options, text) + 1) % p.options.len() } else { 0 }
+            let to = if p.options.is_empty() { "" } else { p.options[next].clone() }
+            kit.popup(mut look, mut v, "pick", if text.is_empty() { "Choose" } else { text }, plugin_msg(.Pref { plugin: plugin.clone(), id: p.id.clone(), value: .Str(to) }))
+        }
+        _ => for one in s.settings.edits {
+            if one.plugin != plugin || one.id != p.id { continue }
+            let secret = p.kind == "secret"
+            kit.boxed_field(look, mut v, "edit", if secret { "Stored in the system keychain" } else { "" }, one.field, .Fixed(260.0), { move change => plugin_msg(.Typed { plugin: plugin.clone(), id: p.id.clone(), change }) })
+            if secret { v.on_input { move e => match e.kind { .Key { key: .Enter, .. } => .Send(plugin_msg(.KeepSecret { plugin: plugin.clone(), id: p.id.clone() })), _ => .Pass } } }
+        }
+    }
+}

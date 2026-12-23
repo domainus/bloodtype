@@ -1,0 +1,237 @@
+/// What the user decides about each plugin: whether it runs, what it may do, and its preferences.
+/// Settings → Extensions and `rycast-blood plugins|prefs|permissions` both come here.
+namespace rycast
+
+/// The documents `grants` (plugin → permission → "Granted" or "Denied") and `disabled-plugins`.
+pub struct Consent {
+    pub grants: std.json.Value = .Null
+    pub off: Vec<str> = []
+}
+
+pub fn Consent.load(store: rycast.store.Store) -> Consent needs { std.sys.Fs } {
+    Consent { grants: store.read<std.json.Value>("grants") ?? .Null, off: store.read<Vec<str>>("disabled-plugins") ?? [] }
+}
+
+/// Whether the user let `plugin` have `permission`; `.None` while they haven't been asked.
+pub fn Consent.allows(c: Consent, plugin: str, permission: str) -> Option<bool> {
+    let .Some(of) = c.grants.get_view(plugin) else { return .None }
+    let .Some(v) = of.get_view(permission) else { return .None }
+    match v.as_str() { .Some("Granted") => .Some(true), .Some("Denied") => .Some(false), _ => .None }
+}
+
+/// `tree` with `value` at plugin → `key`, or without it.
+priv fn placed(tree: std.json.Value, plugin: str, key: str, value: Option<std.json.Value>) -> std.json.Value {
+    let inner = with_key(if tree.get_view(plugin) is .Some(v) { v.to_owned() } else { std.json.Value.Null }, key, value)
+    with_key(tree, plugin, .Some(inner))
+}
+
+priv fn with_key(tree: std.json.Value, key: str, value: Option<std.json.Value>) -> std.json.Value {
+    let out = std.json.object()
+    if tree is .Object { keys, .. } { for i in 0..keys.len() { if keys[i] != key { if tree.get_view(keys[i]) is .Some(v) { out.push(keys[i], v.to_owned()) } } } }
+    if value is .Some(v) { out.push(key, v.clone()) }
+    out.finish()
+}
+
+/// What the user says about a plugin, from its card or from the command line.
+pub enum PluginEdit {
+    Enable { plugin: str, on: bool }
+    /// "Uninstall…" was pressed; it asks again in place.
+    AskUninstall { plugin: str }
+    KeepIt
+    Uninstall { plugin: str }
+    /// `.None` forgets the answer, so the plugin asks again.
+    Grant { plugin: str, permission: str, allow: Option<bool> }
+    Pref { plugin: str, id: str, value: std.json.Value }
+    /// A text or secret preference is being typed in; Enter keeps a secret.
+    Typed { plugin: str, id: str, change: ui.FieldChange }
+    KeepSecret { plugin: str, id: str }
+}
+
+pub fn edit_plugin(mut s: State, move does: PluginEdit) {
+    match move does {
+        .Enable { plugin, on } => s.settings.notice = .Some(words_of(enable_plugin(mut s, plugin, on)))
+        .AskUninstall(plugin) => s.settings.uninstall = .Confirming(plugin)
+        .KeepIt => s.settings.uninstall = .Idle
+        .Uninstall(plugin) => { s.settings.uninstall = .Idle; s.settings.notice = .Some(words_of(uninstall_plugin(mut s, plugin))) }
+        .Grant { plugin, permission, allow } => { let _ = set_consent(mut s, plugin, permission, allow) }
+        .Pref { plugin, id, value } => set_pref(mut s, plugin, id, value)
+        .Typed { plugin, id, change } => {
+            let text: Option<str> = .None
+            for i in 0..s.settings.edits.len() {
+                if s.settings.edits[i].plugin == plugin && s.settings.edits[i].id == id {
+                    if s.settings.edits[i].field.apply_change(change) is .Changed { text = .Some(s.settings.edits[i].field.value.clone()) }
+                }
+            }
+            if text is .Some(now) { if !is_secret(s, plugin, id) { set_pref(mut s, plugin, id, .Str(now)) } }
+        }
+        .KeepSecret { plugin, id } => keep_secret(mut s, plugin, id)
+    }
+}
+
+/// A reply's words, for the notice line.
+priv fn words_of(reply: rycast.control.Reply) -> str { match reply { .Done(message) | .Unchanged(message) | .Error { message, .. } => message.clone(), _ => "" } }
+
+/// Hands a typed secret to the system's keychain and empties its field.
+priv fn keep_secret(mut s: State, plugin: str, id: str) {
+    for i in 0..s.settings.edits.len() { if s.settings.edits[i].plugin == plugin && s.settings.edits[i].id == id { s.settings.edits[i].field.set("") } }
+    // The keychain comes with the plugin services; nothing is kept in a file meanwhile.
+    s.settings.notice = .Some("Secrets can't be saved in the Blood version yet")
+}
+
+/// Whether plugin `id` is on, or `.None` when there is no such plugin.
+priv fn plugin_is_on(s: State, id: str) -> Option<bool> {
+    if s.settings.consent.off.contains(id) { return .Some(false) }
+    if s.plugins.get(id) is .Some(_) { return .Some(true) }
+    for m in s.plugins.off { if m.id == id { return .Some(false) } }
+    .None
+}
+
+fn enable_plugin(mut s: State, id: str, on: bool) -> rycast.control.Reply {
+    let .Some(now) = plugin_is_on(s, id) else { return no_plugin(id) }
+    let name = s.plugins.name(id)
+    for m in s.plugins.off { if m.id == id { name = m.name.clone() } }
+    if now == on { return .Unchanged("${name} is already ${if on { "on" } else { "off" }}") }
+    s.settings.consent.off.retain { x => x != id }
+    if !on { s.settings.consent.off.push(id.clone()) }
+    s.settings.consent.off.sort()
+    save(mut s, s.store.save("disabled-plugins", s.settings.consent.off))
+    if !on { drop_plugin(mut s, id) }
+    load_plugins(mut s)
+    .Done(if on { "Enabled ${name}" } else { "Disabled ${name}" })
+}
+
+/// Takes a plugin that stops running out of root search.
+priv fn drop_plugin(mut s: State, id: str) {
+    s.plugins.running.retain { p => p.manifest.id != id }
+    if s.catalog.publish(slice_name(id), rycast.catalog.prepare([])) { refresh(mut s) }
+}
+
+priv fn no_plugin(id: str) -> rycast.control.Reply { .Error { code: .NotFound, message: "no plugin `${id}` (rycast-blood plugins lists them)" } }
+
+fn uninstall_plugin(mut s: State, id: str) -> rycast.control.Reply {
+    if s.plugins.get(id) is .Some(p) { if p.builtin { return .Error { code: .Invalid, message: "`${id}` is a built-in plugin: built-in plugins can't be uninstalled (rycast-blood plugins disable ${id} turns it off)" } } }
+    if plugin_is_on(s, id) is .None { return no_plugin(id) }
+    .Error { code: .Failed, message: "Uninstalling isn't in the Blood version yet: delete ${s.config}/plugins/${id}" }
+}
+
+/// Remembers an answer. False when that changes nothing.
+fn set_consent(mut s: State, plugin: str, permission: str, allow: Option<bool>) -> bool {
+    if s.settings.consent.allows(plugin, permission) == allow { return false }
+    let word: Option<std.json.Value> = match allow { .Some(yes) => .Some(.Str(if yes { "Granted" } else { "Denied" })), .None => .None }
+    s.settings.consent.grants = placed(s.settings.consent.grants, plugin, permission, word)
+    save(mut s, s.store.save("grants", s.settings.consent.grants))
+    true
+}
+
+// Preferences.
+
+/// Preference `id` of a plugin that runs.
+priv fn pref_of(s: State, plugin: str, id: str) -> Option<rycast.plugins.Preference> {
+    if s.plugins.get(plugin) is .Some(p) { for x in p.adds.prefs { if x.id == id { return .Some(x.clone()) } } }
+    .None
+}
+
+fn is_secret(s: State, plugin: str, id: str) -> bool { if pref_of(s, plugin, id) is .Some(p) { p.kind == "secret" } else { false } }
+
+/// What it is set to: the user's value, else the plugin's own.
+pub fn pref_value(s: State, plugin: str, p: rycast.plugins.Preference) -> std.json.Value {
+    if s.plugins.prefs.get_view(plugin) is .Some(all) { if all.get_view(p.id) is .Some(v) { return v.to_owned() } }
+    p.fallback.clone()
+}
+
+fn set_pref(mut s: State, plugin: str, id: str, value: std.json.Value) {
+    s.plugins.prefs = placed(s.plugins.prefs, plugin, id, .Some(value.clone()))
+    save(mut s, s.store.save("preferences", s.plugins.prefs))
+    let world = std.json.object()
+    if s.plugins.prefs.get_view(plugin) is .Some(all) { world.push("prefs", all.to_owned()) }
+    s.plugins.asks.push(.Update { plugin: .Some(plugin.clone()), world: world.finish() })
+}
+
+/// The fields of the text preferences, filled in anew.
+fn load_edits(mut s: State) {
+    let edits: Vec<Edit> = []
+    for plugin in s.plugins.running {
+        for p in plugin.adds.prefs {
+            if p.kind != "text" && p.kind != "secret" { continue }
+            let field = ui.TextField {}
+            if p.kind == "text" { field.set(pref_value(s, plugin.manifest.id, p).as_str() ?? "") }
+            edits.push(Edit { plugin: plugin.manifest.id.clone(), id: p.id.clone(), field })
+        }
+    }
+    s.settings.edits = move edits
+}
+
+// The command line.
+
+priv fn origin_of(p: Plugin) -> rycast.control.PluginOrigin { if p.builtin { .BuiltIn } else { .User } }
+
+fn plugin_answer(mut s: State, command: rycast.control.PluginCommand) -> rycast.control.Reply {
+    match command {
+        .PluginsList => {
+            let all = [rycast.control.PluginInfo {
+                id: p.manifest.id.clone(), name: p.manifest.name.clone(), origin: origin_of(p), enabled: true
+                commands: ["plugin:${c.id}" for c in p.adds.commands], permissions: p.manifest.permissions.clone()
+            } for p in s.plugins.running]
+            for m in s.plugins.off { all.push(rycast.control.PluginInfo { id: m.id.clone(), name: m.name.clone(), origin: .User, enabled: false, commands: [], permissions: [] }) }
+            .Plugins(all)
+        }
+        .PluginsReload => { load_plugins(mut s); .Done("reloading plugins") }
+        .PluginsEnable { id } => enable_plugin(mut s, id, true)
+        .PluginsDisable { id } => enable_plugin(mut s, id, false)
+        .PluginsUninstall { id } => uninstall_plugin(mut s, id)
+        .PrefsList => {
+            let out: Vec<rycast.control.PrefInfo> = []
+            for p in s.plugins.running {
+                for x in p.adds.prefs {
+                    let kind: rycast.control.PrefType = match x.kind { "secret" => .Secret, "checkbox" => .Checkbox, "dropdown" => .Dropdown, _ => .Text }
+                    let value = pref_value(s, p.manifest.id, x)
+                    let known = !(kind is .Secret) && !(value is .Null)
+                    out.push(rycast.control.PrefInfo { plugin: p.manifest.id.clone(), id: x.id.clone(), title: x.title.clone(), kind, value: if known { Option.Some(value) } else { .None } })
+                }
+            }
+            .Prefs(out)
+        }
+        .PrefsSet { plugin, id, value } => pref_answer(mut s, plugin, id, value)
+        .PermissionsList => {
+            let out: Vec<rycast.control.PermissionInfo> = []
+            for p in s.plugins.running {
+                for name in p.manifest.permissions {
+                    let state: rycast.control.PermissionState = if !asks_first(name) { .NoPrompt } else {
+                        match s.settings.consent.allows(p.manifest.id, name) { .Some(true) => .Allowed, .Some(false) => .Denied, .None => if p.builtin { .BuiltIn } else { .Ask } }
+                    }
+                    out.push(rycast.control.PermissionInfo { plugin: p.manifest.id.clone(), permission: name.clone(), state })
+                }
+            }
+            .Permissions(out)
+        }
+        .PermissionsSet { plugin, permission, grant } => {
+            let declared = if s.plugins.get(plugin) is .Some(p) { p.manifest.permissions.contains(permission) } else { false }
+            if !declared { return .Error { code: .NotFound, message: "`${plugin}` doesn't declare `${permission}` (rycast-blood permissions lists them)" } }
+            if !set_consent(mut s, plugin, permission, match grant { .Allow => .Some(true), .Deny => .Some(false), .Reset => .None }) { return .Unchanged("no change") }
+            .Done("${plugin} ${permission}: ${match grant { .Allow => "allowed", .Deny => "denied", .Reset => "will ask again" }}")
+        }
+        other => {
+            let whole: rycast.control.Command = .Plugins(other.clone())
+            .Error { code: .Failed, message: "${whole.name()} isn't in the Blood version yet" }
+        }
+    }
+}
+
+/// Whether the user is asked before a plugin first uses `permission`.
+pub fn asks_first(permission: str) -> bool { if rycast.plugins.permission(permission) is .Some(p) { p.asks } else { true } }
+
+priv fn pref_answer(mut s: State, plugin: str, id: str, value: std.json.Value) -> rycast.control.Reply {
+    let .Some(p) = pref_of(s, plugin, id) else { return .Error { code: .NotFound, message: "no preference `${plugin}.${id}` (rycast-blood prefs lists them)" } }
+    // The command line reads `50` as a number; everything but a checkbox holds text.
+    let text = value.as_str() ?? std.json.encode(value)
+    let to: std.json.Value = .Str(text.clone())
+    match p.kind {
+        "secret" => return .Error { code: .Invalid, message: "secrets go to the system keychain from Settings, never through the command line" }
+        "checkbox" => if value is .Bool(on) { to = .Bool(on) } else { return .Error { code: .Invalid, message: "${plugin}.${id} is a checkbox: true or false, not ${text}" } }
+        "dropdown" => if !p.options.contains(text) { return .Error { code: .Invalid, message: "${plugin}.${id} is one of ${std.text.join(p.options, ", ")}, not ${text}" } }
+        _ => {}
+    }
+    if pref_value(s, plugin, p) == to { return .Unchanged("${plugin}.${id} is already ${std.json.encode(to)}") }
+    set_pref(mut s, plugin, id, to)
+    .Done("${plugin}.${id} = ${std.json.encode(to)}")
+}

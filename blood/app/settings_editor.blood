@@ -1,0 +1,245 @@
+/// The live theme editor under Appearance's cards: every colour, setting and text style of the theme
+/// showing. A change draws at once, everywhere; Save keeps it, Revert drops it. One thing at a time is
+/// open under its row (`Picker`).
+namespace rycast
+
+pub enum Picker {
+    Closed
+    /// Picking `token`'s colour. It works in HSV, so dragging through greys keeps the hue.
+    Color { token: kit.Token, hsv: kit.Hsv, hex: ui.TextField }
+    /// Typing the text setting `key` (a font's name, a heading's prefix); Enter sets it.
+    Text { key: str, field: ui.TextField }
+    /// Changing the text style `key`.
+    Type { key: str }
+}
+
+pub enum ThemeEdit {
+    /// Opens a row's editor, or shuts it when it is the one open.
+    PickColor { token: kit.Token }
+    PickText { key: str, now: str }
+    PickType { key: str }
+    Shut
+    Hsv { to: kit.Hsv }
+    Hex { change: ui.FieldChange }
+    Alpha { to: f32 }
+    Setting { key: str, value: std.json.Value }
+    TypedText { change: ui.FieldChange }
+    KeepText
+    Type { key: str, to: kit.Type }
+    Save
+    Revert
+    Reset
+}
+
+/// The theme being edited, its changes in it.
+fn edited(s: State) -> kit.Theme { s.theme.themes.shown(s.theme.showing()) }
+
+pub fn edit_theme(mut s: State, move does: ThemeEdit) {
+    match move does {
+        .PickColor(token) => {
+            let open = if s.settings.picker is .Color { token: t, .. } { t == token } else { false }
+            let hsv = kit.Hsv.of(edited(s).palette().rgba(token))
+            let hex = ui.TextField {}
+            hex.set(hex_text(hsv.rgba()))
+            s.settings.picker = if open { .Closed } else { .Color { token, hsv, hex } }
+        }
+        .PickText { key, now } => {
+            let open = if s.settings.picker is .Text { key: k, .. } { k == key } else { false }
+            let field = ui.TextField {}
+            field.set(now)
+            s.settings.picker = if open { .Closed } else { .Text { key, field } }
+            if !open { s.settings.reach = .KnobText }
+        }
+        .PickType(key) => s.settings.picker = if s.settings.picker is .Type(k) { if k == key { .Closed } else { .Type(key) } } else { .Type(key) }
+        .Shut => s.settings.picker = .Closed
+        .Hsv(to) => {
+            if s.settings.picker is .Color { token, .. } {
+                let hex = ui.TextField {}
+                hex.set(hex_text(to.rgba()))
+                s.settings.picker = .Color { token, hsv: to, hex }
+                paint(mut s, token, to)
+            }
+        }
+        .Hex(change) => {
+            let now = move std.mem.replace(mut s.settings.picker, .Closed)
+            if move now is .Color { token, hsv, hex } {
+                let to = hsv
+                if hex.apply_change(change) is .Changed { if kit.parse_hex(if hex.value.starts_with("#") { hex.value.clone() } else { "#${hex.value}" }) is .Some(rgba) { to = kit.Hsv.of(rgba) } }
+                s.settings.picker = .Color { token, hsv: to, hex }
+                if to != hsv { paint(mut s, token, to) }
+            }
+        }
+        .Alpha(to) => if s.settings.picker is .Color { token, .. } {
+            let rgba = (edited(s).palette().rgba(token) & 0xffffff00) | std.f32.round(to * 255.0).to_u32()
+            s.theme.themes.edit(s.theme.showing()) { mut o => o.set_color(token, rgba) }
+            restyle(mut s)
+        }
+        .Setting { key, value } => drawn(mut s, try { s.theme.themes.edit(s.theme.showing()) { mut o => o.set_style(key, value.clone())? }?; "" } catch { kit.BadTheme { why } => why })
+        .TypedText(change) => if s.settings.picker is .Text { key, field } {
+            let typed = field.clone()
+            let _ = typed.apply_change(change)
+            s.settings.picker = .Text { key: key.clone(), field: typed }
+        }
+        .KeepText => if s.settings.picker is .Text { key, field } {
+            let (name, value) = (key.clone(), field.value.clone())
+            drawn(mut s, try { s.theme.themes.edit(s.theme.showing()) { mut o => o.set_style(name, .Str(value.clone()))? }?; "" } catch { kit.BadTheme { why } => why })
+            s.settings.picker = .Closed
+        }
+        .Type { key, to } => drawn(mut s, try { s.theme.themes.edit(s.theme.showing()) { mut o => o.set_type(key, to)? }?; "" } catch { kit.BadTheme { why } => why })
+        .Save => { if s.theme.themes.keep_draft(s.theme.showing()) { changes_made(mut s) }; s.settings.notice = .None }
+        .Revert => { s.theme.themes.drop_draft(s.theme.showing()); left_theme(mut s); restyle(mut s) }
+        .Reset => { let _ = reset_theme(mut s, ""); left_theme(mut s) }
+    }
+}
+
+/// The colour under the picker may be another one now.
+priv fn left_theme(mut s: State) { s.settings.picker = .Closed; s.settings.notice = .None }
+
+/// The picker has no opacity of its own: the colour keeps what it had.
+priv fn paint(mut s: State, token: kit.Token, to: kit.Hsv) {
+    let alpha = edited(s).palette().rgba(token) & 0xff
+    s.theme.themes.edit(s.theme.showing()) { mut o => o.set_color(token, (to.rgba() & 0xffffff00) | alpha) }
+    restyle(mut s)
+}
+
+/// Draws a changed setting everywhere, or says why (`why`) it can't be so.
+priv fn drawn(mut s: State, why: str) {
+    if !why.is_empty() { s.settings.notice = .Some(why.clone()) }
+    restyle(mut s)
+}
+
+fn hex_text(rgba: u32) -> str {
+    let whole = kit.hex(rgba)
+    if rgba & 0xff == 0xff { "#${whole[0..6]}" } else { "#${whole}" }
+}
+
+/// The sections of settings, in the order a person looks for them, their keys a space apart. One left
+/// out of every section shows under "More".
+priv const PARTS: [(str, str); 6] = [
+    ("Fonts", "font mono_font display_font")
+    ("Launcher", "panel_radius border_width panel_shadow shadow_offset glow search_height search_rule search_icon list_inset")
+    ("Rows", "row_height row_radius row_rules icons icon_size icon_radius pick pick_width kinds kind_case")
+    ("Headings", "section_height heading_case heading_prefix heading_suffix heading_accent")
+    ("Action Bar and Controls", "bar_height bar_inset pill_radius card_height control_radius control_border")
+    ("Settings Window", "card_radius card_fill card_edges card_border card_dashed card_shadow sidebar_tiles sidebar_accent switch_radius button_case button_shadow")
+]
+
+/// `panel_radius` → "Panel radius".
+fn key_title(key: str) -> str {
+    let words = key.replace("_", " ")
+    if words.is_empty() { words } else { "${words[0..1].upper()}${words[1..words.len()]}" }
+}
+
+fn style_sections(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let now = edited(s).resolve()
+    let values = now.settings()
+    let listed: Vec<str> = []
+    for part in PARTS {
+        kit.section(mut look, mut v, part.0) { mut look, mut v =>
+            let first = true
+            for key in part.1.split(" ") {
+                listed.push(key.clone())
+                if kit.knob_of(kit.KNOBS, key) is .Some(k) { knob_row(s, mut look, mut v, k, values, first); first = false }
+            }
+        }
+    }
+    let more = [i for i in 0..kit.KNOBS.len() if !listed.contains(kit.KNOBS[i].key)]
+    if !more.is_empty() {
+        kit.section(mut look, mut v, "More") { mut look, mut v => for i in more { knob_row(s, mut look, mut v, kit.KNOBS[i], values, i == more[0]) } }
+    }
+    kit.section(mut look, mut v, "Type") { mut look, mut v =>
+        for i in 0..kit.TYPE_KNOBS.len() { type_row(s, mut look, mut v, kit.TYPE_KNOBS[i], now.style.types.named(kit.TYPE_KNOBS[i].key), i == 0) }
+    }
+}
+
+/// One setting, with the control its value calls for.
+priv fn knob_row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, k: kit.Knob, values: std.json.Value, first: bool) {
+    let key = k.key.clone()
+    let now = if values.get_view(key) is .Some(x) { x.to_owned() } else { std.json.Value.Null }
+    kit.setting(mut look, mut v, "knob-${key}", kit.Words { title: key_title(key), about: k.doc.clone(), first: first }) { mut look, mut v =>
+        match k.kind {
+            .Number { min, max, step } => number(look, mut v, (now.as_f64() ?? 0.0).to_f32(), kit.Span { min, max, step }, { to => change(.Setting { key: key.clone(), value: number_json(to) }) })
+            .Flag => { let on = now is .Bool(true); kit.switch(look, mut v, "switch", on, .Some(change(.Setting { key: key.clone(), value: .Bool(!on) })), kit.card_ground(look)) }
+            .Choice(words) => {
+                let all = [w.clone() for w in words.split(", ")]
+                let titles = [key_title(w) for w in all]
+                kit.segments(look, mut v, "choices", titles, index_in(all, now.as_str() ?? ""), { i => change(.Setting { key: key.clone(), value: .Str(all[i].clone()) }) })
+            }
+            .Text => {
+                let text = now.as_str() ?? ""
+                kit.push(look, mut v, "text", if text.is_empty() { "None" } else { text.clone() }, .Some(change(.PickText { key: key.clone(), now: text.clone() })), kit.card_ground(look))
+            }
+        }
+    }
+    if s.settings.picker is .Text { key: open, field } {
+        if open == key {
+            v.row("knob-line", ui.Box { gap: 12.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0, top: 0.0, bottom: 12.0, specified: true } }) { mut v =>
+                kit.boxed_field(look, mut v, "knob", "Empty", field, .Fill, { move change => .Settings(.Edit(.TypedText(change))) })
+                kit.label(look, mut v, "hint", "↵ to set", look.style.types.caption, .SecondaryText)
+            }
+            v.on_input { move e => match e.kind { .Key { key: .Enter, .. } => .Send(.Settings(.Edit(.KeepText))), _ => .Pass } }
+        }
+    }
+}
+
+fn change(move does: ThemeEdit) -> Msg { .Settings(.Edit(does)) }
+
+/// Whole numbers without a point, as theme files have them.
+priv fn number_json(n: f32) -> std.json.Value { .Number(std.json.Number { text: if std.f32.round(n) == n { "${n.to_i64()}" } else { fixed(n) } }) }
+
+/// One decimal, which is as fine as any slider's step.
+fn fixed(n: f32) -> str {
+    let tenths = std.f32.round(std.f32.abs(n) * 10.0).to_u64()
+    "${if n < 0.0 { "-" } else { "" }}${tenths / 10}.${tenths % 10}"
+}
+
+fn index_in(all: [str], one: str) -> u64 {
+    for i in 0..all.len() { if all[i] == one { return i } }
+    0
+}
+
+priv fn number(look: kit.Look, mut v: ui.View<Msg>, n: f32, span: kit.Span, send: |f32| -> Msg) {
+    kit.slider(look, mut v, "slider", n, span, 150.0, send)
+    v.row("value", ui.Box { w: .Fixed(34.0) }) { mut v => kit.label(look, mut v, "text", if span.step < 1.0 { fixed(n) } else { "${std.f32.round(n).to_i64()}" }, code_type(look), .SecondaryText) }
+}
+
+/// Numbers and colour codes, in the theme's monospaced font.
+fn code_type(look: kit.Look) -> kit.Type { let t = look.style.types.caption; t.font = .Mono; t.slot = 0; t.tracking = 0.0; t }
+
+/// One text style: what it is for, a sample in it, and its parts under it when open.
+priv fn type_row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, k: kit.TypeKnob, t: kit.Type, first: bool) {
+    let key = k.key.clone()
+    let word = match t.font { .Sans => "sans", .Mono => "mono", .Display => "display" }
+    let summary = "${short_number(t.size)} · ${short_number(t.weight)} · ${word}${if t.italic { " · italic" } else { "" }}"
+    kit.setting(mut look, mut v, "type-${key}", kit.Words { title: key_title(key), about: k.doc.clone(), first: first }) { mut look, mut v =>
+        let sample = look.style.types.named(key)
+        sample.size = std.num.min(sample.size, 22.0)
+        kit.label(look, mut v, "sample", "Aa", sample, .Text)
+        kit.push(look, mut v, "open", summary, .Some(change(.PickType(key.clone()))), kit.card_ground(look))
+    }
+    let open = if s.settings.picker is .Type(now) { now == key } else { false }
+    if !open { return }
+    let ground = kit.card_ground(look)
+    v.col("type-editor", ui.Box { gap: 6.0, pad: ui.Insets { left: 24.0, right: 24.0, top: 0.0, bottom: 12.0, specified: true } }) { mut v =>
+        type_part(look, mut v, "Size") { mut v => number(look, mut v, t.size, kit.Span { min: 8.0, max: 60.0, step: 0.5 }, { n => let to = t; to.size = n; change(.Type { key: key.clone(), to }) }) }
+        type_part(look, mut v, "Weight") { mut v => number(look, mut v, t.weight, kit.Span { min: 100.0, max: 900.0, step: 50.0 }, { n => let to = t; to.weight = n; change(.Type { key: key.clone(), to }) }) }
+        type_part(look, mut v, "Font") { mut v =>
+            kit.segments(look, mut v, "fonts", ["Sans", "Mono", "Display"], match t.font { .Sans => 0, .Mono => 1, .Display => 2 }, { i => let to = t; to.font = match i { 0 => .Sans, 1 => .Mono, _ => .Display }; change(.Type { key: key.clone(), to }) })
+        }
+        type_part(look, mut v, "Italic") { mut v => let to = t; to.italic = !t.italic; kit.switch(look, mut v, "switch", t.italic, .Some(change(.Type { key: key.clone(), to })), ground) }
+        type_part(look, mut v, "Tracking") { mut v => number(look, mut v, t.tracking, kit.Span { min: -2.0, max: 6.0, step: 0.1 }, { n => let to = t; to.tracking = n; change(.Type { key: key.clone(), to }) }) }
+        type_part(look, mut v, "Line height") { mut v => number(look, mut v, t.line_height, kit.Span { min: 0.0, max: 80.0, step: 1.0 }, { n => let to = t; to.line_height = n; change(.Type { key: key.clone(), to }) }) }
+        v.row("done", ui.Box { justify: .End }) { mut v => kit.push(look, mut v, "button", "Done", .Some(change(.Shut)), ground) }
+    }
+}
+
+priv fn type_part(look: kit.Look, mut v: ui.View<Msg>, title: str, control: |mut ui.View<Msg>| -> ()) {
+    v.row(title, ui.Box { h: .Fixed(30.0), gap: 10.0, align: .Center }) { mut v =>
+        kit.label(look, mut v, "title", title, look.style.types.body, .SecondaryText)
+        v.spacer("space", .Fill, .Fixed(1.0))
+        control(mut v)
+    }
+}
+
+/// `14` rather than `14.0`.
+priv fn short_number(n: f32) -> str { if std.f32.round(n) == n { "${n.to_i64()}" } else { fixed(n) } }

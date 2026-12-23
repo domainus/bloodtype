@@ -51,6 +51,7 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .CopyCode(text) => { s.copied = .Some(text.clone()); s.toast = .Some("Code copied") }
         .Active(on) => if !on { dispatch(mut s, .Dismiss, mut cmds) }
         .Summon => dispatch(mut s, .Summon, mut cmds)
+        .Settings(does) => settings_step(mut s, move does, mut cmds)
         .Landed(done) => land(mut s, move done, mut cmds)
     }
 }
@@ -72,6 +73,7 @@ priv fn land(mut s: State, move done: Landed, mut cmds: ui.Cmds<Msg>) {
         .Peek { path, holds } => peek_landed(mut s, move path, move holds)
         .Plugin { news, slice } => plugin_news(mut s, move news, move slice, mut cmds)
         .Theme(news) => theme_landed(mut s, move news)
+        .Settings(news) => settings_landed(mut s, move news)
         .Native(done) => native_landed(mut s, move done, mut cmds)
         .Served { plugin, id, ok, value } => if ok { answer_call(mut s, plugin, id, value) } else { refuse(mut s, plugin, id, value.as_str() ?? "") }
     }
@@ -307,6 +309,7 @@ pub fn run_as(mut s: State, id: rycast.launcher.ActionId, launch: str, mut cmds:
         }
         .Command(name) => match name {
             "shell.quit" => cmds.quit()
+            "settings.open" => { dispatch(mut s, .Dismiss, mut cmds); open_settings(mut s, .General) }
             "shell.rescan-apps" => { rescan(mut s); dispatch(mut s, .Dismiss, mut cmds) }
             "plugins.reload" => { load_plugins(mut s); dispatch(mut s, .Dismiss, mut cmds) }
             _ => return .Err("There is no command `${name}`")
@@ -327,6 +330,7 @@ priv fn run_action(mut s: State, does: rycast.launcher.Does, mut cmds: ui.Cmds<M
             let current = if s.catalog.aliases().get(key) is .Some(a) { a.to_owned() } else { "" }
             push(mut s, Frame.alias(key, title, current, s.query.value, s.phase.row()), mut cmds)
         }
+        .SetHotkey(key) => { dispatch(mut s, .Dismiss, mut cmds); open_recorder(mut s, key) }
         // A form's own action submits it.
         .View { does: .Plugin(_), .. } if in_form(s) => submit_form(mut s, mut cmds)
         .View { does: inner, item } => run_view_action(mut s, inner, item, mut cmds)

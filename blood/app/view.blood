@@ -41,6 +41,7 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Char('n'), control, .Key(.Down))
     v.key(.Char('p'), control, .Key(.Up))
     v.key(.Char('k'), kit.primary(), .Key(.Actions))
+    v.key(.Char(','), kit.primary(), .Settings(.Open))
     if dropdown_of(s) is .Some(_) { v.key(.Char('p'), kit.primary(), .Key(.Dropdown)) }
     // A grid owns all four directions while it shows: the caret stays put, as in Raycast's.
     if s.phase is .Open(_) && grid_of(s) is .Some(_) {

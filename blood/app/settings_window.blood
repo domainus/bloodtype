@@ -1,0 +1,44 @@
+/// Settings' own window. It is declared while it is open, so closing it lets go of everything.
+namespace rycast
+
+priv const SETTINGS_W: f32 = 880.0
+priv const SETTINGS_H: f32 = 620.0
+
+fn declare_settings(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    sh.window_with(.Settings, "Rycast Settings", ui.app.WindowSpec {
+        kind: .Standard {
+            initial_size: ui.app.Size { w: SETTINGS_W, h: SETTINGS_H }
+            min: .Some(ui.app.Size { w: 700.0, h: 460.0 })
+            // System Settings' shape: the content runs under the title bar, the traffic lights sit in
+            // the sidebar.
+            toolbar: .Unified { sidebar_w: kit.SIDEBAR_W + 2.0 * kit.SIDEBAR_INSET }
+        }
+        theme: if s.theme.showing() is .Dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+    })
+    sh.on_close(.Settings(.Close))
+}
+
+/// Dresses the window, uploads what it drew without, and moves the keyboard to where the state wants
+/// it. True when it has to draw again.
+fn settle_settings(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut pane: kit.Look, mut worn: u64, resources: str) -> bool needs { ui.WindowHost } {
+    if !r.is_open(.Settings) { return false }
+    let again = false
+    let _ = r.with_window(.Settings) { mut w =>
+        if dress(s.theme, mut pane, mut worn, resources, mut w) { again = true }
+        if pane.icons.settle(mut w) { again = true }
+    }
+    // A command's focus goes to the window it was sent from, so this one has to come from here.
+    if !(s.settings.reach is .Nowhere) && !again {
+        let _ = r.send(mut s, .Settings, .Settings(.Focus), { mut s, move m, mut c => update(mut s, move m, mut c) })
+        again = true
+    } else if !(s.settings.reach is .Nowhere) { r.wake_now() }
+    again
+}
+
+/// Lets go of the Hyper Key as the app closes: the one running, or one that started just now.
+fn stop_hyper(h: Hyper, done: std.sync.Channel<Landed>) needs { rycast.os.Hyper } {
+    if h.phase is .Active { port, .. } { rycast.os.Hyper.stop(port) }
+    let rest: Vec<Landed> = []
+    let _ = done.drain(mut rest)
+    for l in rest { if l is .Settings(.Hyper(.Started { port, .. })) { rycast.os.Hyper.stop(port) } }
+}

@@ -1,0 +1,200 @@
+/// Settings → Hotkeys: the Hyper Key, the recorder, and every command with the chord that runs it.
+namespace rycast
+
+/// One line of the list.
+priv struct Bindable {
+    action: str
+    title: str
+    detail: str
+    chord: Option<str>
+    /// The chord a plugin suggests, never bound until the user takes it.
+    suggested: Option<str>
+    /// Its default was changed.
+    changed: bool
+}
+
+/// How many matches a search lists.
+priv const FOUND_LIMIT: u64 = 30
+
+/// Without a search, what has a chord and then every command, so one can be bound without knowing its
+/// name; with one, whatever root search finds, apps and plugin items too.
+priv fn bindables(s: State) -> Vec<Bindable> {
+    let hints: Map<str, str> = []
+    for p in s.plugins.running { for c in p.adds.commands { if c.hotkey is .Some(chord) { hints.insert("plugin:${c.id}", chord.clone()) } } }
+    let actions: Vec<str> = []
+    let typed = s.settings.filter.value.trim().clone()
+    if typed.is_empty() {
+        for a in s.native.hotkeys.changes.actions() { actions.push(a.clone()) }
+        let suggested = hints.keys()
+        suggested.sort()
+        let commands = [(std.text.lower(i.title), i.key.clone()) for i in s.catalog.items() if i.kind is .Command | .PluginCommand]
+        commands.sort_by { (a: (str, str), b: (str, str)) -> Ordering => std.text.cmp(a.0, b.0) }
+        for k in suggested { if !actions.contains(k) { actions.push(k.clone()) } }
+        for c in commands { if !actions.contains(c.1) { actions.push(c.1.clone()) } }
+    } else {
+        for d in default_keys() { if s.catalog.get(d.action) is .None && std.text.lower(d.title).contains(std.text.lower(typed)) { actions.push(d.action.clone()) } }
+        for i in s.catalog.rank(typed, s.now_ms, FOUND_LIMIT) { actions.push(s.catalog.items()[i].key.clone()) }
+    }
+    let out: Vec<Bindable> = []
+    for a in actions { out.push(bindable(s, a, if hints.get_view_str(a) is .Some(chord) { Option.Some(chord.to_owned()) } else { .None })) }
+    out
+}
+
+priv fn bindable(s: State, action: str, suggested: Option<str>) -> Bindable {
+    let info = hotkey_info(s, action)
+    let detail = if s.catalog.get(action) is .Some(item) { item.detail() } else { "Rycast" }
+    Bindable { action: action.clone(), title: info.title.clone(), detail, chord: info.chord.clone(), suggested: suggested.clone(), changed: info.default is .Some(_) && s.native.hotkeys.changes.has(action) }
+}
+
+fn hotkeys_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    kit.caption(look, mut v, "about", "Hotkeys work from any app. Find any app, command or item and click its shortcut field to record one, or use “Set Hotkey…” (${menu_chord()}) in the launcher.")
+    hyper_card(s, mut look, mut v)
+    recorder_card(s, mut look, mut v)
+    kit.search_box(mut look, mut v, "filter", "Search apps, commands and items to bind…", s.settings.filter, 30.0, look.palette.ground(), { move change => .Settings(.Filter(change)) })
+    kit.section(mut look, mut v, "") { mut look, mut v => bindable_rows(s, mut look, mut v) }
+}
+
+priv fn bindable_rows(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let rows = bindables(s)
+    if rows.is_empty() { kit.note(look, mut v, "none", "Nothing matches") }
+    let listening = if s.settings.recorder is .Recording(action) { action.clone() } else { "" }
+    for i in 0..rows.len() {
+        let b = rows[i]
+        kit.plain_row(mut look, mut v, "hotkey-${b.action}", i == 0) { mut look, mut v => binding(s, b, b.action == listening, mut look, mut v) }
+        for r in s.native.hotkeys.refused { if r.0 == b.action { refusal(look, mut v, b.action, r.1) } }
+    }
+}
+
+/// Why the system doesn't let a hotkey run, under its row.
+priv fn refusal(look: kit.Look, mut v: ui.View<Msg>, action: str, why: str) {
+    v.row("refused-${action}", ui.Box { pad: ui.Insets { left: 12.0, right: 12.0, top: 0.0, bottom: 8.0, specified: true } }) { mut v => kit.paragraph(look, mut v, "text", "The system refused it: ${why}", look.style.types.caption, .Danger) }
+}
+
+priv fn binding(s: State, b: Bindable, live: bool, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let ground = kit.card_ground(look)
+    v.row("words", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+        // The words share what the controls leave; a long title is cut rather than pushing them out.
+        let title = look.texts.widths.cut(mut v, b.title, look.style.types.body, 230.0)
+        kit.label(look, mut v, "title", title, look.style.types.body, .Text)
+        let left = 250.0 - look.texts.widths.of(mut v, title, look.style.types.body)
+        if left > 24.0 {
+            let detail = look.texts.widths.cut(mut v, b.detail, look.style.types.caption, left)
+            kit.label(look, mut v, "detail", detail, look.style.types.caption, .SecondaryText)
+        }
+    }
+    if b.suggested is .Some(chord) {
+        if b.chord is .None && !live { suggestion(s, mut look, mut v, b.action, chord, ground) }
+    }
+    kit.shortcut_field(mut look, mut v, "record", caps_of(s, b.chord), live, .Settings(.Record(.Start(b.action.clone()))))
+    // It keeps its place with nothing to clear, so the fields line up.
+    if b.chord is .Some(_) && !live { kit.clear_button(mut look, mut v, "clear", .Settings(.Unbind(b.action.clone()))) } else { v.spacer("no-clear", .Fixed(20.0), .Fixed(1.0)) }
+    if b.changed { kit.push(look, mut v, "reset", "Reset", .Some(.Settings(.ResetHotkey(b.action.clone()))), ground) }
+}
+
+/// "Use ⌥ Space": the shortcut the command's plugin suggests.
+priv fn suggestion(s: State, mut look: kit.Look, mut v: ui.View<Msg>, action: str, chord: str, ground: ui.Color) {
+    let style = v.style(ui.Style { radius: look.style.rounder(kit.PUSH_H, 2.0), bg: .Some(look.palette.over(ground, .Control)), hover_bg: .Some(look.palette.over(ground, .Control, 1.6)), pad: ui.Insets { left: 12.0, right: 6.0, top: 0.0, bottom: 0.0, specified: true } })
+    v.row("suggest", ui.Box { style, w: .Hug, h: .Fixed(kit.PUSH_H), gap: 6.0, align: .Center }) { mut v =>
+        v.on_click(.Settings(.Suggested { action: action.clone(), chord: chord.clone() }))
+        kit.label(look, mut v, "text", "Use", look.style.types.button, .Text)
+        kit.keys(mut look, mut v, caps_of(s, .Some(chord.clone())), look.palette.over(ground, .Control))
+    }
+}
+
+/// What is being recorded leads the page, so "Set Hotkey…" on any item has something to show even when
+/// that item isn't in the list below.
+priv fn recorder_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let ground = kit.card_ground(look)
+    match s.settings.recorder {
+        .Idle => {}
+        .Recording(action) => {
+            // It has the keyboard: the next chord is recorded, wherever it would have gone.
+            v.col("recorder", ui.Box { style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()) }) }) { mut v =>
+                kit.card(mut look, mut v, "card") { mut look, mut v =>
+                    let about = if std.os.macos() { "Use at least one modifier (⌘ ⌥ ⌃ ⇧), or a function key. Esc cancels." } else { "Use at least one modifier (Ctrl, Alt, Shift or Super), or a function key. Esc cancels." }
+                    kit.setting(mut look, mut v, "row", kit.Words { title: "Press a shortcut for ${hotkey_info(s, action).title}", about, first: true }) { mut look, mut v =>
+                        listening_mark(mut look, mut v)
+                    }
+                }
+            }
+            v.on_input { move e => match e.kind {
+                .Key { key, repeat } => if repeat { .Take } else { match recorder_key(s, key, e.mods) { .Some(event) => .Send(.Settings(.Record(event))), .None => .Take } }
+                .Text(_) | .Composing { .. } => .Take
+                _ => .Pass
+            } }
+        }
+        .Asking { chord, owner, .. } => kit.card(mut look, mut v, "asking") { mut look, mut v =>
+            let caps = std.text.join(caps_of(s, .Some(chord.clone())), if std.os.macos() { "" } else { "+" })
+            kit.setting(mut look, mut v, "row", kit.Words { title: "${caps} is already used by ${hotkey_info(s, owner).title}", about: "Move it here, and it stops working there.", first: true }) { mut look, mut v =>
+                kit.push(look, mut v, "keep", "Keep It There", .Some(.Settings(.Record(.Cancel))), ground)
+                kit.push(look, mut v, "move", "Move It Here", .Some(.Settings(.Record(.Replace))), ground, .Primary)
+            }
+        }
+    }
+}
+
+priv fn listening_mark(mut look: kit.Look, mut v: ui.View<Msg>) {
+    let ground = kit.card_ground(look)
+    let style = v.style(ui.Style { radius: look.style.rounder(kit.PUSH_H, 2.0), bg: .Some(look.palette.over(ground, .Accent, 0.25)), pad: ui.Insets.xy(8.0, 0.0) })
+    v.row("listening", ui.Box { style, w: .Hug, h: .Fixed(24.0), align: .Center }) { mut v => kit.label(look, mut v, "text", "Listening…", look.style.types.cap, .Text) }
+    kit.push(look, mut v, "cancel", "Cancel", .Some(.Settings(.Record(.Cancel))), ground)
+}
+
+/// The Hyper Key's card (Tinycast has its own in Settings → General,
+/// `Tinycast/Features/HotKeys/Settings/HyperKeySettingsSection.swift`; here it sits with the hotkeys it
+/// is for).
+priv fn hyper_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let ground = kit.card_ground(look)
+    let c = s.settings.hyper.choice
+    let set = c.key is .Some(_)
+    let about = if c.key is .Some(k) { "${hyper_title(k)} sends ${c.glyphs()}: bind any hotkey below while holding it." } else { "Hold one key to press ${c.glyphs()} together. Hotkeys on that chord then take one finger." }
+    let (state, ink): (str, kit.Token) = match s.settings.hyper.phase {
+        .Off => ("", .SecondaryText)
+        .Starting => ("Starting…", .SecondaryText)
+        .Active { .. } => ("On", .Green)
+        .NeedsAccess(_) => ("Rycast requires the two permissions below. If they're already on, quit and reopen Rycast.", .Orange)
+        .Failed(why) => (why.clone(), .Danger)
+    }
+    kit.card(mut look, mut v, "hyper") { mut look, mut v =>
+        kit.setting(mut look, mut v, "key", kit.Words { title: "Hyper Key", about: about.clone(), state: state.clone(), ink, first: true }) { mut look, mut v =>
+            kit.popup(mut look, mut v, "pick", if c.key is .Some(k) { hyper_title(k) } else { "None" }, .Settings(.Hyper(c.with_key(next_key(c.key)))))
+        }
+        if s.settings.hyper.phase is .NeedsAccess(grants) {
+            permission_row(mut look, mut v, grants.accessibility, .Accessibility, "Accessibility", "Accessibility is required so Rycast can turn the keys you press into Hyper.")
+            permission_row(mut look, mut v, grants.input_monitoring, .InputMonitoring, "Input Monitoring", "Input Monitoring is required so Rycast can listen for your Hyper Key.")
+        }
+        if c.key == .Some("caps-lock") {
+            kit.setting(mut look, mut v, "quick", kit.Words { title: "Quick press", about: "What pressing it on its own does." }) { mut look, mut v =>
+                let at: u64 = 0
+                for i in 0..rycast.os.QUICK_PRESSES.len() { if rycast.os.QUICK_PRESSES[i].1 == c.quick_press { at = i } }
+                let next = c.clone()
+                next.quick_press = rycast.os.QUICK_PRESSES[(at + 1) % rycast.os.QUICK_PRESSES.len()].1.clone()
+                kit.popup(mut look, mut v, "pick", rycast.os.QUICK_PRESSES[at].2, .Settings(.Hyper(next)))
+            }
+        }
+        kit.setting(mut look, mut v, "shift", kit.Words { title: "Include Shift (⇧)", about: "Off: Hyper is ⌃⌥⌘, and Hyper with Shift is a chord of its own." }) { mut look, mut v =>
+            let next = c.clone()
+            next.include_shift = !c.include_shift
+            kit.switch(look, mut v, "switch", c.include_shift, if set { Option.Some(Msg.Settings(.Hyper(next))) } else { .None }, ground)
+        }
+        kit.setting(mut look, mut v, "glyph", kit.Words { title: "Replace occurrences of ${c.glyphs()} with ✦" }) { mut look, mut v =>
+            let next = c.clone()
+            next.glyph = !c.glyph
+            kit.switch(look, mut v, "switch", c.glyph, if set { Option.Some(Msg.Settings(.Hyper(next))) } else { .None }, ground)
+        }
+    }
+}
+
+/// The key after `now` in the list, "None" after the last.
+priv fn next_key(now: Option<str>) -> Option<str> {
+    let .Some(name) = now else { return .Some(rycast.os.HYPER_KEYS[0].1.clone()) }
+    for i in 0..rycast.os.HYPER_KEYS.len() - 1 { if rycast.os.HYPER_KEYS[i].1 == name { return .Some(rycast.os.HYPER_KEYS[i + 1].1.clone()) } }
+    .None
+}
+
+priv fn permission_row(mut look: kit.Look, mut v: ui.View<Msg>, has: bool, grant: rycast.os.HyperGrant, title: str, about: str) {
+    kit.setting(mut look, mut v, title, kit.Words { title: title.clone(), about: about.clone() }) { mut look, mut v =>
+        if has { kit.label(look, mut v, "granted", "✓ Granted", look.style.types.body, .Green) }
+        else { kit.push(look, mut v, "grant", "Grant", .Some(.Settings(.Allow(grant))), kit.card_ground(look)) }
+    }
+}

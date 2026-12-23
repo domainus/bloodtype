@@ -1,0 +1,196 @@
+/// Settings → Appearance: light or dark and each one's theme, a picture of the launcher in the theme
+/// showing, and the colours of the editor (`settings_editor.blood` has the rest).
+namespace rycast
+
+fn appearance_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    themes_card(s, mut look, mut v)
+    let t = edited(s)
+    let about = match draft_of(s, t.id) {
+        .Original => "${t.name} as it comes. Your changes show at once and stay on top of ${t.name}; Reset brings back the original."
+        .Changed => "${t.name} with your changes. Everything you haven't changed is still ${t.name}; Reset to ${t.name} brings back the original."
+        .Unsaved => "Unsaved changes to ${t.name}: Save keeps them, Revert drops them."
+    }
+    kit.caption(look, mut v, "about", about)
+    let palette = t.palette()
+    let parts: [(str, [kit.Token])] = [
+        ("Surfaces", [.Background, .BackgroundEnd, .Raised, .Border, .Separator, .Shadow, .Dim])
+        ("Text", [.Text, .SecondaryText, .TertiaryText])
+        ("Selection and Controls", [.Selection, .SelectionText, .Control, .Accent, .Focus, .Danger])
+        ("Plugin Colors", [.Red, .Orange, .Yellow, .Green, .Blue, .Purple, .Magenta])
+    ]
+    for part in parts {
+        kit.section(mut look, mut v, part.0) { mut look, mut v => for i in 0..part.1.len() { color_row(s, mut look, mut v, part.1[i], palette.rgba(part.1[i]), i == 0) } }
+    }
+    style_sections(s, mut look, mut v)
+}
+
+/// Where the theme being edited stands.
+@derive(Copy, Eq)
+priv enum Draft { Original, Changed, Unsaved }
+
+priv fn draft_of(s: State, id: str) -> Draft { if s.theme.themes.is_draft(id) { .Unsaved } else if s.theme.themes.is_changed(id) { .Changed } else { .Original } }
+
+/// Revert and Save in the toolbar, or Reset once changes are kept.
+fn draft_buttons(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let t = edited(s)
+    let ground = look.palette.ground()
+    let draft = draft_of(s, t.id)
+    if draft is .Changed { kit.push(look, mut v, "reset", "Reset to ${t.name}", .Some(change(.Reset)), ground); return }
+    let live = draft is .Unsaved
+    v.row("draft", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        if live { kit.label(look, mut v, "text", "Unsaved changes", look.style.types.caption, .SecondaryText) }
+        kit.push(look, mut v, "revert", "Revert", if live { Option.Some(change(.Revert)) } else { .None }, ground)
+        kit.push(look, mut v, "save", "Save", if live { Option.Some(change(.Save)) } else { .None }, ground, .Primary)
+    }
+}
+
+/// How many themes stand side by side: as many as the card has room for at the window's usual width.
+priv const SWATCHES: u64 = 5
+
+priv fn themes_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    kit.section(mut look, mut v, "Appearance") { mut look, mut v =>
+        kit.setting(mut look, mut v, "mode", kit.Words { title: "Appearance", about: "Follow the system, or always use light or dark.", first: true }) { mut look, mut v =>
+            let now: u64 = match s.theme.themes.choice.mode { .System => 0, .Light => 1, .Dark => 2 }
+            kit.segments(look, mut v, "modes", ["System", "Light", "Dark"], now, { i => .Settings(.Mode(match i { 0 => .System, 1 => .Light, _ => .Dark })) })
+        }
+        theme_swatches(s, look, mut v, .Dark)
+        theme_swatches(s, look, mut v, .Light)
+        broken_files(s, look, mut v)
+        theme_files(s, mut look, mut v)
+    }
+}
+
+priv fn theme_swatches(s: State, look: kit.Look, mut v: ui.View<Msg>, a: kit.Appearance) {
+    kit.hairline(look, mut v, "swatches-${a.word()}")
+    let at = [i for i in 0..s.theme.themes.all.len() if s.theme.themes.all[i].appearance == a]
+    v.col("swatches-${a.word()}", ui.Box { gap: 10.0, pad: ui.Insets.xy(12.0, 10.0) }) { mut v =>
+        kit.label(look, mut v, "title", if a is .Dark { "Dark theme" } else { "Light theme" }, look.style.types.body, .Text)
+        let line: u64 = 0
+        while line * SWATCHES < at.len() {
+            v.row_ix(line, ui.Box { gap: 12.0 }) { mut v =>
+                for n in line * SWATCHES..std.num.min((line + 1) * SWATCHES, at.len()) { theme_swatch(s, look, mut v, at[n]) }
+            }
+            line += 1
+        }
+    }
+}
+
+priv fn broken_files(s: State, look: kit.Look, mut v: ui.View<Msg>) {
+    for i in 0..s.theme.themes.broken.len() {
+        kit.hairline(look, mut v, "broken-${i}")
+        kit.note(look, mut v, "broken-${i}", s.theme.themes.broken[i].text(), .Danger)
+    }
+}
+
+priv fn theme_files(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let ground = kit.card_ground(look)
+    kit.setting(mut look, mut v, "files", kit.Words { title: "Theme files", about: "Each theme is a TOML file; write your own in the themes folder. Changes made below or by Quick AI stay on top of a theme until you reset it." }) { mut look, mut v =>
+        let t = edited(s)
+        let folder = themes_folder(s.config)
+        if t.origin is .User { kit.push(look, mut v, "reveal", if std.os.macos() { "Show in Finder" } else { "Show in Folder" }, .Some(.Settings(.Reveal("${folder}/${t.id}.toml"))), ground) }
+        kit.push(look, mut v, "folder", "Open Folder", .Some(.Settings(.OpenFolder(folder))), ground)
+    }
+}
+
+/// A theme as a little picture of itself: its surface, a picked row and its accent, and its name. The
+/// one in use has an accent ring.
+priv fn theme_swatch(s: State, look: kit.Look, mut v: ui.View<Msg>, at: u64) {
+    let one = s.theme.themes.all[at]
+    let p = one.changed(s.theme.themes.changes_to(one.id)).palette()
+    let used = s.theme.is_used(at)
+    let ring = if used { look.palette.of(.Accent).with_alpha(1.0) } else { ui.Color.clear() }
+    v.col(one.id, ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+        v.on_click(.Settings(.Theme(one.id.clone())))
+        v.col("ring", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets.all(4.0), style: v.style(ui.Style { radius: 11.0, border_w: 2.0, border: .Some(ring) }) }) { mut v =>
+            let ground = p.ground().with_alpha(1.0)
+            let face = v.style(ui.Style { radius: 8.0, bg: .Some(ground), border_w: 1.0, border: .Some(p.over(ground, .Border)) })
+            v.col("face", ui.Box { style: face, w: .Fixed(96.0), h: .Fixed(58.0), gap: 5.0, pad: ui.Insets.all(8.0) }) { mut v =>
+                bar(mut v, "field", 48.0, 8.0, p.over(ground, .SecondaryText, 0.5))
+                let row = p.over(ground, .Selection)
+                v.row("pick", ui.Box { h: .Fixed(12.0), gap: 4.0, align: .Center, style: v.style(ui.Style { radius: 4.0, bg: .Some(row), pad: ui.Insets.xy(4.0, 0.0) }) }) { mut v =>
+                    bar(mut v, "dot", 5.0, 5.0, p.over(row, .Accent))
+                    bar(mut v, "text", 30.0, 4.0, p.over(row, .Text))
+                }
+                bar(mut v, "line", 60.0, 6.0, p.over(ground, .SecondaryText, 0.35))
+            }
+        }
+        kit.label(look, mut v, "name", one.name, look.style.types.label, if used { .Text } else { .SecondaryText })
+    }
+}
+
+priv fn bar(mut v: ui.View<Msg>, key: str, w: f32, h: f32, ink: ui.Color) { v.rect(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: h / 2.0, bg: .Some(ink) }) }) }
+
+/// One colour: its name, what it colours, its code and its swatch; the picker under it when open.
+priv fn color_row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, token: kit.Token, rgba: u32, first: bool) {
+    let row = kit.TOKENS[std.arena.Ordinal.index(token)]
+    let open = if s.settings.picker is .Color { token: t, .. } { t == token } else { false }
+    kit.setting(mut look, mut v, "color-${row.key}", kit.Words { title: key_title(row.key), about: row.doc.clone(), first: first }) { mut look, mut v =>
+        kit.label(look, mut v, "code", hex_text(rgba), code_type(look), .SecondaryText)
+        kit.swatch(look, mut v, "swatch", rgba, open, change(.PickColor(token)))
+    }
+    if s.settings.picker is .Color { token: t, hsv, hex } {
+        if t != token { return }
+        let alpha = (rgba & 0xff).to_f32() / 255.0
+        v.row("color-editor", ui.Box { gap: 24.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 0.0, bottom: 12.0, specified: true } }) { mut v =>
+            v.col("pick", ui.Box { w: .Hug, gap: 10.0 }) { mut v =>
+                kit.color_picker(look, mut v, hsv, { to => change(.Hsv(to)) })
+                kit.boxed_field(look, mut v, "hex", "#rrggbb", hex, .Fixed(kit.SQUARE_W), { move c => .Settings(.Edit(.Hex(c))) })
+            }
+            v.col("side", ui.Box { w: .Fixed(200.0), gap: 6.0 }) { mut v =>
+                kit.label(look, mut v, "title", "Opacity", look.style.types.body, .Text)
+                kit.slider(look, mut v, "opacity", alpha, kit.Span { min: 0.0, max: 1.0, step: 0.01 }, 200.0, { to => change(.Alpha(to)) })
+                kit.label(look, mut v, "percent", "${std.f32.round(alpha * 100.0).to_i64()}%", look.style.types.caption, .SecondaryText)
+                kit.push(look, mut v, "done", "Done", .Some(change(.Shut)), kit.card_ground(look))
+            }
+        }
+    }
+}
+
+/// The launcher as the theme draws it, and a strip of the colours it doesn't show.
+fn theme_preview(mut look: kit.Look, mut v: ui.View<Msg>) {
+    let (st, p) = (look.style, look.palette)
+    let ground = p.ground()
+    let surface = ui.Style { radius: st.panel_radius, corners: st.corners.shape(), clip_children: true, border_w: st.border_width, border: .Some(p.over(ground, .Border)), bg: .Some(ground.with_alpha(1.0)), shadow_blur: 24.0, shadow_dy: 6.0, shadow_alpha: p.shadow_alpha(ground, 0.6) }
+    if p.fades() { surface.bg = .None; surface.gradient = .Some(ui.Gradient { from: p.of(.Background).with_alpha(1.0), to: p.of(.BackgroundEnd).with_alpha(1.0), vertical: true }) }
+    v.col("preview-panel", ui.Box { w: .Fill, style: v.style(surface) }) { mut v =>
+        v.row("search", ui.Box { h: .Fixed(st.search_height), gap: 12.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+            kit.search_mark(mut look, mut v)
+            kit.label(look, mut v, "hint", "Search for apps and commands…", st.types.search, .TertiaryText)
+            v.spacer("space", .Fill, .Fixed(1.0))
+            kit.label(look, mut v, "ask", "Quick AI", st.types.body, .TertiaryText)
+            kit.keys(mut look, mut v, ["⇥"], ground)
+        }
+        v.rect("rule", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.over(ground, .Separator)) }) })
+        v.col("rows", ui.Box { pad: ui.Insets.xy(st.list_inset, 6.0) }) { mut v =>
+            sample_row(mut look, mut v, 0, kit.Row { title: "Open Settings", detail: "Rycast", badge: .Some("set"), kind: "Command" }, "settings")
+            sample_row(mut look, mut v, 1, kit.Row { title: "Open Camera", detail: "Camera", kind: "Command" }, "camera")
+        }
+        v.row("foot", ui.Box { h: .Fixed(st.foot_height()), align: .Center, justify: .End, pad: ui.Insets.xy(st.bar_inset, 0.0) }) { mut v =>
+            kit.action_bar(mut look, mut v, [kit.Hint { title: "Open Command", caps: ["↵"] }, kit.Hint { title: "Actions", caps: kit.caps("cmd+k") }], { _i => .Settings(.Focus) })
+        }
+    }
+    v.row("strip", ui.Box { gap: 14.0, align: .Center, pad: ui.Insets { left: 4.0, right: 4.0, top: 10.0, bottom: 0.0, specified: true } }) { mut v =>
+        kit.push(look, mut v, "primary", "Primary", .Some(.Settings(.Focus)), ground, .Primary)
+        let field = v.style(ui.Style { radius: 6.0, bg: .Some(p.over(ground, .Control)), border_w: 2.0, border: .Some(p.over(ground, .Focus)), pad: ui.Insets.xy(8.0, 0.0) })
+        v.row("focused", ui.Box { style: field, w: .Fixed(150.0), h: .Fixed(26.0), align: .Center }) { mut v => kit.label(look, mut v, "text", "Focused field", st.types.body, .Text) }
+        kit.label(look, mut v, "wrong", "Something went wrong", st.types.body, .Danger)
+        v.spacer("space", .Fill, .Fixed(1.0))
+        v.row("hues", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+            for t in [kit.Token.Red, .Orange, .Yellow, .Green, .Blue, .Purple, .Magenta] { bar(mut v, kit.TOKENS[std.arena.Ordinal.index(t)].key, 12.0, 12.0, p.of(t)) }
+        }
+    }
+}
+
+priv fn sample_row(mut look: kit.Look, mut v: ui.View<Msg>, at: u64, row: kit.Row, symbol: str) {
+    let ground = kit.row_ground(look, at == 0)
+    kit.result_row(mut look, mut v, at, row, at == 0, .Settings(.Focus)
+        { mut look, mut v => sample_icon(mut look, mut v, symbol, ground) }
+        { mut look, mut v => if at == 1 { kit.tag(look, mut v, "new", "New", look.palette.rgba(.Green), ground) } }
+    )
+}
+
+priv fn sample_icon(mut look: kit.Look, mut v: ui.View<Msg>, symbol: str, ground: ui.Color) {
+    let size = look.style.icon_size
+    let style = v.style(ui.Style { radius: look.style.icon_radius, bg: .Some(look.palette.over(ground, .Control)) })
+    v.row("tile", ui.Box { style, w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "icon", symbol, size * 0.64, look.palette.rgba(.Text)) }
+}
