@@ -145,7 +145,9 @@ pub fn draw_peek(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     v.col("peek", ui.Box { h: .Fixed(h), gap: 10.0, pad: ui.Insets.all(14.0) }) { mut v =>
         v.row("head", ui.Box { gap: 10.0, align: .Center }) { mut v =>
             v.row("lead", ui.Box { w: .Fixed(st.icon_size), h: .Fixed(st.icon_size), align: .Center, justify: .Center }) { mut v =>
-                if look.pictures.get(kit.PictureKey.fit("app:${path}", st.icon_size, st.icon_size)) is .Some(shown) {
+                // A picture is its own icon.
+                let picture = match s.preview { .Ready { holds, .. } => holds.body is .Picture, _ => false }
+                if look.pictures.get(kit.PictureKey.fit(if picture { path } else { "app:${path}" }, st.icon_size, st.icon_size)) is .Some(shown) {
                     v.image("icon", ui.Size { w: std.num.min(shown.w, st.icon_size), h: std.num.min(shown.h, st.icon_size) }, shown.image)
                 } else { icon(s, mut look, mut v, "icon", .Glyph(if folder { "📁" } else { "📄" }), Slot.square(st.icon_size, ground)) }
             }
@@ -156,7 +158,7 @@ pub fn draw_peek(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
         }
         kit.rule(look, mut v, "rule", ground)
         if !loaded { kit.heading(look, mut v, "loading", "Loading…"); return }
-        if s.preview is .Ready { holds, .. } { peek_body(path, holds, mut look, mut v, h - 28.0 - 31.0 - 21.0) }
+        if s.preview is .Ready { holds, .. } { peek_body(path, holds, mut look, mut v, h - 14.0 - 33.25 - 21.0) }
     }
 }
 
@@ -179,9 +181,12 @@ priv fn peek_body(path: str, holds: Holds, mut look: kit.Look, mut v: ui.View<Ms
         .Text { text, more } => v.col("card", card) { mut v =>
             let runs: Vec<kit.Run> = [kit.Run { text: text.clone(), type_: PEEK_TEXT, ink: p.of(.Text) }]
             let set = kit.set_runs(mut look.texts.widths, mut v, move runs, width)
-            let shown = std.num.min(set.lines, ((tall - 28.0) / PEEK_TEXT.line_height).to_u64() + 2)
+            // Whole lines only, the last given up to say there is more.
+            let fits = ((tall - 28.0) / PEEK_TEXT.line_height).to_u64()
+            let cut = more || set.lines > fits
+            let shown = std.num.min(set.lines, if cut { fits - 1 } else { fits })
             set.draw(mut v, "text", PEEK_TEXT.line_height, .Start, 0, shown, { _ => .None })
-            if more && shown == set.lines { kit.label(look, mut v, "more", "…", PEEK_TEXT, .SecondaryText) }
+            if cut { kit.label(look, mut v, "more", "…", PEEK_TEXT, .SecondaryText) }
         }
         .Folder { entries, more } => v.col("card", ui.Box { gap: 4.0, ..card }) { mut v =>
             for i in 0..entries.len() {
@@ -195,7 +200,7 @@ priv fn peek_body(path: str, holds: Holds, mut look: kit.Look, mut v: ui.View<Ms
         }
         .Picture => v.col("picture", ui.Box { h: .Fixed(tall), align: .Center, justify: .Center }) { mut v =>
             if look.pictures.get(kit.PictureKey.fit(path, width + 28.0, tall)) is .Some(shown) {
-                v.image_styled("image", ui.Size { w: std.num.min(shown.w, width + 28.0), h: std.num.min(shown.h, tall) }, shown.image, v.style(ui.Style { radius: 8.0 }))
+                rounded(mut v, "image", shown, 1.0, 8.0)
             }
         }
         .Binary => v.col("none", ui.Box { h: .Fixed(tall), gap: 8.0, align: .Center, justify: .Center }) { mut v =>

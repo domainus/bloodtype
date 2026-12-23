@@ -172,6 +172,20 @@ pub fn shorten(text: str, most: u64) -> str {
     if at >= text.len() { text.clone() } else { "${text[0..last]}…" }
 }
 
+/// `text`, cut with an ellipsis to fit in `room`. `ui` would wrap it instead.
+pub fn Widths.cut<Msg>(mut w: Widths, mut v: ui.View<Msg>, text: str, type_: Type, room: f32) -> str {
+    if w.of(mut v, text, type_) <= room { return text.clone() }
+    let left = room - w.of(mut v, "…", type_)
+    let at: u64 = 0
+    while at < text.len() {
+        let end = next_char(text, at)
+        left -= w.of(mut v, text[at..end], type_)
+        if left < 0.0 { break }
+        at = end
+    }
+    "${text[0..at].trim_end_view()}…"
+}
+
 priv fn next_char(text: str, at: u64) -> u64 {
     let to = at + 1
     while to < text.len() && text.byte(to) & 0xC0 == 0x80 { to += 1 }

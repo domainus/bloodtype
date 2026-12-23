@@ -87,7 +87,7 @@ priv fn picture(s: State, mut look: kit.Look, mut v: ui.View<Msg>, key: str, fro
         return
     }
     v.row(key, ui.Box { w: .Fixed(slot.w), h: .Fixed(slot.h), align: .Center, justify: .Center }) { mut v =>
-        v.image_styled("picture", ui.Size { w: std.num.min(shown.w, slot.w), h: std.num.min(shown.h, slot.h) }, shown.image, v.style(ui.Style { radius }))
+        if radius > 0.0 { rounded(mut v, "picture", shown, 1.0, radius) } else { v.image("picture", ui.Size { w: std.num.min(shown.w, slot.w), h: std.num.min(shown.h, slot.h) }, shown.image) }
     }
 }
 

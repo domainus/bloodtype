@@ -95,7 +95,10 @@ fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
         .Left => dispatch(mut s, .Move { way: .Back(1), count: n }, mut cmds)
         .Right => dispatch(mut s, .Move { way: .On(1), count: n }, mut cmds)
         .Dropdown => toggle_dropdown(mut s, mut cmds)
-        .Enter => if s.phase is .Open(_) && in_form(s) { submit_form(mut s, mut cmds) } else { dispatch(mut s, .Submit(n), mut cmds) }
+        .Enter => if s.phase is .Open(_) && in_form(s) { submit_form(mut s, mut cmds) }
+        // With no rows (a detail, an empty list) Enter is the view's own first action.
+        else if s.phase is .Open(_) && n == 0 && !row_actions(s).is_empty() { run_action(mut s, row_actions(s)[0].does.clone(), mut cmds) }
+        else { dispatch(mut s, .Submit(n), mut cmds) }
         .Actions => {
             let has = row_actions(s).len()
             dispatch(mut s, .ToggleActions(has), mut cmds)

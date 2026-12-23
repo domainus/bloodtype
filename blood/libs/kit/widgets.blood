@@ -39,6 +39,8 @@ pub struct Row {
     /// A fixed-width column before the title.
     pub column: Option<str> = .None
     pub faded: bool = false
+    /// The width its title and subtitle share: what doesn't fit is cut. 0 leaves them be.
+    pub room: f32 = 0.0
 }
 
 /// What a row's own contents lie on.
@@ -64,8 +66,15 @@ pub fn result_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, row: Row, s
         v.on_click(move press)
         lead(mut look, mut v)
         if row.column is .Some(c) { v.col("column", ui.Box { w: .Fixed(156.0) }) { mut v => marked(look, mut v, "text", c, s.types.row_detail, .SecondaryText, ink, 156.0) } }
-        label(look, mut v, "title", row.title, s.types.row, ink)
-        if !row.detail.is_empty() { label(look, mut v, "detail", row.detail, s.types.row_detail, .SecondaryText) }
+        let title = row.title.clone()
+        let detail = row.detail.clone()
+        if row.room > 0.0 {
+            title = look.texts.widths.cut(mut v, title, s.types.row, row.room)
+            let left = row.room - look.texts.widths.of(mut v, title, s.types.row) - 12.0
+            detail = if left > 24.0 { look.texts.widths.cut(mut v, detail, s.types.row_detail, left) } else { "" }
+        }
+        label(look, mut v, "title", title, s.types.row, ink)
+        if !detail.is_empty() { label(look, mut v, "detail", detail, s.types.row_detail, .SecondaryText) }
         if row.badge is .Some(b) { chip(look, mut v, b, ground) }
         v.spacer("space", .Fill, .Fixed(1.0))
         ends(mut look, mut v)

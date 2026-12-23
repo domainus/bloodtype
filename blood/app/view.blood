@@ -174,7 +174,7 @@ priv fn hints(s: State) -> Vec<kit.Hint> {
         return if s.preview is .Nothing { [close] } else { [kit.Hint { title: "Open", caps: ["↵"] }, close] }
     }
     let actions = row_actions(s)
-    if actions.is_empty() || (s.rows.is_empty() && !s.stack.is_empty() && !in_form(s)) { return [kit.Hint { title: "Actions", caps: toggle }] }
+    if actions.is_empty() { return [kit.Hint { title: "Actions", caps: toggle }] }
     [kit.Hint { title: actions[0].title.clone(), caps: ["↵"] }, kit.Hint { title: "Actions", caps: toggle }]
 }
 

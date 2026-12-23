@@ -114,7 +114,7 @@ pub fn read_outline(text: str, partial: bool) -> Vec<Part> fails { BadOutline } 
 
 /// Moves the innermost open part into its parent, or the roots.
 priv fn attach(mut stack: Vec<Open>, mut roots: Vec<Part>) {
-    let done = stack.pop() catch { _ => return }
+    let done = stack.pop() catch { std.NotFound {} => return }
     if stack.is_empty() { roots.push(move done.part); return }
     let top = stack.len() - 1
     let part = std.mem.replace(mut stack[top].part, .Rule)
@@ -135,7 +135,7 @@ priv fn attach(mut stack: Vec<Open>, mut roots: Vec<Part>) {
 priv fn status_of(text: str) -> (Status, str) {
     let rest = text.trim()
     if rest.starts_with("{") {
-        let end = rest.find("}") catch { _ => return (.None, rest) }
+        let end = rest.find("}") catch { std.NotFound {} => return (.None, rest) }
         let status = Status.parse(rest[1..end].trim())
         if !(status is .None) { return (status, rest[end + 1..rest.len()].trim()) }
     }
@@ -144,7 +144,7 @@ priv fn status_of(text: str) -> (Status, str) {
 
 /// `text` cut at the first `mark`, both sides trimmed; the whole of it when there is none.
 priv fn cut(text: str, mark: str) -> (str, str) {
-    let at = text.find(mark) catch { _ => return (text.trim(), "") }
+    let at = text.find(mark) catch { std.NotFound {} => return (text.trim(), "") }
     (text[0..at].trim(), text[at + mark.len()..text.len()].trim())
 }
 
@@ -155,7 +155,7 @@ priv fn names_of(text: str) -> Vec<str> {
 }
 
 priv fn read_line(line: str, n: u64) -> Part fails { BadOutline } {
-    let space = line.find(" ") catch { _ => line.len() }
+    let space = line.find(" ") ?? line.len()
     let name = line[0..space]
     let rest = line[space..line.len()].trim()
     match name {

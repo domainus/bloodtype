@@ -24,11 +24,51 @@ priv fn tone_inks(tone: syntax.Tone) -> (u32, u32) {
     }
 }
 
+priv const PYTHON_TYPES: [str; 12] = ["int", "str", "float", "bool", "bytes", "list", "dict", "set", "tuple", "object", "type", "complex"]
+
+/// What the lexer leaves plain and a parser would know from what is round it: shell commands, Rust's
+/// macros, an object's keys, Python's decorators and built-in types.
+priv fn retone(lang: syntax.Lang, line: str, mut spans: Vec<syntax.Span>) {
+    // The innermost bracket open on this line, and the last character that wasn't a space.
+    let open: Vec<u8> = []
+    let last: u8 = 0
+    for i in 0..spans.len() {
+        let at = spans[i]
+        if at.tone is .Space || at.start >= at.end { continue }
+        let word = line[at.start..at.end]
+        let next: u8 = if at.end < line.len() { line.byte(at.end) } else { 0 }
+        let tone = at.tone
+        let named = tone is .Plain | .Variable
+        if lang is .Shell {
+            if named && word.byte(0) != '-' && word.byte(0) != '$' && (last == 0 || last == '|' || last == '&' || last == ';' || last == '(') && next != '=' { tone = .Function }
+        } else if lang is .Rust | .Blood {
+            if named && next == '!' { tone = .Function }
+            if word == "self" { tone = .Constant }
+        } else if lang is .WebScript {
+            if named && next == ':' && !open.is_empty() && open[open.len() - 1] == '{' && (last == '{' || last == ',') { tone = .Property }
+        } else if lang is .Python {
+            if last == '@' && at.start > 0 && line[0..at.start].trim_view() == "@" { tone = .Info }
+            if word == "@" && line[0..at.start].trim_view().is_empty() { tone = .Info }
+            if named { for t in PYTHON_TYPES { if t == word { tone = .Type } } }
+        }
+        spans[i] = syntax.Span { tone, ..at }
+        if !(at.tone is .StringLit | .Comment) {
+            for k in at.start..at.end {
+                let c = line.byte(k)
+                if c == '{' || c == '(' || c == '[' { open.push(c) }
+                if (c == '}' || c == ')' || c == ']') && !open.is_empty() { let _ = open.pop() ?? 0 }
+            }
+        }
+        last = line.byte(at.end - 1)
+    }
+}
+
 /// `text` as runs of one ink each, its lines kept.
 pub fn code_runs(language: str, text: str, palette: Palette) -> Vec<Run> {
     let plain = palette.of(.Text)
     let runs: Vec<Run> = []
     let lexer = syntax.start(language.lower())
+    let lang = syntax.lang_from_name(language.lower())
     let spans: Vec<syntax.Span> = []
     // The run being gathered: a line's end, spaces and words of one ink join it.
     let now = ""
@@ -40,6 +80,7 @@ pub fn code_runs(language: str, text: str, palette: Palette) -> Vec<Run> {
         first = false
         spans.clear()
         syntax.lex_line(mut lexer, line, mut spans)
+        retone(lang, line, mut spans)
         for s in spans {
             let (dark, light) = tone_inks(s.tone)
             let next = if palette.is_dark() { dark } else { light }

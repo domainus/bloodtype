@@ -34,7 +34,8 @@ priv fn heading_type(level: u64) -> Type {
     }
 }
 
-priv const CODE_INSET: f32 = 12.0
+/// From a code block's edge to its text, the outline included.
+priv const CODE_INSET: f32 = 12.5
 priv const CELL_INSET: f32 = 10.0
 /// The widest a column's longest word can make it before it breaks.
 priv const WORD_CAP: f32 = 120.0
@@ -216,7 +217,7 @@ priv fn lay_table<Msg>(mut look: Look, mut v: ui.View<Msg>, sides: [Side], rows:
             lines = std.num.max(lines, set.lines)
             out.settings.push(move set)
         }
-        let h = lines.to_f32() * BODY.line_height + pad
+        let h = lines.to_f32() * BODY.line_height + pad + HAIR
         out.rows.push(h)
         out.h += h
     }
@@ -352,6 +353,8 @@ priv fn body<Msg>(mut look: Look, mut v: ui.View<Msg>, b: Body, laid: Laid, r: R
 priv fn table<Msg>(look: Look, mut v: ui.View<Msg>, sides: [Side], laid: Laid, r: Reading, from: f32, link: |str| -> Option<Msg>) {
     let p = look.palette
     let line = v.style(ui.Style { bg: .Some(p.over(r.ground, .Border)) })
+    // The header's fill is lighter, so a line over it is too.
+    let head = v.style(ui.Style { bg: .Some(p.over(p.over(r.ground, .Control), .Border)) })
     v.stack("table", ui.Box { h: .Fill }) { mut v =>
         v.col("rows", ui.Box {}) { mut v =>
             let y: f32 = 0.0
@@ -362,7 +365,7 @@ priv fn table<Msg>(look: Look, mut v: ui.View<Msg>, sides: [Side], laid: Laid, r
                 let style = if n == 0 { v.style(ui.Style { bg: .Some(p.over(r.ground, .Control)), radii: .Some(radii) }) } else { ui.StyleId.none() }
                 v.row_ix(n, ui.Box { h: .Fixed(h), style }) { mut v =>
                     for c in 0..sides.len() {
-                        v.col_ix(c, ui.Box { w: .Fixed(laid.columns[c]), h: .Fill, pad: ui.Insets.xy(CELL_INSET, CELL_INSET) }) { mut v =>
+                        v.col_ix(c, ui.Box { w: .Fixed(laid.columns[c]), h: .Fill, pad: ui.Insets { left: CELL_INSET, right: CELL_INSET, top: CELL_INSET + HAIR, bottom: CELL_INSET, specified: true } }) { mut v =>
                             let set = laid.settings[n * sides.len() + c]
                             let justify: ui.Justify = match sides[c] { .Left => .Start, .Middle => .Center, .Right => .End }
                             if seen { set.draw(mut v, "cell", BODY.line_height, justify, 0, set.lines, link) }
@@ -380,7 +383,10 @@ priv fn table<Msg>(look: Look, mut v: ui.View<Msg>, sides: [Side], laid: Laid, r
         let x: f32 = 0.0
         for c in 1..laid.columns.len() {
             x += laid.columns[c - 1]
-            v.row_at("down", c, ui.Box { h: .Fill, pad: at_insets(x, 0.0) }) { mut v => v.rect("line", ui.Box { w: .Fixed(HAIR), h: .Fill, style: line }) }
+            v.col_at("down", c, ui.Box { h: .Fill, pad: at_insets(x, 0.0) }) { mut v =>
+                v.rect("head", ui.Box { w: .Fixed(HAIR), h: .Fixed(laid.rows[0]), style: head })
+                v.rect("line", ui.Box { w: .Fixed(HAIR), h: .Fill, style: line })
+            }
         }
         v.rect("frame", ui.Box { h: .Fill, style: v.style(ui.Style { radius: 6.0, border_w: HAIR, border: .Some(p.over(r.ground, .Border)) }) })
     }

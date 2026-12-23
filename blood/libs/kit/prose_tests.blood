@@ -1,0 +1,34 @@
+/// Setting lines, against `ui`'s headless widths.
+namespace rycast.kit
+
+priv enum Nothing { Never }
+
+/// The lines `text` breaks into at `width`.
+priv fn lines_of(parts: [str], width: f32) -> Vec<str> {
+    let v: ui.View<Nothing> = ui.View.new(8, 100.0, 100.0)
+    let runs: Vec<Run> = [Run { text: p.clone(), type_: Type { size: 10.0 }, ink: color(0xff) } for p in parts]
+    let set = set_runs(mut Widths.new(), mut v, move runs, width)
+    let out: Vec<str> = ["" for _i in 0..set.lines]
+    for p in set.pieces { out[p.line].push(set.runs[p.run].text[p.from..p.to]) }
+    [l.trim_end() for l in out]
+}
+
+test "text breaks at spaces, and a newline always breaks" {
+    assert(lines_of(["one two three\n  four"], 1000.0) == ["one two three", "  four"])
+    assert(lines_of(["one two three"], 1.0).len() > 3)
+}
+
+test "a word may cross runs" {
+    assert(lines_of(["say ", "bold", ", and"], 1000.0) == ["say bold, and"])
+}
+
+test "a blank line stays" { assert(lines_of(["a\n\nb"], 100.0) == ["a", "", "b"]) }
+
+test "code keeps its text whatever its inks" {
+    let p = Palette.base(.Dark)
+    for (language, source) in [("rust", "fn a() {\n\tprintln!(\"x\");\n}"), ("sh", "ls -la | grep x"), ("", "plain\n\ntext"), ("python", "@dec\ndef f(x: int): pass")] {
+        let whole = ""
+        for r in code_runs(language, source, p) { whole.push(r.text) }
+        assert(whole == source.replace("\t", "    "))
+    }
+}

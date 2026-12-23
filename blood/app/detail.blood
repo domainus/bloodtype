@@ -15,7 +15,7 @@ pub struct Reader {
 priv const STEP: f32 = 60.0
 /// The metadata column's width in a detail view, and the rows' beside a detail.
 priv const META_W: f32 = 260.0
-priv const SPLIT_W: f32 = 300.0
+pub const SPLIT_W: f32 = 300.0
 priv const SPLIT_PAD: f32 = 14.0
 priv const SPLIT_GAP: f32 = 8.0
 pub const ROWS_PAD: f32 = 6.0
@@ -80,7 +80,13 @@ priv fn Port.close(move p: Port, s: State, look: kit.Look, mut v: ui.View<Msg>) 
     v.end(move wheel)
     v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Read(dy)), _ => .Pass } }
     if s.reader.offset > 0.0 { kit.fade(look, mut v, "top", 20.0, true) }
+    if splits(s) && s.reader.offset + s.reader.view < s.reader.tall - 1.0 { foot_fade(look, mut v) }
     v.end(move outer)
+}
+
+/// What goes on below a split's foot fades out over it.
+priv fn foot_fade(look: kit.Look, mut v: ui.View<Msg>) {
+    v.col("more", ui.Box { h: .Fill, justify: .End }) { mut v => kit.fade(look, mut v, "fade", 20.0, false) }
 }
 
 priv fn reading(s: State, look: kit.Look, key: str, text: str, width: f32, from: f32) -> kit.Reading {
@@ -91,6 +97,13 @@ priv fn draw_text(s: State, mut look: kit.Look, mut v: ui.View<Msg>, r: kit.Read
     kit.markdown(mut look, mut v, r, { url => .Some(.Follow(url.clone())) }, { text => .Some(.CopyCode(text.clone())) }) { mut look, mut v, move still =>
         still_picture(s, mut look, mut v, still)
     }
+}
+
+/// A picture at `k` times its size with its corners cut: `ui` rounds no image by itself, but clips
+/// what is inside a rounded box.
+pub fn rounded(mut v: ui.View<Msg>, key: str, shown: kit.Shown, k: f32, radius: f32) {
+    let size = ui.Size { w: shown.w * k, h: shown.h * k }
+    v.stack(key, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: v.style(ui.Style { radius, clip_children: true }) }) { mut v => v.image("picture", size, shown.image) }
 }
 
 /// An image alone on a line of Markdown, whole inside its box.
@@ -108,9 +121,9 @@ pub fn still_picture(s: State, mut look: kit.Look, mut v: ui.View<Msg>, still: k
         from = "${plugin_dir(s, owner)}/${path}"
     }
     let .Some(shown) = look.pictures.get(kit.PictureKey.fit(from, still.w, still.h)) else { return }
-    v.row("picture", ui.Box { w: .Fixed(still.w), h: .Fixed(still.h), align: .Center, justify: .Center }) { mut v =>
-        v.image_styled("image", ui.Size { w: std.num.min(shown.w, still.w), h: std.num.min(shown.h, still.h) }, shown.image, v.style(ui.Style { radius: 8.0 }))
-    }
+    // As large as its box lets it be, even past its own size.
+    let k = std.num.min(still.w / std.num.max(shown.w, 1.0), still.h / std.num.max(shown.h, 1.0))
+    v.row("picture", ui.Box { w: .Fixed(still.w), h: .Fixed(still.h), align: .Center, justify: .Center }) { mut v => rounded(mut v, "image", shown, k, 8.0) }
 }
 
 /// A detail view: its Markdown, and its metadata in a column at the right (as Raycast's
@@ -149,7 +162,12 @@ pub fn split(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let inner = w - 2.0 * SPLIT_PAD
     let r = reading(s, look, "split", text, inner, SPLIT_PAD)
     v.row("split", ui.Box { h: .Fixed(tall) }) { mut v =>
-        v.col("rows", ui.Box { w: .Fixed(SPLIT_W), h: .Fill, pad: ui.Insets.all(ROWS_PAD) }) { mut v => rows(s, mut look, mut v, 0.0) }
+        v.col("rows", ui.Box { w: .Fixed(SPLIT_W), h: .Fill, pad: ui.Insets.all(ROWS_PAD) }) { mut v =>
+            v.stack("in", ui.Box { h: .Fill }) { mut v =>
+                rows(s, mut look, mut v, 0.0)
+                if ui.engine.points(s.list.scroller.offset()) + s.list.view < s.list.total() - 1.0 { foot_fade(look, mut v) }
+            }
+        }
         divider(look, mut v)
         let port = Port.open(s, mut v, ui.Box { w: .Fixed(w), h: .Fill }, ui.Box { gap: SPLIT_GAP, pad: ui.Insets.all(SPLIT_PAD) })
         let h = draw_text(s, mut look, mut v, r)

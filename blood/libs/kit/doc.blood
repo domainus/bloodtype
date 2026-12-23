@@ -135,7 +135,7 @@ priv fn Builder.put(mut b: Builder, move body: Body, margins: Margins) {
 
 /// A list ends: the numbers of a long one need a wider column, so its blocks move right.
 priv fn Builder.end_nest(mut b: Builder) {
-    let nest = b.nests.pop() catch { _ => return }
+    let nest = b.nests.pop() catch { std.NotFound {} => return }
     match nest {
         .Quote { .. } => {
             let open: u64 = 0
@@ -172,8 +172,8 @@ priv fn digits(n: u64) -> u64 {
     count
 }
 
-priv fn Builder.item(mut b: Builder, kind: md.ListKind, first: bool, task: md.TaskState) {
-    if first {
+priv fn Builder.item(mut b: Builder, kind: md.ListKind, starts: bool, task: md.TaskState) {
+    if starts {
         b.room(4.0)
         let left = b.left()
         let ordered = kind is .Ordered { .. }
@@ -210,7 +210,7 @@ pub fn read_markdown(text: str, flow: Flow) -> Vec<Block> {
     let fenced = false
     let at: u64 = 0
     while at < text.len() {
-        let end = std.num.min((text.find_from("\n", at) catch { _ => text.len() }) + 1, text.len())
+        let end = std.num.min((text.find_from("\n", at) ?? text.len()) + 1, text.len())
         let line = text[at..end]
         at = end
         if line.trim_start_view().starts_with("```") { fenced = !fenced }
@@ -234,11 +234,11 @@ pub fn read_markdown(text: str, flow: Flow) -> Vec<Block> {
 /// `file:<path>`; `?w=120&h=80` after it sizes the box.
 fn read_still(line: str) -> Option<Still> {
     if !line.starts_with("![") || !line.ends_with(")") { return .None }
-    let from = line.find("](") catch { _ => return .None }
+    let from = line.find("](") catch { std.NotFound {} => return .None }
     let address = line[from + 2..line.len() - 1].trim()
     let w: f32 = 320.0
     let h: f32 = 180.0
-    let mark = address.rfind("?") catch { _ => address.len() }
+    let mark = address.rfind("?") ?? address.len()
     if mark < address.len() {
         let query = address[mark + 1..address.len()].clone()
         let sizes = query.split("&")
@@ -247,7 +247,7 @@ fn read_still(line: str) -> Option<Still> {
         for kv in sizes { if !kv.starts_with("w=") && !kv.starts_with("h=") { ours = false } }
         if ours {
             for kv in sizes {
-                let n = std.text.parse_u64(kv[2..kv.len()]) catch { _ => continue }
+                let n = std.text.parse_u64(kv[2..kv.len()]) catch { std.Malformed {} | std.Overflow {} => continue }
                 let size = std.num.clamp(std.num.min(n, 9999).to_f32(), 8.0, 640.0)
                 if kv.starts_with("w=") { w = size } else { h = size }
             }
@@ -316,7 +316,7 @@ priv fn read_part(text: str, flow: Flow, mut b: Builder) {
 priv fn closed(source: str) -> bool {
     let trimmed = source.trim()
     if !trimmed.starts_with("```") && !trimmed.starts_with("~~~") { return true }
-    let from = trimmed.rfind("\n") catch { _ => return false }
+    let from = trimmed.rfind("\n") catch { std.NotFound {} => return false }
     let last = trimmed[from + 1..trimmed.len()].trim()
     let fence: u64 = 0
     while fence < trimmed.len() && trimmed.byte(fence) == trimmed.byte(0) { fence += 1 }
@@ -327,7 +327,7 @@ priv fn closed(source: str) -> bool {
 
 priv fn read_code(move language: str, move text: str, open: bool) -> Body {
     // An outline that doesn't parse stays code: the source shows instead of half a picture.
-    if language == "ui" { if (try { Option<Vec<Part>>.Some(read_outline(text, open)?) } catch { _ => .None }) is .Some(parts) { return .Outline { parts } } }
+    if language == "ui" { if (try { Option<Vec<Part>>.Some(read_outline(text, open)?) } catch { BadOutline.Line { .. } => .None }) is .Some(parts) { return .Outline { parts } } }
     let end = text.len()
     while end > 0 && text.byte(end - 1) == '\n' { end -= 1 }
     .Code { language: move language, text: text[0..end].clone(), open }
