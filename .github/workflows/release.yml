@@ -8,17 +8,22 @@ name: Release
 # permissions at each upgrade.
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: The Mac to build on. GitHub often has none free for one of them.
+        type: choice
+        options: [macos-26, macos-15]
 
 permissions:
   contents: write
 
 concurrency:
-  group: release
+  group: release-${{ inputs.runner }}
   cancel-in-progress: false
 
 jobs:
   release:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
