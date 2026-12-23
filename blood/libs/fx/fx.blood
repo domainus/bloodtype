@@ -1,0 +1,189 @@
+/// A theme's effect: read from its table, asked what it needs of the frame, and packed
+/// (`pack.blood`) into what its shader reads.
+namespace rycast.fx
+
+/// The shader an effect is drawn with, in the order rune-fx numbers them.
+@derive(Copy, Eq, Show)
+pub enum Kind { Glow, Pulse, Electric, Fire, Distort, Motion, Extras, Fill }
+
+pub fn Kind.code(k: Kind) -> u32 {
+    match k { .Glow => 0, .Pulse => 1, .Electric => 2, .Fire => 3, .Distort => 4, .Motion => 5, .Extras => 6, .Fill => 7 }
+}
+
+enum Effect {
+    Glow(Glow)
+    Pulse(Pulse)
+    Electric(Electric)
+    Fire(Fire)
+    Aurora(Aurora)
+    Grain(Grain)
+    Shimmer(Shimmer)
+    Sparkles(Sparkles)
+    Crt(Crt)
+    ChromaSplit(ChromaSplit)
+    HeatHaze(HeatHaze)
+    Fill(Fill)
+}
+
+pub struct Fx {
+    priv effect: Effect
+    /// The blue-noise tile of a dither that uses one: slow to make and the same every frame.
+    priv tile: Vec<f32> = []
+}
+
+/// The effects a theme can name (`crates/rycast-ui/src/effects.rs`).
+priv const NAMES: str = "glow, pulse, electric, fire, aurora, grain, shimmer, sparkles, crt, chroma_split, heat_haze, fill"
+
+/// The table's keys that say where the effect goes rather than what it is: the caller's.
+priv fn placing(key: str) -> bool { match key { "fx" | "style" | "on" | "place" | "off" | "id" => true, _ => false } }
+
+/// Reads an effect's table, as a theme has it. `colour` answers a colour's text (`#rrggbb`,
+/// `#rrggbbaa` or a theme colour's name) in linear light, and nothing when it is neither.
+pub fn read(def: std.json.Value, colour: str -> Option<[f32; 3]>) -> Fx fails { BadEffect } {
+    let name: Option<str> = .None
+    if def.get_view("fx") is .Some(v) { name = v.as_str() }
+    let .Some(name) = name else { fail BadEffect { why: "name the effect: `fx = \"crt\"` ($NAMES)" } }
+    let style: Option<str> = .None
+    if def.get_view("style") is .Some(v) {
+        style = v.as_str()
+        if style.is_none() { fail BadEffect { why: "`style` is a word" } }
+    }
+    let args: Vec<Arg> = []
+    if def is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let key = keys[i].clone()
+            if placing(key) { continue }
+            if def.get_view(key) is .Some(v) { args.push(Arg.read(key, v, colour)) }
+        }
+    }
+    // By name, so that of two mistakes the same one is told whatever order the file has them in.
+    args.sort_by { a, b => a.key.cmp(b.key) }
+    let fx = Fx { effect: read_effect(name, style, args)? }
+    if fx.effect is .Fill(.Dither(p)) { if p.pattern == .BlueNoise { fx.tile = blue_noise() } }
+    fx
+}
+
+priv fn read_effect(name: str, style: Option<str>, args: [Arg]) -> Effect fails { BadEffect } {
+    match name {
+        "glow" => {
+            let styles: [GlowStyle; 4] = [.Soft, .Neon, .Aura, .Mask]
+            let g = Glow { style: styles[pick(style, ["soft", "neon", "aura", "mask"])?] }
+            for a in args { g.set(a)? }
+            .Glow(g)
+        }
+        "pulse" => {
+            let styles: [PulseStyle; 3] = [.Radar, .Breathe, .Heartbeat]
+            let g = Pulse { style: styles[pick(style, ["radar", "breathe", "heartbeat"])?] }
+            for a in args { g.set(a)? }
+            .Pulse(g)
+        }
+        "electric" => {
+            let g = if pick(style, ["border", "charged"])? == 1 { Electric.charged() } else { Electric {} }
+            for a in args { g.set(a)? }
+            .Electric(g)
+        }
+        "fire" => {
+            let styles: [FireStyle; 4] = [.Top, .Border, .Heat, .Embers]
+            let chosen = styles[pick(style, ["top", "border", "heat", "embers"])?]
+            let g = if chosen == .Heat { Fire.heat() } else { Fire { style: chosen } }
+            for a in args { g.set(a)? }
+            .Fire(g)
+        }
+        "aurora" => {
+            styleless(style)?
+            let g = Aurora {}
+            for a in args { g.set(a)? }
+            .Aurora(g)
+        }
+        "grain" => {
+            styleless(style)?
+            let g = Grain {}
+            for a in args { g.set(a)? }
+            .Grain(g)
+        }
+        "shimmer" => {
+            styleless(style)?
+            let g = Shimmer {}
+            for a in args { g.set(a)? }
+            .Shimmer(g)
+        }
+        "sparkles" => {
+            styleless(style)?
+            let g = Sparkles {}
+            for a in args { g.set(a)? }
+            .Sparkles(g)
+        }
+        "crt" => {
+            styleless(style)?
+            let g = Crt {}
+            for a in args { g.set(a)? }
+            .Crt(g)
+        }
+        "chroma_split" => {
+            styleless(style)?
+            let g = ChromaSplit {}
+            for a in args { g.set(a)? }
+            .ChromaSplit(g)
+        }
+        "heat_haze" => {
+            styleless(style)?
+            let g = HeatHaze {}
+            for a in args { g.set(a)? }
+            .HeatHaze(g)
+        }
+        "fill" => .Fill(read_fill(style, args)?)
+        _ => fail BadEffect { why: "no effect `$name` ($NAMES)" }
+    }
+}
+
+priv fn styleless(style: Option<str>) fails { BadEffect } {
+    if style.is_some() { fail BadEffect { why: "this effect has no styles" } }
+}
+
+/// Whether it draws under its surface unless the theme says otherwise: light that spills out goes
+/// under, what replaces or covers pixels goes over.
+pub fn Fx.under(f: Fx) -> bool {
+    match f.effect {
+        .Glow(_) | .Pulse(_) | .Fire(_) | .Aurora(_) => true
+        .Fill(p) => !p.reads_backdrop()
+        _ => false
+    }
+}
+
+/// Whether it reads what is already drawn behind it.
+pub fn Fx.reads_backdrop(f: Fx) -> bool {
+    match f.effect {
+        .Crt(_) | .ChromaSplit(_) | .HeatHaze(_) => true
+        .Fill(p) => p.reads_backdrop()
+        _ => false
+    }
+}
+
+/// Whether it changes on its own, so frames have to keep coming. Reduced motion stills them all.
+pub fn Fx.moves(f: Fx) -> bool {
+    if f.silent() { return false }
+    match f.effect {
+        .Glow(p) => p.breathe > 0.0 || p.style == .Aura && p.aura_speed > 0.0
+        .ChromaSplit(p) => p.glitch > 0.0
+        .Grain(p) => p.fps > 0.0
+        .Fill(p) => p.moves()
+        _ => true
+    }
+}
+
+/// Whether it draws nothing at any time.
+fn Fx.silent(f: Fx) -> bool {
+    match f.effect {
+        .Glow(p) => p.intensity <= 0.0 || p.heat <= 0.0
+        .Pulse(p) => p.intensity <= 0.0
+        .Electric(p) => p.intensity <= 0.0
+        .Fire(p) => p.intensity <= 0.0
+        .Aurora(p) => p.intensity <= 0.0
+        .Grain(p) => p.amount <= 0.0
+        .Shimmer(p) => p.intensity <= 0.0 && p.base_alpha <= 0.0
+        .Sparkles(p) => p.intensity <= 0.0 || p.count == 0
+        .ChromaSplit(p) => p.offset[0] == 0.0 && p.offset[1] == 0.0 && p.glitch <= 0.0
+        .HeatHaze(p) => p.amount <= 0.0
+        .Crt(_) | .Fill(_) => false
+    }
+}

@@ -1,0 +1,239 @@
+/// The tables of things that move by themselves: embers, sparkles, an aurora's curtains, a mesh's
+/// points, metaballs and the blue-noise tile. Each is worked out once a frame here rather than once
+/// a pixel. Follows rune-fx's `cpu.rs`, draw for draw.
+namespace rycast.fx
+
+/// Lays `more` on the end of the table.
+fn add(mut data: Vec<f32>, more: [f32]) { for x in more { data.push(x) } }
+
+/// How fast embers slow (1/s): flung out of the flame, then drifting.
+const EMBER_DRAG: f32 = 2.4
+
+/// Two rows a live ember: place and streak, then size and heat. Answers how many.
+@overflow(wrap)
+fn embers(p: Fire, shape: Shape, radius: f32, t: f32, seed: u32, mut data: Vec<f32>) -> f32 {
+    let count: f32 = 0.0
+    // How long the shutter is open, for the streaks.
+    let shutter: f32 = 0.6 / 60.0
+    for e in 0..std.num.min(p.embers, 40) {
+        let own = mixed(seed + 991, e * 7 + 3)
+        let life = p.ember_life.max(0.1) * (0.6 + 0.8 * draw(own))
+        let turns = t / life + draw(own, 1)
+        // Every life is a new flight.
+        let h = mixed(own, turns.floor().to_i32().to_u32())
+        let a = turns - turns.floor()
+        let age = a * life
+        let x0 = shape.x + radius * 0.6 + (shape.w - radius * 1.2) * draw(h, 2)
+        let y0 = shape.y - p.height * (0.1 + 0.45 * draw(h, 3))
+        let flung = -p.ember_rise * (1.0 + 0.8 * draw(h, 4))
+        let drifting = -p.ember_rise * 0.32
+        let slowed = std.f32.exp(-EMBER_DRAG * age)
+        let y = y0 + drifting * age + (flung - drifting) * (1.0 - slowed) / EMBER_DRAG
+        let vy = drifting + (flung - drifting) * slowed
+        let sway = 2.5 + 5.0 * draw(h, 5)
+        let rate = 3.0 + 4.0 * draw(h, 6)
+        let phase = std.f32.TAU * draw(h, 7)
+        let drift = (draw(h, 8) - 0.5) * 14.0
+        let settling = std.f32.exp(-age * 3.0)
+        let grown = 1.0 - settling
+        let (sin, cos) = std.f32.sin_cos(age * rate + phase)
+        let x = x0 + drift * age + sway * sin * grown
+        let vx = drift + sway * (cos * rate * grown + sin * 3.0 * settling)
+        let size = p.ember_size * (0.5 + 0.8 * draw(h, 9)) * (1.0 - 0.4 * a)
+        let attack = (age / 0.05).clamp(0.0, 1.0)
+        let heat = std.f32.exp(-age / (life * 0.42)) * (1.0 - a * a) * (0.8 + 0.3 * draw(h, 10)) * attack
+        if heat < 0.004 { continue }
+        let rows: [f32; 8] = [x, y, vx * shutter, vy * shutter, size, heat, 0.0, 0.0]
+        add(mut data, rows)
+        count += 1.0
+    }
+    count
+}
+
+/// A star's size over its life: it pops a little too large, settles, holds, then shrinks away.
+priv fn star_size(a: f32) -> f32 {
+    let u = (a / 0.22).min(1.0) - 1.0
+    let popped = 1.0 + 3.2 * (u * u * u) + 2.2 * (u * u)
+    popped * (1.0 - eased(0.55, 1.0, a))
+}
+
+/// Two rows a lit star: place, size and brightness, then its turn. Answers how many. Stars rest
+/// between appearances, so they take turns; held still, a fixed handful is lit.
+@overflow(wrap)
+fn sparkles(p: Sparkles, shape: Shape, t: f32, seed: u32, reduced: bool, mut data: Vec<f32>) -> f32 {
+    let count: f32 = 0.0
+    let (half_w, half_h) = (shape.w * 0.5, shape.h * 0.5)
+    let (cx, cy) = (shape.x + half_w, shape.y + half_h)
+    for k in 0..std.num.min(p.count, 64) {
+        let own = mixed(seed + 313, k * 11 + 1)
+        let h = own
+        let age: f32 = 0.5
+        let life: f32 = 1.0
+        if reduced { if draw(own, 9) > 0.6 { continue } } else {
+            life = p.life * (0.7 + 0.6 * draw(own))
+            let cycle = life * (1.5 + 0.8 * draw(own, 2))
+            let turns = t / cycle + draw(own, 1)
+            h = mixed(own, turns.floor().to_i32().to_u32())
+            age = (turns - turns.floor()) * cycle
+        }
+        if age < 0.0 || age > life { continue }
+        let a = age / life
+        // A point on the shape's outline, pushed out into the margin.
+        let (dy, dx) = std.f32.sin_cos(std.f32.TAU * draw(h, 2))
+        let edge = 1.0 / (dx.abs() / half_w.max(1.0)).max(dy.abs() / half_h.max(1.0))
+        let out = edge + p.margin * (0.15 + 0.85 * draw(h, 3))
+        let v = draw(h, 4)
+        let size = p.size * (0.45 + 0.9 * v * v)
+        let light = std.f32.sin(std.f32.PI * a) * 0.7
+        let turn = (draw(h, 8) - 0.5) * 0.35
+        let popped: f32 = 1.0
+        if !reduced {
+            let rate = 5.0 + 4.0 * draw(h, 5)
+            let twinkle = 0.5 + 0.5 * std.f32.sin(std.f32.TAU * rate * age + std.f32.TAU * draw(h, 6))
+            popped = star_size(a)
+            light = 1.0 - 0.3 * twinkle * twinkle
+            turn += (draw(h, 7) - 0.5) * 1.2 * age
+        }
+        if popped * light < 0.01 { continue }
+        let (sin, cos) = std.f32.sin_cos(turn)
+        let rows: [f32; 8] = [cx + dx * out, cy + dy * out, size * popped, light, cos, sin, 0.0, 0.0]
+        add(mut data, rows)
+        count += 1.0
+    }
+    count
+}
+
+const AURORA_SAMPLES: u64 = 64
+
+/// Three curtains across the shape: each one's heights, then how far each is bent.
+@overflow(wrap)
+fn aurora(p: Aurora, shape: Shape, t: f32, seed: u32, mut data: Vec<f32>) {
+    let time = t * p.speed
+    for k in 0u32..3 {
+        let which = k.to_f32()
+        let layers: [Noise; 3] = [Noise { seed: seed + k }, Noise { seed: seed + k + 131 }, Noise { seed: seed + k + 262 }]
+        let bent: [f32; 64] = [0.0; 64]
+        for i in 0..AURORA_SAMPLES {
+            let x = shape.x + shape.w * i.to_f32() / (AURORA_SAMPLES - 1).to_f32()
+            let sum: f32 = 0.0
+            let weight: f32 = 0.5
+            let px = x / p.scale.max(1.0) * 0.55 + time * (0.25 + 0.12 * which)
+            let py = which * 3.1 + time * 0.07
+            for o in 0..3 {
+                sum += weight * layers[o].at(px, py)
+                let (nx, ny) = (0.8 * px - 0.6 * py, 0.6 * px + 0.8 * py)
+                px = nx * 2.02
+                py = ny * 2.02
+                weight *= 0.5
+            }
+            bent[i] = sum / 0.875
+            data.push(0.3 + 0.2 * which + 0.22 * bent[i])
+        }
+        add(mut data, bent)
+    }
+}
+
+/// A mesh gradient's points at `t`: each wanders from where it rests.
+@overflow(wrap)
+fn mesh_points(p: Mesh, t: f32, seed: u32) -> [[f32; 2]; 6] {
+    let time = folded(t * p.speed * 0.5)
+    let out = p.points
+    for k in 0..6 {
+        let own = seed + k.to_u32() * 31
+        let x = time + k.to_f32() * 13.1
+        out[k][0] += p.drift * 1.4 * noise(x, 0.5, own)
+        out[k][1] += p.drift * 1.4 * noise(x, 7.5, own + 97)
+    }
+    out
+}
+
+/// A row a ball: its centre, its radius and which colour it has.
+@overflow(wrap)
+fn metaballs(p: Metaballs, count: u32, shape: Shape, t: f32, seed: u32, mut data: Vec<f32>) {
+    let short = shape.w.min(shape.h).max(0.0)
+    let time = folded(t * p.speed * 0.5)
+    for k in 0..count {
+        let h = mixed(seed, k + 1)
+        let (sin, cos) = std.f32.sin_cos((k.to_f32() + draw(h) * 0.6) / count.to_f32() * std.f32.TAU)
+        let x = time + k.to_f32() * 7.3
+        let dx = noise(x, 1.5, h) * 0.5
+        let dy = noise(x, 4.5, h + 5) * 0.5
+        let row: [f32; 4] = [
+            shape.x + shape.w * (0.5 + 0.24 * cos + dx)
+            shape.y + shape.h * (0.5 + 0.24 * sin + dy)
+            p.size.max(0.0) * short * (0.7 + 0.6 * draw(h, 2))
+            (k.to_u64() % p.colors.n).to_f32()
+        ]
+        add(mut data, row)
+    }
+}
+
+/// The side of the blue-noise tile.
+const TILE_SIDE: u64 = 32
+priv const TILE: u64 = 1024
+
+/// A pattern of lit pixels on a tile that wraps, and how crowded each pixel is by the lit ones.
+priv struct Dots { on: [bool; 1024], crowd: [f32; 1024] }
+
+/// Lights the pixel, or puts it out.
+priv fn Dots.turn(mut d: Dots, spread: [f32; 1024], at: u64, on: bool) {
+    d.on[at] = on
+    let sign: f32 = if on { 1.0 } else { -1.0 }
+    let (x0, y0) = (TILE_SIDE - at % TILE_SIDE, TILE_SIDE - at / TILE_SIDE)
+    for y in 0..TILE_SIDE {
+        let row = (y + y0) % TILE_SIDE * TILE_SIDE
+        for x in 0..TILE_SIDE { d.crowd[y * TILE_SIDE + x] += sign * spread[row + (x + x0) % TILE_SIDE] }
+    }
+}
+
+/// The most crowded of the lit pixels, the last of equals as rune-fx takes it.
+priv fn Dots.tightest(d: Dots) -> u64 {
+    let best = TILE
+    for i in 0..TILE { if d.on[i] && (best == TILE || d.crowd[i] >= d.crowd[best]) { best = i } }
+    best
+}
+
+/// The least crowded of the dark ones, the first of equals.
+priv fn Dots.emptiest(d: Dots) -> u64 {
+    let best = TILE
+    for i in 0..TILE { if !d.on[i] && (best == TILE || d.crowd[i] < d.crowd[best]) { best = i } }
+    best
+}
+
+/// A tile of thresholds in 0..1 with no pattern the eye can find, by void and cluster: even out a
+/// scatter of dots, then rank every pixel by taking away the most crowded and filling the emptiest.
+fn blue_noise() -> Vec<f32> {
+    let spread: [f32; 1024] = [0.0; 1024]
+    for i in 0..TILE {
+        let (x, y) = (i % TILE_SIDE, i / TILE_SIDE)
+        let dx = std.num.min(x, TILE_SIDE - x).to_f32()
+        let dy = std.num.min(y, TILE_SIDE - y).to_f32()
+        // Rounded from the wider answer: near ties go by the last bit.
+        spread[i] = std.f64.exp((-(dx * dx + dy * dy) / 4.5).to_f64()).to_f32()
+    }
+    let dots = Dots { on: [false; 1024], crowd: [0.0; 1024] }
+    let lit: u64 = 0
+    for i in 0..TILE { if draw(mixed(i.to_u32(), 0xb10e)) < 0.1 { dots.turn(spread, i, true); lit += 1 } }
+    for _ in 0..TILE {
+        let from = dots.tightest()
+        dots.turn(spread, from, false)
+        let to = dots.emptiest()
+        dots.turn(spread, to, true)
+        if to == from { break }
+    }
+    let rank: [u64; 1024] = [0; 1024]
+    let left = dots.clone()
+    for r in 0..lit {
+        let at = left.tightest()
+        left.turn(spread, at, false)
+        rank[at] = lit - 1 - r
+    }
+    for r in lit..TILE {
+        let at = dots.emptiest()
+        dots.turn(spread, at, true)
+        rank[at] = r
+    }
+    let out: Vec<f32> = Vec.with_capacity(TILE)
+    for r in rank { out.push((r.to_f32() + 0.5) * (1.0 / 1024.0)) }
+    out
+}

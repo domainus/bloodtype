@@ -1,0 +1,8 @@
+/// `rycast.fx`: a theme's `[effects.<id>]` as the numbers rune-fx's shaders (`looks/fx/`) read.
+/// No I/O, no clock and no drawing: the caller owns the surface, the time and the GPU.
+///
+/// A port of the CPU half of rune-fx (github.com/anomalyco/rune, MIT, see `looks/fx/LICENSE`).
+Package {
+    name: "rycast.fx"
+    caps: []
+}
