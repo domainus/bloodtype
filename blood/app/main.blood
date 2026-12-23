@@ -123,6 +123,7 @@ fn settle(mut s: State, mut look: kit.Look, mut w: ui.Window) -> bool needs { ui
 
 fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, done: std.sync.Channel<Landed>, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>, keys: Option<rycast.os.HotkeyPort>, wires: Wires) -> u8
     needs { ui.WindowHost, std.sys.Clock, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop } {
+    rycast.os.Desktop.stay_responsive()
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
     r.set_quit_policy(.Explicit)
@@ -291,7 +292,8 @@ pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost, Wake, rycast.os.Native } {
         let args = std.os.args()
         if rycast.control.is_command(args) { return rycast.control.run(args, VERSION, rycast.platform.Paths.resolve().data) }
-        let resources = "resources"
+        let resources = own_resources()
+        if args.is_empty() && hand_off(rycast.platform.Paths.resolve().data) { return 0 }
         let snap_to: Option<str> = .None
         let scene = "open"
         let appearance: kit.Appearance = .Dark

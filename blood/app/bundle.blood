@@ -1,0 +1,36 @@
+/// Running from `Rycast Blood.app` (`scripts/build-app.sh`). The installer links the bundle's program
+/// onto PATH as `rycast-blood`, so a command is a plain call; but a bare `rycast-blood` from a shell
+/// would start the app as the terminal's child, and macOS would ask the terminal for Accessibility and
+/// not Rycast. That launch goes to the bundle instead, so the app always runs as itself.
+namespace rycast
+
+/// The bundle `exe` sits in: `<bundle>.app/Contents/MacOS/<exe>`.
+pub fn bundle_of(exe: str) -> Option<str> {
+    let parts = exe.split("/")
+    let n = parts.len()
+    if n < 5 || parts[n - 2] != "MacOS" || parts[n - 3] != "Contents" || !parts[n - 4].ends_with(".app") { return .None }
+    let tail = parts[n - 1].len() + "/Contents/MacOS/".len()
+    .Some(exe[0..exe.len() - tail].clone())
+}
+
+priv fn own_bundle() -> Option<str> needs { std.sys.Process } {
+    if !std.os.macos() { return .None }
+    let exe = try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => return .None }
+    bundle_of(exe)
+}
+
+/// Where fonts, icons, plugins and themes are: in the bundle, or beside the build.
+pub fn own_resources() -> str needs { std.sys.Process } {
+    match own_bundle() { .Some(app) => "${app}/Contents/Resources", .None => "resources" }
+}
+
+/// Whether this launch went to the bundle, and there is nothing left to do here. Finder, `open` and
+/// login start the program by its path in the bundle; a shell by the link's name.
+pub fn hand_off(data: str) -> bool needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let .Some(app) = own_bundle() else { return false }
+    let .Some(called) = std.sys.Env.arg0_bytes() else { return false }
+    if bundle_of(called.into_str_lossy()) is .Some(_) { return false }
+    if !(rycast.control.send(data, .Panel(.Open {})) is .Error { code: .NotRunning, .. }) { return true }
+    // Couldn't hand it over: run here rather than not at all.
+    try { rycast.os.launch(app, .None)?; true } catch { rycast.os.Refused { .. } => false }
+}

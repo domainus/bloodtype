@@ -1,0 +1,125 @@
+/// The first-run card at the top of root search, with nothing typed: four things that make Rycast
+/// fast. Each ticks off once used; the card goes when all four are, or when it is closed, and stays
+/// gone. Tinycast and Raycast have none (Raycast teaches in a window of its own); this one teaches
+/// where the keys work, and asks for nothing.
+namespace rycast
+
+/// How far the tour has got, as the document `welcome` keeps it. The action panel having been opened
+/// is all it remembers; the other lessons are read off the app.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Tour { Fresh, ActionsSeen, Finished, Done }
+
+@derive(Copy, Eq, Show)
+pub enum Lesson { Actions, Alias, Hotkey, QuickAi }
+
+@derive(Copy, Eq, Show)
+pub enum WelcomeEvent {
+    OpenedActions
+    /// The launcher was summoned, with every lesson learned (`all`) or not.
+    Summoned { all: bool }
+    Close
+    /// `rycast-blood welcome reset`.
+    Restart
+}
+
+/// The next tour. All four learned, one summon shows the card finished and the next hides it.
+pub fn tour_step(tour: Tour, event: WelcomeEvent) -> Tour {
+    match (tour, event) {
+        (_, .Restart) => .Fresh
+        (.Done, _) => .Done
+        (_, .Close) => .Done
+        (.Fresh, .OpenedActions) => .ActionsSeen
+        (.Fresh | .ActionsSeen, .Summoned { all: true }) => .Finished
+        (.Finished, .Summoned(_)) => .Done
+        _ => tour
+    }
+}
+
+pub fn welcome_event(mut s: State, event: WelcomeEvent) {
+    let next = tour_step(s.native.tour, event)
+    if next == s.native.tour { return }
+    s.native.tour = next
+    save(mut s, s.store.save("welcome", next))
+    refresh(mut s)
+}
+
+/// The panel is being summoned.
+pub fn welcome_summoned(mut s: State) {
+    let all = learned(s, .Actions) && learned(s, .Alias) && learned(s, .Hotkey) && learned(s, .QuickAi)
+    welcome_event(mut s, .Summoned(all))
+}
+
+priv fn learned(s: State, lesson: Lesson) -> bool {
+    if s.native.tour is .Finished { return true }
+    match lesson {
+        .Actions => !(s.native.tour is .Fresh)
+        .Alias => !s.catalog.aliases().entries().is_empty()
+        .Hotkey => s.native.hotkeys.changes.binds_more()
+        .QuickAi => s.native.asked_ai
+    }
+}
+
+pub fn welcomes(s: State) -> bool { !(s.native.tour is .Done) && s.stack.is_empty() && s.query.value.is_empty() }
+
+/// The card's height with its margins: the rows start under it.
+pub const WELCOME_H: f32 = 156.0
+priv const LESSON_H: f32 = 39.0
+
+pub fn welcome_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let p = look.palette
+    let ground = p.wash(p.ground(), p.of(.Accent), 0.06)
+    let edge = p.wash(p.ground(), p.of(.Accent), 0.25)
+    let side = look.style.list_inset + 8.0
+    v.col("welcome", ui.Box { w: .Fill, h: .Fixed(WELCOME_H), pad: ui.Insets { left: side, right: side, top: 6.0, bottom: 4.0, specified: true } }) { mut v =>
+        let card = v.style(ui.Style { radius: 10.0, bg: .Some(ground), border_w: 1.0, border: .Some(edge) })
+        v.col("card", ui.Box { style: card, w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets.all(12.0) }) { mut v =>
+            head(s, mut look, mut v, ground)
+            v.row("first", ui.Box { w: .Fill, h: .Fixed(LESSON_H), gap: 24.0 }) { mut v => lesson(s, mut look, mut v, .Actions, ground); lesson(s, mut look, mut v, .Alias, ground) }
+            v.row("second", ui.Box { w: .Fill, h: .Fixed(LESSON_H), gap: 24.0 }) { mut v => lesson(s, mut look, mut v, .Hotkey, ground); lesson(s, mut look, mut v, .QuickAi, ground) }
+        }
+    }
+}
+
+priv fn head(s: State, mut look: kit.Look, mut v: ui.View<Msg>, ground: ui.Color) {
+    let t = look.style.types
+    let finished = s.native.tour is .Finished
+    let all: [Lesson; 4] = [.Actions, .Alias, .Hotkey, .QuickAi]
+    let done: u64 = 0
+    for l in all { if learned(s, l) { done += 1 } }
+    v.row("head", ui.Box { w: .Fill, h: .Fixed(20.0), gap: 8.0, align: .Center }) { mut v =>
+        look.icons.draw(mut v, "mark", "rycast-mark", 18.0, 0xffffffff)
+        kit.label(look, mut v, "title", if finished { "You know your way around Rycast" } else { "Get to know Rycast" }, t.body, .Text, .Fill)
+        kit.label(look, mut v, "count", if finished { "All done" } else { "${done} of 4" }, t.label, if finished { .Accent } else { .TertiaryText })
+        let close = v.style(ui.Style { radius: 10.0, bg: .Some(ground), hover_bg: .Some(look.palette.over(ground, .Control)) })
+        v.row("close", ui.Box { style: close, w: .Fixed(20.0), h: .Fixed(20.0), align: .Center, justify: .Center }) { mut v =>
+            v.on_click(.Native(.CloseWelcome))
+            kit.label(look, mut v, "cross", "✕", t.label, .SecondaryText)
+        }
+    }
+}
+
+priv fn lesson(s: State, mut look: kit.Look, mut v: ui.View<Msg>, lesson: Lesson, ground: ui.Color) {
+    let t = look.style.types
+    let (title, chord, then) = match lesson {
+        .Actions => ("Actions for any row", "cmd+k", "")
+        .Alias => ("Give an app an alias", "cmd+k", "then Set Alias…")
+        .Hotkey => ("Bind a global hotkey", "cmd+k", "then Set Hotkey…")
+        .QuickAi => ("Ask Quick AI anything", "tab", "")
+    }
+    let ok = learned(s, lesson)
+    let keys: Vec<str> = ["⇥"]
+    if chord != "tab" { keys = kit.caps(chord) }
+    v.row(title, ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Start }) { mut v =>
+        v.col("mark", ui.Box { w: .Fixed(16.0), h: .Fixed(17.0), justify: .End }) { mut v =>
+            let look_of = if ok { ui.Style { radius: 8.0, bg: .Some(look.palette.of(.Accent)) } } else { ui.Style { radius: 8.0, border_w: 1.5, border: .Some(look.palette.over(ground, .TertiaryText)) } }
+            v.row("ring", ui.Box { style: v.style(look_of), w: .Fixed(16.0), h: .Fixed(16.0), align: .Center, justify: .Center }) { mut v => if ok { look.icons.draw(mut v, "tick", "rycast-tick", 12.0, 0xffffffff) } }
+        }
+        v.col("words", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween }) { mut v =>
+            kit.label(look, mut v, "title", title, t.label, if ok { .SecondaryText } else { .Text })
+            v.row("how", ui.Box { w: .Hug, h: .Fixed(20.0), gap: 5.0, align: .Center }) { mut v =>
+                kit.keys(mut look, mut v, keys, ground)
+                if !then.is_empty() { kit.label(look, mut v, "then", then, t.label, .SecondaryText) }
+            }
+        }
+    }
+}

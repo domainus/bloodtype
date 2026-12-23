@@ -1,0 +1,15 @@
+namespace rycast
+
+test "the welcome card finishes on one summon, goes on the next, and stays gone" {
+    let tour = tour_step(.Fresh, .OpenedActions)
+    assert tour == .ActionsSeen
+    assert tour_step(tour, .Summoned(false)) == .ActionsSeen
+    tour = tour_step(tour, .Summoned(true))
+    assert tour == .Finished
+    assert tour_step(tour, .OpenedActions) == .Finished
+    tour = tour_step(tour, .Summoned(false))
+    assert tour == .Done
+    assert tour_step(tour, .Summoned(true)) == .Done
+    assert tour_step(tour, .Restart) == .Fresh
+    assert tour_step(.Fresh, .Close) == .Done
+}

@@ -185,7 +185,7 @@ pub enum AppCommand {
     /// Put the launcher back at its default spot on every display (Raycast's Reset Window
     /// Position): forget where it was dragged.
     @std.Json(rename: "window.reset") WindowReset
-    /// Save a diagnostic capture (`.runecap`): the launcher's last 30 s on screen, no text.
+    /// Save a diagnostic capture: the state the launcher is in, no text.
     @std.Json(rename: "diag.capture") DiagCapture { @std.Json(omit_empty: true) path: Option<str> = .None }
     /// The appearance (system, light or dark), the theme each appearance uses, and every theme.
     @std.Json(rename: "theme.list") ThemeList

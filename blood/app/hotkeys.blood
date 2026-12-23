@@ -71,6 +71,12 @@ priv fn default_of(action: str) -> Option<str> {
     .None
 }
 
+/// Whether the user bound anything besides what summons Rycast.
+pub fn Overrides.binds_more(o: Overrides) -> bool {
+    for p in o.chords.entries() { if p.0 != rycast.launcher.SUMMON && !(p.1 is .None) { return true } }
+    false
+}
+
 /// The chord that runs `action` now.
 pub fn Overrides.chord(o: Overrides, action: str) -> Option<str> { if o.chords.get_view_str(action) is .Some(own) { own.to_owned() } else { default_of(action) } }
 

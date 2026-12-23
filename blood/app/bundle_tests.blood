@@ -1,0 +1,8 @@
+namespace rycast
+
+test "the bundle a program sits in" {
+    assert bundle_of("/Applications/Rycast Blood.app/Contents/MacOS/rycast-blood") == .Some("/Applications/Rycast Blood.app")
+    assert bundle_of("/opt/homebrew/bin/rycast-blood") is .None
+    assert bundle_of("rycast-blood") is .None
+    assert bundle_of("/x/build/MacOS/rycast") is .None
+}

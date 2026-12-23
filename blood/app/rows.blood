@@ -21,6 +21,7 @@ pub fn header_of(s: State) -> Option<rycast.views.Header> {
 pub fn rows(s: State, mut look: kit.Look, mut v: ui.View<Msg>, inset: f32) {
     v.stack("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("wheel", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if welcomes(s) { welcome_card(s, mut look, mut v) }
             if header_of(s) is .Some(h) { greeting(h, look, mut v) }
             let at = s.list.scroller.shown()
             v.list("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(inset, 0.0) }, at) { mut v =>

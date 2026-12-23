@@ -147,7 +147,7 @@ fn plugin_rows() -> Vec<Def> {
         }
         Def {
             name: "diag.capture", usage: "diag capture [PATH]", example: "diag capture"
-            about: "save a diagnostic capture (.runecap) of the launcher's last 30 s on screen, without text; opens the launcher"
+            about: "save a file with the state the launcher is in, without any text from it, to send along when something looks wrong"
         }
         Def {
             name: "apps.rescan", usage: "apps rescan", example: "apps rescan"

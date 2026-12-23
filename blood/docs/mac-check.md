@@ -77,3 +77,20 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
   edit in Calendar shows by itself; the attendees' answers and the account are right.
 - Camera: the question comes once; the preview starts with video, not black; another camera can be picked;
   the light goes out when the preview closes; a photo has the right colours and way round.
+
+## The app itself
+
+`scripts/build-app.sh --install` makes and opens `Rycast Blood.app`; nothing of it has run on a Mac.
+
+- It builds, signs and opens beside `Rycast.app`; no Dock icon; fonts, icons and plugins are there
+  (they come from the bundle's `Resources`).
+- A bare `rycast-blood` in a terminal opens the app and returns, and Accessibility names Rycast Blood,
+  not the terminal. `rycast-blood status` answers.
+- ⌥Space opens and closes the panel. While the Rust app holds it, `rycast-blood hotkeys list` says so.
+- The panel opens on the screen with the pointer, over full-screen apps too, and gives the keyboard back
+  to the app it came from. It opens where it was last dropped on that screen.
+- Dragging the search bar shows dashed guides on that screen; near one the panel snaps and the line
+  turns solid. Escape puts it back.
+- Open Camera: the panel stays while macOS asks; ↵ puts a photo in Pictures; the light goes out when the
+  view closes, when Rycast quits, and when it closes while the camera is still starting.
+- Save Diagnostic Capture shows its file in Finder.

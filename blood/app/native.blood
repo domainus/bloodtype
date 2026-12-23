@@ -7,6 +7,10 @@ pub struct Native {
     pub hotkeys: HotkeyState
     pub position: Placement
     pub camera: CameraState
+    pub tour: Tour
+    pub capture: Capture = .Idle
+    /// Whether Quick AI was ever asked anything, for the welcome card. Set by whoever keeps the chats.
+    pub asked_ai: bool = false
     /// The ticket of the command being answered, when its answer has to wait; and the answers that came.
     pub later: Option<u64> = .None
     pub replies: Vec<(u64, rycast.control.Reply)> = []
@@ -18,7 +22,7 @@ pub fn Native.answer_later(mut n: Native) -> u64 { n.tickets += 1; n.later = .So
 
 /// What was saved of it.
 pub fn Native.load(store: rycast.store.Store) -> Native needs { std.sys.Fs } {
-    Native { hotkeys: HotkeyState.load(store), position: Placement.load(store), camera: CameraState.load(store) }
+    Native { hotkeys: HotkeyState.load(store), position: Placement.load(store), camera: CameraState.load(store), tour: store.read<Tour>("welcome") ?? .Fresh }
 }
 
 pub enum NativeMsg {
@@ -26,6 +30,7 @@ pub enum NativeMsg {
     Drag { handle: Handle }
     /// The frame clock, while `is_busy`.
     Tick
+    CloseWelcome
 }
 
 /// What the native workers finished.
@@ -34,12 +39,14 @@ pub enum NativeDone {
     Camera { news: CameraNews }
     /// Something the camera asked for was kept, or why not.
     Kept { told: Result<str, str>, how: Keep, reply: Option<u64> }
+    Captured { told: Result<str, str> }
 }
 
 /// What waits, for the service workers.
 pub enum NativeJob {
     StopCamera { port: rycast.os.CameraPort }
     KeepPhoto { picture: rycast.os.Picture, how: Keep, reply: Option<u64>, at: u64 }
+    WriteCapture { file: str, text: str }
 }
 
 pub fn native_work(session: rycast.platform.Session, move job: NativeJob) -> Option<NativeDone> needs { std.sys.Fs, std.sys.Clock, rycast.os.Camera, rycast.os.Clipboard } {
@@ -49,6 +56,10 @@ pub fn native_work(session: rycast.platform.Session, move job: NativeJob) -> Opt
             let told: Result<str, str> = try { .Ok(keep_photo(session, picture, how, at)?) } catch { rycast.os.Refused { why } => .Err(why) }
             .Some(.Kept { told, how, reply })
         }
+        .WriteCapture { file, text } => {
+            let told: Result<str, str> = try { .Ok(write_capture(file, text)?) } catch { rycast.os.Refused { why } => .Err(why) }
+            .Some(.Captured(told))
+        }
     }
 }
 
@@ -56,6 +67,7 @@ pub fn native_step(mut s: State, move msg: NativeMsg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Drag(handle) => s.native.position.handles.push(handle)
         .Tick => position_tick(mut s)
+        .CloseWelcome => welcome_event(mut s, .Close)
     }
 }
 
@@ -64,6 +76,7 @@ pub fn native_landed(mut s: State, move done: NativeDone, mut cmds: ui.Cmds<Msg>
         .Hotkey(event) => hotkey_heard(mut s, event, mut cmds)
         .Camera(news) => camera_news(mut s, move news)
         .Kept { told, how, reply } => camera_event(mut s, .Kept { told, how, reply })
+        .Captured(told) => capture_saved(mut s, told)
     }
 }
 
@@ -71,6 +84,7 @@ pub fn native_landed(mut s: State, move done: NativeDone, mut cmds: ui.Cmds<Msg>
 pub fn native_command(mut s: State, name: str, mut cmds: ui.Cmds<Msg>) -> Option<Result<(), str>> {
     match name {
         "window.reset" => { reset_position(mut s); s.toast = .Some("Window position reset") }
+        "diag.capture" => capture(mut s, .None, .None)
         "camera.open" => open_camera(mut s, mut cmds)
         _ => return .None
     }
@@ -81,11 +95,12 @@ pub fn native_commands() -> Vec<rycast.catalog.Item> {
     [
         command("window.reset", "Reset Window Position", "move", ["move", "drag", "center", "centre", "default", "place"])
         command("camera.open", "Open Camera", "camera", ["photo", "selfie", "webcam", "facetime", "mirror"])
+        command("diag.capture", "Save Diagnostic Capture", "bug", ["bug", "glitch", "report", "rewind", "runecap"])
     ]
 }
 
 /// The panel is about to show.
-pub fn native_opens(mut s: State) { s.native.position.opens = true }
+pub fn native_opens(mut s: State) { s.native.position.opens = true; welcome_summoned(mut s) }
 
 /// The windows beside the launcher, and the clock they and the panel's drag run on.
 pub fn native_windows(s: State, mut sh: ui.app.Shell<Win, Msg>) {

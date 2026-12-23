@@ -151,6 +151,7 @@ pub fn dispatch(mut s: State, event: rycast.launcher.Event, mut cmds: ui.Cmds<Ms
     if s.phase.row() != before.row() || event is .QueryEdited | .Pushed | .Popped(_) { s.reader.offset = 0.0 }
     follow(mut s, before, event)
     if event is .QueryEdited { view_searched(mut s) }
+    if s.phase is .Actions { .. } && !(before is .Actions { .. }) { welcome_event(mut s, .OpenedActions) }
     told_selection(mut s)
     camera_follow(mut s)
 }
@@ -206,7 +207,7 @@ priv fn layout_rows(mut s: State) {
             i += 1
         }
     }
-    let above = if header_of(s) is .Some(_) { HEADER_H } else { 0.0 }
+    let above = if header_of(s) is .Some(_) { HEADER_H } else if welcomes(s) { WELCOME_H } else { 0.0 }
     // Beside a detail the rows stop above the action bar instead of scrolling under it.
     let foot = s.style.foot_height()
     let split = splits(s)
