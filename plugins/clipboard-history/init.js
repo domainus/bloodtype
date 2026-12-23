@@ -6,7 +6,7 @@
 // Behaviour follows Raycast's Clipboard History (pins on top, newest first, a size limit,
 // Enter pastes) and Tinycast's speed rule: the list is data the host filters, no JS per keystroke.
 
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 const fmt = require("./format");
 
 /** Longer copies are kept up to this many characters: the whole history is one Store value, rewritten on each copy. */

@@ -1,13 +1,13 @@
 /// The search bar's dropdown (⌘P), as Raycast draws it: its button at the bar's end, and its menu
 /// under the button with "Search…" at the top. Unlike Raycast's it stays inside the launcher.
-namespace rycast
+namespace bloodtype
 
 priv const CHOICE_H: f32 = 34.0
 priv const CHOICE_HEAD_H: f32 = 26.0
 priv const CHOICES_W: f32 = 280.0
 
 /// The dropdown of the view showing, if it has one.
-pub fn dropdown_of(s: State) -> Option<rycast.views.Dropdown> { showing(s, { page => page.shows.dropdown.clone() }) ?? .None }
+pub fn dropdown_of(s: State) -> Option<bloodtype.views.Dropdown> { showing(s, { page => page.shows.dropdown.clone() }) ?? .None }
 
 /// The value in force.
 priv fn chosen(s: State) -> str { if s.stack.is_empty() { "" } else { s.stack[s.stack.len() - 1].filter.clone() ?? "" } }
@@ -29,7 +29,7 @@ pub fn pick_filter(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
 }
 
 /// Takes `value`: remembers it if the plugin asked (`storeValue`), tells it, and renders again.
-priv fn choose_filter(mut s: State, d: rycast.views.Dropdown, value: str, mut cmds: ui.Cmds<Msg>) {
+priv fn choose_filter(mut s: State, d: bloodtype.views.Dropdown, value: str, mut cmds: ui.Cmds<Msg>) {
     let top = s.stack.len() - 1
     if s.stack[top].filter == .Some(value.clone()) { return }
     s.stack[top].filter = .Some(value.clone())
@@ -55,7 +55,7 @@ fn remembered(s: State) -> Option<str> {
 }
 
 /// `bloodtype filter`: a choice by its value, else by its title in any case.
-fn pick_choice(mut s: State, wanted: str, mut cmds: ui.Cmds<Msg>) -> rycast.control.Reply {
+fn pick_choice(mut s: State, wanted: str, mut cmds: ui.Cmds<Msg>) -> bloodtype.control.Reply {
     let .Some(d) = dropdown_of(s) else { return .Error { code: .NotFound, message: "the view showing has no dropdown" } }
     let word = wanted.trim()
     for o in d.options { if o.value == word { choose_filter(mut s, d, o.value, mut cmds); return .Done("picked ${o.title}") } }
@@ -68,7 +68,7 @@ fn pick_choice(mut s: State, wanted: str, mut cmds: ui.Cmds<Msg>) -> rycast.cont
 pub fn layout_choices(mut s: State) {
     let .Some(d) = dropdown_of(s) else { return }
     let find = s.find.value.clone()
-    s.places = [i for i in 0..d.options.len() if rycast.launcher.finds(find, d.options[i].title)]
+    s.places = [i for i in 0..d.options.len() if bloodtype.launcher.finds(find, d.options[i].title)]
     let lines: Vec<Line> = []
     let heights: Vec<f32> = []
     for k in 0..s.places.len() {
@@ -87,7 +87,7 @@ pub fn layout_choices(mut s: State) {
 }
 
 /// The button: the choice in force and a chevron, on a quiet rounded fill.
-pub fn dropdown_button(s: State, d: rycast.views.Dropdown, mut look: kit.Look, mut v: ui.View<Msg>) {
+pub fn dropdown_button(s: State, d: bloodtype.views.Dropdown, mut look: kit.Look, mut v: ui.View<Msg>) {
     let open = s.phase is .Dropdown { .. }
     let bg = look.palette.ground()
     let fill = look.palette.over(bg, if open { .Selection } else { .Control })
@@ -97,7 +97,7 @@ pub fn dropdown_button(s: State, d: rycast.views.Dropdown, mut look: kit.Look, m
         let now = chosen(s)
         for o in d.options { if o.value == now && !(o.icon is .None) { icon(s, mut look, mut v, "icon", o.icon, Slot.square(16.0, fill)) } }
         kit.label(look, mut v, "title", d.title_of(now) ?? "All", look.style.types.label, .Text)
-        look.icons.draw(mut v, "chevron", if open { "rycast-chevron-up" } else { "rycast-chevron-down" }, 14.0, look.palette.rgba(.SecondaryText))
+        look.icons.draw(mut v, "chevron", if open { "bloodtype-chevron-up" } else { "bloodtype-chevron-down" }, 14.0, look.palette.rgba(.SecondaryText))
     }
     if d.tooltip is .Some(text) { if !open { tip(s, mut v, text) } }
 }
@@ -140,7 +140,7 @@ pub fn menu_edges(s: State, look: kit.Look, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn choice_line(s: State, d: rycast.views.Dropdown, mut look: kit.Look, mut v: ui.View<Msg>, i: u64, picked: u64) {
+priv fn choice_line(s: State, d: bloodtype.views.Dropdown, mut look: kit.Look, mut v: ui.View<Msg>, i: u64, picked: u64) {
     let raised = look.palette.of(.Raised)
     match s.menu.lines[i] {
         .Heading(k) => v.row_at("line", i, ui.Box { h: .Fixed(CHOICE_HEAD_H), align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
@@ -157,7 +157,7 @@ priv fn choice_line(s: State, d: rycast.views.Dropdown, mut look: kit.Look, mut 
                     v.row_ix(k, ui.Box { style: v.style(fill), h: .Fixed(CHOICE_H), gap: 9.0, align: .Center }) { mut v =>
                         v.on_click(.ClickAction(k))
                         // One choice at a time: a tick, not a checkbox (which reads as many).
-                        v.row("tick", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), align: .Center, justify: .Center }) { mut v => if o.value == chosen(s) { look.icons.draw(mut v, "mark", "rycast-check", 13.0, look.palette.rgba(.Accent) | 0xff) } }
+                        v.row("tick", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), align: .Center, justify: .Center }) { mut v => if o.value == chosen(s) { look.icons.draw(mut v, "mark", "bloodtype-check", 13.0, look.palette.rgba(.Accent) | 0xff) } }
                         if !(o.icon is .None) { icon(s, mut look, mut v, "icon", o.icon, Slot.square(16.0, ground, selected)) }
                         kit.label(look, mut v, "title", o.title, look.style.types.body, if selected { .SelectionText } else { .Text }, .Fill)
                     }

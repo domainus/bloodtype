@@ -7,7 +7,7 @@
 /// answers an object the thread's pool frees, and a CoreFoundation function with `Create` or `Copy` in
 /// its name answers one to `release`. Each public function opens a pool and closes it before it
 /// returns, so nothing outlives it but values.
-namespace rycast.os
+namespace bloodtype.os
 
 /// An Objective-C object, a CoreFoundation one or a plain C pointer. Never null in a call: Blood stops
 /// the program when C is given or hands back a null `Ref`, an out parameter included. What can be null

@@ -1,5 +1,5 @@
 /// Quick AI's one transition: `step`. It touches no network and no disk, and says what to do instead.
-namespace rycast.ai
+namespace bloodtype.ai
 
 /// What ↵ says while the chat showing still answers.
 pub const BUSY: str = "Still answering: ⌘. stops it, ⌘N asks in a new chat"
@@ -422,7 +422,7 @@ priv fn keep(mut ai: Ai, mut out: Out) {
     out.effects.push(.ChatsChanged)
 }
 
-priv fn store(change: Option<rycast.store.Change>, mut out: Out) {
+priv fn store(change: Option<bloodtype.store.Change>, mut out: Out) {
     if change is .Some(c) { out.effects.push(.Store { task: .Write { change: c.clone() } }) }
 }
 

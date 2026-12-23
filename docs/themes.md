@@ -2,7 +2,7 @@
 
 A theme file (`<config>/themes/<id>.toml`, or a built-in look in `crates/rycast-ui/themes/`) sets
 colours (`[colors]`), shape (`[style]`) and type (`[type]`). Two more tables let it draw anything
-Rune can: a WGSL shader over a surface, and Rune's effects on a surface. `rycast theme show` prints
+Rune can: a WGSL shader over a surface, and Rune's effects on a surface. `bloodtype theme show` prints
 every surface, built-in shader (with its params) and effect at the end of the theme.
 
 Code: `crates/rycast-ui/src/looks.rs` (format, checking, putting them on surfaces),
@@ -37,13 +37,13 @@ gives `in.uv` (0..1 over the surface), `in.pos` (pixels), `u_rune.size` (points)
 like `"accent"`) a `vec4<f32>` in sRGB with straight alpha. A shader declares its params' defaults
 in comments, `// @param noise = 0.1`, so a theme sets only what it changes. At most 64 numbers.
 
-Rycast checks the WGSL with naga when the theme loads. A mistake shows under Settings →
-Appearance, in `rycast theme`, on stderr, and as `theme change`'s answer; the surface then draws
+Blood Type checks the WGSL with naga when the theme loads. A mistake shows under Settings →
+Appearance, in `bloodtype theme`, on stderr, and as `theme change`'s answer; the surface then draws
 without the shader.
 
 ## `[effects.<id>]`
 
-One of Rune's effects (`rune-fx`) on a surface, drawn by Rycast's compositor. Keys other than
+One of Rune's effects (`rune-fx`) on a surface, drawn by Blood Type's compositor. Keys other than
 these four are the effect's params, by their field names in `rune_fx` (`style` picks a variant):
 
 ```toml
@@ -67,7 +67,7 @@ surface with a shader goes through the shader too.
 
 ## Changing them
 
-`rycast theme change` (and Quick AI's `theme_change`) takes paths:
+`bloodtype theme change` (and Quick AI's `theme_change`) takes paths:
 `shaders.panel.params.noise 0.2`, `effects.screen.roll 0.5`, `effects.screen.off true`, or a whole
 table, `{"set": {"effects.sparks": {"fx": "sparkles", "on": "picked"}}}`. Changes lay over the
 theme's own, param by param, and `theme reset` takes them away.

@@ -1,5 +1,5 @@
 /// Statements, functions and the whole library in Metal.
-namespace rycast.wgsl
+namespace bloodtype.wgsl
 
 fn Unit.write_steps(u: Unit, mut m: Metal, body: Span) { for s in u.items(body) { u.write_step(mut m, s) } }
 

@@ -1,5 +1,5 @@
 /// Values as the answer row shows them, and as ↵ copies them.
-namespace rycast.calc
+namespace bloodtype.calc
 
 /// Decimals an answer shows unless its unit says otherwise.
 const DECIMALS: u64 = 6

@@ -13,7 +13,7 @@
 //
 // Everything here lives in this folder: deleting it removes the feature.
 
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 const engine = require("./engine");
 const memory = require("./memory");
 
@@ -138,7 +138,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     /** Without Accessibility access no window can move: ask in the launcher (it opens if a
      * hotkey fired the command), with a button to the settings pane, rather than fail in a HUD.
      * Tinycast's `Permissions.ensureAccessibility` shows the system prompt the same way.
-     * @returns {Promise<boolean>} Whether Rycast has the access. */
+     * @returns {Promise<boolean>} Whether Blood Type has the access. */
     async function allowed() {
         if (await Accessibility.Granted()) return true;
         const open = await Alert.Confirm({
@@ -232,7 +232,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 } catch (e) {
                     await HUD.Show(`${c.title}: ${e}`);
                 }
-                // From the press to the window landing: `rycast plugins log window-management`.
+                // From the press to the window landing: `bloodtype plugins log window-management`.
                 Log.Info(`${c.title}: ${Date.now() - started} ms`);
             },
         });

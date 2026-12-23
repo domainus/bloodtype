@@ -1,6 +1,6 @@
 /// `fs_main`'s way in and out: what the host's own vertex function hands it, and the one colour it
 /// gives back.
-namespace rycast.wgsl
+namespace bloodtype.wgsl
 
 /// What an entry point is handed or gives.
 @derive(Copy, Eq)

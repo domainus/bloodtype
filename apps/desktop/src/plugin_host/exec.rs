@@ -473,7 +473,7 @@ pub fn run(s: &mut App, call: Call, done: Done, tx: &mut Tx) {
             }
             Box::new(move || Ok(Data::List(rycast_os::files::finder_selection().map_err(os_err)?.into_iter().map(|p| Data::String(p.display().to_string())).collect())))
         }
-        Method::RycastRun => return super::rycast::run(s, call, done, tx),
+        Method::BloodTypeRun => return super::rycast::run(s, call, done, tx),
         Method::BannerShow => {
             let arg = call.args.first().cloned().unwrap_or_default();
             match crate::shell::banner::Spec::from_call(&plugin, &arg) {

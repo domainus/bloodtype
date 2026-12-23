@@ -1,6 +1,6 @@
-/// The login item on macOS 13 and later: `SMAppService`, so Rycast shows under System Settings →
+/// The login item on macOS 13 and later: `SMAppService`, so Blood Type shows under System Settings →
 /// General → Login Items like any other app. Only an app bundle can have one.
-namespace rycast.os
+namespace bloodtype.os
 
 @target(os: "macos")
 pub shareable extern service LoginSys {
@@ -16,7 +16,7 @@ pub shareable extern service LoginSys {
     @objc("bundlePath") fn bundle_path(bundle: Ref) -> Option<Ref>
 }
 
-/// Whether this process is an app, `Rycast.app` and not the program inside it on its own.
+/// Whether this process is an app, `Blood Type.app` and not the program inside it on its own.
 fn in_bundle() -> bool needs { Cf, LoginSys } {
     if !(std.os.target() is .MacOs) { return false }
     let pool = Cf.pool_push()

@@ -1,8 +1,8 @@
-/// Quick AI in the launcher: the engine (`rycast.ai`) with what only its view needs, the messages the
+/// Quick AI in the launcher: the engine (`bloodtype.ai`) with what only its view needs, the messages the
 /// view sends, and what the app does for the engine. `ai_view.blood` and `ai_cards.blood` draw it,
-/// `ai_pages.blood` holds its menus and Chat History, `ai_answers.blood` its actions and `rycast ai …`,
+/// `ai_pages.blood` holds its menus and Chat History, `ai_answers.blood` its actions and `bloodtype ai …`,
 /// and `ai_worker.blood` does what waits.
-namespace rycast
+namespace bloodtype
 
 /// Where the transcript stays as an answer comes in.
 @derive(Copy, Eq)
@@ -14,8 +14,8 @@ pub enum Tail {
 }
 
 pub struct QuickAi {
-    pub engine: rycast.ai.Ai
-    pub store: rycast.store.Store
+    pub engine: bloodtype.ai.Ai
+    pub store: bloodtype.store.Store
     pub tail: Tail = .AtNewest
     pub reader: Reader = Reader {}
     /// The chat the two above and the one below are about; another one starts at its newest line.
@@ -35,8 +35,8 @@ pub enum AiMsg {
     /// Shows a long question whole, or folds it.
     Fold { turn: u64 }
     CopyAnswer { turn: u64 }
-    Decide { decision: rycast.ai.Decision }
-    Input { input: rycast.ai.Input }
+    Decide { decision: bloodtype.ai.Decision }
+    Input { input: bloodtype.ai.Input }
     Unattach { id: u64 }
     /// ⌘V: files and pictures go in the tray, text in the field.
     Paste
@@ -45,8 +45,8 @@ pub enum AiMsg {
     ToNewest
 }
 
-pub fn QuickAi.load(store: rycast.store.Store, now_ms: u64) -> QuickAi needs { std.sys.Fs } {
-    QuickAi { engine: rycast.ai.Ai.load(store, now_ms), store: rycast.store.Store { dir: store.dir.clone(), mode: store.mode } }
+pub fn QuickAi.load(store: bloodtype.store.Store, now_ms: u64) -> QuickAi needs { std.sys.Fs } {
+    QuickAi { engine: bloodtype.ai.Ai.load(store, now_ms), store: bloodtype.store.Store { dir: store.dir.clone(), mode: store.mode } }
 }
 
 /// Whether Quick AI's view is the one showing.
@@ -94,12 +94,12 @@ pub fn settle_ai(mut s: State, tall: f32) -> bool {
 }
 
 /// Has the engine take `event`, and does what comes of it.
-pub fn tell(mut s: State, event: rycast.ai.Event, mut cmds: ui.Cmds<Msg>) {
-    let effects = rycast.ai.step(mut s.ai.engine, event)
+pub fn tell(mut s: State, event: bloodtype.ai.Event, mut cmds: ui.Cmds<Msg>) {
+    let effects = bloodtype.ai.step(mut s.ai.engine, event)
     carry(mut s, effects, mut cmds)
 }
 
-pub fn carry(mut s: State, effects: Vec<rycast.ai.Effect>, mut cmds: ui.Cmds<Msg>) {
+pub fn carry(mut s: State, effects: Vec<bloodtype.ai.Effect>, mut cmds: ui.Cmds<Msg>) {
     for effect in effects {
         match effect {
             .Work { job } => s.jobs.push(.Ai(.Work { job: job.clone() }))
@@ -119,7 +119,7 @@ pub fn carry(mut s: State, effects: Vec<rycast.ai.Effect>, mut cmds: ui.Cmds<Msg
 
 /// A chat behind the one showing needs the user, or ended: a word at the panel's foot, or a system
 /// notification while the panel is hidden, so a long job's question isn't left waiting unseen.
-priv fn notify(mut s: State, notice: rycast.ai.Notice) {
+priv fn notify(mut s: State, notice: bloodtype.ai.Notice) {
     refresh_history(mut s)
     let line = notice.line()
     if on_ai(s) { s.toast = .Some("${line} · ⌘J") }
@@ -135,12 +135,12 @@ pub fn ai_landed(mut s: State, move done: AiLanded, mut cmds: ui.Cmds<Msg>) {
             let at = s.query.selection
             if s.query.apply_change(ui.FieldChange { operation: .Paste, selection: at, text }) is .Changed { dispatch(mut s, .QueryEdited, mut cmds) }
         }
-        .Checked { ask, files, missing } => if missing is .Some(path) { keep_promise(mut s, ask, rycast.control.Reply.error(.NotFound, "no file ${path}")) } else {
+        .Checked { ask, files, missing } => if missing is .Some(path) { keep_promise(mut s, ask, bloodtype.control.Reply.error(.NotFound, "no file ${path}")) } else {
             open_ai(mut s, .None, mut cmds)
-            tell(mut s, .Attach { files: files.map { f => rycast.ai.Pasted.File { path: f.clone() } } }, mut cmds)
-            keep_promise(mut s, ask, rycast.control.Reply.done(if files.len() == 1 { "attached 1 file" } else { "attached ${files.len()} files" }))
+            tell(mut s, .Attach { files: files.map { f => bloodtype.ai.Pasted.File { path: f.clone() } } }, mut cmds)
+            keep_promise(mut s, ask, bloodtype.control.Reply.done(if files.len() == 1 { "attached 1 file" } else { "attached ${files.len()} files" }))
         }
-        .Saved { ask, program, trouble } => if trouble is .Some(why) { s.toast = .Some(why.clone()); keep_promise(mut s, ask, rycast.control.Reply.error(.Failed, why)) } else {
+        .Saved { ask, program, trouble } => if trouble is .Some(why) { s.toast = .Some(why.clone()); keep_promise(mut s, ask, bloodtype.control.Reply.error(.Failed, why)) } else {
             tell(mut s, .SavedCommand { program: program.clone() }, mut cmds)
             load_plugins(mut s)
             // Back to root search with the new command showing.
@@ -151,7 +151,7 @@ pub fn ai_landed(mut s: State, move done: AiLanded, mut cmds: ui.Cmds<Msg>) {
                 cmds.focus(query_id())
             }
             s.toast = .Some("Saved “${program.title}” as a command")
-            keep_promise(mut s, ask, rycast.control.Reply.done("plugin:${rycast.ai.SAVED_PLUGIN}.${program.id}"))
+            keep_promise(mut s, ask, bloodtype.control.Reply.done("plugin:${bloodtype.ai.SAVED_PLUGIN}.${program.id}"))
         }
     }
 }

@@ -1,8 +1,8 @@
-/// Line icons, drawn as pictures: [Lucide](https://lucide.dev)'s, by name, and Rycast's own few.
+/// Line icons, drawn as pictures: [Lucide](https://lucide.dev)'s, by name, and Blood Type's own few.
 /// `ui` has no vector icons off macOS, so each is rasterized once per size and ink and kept as an
 /// uploaded image. A draw that meets one not drawn before leaves its box empty and asks for it;
 /// `Icons.settle` draws what was asked for, and the caller draws the window again before it shows.
-namespace rycast.kit
+namespace bloodtype.kit
 
 @derive(Eq, Hash)
 priv struct IconKey {
@@ -23,7 +23,7 @@ pub struct Icons {
 }
 
 /// Lucide draws 2 px strokes in its 24 px box; at launcher sizes that reads heavier than the type
-/// beside it, so Rycast draws them a little lighter (as anomalyco/hex does).
+/// beside it, so Blood Type draws them a little lighter (as anomalyco/hex does).
 priv const STROKE: str = "1.75"
 
 /// How much of an icon box a Lucide icon fills: drawn edge to edge, its lines read bigger than an
@@ -32,31 +32,31 @@ pub const IN_BOX: f32 = 0.84
 
 priv struct Own { name: str, view: str, body: str }
 
-/// Rycast's own marks, by name.
+/// Blood Type's own marks, by name.
 priv const OWN: [Own; 23] = [
-    Own { name: "rycast-copy", view: "13", body: "<path d=\"M9 4V0.625H0.625V9H4\" stroke=\"currentColor\" stroke-width=\"1.25\" fill=\"none\"/><rect x=\"4.625\" y=\"4.625\" width=\"7.75\" height=\"7.75\" rx=\"0.9\" stroke=\"currentColor\" stroke-width=\"1.25\" fill=\"none\"/>" }
-    Own { name: "rycast-magnifier", view: "16", body: "<path d=\"M14 14L10.35 10.35M6.9 11.8C9.6 11.8 11.8 9.6 11.8 6.9C11.8 4.2 9.6 2 6.9 2C4.2 2 2 4.2 2 6.9C2 9.6 4.2 11.8 6.9 11.8Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"/>" }
-    Own { name: "rycast-sparkle", view: "24", body: "<path d=\"M12 2.5C12.6 7.6 14.4 9.4 19.5 10C14.4 10.6 12.6 12.4 12 17.5C11.4 12.4 9.6 10.6 4.5 10C9.6 9.4 11.4 7.6 12 2.5Z\" fill=\"currentColor\"/><path d=\"M18.5 15C18.75 17 19.5 17.75 21.5 18C19.5 18.25 18.75 19 18.5 21C18.25 19 17.5 18.25 15.5 18C17.5 17.75 18.25 17 18.5 15Z\" fill=\"currentColor\" opacity=\"0.4\"/>" }
-    Own { name: "rycast-arrow-right", view: "16", body: "<path d=\"M3.5 8H12.5M8.5 4L12.5 8L8.5 12\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
-    Own { name: "rycast-tick", view: "16", body: "<path d=\"M4.5 8.3L7 10.8L11.5 5.6\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
-    Own { name: "rycast-cross", view: "16", body: "<path d=\"M5.2 5.2L10.8 10.8M10.8 5.2L5.2 10.8\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" fill=\"none\"/>" }
-    Own { name: "rycast-chevron-left", view: "16", body: "<path d=\"M10 3.5L5.5 8L10 12.5\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
-    Own { name: "rycast-chevron-down", view: "16", body: "<path d=\"M4.5 6.5L8 10L11.5 6.5\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
-    Own { name: "rycast-chevron-up", view: "16", body: "<path d=\"M4.5 9.5L8 6L11.5 9.5\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
-    Own { name: "rycast-check", view: "16", body: "<path d=\"M3.5 8.5L6.5 11.5L12.5 4.5\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
-    Own { name: "rycast-info", view: "16", body: "<circle cx=\"8\" cy=\"8\" r=\"6.25\" stroke=\"currentColor\" stroke-width=\"1.3\" fill=\"none\"/><path d=\"M8 7.2V11\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"5\" r=\"0.9\" fill=\"currentColor\"/>" }
-    Own { name: "rycast-return", view: "16", body: "<path d=\"M12.5 4V7.5C12.5 8.6 11.6 9.5 10.5 9.5H3.5M6.5 6.5L3.5 9.5L6.5 12.5\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
-    Own { name: "rycast-settings-back", view: "16", body: "<path d=\"M10 3L5 8L10 13\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" }
-    Own { name: "rycast-settings-forward", view: "16", body: "<path d=\"M6 3L11 8L6 13\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" }
-    Own { name: "rycast-settings-up-down", view: "16", body: "<path d=\"M5 6.5L8 3.5L11 6.5M5 9.5L8 12.5L11 9.5\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" }
-    Own { name: "rycast-settings-search", view: "16", body: "<path d=\"M14 14L10.35 10.35M6.9 11.8C9.6 11.8 11.8 9.6 11.8 6.9C11.8 4.2 9.6 2 6.9 2C4.2 2 2 4.2 2 6.9C2 9.6 4.2 11.8 6.9 11.8Z\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\" stroke-linecap=\"round\"/>" }
-    Own { name: "rycast-settings-gear", view: "16", body: "<path d=\"M8 1.5l1.2 1.6 2-.4.6 1.9 1.9.6-.4 2L14.5 8l-1.6 1.2.4 2-1.9.6-.6 1.9-2-.4L8 14.5l-1.2-1.6-2 .4-.6-1.9-1.9-.6.4-2L1.5 8l1.6-1.2-.4-2 1.9-.6.6-1.9 2 .4zM10.4 8a2.4 2.4 0 1 0-4.8 0 2.4 2.4 0 1 0 4.8 0z\" fill=\"currentColor\" fill-rule=\"evenodd\"/>" }
-    Own { name: "rycast-settings-command", view: "16", body: "<path d=\"M6 6V4.5A1.5 1.5 0 1 0 4.5 6H11.5A1.5 1.5 0 1 0 10 4.5V11.5A1.5 1.5 0 1 0 11.5 10H4.5A1.5 1.5 0 1 0 6 11.5Z\" stroke=\"currentColor\" stroke-width=\"1.4\" fill=\"none\" stroke-linejoin=\"round\"/>" }
-    Own { name: "rycast-settings-alias", view: "16", body: "<path d=\"M2.5 12L5.5 4L8.5 12M3.6 9.3H7.4\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M10 8H14M12.5 6.5L14 8L12.5 9.5\" stroke=\"currentColor\" stroke-width=\"1.4\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" }
-    Own { name: "rycast-settings-appearance", view: "16", body: "<circle cx=\"8\" cy=\"8\" r=\"5.6\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\"/><path d=\"M8 2.4a5.6 5.6 0 0 1 0 11.2z\" fill=\"currentColor\"/>" }
-    Own { name: "rycast-settings-clear", view: "16", body: "<path d=\"M4 4L12 12M12 4L4 12\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"/>" }
-    Own { name: "rycast-settings-puzzle", view: "16", body: "<path d=\"M3 5h2.5a1.5 1.5 0 1 1 3 0H11v2.5a1.5 1.5 0 1 1 0 3V13H8.5a1.5 1.5 0 1 0-3 0H3v-2.5a1.5 1.5 0 1 0 0-3z\" fill=\"currentColor\"/>" }
-    Own { name: "rycast-mark", view: "32", body: "<defs><linearGradient id=\"g\" x1=\"0.1\" y1=\"0\" x2=\"0.45\" y2=\"1\"><stop offset=\"0\" stop-color=\"#7f89ec\"/><stop offset=\"0.5\" stop-color=\"#5e6ad2\"/><stop offset=\"1\" stop-color=\"#343a8f\"/></linearGradient><linearGradient id=\"b\" x1=\"20\" y1=\"8\" x2=\"80\" y2=\"96\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0\" stop-color=\"#ffffff\"/><stop offset=\"1\" stop-color=\"#c9cdfc\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"url(#g)\"/><g transform=\"translate(3.1 2.6) scale(0.26)\"><path d=\"M50 8 C74 6 92 22 91 44 C90 60 96 76 83 87 C70 97 57 87 44 92 C28 98 8 88 9 68 C10 54 3 40 13 26 C21 14 34 9 50 8 Z\" fill=\"url(#b)\"/><circle cx=\"53\" cy=\"48.5\" r=\"26.5\" fill=\"#a4abf2\" opacity=\"0.6\"/><circle cx=\"53\" cy=\"48.5\" r=\"25\" fill=\"#0e1030\"/><rect x=\"52.4\" y=\"33\" width=\"8.8\" height=\"31\" rx=\"4.4\" fill=\"#e9ecff\"/></g>" }
+    Own { name: "bloodtype-copy", view: "13", body: "<path d=\"M9 4V0.625H0.625V9H4\" stroke=\"currentColor\" stroke-width=\"1.25\" fill=\"none\"/><rect x=\"4.625\" y=\"4.625\" width=\"7.75\" height=\"7.75\" rx=\"0.9\" stroke=\"currentColor\" stroke-width=\"1.25\" fill=\"none\"/>" }
+    Own { name: "bloodtype-magnifier", view: "16", body: "<path d=\"M14 14L10.35 10.35M6.9 11.8C9.6 11.8 11.8 9.6 11.8 6.9C11.8 4.2 9.6 2 6.9 2C4.2 2 2 4.2 2 6.9C2 9.6 4.2 11.8 6.9 11.8Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"/>" }
+    Own { name: "bloodtype-sparkle", view: "24", body: "<path d=\"M12 2.5C12.6 7.6 14.4 9.4 19.5 10C14.4 10.6 12.6 12.4 12 17.5C11.4 12.4 9.6 10.6 4.5 10C9.6 9.4 11.4 7.6 12 2.5Z\" fill=\"currentColor\"/><path d=\"M18.5 15C18.75 17 19.5 17.75 21.5 18C19.5 18.25 18.75 19 18.5 21C18.25 19 17.5 18.25 15.5 18C17.5 17.75 18.25 17 18.5 15Z\" fill=\"currentColor\" opacity=\"0.4\"/>" }
+    Own { name: "bloodtype-arrow-right", view: "16", body: "<path d=\"M3.5 8H12.5M8.5 4L12.5 8L8.5 12\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
+    Own { name: "bloodtype-tick", view: "16", body: "<path d=\"M4.5 8.3L7 10.8L11.5 5.6\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
+    Own { name: "bloodtype-cross", view: "16", body: "<path d=\"M5.2 5.2L10.8 10.8M10.8 5.2L5.2 10.8\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" fill=\"none\"/>" }
+    Own { name: "bloodtype-chevron-left", view: "16", body: "<path d=\"M10 3.5L5.5 8L10 12.5\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
+    Own { name: "bloodtype-chevron-down", view: "16", body: "<path d=\"M4.5 6.5L8 10L11.5 6.5\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
+    Own { name: "bloodtype-chevron-up", view: "16", body: "<path d=\"M4.5 9.5L8 6L11.5 9.5\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
+    Own { name: "bloodtype-check", view: "16", body: "<path d=\"M3.5 8.5L6.5 11.5L12.5 4.5\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
+    Own { name: "bloodtype-info", view: "16", body: "<circle cx=\"8\" cy=\"8\" r=\"6.25\" stroke=\"currentColor\" stroke-width=\"1.3\" fill=\"none\"/><path d=\"M8 7.2V11\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"5\" r=\"0.9\" fill=\"currentColor\"/>" }
+    Own { name: "bloodtype-return", view: "16", body: "<path d=\"M12.5 4V7.5C12.5 8.6 11.6 9.5 10.5 9.5H3.5M6.5 6.5L3.5 9.5L6.5 12.5\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" }
+    Own { name: "bloodtype-settings-back", view: "16", body: "<path d=\"M10 3L5 8L10 13\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" }
+    Own { name: "bloodtype-settings-forward", view: "16", body: "<path d=\"M6 3L11 8L6 13\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" }
+    Own { name: "bloodtype-settings-up-down", view: "16", body: "<path d=\"M5 6.5L8 3.5L11 6.5M5 9.5L8 12.5L11 9.5\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" }
+    Own { name: "bloodtype-settings-search", view: "16", body: "<path d=\"M14 14L10.35 10.35M6.9 11.8C9.6 11.8 11.8 9.6 11.8 6.9C11.8 4.2 9.6 2 6.9 2C4.2 2 2 4.2 2 6.9C2 9.6 4.2 11.8 6.9 11.8Z\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\" stroke-linecap=\"round\"/>" }
+    Own { name: "bloodtype-settings-gear", view: "16", body: "<path d=\"M8 1.5l1.2 1.6 2-.4.6 1.9 1.9.6-.4 2L14.5 8l-1.6 1.2.4 2-1.9.6-.6 1.9-2-.4L8 14.5l-1.2-1.6-2 .4-.6-1.9-1.9-.6.4-2L1.5 8l1.6-1.2-.4-2 1.9-.6.6-1.9 2 .4zM10.4 8a2.4 2.4 0 1 0-4.8 0 2.4 2.4 0 1 0 4.8 0z\" fill=\"currentColor\" fill-rule=\"evenodd\"/>" }
+    Own { name: "bloodtype-settings-command", view: "16", body: "<path d=\"M6 6V4.5A1.5 1.5 0 1 0 4.5 6H11.5A1.5 1.5 0 1 0 10 4.5V11.5A1.5 1.5 0 1 0 11.5 10H4.5A1.5 1.5 0 1 0 6 11.5Z\" stroke=\"currentColor\" stroke-width=\"1.4\" fill=\"none\" stroke-linejoin=\"round\"/>" }
+    Own { name: "bloodtype-settings-alias", view: "16", body: "<path d=\"M2.5 12L5.5 4L8.5 12M3.6 9.3H7.4\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M10 8H14M12.5 6.5L14 8L12.5 9.5\" stroke=\"currentColor\" stroke-width=\"1.4\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" }
+    Own { name: "bloodtype-settings-appearance", view: "16", body: "<circle cx=\"8\" cy=\"8\" r=\"5.6\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\"/><path d=\"M8 2.4a5.6 5.6 0 0 1 0 11.2z\" fill=\"currentColor\"/>" }
+    Own { name: "bloodtype-settings-clear", view: "16", body: "<path d=\"M4 4L12 12M12 4L4 12\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"/>" }
+    Own { name: "bloodtype-settings-puzzle", view: "16", body: "<path d=\"M3 5h2.5a1.5 1.5 0 1 1 3 0H11v2.5a1.5 1.5 0 1 1 0 3V13H8.5a1.5 1.5 0 1 0-3 0H3v-2.5a1.5 1.5 0 1 0 0-3z\" fill=\"currentColor\"/>" }
+    Own { name: "bloodtype-mark", view: "32", body: "<defs><linearGradient id=\"g\" x1=\"0.1\" y1=\"0\" x2=\"0.45\" y2=\"1\"><stop offset=\"0\" stop-color=\"#7f89ec\"/><stop offset=\"0.5\" stop-color=\"#5e6ad2\"/><stop offset=\"1\" stop-color=\"#343a8f\"/></linearGradient><linearGradient id=\"b\" x1=\"20\" y1=\"8\" x2=\"80\" y2=\"96\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0\" stop-color=\"#ffffff\"/><stop offset=\"1\" stop-color=\"#c9cdfc\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"url(#g)\"/><g transform=\"translate(3.1 2.6) scale(0.26)\"><path d=\"M50 8 C74 6 92 22 91 44 C90 60 96 76 83 87 C70 97 57 87 44 92 C28 98 8 88 9 68 C10 54 3 40 13 26 C21 14 34 9 50 8 Z\" fill=\"url(#b)\"/><circle cx=\"53\" cy=\"48.5\" r=\"26.5\" fill=\"#a4abf2\" opacity=\"0.6\"/><circle cx=\"53\" cy=\"48.5\" r=\"25\" fill=\"#0e1030\"/><rect x=\"52.4\" y=\"33\" width=\"8.8\" height=\"31\" rx=\"4.4\" fill=\"#e9ecff\"/></g>" }
 ]
 
 /// `source` is `lucide/icons.txt`: one `name<TAB>elements` a line, `#` lines aside.

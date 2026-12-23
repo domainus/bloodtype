@@ -1,13 +1,13 @@
 /// The clipboard on Linux, through `xclip` on X11 and `wl-clipboard` on Wayland, which also stay
-/// behind to hand out what was copied, as somebody must once Rycast has quit.
-namespace rycast.os
+/// behind to hand out what was copied, as somebody must once Blood Type has quit.
+namespace bloodtype.os
 
 /// What KeePassXC and KDE's own wallet add to a password they copy.
 priv const SECRET_HINT: str = "x-kde-passwordManagerHint"
 
-priv fn clip_tool(session: rycast.platform.Session) -> str { if session.display is .Wayland { "wl-clipboard" } else { "xclip" } }
+priv fn clip_tool(session: bloodtype.platform.Session) -> str { if session.display is .Wayland { "wl-clipboard" } else { "xclip" } }
 
-priv fn paste_args(session: rycast.platform.Session, kind: str, primary: bool) -> (str, Vec<str>) {
+priv fn paste_args(session: bloodtype.platform.Session, kind: str, primary: bool) -> (str, Vec<str>) {
     if session.display is .Wayland {
         let args: Vec<str> = ["--no-newline"]
         if primary { args.push("--primary") }
@@ -19,7 +19,7 @@ priv fn paste_args(session: rycast.platform.Session, kind: str, primary: bool) -
 }
 
 /// What the clipboard holds as `kind`. Nothing there reads as nothing.
-priv fn linux_paste(session: rycast.platform.Session, kind: str, primary: bool) -> str needs { std.sys.Process } fails { Refused } {
+priv fn linux_paste(session: bloodtype.platform.Session, kind: str, primary: bool) -> str needs { std.sys.Process } fails { Refused } {
     let (name, args) = paste_args(session, kind, primary)
     let ran = try { run(Program { name, args, timeout_ms: 3_000 })? } catch {
         Refused { why } => fail Refused { why: if why.ends_with("is not installed") { "The clipboard needs `${clip_tool(session)}`" } else { why } }
@@ -27,7 +27,7 @@ priv fn linux_paste(session: rycast.platform.Session, kind: str, primary: bool) 
     if ran.status == 0 { ran.stdout.clone() } else { "" }
 }
 
-fn linux_clip_read(session: rycast.platform.Session) -> Clip needs { std.sys.Process, std.sys.Fs } fails { Refused } {
+fn linux_clip_read(session: bloodtype.platform.Session) -> Clip needs { std.sys.Process, std.sys.Fs } fails { Refused } {
     let forms = linux_paste(session, "TARGETS", false)?.lines()
     let has = "\n${std.text.join(forms, "\n")}\n"
     if has.contains("\n${SECRET_HINT}\n") { return Clip { origin: .Concealed } }
@@ -58,7 +58,7 @@ priv fn through_shell(script: str, name: str, move args: Vec<str>) -> Vec<str> {
 
 /// The tool forks to stand behind the copy, so its output must not be ours: waiting for it to close
 /// would last until the next copy.
-priv fn linux_copy(session: rycast.platform.Session, kind: str, from: Option<str>, text: Option<str>) needs { std.sys.Process } fails { Refused } {
+priv fn linux_copy(session: bloodtype.platform.Session, kind: str, from: Option<str>, text: Option<str>) needs { std.sys.Process } fails { Refused } {
     let script = if from is .Some(_) { "f=$$1; shift; exec \"$$@\" <\"$$f\" >/dev/null 2>&1" } else { "exec \"$$@\" >/dev/null 2>&1" }
     let args: Vec<str> = ["-c", script, "sh"]
     if from is .Some(path) { args.push(path.clone()) }
@@ -72,15 +72,15 @@ priv fn linux_copy(session: rycast.platform.Session, kind: str, from: Option<str
     if ran.status != 0 { fail Refused { why: "The clipboard didn't take it" } }
 }
 
-fn linux_clip_write(session: rycast.platform.Session, kind: str, text: str) needs { std.sys.Process } fails { Refused } {
+fn linux_clip_write(session: bloodtype.platform.Session, kind: str, text: str) needs { std.sys.Process } fails { Refused } {
     // `wl-copy` offers the plain spellings itself when told it is text.
     let kind = if session.display is .Wayland && kind == "UTF8_STRING" { "text/plain" } else { kind }
     linux_copy(session, kind, .None, .Some(text.clone()))?
 }
 
-fn linux_clip_write_file(session: rycast.platform.Session, kind: str, path: str) needs { std.sys.Process } fails { Refused } { linux_copy(session, kind, .Some(path.clone()), .None)? }
+fn linux_clip_write_file(session: bloodtype.platform.Session, kind: str, path: str) needs { std.sys.Process } fails { Refused } { linux_copy(session, kind, .Some(path.clone()), .None)? }
 
-fn linux_clip_save(session: rycast.platform.Session, path: str) needs { std.sys.Process } fails { Refused } {
+fn linux_clip_save(session: bloodtype.platform.Session, path: str) needs { std.sys.Process } fails { Refused } {
     let (name, args) = paste_args(session, "image/png", false)
     let words: Vec<str> = ["-c", "f=$$1; shift; \"$$@\" >\"$$f.part\" 2>/dev/null && [ -s \"$$f.part\" ] && mv \"$$f.part\" \"$$f\" || { rm -f \"$$f.part\"; exit 1; }", "sh", path.clone(), name]
     words.append_move(move args)
@@ -88,21 +88,21 @@ fn linux_clip_save(session: rycast.platform.Session, path: str) needs { std.sys.
 }
 
 /// Selecting text on Linux is what puts it in the primary selection.
-fn linux_selected(session: rycast.platform.Session) -> str needs { std.sys.Process } fails { Refused } {
+fn linux_selected(session: bloodtype.platform.Session) -> str needs { std.sys.Process } fails { Refused } {
     linux_paste(session, if session.display is .Wayland { "text/plain;charset=utf-8" } else { "UTF8_STRING" }, true)?
 }
 
-/// Linux has no mark for a passing copy that others know, so Rycast notes its own: which text, as a
+/// Linux has no mark for a passing copy that others know, so Blood Type notes its own: which text, as a
 /// number that doesn't give it away, in this session's private folder.
-priv fn mark_file(session: rycast.platform.Session) -> str { "${session.runtime}/bloodtype-transient" }
+priv fn mark_file(session: bloodtype.platform.Session) -> str { "${session.runtime}/bloodtype-transient" }
 
-fn mark_transient(session: rycast.platform.Session, text: str) needs { std.sys.Fs } {
+fn mark_transient(session: bloodtype.platform.Session, text: str) needs { std.sys.Fs } {
     let mark: [u8] = "${std.hash.xxh64(text, 0)}"
     // Unmarked, it would only show up in clipboard history.
     try { std.sys.Fs.write_atomic(mark_file(session), mark)? } catch { std.sys.IoError { .. } => {} }
 }
 
-priv fn is_transient(session: rycast.platform.Session, text: str) -> bool needs { std.sys.Fs } {
+priv fn is_transient(session: bloodtype.platform.Session, text: str) -> bool needs { std.sys.Fs } {
     let kept = try { std.sys.Fs.read_text(mark_file(session))? } catch { _ => return false }
     if kept == "${std.hash.xxh64(text, 0)}" { return true }
     // Something else was copied since, so the same text again is an ordinary copy.
@@ -111,7 +111,7 @@ priv fn is_transient(session: rycast.platform.Session, text: str) -> bool needs 
 }
 
 /// Waits up to `LOOK_MS`: for the X server's word where it gives it, else just the time.
-fn linux_clip_changed(session: rycast.platform.Session, mut watch: ClipWatch) -> bool needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock } {
+fn linux_clip_changed(session: bloodtype.platform.Session, mut watch: ClipWatch) -> bool needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock } {
     if watch.server is .Untried { watch.server = if session.display is .X11 { listen_for_copies(session) } else { .Absent } }
     let .Listening(x) = std.mem.replace(mut watch.server, .Absent) else { pause(LOOK_MS); return true }
     if x.seen.is_empty() && !readable_within(x.fd, LOOK_MS) { watch.server = .Listening(move x); return false }
@@ -121,7 +121,7 @@ fn linux_clip_changed(session: rycast.platform.Session, mut watch: ClipWatch) ->
     true
 }
 
-priv fn listen_for_copies(session: rycast.platform.Session) -> ClipServer needs { std.os.Libc, std.sys.Net, std.sys.Fs } {
+priv fn listen_for_copies(session: bloodtype.platform.Session) -> ClipServer needs { std.os.Libc, std.sys.Net, std.sys.Fs } {
     let x = try { X11.connect(session)? } catch { Refused { .. } => return .Absent }
     let extension = "XFIXES"
     let asked = x.request(98, 0, name_words(extension))

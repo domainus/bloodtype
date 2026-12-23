@@ -31,13 +31,13 @@ pub enum Method {
     HUDShow,
     /// `Alert.Confirm`: Shows the question over the launcher (opening it if it is closed) and resolves with whether the user pressed the primary button. One question shows at a time: later ones wait their turn.
     AlertConfirm,
-    /// `Notify.Show`: Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Rycast, or no notification service). The first one on macOS may ask the user to allow notifications for Rycast.
+    /// `Notify.Show`: Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Blood Type, or no notification service). The first one on macOS may ask the user to allow notifications for Blood Type.
     NotifyShow,
     /// `Banner.Show`: Shows the banner. Resolves with the id of the button pressed, or null when Cancel was pressed or it timed out or was replaced.
     BannerShow,
     /// `Banner.Hide`: Takes down the banner with this id, if it still shows (its `Show` resolves with null).
     BannerHide,
-    /// `Calendar.Access`: Whether Rycast may read calendars. Never asks.
+    /// `Calendar.Access`: Whether Blood Type may read calendars. Never asks.
     CalendarAccess,
     /// `Calendar.RequestAccess`: Asks the system for access if the user hasn't been asked yet, and resolves with the answer. Call it from something the user did (opening a view), never from a background task.
     CalendarRequestAccess,
@@ -71,13 +71,13 @@ pub enum Method {
     SecretsSet,
     /// `Secrets.Delete`: Removes a secret.
     SecretsDelete,
-    /// `Accessibility.Granted`: Whether Rycast has the access now. Always `true` where the OS has no such switch.
+    /// `Accessibility.Granted`: Whether Blood Type has the access now. Always `true` where the OS has no such switch.
     AccessibilityGranted,
-    /// `Accessibility.Request`: Lists Rycast in the OS's Accessibility settings and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only.
+    /// `Accessibility.Request`: Lists Blood Type in the OS's Accessibility settings and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only.
     AccessibilityRequest,
     /// `Windows.List`: The previous app's windows, or every app's with `all`.
     WindowsList,
-    /// `Windows.Focused`: The window in front: the focused window of the app in front, or of the app Rycast opened over while Rycast is in front. With `pid` (from `Apps.Running`), that app's window instead, in front or not: its focused window, else its main one, else its first. Never a sheet, a popover or a minimized window; `undefined` when there is none (an app still starting up has none yet).
+    /// `Windows.Focused`: The window in front: the focused window of the app in front, or of the app Blood Type opened over while Blood Type is in front. With `pid` (from `Apps.Running`), that app's window instead, in front or not: its focused window, else its main one, else its first. Never a sheet, a popover or a minimized window; `undefined` when there is none (an app still starting up has none yet).
     WindowsFocused,
     /// `Windows.Focus`: Brings a window forward.
     WindowsFocus,
@@ -93,7 +93,7 @@ pub enum Method {
     MenusPress,
     /// `Apps.Running`: Running apps with a user interface.
     AppsRunning,
-    /// `Apps.Frontmost`: The app that was frontmost when Rycast opened: the one paste, menus and the selection act on. `undefined` when none was (or it isn't known yet).
+    /// `Apps.Frontmost`: The app that was frontmost when Blood Type opened: the one paste, menus and the selection act on. `undefined` when none was (or it isn't known yet).
     AppsFrontmost,
     /// `Apps.Quit`: Quits a running app.
     AppsQuit,
@@ -105,16 +105,16 @@ pub enum Method {
     FilesTrash,
     /// `Selection.Get`: The selected text.
     SelectionGet,
-    /// `Selection.Files`: The paths of the files and folders selected in Finder, when Finder was the frontmost app when Rycast opened (Raycast's `getSelectedFinderItems`). Rejects when it wasn't, and on Linux. The first call may ask to let Rycast control Finder.
+    /// `Selection.Files`: The paths of the files and folders selected in Finder, when Finder was the frontmost app when Blood Type opened (Raycast's `getSelectedFinderItems`). Rejects when it wasn't, and on Linux. The first call may ask to let Blood Type control Finder.
     SelectionFiles,
     /// `System.Run`: Runs one. Resolves with a short note on where it landed (`Dark appearance`, `Trash is already empty`), or an empty string.
     SystemRun,
-    /// `Process.Run`: Runs and waits (30 s by default; `options.timeout` changes it). The program is looked up on the `PATH` the user's login shell sets, so tools from Homebrew or rustup are found even when Rycast was started from the Dock. Rejects when it isn't installed, `cwd` isn't a folder or it runs out of time (it is stopped); a non-zero exit resolves, with its `status`.
+    /// `Process.Run`: Runs and waits (30 s by default; `options.timeout` changes it). The program is looked up on the `PATH` the user's login shell sets, so tools from Homebrew or rustup are found even when Blood Type was started from the Dock. Rejects when it isn't installed, `cwd` isn't a folder or it runs out of time (it is stopped); a non-zero exit resolves, with its `status`.
     ProcessRun,
     /// `MCP.Call`: Calls `tool` of `server` (as Code Mode names them: `tools.<server>.<tool>`) and resolves with its result: the structured result, JSON a text result holds, or the text. Rejects with the server's error, or when OpenCode isn't reachable.
     MCPCall,
-    /// `Rycast.Run`: Runs a command as the CLI does, with the same answer, and resolves with its reply (`reply` names its kind). Rejects with the reason when Rycast refuses or fails it, when the command isn't one plugins may send, or when it changes something and `rycast` isn't granted.
-    RycastRun,
+    /// `BloodType.Run`: Runs a command as the CLI does, with the same answer, and resolves with its reply (`reply` names its kind). Rejects with the reason when Blood Type refuses or fails it, when the command isn't one plugins may send, or when it changes something and `bloodtype` isn't granted.
+    BloodTypeRun,
 }
 
 impl Method {
@@ -174,7 +174,7 @@ impl Method {
         Method::SystemRun,
         Method::ProcessRun,
         Method::MCPCall,
-        Method::RycastRun,
+        Method::BloodTypeRun,
     ];
 
     /// The service it belongs to (`ctx.GetService(name)`).
@@ -234,7 +234,7 @@ impl Method {
             Method::SystemRun => "System",
             Method::ProcessRun => "Process",
             Method::MCPCall => "MCP",
-            Method::RycastRun => "Rycast",
+            Method::BloodTypeRun => "BloodType",
         }
     }
 
@@ -295,7 +295,7 @@ impl Method {
             Method::SystemRun => "Run",
             Method::ProcessRun => "Run",
             Method::MCPCall => "Call",
-            Method::RycastRun => "Run",
+            Method::BloodTypeRun => "Run",
         }
     }
 
@@ -361,7 +361,7 @@ impl Method {
             Method::SystemRun => Some(Need::Permission(Permission::System)),
             Method::ProcessRun => Some(Need::Permission(Permission::Process)),
             Method::MCPCall => Some(Need::Permission(Permission::Mcp)),
-            Method::RycastRun => None,
+            Method::BloodTypeRun => None,
         }
     }
 }
@@ -403,8 +403,8 @@ pub enum Permission {
     Process,
     /// `mcp`: Call tools of the MCP servers set up in OpenCode.
     Mcp,
-    /// `rycast`: Run Rycast's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.
-    Rycast,
+    /// `bloodtype`: Run Blood Type's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.
+    Bloodtype,
 }
 
 /// The permissions that carry a host, without one: what a method like `Http.Fetch` needs.
@@ -453,7 +453,7 @@ impl Permission {
             Permission::TextExpand => "Expand keywords wherever you type.",
             Permission::Process => "Run programs on this computer.",
             Permission::Mcp => "Call tools of the MCP servers set up in OpenCode.",
-            Permission::Rycast => "Run Rycast's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.",
+            Permission::Bloodtype => "Run Rycast's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.",
         }
     }
 
@@ -477,7 +477,7 @@ impl Permission {
             Permission::TextExpand => true,
             Permission::Process => true,
             Permission::Mcp => true,
-            Permission::Rycast => true,
+            Permission::Bloodtype => true,
         }
     }
 
@@ -508,7 +508,9 @@ impl Permission {
             "text.expand" => Some(Permission::TextExpand),
             "process" => Some(Permission::Process),
             "mcp" => Some(Permission::Mcp),
-            "rycast" => Some(Permission::Rycast),
+            "bloodtype" => Some(Permission::Bloodtype),
+            // Its name in plugins and grants from before the app became Blood Type.
+            "rycast" => Some(Permission::Bloodtype),
             _ => {
                 let (prefix, host) = text.split_once(':').filter(|(_, h)| !h.is_empty())?;
                 match prefix {
@@ -539,7 +541,7 @@ impl Permission {
             Permission::TextExpand => f.write_str("text.expand"),
             Permission::Process => f.write_str("process"),
             Permission::Mcp => f.write_str("mcp"),
-            Permission::Rycast => f.write_str("rycast"),
+            Permission::Bloodtype => f.write_str("bloodtype"),
         }
     }
 }

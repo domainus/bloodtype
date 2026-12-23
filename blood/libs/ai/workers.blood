@@ -1,5 +1,5 @@
 /// What Quick AI's effects do, off the UI thread.
-namespace rycast.ai
+namespace bloodtype.ai
 
 /// Runs `job`, posting what comes of it. Any worker may run any job, several at once; cancelling its
 /// task ends the wait.
@@ -120,7 +120,7 @@ priv fn attachments(dir: str) -> str { "${dir}/attachments" }
 
 /// Runs a read or write of the chats' files, and gives what to tell `step`. `store` is the one for
 /// `<data>/ai`. A write that fails is tried again by the next change to the same file.
-pub fn Disk.run(task: Disk, store: rycast.store.Store) -> Option<Event> needs { std.sys.Fs } {
+pub fn Disk.run(task: Disk, store: bloodtype.store.Store) -> Option<Event> needs { std.sys.Fs } {
     match task {
         .Write { change } => try { change.run()? } catch { std.sys.IoError { kind, .. } => return .Some(.Trouble { why: "Couldn't save the chat: ${kind}" }) }
         .Forget { chat } => {
@@ -136,10 +136,10 @@ pub fn Disk.run(task: Disk, store: rycast.store.Store) -> Option<Event> needs { 
     .None
 }
 
-priv fn read_chat(store: rycast.store.Store, chat: str) -> Option<Chat> needs { std.sys.Fs } {
+priv fn read_chat(store: bloodtype.store.Store, chat: str) -> Option<Chat> needs { std.sys.Fs } {
     if store.read_blob(chat_blob(chat)) is .Some(bytes) { Chat.read(bytes) } else { .None }
 }
 
-priv fn remove_kept(store: rycast.store.Store, a: Attachment) needs { std.sys.Fs } {
+priv fn remove_kept(store: bloodtype.store.Store, a: Attachment) needs { std.sys.Fs } {
     if store.mode is .Keep { remove_attachment(attachments(store.dir), a) }
 }

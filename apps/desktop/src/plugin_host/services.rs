@@ -211,6 +211,7 @@ impl Services for HostServices {
                     [
                         ("appearance", text(if f.dark { "dark" } else { "light" })),
                         ("theme", text(&f.theme)),
+                        ("bloodtypeVersion", text(env!("CARGO_PKG_VERSION"))),
                         ("rycastVersion", text(env!("CARGO_PKG_VERSION"))),
                         ("platform", text(if cfg!(target_os = "macos") { "macos" } else { "linux" })),
                         ("supportPath", Data::String(support.display().to_string())),

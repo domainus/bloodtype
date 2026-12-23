@@ -1,5 +1,5 @@
 /// Widgets shared by the shell, the features and the plugin host.
-namespace rycast.kit
+namespace bloodtype.kit
 
 /// What everything draws with: the theme showing, and the icons drawn so far.
 pub struct Look {

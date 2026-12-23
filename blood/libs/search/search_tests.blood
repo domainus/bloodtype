@@ -1,5 +1,5 @@
 /// What the ranking promises, stated once as examples and once as laws over random input.
-namespace rycast.search
+namespace bloodtype.search
 
 
 priv const NOW: u64 = 1_800_000_000_000

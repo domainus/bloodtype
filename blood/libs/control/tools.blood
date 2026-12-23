@@ -1,6 +1,6 @@
 /// Quick AI's tools: every row of the table that Quick AI is offered, as an MCP tool
 /// (`hotkeys.bind` is the `hotkeys_bind` tool) with a JSON Schema built from its params.
-namespace rycast.control
+namespace bloodtype.control
 
 pub fn tool_name(command: str) -> str { command.replace(".", "_").replace("-", "_") }
 

@@ -4,7 +4,7 @@
 /// After Raycast's `Image` (`@raycast/api` `Image.ImageLike`: a source with a mask, a tint, a
 /// fallback and light and dark versions), with one field per kind of source instead of one string
 /// the host has to guess at.
-namespace rycast.catalog
+namespace bloodtype.catalog
 
 /// What a row, cell, accessory or action draws as its icon.
 @derive(Eq, Hash, Show)

@@ -1,4 +1,4 @@
-namespace rycast.os
+namespace bloodtype.os
 
 priv const SAFARI: str = "[Desktop Entry]\nType=Application\nName=Files\nGenericName=File Manager\nKeywords=folder;disk;\nExec=nautilus --new %U\n[Desktop Action x]\nName=Other\n"
 
@@ -30,7 +30,7 @@ test "the user's folder wins, and apps come sorted" {
         std.sys.Fs.write_atomic("/u/applications/kde/z.desktop", bytes("Zed"))?
         std.sys.Fs.write_atomic("/s/applications/kde-z.desktop", bytes("Old Zed"))?
         std.sys.Fs.write_atomic("/s/applications/a.desktop", bytes("ark"))?
-        let session = rycast.platform.Session { home: "/", data_dirs: ["/u", "/s", "/none"], desktops: [], display: .X11, pictures: "", shell: "", path: [] }
+        let session = bloodtype.platform.Session { home: "/", data_dirs: ["/u", "/s", "/none"], desktops: [], display: .X11, pictures: "", shell: "", path: [] }
         assert([a.name.clone() for a in scan(session)] == ["ark", "Zed"])
     }
 }
@@ -89,7 +89,7 @@ test "an app's icon is drawn once, then comes from the cache" {
         std.sys.Fs.make_dir_all("/s/icons/hicolor/scalable/apps")?
         std.sys.Fs.write_atomic("/s/icons/hicolor/scalable/apps/x.svg", svg.to_vec())?
         std.sys.Fs.write_atomic("/s/x.desktop", app.to_vec())?
-        let session = rycast.platform.Session { home: "/", data_dirs: ["/s"], desktops: [], display: .X11, pictures: "", shell: "", path: [] }
+        let session = bloodtype.platform.Session { home: "/", data_dirs: ["/s"], desktops: [], display: .X11, pictures: "", shell: "", path: [] }
         let first = app_icon(session, "/cache", "/s/x.desktop")
         if first is .Some(p) { assert(p.w == 64 && p.pixels[0] == 255 && p.pixels[1] == 0) } else { assert(false) }
         std.sys.Fs.remove("/s/icons/hicolor/scalable/apps/x.svg")?

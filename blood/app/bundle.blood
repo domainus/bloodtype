@@ -1,8 +1,8 @@
 /// Running from `Blood Type.app` (`scripts/build-app.sh`). The installer links the bundle's program
 /// onto PATH as `bloodtype`, so a command is a plain call; but a bare `bloodtype` from a shell
 /// would start the app as the terminal's child, and macOS would ask the terminal for Accessibility and
-/// not Rycast. That launch goes to the bundle instead, so the app always runs as itself.
-namespace rycast
+/// not Blood Type. That launch goes to the bundle instead, so the app always runs as itself.
+namespace bloodtype
 
 /// The bundle `exe` sits in: `<bundle>.app/Contents/MacOS/<exe>`.
 pub fn bundle_of(exe: str) -> Option<str> {
@@ -30,7 +30,7 @@ pub fn hand_off(data: str) -> bool needs { std.sys.Process, std.sys.Env, std.sys
     let .Some(app) = own_bundle() else { return false }
     let .Some(called) = std.sys.Env.arg0_bytes() else { return false }
     if bundle_of(called.into_str_lossy()) is .Some(_) { return false }
-    if !(rycast.control.send(data, .Panel(.Open {})) is .Error { code: .NotRunning, .. }) { return true }
+    if !(bloodtype.control.send(data, .Panel(.Open {})) is .Error { code: .NotRunning, .. }) { return true }
     // Couldn't hand it over: run here rather than not at all.
-    try { rycast.os.launch(app, .None)?; true } catch { rycast.os.Refused { .. } => false }
+    try { bloodtype.os.launch(app, .None)?; true } catch { bloodtype.os.Refused { .. } => false }
 }

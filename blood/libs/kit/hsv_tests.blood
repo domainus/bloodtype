@@ -1,4 +1,4 @@
-namespace rycast.kit
+namespace bloodtype.kit
 
 test "a colour survives the way to hue and back" {
     for rgba in [0xff0000ffu32, 0x00ff00ff, 0x0000ffff, 0x5e6ad2ff, 0x000000ff, 0xffffffff, 0x808080ff, 0xf7c531ff, 0x123456ff] { assert(Hsv.of(rgba).rgba() == rgba) }

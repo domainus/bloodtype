@@ -1,6 +1,6 @@
 /// Reading OpenCode's JSON by path, and writing it. What OpenCode sends may gain fields or lose
 /// them, so a missing one is `.None` or empty rather than a failure.
-namespace rycast.ai
+namespace bloodtype.ai
 
 /// What is at `path` (`error/message`), or `.Null`.
 priv fn at(v: std.json.Value, path: str) -> std.json.Value {

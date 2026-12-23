@@ -1,6 +1,6 @@
-namespace rycast
+namespace bloodtype
 
-priv fn webcam(id: str) -> rycast.os.CameraDevice { rycast.os.CameraDevice { id: id.clone(), name: "Camera ${id}" } }
+priv fn webcam(id: str) -> bloodtype.os.CameraDevice { bloodtype.os.CameraDevice { id: id.clone(), name: "Camera ${id}" } }
 
 priv fn filming() -> Camera {
     let c = Camera {}

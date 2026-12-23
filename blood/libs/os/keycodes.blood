@@ -1,6 +1,6 @@
 /// Keys by name, as saved shortcuts spell them, and the number each system gives the key in that
 /// place on a US keyboard. A shortcut is a place on the keyboard, whatever the layout types there.
-namespace rycast.os
+namespace bloodtype.os
 
 
 priv const NONE: u16 = 0xFFFF
@@ -64,7 +64,7 @@ pub struct Keys {
 }
 
 /// Reads a saved chord such as `cmd+shift+space`. `cmd` is the platform's first modifier, as in
-/// `rycast.launcher.Chord`: ⌘ on macOS and Ctrl elsewhere; `super` is always that key. Refuses a chord
+/// `bloodtype.launcher.Chord`: ⌘ on macOS and Ctrl elsewhere; `super` is always that key. Refuses a chord
 /// that would take a key away from typing everywhere: without ⌘, ⌃ or ⌥, only F-keys and Print
 /// Screen may be global.
 pub fn Keys.parse(chord: str, macos: bool) -> Keys fails { Refused } {

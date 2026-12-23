@@ -1,7 +1,7 @@
 /// The Settings window's pieces, after macOS System Settings (Tinycast's and Raycast's settings
 /// windows are the same shape): a sidebar of tabs with coloured tiles, and pages of inset cards whose
 /// rows carry a title, a quieter line and a control at the right.
-namespace rycast.kit
+namespace bloodtype.kit
 
 pub const SIDEBAR_W: f32 = 220.0
 /// The sidebar floats this far in from the window's edges.
@@ -96,7 +96,7 @@ pub fn nav_pill<Msg>(mut look: Look, mut v: ui.View<Msg>, can: (bool, bool), mov
 priv fn nav<Msg>(mut look: Look, mut v: ui.View<Msg>, way: str, on: bool, move press: Msg) {
     v.row(way, ui.Box { w: .Fixed(30.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
         if on { v.on_click(move press) }
-        look.icons.draw(mut v, "icon", "rycast-settings-${way}", 14.0, look.palette.rgba(if on { .Text } else { .TertiaryText }))
+        look.icons.draw(mut v, "icon", "bloodtype-settings-${way}", 14.0, look.palette.rgba(if on { .Text } else { .TertiaryText }))
     }
 }
 
@@ -104,7 +104,7 @@ priv fn nav<Msg>(mut look: Look, mut v: ui.View<Msg>, way: str, on: bool, move p
 pub fn search_box<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, hint: str, f: ui.TextField, h: f32, ground: ui.Color, send: |move ui.FieldChange| -> Msg) {
     let style = v.style(ui.Style { radius: look.style.rounder(28.0, 3.0), corners: look.style.corners.shape(), bg: .Some(look.palette.over(ground, .Control)), pad: ui.Insets.xy(h / 3.0, 0.0) })
     v.row("${key}-box", ui.Box { style, h: .Fixed(h), gap: 6.0, align: .Center }) { mut v =>
-        look.icons.draw(mut v, "icon", "rycast-settings-search", 14.0, look.palette.rgba(.SecondaryText))
+        look.icons.draw(mut v, "icon", "bloodtype-settings-search", 14.0, look.palette.rgba(.SecondaryText))
         quiet_field(look, mut v, key, hint, f, .SecondaryText, send)
     }
 }
@@ -297,7 +297,7 @@ pub fn clear_button<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, move pre
     let style = v.style(ui.Style { radius: 10.0, bg: .Some(look.palette.over(ground, .Control)), hover_bg: .Some(look.palette.over(ground, .SecondaryText, 0.35)) })
     v.row(key, ui.Box { style, w: .Fixed(20.0), h: .Fixed(20.0), align: .Center, justify: .Center }) { mut v =>
         v.on_click(move press)
-        look.icons.draw(mut v, "icon", "rycast-settings-clear", 10.0, look.palette.rgba(.SecondaryText))
+        look.icons.draw(mut v, "icon", "bloodtype-settings-clear", 10.0, look.palette.rgba(.SecondaryText))
     }
 }
 

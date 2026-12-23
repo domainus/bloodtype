@@ -1,6 +1,6 @@
 /// File search in the app: root search's rows and a plugin's `Files.Search` ask the same way. The
 /// Files plugin (`plugins/files`) owns the settings, as its preferences.
-namespace rycast
+namespace bloodtype
 
 /// The most file rows root search shows (Nanolight's `max_rows`).
 const ROOT_FILES: u64 = 5
@@ -10,11 +10,11 @@ priv const PAUSE_MS: u64 = 90
 /// Root search's text changed, or the panel closed.
 fn files_typed(mut s: State) {
     if !s.stack.is_empty() { return }
-    let asks = !(s.phase is .Hidden) && !(rycast.os.FileQuery.parse(s.query.value, s.home) is .Ignored) && (files_pref(s, "rootSearch").as_bool() ?? false)
+    let asks = !(s.phase is .Hidden) && !(bloodtype.os.FileQuery.parse(s.query.value, s.home) is .Ignored) && (files_pref(s, "rootSearch").as_bool() ?? false)
     files_event(mut s, if asks { .Typed(s.query.value.trim().clone()) } else { .Cleared })
 }
 
-fn files_event(mut s: State, move event: rycast.launcher.LookupEvent) {
+fn files_event(mut s: State, move event: bloodtype.launcher.LookupEvent) {
     let found = event is .Found(_)
     match s.host.files.step(move event) {
         .Some(.Wait(query)) => ring_in(mut s, PAUSE_MS, .FilesDue(query))
@@ -25,20 +25,20 @@ fn files_event(mut s: State, move event: rycast.launcher.LookupEvent) {
 }
 
 /// Root search's rows: the calculator's answer, the catalog's, then files.
-fn root_list(s: State) -> Vec<rycast.launcher.Row> {
+fn root_list(s: State) -> Vec<bloodtype.launcher.Row> {
     let query = s.query.value
-    let rows: Vec<rycast.launcher.Row> = []
+    let rows: Vec<bloodtype.launcher.Row> = []
     if calc_answer(s, query) is .Some(a) {
-        let icon = rycast.catalog.Icon.Image(Box.new(rycast.catalog.Image { source: .Symbol("equal"), dark: .None, mask: .None, tint: .None, fallback: .None }))
-        rows.push(rycast.launcher.Row { target: .Answer { text: a.text.clone(), copy: a.copy.clone(), note: a.note() }, title: a.text.clone(), detail: a.note() ?? "Calculator", icon, group: .Calculator, kind: "Calculator" })
+        let icon = bloodtype.catalog.Icon.Image(Box.new(bloodtype.catalog.Image { source: .Symbol("equal"), dark: .None, mask: .None, tint: .None, fallback: .None }))
+        rows.push(bloodtype.launcher.Row { target: .Answer { text: a.text.clone(), copy: a.copy.clone(), note: a.note() }, title: a.text.clone(), detail: a.note() ?? "Calculator", icon, group: .Calculator, kind: "Calculator" })
     }
-    rows.append_move(rycast.launcher.root_rows(s.catalog, query, s.now_ms, offers(s, query), s.host.files.shown(query.trim())))
+    rows.append_move(bloodtype.launcher.root_rows(s.catalog, query, s.now_ms, offers(s, query), s.host.files.shown(query.trim())))
     hotkey_badges(s, mut rows)
     rows
 }
 
 /// A row that has its own hotkey says that rather than its alias: it's what saves the most typing.
-priv fn hotkey_badges(s: State, mut rows: Vec<rycast.launcher.Row>) {
+priv fn hotkey_badges(s: State, mut rows: Vec<bloodtype.launcher.Row>) {
     let keys = s.native.hotkeys.changes
     let named = keys.actions()
     for i in 0..rows.len() {
@@ -46,7 +46,7 @@ priv fn hotkey_badges(s: State, mut rows: Vec<rycast.launcher.Row>) {
         let .Action(id) = rows[i].target else { continue }
         let key = id.text()
         if !named.any({ a => a == key }) { continue }
-        if keys.chord(key) is .Some(text) { if rycast.launcher.Chord.parse(text) is .Some(c) { rows[i].badge = .Some(c.hotkey_text(std.os.macos(), s.settings.hyper.choice.cap())) } }
+        if keys.chord(key) is .Some(text) { if bloodtype.launcher.Chord.parse(text) is .Some(c) { rows[i].badge = .Some(c.hotkey_text(std.os.macos(), s.settings.hyper.choice.cap())) } }
     }
 }
 
@@ -56,7 +56,7 @@ fn relist(mut s: State) {
     refresh(mut s)
     let _ = s.list.scroller.scroll_by(at.to_f32())
     let n = s.rows.len()
-    if n > 0 && s.phase.row() >= n { let _ = rycast.launcher.step(mut s.phase, .Pick { index: n - 1, count: n }) }
+    if n > 0 && s.phase.row() >= n { let _ = bloodtype.launcher.step(mut s.phase, .Pick { index: n - 1, count: n }) }
 }
 
 priv fn files_pref(s: State, id: str) -> std.json.Value { match pref_of(s, "files", id) { .Some(p) => pref_value(s, "files", p), .None => .Null } }
@@ -83,14 +83,14 @@ fn list_json(items: [str]) -> std.json.Value {
 /// Runs one search to the end, on a worker: a path lists that path, a name asks the index and is
 /// ranked by the launcher's matcher, then come the names only the index matches (Spotlight also
 /// ignores accents).
-fn file_hits(session: rycast.platform.Session, query: str, folders: [str], skip: [str], limit: u64) -> Vec<rycast.launcher.FileHit> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { rycast.os.Refused } {
-    match rycast.os.FileQuery.parse(query, session.home) {
+fn file_hits(session: bloodtype.platform.Session, query: str, folders: [str], skip: [str], limit: u64) -> Vec<bloodtype.launcher.FileHit> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { bloodtype.os.Refused } {
+    match bloodtype.os.FileQuery.parse(query, session.home) {
         .Ignored => []
-        .Path(p) => hits_at(session, rycast.os.complete(p, limit), limit)
+        .Path(p) => hits_at(session, bloodtype.os.complete(p, limit), limit)
         .Name(text) => {
-            let paths = rycast.os.find(text, rycast.os.FileScope.new(folders, skip, session.home), limit, { => false })?
-            let named: Vec<rycast.launcher.FileHit> = [rycast.launcher.FileHit { path: p.clone(), name: std.path.file_name(p) ?? p.clone(), folder: false, place: "" } for p in paths]
-            let best = rycast.launcher.ranked_hits(text, named)
+            let paths = bloodtype.os.find(text, bloodtype.os.FileScope.new(folders, skip, session.home), limit, { => false })?
+            let named: Vec<bloodtype.launcher.FileHit> = [bloodtype.launcher.FileHit { path: p.clone(), name: std.path.file_name(p) ?? p.clone(), folder: false, place: "" } for p in paths]
+            let best = bloodtype.launcher.ranked_hits(text, named)
             let order: Vec<str> = [h.path.clone() for h in best]
             let ranked: Set<str> = []
             for p in order { ranked.insert(p.clone()) }
@@ -101,23 +101,23 @@ fn file_hits(session: rycast.platform.Session, query: str, folders: [str], skip:
 }
 
 /// What is at each path now; one with nothing there any more is left out.
-priv fn hits_at(session: rycast.platform.Session, paths: [str], limit: u64) -> Vec<rycast.launcher.FileHit> needs { std.sys.Fs } {
-    let out: Vec<rycast.launcher.FileHit> = []
+priv fn hits_at(session: bloodtype.platform.Session, paths: [str], limit: u64) -> Vec<bloodtype.launcher.FileHit> needs { std.sys.Fs } {
+    let out: Vec<bloodtype.launcher.FileHit> = []
     for path in paths {
         if out.len() == limit { break }
         let end = path.len()
         while end > 1 && path.byte(end - 1) == '/' { end -= 1 }
         let p = path[0..end].clone()
-        let .Some(info) = rycast.os.file_info(p) else { continue }
+        let .Some(info) = bloodtype.os.file_info(p) else { continue }
         let place = std.path.parent(p) ?? "/"
         if place == session.home { place = "~" } else if place.starts_with("${session.home}/") { place = "~${place[session.home.len()..place.len()]}" }
-        out.push(rycast.launcher.FileHit { name: std.path.file_name(p) ?? p.clone(), path: p, folder: info.folder, place })
+        out.push(bloodtype.launcher.FileHit { name: std.path.file_name(p) ?? p.clone(), path: p, folder: info.folder, place })
     }
     out
 }
 
 /// `Files.Search`, whose folders and skips the app added to the call.
-fn found_files(session: rycast.platform.Session, call: rycast.plugins.Call) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { rycast.os.Refused } {
+fn found_files(session: bloodtype.platform.Session, call: bloodtype.plugins.Call) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { bloodtype.os.Refused } {
     let limit = if arg(call, 1).as_f64() is .Some(n) { std.num.clamp(n, 1.0, 500.0).to_u64() } else { 50 }
     let out: Vec<std.json.Value> = []
     for h in file_hits(session, text_arg(call, 0), texts(arg(call, 2)), texts(arg(call, 3)), limit)? {

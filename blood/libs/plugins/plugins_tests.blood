@@ -1,4 +1,4 @@
-namespace rycast.plugins
+namespace bloodtype.plugins
 
 priv const RUNTIME: str = "resources/runtime.js"
 
@@ -36,7 +36,7 @@ test "every built-in plugin starts" {
 }
 
 priv const DEMO: str = """
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 const { twice } = require("./lib/math");
 module.exports = plugin.defineLauncher(function (ctx) {
   const store = ctx.GetService("Store");

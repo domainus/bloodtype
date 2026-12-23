@@ -1,6 +1,6 @@
 /// Tokens to a tree. Declarations first (`module`), then types and expressions; the statements are
 /// in `parse_steps.blood`. A mistake is said the way naga says it, which is what the Rust app shows.
-namespace rycast.wgsl
+namespace bloodtype.wgsl
 
 /// Deeper than any shader a person writes, and shallow enough for a worker's stack.
 priv const DEEPEST: u32 = 96

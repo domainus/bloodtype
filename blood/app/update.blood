@@ -1,5 +1,5 @@
 /// Every change to the state. Pure: what must wait is pushed to `State.jobs`.
-namespace rycast
+namespace bloodtype
 
 /// The ids of what can hold the keyboard.
 pub fn query_id() -> ui.Id { kit.panel_id().child("content").child("search-band").child("search").child("query") }
@@ -50,7 +50,7 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Scroll(dy) => { let _ = s.list.scroller.scroll_by(dy) }
         .ScrollMenu(dy) => { let _ = s.menu.scroller.scroll_by(dy) }
         .Read(dy) => s.reader.scroll(dy)
-        .Follow(url) => s.jobs.push(.Serve { plugin: "", does: .OpenUrl, call: rycast.plugins.Call { id: 0, method: "", args: [.Str(url.clone())] }, app: .None })
+        .Follow(url) => s.jobs.push(.Serve { plugin: "", does: .OpenUrl, call: bloodtype.plugins.Call { id: 0, method: "", args: [.Str(url.clone())] }, app: .None })
         .CopyCode(text) => { s.copied = .Some(text.clone()); toast_done(mut s, "Code copied") }
         // Only losing the keyboard closes the panel: this also comes when its display's scale changes,
         // before it was given the keyboard.
@@ -69,7 +69,7 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
 priv fn land(mut s: State, move done: Landed, mut cmds: ui.Cmds<Msg>) {
     match move done {
         .Apps { slice, found } => {
-            for effect in rycast.os.step(mut s.scan, .Finished) {
+            for effect in bloodtype.os.step(mut s.scan, .Finished) {
                 if effect is .Start { s.jobs.push(.Scan) }
             }
             if s.catalog.publish("apps", move slice) {
@@ -154,9 +154,9 @@ fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
 }
 
 /// Steps the launcher's machine and does what it asks.
-pub fn dispatch(mut s: State, event: rycast.launcher.Event, mut cmds: ui.Cmds<Msg>) {
+pub fn dispatch(mut s: State, event: bloodtype.launcher.Event, mut cmds: ui.Cmds<Msg>) {
     let before = s.phase
-    let effects = rycast.launcher.step(mut s.phase, event)
+    let effects = bloodtype.launcher.step(mut s.phase, event)
     if event is .QueryEdited | .Summon | .Pushed | .Popped(_) { files_typed(mut s); refresh(mut s) }
     for effect in effects {
         match effect {
@@ -168,7 +168,7 @@ pub fn dispatch(mut s: State, event: rycast.launcher.Event, mut cmds: ui.Cmds<Ms
             .Run(row) => run_row(mut s, row, mut cmds)
             .RunAction { menu, action, .. } => if action < s.actions.len() {
                 let does = s.actions[action].does.clone()
-                let inside = rycast.launcher.submenu(does).len()
+                let inside = bloodtype.launcher.submenu(does).len()
                 // One level of submenus: one inside another opens nothing.
                 if inside == 0 { run_action(mut s, does, mut cmds) }
                 else if menu is .Top { dispatch(mut s, .OpenSubmenu { index: s.places[action], count: inside }, mut cmds) }
@@ -199,7 +199,7 @@ pub fn dispatch(mut s: State, event: rycast.launcher.Event, mut cmds: ui.Cmds<Ms
 
 /// Lays the menu out when it changed, and keeps the pick in view when it moved. A wheel scrolls
 /// without an event, so the pick can sit out of view until a key moves it, as in Raycast.
-priv fn follow(mut s: State, before: rycast.launcher.Phase, event: rycast.launcher.Event) {
+priv fn follow(mut s: State, before: bloodtype.launcher.Phase, event: bloodtype.launcher.Event) {
     if s.phase is .Actions { picked, menu, .. } {
         let same = match before { .Actions { menu: was, .. } => was == menu, _ => false }
         if !same || event is .FindEdited { layout_menu(mut s) }
@@ -220,12 +220,12 @@ fn laid_out_again(mut s: State) {
 }
 
 pub fn rescan(mut s: State) {
-    for effect in rycast.os.step(mut s.scan, .Requested) { if effect is .Start { s.jobs.push(.Scan) } }
+    for effect in bloodtype.os.step(mut s.scan, .Requested) { if effect is .Start { s.jobs.push(.Scan) } }
 }
 
 /// The rows again, for a new query, view or catalog, from the top.
 pub fn refresh(mut s: State) {
-    let rows: Vec<rycast.launcher.Row> = if s.stack.is_empty() { mention_rows(s.ai.engine.servers.list, s.query.value) ?? root_list(s) }
+    let rows: Vec<bloodtype.launcher.Row> = if s.stack.is_empty() { mention_rows(s.ai.engine.servers.list, s.query.value) ?? root_list(s) }
         else { match s.stack[s.stack.len() - 1].content { .Ready(page) => page.rows(s.query.value, s.now_ms), _ => [] } }
     s.rows = move rows
     layout_rows(mut s)
@@ -263,24 +263,24 @@ priv fn layout_rows(mut s: State) {
 }
 
 /// The picked row's actions.
-pub fn row_actions(s: State) -> Vec<rycast.launcher.Action> {
+pub fn row_actions(s: State) -> Vec<bloodtype.launcher.Action> {
     let row = s.phase.row()
     if camera_showing(s) { return camera_actions(s) }
     if !s.stack.is_empty() {
         match s.stack[s.stack.len() - 1].source { .Ai => return ai_actions(s), .AiHistory => return history_actions(s), _ => {} }
         let .Ready(page) = s.stack[s.stack.len() - 1].content else { return [] }
-        if row < s.rows.len() { if s.rows[row].target is .ViewItem(i) { return rycast.launcher.view_actions(page.shows, .Some(i)) } }
-        return rycast.launcher.view_actions(page.shows, .None)
+        if row < s.rows.len() { if s.rows[row].target is .ViewItem(i) { return bloodtype.launcher.view_actions(page.shows, .Some(i)) } }
+        return bloodtype.launcher.view_actions(page.shows, .None)
     }
     if row >= s.rows.len() { return [] }
-    rycast.launcher.for_row(s.catalog, s.rows[row], std.os.macos(), own_plugins(s))
+    bloodtype.launcher.for_row(s.catalog, s.rows[row], std.os.macos(), own_plugins(s))
 }
 
 priv fn layout_menu(mut s: State) {
     let find = s.find.value.clone()
     let all = row_actions(s)
-    if s.phase is .Actions { menu: .Sub(i), .. } { all = if i < all.len() { rycast.launcher.submenu(all[i].does) } else { [] } }
-    s.places = [i for i in 0..all.len() if rycast.launcher.finds(find, all[i].title)]
+    if s.phase is .Actions { menu: .Sub(i), .. } { all = if i < all.len() { bloodtype.launcher.submenu(all[i].does) } else { [] } }
+    s.places = [i for i in 0..all.len() if bloodtype.launcher.finds(find, all[i].title)]
     s.actions = [all[i].clone() for i in s.places]
     let lines: Vec<Line> = []
     let heights: Vec<f32> = []
@@ -302,7 +302,7 @@ priv fn layout_menu(mut s: State) {
     s.menu = Lines.new(std.mem.replace(mut menu.lines, []), std.mem.replace(mut menu.heights, []), view, 0.0)
 }
 
-fn save(mut s: State, move change: Option<rycast.store.Change>) {
+fn save(mut s: State, move change: Option<bloodtype.store.Change>) {
     if move change is .Some(c) { s.jobs.push(.Save(c)) }
 }
 
@@ -334,16 +334,16 @@ priv fn run_row(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
 }
 
 /// Runs an item with the text typed after its keyword.
-priv fn run_with(mut s: State, id: rycast.launcher.ActionId, text: str, mut cmds: ui.Cmds<Msg>) {
+priv fn run_with(mut s: State, id: bloodtype.launcher.ActionId, text: str, mut cmds: ui.Cmds<Msg>) {
     run_or_say(mut s, id, Launch { text: .Some(text.clone()) }, mut cmds)
 }
 
-priv fn run_or_say(mut s: State, id: rycast.launcher.ActionId, launch: Launch, mut cmds: ui.Cmds<Msg>) {
+priv fn run_or_say(mut s: State, id: bloodtype.launcher.ActionId, launch: Launch, mut cmds: ui.Cmds<Msg>) {
     if run(mut s, id, launch, mut cmds) is .Err(why) { s.toast = .Some(why.clone()) }
 }
 
 /// Runs an action id, wherever it came from, or says why it can't.
-pub fn run(mut s: State, id: rycast.launcher.ActionId, launch: Launch, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
+pub fn run(mut s: State, id: bloodtype.launcher.ActionId, launch: Launch, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
     // However it is started, it was used: Suggestions and the ranking follow.
     let key = id.text()
     if s.catalog.get(key) is .Some(_) {
@@ -378,7 +378,7 @@ pub fn run(mut s: State, id: rycast.launcher.ActionId, launch: Launch, mut cmds:
     .Ok(())
 }
 
-priv fn run_action(mut s: State, does: rycast.launcher.Does, mut cmds: ui.Cmds<Msg>) {
+priv fn run_action(mut s: State, does: bloodtype.launcher.Does, mut cmds: ui.Cmds<Msg>) {
     match does {
         .Primary => run_row(mut s, s.phase.row(), mut cmds)
         .Reveal(path) => { s.jobs.push(.Reveal(path.clone())); dispatch(mut s, .Dismiss, mut cmds) }
@@ -399,7 +399,7 @@ priv fn run_action(mut s: State, does: rycast.launcher.Does, mut cmds: ui.Cmds<M
         .Favorite { key, how } => {
             // Places count from 1 on the command line, which this goes through to say the same.
             let at = s.catalog.favorites().position(key) ?? 0
-            let command: rycast.control.ItemCommand = match how {
+            let command: bloodtype.control.ItemCommand = match how {
                 .Add => .FavoritesAdd { action: key.clone() }
                 .Remove => .FavoritesRemove { action: key.clone() }
                 .Up => .FavoritesMove { action: key.clone(), position: std.num.max(at, 1) }
@@ -457,7 +457,7 @@ priv fn keep_pick(mut s: State, key: str) {
     for i in 0..s.rows.len() {
         if s.rows[i].target is .Action(id) {
             if id.text() == key {
-                let _ = rycast.launcher.step(mut s.phase, .Pick { index: i, count: s.rows.len() })
+                let _ = bloodtype.launcher.step(mut s.phase, .Pick { index: i, count: s.rows.len() })
                 s.list.reveal(i)
                 return
             }

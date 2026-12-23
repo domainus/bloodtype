@@ -1,10 +1,10 @@
 /// The Hyper Key: which key it is and whether it runs. One worker (`run_hyper`) owns the key: it
 /// starts what it is asked for, one after the other, and serves it until it is stopped. Here a start
 /// that lands and is no longer wanted is stopped again, so every order of changes settles on the last.
-namespace rycast
+namespace bloodtype
 
 /// What the user chose, as `hyper-key.json` keeps it. `key` and `quick_press` are the names of
-/// `rycast.os`'s tables; no key means no Hyper Key.
+/// `bloodtype.os`'s tables; no key means no Hyper Key.
 @derive(Eq, std.Json)
 pub struct HyperChoice {
     pub key: Option<str> = .None
@@ -17,9 +17,9 @@ pub struct HyperChoice {
 pub enum HyperPhase {
     Off
     Starting
-    Active { config: rycast.os.HyperConfig, port: rycast.os.HyperPort }
-    /// macOS hasn't given Rycast both permissions; the worker watches for them.
-    NeedsAccess { grants: rycast.os.HyperGrants }
+    Active { config: bloodtype.os.HyperConfig, port: bloodtype.os.HyperPort }
+    /// macOS hasn't given Blood Type both permissions; the worker watches for them.
+    NeedsAccess { grants: bloodtype.os.HyperGrants }
     Failed { why: str }
 }
 
@@ -27,16 +27,16 @@ pub struct Hyper {
     pub choice: HyperChoice = HyperChoice {}
     pub phase: HyperPhase = .Off
     /// For the worker, in order. `.None` asks for no key at all.
-    pub wishes: Vec<Option<rycast.os.HyperConfig>> = []
+    pub wishes: Vec<Option<bloodtype.os.HyperConfig>> = []
 }
 
 pub enum HyperNews {
-    Started { config: rycast.os.HyperConfig, port: rycast.os.HyperPort }
-    Waits { grants: rycast.os.HyperGrants }
+    Started { config: bloodtype.os.HyperConfig, port: bloodtype.os.HyperPort }
+    Waits { grants: bloodtype.os.HyperGrants }
     Failed { why: str }
 }
 
-pub fn Hyper.load(store: rycast.store.Store) -> Hyper needs { std.sys.Fs } {
+pub fn Hyper.load(store: bloodtype.store.Store) -> Hyper needs { std.sys.Fs } {
     Hyper { choice: store.read<HyperChoice>("hyper-key") ?? HyperChoice {} }
 }
 
@@ -47,18 +47,18 @@ pub fn start_hyper(mut s: State) {
     s.settings.hyper.wishes.push(.Some(config))
 }
 
-pub fn HyperChoice.config(c: HyperChoice) -> Option<rycast.os.HyperConfig> {
+pub fn HyperChoice.config(c: HyperChoice) -> Option<bloodtype.os.HyperConfig> {
     let .Some(name) = c.key else { return .None }
-    let .Some(key) = rycast.os.HyperKey.parse(name) else { return .None }
-    let quick: rycast.os.QuickPress = if key is .CapsLock { rycast.os.QuickPress.parse(c.quick_press) ?? .Nothing } else { .Nothing }
-    .Some(rycast.os.HyperConfig { key, include_shift: c.include_shift, quick })
+    let .Some(key) = bloodtype.os.HyperKey.parse(name) else { return .None }
+    let quick: bloodtype.os.QuickPress = if key is .CapsLock { bloodtype.os.QuickPress.parse(c.quick_press) ?? .Nothing } else { .Nothing }
+    .Some(bloodtype.os.HyperConfig { key, include_shift: c.include_shift, quick })
 }
 
 /// The chord it sends.
 pub fn HyperChoice.glyphs(c: HyperChoice) -> str { if c.include_shift { "⌃⌥⇧⌘" } else { "⌃⌥⌘" } }
 
 /// How that chord is drawn in shortcuts.
-pub fn HyperChoice.cap(c: HyperChoice) -> rycast.launcher.HyperCap {
+pub fn HyperChoice.cap(c: HyperChoice) -> bloodtype.launcher.HyperCap {
     if c.key is .None || !c.glyph { .Keys } else if c.include_shift { .All } else { .NoShift }
 }
 
@@ -72,7 +72,7 @@ pub fn HyperChoice.with_key(c: HyperChoice, key: Option<str>) -> HyperChoice {
 
 /// The key's name for people.
 pub fn hyper_title(name: str) -> str {
-    for k in rycast.os.HYPER_KEYS { if k.1 == name { return k.2.clone() } }
+    for k in bloodtype.os.HYPER_KEYS { if k.1 == name { return k.2.clone() } }
     name.clone()
 }
 
@@ -100,23 +100,23 @@ fn hyper_news(mut s: State, move news: HyperNews) {
 
 /// Owns the Hyper Key until the app closes the channel. A key that runs then has to be stopped, or
 /// this never returns.
-pub fn run_hyper(wishes: std.sync.Channel<Option<rycast.os.HyperConfig>>, done: std.sync.Sink<Landed>) needs { rycast.os.Hyper, rycast.control.Poke } {
-    rycast.os.Hyper.clear_leftovers()
-    let next: Option<rycast.os.HyperConfig> = .None
+pub fn run_hyper(wishes: std.sync.Channel<Option<bloodtype.os.HyperConfig>>, done: std.sync.Sink<Landed>) needs { bloodtype.os.Hyper, bloodtype.control.Poke } {
+    bloodtype.os.Hyper.clear_leftovers()
+    let next: Option<bloodtype.os.HyperConfig> = .None
     loop {
         let .Some(config) = next else { next = try { wishes.recv()? } catch { std.sync.ChannelClosed {} => return }; continue }
         next = .None
-        let started: Result<rycast.os.HyperPort, str> = try { .Ok(rycast.os.Hyper.start(config)?) } catch { rycast.os.Refused { why } => .Err(why) }
+        let started: Result<bloodtype.os.HyperPort, str> = try { .Ok(bloodtype.os.Hyper.start(config)?) } catch { bloodtype.os.Refused { why } => .Err(why) }
         match move started {
             .Ok(port) => {
                 let heard = done.send(.Settings(.Hyper(.Started { config, port: port.clone() }))) is .Ok(_)
-                rycast.control.Poke.poke()
-                if heard { rycast.os.Hyper.serve(port) } else { rycast.os.Hyper.stop(port); rycast.os.Hyper.serve(port); return }
+                bloodtype.control.Poke.poke()
+                if heard { bloodtype.os.Hyper.serve(port) } else { bloodtype.os.Hyper.stop(port); bloodtype.os.Hyper.serve(port); return }
             }
             .Err(why) => {
-                if !std.os.macos() || rycast.os.Hyper.grants().missing() is .None {
+                if !std.os.macos() || bloodtype.os.Hyper.grants().missing() is .None {
                     let _ = done.send(.Settings(.Hyper(.Failed(why))))
-                    rycast.control.Poke.poke()
+                    bloodtype.control.Poke.poke()
                     continue
                 }
                 match await_grants(wishes, done) { .Wish(other) => next = other, .Granted => next = .Some(config), .Closed => return }
@@ -125,19 +125,19 @@ pub fn run_hyper(wishes: std.sync.Channel<Option<rycast.os.HyperConfig>>, done: 
     }
 }
 
-priv enum Awaited { Granted, Wish { config: Option<rycast.os.HyperConfig> }, Closed }
+priv enum Awaited { Granted, Wish { config: Option<bloodtype.os.HyperConfig> }, Closed }
 
 /// Looks once a second, as Tinycast does (`HyperKeyManager.healthCheck`), and tells each change, so
 /// each permission's row turns on its own.
-priv fn await_grants(wishes: std.sync.Channel<Option<rycast.os.HyperConfig>>, done: std.sync.Sink<Landed>) -> Awaited needs { rycast.os.Hyper, rycast.control.Poke } {
-    let seen: Option<rycast.os.HyperGrants> = .None
+priv fn await_grants(wishes: std.sync.Channel<Option<bloodtype.os.HyperConfig>>, done: std.sync.Sink<Landed>) -> Awaited needs { bloodtype.os.Hyper, bloodtype.control.Poke } {
+    let seen: Option<bloodtype.os.HyperGrants> = .None
     loop {
-        let now = rycast.os.Hyper.grants()
+        let now = bloodtype.os.Hyper.grants()
         if now.missing() is .None { return .Granted }
         if seen != .Some(now) {
             seen = .Some(now)
             let _ = done.send(.Settings(.Hyper(.Waits(now))))
-            rycast.control.Poke.poke()
+            bloodtype.control.Poke.poke()
         }
         match wishes.recv_timeout(1_000_000_000) { .Ok(wish) => return .Wish(wish), .Err(.Closed) => return .Closed, .Err(_) => {} }
     }
@@ -164,18 +164,18 @@ priv fn hyper_text(s: State) -> str {
 
 /// `bloodtype hyper [<key>|off] [shift on|off] [quick-press <what>] [glyph on|off]`: the change
 /// Settings makes.
-fn hyper_answer(mut s: State, key: Option<str>, shift: Option<rycast.control.Switch>, quick_press: Option<str>, glyph: Option<rycast.control.Switch>) -> rycast.control.Reply {
+fn hyper_answer(mut s: State, key: Option<str>, shift: Option<bloodtype.control.Switch>, quick_press: Option<str>, glyph: Option<bloodtype.control.Switch>) -> bloodtype.control.Reply {
     let choice = s.settings.hyper.choice.clone()
     if key is .Some(name) {
-        if name != "off" && name != "none" && rycast.os.HyperKey.parse(name) is .None {
-            return .Error { code: .Invalid, message: "no Hyper Key `${name}` (${std.text.join([k.1.clone() for k in rycast.os.HYPER_KEYS], ", ")}, or off)" }
+        if name != "off" && name != "none" && bloodtype.os.HyperKey.parse(name) is .None {
+            return .Error { code: .Invalid, message: "no Hyper Key `${name}` (${std.text.join([k.1.clone() for k in bloodtype.os.HYPER_KEYS], ", ")}, or off)" }
         }
         choice = choice.with_key(if name == "off" || name == "none" { Option.None } else { .Some(name.clone()) })
     }
     if shift is .Some(to) { choice.include_shift = to is .On }
     if glyph is .Some(to) { choice.glyph = to is .On }
     if quick_press is .Some(name) {
-        if rycast.os.QuickPress.parse(name) is .None { return .Error { code: .Invalid, message: "no quick press `${name}` (${std.text.join([q.1.clone() for q in rycast.os.QUICK_PRESSES], ", ")})" } }
+        if bloodtype.os.QuickPress.parse(name) is .None { return .Error { code: .Invalid, message: "no quick press `${name}` (${std.text.join([q.1.clone() for q in bloodtype.os.QUICK_PRESSES], ", ")})" } }
         if name != "nothing" && choice.key != .Some("caps-lock") { return .Error { code: .Invalid, message: "only Caps Lock has a quick press" } }
         choice.quick_press = name.clone()
     }

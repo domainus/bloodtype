@@ -68,7 +68,7 @@ struct Service {
 #[derive(Deserialize)]
 struct Method {
     name: String,
-    /// Type parameters, for a method typed per argument (`Rycast.Run`).
+    /// Type parameters, for a method typed per argument (`BloodType.Run`).
     #[serde(default)]
     generics: Option<String>,
     params: String,
@@ -101,7 +101,7 @@ const HEADER: &str = "Generated from crates/rycast-plugin-spec/contract.json by 
 pub fn generate(contract_json: &str) -> Result<Vec<(&'static str, String)>, serde_json::Error> {
     let c: Contract = serde_json::from_str(contract_json)?;
     Ok(vec![
-        ("plugins/rycast.d.ts", ambient(&c)),
+        ("plugins/bloodtype.d.ts", ambient(&c)),
         ("plugins/types/plugin.d.ts", stub(&c)),
         ("plugins/plugin.schema.json", schema(&c)),
         ("crates/rycast-plugin-spec/docs/api.md", docs(&c)),
@@ -215,7 +215,7 @@ fn rust(c: &Contract) -> String {
     ln!(s, "    pub fn doc(&self) -> &'static str {{\n        match self {{");
     for p in &c.permissions {
         let pat = if host_prefix(&p.name).is_some() { "(_)" } else { "" };
-        ln!(s, "            Permission::{}{pat} => {:?},", perm_variant(&p.name), p.doc);
+        ln!(s, "            Permission::{}{pat} => {:?},", perm_variant(&p.name), rycast_control::names::rycast(&p.doc));
     }
     ln!(s, "        }}\n    }}\n");
     ln!(s, "    /// Whether a user plugin must ask before using it.");
@@ -237,6 +237,7 @@ fn rust(c: &Contract) -> String {
     for p in c.permissions.iter().filter(|p| host_prefix(&p.name).is_none()) {
         ln!(s, "            {:?} => Some(Permission::{}),", p.name, perm_variant(&p.name));
     }
+    ln!(s, "            // Its name in plugins and grants from before the app became Blood Type.\n            \"rycast\" => Some(Permission::Bloodtype),");
     ln!(s, "            _ => {{");
     ln!(s, "                let (prefix, host) = text.split_once(':').filter(|(_, h)| !h.is_empty())?;\n                match prefix {{");
     for p in &hosted {
@@ -254,10 +255,10 @@ fn rust(c: &Contract) -> String {
     s
 }
 
-/// `plugins/rycast.d.ts`: every contract type as an ambient declaration, plus the host modules.
+/// `plugins/bloodtype.d.ts`: every contract type as an ambient declaration, plus the host modules.
 fn ambient(c: &Contract) -> String {
     let mut s = String::new();
-    ln!(s, "// Rycast plugin contract {}: TypeScript ambient declarations for Psychoscript JS plugins.", c.contract);
+    ln!(s, "// Blood Type plugin contract {}: TypeScript ambient declarations for Psychoscript JS plugins.", c.contract);
     ln!(s, "// {HEADER}");
     ln!(s, "// Type-check plugins with `tsc --noEmit -p plugins/tsconfig.json`.\n");
     for t in &c.types {
@@ -296,28 +297,28 @@ fn ambient(c: &Contract) -> String {
     }
     s.push_str("}\n\n");
     s.push_str("/** What `defineLauncher` returns. Export it from the entry module. */\ninterface PluginDefinition {\n    readonly __kind: \"launcher\";\n}\n\n");
-    s.push_str("/** `require(\"@rycast/plugin\")`. */\ninterface PluginLibrary {\n");
+    s.push_str("/** `require(\"@bloodtype/plugin\")`. */\ninterface PluginLibrary {\n");
     s.push_str("    /** The contract version the host implements, such as `\"0.1\"`. */\n    readonly contract: string;\n");
     s.push_str("    /** Defines the plugin: `setup` runs once when it loads. Export the result from `init.js` (`module.exports = plugin.defineLauncher(...)`). */\n");
     s.push_str("    defineLauncher(setup: (ctx: LauncherContext) => void): PluginDefinition;\n}\n\n");
-    s.push_str("/** Loads a host module (`@rycast/*`) or a local plugin module (`@self/*`, `./...`). */\n");
-    s.push_str("declare function require(id: \"@rycast/plugin\"): PluginLibrary;\ndeclare function require(id: string): any;\n\n");
+    s.push_str("/** Loads a host module (`@bloodtype/*`) or a local plugin module (`@self/*`, `./...`). */\n");
+    s.push_str("declare function require(id: \"@bloodtype/plugin\"): PluginLibrary;\ndeclare function require(id: string): any;\n\n");
     s.push_str("declare var module: { exports: any };\ndeclare var exports: any;\n\n");
     s.push_str("/** Timers on the frame clock (Psychoscript's globals). */\n");
     s.push_str("declare function setTimeout(fn: () => void, ms?: number): number;\ndeclare function clearTimeout(id: number): void;\n");
     s.push_str("declare function setInterval(fn: () => void, ms?: number): number;\ndeclare function clearInterval(id: number): void;\n\n");
-    s.push_str("declare module \"@rycast/plugin\" {\n    const plugin: PluginLibrary;\n    export = plugin;\n}\n\n");
+    s.push_str("declare module \"@bloodtype/plugin\" {\n    const plugin: PluginLibrary;\n    export = plugin;\n}\n\n");
     s.push_str("declare module \"@self/*\" {\n    const mod: any;\n    export = mod;\n}\n");
     s
 }
 
-/// `plugins/types/plugin.d.ts`: the `@rycast/plugin` module on its own, for editors that resolve
+/// `plugins/types/plugin.d.ts`: the `@bloodtype/plugin` module on its own, for editors that resolve
 /// it by path.
 fn stub(_: &Contract) -> String {
     let mut s = String::new();
     ln!(s, "// {HEADER}");
-    s.push_str("// The host provides `@rycast/plugin`; this file gives TypeScript and VS Code its types.\n");
-    s.push_str("// Contract types are ambient globals (see ../rycast.d.ts).\n\n");
+    s.push_str("// The host provides `@bloodtype/plugin`; this file gives TypeScript and VS Code its types.\n");
+    s.push_str("// Contract types are ambient globals (see ../bloodtype.d.ts).\n\n");
     s.push_str("declare const plugin: PluginLibrary;\nexport = plugin;\n");
     s
 }
@@ -343,7 +344,7 @@ fn schema(c: &Contract) -> String {
     let v = serde_json::json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$comment": HEADER,
-        "title": "Rycast plugin manifest (plugin.toml)",
+        "title": "Blood Type plugin manifest (plugin.toml)",
         "type": "object",
         "additionalProperties": false,
         "required": required,
@@ -381,7 +382,7 @@ fn docs(c: &Contract) -> String {
             ln!(s, "| `{}.{}({})` | `{}` | {perm} | {} |", svc.name, m.name, m.params, m.returns.replace('|', "\\|"), m.doc);
         }
     }
-    s.push_str("\n## Rycast commands\n\nWhat `Rycast.Run(command, args)` may send: Rycast's own commands, the same ones `rycast <command>` and Quick AI's tools send (generated from `crates/rycast-control/src/table.rs`). Arguments and replies are typed in `plugins/rycast.d.ts` (`Rycast.Commands`); `docs/cli.md` spells each on the command line. A refused or failed command rejects with the reason.\n\n");
+    s.push_str("\n## Blood Type commands\n\nWhat `BloodType.Run(command, args)` may send: Blood Type's own commands, the same ones `bloodtype <command>` and Quick AI's tools send (generated from `crates/rycast-control/src/table.rs`). Arguments and replies are typed in `plugins/bloodtype.d.ts` (`BloodType.Commands`); `docs/cli.md` spells each on the command line. A refused or failed command rejects with the reason.\n\n");
     s.push_str(&rycast_control::plugins::markdown());
     s.push_str("\n## Types\n");
     for t in &c.types {

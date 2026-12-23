@@ -2,7 +2,7 @@
 /// part of Blood Type, and `[effects.<id>]` one of rune-fx's effects. This checks them and says why
 /// each that can't be drawn can't; `app/looks.blood` hands the rest to the window. A port of the Rust
 /// app's `crates/rycast-ui/src/looks.rs`.
-namespace rycast.kit
+namespace bloodtype.kit
 
 /// The parts a shader or effect can be on. Their order is `looks_plan.h`'s: first the two that are a
 /// whole window.
@@ -39,7 +39,7 @@ pub struct ShaderFile { pub name: str, pub text: str }
 
 pub struct Shaded {
     pub surface: Surface
-    pub shader: rycast.wgsl.Shader
+    pub shader: bloodtype.wgsl.Shader
     /// Whether it is told the time.
     pub clock: bool
 }
@@ -47,7 +47,7 @@ pub struct Shaded {
 pub struct Effect {
     pub surface: Surface
     pub under: bool
-    fx: rycast.fx.Fx
+    fx: bloodtype.fx.Fx
 }
 
 /// Where a surface was in the last frame, in points.
@@ -98,7 +98,7 @@ pub fn Looks.records(l: Looks, places: [Place], seconds: f32) -> Vec<f32> {
     for e in l.effects {
         for at in places {
             if at.surface != e.surface.index() { continue }
-            let .Some(p) = e.fx.pack(rycast.fx.Shape { x: at.x, y: at.y, w: at.w, h: at.h }, seconds) else { continue }
+            let .Some(p) = e.fx.pack(bloodtype.fx.Shape { x: at.x, y: at.y, w: at.w, h: at.h }, seconds) else { continue }
             out.push(2.0)
             out.push((72 + p.data.len()).to_f32())
             out.push(at.surface.to_f32())
@@ -137,19 +137,19 @@ pub fn Theme.looks(t: Theme, files: [ShaderFile]) -> Looks {
         // The Rust app refuses an effect that reads what is under it inside the list or under a shader,
         // where Rune gives it black. Here every surface has the frame so far to read.
         try {
-            let fx = rycast.fx.read(def, { name => linear(palette, name) })?
+            let fx = bloodtype.fx.read(def, { name => linear(palette, name) })?
             let under = match word(def, "place") { .Some(p) => p == "under", .None => fx.under() }
             out.effects.push(Effect { surface, under, fx })
         } catch {
-            rycast.fx.BadEffect { why } => out.problems.push("effects.${id}: ${why}")
+            bloodtype.fx.BadEffect { why } => out.problems.push("effects.${id}: ${why}")
         }
     }
     out
 }
 
-priv fn shader_of(def: std.json.Value, palette: Palette, files: [ShaderFile]) -> rycast.wgsl.Shader fails { BadTheme } {
+priv fn shader_of(def: std.json.Value, palette: Palette, files: [ShaderFile]) -> bloodtype.wgsl.Shader fails { BadTheme } {
     let body = match (word(def, "builtin"), word(def, "file"), word(def, "wgsl")) {
-        (.Some(name), .None, .None) => rycast.wgsl.builtin(name) ?? fail BadTheme { why: "no built-in shader `${name}` (one of ${std.text.join([b.clone() for b in rycast.wgsl.BUILTINS], ", ")})" }
+        (.Some(name), .None, .None) => bloodtype.wgsl.builtin(name) ?? fail BadTheme { why: "no built-in shader `${name}` (one of ${std.text.join([b.clone() for b in bloodtype.wgsl.BUILTINS], ", ")})" }
         (.None, .Some(file), .None) => file_text(files, file) ?? fail BadTheme { why: "${file} could not be read: put it beside the theme, in the themes folder" }
         (.None, .None, .Some(text)) => text
         (.None, .None, .None) => fail BadTheme { why: "give the shader a `builtin`, a `file` or its `wgsl`" }
@@ -157,7 +157,7 @@ priv fn shader_of(def: std.json.Value, palette: Palette, files: [ShaderFile]) ->
     }
     let params = nothing()
     if def.get_view("params") is .Some(own) { params = own.to_owned() }
-    try { rycast.wgsl.build(body, params, { name => srgb(palette, name) })? } catch { rycast.wgsl.Wrong { message } => fail BadTheme { why: message } }
+    try { bloodtype.wgsl.build(body, params, { name => srgb(palette, name) })? } catch { bloodtype.wgsl.Wrong { message } => fail BadTheme { why: message } }
 }
 
 priv fn file_text(files: [ShaderFile], name: str) -> Option<str> {
@@ -195,8 +195,8 @@ fn looks_help() -> str {
     out.push_str("\n# Shaders: [shaders.<surface>] puts a WGSL fragment shader over a surface, from\n# `builtin = \"vhs\"`, `file = \"mine.wgsl\"` (beside the theme) or `wgsl = '''...'''`, with\n# `clock = true` to animate (u_rune.time) and `params = { name = value }` (read as p_name()).\n# Surfaces:")
     for row in SURFACES { out.push_str("\n#   ${row.key}: ${row.doc}") }
     out.push_str("\n# Built-in shaders and their params:")
-    for name in rycast.wgsl.BUILTINS {
-        let text = rycast.wgsl.builtin(name) ?? ""
+    for name in bloodtype.wgsl.BUILTINS {
+        let text = bloodtype.wgsl.builtin(name) ?? ""
         let (what, params) = ("", Option<Vec<str>>.Some([]) ?? [])
         for l in text.split("\n") {
             if what.is_empty() && l.starts_with("// ") { what = l[3..l.len()].clone() }
@@ -205,7 +205,7 @@ fn looks_help() -> str {
         out.push_str("\n#   ${name}: ${what} (${std.text.join(params, ", ")})")
     }
     out.push_str("\n# Effects: [effects.<id>] with `fx`, `on` (a surface, default panel), `place` (under or over)\n# and the effect's params by name (`style` picks a variant). Effects:")
-    for row in rycast.fx.HELP { out.push_str("\n#   ${row.0}: ${row.1}") }
+    for row in bloodtype.fx.HELP { out.push_str("\n#   ${row.0}: ${row.1}") }
     out.push_str("\n")
     out.into_str_lossy()
 }

@@ -1,6 +1,6 @@
 /// A form's pieces, after Raycast's: labels right-aligned in a column beside their fields, a
 /// centred pair of columns rather than a full-width sheet.
-namespace rycast.kit
+namespace bloodtype.kit
 
 pub const LABEL_W: f32 = 150.0
 pub const FIELD_W: f32 = 362.0
@@ -77,7 +77,7 @@ pub fn choice<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, text: str, mov
     v.row(key, ui.Box { style, h: .Fixed(FIELD_H), gap: 8.0, align: .Center }) { mut v =>
         v.on_click(move press)
         label(look, mut v, "text", text, look.style.types.body, .Text, .Fill)
-        look.icons.draw(mut v, "chevron", "rycast-chevron-down", 14.0, look.palette.rgba(.SecondaryText))
+        look.icons.draw(mut v, "chevron", "bloodtype-chevron-down", 14.0, look.palette.rgba(.SecondaryText))
     }
 }
 
@@ -93,7 +93,7 @@ pub fn plain_button<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, m
 
 /// A small mark that says more while the pointer is on it: `over` hangs its tooltip.
 pub fn info_mark<Msg>(mut look: Look, mut v: ui.View<Msg>, over: |mut ui.View<Msg>| -> ()) {
-    v.row("info", ui.Box { w: .Fixed(13.0), h: .Fixed(13.0) }) { mut v => look.icons.draw(mut v, "mark", "rycast-info", 13.0, look.palette.rgba(.SecondaryText)) }
+    v.row("info", ui.Box { w: .Fixed(13.0), h: .Fixed(13.0) }) { mut v => look.icons.draw(mut v, "mark", "bloodtype-info", 13.0, look.palette.rgba(.SecondaryText)) }
     over(mut v)
 }
 
@@ -105,7 +105,7 @@ pub fn check<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, on: bool, text:
         let box = if on { ui.Style { radius: 3.5, bg: .Some(look.palette.of(.Accent)) } }
             else { ui.Style { radius: 3.5, border_w: 1.0, border: .Some(look.palette.over(ground, .SecondaryText, 0.8)) } }
         v.row("box", ui.Box { style: v.style(box), w: .Fixed(14.0), h: .Fixed(14.0), align: .Center, justify: .Center }) { mut v =>
-            if on { look.icons.draw(mut v, "tick", "rycast-check", 11.0, 0xffffffff) }
+            if on { look.icons.draw(mut v, "tick", "bloodtype-check", 11.0, 0xffffffff) }
         }
         if !text.is_empty() { label(look, mut v, "text", text, look.style.types.body, .Text) }
     }
@@ -134,7 +134,7 @@ pub fn back<Msg>(mut look: Look, mut v: ui.View<Msg>, move press: Msg, over: |mu
     let style = v.style(ui.Style { radius: look.style.rounder(26.0, 2.0), bg: .Some(look.palette.over(ground, .Control)), hover_bg: .Some(look.palette.over(ground, .Control, 2.0)) })
     v.row("back", ui.Box { style, w: .Fixed(26.0), h: .Fixed(26.0), align: .Center, justify: .Center }) { mut v =>
         v.on_click(move press)
-        look.icons.draw(mut v, "chevron", "rycast-chevron-left", 14.0, look.palette.rgba(.SecondaryText))
+        look.icons.draw(mut v, "chevron", "bloodtype-chevron-left", 14.0, look.palette.rgba(.SecondaryText))
     }
     over(mut v)
 }
@@ -157,7 +157,7 @@ pub fn empty_state<Msg>(mut look: Look, mut v: ui.View<Msg>, tiled: bool, title:
     }
 }
 
-/// An empty state led by one of Rycast's own marks; a failure's is in the danger hue.
+/// An empty state led by one of Blood Type's own marks; a failure's is in the danger hue.
 pub fn empty_mark<Msg>(mut look: Look, mut v: ui.View<Msg>, symbol: str, failed: bool, title: str, text: str) {
     v.col("empty", empty_box(look)) { mut v =>
         let tile = v.style(ui.Style { radius: 16.0, bg: .Some(empty_ground(look, failed)) })

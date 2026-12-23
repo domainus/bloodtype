@@ -5,7 +5,7 @@
 ///
 /// Frames are NV12 (a full-range plane of light, then Cb and Cr in pairs at half size), which cameras
 /// hand out as they are, at 1.5 bytes a pixel. Every call can wait: call them on a worker.
-namespace rycast.os
+namespace bloodtype.os
 
 /// A camera; its `id` lasts across launches and replugging.
 @derive(Eq, Show)

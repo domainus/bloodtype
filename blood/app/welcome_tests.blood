@@ -1,4 +1,4 @@
-namespace rycast
+namespace bloodtype
 
 test "the welcome card finishes on one summon, goes on the next, and stays gone" {
     let tour = tour_step(.Fresh, .OpenedActions)

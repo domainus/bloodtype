@@ -1,5 +1,5 @@
 /// The table's second half: plugins, themes, preferences, Quick AI and the rest (`table.blood`).
-namespace rycast.control
+namespace bloodtype.control
 
 fn plugin_rows() -> Vec<Def> {
     [
@@ -20,7 +20,7 @@ fn plugin_rows() -> Vec<Def> {
             name: "plugins.save", usage: "plugins save ID DIR", example: "plugins save my-links plugins/quicklinks"
             about: "write the files under DIR as your plugin ID (replacing its folder), reload, and report what loaded; built-in ids are refused"
             ai: .Act, args: "{\"id\":\"kitchen\",\"files\":{\"plugin.toml\":\"id = \\\"kitchen\\\"\",\"init.js\":\"\"}}", reply: "plugin"
-            tool: "Create or replace one of the user's plugins: writes `files` as the whole plugin folder, reloads plugins, and reports whether it loaded, its errors (load and calculator), and the commands, calculator sets and fallbacks it added. Built-in plugin ids are refused: make a new plugin instead. Load the `rycast` skill first."
+            tool: "Create or replace one of the user's plugins: writes `files` as the whole plugin folder, reloads plugins, and reports whether it loaded, its errors (load and calculator), and the commands, calculator sets and fallbacks it added. Built-in plugin ids are refused: make a new plugin instead. Load the `bloodtype` skill first."
             params: [
                 Param { name: "id", kind: .Text, required: true, about: "The plugin id: lowercase kebab-case, equal to `id` in plugin.toml." }
                 Param { name: "files", kind: .Json, required: true, about: "Every file of the plugin, as an object from path in the folder (`plugin.toml`, `init.js`, `lib/table.js`) to its text. Replaces the folder: include unchanged files too." }
@@ -253,7 +253,7 @@ fn plugin_rows() -> Vec<Def> {
         }
         // Quick AI is the one asking for tools: its own controls aren't tools.
         Def {
-            name: "ai.open", usage: "ai [open [TEXT...] [--ask]]", example: "ai open what is rycast --ask"
+            name: "ai.open", usage: "ai [open [TEXT...] [--ask]]", example: "ai open what is bloodtype --ask"
             about: "show Quick AI; with TEXT, ask it in a new chat (--ask), or leave it typed in"
             plugin: .Act, args: "{\"prompt\":\"Explain this\",\"ask\":true}"
         }

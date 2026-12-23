@@ -4,7 +4,7 @@
 /// id and its start (a series shares one), who is invited is read for one event at a time, and the store
 /// says when it changed, so nothing polls. Every call can wait: call them on a worker, one at a time for
 /// one port.
-namespace rycast.os
+namespace bloodtype.os
 
 @derive(Copy, Eq, Show)
 pub enum CalendarAccess {
@@ -72,7 +72,7 @@ pub struct CalendarPort { store: Ref }
 pub struct CalendarWatch { pipe: Pipe, observers: Vec<Observer> = [] }
 
 pub shareable service Calendars {
-    /// Whether Rycast may read calendars. Never asks.
+    /// Whether Blood Type may read calendars. Never asks.
     fn access() -> CalendarAccess
     /// Asks the user, if nobody has, and waits for the answer.
     fn request() -> CalendarAccess

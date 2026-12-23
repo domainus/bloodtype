@@ -3,7 +3,7 @@
 ///
 /// Follows Tinycast's `AppIndex` (`Tinycast/Features/Launcher/Service/AppIndex.swift`): names are
 /// folded into search profiles once per slice, on a worker, never per keystroke.
-namespace rycast.catalog
+namespace bloodtype.catalog
 
 /// What kind of thing an item is. Breaks a full ranking tie, apps first, as Tinycast's
 /// `rankPriority` does.
@@ -36,8 +36,8 @@ pub struct Item {
     pub icon: Icon = .None
     /// The file it opens, for apps.
     pub target: Option<str> = .None
-    /// Names the text the item takes after its keyword (`Query`): "gh rycast" runs the quicklink
-    /// whose keyword is `gh` with `rycast`.
+    /// Names the text the item takes after its keyword (`Query`): "gh bloodtype" runs the quicklink
+    /// whose keyword is `gh` with `bloodtype`.
     pub argument: Option<str> = .None
 }
 
@@ -47,22 +47,22 @@ pub fn Item.detail(i: Item) -> str { i.subtitle.clone() ?? i.kind.label() }
 /// A source's items with their names folded, ready to publish.
 pub struct Slice {
     priv items: Vec<Item>
-    priv entries: Vec<rycast.search.Entry>
+    priv entries: Vec<bloodtype.search.Entry>
 }
 
 /// Folds every item's names. Costly for a long list: a worker does it.
 pub fn prepare(move items: Vec<Item>) -> Slice {
-    let entries: Vec<rycast.search.Entry> = []
+    let entries: Vec<bloodtype.search.Entry> = []
     for item in items {
-        let names = rycast.search.Names {
+        let names = bloodtype.search.Names {
             alternates: item.alternate_titles.clone()
             subtitle: item.subtitle.clone()
             keywords: item.keywords.clone()
         }
-        entries.push(rycast.search.Entry {
+        entries.push(bloodtype.search.Entry {
             key: item.key.clone()
             title: item.title.clone()
-            profile: rycast.search.Profile.of(item.title, names)
+            profile: bloodtype.search.Profile.of(item.title, names)
             priority: item.kind.priority()
         })
     }
@@ -77,9 +77,9 @@ pub struct Catalog {
     priv spans: Vec<Span> = []
     priv items: Vec<Item> = []
     /// `items[i]`, folded, with its alias.
-    priv entries: Vec<rycast.search.Entry> = []
+    priv entries: Vec<bloodtype.search.Entry> = []
     priv aliases: Aliases
-    priv visits: rycast.search.Visits
+    priv visits: bloodtype.search.Visits
     priv favorites: Favorites
     priv revision: u64 = 0
 }
@@ -87,7 +87,7 @@ pub struct Catalog {
 /// The most results one query ranks.
 pub const RANK_LIMIT: u64 = 200
 
-pub fn Catalog.new(move visits: rycast.search.Visits, move aliases: Aliases, move favorites: Favorites) -> Catalog {
+pub fn Catalog.new(move visits: bloodtype.search.Visits, move aliases: Aliases, move favorites: Favorites) -> Catalog {
     Catalog { aliases: move aliases, visits: move visits, favorites: move favorites }
 }
 
@@ -95,7 +95,7 @@ pub fn Catalog.new(move visits: rycast.search.Visits, move aliases: Aliases, mov
 pub fn Catalog.revision(c: Catalog) -> u64 { c.revision }
 pub fn Catalog.len(c: Catalog) -> u64 { c.items.len() }
 pub fn Catalog.items(c: Catalog) -> [Item] { c.items.view_of() }
-pub fn Catalog.visits(c: Catalog) -> view rycast.search.Visits { c.visits }
+pub fn Catalog.visits(c: Catalog) -> view bloodtype.search.Visits { c.visits }
 pub fn Catalog.aliases(c: Catalog) -> view Aliases { c.aliases }
 pub fn Catalog.favorites(c: Catalog) -> view Favorites { c.favorites }
 
@@ -173,9 +173,9 @@ priv fn splice<T: std.Storable>(mut list: Vec<T>, start: u64, count: u64, move w
     list = move out
 }
 
-priv fn Catalog.alias_entry(c: Catalog, mut e: rycast.search.Entry) {
+priv fn Catalog.alias_entry(c: Catalog, mut e: bloodtype.search.Entry) {
     e.alias = match c.aliases.get(e.key) {
-        .Some(alias) => .Some(rycast.search.SearchText.as_typed(alias.trim()))
+        .Some(alias) => .Some(bloodtype.search.SearchText.as_typed(alias.trim()))
         .None => .None
     }
 }
@@ -183,13 +183,13 @@ priv fn Catalog.alias_entry(c: Catalog, mut e: rycast.search.Entry) {
 /// The items matching `query`, best first, as indices into `items` (every item by usage for an
 /// empty query). `now_ms` is read once per pass by the caller.
 pub fn Catalog.rank(c: Catalog, raw: str, now_ms: u64, limit: u64) -> Vec<u64> {
-    let query = rycast.search.Query.new(raw)
+    let query = bloodtype.search.Query.new(raw)
     if query.is_empty() {
-        let order = rycast.search.by_usage(c.entries, c.visits, now_ms)
+        let order = bloodtype.search.by_usage(c.entries, c.visits, now_ms)
         order.truncate(limit)
         return order
     }
-    let order = rycast.search.rank(c.entries, c.visits, query, .Medium, now_ms, limit)
+    let order = bloodtype.search.rank(c.entries, c.visits, query, .Medium, now_ms, limit)
     // Data rows a plugin hands over in bulk (two thousand emoji) would otherwise bury the command
     // the user meant: "clipboard" names both 📋 and Clipboard History. A plugin item the user has
     // never opened goes after every other match; once opened, its usage lets it compete.
@@ -262,8 +262,8 @@ pub fn Catalog.reset_all_usage(mut c: Catalog) {
 pub fn Catalog.set_alias(mut c: Catalog, key: str, alias: str) -> bool {
     if !c.aliases.set(key, alias) { return false }
     if c.find(key) is .Some(i) {
-        let folded: Option<rycast.search.SearchText> = .None
-        if c.aliases.get(key) is .Some(a) { folded = .Some(rycast.search.SearchText.as_typed(a.trim())) }
+        let folded: Option<bloodtype.search.SearchText> = .None
+        if c.aliases.get(key) is .Some(a) { folded = .Some(bloodtype.search.SearchText.as_typed(a.trim())) }
         c.entries[i].alias = move folded
     }
     c.revision += 1

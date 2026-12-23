@@ -1,8 +1,8 @@
-/// What Rycast can be asked to do: one `Command` in, one `Reply` out, each a single JSON line. The
-/// CLI builds one, Quick AI's tools and plugins' `Rycast.Run` send one, and the running app answers
+/// What Blood Type can be asked to do: one `Command` in, one `Reply` out, each a single JSON line. The
+/// CLI builds one, Quick AI's tools and plugins' `BloodType.Run` send one, and the running app answers
 /// it on its UI thread. A command's wire name is a dotted path of the CLI's words
 /// (`bloodtype hotkeys bind` is `hotkeys.bind`); `COMMANDS` (`table.blood`) says who may send each.
-namespace rycast.control
+namespace bloodtype.control
 
 /// Bumped on any breaking change to `Command` or `Reply`. An app and a CLI that disagree answer
 /// `ErrorCode.Outdated` instead of guessing.
@@ -94,7 +94,7 @@ pub enum PanelCommand {
     /// Every action id the app knows, optionally only those whose id starts with `prefix`.
     @std.Json(rename: "actions") Actions { @std.Json(omit_empty: true) prefix: Option<str> = .None }
     /// Run an action id, as a hotkey or a picked row does. `argument` is the text an item or
-    /// command that takes one runs with ("gh rycast" runs the `gh` quicklink with `rycast`): an
+    /// command that takes one runs with ("gh bloodtype" runs the `gh` quicklink with `bloodtype`): an
     /// item's text, or a command's first text argument. `arguments` fills a command's arguments by
     /// name, and `context` is data the command gets as `props.context` (a view command, as its
     /// view's props). `then` is a step to take after it: the view the action opens shows
@@ -204,7 +204,7 @@ pub enum AppCommand {
     /// Copy the theme an appearance uses (the one showing when left out) into the themes folder
     /// as a file to edit, and use the copy.
     @std.Json(rename: "theme.customize") ThemeCustomize { @std.Json(omit_empty: true) appearance: Option<str> = .None }
-    /// Whether Rycast launches at login; `Some` turns it on or off (Settings → General).
+    /// Whether Blood Type launches at login; `Some` turns it on or off (Settings → General).
     @std.Json(rename: "login") Login { @std.Json(omit_empty: true) set: Option<Switch> = .None }
     /// The Hyper Key (one key held acts as ⌃⌥⇧⌘): with nothing, how it is; else choose the key
     /// (`caps-lock`, `left-command`, …, or `off`), whether it includes Shift, and what a quick

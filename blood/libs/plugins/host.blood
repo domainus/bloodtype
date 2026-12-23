@@ -1,6 +1,6 @@
 /// Every plugin's sandbox, run one request at a time. It holds no capability but the clock's and
 /// reading plugin folders: whoever calls it does what the plugins ask for.
-namespace rycast.plugins
+namespace bloodtype.plugins
 
 /// What the app asks of the plugins.
 pub enum Ask {
@@ -16,14 +16,14 @@ pub enum Ask {
     Update { plugin: Option<str>, world: std.json.Value }
 }
 
-/// Where plugins are: Rycast's own, or the user's.
+/// Where plugins are: Blood Type's own, or the user's.
 pub struct Folder { pub dir: str, pub builtin: bool }
 
 /// What starting a plugin needs from the user's data.
 pub struct Given {
     /// `runtime.js`.
     pub runtime: str
-    /// Rycast's data folder: a plugin's `Store` is `plugins/<id>/store.json` in it.
+    /// Blood Type's data folder: a plugin's `Store` is `plugins/<id>/store.json` in it.
     pub data: str
     /// The plugins that are off.
     pub off: Vec<str>
@@ -38,7 +38,7 @@ pub struct Given {
 /// What came of it.
 pub enum News {
     /// Every plugin that could start has. `off` are switched off; `found` is every folder there is,
-    /// and `builtin` those that are Rycast's own.
+    /// and `builtin` those that are Blood Type's own.
     Loaded { off: Vec<Manifest>, found: Vec<str>, builtin: Vec<str> }
     /// A restart left it not running: its folder is gone, or `Failed` said why.
     Gone { plugin: str }

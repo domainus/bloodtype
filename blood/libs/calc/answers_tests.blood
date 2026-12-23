@@ -1,5 +1,5 @@
 /// What the Rust engine answered at `NOW`, taken from running it: ours must say the same.
-namespace rycast.calc
+namespace bloodtype.calc
 
 /// Queries and their answer rows.
 priv const ANSWERS: [(str, str); 502] = [

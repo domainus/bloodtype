@@ -1,7 +1,7 @@
 /// OpenCode's forms: what a session asks the user and waits on. The model's `question` tool asks
 /// one, and so does an MCP server that wants input. Fields are asked one at a time: `Form.next` is
 /// which, `Field.value` turns what was typed into its answer.
-namespace rycast.ai
+namespace bloodtype.ai
 
 @derive(Eq)
 pub struct Form {
@@ -35,7 +35,7 @@ pub enum FieldKind {
     Several { options: Vec<Choice>, custom: bool }
     Number { whole: bool }
     Yes
-    /// Something done outside Rycast, at `url` (signing in). Answered by saying it's done.
+    /// Something done outside Blood Type, at `url` (signing in). Answered by saying it's done.
     Link { url: str }
 }
 

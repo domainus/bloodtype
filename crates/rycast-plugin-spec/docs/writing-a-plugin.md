@@ -1,8 +1,8 @@
 # Writing a plugin
 
-A Rycast plugin is a folder with a `plugin.toml` and CommonJS JavaScript. It runs on
+A Blood Type plugin is a folder with a `plugin.toml` and CommonJS JavaScript. It runs on
 [Psychoscript](https://github.com/anomalyco/psychoscript), a sandboxed JavaScript interpreter, inside
-the launcher. Nothing is built or installed: Rycast reads the folder. The full API is in the
+the launcher. Nothing is built or installed: Blood Type reads the folder. The full API is in the
 [reference](api.md); the calculator's language is in [calculator.md](../../../docs/calculator.md).
 
 This guide is exact on purpose: plugins are mostly written by coding agents.
@@ -14,7 +14,7 @@ flowchart LR
     INIT["init.js (entry)"]
     MOD["other .js modules"]
   end
-  INIT -->|"ctx.Add* (data + callbacks)"| HOST["Rycast: root search, views,<br/>calculator, background tasks"]
+  INIT -->|"ctx.Add* (data + callbacks)"| HOST["Blood Type: root search, views,<br/>calculator, background tasks"]
   INIT -->|"ctx.GetService"| SVC["services: Clipboard, Http,<br/>Store, Toast, Open…"]
   INIT -->|"require('./…')"| MOD
 ```
@@ -23,8 +23,8 @@ flowchart LR
 
 | | Where | Who changes it |
 |---|---|---|
-| Built-in plugins (`units`, `dates`, `quicklinks`, `snippets`, …) | inside Rycast | nobody: they are read-only. Read them as examples. |
-| Your plugins | `<config>/rycast/plugins/<id>/` (macOS: `~/Library/Application Support/rycast/plugins`, Linux: `~/.config/rycast/plugins`) | you, through `plugins_save` |
+| Built-in plugins (`units`, `dates`, `quicklinks`, `snippets`, …) | inside Blood Type | nobody: they are read-only. Read them as examples. |
+| Your plugins | `<config>/bloodtype/plugins/<id>/` (macOS: `~/Library/Application Support/bloodtype/plugins`, Linux: `~/.config/bloodtype/plugins`) | you, through `plugins_save` |
 
 A user plugin can't take a built-in plugin's id, and can't redefine a calculator name a built-in
 plugin owns. To extend a built-in plugin, make a new plugin that builds on its names (a calculator
@@ -34,22 +34,22 @@ set may use names from any other set).
 
 | Step | Quick AI tool | CLI |
 |---|---|---|
-| Read an existing plugin (yours to change it, a built-in one as an example) | `plugins_files({id})` | `rycast plugins files ID` |
-| Save the whole plugin; it reloads and reports | `plugins_save({id, files})` | `rycast plugins save ID DIR` |
-| Try a calculator query | `calc({query, explain})` | `rycast calc QUERY [--explain]` |
-| Find what root search can open for a query (never the calculator row) | `search({query})` | `rycast search QUERY` |
-| Run a command or item (it really runs: a view opens on the user's screen) | `run({action})` | `rycast run ACTION` |
-| Look at a view, or root search for a query, as the user will see it, without touching their launcher | `preview({view, query})`, then read the PNG it names | `rycast preview view ACTION [QUERY]`, `rycast preview search QUERY` |
-| See what it logged, toasted or threw | `plugins_log({id})` | `rycast plugins log ID` |
-| See what the launcher shows: a view's rows, a detail view's text, a permission question | (CLI only) | `rycast launcher` |
-| Set a preference to try it | `prefs_set({plugin, id, value})` | `rycast prefs set PLUGIN ID VALUE` |
-| Uninstall one of your plugins | `plugins_uninstall({id})` | `rycast plugins uninstall ID` |
+| Read an existing plugin (yours to change it, a built-in one as an example) | `plugins_files({id})` | `bloodtype plugins files ID` |
+| Save the whole plugin; it reloads and reports | `plugins_save({id, files})` | `bloodtype plugins save ID DIR` |
+| Try a calculator query | `calc({query, explain})` | `bloodtype calc QUERY [--explain]` |
+| Find what root search can open for a query (never the calculator row) | `search({query})` | `bloodtype search QUERY` |
+| Run a command or item (it really runs: a view opens on the user's screen) | `run({action})` | `bloodtype run ACTION` |
+| Look at a view, or root search for a query, as the user will see it, without touching their launcher | `preview({view, query})`, then read the PNG it names | `bloodtype preview view ACTION [QUERY]`, `bloodtype preview search QUERY` |
+| See what it logged, toasted or threw | `plugins_log({id})` | `bloodtype plugins log ID` |
+| See what the launcher shows: a view's rows, a detail view's text, a permission question | (CLI only) | `bloodtype launcher` |
+| Set a preference to try it | `prefs_set({plugin, id, value})` | `bloodtype prefs set PLUGIN ID VALUE` |
+| Uninstall one of your plugins | `plugins_uninstall({id})` | `bloodtype plugins uninstall ID` |
 
-`rycast help` lists every CLI command (`--help` is something else). `run` starts a command and
+`bloodtype help` lists every CLI command (`--help` is something else). `run` starts a command and
 returns at once: wait a moment, then read `plugins_log` to see its toasts, `Log` lines and any error
 it threw. Errors never show up anywhere else you can see. The log keeps entries until the next save,
 so an old warning may be one you have already fixed: check its age. A view's id is its action id
-too (`plugin:<id>.<view>`). In `rycast launcher`, `screen: loading` means `render` hasn't answered
+too (`plugin:<id>.<view>`). In `bloodtype launcher`, `screen: loading` means `render` hasn't answered
 yet (an `async` one may be fetching), and list rows show as `view-item:N`, by position.
 
 Check views with `preview`, not `run`: it draws the view headless, in the user's theme, after its
@@ -82,14 +82,14 @@ permissions = ["clipboard.write"]
   `Clipboard.WriteText needs `clipboard.write` in plugin.toml's permissions`. `net:<host>` names each
   host exactly (`net:hacker-news.firebaseio.com`). Prompting permissions ask the user the first
   time they're used; you can't answer for the user. Leave `permissions` out (or `[]`) when the
-  plugin needs none; `rycast permissions` lists each one as `ask`, `allowed`, `denied` or `never
-  asks`. While a question shows, answering it with `rycast permissions allow|deny` lets the waiting
-  call go on; Escape in the launcher (`rycast back`) is Don't Allow.
+  plugin needs none; `bloodtype permissions` lists each one as `ask`, `allowed`, `denied` or `never
+  asks`. While a question shows, answering it with `bloodtype permissions allow|deny` lets the waiting
+  call go on; Escape in the launcher (`bloodtype back`) is Don't Allow.
 
 ## 2. init.js
 
 ```js
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 
 module.exports = plugin.defineLauncher((ctx) => {
     const Clipboard = ctx.GetService("Clipboard");
@@ -110,7 +110,7 @@ module.exports = plugin.defineLauncher((ctx) => {
 ```
 
 - CommonJS only: `require` and `module.exports`. Never `import` or `export`.
-- `require` takes only `@rycast/plugin`, `@rune/<module>`, and the plugin's own files (`./table`
+- `require` takes only `@bloodtype/plugin`, `@rune/<module>`, and the plugin's own files (`./table`
   or `@self/table`). There is no npm, no Node API (`fs`, `path`, `process`), and no `fetch`: the
   network is `Http.Fetch`.
 - Standard JavaScript works: `Date`, `JSON`, `Math`, `Promise`, `async`/`await`, `setTimeout`,
@@ -126,7 +126,7 @@ module.exports = plugin.defineLauncher((ctx) => {
 |---|---|---|
 | Something to do from root search | `AddCommand` | `run(props)` may return a [Nav](api.md#nav) (`{close: true}`, `{push: "view-id"}`); up to three `arguments` (text, password, dropdown) are filled beside the search bar first and arrive in `props.arguments`; `props.launchType` says how it was started, `props.context` carries data from whoever launched it |
 | A screen: list, grid, detail or form | `AddView` | also adds a root-search command unless `hidden: true`; open a hidden view with `{push: id, props}` |
-| Many searchable rows in root search (bookmarks, emoji) | `AddItems` | data only, ranked by Rycast; `run(itemId, argument)` when picked |
+| Many searchable rows in root search (bookmarks, emoji) | `AddItems` | data only, ranked by Blood Type; `run(itemId, argument)` when picked |
 | A row for any typed text ("Search X for …") | `AddFallback` | `{query}` in the title |
 | Typed math, units, conversions, dates | `AddCalc` | pure data, no JavaScript per keystroke: read [calculator.md](../../../docs/calculator.md) |
 | Work in the background: on a timer, at set times, on each copy, when the calendar, files, apps, power or the network change, on wake or lock | `AddBackgroundTask` | `on` names the triggers (`"start"`, `{ every: "10m" }`, `{ at: "09:00", days: "weekdays" }`, `"clipboard"`, `{ files: "~/Downloads", glob: "*.pdf" }`, `{ app: "launched", bundle }`, `"wake"`, `{ battery: { below: 20 } }`, `"network"` …, see [TaskTrigger](api.md#tasktrigger)); `run(event)` may return `{ next: time }` to run again then. It runs whether or not the launcher is open; never poll with a short `every` for something a trigger reports |
@@ -138,7 +138,7 @@ are handed over as data first. Only a view with `searchable: true` gets `onSearc
 
 ## 4. Views
 
-`render(props, query)` returns [ViewData](api.md#viewdata). Rycast filters list and grid rows as the
+`render(props, query)` returns [ViewData](api.md#viewdata). Blood Type filters list and grid rows as the
 user types. Actions: each row's `actions`, then the view's own; the first runs on ↵, the rest are
 in ⌘K. `onAction(actionId, itemId, props)` handles them; `onSubmit(values, props)` handles a form.
 Return `{reload: true}` to call `render` again after changing data, `{pop: true}` to go back.
@@ -205,8 +205,8 @@ Detail markdown (and a row's `detail`) draws an image that sits alone on its lin
 320×180 points unless the address ends `?w=120&h=80`.
 
 A ```` ```ui ```` fence in detail markdown is drawn as UI: frames, status rows, facts, toggles and
-buttons in Rycast's theme (a picture of a UI, nothing in it presses). The grammar is in
-`features/quick-ai/src/skill/ui/SKILL.md` (Quick AI's `rycast-ui` skill); one that doesn't parse
+buttons in Blood Type's theme (a picture of a UI, nothing in it presses). The grammar is in
+`features/quick-ai/src/skill/ui/SKILL.md` (Quick AI's `bloodtype-ui` skill); one that doesn't parse
 shows as code.
 
 ### Forms
@@ -245,8 +245,8 @@ ctx.AddView({ id: "new", title: "New Task", render() {
 } });
 ```
 
-Fill a form from the CLI as the user would: `rycast form set title Buy milk`, `rycast form set due
-tomorrow`, `rycast form set labels home,work`, then `rycast submit`. `rycast launcher` lists the
+Fill a form from the CLI as the user would: `bloodtype form set title Buy milk`, `bloodtype form set due
+tomorrow`, `bloodtype form set labels home,work`, then `bloodtype submit`. `bloodtype launcher` lists the
 form's values and errors.
 
 ### Detail metadata
@@ -275,7 +275,7 @@ return { kind: "detail", markdown: `# ${repo.name}\n\n${repo.description}`, meta
   optional `icon`, `color` (`"red"`, `"#ff8800"`, `{ light, dark }`) and `tooltip`. A row (or grid
   cell) also takes a `tooltip`.
 - **Dropdown filter:** `dropdown: { tooltip, items: [{ title, value, icon }], sections, value,
-  storeValue }` puts a filter at the right of the search bar (⌘P opens it; `rycast filter VALUE`).
+  storeValue }` puts a filter at the right of the search bar (⌘P opens it; `bloodtype filter VALUE`).
   The pick reaches `render(props, query, filter)` and `onSearch(query, props, filter)`;
   `onDropdownChange(value, props)` runs first. `storeValue: true` remembers it across launches.
 - **Empty view:** `emptyView: { icon, title, description, actions }` shows when there are no rows;
@@ -320,15 +320,15 @@ primaryAction: { title: "Delete", style: "destructive" } })` resolves true or fa
 
 Something that happens while the launcher is closed (a timer that finished, a background check
 that found something) is a system notification: `Notify.Show(title, body)`, with `notifications`
-in `plugin.toml`. Rycast doesn't ask the user for that permission, but the first notification on
-macOS may ask to allow notifications for Rycast, and `Show` rejects when they're off; catch it and
+in `plugin.toml`. Blood Type doesn't ask the user for that permission, but the first notification on
+macOS may ask to allow notifications for Blood Type, and `Show` rejects when they're off; catch it and
 fall back to a toast. Never use `Process` (`osascript`, `notify-send`) for notifications. A
 background task is the usual place to notify from: it runs whether or not the launcher is open.
 
 A task that waits for a time returns it as `next` instead of polling or keeping a `setTimeout`:
 the host keeps the time across reloads, restarts and sleep, and shows it in Settings. Something
-else (a command) can run the task at once with `Rycast.Run("tasks.run", { id })` (needs the
-`rycast` permission), so it picks up a new time.
+else (a command) can run the task at once with `BloodType.Run("tasks.run", { id })` (needs the
+`bloodtype` permission), so it picks up a new time.
 
 ```js
 const Notify = ctx.GetService("Notify"), Store = ctx.GetService("Store"), Toast = ctx.GetService("Toast");
@@ -343,11 +343,11 @@ ctx.AddBackgroundTask({ id: "alarm", on: "start", run: async () => {
 } });
 // The command that starts a pomodoro:
 //   Store.Set("end", Date.now() + 25 * 60e3);
-//   await Rycast.Run("tasks.run", { id: `${ctx.id}.alarm` });
+//   await BloodType.Run("tasks.run", { id: `${ctx.id}.alarm` });
 ```
 
 A run gets 60 seconds; failures back off and five in a row switch the task off (Settings and
-`rycast tasks on ID` switch it back). Catch errors you expect (offline) and return a `next` to try
+`bloodtype tasks on ID` switch it back). Catch errors you expect (offline) and return a `next` to try
 again later rather than throwing. Don't `await` something that waits on the user, such as a
 banner: let its promise settle after the run returns.
 
@@ -358,12 +358,12 @@ send it somewhere. Each step is one of two kinds, and each thing lives in exactl
 
 - **A service** for what the computer can do: `Selection.Get`, `Clipboard.ReadText`, `Paste.Text`,
   `Http.Fetch`, `Notify.Show`, `Files.Search`, `Process.Run`, each with its own permission.
-- **`Rycast.Run(command, args)`** for what Rycast itself can do: the same commands as the CLI and
+- **`BloodType.Run(command, args)`** for what Blood Type itself can do: the same commands as the CLI and
   Quick AI's tools (`ai.open`, `ai.ask`, `calc`, `run`, `search`, `actions`, `hotkeys.bind`,
-  `camera.photo`…). The [Rycast commands](api.md#rycast-commands) table lists every one a plugin
-  may send; `rycast.d.ts` types its arguments and reply (`Rycast.Commands`). Commands that only
-  read need nothing; commands that change something need `rycast` in `permissions`. It resolves
-  with the command's reply (`reply` names its kind) and rejects with the reason when Rycast
+  `camera.photo`…). The [Blood Type commands](api.md#bloodtype-commands) table lists every one a plugin
+  may send; `bloodtype.d.ts` types its arguments and reply (`BloodType.Commands`). Commands that only
+  read need nothing; commands that change something need `bloodtype` in `permissions`. It resolves
+  with the command's reply (`reply` names its kind) and rejects with the reason when Blood Type
   refuses.
 
 Useful commands: `ai.open` (`{prompt, ask: true}` asks in a new Quick AI chat the user sees),
@@ -378,22 +378,22 @@ selection when it's left empty. Bind the hotkey the user wants with
 `hotkeys_bind` (`plugin:<id>.<command>`); a `hotkey` in the spec is only a suggestion.
 
 ```js
-// permissions = ["selection", "rycast"]
-const Selection = ctx.GetService("Selection"), Rycast = ctx.GetService("Rycast"), Toast = ctx.GetService("Toast");
+// permissions = ["selection", "bloodtype"]
+const Selection = ctx.GetService("Selection"), Blood Type = ctx.GetService("BloodType"), Toast = ctx.GetService("Toast");
 ctx.AddCommand({
     id: "explain", title: "Explain Selection", arguments: [{ name: "text", placeholder: "Text" }],
     run: async ({ arguments: { text: typed } }) => {
         const text = typed || (await Selection.Get()).trim();
         if (!text) { Toast.Show("Select some text first"); return; }
-        await Rycast.Run("ai.open", { prompt: `Explain this:\n\n${text}`, ask: true });
+        await BloodType.Run("ai.open", { prompt: `Explain this:\n\n${text}`, ask: true });
     },
 });
 ```
 
-A headless step, as in a Fix Grammar command (`selection`, `rycast`, `clipboard.write`):
+A headless step, as in a Fix Grammar command (`selection`, `bloodtype`, `clipboard.write`):
 
 ```js
-const { text: fixed } = await Rycast.Run("ai.ask", { prompt: `Fix the spelling and grammar. Answer with the fixed text only:\n\n${text}` });
+const { text: fixed } = await BloodType.Run("ai.ask", { prompt: `Fix the spelling and grammar. Answer with the fixed text only:\n\n${text}` });
 await Paste.Text(fixed);
 ```
 
@@ -401,7 +401,7 @@ A command that runs itself (or two that run each other) is stopped after 20 runs
 
 ## 8. Mistakes agents make
 
-- Writing a Claude Code, OpenCode or VS Code plugin. A Rycast plugin is only the folder above.
+- Writing a Claude Code, OpenCode or VS Code plugin. A Blood Type plugin is only the folder above.
 - Editing a built-in plugin, or reusing its id. Make your own plugin.
 - Forgetting a permission in `plugin.toml` (the call fails; `plugins_log` shows which). Check every
   service the code calls, including ones only an action uses (`Clipboard` for Copy Link, or a
@@ -414,7 +414,7 @@ A command that runs itself (or two that run each other) is stopped after 20 runs
   --explain` first: `unknown name` means it's free), using a `Unit` where the conversion isn't proportional (use a `Function` and a phrase),
   writing `5 / 9 K` instead of `5 K / 9`.
 - Asking for `process` (the strongest permission) to work around a missing service, such as
-  running `osascript` or `notify-send` instead of `Notify.Show`, or the `rycast` CLI instead of
-  `Rycast.Run`.
+  running `osascript` or `notify-send` instead of `Notify.Show`, or the `bloodtype` CLI instead of
+  `BloodType.Run`.
 - Reporting success without trying it: run the command or the calculator queries after saving,
   and read `plugins_log`.

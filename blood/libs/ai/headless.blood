@@ -1,7 +1,7 @@
 /// Questions asked outside any chat (`ai.ask`): each in a session of its own that never shows, ended
 /// by answering whoever asked. Nobody is there to answer OpenCode back, so its permission requests
 /// are refused and its questions sent back for the model to decide.
-namespace rycast.ai
+namespace bloodtype.ai
 
 /// What the model hears when it asks a question there.
 priv const NOBODY: str = "Nobody can answer questions here. Go on with your best judgment, and say what you assumed."

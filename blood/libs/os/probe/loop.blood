@@ -1,10 +1,10 @@
-namespace rycast.os.probe
+namespace bloodtype.os.probe
 
 @target(os: "macos")
 extern service AppLoop {
-    @objc_class("NSApplication") fn class() -> rycast.os.Ref
-    @objc("sharedApplication") fn shared(class: rycast.os.Ref) -> rycast.os.Ref
-    @objc("run") fn run(app: rycast.os.Ref)
+    @objc_class("NSApplication") fn class() -> bloodtype.os.Ref
+    @objc("sharedApplication") fn shared(class: bloodtype.os.Ref) -> bloodtype.os.Ref
+    @objc("run") fn run(app: bloodtype.os.Ref)
 }
 
 /// Runs the main thread's event loop, which is where macOS delivers global shortcuts. Never returns

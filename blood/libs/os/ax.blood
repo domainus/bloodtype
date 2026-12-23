@@ -1,7 +1,7 @@
 /// Accessibility: other apps' windows and menus, and the text selected in them. On macOS each needs
 /// the Accessibility permission, which the user gives in System Settings. Every call asks another
 /// app and may wait on it: call them on a worker.
-namespace rycast.os
+namespace bloodtype.os
 
 /// A rectangle in points from the main display's top left, down the page.
 @derive(Copy, Eq, Show, std.Json)
@@ -97,7 +97,7 @@ pub struct MenuItem {
 }
 
 pub shareable service Accessibility {
-    /// Whether Rycast may use it. `ask` has macOS show its own question, once.
+    /// Whether Blood Type may use it. `ask` has macOS show its own question, once.
     fn trusted(ask: bool) -> bool
     /// Every window of the app `pid`, or of every app.
     fn windows(pid: Option<i64>) -> Vec<WindowInfo> fails { Refused }
@@ -117,7 +117,7 @@ pub shareable service Accessibility {
     /// Brings the app forward and chooses the item at `path`, as `menus` gave it.
     fn press_menu(pid: i64, path: Vec<str>) fails { Refused }
     /// The text selected in the app in front.
-    fn selected_text(session: rycast.platform.Session) -> str fails { Refused }
+    fn selected_text(session: bloodtype.platform.Session) -> str fails { Refused }
 }
 
 pub layer Accessibility.Native: Accessibility needs { Cf, AxSys, IconSys, AppSys, std.sys.Process, std.sys.Clock } {
@@ -130,7 +130,7 @@ pub layer Accessibility.Native: Accessibility needs { Cf, AxSys, IconSys, AppSys
     fn screens() -> Vec<Screen> fails { Refused } { mac_screens()? }
     fn menus(pid: i64) -> Vec<MenuItem> fails { Refused } { mac_menus(pid)? }
     fn press_menu(pid: i64, path: Vec<str>) fails { Refused } { mac_press_menu(pid, path)? }
-    fn selected_text(session: rycast.platform.Session) -> str fails { Refused } {
+    fn selected_text(session: bloodtype.platform.Session) -> str fails { Refused } {
         if std.os.macos() { mac_selected_text()? } else { linux_selected(session)? }
     }
 }

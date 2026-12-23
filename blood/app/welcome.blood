@@ -1,8 +1,8 @@
-/// The first-run card at the top of root search, with nothing typed: four things that make Rycast
+/// The first-run card at the top of root search, with nothing typed: four things that make Blood Type
 /// fast. Each ticks off once used; the card goes when all four are, or when it is closed, and stays
 /// gone. Tinycast and Raycast have none (Raycast teaches in a window of its own); this one teaches
 /// where the keys work, and asks for nothing.
-namespace rycast
+namespace bloodtype
 
 /// How far the tour has got, as the document `welcome` keeps it. The action panel having been opened
 /// is all it remembers; the other lessons are read off the app.
@@ -87,7 +87,7 @@ priv fn head(s: State, mut look: kit.Look, mut v: ui.View<Msg>, ground: ui.Color
     let done: u64 = 0
     for l in all { if learned(s, l) { done += 1 } }
     v.row("head", ui.Box { w: .Fill, h: .Fixed(20.0), gap: 8.0, align: .Center }) { mut v =>
-        look.icons.draw(mut v, "mark", "rycast-mark", 18.0, 0xffffffff)
+        look.icons.draw(mut v, "mark", "bloodtype-mark", 18.0, 0xffffffff)
         kit.label(look, mut v, "title", if finished { "You know your way around Blood Type" } else { "Get to know Blood Type" }, t.body, .Text, .Fill)
         kit.label(look, mut v, "count", if finished { "All done" } else { "${done} of 4" }, t.label, if finished { .Accent } else { .TertiaryText })
         let close = v.style(ui.Style { radius: 10.0, bg: .Some(ground), hover_bg: .Some(look.palette.over(ground, .Control)) })
@@ -113,7 +113,7 @@ priv fn lesson(s: State, mut look: kit.Look, mut v: ui.View<Msg>, lesson: Lesson
     v.row(title, ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Start }) { mut v =>
         v.col("mark", ui.Box { w: .Fixed(16.0), h: .Fixed(17.0), justify: .End }) { mut v =>
             let look_of = if ok { ui.Style { radius: 8.0, bg: .Some(look.palette.of(.Accent)) } } else { ui.Style { radius: 8.0, border_w: 1.5, border: .Some(look.palette.over(ground, .TertiaryText)) } }
-            v.row("ring", ui.Box { style: v.style(look_of), w: .Fixed(16.0), h: .Fixed(16.0), align: .Center, justify: .Center }) { mut v => if ok { look.icons.draw(mut v, "tick", "rycast-tick", 12.0, 0xffffffff) } }
+            v.row("ring", ui.Box { style: v.style(look_of), w: .Fixed(16.0), h: .Fixed(16.0), align: .Center, justify: .Center }) { mut v => if ok { look.icons.draw(mut v, "tick", "bloodtype-tick", 12.0, 0xffffffff) } }
         }
         v.col("words", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween }) { mut v =>
             kit.label(look, mut v, "title", title, t.label, if ok { .SecondaryText } else { .Text })

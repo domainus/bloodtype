@@ -1,7 +1,7 @@
 /// A theme author's WGSL fragment shader, checked and turned into what each system draws with:
 /// one WGSL module for wgpu and the same as Metal's shading language. Pure: text in, text out.
 Package {
-    name: "rycast.wgsl"
+    name: "bloodtype.wgsl"
     caps: []
     test_caps: [.Fs]
     deps: [Dep { name: "toml" }]

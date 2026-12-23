@@ -1,7 +1,7 @@
 /// Tooltips: when the one under the pointer shows and goes, after Rune's (`El::help`). Resting on
 /// something for a moment shows its words; a press, a key or a scroll hides them until the pointer
 /// has been elsewhere.
-namespace rycast.launcher
+namespace bloodtype.launcher
 
 /// How long the pointer rests before the words show.
 pub const REST_MS: u64 = 500

@@ -4,7 +4,7 @@
 /// `Tinycast/Features/Launcher/Service/AppIndex.swift`): a fixed list of folders, walked again on a
 /// worker each time the launcher opens. It is a plain directory read, cheap enough to repeat, and
 /// never asks a system index that can lag behind an install.
-namespace rycast.os
+namespace bloodtype.os
 
 /// One installed app, as its platform describes it.
 @derive(Eq, Show, std.Json)
@@ -27,7 +27,7 @@ pub struct App {
 pub fn App.ident(a: App) -> str { a.id.clone() ?? a.path.clone() }
 
 /// Every app the user can open, sorted by name. Reads folders: call it on a worker.
-pub fn scan(session: rycast.platform.Session) -> Vec<App> needs { std.sys.Fs } {
+pub fn scan(session: bloodtype.platform.Session) -> Vec<App> needs { std.sys.Fs } {
     finish(if std.os.macos() { scan_bundles(session.home) } else { scan_desktop_files(session) })
 }
 

@@ -1,5 +1,5 @@
 /// Running apps, and typing into the one in front: how a paste gets back to where the user came from.
-namespace rycast.os
+namespace bloodtype.os
 
 /// An app with windows of its own.
 @derive(Eq, Show, std.Json)
@@ -12,19 +12,19 @@ pub struct Running {
 
 pub shareable service Desktop {
     /// The app in front, kept when the launcher opens so commands act on the app the user came from.
-    fn frontmost(session: rycast.platform.Session) -> Option<Running>
+    fn frontmost(session: bloodtype.platform.Session) -> Option<Running>
     /// Brings the app with this process id forward.
-    fn activate(session: rycast.platform.Session, pid: i64) fails { Refused }
+    fn activate(session: bloodtype.platform.Session, pid: i64) fails { Refused }
     /// Asks the app to quit (it may save, ask or refuse), or with `force` ends it.
     fn quit(pid: i64, force: bool) fails { Refused }
     /// Every app with windows. Empty on Linux, where nothing lists them.
     fn running() -> Vec<Running>
     /// Presses the platform's paste chord (⌘V, Ctrl+V) in the app in front.
-    fn press_paste(session: rycast.platform.Session) fails { Refused }
+    fn press_paste(session: bloodtype.platform.Session) fails { Refused }
     /// Presses Backspace `count` times.
-    fn press_backspace(session: rycast.platform.Session, count: u64) fails { Refused }
+    fn press_backspace(session: bloodtype.platform.Session, count: u64) fails { Refused }
     /// Presses the Left arrow `count` times.
-    fn press_left(session: rycast.platform.Session, count: u64) fails { Refused }
+    fn press_left(session: bloodtype.platform.Session, count: u64) fails { Refused }
     /// Where the pointer is, in points from the main display's top left, for a window dragged by hand:
     /// the pointer stays put inside a window that follows it, so that window's events can't say. Quick,
     /// so fine on the main thread. `.None` on Linux, where a drag reads its window's events.
@@ -36,8 +36,8 @@ pub shareable service Desktop {
 }
 
 pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, std.sys.Process, std.sys.Fs } {
-    fn frontmost(session: rycast.platform.Session) -> Option<Running> { if std.os.macos() { mac_frontmost() } else { x11_frontmost(session) } }
-    fn activate(session: rycast.platform.Session, pid: i64) fails { Refused } {
+    fn frontmost(session: bloodtype.platform.Session) -> Option<Running> { if std.os.macos() { mac_frontmost() } else { x11_frontmost(session) } }
+    fn activate(session: bloodtype.platform.Session, pid: i64) fails { Refused } {
         if std.os.macos() { mac_activate(pid)?; return }
         if session.display is .Wayland { fail Refused { why: "Bringing another app forward isn't supported on Wayland" } }
         // The newest window of the process: older ones are often helpers without a frame.
@@ -51,12 +51,12 @@ pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, std.sys.P
         try { std.sys.Process.kill(pid.to_u64(), if force { 9 } else { 15 })? } catch { std.os.Errno { .. } => fail Refused { why: "Process ${pid} can't be ended" } }
     }
     fn running() -> Vec<Running> { if std.os.macos() { mac_running() } else { [] } }
-    fn press_paste(session: rycast.platform.Session) fails { Refused } {
+    fn press_paste(session: bloodtype.platform.Session) fails { Refused } {
         if std.os.macos() { mac_chord(KEY_V, COMMAND)?; return }
         linux_keys(session, ["key", "--clearmodifiers", "ctrl+v"], ["-M", "ctrl", "v", "-m", "ctrl"])?
     }
-    fn press_backspace(session: rycast.platform.Session, count: u64) fails { Refused } { press_times(session, count, KEY_DELETE, "BackSpace")? }
-    fn press_left(session: rycast.platform.Session, count: u64) fails { Refused } { press_times(session, count, KEY_LEFT, "Left")? }
+    fn press_backspace(session: bloodtype.platform.Session, count: u64) fails { Refused } { press_times(session, count, KEY_DELETE, "BackSpace")? }
+    fn press_left(session: bloodtype.platform.Session, count: u64) fails { Refused } { press_times(session, count, KEY_LEFT, "Left")? }
     fn pointer() -> Option<(f64, f64)> { mac_pointer() }
     fn stay_responsive() { mac_stay_responsive() }
 }
@@ -69,7 +69,7 @@ priv const KEY_LEFT: u16 = 123
 /// `kCGEventFlagMaskCommand`.
 const COMMAND: u64 = 0x10_0000
 
-priv fn press_times(session: rycast.platform.Session, count: u64, code: u16, name: str) needs { Cf, KeySys, std.sys.Process } fails { Refused } {
+priv fn press_times(session: bloodtype.platform.Session, count: u64, code: u16, name: str) needs { Cf, KeySys, std.sys.Process } fails { Refused } {
     if count == 0 { return }
     if std.os.macos() { for _ in 0..count { mac_chord(code, 0)? }; return }
     let presses: Vec<str> = []
@@ -78,14 +78,14 @@ priv fn press_times(session: rycast.platform.Session, count: u64, code: u16, nam
 }
 
 /// Types through the session's own tool: `xdotool` on X11, `wtype` on Wayland.
-priv fn linux_keys(session: rycast.platform.Session, move xdotool: Vec<str>, move wtype: Vec<str>) needs { std.sys.Process } fails { Refused } {
+priv fn linux_keys(session: bloodtype.platform.Session, move xdotool: Vec<str>, move wtype: Vec<str>) needs { std.sys.Process } fails { Refused } {
     let (tool, args) = if session.display is .X11 { ("xdotool", move xdotool) } else { ("wtype", move wtype) }
     try { let _ = run_ok(tool, move args)? } catch {
         Refused { why } => fail Refused { why: if why.ends_with("is not installed") { "Typing into other apps needs `${tool}`" } else { why } }
     }
 }
 
-priv fn x11_frontmost(session: rycast.platform.Session) -> Option<Running> needs { std.sys.Process, std.sys.Fs } {
+priv fn x11_frontmost(session: bloodtype.platform.Session) -> Option<Running> needs { std.sys.Process, std.sys.Fs } {
     if session.display is .Wayland { return .None }
     try {
         let pid = std.num.parse_i64(run_ok("xdotool", ["getactivewindow", "getwindowpid"])?.trim())?
@@ -105,7 +105,7 @@ fn pause(ms: u64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.millis(
 
 /// Puts `text` on the clipboard and pastes it into the app `pid`, or into the one in front. `back`
 /// characters from its end is where the caret goes. Close the launcher first.
-pub fn paste_into(session: rycast.platform.Session, pid: Option<i64>, text: str, back: u64) needs { Desktop, Clipboard, std.sys.Clock } fails { Refused } {
+pub fn paste_into(session: bloodtype.platform.Session, pid: Option<i64>, text: str, back: u64) needs { Desktop, Clipboard, std.sys.Clock } fails { Refused } {
     if pid is .Some(app) {
         // An app that won't come forward may still be the one in front.
         let _ = try { Desktop.activate(session, app)?; true } catch { Refused { .. } => false }
@@ -118,7 +118,7 @@ pub fn paste_into(session: rycast.platform.Session, pid: Option<i64>, text: str,
 
 /// Replaces the `typed` characters before the caret with `text` (text expansion), by way of the
 /// clipboard, which gets back what it held. Neither step reaches clipboard history.
-pub fn replace_typed(session: rycast.platform.Session, typed: u64, text: str, back: u64) needs { Desktop, Clipboard, std.sys.Clock } fails { Refused } {
+pub fn replace_typed(session: bloodtype.platform.Session, typed: u64, text: str, back: u64) needs { Desktop, Clipboard, std.sys.Clock } fails { Refused } {
     let before: Clip = try { Clipboard.read(session)? } catch { Refused { .. } => Clip {} }
     Desktop.press_backspace(session, typed)?
     Clipboard.write_transient(session, text)?
@@ -128,7 +128,7 @@ pub fn replace_typed(session: rycast.platform.Session, typed: u64, text: str, ba
     if failure is .Some(why) { fail Refused { why: why.clone() } }
 }
 
-priv fn caret_back(session: rycast.platform.Session, back: u64) needs { Desktop, std.sys.Clock } fails { Refused } {
+priv fn caret_back(session: bloodtype.platform.Session, back: u64) needs { Desktop, std.sys.Clock } fails { Refused } {
     if back == 0 { return }
     pause(CARET_MS)
     Desktop.press_left(session, back)?

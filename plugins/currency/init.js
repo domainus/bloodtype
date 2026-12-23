@@ -8,7 +8,7 @@
 // skip). The last table is kept in the Store, so a launch offline answers with it and its date;
 // before the first fetch there are no currency names at all, never a made-up rate.
 
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 const rates = require("./rates");
 
 /** The euro table, then the fallback the dataset documents for when jsDelivr fails. */

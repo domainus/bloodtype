@@ -2,7 +2,7 @@
 /// holds items, any of which may hold a menu of its own. The limits are Tinycast's
 /// (`Tinycast/Features/MenuSearch/Model/MenuSnapshotPolicy.swift`, `Service/AXMenuAccess.swift`), with
 /// room for Safari's 2,800 items.
-namespace rycast.os
+namespace bloodtype.os
 
 priv const MOST_ITEMS: u64 = 4000
 /// Levels of elements: an item and its menu are two, so about ten menus deep.

@@ -1,11 +1,11 @@
 /// The theme's fonts as a window's face slots. Blood's `ui` names a face by a number, so each cut a
 /// theme draws in is registered once per window, and a `Type` picks its slot by font, weight and
 /// slant alone. Letter spacing belongs to a slot too, so a text style with some has one of its own.
-namespace rycast.kit
+namespace bloodtype.kit
 
 priv struct Cut { family: str, weight: f32, italic: bool = false, file: str }
 
-/// The fonts that come with Rycast, in `resources/fonts`.
+/// The fonts that come with Blood Type, in `resources/fonts`.
 priv const CUTS: [Cut; 21] = [
     Cut { family: "inter", weight: 400.0, file: "Inter-Regular.ttf" }
     Cut { family: "inter", weight: 500.0, file: "Inter-Medium.ttf" }

@@ -1,9 +1,9 @@
 /// Save Diagnostic Capture: when something looks wrong, a file to send along. It says what state the
 /// launcher is in, by counts and names of states only: nothing typed, no titles, no paths.
 ///
-/// The Rust Rycast saves Rune's 30 second rewind here, frame by frame; `ui` records no frames, so
+/// The Rust Blood Type saves Rune's 30 second rewind here, frame by frame; `ui` records no frames, so
 /// this keeps what the launcher went through instead (`trail.blood`).
-namespace rycast
+namespace bloodtype
 
 @derive(Eq, Show)
 pub enum Capture { Idle, Saving { reply: Option<u64> } }
@@ -28,19 +28,19 @@ priv struct CaptureFile {
     trail: Vec<Moment>
 }
 
-/// Asks for a capture at `to`, or a new file in Rycast's data folder.
+/// Asks for a capture at `to`, or a new file in Blood Type's data folder.
 pub fn capture(mut s: State, to: Option<str>, reply: Option<u64>) {
     if s.native.capture is .Saving(_) { capture_told(mut s, reply, .Err("a capture is already being saved")); return }
     s.native.capture = .Saving(reply)
     s.toast = .Some("Saving diagnostic capture…")
-    let file = to.clone() ?? "${s.store.dir}/captures/rycast-${s.now_ms}.json"
+    let file = to.clone() ?? "${s.store.dir}/captures/bloodtype-${s.now_ms}.json"
     s.jobs.push(.Native(.WriteCapture { file, text: std.json.encode_pretty(captured(s)) }))
 }
 
 priv fn captured(s: State) -> CaptureFile {
     let camera = match s.native.camera.machine.phase { .Off => "off", .Starting(_) => "starting", .Live { .. } => "live", .Unavailable(_) => "unavailable" }
     CaptureFile {
-        app: "bloodtype", version: VERSION, control: rycast.control.VERSION, system: if std.os.macos() { "macos" } else { "linux" }
+        app: "bloodtype", version: VERSION, control: bloodtype.control.VERSION, system: if std.os.macos() { "macos" } else { "linux" }
         at_ms: s.now_ms, uptime_ms: s.now_ms.saturating_sub(s.started_ms)
         panel: CapturePanel {
             phase: phase_name(s.phase), picked: s.phase.row(), views: s.stack.len(), rows: s.rows.len(), lines: s.list.lines.len(), scroll: s.list.scroller.offset()
@@ -62,7 +62,7 @@ pub fn capture_saved(mut s: State, told: Result<str, str>) {
 priv fn capture_told(mut s: State, reply: Option<u64>, told: Result<str, str>) {
     if reply is .Some(to) {
         s.toast = .None
-        keep_promise(mut s, to, match told { .Ok(file) => rycast.control.Reply.done("saved ${file}"), .Err(why) => rycast.control.Reply.error(.Failed, why) })
+        keep_promise(mut s, to, match told { .Ok(file) => bloodtype.control.Reply.done("saved ${file}"), .Err(why) => bloodtype.control.Reply.error(.Failed, why) })
         return
     }
     match told {
@@ -72,11 +72,11 @@ priv fn capture_told(mut s: State, reply: Option<u64>, told: Result<str, str>) {
 }
 
 /// On a service worker.
-pub fn write_capture(file: str, text: str) -> str needs { std.sys.Fs } fails { rycast.os.Refused } {
+pub fn write_capture(file: str, text: str) -> str needs { std.sys.Fs } fails { bloodtype.os.Refused } {
     let bytes: [u8] = text
     try {
         std.sys.Fs.make_dir_all(std.path.parent(file) ?? "/")?
         std.sys.Fs.write_atomic(file, bytes.to_vec())?
-    } catch { std.sys.IoError { .. } => fail rycast.os.Refused { why: "can't write ${file}" } }
+    } catch { std.sys.IoError { .. } => fail bloodtype.os.Refused { why: "can't write ${file}" } }
     file.clone()
 }

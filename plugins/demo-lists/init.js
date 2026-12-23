@@ -1,7 +1,7 @@
 // Demo plugin (delete plugins/demo-* to drop the demos): a tour of list and grid views:
 // sections, accessories, the search bar dropdown, the empty view, loading, pagination,
 // selection and navigation. Type "demo" in root search to list every demo view.
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 
 const FRUIT = [
     { id: "apple", title: "Apple", kind: "fruit", color: "red", stock: 12, at: -5 * 60e3 },

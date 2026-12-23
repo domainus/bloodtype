@@ -1,6 +1,6 @@
 /// A theme's effect: read from its table, asked what it needs of the frame, and packed
 /// (`pack.blood`) into what its shader reads.
-namespace rycast.fx
+namespace bloodtype.fx
 
 /// The shader an effect is drawn with, in the order rune-fx numbers them.
 @derive(Copy, Eq, Show)

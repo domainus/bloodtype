@@ -1,12 +1,12 @@
 /// Themes: files that name an appearance and set any colours, style settings and text styles over
-/// Rycast's own. Some come with Rycast (`resources/themes`), the user's are in `<config>/themes`.
+/// Blood Type's own. Some come with Blood Type (`resources/themes`), the user's are in `<config>/themes`.
 ///
 ///     name = "My Dark"
-///     appearance = "dark"   # what it leaves out comes from Rycast Dark
+///     appearance = "dark"   # what it leaves out comes from Blood Type Dark
 ///
 ///     [colors]
 ///     accent = "#7c5cff"
-namespace rycast.kit
+namespace bloodtype.kit
 
 /// Where a theme comes from.
 @derive(Copy, Eq, Show)
@@ -28,8 +28,8 @@ pub struct Broken { pub id: str, pub why: str }
 pub fn Broken.text(b: Broken) -> str { "${b.id}.toml: ${b.why}" }
 
 /// The default theme for each appearance.
-pub const DEFAULT_DARK: str = "rycast-dark"
-pub const DEFAULT_LIGHT: str = "rycast-light"
+pub const DEFAULT_DARK: str = "bloodtype-dark"
+pub const DEFAULT_LIGHT: str = "bloodtype-light"
 
 /// The files in `resources/themes`, in the order they are listed after the two defaults.
 priv const FILES: [str; 12] = ["garnet-dark", "garnet-light", "midnight", "paper", "brutalist", "minimal", "luxe", "cyber", "terminal", "candy", "editorial", "dead-air"]
@@ -91,7 +91,7 @@ pub fn Theme.names(t: Theme) -> Names { t.overrides.names() }
 /// What a folder of theme files holds, and the shaders beside them.
 pub struct Found { pub themes: Vec<Theme> = [], pub broken: Vec<Broken> = [], pub shaders: Vec<ShaderFile> = [] }
 
-/// The themes that come with Rycast, each appearance's default first. `folder` is
+/// The themes that come with Blood Type, each appearance's default first. `folder` is
 /// `resources/themes`; without it the two defaults are still there.
 pub fn built_in(folder: str) -> Found needs { std.sys.Fs } {
     let out = Found { themes: [Theme.default_for(.Dark), Theme.default_for(.Light)] }

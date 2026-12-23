@@ -1,5 +1,5 @@
 /// Statements.
-namespace rycast.wgsl
+namespace bloodtype.wgsl
 
 fn Unit.step(mut u: Unit, s: Step, tok: u32) -> u32 {
     u.steps.push(s)

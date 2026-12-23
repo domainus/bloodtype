@@ -3,7 +3,7 @@
 ///
 /// Ports `FuzzyMatch.normalized` (`Tinycast/Features/Launcher/Model/SearchRelevance.swift`) and
 /// `SearchText` (`Tinycast/Features/Launcher/Model/LauncherMatch.swift`).
-namespace rycast.search
+namespace bloodtype.search
 
 /// A name folded once. `starts[i]` says column `i` begins a word.
 @derive(Eq, Hash)

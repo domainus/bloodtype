@@ -1,6 +1,6 @@
 /// The text cursor's blink. A half period of 560 ms, measured from the Rust app on macOS; typing or
 /// moving starts it over, solid.
-namespace rycast.launcher
+namespace bloodtype.launcher
 
 pub const BLINK_MS: u64 = 560
 /// Left alone this many half periods (about half a minute) the cursor stays solid, so an idle window

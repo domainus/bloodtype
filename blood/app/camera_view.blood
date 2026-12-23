@@ -1,6 +1,6 @@
 /// The camera's look: the live feed filling the panel's body in a rounded viewfinder, or a line saying
 /// why there is none.
-namespace rycast
+namespace bloodtype
 
 /// The viewfinder's size: inset from the panel's edges, down to the action bar.
 pub fn stage_size(st: kit.Style) -> ui.Size { ui.Size { w: st.panel_w() - 20.0, h: body_height(st) - st.foot_height() - 2.0 } }

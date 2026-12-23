@@ -1,5 +1,5 @@
 /// EventKit.
-namespace rycast.os
+namespace bloodtype.os
 
 @target(os: "macos")
 pub shareable extern service CalendarSys {
@@ -10,7 +10,7 @@ pub shareable extern service CalendarSys {
     @objc("respondsToSelector:") fn responds(object: Ref, selector: Ref) -> u8
     @objc("requestFullAccessToEventsWithCompletion:") fn request_full(store: Ref, block: Ref)
     @objc("requestAccessToEntityType:completion:") fn request(store: Ref, kind: u64, block: Ref)
-    @c_symbol("rycast_os_calendar_answer") fn answer_work() -> std.ffi.CFn<fn(Option<Ref>, u8, Option<Ref>) -> ()>
+    @c_symbol("bloodtype_os_calendar_answer") fn answer_work() -> std.ffi.CFn<fn(Option<Ref>, u8, Option<Ref>) -> ()>
     @objc_class("NSBundle") fn bundle_class() -> Ref
     @objc("mainBundle") fn main_bundle(class: Ref) -> Ref
     @objc("objectForInfoDictionaryKey:") fn info(bundle: Ref, key: Ref) -> Option<Ref>
@@ -84,7 +84,7 @@ fn mac_calendar_request() -> CalendarAccess needs { Cf, CalendarSys, NetSys, std
     mac_calendar_access()
 }
 
-@c_fn("rycast_os_calendar_answer")
+@c_fn("bloodtype_os_calendar_answer")
 pub fn on_calendar_answer(block: Option<Ref>, _granted: u8, _error: Option<Ref>) {
     if !(std.os.target() is .MacOs) { return }
     let .Some(me) = block else { return }

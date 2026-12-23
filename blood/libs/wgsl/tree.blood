@@ -1,7 +1,7 @@
 /// What the parser makes of a shader: expressions and statements in flat lists, each naming its
 /// parts by place. A type is an expression too (`vec3<f32>` is a word with a list), as in the
 /// specification, so what a word means is settled once, by the checker.
-namespace rycast.wgsl
+namespace bloodtype.wgsl
 
 const NONE: u32 = 0xffffffff
 

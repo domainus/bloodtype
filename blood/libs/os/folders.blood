@@ -1,7 +1,7 @@
 /// Watching folders: the OS says which files change in them and in the folders below, so nothing
 /// polls. A burst (a file created, then written several times) is told once. Plain functions, not a
 /// service: the compiler refuses to build a layer that reaches FSEvents for a Mac.
-namespace rycast.os
+namespace bloodtype.os
 
 pub struct FolderWatch { on: watch.Watch }
 

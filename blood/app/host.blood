@@ -1,6 +1,6 @@
-/// What Rycast itself shows and asks around the plugins: toasts, the HUD, banners and questions.
+/// What Blood Type itself shows and asks around the plugins: toasts, the HUD, banners and questions.
 /// Each is a small machine of its own; this holds them, and the timers they set.
-namespace rycast
+namespace bloodtype
 
 /// What they hear from the user and from their timers. A timer names the showing it was set for, so
 /// one that rings late finds something else and does nothing.
@@ -50,7 +50,7 @@ pub struct Host {
     /// Timers to start once this update is done.
     pub later: Vec<Later> = []
     /// The app in front when the panel opened: pasting and window commands act on it.
-    pub front: Option<rycast.os.Running> = .None
+    pub front: Option<bloodtype.os.Running> = .None
     /// The usable part of the screen the pointer is on.
     pub screen: Screen = Screen {}
     pub clock: LocalTime = LocalTime {}
@@ -64,11 +64,11 @@ pub struct Host {
     pub forms: std.json.Value = .Null
     pub reader: DateReader = .Unasked
     /// What the calculator was last given, and which load that was: an older one landing late is dropped.
-    pub sets: Vec<rycast.calc.Added> = []
+    pub sets: Vec<bloodtype.calc.Added> = []
     pub loads: u64 = 0
     /// The last of them to land.
     pub loaded: u64 = 0
-    pub files: rycast.launcher.Lookup = .Empty
+    pub files: bloodtype.launcher.Lookup = .Empty
     /// `$TZ`, which only the main thread may read.
     pub tz: Option<str> = .None
     pub tasks: Tasks = Tasks {}
@@ -78,9 +78,22 @@ pub struct Host {
     pub reload: bool = false
 }
 
+/// The answers with the permission `bloodtype` under its name now: they had it as `rycast` before the app
+/// was called Blood Type.
+priv fn grants_now(move saved: std.json.Value) -> std.json.Value {
+    let plugins: Vec<str> = []
+    if saved is .Object { keys, .. } { for i in 0..keys.len() { plugins.push(keys[i].clone()) } }
+    let out = move saved
+    for plugin in plugins {
+        let .Some(answer) = member_at(out, plugin, "rycast") else { continue }
+        out = with_member_at(with_member_at(out, plugin, "bloodtype", .Some(answer)), plugin, "rycast", .None)
+    }
+    out
+}
+
 /// What was saved: the user's answers to permission questions.
-fn Host.load(store: rycast.store.Store, now_ms: u64) -> Host needs { std.sys.Fs, std.sys.Clock } {
-    Host { gate: Gate { grants: store.read<std.json.Value>("grants") ?? .Null }, filters: store.read<std.json.Value>("filters") ?? .Null, forms: read_forms(store), tasks: Tasks { kept: store.read<std.json.Value>("tasks") ?? .Null }, clock: LocalTime.read(now_ms) }
+fn Host.load(store: bloodtype.store.Store, now_ms: u64) -> Host needs { std.sys.Fs, std.sys.Clock } {
+    Host { gate: Gate { grants: grants_now(store.read<std.json.Value>("grants") ?? .Null) }, filters: store.read<std.json.Value>("filters") ?? .Null, forms: read_forms(store), tasks: Tasks { kept: store.read<std.json.Value>("tasks") ?? .Null }, clock: LocalTime.read(now_ms) }
 }
 
 fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {
@@ -122,7 +135,7 @@ pub struct Caller { pub plugin: str, pub id: u64 }
 fn member(v: std.json.Value, key: str) -> Option<str> { match v.get_view(key) { .Some(x) => x.as_str(), .None => .None } }
 
 /// Argument `i` of a call; `.Null` when it has none.
-fn arg(call: rycast.plugins.Call, i: u64) -> std.json.Value { if i < call.args.len() { call.args[i].clone() } else { .Null } }
+fn arg(call: bloodtype.plugins.Call, i: u64) -> std.json.Value { if i < call.args.len() { call.args[i].clone() } else { .Null } }
 
 /// `v` with member `key` set to `to`, or taken out. Anything but an object starts as an empty one.
 fn with_member(v: std.json.Value, key: str, to: Option<std.json.Value>) -> std.json.Value {

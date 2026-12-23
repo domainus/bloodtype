@@ -5,7 +5,7 @@
 /// that separates two entries decides: exact alias, exact title (queries over 3 characters), past
 /// query, exact subtitle, alias and past-query prefixes, match quality, usage, title, kind
 /// priority, and last a natural-order name.
-namespace rycast.search
+namespace bloodtype.search
 
 /// A query folded once per pass, in both forms the fields compare against.
 pub struct Query {

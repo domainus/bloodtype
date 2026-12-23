@@ -1,11 +1,11 @@
 /// The state machine, one situation at a time. `races_tests.blood` covers the orders things come in.
-namespace rycast.ai
+namespace bloodtype.ai
 
 priv const NOW: u64 = 1000
 
 priv fn a_server() -> Server { Server.local("http://localhost:4096", .Some("hunter2")) ?? Server { port: 1 } }
 
-priv fn empty() -> Ai { Ai.new(rycast.store.Store { dir: "/d/ai" }, NOW) }
+priv fn empty() -> Ai { Ai.new(bloodtype.store.Store { dir: "/d/ai" }, NOW) }
 
 priv fn ready() -> Ai {
     let ai = empty()
@@ -36,8 +36,8 @@ priv fn toasts(effects: Vec<Effect>) -> Vec<str> {
     out
 }
 
-priv fn settled_with(effects: Vec<Effect>) -> Vec<rycast.control.Reply> {
-    let out: Vec<rycast.control.Reply> = []
+priv fn settled_with(effects: Vec<Effect>) -> Vec<bloodtype.control.Reply> {
+    let out: Vec<bloodtype.control.Reply> = []
     for e in effects { if e is .Settle { reply, .. } { out.push(reply.clone()) } }
     out
 }
@@ -64,7 +64,7 @@ test "an answer streams in, ends and is saved" {
     let _ = heard(mut ai, .Started)
     let _ = heard(mut ai, .Text { delta: "Be" })
     let _ = heard(mut ai, .Text { delta: "cause" })
-    let _ = heard(mut ai, .ToolStarted { call: "t", name: "rycast_hotkeys_list" })
+    let _ = heard(mut ai, .ToolStarted { call: "t", name: "bloodtype_hotkeys_list" })
     let _ = heard(mut ai, .ToolEnded { call: "t", failed: false })
     let done = heard(mut ai, .Finished { how: .Succeeded })
     let reply = ai.live.chat.turns[0].reply.clone()
@@ -108,7 +108,7 @@ test "OpenCode's question is asked field by field, and answered once" {
 
 test "a permission is decided once, and asked for again when OpenCode didn't take the answer" {
     let ai = answering()
-    let _ = heard(mut ai, .Permission { ask: PermissionAsk { request: "p", action: "rycast_theme_set", resources: [], message: .None } })
+    let _ = heard(mut ai, .Permission { ask: PermissionAsk { request: "p", action: "bloodtype_theme_set", resources: [], message: .None } })
     if ai.live.run is .Approving { ask } { assert(asking(ask) == "run Blood Type's “theme set” command") } else { assert(false) }
     assert(jobs(step(mut ai, .Decide { decision: .Always })).len() == 1)
     assert(step(mut ai, .Decide { decision: .Once }).is_empty())
@@ -170,9 +170,9 @@ test "the command line does what the keys do" {
     let ai = answering()
     let effects: Vec<Effect> = []
     let stop = ai.command(.Stop { chat: .None }, 1, NOW, mut effects)
-    assert(stop == .Reply { reply: rycast.control.Reply.done("stopped") } && jobs(effects).len() == 1)
-    assert(ai.command(.Stop { chat: .None }, 1, NOW, mut effects) == .Reply { reply: rycast.control.Reply.unchanged("nothing to stop") })
-    assert(ai.command(.Model { model: "a/b" }, 1, NOW, mut effects) == .Reply { reply: rycast.control.Reply.done("asking with a/b") })
+    assert(stop == .Reply { reply: bloodtype.control.Reply.done("stopped") } && jobs(effects).len() == 1)
+    assert(ai.command(.Stop { chat: .None }, 1, NOW, mut effects) == .Reply { reply: bloodtype.control.Reply.unchanged("nothing to stop") })
+    assert(ai.command(.Model { model: "a/b" }, 1, NOW, mut effects) == .Reply { reply: bloodtype.control.Reply.done("asking with a/b") })
     assert(ai.pick == .Model { model: ModelRef { provider: "a", id: "b" } })
     assert(ai.command(.Paste, 1, NOW, mut effects) is .App)
     assert(ai.command(.Show { chat: .Some("c9") }, 5, NOW, mut effects) is .Later)
@@ -188,13 +188,13 @@ test "a program an answer ran becomes a command" {
     let ai = answering()
     let _ = heard(mut ai, .Started)
     let _ = heard(mut ai, .ToolStarted { call: "t", name: "execute" })
-    let _ = heard(mut ai, .ToolCalled { call: "t", program: .Some("const r = await tools.linear.list_issues({ mine: true });\ntools.rycast.hotkeys_list({});\nr.issues") })
+    let _ = heard(mut ai, .ToolCalled { call: "t", program: .Some("const r = await tools.linear.list_issues({ mine: true });\ntools.bloodtype.hotkeys_list({});\nr.issues") })
     let _ = heard(mut ai, .ToolEnded { call: "t", failed: false })
     let _ = heard(mut ai, .Finished { how: .Succeeded })
     let saving = ai.save_command(.None, .Some("My Issues"), "1.0", NOW)?
     assert(saving.program.id == "my-issues")
     assert(file_of(saving.files, "programs/my-issues.js").contains("\nreturn r.issues\n"))
-    assert(file_of(saving.files, "init.js").contains("linear: { list_issues: mcp(\"linear\", \"list_issues\") }, rycast: { hotkeys_list: run(\"hotkeys.list\") }"))
+    assert(file_of(saving.files, "init.js").contains("bloodtype: { hotkeys_list: run(\"hotkeys.list\") }, linear: { list_issues: mcp(\"linear\", \"list_issues\") }"))
     let _ = step(mut ai, .SavedCommand { program: saving.program.clone() })
     assert(ai.save_command(.None, .Some("My Issues"), "1.0", NOW)?.program.id == "my-issues-2")
     assert((try callees("tools.a.b(); fetch(1)")) is .Err(_))

@@ -1,7 +1,7 @@
 /// The theme showing: the user's choice, their theme files and the system's light or dark, and what
 /// is done when one of them changes. Everything draws from `State.theme`; `turn` tells each window's
 /// `Look` when to take the new colours and fonts.
-namespace rycast
+namespace bloodtype
 
 pub struct Theming {
     pub themes: kit.Themes
@@ -38,7 +38,7 @@ priv const CHANGES: str = "theme-changes"
 pub fn themes_folder(config: str) -> str { "${config}/themes" }
 
 /// The themes as they were left.
-pub fn Theming.load(store: rycast.store.Store, resources: str, config: str) -> Theming needs { std.sys.Fs } {
+pub fn Theming.load(store: bloodtype.store.Store, resources: str, config: str) -> Theming needs { std.sys.Fs } {
     let choice = store.read<kit.Choice>("appearance") ?? kit.Choice {}
     let changes = store.read<std.json.Value>("theme-changes") ?? .Null
     let themes = kit.Themes.new(move choice, changes, kit.built_in("${resources}/themes"), kit.user_themes(themes_folder(config)))
@@ -167,13 +167,13 @@ fn theme_job(move job: ThemeJob, resources: str, config: str) -> ThemeNews needs
 /// Whether the system shows dark. macOS has the setting only while it is dark; a Linux desktop
 /// without one counts as dark, as before anything is known.
 priv fn system_is_dark() -> bool needs { std.sys.Process } {
-    if std.os.macos() { return try { rycast.os.run_ok("defaults", ["read", "-g", "AppleInterfaceStyle"])?.contains("Dark") } catch { rycast.os.Refused { .. } => false } }
-    try { !rycast.os.run_ok("gsettings", ["get", "org.gnome.desktop.interface", "color-scheme"])?.contains("light") } catch { rycast.os.Refused { .. } => true }
+    if std.os.macos() { return try { bloodtype.os.run_ok("defaults", ["read", "-g", "AppleInterfaceStyle"])?.contains("Dark") } catch { bloodtype.os.Refused { .. } => false } }
+    try { !bloodtype.os.run_ok("gsettings", ["get", "org.gnome.desktop.interface", "color-scheme"])?.contains("light") } catch { bloodtype.os.Refused { .. } => true }
 }
 
 /// Reports theme files as they are saved, and the system turning light or dark: both desktops keep
 /// that in a file too. A change in `door` ends it (`end_watch`), so it can sleep for good otherwise.
-fn watch_themes(config: str, door: str, session: rycast.platform.Session, done: std.sync.Sink<Landed>) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, rycast.control.Poke } {
+fn watch_themes(config: str, door: str, session: bloodtype.platform.Session, done: std.sync.Sink<Landed>) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, bloodtype.control.Poke } {
     let folder = themes_folder(config)
     let settings = if std.os.macos() { "${session.home}/Library/Preferences" } else { "${session.config}/dconf" }
     try {
@@ -201,7 +201,7 @@ fn watch_themes(config: str, door: str, session: rycast.platform.Session, done: 
             if files { let now = kit.stamp(folder); files = now != seen; seen = now }
             if files { let _ = done.send(.Theme(.Saved(.Files))) }
             if system { let _ = done.send(.Theme(.Saved(.System))) }
-            if files || system { rycast.control.Poke.poke() }
+            if files || system { bloodtype.control.Poke.poke() }
         }
     } catch { std.sys.IoError { .. } => {} }
 }
@@ -211,7 +211,7 @@ fn end_watch(door: str, now_ms: u64) needs { std.sys.Fs } { std.sys.Fs.write_ato
 
 // The command line.
 
-fn theme_answer(mut s: State, command: rycast.control.AppCommand) -> Option<rycast.control.Reply> {
+fn theme_answer(mut s: State, command: bloodtype.control.AppCommand) -> Option<bloodtype.control.Reply> {
     let answer: kit.Answer = match command {
         .ThemeList => return .Some(.Themes(theme_list(s)))
         .ThemeSet { theme } => choose_theme(mut s, theme)
@@ -247,12 +247,12 @@ fn Theming.is_used(t: Theming, at: u64) -> bool {
     match t.themes.in_use(t.themes.all[at].appearance) { .Some(i) => i == at, .None => false }
 }
 
-priv fn theme_list(s: State) -> rycast.control.ThemesReport {
+priv fn theme_list(s: State) -> bloodtype.control.ThemesReport {
     let t = s.theme.themes
-    rycast.control.ThemesReport {
+    bloodtype.control.ThemesReport {
         appearance: std.text.lower(t.choice.mode.title())
         folder: themes_folder(s.config)
-        themes: [rycast.control.ThemeInfo {
+        themes: [bloodtype.control.ThemeInfo {
             id: t.all[i].id.clone(), name: t.all[i].name.clone(), appearance: t.all[i].appearance.word()
             user: t.all[i].origin is .User, current: s.theme.is_used(i), changed: t.is_changed(t.all[i].id)
         } for i in 0..t.all.len()]
@@ -260,10 +260,10 @@ priv fn theme_list(s: State) -> rycast.control.ThemesReport {
     }
 }
 
-priv fn theme_report(s: State, at: u64) -> rycast.control.ThemeReport {
+priv fn theme_report(s: State, at: u64) -> bloodtype.control.ThemeReport {
     let one = s.theme.themes.all[at]
     let set = s.theme.themes.changes_to(one.id)
-    rycast.control.ThemeReport {
+    bloodtype.control.ThemeReport {
         id: one.id.clone(), name: one.name.clone(), appearance: one.appearance.word(), current: s.theme.is_used(at)
         theme: one.changed(set).to_file(one.name), changes: set.to_toml()
     }

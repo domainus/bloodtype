@@ -1,11 +1,11 @@
 // Navigation: Search Menu Bar Items lists every menu item of the app that was in front when
-// Rycast opened, grouped by menu ("Helium (18 items)"), each with its menu path and shortcut;
+// Blood Type opened, grouped by menu ("Helium (18 items)"), each with its menu path and shortcut;
 // ↵ presses the picked one. After Raycast's Search Menu Bar Items and
 // `Tinycast/Features/MenuSearch/` (the walk, its limits and the press live in rycast-os).
 // Disabled items are left out, as Tinycast does (`MenuSearchItem.isEligible`): pressing one
 // would do nothing.
 
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 
 module.exports = plugin.defineLauncher((ctx) => {
     const Menus = ctx.GetService("Menus");

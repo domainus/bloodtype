@@ -126,7 +126,7 @@ fn module_problems(code: &str) -> Vec<String> {
         let Some(quote) = arg.chars().next().filter(|c| matches!(c, '"' | '\'' | '`')) else { continue };
         let Some(end) = arg[1..].find(quote) else { continue };
         let name = &arg[1..1 + end];
-        let ok = ["@rycast/", "@rune/", "@self/", "./", "../"].iter().any(|p| name.starts_with(p));
+        let ok = ["@rycast/", "@bloodtype/", "@rune/", "@self/", "./", "../"].iter().any(|p| name.starts_with(p));
         if !ok {
             out.push(format!("require(\"{name}\"): only @rycast/<module>, @rune/<module>, @self/<path> and ./<path> resolve"));
         }

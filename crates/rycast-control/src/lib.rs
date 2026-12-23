@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod cli;
+pub mod names;
 pub mod plugins;
 pub mod proto;
 mod reply;

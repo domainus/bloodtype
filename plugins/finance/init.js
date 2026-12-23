@@ -5,7 +5,7 @@
 // dimension, so `80 usd` in gives `usd` out. Rates are percents written as plain numbers
 // (`5%` is the hole `{r:Number}` followed by the symbol `%`).
 
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 
 module.exports = plugin.defineLauncher((ctx) => {
     ctx.AddCalc({

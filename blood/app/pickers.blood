@@ -1,7 +1,7 @@
-/// Rycast's own small lists that built-in actions open: Open With (the installed apps, to open a file
+/// Blood Type's own small lists that built-in actions open: Open With (the installed apps, to open a file
 /// or URL in) and Pick Date (dates to pick for a plugin's PickDate action, Raycast's
 /// `Action.PickDate`). Both are frames on the back stack, searched with the view's search field.
-namespace rycast
+namespace bloodtype
 
 priv fn own_frame(s: State, move source: Source, title: str) -> Frame {
     Frame { source, title: title.clone(), saved_query: s.query.value.clone(), saved_row: s.phase.row() }
@@ -9,17 +9,17 @@ priv fn own_frame(s: State, move source: Source, title: str) -> Frame {
 
 /// Every installed app, by name; picking one opens `target` in it.
 fn open_with(mut s: State, target: str, mut cmds: ui.Cmds<Msg>) {
-    let items: Vec<rycast.views.ViewItem> = []
+    let items: Vec<bloodtype.views.ViewItem> = []
     for i in s.catalog.items() {
         if !(i.kind is .App) { continue }
         let .Some(path) = i.target else { continue }
-        let open = rycast.views.ActionSpec { title: "Open in ${i.title}", does: .Open { target: target.clone(), app: .Some(path.clone()) } }
-        items.push(rycast.views.ViewItem { id: i.key.clone(), title: i.title.clone(), icon: i.icon.clone(), actions: [rycast.views.ActionGroup { actions: [open] }] })
+        let open = bloodtype.views.ActionSpec { title: "Open in ${i.title}", does: .Open { target: target.clone(), app: .Some(path.clone()) } }
+        items.push(bloodtype.views.ViewItem { id: i.key.clone(), title: i.title.clone(), icon: i.icon.clone(), actions: [bloodtype.views.ActionGroup { actions: [open] }] })
     }
-    items.sort_by { (a: rycast.views.ViewItem, b: rycast.views.ViewItem) -> Ordering => std.text.cmp(a.title.lower(), b.title.lower()) }
+    items.sort_by { (a: bloodtype.views.ViewItem, b: bloodtype.views.ViewItem) -> Ordering => std.text.cmp(a.title.lower(), b.title.lower()) }
     let name = std.path.file_name(target) ?? target
     let f = own_frame(s, .OpenWith, "Open With")
-    f.land(rycast.views.View { title: .Some("Open ${name} With"), placeholder: .Some("Search apps"), items: move items }, .Null)
+    f.land(bloodtype.views.View { title: .Some("Open ${name} With"), placeholder: .Some("Search apps"), items: move items }, .Null)
     push(mut s, move f, mut cmds)
 }
 
@@ -41,28 +41,28 @@ fn retype_dates(mut s: State) {
     refresh(mut s)
 }
 
-priv fn date_row(clock: LocalTime, title: str, d: Day) -> rycast.views.ViewItem {
+priv fn date_row(clock: LocalTime, title: str, d: Day) -> bloodtype.views.ViewItem {
     // Midnight here when only a day was picked, so `new Date(date)` lands on that day.
     let at = clock.rfc3339(if d.timed { d.ms } else { clock.day_start(d.ms) })
-    rycast.views.ViewItem {
+    bloodtype.views.ViewItem {
         id: at.clone()
         title: title.clone()
         subtitle: .Some(clock.listed(d.ms, d.timed))
-        icon: rycast.catalog.Icon.symbol("calendar")
-        actions: [rycast.views.ActionGroup { actions: [rycast.views.ActionSpec.plugin(at, "Pick Date")] }]
+        icon: bloodtype.catalog.Icon.symbol("calendar")
+        actions: [bloodtype.views.ActionGroup { actions: [bloodtype.views.ActionSpec.plugin(at, "Pick Date")] }]
     }
 }
 
 /// Raycast's Pick Date offers the same few: today, tomorrow, a week and a month out.
-priv fn dates_for(s: State, query: str) -> rycast.views.View {
-    let items: Vec<rycast.views.ViewItem> = []
+priv fn dates_for(s: State, query: str) -> bloodtype.views.View {
+    let items: Vec<bloodtype.views.ViewItem> = []
     let clock = s.host.clock
     if !query.is_empty() { if read_moment(s, query) is .Some(d) { items.push(date_row(clock, query, d)) } }
     let now = s.now_ms.to_i64()
     let next = clock.moment(std.time.add_months(clock.at(now).date, 1), 0)
     let presets: [(str, i64); 4] = [("Today", clock.day_start(now)), ("Tomorrow", clock.day_start(now, 1)), ("Next Week", clock.day_start(now, 7)), ("Next Month", next)]
     for p in presets { if query.is_empty() || p.0.lower().contains(query.lower()) { items.push(date_row(clock, p.0, Day { ms: p.1, timed: false })) } }
-    rycast.views.View { title: .Some("Pick Date"), placeholder: .Some("Type a date: dec 25, tomorrow 9am, 2026-12-25"), items: move items, searching: .Plugin }
+    bloodtype.views.View { title: .Some("Pick Date"), placeholder: .Some("Type a date: dec 25, tomorrow 9am, 2026-12-25"), items: move items, searching: .Plugin }
 }
 
 /// A date was picked: back to the view, whose `onAction` gets it.

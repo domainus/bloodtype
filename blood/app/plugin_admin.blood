@@ -1,6 +1,6 @@
 /// What the user decides about each plugin: whether it runs, what it may do and what its preferences
 /// are. The command line, ⌘K and Settings all come here.
-namespace rycast
+namespace bloodtype
 
 /// A command's answer that has to wait: for plugins to load, or for the disk.
 pub struct Owed { pub promise: u64, pub what: OwedAnswer }
@@ -17,8 +17,8 @@ pub struct Promises {
     priv last: u64 = 0
     /// Set by an answer that has to wait: whoever asked keeps the question until it is in `kept`.
     pub made: Option<u64> = .None
-    pub kept: Vec<(u64, rycast.control.Reply)> = []
-    /// Plugins' `Rycast.Run`s that wait.
+    pub kept: Vec<(u64, bloodtype.control.Reply)> = []
+    /// Plugins' `BloodType.Run`s that wait.
     pub callers: Vec<(u64, Caller)> = []
     /// Answers that wait for the plugins to load.
     pub loads: Vec<Owed> = []
@@ -31,7 +31,7 @@ fn promise(mut s: State) -> u64 {
     s.host.promises.last
 }
 
-fn keep_promise(mut s: State, n: u64, reply: rycast.control.Reply) {
+fn keep_promise(mut s: State, n: u64, reply: bloodtype.control.Reply) {
     for i in 0..s.host.promises.callers.len() {
         if s.host.promises.callers[i].0 != n { continue }
         let to = Caller { plugin: s.host.promises.callers[i].1.plugin.clone(), id: s.host.promises.callers[i].1.id }
@@ -47,7 +47,7 @@ fn keep_promise(mut s: State, n: u64, reply: rycast.control.Reply) {
 fn keep_loads(mut s: State) {
     if s.plugins.loading > 0 || s.host.loaded != s.host.loads { return }
     for owed in move std.mem.replace(mut s.host.promises.loads, []) {
-        let reply: rycast.control.Reply = match owed.what { .Count => .Done("reloaded ${s.plugins.running.len()} plugins"), .Report { id, files } => .Plugin(plugin_report(s, id, files)) }
+        let reply: bloodtype.control.Reply = match owed.what { .Count => .Done("reloaded ${s.plugins.running.len()} plugins"), .Report { id, files } => .Plugin(plugin_report(s, id, files)) }
         keep_promise(mut s, owed.promise, reply)
     }
 }
@@ -69,14 +69,14 @@ fn reload_plugins(mut s: State, mut cmds: ui.Cmds<Msg>) {
 /// Starts one plugin again, from what is on disk now.
 fn restart_plugin(mut s: State, id: str) {
     let builtin = s.plugins.builtin.contains(id)
-    s.plugins.asks.push(.Restart { plugin: id.clone(), folder: rycast.plugins.Folder { dir: if builtin { "${s.resources}/plugins" } else { own_folder(s) }, builtin }, given: plugin_world(s) })
+    s.plugins.asks.push(.Restart { plugin: id.clone(), folder: bloodtype.plugins.Folder { dir: if builtin { "${s.resources}/plugins" } else { own_folder(s) }, builtin }, given: plugin_world(s) })
 }
 
 /// Takes a plugin that no longer runs out of root search and the background.
 fn drop_plugin(mut s: State, id: str) {
     s.plugins.running.retain { p => p.manifest.id != id }
     sync_tasks(mut s, id)
-    if s.catalog.publish(slice_name(id), rycast.catalog.prepare([])) && s.stack.is_empty() { refresh(mut s) }
+    if s.catalog.publish(slice_name(id), bloodtype.catalog.prepare([])) && s.stack.is_empty() { refresh(mut s) }
 }
 
 /// Files changed on disk: a plugin the user is writing, or a plugin's data edited by someone else,
@@ -97,7 +97,7 @@ fn files_changed(mut s: State, paths: [str]) {
     for id in again { s.jobs.push(.Host(.StampPlugin { folder: "${own_folder(s)}/${id}", id: id.clone() })) }
 }
 
-/// What a plugin's folder holds now. After Rycast's own save it is what is known, and nothing starts again.
+/// What a plugin's folder holds now. After Blood Type's own save it is what is known, and nothing starts again.
 fn plugin_stamped(mut s: State, id: str, stamp: u64) {
     if s.plugins.stamps.contains((id.clone(), stamp)) { return }
     keep_stamp(mut s, id, stamp)
@@ -109,7 +109,7 @@ fn keep_stamp(mut s: State, id: str, stamp: u64) {
     s.plugins.stamps.push((id.clone(), stamp))
 }
 
-/// A plugin's data as it is on disk. Rycast's own writes are told too; only someone else's matter.
+/// A plugin's data as it is on disk. Blood Type's own writes are told too; only someone else's matter.
 fn store_read(mut s: State, plugin: str, text: str) {
     let hash = std.hash.xxh64(text, 0)
     if s.plugins.written.contains((plugin.clone(), hash)) || s.plugins.get(plugin) is .None { return }
@@ -117,8 +117,8 @@ fn store_read(mut s: State, plugin: str, text: str) {
     if (try { std.json.decode<std.json.Value>(text)?.is_object() } catch { _ => false }) { restart_plugin(mut s, plugin) }
 }
 
-/// Remembers what Rycast wrote as a plugin's data.
-fn wrote_store(mut s: State, plugin: str, change: Option<rycast.store.Change>) {
+/// Remembers what Blood Type wrote as a plugin's data.
+fn wrote_store(mut s: State, plugin: str, change: Option<bloodtype.store.Change>) {
     let .Some(.Write { bytes, .. }) = change else { return }
     if s.plugins.written.len() >= 64 { let _ = s.plugins.written.try_remove(0) }
     s.plugins.written.push((plugin.clone(), std.hash.xxh64(std.text.from_utf8_lossy(bytes), 0)))
@@ -145,11 +145,11 @@ pub fn plugin_title(s: State, id: str) -> str {
     s.plugins.name(id)
 }
 
-priv fn no_plugin(id: str) -> rycast.control.Reply { .Error { code: .NotFound, message: "no plugin `${id}` (bloodtype plugins lists them)" } }
+priv fn no_plugin(id: str) -> bloodtype.control.Reply { .Error { code: .NotFound, message: "no plugin `${id}` (bloodtype plugins lists them)" } }
 
 /// Turns plugin `id` off or on, built-in or the user's. An off one isn't loaded at all; its files and
 /// data stay.
-pub fn enable_plugin(mut s: State, id: str, on: bool) -> rycast.control.Reply {
+pub fn enable_plugin(mut s: State, id: str, on: bool) -> bloodtype.control.Reply {
     if !s.plugins.found.contains(id) { return no_plugin(id) }
     let name = plugin_title(s, id)
     if s.plugins.disabled.contains(id) != on { return .Unchanged("${name} is already ${if on { "on" } else { "off" }}") }
@@ -167,7 +167,7 @@ fn set_disabled(mut s: State, id: str, off: bool) {
 
 /// Uninstalls the user's plugin `id`: its folder, data, preferences and answers, and its commands'
 /// aliases and Favorites. Secrets stay: the keychain is the user's to clear.
-pub fn uninstall_plugin(mut s: State, id: str) -> rycast.control.Reply {
+pub fn uninstall_plugin(mut s: State, id: str) -> bloodtype.control.Reply {
     if s.plugins.builtin.contains(id) { return .Error { code: .Invalid, message: "`${id}` is a built-in plugin: built-in plugins can't be uninstalled (bloodtype plugins disable ${id} turns it off)" } }
     if !is_plugin_id(id) || !s.plugins.found.contains(id) { return .Error { code: .NotFound, message: "no user plugin `${id}` (bloodtype plugins lists them)" } }
     let name = plugin_title(s, id)
@@ -218,7 +218,7 @@ fn ask_uninstall(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) {
 }
 
 /// Says how turning a plugin off or uninstalling it went.
-fn toast_reply(mut s: State, reply: rycast.control.Reply, disabled: bool) {
+fn toast_reply(mut s: State, reply: bloodtype.control.Reply, disabled: bool) {
     match reply {
         .Done(message) => s.toast = .Some(if disabled { "${message}. Turn it back on in Settings → Extensions" } else { message.clone() })
         .Unchanged(message) => s.toast = .Some(message.clone())
@@ -230,13 +230,13 @@ fn toast_reply(mut s: State, reply: rycast.control.Reply, disabled: bool) {
 // Preferences and permissions.
 
 /// Preference `id` of a plugin that runs.
-fn pref_of(s: State, plugin: str, id: str) -> Option<rycast.plugins.Preference> {
+fn pref_of(s: State, plugin: str, id: str) -> Option<bloodtype.plugins.Preference> {
     if s.plugins.get(plugin) is .Some(p) { for x in p.adds.prefs { if x.id == id { return .Some(x.clone()) } } }
     .None
 }
 
 /// What a preference is set to: the user's value, else the plugin's own.
-pub fn pref_value(s: State, plugin: str, p: rycast.plugins.Preference) -> std.json.Value { member_at(s.plugins.prefs, plugin, p.id) ?? p.fallback.clone() }
+pub fn pref_value(s: State, plugin: str, p: bloodtype.plugins.Preference) -> std.json.Value { member_at(s.plugins.prefs, plugin, p.id) ?? p.fallback.clone() }
 
 /// Saves a preference and tells the plugin.
 pub fn set_pref(mut s: State, plugin: str, id: str, value: std.json.Value) {
@@ -248,9 +248,9 @@ pub fn set_pref(mut s: State, plugin: str, id: str, value: std.json.Value) {
 }
 
 /// Whether the user is asked before a plugin first uses `permission`.
-pub fn asks_first(permission: str) -> bool { if rycast.plugins.permission(permission) is .Some(p) { p.asks } else { true } }
+pub fn asks_first(permission: str) -> bool { if bloodtype.plugins.permission(permission) is .Some(p) { p.asks } else { true } }
 
-priv fn set_pref_answer(mut s: State, plugin: str, id: str, value: std.json.Value) -> rycast.control.Reply {
+priv fn set_pref_answer(mut s: State, plugin: str, id: str, value: std.json.Value) -> bloodtype.control.Reply {
     let .Some(p) = pref_of(s, plugin, id) else { return .Error { code: .NotFound, message: "no preference `${plugin}.${id}` (bloodtype prefs lists them)" } }
     // The command line reads `50` as a number; everything but a checkbox holds text.
     let text = value.as_str() ?? std.json.encode<std.json.Value>(value)
@@ -266,43 +266,43 @@ priv fn set_pref_answer(mut s: State, plugin: str, id: str, value: std.json.Valu
     .Done("${plugin}.${id} = ${std.json.encode<std.json.Value>(to)}")
 }
 
-priv fn pref_rows(s: State) -> Vec<rycast.control.PrefInfo> {
-    let out: Vec<rycast.control.PrefInfo> = []
+priv fn pref_rows(s: State) -> Vec<bloodtype.control.PrefInfo> {
+    let out: Vec<bloodtype.control.PrefInfo> = []
     for i in 0..s.plugins.running.len() {
         let plugin = s.plugins.running[i].manifest.id.clone()
         for x in s.plugins.running[i].adds.prefs {
-            let kind: rycast.control.PrefType = match x.kind { "secret" => .Secret, "checkbox" => .Checkbox, "dropdown" => .Dropdown, _ => .Text }
+            let kind: bloodtype.control.PrefType = match x.kind { "secret" => .Secret, "checkbox" => .Checkbox, "dropdown" => .Dropdown, _ => .Text }
             let value = pref_value(s, plugin, x)
-            out.push(rycast.control.PrefInfo { plugin: plugin.clone(), id: x.id.clone(), title: x.title.clone(), kind, value: if kind is .Secret || value is .Null { .None } else { .Some(value) } })
+            out.push(bloodtype.control.PrefInfo { plugin: plugin.clone(), id: x.id.clone(), title: x.title.clone(), kind, value: if kind is .Secret || value is .Null { .None } else { .Some(value) } })
         }
     }
     out
 }
 
-priv fn permission_rows(s: State) -> Vec<rycast.control.PermissionInfo> {
-    let out: Vec<rycast.control.PermissionInfo> = []
+priv fn permission_rows(s: State) -> Vec<bloodtype.control.PermissionInfo> {
+    let out: Vec<bloodtype.control.PermissionInfo> = []
     for i in 0..s.plugins.running.len() {
         let p = s.plugins.running[i]
         for name in p.manifest.permissions {
-            let state: rycast.control.PermissionState = if !asks_first(name) { .NoPrompt } else {
+            let state: bloodtype.control.PermissionState = if !asks_first(name) { .NoPrompt } else {
                 match s.host.gate.grant(p.manifest.id, name) { .Some(.Granted) => .Allowed, .Some(.Denied) => .Denied, .None => if p.builtin { .BuiltIn } else { .Ask } }
             }
-            out.push(rycast.control.PermissionInfo { plugin: p.manifest.id.clone(), permission: name.clone(), state })
+            out.push(bloodtype.control.PermissionInfo { plugin: p.manifest.id.clone(), permission: name.clone(), state })
         }
     }
     out
 }
 
-priv fn plugin_rows(s: State) -> Vec<rycast.control.PluginInfo> {
-    let out: Vec<rycast.control.PluginInfo> = []
+priv fn plugin_rows(s: State) -> Vec<bloodtype.control.PluginInfo> {
+    let out: Vec<bloodtype.control.PluginInfo> = []
     for i in 0..s.plugins.running.len() {
         let p = s.plugins.running[i]
-        out.push(rycast.control.PluginInfo {
+        out.push(bloodtype.control.PluginInfo {
             id: p.manifest.id.clone(), name: p.manifest.name.clone(), origin: if p.builtin { .BuiltIn } else { .User }, enabled: true
             commands: ["plugin:${c.id}" for c in p.adds.commands], permissions: p.manifest.permissions.clone()
         })
     }
-    for m in s.plugins.off { out.push(rycast.control.PluginInfo { id: m.id.clone(), name: m.name.clone(), origin: if s.plugins.builtin.contains(m.id) { .BuiltIn } else { .User }, enabled: false, commands: [], permissions: [] }) }
+    for m in s.plugins.off { out.push(bloodtype.control.PluginInfo { id: m.id.clone(), name: m.name.clone(), origin: if s.plugins.builtin.contains(m.id) { .BuiltIn } else { .User }, enabled: false, commands: [], permissions: [] }) }
     out
 }
 
@@ -311,7 +311,7 @@ fn plugin_errors(s: State) -> Vec<str> { ["${e.0}: ${e.1}" for e in s.plugins.er
 
 // The command line.
 
-fn plugin_answer(mut s: State, command: rycast.control.PluginCommand) -> rycast.control.Reply {
+fn plugin_answer(mut s: State, command: bloodtype.control.PluginCommand) -> bloodtype.control.Reply {
     match command {
         .PluginsList => .Plugins(plugin_rows(s))
         .PluginsReload => {
@@ -344,7 +344,7 @@ fn plugin_answer(mut s: State, command: rycast.control.PluginCommand) -> rycast.
         .PrefsSet { plugin, id, value } => set_pref_answer(mut s, plugin, id, value)
         .PermissionsList => .Permissions(permission_rows(s))
         .PermissionsSet { plugin, permission, grant } => {
-            if rycast.plugins.permission(permission) is .None { return .Error { code: .Invalid, message: "unknown permission `${permission}`" } }
+            if bloodtype.plugins.permission(permission) is .None { return .Error { code: .Invalid, message: "unknown permission `${permission}`" } }
             let declared = if s.plugins.get(plugin) is .Some(p) { p.manifest.permissions.contains(permission) } else { false }
             if !declared { return .Error { code: .NotFound, message: "`${plugin}` doesn't declare `${permission}` (bloodtype permissions lists them)" } }
             if !set_consent(mut s, plugin, permission, match grant { .Allow => .Some(true), .Deny => .Some(false), .Reset => .None }) { return .Unchanged("no change") }

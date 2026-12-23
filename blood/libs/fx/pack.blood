@@ -1,6 +1,6 @@
 /// An effect at a time over a shape, as rune-fx's instance (`Inst` in `looks/fx/common.wgsl`) and
 /// the tables beside it. Follows rune-fx's `pack.rs` and `fill/pack.rs` number for number.
-namespace rycast.fx
+namespace bloodtype.fx
 
 /// Where it is drawn, in points.
 @derive(Copy)

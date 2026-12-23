@@ -1,4 +1,4 @@
-namespace rycast.kit
+namespace bloodtype.kit
 
 priv fn why(text: str) -> str { (try { let _ = read_outline(text, false)?; "" } catch { BadOutline.Line { n, why } => "${n}: ${why}" }) }
 

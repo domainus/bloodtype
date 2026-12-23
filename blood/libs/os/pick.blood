@@ -1,6 +1,6 @@
 /// Asking the user for files or folders with the OS's own dialog, and the other things only a native
 /// framework does with files.
-namespace rycast.os
+namespace bloodtype.os
 
 @derive(Copy, Eq, Show)
 pub enum PickKind { Files, Folders, Either }

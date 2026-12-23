@@ -1,7 +1,7 @@
 /// Statements, functions and the module as a whole.
-namespace rycast.wgsl
+namespace bloodtype.wgsl
 
-/// Checks the module in `u`. Its first `hosts` lines are Rycast's own, the only ones that may
+/// Checks the module in `u`. Its first `hosts` lines are Blood Type's own, the only ones that may
 /// declare what the host binds.
 fn Unit.check(mut u: Unit, hosts: u32) fails { Oops } {
     u.info = Vec.filled(u.nodes.len(), Info {})

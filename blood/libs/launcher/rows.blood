@@ -1,12 +1,12 @@
 /// Root search's rows: the catalog ranked for what is typed, in groups under headings.
-namespace rycast.launcher
+namespace bloodtype.launcher
 
 /// What a row does when picked.
 @derive(Eq, Show)
 pub enum Target {
     /// Runs an action.
     Action { id: ActionId }
-    /// Runs an item that takes text, typed after its keyword ("gh rycast").
+    /// Runs an item that takes text, typed after its keyword ("gh bloodtype").
     Argument { id: ActionId, word: str, text: str }
     /// Asks Quick AI the query.
     AskAi
@@ -62,7 +62,7 @@ pub struct Row {
     pub target: Target
     pub title: str
     pub detail: str = ""
-    pub icon: rycast.catalog.Icon
+    pub icon: bloodtype.catalog.Icon
     /// The alias or hotkey the user gave it.
     pub badge: Option<str> = .None
     pub group: Group
@@ -75,12 +75,12 @@ pub struct Offer {
     pub id: ActionId
     pub title: str
     pub detail: str
-    pub icon: rycast.catalog.Icon
+    pub icon: bloodtype.catalog.Icon
 }
 
 /// The rows for `query`. `now_ms` is read once per pass by the caller; `files` go after every
 /// catalog row, as Nanolight lists files under apps (`results.zig`).
-pub fn root_rows(catalog: rycast.catalog.Catalog, query: str, now_ms: u64, offers: [Offer], files: [FileHit]) -> Vec<Row> {
+pub fn root_rows(catalog: bloodtype.catalog.Catalog, query: str, now_ms: u64, offers: [Offer], files: [FileHit]) -> Vec<Row> {
     let typed = !query.trim().is_empty()
     let by_alias: Vec<Row> = []
     let by_keyword: Vec<Row> = []
@@ -107,7 +107,7 @@ pub fn root_rows(catalog: rycast.catalog.Catalog, query: str, now_ms: u64, offer
     }
     let low = query.trim().lower()
     let titled = typed
-    for i in catalog.rank(query, now_ms, rycast.catalog.RANK_LIMIT) {
+    for i in catalog.rank(query, now_ms, bloodtype.catalog.RANK_LIMIT) {
         let item = catalog.items()[i]
         if !typed && favorites.position(item.key).is_some() { continue }
         let group: Group = if typed { .Results } else if catalog.visits().contains(item.key) { .Suggestions } else {
@@ -136,8 +136,8 @@ priv const PICTURES: [str; 7] = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp
 /// the file's own icon, a glyph until it lands or where the OS gives none.
 priv fn file_row(f: FileHit) -> Row {
     let low = f.name.lower()
-    let plain: rycast.catalog.Icon = .Image(Box.new(rycast.catalog.Image { source: .FileIcon(f.path.clone()), dark: .None, mask: .None, tint: .None, fallback: .Glyph(if f.folder { "📁" } else { "📄" }) }))
-    let icon = if !f.folder && PICTURES.any({ e => low.ends_with(e) }) { rycast.catalog.Icon.Image(Box.new(rycast.catalog.Image { source: .File(f.path.clone()), dark: .None, mask: .RoundedRectangle, tint: .None, fallback: plain })) } else { plain }
+    let plain: bloodtype.catalog.Icon = .Image(Box.new(bloodtype.catalog.Image { source: .FileIcon(f.path.clone()), dark: .None, mask: .None, tint: .None, fallback: .Glyph(if f.folder { "📁" } else { "📄" }) }))
+    let icon = if !f.folder && PICTURES.any({ e => low.ends_with(e) }) { bloodtype.catalog.Icon.Image(Box.new(bloodtype.catalog.Image { source: .File(f.path.clone()), dark: .None, mask: .RoundedRectangle, tint: .None, fallback: plain })) } else { plain }
     Row { target: .Action(.File(f.path.clone())), title: f.name.clone(), detail: f.place.clone(), icon, group: .Files, kind: if f.folder { "Folder" } else { "File" } }
 }
 
@@ -146,7 +146,7 @@ priv fn first_word(query: str) -> str {
     ""
 }
 
-priv fn item_row(catalog: rycast.catalog.Catalog, index: u64, group: Group) -> Option<Row> {
+priv fn item_row(catalog: bloodtype.catalog.Catalog, index: u64, group: Group) -> Option<Row> {
     let item = catalog.items()[index]
     let .Some(id) = ActionId.parse(item.key) else { return .None }
     let badge: Option<str> = match catalog.aliases().get(item.key) { .Some(a) => .Some(a.to_owned()), .None => .None }
@@ -161,7 +161,7 @@ priv fn item_row(catalog: rycast.catalog.Catalog, index: u64, group: Group) -> O
     })
 }
 
-priv fn argument_row(item: rycast.catalog.Item, word: str, text: str) -> Option<Row> {
+priv fn argument_row(item: bloodtype.catalog.Item, word: str, text: str) -> Option<Row> {
     let .Some(id) = ActionId.parse(item.key) else { return .None }
     let name = item.argument.clone() ?? "Text"
     .Some(Row {

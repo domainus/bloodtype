@@ -2,7 +2,7 @@
 /// as Raycast's and Tinycast's calculators are (`Tinycast/Features/Calculator/`). Plugins add names
 /// and phrases with `ctx.AddCalc`; the grammar is rebuilt when their sets change, never per
 /// keystroke. See `docs/calculator.md`.
-namespace rycast.calc
+namespace bloodtype.calc
 
 /// One set as a plugin added it.
 @derive(Eq)
@@ -18,7 +18,7 @@ pub struct Refused {
     pub kept: bool
 }
 
-/// `set: reason`, for `rycast plugins save`.
+/// `set: reason`, for `bloodtype plugins save`.
 pub fn Refused.text(r: Refused) -> str { "${r.id}: ${std.text.join(r.why, "; ")}" }
 
 /// A set as it last loaded.
@@ -31,7 +31,7 @@ pub struct Calculator {
     priv good: Vec<Good>
     /// Every set as last given, so a plugin's change that leaves them alone rebuilds nothing.
     priv given: Vec<Added>
-    /// The sets the last rebuild couldn't use, for the log and `rycast plugins save`.
+    /// The sets the last rebuild couldn't use, for the log and `bloodtype plugins save`.
     pub refused: Vec<Refused>
 }
 
@@ -130,7 +130,7 @@ fn Calculator.last_good(c: Calculator, plugin: str, id: str) -> Option<u64> {
 /// The answer row for `query`, if it has one. Its question is the query as typed.
 pub fn Calculator.answer(c: Calculator, now: Instant, query: str) -> Option<Answer> { first_answer(c.grammar, c.zones, now, query) }
 
-/// `rycast calc`: the answer to `query` or why there is none, and with `explain` every reading.
+/// `bloodtype calc`: the answer to `query` or why there is none, and with `explain` every reading.
 pub fn Calculator.analyze(c: Calculator, now: Instant, query: str, explain: bool = false) -> Analysis {
     study(c.grammar, c.zones, now, query, explain)
 }
@@ -138,5 +138,5 @@ pub fn Calculator.analyze(c: Calculator, now: Instant, query: str, explain: bool
 /// `text` read as a moment, for a form's date field.
 pub fn Calculator.moment(c: Calculator, now: Instant, text: str) -> Option<Moment> { read_moment(c.grammar, c.zones, now, text) }
 
-/// The sets in use, for `rycast plugins`.
+/// The sets in use, for `bloodtype plugins`.
 pub fn Calculator.sets(c: Calculator) -> Vec<SetInfo> { c.grammar.sets.clone() }

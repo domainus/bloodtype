@@ -1,5 +1,5 @@
 /// Shortcuts, the clipboard's memory, typing, windows' geometry and menu keycaps.
-namespace rycast.os
+namespace bloodtype.os
 
 priv fn refusal(chord: str, macos: bool) -> str { try { let _ = Keys.parse(chord, macos)?; "" } catch { Refused { why } => why } }
 
@@ -130,31 +130,31 @@ test "menu shortcuts read as macOS draws them" {
 
 /// Notes what is asked of the desktop, in order.
 priv layer Quiet: Desktop {
-    fn frontmost(_session: rycast.platform.Session) -> Option<Running> { .None }
-    fn activate(_session: rycast.platform.Session, _pid: i64) fails { Refused } { fail Refused { why: "no" } }
+    fn frontmost(_session: bloodtype.platform.Session) -> Option<Running> { .None }
+    fn activate(_session: bloodtype.platform.Session, _pid: i64) fails { Refused } { fail Refused { why: "no" } }
     fn quit(_pid: i64, _force: bool) fails { Refused } {}
     fn running() -> Vec<Running> { [] }
-    fn press_paste(_session: rycast.platform.Session) fails { Refused } { fail Refused { why: "paste" } }
-    fn press_backspace(_session: rycast.platform.Session, _count: u64) fails { Refused } {}
-    fn press_left(_session: rycast.platform.Session, _count: u64) fails { Refused } {}
+    fn press_paste(_session: bloodtype.platform.Session) fails { Refused } { fail Refused { why: "paste" } }
+    fn press_backspace(_session: bloodtype.platform.Session, _count: u64) fails { Refused } {}
+    fn press_left(_session: bloodtype.platform.Session, _count: u64) fails { Refused } {}
     fn pointer() -> Option<(f64, f64)> { .None }
     fn stay_responsive() {}
 }
 
 priv layer Empty: Clipboard {
-    fn read(_session: rycast.platform.Session) -> Clip fails { Refused } { Clip {} }
-    fn write_text(_session: rycast.platform.Session, _text: str) fails { Refused } {}
-    fn write_transient(_session: rycast.platform.Session, _text: str) fails { Refused } {}
-    fn write_files(_session: rycast.platform.Session, _paths: Vec<str>) fails { Refused } {}
-    fn write_image(_session: rycast.platform.Session, _path: str) fails { Refused } {}
-    fn save_image(_session: rycast.platform.Session, _path: str) fails { Refused } {}
-    fn changed(_session: rycast.platform.Session, mut _watch: ClipWatch) -> bool { true }
+    fn read(_session: bloodtype.platform.Session) -> Clip fails { Refused } { Clip {} }
+    fn write_text(_session: bloodtype.platform.Session, _text: str) fails { Refused } {}
+    fn write_transient(_session: bloodtype.platform.Session, _text: str) fails { Refused } {}
+    fn write_files(_session: bloodtype.platform.Session, _paths: Vec<str>) fails { Refused } {}
+    fn write_image(_session: bloodtype.platform.Session, _path: str) fails { Refused } {}
+    fn save_image(_session: bloodtype.platform.Session, _path: str) fails { Refused } {}
+    fn changed(_session: bloodtype.platform.Session, mut _watch: ClipWatch) -> bool { true }
     fn stop(mut _watch: ClipWatch) {}
 }
 
 test "a paste goes ahead when the app won't come forward, and says when it fails" {
     provide { Desktop = Quiet, Clipboard = Empty, std.sys.Clock = std.sys.Clock.Fixed } {
-        let session = rycast.platform.Session { home: "/", data_dirs: [], desktops: [], display: .X11, pictures: "", shell: "", path: [] }
+        let session = bloodtype.platform.Session { home: "/", data_dirs: [], desktops: [], display: .X11, pictures: "", shell: "", path: [] }
         assert((try { paste_into(session, .Some(4), "x", 0)?; "" } catch { Refused { why } => why }) == "paste")
         assert((try { replace_typed(session, 3, "x", 0)?; "" } catch { Refused { why } => why }) == "paste")
     }

@@ -1,6 +1,6 @@
 /// The user's clock. The offset from UTC is asked once, for the years around now, so code without a
 /// clock can turn a moment into a day and back, across daylight saving's changes too.
-namespace rycast
+namespace bloodtype
 
 /// From each moment (ms since 1970), the seconds east of UTC until the next. In order.
 pub struct LocalTime { priv turns: Vec<(i64, i64)> = [] }

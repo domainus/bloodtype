@@ -1,7 +1,7 @@
 /// A pipe that carries small messages from an OS callback to the worker waiting for them. A C
 /// callback can hold a descriptor but no Blood value, and a worker can wait on one, so every engine
 /// that is told things by the OS (hotkeys, the key monitor, changes) tells them on through this.
-namespace rycast.os
+namespace bloodtype.os
 
 /// Both ends, by number: a copy goes to the callback and another to the worker.
 @derive(Copy, Eq)

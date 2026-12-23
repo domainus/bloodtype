@@ -1,7 +1,7 @@
-/// OpenCode's session API, as Quick AI uses it. A chat is an ordinary OpenCode session in Rycast's
-/// own folder. Rycast names its sessions and questions itself, so a request whose answer was lost
+/// OpenCode's session API, as Quick AI uses it. A chat is an ordinary OpenCode session in Blood Type's
+/// own folder. Blood Type names its sessions and questions itself, so a request whose answer was lost
 /// can be sent again without making a second one.
-namespace rycast.ai
+namespace bloodtype.ai
 
 priv const ASK_MS: u64 = 15000
 /// The service writes a heartbeat every 15 s; a stream silent for this long is dead (a computer

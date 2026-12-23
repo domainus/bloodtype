@@ -1,12 +1,12 @@
 /// What a plugin's `render` returns: a list, grid, detail or form, with its actions.
-namespace rycast.views
+namespace bloodtype.views
 
 pub struct ViewItem {
     pub id: str = ""
     pub title: str = ""
     pub subtitle: Option<str> = .None
     pub keywords: Vec<str> = []
-    pub icon: rycast.catalog.Icon = .None
+    pub icon: bloodtype.catalog.Icon = .None
     pub accessories: Vec<Accessory> = []
     pub tooltip: Option<str> = .None
     pub detail: Option<str> = .None
@@ -27,8 +27,8 @@ pub struct ViewItem {
 @derive(Eq)
 pub struct Accessory {
     pub content: Words = .None
-    pub icon: rycast.catalog.Icon = .None
-    pub color: Option<rycast.catalog.Color> = .None
+    pub icon: bloodtype.catalog.Icon = .None
+    pub color: Option<bloodtype.catalog.Color> = .None
     pub tooltip: Option<str> = .None
 }
 
@@ -60,13 +60,13 @@ pub struct Dropdown {
     pub store: bool = false
 }
 
-pub struct Choice { pub title: str, pub value: str, pub icon: rycast.catalog.Icon = .None, pub section: u64 = 0 }
+pub struct Choice { pub title: str, pub value: str, pub icon: bloodtype.catalog.Icon = .None, pub section: u64 = 0 }
 
 /// What a list or grid shows with no rows.
 pub struct EmptyView {
     pub title: Option<str> = .None
     pub description: Option<str> = .None
-    pub icon: rycast.catalog.Icon = .None
+    pub icon: bloodtype.catalog.Icon = .None
     pub actions: Vec<ActionGroup> = []
 }
 

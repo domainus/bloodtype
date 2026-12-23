@@ -1,7 +1,7 @@
 /// A made-up day of meetings around the time it is asked, for looking at the schedule on a machine with
 /// no calendar: times sit on half hours around now, so there is always one over, one under way and one
 /// next.
-namespace rycast.os
+namespace bloodtype.os
 
 /// Calendar, title, start and end in minutes from the half hour before now, answer, invited, and where.
 priv struct Sample { calendar: str, title: str, start: i64, end: i64, status: Attendance, invited: u64, place: str }

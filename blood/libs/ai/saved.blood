@@ -1,10 +1,10 @@
 /// Save as Command: the Code Mode program an answer ran becomes a launcher command that runs it again
-/// with no model. The programs live in one user plugin Rycast writes, `saved-commands`, a command and
+/// with no model. The programs live in one user plugin Blood Type writes, `saved-commands`, a command and
 /// a `programs/<id>.js` each, so they are an ordinary plugin the user can read, edit or delete. A
-/// program's `tools.<server>.<tool>(…)` calls go to `MCP.Call`, and its `tools.rycast.<tool>(…)` calls
-/// to `Rycast.Run`. The tools it calls are read from its text when it's saved, and saving grants the
-/// plugin `mcp` and `rycast`, so a run never asks.
-namespace rycast.ai
+/// program's `tools.<server>.<tool>(…)` calls go to `MCP.Call`, and its `tools.bloodtype.<tool>(…)` calls
+/// to `BloodType.Run`. The tools it calls are read from its text when it's saved, and saving grants the
+/// plugin `mcp` and `bloodtype`, so a run never asks.
+namespace bloodtype.ai
 
 /// The plugin the saved commands live in.
 pub const SAVED_PLUGIN: str = "saved-commands"
@@ -29,14 +29,14 @@ pub struct Saving {
 }
 
 @derive(Eq, Show)
-pub struct CantSave { pub code: rycast.control.ErrorCode, pub why: str }
+pub struct CantSave { pub code: bloodtype.control.ErrorCode, pub why: str }
 
 /// A tool a program calls.
 @derive(Eq)
 priv struct Callee {
     server: str
     tool: str
-    /// The command it is, for one of Rycast's own.
+    /// The command it is, for one of Blood Type's own.
     command: str = ""
 }
 
@@ -63,7 +63,7 @@ pub fn Ai.save_command(ai: Ai, turn: Option<u64>, title: Option<str>, contract: 
 
 /// The tools `code` calls, or why it can't run outside OpenCode's Code Mode.
 priv fn callees(code: str) -> Vec<Callee> fails { CantSave } {
-    // Code Mode globals Rycast doesn't have, and calls it can't see from the text.
+    // Code Mode globals Blood Type doesn't have, and calls it can't see from the text.
     for (needle, what) in [("tools[", "looks tools up by a computed name"), ("opencode://", "calls OpenCode's own API"), ("fetch(", "uses fetch"), ("agent(", "starts an agent"), ("llm(", "asks a model")] {
         if code.contains(needle) { fail CantSave { code: .Invalid, why: "this program ${what}, which a saved command can't do" } }
     }
@@ -78,7 +78,8 @@ priv fn callees(code: str) -> Vec<Callee> fails { CantSave } {
         let tool = identifier(rest[1..])
         if tool.is_empty() { continue }
         let callee = Callee { server, tool }
-        if callee.server == RYCAST { callee.command = own_command(callee.tool)? }
+        // `rycast` in programs saved before the app was called Blood Type.
+        if callee.server == BLOOD_TYPE || callee.server == "rycast" { callee.command = own_command(callee.tool)? }
         if !out.contains(callee) { out.push(move callee) }
     }
     if out.is_empty() { fail CantSave { code: .Invalid, why: "this program calls no tools, so there's nothing to rerun" } }
@@ -86,10 +87,10 @@ priv fn callees(code: str) -> Vec<Callee> fails { CantSave } {
     out
 }
 
-/// The command Rycast's tool `tool` is.
+/// The command Blood Type's tool `tool` is.
 priv fn own_command(tool: str) -> str fails { CantSave } {
-    for d in rycast.control.commands() {
-        if rycast.control.tool_name(d.name) != tool { continue }
+    for d in bloodtype.control.commands() {
+        if bloodtype.control.tool_name(d.name) != tool { continue }
         if d.plugin is .Hidden { fail CantSave { code: .Invalid, why: "Blood Type's ${tool} can't run from a command" } }
         return d.name.clone()
     }
@@ -120,8 +121,8 @@ priv fn calls_search(code: str) -> bool {
 
 /// The plugin's files for every saved program.
 priv fn plugin_files(programs: Vec<Program>, contract: str) -> Vec<(str, str)> fails { CantSave } {
-    let files: Vec<(str, str)> = [("plugin.toml", "id = \"${SAVED_PLUGIN}\"\nname = \"Saved Commands\"\nversion = \"0.1.0\"\ncontract = \"${contract}\"\ndescription = \"Code Mode programs saved from Quick AI answers, rerun with no model.\"\npermissions = [\"mcp\", \"rycast\"]\n")]
-    let init = "// Written by Blood Type (Quick AI → ⌘K → Save as Command) and rewritten on every save: edit the\n// programs in programs/, not this file.\nconst plugin = require(\"@rycast/plugin\");\n"
+    let files: Vec<(str, str)> = [("plugin.toml", "id = \"${SAVED_PLUGIN}\"\nname = \"Saved Commands\"\nversion = \"0.1.0\"\ncontract = \"${contract}\"\ndescription = \"Code Mode programs saved from Quick AI answers, rerun with no model.\"\npermissions = [\"mcp\", \"bloodtype\"]\n")]
+    let init = "// Written by Blood Type (Quick AI → ⌘K → Save as Command) and rewritten on every save: edit the\n// programs in programs/, not this file.\nconst plugin = require(\"@bloodtype/plugin\");\n"
     for p in programs { init.push("const ${program_var(p.id)} = require(\"./programs/${p.id}.js\");\n") }
     init.push(LAUNCHER)
     for p in programs {
@@ -142,7 +143,7 @@ priv fn plugin_files(programs: Vec<Program>, contract: str) -> Vec<(str, str)> f
     files
 }
 
-priv const LAUNCHER: str = "\nmodule.exports = plugin.defineLauncher((ctx) => {\n    const MCP = ctx.GetService(\"MCP\");\n    const Rycast = ctx.GetService(\"Rycast\");\n    const mcp = (server, tool) => (args) => MCP.Call(server, tool, args ?? {});\n    const run = (command) => (args) => Rycast.Run(command, args ?? {});\n    const shown = (result) =>\n        typeof result === \"string\" ? result\n        : result == null ? \"Done.\"\n        : Array.isArray(result) && result.every((r) => typeof r === \"string\") ? result.map((r) => \"- \" + r).join(\"\\n\")\n        : \"```json\\n\" + JSON.stringify(result, null, 2) + \"\\n```\";\n    ctx.AddView({ id: \"result\", title: \"Saved Command\", hidden: true, render: (props) => ({ kind: \"detail\", markdown: `# $${props.title}\\n\\n$${props.markdown}` }) });\n    const add = (id, title, subtitle, program, tools) =>\n        ctx.AddCommand({ id, title, subtitle, icon: \"✦\", keywords: [\"saved\"], run: async () => ({ push: \"result\", props: { title, markdown: shown(await program(tools)) } }) });\n"
+priv const LAUNCHER: str = "\nmodule.exports = plugin.defineLauncher((ctx) => {\n    const MCP = ctx.GetService(\"MCP\");\n    const BloodType = ctx.GetService(\"BloodType\");\n    const mcp = (server, tool) => (args) => MCP.Call(server, tool, args ?? {});\n    const run = (command) => (args) => BloodType.Run(command, args ?? {});\n    const shown = (result) =>\n        typeof result === \"string\" ? result\n        : result == null ? \"Done.\"\n        : Array.isArray(result) && result.every((r) => typeof r === \"string\") ? result.map((r) => \"- \" + r).join(\"\\n\")\n        : \"```json\\n\" + JSON.stringify(result, null, 2) + \"\\n```\";\n    ctx.AddView({ id: \"result\", title: \"Saved Command\", hidden: true, render: (props) => ({ kind: \"detail\", markdown: `# $${props.title}\\n\\n$${props.markdown}` }) });\n    const add = (id, title, subtitle, program, tools) =>\n        ctx.AddCommand({ id, title, subtitle, icon: \"✦\", keywords: [\"saved\"], run: async () => ({ push: \"result\", props: { title, markdown: shown(await program(tools)) } }) });\n"
 
 /// One program as a module: Code Mode's top-level code inside an async function of `tools`.
 priv fn program_file(p: Program) -> str {

@@ -1,5 +1,5 @@
 /// The commands' wire names, and the families read back from them.
-namespace rycast.control
+namespace bloodtype.control
 
 @derive(std.Json)
 priv struct Tag { command: str }

@@ -1,7 +1,7 @@
 /// Proves that what Quick AI shows and what OpenCode runs always come to agree, whatever order the
 /// user, the workers, the event stream and OpenCode act in. The model holds the real `Ai` and an
 /// OpenCode reduced to its sessions; every interleaving of a few questions is explored.
-namespace rycast.ai
+namespace bloodtype.ai
 
 priv const QUESTIONS: u64 = 2
 
@@ -137,7 +137,7 @@ priv struct Races {
 
 impl verify.Model<Whole, Move> for Races {
     fn init(_m: Self, mut out: Vec<Whole>) {
-        let s = Whole { ai: Ai.new(rycast.store.Store { dir: "/d", mode: .ReadOnly }, 0), jobs: [] }
+        let s = Whole { ai: Ai.new(bloodtype.store.Store { dir: "/d", mode: .ReadOnly }, 0), jobs: [] }
         if Server.local("http://localhost:1", .None) is .Some(server) { tell(mut s, .Connected { found: .Ok(server.clone()) }) }
         out.push(s)
     }

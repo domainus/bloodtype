@@ -1,1 +1,0 @@
-../../../crates/rycast-ai/opencode/rycast-mcp.ts

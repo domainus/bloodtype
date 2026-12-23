@@ -1,6 +1,6 @@
 /// A small OpenCode for the tests: it answers JSON routes from a script, streams events, and holds
-/// Rycast's MCP WebSocket, on a port of its own.
-namespace rycast.ai
+/// Blood Type's MCP WebSocket, on a port of its own.
+namespace bloodtype.ai
 
 /// What the tests told the fake to say, and what it heard.
 priv struct World {

@@ -8,7 +8,7 @@
 ///
 /// `hyper_step` decides what becomes of each event. The numbers are macOS's (`CGEventFlags`,
 /// `kVK_*`), the only platform with a Hyper key.
-namespace rycast.os
+namespace bloodtype.os
 
 @derive(Copy, Eq, Hash, Show)
 pub enum HyperKey { CapsLock, LeftControl, LeftShift, LeftOption, LeftCommand, RightControl, RightShift, RightOption, RightCommand }
@@ -217,7 +217,7 @@ pub shareable service Hyper {
     fn stop(port: HyperPort)
     /// One line on what it has seen, for when the key seems to do nothing.
     fn report(port: HyperPort) -> str
-    /// Gives Caps Lock back after a Rycast that crashed. Call it once at startup, on a worker, before any
+    /// Gives Caps Lock back after a Blood Type that crashed. Call it once at startup, on a worker, before any
     /// `start`.
     fn clear_leftovers()
 }

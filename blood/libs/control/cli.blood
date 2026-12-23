@@ -1,6 +1,6 @@
 /// The command line: parses arguments into a `Command` and prints its `Reply`, as text or JSON.
 /// Each command's spelling is its row in `table.blood`.
-namespace rycast.control
+namespace bloodtype.control
 
 /// What the arguments ask for.
 pub enum Parsed {

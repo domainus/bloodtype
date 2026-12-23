@@ -1,4 +1,4 @@
-namespace rycast.calc
+namespace bloodtype.calc
 
 /// Tue 22 Dec 2026, 14:30 in New York.
 const NOW: Instant = Instant { secs: 1_797_967_800, nanos: 0 }
@@ -9,22 +9,22 @@ priv const RATES: str = """
 """
 
 /// The sets a built-in plugin adds, from running it.
-priv fn sets_of(plugin: str, runtime: str) -> Vec<Added> needs { std.sys.Fs, std.sys.Clock } fails { rycast.plugins.BadPlugin, std.sys.IoError, std.Malformed, std.json.Bad } {
+priv fn sets_of(plugin: str, runtime: str) -> Vec<Added> needs { std.sys.Fs, std.sys.Clock } fails { bloodtype.plugins.BadPlugin, std.sys.IoError, std.Malformed, std.json.Bad } {
     let dir = "../plugins/${plugin}"
-    let modules: Vec<rycast.plugins.Module> = []
+    let modules: Vec<bloodtype.plugins.Module> = []
     for f in std.sys.Fs.list(dir)? {
-        if f.name.ends_with(".js") { modules.push(rycast.plugins.Module { path: f.name.clone(), text: std.sys.Fs.read_text("${dir}/${f.name}")? }) }
+        if f.name.ends_with(".js") { modules.push(bloodtype.plugins.Module { path: f.name.clone(), text: std.sys.Fs.read_text("${dir}/${f.name}")? }) }
     }
-    let manifest = rycast.plugins.Manifest.read(std.sys.Fs.read_text("${dir}/plugin.toml")?)?
+    let manifest = bloodtype.plugins.Manifest.read(std.sys.Fs.read_text("${dir}/plugin.toml")?)?
     let empty = std.json.ObjectBuilder.finish(std.json.object())
     let store = if plugin == "currency" { std.json.Value.parse(RATES)? } else { empty.clone() }
-    let (_, step) = rycast.plugins.Sandbox.start(move manifest, runtime, modules.view_of(), rycast.plugins.World { store, prefs: empty.clone(), environment: empty })?
-    let c = step.contributions ?? rycast.plugins.Contributions {}
+    let (_, step) = bloodtype.plugins.Sandbox.start(move manifest, runtime, modules.view_of(), bloodtype.plugins.World { store, prefs: empty.clone(), environment: empty })?
+    let c = step.contributions ?? bloodtype.plugins.Contributions {}
     [Added { plugin: plugin.clone(), id: s.id.clone(), spec: s.spec.clone() } for s in c.calcs]
 }
 
 /// At home in New York with every built-in plugin's sets, as the app has it.
-fn everything() -> Calculator needs { std.sys.Fs, std.sys.Clock, std.sys.Env } fails { rycast.plugins.BadPlugin, std.sys.IoError, std.Malformed, std.json.Bad } {
+fn everything() -> Calculator needs { std.sys.Fs, std.sys.Clock, std.sys.Env } fails { bloodtype.plugins.BadPlugin, std.sys.IoError, std.Malformed, std.json.Bad } {
     let runtime = std.sys.Fs.read_text("resources/runtime.js")?
     let sets: Vec<Added> = []
     for p in ["currency", "dates", "finance", "percent", "spoken-math", "units"] { for s in move sets_of(p, runtime)? { sets.push(s) } }

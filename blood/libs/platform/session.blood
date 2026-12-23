@@ -1,6 +1,6 @@
 /// What the OS tells a process about where things live. App discovery takes this as a value, so it
 /// needs no environment of its own.
-namespace rycast.platform
+namespace bloodtype.platform
 
 /// Which display server a Linux session runs on: it decides the tools that type and focus.
 @derive(Copy, Eq, Show)
@@ -19,7 +19,7 @@ pub struct Session {
     /// The user's shell, asked for the `PATH` a terminal would have.
     pub shell: str
     /// This process's `PATH`: the system's short one when the app started from Finder, so programs are
-    /// run with `rycast.os.login_path` instead.
+    /// run with `bloodtype.os.login_path` instead.
     pub path: Vec<str>
     /// `$DISPLAY` and the file with the key to it, for the X server.
     pub x11: str = ""

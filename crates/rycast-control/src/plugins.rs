@@ -1,5 +1,5 @@
-//! Plugins' `Rycast.Run(command, args)`: which commands a plugin may send ([`allowed`]), and the
-//! TypeScript that types them, generated into `plugins/rycast.d.ts` by `rycast-plugin-spec` from
+//! Plugins' `BloodType.Run(command, args)`: which commands a plugin may send ([`allowed`]), and the
+//! TypeScript that types them, generated into `plugins/bloodtype.d.ts` by `rycast-plugin-spec` from
 //! the protocol's own types (`ts-rs`) and [`crate::table::COMMANDS`].
 
 use std::collections::BTreeMap;
@@ -10,7 +10,7 @@ use ts_rs::{TS, TypeVisitor};
 use crate::proto::{Command, Policy, Reply};
 use crate::table::{COMMANDS, Def};
 
-/// The row for `name`, when plugins may send it (read, or act with the `rycast` permission).
+/// The row for `name`, when plugins may send it (read, or act with the `bloodtype` permission).
 pub fn allowed(name: &str) -> Option<&'static Def> {
     COMMANDS.iter().find(|d| d.name == name && d.plugin != Policy::Hidden)
 }
@@ -40,43 +40,43 @@ impl TypeVisitor for Decls {
     }
 }
 
-/// The `Rycast` namespace for `plugins/rycast.d.ts`: the protocol's types, and `Commands`, the
+/// The `BloodType` namespace for `plugins/bloodtype.d.ts`: the protocol's types, and `Commands`, the
 /// arguments and reply of every command a plugin may send.
 pub fn declarations() -> String {
     let mut d = Decls::default();
     d.visit::<Command>();
     d.visit::<Reply>();
-    let mut s = String::from("/** Rycast's own commands, as `Rycast.Run` takes them (generated from crates/rycast-control's command table). */\ndeclare namespace Rycast {\n");
+    let mut s = String::from("/** Blood Type's own commands, as `BloodType.Run` takes them (generated from crates/rycast-control's command table). */\ndeclare namespace BloodType {\n");
     for decl in d.out.values() {
-        writeln!(s, "    {}", decl.replace('\n', "\n    ")).ok();
+        writeln!(s, "    {}", crate::names::blood_type(decl).replace('\n', "\n    ")).ok();
     }
     s.push_str("    /** A command's arguments. */\n    type Args<C extends string> = Omit<Extract<Command, { command: C }>, \"command\">;\n");
-    s.push_str("    /** Every command a plugin may send. Those that change something need `rycast` in `permissions`. */\n    interface Commands {\n");
+    s.push_str("    /** Every command a plugin may send. Those that change something need `bloodtype` in `permissions`. */\n    interface Commands {\n");
     for def in offered() {
         let replies = def.reply.iter().map(|r| format!("{{ reply: {r:?} }}")).collect::<Vec<_>>().join(" | ");
         let need = match def.plugin {
-            Policy::Act => "Needs `rycast` in `permissions`.",
+            Policy::Act => "Needs `bloodtype` in `permissions`.",
             _ => "Only reads: needs no permission.",
         };
-        writeln!(s, "        /** {} {need} */\n        {:?}: {{ args: Args<{:?}>; reply: Extract<Reply, {replies}> }};", sentence(def.about), def.name, def.name).ok();
+        writeln!(s, "        /** {} {need} */\n        {:?}: {{ args: Args<{:?}>; reply: Extract<Reply, {replies}> }};", sentence(&crate::names::about(def.name, def.about)), def.name, def.name).ok();
     }
     s.push_str("    }\n    /** A command a plugin may send. */\n    type Name = keyof Commands;\n}\n");
     s
 }
 
-/// The "Rycast commands" section of the API docs.
+/// The "Blood Type commands" section of the API docs.
 pub fn markdown() -> String {
     let mut s = String::from("| Command | Needs | Replies | What it does |\n|---|---|---|---|\n");
     for def in offered() {
         let replies = def.reply.iter().map(|r| format!("`{r}`")).collect::<Vec<_>>().join(", ");
-        writeln!(s, "| `{}` | {} | {replies} | {} |", def.name, need(def), sentence(def.about).replace('|', "\\|")).ok();
+        writeln!(s, "| `{}` | {} | {replies} | {} |", def.name, need(def), sentence(&crate::names::about(def.name, def.about)).replace('|', "\\|")).ok();
     }
     s
 }
 
 fn need(def: &Def) -> &'static str {
     match def.plugin {
-        Policy::Act => "`rycast`",
+        Policy::Act => "`bloodtype`",
         _ => "nothing",
     }
 }

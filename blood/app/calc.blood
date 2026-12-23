@@ -1,27 +1,27 @@
 /// The calculator in the app: its answer above root search, drawn as a card, and `bloodtype calc`.
-namespace rycast
+namespace bloodtype
 
 /// The answer to `query`, if it has one.
-fn calc_answer(s: State, query: str) -> Option<rycast.calc.Answer> {
+fn calc_answer(s: State, query: str) -> Option<bloodtype.calc.Answer> {
     if query.trim().is_empty() { return .None }
     let .Ready(calc) = s.host.reader else { return .None }
     calc.answer(calc_now(s), query)
 }
 
-priv fn calc_now(s: State) -> rycast.calc.Instant { rycast.calc.Instant.of(s.now_ms.to_i64() * 1_000_000) }
+priv fn calc_now(s: State) -> bloodtype.calc.Instant { bloodtype.calc.Instant.of(s.now_ms.to_i64() * 1_000_000) }
 
 /// `bloodtype calc`. The caller, who has a clock, fills in how long it took.
-fn calc_report(s: State, query: str, explain: bool) -> rycast.control.Reply {
+fn calc_report(s: State, query: str, explain: bool) -> bloodtype.control.Reply {
     let .Ready(calc) = s.host.reader else { return .Error { code: .Busy, message: "the calculator is still loading" } }
     let a = calc.analyze(calc_now(s), query, explain)
-    let r = rycast.control.CalcReport { query: query.clone(), as_of: [], tokens: a.tokens.clone(), readings: [], micros: 0 }
+    let r = bloodtype.control.CalcReport { query: query.clone(), as_of: [], tokens: a.tokens.clone(), readings: [], micros: 0 }
     match a.outcome {
         .Answer(x) => { r.answer = .Some(x.text.clone()); r.copy = .Some(x.copy.clone()); r.as_of = x.as_of.clone() }
         .Silent(why) => r.silence = .Some(why.text())
     }
     for x in a.readings {
-        let result: rycast.control.Outcome = match x.result { .Ok(value) => .Ok { value: value.clone() }, .Err(why) => .Err { why: why.clone() } }
-        r.readings.push(rycast.control.CalcReading { text: x.text.clone(), phrase_words: x.phrase_words, phrases: x.phrases, result })
+        let result: bloodtype.control.Outcome = match x.result { .Ok(value) => .Ok { value: value.clone() }, .Err(why) => .Err { why: why.clone() } }
+        r.readings.push(bloodtype.control.CalcReading { text: x.text.clone(), phrase_words: x.phrase_words, phrases: x.phrases, result })
     }
     .Calc { report: r }
 }
@@ -48,7 +48,7 @@ fn answer_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64, text: 
             v.rect("above", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(line) })
             let badge = ui.Style { radius: BADGE / 2.0, bg: .Some(p.over(ground, .Raised)), border_w: 1.0, border: .Some(p.over(ground, .Border)) }
             v.row("badge", ui.Box { w: .Fixed(BADGE), h: .Fixed(BADGE), align: .Center, justify: .Center, style: v.style(badge) }) { mut v =>
-                look.icons.draw(mut v, "arrow", "rycast-arrow-right", 14.0, p.rgba(.SecondaryText))
+                look.icons.draw(mut v, "arrow", "bloodtype-arrow-right", 14.0, p.rgba(.SecondaryText))
             }
             v.rect("below", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(line) })
         }

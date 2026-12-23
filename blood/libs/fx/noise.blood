@@ -1,6 +1,6 @@
 /// The hashes and the gradient noise the tables are made from. They are `common.wgsl`'s, bit for
 /// bit (rune-fx's `cpu.rs`), so what is worked out here agrees with what the shaders work out.
-namespace rycast.fx
+namespace bloodtype.fx
 
 @overflow(wrap)
 priv fn pcg(v: u32) -> u32 {

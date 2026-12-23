@@ -3,7 +3,7 @@
 /// through `xdotool` and `xclip` instead. All of it waits, so all of it runs on workers.
 ///
 /// Numbers are from the X Window System Protocol, X Version 11, appendix B.
-namespace rycast.os
+namespace bloodtype.os
 
 /// A connection. `seen` holds events that came while an answer was awaited.
 struct X11 {
@@ -25,7 +25,7 @@ const KEY_RELEASE: u8 = 3
 priv const GENERIC: u8 = 35
 
 /// Connects to `$DISPLAY`. Local servers only: a socket in `/tmp/.X11-unix`.
-fn X11.connect(session: rycast.platform.Session) -> X11 needs { std.os.Libc, std.sys.Net, std.sys.Fs } fails { Refused } {
+fn X11.connect(session: bloodtype.platform.Session) -> X11 needs { std.os.Libc, std.sys.Net, std.sys.Fs } fails { Refused } {
     if session.x11.is_empty() { fail Refused { why: "There is no X display" } }
     let number = display_number(session.x11)
     let fd = try { std.os.into_raw(std.os.unix_connect("/tmp/.X11-unix/X${number}")?) } catch { std.os.Errno { .. } => fail Refused { why: "Can't reach the X display ${session.x11}" } }

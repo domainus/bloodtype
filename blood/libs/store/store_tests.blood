@@ -1,5 +1,5 @@
 /// Saving, reading back, and the law that makes batching safe.
-namespace rycast.store
+namespace bloodtype.store
 
 @derive(std.Json, Eq, Show)
 priv struct Note { text: str, stars: u64 = 0 }

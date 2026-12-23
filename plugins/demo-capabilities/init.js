@@ -2,14 +2,14 @@
 // contract 0.4. Each command shows one piece:
 // - Demo Weather: three typed arguments (text, dropdown, password) filled beside the search bar.
 //   Type "weather oslo" to fill the first one from root search. Shows what `run` received.
-// - Demo Chain with Context: runs Demo Weather through `Rycast.Run("run", …)` with arguments and
+// - Demo Chain with Context: runs Demo Weather through `BloodType.Run("run", …)` with arguments and
 //   a `context` payload, so its props say `launchType: "plugin"`.
 // - Demo Toasts: an animated toast, then a failure toast with Retry (⌘T) and Details buttons.
 // - Demo Delete Everything: a confirm alert with a red button.
 // - Demo HUD: closes the launcher and floats a message at the bottom of the screen.
 // - Demo Environment: appearance, theme, version, the support folder, the frontmost app and the
 //   files selected in Finder.
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 
 /** A fenced JSON block, for showing values in a detail view. */
 const json = (v) => "```json\n" + JSON.stringify(v, null, 2) + "\n```";
@@ -24,7 +24,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     const Environment = ctx.GetService("Environment");
     const Apps = ctx.GetService("Apps");
     const Selection = ctx.GetService("Selection");
-    const Rycast = ctx.GetService("Rycast");
+    const BloodType = ctx.GetService("BloodType");
 
     // Shows whatever it is pushed with.
     ctx.AddView({
@@ -75,7 +75,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         subtitle: "Launch another command with data",
         icon: "⛓",
         async run() {
-            await Rycast.Run("run", {
+            await BloodType.Run("run", {
                 action: "plugin:demo-capabilities.weather",
                 arguments: { city: "Oslo", unit: "f" },
                 context: { from: "Demo Chain with Context", at: new Date().toISOString() },

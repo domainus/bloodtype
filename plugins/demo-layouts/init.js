@@ -2,11 +2,11 @@
 // command that opens its apps and puts each app's window in its share of the main display's
 // usable area. Add a layout by adding a row to LAYOUTS: nothing else here knows about any app.
 //
-// It is built only from general pieces: `Rycast.Run("actions")` finds an installed app by its
-// name, `Rycast.Run("run")` opens it (or brings it forward, which also reopens a window for an
+// It is built only from general pieces: `BloodType.Run("actions")` finds an installed app by its
+// name, `BloodType.Run("run")` opens it (or brings it forward, which also reopens a window for an
 // app running with none), `Apps.Running` gives its process once it has started, and
 // `Windows.Focused(pid)` waits for its window, which `Windows.Move` then places.
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 
 /** A share of the display's usable area: 0..1 from its top left. @typedef {{ x: number, y: number, w: number, h: number }} Share */
 /** @typedef {{ app: string, at: Share }} Slot */
@@ -40,7 +40,7 @@ const POLL_MS = 150;
 const sleep = (ms) => new Promise((done) => setTimeout(() => done(undefined), ms));
 
 module.exports = plugin.defineLauncher((ctx) => {
-    const Rycast = ctx.GetService("Rycast");
+    const BloodType = ctx.GetService("BloodType");
     const Apps = ctx.GetService("Apps");
     const Windows = ctx.GetService("Windows");
     const Accessibility = ctx.GetService("Accessibility");
@@ -52,7 +52,7 @@ module.exports = plugin.defineLauncher((ctx) => {
 
     /** The installed app the launcher calls `name`. @param {string} name */
     async function find(name) {
-        const { items } = await Rycast.Run("actions", { prefix: "app:" });
+        const { items } = await BloodType.Run("actions", { prefix: "app:" });
         return items.find((i) => norm(i.title) === norm(name));
     }
 
@@ -92,7 +92,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 await HUD.Show(`${slot.app} isn't installed`);
                 return;
             }
-            await Rycast.Run("run", { action: item.action });
+            await BloodType.Run("run", { action: item.action });
             apps.push({ slot, item });
         }
 

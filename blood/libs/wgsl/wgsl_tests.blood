@@ -1,5 +1,5 @@
-/// The shaders Rycast ships and some of an author's own, as Metal, and what their mistakes are called.
-namespace rycast.wgsl
+/// The shaders Blood Type ships and some of an author's own, as Metal, and what their mistakes are called.
+namespace bloodtype.wgsl
 
 priv const HEAD: str = "@fragment\nfn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {\n"
 

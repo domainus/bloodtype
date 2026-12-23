@@ -5,7 +5,7 @@
 /// Nothing here reads or writes: the caller hands in what `built_in`, `user_themes` and the store
 /// gave, and after each change saves `choice` and `changes_json` as the documents `appearance` and
 /// `theme-changes`, the same two the Rust app keeps.
-namespace rycast.kit
+namespace bloodtype.kit
 
 /// Which appearance shows.
 @derive(Copy, Eq, Show, std.Json)
@@ -21,8 +21,8 @@ pub enum Mode {
 pub struct Choice {
     pub mode: Mode = .System
     /// The ids of the themes the dark and the light appearance use.
-    pub dark: str = "rycast-dark"
-    pub light: str = "rycast-light"
+    pub dark: str = "bloodtype-dark"
+    pub light: str = "bloodtype-light"
 }
 
 pub fn Mode.title(m: Mode) -> str { match m { .System => "System", .Light => "Light", .Dark => "Dark" } }
@@ -69,13 +69,18 @@ pub fn Answer.text(a: Answer) -> str { match a { .Done(text) | .Unchanged(text) 
 /// Everything a surface needs to draw in a theme.
 pub struct Resolved { pub palette: Palette, pub style: Style, pub names: Names }
 
+/// The default themes' ids, as files saved before the app was called Blood Type have them.
+priv fn id_now(id: str) -> str { match id { "rycast-dark" => DEFAULT_DARK.clone(), "rycast-light" => DEFAULT_LIGHT.clone(), _ => id.clone() } }
+
 /// `changes` is what the store has as `theme-changes`; a theme's changes that no longer read are
 /// left out rather than losing the others.
 pub fn Themes.new(move choice: Choice, changes: std.json.Value, move built_in: Found, move user: Found) -> Themes {
+    choice.dark = id_now(choice.dark)
+    choice.light = id_now(choice.light)
     let t = Themes { choice }
     for id in keys_of(changes) {
         if changes.get_view(id) is .Some(v) {
-            try { t.saved.push(Change { id: id.clone(), set: Overrides.read(v, [])? }) } catch { BadTheme { .. } => {} }
+            try { t.saved.push(Change { id: id_now(id), set: Overrides.read(v, [])? }) } catch { BadTheme { .. } => {} }
         }
     }
     t.landed(move built_in, move user)

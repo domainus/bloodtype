@@ -1,5 +1,5 @@
 /// Replies as text for a person, a line per thing.
-namespace rycast.control
+namespace bloodtype.control
 
 pub fn render(reply: Reply, now_ms: u64) -> str {
     let lines: Vec<str> = match reply {

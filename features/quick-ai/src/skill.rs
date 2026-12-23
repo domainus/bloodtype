@@ -16,7 +16,7 @@ const FILES: &[(&str, &str)] = &[
     ("rycast/references/writing-a-plugin.md", include_str!("../../../crates/rycast-plugin-spec/docs/writing-a-plugin.md")),
     ("rycast/references/api.md", include_str!("../../../crates/rycast-plugin-spec/docs/api.md")),
     ("rycast/references/calculator.md", include_str!("../../../docs/calculator.md")),
-    ("rycast/references/rycast.d.ts", include_str!("../../../plugins/rycast.d.ts")),
+    ("rycast/references/rycast.d.ts", include_str!("../../../plugins/bloodtype.d.ts")),
 ];
 
 /// Writes the skills as `<dir>/.opencode/skills/<id>/`, replacing older copies. Runs off the UI
@@ -25,7 +25,7 @@ pub fn install(workspace: &Path) -> std::io::Result<()> {
     let root = workspace.join(".opencode").join("skills");
     for (path, text) in FILES {
         // The docs link each other by repository path; in the skill they sit side by side.
-        let text = text.replace("../../../docs/calculator.md", "calculator.md");
+        let text = rycast_control::names::rycast(&text.replace("../../../docs/calculator.md", "calculator.md"));
         let file = root.join(path);
         if let Some(dir) = file.parent() {
             std::fs::create_dir_all(dir)?;

@@ -1,16 +1,16 @@
-/// Rycast as an MCP server that OpenCode reaches over its own WebSocket.
+/// Blood Type as an MCP server that OpenCode reaches over its own WebSocket.
 ///
 /// OpenCode lets a client host MCP tools for it: the client opens `/api/experimental/client-mcp` and
-/// answers JSON-RPC there. The tools join the model's others as `rycast_<name>`, and each call passes
-/// OpenCode's own permission rules first, so Rycast adds no prompts of its own.
-namespace rycast.ai
+/// answers JSON-RPC there. The tools join the model's others as `bloodtype_<name>`, and each call passes
+/// OpenCode's own permission rules first, so Blood Type adds no prompts of its own.
+namespace bloodtype.ai
 
-/// The newest revision Rycast speaks. An older one asked for is echoed back.
+/// The newest revision Blood Type speaks. An older one asked for is echoed back.
 priv const PROTOCOL: str = "2025-11-25"
 
-priv const ABOUT_RYCAST: str = "Blood Type is the user's keyboard launcher on this computer. Its tools search and open apps, run launcher commands and plugin actions, and read or change Blood Type's own settings (hotkeys, aliases, preferences). For anything about Blood Type itself, including making or changing a Blood Type plugin (commands, views, calculator units and phrases), load the `rycast` skill first."
+priv const ABOUT_BLOOD_TYPE: str = "Blood Type is the user's keyboard launcher on this computer. Its tools search and open apps, run launcher commands and plugin actions, and read or change Blood Type's own settings (hotkeys, aliases, preferences). For anything about Blood Type itself, including making or changing a Blood Type plugin (commands, views, calculator units and phrases), load the `bloodtype` skill first."
 
-/// What a frame asks of Rycast.
+/// What a frame asks of Blood Type.
 priv enum Heeded {
     Reply { frame: str }
     /// The answer that hands OpenCode the tools: from then on it has them.
@@ -35,15 +35,15 @@ priv fn heed(frame: str) -> Heeded {
             .Reply { frame: rpc_ok(id, json_object([
                 ("protocolVersion", .Str(version))
                 ("capabilities", json_object([("tools", json_object([("listChanged", .Bool(true))]))]))
-                ("serverInfo", json_object([("name", .Str(RYCAST)), ("version", .Str("0.1.0"))]))
-                ("instructions", .Str(ABOUT_RYCAST))
+                ("serverInfo", json_object([("name", .Str(BLOOD_TYPE)), ("version", .Str("0.1.0"))]))
+                ("instructions", .Str(ABOUT_BLOOD_TYPE))
             ])) }
         }
         "ping" => .Reply { frame: rpc_ok(id, json_object([])) }
-        "tools/list" => .Tools { frame: rpc_ok(id, json_object([("tools", json_list(rycast.control.offered().map { d => listed(d) }))])) }
+        "tools/list" => .Tools { frame: rpc_ok(id, json_object([("tools", json_list(bloodtype.control.offered().map { d => listed(d) }))])) }
         "tools/call" => {
             let .Some(tool) = text_at(msg, "params/name") else { return .Reply { frame: rpc_error(id, -32602, "tools/call needs a name") } }
-            if !(rycast.control.offered().any { d => rycast.control.tool_name(d.name) == tool }) {
+            if !(bloodtype.control.offered().any { d => bloodtype.control.tool_name(d.name) == tool }) {
                 return .Reply { frame: rpc_error(id, -32602, "unknown tool ${tool}") }
             }
             let given = at(msg, "params/arguments")
@@ -59,11 +59,11 @@ priv fn tool_result(id: std.json.Value, text: str, failed: bool) -> str {
     rpc_ok(id, json_object([("content", json_list([content])), ("isError", .Bool(failed))]))
 }
 
-priv fn listed(d: rycast.control.Def) -> std.json.Value {
+priv fn listed(d: bloodtype.control.Def) -> std.json.Value {
     json_object([
-        ("name", .Str(rycast.control.tool_name(d.name)))
-        ("description", .Str(rycast.control.description(d)))
-        ("inputSchema", rycast.control.schema(d))
+        ("name", .Str(bloodtype.control.tool_name(d.name)))
+        ("description", .Str(bloodtype.control.description(d)))
+        ("inputSchema", bloodtype.control.schema(d))
         ("annotations", json_object([("readOnlyHint", .Bool(d.ai is .Read)), ("destructiveHint", .Bool(false)), ("openWorldHint", .Bool(false))]))
     ])
 }

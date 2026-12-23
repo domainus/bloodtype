@@ -5,7 +5,7 @@
 /// A text is read and set in lines once and kept in the `Look`'s `Texts`; a frame draws the blocks
 /// in view. Lines need words' widths, which the window gives a pass at a time, so a long text's far
 /// blocks stand at a guessed height for the first frames (`Texts.settle` asks for those).
-namespace rycast.kit
+namespace bloodtype.kit
 
 /// Text to draw as Markdown.
 pub struct Reading {
@@ -300,7 +300,7 @@ priv fn mark<Msg>(mut look: Look, mut v: ui.View<Msg>, m: Marked, ground: ui.Col
             let style = ui.Style { radius: 5.0, border_w: 1.0, border: .Some(p.of(.Accent)) }
             if done { style.bg = .Some(p.of(.Accent)) }
             v.row("box", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), align: .Center, justify: .Center, style: v.style(style) }) { mut v =>
-                if done { look.icons.draw(mut v, "tick", "rycast-check", 11.0, p.rgba(.Raised) | 0xff) }
+                if done { look.icons.draw(mut v, "tick", "bloodtype-check", 11.0, p.rgba(.Raised) | 0xff) }
             }
         }
         _ => v.row("sign", ui.Box { w: .Fixed(m.w), h: .Fixed(BODY.line_height), align: .Center, justify: .Center }) { mut v =>
@@ -342,7 +342,7 @@ priv fn body<Msg>(mut look: Look, mut v: ui.View<Msg>, b: Body, laid: Laid, r: R
                             let button = v.style(ui.Style { radius: 6.0, hover_bg: .Some(p.over(fill, .Control)) })
                             v.row("copy", ui.Box { w: .Fixed(26.0), h: .Fixed(26.0), align: .Center, justify: .Center, style: button }) { mut v =>
                                 v.on_click(msg)
-                                look.icons.draw(mut v, "pages", "rycast-copy", 13.0, p.rgba(.SecondaryText))
+                                look.icons.draw(mut v, "pages", "bloodtype-copy", 13.0, p.rgba(.SecondaryText))
                             }
                             over_copy(mut v)
                         }

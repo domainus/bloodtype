@@ -13,7 +13,7 @@
 // A token that doesn't parse (an unknown name or modifier, a repeated or unknown parameter, an
 // unclosed quote) stays in the text exactly as written, as Tinycast leaves it.
 //
-// * Rycast keeps no clipboard history outside the Clipboard History plugin, so only
+// * Blood Type keeps no clipboard history outside the Clipboard History plugin, so only
 //   `offset=0` (the clipboard now) is read; a later offset stays as written.
 
 /** @typedef {"uppercase" | "lowercase" | "trim" | "percent-encode" | "json-stringify" | "raw"} Modifier */

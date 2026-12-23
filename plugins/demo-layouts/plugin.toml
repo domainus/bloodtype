@@ -3,5 +3,5 @@ id = "demo-layouts"
 name = "Demo: Layouts"
 version = "0.1.0"
 contract = "0.4"
-description = "Opens a few apps and puts each in its part of the screen, from a small table any layout can be added to. Built only from general pieces: Rycast.Run (find and open apps), Apps.Running, Windows.Focused(pid), Windows.Move."
-permissions = ["rycast", "accessibility"]
+description = "Opens a few apps and puts each in its part of the screen, from a small table any layout can be added to. Built only from general pieces: BloodType.Run (find and open apps), Apps.Running, Windows.Focused(pid), Windows.Move."
+permissions = ["bloodtype", "accessibility"]

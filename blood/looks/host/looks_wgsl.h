@@ -1,6 +1,6 @@
 // Written by blood/looks/to-headers. Don't edit.
 #pragma once
-static const char rycast_copy_wgsl[] =
+static const char bloodtype_copy_wgsl[] =
     "struct Copy {\n"
     "    mode: vec4<f32>,\n"
     "    clip: vec4<f32>,\n"
@@ -38,7 +38,7 @@ static const char rycast_copy_wgsl[] =
     "    return vec4<f32>(rgb * c.a, c.a) * inside(pos.xy);\n"
     "}\n"
     ;
-static const char *const rycast_fx_wgsl[8] = {
+static const char *const bloodtype_fx_wgsl[8] = {
     "const CONTINUOUS_K: f32 = 1.52866483;\n"
     "fn sd_continuous(p: vec2<f32>, half: vec2<f32>, r: f32) -> f32 {\n"
     "    let e = CONTINUOUS_K * r;\n"

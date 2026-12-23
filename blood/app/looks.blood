@@ -1,17 +1,17 @@
 /// The theme's shaders and effects over the launcher and Settings, handed to `ui`'s two hosts
 /// (`patches/ui-looks.patch`, `looks/host/`), which draw them into each frame.
-namespace rycast
+namespace bloodtype
 
 pub extern service Looks {
     /// The shader over a surface: WGSL on Linux, Metal's language on macOS, nothing to take it away.
     /// 0 when it can't be compiled.
-    fn shader(host: u64, surface: u64, @ptr text: [u8], len: u64) -> u64 = "rycast_look_shader"
+    fn shader(host: u64, surface: u64, @ptr text: [u8], len: u64) -> u64 = "bloodtype_look_shader"
     /// `kit.Looks.records` for the frames from now on. 0 when the window can't draw yet.
-    fn set(host: u64, @ptr v: [f32], count: u64) -> u64 = "rycast_looks"
+    fn set(host: u64, @ptr v: [f32], count: u64) -> u64 = "bloodtype_looks"
     /// Why the last shader couldn't be compiled: the length of what it wrote.
-    fn error(host: u64, @ptr mut out: [u8], cap: u64) -> u64 = "rycast_look_error"
+    fn error(host: u64, @ptr mut out: [u8], cap: u64) -> u64 = "bloodtype_look_error"
     /// Where the last frame's surfaces were, five numbers each: how many it wrote.
-    fn places(host: u64, @ptr mut out: [f32], cap: u64) -> u64 = "rycast_look_places"
+    fn places(host: u64, @ptr mut out: [f32], cap: u64) -> u64 = "bloodtype_look_places"
 }
 
 /// What a window's host was last given.
@@ -57,7 +57,7 @@ priv fn put_shaders(mut s: State, host: u64, mut worn: Worn) needs { Looks } {
         if text == worn.shaders[i] { continue }
         let ok = Looks.shader(host, i, text, text.len()) == 1
         worn.shaders[i] = text
-        // Rycast's own check let it through and the system's compiler didn't.
+        // Blood Type's own check let it through and the system's compiler didn't.
         if !ok { let why = "a shader can't be drawn here: ${why_not(host)}"; if !s.theme.looks.problems.contains(why) { s.theme.looks.problems.push(why) } }
     }
 }

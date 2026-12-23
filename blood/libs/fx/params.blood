@@ -1,7 +1,7 @@
 /// Every effect but the fills: its parameters, their starting values and how a theme sets them.
 /// The names and numbers are rune-fx's (`params.rs`); what only an app's code can ask of it (arcs,
 /// pings, lenses, one-shots, motion blur) is left out.
-namespace rycast.fx
+namespace bloodtype.fx
 
 @derive(Copy, Eq)
 enum GlowStyle { Soft, Neon, Aura, Mask }
@@ -178,7 +178,7 @@ fn Fire.set(mut g: Fire, a: Arg) fails { BadEffect } {
         "base_glow" => g.base_glow = a.number()?
         "occlusion" => g.occlusion = a.number()?
         "swirl" => g.swirl = a.number()?
-        // Only simulated fire smokes, and Rycast's never was: a number, read and not used.
+        // Only simulated fire smokes, and Blood Type's never was: a number, read and not used.
         "smoke" => { let _ = a.number()? }
         "low" => g.low = a.color()?
         "mid" => g.mid = a.color()?

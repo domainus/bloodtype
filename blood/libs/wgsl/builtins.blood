@@ -1,5 +1,5 @@
-/// Rycast's own shaders, the text of `looks/shaders/*.wgsl` (a test holds the two together).
-namespace rycast.wgsl
+/// Blood Type's own shaders, the text of `looks/shaders/*.wgsl` (a test holds the two together).
+namespace bloodtype.wgsl
 
 /// The built-in shaders' names, in the order Settings lists them.
 pub const BUILTINS: [str; 4] = ["vhs", "crt", "dither", "hologram"]

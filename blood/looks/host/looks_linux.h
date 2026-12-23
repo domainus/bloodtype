@@ -298,7 +298,7 @@ static void look_lay(UiGpu *g, UiLooks *l, WGPURenderPassEncoder rp, WGPUTexture
 
 static WGPURenderPipeline look_effect_pso(UiGpu *g, UiLooks *l, uint32_t kind, bool bytes) {
     WGPURenderPipeline *p = &l->effect[bytes][kind];
-    if (!*p) *p = look_pipeline(g, l, rycast_fx_wgsl[kind], l->effect_pl, "vs", "fs", bytes ? bytes_of(g->view_fmt) : g->view_fmt, WGPUPrimitiveTopology_TriangleStrip, true);
+    if (!*p) *p = look_pipeline(g, l, bloodtype_fx_wgsl[kind], l->effect_pl, "vs", "fs", bytes ? bytes_of(g->view_fmt) : g->view_fmt, WGPUPrimitiveTopology_TriangleStrip, true);
     return *p;
 }
 
@@ -366,7 +366,7 @@ static bool looks_ready(UiGpu *g, LookPlan *plan) {
     for (uint32_t i = 0u; i < LOOK_SURFACES; i++) if (!l->shader[i]) l->records.shader[i] = NULL;
     if (!look_plan(&l->records, &l->marks, plan) || !look_layouts(g, l)) return false;
     for (int i = 0; i < 2; i++) {
-        if (!l->copy[i]) l->copy[i] = look_pipeline(g, l, rycast_copy_wgsl, l->one_pl, "copy_vertex", "copy_fragment", i ? bytes_of(g->view_fmt) : g->view_fmt, WGPUPrimitiveTopology_TriangleList, true);
+        if (!l->copy[i]) l->copy[i] = look_pipeline(g, l, bloodtype_copy_wgsl, l->one_pl, "copy_vertex", "copy_fragment", i ? bytes_of(g->view_fmt) : g->view_fmt, WGPUPrimitiveTopology_TriangleList, true);
         if (!l->copy[i]) return false;
     }
     if (!look_target(g, l, 0u)) return false;

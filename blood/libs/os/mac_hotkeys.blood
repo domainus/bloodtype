@@ -1,6 +1,6 @@
 /// Global shortcuts on macOS: Carbon's hotkeys, which need no permission and reach a hidden app. They
 /// arrive on the application's event target, so everything here but the wait is for the main thread.
-namespace rycast.os
+namespace bloodtype.os
 
 @target(os: "macos")
 pub shareable extern service Carbon {
@@ -12,7 +12,7 @@ pub shareable extern service Carbon {
     fn unregister(key: Ref) -> i32 = "UnregisterEventHotKey"
     fn parameter(event: Ref, name: u32, kind: u32, actual: Option<Ref>, size: u64, actual_size: Option<Ref>, @ptr mut out: [u8]) -> i32 = "GetEventParameter"
     fn symbolic(mut out: Option<Ref>) -> i32 = "CopySymbolicHotKeys"
-    @c_symbol("rycast_os_hotkey") fn hotkey_handler() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>) -> i32>
+    @c_symbol("bloodtype_os_hotkey") fn hotkey_handler() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>) -> i32>
     @objc("objectForKey:") fn value(dictionary: Ref, key: Ref) -> Option<Ref>
     @objc("longLongValue") fn whole(number: Ref) -> i64
 }
@@ -64,7 +64,7 @@ fn mac_hotkeys_open(pipe: Pipe) -> Ref needs { Cf, Carbon } fails { Refused } {
 }
 
 /// Carbon calls this on the main thread, inside whatever is running the event loop.
-@c_fn("rycast_os_hotkey")
+@c_fn("bloodtype_os_hotkey")
 pub fn on_hotkey(_next: Option<Ref>, event: Option<Ref>, context: Option<Ref>) -> i32 {
     if !(std.os.target() is .MacOs) { return NOT_HANDLED }
     let (.Some(event), .Some(context)) = (event, context) else { return NOT_HANDLED }

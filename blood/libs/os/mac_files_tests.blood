@@ -1,5 +1,5 @@
 /// What macOS keeps in files, read on any platform.
-namespace rycast.os
+namespace bloodtype.os
 
 priv const XML_INFO: str = "<?xml version=\"1.0\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"x\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleIdentifier</key><string>com.x.y</string>\n<key>Types</key><array><dict><key>CFBundleName</key><string>Wrong</string></dict></array>\n<key>CFBundleName</key><string>Q&amp;A</string><key>On</key><true/><key>CFBundleShortVersionString</key><string>1.2</string></dict></plist>"
 

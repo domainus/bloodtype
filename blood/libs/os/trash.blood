@@ -1,10 +1,10 @@
 /// Moving things to the Trash, where the user can put them back. `NSFileManager` does it on macOS, so
 /// Finder's own Put Back works. Linux follows the freedesktop.org Trash specification for the home
 /// trash, and leaves anything on another disk to `gio`.
-namespace rycast.os
+namespace bloodtype.os
 
 /// Moves `path` to the Trash. Waits for the disk: call it on a worker.
-pub fn trash(session: rycast.platform.Session, path: str) needs { Files, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Refused } {
+pub fn trash(session: bloodtype.platform.Session, path: str) needs { Files, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Refused } {
     let there = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
     if !there { fail Refused { why: "Nothing exists at ${path}" } }
     if std.os.macos() { Files.trash(path)?; return }

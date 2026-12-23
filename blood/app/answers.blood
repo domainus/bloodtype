@@ -1,9 +1,9 @@
 /// Answers to `bloodtype <command>`: each goes through the launcher's own state machine
 /// (`dispatch`) or the function a key press calls, so the command line and the panel can't drift
 /// apart.
-namespace rycast
+namespace bloodtype
 
-pub fn answer(mut s: State, command: rycast.control.Command, mut cmds: ui.Cmds<Msg>, from: How = .Cli) -> rycast.control.Reply {
+pub fn answer(mut s: State, command: bloodtype.control.Command, mut cmds: ui.Cmds<Msg>, from: How = .Cli) -> bloodtype.control.Reply {
     match command {
         .Panel { does } => panel_answer(mut s, does, from, mut cmds)
         .Items { does } => item_answer(mut s, does)
@@ -22,7 +22,7 @@ pub fn answer(mut s: State, command: rycast.control.Command, mut cmds: ui.Cmds<M
     }
 }
 
-priv fn panel_answer(mut s: State, command: rycast.control.PanelCommand, from: How, mut cmds: ui.Cmds<Msg>) -> rycast.control.Reply {
+priv fn panel_answer(mut s: State, command: bloodtype.control.PanelCommand, from: How, mut cmds: ui.Cmds<Msg>) -> bloodtype.control.Reply {
     match command {
         .Status => return .Status(status(s))
         .Open { query } => {
@@ -39,18 +39,18 @@ priv fn panel_answer(mut s: State, command: rycast.control.PanelCommand, from: H
         .Toggle => { dispatch(mut s, .Summon, mut cmds); return .Done(phase_name(s.phase)) }
         .Launcher => return .Launcher(report(s))
         .Search { query, limit } => {
-            let most = std.num.min(limit ?? rycast.catalog.RANK_LIMIT, rycast.catalog.RANK_LIMIT)
+            let most = std.num.min(limit ?? bloodtype.catalog.RANK_LIMIT, bloodtype.catalog.RANK_LIMIT)
             // The caller, who has a clock, fills in how long it took.
             return .Items { items: [info(s, s.catalog.items()[i]) for i in s.catalog.rank(query, s.now_ms, most)], micros: 0 }
         }
         .Calc { query, explain } => return calc_report(s, query, explain)
         .Actions { prefix } => {
             let items = [info(s, i) for i in s.catalog.items() if i.key.starts_with(prefix ?? "")]
-            items.sort_by { (a: rycast.control.ItemInfo, b: rycast.control.ItemInfo) -> Ordering => std.text.cmp(a.action, b.action) }
+            items.sort_by { (a: bloodtype.control.ItemInfo, b: bloodtype.control.ItemInfo) -> Ordering => std.text.cmp(a.action, b.action) }
             return .Items { items, micros: 0 }
         }
         .Run { action, query, argument, arguments, context, then } => {
-            let .Some(id) = rycast.launcher.ActionId.parse(action) else { return .Error { code: .NotFound, message: "`${action}` isn't an action id" } }
+            let .Some(id) = bloodtype.launcher.ActionId.parse(action) else { return .Error { code: .NotFound, message: "`${action}` isn't an action id" } }
             let launch = Launch { how: from, text: argument.clone(), query: query.clone(), context: context.clone() ?? .Null }
             if arguments is .Some(named) { for pair in named.entries() { launch.arguments.push((pair.0.clone(), pair.1.clone())) } }
             let depth = s.stack.len()
@@ -97,14 +97,14 @@ priv fn panel_answer(mut s: State, command: rycast.control.PanelCommand, from: H
             .Done("the launcher is ${phase_name(s.phase)}")
         }
         other => {
-            let whole: rycast.control.Command = .Panel(other.clone())
+            let whole: bloodtype.control.Command = .Panel(other.clone())
             .Error { code: .Failed, message: "${whole.name()} isn't in the Blood version yet" }
         }
     }
 }
 
 /// Sets field `id` of the form showing, as the user would.
-priv fn set_field(mut s: State, id: str, value: std.json.Value) -> rycast.control.Reply {
+priv fn set_field(mut s: State, id: str, value: std.json.Value) -> bloodtype.control.Reply {
     if !in_form(s) { return .Error { code: .Busy, message: "no form is showing" } }
     let specs = match s.stack[s.stack.len() - 1].content { .Ready(page) => page.shows.fields.clone(), _ => [] }
     for at in 0..specs.len() {
@@ -128,10 +128,10 @@ priv fn set_field(mut s: State, id: str, value: std.json.Value) -> rycast.contro
     .Error { code: .NotFound, message: "the form has no field `${id}` (fields: ${std.text.join(ids, ", ")})" }
 }
 
-fn item_answer(mut s: State, command: rycast.control.ItemCommand) -> rycast.control.Reply {
+fn item_answer(mut s: State, command: bloodtype.control.ItemCommand) -> bloodtype.control.Reply {
     match command {
         .HotkeysList | .HotkeysBind { .. } | .HotkeysUnbind { .. } | .HotkeysReset { .. } => hotkeys_answer(mut s, command)
-        .AliasesList => .Aliases([rycast.control.AliasInfo { action: a.0.clone(), alias: a.1.clone() } for a in s.catalog.aliases().entries()])
+        .AliasesList => .Aliases([bloodtype.control.AliasInfo { action: a.0.clone(), alias: a.1.clone() } for a in s.catalog.aliases().entries()])
         .AliasesSet { action, alias } => {
             if s.catalog.get(action) is .None { return missing(action) }
             let word = alias.trim().clone()
@@ -141,7 +141,7 @@ fn item_answer(mut s: State, command: rycast.control.ItemCommand) -> rycast.cont
         // A favorite whose item is gone (an uninstalled app) is left out, as the launcher leaves it
         // out, and comes back with its item.
         .FavoritesList => {
-            let out: Vec<rycast.control.ItemInfo> = []
+            let out: Vec<bloodtype.control.ItemInfo> = []
             for key in s.catalog.favorites().keys() { if s.catalog.get(key) is .Some(item) { out.push(info(s, item)) } }
             .Favorites(out)
         }
@@ -174,7 +174,7 @@ fn item_answer(mut s: State, command: rycast.control.ItemCommand) -> rycast.cont
     }
 }
 
-priv fn missing(action: str) -> rycast.control.Reply { .Error { code: .NotFound, message: "no item `${action}` (bloodtype actions lists them)" } }
+priv fn missing(action: str) -> bloodtype.control.Reply { .Error { code: .NotFound, message: "no item `${action}` (bloodtype actions lists them)" } }
 
 priv fn title_of(s: State, action: str) -> str { if s.catalog.get(action) is .Some(item) { item.title.clone() } else { action.clone() } }
 
@@ -184,7 +184,7 @@ priv fn type_query(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) {
     dispatch(mut s, .QueryEdited, mut cmds)
 }
 
-fn phase_name(p: rycast.launcher.Phase) -> str {
+fn phase_name(p: bloodtype.launcher.Phase) -> str {
     match p {
         .Hidden => "hidden"
         .Open(_) => "open"
@@ -196,10 +196,10 @@ fn phase_name(p: rycast.launcher.Phase) -> str {
     }
 }
 
-priv fn status(s: State) -> rycast.control.StatusReport {
-    rycast.control.StatusReport {
+priv fn status(s: State) -> bloodtype.control.StatusReport {
+    bloodtype.control.StatusReport {
         version: VERSION
-        protocol: rycast.control.VERSION
+        protocol: bloodtype.control.VERSION
         pid: s.pid
         launcher: phase_name(s.phase)
         items: s.catalog.len()
@@ -210,30 +210,30 @@ priv fn status(s: State) -> rycast.control.StatusReport {
     }
 }
 
-priv fn info(s: State, item: rycast.catalog.Item) -> rycast.control.ItemInfo {
+priv fn info(s: State, item: bloodtype.catalog.Item) -> bloodtype.control.ItemInfo {
     let alias: Option<str> = .None
     if s.catalog.aliases().get(item.key) is .Some(a) { alias = .Some(a.to_owned()) }
-    rycast.control.ItemInfo {
+    bloodtype.control.ItemInfo {
         action: item.key.clone(), title: item.title.clone(), kind: item.kind.label()
         detail: item.detail(), path: item.target.clone(), alias: move alias
     }
 }
 
 /// What the panel shows, for a script or an agent that can't see it.
-priv fn report(s: State) -> rycast.control.LauncherReport {
+priv fn report(s: State) -> bloodtype.control.LauncherReport {
     let hidden = s.phase is .Hidden
-    let actions: Vec<rycast.control.Row> = []
+    let actions: Vec<bloodtype.control.Row> = []
     if s.phase is .Actions { .. } {
         // As drawn: what the menu's search field leaves, numbered as `pick` takes them.
         for i in 0..s.actions.len() {
             let a = s.actions[i]
             let badge: Option<str> = .None
             if a.shortcut is .Some(c) { badge = .Some(c.text()) }
-            let at = if rycast.launcher.submenu(a.does).is_empty() { "action:${i}" } else { "submenu:${i}" }
-            actions.push(rycast.control.Row { target: at, title: a.title.clone(), detail: a.heading.clone() ?? "", badge: move badge })
+            let at = if bloodtype.launcher.submenu(a.does).is_empty() { "action:${i}" } else { "submenu:${i}" }
+            actions.push(bloodtype.control.Row { target: at, title: a.title.clone(), detail: a.heading.clone() ?? "", badge: move badge })
         }
     }
-    rycast.control.LauncherReport {
+    bloodtype.control.LauncherReport {
         phase: phase_name(s.phase)
         picked: match s.phase { .Actions { picked, .. } | .Dropdown { picked, .. } => picked, other => other.row() }
         query: s.query.value.clone()
@@ -241,12 +241,12 @@ priv fn report(s: State) -> rycast.control.LauncherReport {
         screen: screen_of(s)
         asking: question_line(s)
         view: if s.stack.is_empty() { .None } else { .Some(s.stack[s.stack.len() - 1].title.clone()) }
-        rows: if hidden { [] } else { [rycast.control.Row { target: target(r.target), title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone() } for r in s.rows] }
+        rows: if hidden { [] } else { [bloodtype.control.Row { target: target(r.target), title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone() } for r in s.rows] }
         actions: move actions
     }
 }
 
-priv fn target(t: rycast.launcher.Target) -> str {
+priv fn target(t: bloodtype.launcher.Target) -> str {
     match t {
         .Action(id) => id.text()
         .Argument { id, text, .. } => "${id.text()} ${text}".trim_end().clone()

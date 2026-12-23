@@ -1,9 +1,9 @@
-/// `rycast.launcher`: what the launcher panel is doing and what it lists: its state machine, action
+/// `bloodtype.launcher`: what the launcher panel is doing and what it lists: its state machine, action
 /// ids, chords, root search's rows and their actions. No UI and no I/O: the app draws the rows and
 /// runs the effects `step` returns.
 Package {
-    name: "rycast.launcher"
+    name: "bloodtype.launcher"
     caps: []
-    deps: [Dep { name: "rycast.catalog" }, Dep { name: "rycast.search" }, Dep { name: "rycast.views" }]
+    deps: [Dep { name: "bloodtype.catalog" }, Dep { name: "bloodtype.search" }, Dep { name: "bloodtype.views" }]
     test_deps: [Dep { name: "verify" }]
 }

@@ -4,7 +4,7 @@
 /// each open adds 100 to a score that halves every ten days and never drops below 1, and the last
 /// three queries an entry was opened by steer the ranking for 408 hours after the open. The caller
 /// passes the wall clock in and persists `Visits`.
-namespace rycast.search
+namespace bloodtype.search
 
 /// The score halves every ten days.
 pub const HALF_LIFE_MS: f64 = 864_000_000.0

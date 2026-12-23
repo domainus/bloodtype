@@ -1,7 +1,7 @@
 /// Named system actions: these run and nothing else, so a plugin can't run a script of its own through
 /// them. The macOS set and how each runs follow Tinycast
 /// (`Tinycast/Features/SystemActions/Service/SystemActionRunner.swift`).
-namespace rycast.os
+namespace bloodtype.os
 
 @derive(Copy, Eq, Show)
 pub enum SystemAction {
@@ -32,7 +32,7 @@ pub fn SystemAction.parse(name: str) -> SystemAction fails { Refused } {
 
 /// Runs `action` and says where it landed ("Dark appearance", "Trash is already empty"), or nothing
 /// when there is nothing to say. Waits: call it on a worker.
-pub fn run_system(session: rycast.platform.Session, action: SystemAction) -> str needs { std.sys.Process } fails { Refused } {
+pub fn run_system(session: bloodtype.platform.Session, action: SystemAction) -> str needs { std.sys.Process } fails { Refused } {
     if std.os.macos() { mac_system(session, action)? } else { linux_system(action)? }
 }
 
@@ -44,7 +44,7 @@ priv fn quiet(name: str, move args: Vec<str>) -> str needs { std.sys.Process } f
     ""
 }
 
-priv fn mac_system(session: rycast.platform.Session, action: SystemAction) -> str needs { std.sys.Process } fails { Refused } {
+priv fn mac_system(session: bloodtype.platform.Session, action: SystemAction) -> str needs { std.sys.Process } fails { Refused } {
     match action {
         .Lock => mac_lock()?
         .Sleep => quiet("/usr/bin/pmset", ["sleepnow"])?

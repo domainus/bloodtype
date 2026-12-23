@@ -1,9 +1,9 @@
 /// The system clipboard: text, files and pictures, and hearing about each new copy.
 ///
 /// Password managers mark what they copy, and such a copy is never given to anyone who watches.
-/// What Rycast puts there only for a moment (text expansion pastes through the clipboard, then puts
+/// What Blood Type puts there only for a moment (text expansion pastes through the clipboard, then puts
 /// the old text back) is marked too, and is no change from what was there before.
-namespace rycast.os
+namespace bloodtype.os
 
 /// How what's on the clipboard got there, as far as keeping it goes. Concealed wins over transient.
 @derive(Copy, Eq, Hash, Show)
@@ -38,7 +38,7 @@ priv fn Clip.is_blank(c: Clip) -> bool {
 /// What the watcher remembers between looks.
 @derive(Eq, Hash, Show)
 pub enum Seen {
-    /// Nothing read yet: what is there was copied before Rycast started, so it is only noted.
+    /// Nothing read yet: what is there was copied before Blood Type started, so it is only noted.
     Unprimed
     Primed(Clip)
 }
@@ -72,24 +72,24 @@ enum ClipServer { Untried, Listening(X11), Absent }
 pub fn ClipWatch.new() -> ClipWatch { ClipWatch {} }
 
 pub shareable service Clipboard {
-    fn read(session: rycast.platform.Session) -> Clip fails { Refused }
-    fn write_text(session: rycast.platform.Session, text: str) fails { Refused }
+    fn read(session: bloodtype.platform.Session) -> Clip fails { Refused }
+    fn write_text(session: bloodtype.platform.Session, text: str) fails { Refused }
     /// Writes text that is only there for a moment: `read` says so until something else is copied.
-    fn write_transient(session: rycast.platform.Session, text: str) fails { Refused }
-    fn write_files(session: rycast.platform.Session, paths: Vec<str>) fails { Refused }
+    fn write_transient(session: bloodtype.platform.Session, text: str) fails { Refused }
+    fn write_files(session: bloodtype.platform.Session, paths: Vec<str>) fails { Refused }
     /// Puts the picture in the PNG file at `path` on the clipboard.
-    fn write_image(session: rycast.platform.Session, path: str) fails { Refused }
+    fn write_image(session: bloodtype.platform.Session, path: str) fails { Refused }
     /// Saves the picture on the clipboard as a PNG file at `path`.
-    fn save_image(session: rycast.platform.Session, path: str) fails { Refused }
+    fn save_image(session: bloodtype.platform.Session, path: str) fails { Refused }
     /// Waits up to half a second and answers whether there may be something new.
-    fn changed(session: rycast.platform.Session, mut watch: ClipWatch) -> bool
+    fn changed(session: bloodtype.platform.Session, mut watch: ClipWatch) -> bool
     /// Lets go of what `watch` holds.
     fn stop(mut watch: ClipWatch)
 }
 
 /// Waits up to half a second for a new copy: call it over and over on a worker, with the same `watch`,
 /// checking in between whether to stop.
-pub fn next_clip(session: rycast.platform.Session, mut watch: ClipWatch) -> Option<Clip> needs { Clipboard } {
+pub fn next_clip(session: bloodtype.platform.Session, mut watch: ClipWatch) -> Option<Clip> needs { Clipboard } {
     let first = watch.seen is .Unprimed
     if !Clipboard.changed(session, mut watch) && !first { return .None }
     let found: Clip = try { Clipboard.read(session)? } catch { Refused { .. } => return .None }
@@ -100,27 +100,27 @@ pub fn next_clip(session: rycast.platform.Session, mut watch: ClipWatch) -> Opti
 priv const LOOK_MS: u64 = 500
 
 pub layer Clipboard.Native: Clipboard needs { Cf, ClipSys, LoginSys, AppSys, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Process, std.sys.Clock } {
-    fn read(session: rycast.platform.Session) -> Clip fails { Refused } { if std.os.macos() { mac_clip_read() } else { linux_clip_read(session)? } }
-    fn write_text(session: rycast.platform.Session, text: str) fails { Refused } {
+    fn read(session: bloodtype.platform.Session) -> Clip fails { Refused } { if std.os.macos() { mac_clip_read() } else { linux_clip_read(session)? } }
+    fn write_text(session: bloodtype.platform.Session, text: str) fails { Refused } {
         if std.os.macos() { mac_clip_write(text, false)? } else { linux_clip_write(session, "UTF8_STRING", text)? }
     }
-    fn write_transient(session: rycast.platform.Session, text: str) fails { Refused } {
+    fn write_transient(session: bloodtype.platform.Session, text: str) fails { Refused } {
         if std.os.macos() { mac_clip_write(text, true)?; return }
         // Before the write, so a watcher that looks at once finds it.
         mark_transient(session, text)
         linux_clip_write(session, "UTF8_STRING", text)?
     }
-    fn write_files(session: rycast.platform.Session, paths: Vec<str>) fails { Refused } {
+    fn write_files(session: bloodtype.platform.Session, paths: Vec<str>) fails { Refused } {
         if std.os.macos() { mac_clip_write_files(paths)?; return }
         linux_clip_write(session, "text/uri-list", std.text.join([file_url(p) for p in paths], "\r\n"))?
     }
-    fn write_image(session: rycast.platform.Session, path: str) fails { Refused } {
+    fn write_image(session: bloodtype.platform.Session, path: str) fails { Refused } {
         if std.os.macos() { mac_clip_write_image(path)? } else { linux_clip_write_file(session, "image/png", path)? }
     }
-    fn save_image(session: rycast.platform.Session, path: str) fails { Refused } {
+    fn save_image(session: bloodtype.platform.Session, path: str) fails { Refused } {
         if std.os.macos() { mac_clip_save(path)? } else { linux_clip_save(session, path)? }
     }
-    fn changed(session: rycast.platform.Session, mut watch: ClipWatch) -> bool {
+    fn changed(session: bloodtype.platform.Session, mut watch: ClipWatch) -> bool {
         if !std.os.macos() { return linux_clip_changed(session, mut watch) }
         pause(LOOK_MS)
         let count = Option.Some(mac_clip_count())

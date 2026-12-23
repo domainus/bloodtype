@@ -1,4 +1,4 @@
-namespace rycast.kit
+namespace bloodtype.kit
 
 priv fn refusal(text: str) -> str {
     try { let _ = Theme.parse("mine", text)?; "" } catch { BadTheme { why } => why }
@@ -15,13 +15,13 @@ priv fn text_bytes(text: str) -> Vec<u8> {
 priv fn ours() -> Found needs { std.sys.Fs } { built_in("resources/themes") }
 fn shipped() -> Themes needs { std.sys.Fs } { Themes.new(Choice {}, .Null, ours(), Found {}) }
 
-test "a theme sets colours, style and type over Rycast's own" {
+test "a theme sets colours, style and type over Blood Type's own" {
     let t = Theme.parse("mine", "name = \"My Dark\"\nappearance = \"dark\"\n[colors]\naccent = \"#7c5cff\"\nbackground = \"#123\"\n[style]\nrow_height = 44\npick = \"bar\"\nicons = \"none\"\nfont = \"Space Grotesk\"\n[type]\nheading = { tracking = 1.5, font = \"mono\" }\n")?
     assert(t.name == "My Dark")
     let p = t.palette()
     assert(p.rgba(.Accent) == 0x7c5cffff)
     assert(p.rgba(.Background) == 0x112233ff)
-    // Its background doesn't fade to Rycast's.
+    // Its background doesn't fade to Blood Type's.
     assert(p.rgba(.BackgroundEnd) == 0x112233ff)
     assert(p.rgba(.Text) == Palette.base(.Dark).rgba(.Text))
     let s = t.style()
@@ -101,8 +101,8 @@ test "the Rust app's saved files read" {
     provide { std.sys.SystemFs } {
         let choice: Choice = std.json.decode("{\"mode\":\"dark\",\"dark\":\"luxe\"}")?
         assert(choice.mode is .Dark)
-        assert(choice.light == "rycast-light")
-        assert(std.json.encode(choice) == "{\"mode\":\"dark\",\"dark\":\"luxe\",\"light\":\"rycast-light\"}")
+        assert(choice.light == "bloodtype-light")
+        assert(std.json.encode(choice) == "{\"mode\":\"dark\",\"dark\":\"luxe\",\"light\":\"bloodtype-light\"}")
         let changes = json("{\"gone\":{\"style\":{\"nope\":1}},\"luxe\":{\"colors\":{\"accent\":\"#ff00ff\"},\"type\":{\"row\":{\"size\":15.0}},\"effects\":{\"g\":{\"fx\":\"grain\",\"amount\":0.2}}}}")
         let t = Themes.new(move choice, changes, ours(), Found {})
         assert(t.shown(.Dark).palette().rgba(.Accent) == 0xff00ffff)
@@ -161,7 +161,7 @@ test "the user's theme replaces the built-in one of its id" {
         assert(t.shown(.Dark).name == "alpha")
         assert(t.broken[0].text() == "bad.toml: invalid type: integer `1`, expected a string")
         assert(t.custom(.Dark).0 == "luxe")
-        assert(t.custom(.Light).0 == "rycast-light-custom")
+        assert(t.custom(.Light).0 == "bloodtype-light-custom")
     }
 }
 

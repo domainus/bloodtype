@@ -1,6 +1,6 @@
 /// Calls in Metal: the shader's own functions, built values and WGSL's functions, with small helpers
 /// where Metal has no function that does the same.
-namespace rycast.wgsl
+namespace bloodtype.wgsl
 
 /// Has `text` written once, above the shader.
 fn Metal.help(mut m: Metal, name: str, move text: str) {

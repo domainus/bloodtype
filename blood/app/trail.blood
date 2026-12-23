@@ -1,6 +1,6 @@
 /// The launcher's last 30 seconds, for a diagnostic capture: what happened and where it left the
 /// launcher, by names and counts only. Nothing typed, no titles, no paths.
-namespace rycast
+namespace bloodtype
 
 priv const KEEP_MS: u64 = 30_000
 priv const MOST: u64 = 600

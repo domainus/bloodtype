@@ -1,6 +1,6 @@
 /// The time zones, read once from the system's database and held as a value, and the calendar math
 /// on moments. After `Zones.load` nothing here touches the disk.
-namespace rycast.calc
+namespace bloodtype.calc
 
 /// A time zone by its IANA name.
 pub struct Zone { pub id: str, priv rules: time.TimeZone }

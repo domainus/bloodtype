@@ -1,5 +1,5 @@
 /// WGSL's types, and the shader as the parser and the checker fill it in.
-namespace rycast.wgsl
+namespace bloodtype.wgsl
 
 /// The kinds of number (and truth). `AbsInt` and `AbsFloat` are those of a constant that hasn't
 /// had to choose a type yet: `1`, `2.5` and whatever is worked out from them.

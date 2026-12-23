@@ -1,6 +1,6 @@
 /// The two places a chat waits on the user, tinted with the accent and led by the sparkle: OpenCode's
 /// permission request, and its question. Both are answered from the keyboard too (`ai_press`).
-namespace rycast
+namespace bloodtype
 
 priv const PAD: f32 = 14.0
 priv const CARD_GAP: f32 = 10.0
@@ -26,16 +26,16 @@ priv fn button(key: str, title: str, first: bool, move msg: Msg, mut look: kit.L
 }
 
 /// "OpenCode wants to …", what it touches under it, and the three answers. Returns how high it is.
-pub fn approval(ask: rycast.ai.PermissionAsk, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+pub fn approval(ask: bloodtype.ai.PermissionAsk, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
     let t = look.style.types
     let w = lines_w(look) - 2.0 * PAD - LEAD
     let quiet = look.palette.of(.SecondaryText)
     // The wish alone on the first line: `asking` words it without what it touches.
-    let wish = rycast.ai.asking(rycast.ai.PermissionAsk { request: "", action: ask.action.clone(), resources: [], message: .None })
+    let wish = bloodtype.ai.asking(bloodtype.ai.PermissionAsk { request: "", action: ask.action.clone(), resources: [], message: .None })
     let h: f32 = 0.0
     let c = card("approval", look, mut v)
     v.row("head", ui.Box { gap: 10.0 }) { mut v =>
-        look.icons.draw(mut v, "mark", "rycast-sparkle", 16.0, look.palette.rgba(.Accent))
+        look.icons.draw(mut v, "mark", "bloodtype-sparkle", 16.0, look.palette.rgba(.Accent))
         v.col("words", ui.Box { w: .Fixed(w), gap: 2.0 }) { mut v =>
             h += wrapped(mut look, mut v, "wish", "OpenCode wants to ${wish}", t.body, look.palette.of(.Text), w)
             if !ask.resources.is_empty() { h += 2.0 + wrapped(mut look, mut v, "touches", std.text.join(ask.resources, ", "), t.label, quiet, w) }
@@ -55,7 +55,7 @@ pub fn approval(ask: rycast.ai.PermissionAsk, mut look: kit.Look, mut v: ui.View
 
 /// OpenCode's question, one field at a time: the options to press, Yes and No, or a link to finish
 /// outside; typed answers go in the composer. Returns how high it is.
-pub fn question_card(s: State, asked: rycast.ai.Asked, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+pub fn question_card(s: State, asked: bloodtype.ai.Asked, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
     let t = look.style.types
     let field = asked.field()
     let w = lines_w(look) - 2.0 * PAD - LEAD
@@ -63,7 +63,7 @@ pub fn question_card(s: State, asked: rycast.ai.Asked, mut look: kit.Look, mut v
     let heading = if field.title is .Some(title) && field.title != field.description { title.clone() } else { asked.form.title.clone() }
     let c = card("question", look, mut v)
     v.row("head", ui.Box { gap: 10.0 }) { mut v =>
-        look.icons.draw(mut v, "mark", "rycast-sparkle", 16.0, look.palette.rgba(.Accent))
+        look.icons.draw(mut v, "mark", "bloodtype-sparkle", 16.0, look.palette.rgba(.Accent))
         v.col("words", ui.Box { w: .Fixed(w), gap: 2.0 }) { mut v =>
             if !heading.is_empty() {
                 let count = if asked.form.fields.len() > 1 { "  ·  ${asked.at + 1} of ${asked.form.fields.len()}" } else { "" }
@@ -93,13 +93,13 @@ pub fn question_card(s: State, asked: rycast.ai.Asked, mut look: kit.Look, mut v
 }
 
 /// One thing to choose: a click does what ↵ does on it.
-priv fn card_row(asked: rycast.ai.Asked, field: rycast.ai.Field, what: rycast.ai.CardRow, r: u64, w: f32, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+priv fn card_row(asked: bloodtype.ai.Asked, field: bloodtype.ai.Field, what: bloodtype.ai.CardRow, r: u64, w: f32, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
     let t = look.style.types
     let several = field.kind is .Several { .. }
     let lit = r == asked.cursor
     let base = card_ground(look)
     let ground = if lit { look.palette.over(base, .Selection) } else { base }
-    let (mark, ink, label, about, input): (str, kit.Token, str, Option<str>, rycast.ai.Input) = match what {
+    let (mark, ink, label, about, input): (str, kit.Token, str, Option<str>, bloodtype.ai.Input) = match what {
         .Option { n } => {
             let choice = field.options()[n]
             let value = choice.value.clone()

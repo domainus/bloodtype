@@ -1,6 +1,6 @@
 /// Hue, saturation and brightness, for the colour picker: dragging through grey keeps the hue, which
 /// a colour's own numbers lose.
-namespace rycast.kit
+namespace bloodtype.kit
 
 /// Each from 0 to 1.
 @derive(Copy, Eq, Show)

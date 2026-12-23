@@ -1,13 +1,13 @@
 /// The question covering the launcher, after Raycast's confirm alert: a card centred over the dimmed
 /// panel (`alert_card`), with the asking plugin's icon, and a destructive answer in red.
-namespace rycast
+namespace bloodtype
 
 /// The question showing now: a permission first, then the oldest alert.
 fn question(s: State) -> Option<Alert> {
     let g = s.host.gate
     if !g.wishes.is_empty() {
         let w = g.wishes[0]
-        let doc = if rycast.plugins.permission(w.permission) is .Some(p) { p.doc } else { "" }
+        let doc = if bloodtype.plugins.permission(w.permission) is .Some(p) { p.doc } else { "" }
         return .Some(Alert {
             plugin: w.plugin.clone()
             title: "“${s.plugins.name(w.plugin)}” would like to ${wish(w.permission, doc)}."
@@ -53,7 +53,7 @@ fn aside(doc: str) -> str {
 
 /// The icon a question from `plugin` shows: the picked row's when it is one of that plugin's commands
 /// (the one that is asking), else the first of its commands that has one.
-priv fn asking_icon(s: State, plugin: str) -> rycast.catalog.Icon {
+priv fn asking_icon(s: State, plugin: str) -> bloodtype.catalog.Icon {
     let row = s.phase.row()
     if s.stack.is_empty() && row < s.rows.len() {
         if s.rows[row].target is .Action(id) {
@@ -91,7 +91,7 @@ fn question_line(s: State) -> Option<str> {
     let g = s.host.gate
     if !g.wishes.is_empty() {
         let w = g.wishes[0]
-        let doc = if rycast.plugins.permission(w.permission) is .Some(p) { p.doc } else { "" }
+        let doc = if bloodtype.plugins.permission(w.permission) is .Some(p) { p.doc } else { "" }
         return .Some("${s.plugins.name(w.plugin)} wants `${w.permission}`: ${doc}")
     }
     if g.alerts.is_empty() { return .None }

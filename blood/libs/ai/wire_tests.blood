@@ -1,5 +1,5 @@
 /// The client against a fake OpenCode on localhost.
-namespace rycast.ai
+namespace bloodtype.ai
 
 test "only a service on this machine is asked, and it never shows its password" {
     assert(Server.local("https://localhost:1", .None) is .None)

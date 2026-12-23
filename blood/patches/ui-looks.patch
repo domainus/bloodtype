@@ -4,7 +4,7 @@
      images: Vec<ui.engine.ImageInst>
      /// `shown.clips`, the frame's clip table that stroke and triangle `meta[0]` index.
      clips: Vec<ui.engine.ClipRect>
-+    /// Rycast: where the surfaces a theme can draw over are (`Style.look`), two entries each: its rectangle
++    /// Blood Type: where the surfaces a theme can draw over are (`Style.look`), two entries each: its rectangle
 +    /// with `[surface, first band, band after the last, corner radius]`, then what clips it.
 +    looks: Vec<ui.engine.ClipRect> = []
      /// Spliced frame UTF-8 text when an active IME preedit extends `decl.bytes`; empty otherwise.
@@ -32,13 +32,13 @@
      saw_ov_stroke: bool = false
      strokes_mixed: bool = false
      clip_n: u64 = 0u64
-+    /// Rycast: the surfaces open here (`looks_at`): where each one's marks are, and its subtree's end.
++    /// Blood Type: the surfaces open here (`looks_at`): where each one's marks are, and its subtree's end.
 +    looks: u64 = 0u64
 +    look_at: [u64; 4] = [0u64; 4]
 +    look_end: [u64; 4] = [0u64; 4]
 +}
 +
-+/// Rycast: starts a band nothing before it is in. False when there are none left.
++/// Blood Type: starts a band nothing before it is in. False when there are none left.
 +@budget(max_heap_allocs: 0)
 +priv fn LayerBand.fresh(mut lb: LayerBand) -> bool {
 +    if lb.band + 1u32 >= ui.engine.MAX_DRAW_BAND { return false }
@@ -47,7 +47,7 @@
 +    true
 +}
 +
-+/// Rycast: before row `i` draws, closes the surfaces it is no longer inside and opens the one it is.
++/// Blood Type: before row `i` draws, closes the surfaces it is no longer inside and opens the one it is.
 +/// Later rows, and what `emit_sidecars_before` still owes for earlier ones, stay on their own side.
 +priv fn looks_at(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens.Theme, gctx: GhostTextCtx, i: u64, mut bands: DrawBands, mut fb: FrameBuffers) {
 +    while bands.looks > 0u64 && i >= bands.look_end[bands.looks - 1u64] {
@@ -112,22 +112,22 @@
      return s && s->gpu && ui_gpu_post_next(s->gpu, fn, ctx);
  }
  
-+// Rycast: a theme's shaders and effects, for `app/looks.blood`.
-+uint64_t rycast_look_shader(uint64_t host, uint64_t surface, const uint8_t *text, uint64_t len) {
++// Blood Type: a theme's shaders and effects, for `app/looks.blood`.
++uint64_t bloodtype_look_shader(uint64_t host, uint64_t surface, const uint8_t *text, uint64_t len) {
 +    BORROW_SHELL(s, host);
 +    return s && s->gpu && ui_gpu_set_shader(s->gpu, (uint32_t)surface, text, len);
 +}
-+uint64_t rycast_looks(uint64_t host, const float *v, uint64_t count) {
++uint64_t bloodtype_looks(uint64_t host, const float *v, uint64_t count) {
 +    BORROW_SHELL(s, host);
 +    if (!s || !s->gpu) return 0;
 +    ui_gpu_set_looks(s->gpu, v, count);
 +    return 1;
 +}
-+uint64_t rycast_look_error(uint64_t host, uint8_t *out, uint64_t cap) {
++uint64_t bloodtype_look_error(uint64_t host, uint8_t *out, uint64_t cap) {
 +    BORROW_SHELL(s, host);
 +    return s && s->gpu ? ui_gpu_look_error(s->gpu, out, cap) : 0;
 +}
-+uint64_t rycast_look_places(uint64_t host, float *out, uint64_t cap) {
++uint64_t bloodtype_look_places(uint64_t host, float *out, uint64_t cap) {
 +    BORROW_SHELL(s, host);
 +    return s && s->gpu ? ui_gpu_look_places(s->gpu, out, cap) : 0;
 +}
@@ -139,19 +139,19 @@
      (void)host; (void)fn; (void)ctx;
      return 0;
  }
-+uint64_t rycast_look_shader(uint64_t host, uint64_t surface, const uint8_t *text, uint64_t len) {
++uint64_t bloodtype_look_shader(uint64_t host, uint64_t surface, const uint8_t *text, uint64_t len) {
 +    (void)host; (void)surface; (void)text; (void)len;
 +    return 0;
 +}
-+uint64_t rycast_looks(uint64_t host, const float *v, uint64_t count) {
++uint64_t bloodtype_looks(uint64_t host, const float *v, uint64_t count) {
 +    (void)host; (void)v; (void)count;
 +    return 0;
 +}
-+uint64_t rycast_look_error(uint64_t host, uint8_t *out, uint64_t cap) {
++uint64_t bloodtype_look_error(uint64_t host, uint8_t *out, uint64_t cap) {
 +    (void)host; (void)out; (void)cap;
 +    return 0;
 +}
-+uint64_t rycast_look_places(uint64_t host, float *out, uint64_t cap) {
++uint64_t bloodtype_look_places(uint64_t host, float *out, uint64_t cap) {
 +    (void)host; (void)out; (void)cap;
 +    return 0;
 +}
@@ -164,7 +164,7 @@
  bool ui_gpu_post_next(UiGpu *g, UiLinuxPostPass fn, void *ctx);
  uint64_t blood_linux_post_next(uint64_t host, UiLinuxPostPass fn, void *ctx);
  
-+// Rycast: a theme's shaders and effects (looks_linux.h). A surface's shader as WGSL, none to take it
++// Blood Type: a theme's shaders and effects (looks_linux.h). A surface's shader as WGSL, none to take it
 +// away (false: refused, and why is `ui_gpu_look_error`'s), the records that go with it, and where the
 +// surfaces were in the last frame.
 +bool     ui_gpu_set_shader(UiGpu *g, uint32_t surface, const uint8_t *text, uint64_t len);
@@ -192,7 +192,7 @@
      return total;
  }
  
-+// Rycast: only the bands from `lo` up to `hi`.
++// Blood Type: only the bands from `lo` up to `hi`.
  static void draw_layer(
      UiGpu *g, WGPURenderPassEncoder rp,
      uint32_t q_start, uint32_t q_count,
@@ -398,11 +398,11 @@
  
  static atomic_uint_fast64_t g_trace_win_seq = 0;
  
-+// Rycast: a theme's shaders and effects over the window (looks_mac.h).
-+@class RycastLooks;
++// Blood Type: a theme's shaders and effects over the window (looks_mac.h).
++@class BloodTypeLooks;
 +
  struct UiMetal {
-+    RycastLooks               *looks;
++    BloodTypeLooks               *looks;
      id<MTLDevice>              device;
      id<MTLCommandQueue>        queue;
      UiMetalPipelines           pipelines;
@@ -410,7 +410,7 @@
      draw_glyphs(m, enc, ri, start, count);
  }
  
-+// Rycast: only the bands from `lo` up to `hi`.
++// Blood Type: only the bands from `lo` up to `hi`.
  static void draw_layer(
      UiMetal *m,
      id<MTLRenderCommandEncoder> enc,
@@ -483,7 +483,7 @@
      [enc setFragmentBytes:px length:sizeof(px) atIndex:4];
  }
  
-+// Rycast: the frame's base layer, its overlay and the blur between them, on whatever `enc` or `target_tex`
++// Blood Type: the frame's base layer, its overlay and the blur between them, on whatever `enc` or `target_tex`
 +// is, for `encode_frame_passes` and looks_mac.h alike.
 +static void draw_base(UiMetal *m, id<MTLRenderCommandEncoder> enc, const FrameUniforms *u, const UiMetalPipelines *psos, const UiMaterialPipelines *mats, const UiLastFrame *f, uint32_t lo, uint32_t hi) {
 +    uint32_t ri = f->ri;
@@ -733,22 +733,22 @@
      ui_metal_set_post_pass(s->metal, fn, ctx);
  }
  
-+// Rycast: a theme's shaders and effects, for `app/looks.blood`.
-+uint64_t rycast_look_shader(uint64_t host, uint64_t surface, const uint8_t *text, uint64_t len) {
++// Blood Type: a theme's shaders and effects, for `app/looks.blood`.
++uint64_t bloodtype_look_shader(uint64_t host, uint64_t surface, const uint8_t *text, uint64_t len) {
 +    BORROW_SHELL(s, host);
 +    return s && s->metal && ui_metal_set_shader(s->metal, (uint32_t)surface, text, len);
 +}
-+uint64_t rycast_looks(uint64_t host, const float *v, uint64_t count) {
++uint64_t bloodtype_looks(uint64_t host, const float *v, uint64_t count) {
 +    BORROW_SHELL(s, host);
 +    if (!s || !s->metal) return 0;
 +    ui_metal_set_looks(s->metal, v, count);
 +    return 1;
 +}
-+uint64_t rycast_look_error(uint64_t host, uint8_t *out, uint64_t cap) {
++uint64_t bloodtype_look_error(uint64_t host, uint8_t *out, uint64_t cap) {
 +    BORROW_SHELL(s, host);
 +    return s && s->metal ? ui_metal_look_error(s->metal, out, cap) : 0;
 +}
-+uint64_t rycast_look_places(uint64_t host, float *out, uint64_t cap) {
++uint64_t bloodtype_look_places(uint64_t host, float *out, uint64_t cap) {
 +    BORROW_SHELL(s, host);
 +    return s && s->metal ? ui_metal_look_places(s->metal, out, cap) : 0;
 +}
@@ -762,7 +762,7 @@
  void     ui_metal_set_icon_ready_cb(UiMetal *m, void (*cb)(void *), void *ctx);
  void     ui_metal_set_shader_ready_cb(UiMetal *m, void (*cb)(void *), void *ctx);
  void     ui_metal_set_post_pass(UiMetal *m, UiMetalPostPassFn fn, void *ctx);
-+// Rycast: a theme's shaders and effects (looks_mac.h). A surface's shader in Metal's language, none to
++// Blood Type: a theme's shaders and effects (looks_mac.h). A surface's shader in Metal's language, none to
 +// take it away (false: refused, and why is `ui_metal_look_error`'s), the records that go with it, and
 +// where the surfaces were in the last frame.
 +bool     ui_metal_set_shader(UiMetal *m, uint32_t surface, const uint8_t *text, uint64_t len);
@@ -778,7 +778,7 @@
      shadow_alpha: f32 = 0.0
      /// Opacity of the subtree, multiplied through its ancestors.
      opacity: f32 = 1.0
-+    /// Rycast: which of a theme's surfaces the subtree is, from 1 (0: none). It draws in bands of its
++    /// Blood Type: which of a theme's surfaces the subtree is, from 1 (0: none). It draws in bands of its
 +    /// own, and its place goes to the host with the frame (`FrameBuffers.looks`).
 +    look: u8 = 0u8
      /// Optional explicit opacity (`0..=1`) used on the Paint-only path while hovered (and while
@@ -790,7 +790,7 @@
      if onscreen { sh.last_onscreen_active = active }
      let prev = ui.WindowHost.gpu_fence(sh.core.host_handle(), 0)
      let frame_text: [u8] = if sh.core.fb.text.len() > 0u64 { sh.core.fb.text.view_of() } else { text_bytes }
-+    // Rycast: the marks travel after the frame's own clips, ended by one whose height no clip has.
++    // Blood Type: the marks travel after the frame's own clips, ended by one whose height no clip has.
 +    let clip_n = sh.core.fb.clips.len()
 +    let marks = sh.core.fb.looks.len()
 +    if marks > 0u64 && clip_n + marks < ui.engine.MAX_CLIPS {

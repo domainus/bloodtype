@@ -1,12 +1,12 @@
 // Quicklinks: saved links, folders and files you open by name from root search.
 //
 // A link with {query} (Raycast's {argument} works too) takes text: type its keyword, a space and
-// the text ("gh rycast") and the host offers it first; picked without text, it asks for some.
+// the text ("gh bloodtype") and the host offers it first; picked without text, it asks for some.
 // The host ranks the rows and matches the keyword (`ItemSpec.argument`), so no JavaScript runs
 // while the user types. Follows Tinycast's quicklinks (`Tinycast/Features/Quicklinks/`), less
 // its per-link "open with" app and pinning.
 
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 const links = require("./links");
 
 /**

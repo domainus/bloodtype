@@ -1,5 +1,5 @@
 /// The rows a text area's text wraps into, and what is where in them.
-namespace rycast.kit
+namespace bloodtype.kit
 
 pub struct AreaRow {
     pub from: u64

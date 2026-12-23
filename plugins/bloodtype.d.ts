@@ -1,4 +1,4 @@
-// Rycast plugin contract 0.4: TypeScript ambient declarations for Psychoscript JS plugins.
+// Blood Type plugin contract 0.4: TypeScript ambient declarations for Psychoscript JS plugins.
 // Generated from crates/rycast-plugin-spec/contract.json by `cargo run -p rycast-plugin-spec -- --write`. Do not edit.
 // Type-check plugins with `tsc --noEmit -p plugins/tsconfig.json`.
 
@@ -16,7 +16,7 @@ interface CommandSpec {
     icon?: Image;
     /** A suggested global chord (`cmd+shift+e`). Never bound until the user accepts it in Settings. */
     hotkey?: string;
-    /** Left out of root search: the command runs only by its action id (a hotkey, `Rycast.Run("run", …)`, or another command's `then` step). */
+    /** Left out of root search: the command runs only by its action id (a hotkey, `BloodType.Run("run", …)`, or another command's `then` step). */
     hidden?: boolean;
     /** Up to three values the command asks for before it runs, filled in beside the search bar (Raycast's command arguments). The first text argument can also be typed after one of the command's keywords (or its alias) and a space. `run` gets them in `props.arguments`, by name. */
     arguments?: ArgumentSpec[];
@@ -38,7 +38,7 @@ interface ArgumentSpec {
     data?: DropdownItem[];
 }
 
-/** How a command was started: picked in the launcher, by its hotkey, by `rycast run` on the command line, by Quick AI, or by a plugin's `Rycast.Run("run", …)`. */
+/** How a command was started: picked in the launcher, by its hotkey, by `bloodtype run` on the command line, by Quick AI, or by a plugin's `BloodType.Run("run", …)`. */
 type LaunchType = "launcher" | "hotkey" | "cli" | "ai" | "plugin";
 
 /** What a command's `run` receives. */
@@ -47,7 +47,7 @@ interface LaunchProps {
     arguments: Record<string, string>;
     /** How it was started. */
     launchType: LaunchType;
-    /** The data whoever launched it passed (`Rycast.Run("run", { action, context })`), for one command to hand another a payload. */
+    /** The data whoever launched it passed (`BloodType.Run("run", { action, context })`), for one command to hand another a payload. */
     context?: any;
 }
 
@@ -118,7 +118,7 @@ interface AlertAction {
     style?: "default" | "destructive";
 }
 
-/** A colour that follows the appearance: Rycast picks its light or dark shade. */
+/** A colour that follows the appearance: Blood Type picks its light or dark shade. */
 type ColorName = "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "magenta" | "primaryText" | "secondaryText";
 
 /** A colour with its own shade for each appearance. */
@@ -139,7 +139,7 @@ type ImageMask = "circle" | "roundedRectangle";
 interface ImageSpec {
     /** A short text glyph (an emoji or symbol). */
     glyph?: string;
-    /** A Lucide line icon by name (`camera`, `folder-open`; every icon at https://lucide.dev/icons), drawn in the text's colour or `tint`. Rycast bundles the whole set, so it draws the same on every OS; an unknown name draws `fallback`. */
+    /** A Lucide line icon by name (`camera`, `folder-open`; every icon at https://lucide.dev/icons), drawn in the text's colour or `tint`. Blood Type bundles the whole set, so it draws the same on every OS; an unknown name draws `fallback`. */
     symbol?: string;
     /** An `https://` (or `http://`) PNG, JPEG, GIF, WebP or ICO. Downloaded once and cached on disk; needs no permission. */
     url?: string;
@@ -576,11 +576,11 @@ interface FallbackSpec {
     run: (query: string) => void | Nav | Promise<void | Nav>;
 }
 
-/** JavaScript the host runs when one of its triggers fires (`on`). The host owns every trigger: a task never runs twice at once, a run that takes over 60 seconds counts as failed, failures back off (1, 5, then 30 minutes) and five in a row switch the task off until the user turns it back on. Settings → Extensions lists each task with its last and next run, and `rycast tasks` lists, runs and switches them. */
+/** JavaScript the host runs when one of its triggers fires (`on`). The host owns every trigger: a task never runs twice at once, a run that takes over 60 seconds counts as failed, failures back off (1, 5, then 30 minutes) and five in a row switch the task off until the user turns it back on. Settings → Extensions lists each task with its last and next run, and `bloodtype tasks` lists, runs and switches them. */
 interface BackgroundTaskSpec {
     /** Unique within the plugin. Adding a task with an id already added replaces it. */
     id: string;
-    /** When it runs: one trigger or several. Every task can also be run by hand (Settings, `rycast tasks run`), with `{ on: "manual" }`. */
+    /** When it runs: one trigger or several. Every task can also be run by hand (Settings, `bloodtype tasks run`), with `{ on: "manual" }`. */
     on: TaskTrigger | TaskTrigger[];
     /** The work. `event` says which trigger fired. Return `{ next }` to also run at that time. */
     run: (event: TaskEvent) => void | TaskResult | Promise<void | TaskResult>;
@@ -606,7 +606,7 @@ type TaskTrigger = "start" | "clipboard" | "calendar" | "wake" | "sleep" | "lock
 interface TaskEvent {
     /** The trigger. */
     on: "start" | "every" | "at" | "next" | "manual" | "clipboard" | "calendar" | "files" | "app" | "wake" | "sleep" | "lock" | "unlock" | "power" | "battery" | "network";
-    /** `every`, `at` and `next`: the time passed while the computer slept or Rycast was quit, so the run is late. */
+    /** `every`, `at` and `next`: the time passed while the computer slept or Blood Type was quit, so the run is late. */
     late?: boolean;
     /** `every`, `at` and `next`: when the run was due (ms since the epoch). */
     scheduled?: number;
@@ -630,7 +630,7 @@ interface TaskEvent {
     online?: boolean;
     /** `network`: how it is connected, when online. */
     interface?: "wifi" | "ethernet" | "cellular" | "other";
-    /** `manual`: the JSON given with `rycast tasks run ID --event JSON`, if any. */
+    /** `manual`: the JSON given with `bloodtype tasks run ID --event JSON`, if any. */
     data?: unknown;
 }
 
@@ -698,7 +698,7 @@ interface ProcessOptions {
     stdin?: string;
     /** The folder it runs in (`~` is the home folder). */
     cwd?: string;
-    /** Environment variables set on top of Rycast's own (with the login shell's `PATH`). A `PATH` here replaces that one. */
+    /** Environment variables set on top of Blood Type's own (with the login shell's `PATH`). A `PATH` here replaces that one. */
     env?: Record<string, string>;
     /** Seconds to wait before stopping it: 30 by default, 600 at most. */
     timeout?: number;
@@ -825,17 +825,17 @@ interface RunningApp {
 
 /** Where the plugin runs. */
 interface EnvironmentInfo {
-    /** The appearance Rycast draws with now (its own setting, or the system's). */
+    /** The appearance Blood Type draws with now (its own setting, or the system's). */
     appearance: "light" | "dark";
-    /** The name of the theme Rycast draws with now. */
+    /** The name of the theme Blood Type draws with now. */
     theme: string;
-    /** Rycast's version. */
-    rycastVersion: string;
+    /** Blood Type's version. */
+    bloodtypeVersion: string;
     /** The operating system. */
     platform: "macos" | "linux";
     /** A folder of the plugin's own for files it keeps (created on first read). `Store` suits small values better. */
     supportPath: string;
-    /** Whether the plugin ships with Rycast (otherwise it is the user's own, from the plugins folder). */
+    /** Whether the plugin ships with Blood Type (otherwise it is the user's own, from the plugins folder). */
     builtIn: boolean;
 }
 
@@ -863,7 +863,7 @@ interface ProcessResult {
     stderr: string;
 }
 
-/** Whether Rycast may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: this platform has no calendar store Rycast can read yet. */
+/** Whether Blood Type may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: this platform has no calendar store Blood Type can read yet. */
 type CalendarAccess = "granted" | "denied" | "notDetermined" | "unsupported";
 
 /** One of the user's calendars. */
@@ -959,7 +959,7 @@ interface LogService {
     Warn(message: string): void;
 }
 
-/** Where the plugin runs: appearance, Rycast's version, the platform, its support folder. `ctx.GetService("Environment")`. */
+/** Where the plugin runs: appearance, Blood Type's version, the platform, its support folder. `ctx.GetService("Environment")`. */
 interface EnvironmentService {
     /** What is true now. */
     Get(): EnvironmentInfo;
@@ -1007,7 +1007,7 @@ interface AlertService {
 
 /** System notifications (macOS Notification Center, the Linux desktop's notifications): the way to tell the user something while the launcher is closed, such as a timer that finished. `ctx.GetService("Notify")`. */
 interface NotifyService {
-    /** Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Rycast, or no notification service). The first one on macOS may ask the user to allow notifications for Rycast. Needs `notifications` in `permissions`. */
+    /** Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Blood Type, or no notification service). The first one on macOS may ask the user to allow notifications for Blood Type. Needs `notifications` in `permissions`. */
     Show(title: string, body?: string): Promise<void>;
 }
 
@@ -1021,7 +1021,7 @@ interface BannerService {
 
 /** The user's calendars and events (EventKit on macOS: every account set up in Calendar.app). Read-only. `ctx.GetService("Calendar")`. */
 interface CalendarService {
-    /** Whether Rycast may read calendars. Never asks. Needs `calendar` in `permissions`. */
+    /** Whether Blood Type may read calendars. Never asks. Needs `calendar` in `permissions`. */
     Access(): Promise<CalendarAccess>;
     /** Asks the system for access if the user hasn't been asked yet, and resolves with the answer. Call it from something the user did (opening a view), never from a background task. Needs `calendar` in `permissions`. */
     RequestAccess(): Promise<CalendarAccess>;
@@ -1081,11 +1081,11 @@ interface SecretsService {
     Delete(name: string): Promise<void>;
 }
 
-/** The OS switch that lets Rycast see and drive other apps (macOS: System Settings → Privacy & Security → Accessibility). `Windows`, `Menus` and the selected text need it. `ctx.GetService("Accessibility")`. */
+/** The OS switch that lets Blood Type see and drive other apps (macOS: System Settings → Privacy & Security → Accessibility). `Windows`, `Menus` and the selected text need it. `ctx.GetService("Accessibility")`. */
 interface AccessibilityService {
-    /** Whether Rycast has the access now. Always `true` where the OS has no such switch. Needs `accessibility` in `permissions`. */
+    /** Whether Blood Type has the access now. Always `true` where the OS has no such switch. Needs `accessibility` in `permissions`. */
     Granted(): Promise<boolean>;
-    /** Lists Rycast in the OS's Accessibility settings and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only. Needs `accessibility` in `permissions`. */
+    /** Lists Blood Type in the OS's Accessibility settings and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only. Needs `accessibility` in `permissions`. */
     Request(): Promise<void>;
 }
 
@@ -1093,7 +1093,7 @@ interface AccessibilityService {
 interface WindowsService {
     /** The previous app's windows, or every app's with `all`. Needs `accessibility` in `permissions`. */
     List(all?: boolean): Promise<WindowInfo[]>;
-    /** The window in front: the focused window of the app in front, or of the app Rycast opened over while Rycast is in front. With `pid` (from `Apps.Running`), that app's window instead, in front or not: its focused window, else its main one, else its first. Never a sheet, a popover or a minimized window; `undefined` when there is none (an app still starting up has none yet). Needs `accessibility` in `permissions`. */
+    /** The window in front: the focused window of the app in front, or of the app Blood Type opened over while Blood Type is in front. With `pid` (from `Apps.Running`), that app's window instead, in front or not: its focused window, else its main one, else its first. Never a sheet, a popover or a minimized window; `undefined` when there is none (an app still starting up has none yet). Needs `accessibility` in `permissions`. */
     Focused(pid?: number): Promise<WindowInfo | undefined>;
     /** Brings a window forward. Needs `accessibility` in `permissions`. */
     Focus(window: WindowRef): Promise<void>;
@@ -1113,11 +1113,11 @@ interface MenusService {
     Press(path: string[]): Promise<void>;
 }
 
-/** Running apps, and the app the user came from. To find or open an installed app, use `Rycast.Run("actions", { prefix: "app:" })` and `Rycast.Run("run", { action })`. `ctx.GetService("Apps")`. */
+/** Running apps, and the app the user came from. To find or open an installed app, use `BloodType.Run("actions", { prefix: "app:" })` and `BloodType.Run("run", { action })`. `ctx.GetService("Apps")`. */
 interface AppsService {
     /** Running apps with a user interface. */
     Running(): Promise<RunningApp[]>;
-    /** The app that was frontmost when Rycast opened: the one paste, menus and the selection act on. `undefined` when none was (or it isn't known yet). */
+    /** The app that was frontmost when Blood Type opened: the one paste, menus and the selection act on. `undefined` when none was (or it isn't known yet). */
     Frontmost(): Promise<RunningApp | undefined>;
     /** Quits a running app. Needs `apps` in `permissions`. */
     Quit(pid: number, force?: boolean): Promise<void>;
@@ -1137,7 +1137,7 @@ interface FilesService {
 interface SelectionService {
     /** The selected text. Needs `selection` in `permissions`. */
     Get(): Promise<string>;
-    /** The paths of the files and folders selected in Finder, when Finder was the frontmost app when Rycast opened (Raycast's `getSelectedFinderItems`). Rejects when it wasn't, and on Linux. The first call may ask to let Rycast control Finder. Needs `selection` in `permissions`. */
+    /** The paths of the files and folders selected in Finder, when Finder was the frontmost app when Blood Type opened (Raycast's `getSelectedFinderItems`). Rejects when it wasn't, and on Linux. The first call may ask to let Blood Type control Finder. Needs `selection` in `permissions`. */
     Files(): Promise<string[]>;
 }
 
@@ -1149,24 +1149,24 @@ interface SystemService {
 
 /** Runs a program. The strongest permission: the user is warned. `ctx.GetService("Process")`. */
 interface ProcessService {
-    /** Runs and waits (30 s by default; `options.timeout` changes it). The program is looked up on the `PATH` the user's login shell sets, so tools from Homebrew or rustup are found even when Rycast was started from the Dock. Rejects when it isn't installed, `cwd` isn't a folder or it runs out of time (it is stopped); a non-zero exit resolves, with its `status`. Needs `process` in `permissions`. */
+    /** Runs and waits (30 s by default; `options.timeout` changes it). The program is looked up on the `PATH` the user's login shell sets, so tools from Homebrew or rustup are found even when Blood Type was started from the Dock. Rejects when it isn't installed, `cwd` isn't a folder or it runs out of time (it is stopped); a non-zero exit resolves, with its `status`. Needs `process` in `permissions`. */
     Run(program: string, args?: string[], options?: ProcessOptions): Promise<ProcessResult>;
 }
 
-/** The MCP servers the user set up in OpenCode, called with no model. OpenCode holds every connection and sign-in; Rycast passes the call through it, so OpenCode's own permission rules still apply. `ctx.GetService("MCP")`. */
+/** The MCP servers the user set up in OpenCode, called with no model. OpenCode holds every connection and sign-in; Blood Type passes the call through it, so OpenCode's own permission rules still apply. `ctx.GetService("MCP")`. */
 interface MCPService {
     /** Calls `tool` of `server` (as Code Mode names them: `tools.<server>.<tool>`) and resolves with its result: the structured result, JSON a text result holds, or the text. Rejects with the server's error, or when OpenCode isn't reachable. Needs `mcp` in `permissions`. */
     Call(server: string, tool: string, args?: Record<string, unknown>): Promise<any>;
 }
 
-/** Rycast's own commands: everything `rycast <command>` and Quick AI's tools can do (run an action, ask Quick AI, the calculator, search, hotkeys, aliases…), as plugins may send them. Each is typed in `Rycast.Commands`; the API reference lists them. Commands that only read need nothing; commands that change something need `rycast`. OS capabilities (clipboard, selection, HTTP, files) are the other services, never commands. `ctx.GetService("Rycast")`. */
-interface RycastService {
-    /** Runs a command as the CLI does, with the same answer, and resolves with its reply (`reply` names its kind). Rejects with the reason when Rycast refuses or fails it, when the command isn't one plugins may send, or when it changes something and `rycast` isn't granted. */
-    Run<C extends Rycast.Name>(command: C, ...args: {} extends Rycast.Commands[C]["args"] ? [args?: Rycast.Commands[C]["args"]] : [args: Rycast.Commands[C]["args"]]): Promise<Rycast.Commands[C]["reply"]>;
+/** Blood Type's own commands: everything `bloodtype <command>` and Quick AI's tools can do (run an action, ask Quick AI, the calculator, search, hotkeys, aliases…), as plugins may send them. Each is typed in `BloodType.Commands`; the API reference lists them. Commands that only read need nothing; commands that change something need `bloodtype`. OS capabilities (clipboard, selection, HTTP, files) are the other services, never commands. `ctx.GetService("BloodType")`. */
+interface BloodTypeService {
+    /** Runs a command as the CLI does, with the same answer, and resolves with its reply (`reply` names its kind). Rejects with the reason when Blood Type refuses or fails it, when the command isn't one plugins may send, or when it changes something and `bloodtype` isn't granted. */
+    Run<C extends BloodType.Name>(command: C, ...args: {} extends BloodType.Commands[C]["args"] ? [args?: BloodType.Commands[C]["args"]] : [args: BloodType.Commands[C]["args"]]): Promise<BloodType.Commands[C]["reply"]>;
 }
 
-/** Rycast's own commands, as `Rycast.Run` takes them (generated from crates/rycast-control's command table). */
-declare namespace Rycast {
+/** Blood Type's own commands, as `BloodType.Run` takes them (generated from crates/rycast-control's command table). */
+declare namespace BloodType {
     type AiBridge = "detached" | "attached";
     type AiDecision = "once" | "always" | "deny";
     type AiReport = { state: AiState, message: string | null, 
@@ -1279,7 +1279,7 @@ declare namespace Rycast {
     type LogKind = "info" | "warning" | "toast" | "notification" | "error";
     type ModelInfo = { 
     /**
-     * `provider/model`, as `rycast ai model` takes it.
+     * `provider/model`, as `bloodtype ai model` takes it.
      */
     id: string, name: string, provider: string, 
     /**
@@ -1320,7 +1320,7 @@ declare namespace Rycast {
      */
     tasks: Array<string>, 
     /**
-     * Preferences, as `id (kind): title` (`rycast prefs set PLUGIN ID VALUE` sets one).
+     * Preferences, as `id (kind): title` (`bloodtype prefs set PLUGIN ID VALUE` sets one).
      */
     prefs: Array<string>, 
     /**
@@ -1484,15 +1484,15 @@ declare namespace Rycast {
     tools: Array<string>, end: TurnEnd, };
     /** A command's arguments. */
     type Args<C extends string> = Omit<Extract<Command, { command: C }>, "command">;
-    /** Every command a plugin may send. Those that change something need `rycast` in `permissions`. */
+    /** Every command a plugin may send. Those that change something need `bloodtype` in `permissions`. */
     interface Commands {
-        /** What the running Rycast is doing. Only reads: needs no permission. */
+        /** What the running Blood Type is doing. Only reads: needs no permission. */
         "status": { args: Args<"status">; reply: Extract<Reply, { reply: "status" }> };
-        /** Summon the launcher, with QUERY typed in. Needs `rycast` in `permissions`. */
+        /** Summon the launcher, with QUERY typed in. Needs `bloodtype` in `permissions`. */
         "open": { args: Args<"open">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Close the launcher. Needs `rycast` in `permissions`. */
+        /** Close the launcher. Needs `bloodtype` in `permissions`. */
         "hide": { args: Args<"hide">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Summon or close the launcher, as its hotkey does. Needs `rycast` in `permissions`. */
+        /** Summon or close the launcher, as its hotkey does. Needs `bloodtype` in `permissions`. */
         "toggle": { args: Args<"toggle">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** The launcher's phase, query, view and rows. Only reads: needs no permission. */
         "launcher": { args: Args<"launcher">; reply: Extract<Reply, { reply: "launcher" }> };
@@ -1502,33 +1502,33 @@ declare namespace Rycast {
         "calc": { args: Args<"calc">; reply: Extract<Reply, { reply: "calc" }> };
         /** Every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX. Only reads: needs no permission. */
         "actions": { args: Args<"actions">; reply: Extract<Reply, { reply: "items" }> };
-        /** Run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data, --then chains a step: the view ACTION opens offers it as its ↵ action. Needs `rycast` in `permissions`. */
+        /** Run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data, --then chains a step: the view ACTION opens offers it as its ↵ action. Needs `bloodtype` in `permissions`. */
         "run": { args: Args<"run">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Every bound hotkey and default. Only reads: needs no permission. */
         "hotkeys.list": { args: Args<"hotkeys.list">; reply: Extract<Reply, { reply: "hotkeys" }> };
-        /** Bind CHORD (alt+space, cmd+shift+v) to ACTION. Needs `rycast` in `permissions`. */
+        /** Bind CHORD (alt+space, cmd+shift+v) to ACTION. Needs `bloodtype` in `permissions`. */
         "hotkeys.bind": { args: Args<"hotkeys.bind">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Clear ACTION's hotkey. Needs `rycast` in `permissions`. */
+        /** Clear ACTION's hotkey. Needs `bloodtype` in `permissions`. */
         "hotkeys.unbind": { args: Args<"hotkeys.unbind">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Restore ACTION's default hotkey. Needs `rycast` in `permissions`. */
+        /** Restore ACTION's default hotkey. Needs `bloodtype` in `permissions`. */
         "hotkeys.reset": { args: Args<"hotkeys.reset">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Every alias. Only reads: needs no permission. */
         "aliases.list": { args: Args<"aliases.list">; reply: Extract<Reply, { reply: "aliases" }> };
-        /** Give ACTION an alias, or remove it. Needs `rycast` in `permissions`. */
+        /** Give ACTION an alias, or remove it. Needs `bloodtype` in `permissions`. */
         "aliases.set": { args: Args<"aliases.set">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** The favorites, top first. Only reads: needs no permission. */
         "favorites.list": { args: Args<"favorites.list">; reply: Extract<Reply, { reply: "favorites" }> };
-        /** Pin ACTION to the end of Favorites. Needs `rycast` in `permissions`. */
+        /** Pin ACTION to the end of Favorites. Needs `bloodtype` in `permissions`. */
         "favorites.add": { args: Args<"favorites.add">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Unpin ACTION from Favorites. Needs `rycast` in `permissions`. */
+        /** Unpin ACTION from Favorites. Needs `bloodtype` in `permissions`. */
         "favorites.remove": { args: Args<"favorites.remove">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Move favorite ACTION to POSITION (1 is the top). Needs `rycast` in `permissions`. */
+        /** Move favorite ACTION to POSITION (1 is the top). Needs `bloodtype` in `permissions`. */
         "favorites.move": { args: Args<"favorites.move">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Forget ACTION's usage history, or everything's. Needs `rycast` in `permissions`. */
+        /** Forget ACTION's usage history, or everything's. Needs `bloodtype` in `permissions`. */
         "usage.reset": { args: Args<"usage.reset">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Loaded plugins, their commands and permissions. Only reads: needs no permission. */
         "plugins.list": { args: Args<"plugins.list">; reply: Extract<Reply, { reply: "plugins" }> };
-        /** Reload every plugin. Needs `rycast` in `permissions`. */
+        /** Reload every plugin. Needs `bloodtype` in `permissions`. */
         "plugins.reload": { args: Args<"plugins.reload">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** A plugin's source files, built-in or yours. Only reads: needs no permission. */
         "plugins.files": { args: Args<"plugins.files">; reply: Extract<Reply, { reply: "plugin-files" }> };
@@ -1536,67 +1536,67 @@ declare namespace Rycast {
         "plugins.log": { args: Args<"plugins.log">; reply: Extract<Reply, { reply: "plugin-log" }> };
         /** Every plugin's background tasks: when each runs, whether it is on, its last and next run and last error. Only reads: needs no permission. */
         "tasks.list": { args: Args<"tasks.list">; reply: Extract<Reply, { reply: "tasks" }> };
-        /** Run background task ID (`plugin.task`) now; its event is `{ on: "manual", data: JSON }`. Needs `rycast` in `permissions`. */
+        /** Run background task ID (`plugin.task`) now; its event is `{ on: "manual", data: JSON }`. Needs `bloodtype` in `permissions`. */
         "tasks.run": { args: Args<"tasks.run">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Every plugin permission and its answer. Only reads: needs no permission. */
         "permissions.list": { args: Args<"permissions.list">; reply: Extract<Reply, { reply: "permissions" }> };
-        /** Open Settings (general, appearance, hotkeys, extensions, aliases). Needs `rycast` in `permissions`. */
+        /** Open Settings (general, appearance, hotkeys, extensions, aliases). Needs `bloodtype` in `permissions`. */
         "settings.open": { args: Args<"settings.open">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Put the launcher back at its default spot (forget where it was dragged). Needs `rycast` in `permissions`. */
+        /** Put the launcher back at its default spot (forget where it was dragged). Needs `bloodtype` in `permissions`. */
         "window.reset": { args: Args<"window.reset">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Rescan installed applications. Needs `rycast` in `permissions`. */
+        /** Rescan installed applications. Needs `bloodtype` in `permissions`. */
         "apps.rescan": { args: Args<"apps.rescan">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** The appearance (system, light, dark), the theme each uses, and every theme. Only reads: needs no permission. */
         "theme.list": { args: Args<"theme.list">; reply: Extract<Reply, { reply: "themes" }> };
-        /** Use THEME (an id or name) for its appearance. Needs `rycast` in `permissions`. */
+        /** Use THEME (an id or name) for its appearance. Needs `bloodtype` in `permissions`. */
         "theme.set": { args: Args<"theme.set">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Follow the system's appearance, or always show light or dark. Needs `rycast` in `permissions`. */
+        /** Follow the system's appearance, or always show light or dark. Needs `bloodtype` in `permissions`. */
         "theme.appearance": { args: Args<"theme.appearance">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** A theme as it draws (the one showing when left out): every colour, style setting and text style, and your changes to it. Only reads: needs no permission. */
         "theme.show": { args: Args<"theme.show">; reply: Extract<Reply, { reply: "theme" }> };
-        /** Change only what KEY names in the theme showing (a colour like accent, a style setting like row_height, a text style like row); VALUE is JSON, else text. Needs `rycast` in `permissions`. */
+        /** Change only what KEY names in the theme showing (a colour like accent, a style setting like row_height, a text style like row); VALUE is JSON, else text. Needs `bloodtype` in `permissions`. */
         "theme.change": { args: Args<"theme.change">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Drop every change to a theme (the one showing when left out), so it looks as it comes. Needs `rycast` in `permissions`. */
+        /** Drop every change to a theme (the one showing when left out), so it looks as it comes. Needs `bloodtype` in `permissions`. */
         "theme.reset": { args: Args<"theme.reset">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Copy the theme in use into the themes folder as a file to edit (every colour token), and use it. Needs `rycast` in `permissions`. */
+        /** Copy the theme in use into the themes folder as a file to edit (every colour token), and use it. Needs `bloodtype` in `permissions`. */
         "theme.customize": { args: Args<"theme.customize">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off. Needs `rycast` in `permissions`. */
+        /** Whether Blood Type launches at login (macOS: Blood Type.app only), or turn it on or off. Needs `bloodtype` in `permissions`. */
         "login": { args: Args<"login">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Show the camera's live preview. Needs `rycast` in `permissions`. */
+        /** Show the camera's live preview. Needs `bloodtype` in `permissions`. */
         "camera.open": { args: Args<"camera.open">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Take a photo into Pictures. Needs `rycast` in `permissions`. */
+        /** Take a photo into Pictures. Needs `bloodtype` in `permissions`. */
         "camera.photo": { args: Args<"camera.photo">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Take a photo onto the clipboard. Needs `rycast` in `permissions`. */
+        /** Take a photo onto the clipboard. Needs `bloodtype` in `permissions`. */
         "camera.copy": { args: Args<"camera.copy">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Switch to CAMERA (a name or id, as ⌘K's Switch Camera… lists them), or to the next camera. Needs `rycast` in `permissions`. */
+        /** Switch to CAMERA (a name or id, as ⌘K's Switch Camera… lists them), or to the next camera. Needs `bloodtype` in `permissions`. */
         "camera.switch": { args: Args<"camera.switch">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Flip the preview and photos left to right. Needs `rycast` in `permissions`. */
+        /** Flip the preview and photos left to right. Needs `bloodtype` in `permissions`. */
         "camera.mirror": { args: Args<"camera.mirror">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Leave the camera preview. Needs `rycast` in `permissions`. */
+        /** Leave the camera preview. Needs `bloodtype` in `permissions`. */
         "camera.close": { args: Args<"camera.close">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Show Quick AI; with TEXT, ask it in a new chat (--ask), or leave it typed in. Needs `rycast` in `permissions`. */
+        /** Show Quick AI; with TEXT, ask it in a new chat (--ask), or leave it typed in. Needs `bloodtype` in `permissions`. */
         "ai.open": { args: Args<"ai.open">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Ask TEXT in a session of its own that never shows, and print the whole answer once it's done. Needs `rycast` in `permissions`. */
+        /** Ask TEXT in a session of its own that never shows, and print the whole answer once it's done. Needs `bloodtype` in `permissions`. */
         "ai.ask": { args: Args<"ai.ask">; reply: Extract<Reply, { reply: "answer" }> };
-        /** Stop the answer coming in: the chat showing's, or CHAT's (showing or running in the background). Needs `rycast` in `permissions`. */
+        /** Stop the answer coming in: the chat showing's, or CHAT's (showing or running in the background). Needs `bloodtype` in `permissions`. */
         "ai.stop": { args: Args<"ai.stop">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Show the chat running in the background that most needs a look (⌘J): one waiting on you, then one that ended, then the one running longest. Needs `rycast` in `permissions`. */
+        /** Show the chat running in the background that most needs a look (⌘J): one waiting on you, then one that ended, then the one running longest. Needs `bloodtype` in `permissions`. */
         "ai.switch": { args: Args<"ai.switch">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Start a new, empty chat. Needs `rycast` in `permissions`. */
+        /** Start a new, empty chat. Needs `bloodtype` in `permissions`. */
         "ai.new": { args: Args<"ai.new">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Ask the last question again. Needs `rycast` in `permissions`. */
+        /** Ask the last question again. Needs `bloodtype` in `permissions`. */
         "ai.regenerate": { args: Args<"ai.regenerate">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Copy answer N (from 1), or the last answer. Needs `rycast` in `permissions`. */
+        /** Copy answer N (from 1), or the last answer. Needs `bloodtype` in `permissions`. */
         "ai.copy": { args: Args<"ai.copy">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Paste the last answer into the app in front. Needs `rycast` in `permissions`. */
+        /** Paste the last answer into the app in front. Needs `bloodtype` in `permissions`. */
         "ai.paste": { args: Args<"ai.paste">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Every chat, newest first. Only reads: needs no permission. */
         "ai.history": { args: Args<"ai.history">; reply: Extract<Reply, { reply: "chats" }> };
         /** A chat's transcript (the current one without CHAT). Only reads: needs no permission. */
         "ai.show": { args: Args<"ai.show">; reply: Extract<Reply, { reply: "ai" }> };
-        /** Make CHAT the current chat, and show it. Needs `rycast` in `permissions`. */
+        /** Make CHAT the current chat, and show it. Needs `bloodtype` in `permissions`. */
         "ai.resume": { args: Args<"ai.resume">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Delete a chat, or every chat. Needs `rycast` in `permissions`. */
+        /** Delete a chat, or every chat. Needs `bloodtype` in `permissions`. */
         "ai.delete": { args: Args<"ai.delete">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** The OpenCode service, the tool bridge and the current chat. Only reads: needs no permission. */
         "ai.status": { args: Args<"ai.status">; reply: Extract<Reply, { reply: "ai" }> };
@@ -1604,9 +1604,9 @@ declare namespace Rycast {
         "ai.tools": { args: Args<"ai.tools">; reply: Extract<Reply, { reply: "tools" }> };
         /** The models OpenCode offers Quick AI, the one it asks with marked. Only reads: needs no permission. */
         "ai.models": { args: Args<"ai.models">; reply: Extract<Reply, { reply: "models" }> };
-        /** Ask with MODEL (provider/model, its id or its name) from the next question on; default follows OpenCode's. Needs `rycast` in `permissions`. */
+        /** Ask with MODEL (provider/model, its id or its name) from the next question on; default follows OpenCode's. Needs `bloodtype` in `permissions`. */
         "ai.model": { args: Args<"ai.model">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Show Quick AI with FILEs in the composer, sent with the next question (pictures show as thumbnails), as ⌘V of files copied in Finder does. Needs `rycast` in `permissions`. */
+        /** Show Quick AI with FILEs in the composer, sent with the next question (pictures show as thumbnails), as ⌘V of files copied in Finder does. Needs `bloodtype` in `permissions`. */
         "ai.attach": { args: Args<"ai.attach">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** The MCP servers set up in OpenCode, which @NAME in root search and the "Ask NAME" commands (run ask:NAME) ask Quick AI with. Only reads: needs no permission. */
         "ai.servers": { args: Args<"ai.servers">; reply: Extract<Reply, { reply: "servers" }> };
@@ -1642,7 +1642,7 @@ interface Services {
     System: SystemService;
     Process: ProcessService;
     MCP: MCPService;
-    Rycast: RycastService;
+    BloodType: BloodTypeService;
 }
 
 /** What a plugin's setup function receives. */
@@ -1680,7 +1680,7 @@ interface PluginDefinition {
     readonly __kind: "launcher";
 }
 
-/** `require("@rycast/plugin")`. */
+/** `require("@bloodtype/plugin")`. */
 interface PluginLibrary {
     /** The contract version the host implements, such as `"0.1"`. */
     readonly contract: string;
@@ -1688,8 +1688,8 @@ interface PluginLibrary {
     defineLauncher(setup: (ctx: LauncherContext) => void): PluginDefinition;
 }
 
-/** Loads a host module (`@rycast/*`) or a local plugin module (`@self/*`, `./...`). */
-declare function require(id: "@rycast/plugin"): PluginLibrary;
+/** Loads a host module (`@bloodtype/*`) or a local plugin module (`@self/*`, `./...`). */
+declare function require(id: "@bloodtype/plugin"): PluginLibrary;
 declare function require(id: string): any;
 
 declare var module: { exports: any };
@@ -1701,7 +1701,7 @@ declare function clearTimeout(id: number): void;
 declare function setInterval(fn: () => void, ms?: number): number;
 declare function clearInterval(id: number): void;
 
-declare module "@rycast/plugin" {
+declare module "@bloodtype/plugin" {
     const plugin: PluginLibrary;
     export = plugin;
 }

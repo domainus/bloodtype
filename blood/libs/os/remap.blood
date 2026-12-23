@@ -1,6 +1,6 @@
 /// The system-wide key remap (`UserKeyMapping`), through `hidutil`, the tool Apple documents for it
 /// (Technical Note TN2450): Caps Lock sends F18 while it is the Hyper key.
-namespace rycast.os
+namespace bloodtype.os
 
 /// One remapped key, as HID usages: a page in the high half and a key in the low one.
 @derive(Copy, Eq, Show)

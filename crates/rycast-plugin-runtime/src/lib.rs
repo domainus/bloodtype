@@ -6,7 +6,7 @@
 //! Each plugin is one [`rune_psychoscript::Script`]: a sandboxed Psychoscript (JavaScript) VM
 //! with no file, network, process or timer access beyond what the host hands it. Plugins are
 //! CommonJS (`require` / `module.exports`); `require` resolves:
-//! - `@rycast/plugin`: the host module (`module.rs`), typed by `plugins/rycast.d.ts`.
+//! - `@bloodtype/plugin`: the host module (`module.rs`), typed by `plugins/bloodtype.d.ts`.
 //! - `@rune/ui`, `@rune/signal`: Rune's own modules.
 //! - `@self/<path>` or `./<path>`: a module in the plugin's own folder.
 //!

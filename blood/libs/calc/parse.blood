@@ -4,7 +4,7 @@
 /// Loosest first: `let`, `if`, lambdas and phrases, `to`, `or`, `and`, `not`, comparisons, `+ -`,
 /// `* / mod`, a number beside its unit (`5 m`, tighter than `/`, so `100 km / 2 h` is 50 km/h),
 /// unary minus, `^` (right to left, so `-3 ^ 2` is -9), calls, then atoms.
-namespace rycast.calc
+namespace bloodtype.calc
 
 /// The most readings one span keeps.
 const CAP: u64 = 24

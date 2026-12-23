@@ -1,5 +1,5 @@
 /// More of what the Rust engine said at `NOW`: money, what copying gives, and what gets no row.
-namespace rycast.calc
+namespace bloodtype.calc
 
 /// Answers that note the rates they used.
 priv const MONEY: [(str, str); 39] = [

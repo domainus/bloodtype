@@ -1,6 +1,6 @@
 /// What an expression evaluates to, and how evaluating goes wrong. The kinds are closed: plugins
 /// can't add one.
-namespace rycast.calc
+namespace bloodtype.calc
 
 /// A value's kind, and what a hole or a parameter takes (`Any` is only the latter).
 @derive(Copy, Eq, Show)

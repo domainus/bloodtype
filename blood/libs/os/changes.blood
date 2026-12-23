@@ -1,7 +1,7 @@
 /// The computer's own changes, as the OS reports them (nothing polls): waking and sleeping, the screen
 /// locking, apps coming and going, power, and the network. Plugins' background tasks run on them, so
 /// start one only while some task needs it.
-namespace rycast.os
+namespace bloodtype.os
 
 @derive(Eq, Show)
 pub enum Change {

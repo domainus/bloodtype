@@ -1,7 +1,7 @@
 /// Event taps on macOS: seeing (and for the Hyper key, changing) every key press at the hardware's
 /// level. A tap runs on a thread of its own, since the keyboard waits for it: a busy app must never
 /// delay typing.
-namespace rycast.os
+namespace bloodtype.os
 
 @target(os: "macos")
 pub shareable extern service TapSys {
@@ -21,10 +21,10 @@ pub shareable extern service TapSys {
     fn ask_listen() -> u8 = "CGRequestListenEventAccess"
     fn thread(mut out: Option<Ref>, attributes: Option<Ref>, work: std.ffi.CFn<fn(Option<Ref>) -> Option<Ref>>, context: Ref) -> i32 = "pthread_create"
     fn join(thread: Ref, out: Option<Ref>) -> i32 = "pthread_join"
-    @c_symbol("rycast_os_tap_thread") fn thread_work() -> std.ffi.CFn<fn(Option<Ref>) -> Option<Ref>>
-    @c_symbol("rycast_os_tap_stop") fn stop_work() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>) -> ()>
-    @c_symbol("rycast_os_monitor") fn monitor_work() -> std.ffi.CFn<fn(Option<Ref>, u32, Option<Ref>, Option<Ref>) -> Option<Ref>>
-    @c_symbol("rycast_os_hyper") fn hyper_work() -> std.ffi.CFn<fn(Option<Ref>, u32, Option<Ref>, Option<Ref>) -> Option<Ref>>
+    @c_symbol("bloodtype_os_tap_thread") fn thread_work() -> std.ffi.CFn<fn(Option<Ref>) -> Option<Ref>>
+    @c_symbol("bloodtype_os_tap_stop") fn stop_work() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>) -> ()>
+    @c_symbol("bloodtype_os_monitor") fn monitor_work() -> std.ffi.CFn<fn(Option<Ref>, u32, Option<Ref>, Option<Ref>) -> Option<Ref>>
+    @c_symbol("bloodtype_os_hyper") fn hyper_work() -> std.ffi.CFn<fn(Option<Ref>, u32, Option<Ref>, Option<Ref>) -> Option<Ref>>
 }
 
 /// A tap's memory: where to send, the tap, its thread's run loop, the thread, and which tap it is.
@@ -77,13 +77,13 @@ fn tap_stop(context: Ref) needs { Cf, TapSys, MainSys } {
     let _ = TapSys.join(Ref { raw: peek(context, TAP_THREAD) }, .None)
 }
 
-@c_fn("rycast_os_tap_stop")
+@c_fn("bloodtype_os_tap_stop")
 pub fn on_tap_stop(_timer: Option<Ref>, _context: Option<Ref>) {
     if !(std.os.target() is .MacOs) { return }
     provide { MainSys } { MainSys.stop_loop(MainSys.current_loop()) }
 }
 
-@c_fn("rycast_os_tap_thread")
+@c_fn("bloodtype_os_tap_thread")
 pub fn tap_thread(context: Option<Ref>) -> Option<Ref> {
     if !(std.os.target() is .MacOs) { return .None }
     let .Some(context) = context else { return .None }
@@ -150,7 +150,7 @@ priv const SHORTCUT: u64 = 0x14_0000
 /// Return, Tab, Escape, the arrows, Home, End, Page Up, Page Down, forward delete, keypad Enter.
 priv const MOVES: [i64; 13] = [36, 48, 53, 123, 124, 125, 126, 115, 119, 116, 121, 117, 76]
 
-@c_fn("rycast_os_monitor")
+@c_fn("bloodtype_os_monitor")
 pub fn on_monitored(_proxy: Option<Ref>, kind: u32, event: Option<Ref>, context: Option<Ref>) -> Option<Ref> {
     if !(std.os.target() is .MacOs) { return event }
     let (.Some(seen), .Some(memory)) = (event, context) else { return event }

@@ -1,7 +1,7 @@
 /// A question OpenCode is asking, answered one field at a time on a card, all from the keyboard:
 /// ↑↓ move the highlight and ↵ with nothing typed chooses it, 1–9 pick an option, and anything typed
 /// is the answer (OpenCode's own terminal app adds "Type your own answer" for it). Esc dismisses it.
-namespace rycast.ai
+namespace bloodtype.ai
 
 /// A form being answered.
 @derive(Eq)
@@ -89,7 +89,7 @@ pub fn Asked.rows(a: Asked) -> Vec<CardRow> {
     rows
 }
 
-/// The question in a line with its options, for `rycast ai status`.
+/// The question in a line with its options, for `bloodtype ai status`.
 pub fn Asked.summary(a: Asked) -> str {
     let f = a.field()
     let labels = f.options().map { c => c.label.clone() }

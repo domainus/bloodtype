@@ -1,6 +1,6 @@
 /// What the workers share: the service in use, and the two tasks that hold a connection to it for as
 /// long as the app runs.
-namespace rycast.ai
+namespace bloodtype.ai
 
 priv const LEAST_WAIT_MS: i64 = 500
 priv const MOST_WAIT_MS: i64 = 10000
@@ -10,16 +10,16 @@ pub struct Places {
     /// `<data>/ai`.
     pub dir: str
     /// The `opencode` folder of the app's resources: the instructions, skills and plugin (`GIVEN`)
-    /// Rycast gives OpenCode.
+    /// Blood Type gives OpenCode.
     pub opencode: str
     pub lookout: Lookout
 }
 
-/// The folder chats run in: Rycast's own, so OpenCode never works in a project of the user's by
+/// The folder chats run in: Blood Type's own, so OpenCode never works in a project of the user's by
 /// accident.
 pub fn Places.workspace(p: Places) -> str { "${p.dir}/workspace" }
 
-/// The folder headless questions run in: apart from the chats and without Rycast's tools, which are
+/// The folder headless questions run in: apart from the chats and without Blood Type's tools, which are
 /// offered for the chats' folder only, so a question is only answered.
 pub fn Places.asks(p: Places) -> str { "${p.dir}/asks" }
 
@@ -97,9 +97,9 @@ priv fn same_folder(directory: str, folder: str) -> bool needs { std.sys.Fs } {
     directory == folder || (std.sys.Fs.resolve(folder) ?? "") == directory
 }
 
-/// Offers Rycast's commands to the model as tools. `run` has the UI thread answer a command, just as
-/// it does for `rycast <command>`, and gives up in its own time.
-pub fn offer_tools(link: Link, places: Places, run: |rycast.control.Command| -> rycast.control.Reply, post: |Event| -> ())
+/// Offers Blood Type's commands to the model as tools. `run` has the UI thread answer a command, just as
+/// it does for `bloodtype <command>`, and gives up in its own time.
+pub fn offer_tools(link: Link, places: Places, run: |bloodtype.control.Command| -> bloodtype.control.Reply, post: |Event| -> ())
     needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
     if !link.pointed.wait_cancel(.None) { return }
     let folder = places.workspace()
@@ -116,9 +116,9 @@ pub fn offer_tools(link: Link, places: Places, run: |rycast.control.Command| -> 
 
 /// Hosts the tools on one connection until it closes, and says whether there was one. `having` hears
 /// when OpenCode has them, and when it no longer does.
-priv fn Server.host_tools(s: Server, folder: str, run: |rycast.control.Command| -> rycast.control.Reply, having: |bool| -> ()) -> bool
+priv fn Server.host_tools(s: Server, folder: str, run: |bloodtype.control.Command| -> bloodtype.control.Reply, having: |bool| -> ()) -> bool
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
-    let url = "ws://127.0.0.1:${s.port}/api/experimental/client-mcp?${located(folder)}&name=${RYCAST}"
+    let url = "ws://127.0.0.1:${s.port}/api/experimental/client-mcp?${located(folder)}&name=${BLOOD_TYPE}"
     let headers: Vec<(str, str)> = if s.auth.is_empty() { [] } else { [("Authorization", s.auth.clone())] }
     let config = http.WsDialConfig { allow_insecure: true, allow_private_ips: true, connect_timeout_ms: 3000, client: http.WsClientConfig { max_frame_bytes: 16777216, max_message_bytes: 16777216 } }
     let dialled = provide { http.LiteralLookup } { try http.WsConn.connect_with_roots(url, headers, .None, config, tls.TrustStore.new()) }
@@ -139,9 +139,9 @@ priv fn Server.host_tools(s: Server, folder: str, run: |rycast.control.Command| 
             .Tools { frame } => { having(true); frame }
             .Call { id, tool, arguments } => {
                 let (said, failed) = try {
-                    let reply = run(rycast.control.tool_command(tool, arguments.encode())?)
+                    let reply = run(bloodtype.control.tool_command(tool, arguments.encode())?)
                     (std.json.encode_pretty(reply), reply is .Error { .. })
-                } catch { rycast.control.Usage { why } => (why.clone(), true) }
+                } catch { bloodtype.control.Usage { why } => (why.clone(), true) }
                 tool_result(id, said, failed)
             }
         }

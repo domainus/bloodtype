@@ -1,5 +1,5 @@
 /// What floats over a panel: the action panel's pieces, fades and status pills.
-namespace rycast.kit
+namespace bloodtype.kit
 
 /// The surface of a menu: raised and outlined. No soft shadow: the Rust app clips its own away.
 pub fn floating<Msg>(look: Look, mut v: ui.View<Msg>) -> ui.StyleId {
@@ -27,7 +27,7 @@ pub fn submenu_heading<Msg>(mut look: Look, mut v: ui.View<Msg>, text: str, move
     v.col("back", ui.Box { pad: ui.Insets.xy(MENU_PAD, 0.0) }) { mut v =>
         v.row("heading", ui.Box { style: hover, h: .Fixed(MENU_HEAD_H), gap: 6.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
             v.on_click(move press)
-            look.icons.draw(mut v, "chevron", "rycast-chevron-left", 11.0, look.palette.rgba(.SecondaryText))
+            look.icons.draw(mut v, "chevron", "bloodtype-chevron-left", 11.0, look.palette.rgba(.SecondaryText))
             label(look, mut v, "text", text, look.style.types.heading, .SecondaryText, .Fill)
         }
         over(mut v)

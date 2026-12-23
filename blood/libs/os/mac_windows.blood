@@ -1,7 +1,7 @@
 /// Other apps' windows on macOS: listing, focusing and placing them. The order things are done in is
 /// Tinycast's (`Tinycast/Features/WindowManagement/Service/AXWindowAccess.swift`, explained in its
 /// `docs/features/window-management.md`).
-namespace rycast.os
+namespace bloodtype.os
 
 priv const WINDOW_SECONDS: f32 = 1.0
 /// How far off an app may be and still count as having taken the frame.

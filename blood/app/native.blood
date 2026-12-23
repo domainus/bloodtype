@@ -1,7 +1,7 @@
 /// The part of the state that is about the machine: hotkeys, where the panel stands, the camera, the
 /// Hyper Key and what shows beside the launcher. Each has its own file and its own machine; this one
 /// only joins them to the app's.
-namespace rycast
+namespace bloodtype
 
 pub struct Native {
     pub hotkeys: HotkeyState
@@ -15,7 +15,7 @@ pub struct Native {
 }
 
 /// What was saved of it.
-pub fn Native.load(store: rycast.store.Store) -> Native needs { std.sys.Fs } {
+pub fn Native.load(store: bloodtype.store.Store) -> Native needs { std.sys.Fs } {
     Native { hotkeys: HotkeyState.load(store), position: Placement.load(store), camera: CameraState.load(store), tour: store.read<Tour>("welcome") ?? .Fresh }
 }
 
@@ -31,7 +31,7 @@ pub enum NativeMsg {
 
 /// What the native workers finished.
 pub enum NativeDone {
-    Hotkey { event: rycast.os.HotkeyEvent }
+    Hotkey { event: bloodtype.os.HotkeyEvent }
     Camera { news: CameraNews }
     /// Something the camera asked for was kept, or why not.
     Kept { told: Result<str, str>, how: Keep, reply: Option<u64> }
@@ -40,20 +40,20 @@ pub enum NativeDone {
 
 /// What waits, for the service workers.
 pub enum NativeJob {
-    StopCamera { port: rycast.os.CameraPort }
-    KeepPhoto { picture: rycast.os.Picture, how: Keep, reply: Option<u64>, at: u64 }
+    StopCamera { port: bloodtype.os.CameraPort }
+    KeepPhoto { picture: bloodtype.os.Picture, how: Keep, reply: Option<u64>, at: u64 }
     WriteCapture { file: str, text: str }
 }
 
-pub fn native_work(session: rycast.platform.Session, move job: NativeJob) -> Option<NativeDone> needs { std.sys.Fs, std.sys.Clock, rycast.os.Camera, rycast.os.Clipboard } {
+pub fn native_work(session: bloodtype.platform.Session, move job: NativeJob) -> Option<NativeDone> needs { std.sys.Fs, std.sys.Clock, bloodtype.os.Camera, bloodtype.os.Clipboard } {
     match move job {
-        .StopCamera(port) => { rycast.os.Camera.stop(port); .None }
+        .StopCamera(port) => { bloodtype.os.Camera.stop(port); .None }
         .KeepPhoto { picture, how, reply, at } => {
-            let told: Result<str, str> = try { .Ok(keep_photo(session, picture, how, at)?) } catch { rycast.os.Refused { why } => .Err(why) }
+            let told: Result<str, str> = try { .Ok(keep_photo(session, picture, how, at)?) } catch { bloodtype.os.Refused { why } => .Err(why) }
             .Some(.Kept { told, how, reply })
         }
         .WriteCapture { file, text } => {
-            let told: Result<str, str> = try { .Ok(write_capture(file, text)?) } catch { rycast.os.Refused { why } => .Err(why) }
+            let told: Result<str, str> = try { .Ok(write_capture(file, text)?) } catch { bloodtype.os.Refused { why } => .Err(why) }
             .Some(.Captured(told))
         }
     }
@@ -77,7 +77,7 @@ pub fn native_landed(mut s: State, move done: NativeDone, mut cmds: ui.Cmds<Msg>
     }
 }
 
-/// Rycast's own commands about the machine. `.None` when `name` isn't one.
+/// Blood Type's own commands about the machine. `.None` when `name` isn't one.
 pub fn native_command(mut s: State, name: str, mut cmds: ui.Cmds<Msg>) -> Option<Result<(), str>> {
     match name {
         "window.reset" => { reset_position(mut s); s.toast = .Some("Window position reset") }
@@ -88,7 +88,7 @@ pub fn native_command(mut s: State, name: str, mut cmds: ui.Cmds<Msg>) -> Option
     .Some(.Ok(()))
 }
 
-pub fn native_commands() -> Vec<rycast.catalog.Item> {
+pub fn native_commands() -> Vec<bloodtype.catalog.Item> {
     [
         command("window.reset", "Reset Window Position", "move", ["move", "drag", "center", "centre", "default", "place"])
         command("camera.open", "Open Camera", "camera", ["photo", "selfie", "webcam", "facetime", "mirror"])
@@ -128,9 +128,9 @@ fn camera_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, wires: Wires) -> bo
 }
 
 /// What only the window's own thread may do, once a turn. True when the windows changed.
-pub fn native_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, keys: Option<rycast.os.HotkeyPort>) -> bool
-    needs { ui.WindowHost, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop } {
-    if keys is .Some(port) { if s.native.hotkeys.take() is .Some(chords) { rycast.os.Hotkeys.bind(port, chords) } }
+pub fn native_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, keys: Option<bloodtype.os.HotkeyPort>) -> bool
+    needs { ui.WindowHost, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop } {
+    if keys is .Some(port) { if s.native.hotkeys.take() is .Some(chords) { bloodtype.os.Hotkeys.bind(port, chords) } }
     if !s.native.position.is_curious() { return false }
     let before = s.native.position.at
     let _ = r.with_window(.Launcher) { mut w => position_turn(mut s, look_around(mut w)) }

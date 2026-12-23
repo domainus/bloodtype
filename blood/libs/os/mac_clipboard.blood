@@ -1,5 +1,5 @@
 /// The general pasteboard. `NSPasteboard` may be used from any thread.
-namespace rycast.os
+namespace bloodtype.os
 
 @target(os: "macos")
 pub shareable extern service ClipSys {

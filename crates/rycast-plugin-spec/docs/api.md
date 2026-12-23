@@ -60,7 +60,7 @@ List them in `plugin.toml` as `permissions = ["clipboard.read", "net:api.github.
 | `text.expand` | Expand keywords wherever you type. | yes |
 | `process` | Run programs on this computer. | yes |
 | `mcp` | Call tools of the MCP servers set up in OpenCode. | yes |
-| `rycast` | Run Rycast's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings. | yes |
+| `bloodtype` | Run Blood Type's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings. | yes |
 
 ## Services
 
@@ -77,7 +77,7 @@ Writes to the host's log, prefixed with the plugin's id.
 
 ### Environment
 
-Where the plugin runs: appearance, Rycast's version, the platform, its support folder.
+Where the plugin runs: appearance, Blood Type's version, the platform, its support folder.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
@@ -134,7 +134,7 @@ System notifications (macOS Notification Center, the Linux desktop's notificatio
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
-| `Notify.Show(title: string, body?: string)` | `Promise<void>` | `notifications` | Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Rycast, or no notification service). The first one on macOS may ask the user to allow notifications for Rycast. |
+| `Notify.Show(title: string, body?: string)` | `Promise<void>` | `notifications` | Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Blood Type, or no notification service). The first one on macOS may ask the user to allow notifications for Blood Type. |
 
 ### Banner
 
@@ -151,7 +151,7 @@ The user's calendars and events (EventKit on macOS: every account set up in Cale
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
-| `Calendar.Access()` | `Promise<CalendarAccess>` | `calendar` | Whether Rycast may read calendars. Never asks. |
+| `Calendar.Access()` | `Promise<CalendarAccess>` | `calendar` | Whether Blood Type may read calendars. Never asks. |
 | `Calendar.RequestAccess()` | `Promise<CalendarAccess>` | `calendar` | Asks the system for access if the user hasn't been asked yet, and resolves with the answer. Call it from something the user did (opening a view), never from a background task. |
 | `Calendar.Calendars()` | `Promise<CalendarInfo[]>` | `calendar` | Every calendar. Rejects without access. |
 | `Calendar.Events(start: number, end: number)` | `Promise<CalendarEvent[]>` | `calendar` | The occurrences overlapping `start`..`end` (milliseconds since 1970), recurring ones expanded, in start order. Rejects without access. |
@@ -213,12 +213,12 @@ The plugin's own secrets in the system keychain.
 
 ### Accessibility
 
-The OS switch that lets Rycast see and drive other apps (macOS: System Settings → Privacy & Security → Accessibility). `Windows`, `Menus` and the selected text need it.
+The OS switch that lets Blood Type see and drive other apps (macOS: System Settings → Privacy & Security → Accessibility). `Windows`, `Menus` and the selected text need it.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
-| `Accessibility.Granted()` | `Promise<boolean>` | `accessibility` | Whether Rycast has the access now. Always `true` where the OS has no such switch. |
-| `Accessibility.Request()` | `Promise<void>` | `accessibility` | Lists Rycast in the OS's Accessibility settings and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only. |
+| `Accessibility.Granted()` | `Promise<boolean>` | `accessibility` | Whether Blood Type has the access now. Always `true` where the OS has no such switch. |
+| `Accessibility.Request()` | `Promise<void>` | `accessibility` | Lists Blood Type in the OS's Accessibility settings and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only. |
 
 ### Windows
 
@@ -227,7 +227,7 @@ Other apps' windows (OS accessibility; macOS asks once for Accessibility access)
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `Windows.List(all?: boolean)` | `Promise<WindowInfo[]>` | `accessibility` | The previous app's windows, or every app's with `all`. |
-| `Windows.Focused(pid?: number)` | `Promise<WindowInfo \| undefined>` | `accessibility` | The window in front: the focused window of the app in front, or of the app Rycast opened over while Rycast is in front. With `pid` (from `Apps.Running`), that app's window instead, in front or not: its focused window, else its main one, else its first. Never a sheet, a popover or a minimized window; `undefined` when there is none (an app still starting up has none yet). |
+| `Windows.Focused(pid?: number)` | `Promise<WindowInfo \| undefined>` | `accessibility` | The window in front: the focused window of the app in front, or of the app Blood Type opened over while Blood Type is in front. With `pid` (from `Apps.Running`), that app's window instead, in front or not: its focused window, else its main one, else its first. Never a sheet, a popover or a minimized window; `undefined` when there is none (an app still starting up has none yet). |
 | `Windows.Focus(window: WindowRef)` | `Promise<void>` | `accessibility` | Brings a window forward. |
 | `Windows.Move(window: WindowRef, frame: Frame, options?: MoveOptions)` | `Promise<Frame>` | `accessibility` | Moves and resizes a window, and resolves with where it really landed (apps round sizes to their own grid or keep a minimum size). |
 | `Windows.SetFullscreen(window: WindowRef, on: boolean)` | `Promise<void>` | `accessibility` | Enters or leaves the OS's own fullscreen. Resolves once the window says it has switched; the animation runs on for about half a second after. |
@@ -244,12 +244,12 @@ The menu bar of the app the user came from.
 
 ### Apps
 
-Running apps, and the app the user came from. To find or open an installed app, use `Rycast.Run("actions", { prefix: "app:" })` and `Rycast.Run("run", { action })`.
+Running apps, and the app the user came from. To find or open an installed app, use `BloodType.Run("actions", { prefix: "app:" })` and `BloodType.Run("run", { action })`.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `Apps.Running()` | `Promise<RunningApp[]>` | none | Running apps with a user interface. |
-| `Apps.Frontmost()` | `Promise<RunningApp \| undefined>` | none | The app that was frontmost when Rycast opened: the one paste, menus and the selection act on. `undefined` when none was (or it isn't known yet). |
+| `Apps.Frontmost()` | `Promise<RunningApp \| undefined>` | none | The app that was frontmost when Blood Type opened: the one paste, menus and the selection act on. `undefined` when none was (or it isn't known yet). |
 | `Apps.Quit(pid: number, force?: boolean)` | `Promise<void>` | `apps` | Quits a running app. |
 
 ### Files
@@ -269,7 +269,7 @@ What is selected in the app the user came from: text, or files in Finder.
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `Selection.Get()` | `Promise<string>` | `selection` | The selected text. |
-| `Selection.Files()` | `Promise<string[]>` | `selection` | The paths of the files and folders selected in Finder, when Finder was the frontmost app when Rycast opened (Raycast's `getSelectedFinderItems`). Rejects when it wasn't, and on Linux. The first call may ask to let Rycast control Finder. |
+| `Selection.Files()` | `Promise<string[]>` | `selection` | The paths of the files and folders selected in Finder, when Finder was the frontmost app when Blood Type opened (Raycast's `getSelectedFinderItems`). Rejects when it wasn't, and on Linux. The first call may ask to let Blood Type control Finder. |
 
 ### System
 
@@ -285,91 +285,91 @@ Runs a program. The strongest permission: the user is warned.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
-| `Process.Run(program: string, args?: string[], options?: ProcessOptions)` | `Promise<ProcessResult>` | `process` | Runs and waits (30 s by default; `options.timeout` changes it). The program is looked up on the `PATH` the user's login shell sets, so tools from Homebrew or rustup are found even when Rycast was started from the Dock. Rejects when it isn't installed, `cwd` isn't a folder or it runs out of time (it is stopped); a non-zero exit resolves, with its `status`. |
+| `Process.Run(program: string, args?: string[], options?: ProcessOptions)` | `Promise<ProcessResult>` | `process` | Runs and waits (30 s by default; `options.timeout` changes it). The program is looked up on the `PATH` the user's login shell sets, so tools from Homebrew or rustup are found even when Blood Type was started from the Dock. Rejects when it isn't installed, `cwd` isn't a folder or it runs out of time (it is stopped); a non-zero exit resolves, with its `status`. |
 
 ### MCP
 
-The MCP servers the user set up in OpenCode, called with no model. OpenCode holds every connection and sign-in; Rycast passes the call through it, so OpenCode's own permission rules still apply.
+The MCP servers the user set up in OpenCode, called with no model. OpenCode holds every connection and sign-in; Blood Type passes the call through it, so OpenCode's own permission rules still apply.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `MCP.Call(server: string, tool: string, args?: Record<string, unknown>)` | `Promise<any>` | `mcp` | Calls `tool` of `server` (as Code Mode names them: `tools.<server>.<tool>`) and resolves with its result: the structured result, JSON a text result holds, or the text. Rejects with the server's error, or when OpenCode isn't reachable. |
 
-### Rycast
+### BloodType
 
-Rycast's own commands: everything `rycast <command>` and Quick AI's tools can do (run an action, ask Quick AI, the calculator, search, hotkeys, aliases…), as plugins may send them. Each is typed in `Rycast.Commands`; the API reference lists them. Commands that only read need nothing; commands that change something need `rycast`. OS capabilities (clipboard, selection, HTTP, files) are the other services, never commands.
+Blood Type's own commands: everything `bloodtype <command>` and Quick AI's tools can do (run an action, ask Quick AI, the calculator, search, hotkeys, aliases…), as plugins may send them. Each is typed in `BloodType.Commands`; the API reference lists them. Commands that only read need nothing; commands that change something need `bloodtype`. OS capabilities (clipboard, selection, HTTP, files) are the other services, never commands.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
-| `Rycast.Run(command: C, ...args: {} extends Rycast.Commands[C]["args"] ? [args?: Rycast.Commands[C]["args"]] : [args: Rycast.Commands[C]["args"]])` | `Promise<Rycast.Commands[C]["reply"]>` | none | Runs a command as the CLI does, with the same answer, and resolves with its reply (`reply` names its kind). Rejects with the reason when Rycast refuses or fails it, when the command isn't one plugins may send, or when it changes something and `rycast` isn't granted. |
+| `BloodType.Run(command: C, ...args: {} extends BloodType.Commands[C]["args"] ? [args?: BloodType.Commands[C]["args"]] : [args: BloodType.Commands[C]["args"]])` | `Promise<BloodType.Commands[C]["reply"]>` | none | Runs a command as the CLI does, with the same answer, and resolves with its reply (`reply` names its kind). Rejects with the reason when Blood Type refuses or fails it, when the command isn't one plugins may send, or when it changes something and `bloodtype` isn't granted. |
 
-## Rycast commands
+## Blood Type commands
 
-What `Rycast.Run(command, args)` may send: Rycast's own commands, the same ones `rycast <command>` and Quick AI's tools send (generated from `crates/rycast-control/src/table.rs`). Arguments and replies are typed in `plugins/rycast.d.ts` (`Rycast.Commands`); `docs/cli.md` spells each on the command line. A refused or failed command rejects with the reason.
+What `BloodType.Run(command, args)` may send: Blood Type's own commands, the same ones `bloodtype <command>` and Quick AI's tools send (generated from `crates/rycast-control/src/table.rs`). Arguments and replies are typed in `plugins/bloodtype.d.ts` (`BloodType.Commands`); `docs/cli.md` spells each on the command line. A refused or failed command rejects with the reason.
 
 | Command | Needs | Replies | What it does |
 |---|---|---|---|
-| `status` | nothing | `status` | What the running Rycast is doing. |
-| `open` | `rycast` | `done`, `unchanged` | Summon the launcher, with QUERY typed in. |
-| `hide` | `rycast` | `done`, `unchanged` | Close the launcher. |
-| `toggle` | `rycast` | `done`, `unchanged` | Summon or close the launcher, as its hotkey does. |
+| `status` | nothing | `status` | What the running Blood Type is doing. |
+| `open` | `bloodtype` | `done`, `unchanged` | Summon the launcher, with QUERY typed in. |
+| `hide` | `bloodtype` | `done`, `unchanged` | Close the launcher. |
+| `toggle` | `bloodtype` | `done`, `unchanged` | Summon or close the launcher, as its hotkey does. |
 | `launcher` | nothing | `launcher` | The launcher's phase, query, view and rows. |
 | `search` | nothing | `items` | Rank QUERY as one keystroke does, without opening the launcher. |
 | `calc` | nothing | `calc` | The calculator's answer to QUERY (root search's first row); --explain lists every reading, ranked. |
 | `actions` | nothing | `items` | Every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX. |
-| `run` | `rycast` | `done`, `unchanged` | Run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data, --then chains a step: the view ACTION opens offers it as its ↵ action. |
+| `run` | `bloodtype` | `done`, `unchanged` | Run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data, --then chains a step: the view ACTION opens offers it as its ↵ action. |
 | `hotkeys.list` | nothing | `hotkeys` | Every bound hotkey and default. |
-| `hotkeys.bind` | `rycast` | `done`, `unchanged` | Bind CHORD (alt+space, cmd+shift+v) to ACTION. |
-| `hotkeys.unbind` | `rycast` | `done`, `unchanged` | Clear ACTION's hotkey. |
-| `hotkeys.reset` | `rycast` | `done`, `unchanged` | Restore ACTION's default hotkey. |
+| `hotkeys.bind` | `bloodtype` | `done`, `unchanged` | Bind CHORD (alt+space, cmd+shift+v) to ACTION. |
+| `hotkeys.unbind` | `bloodtype` | `done`, `unchanged` | Clear ACTION's hotkey. |
+| `hotkeys.reset` | `bloodtype` | `done`, `unchanged` | Restore ACTION's default hotkey. |
 | `aliases.list` | nothing | `aliases` | Every alias. |
-| `aliases.set` | `rycast` | `done`, `unchanged` | Give ACTION an alias, or remove it. |
+| `aliases.set` | `bloodtype` | `done`, `unchanged` | Give ACTION an alias, or remove it. |
 | `favorites.list` | nothing | `favorites` | The favorites, top first. |
-| `favorites.add` | `rycast` | `done`, `unchanged` | Pin ACTION to the end of Favorites. |
-| `favorites.remove` | `rycast` | `done`, `unchanged` | Unpin ACTION from Favorites. |
-| `favorites.move` | `rycast` | `done`, `unchanged` | Move favorite ACTION to POSITION (1 is the top). |
-| `usage.reset` | `rycast` | `done`, `unchanged` | Forget ACTION's usage history, or everything's. |
+| `favorites.add` | `bloodtype` | `done`, `unchanged` | Pin ACTION to the end of Favorites. |
+| `favorites.remove` | `bloodtype` | `done`, `unchanged` | Unpin ACTION from Favorites. |
+| `favorites.move` | `bloodtype` | `done`, `unchanged` | Move favorite ACTION to POSITION (1 is the top). |
+| `usage.reset` | `bloodtype` | `done`, `unchanged` | Forget ACTION's usage history, or everything's. |
 | `plugins.list` | nothing | `plugins` | Loaded plugins, their commands and permissions. |
-| `plugins.reload` | `rycast` | `done`, `unchanged` | Reload every plugin. |
+| `plugins.reload` | `bloodtype` | `done`, `unchanged` | Reload every plugin. |
 | `plugins.files` | nothing | `plugin-files` | A plugin's source files, built-in or yours. |
 | `plugins.log` | nothing | `plugin-log` | What plugin ID logged, toasted and threw lately (each save clears it). |
 | `tasks.list` | nothing | `tasks` | Every plugin's background tasks: when each runs, whether it is on, its last and next run and last error. |
-| `tasks.run` | `rycast` | `done`, `unchanged` | Run background task ID (`plugin.task`) now; its event is `{ on: "manual", data: JSON }`. |
+| `tasks.run` | `bloodtype` | `done`, `unchanged` | Run background task ID (`plugin.task`) now; its event is `{ on: "manual", data: JSON }`. |
 | `permissions.list` | nothing | `permissions` | Every plugin permission and its answer. |
-| `settings.open` | `rycast` | `done`, `unchanged` | Open Settings (general, appearance, hotkeys, extensions, aliases). |
-| `window.reset` | `rycast` | `done`, `unchanged` | Put the launcher back at its default spot (forget where it was dragged). |
-| `apps.rescan` | `rycast` | `done`, `unchanged` | Rescan installed applications. |
+| `settings.open` | `bloodtype` | `done`, `unchanged` | Open Settings (general, appearance, hotkeys, extensions, aliases). |
+| `window.reset` | `bloodtype` | `done`, `unchanged` | Put the launcher back at its default spot (forget where it was dragged). |
+| `apps.rescan` | `bloodtype` | `done`, `unchanged` | Rescan installed applications. |
 | `theme.list` | nothing | `themes` | The appearance (system, light, dark), the theme each uses, and every theme. |
-| `theme.set` | `rycast` | `done`, `unchanged` | Use THEME (an id or name) for its appearance. |
-| `theme.appearance` | `rycast` | `done`, `unchanged` | Follow the system's appearance, or always show light or dark. |
+| `theme.set` | `bloodtype` | `done`, `unchanged` | Use THEME (an id or name) for its appearance. |
+| `theme.appearance` | `bloodtype` | `done`, `unchanged` | Follow the system's appearance, or always show light or dark. |
 | `theme.show` | nothing | `theme` | A theme as it draws (the one showing when left out): every colour, style setting and text style, and your changes to it. |
-| `theme.change` | `rycast` | `done`, `unchanged` | Change only what KEY names in the theme showing (a colour like accent, a style setting like row_height, a text style like row); VALUE is JSON, else text. |
-| `theme.reset` | `rycast` | `done`, `unchanged` | Drop every change to a theme (the one showing when left out), so it looks as it comes. |
-| `theme.customize` | `rycast` | `done`, `unchanged` | Copy the theme in use into the themes folder as a file to edit (every colour token), and use it. |
-| `login` | `rycast` | `done`, `unchanged` | Whether Rycast launches at login (macOS: Rycast.app only), or turn it on or off. |
-| `camera.open` | `rycast` | `done`, `unchanged` | Show the camera's live preview. |
-| `camera.photo` | `rycast` | `done`, `unchanged` | Take a photo into Pictures. |
-| `camera.copy` | `rycast` | `done`, `unchanged` | Take a photo onto the clipboard. |
-| `camera.switch` | `rycast` | `done`, `unchanged` | Switch to CAMERA (a name or id, as ⌘K's Switch Camera… lists them), or to the next camera. |
-| `camera.mirror` | `rycast` | `done`, `unchanged` | Flip the preview and photos left to right. |
-| `camera.close` | `rycast` | `done`, `unchanged` | Leave the camera preview. |
-| `ai.open` | `rycast` | `done`, `unchanged` | Show Quick AI; with TEXT, ask it in a new chat (--ask), or leave it typed in. |
-| `ai.ask` | `rycast` | `answer` | Ask TEXT in a session of its own that never shows, and print the whole answer once it's done. |
-| `ai.stop` | `rycast` | `done`, `unchanged` | Stop the answer coming in: the chat showing's, or CHAT's (showing or running in the background). |
-| `ai.switch` | `rycast` | `done`, `unchanged` | Show the chat running in the background that most needs a look (⌘J): one waiting on you, then one that ended, then the one running longest. |
-| `ai.new` | `rycast` | `done`, `unchanged` | Start a new, empty chat. |
-| `ai.regenerate` | `rycast` | `done`, `unchanged` | Ask the last question again. |
-| `ai.copy` | `rycast` | `done`, `unchanged` | Copy answer N (from 1), or the last answer. |
-| `ai.paste` | `rycast` | `done`, `unchanged` | Paste the last answer into the app in front. |
+| `theme.change` | `bloodtype` | `done`, `unchanged` | Change only what KEY names in the theme showing (a colour like accent, a style setting like row_height, a text style like row); VALUE is JSON, else text. |
+| `theme.reset` | `bloodtype` | `done`, `unchanged` | Drop every change to a theme (the one showing when left out), so it looks as it comes. |
+| `theme.customize` | `bloodtype` | `done`, `unchanged` | Copy the theme in use into the themes folder as a file to edit (every colour token), and use it. |
+| `login` | `bloodtype` | `done`, `unchanged` | Whether Blood Type launches at login (macOS: Blood Type.app only), or turn it on or off. |
+| `camera.open` | `bloodtype` | `done`, `unchanged` | Show the camera's live preview. |
+| `camera.photo` | `bloodtype` | `done`, `unchanged` | Take a photo into Pictures. |
+| `camera.copy` | `bloodtype` | `done`, `unchanged` | Take a photo onto the clipboard. |
+| `camera.switch` | `bloodtype` | `done`, `unchanged` | Switch to CAMERA (a name or id, as ⌘K's Switch Camera… lists them), or to the next camera. |
+| `camera.mirror` | `bloodtype` | `done`, `unchanged` | Flip the preview and photos left to right. |
+| `camera.close` | `bloodtype` | `done`, `unchanged` | Leave the camera preview. |
+| `ai.open` | `bloodtype` | `done`, `unchanged` | Show Quick AI; with TEXT, ask it in a new chat (--ask), or leave it typed in. |
+| `ai.ask` | `bloodtype` | `answer` | Ask TEXT in a session of its own that never shows, and print the whole answer once it's done. |
+| `ai.stop` | `bloodtype` | `done`, `unchanged` | Stop the answer coming in: the chat showing's, or CHAT's (showing or running in the background). |
+| `ai.switch` | `bloodtype` | `done`, `unchanged` | Show the chat running in the background that most needs a look (⌘J): one waiting on you, then one that ended, then the one running longest. |
+| `ai.new` | `bloodtype` | `done`, `unchanged` | Start a new, empty chat. |
+| `ai.regenerate` | `bloodtype` | `done`, `unchanged` | Ask the last question again. |
+| `ai.copy` | `bloodtype` | `done`, `unchanged` | Copy answer N (from 1), or the last answer. |
+| `ai.paste` | `bloodtype` | `done`, `unchanged` | Paste the last answer into the app in front. |
 | `ai.history` | nothing | `chats` | Every chat, newest first. |
 | `ai.show` | nothing | `ai` | A chat's transcript (the current one without CHAT). |
-| `ai.resume` | `rycast` | `done`, `unchanged` | Make CHAT the current chat, and show it. |
-| `ai.delete` | `rycast` | `done`, `unchanged` | Delete a chat, or every chat. |
+| `ai.resume` | `bloodtype` | `done`, `unchanged` | Make CHAT the current chat, and show it. |
+| `ai.delete` | `bloodtype` | `done`, `unchanged` | Delete a chat, or every chat. |
 | `ai.status` | nothing | `ai` | The OpenCode service, the tool bridge and the current chat. |
 | `ai.tools` | nothing | `tools` | The tools Quick AI offers OpenCode. |
 | `ai.models` | nothing | `models` | The models OpenCode offers Quick AI, the one it asks with marked. |
-| `ai.model` | `rycast` | `done`, `unchanged` | Ask with MODEL (provider/model, its id or its name) from the next question on; default follows OpenCode's. |
-| `ai.attach` | `rycast` | `done`, `unchanged` | Show Quick AI with FILEs in the composer, sent with the next question (pictures show as thumbnails), as ⌘V of files copied in Finder does. |
+| `ai.model` | `bloodtype` | `done`, `unchanged` | Ask with MODEL (provider/model, its id or its name) from the next question on; default follows OpenCode's. |
+| `ai.attach` | `bloodtype` | `done`, `unchanged` | Show Quick AI with FILEs in the composer, sent with the next question (pictures show as thumbnails), as ⌘V of files copied in Finder does. |
 | `ai.servers` | nothing | `servers` | The MCP servers set up in OpenCode, which @NAME in root search and the "Ask NAME" commands (run ask:NAME) ask Quick AI with. |
 
 ## Types
@@ -386,7 +386,7 @@ A command the launcher lists and runs.
 | `keywords?` | `string[]` | Extra words the search field matches. |
 | `icon?` | `Image` | The row's icon. |
 | `hotkey?` | `string` | A suggested global chord (`cmd+shift+e`). Never bound until the user accepts it in Settings. |
-| `hidden?` | `boolean` | Left out of root search: the command runs only by its action id (a hotkey, `Rycast.Run("run", …)`, or another command's `then` step). |
+| `hidden?` | `boolean` | Left out of root search: the command runs only by its action id (a hotkey, `BloodType.Run("run", …)`, or another command's `then` step). |
 | `arguments?` | `ArgumentSpec[]` | Up to three values the command asks for before it runs, filled in beside the search bar (Raycast's command arguments). The first text argument can also be typed after one of the command's keywords (or its alias) and a space. `run` gets them in `props.arguments`, by name. |
 | `run` | `(props: LaunchProps) => void \| Nav \| Promise<void \| Nav>` | Runs when the command is picked, with its arguments, how it was launched, and any `context` the launcher passed. Return a `Nav` to open a view. |
 
@@ -404,7 +404,7 @@ One value a command asks for before it runs.
 
 ### LaunchType
 
-How a command was started: picked in the launcher, by its hotkey, by `rycast run` on the command line, by Quick AI, or by a plugin's `Rycast.Run("run", …)`.
+How a command was started: picked in the launcher, by its hotkey, by `bloodtype run` on the command line, by Quick AI, or by a plugin's `BloodType.Run("run", …)`.
 
 ```ts
 type LaunchType = "launcher" | "hotkey" | "cli" | "ai" | "plugin";
@@ -418,7 +418,7 @@ What a command's `run` receives.
 |---|---|---|
 | `arguments` | `Record<string, string>` | Each argument's value by its name (`""` when it was left empty). |
 | `launchType` | `LaunchType` | How it was started. |
-| `context?` | `any` | The data whoever launched it passed (`Rycast.Run("run", { action, context })`), for one command to hand another a payload. |
+| `context?` | `any` | The data whoever launched it passed (`BloodType.Run("run", { action, context })`), for one command to hand another a payload. |
 
 ### Nav
 
@@ -487,7 +487,7 @@ One of an alert's buttons.
 
 ### ColorName
 
-A colour that follows the appearance: Rycast picks its light or dark shade.
+A colour that follows the appearance: Blood Type picks its light or dark shade.
 
 ```ts
 type ColorName = "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "magenta" | "primaryText" | "secondaryText";
@@ -525,7 +525,7 @@ An image with its source and how to draw it. Give exactly one source: `glyph`, `
 | Field | Type | Description |
 |---|---|---|
 | `glyph?` | `string` | A short text glyph (an emoji or symbol). |
-| `symbol?` | `string` | A Lucide line icon by name (`camera`, `folder-open`; every icon at https://lucide.dev/icons), drawn in the text's colour or `tint`. Rycast bundles the whole set, so it draws the same on every OS; an unknown name draws `fallback`. |
+| `symbol?` | `string` | A Lucide line icon by name (`camera`, `folder-open`; every icon at https://lucide.dev/icons), drawn in the text's colour or `tint`. Blood Type bundles the whole set, so it draws the same on every OS; an unknown name draws `fallback`. |
 | `url?` | `string` | An `https://` (or `http://`) PNG, JPEG, GIF, WebP or ICO. Downloaded once and cached on disk; needs no permission. |
 | `asset?` | `string` | A picture file inside the plugin's folder, relative to it (`assets/logo.png`). |
 | `file?` | `string` | A picture file by absolute path (`~/` allowed): PNG, JPEG, GIF, WebP or ICO. |
@@ -877,12 +877,12 @@ A row shown under the results (and alone when nothing matches): "Search the web 
 
 ### BackgroundTaskSpec
 
-JavaScript the host runs when one of its triggers fires (`on`). The host owns every trigger: a task never runs twice at once, a run that takes over 60 seconds counts as failed, failures back off (1, 5, then 30 minutes) and five in a row switch the task off until the user turns it back on. Settings → Extensions lists each task with its last and next run, and `rycast tasks` lists, runs and switches them.
+JavaScript the host runs when one of its triggers fires (`on`). The host owns every trigger: a task never runs twice at once, a run that takes over 60 seconds counts as failed, failures back off (1, 5, then 30 minutes) and five in a row switch the task off until the user turns it back on. Settings → Extensions lists each task with its last and next run, and `bloodtype tasks` lists, runs and switches them.
 
 | Field | Type | Description |
 |---|---|---|
 | `id` | `string` | Unique within the plugin. Adding a task with an id already added replaces it. |
-| `on` | `TaskTrigger \| TaskTrigger[]` | When it runs: one trigger or several. Every task can also be run by hand (Settings, `rycast tasks run`), with `{ on: "manual" }`. |
+| `on` | `TaskTrigger \| TaskTrigger[]` | When it runs: one trigger or several. Every task can also be run by hand (Settings, `bloodtype tasks run`), with `{ on: "manual" }`. |
 | `run` | `(event: TaskEvent) => void \| TaskResult \| Promise<void \| TaskResult>` | The work. `event` says which trigger fired. Return `{ next }` to also run at that time. |
 
 ### TaskTrigger
@@ -913,7 +913,7 @@ What fired a background task's run.
 | Field | Type | Description |
 |---|---|---|
 | `on` | `"start" \| "every" \| "at" \| "next" \| "manual" \| "clipboard" \| "calendar" \| "files" \| "app" \| "wake" \| "sleep" \| "lock" \| "unlock" \| "power" \| "battery" \| "network"` | The trigger. |
-| `late?` | `boolean` | `every`, `at` and `next`: the time passed while the computer slept or Rycast was quit, so the run is late. |
+| `late?` | `boolean` | `every`, `at` and `next`: the time passed while the computer slept or Blood Type was quit, so the run is late. |
 | `scheduled?` | `number` | `every`, `at` and `next`: when the run was due (ms since the epoch). |
 | `text?` | `string` | `clipboard`: the copied text. |
 | `paths?` | `string[]` | `files`: the files that changed (those still waiting while a run went on are gathered into the next run). |
@@ -925,7 +925,7 @@ What fired a background task's run.
 | `charging?` | `boolean` | `power` and `battery`: whether the battery is charging. |
 | `online?` | `boolean` | `network`: whether the computer is online. |
 | `interface?` | `"wifi" \| "ethernet" \| "cellular" \| "other"` | `network`: how it is connected, when online. |
-| `data?` | `unknown` | `manual`: the JSON given with `rycast tasks run ID --event JSON`, if any. |
+| `data?` | `unknown` | `manual`: the JSON given with `bloodtype tasks run ID --event JSON`, if any. |
 
 ### TaskResult
 
@@ -999,7 +999,7 @@ How `Process.Run` starts a program.
 |---|---|---|
 | `stdin?` | `string` | Text fed to its input. |
 | `cwd?` | `string` | The folder it runs in (`~` is the home folder). |
-| `env?` | `Record<string, string>` | Environment variables set on top of Rycast's own (with the login shell's `PATH`). A `PATH` here replaces that one. |
+| `env?` | `Record<string, string>` | Environment variables set on top of Blood Type's own (with the login shell's `PATH`). A `PATH` here replaces that one. |
 | `timeout?` | `number` | Seconds to wait before stopping it: 30 by default, 600 at most. |
 
 ### HttpInit
@@ -1124,12 +1124,12 @@ Where the plugin runs.
 
 | Field | Type | Description |
 |---|---|---|
-| `appearance` | `"light" \| "dark"` | The appearance Rycast draws with now (its own setting, or the system's). |
-| `theme` | `string` | The name of the theme Rycast draws with now. |
-| `rycastVersion` | `string` | Rycast's version. |
+| `appearance` | `"light" \| "dark"` | The appearance Blood Type draws with now (its own setting, or the system's). |
+| `theme` | `string` | The name of the theme Blood Type draws with now. |
+| `bloodtypeVersion` | `string` | Blood Type's version. |
 | `platform` | `"macos" \| "linux"` | The operating system. |
 | `supportPath` | `string` | A folder of the plugin's own for files it keeps (created on first read). `Store` suits small values better. |
-| `builtIn` | `boolean` | Whether the plugin ships with Rycast (otherwise it is the user's own, from the plugins folder). |
+| `builtIn` | `boolean` | Whether the plugin ships with Blood Type (otherwise it is the user's own, from the plugins folder). |
 
 ### OAuthSpec
 
@@ -1155,7 +1155,7 @@ A finished program.
 
 ### CalendarAccess
 
-Whether Rycast may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: this platform has no calendar store Rycast can read yet.
+Whether Blood Type may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: this platform has no calendar store Blood Type can read yet.
 
 ```ts
 type CalendarAccess = "granted" | "denied" | "notDetermined" | "unsupported";

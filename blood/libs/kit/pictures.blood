@@ -1,6 +1,6 @@
 /// Decoded pictures: app icons, and whatever plugins ask for. A draw that meets one not decoded yet
 /// asks for it and draws without; the app decodes it off the UI thread and draws the window again.
-namespace rycast.kit
+namespace bloodtype.kit
 
 /// One picture at one size, as it is decoded.
 @derive(Eq, Hash)

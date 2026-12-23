@@ -1,6 +1,6 @@
 /// Background tasks at work: which ones there are, what fires them, and what their runs do. Clipboard
 /// history, My Schedule's banner and the currency rates are ordinary tasks here, as any user's are.
-namespace rycast
+namespace bloodtype
 
 pub struct Tasks {
     pub list: Vec<Task> = []
@@ -49,7 +49,7 @@ priv fn new_task(s: State, plugin: str, id: str) -> Task {
 }
 
 /// The permission a trigger needs.
-priv fn trigger_permission(g: rycast.plugins.Trigger) -> Option<str> {
+priv fn trigger_permission(g: bloodtype.plugins.Trigger) -> Option<str> {
     match g.kind { "clipboard" => .Some("clipboard.read"), "calendar" => .Some("calendar"), "files" => .Some("files.watch:${g.folder}"), "app" => .Some("apps.watch"), _ => .None }
 }
 
@@ -117,7 +117,7 @@ fn task_settled(mut s: State, plugin: str, id: str, run: u64, result: Result<std
 }
 
 /// Runs every task one of whose triggers `fires` answers for.
-priv fn fire_tasks(mut s: State, fires: |rycast.plugins.Trigger| -> Option<Fire>) {
+priv fn fire_tasks(mut s: State, fires: |bloodtype.plugins.Trigger| -> Option<Fire>) {
     for i in 0..s.host.tasks.list.len() {
         let fire: Option<Fire> = .None
         for g in s.host.tasks.list[i].triggers { if fire is .None { fire = fires(g) } }
@@ -148,13 +148,13 @@ fn heard(mut s: State, move what: Heard) {
 }
 
 /// The changed files a trigger is about: in its folder or below, and named as its `glob`.
-priv fn files_fire(home: str, g: rycast.plugins.Trigger, paths: [str]) -> Option<Fire> {
+priv fn files_fire(home: str, g: bloodtype.plugins.Trigger, paths: [str]) -> Option<Fire> {
     let folder = "${expand(home, g.folder)}/"
     let hit = [p.clone() for p in paths if p.starts_with(folder) && glob_matches(std.path.file_name(p) ?? "", g.glob ?? "*")]
     if hit.is_empty() { .None } else { .Some(.Files(move hit)) }
 }
 
-priv fn changed(mut s: State, change: rycast.os.Change) {
+priv fn changed(mut s: State, change: bloodtype.os.Change) {
     match change {
         .App { change, bundle, name } => {
             let word = match change { .Launched => "launched", .Quit => "quit", .Activated => "activated" }
@@ -208,13 +208,13 @@ pub fn switch_task(mut s: State, key: str, on: bool) -> Result<(), str> {
 }
 
 /// Every task as `bloodtype tasks` and Settings show it.
-pub fn task_rows(s: State) -> Vec<rycast.control.TaskInfo> {
-    let out: Vec<rycast.control.TaskInfo> = []
+pub fn task_rows(s: State) -> Vec<bloodtype.control.TaskInfo> {
+    let out: Vec<bloodtype.control.TaskInfo> = []
     let clock = s.host.clock
     for t in s.host.tasks.list {
         let next: Option<str> = .None
         if t.phase is .Idle { if t.upcoming(clock) is .Some(u) { next = .Some(clock.near(u.1, s.now_ms)) } }
-        out.push(rycast.control.TaskInfo {
+        out.push(bloodtype.control.TaskInfo {
             id: t.key()
             plugin: t.plugin.clone()
             triggers: [trigger_line(g) for g in t.triggers]

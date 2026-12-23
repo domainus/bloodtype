@@ -1,5 +1,5 @@
 /// The parts of the macOS engines that decide things: typing, the Hyper key, remaps, calendars, frames.
-namespace rycast.os
+namespace bloodtype.os
 
 /// Which keywords fire as `text` is typed; `<` is Backspace and `|` a click.
 priv fn typing(text: str, keywords: [str]) -> Vec<Fired> {

@@ -1,5 +1,5 @@
 /// Proves the file lookup over every order typing, pauses and answers can come in.
-namespace rycast.launcher
+namespace bloodtype.launcher
 
 /// The lookup beside the world: the question the index is working on, and the pauses still to come.
 @derive(Eq, Hash, Show)

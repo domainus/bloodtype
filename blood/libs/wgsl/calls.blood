@@ -1,5 +1,5 @@
 /// Calls: of the shader's own functions, of types (which build a value) and of WGSL's functions.
-namespace rycast.wgsl
+namespace bloodtype.wgsl
 
 /// A call of `what`; its type is `Void` when it gives nothing.
 fn Unit.call(mut u: Unit, e: u32, what: u32, args: Span) -> Info fails { Oops } {

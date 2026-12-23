@@ -1,6 +1,6 @@
 /// What a plugin hands the calculator (`ctx.AddCalc`), read once, where it enters, into these
 /// types. The core's own names are written the same way (`core.blood`).
-namespace rycast.calc
+namespace bloodtype.calc
 
 /// One set of names and phrases. A plugin adds a set by id; adding the same id again replaces the
 /// whole set (that is how a rate table refreshes).

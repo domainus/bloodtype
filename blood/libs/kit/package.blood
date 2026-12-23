@@ -1,12 +1,12 @@
-/// Rycast's design system: the only place colours, type and launcher metrics are chosen.
+/// Blood Type's design system: the only place colours, type and launcher metrics are chosen.
 Package {
-    name: "rycast.kit"
+    name: "bloodtype.kit"
     caps: []
     test_caps: [.Fs]
     deps: [
-        Dep { name: "rycast.launcher" }
-        Dep { name: "rycast.fx" }
-        Dep { name: "rycast.wgsl" }
+        Dep { name: "bloodtype.launcher" }
+        Dep { name: "bloodtype.fx" }
+        Dep { name: "bloodtype.wgsl" }
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.tokens" }
         Dep { name: "svg" }

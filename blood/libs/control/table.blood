@@ -1,8 +1,8 @@
 /// The one table of commands: for each `Command`, its CLI spelling, what it does, and who else may
-/// send it. The CLI (`cli.blood`), Quick AI's tools (`tools.blood`) and plugins' `Rycast.Run` are
+/// send it. The CLI (`cli.blood`), Quick AI's tools (`tools.blood`) and plugins' `BloodType.Run` are
 /// three spellings of this table, so a new command reaches all three by adding its row. The tests
 /// keep it whole.
-namespace rycast.control
+namespace bloodtype.control
 
 /// One argument, as Quick AI's tool schema describes it.
 pub struct Param { pub name: str, pub kind: ParamKind, pub required: bool, pub about: str }
@@ -26,7 +26,7 @@ pub struct Def {
     pub about: str
     /// Whether Quick AI is offered it as a tool.
     pub ai: Policy = .Hidden
-    /// Whether plugins may send it with `Rycast.Run` (act needs the `rycast` permission).
+    /// Whether plugins may send it with `BloodType.Run` (act needs the `bloodtype` permission).
     pub plugin: Policy = .Hidden
     /// What Quick AI's tool description says.
     pub tool: str = ""

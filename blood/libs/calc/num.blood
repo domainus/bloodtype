@@ -1,7 +1,7 @@
 /// Numbers: exact fractions for `+ - * /`, powers with whole exponents and unit factors, so
 /// `0.1 + 0.2` is exactly `0.3` and `1 / 3 * 3` is `1`. Anything that leaves the fractions
 /// (`sqrt(2)`, trig, logs, a fractional power) becomes a 64-bit float, and stays one.
-namespace rycast.calc
+namespace bloodtype.calc
 
 pub enum Num {
     Exact(rational.Rational)

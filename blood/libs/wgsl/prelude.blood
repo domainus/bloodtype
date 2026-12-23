@@ -1,9 +1,9 @@
 /// What a theme's shader finds already there: Rune's names (`ELEMENT_SHADER_PRELUDE_WGSL` in its
-/// `rune-paint/src/shader_spec.rs`), over what Rycast's hosts bind. Two things differ. The surface is
+/// `rune-paint/src/shader_spec.rs`), over what Blood Type's hosts bind. Two things differ. The surface is
 /// kept in linear light here, so `rune_sample` turns it into the sRGB a shader works in, and no
 /// textures of a shader's own exist, so `rune_tex0..3` are clear. Metal's form is made from this
 /// text along with the shader's, so the two can't drift.
-namespace rycast.wgsl
+namespace bloodtype.wgsl
 
 const PRELUDE: str = r#"struct RuneShaderTex {
     atlas_uv: vec4<f32>,

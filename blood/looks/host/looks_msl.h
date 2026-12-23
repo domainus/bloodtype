@@ -1,6 +1,6 @@
 // Written by blood/looks/to-headers. Don't edit.
 #pragma once
-static const char rycast_copy_msl[] =
+static const char bloodtype_copy_msl[] =
     "#include <metal_stdlib>\n"
     "#include <simd/simd.h>\n"
     "using metal::uint;\n"
@@ -72,7 +72,7 @@ static const char rycast_copy_msl[] =
     "    return copy_fragmentOutput { metal::float4(_e60 * c.w, c.w) * _e66 };\n"
     "}\n"
     ;
-static const char *const rycast_fx_msl[8] = {
+static const char *const bloodtype_fx_msl[8] = {
     "#include <metal_stdlib>\n"
     "#include <simd/simd.h>\n"
     "using metal::uint;\n"

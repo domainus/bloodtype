@@ -1,5 +1,5 @@
 /// Text of several styles in one paragraph, wrapped to a width. `ui`'s own text box draws one style.
-namespace rycast.kit
+namespace bloodtype.kit
 
 /// A stretch of a paragraph in one style.
 pub struct Run {

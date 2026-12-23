@@ -7,7 +7,7 @@
 /// them, since Metal has no variables outside functions. Whole numbers wrap, divide and convert, and
 /// places in arrays are held inside them, as naga's Metal does it: what C++ leaves undefined, WGSL
 /// doesn't.
-namespace rycast.wgsl
+namespace bloodtype.wgsl
 
 struct Metal {
     out: str = ""

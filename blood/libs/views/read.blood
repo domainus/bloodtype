@@ -1,6 +1,6 @@
 /// Reading a plugin's JSON. A field left out, or null, is its default; one of the wrong type fails
 /// the render with its name, so the plugin's author sees what to fix.
-namespace rycast.views
+namespace bloodtype.views
 
 /// Why a view can't be drawn, worded for the plugin's author.
 @derive(Eq, Show)
@@ -63,14 +63,14 @@ fn texts(v: std.json.Value, key: str) -> Vec<str> fails { BadView } {
     out
 }
 
-fn icon(v: std.json.Value) -> rycast.catalog.Icon fails { BadView } {
+fn icon(v: std.json.Value) -> bloodtype.catalog.Icon fails { BadView } {
     let .Some(inner) = member(v, "icon") else { return .None }
-    try { rycast.catalog.Icon.from_json(inner)? } catch { rycast.catalog.BadImage { why } => fail BadView { why } }
+    try { bloodtype.catalog.Icon.from_json(inner)? } catch { bloodtype.catalog.BadImage { why } => fail BadView { why } }
 }
 
-fn color(v: std.json.Value) -> Option<rycast.catalog.Color> fails { BadView } {
+fn color(v: std.json.Value) -> Option<bloodtype.catalog.Color> fails { BadView } {
     let .Some(inner) = member(v, "color") else { return .None }
-    try { .Some(rycast.catalog.Color.from_json(inner)?) } catch { rycast.catalog.BadImage { why } => fail BadView { why } }
+    try { .Some(bloodtype.catalog.Color.from_json(inner)?) } catch { bloodtype.catalog.BadImage { why } => fail BadView { why } }
 }
 
 /// Member `key` to keep: null when it is missing.

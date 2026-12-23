@@ -1,5 +1,5 @@
 /// Global shortcuts on X11: passive grabs on the root window, held by the waiting worker's connection.
-namespace rycast.os
+namespace bloodtype.os
 
 /// A chord held at the X server: its keycode and modifiers, locks aside.
 @derive(Copy, Eq)
@@ -49,7 +49,7 @@ fn key_step(mut held: Held, event: KeyEvent) -> bool {
     }
 }
 
-fn x11_hotkeys_next(session: rycast.platform.Session, pipe: Pipe, mut watch: HotkeyWatch) -> HotkeyEvent needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs } {
+fn x11_hotkeys_next(session: bloodtype.platform.Session, pipe: Pipe, mut watch: HotkeyWatch) -> HotkeyEvent needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs } {
     while true {
         let woke: Woke = if watch.x is .Some(x) { wait_either(pipe, x) } else { .ByPipe }
         if woke is .ByPipe {
@@ -80,7 +80,7 @@ fn x11_hotkeys_next(session: rycast.platform.Session, pipe: Pipe, mut watch: Hot
 }
 
 /// Lets go of the old chords and takes the ones in `body`. Answers every one that didn't take.
-priv fn rebind(session: rycast.platform.Session, body: [u8], mut watch: HotkeyWatch) -> Vec<HotkeyRefusal> needs { std.os.Libc, std.sys.Net, std.sys.Fs } {
+priv fn rebind(session: bloodtype.platform.Session, body: [u8], mut watch: HotkeyWatch) -> Vec<HotkeyRefusal> needs { std.os.Libc, std.sys.Net, std.sys.Fs } {
     let refused = std.mem.replace(mut watch.refused, [])
     let wanted: Vec<Grab> = []
     let at: u64 = 0

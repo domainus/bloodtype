@@ -1,10 +1,10 @@
 /// The workers against a fake OpenCode: what each job asks of it and posts, and that a password
 /// never gets out.
-namespace rycast.ai
+namespace bloodtype.ai
 
 /// A folder of the test's own on the real disk.
 priv fn own_places() -> Places needs { std.sys.Fs, std.sys.Clock, std.sys.Env } {
-    let dir = "${rycast.platform.set("TMPDIR") ?? "/tmp"}/rycast-ai-test-${std.sys.Clock.now()}"
+    let dir = "${bloodtype.platform.set("TMPDIR") ?? "/tmp"}/bloodtype-ai-test-${std.sys.Clock.now()}"
     let places = Places { dir: "${dir}/ai", opencode: "${dir}/opencode", lookout: Lookout {} }
     for (_, from) in GIVEN {
         let path = "${places.opencode}/${from}"
@@ -48,7 +48,7 @@ priv fn follow(link: Link, places: Places, heard: std.sync.Mutex<Vec<str>>)
 
 priv fn offer(link: Link, places: Places, heard: std.sync.Mutex<Vec<str>>)
     needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
-    offer_tools(link, places, { _ => rycast.control.Reply.done("ran") }, { e => keep_line(heard, told(e)) })
+    offer_tools(link, places, { _ => bloodtype.control.Reply.done("ran") }, { e => keep_line(heard, told(e)) })
 }
 
 priv const READY: str = "{\"data\":[{\"id\":\"x\"}]}"
@@ -154,7 +154,7 @@ test "events are followed, again after the stream breaks, and once the service g
     }
 }
 
-test "the model runs Rycast's commands over OpenCode's WebSocket" {
+test "the model runs Blood Type's commands over OpenCode's WebSocket" {
     provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
         let places = own_places()
         defer places.wipe()
@@ -184,7 +184,7 @@ test "the model runs Rycast's commands over OpenCode's WebSocket" {
         assert(world.returned.len() == 5 && world.strangers == 0)
         let r = world.returned.map { t => json(t) }
         assert(text_at(r[0], "result/protocolVersion") == .Some("2025-06-18") && at(r[0], "id").as_u64() == .Some(1))
-        assert(list_at(r[1], "result/tools").len() == rycast.control.offered().len() && text_at(r[1], "id") == .Some("b"))
+        assert(list_at(r[1], "result/tools").len() == bloodtype.control.offered().len() && text_at(r[1], "id") == .Some("b"))
         assert((text_at(list_at(r[2], "result/content")[0], "text") ?? "").contains("ran"))
         assert(world.returned[3].contains("unknown tool rm") && world.returned[4].contains("-32601"))
     }
@@ -195,7 +195,7 @@ test "an MCP tool is called without a model, in a new session when OpenCode lost
         let places = own_places()
         defer places.wipe()
         let w = blank()
-        let route = "POST /api/rpc/rycast.mcp/call"
+        let route = "POST /api/rpc/bloodtype.mcp/call"
         script(mut w, route, 200, "{\"output\":{\"output\":null,\"text\":\"{\\\"n\\\":1}\"}}")
         script(mut w, route, 404, "{\"_tag\":\"SessionNotFoundError\",\"message\":\"gone\"}")
         script(mut w, route, 200, "{\"output\":{\"output\":\"two\"}}")
@@ -214,7 +214,7 @@ test "an MCP tool is called without a model, in a new session when OpenCode lost
         assert(notes[3].contains("didn't load Blood Type's MCP bridge"))
         assert(world.heard.filter({ h => h.starts_with("POST /api/session {") }).len() == 2)
         // The skills' links were made to fit.
-        assert(read_file_text("${places.workspace()}/.opencode/skills/rycast/SKILL.md") == .Some("see calculator.md"))
+        assert(read_file_text("${places.workspace()}/.opencode/skills/bloodtype/SKILL.md") == .Some("see calculator.md"))
     }
 }
 
@@ -229,14 +229,14 @@ test "files attach with their type, folders and unreadable ones don't, and chats
         assert(file.name == "notes" && file.mime == "text/plain")
         assert((try prepare("${root}/1-2", .File { path: "${places.dir}/x" })) is .Err(_))
         assert((try prepare("${root}/1-3", .File { path: "${places.dir}/none" })) is .Err(_))
-        let store = rycast.store.Store { dir: places.dir.clone() }
+        let store = bloodtype.store.Store { dir: places.dir.clone() }
         let chat = Chat.new("c1", 1)
         chat.ask("hi", [file.clone(), Attachment { path: "${places.dir}/x/notes", name: "notes", mime: "text/plain" }], 1)
         if store.save_blob(chat_blob("c1"), chat.to_bytes()) is .Some(change) { let _ = Disk.Write { change: change.clone() }.run(store) }
         assert(Disk.Open { chat: "c1" }.run(store) is .Some(.Opened { found: .Some(_), .. }))
         let _ = Disk.Forget { chat: "c1" }.run(store)
         assert(Disk.Open { chat: "c1" }.run(store) is .Some(.Opened { found: .None, .. }))
-        // Rycast's copy went; the user's own file, which only claims to be one, stays.
+        // Blood Type's copy went; the user's own file, which only claims to be one, stays.
         assert(!std.sys.Fs.exists("${root}/1-1")? && std.sys.Fs.exists("${places.dir}/x/notes")?)
     }
 }

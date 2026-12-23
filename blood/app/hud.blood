@@ -1,6 +1,6 @@
 /// The HUD (Raycast's `showHUD`) and the banner: small windows of their own over every app, for what
 /// happens while the launcher is closed. Neither takes the keyboard.
-namespace rycast
+namespace bloodtype
 
 /// The HUD: what it says while it shows, and how many there have been.
 pub struct Hud { pub text: Option<str> = .None, pub serial: u64 = 0 }
@@ -28,7 +28,7 @@ pub struct Banner {
     pub id: Option<str> = .None
     pub title: str
     pub message: Option<str> = .None
-    pub icon: rycast.catalog.Icon = .None
+    pub icon: bloodtype.catalog.Icon = .None
     /// A day to draw as a calendar tile in the icon's place, "DEC" and 17.
     pub date: Option<(str, u64)> = .None
     /// At most two; the first is the primary one.
@@ -66,7 +66,7 @@ fn banner_event(mut s: State, move event: BannerEvent) {
 }
 
 /// Reads a `BannerSpec` once, here.
-fn read_banner(s: State, plugin: str, call: rycast.plugins.Call) -> Result<BannerEvent, str> {
+fn read_banner(s: State, plugin: str, call: bloodtype.plugins.Call) -> Result<BannerEvent, str> {
     let spec = arg(call, 0)
     let title = member(spec, "title") ?? ""
     if title.trim().is_empty() { return .Err("a banner needs a `title`") }
@@ -76,9 +76,9 @@ fn read_banner(s: State, plugin: str, call: rycast.plugins.Call) -> Result<Banne
             for i in 0..items.len() { let a = items[i].clone(); if member(a, "id") is .Some(id) { if member(a, "title") is .Some(t) { if buttons.len() < 2 { buttons.push(BannerButton { id, title: t }) } } } }
         }
     }
-    let picture: rycast.catalog.Icon = .None
+    let picture: bloodtype.catalog.Icon = .None
     if spec.get_view("icon") is .Some(given) {
-        picture = try { rycast.catalog.Icon.from_json(given)? } catch { rycast.catalog.BadImage { why } => return .Err("banner icon: ${why}") }
+        picture = try { bloodtype.catalog.Icon.from_json(given)? } catch { bloodtype.catalog.BadImage { why } => return .Err("banner icon: ${why}") }
     }
     let date: Option<(str, u64)> = .None
     if spec.get_view("date") is .Some(at) { if at.as_f64() is .Some(ms) { date = .Some(day_tile(s.host.clock, ms.to_i64())) } }

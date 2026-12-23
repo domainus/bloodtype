@@ -1,52 +1,52 @@
 /// What Quick AI waits for, off the UI thread: requests to OpenCode, its files, the clipboard, and the
 /// two connections that live as long as the app.
-namespace rycast
+namespace bloodtype
 
 pub enum AiWork {
     /// A request to OpenCode.
-    Work { job: rycast.ai.Job }
+    Work { job: bloodtype.ai.Job }
     /// A read or write of the chats' files in `dir`: these go to the disk worker, in order.
-    Store { task: rycast.ai.Disk, dir: str, mode: rycast.store.Mode }
+    Store { task: bloodtype.ai.Disk, dir: str, mode: bloodtype.store.Mode }
     /// Follow this service from now on.
-    Point { server: rycast.ai.Server }
+    Point { server: bloodtype.ai.Server }
     /// Look at what is on the clipboard.
     Clip
     /// Paste into the app in front.
     Paste { text: str }
     /// Say so in a system notification.
     Notify { line: str }
-    /// Whether `files` are all there, for `rycast ai attach`.
+    /// Whether `files` are all there, for `bloodtype ai attach`.
     Check { ask: u64, files: Vec<str> }
     /// Write the saved commands' plugin into `dir`.
-    Save { ask: u64, program: rycast.ai.Program, files: Vec<(str, str)>, dir: str }
+    Save { ask: u64, program: bloodtype.ai.Program, files: Vec<(str, str)>, dir: str }
     /// A plugin's `MCP.Call`.
     Call { plugin: str, id: u64, server: str, tool: str, args: std.json.Value }
 }
 
 pub enum AiLanded {
-    Did { event: rycast.ai.Event }
+    Did { event: bloodtype.ai.Event }
     /// The clipboard had only text.
     Text { text: str }
     Checked { ask: u64, files: Vec<str>, missing: Option<str> }
-    Saved { ask: u64, program: rycast.ai.Program, trouble: Option<str> }
+    Saved { ask: u64, program: bloodtype.ai.Program, trouble: Option<str> }
 }
 
-priv fn land_ai(done: std.sync.Sink<Landed>, move what: Landed) needs { rycast.control.Poke } {
+priv fn land_ai(done: std.sync.Sink<Landed>, move what: Landed) needs { bloodtype.control.Poke } {
     let _ = done.send(move what)
-    rycast.control.Poke.poke()
+    bloodtype.control.Poke.poke()
 }
 
 /// Does jobs until the app closes the channel. Several run at once, so a stop isn't kept waiting.
-pub fn work_ai(jobs: std.sync.Channel<AiWork>, done: std.sync.Sink<Landed>, link: rycast.ai.Link, places: rycast.ai.Places, session: rycast.platform.Session)
-    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks, rycast.os.Clipboard, rycast.os.Desktop, rycast.os.Accessibility, rycast.control.Poke } {
+pub fn work_ai(jobs: std.sync.Channel<AiWork>, done: std.sync.Sink<Landed>, link: bloodtype.ai.Link, places: bloodtype.ai.Places, session: bloodtype.platform.Session)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks, bloodtype.os.Clipboard, bloodtype.os.Desktop, bloodtype.os.Accessibility, bloodtype.control.Poke } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => break }
         match job {
-            .Work { job } => rycast.ai.perform(job, places, { e => land_ai(done, .Ai(.Did { event: e.clone() })) })
+            .Work { job } => bloodtype.ai.perform(job, places, { e => land_ai(done, .Ai(.Did { event: e.clone() })) })
             .Store { .. } => {}
             .Point { server } => link.point(server)
             .Clip => if read_clip(session, places.dir) is .Some(found) { land_ai(done, .Ai(found)) }
-            .Paste { text } => try { paste_text(session, .None, text, 0, done)? } catch { rycast.os.Refused { why } => land_ai(done, .Failed(why.clone())) }
+            .Paste { text } => try { paste_text(session, .None, text, 0, done)? } catch { bloodtype.os.Refused { why } => land_ai(done, .Failed(why.clone())) }
             .Notify { line } => post_notice(line)
             .Check { ask, files } => {
                 let missing: Option<str> = .None
@@ -55,7 +55,7 @@ pub fn work_ai(jobs: std.sync.Channel<AiWork>, done: std.sync.Sink<Landed>, link
             }
             .Save { ask, program, files, dir } => land_ai(done, .Ai(.Saved { ask, program: program.clone(), trouble: write_files(dir, files) }))
             .Call { plugin, id, server, tool, args } => {
-                let (ok, value) = try { (true, link.call_tool(places, server, tool, args)?) } catch { rycast.ai.CantCall { why } => (false, std.json.Value.Str(why.clone())) }
+                let (ok, value) = try { (true, link.call_tool(places, server, tool, args)?) } catch { bloodtype.ai.CantCall { why } => (false, std.json.Value.Str(why.clone())) }
                 land_ai(done, .Served { plugin: plugin.clone(), id, ok, value, after: .Nothing })
             }
         }
@@ -65,21 +65,21 @@ pub fn work_ai(jobs: std.sync.Channel<AiWork>, done: std.sync.Sink<Landed>, link
 /// Runs a read or write of the chats' files (the disk worker does).
 pub fn keep_ai(work: AiWork) -> Option<Landed> needs { std.sys.Fs } {
     let .Store { task, dir, mode } = work else { return .None }
-    match task.run(rycast.store.Store { dir: dir.clone(), mode }) { .Some(event) => .Some(.Ai(.Did { event })), .None => .None }
+    match task.run(bloodtype.store.Store { dir: dir.clone(), mode }) { .Some(event) => .Some(.Ai(.Did { event })), .None => .None }
 }
 
 /// Files copied in a file manager, or a picture alone (a screenshot), are for the tray. Text wins over
 /// the picture of itself that a document's copy carries.
-priv fn read_clip(session: rycast.platform.Session, dir: str) -> Option<AiLanded> needs { std.sys.Fs, std.sys.Clock, rycast.os.Clipboard } {
-    let clip: rycast.os.Clip = try { rycast.os.Clipboard.read(session)? } catch { rycast.os.Refused { .. } => return .None }
-    if !clip.files.is_empty() { return .Some(.Did { event: .Attach { files: clip.files.map { f => rycast.ai.Pasted.File { path: f.clone() } } } }) }
+priv fn read_clip(session: bloodtype.platform.Session, dir: str) -> Option<AiLanded> needs { std.sys.Fs, std.sys.Clock, bloodtype.os.Clipboard } {
+    let clip: bloodtype.os.Clip = try { bloodtype.os.Clipboard.read(session)? } catch { bloodtype.os.Refused { .. } => return .None }
+    if !clip.files.is_empty() { return .Some(.Did { event: .Attach { files: clip.files.map { f => bloodtype.ai.Pasted.File { path: f.clone() } } } }) }
     if clip.text is .Some(text) && !text.is_empty() { return .Some(.Text { text: text.clone() }) }
     if clip.image is .None { return .None }
     let path = "${dir}/pasted-${std.sys.Clock.now()}.png"
     defer { std.sys.Fs.remove(path) ?? () }
     try {
         std.sys.Fs.make_dir_all(dir)?
-        rycast.os.Clipboard.save_image(session, path)?
+        bloodtype.os.Clipboard.save_image(session, path)?
         .Some(.Did { event: .Attach { files: [.Image { png: std.sys.Fs.read(path)? }] } })
     } catch { _ => .None }
 }
@@ -100,20 +100,20 @@ priv fn write_files(dir: str, files: Vec<(str, str)>) -> Option<str> needs { std
 /// never as part of a script.
 priv fn post_notice(line: str) needs { std.sys.Process } {
     let p = if std.os.macos() {
-        rycast.os.Program { name: "osascript", args: ["-e", "on run argv", "-e", "display notification (item 1 of argv) with title \"Quick AI\"", "-e", "end run", line.clone()] }
-    } else { rycast.os.Program { name: "notify-send", args: ["--app-name=Blood Type", "--", "Quick AI", line.clone()] } }
+        bloodtype.os.Program { name: "osascript", args: ["-e", "on run argv", "-e", "display notification (item 1 of argv) with title \"Quick AI\"", "-e", "end run", line.clone()] }
+    } else { bloodtype.os.Program { name: "notify-send", args: ["--app-name=Blood Type", "--", "Quick AI", line.clone()] } }
     // Without one nothing is said; the chat waits all the same.
-    try { let _ = rycast.os.run(p)? } catch { rycast.os.Refused { .. } => {} }
+    try { let _ = bloodtype.os.run(p)? } catch { bloodtype.os.Refused { .. } => {} }
 }
 
 /// Hands over what happens in OpenCode as it happens, until its task is cancelled.
-pub fn follow_ai(link: rycast.ai.Link, places: rycast.ai.Places, done: std.sync.Sink<Landed>)
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks, rycast.control.Poke } {
-    rycast.ai.follow_events(link, places, { e => land_ai(done, .Ai(.Did { event: e.clone() })) })
+pub fn follow_ai(link: bloodtype.ai.Link, places: bloodtype.ai.Places, done: std.sync.Sink<Landed>)
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks, bloodtype.control.Poke } {
+    bloodtype.ai.follow_events(link, places, { e => land_ai(done, .Ai(.Did { event: e.clone() })) })
 }
 
-/// Offers Rycast's commands to the model. One it runs goes to the UI thread as the command line's do.
-pub fn offer_ai(link: rycast.ai.Link, places: rycast.ai.Places, asked: std.sync.Sink<rycast.control.Asked>, done: std.sync.Sink<Landed>)
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks, rycast.control.Poke } {
-    rycast.ai.offer_tools(link, places, { c => rycast.control.ask(asked, c.clone()) }, { e => land_ai(done, .Ai(.Did { event: e.clone() })) })
+/// Offers Blood Type's commands to the model. One it runs goes to the UI thread as the command line's do.
+pub fn offer_ai(link: bloodtype.ai.Link, places: bloodtype.ai.Places, asked: std.sync.Sink<bloodtype.control.Asked>, done: std.sync.Sink<Landed>)
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks, bloodtype.control.Poke } {
+    bloodtype.ai.offer_tools(link, places, { c => bloodtype.control.ask(asked, c.clone()) }, { e => land_ai(done, .Ai(.Did { event: e.clone() })) })
 }

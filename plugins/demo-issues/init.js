@@ -1,6 +1,6 @@
 // Demo plugin (delete plugins/demo-* to drop the demos). A pretend issue tracker: list rows with images and accessories, an action panel with sections,
 // a submenu, built-in actions, Pick Date and Quick Look, a detail view with metadata, and a form.
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 
 const NOW = Date.now();
 const H = 3600e3, D = 86400e3;

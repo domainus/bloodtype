@@ -1,6 +1,6 @@
 /// Notification Center, through `UNUserNotificationCenter`. It ends a program that isn't an app
 /// bundle, so that is checked first.
-namespace rycast.os
+namespace bloodtype.os
 
 @target(os: "macos")
 pub shareable extern service NoticeSys {
@@ -14,7 +14,7 @@ pub shareable extern service NoticeSys {
     @objc("setBody:") fn set_body(content: Ref, body: Ref)
     @objc_class("UNNotificationRequest") fn request_class() -> Ref
     @objc("requestWithIdentifier:content:trigger:") fn request(class: Ref, id: Ref, content: Ref, trigger: Option<Ref>) -> Ref
-    @c_symbol("rycast_os_notify_answer") fn answer_work() -> std.ffi.CFn<fn(Option<Ref>, u8, Option<Ref>) -> ()>
+    @c_symbol("bloodtype_os_notify_answer") fn answer_work() -> std.ffi.CFn<fn(Option<Ref>, u8, Option<Ref>) -> ()>
 }
 
 /// `UNAuthorizationOptionSound | UNAuthorizationOptionAlert`.
@@ -44,7 +44,7 @@ fn mac_notify(id: str, title: str, body: str) needs { Cf, LoginSys, NoticeSys, N
 }
 
 /// 1 when the user allows them, 2 when not.
-@c_fn("rycast_os_notify_answer")
+@c_fn("bloodtype_os_notify_answer")
 pub fn on_notify_answer(block: Option<Ref>, granted: u8, _error: Option<Ref>) {
     if !(std.os.target() is .MacOs) { return }
     let .Some(me) = block else { return }

@@ -1,20 +1,20 @@
-// Rycast's bridge into OpenCode, written by Rycast into its own Quick AI folder
-// (<data>/ai/workspace/.opencode/plugins/rycast-mcp.ts). OpenCode loads plugins from any
-// `.opencode/plugins/` folder, so this loads only where Rycast works and the user's own OpenCode
-// config is untouched. Rycast rewrites it on every start: edits here don't last.
+// Blood Type's bridge into OpenCode, written by Blood Type into its own Quick AI folder
+// (<data>/ai/workspace/.opencode/plugins/bloodtype-mcp.ts). OpenCode loads plugins from any
+// `.opencode/plugins/` folder, so this loads only where Blood Type works and the user's own OpenCode
+// config is untouched. Blood Type rewrites it on every start: edits here don't last.
 //
-// It lets Rycast call one MCP tool with no model, through OpenCode, which keeps every connection
+// It lets Blood Type call one MCP tool with no model, through OpenCode, which keeps every connection
 // and sign-in. OpenCode has no HTTP route for that, so this plugin offers one over plugin RPC:
-//   POST /api/rpc/rycast.mcp/call?location[directory]=<folder>
+//   POST /api/rpc/bloodtype.mcp/call?location[directory]=<folder>
 //   { "input": { "sessionID": "ses_…", "agent"?: "…", "tool": "<server>_<tool>", "args": {…} } }
-// The call runs the tool's own `execute` with a context naming a Rycast-owned session: the path a
+// The call runs the tool's own `execute` with a context naming a Blood Type-owned session: the path a
 // model's call takes (anomalyco/opencode packages/core/src/tool/mcp.ts), so OpenCode's permission
 // rules run as usual and any ask shows in that session.
 import { Plugin } from "@opencode/plugin"
 import { Rpc } from "@opencode/plugin/rpc"
 
-export const RycastMcp = Rpc.define({
-  id: "rycast.mcp",
+export const BloodTypeMcp = Rpc.define({
+  id: "bloodtype.mcp",
   methods: {
     call: {
       input: {
@@ -40,9 +40,9 @@ export const RycastMcp = Rpc.define({
 let calls = 0
 
 export default Plugin.define({
-  id: "rycast.mcp",
+  id: "bloodtype.mcp",
   async setup(ctx) {
-    await ctx.rpc.register(RycastMcp, {
+    await ctx.rpc.register(BloodTypeMcp, {
       call: async (input, context) => {
         const { sessionID, agent, tool: id, args } = input as {
           sessionID: string
@@ -50,23 +50,23 @@ export default Plugin.define({
           tool: string
           args?: Record<string, unknown>
         }
-        // MCP tools carry their server as namespace; Rycast's own and OpenCode's are left out.
+        // MCP tools carry their server as namespace; Blood Type's own and OpenCode's are left out.
         const tool = (await ctx.tool.list()).find((t) => {
           const ns = t.options?.namespace
-          return t.id === id && ns !== undefined && ns !== "opencode" && ns !== "rycast"
+          return t.id === id && ns !== undefined && ns !== "opencode" && ns !== "bloodtype"
         })
         if (!tool) return context.error("not_found", `OpenCode has no MCP tool ${id}`, { tool: id })
         try {
           const result = await tool.execute(args ?? {}, {
             sessionID: sessionID as never,
             agent: agent as never,
-            messageID: `msg_rycast_${Date.now()}` as never,
-            id: `rycast_${++calls}` as never,
+            messageID: `msg_bloodtype_${Date.now()}` as never,
+            id: `bloodtype_${++calls}` as never,
             signal: context.signal,
             progress: async () => {},
             tool: {
               call: () => {
-                throw new Error("nested tool calls aren't offered to Rycast")
+                throw new Error("nested tool calls aren't offered to Blood Type")
               },
             } as never,
           })

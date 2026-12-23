@@ -1,6 +1,6 @@
 /// Running apps on macOS, through `NSWorkspace` and `NSRunningApplication`, which answer on any
 /// thread; and key presses through Core Graphics, which need Accessibility permission.
-namespace rycast.os
+namespace bloodtype.os
 
 @target(os: "macos")
 pub shareable extern service AppSys {
@@ -43,7 +43,7 @@ fn mac_frontmost() -> Option<Running> needs { Cf, IconSys, AppSys } {
     defer Cf.pool_pop(pool)
     let workspace = IconSys.shared_workspace(IconSys.workspace_class())
     let own = AppSys.pid(AppSys.process_info(AppSys.process_class()))
-    // Opened from Finder, or after a file dialog, Rycast itself is in front. Without a Dock icon it has no
+    // Opened from Finder, or after a file dialog, Blood Type itself is in front. Without a Dock icon it has no
     // menu bar, and the app that shows its own is the one the user came from.
     for found in [AppSys.frontmost(workspace), AppSys.menu_owner(workspace)] {
         if found is .Some(app) { if AppSys.pid(app) != own { return .Some(mac_app(app)) } }

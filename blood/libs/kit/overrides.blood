@@ -1,7 +1,7 @@
-/// What a theme sets over Rycast's own look, and what the user changed in one: both are read from,
+/// What a theme sets over Blood Type's own look, and what the user changed in one: both are read from,
 /// layered and written as the same JSON tree, whichever file they come from (a theme's TOML,
-/// `theme-changes.json`, or the pairs Quick AI and `rycast theme change` send).
-namespace rycast.kit
+/// `theme-changes.json`, or the pairs Quick AI and `bloodtype theme change` send).
+namespace bloodtype.kit
 
 /// Why a theme file or a change can't be used, worded for whoever wrote it.
 @derive(Eq, Show)
@@ -385,7 +385,7 @@ pub fn Style.with(base: Style, o: Overrides) -> Style {
     out
 }
 
-/// The fonts and bits of text it sets, over Rycast's own.
+/// The fonts and bits of text it sets, over Blood Type's own.
 pub fn Overrides.names(o: Overrides) -> Names {
     try { std.json.decode<Names>(o.style.encode())? } catch { std.json.Bad { .. } => Names {} }
 }

@@ -1,5 +1,5 @@
 /// Key chords as text (`cmd+shift+f`), for shortcuts, hotkeys and the caps that show them.
-namespace rycast.launcher
+namespace bloodtype.launcher
 
 /// One key and what is held with it.
 @derive(Eq, Hash, Show)

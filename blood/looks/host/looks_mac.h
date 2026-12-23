@@ -4,15 +4,15 @@
 #include "looks_msl.h"
 
 // ui draws in linear light into BGRA8Unorm_sRGB; `bytes` is the same memory without the conversion.
-@interface RycastLookTarget : NSObject {
+@interface BloodTypeLookTarget : NSObject {
 @public
     id<MTLTexture> bytes, linear;
 }
 @end
-@implementation RycastLookTarget
+@implementation BloodTypeLookTarget
 @end
 
-@interface RycastLooks : NSObject {
+@interface BloodTypeLooks : NSObject {
 @public
     float        *v;
     uint32_t      v_cap;
@@ -25,11 +25,11 @@
     id<MTLSamplerState> sampler;
     // One for the window, one for each open surface, one a shader draws into, one a copy of what is
     // under an effect.
-    RycastLookTarget *target[LOOK_DEPTH + 3u];
+    BloodTypeLookTarget *target[LOOK_DEPTH + 3u];
     NSUInteger    w, h;
 }
 @end
-@implementation RycastLooks
+@implementation BloodTypeLooks
 - (void)dealloc { free(v); }
 @end
 #define LOOK_SHADED (LOOK_DEPTH + 1u)
@@ -38,12 +38,12 @@
 // The app hands looks over on one thread and a frame may be encoded on another.
 static pthread_mutex_t look_mu = PTHREAD_MUTEX_INITIALIZER;
 
-static RycastLooks *looks_of(UiMetal *m) {
-    if (!m->looks) m->looks = [[RycastLooks alloc] init];
+static BloodTypeLooks *looks_of(UiMetal *m) {
+    if (!m->looks) m->looks = [[BloodTypeLooks alloc] init];
     return m->looks;
 }
 
-static id<MTLRenderPipelineState> look_pipeline(UiMetal *m, RycastLooks *l, const char *text, size_t len, NSString *vs, NSString *fs, bool bytes, bool blend) {
+static id<MTLRenderPipelineState> look_pipeline(UiMetal *m, BloodTypeLooks *l, const char *text, size_t len, NSString *vs, NSString *fs, bool bytes, bool blend) {
     char why[sizeof(l->error)] = { 0 };
     id<MTLLibrary> lib = source_library(m->device, text, len, why, sizeof(why));
     id<MTLRenderPipelineState> p = nil;
@@ -76,7 +76,7 @@ bool ui_metal_set_shader(UiMetal *m, uint32_t surface, const uint8_t *text, uint
     if (!m || surface >= LOOK_SURFACES) return false;
     @autoreleasepool {
         pthread_mutex_lock(&look_mu);
-        RycastLooks *l = looks_of(m);
+        BloodTypeLooks *l = looks_of(m);
         l->shader[surface] = nil;
         l->error[0] = 0;
         bool ok = true;
@@ -92,7 +92,7 @@ bool ui_metal_set_shader(UiMetal *m, uint32_t surface, const uint8_t *text, uint
 void ui_metal_set_looks(UiMetal *m, const float *v, uint64_t count) {
     if (!m) return;
     pthread_mutex_lock(&look_mu);
-    RycastLooks *l = count ? looks_of(m) : m->looks;
+    BloodTypeLooks *l = count ? looks_of(m) : m->looks;
     if (l) {
         memset(&l->records, 0, sizeof(l->records));
         if (v && count > 0u && count <= LOOK_FLOATS) {
@@ -123,7 +123,7 @@ uint64_t ui_metal_look_places(UiMetal *m, float *out, uint64_t cap) {
     if (!m || !out) return 0;
     pthread_mutex_lock(&look_mu);
     uint64_t n = 0;
-    RycastLooks *l = m->looks;
+    BloodTypeLooks *l = m->looks;
     for (uint32_t i = 0u; l && i < l->marks.n && n + 5u <= cap; i++, n += 5u) {
         out[n] = (float)l->marks.at[i].surface;
         memcpy(out + n + 1u, l->marks.at[i].rect, 4u * sizeof(float));
@@ -143,12 +143,12 @@ static uint32_t looks_take(UiMetal *m, const ClipRect *clips, uint32_t count) {
     return count;
 }
 
-static RycastLookTarget *look_target(UiMetal *m, RycastLooks *l, uint32_t i) {
+static BloodTypeLookTarget *look_target(UiMetal *m, BloodTypeLooks *l, uint32_t i) {
     if (l->target[i]) return l->target[i];
     MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:l->w height:l->h mipmapped:NO];
     td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead | MTLTextureUsagePixelFormatView;
     td.storageMode = MTLStorageModePrivate;
-    RycastLookTarget *t = [[RycastLookTarget alloc] init];
+    BloodTypeLookTarget *t = [[BloodTypeLookTarget alloc] init];
     t->bytes = [m->device newTextureWithDescriptor:td];
     t->linear = [t->bytes newTextureViewWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB];
     if (!t->bytes || !t->linear) return nil;
@@ -165,7 +165,7 @@ static id<MTLRenderCommandEncoder> look_pass(id<MTLCommandBuffer> cb, id<MTLText
     return [cb renderCommandEncoderWithDescriptor:d];
 }
 
-static void look_lay(UiMetal *m, RycastLooks *l, id<MTLRenderCommandEncoder> enc, id<MTLTexture> from, bool bytes, float mode, const LookMark *mark) {
+static void look_lay(UiMetal *m, BloodTypeLooks *l, id<MTLRenderCommandEncoder> enc, id<MTLTexture> from, bool bytes, float mode, const LookMark *mark) {
     float u[12];
     look_copy(mode, mark, m->scale, (uint32_t)l->w, (uint32_t)l->h, u);
     [enc setRenderPipelineState:l->copy[bytes]];
@@ -187,18 +187,18 @@ static void look_bytes(UiMetal *m, id<MTLRenderCommandEncoder> enc, const void *
     [enc setFragmentBuffer:b offset:0 atIndex:at];
 }
 
-static void look_draw_effect(UiMetal *m, RycastLooks *l, id<MTLCommandBuffer> cb, RycastLookTarget *on, bool bytes, const LookStep *s) {
+static void look_draw_effect(UiMetal *m, BloodTypeLooks *l, id<MTLCommandBuffer> cb, BloodTypeLookTarget *on, bool bytes, const LookStep *s) {
     const LookEffect *e = s->effect;
     uint32_t kind = (uint32_t)e->v[2];
     float inst[LOOK_INST];
     look_instance(s, m->scale, (uint32_t)l->w, (uint32_t)l->h, inst);
     if (!(inst[10] > inst[8] && inst[11] > inst[9])) return;
-    const char *text = rycast_fx_msl[kind];
+    const char *text = bloodtype_fx_msl[kind];
     if (!l->effect[bytes][kind] && !l->refused[bytes][kind]) {
         l->effect[bytes][kind] = text[0] ? look_pipeline(m, l, text, strlen(text), @"vs", @"fs", bytes, true) : nil;
         l->refused[bytes][kind] = l->effect[bytes][kind] == nil;
     }
-    RycastLookTarget *behind = l->effect[bytes][kind] ? look_target(m, l, LOOK_BEHIND) : nil;
+    BloodTypeLookTarget *behind = l->effect[bytes][kind] ? look_target(m, l, LOOK_BEHIND) : nil;
     if (!behind) return;
     bool reads = e->v[3] > 0.5f;
     if (reads) {
@@ -229,8 +229,8 @@ static void look_draw_effect(UiMetal *m, RycastLooks *l, id<MTLCommandBuffer> cb
 }
 
 // Draws the surface in `from` through its shader and lays it on `on`.
-static bool look_shade(UiMetal *m, RycastLooks *l, id<MTLCommandBuffer> cb, RycastLookTarget *from, RycastLookTarget *on, bool bytes, const LookMark *mark) {
-    RycastLookTarget *t = l->target[LOOK_SHADED];
+static bool look_shade(UiMetal *m, BloodTypeLooks *l, id<MTLCommandBuffer> cb, BloodTypeLookTarget *from, BloodTypeLookTarget *on, bool bytes, const LookMark *mark) {
+    BloodTypeLookTarget *t = l->target[LOOK_SHADED];
     id<MTLRenderCommandEncoder> enc = look_pass(cb, t->bytes, true);
     if (!enc) return false;
     // What the surface drew outside itself (a shadow) stays as it is.
@@ -258,7 +258,7 @@ static bool look_shade(UiMetal *m, RycastLooks *l, id<MTLCommandBuffer> cb, Ryca
 // Everything this frame needs, made first, so that a frame that can't be dressed draws plain. Call with
 // `look_mu` held.
 static bool looks_ready(UiMetal *m, id<MTLTexture> target, LookPlan *plan) {
-    RycastLooks *l = m->looks;
+    BloodTypeLooks *l = m->looks;
     if (!l || l->marks.n == 0u) return false;
     for (uint32_t i = 0u; i < LOOK_SURFACES; i++) if (!l->shader[i]) l->records.shader[i] = NULL;
     if (!look_plan(&l->records, &l->marks, plan)) return false;
@@ -274,7 +274,7 @@ static bool looks_ready(UiMetal *m, id<MTLTexture> target, LookPlan *plan) {
         l->sampler = [m->device newSamplerStateWithDescriptor:sd];
     }
     for (int i = 0; i < 2; i++) {
-        if (!l->copy[i]) l->copy[i] = look_pipeline(m, l, rycast_copy_msl, strlen(rycast_copy_msl), @"copy_vertex", @"copy_fragment", i, true);
+        if (!l->copy[i]) l->copy[i] = look_pipeline(m, l, bloodtype_copy_msl, strlen(bloodtype_copy_msl), @"copy_vertex", @"copy_fragment", i, true);
         if (!l->copy[i]) return false;
     }
     if (!l->sampler || !look_target(m, l, 0u)) return false;
@@ -289,7 +289,7 @@ static bool looks_ready(UiMetal *m, id<MTLTexture> target, LookPlan *plan) {
 // Draws the frame step by step and lays it on `target`. Call with `look_mu` held.
 static bool looks_encode(UiMetal *m, const LookPlan *plan, id<MTLCommandBuffer> cb, id<MTLTexture> target,
     const UiLastFrame *f, const UiMetalPipelines *psos, const UiMaterialPipelines *mats, bool frost) {
-    RycastLooks *l = m->looks;
+    BloodTypeLooks *l = m->looks;
     const FrameUniforms *u = &f->uniforms;
     // One texture a surface with a shader, the window's at the bottom: that one, and the window's own
     // surface over it, blend as sRGB.

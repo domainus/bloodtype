@@ -1,6 +1,6 @@
-/// Code, coloured by language as Rust's Rycast colours it: Blood's `syntax` lexer reads the lines,
+/// Code, coloured by language as Rust's Blood Type colours it: Blood's `syntax` lexer reads the lines,
 /// and each kind of word has an ink for either appearance.
-namespace rycast.kit
+namespace bloodtype.kit
 
 /// A code block's text.
 pub const CODE_TYPE: Type = Type { size: 13.0, font: .Mono, line_height: 20.0 }

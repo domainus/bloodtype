@@ -1,6 +1,6 @@
 /// System notifications: Notification Center on macOS, `org.freedesktop.Notifications` on Linux.
 /// Posting can wait for the notification server, or for the user's yes, so call it on a worker.
-namespace rycast.os
+namespace bloodtype.os
 
 pub shareable service Notices {
     /// Posts a notification. One with the same `id` is replaced on macOS.

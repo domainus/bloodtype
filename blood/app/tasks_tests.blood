@@ -1,7 +1,7 @@
 /// The background task machine: what runs when, what waits, and what stops it.
-namespace rycast
+namespace bloodtype
 
-priv fn ticker(kind: str, seconds: f64) -> Task { Task { plugin: "p", id: "t", triggers: [rycast.plugins.Trigger { kind: kind.clone(), seconds, folder: "" }], added: 1000 } }
+priv fn ticker(kind: str, seconds: f64) -> Task { Task { plugin: "p", id: "t", triggers: [bloodtype.plugins.Trigger { kind: kind.clone(), seconds, folder: "" }], added: 1000 } }
 
 /// The run a step started, as its trigger's name.
 priv fn runs(effects: [TaskEffect]) -> str {

@@ -12,18 +12,18 @@
 # a bare program run from Terminal borrows Terminal's.
 #
 # Environment:
-#   BLOODTYPE_COMPILER             the compiler (default: blood)
-#   BLOODTYPE_BUNDLE_ID   (default: app.rycast.BloodType)
-#   RYCAST_SIGN              codesign identity (default: "Rycast Code Signing" when your keychain has
+#   BLOODTYPE_COMPILER       the compiler (default: blood)
+#   BLOODTYPE_BUNDLE_ID      (default: app.rycast.BloodType)
+#   BLOODTYPE_SIGN           codesign identity (default: "Rycast Code Signing" when your keychain has
 #                            it, else "-", ad hoc: macOS then forgets the app's permissions at every
 #                            rebuild). Import the certificate with scripts/signing-cert.sh.
-#   RYCAST_SIGN_REQUIRED=1   refuse to build ad hoc instead of warning
-#   RYCAST_APPS_DIR          where --install puts the app (default: /Applications)
-#   RYCAST_CLI_DIR           where --install links `bloodtype` (default: the first writable of
+#   BLOODTYPE_SIGN_REQUIRED=1 refuse to build ad hoc instead of warning
+#   BLOODTYPE_APPS_DIR       where --install puts the app (default: /Applications)
+#   BLOODTYPE_CLI_DIR        where --install links `bloodtype` (default: the first writable of
 #                            /opt/homebrew/bin and /usr/local/bin on PATH, else ~/.local/bin)
-#   RYCAST_SKIP_BUILD=1      bundle blood/build/bloodtype as it is
-#   RYCAST_BUILD             the build number (default: the commit count of HEAD)
-#   RYCAST_PLIST_ONLY=1      print the Info.plist and stop (works anywhere)
+#   BLOODTYPE_SKIP_BUILD=1   bundle blood/build/bloodtype as it is
+#   BLOODTYPE_BUILD          the build number (default: the commit count of HEAD)
+#   BLOODTYPE_PLIST_ONLY=1   print the Info.plist and stop (works anywhere)
 set -euo pipefail
 
 INSTALL=0
@@ -46,10 +46,10 @@ BUNDLE_ID=${BLOODTYPE_BUNDLE_ID:-app.rycast.BloodType}
 BIN="$BLOOD_DIR/build/$NAME"
 VERSION=$(sed -n 's/^pub const VERSION: str = "\(.*\)"$/\1/p' "$BLOOD_DIR/app/server.blood")
 [ -n "$VERSION" ] || { echo "build-app.sh: no VERSION in app/server.blood" >&2; exit 1; }
-BUILD=${RYCAST_BUILD:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 0)}
+BUILD=${BLOODTYPE_BUILD:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 0)}
 
 # LSUIElement: no Dock icon and no menu bar of its own, as Raycast and Tinycast. The usage strings are
-# what macOS shows when Rycast first asks.
+# what macOS shows when Blood Type first asks.
 plist() {
   cat <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -78,14 +78,14 @@ plist() {
 </dict></plist>
 PLIST
 }
-if [ "${RYCAST_PLIST_ONLY:-0}" = 1 ]; then plist; exit 0; fi
+if [ "${BLOODTYPE_PLIST_ONLY:-0}" = 1 ]; then plist; exit 0; fi
 
 [ "$(uname -s)" = Darwin ] || { echo "build-app.sh: builds a macOS app; run it on a Mac" >&2; exit 1; }
 
 # The certificate the Rust app is signed with too (scripts/signing-cert.sh).
 IDENTITY="Rycast Code Signing"
-if [ -n "${RYCAST_SIGN:-}" ]; then
-  SIGN=$RYCAST_SIGN
+if [ -n "${BLOODTYPE_SIGN:-}" ]; then
+  SIGN=$BLOODTYPE_SIGN
 elif security find-identity -p codesigning 2>/dev/null | grep -qF "\"$IDENTITY\""; then
   SIGN=$IDENTITY
 else
@@ -93,14 +93,14 @@ else
 fi
 if [ "$SIGN" = - ]; then
   echo "build-app.sh: no \"$IDENTITY\" identity in your keychains; import it with scripts/signing-cert.sh" >&2
-  [ "${RYCAST_SIGN_REQUIRED:-0}" = 1 ] && exit 1
+  [ "${BLOODTYPE_SIGN_REQUIRED:-0}" = 1 ] && exit 1
   echo "build-app.sh: WARNING: signing AD HOC; macOS forgets the app's permissions at the next build" >&2
 fi
 
-if [ "${RYCAST_SKIP_BUILD:-0}" != 1 ]; then
+if [ "${BLOODTYPE_SKIP_BUILD:-0}" != 1 ]; then
   "$BLOOD_DIR/scripts/deps.sh"
   mkdir -p "$BLOOD_DIR/build"
-  (cd "$BLOOD_DIR" && "${BLOODTYPE_COMPILER:-blood}" build rycast.main --release -o "$BIN")
+  (cd "$BLOOD_DIR" && "${BLOODTYPE_COMPILER:-blood}" build bloodtype.main --release -o "$BIN")
 fi
 [ -x "$BIN" ] || { echo "build-app.sh: no program at $BIN" >&2; exit 1; }
 
@@ -127,7 +127,7 @@ echo "built $APP ($(du -sh "$APP" | cut -f1), signed ${SIGN/#-/ad hoc})"
 # Until Dec 23 the app was called Rycast Blood. Its settings and data move to the new name's folders
 # (never over ones already there), and the old app and its command go.
 LOGIN=0
-OLD_APP="${RYCAST_APPS_DIR:-/Applications}/Rycast Blood.app"
+OLD_APP="${BLOODTYPE_APPS_DIR:-/Applications}/Rycast Blood.app"
 if [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$OLD_APP/Contents/Info.plist" 2>/dev/null)" = app.rycast.RycastBlood ]; then
   old="$OLD_APP/Contents/MacOS/rycast-blood"
   # Its login item goes with it; the new app gets one below if it had one.
@@ -148,7 +148,7 @@ if [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$OLD_APP/Content
       echo "moved $dir/Rycast Blood to $APP_NAME"
     fi
   done
-  for dir in /opt/homebrew/bin /usr/local/bin "$HOME/.local/bin" ${RYCAST_CLI_DIR:+"$RYCAST_CLI_DIR"}; do
+  for dir in /opt/homebrew/bin /usr/local/bin "$HOME/.local/bin" ${BLOODTYPE_CLI_DIR:+"$BLOODTYPE_CLI_DIR"}; do
     if [ "$(readlink "$dir/rycast-blood" 2>/dev/null)" = "$old" ]; then rm "$dir/rycast-blood"; fi
   done
   rm -rf "$OLD_APP"
@@ -163,7 +163,7 @@ for _ in $(seq 1 50); do
   sleep 0.1
 done
 
-APPS_DIR=${RYCAST_APPS_DIR:-/Applications}
+APPS_DIR=${BLOODTYPE_APPS_DIR:-/Applications}
 DEST="$APPS_DIR/$APP_NAME.app"
 mkdir -p "$APPS_DIR"
 rm -rf "$DEST"
@@ -171,7 +171,7 @@ rm -rf "$DEST"
 echo "installed $DEST"
 
 on_path() { case ":$PATH:" in *":$1:"*) return 0 ;; *) return 1 ;; esac; }
-CLI_DIR=${RYCAST_CLI_DIR:-}
+CLI_DIR=${BLOODTYPE_CLI_DIR:-}
 if [ -z "$CLI_DIR" ]; then
   for dir in /opt/homebrew/bin /usr/local/bin; do
     if [ -d "$dir" ] && [ -w "$dir" ] && on_path "$dir"; then CLI_DIR=$dir; break; fi

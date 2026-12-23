@@ -1,5 +1,5 @@
 /// The operators on two values.
-namespace rycast.calc
+namespace bloodtype.calc
 
 fn World.operate(w: World, op: BinOp, move x: Value, move y: Value) -> Value fails { Wrong } {
     match x {

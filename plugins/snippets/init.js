@@ -7,7 +7,7 @@
 // the launcher, then pastes into the app it was asked from (Tinycast's argument dialog,
 // `Tinycast/Features/Snippets/UI/SnippetArgumentFields.swift`).
 
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 const place = require("./placeholders");
 
 /**

@@ -1,7 +1,7 @@
 /// Text expansion's ears: what the user types, wherever they type it, and the last few characters of
 /// it, kept to see when a keyword is complete. Plugins hand over keywords and hear which one was
 /// typed; they never see a key.
-namespace rycast.os
+namespace bloodtype.os
 
 /// One keystroke, as far as expansion cares.
 @derive(Copy, Eq, Hash, Show)

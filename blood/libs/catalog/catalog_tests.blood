@@ -1,9 +1,9 @@
 /// What the merged list promises, and that publishing in pieces is the same as publishing afresh.
-namespace rycast.catalog
+namespace bloodtype.catalog
 
 priv const NOW: u64 = 1_800_000_000_000
 
-priv fn empty() -> Catalog { Catalog.new(rycast.search.Visits { visits: [] }, Aliases.new(), Favorites.new()) }
+priv fn empty() -> Catalog { Catalog.new(bloodtype.search.Visits { visits: [] }, Aliases.new(), Favorites.new()) }
 
 priv fn app(name: str) -> Item { Item { key: "app:${name}", title: name.clone(), kind: .App } }
 
@@ -32,9 +32,9 @@ test "a keyword and a space hand the rest over as the argument" {
     let link = Item { key: "item:quicklinks/gh", title: "GitHub", kind: .PluginItem, keywords: ["gh"], argument: .Some("Query") }
     let _ = c.publish("q", prepare([move link]))
     assert(c.with_argument("gh", NOW) is .None)
-    let .Some(got) = c.with_argument("GH  rycast ", NOW) else { assert(false); return }
+    let .Some(got) = c.with_argument("GH  bloodtype ", NOW) else { assert(false); return }
     assert(got.items == [0])
-    assert(got.text == "rycast")
+    assert(got.text == "bloodtype")
 }
 
 test "setting an alias finds the item at once, and clearing it stops" {

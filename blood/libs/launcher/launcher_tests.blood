@@ -1,6 +1,6 @@
 /// Proves the panel's state machine over every state it can reach, for a panel with a few rows,
 /// actions and views: larger counts repeat the same transitions.
-namespace rycast.launcher
+namespace bloodtype.launcher
 
 priv const ROWS: u64 = 3
 priv const ACTIONS: u64 = 3
@@ -124,15 +124,15 @@ test "chords read the same however they are written" {
     assert(Chord.parse("cmd+") is .None)
 }
 
-priv fn sample() -> rycast.catalog.Catalog {
-    let c = rycast.catalog.Catalog.new(rycast.search.Visits { visits: [] }, rycast.catalog.Aliases.new(), rycast.catalog.Favorites.new())
-    let _ = c.publish("apps", rycast.catalog.prepare([
-        rycast.catalog.Item { key: "app:safari", title: "Safari", kind: .App, target: .Some("/Safari.app") }
-        rycast.catalog.Item { key: "app:notes", title: "Notes", kind: .App, target: .Some("/Notes.app") }
+priv fn sample() -> bloodtype.catalog.Catalog {
+    let c = bloodtype.catalog.Catalog.new(bloodtype.search.Visits { visits: [] }, bloodtype.catalog.Aliases.new(), bloodtype.catalog.Favorites.new())
+    let _ = c.publish("apps", bloodtype.catalog.prepare([
+        bloodtype.catalog.Item { key: "app:safari", title: "Safari", kind: .App, target: .Some("/Safari.app") }
+        bloodtype.catalog.Item { key: "app:notes", title: "Notes", kind: .App, target: .Some("/Notes.app") }
     ]))
-    let _ = c.publish("cmds", rycast.catalog.prepare([
-        rycast.catalog.Item { key: "cmd:settings.open", title: "Settings", kind: .Command }
-        rycast.catalog.Item { key: "item:q/links/gh", title: "GitHub", kind: .PluginItem, keywords: ["gh"], argument: .Some("Query") }
+    let _ = c.publish("cmds", bloodtype.catalog.prepare([
+        bloodtype.catalog.Item { key: "cmd:settings.open", title: "Settings", kind: .Command }
+        bloodtype.catalog.Item { key: "item:q/links/gh", title: "GitHub", kind: .PluginItem, keywords: ["gh"], argument: .Some("Query") }
     ]))
     c
 }
@@ -147,8 +147,8 @@ test "an empty query lists favorites, then what was opened, then the rest" {
 }
 
 test "a keyword and text run an item, and Quick AI comes last" {
-    let rows = root_rows(sample(), "gh rycast", 0, [], [])
-    assert(rows[0].detail == "Query: rycast")
+    let rows = root_rows(sample(), "gh bloodtype", 0, [], [])
+    assert(rows[0].detail == "Query: bloodtype")
     assert(rows[rows.len() - 1].target is .AskAi)
 }
 

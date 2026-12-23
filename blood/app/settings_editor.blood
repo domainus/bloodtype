@@ -1,7 +1,7 @@
 /// The live theme editor under Appearance's cards: every colour, setting and text style of the theme
 /// showing. A change draws at once, everywhere; Save keeps it, Revert drops it. One thing at a time is
 /// open under its row (`Picker`).
-namespace rycast
+namespace bloodtype
 
 pub enum Picker {
     Closed

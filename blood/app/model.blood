@@ -1,9 +1,9 @@
 /// The app's state and the messages that change it. `update` (`update.blood`) is the only place
 /// that does; whatever has to wait (disk, processes, pictures) goes to the worker as a `Job` and
 /// comes back as a `Landed`.
-namespace rycast
+namespace bloodtype
 
-/// The windows Rycast opens.
+/// The windows Blood Type opens.
 @derive(Copy, Eq)
 pub enum Win { Launcher, Guides, Settings, Hud, Banner }
 
@@ -23,7 +23,7 @@ pub enum Msg {
     /// dropdown moved.
     Field { at: u64, change: ui.FieldChange }
     Toggle { at: u64, part: u64 }
-    Choose { at: u64, way: rycast.launcher.Move }
+    Choose { at: u64, way: bloodtype.launcher.Move }
     /// A click outside the floating menu.
     ClickAway
     Scroll { dy: f32 }
@@ -63,7 +63,7 @@ pub enum Sweep { Still, Running }
 pub enum Job {
     Scan
     Picture { key: kit.PictureKey }
-    Save { change: rycast.store.Change }
+    Save { change: bloodtype.store.Change }
     Launch { path: str }
     Reveal { path: str }
     /// Read what Quick Look shows of a file.
@@ -71,7 +71,7 @@ pub enum Job {
     Theme { does: ThemeJob }
     Settings { does: SettingsJob }
     /// What plugin `plugin`'s service call asks for, in installed app `app` when it names one.
-    Serve { plugin: str, does: rycast.plugins.Method, call: rycast.plugins.Call, app: Option<str>, front: Option<rycast.os.Running> = .None, after: After = .Nothing }
+    Serve { plugin: str, does: bloodtype.plugins.Method, call: bloodtype.plugins.Call, app: Option<str>, front: Option<bloodtype.os.Running> = .None, after: After = .Nothing }
     /// Note the app in front, as the launcher opens over it.
     Front
     /// What the host's own features wait for.
@@ -82,15 +82,15 @@ pub enum Job {
 
 /// What the worker finished.
 pub enum Landed {
-    Apps { slice: rycast.catalog.Slice, found: Vec<rycast.os.App> }
+    Apps { slice: bloodtype.catalog.Slice, found: Vec<bloodtype.os.App> }
     /// `.None` when there is no picture to be had.
-    Picture { key: kit.PictureKey, picture: Option<rycast.os.Picture> }
+    Picture { key: kit.PictureKey, picture: Option<bloodtype.os.Picture> }
     Failed { why: str }
     Peek { path: str, holds: Holds }
     /// Plugin news, with the items it changed already folded.
-    Plugin { news: rycast.plugins.News, slice: Option<rycast.catalog.Slice> }
+    Plugin { news: bloodtype.plugins.News, slice: Option<bloodtype.catalog.Slice> }
     Served { plugin: str, id: u64, ok: bool, value: std.json.Value, after: After }
-    Front { app: Option<rycast.os.Running> }
+    Front { app: Option<bloodtype.os.Running> }
     Host { done: HostDone }
     Theme { news: ThemeNews }
     Settings { news: SettingsNews }
@@ -99,27 +99,27 @@ pub enum Landed {
 }
 
 pub struct State {
-    pub store: rycast.store.Store
+    pub store: bloodtype.store.Store
     /// The app's own files, and the user's settings.
     pub resources: str
     pub config: str
-    pub catalog: rycast.catalog.Catalog
-    pub phase: rycast.launcher.Phase = .Hidden
+    pub catalog: bloodtype.catalog.Catalog
+    pub phase: bloodtype.launcher.Phase = .Hidden
     /// The search field, and the floating menu's.
     pub query: ui.TextField = ui.TextField {}
     pub find: ui.TextField = ui.TextField {}
     /// Root search for `query`, and the actions of the picked row that `find` leaves.
-    pub rows: Vec<rycast.launcher.Row> = []
-    pub actions: Vec<rycast.launcher.Action> = []
+    pub rows: Vec<bloodtype.launcher.Row> = []
+    pub actions: Vec<bloodtype.launcher.Action> = []
     /// Each one's place in the menu before `find` narrowed it.
     pub places: Vec<u64> = []
     /// The views pushed over root search, the one showing last.
     pub stack: Vec<Frame> = []
     pub list: Lines
     pub menu: Lines
-    pub scan: rycast.os.Scan = .Idle
+    pub scan: bloodtype.os.Scan = .Idle
     /// Decoded pictures waiting for a frame to upload them.
-    pub decoded: Vec<(kit.PictureKey, Option<rycast.os.Picture>)> = []
+    pub decoded: Vec<(kit.PictureKey, Option<bloodtype.os.Picture>)> = []
     pub sweep: Sweep = .Still
     pub reader: Reader = Reader {}
     pub preview: Preview = .Closed
@@ -157,14 +157,14 @@ priv const FAVORITES: str = "favorites"
 priv const APPS: str = "apps"
 
 /// The app as it was left: usage, aliases, favorites and the last scan's apps.
-pub fn State.load(move store: rycast.store.Store, resources: str, config: str, now_ms: u64, pid: u32) -> State needs { std.sys.Fs, std.sys.Clock } {
-    let visits = store.read<rycast.search.Visits>("usage") ?? rycast.search.Visits { visits: [] }
+pub fn State.load(move store: bloodtype.store.Store, resources: str, config: str, now_ms: u64, pid: u32) -> State needs { std.sys.Fs, std.sys.Clock } {
+    let visits = store.read<bloodtype.search.Visits>("usage") ?? bloodtype.search.Visits { visits: [] }
     visits.prune(now_ms)
-    let aliases = store.read<rycast.catalog.Aliases>("aliases") ?? rycast.catalog.Aliases.new()
-    let favorites = store.read<rycast.catalog.Favorites>("favorites") ?? rycast.catalog.Favorites.new()
-    let catalog = rycast.catalog.Catalog.new(move visits, aliases.clean(), favorites.clean())
-    let _ = catalog.publish("commands", rycast.catalog.prepare(commands()))
-    let _ = catalog.publish("apps", rycast.catalog.prepare(app_items(store.read<Vec<rycast.os.App>>("apps") ?? [])))
+    let aliases = store.read<bloodtype.catalog.Aliases>("aliases") ?? bloodtype.catalog.Aliases.new()
+    let favorites = store.read<bloodtype.catalog.Favorites>("favorites") ?? bloodtype.catalog.Favorites.new()
+    let catalog = bloodtype.catalog.Catalog.new(move visits, aliases.clean(), favorites.clean())
+    let _ = catalog.publish("commands", bloodtype.catalog.prepare(commands()))
+    let _ = catalog.publish("apps", bloodtype.catalog.prepare(app_items(store.read<Vec<bloodtype.os.App>>("apps") ?? [])))
     let theme = Theming.load(store, resources, config)
     let native = Native.load(store)
     let settings = Settings.load(store)
@@ -180,8 +180,8 @@ pub fn State.load(move store: rycast.store.Store, resources: str, config: str, n
     s
 }
 
-/// Rycast's own commands.
-priv fn commands() -> Vec<rycast.catalog.Item> {
+/// Blood Type's own commands.
+priv fn commands() -> Vec<bloodtype.catalog.Item> {
     let own = native_commands()
     own.append_move([
         command("settings.open", "Open Settings", "settings", ["preferences", "hotkeys", "shortcuts", "extensions", "aliases"])
@@ -194,30 +194,30 @@ priv fn commands() -> Vec<rycast.catalog.Item> {
     own
 }
 
-fn command(id: str, title: str, symbol: str, move keywords: Vec<str>) -> rycast.catalog.Item {
-    rycast.catalog.Item {
+fn command(id: str, title: str, symbol: str, move keywords: Vec<str>) -> bloodtype.catalog.Item {
+    bloodtype.catalog.Item {
         key: "cmd:${id}"
         title: title.clone()
         kind: .Command
         subtitle: .Some("Blood Type")
         keywords
-        icon: rycast.catalog.Icon.symbol(symbol)
+        icon: bloodtype.catalog.Icon.symbol(symbol)
     }
 }
 
 /// The catalog items for `apps`. Two copies of one app get their folder (and version) as a
 /// subtitle, so the rows differ (Tinycast does the same for duplicate installs).
-pub fn app_items(apps: [rycast.os.App]) -> Vec<rycast.catalog.Item> {
+pub fn app_items(apps: [bloodtype.os.App]) -> Vec<bloodtype.catalog.Item> {
     let named: Map<str, u64> = []
     for a in apps { named.insert(a.name.clone(), (named.get_str(a.name) ?? 0) + 1) }
-    let out: Vec<rycast.catalog.Item> = Vec.with_capacity(apps.len())
+    let out: Vec<bloodtype.catalog.Item> = Vec.with_capacity(apps.len())
     for a in apps {
         let subtitle: Option<str> = .None
         if (named.get_str(a.name) ?? 0) > 1 {
             let folder = std.path.parent(a.path) ?? ""
             subtitle = .Some(if a.version is .Some(v) { "${v} · ${folder}" } else { folder })
         }
-        out.push(rycast.catalog.Item {
+        out.push(bloodtype.catalog.Item {
             key: "app:${a.ident()}"
             title: a.name.clone()
             kind: .App

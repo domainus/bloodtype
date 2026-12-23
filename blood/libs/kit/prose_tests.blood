@@ -1,5 +1,5 @@
 /// Setting lines, against `ui`'s headless widths.
-namespace rycast.kit
+namespace bloodtype.kit
 
 priv enum Nothing { Never }
 

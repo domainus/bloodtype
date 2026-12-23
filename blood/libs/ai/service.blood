@@ -1,8 +1,8 @@
 /// Finds the local OpenCode service, or starts it. OpenCode's desktop app runs
-/// `opencode serve --service` in the background and registers it in `opencode/service.json`; Rycast
+/// `opencode serve --service` in the background and registers it in `opencode/service.json`; Blood Type
 /// uses that one, so its chats are ordinary OpenCode sessions. The order looked in is the one
 /// OpenCode's own clients use.
-namespace rycast.ai
+namespace bloodtype.ai
 
 /// Why there's no service to talk to.
 @derive(Eq, Show)
@@ -50,16 +50,16 @@ pub struct Lookout {
 }
 
 pub fn Lookout.resolve() -> Lookout needs { std.sys.Env } {
-    let home = rycast.platform.set("HOME") ?? ""
-    let registrations: Vec<str> = ["${rycast.platform.set("XDG_STATE_HOME") ?? "${home}/.local/state"}/opencode"]
-    if rycast.platform.set("OPENCODE_CONFIG_DIR") is .Some(dir) { registrations.push(dir.clone()) }
-    registrations.push("${rycast.platform.set("XDG_CONFIG_HOME") ?? "${home}/.config"}/opencode")
+    let home = bloodtype.platform.set("HOME") ?? ""
+    let registrations: Vec<str> = ["${bloodtype.platform.set("XDG_STATE_HOME") ?? "${home}/.local/state"}/opencode"]
+    if bloodtype.platform.set("OPENCODE_CONFIG_DIR") is .Some(dir) { registrations.push(dir.clone()) }
+    registrations.push("${bloodtype.platform.set("XDG_CONFIG_HOME") ?? "${home}/.config"}/opencode")
     // `$PATH`, then where OpenCode's installers put it: an app started from the Dock gets a short one.
     let programs: Vec<str> = []
-    for dir in (rycast.platform.set("PATH") ?? "").split(":") { if !dir.is_empty() { programs.push("${dir}/opencode") } }
+    for dir in (bloodtype.platform.set("PATH") ?? "").split(":") { if !dir.is_empty() { programs.push("${dir}/opencode") } }
     if !home.is_empty() { for at in [".opencode/bin", ".bun/bin", ".local/bin"] { programs.push("${home}/${at}/opencode") } }
     for dir in ["/opt/homebrew/bin", "/usr/local/bin"] { programs.push("${dir}/opencode") }
-    Lookout { url: rycast.platform.set("OPENCODE_SERVER_URL"), password: rycast.platform.set("OPENCODE_SERVER_PASSWORD"), registrations, programs }
+    Lookout { url: bloodtype.platform.set("OPENCODE_SERVER_URL"), password: bloodtype.platform.set("OPENCODE_SERVER_PASSWORD"), registrations, programs }
 }
 
 /// The service OpenCode says is running, without asking it anything.
@@ -132,7 +132,7 @@ pub fn Lookout.find_service(l: Lookout) -> Server
     fail last
 }
 
-/// Starts the service on its own, so it outlives Rycast and never writes to Rycast's terminal.
+/// Starts the service on its own, so it outlives Blood Type and never writes to Blood Type's terminal.
 priv fn start_service(program: str) needs { std.sys.Process } fails { Unavailable } {
     let cmd = std.sys.command(program)
     std.sys.arg(mut cmd, "serve")

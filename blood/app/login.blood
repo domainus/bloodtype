@@ -1,6 +1,6 @@
 /// Launch at login. The system keeps the only record, so it is asked at the start and each time
 /// Settings opens; both ways may wait, so a worker does them.
-namespace rycast
+namespace bloodtype
 
 @derive(Copy, Eq)
 pub enum LoginState {
@@ -8,7 +8,7 @@ pub enum LoginState {
     Unknown
     Reading
     Writing { on: bool }
-    Known { is: rycast.os.LoginItem }
+    Known { is: bloodtype.os.LoginItem }
 }
 
 pub fn ask_login(mut s: State) {
@@ -41,7 +41,7 @@ priv fn LoginState.text(l: LoginState) -> str {
 
 /// `bloodtype login [on|off]`. It says what is known now: a change is still on its way when this
 /// answers, and `login` asked again tells what it came to.
-fn login_answer(mut s: State, set: Option<rycast.control.Switch>) -> rycast.control.Reply {
+fn login_answer(mut s: State, set: Option<bloodtype.control.Switch>) -> bloodtype.control.Reply {
     let .Some(to) = set else {
         let now = s.settings.login.text()
         ask_login(mut s)

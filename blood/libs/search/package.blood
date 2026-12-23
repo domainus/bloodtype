@@ -1,9 +1,9 @@
-/// `rycast.search`: the launcher's matcher and ranking, with no I/O, no clock and no UI.
+/// `bloodtype.search`: the launcher's matcher and ranking, with no I/O, no clock and no UI.
 ///
 /// A port of Tinycast's launcher matcher (github.com/abue-ammar/tinycast), so this package alone is
-/// AGPL-3.0-or-later (see LICENSE); the rest of Rycast is MIT.
+/// AGPL-3.0-or-later (see LICENSE); the rest of Blood Type is MIT.
 Package {
-    name: "rycast.search"
+    name: "bloodtype.search"
     caps: []
     test_deps: [Dep { name: "verify" }]
 }

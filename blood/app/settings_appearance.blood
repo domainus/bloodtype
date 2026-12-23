@@ -1,6 +1,6 @@
 /// Settings → Appearance: light or dark and each one's theme, a picture of the launcher in the theme
 /// showing, and the colours of the editor (`settings_editor.blood` has the rest).
-namespace rycast
+namespace bloodtype
 
 fn appearance_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     themes_card(s, mut look, mut v)
@@ -172,7 +172,7 @@ fn theme_preview(mut look: kit.Look, mut v: ui.View<Msg>) {
             sample_row(mut look, mut v, 1, kit.Row { title: "Open Camera", detail: "Camera", kind: "Command" }, "camera")
         }
         v.row("foot", ui.Box { h: .Fixed(st.foot_height()), align: .Center, pad: ui.Insets.xy(st.bar_inset, 0.0) }) { mut v =>
-            v.row("mark", ui.Box { w: .Fixed(st.bar_height), h: .Fixed(st.bar_height), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "icon", "rycast-mark", 20.0, 0xffffffff) }
+            v.row("mark", ui.Box { w: .Fixed(st.bar_height), h: .Fixed(st.bar_height), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "icon", "bloodtype-mark", 20.0, 0xffffffff) }
             v.spacer("space", .Fill, .Fixed(1.0))
             kit.action_bar(mut look, mut v, [kit.Hint { title: "Open Command", caps: ["↵"] }, kit.Hint { title: "Actions", caps: kit.caps("cmd+k") }], { _i => .Settings(.Focus) })
         }

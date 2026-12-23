@@ -1,7 +1,7 @@
 /// Quick Look (⌘Y): a preview of the picked row's file in place of the rows, as Raycast's
 /// `quickLook` on a list item and Finder's space bar give. ↑/↓ move to the next row's file while it
 /// shows; ⌘Y or Escape closes it; ↵ opens the row. A worker reads the file.
-namespace rycast
+namespace bloodtype
 
 /// Quick Look's preview.
 pub enum Preview {

@@ -1,7 +1,7 @@
 /// `electric`'s tables: bolts that strike, hold and strike again down the same channel round the
 /// shape's edge, their afterimages and forks, and the calm border that only crawls. Follows
 /// rune-fx's `cpu/lightning.rs`; arcs between two points and single zaps are left out.
-namespace rycast.fx
+namespace bloodtype.fx
 
 /// A fork's wander is this many samples.
 priv const FORK_SAMPLES: u64 = 16

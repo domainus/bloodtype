@@ -1,7 +1,7 @@
 /// Running a plugin command: its arguments filled from what the launch carries (typed text, named
 /// values, a dropdown's first choice), the launcher's fields when some are missing and whoever
 /// started it is at the launcher, then `run(props)` with `LaunchProps`.
-namespace rycast
+namespace bloodtype
 
 /// How an action was started: plugin commands read it as `launchType`.
 @derive(Copy, Eq)
@@ -13,7 +13,7 @@ pub enum How {
     Cli
     /// A Quick AI tool call.
     Ai
-    /// A plugin's `Rycast.Run("run", …)`.
+    /// A plugin's `BloodType.Run("run", …)`.
     Plugin
 }
 
@@ -23,7 +23,7 @@ pub fn How.name(h: How) -> str { match h { .Launcher => "launcher", .Hotkey => "
 /// What an action runs with besides its id.
 pub struct Launch {
     pub how: How = .Launcher
-    /// The text typed after an item's or command's keyword ("gh rycast"): an item's text, or a
+    /// The text typed after an item's or command's keyword ("gh bloodtype"): an item's text, or a
     /// command's first text argument.
     pub text: Option<str> = .None
     /// What the search field held; a fallback runs with it.
@@ -49,12 +49,12 @@ fn given(launch: Launch, name: str) -> Option<str> {
 }
 
 /// The place among `a`'s choices of the value `v`.
-fn choice_at(a: rycast.plugins.Argument, v: str) -> Option<u64> {
+fn choice_at(a: bloodtype.plugins.Argument, v: str) -> Option<u64> {
     for i in 0..a.choices.len() { if a.choices[i].value == v { return .Some(i) } }
     .None
 }
 
-priv fn fill(specs: [rycast.plugins.Argument], launch: Launch) -> Result<Filled, str> {
+priv fn fill(specs: [bloodtype.plugins.Argument], launch: Launch) -> Result<Filled, str> {
     for pair in launch.arguments { if !specs.any({ a => a.name == pair.0 }) { return .Err("no argument `${pair.0}`") } }
     let text = launch.text.clone()
     let values: Vec<(str, str)> = []
@@ -74,7 +74,7 @@ priv fn fill(specs: [rycast.plugins.Argument], launch: Launch) -> Result<Filled,
 }
 
 /// Plugin command `id` (`plugin.command`).
-fn command_of(s: State, plugin: str, id: str) -> Option<rycast.plugins.Command> {
+fn command_of(s: State, plugin: str, id: str) -> Option<bloodtype.plugins.Command> {
     if s.plugins.get(plugin) is .Some(p) { for c in p.adds.commands { if c.id == id { return .Some(c.clone()) } } }
     .None
 }
@@ -121,12 +121,12 @@ fn run_fallback(mut s: State, plugin: str, fallback: str, query: str) {
 }
 
 /// What plugins offer for `query`, for the rows under "Use … with".
-fn offers(s: State, query: str) -> Vec<rycast.launcher.Offer> {
-    let out: Vec<rycast.launcher.Offer> = []
+fn offers(s: State, query: str) -> Vec<bloodtype.launcher.Offer> {
+    let out: Vec<bloodtype.launcher.Offer> = []
     for i in 0..s.plugins.running.len() {
         let p = s.plugins.running[i]
         for f in p.adds.fallbacks {
-            out.push(rycast.launcher.Offer {
+            out.push(bloodtype.launcher.Offer {
                 id: .Fallback { plugin: p.manifest.id.clone(), fallback: f.id.clone() }
                 title: f.title.replace("{query}", query.trim())
                 detail: p.manifest.name.clone()
@@ -139,7 +139,7 @@ fn offers(s: State, query: str) -> Vec<rycast.launcher.Offer> {
 
 /// After running an action with a step chained to it (`run`'s `then`): hands the step to the view
 /// it opened (more than `depth` show), or runs the step at once when it opened none.
-fn attach_then(mut s: State, depth: u64, then: rycast.control.Then, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
+fn attach_then(mut s: State, depth: u64, then: bloodtype.control.Then, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
     if s.stack.len() > depth { s.stack[s.stack.len() - 1].then = .Some(then.clone()); return .Ok(()) }
     go_then(mut s, then, mut cmds)
 }
@@ -158,7 +158,7 @@ fn run_then(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if go_then(mut s, then, mut cmds) is .Err(why) { s.toast = .Some(why) }
 }
 
-priv fn go_then(mut s: State, then: rycast.control.Then, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
-    let .Some(id) = rycast.launcher.ActionId.parse(then.action) else { return .Err("`${then.action}` isn't an action id") }
+priv fn go_then(mut s: State, then: bloodtype.control.Then, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
+    let .Some(id) = bloodtype.launcher.ActionId.parse(then.action) else { return .Err("`${then.action}` isn't an action id") }
     run(mut s, id, Launch { how: .Plugin, context: then.context.clone() ?? .Null }, mut cmds)
 }

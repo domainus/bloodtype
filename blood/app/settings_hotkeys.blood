@@ -1,5 +1,5 @@
 /// Settings → Hotkeys: the Hyper Key, the recorder, and every command with the chord that runs it.
-namespace rycast
+namespace bloodtype
 
 /// One line of the list.
 priv struct Bindable {
@@ -173,8 +173,8 @@ priv fn hyper_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
         if c.key == .Some("caps-lock") {
             kit.setting(mut look, mut v, "quick", kit.Words { title: "Quick press", about: "What pressing it on its own does." }) { mut look, mut v =>
                 let at: u64 = 0
-                for i in 0..rycast.os.QUICK_PRESSES.len() { if rycast.os.QUICK_PRESSES[i].1 == c.quick_press { at = i } }
-                popup(s, mut look, mut v, .QuickPress, rycast.os.QUICK_PRESSES[at].2)
+                for i in 0..bloodtype.os.QUICK_PRESSES.len() { if bloodtype.os.QUICK_PRESSES[i].1 == c.quick_press { at = i } }
+                popup(s, mut look, mut v, .QuickPress, bloodtype.os.QUICK_PRESSES[at].2)
             }
         }
         kit.setting(mut look, mut v, "shift", kit.Words { title: "Include Shift (⇧)", about: "Off: Hyper is ⌃⌥⌘, and Hyper with Shift is a chord of its own." }) { mut look, mut v =>
@@ -190,7 +190,7 @@ priv fn hyper_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn permission_row(mut look: kit.Look, mut v: ui.View<Msg>, has: bool, grant: rycast.os.HyperGrant, title: str, about: str) {
+priv fn permission_row(mut look: kit.Look, mut v: ui.View<Msg>, has: bool, grant: bloodtype.os.HyperGrant, title: str, about: str) {
     kit.setting(mut look, mut v, title, kit.Words { title: title.clone(), about: about.clone() }) { mut look, mut v =>
         if has { kit.label(look, mut v, "granted", "✓ Granted", look.style.types.body, .Green) }
         else { kit.push(look, mut v, "grant", "Grant", .Some(.Settings(.Allow(grant))), kit.card_ground(look)) }

@@ -1,6 +1,6 @@
 //! The control protocol's replies: one [`Reply`] for every [`Command`](crate::Command), and the
 //! reports they carry. Each derives `TS`, so plugins get them typed (`Rycast.Run`, generated into
-//! `plugins/rycast.d.ts` by `rycast-plugin-spec`).
+//! `plugins/bloodtype.d.ts` by `rycast-plugin-spec`).
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

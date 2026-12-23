@@ -1,6 +1,6 @@
 /// Handing things to the OS: starting apps, opening files and links, showing them in the file
 /// manager. Each call waits for a short program, so call it on a worker.
-namespace rycast.os
+namespace bloodtype.os
 
 /// Opens the app at `path` (or brings it forward), handing it `file` (a path or URL) when given.
 pub fn launch(path: str, file: Option<str>) needs { std.sys.Fs, std.sys.Process } fails { Refused } {
@@ -39,11 +39,11 @@ pub fn open(target: str) needs { std.sys.Process } fails { Refused } {
 /// `/usr/bin/open` returns once LaunchServices has taken the request, and says what went wrong.
 priv fn mac_open(move args: Vec<str>) needs { std.sys.Process } fails { Refused } { let _ = run_ok("/usr/bin/open", move args)? }
 
-/// Starts `words` in a session of its own, so it outlives Rycast. A shell does the detaching and
+/// Starts `words` in a session of its own, so it outlives Blood Type. A shell does the detaching and
 /// is reaped at once, leaving no zombie.
 priv fn spawn_detached(words: [str]) needs { std.sys.Process } fails { Refused } {
     let cmd = std.sys.command("/bin/sh")
-    for a in ["-c", "command -v \"$$1\" >/dev/null || exit 127; setsid \"$$@\" </dev/null >/dev/null 2>&1 &", "rycast"] { std.sys.arg(mut cmd, a) }
+    for a in ["-c", "command -v \"$$1\" >/dev/null || exit 127; setsid \"$$@\" </dev/null >/dev/null 2>&1 &", "bloodtype"] { std.sys.arg(mut cmd, a) }
     for w in words { std.sys.arg(mut cmd, w) }
     try { let _ = std.sys.Process.run(cmd)? } catch { _ => fail Refused { why: "Can't start ${words[0]}" } }
 }

@@ -2,7 +2,7 @@
 // (plus, times, divided by, squared, to the power of, ...) are core spellings in rycast-calc,
 // so they keep normal precedence (docs/calculator.md). Everything here is AddCalc data.
 
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 
 module.exports = plugin.defineLauncher((ctx) => {
     ctx.AddCalc({

@@ -1,4 +1,4 @@
-namespace rycast.store
+namespace bloodtype.store
 
 /// What a store does with a save.
 @derive(Copy, Eq)

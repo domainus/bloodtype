@@ -1,6 +1,6 @@
-/// Every colour Rycast draws with is a named token, and a theme sets them for one appearance.
+/// Every colour Blood Type draws with is a named token, and a theme sets them for one appearance.
 /// Features and the shell draw with a `Palette`, never with literal colours.
-namespace rycast.kit
+namespace bloodtype.kit
 
 /// Light or dark appearance.
 @derive(Copy, Eq, Show)
@@ -35,7 +35,7 @@ pub enum Token {
 }
 
 /// One row of the token table: its key in a theme file's `[colors]`, what it colours, and what it
-/// is in Rycast Dark and Rycast Light (`0xRRGGBBAA`).
+/// is in Blood Type Dark and Blood Type Light (`0xRRGGBBAA`).
 pub struct TokenRow {
     pub token: Token
     pub key: str
@@ -101,7 +101,7 @@ pub struct Palette {
     priv rgba: [u32; 23]
 }
 
-/// Rycast Dark's or Rycast Light's palette.
+/// Blood Type Dark's or Blood Type Light's palette.
 pub fn Palette.base(appearance: Appearance) -> Palette {
     let rgba: [u32; 23] = [0; 23]
     for i in 0..TOKEN_COUNT {
@@ -110,7 +110,7 @@ pub fn Palette.base(appearance: Appearance) -> Palette {
     Palette { appearance, rgba }
 }
 
-/// Blood's own neutral greys (`ui.Theme`), with Rycast's accent and hues, blended Blood's way.
+/// Blood's own neutral greys (`ui.Theme`), with Blood Type's accent and hues, blended Blood's way.
 pub fn Palette.native(appearance: Appearance) -> Palette {
     let p = Palette.base(appearance)
     p.mix = .Linear

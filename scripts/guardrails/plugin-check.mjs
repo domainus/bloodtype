@@ -2,9 +2,9 @@
 // opencode-rune's do:
 //   - plugin.toml's `id` equals the folder name, `contract` is MAJOR.MINOR, and its entry exists;
 //   - every .js module is CommonJS (`require` / `module.exports`), never ESM `import` / `export`;
-//   - `require` names only `@rycast/<module>`, `@rune/<module>`, `@self/<path>` or `./<path>`
+//   - `require` names only `@bloodtype/<module>`, `@rune/<module>`, `@self/<path>` or `./<path>`
 //     (what the runtime resolves).
-// The generated declarations (plugins/rycast.d.ts, plugins/types/) are checked by tables-check.
+// The generated declarations (plugins/bloodtype.d.ts, plugins/types/) are checked by tables-check.
 import { existsSync } from "node:fs";
 import { ROOT, Report, files, read } from "./lib.mjs";
 
@@ -29,7 +29,7 @@ export function pluginCheck() {
     const code = stripJs(read(f));
     if (/^\s*(import\s[^(]|import\s*\{|export\s)/m.test(code)) r.error(`${f}: ESM import/export — built-in plugins are CommonJS (require / module.exports)`);
     for (const req of code.matchAll(/require\(\s*["'`]([^"'`]*)["'`]\s*\)/g)) {
-      if (!/^(@(rycast|rune|self)\/|\.\.?\/)/.test(req[1])) r.error(`${f}: require("${req[1]}") — use @rycast/<module>, @rune/<module>, @self/<path> or ./<path>`);
+      if (!/^(@(bloodtype|rune|self)\/|\.\.?\/)/.test(req[1])) r.error(`${f}: require("${req[1]}") — use @bloodtype/<module>, @rune/<module>, @self/<path> or ./<path>`);
     }
   }
   return r.finish();

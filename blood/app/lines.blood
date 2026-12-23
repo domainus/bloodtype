@@ -1,6 +1,6 @@
 /// A scrolling column of lines, some of them headings: root search's results, the action panel's
 /// list. Only the lines in view are drawn, so length costs nothing.
-namespace rycast
+namespace bloodtype
 
 /// What a line draws.
 @derive(Copy, Eq)

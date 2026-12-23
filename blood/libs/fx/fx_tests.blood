@@ -1,6 +1,6 @@
 /// The numbers here are rune-fx's own, from a small Rust program that packs the same effects; the
 /// messages are `effects.rs`'s.
-namespace rycast.fx
+namespace bloodtype.fx
 
 const PANEL: Shape = Shape { x: 0.0, y: 0.0, w: 752.0, h: 474.0 }
 const ROW: Shape = Shape { x: 11.0, y: 60.0, w: 730.0, h: 44.0, radius: 10.0 }
@@ -121,7 +121,7 @@ test "what an effect asks of the frame" {
     assert(!load("{\"fx\":\"fill\",\"style\":\"halftone\",\"preset\":\"backdrop\"}")?.under())
 }
 
-test "what is wrong is said as Rycast says it" {
+test "what is wrong is said as Blood Type says it" {
     assert(why("{}") == "name the effect: `fx = \"crt\"` (glow, pulse, electric, fire, aurora, grain, shimmer, sparkles, crt, chroma_split, heat_haze, fill)")
     assert(why("{\"fx\":\"nope\"}") == "no effect `nope` (glow, pulse, electric, fire, aurora, grain, shimmer, sparkles, crt, chroma_split, heat_haze, fill)")
     assert(why("{\"fx\":\"grain\",\"size\":2}") == "no parameter `size` (it has amount, fps, feather)")

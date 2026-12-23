@@ -1,6 +1,6 @@
 /// What OpenCode's event stream says, read into what Quick AI shows. The stream is volatile: what
 /// is sent while it's closed is lost, and `Server.snapshot` reads what was missed.
-namespace rycast.ai
+namespace bloodtype.ai
 
 /// How a run ended.
 @derive(Eq, Show)
@@ -15,7 +15,7 @@ pub enum Outcome {
 @derive(Eq, Show)
 pub struct PermissionAsk {
     pub request: str
-    /// What it wants to do (`rycast_run`, `bash`, `edit`).
+    /// What it wants to do (`bloodtype_run`, `bash`, `edit`).
     pub action: str
     pub resources: Vec<str>
     /// Its own explanation, if it gave one.
@@ -56,7 +56,7 @@ pub enum Streamed {
     Models { directory: Option<str> }
 }
 
-/// The only events asked for, so a coding session streaming in OpenCode never reaches Rycast.
+/// The only events asked for, so a coding session streaming in OpenCode never reaches Blood Type.
 priv const EVENT_TYPES: [str; 16] = [
     "session.execution.started", "session.reasoning.started", "session.text.delta", "session.tool.input.started"
     "session.tool.called", "session.tool.success", "session.tool.failed", "permission.asked", "permission.replied"

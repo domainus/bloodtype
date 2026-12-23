@@ -1,5 +1,5 @@
 /// What a command, item, fallback or action asks for next: the contract's `Nav`.
-namespace rycast.views
+namespace bloodtype.views
 
 @derive(Eq)
 pub struct Nav {

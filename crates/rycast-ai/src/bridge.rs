@@ -2,7 +2,7 @@
 //!
 //! OpenCode holds every MCP connection and sign-in, and has no HTTP route that calls a tool
 //! outside a model's turn. So Rycast writes a small OpenCode plugin into its own Quick AI folder
-//! ([`install`], `opencode/rycast-mcp.ts`) that offers one over OpenCode's plugin RPC route,
+//! ([`install`], `opencode/bloodtype-mcp.ts`) that offers one over OpenCode's plugin RPC route,
 //! `POST /api/rpc/rycast.mcp/call`. Each call names a session Rycast created for these calls, so
 //! OpenCode's permission rules run as they do for a model's call.
 
@@ -15,7 +15,7 @@ use crate::http::{Method, Server, WireError, encode};
 use crate::opencode::Client;
 
 /// The plugin, as OpenCode loads it.
-const PLUGIN: &str = include_str!("../opencode/rycast-mcp.ts");
+const PLUGIN: &str = include_str!("../opencode/bloodtype-mcp.ts");
 /// A tool may take a while (a search across a big workspace).
 const TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -24,8 +24,10 @@ pub fn install(workspace: &Path) -> std::io::Result<()> {
     let dir = workspace.join(".opencode").join("plugins");
     std::fs::create_dir_all(&dir)?;
     let file = dir.join("rycast-mcp.ts");
-    if std::fs::read_to_string(&file).ok().as_deref() != Some(PLUGIN) {
-        std::fs::write(&file, PLUGIN)?;
+    // Shared with Blood Type, whose names it has.
+    let text = PLUGIN.replace("BloodType", "Rycast").replace("Blood Type", "Rycast").replace("bloodtype", "rycast");
+    if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) {
+        std::fs::write(&file, text)?;
     }
     Ok(())
 }

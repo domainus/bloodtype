@@ -1,6 +1,6 @@
 /// Finder's icon for an app or any file, drawn by AppKit on whichever worker asks. Neither
 /// `NSWorkspace iconForFile:` nor a bitmap context needs the main thread.
-namespace rycast.os
+namespace bloodtype.os
 
 @target(os: "macos")
 pub shareable extern service IconSys {

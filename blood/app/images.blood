@@ -1,7 +1,7 @@
-/// Draws the icons plugins give (`rycast.catalog.Icon`) wherever the launcher shows one: rows, grid
+/// Draws the icons plugins give (`bloodtype.catalog.Icon`) wherever the launcher shows one: rows, grid
 /// cells, accessories, menus. After Raycast's `Image`: masks, tints and light and dark sources
 /// behave as there.
-namespace rycast
+namespace bloodtype
 
 /// Where an icon goes: its box, and what is under it.
 @derive(Copy)
@@ -23,7 +23,7 @@ pub fn Slot.square(side: f32, ground: ui.Color, selected: bool = false) -> Slot 
 priv const PLAIN: ui.Insets = ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: 0.0, specified: true }
 
 /// A plugin colour in this appearance, as `0xRRGGBBAA`.
-pub fn hue(c: rycast.catalog.Color, p: kit.Palette) -> u32 {
+pub fn hue(c: bloodtype.catalog.Color, p: kit.Palette) -> u32 {
     match c {
         .Fixed(rgba) => packed(rgba)
         .Themed { light, dark } => packed(if p.is_dark() { dark } else { light })
@@ -41,9 +41,9 @@ pub fn hue(c: rycast.catalog.Color, p: kit.Palette) -> u32 {
     }
 }
 
-priv fn packed(c: rycast.catalog.Rgba) -> u32 { c.r.to_u32() << 24 | c.g.to_u32() << 16 | c.b.to_u32() << 8 | c.a.to_u32() }
+priv fn packed(c: bloodtype.catalog.Rgba) -> u32 { c.r.to_u32() << 24 | c.g.to_u32() << 16 | c.b.to_u32() << 8 | c.a.to_u32() }
 
-pub fn icon(s: State, mut look: kit.Look, mut v: ui.View<Msg>, key: str, i: rycast.catalog.Icon, slot: Slot) {
+pub fn icon(s: State, mut look: kit.Look, mut v: ui.View<Msg>, key: str, i: bloodtype.catalog.Icon, slot: Slot) {
     match i {
         .None => v.spacer(key, .Fixed(slot.w), .Fixed(slot.h))
         .Glyph(text) => glyph(mut look, mut v, key, text, slot, .None)
@@ -52,7 +52,7 @@ pub fn icon(s: State, mut look: kit.Look, mut v: ui.View<Msg>, key: str, i: ryca
     }
 }
 
-priv fn styled(s: State, mut look: kit.Look, mut v: ui.View<Msg>, key: str, i: rycast.catalog.Image, slot: Slot) {
+priv fn styled(s: State, mut look: kit.Look, mut v: ui.View<Msg>, key: str, i: bloodtype.catalog.Image, slot: Slot) {
     if look.palette.is_dark() && !(i.dark is .None) { icon(s, mut look, mut v, key, i.dark, slot); return }
     let side = std.num.min(slot.w, slot.h)
     let radius: f32 = match i.mask { .None => 0.0, .Circle => side / 2.0, .RoundedRectangle => side * 0.22 }
@@ -81,7 +81,7 @@ fn plugin_dir(s: State, plugin: str) -> str {
 }
 
 /// A decoded picture, or its fallback until it lands and when it can't.
-priv fn picture(s: State, mut look: kit.Look, mut v: ui.View<Msg>, key: str, from: str, slot: Slot, radius: f32, tint: Option<u32>, fallback: Option<rycast.catalog.Icon>) {
+priv fn picture(s: State, mut look: kit.Look, mut v: ui.View<Msg>, key: str, from: str, slot: Slot, radius: f32, tint: Option<u32>, fallback: Option<bloodtype.catalog.Icon>) {
     let .Some(shown) = look.pictures.get(kit.PictureKey.fit(from, slot.w, slot.h, slot.cover, tint ?? 0)) else {
         match fallback {
             .Some(f) => if !(f is .None) { icon(s, mut look, mut v, key, f, slot); return }
@@ -102,7 +102,7 @@ priv fn glyph(mut look: kit.Look, mut v: ui.View<Msg>, key: str, text: str, slot
     let side = std.num.min(slot.w, slot.h)
     if text == "✦" {
         let fill = v.style(ui.Style { radius: std.num.min(look.style.icon_radius, side / 2.0), bg: .Some(look.palette.over(slot.ground, .Accent, 0.16)) })
-        v.row(key, ui.Box { style: fill, w: .Fixed(slot.w), h: .Fixed(slot.h), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "mark", "rycast-sparkle", std.f32.round(side * 0.68), look.palette.rgba(.Accent)) }
+        v.row(key, ui.Box { style: fill, w: .Fixed(slot.w), h: .Fixed(slot.h), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "mark", "bloodtype-sparkle", std.f32.round(side * 0.68), look.palette.rgba(.Accent)) }
         return
     }
     let ink = kit.color(tint ?? look.palette.rgba(if slot.selected { .SelectionText } else { .Text }))

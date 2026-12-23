@@ -1,17 +1,17 @@
 /// A detail's metadata (the contract's `MetadataItem`, after Raycast's `Detail.Metadata`), beside a
 /// detail view's markdown or under a list row's side panel.
-namespace rycast.views
+namespace bloodtype.views
 
 @derive(Eq)
 pub enum Meta {
-    Label { title: str, text: str, icon: rycast.catalog.Icon, color: Option<rycast.catalog.Color> }
+    Label { title: str, text: str, icon: bloodtype.catalog.Icon, color: Option<bloodtype.catalog.Color> }
     Link { title: str, text: str, url: str }
     Tags { title: str, tags: Vec<Tag> }
     Separator
 }
 
 @derive(Eq)
-pub struct Tag { pub text: str, pub color: Option<rycast.catalog.Color> = .None, pub icon: rycast.catalog.Icon = .None }
+pub struct Tag { pub text: str, pub color: Option<bloodtype.catalog.Color> = .None, pub icon: bloodtype.catalog.Icon = .None }
 
 fn metadata(v: std.json.Value) -> Vec<Meta> fails { BadView } { [read_meta(nth(v, "metadata", i))? for i in 0..size(v, "metadata")?] }
 

@@ -1,7 +1,7 @@
 /// The Accessibility API's elements, and the windows among them. `AXUIElement` calls work on any
 /// thread. An app that has hung answers after a timeout, so each element gets a short one: they are
 /// never inherited.
-namespace rycast.os
+namespace bloodtype.os
 
 @target(os: "macos")
 pub shareable extern service AxSys {
@@ -41,7 +41,7 @@ pub shareable extern service AxSys {
     @c_symbol("_dispatch_main_q") fn main_queue() -> std.ffi.Ptr<u8>
     fn on_queue(queue: Ref, context: Ref, work: std.ffi.CFn<fn(Option<Ref>) -> ()>) = "dispatch_sync_f"
     fn is_main() -> i32 = "pthread_main_np"
-    @c_symbol("rycast_os_screens") fn screens_work() -> std.ffi.CFn<fn(Option<Ref>) -> ()>
+    @c_symbol("bloodtype_os_screens") fn screens_work() -> std.ffi.CFn<fn(Option<Ref>) -> ()>
 }
 
 /// `kAXErrorAPIDisabled`.
@@ -60,7 +60,7 @@ fn mac_trusted(ask: bool) -> bool needs { Cf, AxSys } {
     AxSys.trusted(.Some(AxSys.dictionary(AxSys.dictionary_class(), constant(AxSys.yes()), ns("AXTrustedCheckOptionPrompt")))) != 0
 }
 
-/// Stops with the reason when Rycast may not, or when this isn't a Mac.
+/// Stops with the reason when Blood Type may not, or when this isn't a Mac.
 fn ax_allowed() needs { Cf, AxSys } fails { Refused } {
     if !std.os.macos() { fail Refused { why: "Controlling other apps' windows and menus isn't supported on Linux yet" } }
     if !mac_trusted(false) { fail Refused { why: DENIED } }
@@ -194,7 +194,7 @@ priv const MOST_SCREENS: u64 = 16
 priv const SCREEN_BYTES: u64 = 64
 
 /// `fill_screens` on the main thread, the only one `NSScreen` may be used on.
-@c_fn("rycast_os_screens")
+@c_fn("bloodtype_os_screens")
 pub fn read_screens(context: Option<Ref>) {
     if !(std.os.target() is .MacOs) { return }
     let .Some(memory) = context else { return }

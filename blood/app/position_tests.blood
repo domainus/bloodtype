@@ -1,4 +1,4 @@
-namespace rycast
+namespace bloodtype
 
 priv fn a_screen() -> Monitor { Monitor { key: "a", at: Spot { x: 0.0, y: 0.0 }, w: 1600.0, h: 1000.0 } }
 

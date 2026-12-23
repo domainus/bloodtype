@@ -1,6 +1,6 @@
 /// Dates as people type them and as values carry them. ISO first, else whatever the calculator reads
 /// as a moment (`tomorrow`, `next fri`), as a launcher is driven from the keyboard.
-namespace rycast
+namespace bloodtype
 
 /// A moment in ms since 1970, and whether it names a clock time as well as a day.
 @derive(Copy, Eq, Show)
@@ -8,7 +8,7 @@ pub struct Day { pub ms: i64, pub timed: bool }
 
 /// The calculator that reads typed dates. Reading the system's time zones waits, so it is loaded by
 /// a worker the first time something asks for a date.
-pub enum DateReader { Unasked, Loading, Ready { calc: rycast.calc.Calculator } }
+pub enum DateReader { Unasked, Loading, Ready { calc: bloodtype.calc.Calculator } }
 
 /// Asks for the reader, if nothing has.
 fn want_reader(mut s: State) { if s.host.reader is .Unasked { load_calc(mut s) } }
@@ -29,11 +29,11 @@ priv fn load_calc(mut s: State) {
     s.jobs.push(.Host(.Zones { load: s.host.loads, tz: s.host.tz.clone(), sets: s.host.sets.clone(), good }))
 }
 
-priv fn calc_sets(s: State) -> Vec<rycast.calc.Added> {
-    let sets: Vec<rycast.calc.Added> = []
+priv fn calc_sets(s: State) -> Vec<bloodtype.calc.Added> {
+    let sets: Vec<bloodtype.calc.Added> = []
     for i in 0..s.plugins.running.len() {
         let p = s.plugins.running[i]
-        for c in p.adds.calcs { sets.push(rycast.calc.Added { plugin: p.manifest.id.clone(), id: c.id.clone(), spec: c.spec.clone() }) }
+        for c in p.adds.calcs { sets.push(bloodtype.calc.Added { plugin: p.manifest.id.clone(), id: c.id.clone(), spec: c.spec.clone() }) }
     }
     sets
 }
@@ -140,7 +140,7 @@ fn read_day(s: State, text: str) -> Option<Day> {
 
 priv fn calc_day(s: State, text: str) -> Option<Day> {
     let .Ready(calc) = s.host.reader else { return .None }
-    let .Some(m) = calc.moment(rycast.calc.Instant.of(s.now_ms.to_i64() * 1_000_000), text) else { return .None }
+    let .Some(m) = calc.moment(bloodtype.calc.Instant.of(s.now_ms.to_i64() * 1_000_000), text) else { return .None }
     .Some(Day { ms: m.at.secs * 1000, timed: m.precision is .Minute })
 }
 

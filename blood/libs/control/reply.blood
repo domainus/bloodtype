@@ -1,5 +1,5 @@
 /// What the app answers: one `Reply` for every `Command`, and the reports they carry.
-namespace rycast.control
+namespace bloodtype.control
 
 /// Why a command was refused. Stable strings: scripts match on them.
 @derive(Copy, Eq, Show, std.Json)
@@ -16,7 +16,7 @@ pub enum ErrorCode {
     Outdated
     /// The app didn't answer in time.
     Timeout
-    /// No running Rycast (CLI only).
+    /// No running Blood Type (CLI only).
     NotRunning
     /// Anything else.
     Failed
@@ -117,7 +117,7 @@ pub struct HotkeyInfo {
     @std.Json(omit_empty: true) pub refused: Option<str> = .None
 }
 
-/// A theme (`rycast theme`).
+/// A theme (`bloodtype theme`).
 @derive(Eq, std.Json)
 pub struct ThemeInfo {
     /// What `theme.set` takes: the file name without `.toml`, or a built-in theme's id.
@@ -133,7 +133,7 @@ pub struct ThemeInfo {
     pub changed: bool
 }
 
-/// One theme as it draws (`rycast theme show`).
+/// One theme as it draws (`bloodtype theme show`).
 @derive(Eq, std.Json)
 pub struct ThemeReport {
     pub id: str
@@ -149,7 +149,7 @@ pub struct ThemeReport {
     pub changes: str
 }
 
-/// The appearance and themes (`rycast theme`).
+/// The appearance and themes (`bloodtype theme`).
 @derive(Eq, std.Json)
 pub struct ThemesReport {
     /// `system`, `light` or `dark`.
@@ -170,7 +170,7 @@ pub struct AliasInfo {
 /// Where a plugin came from.
 @derive(Copy, Eq, Show, std.Json)
 pub enum PluginOrigin {
-    /// Ships with Rycast: its permissions are pre-granted.
+    /// Ships with Blood Type: its permissions are pre-granted.
     @std.Json(rename_all: "kebab-case") BuiltIn
     /// The user's own plugins folder.
     User
@@ -203,7 +203,7 @@ pub struct PluginReport {
     pub fallbacks: Vec<str>
     /// Background tasks, as `id: every 10s` or `id: on clipboard`.
     pub tasks: Vec<str>
-    /// Preferences, as `id (kind): title` (`rycast prefs set PLUGIN ID VALUE` sets one).
+    /// Preferences, as `id (kind): title` (`bloodtype prefs set PLUGIN ID VALUE` sets one).
     pub prefs: Vec<str>
     /// Text triggers' keywords.
     pub triggers: Vec<str>
@@ -259,7 +259,7 @@ pub struct PrefInfo {
 pub enum PermissionState {
     @std.Json(rename_all: "kebab-case") Allowed
     Denied
-    /// Pre-granted: the plugin ships with Rycast.
+    /// Pre-granted: the plugin ships with Blood Type.
     BuiltIn
     /// No answer yet: the plugin asks on first use.
     Ask
@@ -314,7 +314,7 @@ pub enum AiState {
     Failed
 }
 
-/// Whether OpenCode can call Rycast's tools.
+/// Whether OpenCode can call Blood Type's tools.
 @derive(Copy, Eq, Show, std.Json)
 pub enum AiBridge {
     /// Not connected (no service yet, or between retries).
@@ -376,7 +376,7 @@ pub struct TurnInfo {
 /// A model OpenCode offers Quick AI.
 @derive(Eq, std.Json)
 pub struct ModelInfo {
-    /// `provider/model`, as `rycast ai model` takes it.
+    /// `provider/model`, as `bloodtype ai model` takes it.
     pub id: str
     pub name: str
     pub provider: str
@@ -419,7 +419,7 @@ pub struct Shot {
 @derive(Eq, std.Json)
 pub enum Outcome { Ok { value: str }, Err { why: str } }
 
-/// Who may run a command, per caller (Quick AI's tools, plugins' `Rycast.Run`): `Read` commands only
+/// Who may run a command, per caller (Quick AI's tools, plugins' `BloodType.Run`): `Read` commands only
 /// read, `Act` commands change something, `Hidden` ones aren't offered at all.
 @derive(Copy, Eq, Show, std.Json)
 pub enum Policy { @std.Json(rename_all: "kebab-case") Read, Act, Hidden }

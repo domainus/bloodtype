@@ -1,5 +1,5 @@
 /// A product of base dimensions with whole exponents: `m/s` is length to 1, time to -1.
-namespace rycast.calc
+namespace bloodtype.calc
 
 /// The most dimensions one product may have. Core has nine altogether, so a real quantity never
 /// needs more, and a fixed size keeps quantities free of allocations.

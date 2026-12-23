@@ -1,6 +1,6 @@
 // Demo plugin (delete plugins/demo-* to drop the demos): every kind of plugin image in a list,
 // a photo grid of picture cells and colour swatches, and images inside detail markdown.
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 
 const RUST = "https://www.rust-lang.org/logos/rust-logo-512x512.png";
 

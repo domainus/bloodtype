@@ -3,7 +3,7 @@
 ///
 /// `phase_tests.blood` walks every state it can reach and proves that the pick always names a row
 /// that shows and that Escape always gets out.
-namespace rycast.launcher
+namespace bloodtype.launcher
 
 /// What the panel is doing. `picked` counts the rows showing now (root results, or the top view's
 /// rows); the back stack of views is the app's data, and only its depth matters here.

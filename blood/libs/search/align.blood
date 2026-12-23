@@ -3,7 +3,7 @@
 ///
 /// Ports `LauncherMatch` and `SearchSensitivity`
 /// (`Tinycast/Features/Launcher/Model/LauncherMatch.swift`).
-namespace rycast.search
+namespace bloodtype.search
 
 /// How a query fits a text.
 @derive(Copy, Eq, Show)

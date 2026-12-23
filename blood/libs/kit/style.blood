@@ -1,6 +1,6 @@
 /// Style: everything a theme sets besides its colours. Its fonts, sizes, corners, borders, spacing,
 /// shadows, how the picked row is marked, and its type. `KNOBS` says what each setting does.
-namespace rycast.kit
+namespace bloodtype.kit
 
 /// Which font a text style uses.
 @derive(Copy, Eq, Show, std.Json)
@@ -141,7 +141,7 @@ pub struct Types {
     pub group: Type = Type { size: 11.5 }
 }
 
-/// Everything a theme sets besides colours and words, resolved. Its defaults are Rycast's own look.
+/// Everything a theme sets besides colours and words, resolved. Its defaults are Blood Type's own look.
 @derive(Copy, Eq, Show, std.Json)
 pub struct Style {
     pub panel_radius: f32 = 16.0

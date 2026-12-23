@@ -1,24 +1,24 @@
-/// Rycast's desktop app: one state, one `update`, the views, and the worker that does what waits.
+/// Blood Type's desktop app: one state, one `update`, the views, and the worker that does what waits.
 Package {
-    name: "rycast"
-    entry: "rycast.main"
-    ffi: .Some { value: Ffi { symbols: ["blood_ui_post_event", "rycast_look_shader", "rycast_looks", "rycast_look_error", "rycast_look_places"] } }
+    name: "bloodtype"
+    entry: "bloodtype.main"
+    ffi: .Some { value: Ffi { symbols: ["blood_ui_post_event", "bloodtype_look_shader", "bloodtype_looks", "bloodtype_look_error", "bloodtype_look_places"] } }
     deps: [
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.app", allow_ffi: true }
         Dep { name: "ui.tokens" }
-        Dep { name: "rycast.ai", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
-        Dep { name: "rycast.kit", allow_ffi: true }
-        Dep { name: "rycast.calc", caps: [.Fs, .Env, .Clock] }
-        Dep { name: "rycast.catalog" }
-        Dep { name: "rycast.control" }
-        Dep { name: "rycast.launcher" }
-        Dep { name: "rycast.os", caps: [.Clock, .Env, .Fs], allow_ffi: true }
-        Dep { name: "rycast.platform" }
-        Dep { name: "rycast.plugins" }
-        Dep { name: "rycast.search" }
-        Dep { name: "rycast.store" }
-        Dep { name: "rycast.views" }
+        Dep { name: "bloodtype.ai", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "bloodtype.kit", allow_ffi: true }
+        Dep { name: "bloodtype.calc", caps: [.Fs, .Env, .Clock] }
+        Dep { name: "bloodtype.catalog" }
+        Dep { name: "bloodtype.control" }
+        Dep { name: "bloodtype.launcher" }
+        Dep { name: "bloodtype.os", caps: [.Clock, .Env, .Fs], allow_ffi: true }
+        Dep { name: "bloodtype.platform" }
+        Dep { name: "bloodtype.plugins" }
+        Dep { name: "bloodtype.search" }
+        Dep { name: "bloodtype.store" }
+        Dep { name: "bloodtype.views" }
         Dep { name: "watch", caps: [.Clock, .Env, .Fs], allow_ffi: true }
     ]
 }

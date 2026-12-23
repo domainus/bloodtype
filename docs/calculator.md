@@ -2,12 +2,12 @@
 
 Root search's first row answers what you type, when it reads as a calculation: `2 + 2`,
 `1 m to ft`, `15% tip on 80 usd`, `days until dec 25`, `5pm ldn in sf`. Enter copies the answer;
-⌘↵ pastes it into the app in front. `rycast calc QUERY [--explain]` asks the same engine from the
+⌘↵ pastes it into the app in front. `bloodtype calc QUERY [--explain]` asks the same engine from the
 command line, and Quick AI has it as the `calc` tool.
 
 Everything beyond the core comes from plugins, through one contribution, `ctx.AddCalc`. This page
 is the guide for writing one. It is written for a coding agent: every rule here is exact. (In the
-Rycast repository the engine is `crates/rycast-calc` and the feature on top `features/calculator` (the grammar from plugins' sets, the answer row, `rycast calc`);
+Blood Type repository the engine is `crates/rycast-calc` and the feature on top `features/calculator` (the grammar from plugins' sets, the answer row, `bloodtype calc`);
 a plugin author never needs either.)
 
 ## How it fits together
@@ -38,7 +38,7 @@ ctx.AddCalc({
 - Calling `AddCalc` again with the same `id` replaces the whole set. That is how a rate table
   refreshes: fetch in a background task, then `AddCalc` the new table under the same id.
 - A set loads whole or not at all. If any name or phrase fails a check, the set is rejected, the
-  reason is logged (`rycast: calculator set <plugin>/<id> not loaded: …`), and the last copy of
+  reason is logged (`bloodtype: calculator set <plugin>/<id> not loaded: …`), and the last copy of
   that set that did load stays in use.
 - Sets may use names from other sets, in this plugin or another. Load order doesn't matter.
 
@@ -84,7 +84,7 @@ A phrase is a word pattern with typed holes, rewritten to an expression.
 - Words match ignoring case. Symbols match exactly.
 - The pattern is matched against the query as the calculator reads it, token by token, and
   numbers can be pattern words. `l/100km` reads as `l / 100 km`, so the pattern is
-  `{x:Number} l / 100 km to mpg`. `rycast calc QUERY --explain` prints the words it read.
+  `{x:Number} l / 100 km to mpg`. `bloodtype calc QUERY --explain` prints the words it read.
 - A phrase word may be a name that's taken (`us` is microseconds, `uk` a zone), so short words
   that clash as names still work as phrase words.
 - A shortcut typed alone (`standup`) must be a phrase with no holes: a lone name, even a `Value`,
@@ -115,7 +115,7 @@ Every way to read the query is evaluated. Among the readings that succeed:
 3. then the first found.
 
 So a phrase beats the plain arithmetic reading of the same words, and a ranked tie never needs
-your attention. `rycast calc QUERY --explain` prints every reading, ranked, with its value or
+your attention. `bloodtype calc QUERY --explain` prints every reading, ranked, with its value or
 error.
 
 ## The language
@@ -192,7 +192,7 @@ instead of answering something wrong:
 ## Example: a kitchen plugin
 
 ```js
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 
 module.exports = plugin.defineLauncher((ctx) => {
   ctx.AddCalc({

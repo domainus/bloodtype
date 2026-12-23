@@ -1,7 +1,7 @@
 /// The Hyper key's event tap (Tinycast's `Service/HyperKeyTap.swift`). Left out on purpose, as in
-/// Rycast before: Secure Input, Universal Control, input sources on a quick press, and looking for
+/// Blood Type before: Secure Input, Universal Control, input sources on a quick press, and looking for
 /// other Hyper key apps.
-namespace rycast.os
+namespace bloodtype.os
 
 @target(os: "macos")
 pub shareable extern service LockSys {
@@ -14,7 +14,7 @@ pub shareable extern service LockSys {
     fn set(connection: u32, which: i32, on: u8) -> i32 = "IOHIDSetModifierLockState"
     @c_symbol("mach_task_self_") fn task() -> std.ffi.Ptr<u8>
     fn at_exit(work: std.ffi.CFn<fn() -> ()>) -> i32 = "atexit"
-    @c_symbol("rycast_os_exit") fn exit_work() -> std.ffi.CFn<fn() -> ()>
+    @c_symbol("bloodtype_os_exit") fn exit_work() -> std.ffi.CFn<fn() -> ()>
 }
 
 /// Marks the events posted here ("RYCT"), so the tap lets its own through.
@@ -86,7 +86,7 @@ fn mac_hyper_start(config: HyperConfig) -> HyperPort needs { Cf, TapSys, MainSys
     HyperPort { pipe, context, config, kept }
 }
 
-@c_fn("rycast_os_exit")
+@c_fn("bloodtype_os_exit")
 pub fn on_exit() {
     if !(std.os.target() is .MacOs) { return }
     provide { std.sys.Process = std.sys.SystemProcess } { undo_remap([]) }
@@ -130,7 +130,7 @@ priv fn save_hold(memory: Ref, hold: HyperHold) needs { Cf } {
     if hold is .Alone { since } { poke(memory, AT_SINCE, since) }
 }
 
-@c_fn("rycast_os_hyper")
+@c_fn("bloodtype_os_hyper")
 pub fn on_hyper_event(_proxy: Option<Ref>, kind: u32, event: Option<Ref>, context: Option<Ref>) -> Option<Ref> {
     if !(std.os.target() is .MacOs) { return event }
     let (.Some(seen), .Some(memory)) = (event, context) else { return event }

@@ -1,5 +1,5 @@
 {
-  "$comment": "The Rycast plugin contract: the single source of truth for plugin types (plugins/rycast.d.ts, plugins/types/plugin.d.ts), the plugin.toml schema (plugins/plugin.schema.json) and the API reference (crates/rycast-plugin-spec/docs/api.md). Edit this file, then run `cargo run -p rycast-plugin-spec -- --write`. Type strings use TypeScript syntax.",
+  "$comment": "The Blood Type plugin contract: the single source of truth for plugin types (plugins/bloodtype.d.ts, plugins/types/plugin.d.ts), the plugin.toml schema (plugins/plugin.schema.json) and the API reference (crates/rycast-plugin-spec/docs/api.md). Edit this file, then run `cargo run -p rycast-plugin-spec -- --write`. Type strings use TypeScript syntax.",
   "contract": "0.4",
   "versioning": [
     "A plugin names the contract it targets in plugin.toml: `contract = \"0.1\"`.",
@@ -97,7 +97,7 @@
         {
           "name": "hidden",
           "type": "boolean",
-          "doc": "Left out of root search: the command runs only by its action id (a hotkey, `Rycast.Run(\"run\", …)`, or another command's `then` step).",
+          "doc": "Left out of root search: the command runs only by its action id (a hotkey, `BloodType.Run(\"run\", …)`, or another command's `then` step).",
           "optional": true
         },
         {
@@ -152,7 +152,7 @@
     },
     {
       "name": "LaunchType",
-      "doc": "How a command was started: picked in the launcher, by its hotkey, by `rycast run` on the command line, by Quick AI, or by a plugin's `Rycast.Run(\"run\", …)`.",
+      "doc": "How a command was started: picked in the launcher, by its hotkey, by `bloodtype run` on the command line, by Quick AI, or by a plugin's `BloodType.Run(\"run\", …)`.",
       "alias": "\"launcher\" | \"hotkey\" | \"cli\" | \"ai\" | \"plugin\""
     },
     {
@@ -174,7 +174,7 @@
         {
           "name": "context",
           "type": "any",
-          "doc": "The data whoever launched it passed (`Rycast.Run(\"run\", { action, context })`), for one command to hand another a payload.",
+          "doc": "The data whoever launched it passed (`BloodType.Run(\"run\", { action, context })`), for one command to hand another a payload.",
           "optional": true
         }
       ]
@@ -348,7 +348,7 @@
     },
     {
       "name": "ColorName",
-      "doc": "A colour that follows the appearance: Rycast picks its light or dark shade.",
+      "doc": "A colour that follows the appearance: Blood Type picks its light or dark shade.",
       "alias": "\"red\" | \"orange\" | \"yellow\" | \"green\" | \"blue\" | \"purple\" | \"magenta\" | \"primaryText\" | \"secondaryText\""
     },
     {
@@ -392,7 +392,7 @@
         {
           "name": "symbol",
           "type": "string",
-          "doc": "A Lucide line icon by name (`camera`, `folder-open`; every icon at https://lucide.dev/icons), drawn in the text's colour or `tint`. Rycast bundles the whole set, so it draws the same on every OS; an unknown name draws `fallback`.",
+          "doc": "A Lucide line icon by name (`camera`, `folder-open`; every icon at https://lucide.dev/icons), drawn in the text's colour or `tint`. Blood Type bundles the whole set, so it draws the same on every OS; an unknown name draws `fallback`.",
           "optional": true
         },
         {
@@ -1544,7 +1544,7 @@
     },
     {
       "name": "BackgroundTaskSpec",
-      "doc": "JavaScript the host runs when one of its triggers fires (`on`). The host owns every trigger: a task never runs twice at once, a run that takes over 60 seconds counts as failed, failures back off (1, 5, then 30 minutes) and five in a row switch the task off until the user turns it back on. Settings → Extensions lists each task with its last and next run, and `rycast tasks` lists, runs and switches them.",
+      "doc": "JavaScript the host runs when one of its triggers fires (`on`). The host owns every trigger: a task never runs twice at once, a run that takes over 60 seconds counts as failed, failures back off (1, 5, then 30 minutes) and five in a row switch the task off until the user turns it back on. Settings → Extensions lists each task with its last and next run, and `bloodtype tasks` lists, runs and switches them.",
       "fields": [
         {
           "name": "id",
@@ -1555,7 +1555,7 @@
         {
           "name": "on",
           "type": "TaskTrigger | TaskTrigger[]",
-          "doc": "When it runs: one trigger or several. Every task can also be run by hand (Settings, `rycast tasks run`), with `{ on: \"manual\" }`.",
+          "doc": "When it runs: one trigger or several. Every task can also be run by hand (Settings, `bloodtype tasks run`), with `{ on: \"manual\" }`.",
           "optional": false
         },
         {
@@ -1584,7 +1584,7 @@
         {
           "name": "late",
           "type": "boolean",
-          "doc": "`every`, `at` and `next`: the time passed while the computer slept or Rycast was quit, so the run is late.",
+          "doc": "`every`, `at` and `next`: the time passed while the computer slept or Blood Type was quit, so the run is late.",
           "optional": true
         },
         {
@@ -1656,7 +1656,7 @@
         {
           "name": "data",
           "type": "unknown",
-          "doc": "`manual`: the JSON given with `rycast tasks run ID --event JSON`, if any.",
+          "doc": "`manual`: the JSON given with `bloodtype tasks run ID --event JSON`, if any.",
           "optional": true
         }
       ]
@@ -1812,7 +1812,7 @@
         {
           "name": "env",
           "type": "Record<string, string>",
-          "doc": "Environment variables set on top of Rycast's own (with the login shell's `PATH`). A `PATH` here replaces that one.",
+          "doc": "Environment variables set on top of Blood Type's own (with the login shell's `PATH`). A `PATH` here replaces that one.",
           "optional": true
         },
         {
@@ -2123,19 +2123,19 @@
         {
           "name": "appearance",
           "type": "\"light\" | \"dark\"",
-          "doc": "The appearance Rycast draws with now (its own setting, or the system's).",
+          "doc": "The appearance Blood Type draws with now (its own setting, or the system's).",
           "optional": false
         },
         {
           "name": "theme",
           "type": "string",
-          "doc": "The name of the theme Rycast draws with now.",
+          "doc": "The name of the theme Blood Type draws with now.",
           "optional": false
         },
         {
-          "name": "rycastVersion",
+          "name": "bloodtypeVersion",
           "type": "string",
-          "doc": "Rycast's version.",
+          "doc": "Blood Type's version.",
           "optional": false
         },
         {
@@ -2153,7 +2153,7 @@
         {
           "name": "builtIn",
           "type": "boolean",
-          "doc": "Whether the plugin ships with Rycast (otherwise it is the user's own, from the plugins folder).",
+          "doc": "Whether the plugin ships with Blood Type (otherwise it is the user's own, from the plugins folder).",
           "optional": false
         }
       ]
@@ -2220,7 +2220,7 @@
     },
     {
       "name": "CalendarAccess",
-      "doc": "Whether Rycast may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: this platform has no calendar store Rycast can read yet.",
+      "doc": "Whether Blood Type may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: this platform has no calendar store Blood Type can read yet.",
       "alias": "\"granted\" | \"denied\" | \"notDetermined\" | \"unsupported\""
     },
     {
@@ -2468,7 +2468,7 @@
     },
     {
       "name": "Environment",
-      "doc": "Where the plugin runs: appearance, Rycast's version, the platform, its support folder.",
+      "doc": "Where the plugin runs: appearance, Blood Type's version, the platform, its support folder.",
       "methods": [
         {
           "name": "Get",
@@ -2584,7 +2584,7 @@
           "name": "Show",
           "params": "title: string, body?: string",
           "returns": "Promise<void>",
-          "doc": "Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Rycast, or no notification service). The first one on macOS may ask the user to allow notifications for Rycast.",
+          "doc": "Posts a notification with the plugin's name as its source. Rejects when the system can't show notifications (turned off for Blood Type, or no notification service). The first one on macOS may ask the user to allow notifications for Blood Type.",
           "permission": "notifications"
         }
       ]
@@ -2617,7 +2617,7 @@
           "name": "Access",
           "params": "",
           "returns": "Promise<CalendarAccess>",
-          "doc": "Whether Rycast may read calendars. Never asks.",
+          "doc": "Whether Blood Type may read calendars. Never asks.",
           "permission": "calendar"
         },
         {
@@ -2766,20 +2766,20 @@
     },
     {
       "name": "Accessibility",
-      "doc": "The OS switch that lets Rycast see and drive other apps (macOS: System Settings → Privacy & Security → Accessibility). `Windows`, `Menus` and the selected text need it.",
+      "doc": "The OS switch that lets Blood Type see and drive other apps (macOS: System Settings → Privacy & Security → Accessibility). `Windows`, `Menus` and the selected text need it.",
       "methods": [
         {
           "name": "Granted",
           "params": "",
           "returns": "Promise<boolean>",
-          "doc": "Whether Rycast has the access now. Always `true` where the OS has no such switch.",
+          "doc": "Whether Blood Type has the access now. Always `true` where the OS has no such switch.",
           "permission": "accessibility"
         },
         {
           "name": "Request",
           "params": "",
           "returns": "Promise<void>",
-          "doc": "Lists Rycast in the OS's Accessibility settings and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only.",
+          "doc": "Lists Blood Type in the OS's Accessibility settings and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only.",
           "permission": "accessibility"
         }
       ]
@@ -2799,7 +2799,7 @@
           "name": "Focused",
           "params": "pid?: number",
           "returns": "Promise<WindowInfo | undefined>",
-          "doc": "The window in front: the focused window of the app in front, or of the app Rycast opened over while Rycast is in front. With `pid` (from `Apps.Running`), that app's window instead, in front or not: its focused window, else its main one, else its first. Never a sheet, a popover or a minimized window; `undefined` when there is none (an app still starting up has none yet).",
+          "doc": "The window in front: the focused window of the app in front, or of the app Blood Type opened over while Blood Type is in front. With `pid` (from `Apps.Running`), that app's window instead, in front or not: its focused window, else its main one, else its first. Never a sheet, a popover or a minimized window; `undefined` when there is none (an app still starting up has none yet).",
           "permission": "accessibility"
         },
         {
@@ -2854,7 +2854,7 @@
     },
     {
       "name": "Apps",
-      "doc": "Running apps, and the app the user came from. To find or open an installed app, use `Rycast.Run(\"actions\", { prefix: \"app:\" })` and `Rycast.Run(\"run\", { action })`.",
+      "doc": "Running apps, and the app the user came from. To find or open an installed app, use `BloodType.Run(\"actions\", { prefix: \"app:\" })` and `BloodType.Run(\"run\", { action })`.",
       "methods": [
         {
           "name": "Running",
@@ -2866,7 +2866,7 @@
           "name": "Frontmost",
           "params": "",
           "returns": "Promise<RunningApp | undefined>",
-          "doc": "The app that was frontmost when Rycast opened: the one paste, menus and the selection act on. `undefined` when none was (or it isn't known yet)."
+          "doc": "The app that was frontmost when Blood Type opened: the one paste, menus and the selection act on. `undefined` when none was (or it isn't known yet)."
         },
         {
           "name": "Quit",
@@ -2919,7 +2919,7 @@
           "name": "Files",
           "params": "",
           "returns": "Promise<string[]>",
-          "doc": "The paths of the files and folders selected in Finder, when Finder was the frontmost app when Rycast opened (Raycast's `getSelectedFinderItems`). Rejects when it wasn't, and on Linux. The first call may ask to let Rycast control Finder.",
+          "doc": "The paths of the files and folders selected in Finder, when Finder was the frontmost app when Blood Type opened (Raycast's `getSelectedFinderItems`). Rejects when it wasn't, and on Linux. The first call may ask to let Blood Type control Finder.",
           "permission": "selection"
         }
       ]
@@ -2945,14 +2945,14 @@
           "name": "Run",
           "params": "program: string, args?: string[], options?: ProcessOptions",
           "returns": "Promise<ProcessResult>",
-          "doc": "Runs and waits (30 s by default; `options.timeout` changes it). The program is looked up on the `PATH` the user's login shell sets, so tools from Homebrew or rustup are found even when Rycast was started from the Dock. Rejects when it isn't installed, `cwd` isn't a folder or it runs out of time (it is stopped); a non-zero exit resolves, with its `status`.",
+          "doc": "Runs and waits (30 s by default; `options.timeout` changes it). The program is looked up on the `PATH` the user's login shell sets, so tools from Homebrew or rustup are found even when Blood Type was started from the Dock. Rejects when it isn't installed, `cwd` isn't a folder or it runs out of time (it is stopped); a non-zero exit resolves, with its `status`.",
           "permission": "process"
         }
       ]
     },
     {
       "name": "MCP",
-      "doc": "The MCP servers the user set up in OpenCode, called with no model. OpenCode holds every connection and sign-in; Rycast passes the call through it, so OpenCode's own permission rules still apply.",
+      "doc": "The MCP servers the user set up in OpenCode, called with no model. OpenCode holds every connection and sign-in; Blood Type passes the call through it, so OpenCode's own permission rules still apply.",
       "methods": [
         {
           "name": "Call",
@@ -2964,15 +2964,15 @@
       ]
     },
     {
-      "name": "Rycast",
-      "doc": "Rycast's own commands: everything `rycast <command>` and Quick AI's tools can do (run an action, ask Quick AI, the calculator, search, hotkeys, aliases…), as plugins may send them. Each is typed in `Rycast.Commands`; the API reference lists them. Commands that only read need nothing; commands that change something need `rycast`. OS capabilities (clipboard, selection, HTTP, files) are the other services, never commands.",
+      "name": "BloodType",
+      "doc": "Blood Type's own commands: everything `bloodtype <command>` and Quick AI's tools can do (run an action, ask Quick AI, the calculator, search, hotkeys, aliases…), as plugins may send them. Each is typed in `BloodType.Commands`; the API reference lists them. Commands that only read need nothing; commands that change something need `bloodtype`. OS capabilities (clipboard, selection, HTTP, files) are the other services, never commands.",
       "methods": [
         {
           "name": "Run",
-          "generics": "C extends Rycast.Name",
-          "params": "command: C, ...args: {} extends Rycast.Commands[C][\"args\"] ? [args?: Rycast.Commands[C][\"args\"]] : [args: Rycast.Commands[C][\"args\"]]",
-          "returns": "Promise<Rycast.Commands[C][\"reply\"]>",
-          "doc": "Runs a command as the CLI does, with the same answer, and resolves with its reply (`reply` names its kind). Rejects with the reason when Rycast refuses or fails it, when the command isn't one plugins may send, or when it changes something and `rycast` isn't granted."
+          "generics": "C extends BloodType.Name",
+          "params": "command: C, ...args: {} extends BloodType.Commands[C][\"args\"] ? [args?: BloodType.Commands[C][\"args\"]] : [args: BloodType.Commands[C][\"args\"]]",
+          "returns": "Promise<BloodType.Commands[C][\"reply\"]>",
+          "doc": "Runs a command as the CLI does, with the same answer, and resolves with its reply (`reply` names its kind). Rejects with the reason when Blood Type refuses or fails it, when the command isn't one plugins may send, or when it changes something and `bloodtype` isn't granted."
         }
       ]
     }
@@ -3116,8 +3116,8 @@
       "prompt": true
     },
     {
-      "name": "rycast",
-      "doc": "Run Rycast's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.",
+      "name": "bloodtype",
+      "doc": "Run Blood Type's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.",
       "prompt": true
     }
   ]

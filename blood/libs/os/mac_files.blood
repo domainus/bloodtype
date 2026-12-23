@@ -1,5 +1,5 @@
 /// The Trash and the open dialog on macOS.
-namespace rycast.os
+namespace bloodtype.os
 
 @target(os: "macos")
 pub shareable extern service FileSys {
@@ -25,7 +25,7 @@ pub shareable extern service FileSys {
     @objc("keyWindow") fn key_window(app: Ref) -> Option<Ref>
     @objc("isVisible") fn is_visible(window: Ref) -> u8
     @objc("makeKeyWindow") fn make_key(window: Ref)
-    @c_symbol("rycast_os_pick") fn pick_work() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>) -> ()>
+    @c_symbol("bloodtype_os_pick") fn pick_work() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>) -> ()>
 }
 
 fn mac_trash(path: str) needs { Cf, FileSys } fails { Refused } {
@@ -69,7 +69,7 @@ fn mac_pick(p: Pick) -> Vec<str> needs { Cf, FileSys, MainSys, std.os.Libc, std.
 }
 
 /// The dialog, on the main thread: a modal loop of its own, in which the app's windows still draw.
-@c_fn("rycast_os_pick")
+@c_fn("bloodtype_os_pick")
 pub fn show_dialog(_timer: Option<Ref>, context: Option<Ref>) {
     if !(std.os.target() is .MacOs) { return }
     let .Some(memory) = context else { return }

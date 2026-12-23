@@ -1,5 +1,5 @@
 /// Settings → Extensions: what the user says on a plugin's card. `plugin_admin.blood` does it.
-namespace rycast
+namespace bloodtype
 
 /// What the user says about a plugin, from its card or from the command line.
 pub enum PluginEdit {
@@ -44,7 +44,7 @@ pub fn edit_plugin(mut s: State, move does: PluginEdit) {
 }
 
 /// A reply's words, for the notice line.
-priv fn words_of(reply: rycast.control.Reply) -> str { match reply { .Done(message) | .Unchanged(message) | .Error { message, .. } => message.clone(), _ => "" } }
+priv fn words_of(reply: bloodtype.control.Reply) -> str { match reply { .Done(message) | .Unchanged(message) | .Error { message, .. } => message.clone(), _ => "" } }
 
 /// Hands a typed secret to the system's keychain and empties its field.
 priv fn keep_secret(mut s: State, plugin: str, id: str) {

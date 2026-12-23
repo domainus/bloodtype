@@ -1,7 +1,7 @@
 /// Markdown as a flat list of blocks: CommonMark with GFM's tables, task lists and strikethrough,
 /// read once per text by the `md` package. Quotes and lists become insets, bars and markers on the
 /// blocks inside them, and margins collapse here, so laying out and drawing only walk a list.
-namespace rycast.kit
+namespace bloodtype.kit
 
 /// Whether the text is all there.
 @derive(Copy, Eq, Show)

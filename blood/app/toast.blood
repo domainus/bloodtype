@@ -1,6 +1,6 @@
 /// The toast at the launcher's foot (Raycast's `showToast`): a style, a title and message, and up to
 /// two buttons whose press settles the plugin's `Toast.Show` Promise.
-namespace rycast
+namespace bloodtype
 
 @derive(Copy, Eq)
 pub enum ToastStyle {
@@ -11,7 +11,7 @@ pub enum ToastStyle {
     Animated
 }
 
-pub struct ToastButton { pub id: str, pub title: str, pub chord: Option<rycast.launcher.Chord> }
+pub struct ToastButton { pub id: str, pub title: str, pub chord: Option<bloodtype.launcher.Chord> }
 
 pub struct Toast {
     pub title: str
@@ -19,7 +19,7 @@ pub struct Toast {
     pub style: ToastStyle = .Plain
     pub buttons: Vec<ToastButton> = []
     pub id: Option<str> = .None
-    /// Who hears which button was pressed, or that it went away; `.None` for Rycast's own.
+    /// Who hears which button was pressed, or that it went away; `.None` for Blood Type's own.
     pub from: Option<Caller> = .None
 }
 
@@ -94,11 +94,11 @@ fn toast_event(mut s: State, move event: ToastEvent) {
     }
 }
 
-/// Rycast's own word that something worked: a tick before it.
+/// Blood Type's own word that something worked: a tick before it.
 fn toast_done(mut s: State, text: str) { toast_event(mut s, .Show(Toast { title: text.clone(), style: .Success })) }
 
 /// A plugin's `Toast.Show` argument: a string, or a `ToastSpec`. Read once, here.
-fn read_toast(plugin: str, call: rycast.plugins.Call) -> Result<Toast, str> {
+fn read_toast(plugin: str, call: bloodtype.plugins.Call) -> Result<Toast, str> {
     let spec = arg(call, 0)
     let from = Caller { plugin: plugin.clone(), id: call.id }
     if spec.as_str() is .Some(title) { return .Ok(Toast { title, from: .Some(move from) }) }
@@ -116,10 +116,10 @@ fn read_toast(plugin: str, call: rycast.plugins.Call) -> Result<Toast, str> {
         if b is .Null { continue }
         let (id, name) = (member(b, "id"), member(b, "title"))
         if id is .None || name is .None { return .Err("Toast.Show: `${key}` needs an `id` and a `title`") }
-        let chord: Option<rycast.launcher.Chord> = .None
+        let chord: Option<bloodtype.launcher.Chord> = .None
         let keys = member(b, "shortcut") ?? (if key == "primaryAction" { PRIMARY_KEYS } else { "" })
         if !keys.is_empty() {
-            chord = rycast.launcher.Chord.parse(keys)
+            chord = bloodtype.launcher.Chord.parse(keys)
             let known = if chord is .Some(c) { kit.key_of(c.key) is .Some(_) } else { false }
             if !known { return .Err("Toast.Show: `${key}` has a bad shortcut: ${keys}") }
         }
@@ -163,8 +163,8 @@ fn draw_toast(s: State, t: Toast, mut look: kit.Look, mut v: ui.View<Msg>) {
     v.row("toast", ui.Box { style, w: .Hug, h: .Fixed(st.bar_height), gap: 8.0, align: .Center }) { mut v =>
         match t.style {
             .Plain => {}
-            .Success => badge(mut look, mut v, "rycast-tick", .Green)
-            .Failure => badge(mut look, mut v, "rycast-cross", .Danger)
+            .Success => badge(mut look, mut v, "bloodtype-tick", .Green)
+            .Failure => badge(mut look, mut v, "bloodtype-cross", .Danger)
             .Animated => v.row("mark", ui.Box { w: .Fixed(15.0), h: .Fixed(15.0), align: .Center, justify: .Center }) { mut v =>
                 v.rect("dot", ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(ui.Style { radius: 4.0, bg: .Some(look.palette.over(raised, .Accent, beat(s.now_ms))) }) })
             }

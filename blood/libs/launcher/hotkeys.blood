@@ -1,5 +1,5 @@
 /// Recording and showing hotkeys: chords that run an action from any app.
-namespace rycast.launcher
+namespace bloodtype.launcher
 
 /// What the shortcut editor is doing.
 @derive(Eq, Show, Hash)
@@ -72,7 +72,7 @@ pub enum HyperCap {
     NoShift
 }
 
-/// One label per keycap of a hotkey. Unlike a shortcut inside Rycast, its `cmd` is a key of its own
+/// One label per keycap of a hotkey. Unlike a shortcut inside Blood Type, its `cmd` is a key of its own
 /// off macOS: Super.
 pub fn Chord.hotkey_caps(c: Chord, macos: bool, hyper: HyperCap = .Keys) -> Vec<str> {
     let out: Vec<str> = []

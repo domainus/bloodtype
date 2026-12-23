@@ -77,7 +77,9 @@ pub(crate) fn build(ctx: &mut HostCtx<'_>, sh: &Shared) -> Val {
     let s = sh.clone();
     let get_service = ctx.new_local_fn("GetService", move |ctx, args: DirectArgs<'_>| {
         let name = ctx.as_str(args.get(0)).unwrap_or_default();
-        let methods: Vec<Method> = Method::of(&name).collect();
+        // `Rycast` is its name in plugins from before the app became Blood Type.
+        let service: &str = if name == "Rycast" { "BloodType" } else { &name };
+        let methods: Vec<Method> = Method::of(service).collect();
         if methods.is_empty() {
             return Err(ctx.error(&format!("no service `{name}`")));
         }

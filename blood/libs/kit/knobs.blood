@@ -1,6 +1,6 @@
 /// Every setting a theme file's `[style]` and `[type]` can hold: its key, the values it takes and
 /// what it does. A theme file is read against this table and written from it.
-namespace rycast.kit
+namespace bloodtype.kit
 
 /// The values a setting takes.
 @derive(Eq, Show)
@@ -26,7 +26,7 @@ pub const KNOBS: [Knob; 44] = [
     Knob { key: "glow", kind: .Flag, doc: "Blur the launcher's hard shadow into a glow." }
     Knob { key: "search_height", kind: .Number { min: 40.0, max: 110.0, step: 1.0 }, doc: "The search field's height." }
     Knob { key: "search_rule", kind: .Number { min: 0.0, max: 6.0, step: 0.5 }, doc: "A line under the search field, in the border colour (0: none)." }
-    Knob { key: "search_icon", kind: .Text, doc: "What leads the search field: \"magnifier\", any text (\"→\", \"rycast:~$$\"), or empty for nothing." }
+    Knob { key: "search_icon", kind: .Text, doc: "What leads the search field: \"magnifier\", any text (\"→\", \"bloodtype:~$$\"), or empty for nothing." }
     Knob { key: "list_inset", kind: .Number { min: 0.0, max: 48.0, step: 1.0 }, doc: "The space between the launcher's sides and its rows." }
     Knob { key: "row_height", kind: .Number { min: 24.0, max: 64.0, step: 1.0 }, doc: "A result row's height." }
     Knob { key: "row_radius", kind: .Number { min: 0.0, max: 32.0, step: 1.0 }, doc: "A result row's corner radius (and the pick's)." }

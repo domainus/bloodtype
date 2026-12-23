@@ -1,5 +1,5 @@
 /// The action panel's list (⌘K): what can be done with the picked row, in sections.
-namespace rycast.launcher
+namespace bloodtype.launcher
 
 /// What an action does.
 @derive(Eq)
@@ -23,7 +23,7 @@ pub enum Does {
     /// Something Quick AI does; `chat` is the one of Chat History it is about.
     Ai { does: AiDoes, chat: Option<str> }
     /// What the top view listed, for its item `item` when the row is one.
-    View { does: rycast.views.Does, item: Option<str> }
+    View { does: bloodtype.views.Does, item: Option<str> }
     Camera { does: CameraDoes }
     /// Switch Camera…: every camera, as its id and name, `on` the one showing.
     Cameras { list: Vec<(str, str)>, on: str }
@@ -66,7 +66,7 @@ pub struct Action {
     /// That section's heading.
     pub heading: Option<str> = .None
     /// The plugin's own icon; without one its symbol draws.
-    pub icon: rycast.catalog.Icon = .None
+    pub icon: bloodtype.catalog.Icon = .None
     pub does: Does
 }
 
@@ -104,7 +104,7 @@ pub fn act(title: str, chord: str, move does: Does) -> Action {
 }
 
 /// The actions for `row`, the primary one first. `own` are the plugins the user installed.
-pub fn for_row(catalog: rycast.catalog.Catalog, row: Row, macos: bool, own: [str]) -> Vec<Action> {
+pub fn for_row(catalog: bloodtype.catalog.Catalog, row: Row, macos: bool, own: [str]) -> Vec<Action> {
     let groups: Vec<Vec<Action>> = []
     match row.target {
         .AskAi => groups.push([act("Ask AI", "enter", .Primary)])
@@ -157,10 +157,10 @@ pub fn for_row(catalog: rycast.catalog.Catalog, row: Row, macos: bool, own: [str
 }
 
 /// One of the built-in actions a plugin's row can have, on a file root search found.
-priv fn on_file(title: str, chord: str, move does: rycast.views.Does) -> Action { act(title, chord, .View { does, item: .None }) }
+priv fn on_file(title: str, chord: str, move does: bloodtype.views.Does) -> Action { act(title, chord, .View { does, item: .None }) }
 
 /// Raycast's favorites actions and their chords: ⇧⌘F pins, ⌃⌘↑ and ⌃⌘↓ reorder.
-priv fn favorite_actions(catalog: rycast.catalog.Catalog, key: str) -> Vec<Action> {
+priv fn favorite_actions(catalog: bloodtype.catalog.Catalog, key: str) -> Vec<Action> {
     let list = catalog.favorites().keys()
     for at in 0..list.len() {
         if list[at] != key { continue }
@@ -178,7 +178,7 @@ pub fn reveal_label(macos: bool) -> str { if macos { "Show in Finder" } else { "
 
 /// What the top view offers for its item `at`: the item's actions, then the view's own. Without one
 /// (a detail, a form, an empty list) only the view's, an empty list's empty view's first of all.
-pub fn view_actions(v: rycast.views.View, at: Option<u64>) -> Vec<Action> {
+pub fn view_actions(v: bloodtype.views.View, at: Option<u64>) -> Vec<Action> {
     let out: Vec<Action> = []
     let id: Option<str> = .None
     let previews = false
@@ -189,8 +189,8 @@ pub fn view_actions(v: rycast.views.View, at: Option<u64>) -> Vec<Action> {
         list_groups(mut out, item.actions, id)
         list_groups(mut out, v.actions, id)
     } else {
-        let empty: Vec<rycast.views.ActionGroup> = if v.empty is .Some(e) { e.actions.clone() } else { [] }
-        if v.has_rows() && rycast.views.first_action(empty) is .Some(_) { list_groups(mut out, empty, id) } else { list_groups(mut out, v.actions, id) }
+        let empty: Vec<bloodtype.views.ActionGroup> = if v.empty is .Some(e) { e.actions.clone() } else { [] }
+        if v.has_rows() && bloodtype.views.first_action(empty) is .Some(_) { list_groups(mut out, empty, id) } else { list_groups(mut out, v.actions, id) }
     }
     // A row with a file to preview gets Quick Look even when the plugin didn't list it.
     if previews && !out.any({ a => a.does is .View { does: .ToggleQuickLook, .. } }) {
@@ -212,7 +212,7 @@ pub fn submenu(does: Does) -> Vec<Action> {
     out
 }
 
-priv fn list_groups(mut out: Vec<Action>, groups: [rycast.views.ActionGroup], item: Option<str>) {
+priv fn list_groups(mut out: Vec<Action>, groups: [bloodtype.views.ActionGroup], item: Option<str>) {
     let section = if out.is_empty() { 0 } else { out[out.len() - 1].section + 1 }
     for g in groups {
         if g.actions.is_empty() { continue }

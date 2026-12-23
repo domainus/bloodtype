@@ -3,7 +3,7 @@
 ///
 /// Ports `EntryNaming` and `SearchProfile`
 /// (`Tinycast/Features/Launcher/Model/EntryNaming.swift`).
-namespace rycast.search
+namespace bloodtype.search
 
 /// An entry's names, folded. Built by `Profile.of` alone.
 @derive(Eq)

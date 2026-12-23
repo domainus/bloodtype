@@ -1,6 +1,6 @@
 /// The Mac's changes: the workspace's notifications and the screen lock's, IOKit's power sources, and
 /// Network.framework's path monitor. All arrive on the main thread.
-namespace rycast.os
+namespace bloodtype.os
 
 @target(os: "macos")
 pub shareable extern service PowerSys {
@@ -12,7 +12,7 @@ pub shareable extern service PowerSys {
     fn invalidate(source: Ref) = "CFRunLoopSourceInvalidate"
     @objc("objectForKey:") fn value(dictionary: Ref, key: Ref) -> Option<Ref>
     @objc("intValue") fn whole(number: Ref) -> i32
-    @c_symbol("rycast_os_power") fn power_work() -> std.ffi.CFn<fn(Option<Ref>) -> ()>
+    @c_symbol("bloodtype_os_power") fn power_work() -> std.ffi.CFn<fn(Option<Ref>) -> ()>
 }
 
 @target(os: "macos")
@@ -27,7 +27,7 @@ pub shareable extern service NetSys {
     fn uses(path: Ref, interface: i32) -> u8 = "nw_path_uses_interface_type"
     @c_symbol("_dispatch_main_q") fn main_queue() -> std.ffi.Ptr<u8>
     @c_symbol("_NSConcreteGlobalBlock") fn block_class() -> std.ffi.Ptr<u8>
-    @c_symbol("rycast_os_network") fn network_work() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>) -> ()>
+    @c_symbol("bloodtype_os_network") fn network_work() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>) -> ()>
 }
 
 fn mac_watch_system() -> ChangePort needs { Cf, ObserveSys, IconSys, std.os.Libc } fails { Refused } {
@@ -71,7 +71,7 @@ fn mac_watch_power() -> ChangePort needs { Cf, PowerSys, MainSys, std.os.Libc } 
     ChangePort { pipe, engine: memory }
 }
 
-@c_fn("rycast_os_power")
+@c_fn("bloodtype_os_power")
 pub fn on_power(context: Option<Ref>) {
     if !(std.os.target() is .MacOs) { return }
     let .Some(memory) = context else { return }
@@ -123,7 +123,7 @@ fn mac_watch_network() -> ChangePort needs { Cf, NetSys, std.os.Libc } fails { R
     ChangePort { pipe, engine: memory }
 }
 
-@c_fn("rycast_os_network")
+@c_fn("bloodtype_os_network")
 pub fn on_network(block: Option<Ref>, path: Option<Ref>) {
     if !(std.os.target() is .MacOs) { return }
     let (.Some(me), .Some(now)) = (block, path) else { return }

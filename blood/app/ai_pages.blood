@@ -1,35 +1,35 @@
 /// What Quick AI lists: its models (⌘P), Chat History, and the MCP servers it can ask with.
-namespace rycast
+namespace bloodtype
 
 /// The menu's value for "follow OpenCode's own default".
 priv const DEFAULT: str = "default"
 
 /// Quick AI's frame. Its view is drawn by `ai_view.blood`; the page holds the ⌘P menu.
-pub fn Frame.ai(engine: rycast.ai.Ai, saved_query: str, saved_row: u64) -> Frame {
+pub fn Frame.ai(engine: bloodtype.ai.Ai, saved_query: str, saved_row: u64) -> Frame {
     let f = Frame { source: .Ai, title: "Quick AI", saved_query: saved_query.clone(), saved_row }
     f.show_models(engine)
     f
 }
 
-priv fn Frame.show_models(mut f: Frame, engine: rycast.ai.Ai) {
+priv fn Frame.show_models(mut f: Frame, engine: bloodtype.ai.Ai) {
     let pick = match engine.pick { .Default => DEFAULT, .Model { model } => model.text() }
     // No list yet, no menu: ⌘P does nothing until OpenCode answers.
-    let menu: Option<rycast.views.Dropdown> = if engine.models is .Loaded { catalog } { .Some(models_menu(catalog, engine.pick)) } else { .None }
+    let menu: Option<bloodtype.views.Dropdown> = if engine.models is .Loaded { catalog } { .Some(models_menu(catalog, engine.pick)) } else { .None }
     f.filter = .Some(pick)
-    f.land(rycast.views.View { searching: .Host, dropdown: menu }, .Null)
+    f.land(bloodtype.views.View { searching: .Host, dropdown: menu }, .Null)
 }
 
 /// Default first, naming the model it is now; then every provider's models under its name.
-priv fn models_menu(c: rycast.ai.Catalog, pick: rycast.ai.Pick) -> rycast.views.Dropdown {
-    let options: Vec<rycast.views.Choice> = [rycast.views.Choice { title: if c.default is .Some(m) { "Default (${c.name_of(m)})" } else { "Default" }, value: DEFAULT }]
+priv fn models_menu(c: bloodtype.ai.Catalog, pick: bloodtype.ai.Pick) -> bloodtype.views.Dropdown {
+    let options: Vec<bloodtype.views.Choice> = [bloodtype.views.Choice { title: if c.default is .Some(m) { "Default (${c.name_of(m)})" } else { "Default" }, value: DEFAULT }]
     // A pick OpenCode no longer offers still says what it is.
-    if pick is .Model { model } && c.get(model) is .None { options.push(rycast.views.Choice { title: "${model.text()} (unavailable)", value: model.text() }) }
-    let sections: Vec<rycast.views.Section> = [rycast.views.Section {}]
+    if pick is .Model { model } && c.get(model) is .None { options.push(bloodtype.views.Choice { title: "${model.text()} (unavailable)", value: model.text() }) }
+    let sections: Vec<bloodtype.views.Section> = [bloodtype.views.Section {}]
     for m in c.models {
-        if sections[sections.len() - 1].title != .Some(m.provider_name.clone()) { sections.push(rycast.views.Section { title: .Some(m.provider_name.clone()) }) }
-        options.push(rycast.views.Choice { title: m.name.clone(), value: m.model.text(), section: sections.len() - 1 })
+        if sections[sections.len() - 1].title != .Some(m.provider_name.clone()) { sections.push(bloodtype.views.Section { title: .Some(m.provider_name.clone()) }) }
+        options.push(bloodtype.views.Choice { title: m.name.clone(), value: m.model.text(), section: sections.len() - 1 })
     }
-    rycast.views.Dropdown { tooltip: .Some("Model"), options, sections }
+    bloodtype.views.Dropdown { tooltip: .Some("Model"), options, sections }
 }
 
 pub fn refresh_models(mut s: State) {
@@ -39,7 +39,7 @@ pub fn refresh_models(mut s: State) {
 
 /// The menu's choice `value` was picked.
 pub fn pick_model(mut s: State, value: str, mut cmds: ui.Cmds<Msg>) {
-    let pick: rycast.ai.Pick = if value == DEFAULT { .Default } else { match rycast.ai.ModelRef.parse(value) { .Some(model) => .Model { model }, .None => return } }
+    let pick: bloodtype.ai.Pick = if value == DEFAULT { .Default } else { match bloodtype.ai.ModelRef.parse(value) { .Some(model) => .Model { model }, .None => return } }
     tell(mut s, .PickModel { pick }, mut cmds)
 }
 
@@ -56,16 +56,16 @@ pub fn open_history(mut s: State, mut cmds: ui.Cmds<Msg>) {
 pub fn refresh_history(mut s: State) {
     let there = false
     for i in 0..s.stack.len() { if s.stack[i].source is .AiHistory { s.stack[i].land(history_view(s), .Null); there = i + 1 == s.stack.len() } }
-    if there { refresh(mut s); let n = s.rows.len(); if n > 0 && s.phase.row() >= n { let _ = rycast.launcher.step(mut s.phase, .Pick { index: n - 1, count: n }) } }
+    if there { refresh(mut s); let n = s.rows.len(); if n > 0 && s.phase.row() >= n { let _ = bloodtype.launcher.step(mut s.phase, .Pick { index: n - 1, count: n }) } }
 }
 
-priv fn history_view(s: State) -> rycast.views.View {
-    let items: Vec<rycast.views.ViewItem> = []
+priv fn history_view(s: State) -> bloodtype.views.View {
+    let items: Vec<bloodtype.views.ViewItem> = []
     for e in s.ai.engine.chats {
-        let ends: Vec<rycast.views.Accessory> = []
-        if chat_standing(s, e.id) is .Some(where_) { ends.push(rycast.views.Accessory { content: .Tag(where_.label()) }) }
-        if e.id == s.ai.engine.live.chat.id { ends.push(rycast.views.Accessory { content: .Text("Current") }) }
-        items.push(rycast.views.ViewItem {
+        let ends: Vec<bloodtype.views.Accessory> = []
+        if chat_standing(s, e.id) is .Some(where_) { ends.push(bloodtype.views.Accessory { content: .Tag(where_.label()) }) }
+        if e.id == s.ai.engine.live.chat.id { ends.push(bloodtype.views.Accessory { content: .Text("Current") }) }
+        items.push(bloodtype.views.ViewItem {
             id: e.id.clone()
             title: if e.title.is_empty() { "Untitled chat" } else { e.title.clone() }
             subtitle: .Some(long_ago(s.now_ms, e.updated_ms))
@@ -74,15 +74,15 @@ priv fn history_view(s: State) -> rycast.views.View {
         })
     }
     // Only with no chats at all: a search that finds none says "No Results" with its query.
-    let empty: Option<rycast.views.EmptyView> = if !items.is_empty() { .None } else {
-        .Some(rycast.views.EmptyView { title: .Some("No Chats Yet"), description: .Some("Ask Quick AI something (⇥ in root search) and the chat shows up here."), icon: .Glyph("✦") })
+    let empty: Option<bloodtype.views.EmptyView> = if !items.is_empty() { .None } else {
+        .Some(bloodtype.views.EmptyView { title: .Some("No Chats Yet"), description: .Some("Ask Quick AI something (⇥ in root search) and the chat shows up here."), icon: .Glyph("✦") })
     }
-    rycast.views.View { title: .Some("AI Chat History"), placeholder: .Some("Search chats"), items, sections: [rycast.views.Section {}], empty }
+    bloodtype.views.View { title: .Some("AI Chat History"), placeholder: .Some("Search chats"), items, sections: [bloodtype.views.Section {}], empty }
 }
 
 /// Where a chat stands: one answering, showing or behind, or one that ended behind and hasn't been
 /// looked at.
-pub fn chat_standing(s: State, id: str) -> Option<rycast.ai.Standing> {
+pub fn chat_standing(s: State, id: str) -> Option<bloodtype.ai.Standing> {
     let e = s.ai.engine
     if e.live.chat.id == id { return if e.live.busy() { .Some(e.live.standing()) } else { .None } }
     for l in e.background { if l.chat.id == id { return .Some(l.standing()) } }
@@ -97,10 +97,10 @@ fn long_ago(now: u64, then: u64) -> str {
 
 /// Lists an "Ask …" command for each MCP server OpenCode has.
 pub fn publish_servers(mut s: State) {
-    let items: Vec<rycast.catalog.Item> = []
+    let items: Vec<bloodtype.catalog.Item> = []
     for one in s.ai.engine.servers.list {
         let label = one.label()
-        items.push(rycast.catalog.Item {
+        items.push(bloodtype.catalog.Item {
             key: "ask:${one.name}"
             title: "Ask ${label}"
             kind: .Command
@@ -110,7 +110,7 @@ pub fn publish_servers(mut s: State) {
             argument: .Some("Question")
         })
     }
-    if s.catalog.publish("mcp", rycast.catalog.prepare(items)) { refresh(mut s) }
+    if s.catalog.publish("mcp", bloodtype.catalog.prepare(items)) { refresh(mut s) }
 }
 
 /// An `@` alone in root search asks OpenCode for its servers again, so one set up a minute ago shows.
@@ -121,16 +121,16 @@ pub fn ai_typed(mut s: State, mut cmds: ui.Cmds<Msg>) {
 /// Root search's rows for a query that starts with `@`; `.None` for any other, or when no word names a
 /// server, so the text is searched as usual. While a mention is being typed ("@li") they are the
 /// servers it could be; after whole ones ("@linear what's blocking me") one row asks the rest with them.
-pub fn mention_rows(known: [rycast.ai.McpServer], query: str) -> Option<Vec<rycast.launcher.Row>> {
+pub fn mention_rows(known: [bloodtype.ai.McpServer], query: str) -> Option<Vec<bloodtype.launcher.Row>> {
     let q = query.trim_start().clone()
     if !q.starts_with("@") { return .None }
-    let (scope, rest) = rycast.ai.mentions(q, known)
+    let (scope, rest) = bloodtype.ai.mentions(q, known)
     if rest.starts_with("@") && !rest.contains(" ") {
         let low = rest[1..].lower()
-        let rows: Vec<rycast.launcher.Row> = []
+        let rows: Vec<bloodtype.launcher.Row> = []
         for one in known {
             if scope.contains(one.name) || !(one.name.lower().starts_with(low) || one.label().lower().starts_with(low)) { continue }
-            rows.push(rycast.launcher.Row {
+            rows.push(bloodtype.launcher.Row {
                 target: .Mention(one.name.clone())
                 title: "@${one.name}"
                 detail: match one.status.note() { .Some(note) => "Ask ${one.label()}: ${note}", .None => "Ask ${one.label()}" }
@@ -142,10 +142,10 @@ pub fn mention_rows(known: [rycast.ai.McpServer], query: str) -> Option<Vec<ryca
         return if rows.is_empty() { .None } else { .Some(rows) }
     }
     if scope.is_empty() { return .None }
-    let who = rycast.ai.scope_labels(scope, known)
+    let who = bloodtype.ai.scope_labels(scope, known)
     let notes: Vec<str> = []
-    for name in scope { if rycast.ai.find_server(known, name) is .Some(one) { if one.status.note() is .Some(note) { notes.push("${one.label()}: ${note}") } } }
-    .Some([rycast.launcher.Row {
+    for name in scope { if bloodtype.ai.find_server(known, name) is .Some(one) { if one.status.note() is .Some(note) { notes.push("${one.label()}: ${note}") } } }
+    .Some([bloodtype.launcher.Row {
         target: .AskAi
         title: if rest.trim().is_empty() { "Ask ${who}" } else { "Ask ${who} “${rest.trim()}”" }
         detail: std.text.join(notes, " · ")

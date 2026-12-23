@@ -1,6 +1,6 @@
 /// What Quick AI is made of: the state to draw, the events that change it and the effects it asks
 /// for. `ai.blood` says how they fit together.
-namespace rycast.ai
+namespace bloodtype.ai
 
 /// The OpenCode service, as far as Quick AI knows.
 @derive(Eq)
@@ -212,10 +212,10 @@ pub enum Event {
     ModelsChanged
     ModelsCame { result: Result<Catalog, str> }
     ServersCame { result: Result<Vec<McpServer>, str> }
-    Bridge { state: rycast.control.AiBridge }
+    Bridge { state: bloodtype.control.AiBridge }
     /// A chat was read from disk.
     Opened { chat: str, found: Option<Chat> }
-    /// A chat was read from disk for `rycast ai show CHAT`.
+    /// A chat was read from disk for `bloodtype ai show CHAT`.
     Read { ask: u64, chat: str, found: Option<Chat> }
 }
 
@@ -232,7 +232,7 @@ pub enum Effect {
     /// A chat behind the one showing needs the user, or ended.
     Notice { notice: Notice }
     /// Answer whoever asked under `ask`.
-    Settle { ask: u64, reply: rycast.control.Reply }
+    Settle { ask: u64, reply: bloodtype.control.Reply }
     /// The chat list, the model menu or the "Ask …" rows changed.
     ChatsChanged
     ModelsChanged
@@ -256,17 +256,17 @@ pub enum Job {
     CatchUp { server: Server, session: str, whom: Whom, ended: bool }
     LoadModels { server: Server }
     LoadServers { server: Server }
-    /// Keep Rycast's copy of a file for the composer.
+    /// Keep Blood Type's copy of a file for the composer.
     Prepare { id: u64, from: Pasted }
 }
 
 /// Reads and writes of the chats' files, in the order they were asked for.
 @derive(Eq)
 pub enum Disk {
-    Write { change: rycast.store.Change }
+    Write { change: bloodtype.store.Change }
     /// Delete a chat and the files asked with it.
     Forget { chat: str }
-    /// Delete Rycast's copy of a file taken out of the composer.
+    /// Delete Blood Type's copy of a file taken out of the composer.
     Discard { file: Attachment }
     /// Read a chat to show it.
     Open { chat: str }
@@ -317,13 +317,13 @@ pub struct Ai {
     /// The files in the composer, in order.
     pub tray: Vec<Draft> = []
     pub asks: Vec<Headless> = []
-    /// Whether OpenCode has Rycast's tools.
-    pub bridge: rycast.control.AiBridge = .Detached
+    /// Whether OpenCode has Blood Type's tools.
+    pub bridge: bloodtype.control.AiBridge = .Detached
     /// When the last question was asked.
     pub last_ms: u64 = 0
     /// Programs saved as commands.
     pub programs: Vec<Program> = []
-    priv store: rycast.store.Store
+    priv store: bloodtype.store.Store
     /// The last number given to a question or a file.
     priv last: u64 = 0
 }

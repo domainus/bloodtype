@@ -7,9 +7,9 @@
 // - the `Calendar` service reads events, and a background task (on start, calendar changes and
 //   wake) works out when the "meeting starts soon" banner is due and returns it as its `next` run;
 // - `Banner.Show` is that prompt, an alert in the middle of the screen while the launcher is closed;
-// - "check the camera, then join" is `Rycast.Run("run", { action: "cmd:camera.open", then })`:
+// - "check the camera, then join" is `BloodType.Run("run", { action: "cmd:camera.open", then })`:
 //   Open Camera, with this plugin's hidden `join` command as its ↵.
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 const meeting = require("./meeting");
 
 const MINUTE = 60e3;
@@ -81,7 +81,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     const Calendar = ctx.GetService("Calendar");
     const Banner = ctx.GetService("Banner");
     const Open = ctx.GetService("Open");
-    const Rycast = ctx.GetService("Rycast");
+    const BloodType = ctx.GetService("BloodType");
     const Preferences = ctx.GetService("Preferences");
     const Toast = ctx.GetService("Toast");
 
@@ -106,7 +106,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         const link = linkOf(e);
         if (!link) return Open.Url(`ical://ekevent/${encodeURIComponent(e.itemId)}?method=show&options=more`);
         if (!checkCamera) return openLink(link);
-        await Rycast.Run("run", {
+        await BloodType.Run("run", {
             action: "cmd:camera.open",
             then: { title: `Join ${meeting.TITLES[link.provider]}`, action: "plugin:my-schedule.join", context: { link } },
         });
@@ -182,7 +182,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     }
 
     /**
-     * The empty view for a calendar Rycast can't read.
+     * The empty view for a calendar Blood Type can't read.
      * @returns {ViewData}
      */
     function noAccess(access) {

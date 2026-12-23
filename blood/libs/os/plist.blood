@@ -1,6 +1,6 @@
 /// Property lists: the strings at the top of an `Info.plist`, which is all an app's description
 /// needs. Both forms are read, since Xcode ships binary ones and many tools write XML.
-namespace rycast.os
+namespace bloodtype.os
 
 /// The top dictionary's string entries. Anything that isn't a property list has none.
 pub fn plist_strings(bytes: [u8]) -> Map<str, str> {

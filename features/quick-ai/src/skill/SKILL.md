@@ -1,49 +1,49 @@
 ---
-name: Rycast
-description: Use this skill for any question about Rycast itself, the user's keyboard launcher, and before making or changing a Rycast plugin. That covers plugins that add launcher commands, chains of commands behind one hotkey (selected text to Quick AI, fix grammar in place), list/grid/detail/form views, searchable items, fallbacks, background tasks, notifications, settings, text expansion, and calculator units, functions, phrases and conversions. Also use it for Rycast's themes, colours and look, hotkeys, aliases, preferences, permissions and the rycast CLI. A "plugin" here means a Rycast plugin, not a Claude Code, OpenCode or editor plugin.
+name: bloodtype
+description: Use this skill for any question about Blood Type itself, the user's keyboard launcher, and before making or changing a Blood Type plugin. That covers plugins that add launcher commands, chains of commands behind one hotkey (selected text to Quick AI, fix grammar in place), list/grid/detail/form views, searchable items, fallbacks, background tasks, notifications, settings, text expansion, and calculator units, functions, phrases and conversions. Also use it for Blood Type's themes, colours and look, hotkeys, aliases, preferences, permissions and the bloodtype CLI. A "plugin" here means a Blood Type plugin, not a Claude Code, OpenCode or editor plugin.
 ---
 
-# Rycast
+# Blood Type
 
-Rycast is the user's keyboard launcher (a Raycast alternative). Its plugins are small folders of
-CommonJS JavaScript that Rycast runs in a sandbox. This is an index: read the reference file a
+Blood Type is the user's keyboard launcher (a Raycast alternative). Its plugins are small folders of
+CommonJS JavaScript that Blood Type runs in a sandbox. This is an index: read the reference file a
 section points to before writing code, read it completely, and never guess an API, a field or a
 calculator rule that isn't written down.
 
 Reference files are in this skill's `references/` folder, next to this file:
 `references/writing-a-plugin.md`, `references/api.md`, `references/calculator.md`,
-`references/rycast.d.ts`.
+`references/bloodtype.d.ts`.
 
-## Talking to Rycast
+## Talking to Blood Type
 
-Rycast's tools (Quick AI: `tools.rycast.*` in Code Mode) and its CLI (`rycast …`) are the same
+Blood Type's tools (Quick AI: `tools.bloodtype.*` in Code Mode) and its CLI (`bloodtype …`) are the same
 commands. Use whichever you have.
 
 | Job | Tool | CLI |
 |---|---|---|
-| What's loaded, and plugin errors | `status`, `plugins_list` | `rycast status`, `rycast plugins` |
-| Read a plugin's files | `plugins_files` | `rycast plugins files ID` |
-| Create or replace one of the user's plugins | `plugins_save` | `rycast plugins save ID DIR` |
-| Uninstall one of the user's plugins (only when asked) | `plugins_uninstall` | `rycast plugins uninstall ID` |
-| Ask the calculator (with every reading) | `calc` (`explain: true`) | `rycast calc QUERY --explain` |
-| Search like the launcher, run an action | `search`, `run` | `rycast search QUERY`, `rycast run ACTION` |
-| What a plugin logged, toasted or threw | `plugins_log` | `rycast plugins log ID` |
-| Look at a view, root search or screens as the user would see them, without touching their launcher | `preview`, then read each image file it answers | `rycast preview view ACTION`, `rycast preview search QUERY`, `rycast preview screen NAME…` |
-| Set a plugin preference | `prefs_set` (`plugin`, `id`, `value`) | `rycast prefs set PLUGIN ID VALUE` |
-| What the launcher shows (a view's rows, a detail view's text, a form's values and errors, a permission question) | (CLI only) | `rycast launcher` |
-| Fill in the form showing, as the user would | (CLI only) | `rycast form set FIELD VALUE`, then `rycast submit` |
-| A row's ⌘K actions and Quick Look | (CLI only) | `rycast panel` (then `rycast launcher` lists `actions`; `pick N`, `submit`), `rycast quicklook` |
+| What's loaded, and plugin errors | `status`, `plugins_list` | `bloodtype status`, `bloodtype plugins` |
+| Read a plugin's files | `plugins_files` | `bloodtype plugins files ID` |
+| Create or replace one of the user's plugins | `plugins_save` | `bloodtype plugins save ID DIR` |
+| Uninstall one of the user's plugins (only when asked) | `plugins_uninstall` | `bloodtype plugins uninstall ID` |
+| Ask the calculator (with every reading) | `calc` (`explain: true`) | `bloodtype calc QUERY --explain` |
+| Search like the launcher, run an action | `search`, `run` | `bloodtype search QUERY`, `bloodtype run ACTION` |
+| What a plugin logged, toasted or threw | `plugins_log` | `bloodtype plugins log ID` |
+| Look at a view, root search or screens as the user would see them, without touching their launcher | `preview`, then read each image file it answers | `bloodtype preview view ACTION`, `bloodtype preview search QUERY`, `bloodtype preview screen NAME…` |
+| Set a plugin preference | `prefs_set` (`plugin`, `id`, `value`) | `bloodtype prefs set PLUGIN ID VALUE` |
+| What the launcher shows (a view's rows, a detail view's text, a form's values and errors, a permission question) | (CLI only) | `bloodtype launcher` |
+| Fill in the form showing, as the user would | (CLI only) | `bloodtype form set FIELD VALUE`, then `bloodtype submit` |
+| A row's ⌘K actions and Quick Look | (CLI only) | `bloodtype panel` (then `bloodtype launcher` lists `actions`; `pick N`, `submit`), `bloodtype quicklook` |
 
-`rycast search` lists what root search can open (commands, apps, items). It never shows the
+`bloodtype search` lists what root search can open (commands, apps, items). It never shows the
 calculator's answer row: check calculator plugins with `calc`.
 
-`rycast help` lists every CLI command.
+`bloodtype help` lists every CLI command.
 
 ## Making or changing a plugin
 
 1. Read `references/writing-a-plugin.md` completely. For calculator plugins also read
    `references/calculator.md` completely. Look up every service and spec you use in
-   `references/api.md` (or `references/rycast.d.ts`).
+   `references/api.md` (or `references/bloodtype.d.ts`).
 2. Read a built-in plugin that does something similar with `plugins_files`: `quicklinks` (items that
    take typed text, Store, forms), `clipboard-history` (a background task, a list view with
    sections, date accessories, detail and an empty view, a dropdown preference, action sections with built-in Paste, Copy and Save as
@@ -55,7 +55,7 @@ calculator's answer row: check calculator plugins with `calc`.
    plugin with its own id; calculator sets may use names other plugins define.
 4. Save the whole plugin with `plugins_save` (every file, every time) and read its answer:
    `loaded`, `errors` and `calc_errors` must be clean, and it lists the commands, calculator
-   sets, background tasks and preferences Rycast found. It saves text only: for pictures use
+   sets, background tasks and preferences Blood Type found. It saves text only: for pictures use
    `{ symbol }` Lucide icons (the built-ins' look), glyphs, `https://` URLs, `fileIcon`, `app` or
    `color` images, not `asset` files.
 5. Try it. For calculator plugins, `calc` the queries the user would type (with `explain` when an
@@ -63,7 +63,7 @@ calculator's answer row: check calculator plugins with `calc`.
    read `plugins_log` (a command's toasts and errors only show there). `search` for the titles.
 6. Look at it. Never `run` a view to check it: that opens it on the user's screen while they
    wait. `preview` it instead (`view: "plugin:<id>.<command>"`, and `query` to type in its
-   search bar): Rycast draws it headless, as the user will see it, and answers PNG paths. Read
+   search bar): Blood Type draws it headless, as the user will see it, and answers PNG paths. Read
    each image (your file-reading tool opens PNGs) and the `problems` beside it, then fix what's
    plainly wrong and save and preview again. Look for:
    - rows with no title, `undefined`, `null`, `[object Object]` or `NaN`; the same text twice
@@ -74,7 +74,7 @@ calculator's answer row: check calculator plugins with `calc`.
    - a dropdown, empty view or form field that isn't what you meant.
    For items and fallbacks a plugin adds to root search, `preview` with `query` alone. Fix and
    save until it works and looks right, then tell the user what to type and which permissions
-   Rycast will ask them for.
+   Blood Type will ask them for.
 
 ## Chains: several steps behind one command or hotkey
 
@@ -83,10 +83,10 @@ A chain is an ordinary plugin command whose `run` does a few things in order. Re
 
 - **Services** (`ctx.GetService`) are what the computer can do: `Selection`, `Clipboard`,
   `Paste`, `Http`, `Notify`, `Files`, `Process`…
-- **`Rycast.Run(command, args)`** is everything Rycast itself can do: the same commands as the
+- **`BloodType.Run(command, args)`** is everything Blood Type itself can do: the same commands as the
   tools above and the CLI (`ai.open`, `ai.ask`, `calc`, `run`, `search`, `hotkeys.bind`…).
-  `references/api.md` lists the ones plugins may send; `references/rycast.d.ts` types each
-  (`Rycast.Commands`). Commands that change something need `rycast` in `permissions`.
+  `references/api.md` lists the ones plugins may send; `references/bloodtype.d.ts` types each
+  (`BloodType.Commands`). Commands that change something need `bloodtype` in `permissions`.
 
 Give the command a text argument (`arguments: [{ name: "text", placeholder: "Text" }]`, read in
 `run(props)` as `props.arguments.text`) so it also takes typed text, fall back to
@@ -100,7 +100,7 @@ Rules that agents get wrong:
   launcher is open; `HUD.Show(title)` closes it and floats a short message instead.
 - Before something destructive, ask with `await Alert.Confirm({ title, primaryAction: { title,
   style: "destructive" } })`, which resolves true or false.
-- CommonJS only (`require`, `module.exports`); `require` only `@rycast/plugin`, `@rune/*` and the
+- CommonJS only (`require`, `module.exports`); `require` only `@bloodtype/plugin`, `@rune/*` and the
   plugin's own `./files`. No Node modules, no `fetch` (use the `Http` service).
 - `plugin.toml`: `id` equals the plugin id, `contract = "0.4"`, and every permission the
   services need (`net:<exact host>` for each host).
@@ -111,32 +111,32 @@ Rules that agents get wrong:
 - A phrase or Function body that makes a quantity should end in `to <unit>` (`… to mpg`), or the
   answer shows in base units (`1/m^2`).
 
-## Changing how Rycast looks
+## Changing how Blood Type looks
 
 A theme is a whole look (colours, fonts, sizes, corners). When the user asks to change something
 about it ("make the green pink", "bigger rows"), change only that, on the theme showing, so it
 still looks like that theme:
 
-1. `theme_show` (`rycast theme show`): every colour token, style setting and text style the theme
+1. `theme_show` (`bloodtype theme show`): every colour token, style setting and text style the theme
    draws with now, with what each is for, and the user's earlier changes. People name colours by
    what they see, so find every token whose value is that colour (on Luxe, "the green" is the
    dark green of `background`, `background_end`, `raised` and more, not only `green`, which is
    plugins' green). Keep each token's alpha and lightness role: a dark surface stays dark.
-2. `theme_change` (`rycast theme change KEY VALUE…`) with only those keys:
+2. `theme_change` (`bloodtype theme change KEY VALUE…`) with only those keys:
    `{"set": {"background": "#2a1220", "raised": "#1e0d16"}}`. Colours are hex (`#rrggbb` or
    `#rrggbbaa`), never names. Changes add to earlier ones and are kept.
 3. `preview` with nothing else (search, the ⌘K panel, a detail and a form, in the theme showing)
    and read the pictures: text must stay readable on every surface (a colour that lost its
    contrast, a selection you can't see, a pink that turned the text pink too). Fix with another
    `theme_change`, and preview again. Previews never touch the launcher on the user's screen.
-4. Tell the user what changed and that `theme_reset` (`rycast theme reset`, or Reset in Settings →
+4. Tell the user what changed and that `theme_reset` (`bloodtype theme reset`, or Reset in Settings →
    Appearance) brings the theme back as it comes.
 
 Switching to another theme is `theme_set`. Never write theme files to change a theme.
 
 ### Shaders and effects
 
-A theme can also put a WGSL shader and Rune's effects on Rycast's surfaces (panel, settings,
+A theme can also put a WGSL shader and Rune's effects on Blood Type's surfaces (panel, settings,
 search, list, picked, card, bar). `theme_show` ends with the surfaces, the built-in shaders and
 their params, and every effect. Change them with `theme_change` by path, like any other key:
 
@@ -156,8 +156,8 @@ their params, and every effect. Change them with `theme_change` by path, like an
 exist (the change is kept so the next one can fix it). Animated looks don't show in a single
 preview frame's motion, so check the colours and readability there and say it moves.
 
-## Using Rycast
+## Using Blood Type
 
 Hotkeys, aliases, preferences and permissions: `hotkeys_list`/`hotkeys_bind`, `aliases_set`,
 `prefs_list`/`prefs_set`, `permissions_list`. Permissions a user plugin asks for are the user's to
-answer; don't answer them for the user. While a question shows, `rycast launcher` names it.
+answer; don't answer them for the user. While a question shows, `bloodtype launcher` names it.

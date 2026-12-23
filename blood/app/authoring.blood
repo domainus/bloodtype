@@ -1,12 +1,12 @@
 /// Writing and reading the user's own plugins from the command line, so an agent gets write, reload
 /// and check in one call. Built-in plugins are read-only.
-namespace rycast
+namespace bloodtype
 
 /// The most a saved plugin may hold, so a runaway agent can't fill the disk.
 priv const MOST_BYTES: u64 = 4 * 1024 * 1024
 priv const PLUGIN_FILES: [str; 4] = [".js", ".toml", ".json", ".md"]
 
-fn save_plugin(mut s: State, id: str, files: Map<str, str>) -> rycast.control.Reply {
+fn save_plugin(mut s: State, id: str, files: Map<str, str>) -> bloodtype.control.Reply {
     let all = [(f.0.clone(), f.1.clone()) for f in files.entries()]
     if check_plugin(s, id, all) is .Some(why) { return .Error { code: .Invalid, message: why } }
     s.jobs.push(.Host(.WritePlugin { id: id.clone(), root: own_folder(s), files: move all, promise: promise(mut s) }))
@@ -37,7 +37,7 @@ fn check_plugin(s: State, id: str, files: [(str, str)]) -> Option<str> {
     }
     if size > MOST_BYTES { return .Some("the plugin is ${size} bytes; the limit is ${MOST_BYTES}") }
     let .Some(toml) = about else { return .Some("every plugin needs a plugin.toml") }
-    let manifest = try { rycast.plugins.Manifest.read(toml)? } catch { rycast.plugins.BadPlugin { why } => return .Some("plugin.toml: ${why}") }
+    let manifest = try { bloodtype.plugins.Manifest.read(toml)? } catch { bloodtype.plugins.BadPlugin { why } => return .Some("plugin.toml: ${why}") }
     if manifest.id != id { return .Some("plugin.toml: id \"${manifest.id}\" differs from the plugin id `${id}`") }
     if !files.any({ f => f.0 == manifest.entry }) { return .Some("plugin.toml: entry ${manifest.entry} isn't one of the files") }
     let problems: Vec<str> = []
@@ -73,8 +73,8 @@ priv fn module_problems(path: str, code: str, mut out: Vec<str>) {
         if end == arg.len() { continue }
         let name = arg[1..end]
         let found = false
-        for start in ["@rycast/", "@rune/", "@self/", "./", "../"] { if name.starts_with(start) { found = true } }
-        if !found { out.push("${path}: require(\"${name}\"): only @rycast/<module>, @rune/<module>, @self/<path> and ./<path> resolve") }
+        for start in ["@bloodtype/", "@rycast/", "@rune/", "@self/", "./", "../"] { if name.starts_with(start) { found = true } }
+        if !found { out.push("${path}: require(\"${name}\"): only @bloodtype/<module>, @rune/<module>, @self/<path> and ./<path> resolve") }
     }
 }
 
@@ -92,8 +92,8 @@ priv fn calc_errors(s: State, id: str) -> Vec<str> {
 }
 
 /// What `id` adds now that it started again.
-fn plugin_report(s: State, id: str, files: Vec<str>) -> rycast.control.PluginReport {
-    let r = rycast.control.PluginReport { id: id.clone(), loaded: false, errors: [e.1.clone() for e in s.plugins.errors if e.0 == id], calc_errors: calc_errors(s, id), commands: [], calc_sets: [], fallbacks: [], tasks: [], prefs: [], triggers: [], permissions: [], files: files.clone() }
+fn plugin_report(s: State, id: str, files: Vec<str>) -> bloodtype.control.PluginReport {
+    let r = bloodtype.control.PluginReport { id: id.clone(), loaded: false, errors: [e.1.clone() for e in s.plugins.errors if e.0 == id], calc_errors: calc_errors(s, id), commands: [], calc_sets: [], fallbacks: [], tasks: [], prefs: [], triggers: [], permissions: [], files: files.clone() }
     if s.plugins.get(id) is .Some(p) {
         r.loaded = true
         r.commands = ["plugin:${c.id}" for c in p.adds.commands]
@@ -132,7 +132,7 @@ fn write_plugin(root: str, id: str, files: [(str, str)]) needs { std.sys.Fs } fa
 fn remove_folder(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } { if std.sys.Fs.exists(dir)? { std.sys.Fs.remove_tree(dir)? } }
 
 /// Every text file of the plugin in `dir`, by its path from there.
-fn read_plugin(dir: str, id: str, builtin: bool) -> rycast.control.Reply needs { std.sys.Fs } {
+fn read_plugin(dir: str, id: str, builtin: bool) -> bloodtype.control.Reply needs { std.sys.Fs } {
     if !(std.sys.Fs.exists(dir) ?? false) { return .Error { code: .NotFound, message: "no plugin `${id}` (bloodtype plugins lists them)" } }
     let files: Map<str, str> = []
     collect_files(dir, "", mut files)

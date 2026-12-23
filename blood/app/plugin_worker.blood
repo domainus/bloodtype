@@ -1,14 +1,14 @@
 /// Runs the plugins' sandboxes, off the UI thread, one request at a time.
-namespace rycast
+namespace bloodtype
 
 /// Answers until the app closes the channel. A timer a plugin set rings in between.
-pub fn run_plugins(asks: std.sync.Channel<rycast.plugins.Ask>, done: std.sync.Sink<Landed>, resources: str) needs { std.sys.Fs, std.sys.Clock, rycast.control.Poke } {
+pub fn run_plugins(asks: std.sync.Channel<bloodtype.plugins.Ask>, done: std.sync.Sink<Landed>, resources: str) needs { std.sys.Fs, std.sys.Clock, bloodtype.control.Poke } {
     let runtime = try { std.sys.Fs.read_text("${resources}/runtime.js")? } catch { _ => "" }
-    let host = rycast.plugins.Host.new()
+    let host = bloodtype.plugins.Host.new()
     // Each plugin's manifest, for its items' subtitles.
-    let known: Map<str, rycast.plugins.Manifest> = []
+    let known: Map<str, bloodtype.plugins.Manifest> = []
     loop {
-        let got: Vec<rycast.plugins.Ask> = []
+        let got: Vec<bloodtype.plugins.Ask> = []
         if host.wait() is .Some(ns) {
             let next = asks.recv_timeout(ns)
             if next is .Err(.Closed) { break }
@@ -16,11 +16,11 @@ pub fn run_plugins(asks: std.sync.Channel<rycast.plugins.Ask>, done: std.sync.Si
         } else {
             got.push(try { asks.recv()? } catch { std.sync.ChannelClosed {} => break })
         }
-        let news: Vec<rycast.plugins.News> = []
+        let news: Vec<bloodtype.plugins.News> = []
         for a in move got {
             let ask = match move a {
-                .Load { folders, given } => { given.runtime = runtime.clone(); rycast.plugins.Ask.Load { folders, given } }
-                .Restart { plugin, folder, given } => { given.runtime = runtime.clone(); rycast.plugins.Ask.Restart { plugin, folder, given } }
+                .Load { folders, given } => { given.runtime = runtime.clone(); bloodtype.plugins.Ask.Load { folders, given } }
+                .Restart { plugin, folder, given } => { given.runtime = runtime.clone(); bloodtype.plugins.Ask.Restart { plugin, folder, given } }
                 other => move other
             }
             host.perform(move ask, { move n => tell_of(move n, mut known, done) })
@@ -30,25 +30,25 @@ pub fn run_plugins(asks: std.sync.Channel<rycast.plugins.Ask>, done: std.sync.Si
 }
 
 /// Folds the items a plugin adds here, off the UI thread: two thousand emoji take a while.
-priv fn tell_of(move news: rycast.plugins.News, mut known: Map<str, rycast.plugins.Manifest>, done: std.sync.Sink<Landed>) needs { rycast.control.Poke } {
-    let slice: Option<rycast.catalog.Slice> = .None
+priv fn tell_of(move news: bloodtype.plugins.News, mut known: Map<str, bloodtype.plugins.Manifest>, done: std.sync.Sink<Landed>) needs { bloodtype.control.Poke } {
+    let slice: Option<bloodtype.catalog.Slice> = .None
     match news {
         .Started { manifest, step, .. } => {
             known.insert(manifest.id.clone(), manifest.clone())
-            if step.contributions is .Some(adds) { slice = .Some(rycast.catalog.prepare(plugin_items(manifest, adds))) }
+            if step.contributions is .Some(adds) { slice = .Some(bloodtype.catalog.prepare(plugin_items(manifest, adds))) }
         }
         .Stepped { plugin, step } => if step.contributions is .Some(adds) {
-            if known.get_view_str(plugin) is .Some(manifest) { slice = .Some(rycast.catalog.prepare(plugin_items(manifest, adds))) }
+            if known.get_view_str(plugin) is .Some(manifest) { slice = .Some(bloodtype.catalog.prepare(plugin_items(manifest, adds))) }
         }
         _ => {}
     }
     let _ = done.send(.Plugin { news, slice })
-    rycast.control.Poke.poke()
+    bloodtype.control.Poke.poke()
 }
 
 /// One of the service workers: does what plugins asked for that waits.
-pub fn run_services(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: rycast.platform.Session, cache: str)
-    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Camera, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.control.Poke } {
+pub fn run_services(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: bloodtype.platform.Session, cache: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random, bloodtype.os.Icons, bloodtype.os.Desktop, bloodtype.os.Clipboard, bloodtype.os.Accessibility, bloodtype.os.Calendars, bloodtype.os.Camera, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.control.Poke } {
     let path: LoginPath = .Unasked
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => break }
@@ -56,15 +56,15 @@ pub fn run_services(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, se
             .Picture(key) => { let picture = decode(session, cache, key); .Picture { key, picture } }
             .Serve { plugin, does, call, app, front, after } => {
                 let asked = Asked { does, plugin, call, app, front }
-                let (ok, value): (bool, std.json.Value) = try { (true, serve(session, mut path, asked, done, { => jobs.is_closed() })?) } catch { rycast.os.Refused { why } => (false, .Str(why)) }
+                let (ok, value): (bool, std.json.Value) = try { (true, serve(session, mut path, asked, done, { => jobs.is_closed() })?) } catch { bloodtype.os.Refused { why } => (false, .Str(why)) }
                 .Served { plugin: asked.plugin.clone(), id: asked.call.id, ok, value, after }
             }
             .Native(job) => match native_work(session, move job) { .Some(told) => .Native(told), .None => continue }
-            .Front => .Front(rycast.os.Desktop.frontmost(session))
+            .Front => .Front(bloodtype.os.Desktop.frontmost(session))
             .Host(job) => .Host(host_work(session, move job))
             _ => continue
         }
         if done.send(move landed) is .Err(_) { break }
-        rycast.control.Poke.poke()
+        bloodtype.control.Poke.poke()
     }
 }

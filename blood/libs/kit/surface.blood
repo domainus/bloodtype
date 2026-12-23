@@ -1,6 +1,6 @@
 /// The launcher's surface and what a theme puts under one: solid offset shadows, soft ones in any
 /// colour, and glows.
-namespace rycast.kit
+namespace bloodtype.kit
 
 /// Whether the panel's surface fades from one colour to another.
 pub fn Palette.fades(p: Palette) -> bool { p.rgba(.Background) != p.rgba(.BackgroundEnd) }
@@ -264,6 +264,6 @@ pub fn over_pick<Msg>(look: Look, mut v: ui.View<Msg>) {
 /// What leads the search field: the magnifier, the theme's own text in its accent, or nothing.
 pub fn search_mark<Msg>(mut look: Look, mut v: ui.View<Msg>) {
     if look.names.search_icon.is_empty() { return }
-    if look.names.search_icon == "magnifier" { look.icons.draw(mut v, "glass", "rycast-magnifier", 22.0, look.palette.rgba(.SecondaryText)); return }
+    if look.names.search_icon == "magnifier" { look.icons.draw(mut v, "glass", "bloodtype-magnifier", 22.0, look.palette.rgba(.SecondaryText)); return }
     label(look, mut v, "glass", look.names.search_icon, Type { tracking: 0.0, slot: 0, ..look.style.types.search }, .Accent)
 }

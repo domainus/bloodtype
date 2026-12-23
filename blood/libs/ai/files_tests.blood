@@ -1,6 +1,6 @@
 /// The files on disk: what the Rust app writes reads back, and what this package writes has the
 /// same shape.
-namespace rycast.ai
+namespace bloodtype.ai
 
 priv const SAVED: str = "{\"id\":\"c17\",\"title\":\"Hi\",\"session\":\"ses_1\",\"model\":\"openai/gpt/5\",\"scope\":[\"linear\"],\"turns\":[{\"prompt\":\"Hi\",\"files\":[{\"path\":\"/d/a.png\",\"name\":\"a.png\",\"mime\":\"image/png\"}],\"reply\":{\"blocks\":[{\"kind\":\"text\",\"value\":\"one\"},{\"kind\":\"tool\",\"value\":{\"call\":\"t1\",\"name\":\"execute\",\"state\":\"done\",\"code\":\"x()\"}},{\"kind\":\"tool\",\"value\":{\"call\":\"t2\",\"name\":\"bash\",\"state\":\"failed\"}},{\"kind\":\"text\",\"value\":\"two\"}],\"end\":{\"kind\":\"failed\",\"message\":\"no\"}},\"asked_ms\":5}],\"updated_ms\":9}"
 

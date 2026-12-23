@@ -3,7 +3,7 @@
 /// writes down whatever they ask for; every call into the sandbox returns that as a `Step`.
 ///
 /// The type says it: the only capability any function here needs is `std.sys.Clock`.
-namespace rycast.plugins
+namespace bloodtype.plugins
 
 /// One file of a plugin's folder.
 @derive(Eq)
@@ -66,7 +66,7 @@ pub fn Sandbox.start(move manifest: Manifest, runtime: str, modules: [Module], m
     let line = newlines(runtime) + 1
     for m in modules {
         // On the module's own first line, so its lines count from there.
-        let head = "\n$$rycast.modules[${quoted(m.path)}] = function (module, exports, require) {"
+        let head = "\n$$bloodtype.modules[${quoted(m.path)}] = function (module, exports, require) {"
         source.push_str(head)
         line += 1
         places.paths.push(m.path.clone())
@@ -75,7 +75,7 @@ pub fn Sandbox.start(move manifest: Manifest, runtime: str, modules: [Module], m
         source.push_str("\n};")
         line += newlines(m.text) + 1
     }
-    source.push_str("\n$$rycast.host;")
+    source.push_str("\n$$bloodtype.host;")
     let engine = ps.rt_new()
     let limits = ps.diag_limits_default()
     limits.max_source_bytes = SOURCE_BYTES

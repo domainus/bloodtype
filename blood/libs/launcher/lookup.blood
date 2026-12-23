@@ -2,7 +2,7 @@
 /// After Nanolight's `files_live.zig` (github.com/justrach/nanolight). The Rust app ends a stale
 /// question early; here the newest query waits for it instead, so at most one worker is ever busy
 /// with files however fast someone types.
-namespace rycast.launcher
+namespace bloodtype.launcher
 
 /// One file or folder found.
 @derive(Eq, Hash, Show)
@@ -85,8 +85,8 @@ pub fn Lookup.shown(l: Lookup, query: str) -> Vec<FileHit> {
 /// says nothing.
 pub fn ranked_hits(text: str, hits: [FileHit]) -> Vec<FileHit> {
     if hits.is_empty() { return [] }
-    let items: Vec<rycast.catalog.Item> = [rycast.catalog.Item { key: "${i}", title: hits[i].name.clone(), kind: .PluginItem } for i in 0..hits.len()]
-    let index = rycast.catalog.Catalog.new(rycast.search.Visits { visits: [] }, rycast.catalog.Aliases.new(), rycast.catalog.Favorites.new())
-    let _ = index.publish("files", rycast.catalog.prepare(move items))
+    let items: Vec<bloodtype.catalog.Item> = [bloodtype.catalog.Item { key: "${i}", title: hits[i].name.clone(), kind: .PluginItem } for i in 0..hits.len()]
+    let index = bloodtype.catalog.Catalog.new(bloodtype.search.Visits { visits: [] }, bloodtype.catalog.Aliases.new(), bloodtype.catalog.Favorites.new())
+    let _ = index.publish("files", bloodtype.catalog.prepare(move items))
     [hits[std.num.parse_u64(index.items()[i].key) ?? 0].clone() for i in index.rank(text, 0, hits.len())]
 }

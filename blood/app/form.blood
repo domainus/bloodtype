@@ -1,6 +1,6 @@
 /// A form's controls: where each starts (a re-render keeps what the user changed; a draft or a
 /// stored value beats the plugin's `value`) and the value it hands over.
-namespace rycast
+namespace bloodtype
 
 /// One control's state.
 pub enum Input {
@@ -34,7 +34,7 @@ pub struct Field { pub input: Input, pub error: Option<str> = .None }
 
 /// The controls for `specs`, starting from `seeds` (a draft or stored values, by field id), else
 /// from each field's own `value`.
-pub fn seed_fields(specs: [rycast.views.FormField], seeds: std.json.Value) -> Vec<Field> {
+pub fn seed_fields(specs: [bloodtype.views.FormField], seeds: std.json.Value) -> Vec<Field> {
     let out: Vec<Field> = []
     for f in specs {
         let start: std.json.Value = if seeds.get_view(f.id) is .Some(v) { v.to_owned() } else { f.value.clone() ?? .Null }
@@ -45,7 +45,7 @@ pub fn seed_fields(specs: [rycast.views.FormField], seeds: std.json.Value) -> Ve
 
 /// A re-render's controls: each keeps what the user may have changed, and a text field its caret,
 /// unless the plugin changed that field's `value`.
-pub fn carry_fields(specs: [rycast.views.FormField], was: [rycast.views.FormField], move before: Vec<Field>) -> Vec<Field> {
+pub fn carry_fields(specs: [bloodtype.views.FormField], was: [bloodtype.views.FormField], move before: Vec<Field>) -> Vec<Field> {
     let kept: Map<str, Field> = []
     let i: u64 = 0
     for field in move before {
@@ -67,10 +67,10 @@ pub fn carry_fields(specs: [rycast.views.FormField], was: [rycast.views.FormFiel
 }
 
 /// Typed into, rather than picked or shown.
-pub fn is_typed(k: rycast.views.FieldKind) -> bool { k is .Text | .TextArea | .Password | .Date(_) }
+pub fn is_typed(k: bloodtype.views.FieldKind) -> bool { k is .Text | .TextArea | .Password | .Date(_) }
 
 /// A control starting at `v`.
-pub fn seed(f: rycast.views.FormField, v: std.json.Value) -> Input {
+pub fn seed(f: bloodtype.views.FormField, v: std.json.Value) -> Input {
     let word = v.as_str() ?? ""
     let words: Vec<str> = if word.is_empty() { [] } else { [word.clone()] }
     if v is .List { items } { for i in 0..items.len() { if items[i].as_str() is .Some(t) { words.push(t) } } }
@@ -100,7 +100,7 @@ pub fn seed(f: rycast.views.FormField, v: std.json.Value) -> Input {
 }
 
 /// A field's value as `onSubmit` and `onChange` receive it; none for a separator or description.
-pub fn value_of(f: rycast.views.FormField, input: Input, clock: LocalTime = LocalTime {}) -> Option<std.json.Value> {
+pub fn value_of(f: bloodtype.views.FormField, input: Input, clock: LocalTime = LocalTime {}) -> Option<std.json.Value> {
     match input {
         .Shown => .None
         .Text(edit) => .Some(.Str(edit.value.clone()))
@@ -128,14 +128,14 @@ priv fn strings(words: [str]) -> std.json.Value {
 }
 
 /// Every value of a form, by field id.
-pub fn form_values(specs: [rycast.views.FormField], fields: [Field], clock: LocalTime) -> std.json.Value {
+pub fn form_values(specs: [bloodtype.views.FormField], fields: [Field], clock: LocalTime) -> std.json.Value {
     let out = std.json.object()
     for i in 0..specs.len() { if value_of(specs[i], fields[i].input, clock) is .Some(v) { out.push(specs[i].id, v) } }
     std.json.ObjectBuilder.finish(move out)
 }
 
 /// The field the keyboard starts in: an `autoFocus` one, else the first typed into.
-pub fn first_field(specs: [rycast.views.FormField]) -> Option<u64> {
+pub fn first_field(specs: [bloodtype.views.FormField]) -> Option<u64> {
     for i in 0..specs.len() { if specs[i].auto_focus { return .Some(i) } }
     for i in 0..specs.len() { if is_typed(specs[i].kind) { return .Some(i) } }
     .None

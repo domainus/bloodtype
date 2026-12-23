@@ -1,11 +1,11 @@
 // Files: the Search Files command, and file search's settings. Root search's own file rows come
 // from the host (`apps/desktop/src/files/`), which reads these preferences, so typing there
 // never runs JS. Both ask `Files.Search`: Spotlight's index, queried the way Nanolight's
-// `src/files.zig` does (github.com/justrach/nanolight), then ranked by Rycast's matcher.
+// `src/files.zig` does (github.com/justrach/nanolight), then ranked by Blood Type's matcher.
 //
 // A stopgap: a Tinycast-style index of our own is the likely replacement (docs/roadmap.md).
 
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 
 /** How many rows the Search Files screen lists. */
 const LIMIT = 50;

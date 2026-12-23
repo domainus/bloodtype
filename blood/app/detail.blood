@@ -1,6 +1,6 @@
 /// Detail screens: a view that is one long text with facts beside it, and the text beside a list
 /// whose picked row has one (clipboard history, snippets).
-namespace rycast
+namespace bloodtype
 
 /// How far a long text is scrolled, in points. Draws don't change state, so the height the last one
 /// found comes back through `settle_reader`.
@@ -129,7 +129,7 @@ pub fn still_picture(s: State, mut look: kit.Look, mut v: ui.View<Msg>, still: k
 
 /// A detail view: its Markdown, and its metadata in a column at the right (as Raycast's
 /// `Detail.Metadata`). Both scroll on their own.
-pub fn detail(s: State, text: str, facts: [rycast.views.Meta], mut look: kit.Look, mut v: ui.View<Msg>) {
+pub fn detail(s: State, text: str, facts: [bloodtype.views.Meta], mut look: kit.Look, mut v: ui.View<Msg>) {
     let foot = look.style.foot_height() + 8.0
     let w = look.style.panel_w() - (if facts.is_empty() { 0.0 } else { META_W + 1.0 })
     let r = reading(s, look, "detail", text, w - 36.0, 16.0)
@@ -158,7 +158,7 @@ pub fn split(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let at: u64 = 0
     if row < s.rows.len() { if s.rows[row].target is .ViewItem(i) { at = i } }
     let text = showing(s) { page => if at < page.shows.items.len() { page.shows.items[at].detail.clone() ?? "" } else { "" } } ?? ""
-    let facts: Vec<rycast.views.Meta> = showing(s) { page => if at < page.shows.items.len() { page.shows.items[at].metadata.clone() } else { [] } } ?? []
+    let facts: Vec<bloodtype.views.Meta> = showing(s) { page => if at < page.shows.items.len() { page.shows.items[at].metadata.clone() } else { [] } } ?? []
     let w = look.style.panel_w() - SPLIT_W - 1.0
     let inner = w - 2.0 * SPLIT_PAD
     let r = reading(s, look, "split", text, inner, SPLIT_PAD)
@@ -194,7 +194,7 @@ priv fn meta_value(mut look: kit.Look, mut v: ui.View<Msg>, text: str, ink: ui.C
 }
 
 /// Where each row of tags starts.
-priv fn tag_rows(mut look: kit.Look, mut v: ui.View<Msg>, tags: [rycast.views.Tag], width: f32) -> Vec<u64> {
+priv fn tag_rows(mut look: kit.Look, mut v: ui.View<Msg>, tags: [bloodtype.views.Tag], width: f32) -> Vec<u64> {
     let starts: Vec<u64> = [0]
     let x: f32 = 0.0
     for i in 0..tags.len() {
@@ -205,9 +205,9 @@ priv fn tag_rows(mut look: kit.Look, mut v: ui.View<Msg>, tags: [rycast.views.Ta
     starts
 }
 
-priv fn icon_room(i: rycast.catalog.Icon) -> f32 { if i is .None { 0.0 } else { 22.0 } }
+priv fn icon_room(i: bloodtype.catalog.Icon) -> f32 { if i is .None { 0.0 } else { 22.0 } }
 
-priv fn meta_height(s: State, mut look: kit.Look, mut v: ui.View<Msg>, m: rycast.views.Meta, width: f32) -> f32 {
+priv fn meta_height(s: State, mut look: kit.Look, mut v: ui.View<Msg>, m: bloodtype.views.Meta, width: f32) -> f32 {
     let ink = look.palette.of(.Text)
     let value = match m {
         .Separator => return 1.0
@@ -219,7 +219,7 @@ priv fn meta_height(s: State, mut look: kit.Look, mut v: ui.View<Msg>, m: rycast
 }
 
 /// The facts, one under another, each a quiet title and its value.
-priv fn meta_lines(s: State, mut look: kit.Look, mut v: ui.View<Msg>, facts: [rycast.views.Meta], width: f32) {
+priv fn meta_lines(s: State, mut look: kit.Look, mut v: ui.View<Msg>, facts: [bloodtype.views.Meta], width: f32) {
     let ground = look.palette.of(.Background)
     for i in 0..facts.len() {
         let h = meta_height(s, mut look, mut v, facts[i], width)
@@ -259,7 +259,7 @@ priv fn meta_title(look: kit.Look, mut v: ui.View<Msg>, title: str) {
     v.row("title", ui.Box { h: .Fixed(META_TITLE.line_height), align: .Center }) { mut v => kit.label(look, mut v, "text", title, META_TITLE, .SecondaryText) }
 }
 
-priv fn meta_tag(s: State, mut look: kit.Look, mut v: ui.View<Msg>, at: u64, t: rycast.views.Tag, ground: ui.Color) {
+priv fn meta_tag(s: State, mut look: kit.Look, mut v: ui.View<Msg>, at: u64, t: bloodtype.views.Tag, ground: ui.Color) {
     let p = look.palette
     let ink = if t.color is .Some(c) { kit.color(hue(c, p)) } else { p.of(.Text) }
     let fill = if t.color is .Some(_) { p.wash(ground, ink, 0.18) } else { p.over(ground, .Control) }

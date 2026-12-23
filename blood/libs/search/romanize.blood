@@ -4,7 +4,7 @@
 /// to an ICU transform; a table per character covers the same scripts, and the kana and Han rules
 /// below put back what ICU does that such a table can't (syllable spacing, `kya`, doubled
 /// consonants).
-namespace rycast.search
+namespace bloodtype.search
 
 /// The scripts worth their own rule, in the order that decides a mixed name.
 @derive(Copy, Eq)

@@ -1,7 +1,7 @@
 /// The fields a form declares (the contract's `FormField`), after Raycast's `Form`. Two
 /// differences, on purpose: a date is typed (`tomorrow`, `next fri`), not picked from a calendar,
 /// and values cross to JavaScript as JSON.
-namespace rycast.views
+namespace bloodtype.views
 
 @derive(Eq)
 pub struct FormField {

@@ -2,7 +2,7 @@
 ///
 /// The fold comes from the Unicode 15.1.0 character database, the Latin readings from any_ascii 0.3.3
 /// (Copyright 2020-2025 Hunter WB, ISC license).
-namespace rycast.search
+namespace bloodtype.search
 
 /// Scalars whose fold isn't their plain lowercase, sorted.
 priv const FOLD_FROM: [u32; 2234] = [

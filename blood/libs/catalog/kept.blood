@@ -1,5 +1,5 @@
 /// What the user set on items by hand: short names, and the few pinned to the top.
-namespace rycast.catalog
+namespace bloodtype.catalog
 
 /// The user's short names for items, by item key.
 ///

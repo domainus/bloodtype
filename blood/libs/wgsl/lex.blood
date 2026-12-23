@@ -3,7 +3,7 @@
 ///
 /// This package began from the lessons of Blood's own `shader` package (MIT), which reads a smaller
 /// WGSL; its number and comment rules are taken from there.
-namespace rycast.wgsl
+namespace bloodtype.wgsl
 
 @derive(Copy, Eq)
 enum Lex {

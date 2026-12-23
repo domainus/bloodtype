@@ -2,7 +2,7 @@
 /// `control.sock`: a lock file beside the socket makes the app single-instance, requests are bounded
 /// in size and time, and a handful of clients at most are served at once, so a stuck one never
 /// blocks `status`.
-namespace rycast.control
+namespace bloodtype.control
 
 /// A request's largest size: a whole plugin's files fit.
 priv const MAX_BYTES: u64 = 1_048_576
@@ -70,13 +70,13 @@ pub fn Asked.reply(move a: Asked, move reply: Reply) {
 /// Wakes the UI thread, from any other.
 pub shareable service Poke { fn poke() }
 
-/// This run's hold on being the one Rycast.
+/// This run's hold on being the one Blood Type.
 ///
 /// The socket is kept as its number: an owned descriptor can't be lent to the threads that accept.
 pub linear struct Listener { priv socket: i32, priv lock: std.os.Fd, priv path: str }
 
 pub enum Bound {
-    /// This is the one Rycast now.
+    /// This is the one Blood Type now.
     Ours { listener: Listener }
     /// Another run holds the lock.
     Running
@@ -116,7 +116,7 @@ priv fn listen(path: str) -> Result<std.os.Fd, str> needs { std.sys.Fs, std.sys.
     } catch { std.sys.IoError { kind, .. } => .Err("can't open the control socket: ${kind}") }
 }
 
-/// Gives up being the one Rycast.
+/// Gives up being the one Blood Type.
 pub fn Listener.close(move l: Listener) needs { std.sys.Fs } {
     let Listener { socket, lock, path } = move l
     std.sys.Fs.close_quiet(std.os.from_raw(socket))
@@ -207,7 +207,7 @@ priv fn read_line(fd: std.os.Fd, patience_ns: u64) -> Option<str> needs { std.sy
     .Some(bytes.into_str_lossy())
 }
 
-/// Sends `c` to the running Rycast and waits for its reply.
+/// Sends `c` to the running Blood Type and waits for its reply.
 pub fn send(data: str, c: Command) -> Reply needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Fs } {
     let fd = try { std.sys.Unix.connect(socket_path(data))? } catch { std.sys.IoError { .. } => return Reply.error(.NotRunning, "Blood Type isn't running") }
     defer std.sys.Fs.close_quiet(move fd)

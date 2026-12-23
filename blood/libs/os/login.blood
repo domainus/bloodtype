@@ -1,6 +1,6 @@
 /// Starting at login. The OS is the only record: nothing is saved here, so a change made in System
 /// Settings shows the next time it is read. Every call can wait, so call them on a worker.
-namespace rycast.os
+namespace bloodtype.os
 
 @derive(Copy, Eq, Show)
 pub enum LoginItem {
@@ -14,13 +14,13 @@ pub enum LoginItem {
 }
 
 pub shareable service Login {
-    fn read(session: rycast.platform.Session) -> LoginItem
-    fn set(session: rycast.platform.Session, on: bool) -> LoginItem fails { Refused }
+    fn read(session: bloodtype.platform.Session) -> LoginItem
+    fn set(session: bloodtype.platform.Session, on: bool) -> LoginItem fails { Refused }
 }
 
 pub layer Login.Native: Login needs { Cf, LoginSys, std.sys.Fs, std.sys.Process } {
-    fn read(session: rycast.platform.Session) -> LoginItem { if std.os.macos() { mac_login_read() } else { autostart_read(session) } }
-    fn set(session: rycast.platform.Session, on: bool) -> LoginItem fails { Refused } {
+    fn read(session: bloodtype.platform.Session) -> LoginItem { if std.os.macos() { mac_login_read() } else { autostart_read(session) } }
+    fn set(session: bloodtype.platform.Session, on: bool) -> LoginItem fails { Refused } {
         if std.os.macos() { return mac_login_set(on)? }
         let program = if session.appimage.is_empty() { std.sys.Process.self_path() ?? "" } else { session.appimage.clone() }
         if program.is_empty() { fail Refused { why: "Can't tell where Blood Type runs from" } }
@@ -35,9 +35,9 @@ pub fn open_login_settings() needs { std.sys.Process } fails { Refused } {
 }
 
 /// The XDG autostart entry (Desktop Application Autostart Specification).
-priv fn autostart_file(session: rycast.platform.Session) -> str { "${session.config}/autostart/bloodtype.desktop" }
+priv fn autostart_file(session: bloodtype.platform.Session) -> str { "${session.config}/autostart/bloodtype.desktop" }
 
-priv fn autostart_read(session: rycast.platform.Session) -> LoginItem needs { std.sys.Fs } {
+priv fn autostart_read(session: bloodtype.platform.Session) -> LoginItem needs { std.sys.Fs } {
     if session.config.is_empty() { return .Unsupported }
     let text = try { std.sys.Fs.read_text(autostart_file(session))? } catch { _ => return .Off }
     let e = Entry.parse(text)
@@ -45,7 +45,7 @@ priv fn autostart_read(session: rycast.platform.Session) -> LoginItem needs { st
     if e.is_true("Hidden") || e.get("X-GNOME-Autostart-enabled") == .Some("false") { .Off } else { .On }
 }
 
-priv fn autostart_set(session: rycast.platform.Session, program: str, on: bool) -> LoginItem needs { std.sys.Fs } fails { Refused } {
+priv fn autostart_set(session: bloodtype.platform.Session, program: str, on: bool) -> LoginItem needs { std.sys.Fs } fails { Refused } {
     let file = autostart_file(session)
     try {
         if on {

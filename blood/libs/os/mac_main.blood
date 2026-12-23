@@ -1,6 +1,6 @@
 /// Run loops on macOS: handing work to the main thread's, and running one on a worker for an engine
 /// whose callbacks need it.
-namespace rycast.os
+namespace bloodtype.os
 
 @target(os: "macos")
 pub shareable extern service MainSys {

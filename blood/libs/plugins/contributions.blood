@@ -1,6 +1,6 @@
-/// What a plugin adds to Rycast, without its functions: those stay in its sandbox and are called
+/// What a plugin adds to Blood Type, without its functions: those stay in its sandbox and are called
 /// by name (`Target`).
-namespace rycast.plugins
+namespace bloodtype.plugins
 
 @derive(Eq, std.Json)
 pub struct Contributions {
@@ -22,7 +22,7 @@ pub struct Command {
     pub title: str
     pub subtitle: Option<str>
     pub keywords: Vec<str>
-    /// An `Image`, as the plugin wrote it (`rycast.catalog.Icon.from_json`).
+    /// An `Image`, as the plugin wrote it (`bloodtype.catalog.Icon.from_json`).
     pub icon: std.json.Value
     pub hotkey: Option<str>
     pub arguments: Vec<Argument>

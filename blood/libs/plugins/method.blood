@@ -1,6 +1,6 @@
 /// Every service method of the plugin contract. Written by scripts/gen-plugin-methods.py from
 /// contract.json: don't edit it by hand.
-namespace rycast.plugins
+namespace bloodtype.plugins
 
 pub const CONTRACT: str = "0.4"
 
@@ -60,7 +60,7 @@ pub enum Method {
     SystemRun
     ProcessRun
     MCPCall
-    RycastRun
+    BloodTypeRun
 }
 
 pub const METHODS: [Method; 55] = [
@@ -118,7 +118,7 @@ pub const METHODS: [Method; 55] = [
     .SystemRun
     .ProcessRun
     .MCPCall
-    .RycastRun
+    .BloodTypeRun
 ]
 
 pub fn Method.service(m: Method) -> str {
@@ -177,7 +177,7 @@ pub fn Method.service(m: Method) -> str {
         .SystemRun => "System"
         .ProcessRun => "Process"
         .MCPCall => "MCP"
-        .RycastRun => "Rycast"
+        .BloodTypeRun => "BloodType"
     }
 }
 
@@ -237,7 +237,7 @@ pub fn Method.name(m: Method) -> str {
         .SystemRun => "Run"
         .ProcessRun => "Run"
         .MCPCall => "Call"
-        .RycastRun => "Run"
+        .BloodTypeRun => "Run"
     }
 }
 
@@ -298,7 +298,7 @@ pub fn Method.need(m: Method) -> Option<str> {
         .SystemRun => .Some("system")
         .ProcessRun => .Some("process")
         .MCPCall => .Some("mcp")
-        .RycastRun => .None
+        .BloodTypeRun => .None
     }
 }
 
@@ -326,7 +326,7 @@ pub fn permission(name: str) -> Option<Permission> {
         "text.expand" => .Some(Permission { doc: "Expand keywords wherever you type.", asks: true })
         "process" => .Some(Permission { doc: "Run programs on this computer.", asks: true })
         "mcp" => .Some(Permission { doc: "Call tools of the MCP servers set up in OpenCode.", asks: true })
-        "rycast" => .Some(Permission { doc: "Run Blood Type's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.", asks: true })
+        "bloodtype" => .Some(Permission { doc: "Run Blood Type's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.", asks: true })
         _ => .None
     }
 }

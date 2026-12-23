@@ -1,6 +1,6 @@
 /// A list's lines: headings, rows and what a view's rows carry at their right end, and a list's
 /// greeting over them.
-namespace rycast
+namespace bloodtype
 
 /// The greeting's height: the rows start under it.
 pub const HEADER_H: f32 = 104.0
@@ -12,7 +12,7 @@ pub fn showing<R>(s: State, read: |Page| -> R) -> Option<R> {
 }
 
 /// The view's greeting, while nothing is typed: typing is about the rows.
-pub fn header_of(s: State) -> Option<rycast.views.Header> {
+pub fn header_of(s: State) -> Option<bloodtype.views.Header> {
     if !s.query.value.is_empty() { return .None }
     showing(s) { page => if page.shows.kind is .List { page.shows.header.clone() } else { Option.None } } ?? .None
 }
@@ -50,7 +50,7 @@ priv fn line(s: State, mut look: kit.Look, mut v: ui.View<Msg>, i: u64) {
 }
 
 /// What a view's row draws beside its title.
-priv struct Extras { own: bool = false, dimmed: bool = false, tooltip: Option<str> = .None, column: Option<str> = .None, accessories: Vec<rycast.views.Accessory> = [] }
+priv struct Extras { own: bool = false, dimmed: bool = false, tooltip: Option<str> = .None, column: Option<str> = .None, accessories: Vec<bloodtype.views.Accessory> = [] }
 
 priv fn row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
     let r = s.rows[n]
@@ -72,7 +72,7 @@ priv fn row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
 }
 
 /// What a row's right end and the gaps before it take from its title.
-priv fn ends_width(s: State, mut look: kit.Look, mut v: ui.View<Msg>, r: rycast.launcher.Row, x: Extras, digit: Option<u64>) -> f32 {
+priv fn ends_width(s: State, mut look: kit.Look, mut v: ui.View<Msg>, r: bloodtype.launcher.Row, x: Extras, digit: Option<u64>) -> f32 {
     let t = look.style.types
     let w: f32 = 12.0
     if !(x.column is .None) { w += 156.0 + 12.0 }
@@ -93,7 +93,7 @@ priv fn ends_width(s: State, mut look: kit.Look, mut v: ui.View<Msg>, r: rycast.
 }
 
 /// An app whose picture hasn't landed (or has none) shows its initial.
-priv fn row_icon(s: State, mut look: kit.Look, mut v: ui.View<Msg>, r: rycast.launcher.Row, slot: Slot) {
+priv fn row_icon(s: State, mut look: kit.Look, mut v: ui.View<Msg>, r: bloodtype.launcher.Row, slot: Slot) {
     if r.icon is .File(path) {
         if look.pictures.get(kit.PictureKey.fit("app:${path}", slot.w, slot.h)) is .None { icon(s, mut look, mut v, "lead", .Glyph(initial(r.title)), slot); return }
     }
@@ -107,7 +107,7 @@ priv fn initial(title: str) -> str {
 }
 
 /// One accessory: an icon, then its text, date or tag.
-priv fn accessory(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64, at: u64, a: rycast.views.Accessory, picked: bool, ground: ui.Color) {
+priv fn accessory(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64, at: u64, a: bloodtype.views.Accessory, picked: bool, ground: ui.Color) {
     let ink = if a.color is .Some(c) { hue(c, look.palette) } else { look.palette.rgba(.SecondaryText) }
     v.row_at("accessory", at, ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
         // With its own tooltip it is what the pointer is on, so it takes the row's clicks too. Before its
@@ -151,7 +151,7 @@ fn month_day(ms: f64) -> str {
 
 /// A list's greeting (Raycast's My Schedule): the title, its line and caption at the left, the
 /// aside at the right.
-priv fn greeting(h: rycast.views.Header, look: kit.Look, mut v: ui.View<Msg>) {
+priv fn greeting(h: bloodtype.views.Header, look: kit.Look, mut v: ui.View<Msg>) {
     let t = look.style.types
     v.row("greeting", ui.Box { h: .Fixed(HEADER_H), gap: 36.0, pad: ui.Insets { left: 16.0, right: 16.0, top: 8.0, bottom: 0.0, specified: true } }) { mut v =>
         v.col("left", ui.Box { w: .Fixed(360.0), gap: 6.0 }) { mut v =>

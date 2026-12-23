@@ -1,5 +1,5 @@
 /// The command line's whole run: parse, send, print.
-namespace rycast.control
+namespace bloodtype.control
 
 /// The program's name on the command line.
 priv const NAME: str = "bloodtype"

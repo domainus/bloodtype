@@ -4,7 +4,7 @@
 ///
 /// `camera_step` is the whole machine. One worker (`run_camera`) waits for frames; stopping goes
 /// through another, so a camera that sends none can still be turned off.
-namespace rycast
+namespace bloodtype
 
 @derive(Copy, Eq, Show)
 pub enum Keep { Save, Copy }
@@ -19,7 +19,7 @@ pub enum CameraPhase {
     /// Asking for access (the first time), then waiting for frames. The last picture may still show
     /// (switching cameras).
     Starting { attempt: u64 }
-    Live { attempt: u64, device: rycast.os.CameraDevice, cameras: Vec<rycast.os.CameraDevice>, shot: Shot }
+    Live { attempt: u64, device: bloodtype.os.CameraDevice, cameras: Vec<bloodtype.os.CameraDevice>, shot: Shot }
     /// It can't start: no access, no camera, or not on this system yet.
     Unavailable { why: str }
 }
@@ -36,7 +36,7 @@ pub enum Pick {
 pub enum CameraEvent {
     Open
     Close
-    Started { attempt: u64, device: rycast.os.CameraDevice, cameras: Vec<rycast.os.CameraDevice> }
+    Started { attempt: u64, device: bloodtype.os.CameraDevice, cameras: Vec<bloodtype.os.CameraDevice> }
     Refused { attempt: u64, why: str }
     /// Switch to the camera named (by id or name), or to the next one.
     Switch { to: Option<str>, reply: Option<u64> }
@@ -54,7 +54,7 @@ pub enum CameraEffect {
     /// Drop the last frame, so the next preview doesn't open on a stale one.
     Clear
     Toast { text: str }
-    Reply { to: u64, reply: rycast.control.Reply }
+    Reply { to: u64, reply: bloodtype.control.Reply }
     Remember { id: str }
 }
 
@@ -62,8 +62,8 @@ pub enum CameraEffect {
 /// view closed (or switched again) is recognised and stopped.
 pub struct Camera { pub phase: CameraPhase = .Off, pub last: Option<str> = .None, pub attempts: u64 = 0 }
 
-priv fn told(reply: Option<u64>, code: rycast.control.ErrorCode, message: str) -> Vec<CameraEffect> {
-    match reply { .Some(to) => [.Reply { to, reply: rycast.control.Reply.error(code, message) }], .None => [.Toast(message.clone())] }
+priv fn told(reply: Option<u64>, code: bloodtype.control.ErrorCode, message: str) -> Vec<CameraEffect> {
+    match reply { .Some(to) => [.Reply { to, reply: bloodtype.control.Reply.error(code, message) }], .None => [.Toast(message.clone())] }
 }
 
 pub fn camera_step(mut c: Camera, event: CameraEvent) -> Vec<CameraEffect> {
@@ -78,7 +78,7 @@ pub fn camera_step(mut c: Camera, event: CameraEvent) -> Vec<CameraEffect> {
             let effects: Vec<CameraEffect> = [.Clear]
             if c.phase is .Live { attempt, shot, .. } {
                 effects.push(.Stop(attempt))
-                if shot is .Taking { reply: .Some(to), .. } { effects.push(.Reply { to, reply: rycast.control.Reply.error(.Failed, "the camera closed before the photo") }) }
+                if shot is .Taking { reply: .Some(to), .. } { effects.push(.Reply { to, reply: bloodtype.control.Reply.error(.Failed, "the camera closed before the photo") }) }
             }
             c.phase = .Off
             effects
@@ -105,13 +105,13 @@ pub fn camera_step(mut c: Camera, event: CameraEvent) -> Vec<CameraEffect> {
                     let names = std.text.join([d.name.clone() for d in cameras], ", ")
                     return told(reply, .NotFound, "No camera called \"${name}\" (there's ${names})")
                 }
-                if found.id == device.id { return if reply is .Some(to) { [.Reply { to, reply: rycast.control.Reply.done("already on ${found.name}") }] } else { [] } }
+                if found.id == device.id { return if reply is .Some(to) { [.Reply { to, reply: bloodtype.control.Reply.done("already on ${found.name}") }] } else { [] } }
                 pick = .Known(.Some(found.id.clone()))
             } else if cameras.len() < 2 { return told(reply, .Failed, "There's no other camera") }
             c.attempts += 1
             c.phase = .Starting(c.attempts)
             let effects: Vec<CameraEffect> = [.Stop(attempt), .Start { attempt: c.attempts, pick }]
-            if reply is .Some(to) { effects.push(.Reply { to, reply: rycast.control.Reply.done("switching camera") }) }
+            if reply is .Some(to) { effects.push(.Reply { to, reply: bloodtype.control.Reply.done("switching camera") }) }
             effects
         }
         .Shoot { how, reply } => {
@@ -123,8 +123,8 @@ pub fn camera_step(mut c: Camera, event: CameraEvent) -> Vec<CameraEffect> {
         }
         .Kept { told, how, reply } => {
             let (toast, answer) = match told {
-                .Ok(path) => if how is .Save { ("Saved to Pictures", rycast.control.Reply.done("saved ${path}")) } else { ("Photo copied", rycast.control.Reply.done("photo copied")) }
-                .Err(why) => ("Couldn't keep the photo: ${why}", rycast.control.Reply.error(.Failed, why))
+                .Ok(path) => if how is .Save { ("Saved to Pictures", bloodtype.control.Reply.done("saved ${path}")) } else { ("Photo copied", bloodtype.control.Reply.done("photo copied")) }
+                .Err(why) => ("Couldn't keep the photo: ${why}", bloodtype.control.Reply.error(.Failed, why))
             }
             let effects: Vec<CameraEffect> = [.Toast(toast)]
             if reply is .Some(to) { effects.push(.Reply { to, reply: answer }) }
@@ -141,7 +141,7 @@ pub fn camera_grabbed(mut c: Camera) -> Option<(Keep, Option<u64>)> {
 }
 
 /// The camera `name` names: its id, else its name (any case).
-priv fn named(cameras: [rycast.os.CameraDevice], name: str) -> Option<rycast.os.CameraDevice> {
+priv fn named(cameras: [bloodtype.os.CameraDevice], name: str) -> Option<bloodtype.os.CameraDevice> {
     let wanted = name.trim()
     for d in cameras { if d.id == wanted { return .Some(d.clone()) } }
     for d in cameras { if d.name.lower() == wanted.lower() { return .Some(d.clone()) } }
@@ -157,7 +157,7 @@ pub struct CameraState {
     pub machine: Camera = Camera {}
     pub mirrored: bool = true
     /// A frame waiting to be drawn, and the picture it is drawn in.
-    pub frame: Option<rycast.os.Picture> = .None
+    pub frame: Option<bloodtype.os.Picture> = .None
     pub image: ui.ImageId = ui.ImageId.none()
     /// Whether `image` shows the running feed.
     pub shows: bool = false
@@ -167,12 +167,12 @@ pub struct CameraState {
     pub starts: Vec<CameraStart> = []
     pub wants_still: bool = false
     /// The running feeds: normally one, two while a late one is stopped.
-    pub ports: Vec<(u64, rycast.os.CameraPort)> = []
+    pub ports: Vec<(u64, bloodtype.os.CameraPort)> = []
 }
 
 pub struct CameraStart { pub attempt: u64, pub pick: Pick }
 
-pub fn CameraState.load(store: rycast.store.Store) -> CameraState needs { std.sys.Fs } {
+pub fn CameraState.load(store: bloodtype.store.Store) -> CameraState needs { std.sys.Fs } {
     CameraState { machine: Camera { last: (store.read<LastCamera>("camera") ?? LastCamera {}).camera } }
 }
 
@@ -198,7 +198,7 @@ pub fn camera_event(mut s: State, event: CameraEvent) {
         match effect {
             .Start { attempt, pick } => s.native.camera.starts.push(CameraStart { attempt, pick: pick.clone() })
             .Stop(attempt) => {
-                let kept: Vec<(u64, rycast.os.CameraPort)> = []
+                let kept: Vec<(u64, bloodtype.os.CameraPort)> = []
                 for p in move std.mem.replace(mut s.native.camera.ports, []) { let (of, port) = move p; if of == attempt { s.jobs.push(.Native(.StopCamera(move port))) } else { kept.push((of, move port)) } }
                 s.native.camera.ports = move kept
             }
@@ -211,7 +211,7 @@ pub fn camera_event(mut s: State, event: CameraEvent) {
     }
 }
 
-/// Turns every feed off, as Rycast quits.
+/// Turns every feed off, as Blood Type quits.
 pub fn dismiss_camera(mut s: State) {
     camera_event(mut s, .Close)
     for p in move std.mem.replace(mut s.native.camera.ports, []) { let (_, port) = move p; s.jobs.push(.Native(.StopCamera(move port))) }
@@ -219,10 +219,10 @@ pub fn dismiss_camera(mut s: State) {
 
 /// What the camera's worker sends.
 pub enum CameraNews {
-    Started { attempt: u64, port: rycast.os.CameraPort, cameras: Vec<rycast.os.CameraDevice> }
+    Started { attempt: u64, port: bloodtype.os.CameraPort, cameras: Vec<bloodtype.os.CameraDevice> }
     Refused { attempt: u64, why: str }
-    Frame { attempt: u64, picture: rycast.os.Picture }
-    Still { picture: rycast.os.Picture }
+    Frame { attempt: u64, picture: bloodtype.os.Picture }
+    Still { picture: bloodtype.os.Picture }
 }
 
 pub fn camera_news(mut s: State, move news: CameraNews) {
@@ -239,7 +239,7 @@ pub fn camera_news(mut s: State, move news: CameraNews) {
 }
 
 /// What ⌘K, a key or the command line asks of the camera.
-pub fn camera_act(mut s: State, does: rycast.launcher.CameraDoes, reply: Option<u64>) {
+pub fn camera_act(mut s: State, does: bloodtype.launcher.CameraDoes, reply: Option<u64>) {
     match does {
         .Photo => camera_event(mut s, .Shoot { how: .Save, reply })
         .Copy => camera_event(mut s, .Shoot { how: .Copy, reply })
@@ -248,16 +248,16 @@ pub fn camera_act(mut s: State, does: rycast.launcher.CameraDoes, reply: Option<
             let on = !s.native.camera.mirrored
             s.native.camera.mirrored = on
             s.toast = .Some(if on { "Mirrored" } else { "Not mirrored" })
-            if reply is .Some(to) { keep_promise(mut s, to, rycast.control.Reply.done(if on { "mirrored" } else { "not mirrored" })) }
+            if reply is .Some(to) { keep_promise(mut s, to, bloodtype.control.Reply.done(if on { "mirrored" } else { "not mirrored" })) }
         }
     }
 }
 
 /// `bloodtype camera …`. What has to wait for a frame answers later.
-pub fn camera_answer(mut s: State, command: rycast.control.AppCommand, mut cmds: ui.Cmds<Msg>) -> rycast.control.Reply {
+pub fn camera_answer(mut s: State, command: bloodtype.control.AppCommand, mut cmds: ui.Cmds<Msg>) -> bloodtype.control.Reply {
     if command is .CameraOpen { open_camera(mut s, mut cmds); return .Done("camera open") }
     if !camera_showing(s) { return .Error { code: .Busy, message: "the camera isn't open (`bloodtype camera open`)" } }
-    let does: rycast.launcher.CameraDoes = match command {
+    let does: bloodtype.launcher.CameraDoes = match command {
         .CameraClose => { pop(mut s, mut cmds); return .Done("camera closed") }
         .CameraPhoto => .Photo
         .CameraCopy => .Copy
@@ -271,14 +271,14 @@ pub fn camera_answer(mut s: State, command: rycast.control.AppCommand, mut cmds:
 
 /// The ⌘K actions while the camera shows. Switch Camera… lists every camera, searchable, as Raycast's
 /// does; until one is live there is no list yet, so it says why.
-pub fn camera_actions(s: State) -> Vec<rycast.launcher.Action> {
-    let switch: rycast.launcher.Does = .Camera(.Switch(.None))
+pub fn camera_actions(s: State) -> Vec<bloodtype.launcher.Action> {
+    let switch: bloodtype.launcher.Does = .Camera(.Switch(.None))
     if s.native.camera.machine.phase is .Live { device, cameras, .. } { switch = .Cameras { list: [(d.id.clone(), d.name.clone()) for d in cameras], on: device.id.clone() } }
     [
-        rycast.launcher.act("Take Photo", "enter", .Camera(.Photo))
-        rycast.launcher.act("Copy Photo", "cmd+c", .Camera(.Copy))
-        rycast.launcher.act("Switch Camera…", "cmd+n", move switch)
-        rycast.launcher.act("Mirror", "cmd+m", .Camera(.Mirror))
+        bloodtype.launcher.act("Take Photo", "enter", .Camera(.Photo))
+        bloodtype.launcher.act("Copy Photo", "cmd+c", .Camera(.Copy))
+        bloodtype.launcher.act("Switch Camera…", "cmd+n", move switch)
+        bloodtype.launcher.act("Mirror", "cmd+m", .Camera(.Mirror))
     ]
 }
 
@@ -289,21 +289,21 @@ pub struct CameraLink { pub mirrored: std.sync.Atomic<bool>, pub full: std.sync.
 pub fn CameraLink.new() -> CameraLink { CameraLink { mirrored: std.sync.Atomic.new<bool>(true), full: std.sync.Atomic.new<bool>(false), still: std.sync.Atomic.new<bool>(false) } }
 
 /// Starts what it is asked to and sends its frames until each is stopped.
-pub fn run_camera(starts: std.sync.Channel<CameraStart>, done: std.sync.Sink<Landed>, link: CameraLink) needs { rycast.os.Camera, rycast.control.Poke } {
+pub fn run_camera(starts: std.sync.Channel<CameraStart>, done: std.sync.Sink<Landed>, link: CameraLink) needs { bloodtype.os.Camera, bloodtype.control.Poke } {
     loop {
         let start = try { starts.recv()? } catch { std.sync.ChannelClosed {} => break }
-        let cameras = rycast.os.Camera.devices()
-        let id: Option<str> = match start.pick { .Known(id) => id.clone(), .After(id) => if rycast.os.next_camera(cameras, .Some(id)) is .Some(d) { .Some(d.id.clone()) } else { .None } }
-        let port = try { rycast.os.Camera.start(id)? } catch { rycast.os.Refused { why } => {
+        let cameras = bloodtype.os.Camera.devices()
+        let id: Option<str> = match start.pick { .Known(id) => id.clone(), .After(id) => if bloodtype.os.next_camera(cameras, .Some(id)) is .Some(d) { .Some(d.id.clone()) } else { .None } }
+        let port = try { bloodtype.os.Camera.start(id)? } catch { bloodtype.os.Refused { why } => {
             let _ = tell_camera(done, .Refused { attempt: start.attempt, why })
             continue
         } }
         link.full.store(false, .Release)
         link.still.store(false, .Release)
-        // Nobody listens any more: Rycast quit while macOS was asking.
-        if !tell_camera(done, .Started { attempt: start.attempt, port: port.clone(), cameras }) { rycast.os.Camera.stop(port) }
+        // Nobody listens any more: Blood Type quit while macOS was asking.
+        if !tell_camera(done, .Started { attempt: start.attempt, port: port.clone(), cameras }) { bloodtype.os.Camera.stop(port) }
         loop {
-            let .Some(frame) = rycast.os.Camera.next(port) else { break }
+            let .Some(frame) = bloodtype.os.Camera.next(port) else { break }
             if !frame.is_whole() { continue }
             let mirrored = link.mirrored.load(.Acquire)
             if link.still.load(.Acquire) { link.still.store(false, .Release); let _ = tell_camera(done, .Still(frame.still(mirrored))) }
@@ -316,26 +316,26 @@ pub fn run_camera(starts: std.sync.Channel<CameraStart>, done: std.sync.Sink<Lan
     }
 }
 
-priv fn tell_camera(done: std.sync.Sink<Landed>, move news: CameraNews) -> bool needs { rycast.control.Poke } {
+priv fn tell_camera(done: std.sync.Sink<Landed>, move news: CameraNews) -> bool needs { bloodtype.control.Poke } {
     let heard = !(done.send(.Native(.Camera(move news))) is .Err(_))
-    rycast.control.Poke.poke()
+    bloodtype.control.Poke.poke()
     heard
 }
 
 /// Keeps a photo, on a service worker: a PNG in Pictures, named like a macOS screenshot, or the
 /// clipboard. What came of it: where it is.
-pub fn keep_photo(session: rycast.platform.Session, picture: rycast.os.Picture, how: Keep, at_ms: u64) -> str
-    needs { std.sys.Fs, std.sys.Clock, rycast.os.Clipboard } fails { rycast.os.Refused } {
+pub fn keep_photo(session: bloodtype.platform.Session, picture: bloodtype.os.Picture, how: Keep, at_ms: u64) -> str
+    needs { std.sys.Fs, std.sys.Clock, bloodtype.os.Clipboard } fails { bloodtype.os.Refused } {
     let bytes = picture.png()?
     if how is .Copy {
         // The clipboard takes pictures as files; the runtime folder is this user's alone.
         let file = "${session.runtime}/bloodtype-photo.png"
         write_photo(file, bytes)?
-        rycast.os.Clipboard.write_image(session, file)?
+        bloodtype.os.Clipboard.write_image(session, file)?
         return file
     }
-    if session.pictures.is_empty() { fail rycast.os.Refused { why: "there's no Pictures folder" } }
-    try { std.sys.Fs.make_dir_all(session.pictures)? } catch { std.sys.IoError { .. } => fail rycast.os.Refused { why: "can't make ${session.pictures}" } }
+    if session.pictures.is_empty() { fail bloodtype.os.Refused { why: "there's no Pictures folder" } }
+    try { std.sys.Fs.make_dir_all(session.pictures)? } catch { std.sys.IoError { .. } => fail bloodtype.os.Refused { why: "can't make ${session.pictures}" } }
     let t = LocalTime.read(at_ms).at(at_ms.to_i64())
     let name = "Blood Type Photo ${t.date.year}-${two(t.date.month.to_u64())}-${two(t.date.day.to_u64())} at ${two(t.time.hour.to_u64())}.${two(t.time.minute.to_u64())}.${two(t.time.second.to_u64())}"
     // Two photos in one second: "… (2).png", as macOS names screenshots.
@@ -346,7 +346,7 @@ pub fn keep_photo(session: rycast.platform.Session, picture: rycast.os.Picture, 
     file
 }
 
-priv fn write_photo(file: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { rycast.os.Refused } {
-    try { std.sys.Fs.write_atomic(file, bytes)? } catch { std.sys.IoError { .. } => fail rycast.os.Refused { why: "can't write ${file}" } }
+priv fn write_photo(file: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { bloodtype.os.Refused } {
+    try { std.sys.Fs.write_atomic(file, bytes)? } catch { std.sys.IoError { .. } => fail bloodtype.os.Refused { why: "can't write ${file}" } }
 }
 

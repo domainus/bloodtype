@@ -1,5 +1,5 @@
 /// Searching for files, listing them, throwing them away.
-namespace rycast.os
+namespace bloodtype.os
 
 test "a query is a name, a path or nothing" {
     assert(FileQuery.parse(" ~ ", "/h") == .Path("/h"))

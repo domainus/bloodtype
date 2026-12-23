@@ -1,6 +1,6 @@
 /// A grid of cells: glyphs (emoji) close together, or pictures in tiles with their titles under
 /// them, as Raycast's `Grid`.
-namespace rycast
+namespace bloodtype
 
 /// Between a glyph grid's cells, across and down.
 priv const GLYPH_GAP: f32 = 6.0
@@ -20,7 +20,7 @@ pub struct Grid {
     pub columns: u64
     /// Pictures; else glyphs.
     pub pictures: bool
-    pub cells: rycast.views.Cells
+    pub cells: bloodtype.views.Cells
     pub gap: f32
     pub cell_w: f32
     /// A glyph's cell's height, or a picture's tile's.

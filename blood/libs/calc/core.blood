@@ -1,7 +1,7 @@
 /// The core's own names: SI and data units, time, calendar periods, temperature, `%`, the built-in
 /// functions and clocks, and a name for every IANA time zone city. Everything else (imperial units,
 /// currency, percent phrases, finance, date phrases) is a built-in plugin.
-namespace rycast.calc
+namespace bloodtype.calc
 
 /// The time dimension: `s` is its base unit, and moments move by it.
 const TIME: u16 = 0

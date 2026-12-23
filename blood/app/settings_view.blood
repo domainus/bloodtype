@@ -1,7 +1,7 @@
 /// Settings as it is drawn, shaped like macOS System Settings (Tinycast's and Raycast's settings
 /// windows follow it too: `Tinycast/Features/Settings/`): a floating sidebar, a toolbar, and a page of
 /// cards. Each bigger page has its own file.
-namespace rycast
+namespace bloodtype
 
 /// The window's root.
 pub fn settings_id() -> ui.Id { ui.key("settings") }
@@ -80,7 +80,7 @@ priv fn settings_bar(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 priv fn general_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let ground = kit.card_ground(look)
     kit.section(mut look, mut v, "") { mut look, mut v =>
-        let summon = rycast.launcher.SUMMON
+        let summon = bloodtype.launcher.SUMMON
         kit.setting(mut look, mut v, "summon", kit.Words { title: "Open Blood Type", about: "The hotkey that summons the launcher from any app.", first: true }) { mut look, mut v =>
             kit.shortcut_field(mut look, mut v, "record", caps_of(s, s.native.hotkeys.changes.chord(summon)), false, .Settings(.Record(.Start(summon.clone()))))
             settings_tip(s, mut v, RECORD_TIP)
@@ -117,7 +117,7 @@ priv fn aliases_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     all.sort_by { (a: (str, str), b: (str, str)) -> Ordering => std.text.cmp(a.0, b.0) }
     if all.is_empty() {
         v.col("empty-place", ui.Box { h: .Fixed(320.0) }) { mut v =>
-            kit.empty_state(mut look, mut v, true, "No Aliases Yet", "Pick any app or command in the launcher, press ${menu_chord()} and choose “Set Alias…”. Then a few letters open it.") { mut look, mut v => look.icons.draw(mut v, "icon", "rycast-settings-alias", 28.0, look.palette.rgba(.Green)) }
+            kit.empty_state(mut look, mut v, true, "No Aliases Yet", "Pick any app or command in the launcher, press ${menu_chord()} and choose “Set Alias…”. Then a few letters open it.") { mut look, mut v => look.icons.draw(mut v, "icon", "bloodtype-settings-alias", 28.0, look.palette.rgba(.Green)) }
         }
         return
     }
@@ -144,5 +144,5 @@ fn menu_chord() -> str { std.text.join(kit.caps("cmd+k"), if std.os.macos() { ""
 /// A hotkey's caps, ✦ and all.
 fn caps_of(s: State, chord: Option<str>) -> Vec<str> {
     let .Some(text) = chord else { return [] }
-    match rycast.launcher.Chord.parse(text) { .Some(c) => c.hotkey_caps(std.os.macos(), s.settings.hyper.choice.cap()), .None => [text.clone()] }
+    match bloodtype.launcher.Chord.parse(text) { .Some(c) => c.hotkey_caps(std.os.macos(), s.settings.hyper.choice.cap()), .None => [text.clone()] }
 }

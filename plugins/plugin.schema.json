@@ -43,6 +43,6 @@
     "version",
     "contract"
   ],
-  "title": "Rycast plugin manifest (plugin.toml)",
+  "title": "Blood Type plugin manifest (plugin.toml)",
   "type": "object"
 }

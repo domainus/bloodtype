@@ -1,7 +1,7 @@
-/// `rycast.os.probe`: a program that does one thing the OS layer can do, for trying it by hand.
+/// `bloodtype.os.probe`: a program that does one thing the OS layer can do, for trying it by hand.
 Package {
-    name: "rycast.os.probe"
-    entry: "rycast.os.probe.main"
-    deps: [Dep { name: "rycast.os", caps: [.Clock, .Env, .Fs], allow_ffi: true }, Dep { name: "rycast.platform" }]
+    name: "bloodtype.os.probe"
+    entry: "bloodtype.os.probe.main"
+    deps: [Dep { name: "bloodtype.os", caps: [.Clock, .Env, .Fs], allow_ffi: true }, Dep { name: "bloodtype.platform" }]
     ffi: .Some { value: Ffi { symbols: ["NSApplication", "sharedApplication", "run"], macos: Link { frameworks: ["AppKit"] } } }
 }

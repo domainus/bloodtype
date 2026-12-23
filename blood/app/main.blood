@@ -1,5 +1,5 @@
-/// Starts Rycast: reads what was saved, then runs the window and the worker side by side.
-namespace rycast
+/// Starts Blood Type: reads what was saved, then runs the window and the worker side by side.
+namespace bloodtype
 
 /// How the program was asked to run.
 priv enum Mode {
@@ -18,15 +18,15 @@ priv struct Start {
     paint: Option<Paint> = .None
 }
 
-/// `Raw`: Rycast's colours blended Blood's way; `Native`: Blood's own greys and corners too.
+/// `Raw`: Blood Type's colours blended Blood's way; `Native`: Blood's own greys and corners too.
 @derive(Copy, Eq)
 priv enum Paint { Raw, Native }
 
-fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop, rycast.os.Camera, rycast.os.Clipboard, std.tasks.Tasks, rycast.control.Poke, std.sys.Stdio, Looks, std.os.Libc, rycast.os.Login, rycast.os.Hyper, std.sys.Net, std.sys.Random, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.os.Changes, rycast.os.KeyMonitor, std.sys.Poll } {
-    let session = rycast.platform.Session.resolve()
-    let mode: rycast.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
-    let state = State.load(rycast.store.Store { dir: paths.data.clone(), mode }, start.resources, paths.config, now_ms(), std.sys.Process.pid())
+fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<u64>, asked: std.sync.Channel<bloodtype.control.Asked>) -> u8
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.tasks.Tasks, bloodtype.control.Poke, std.sys.Stdio, Looks, std.os.Libc, bloodtype.os.Login, bloodtype.os.Hyper, std.sys.Net, std.sys.Random, bloodtype.os.Calendars, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, std.sys.Poll } {
+    let session = bloodtype.platform.Session.resolve()
+    let mode: bloodtype.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
+    let state = State.load(bloodtype.store.Store { dir: paths.data.clone(), mode }, start.resources, paths.config, now_ms(), std.sys.Process.pid())
     if start.appearance is .Some(mode) { state.theme.themes.choice.mode = mode; restyle(mut state) }
     if start.theme is .Some(name) {
         if state.theme.themes.find(name, .Dark) is .Err(why) { std.sys.Stdio.eprintln("bloodtype: ${why.text()}"); return 2 }
@@ -42,8 +42,8 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
     let jobs = std.sync.Channel.new<Job>(256)
     let done = std.sync.Channel.new<Landed>(256)
     let services = std.sync.Channel.new<Job>(256)
-    let asks = std.sync.Channel.new<rycast.plugins.Ask>(256)
-    let hypers = std.sync.Channel.new<Option<rycast.os.HyperConfig>>(16)
+    let asks = std.sync.Channel.new<bloodtype.plugins.Ask>(256)
+    let hypers = std.sync.Channel.new<Option<bloodtype.os.HyperConfig>>(16)
     let feeds = std.sync.Channel.new<CameraStart>(16)
     let link = CameraLink.new()
     let wires = Wires { camera: feeds.sink(), link: move link }
@@ -54,12 +54,12 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
     let ai = std.sync.Channel.new<AiWork>(256)
     let ask = Hands { disk: jobs.sink(), services: services.sink(), plugins: asks.sink(), hyper: hypers.sink(), ai: ai.sink() }
     // Only this task may read the environment.
-    let places = rycast.ai.Places { dir: "${paths.data}/ai", opencode: "${start.resources}/opencode", lookout: rycast.ai.Lookout.resolve() }
-    let chat = rycast.ai.Link.new()
+    let places = bloodtype.ai.Places { dir: "${paths.data}/ai", opencode: "${start.resources}/opencode", lookout: bloodtype.ai.Lookout.resolve() }
+    let chat = bloodtype.ai.Link.new()
     let line = asked.sink()
     let tell = done.sink()
-    // A drawn scene must not take keys from the Rycast the user has running.
-    let keys: Option<rycast.os.HotkeyPort> = if start.mode is .Window { try { .Some(rycast.os.Hotkeys.open()?) } catch { rycast.os.Refused { why } => { state.toast = .Some(why); .None } } } else { .None }
+    // A drawn scene must not take keys from the Blood Type the user has running.
+    let keys: Option<bloodtype.os.HotkeyPort> = if start.mode is .Window { try { .Some(bloodtype.os.Hotkeys.open()?) } catch { bloodtype.os.Refused { why } => { state.toast = .Some(why); .None } } } else { .None }
     let door = "${paths.cache}/closing"
     let live = start.mode is .Window
     let code: u8 = scope(max_concurrency = 20) {
@@ -98,7 +98,7 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
         wires.camera.close()
         end_watches(mut state)
         orders.close()
-        if keys is .Some(port) { rycast.os.Hotkeys.close(port) }
+        if keys is .Some(port) { bloodtype.os.Hotkeys.close(port) }
         if live { end_watch(door, now_ms()) }
         events.cancel()
         tools.cancel()
@@ -144,7 +144,7 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
 fn now_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
 
 /// Where work goes: the disk worker, the service workers and the plugins' own.
-priv struct Hands { disk: std.sync.Sink<Job>, services: std.sync.Sink<Job>, plugins: std.sync.Sink<rycast.plugins.Ask>, hyper: std.sync.Sink<Option<rycast.os.HyperConfig>>, ai: std.sync.Sink<AiWork> }
+priv struct Hands { disk: std.sync.Sink<Job>, services: std.sync.Sink<Job>, plugins: std.sync.Sink<bloodtype.plugins.Ask>, hyper: std.sync.Sink<Option<bloodtype.os.HyperConfig>>, ai: std.sync.Sink<AiWork> }
 
 /// Hands out what the state asked for.
 priv fn Hands.take(h: Hands, mut s: State) {
@@ -198,9 +198,9 @@ fn settle(mut s: State, mut look: kit.Look, mut worn: u64, resources: str, mut w
     again
 }
 
-fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders: Orders, done: std.sync.Channel<Landed>, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>, keys: Option<rycast.os.HotkeyPort>, wires: Wires) -> u8
-    needs { ui.WindowHost, std.sys.Clock, Looks, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop, rycast.os.Changes, rycast.os.Calendars, rycast.os.KeyMonitor } {
-    rycast.os.Desktop.stay_responsive()
+fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders: Orders, done: std.sync.Channel<Landed>, host: std.sync.Atomic<u64>, asked: std.sync.Channel<bloodtype.control.Asked>, keys: Option<bloodtype.os.HotkeyPort>, wires: Wires) -> u8
+    needs { ui.WindowHost, std.sys.Clock, Looks, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.KeyMonitor } {
+    bloodtype.os.Desktop.stay_responsive()
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
     r.set_quit_policy(.Explicit)
@@ -356,7 +356,7 @@ fn play(scene: str) -> Vec<Msg> {
             "hyper-access" => steps.push(.Settings(.PreviewHyper))
             // The Hyper Key's menu, over its button.
             "hyper-menu" => steps.push(.Settings(.Menu { of: .HyperKey, does: .Open(kit.PopMenu { at: ui.Rect { x: 641.0, y: 125.0, w: 72.0, h: 26.0 }, picked: 0 }) }))
-            "hotkey-record" => steps.push(.Settings(.Record(.Start(rycast.launcher.SUMMON))))
+            "hotkey-record" => steps.push(.Settings(.Record(.Start(bloodtype.launcher.SUMMON))))
             "next" => steps.push(.Host(.StepArgument(.Next)))
             _ => {
                 let text = step.clone()
@@ -369,16 +369,16 @@ fn play(scene: str) -> Vec<Msg> {
 
 priv fn typing(text: str) -> ui.FieldChange { ui.FieldChange { operation: .Type, selection: ui.FieldSelection {}, text: text.clone() } }
 
-/// Runs the one live Rycast and its command line, or summons the one already running.
+/// Runs the one live Blood Type and its command line, or summons the one already running.
 fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop, rycast.os.Camera, rycast.os.Clipboard, std.sys.Stdio, std.tasks.Tasks, Wake, Looks, rycast.os.Login, rycast.os.Hyper, std.os.Libc, std.sys.Random, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.os.Changes, rycast.os.KeyMonitor } {
-    let paths = rycast.platform.Paths.resolve()
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.sys.Stdio, std.tasks.Tasks, Wake, Looks, bloodtype.os.Login, bloodtype.os.Hyper, std.os.Libc, std.sys.Random, bloodtype.os.Calendars, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor } {
+    let paths = bloodtype.platform.Paths.resolve()
     let start = Start { mode: .Window, resources: move resources }
-    let asked = std.sync.Channel.new<rycast.control.Asked>(16)
+    let asked = std.sync.Channel.new<bloodtype.control.Asked>(16)
     let code: u8 = provide { PokeWindow(host) } {
-        match rycast.control.bind(paths.data) {
+        match bloodtype.control.bind(paths.data) {
             .Running => {
-                let reply = rycast.control.send(paths.data, .Panel(.Open {}))
+                let reply = bloodtype.control.send(paths.data, .Panel(.Open {}))
                 if reply is .Error { message, .. } { std.sys.Stdio.eprintln("bloodtype: another Blood Type is running but didn't answer: ${message}"); 1 } else { 0 }
             }
             .Failed(why) => {
@@ -390,10 +390,10 @@ fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
                 let stop = std.sync.Atomic.new<bool>(false)
                 let line = asked.sink()
                 let code: u8 = scope(max_concurrency = 1) {
-                    let server = fork { rycast.control.serve(socket, line, stop) }
+                    let server = fork { bloodtype.control.serve(socket, line, stop) }
                     let code = run_app(start, paths, host, asked)
                     stop.store(true, .Release)
-                    rycast.control.wake(paths.data)
+                    bloodtype.control.wake(paths.data)
                     let _ = server.join()
                     code
                 }
@@ -409,19 +409,19 @@ fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
 
 /// Draws one picture and leaves. Nobody can send it commands, and the camera is a test card.
 fn still(start: Start, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Hotkeys, rycast.os.Accessibility, rycast.os.Desktop, rycast.os.Camera, rycast.os.Clipboard, std.tasks.Tasks, Wake, std.sys.Stdio, Looks, std.os.Libc, rycast.os.Login, rycast.os.Hyper, std.sys.Net, std.sys.Random, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.os.Changes, rycast.os.KeyMonitor, std.sys.Poll } {
-    let asked = std.sync.Channel.new<rycast.control.Asked>(1)
-    let code: u8 = provide { PokeWindow(host), rycast.os.Camera.TestCard(std.sync.Atomic.new<bool>(false)) } { run_app(start, rycast.platform.Paths.resolve(), host, asked) }
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.tasks.Tasks, Wake, std.sys.Stdio, Looks, std.os.Libc, bloodtype.os.Login, bloodtype.os.Hyper, std.sys.Net, std.sys.Random, bloodtype.os.Calendars, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, std.sys.Poll } {
+    let asked = std.sync.Channel.new<bloodtype.control.Asked>(1)
+    let code: u8 = provide { PokeWindow(host), bloodtype.os.Camera.TestCard(std.sync.Atomic.new<bool>(false)) } { run_app(start, bloodtype.platform.Paths.resolve(), host, asked) }
     for one in move std.sync.Channel.into_vec(move asked) { one.reply(.Error { code: .NotRunning, message: "" }) }
     code
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost, Wake, Looks, rycast.os.Native } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost, Wake, Looks, bloodtype.os.Native } {
         let args = std.os.args()
-        if rycast.control.is_command(args) { return rycast.control.run(args, VERSION, rycast.platform.Paths.resolve().data) }
+        if bloodtype.control.is_command(args) { return bloodtype.control.run(args, VERSION, bloodtype.platform.Paths.resolve().data) }
         let resources = own_resources()
-        if args.is_empty() && hand_off(rycast.platform.Paths.resolve().data) { return 0 }
+        if args.is_empty() && hand_off(bloodtype.platform.Paths.resolve().data) { return 0 }
         let snap_to: Option<str> = .None
         let scene = "open"
         let appearance: kit.Mode = .Dark

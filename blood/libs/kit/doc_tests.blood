@@ -1,4 +1,4 @@
-namespace rycast.kit
+namespace bloodtype.kit
 
 /// The blocks, one a line: `above|left marks body`.
 priv fn shown(text: str, flow: Flow = .Whole) -> str {

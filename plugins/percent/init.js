@@ -2,7 +2,7 @@
 // unit (1/100), so `50 * 10%` is 5 without this plugin; these phrases add the shop-counter
 // readings, the way Raycast's calculator reads them (`100 + 10%` is 110, not 100.1).
 
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 
 module.exports = plugin.defineLauncher((ctx) => {
     ctx.AddCalc({

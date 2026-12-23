@@ -3,14 +3,14 @@
 ///
 /// The user's changes are the document `hotkeys`: an action id → its chord, or `null` for a default
 /// they cleared. After changing them call `rebind`; the window's loop hands the chords to the OS.
-namespace rycast
+namespace bloodtype
 
 priv const HOTKEYS: str = "hotkeys"
 
-/// A chord Rycast binds out of the box.
+/// A chord Blood Type binds out of the box.
 pub struct DefaultKey { pub action: str, pub title: str, pub chord: str }
 
-pub fn default_keys() -> Vec<DefaultKey> { [DefaultKey { action: rycast.launcher.SUMMON, title: "Open Blood Type", chord: "alt+space" }] }
+pub fn default_keys() -> Vec<DefaultKey> { [DefaultKey { action: bloodtype.launcher.SUMMON, title: "Open Blood Type", chord: "alt+space" }] }
 
 @derive(std.Json, Eq, Show)
 @std.Json(transparent)
@@ -34,7 +34,7 @@ pub struct HotkeyState {
     priv last_id: u32 = 0
 }
 
-pub fn HotkeyState.load(store: rycast.store.Store) -> HotkeyState needs { std.sys.Fs } {
+pub fn HotkeyState.load(store: bloodtype.store.Store) -> HotkeyState needs { std.sys.Fs } {
     HotkeyState { changes: clean(store.read<Overrides>("hotkeys") ?? Overrides { chords: [] }) }
 }
 
@@ -64,16 +64,16 @@ priv fn repair(chord: str) -> str {
 }
 
 /// A chord as it is compared and saved; text that is no chord stays as it is.
-pub fn normal(chord: str) -> str { match rycast.launcher.Chord.parse(chord) { .Some(c) => c.text(), .None => chord.clone() } }
+pub fn normal(chord: str) -> str { match bloodtype.launcher.Chord.parse(chord) { .Some(c) => c.text(), .None => chord.clone() } }
 
 priv fn default_of(action: str) -> Option<str> {
     for d in default_keys() { if d.action == action { return .Some(d.chord.clone()) } }
     .None
 }
 
-/// Whether the user bound anything besides what summons Rycast.
+/// Whether the user bound anything besides what summons Blood Type.
 pub fn Overrides.binds_more(o: Overrides) -> bool {
-    for p in o.chords.entries() { if p.0 != rycast.launcher.SUMMON && !(p.1 is .None) { return true } }
+    for p in o.chords.entries() { if p.0 != bloodtype.launcher.SUMMON && !(p.1 is .None) { return true } }
     false
 }
 
@@ -132,7 +132,7 @@ priv fn save_hotkeys(mut s: State) {
 }
 
 /// The chords to register, numbered, when they changed since the OS last got them.
-pub fn HotkeyState.take(mut h: HotkeyState) -> Option<Vec<rycast.os.Hotkey>> {
+pub fn HotkeyState.take(mut h: HotkeyState) -> Option<Vec<bloodtype.os.Hotkey>> {
     if !(h.registration is .Pending) { return .None }
     h.registration = .Asked
     h.bound = []
@@ -142,11 +142,11 @@ pub fn HotkeyState.take(mut h: HotkeyState) -> Option<Vec<rycast.os.Hotkey>> {
             h.bound.push(BoundKey { id: h.last_id, action: action.clone(), chord })
         }
     }
-    .Some([rycast.os.Hotkey { id: b.id, chord: b.chord.clone() } for b in h.bound])
+    .Some([bloodtype.os.Hotkey { id: b.id, chord: b.chord.clone() } for b in h.bound])
 }
 
 /// What the hotkey worker heard.
-pub fn hotkey_heard(mut s: State, event: rycast.os.HotkeyEvent, mut cmds: ui.Cmds<Msg>) {
+pub fn hotkey_heard(mut s: State, event: bloodtype.os.HotkeyEvent, mut cmds: ui.Cmds<Msg>) {
     match event {
         .Closed => {}
         .Bound(list) => {
@@ -165,7 +165,7 @@ pub fn hotkey_heard(mut s: State, event: rycast.os.HotkeyEvent, mut cmds: ui.Cmd
                 record_hotkey(mut s, .Pressed { chord: normal(chord), owner })
                 return
             }
-            if rycast.launcher.ActionId.parse(action) is .Some(does) {
+            if bloodtype.launcher.ActionId.parse(action) is .Some(does) {
                 if run(mut s, does, Launch { how: .Hotkey }, mut cmds) is .Err(why) { s.toast = .Some(why.clone()) }
             }
         }
@@ -173,13 +173,13 @@ pub fn hotkey_heard(mut s: State, event: rycast.os.HotkeyEvent, mut cmds: ui.Cmd
 }
 
 /// `bloodtype hotkeys …`.
-pub fn hotkeys_answer(mut s: State, command: rycast.control.ItemCommand) -> rycast.control.Reply {
+pub fn hotkeys_answer(mut s: State, command: bloodtype.control.ItemCommand) -> bloodtype.control.Reply {
     match command {
         .HotkeysBind { action, chord } => {
             if !is_known(s, action) { return unknown_action(action) }
             let wanted = normal(chord)
-            if rycast.launcher.Chord.parse(chord) is .None { return .Error { code: .Invalid, message: "`${wanted}` isn't a chord" } }
-            if rycast.os.chord_problem(wanted) is .Some(why) { return .Error { code: .Invalid, message: "`${wanted}` isn't a chord: ${why}" } }
+            if bloodtype.launcher.Chord.parse(chord) is .None { return .Error { code: .Invalid, message: "`${wanted}` isn't a chord" } }
+            if bloodtype.os.chord_problem(wanted) is .Some(why) { return .Error { code: .Invalid, message: "`${wanted}` isn't a chord: ${why}" } }
             if s.native.hotkeys.changes.chord(action) is .Some(now) { if normal(now) == wanted { return .Unchanged("${action} is already ${wanted}") } }
             match bind_hotkey(mut s, action, .Some(wanted.clone())) {
                 .Ok(_) => .Done("bound ${wanted} to ${action}")
@@ -201,28 +201,28 @@ pub fn hotkeys_answer(mut s: State, command: rycast.control.ItemCommand) -> ryca
 }
 
 /// One line of the shortcut editor, and of `hotkeys list`.
-pub fn hotkey_info(s: State, action: str) -> rycast.control.HotkeyInfo {
+pub fn hotkey_info(s: State, action: str) -> bloodtype.control.HotkeyInfo {
     let title = if s.catalog.get(action) is .Some(item) { item.title.clone() } else { action.clone() }
     for d in default_keys() { if d.action == action { title = d.title.clone() } }
     let refused: Option<str> = .None
     for r in s.native.hotkeys.refused { if r.0 == action { refused = .Some(r.1.clone()) } }
-    rycast.control.HotkeyInfo { action: action.clone(), title, chord: s.native.hotkeys.changes.chord(action), default: default_of(action), refused }
+    bloodtype.control.HotkeyInfo { action: action.clone(), title, chord: s.native.hotkeys.changes.chord(action), default: default_of(action), refused }
 }
 
 priv fn is_known(s: State, action: str) -> bool {
     if s.catalog.get(action) is .Some(_) || default_of(action) is .Some(_) { return true }
-    rycast.launcher.ActionId.parse(action) is .Some(.File(_))
+    bloodtype.launcher.ActionId.parse(action) is .Some(.File(_))
 }
 
-priv fn unknown_action(action: str) -> rycast.control.Reply { .Error { code: .NotFound, message: "no action `${action}` (bloodtype actions lists them)" } }
+priv fn unknown_action(action: str) -> bloodtype.control.Reply { .Error { code: .NotFound, message: "no action `${action}` (bloodtype actions lists them)" } }
 
 /// Waits for presses until the port closes.
-pub fn run_hotkeys(session: rycast.platform.Session, port: rycast.os.HotkeyPort, done: std.sync.Sink<Landed>) needs { rycast.os.Hotkeys, rycast.control.Poke } {
-    let watch = rycast.os.HotkeyWatch.new()
+pub fn run_hotkeys(session: bloodtype.platform.Session, port: bloodtype.os.HotkeyPort, done: std.sync.Sink<Landed>) needs { bloodtype.os.Hotkeys, bloodtype.control.Poke } {
+    let watch = bloodtype.os.HotkeyWatch.new()
     loop {
-        let event = rycast.os.Hotkeys.next(session, port, mut watch)
+        let event = bloodtype.os.Hotkeys.next(session, port, mut watch)
         if event is .Closed { break }
         if done.send(.Native(.Hotkey(event))) is .Err(_) { break }
-        rycast.control.Poke.poke()
+        bloodtype.control.Poke.poke()
     }
 }

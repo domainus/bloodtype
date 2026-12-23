@@ -1,4 +1,4 @@
-namespace rycast.launcher
+namespace bloodtype.launcher
 
 test "caps" {
     let c = Chord.parse("cmd+ctrl+alt+shift+k") ?? Chord { key: "" }

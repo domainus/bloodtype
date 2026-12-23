@@ -1,7 +1,7 @@
 /// The card every question is asked on, in the launcher and over other apps: macOS's own alert, as
 /// Raycast's meeting prompt draws it. A picture at the top left, a bold title and the message under
 /// it, then equal grey capsules, the way out first and dimmer.
-namespace rycast
+namespace bloodtype
 
 const CARD_W: f32 = 260.0
 const CARD_PAD: f32 = 16.0
@@ -94,10 +94,10 @@ priv fn quiet(look: kit.Look, raised: ui.Color) -> ui.Color {
 }
 
 /// An icon in the picture's place: a drawing in one ink on a quiet tile, an app's or a photo as it is.
-fn card_icon(s: State, i: rycast.catalog.Icon, mut look: kit.Look, mut v: ui.View<Msg>) {
+fn card_icon(s: State, i: bloodtype.catalog.Icon, mut look: kit.Look, mut v: ui.View<Msg>) {
     let raised = look.palette.of(.Raised)
     let whole = match i {
-        .None => { look.icons.draw(mut v, "mark", "rycast-mark", CARD_TILE, look.palette.rgba(.Accent)); return }
+        .None => { look.icons.draw(mut v, "mark", "bloodtype-mark", CARD_TILE, look.palette.rgba(.Accent)); return }
         // It draws a tile of its own.
         .Glyph(_) | .File(_) => true
         .Image(image) => { let from = image.get(); match from.source { .Symbol(_) => false, .Glyph(_) => true, _ => from.tint is .None } }

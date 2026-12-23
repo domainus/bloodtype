@@ -1,5 +1,5 @@
 /// Settings' own window. It is declared while it is open, so closing it lets go of everything.
-namespace rycast
+namespace bloodtype
 
 priv const SETTINGS_W: f32 = 880.0
 priv const SETTINGS_H: f32 = 620.0
@@ -38,7 +38,7 @@ fn settle_settings(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut pane: kit.L
     again
 }
 
-/// While Settings' window is open Rycast is a regular app: a Dock icon, a menu bar and a place in ⌘⇥,
+/// While Settings' window is open Blood Type is a regular app: a Dock icon, a menu bar and a place in ⌘⇥,
 /// as in Raycast. Otherwise it is none of those. macOS only.
 fn tend_dock(s: State, mut r: ui.app.Runner<Win, Msg>, mut shown: Option<bool>) needs { ui.WindowHost } {
     let wanted = s.settings.display is .Window
@@ -48,9 +48,9 @@ fn tend_dock(s: State, mut r: ui.app.Runner<Win, Msg>, mut shown: Option<bool>) 
 }
 
 /// Lets go of the Hyper Key as the app closes: the one running, or one that started just now.
-fn stop_hyper(h: Hyper, done: std.sync.Channel<Landed>) needs { rycast.os.Hyper } {
-    if h.phase is .Active { port, .. } { rycast.os.Hyper.stop(port) }
+fn stop_hyper(h: Hyper, done: std.sync.Channel<Landed>) needs { bloodtype.os.Hyper } {
+    if h.phase is .Active { port, .. } { bloodtype.os.Hyper.stop(port) }
     let rest: Vec<Landed> = []
     let _ = done.drain(mut rest)
-    for l in rest { if l is .Settings(.Hyper(.Started { port, .. })) { rycast.os.Hyper.stop(port) } }
+    for l in rest { if l is .Settings(.Hyper(.Started { port, .. })) { bloodtype.os.Hyper.stop(port) } }
 }

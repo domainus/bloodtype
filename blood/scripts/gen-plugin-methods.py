@@ -22,7 +22,7 @@ docs = "\n".join(
 )
 (root / "libs/plugins/method.blood").write_text(f'''/// Every service method of the plugin contract. Written by scripts/gen-plugin-methods.py from
 /// contract.json: don't edit it by hand.
-namespace rycast.plugins
+namespace bloodtype.plugins
 
 pub const CONTRACT: str = "{contract['contract']}"
 

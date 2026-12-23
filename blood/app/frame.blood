@@ -1,5 +1,5 @@
 /// The views pushed over root search: what each shows, and what comes back when it is popped.
-namespace rycast
+namespace bloodtype
 
 /// Where a frame's content comes from.
 @derive(Eq)
@@ -24,10 +24,10 @@ pub enum Content {
 
 /// A view that landed, with its row index and its form's controls.
 pub struct Page {
-    pub shows: rycast.views.View
+    pub shows: bloodtype.views.View
     pub fields: Vec<Field> = []
     /// Its rows, each keyed by its place among them, for the host's own ranking.
-    priv index: rycast.catalog.Catalog
+    priv index: bloodtype.catalog.Catalog
 }
 
 pub struct Frame {
@@ -46,7 +46,7 @@ pub struct Frame {
     pub selection: Option<str> = .None
     pub paging: Paging = .Idle
     /// A step chained after this view (`run`'s `then`): its ↵.
-    pub then: Option<rycast.control.Then> = .None
+    pub then: Option<bloodtype.control.Then> = .None
 }
 
 /// Whether the next page is on its way.
@@ -56,16 +56,16 @@ pub enum Paging { Idle, Loading }
 pub fn Frame.is_form(f: Frame) -> bool { match f.content { .Ready(page) => page.shows.is_form(), _ => false } }
 
 /// Takes a render's view. A form's first starts from `seeds`; a later one keeps what was typed.
-pub fn Frame.land(mut f: Frame, move shows: rycast.views.View, seeds: std.json.Value) {
-    let items: Vec<rycast.catalog.Item> = [rycast.catalog.Item {
+pub fn Frame.land(mut f: Frame, move shows: bloodtype.views.View, seeds: std.json.Value) {
+    let items: Vec<bloodtype.catalog.Item> = [bloodtype.catalog.Item {
         key: "${i}"
         title: shows.items[i].title.clone()
         kind: .PluginItem
         subtitle: shows.items[i].subtitle.clone()
         keywords: shows.items[i].keywords.clone()
     } for i in 0..shows.items.len()]
-    let index = rycast.catalog.Catalog.new(rycast.search.Visits { visits: [] }, rycast.catalog.Aliases.new(), rycast.catalog.Favorites.new())
-    let _ = index.publish("view", rycast.catalog.prepare(move items))
+    let index = bloodtype.catalog.Catalog.new(bloodtype.search.Visits { visits: [] }, bloodtype.catalog.Aliases.new(), bloodtype.catalog.Favorites.new())
+    let _ = index.publish("view", bloodtype.catalog.prepare(move items))
     if shows.title is .Some(t) { f.title = t.clone() }
     if shows.dropdown is .Some(d) { f.filter = d.settle(f.filter) }
     let fields: Vec<Field> = match move std.mem.replace(mut f.content, .Loading) {
@@ -81,7 +81,7 @@ pub fn Frame.land(mut f: Frame, move shows: rycast.views.View, seeds: std.json.V
 
 /// The rows matching `query`. A plugin that searches for itself sends them already filtered; ranked
 /// ones stay in their sections, best first in each, as Raycast's filtered lists keep theirs.
-pub fn Page.rows(p: Page, query: str, now_ms: u64) -> Vec<rycast.launcher.Row> {
+pub fn Page.rows(p: Page, query: str, now_ms: u64) -> Vec<bloodtype.launcher.Row> {
     if !p.shows.has_rows() { return [] }
     let items = p.shows.items.view_of()
     let order: Vec<u64> = [i for i in 0..items.len()]
@@ -91,7 +91,7 @@ pub fn Page.rows(p: Page, query: str, now_ms: u64) -> Vec<rycast.launcher.Row> {
         for at in 0..std.num.max(p.shows.sections.len(), 1) { for i in ranked { if items[i].section == at { grouped.push(i) } } }
         order = move grouped
     }
-    [rycast.launcher.Row {
+    [bloodtype.launcher.Row {
         target: .ViewItem(i)
         title: items[i].title.clone()
         detail: items[i].subtitle.clone() ?? ""
@@ -103,14 +103,14 @@ pub fn Page.rows(p: Page, query: str, now_ms: u64) -> Vec<rycast.launcher.Row> {
 
 /// "Set Alias" for the item `key`, called `title`, whose alias is `current` now.
 pub fn Frame.alias(key: str, title: str, current: str, saved_query: str, saved_row: u64) -> Frame {
-    let form = rycast.views.View {
+    let form = bloodtype.views.View {
         kind: .Form
         fields: [
-            rycast.views.FormField { id: "about", kind: .Description("Type the alias in root search and ${title} comes first.") }
-            rycast.views.FormField { id: "alias", title: "Alias", placeholder: .Some("A short name, like vs"), value: .Some(.Str(current.clone())), auto_focus: true }
+            bloodtype.views.FormField { id: "about", kind: .Description("Type the alias in root search and ${title} comes first.") }
+            bloodtype.views.FormField { id: "alias", title: "Alias", placeholder: .Some("A short name, like vs"), value: .Some(.Str(current.clone())), auto_focus: true }
         ]
         title: .Some("Alias for ${title}")
-        actions: [rycast.views.ActionGroup { actions: [rycast.views.ActionSpec.plugin("save", "Save Alias")] }]
+        actions: [bloodtype.views.ActionGroup { actions: [bloodtype.views.ActionSpec.plugin("save", "Save Alias")] }]
     }
     let f = Frame { source: .Alias { key: key.clone(), title: title.clone() }, title: "Alias for ${title}", saved_query: saved_query.clone(), saved_row }
     f.land(move form, .Null)

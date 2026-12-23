@@ -1,8 +1,8 @@
-/// `rycast.views`: what a plugin's screens are made of, read once from the JSON its `render`
+/// `bloodtype.views`: what a plugin's screens are made of, read once from the JSON its `render`
 /// returns: lists, grids, details and forms, their actions, and where an action goes next. No UI
 /// and no I/O: the app draws them.
 Package {
-    name: "rycast.views"
+    name: "bloodtype.views"
     caps: []
-    deps: [Dep { name: "rycast.catalog" }]
+    deps: [Dep { name: "bloodtype.catalog" }]
 }

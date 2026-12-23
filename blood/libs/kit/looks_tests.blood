@@ -1,4 +1,4 @@
-namespace rycast.kit
+namespace bloodtype.kit
 
 priv fn theme_with(tables: str) -> Theme fails { BadTheme } { Theme.parse("mine", "name = \"Mine\"\nappearance = \"dark\"\n${tables}")? }
 

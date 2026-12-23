@@ -1,5 +1,5 @@
 /// What plugin JSON reads as, and what it is refused for.
-namespace rycast.views
+namespace bloodtype.views
 
 priv fn json(text: str) -> std.json.Value fails { std.json.Bad } { std.json.decode<std.json.Value>(text)? }
 

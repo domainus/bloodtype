@@ -40,7 +40,7 @@ entry = "init.js"
 `);
   write(`plugins/${id}/init.js`, `// ${title}.
 
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 
 module.exports = plugin.defineLauncher((ctx) => {
     const Log = ctx.GetService("Log");

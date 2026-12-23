@@ -1,9 +1,9 @@
-/// Files in the composer: each becomes Rycast's own copy, and goes to OpenCode inside the question.
+/// Files in the composer: each becomes Blood Type's own copy, and goes to OpenCode inside the question.
 ///
 /// Any file attaches. A large picture is scaled down first (a Retina screenshot is 5 MB and
 /// thousands of pixels wide; models look at about 1,600 at most), so a question stays small. OpenCode
 /// decides what reaches the model, and tells the user about a type it can't take.
-namespace rycast.ai
+namespace bloodtype.ai
 
 /// The largest file that attaches, after a picture is scaled down.
 priv const MOST_ATTACHED: u64 = 20971520
@@ -15,7 +15,7 @@ priv const MAX_SIDE: u32 = 1568
 /// Why a file didn't attach, as a sentence for a toast.
 priv struct CantAttach { why: str }
 
-/// Keeps Rycast's copy of `from` in a folder of its own, `dir`.
+/// Keeps Blood Type's copy of `from` in a folder of its own, `dir`.
 priv fn prepare(dir: str, from: Pasted) -> Attachment needs { std.sys.Fs } fails { CantAttach } {
     let (name, bytes) = match from {
         .Image { png } => ("Image.png", png.clone())
@@ -44,7 +44,7 @@ priv fn unread(name: str, e: std.sys.IoError) -> CantAttach { CantAttach { why: 
 priv fn too_big(name: str) -> CantAttach { CantAttach { why: "${name} is too big to attach (the limit is 20 MB)" } }
 
 /// What to send, and its name and type. A picture that is too large, or of a type models don't take,
-/// is redrawn: a photo as JPEG, anything else as PNG. What Rycast can't read goes as it is.
+/// is redrawn: a photo as JPEG, anything else as PNG. What Blood Type can't read goes as it is.
 priv fn shrink(name: str, move bytes: Vec<u8>) -> (str, Vec<u8>, str) {
     let mime = mime_of(name, bytes)
     let caps = image.Caps { max_pixels: 100000000 }
@@ -133,7 +133,7 @@ priv fn attachment_wire(a: Attachment) -> std.json.Value needs { std.sys.Fs } fa
     json_object([("data", .Str(data)), ("mime", .Str(a.mime.clone())), ("source", json_object([("type", .Str("inline"))])), ("name", .Str(a.name.clone()))])
 }
 
-/// Deletes Rycast's copy and its folder, when it is one of Rycast's: in a folder right under `root`.
+/// Deletes Blood Type's copy and its folder, when it is one of Blood Type's: in a folder right under `root`.
 priv fn remove_attachment(root: str, a: Attachment) needs { std.sys.Fs } {
     let dir = std.path.parent(a.path) ?? ""
     if (std.path.parent(dir) ?? "") != root || dir.contains("/../") || dir.ends_with("/..") { return }

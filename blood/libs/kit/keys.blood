@@ -1,5 +1,5 @@
 /// Chords as `ui` hears them, and as keycaps show them.
-namespace rycast.kit
+namespace bloodtype.kit
 
 /// The platform's primary modifier alone: ⌘ on macOS, Ctrl elsewhere.
 pub fn primary() -> ui.Mods { mods(true, false, false, false) }
@@ -35,5 +35,5 @@ pub fn key_of(name: str) -> Option<ui.KeyIn> {
 
 /// A chord's keycaps on this platform.
 pub fn caps(chord: str) -> Vec<str> {
-    match rycast.launcher.Chord.parse(chord) { .Some(c) => c.caps(std.os.macos()), .None => [] }
+    match bloodtype.launcher.Chord.parse(chord) { .Some(c) => c.caps(std.os.macos()), .None => [] }
 }

@@ -4,7 +4,7 @@
 /// Raycast's (quiet tool lines, long questions folded behind "Show more").
 ///
 /// The transcript scrolls by `State.ai.reader`, so every part returns how high it is.
-namespace rycast
+namespace bloodtype
 
 priv const SIDE: f32 = 24.0
 priv const ABOVE: f32 = 12.0
@@ -18,7 +18,7 @@ priv const OUT: f32 = 6.0
 /// A question longer than this folds behind "Show more" (Raycast's Quick AI).
 priv const FOLD_AT: u64 = 280
 priv const FOLD_LINES: u64 = 6
-/// Questions an empty chat offers, each having Rycast's own tools do something.
+/// Questions an empty chat offers, each having Blood Type's own tools do something.
 priv const STARTERS: [str; 3] = ["Which hotkeys have I set?", "Give my browser the alias b", "Make a quicklink that searches GitHub"]
 
 pub fn insets(left: f32, top: f32, right: f32, bottom: f32) -> ui.Insets { ui.Insets { left, top, right, bottom, specified: true } }
@@ -57,14 +57,14 @@ priv fn blank(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let e = s.ai.engine
     let t = look.style.types
     if e.service is .Unavailable { why } {
-        kit.empty_state(mut look, mut v, true, why.title(), why.message()) { mut look, mut v => look.icons.draw(mut v, "mark", "rycast-sparkle", 28.0, look.palette.rgba(.Accent)) }
+        kit.empty_state(mut look, mut v, true, why.title(), why.message()) { mut look, mut v => look.icons.draw(mut v, "mark", "bloodtype-sparkle", 28.0, look.palette.rgba(.Accent)) }
         return
     }
-    let line = if e.service is .Connecting { "Connecting to OpenCode…" } else if e.live.chat.scope.is_empty() { "Ask anything" } else { "Ask ${rycast.ai.scope_labels(e.live.chat.scope, e.servers.list)}" }
+    let line = if e.service is .Connecting { "Connecting to OpenCode…" } else if e.live.chat.scope.is_empty() { "Ask anything" } else { "Ask ${bloodtype.ai.scope_labels(e.live.chat.scope, e.servers.list)}" }
     v.col("ai-empty", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Center, justify: .Center, pad: insets(0.0, 0.0, 0.0, look.style.foot_height()) }) { mut v =>
-        look.icons.draw(mut v, "mark", "rycast-sparkle", 30.0, look.palette.rgba(.Accent))
+        look.icons.draw(mut v, "mark", "bloodtype-sparkle", 30.0, look.palette.rgba(.Accent))
         kit.label(look, mut v, "line", line, t.body, .SecondaryText)
-        // A few that show Quick AI can work Rycast, not only answer: one press asks.
+        // A few that show Quick AI can work Blood Type, not only answer: one press asks.
         if !(e.service is .Connecting) && e.live.chat.scope.is_empty() {
             v.row("starters", ui.Box { w: .Hug, gap: 8.0, pad: insets(0.0, 6.0, 0.0, 4.0) }) { mut v =>
                 for i in 0..STARTERS.len() {
@@ -145,7 +145,7 @@ priv fn transcript(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 
 /// A question in a bubble at the right, as wide as its text up to two thirds of the panel, its files
 /// over it. One of only files has no bubble.
-priv fn asked_line(s: State, i: u64, turn: rycast.ai.Turn, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+priv fn asked_line(s: State, i: u64, turn: bloodtype.ai.Turn, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
     let t = look.style.types
     let ground = look.palette.over(look.palette.ground(), .Selection)
     let folds = std.text.char_count(turn.prompt) > FOLD_AT || turn.prompt.split("\n").len() > FOLD_LINES
@@ -186,7 +186,7 @@ priv fn folded(prompt: str) -> str {
 }
 
 /// An answer: its text, what it is doing or how it ended, and its foot. `y` is where it starts.
-priv fn answer_of(s: State, i: u64, turn: rycast.ai.Turn, y: f32, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+priv fn answer_of(s: State, i: u64, turn: bloodtype.ai.Turn, y: f32, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
     let live = s.ai.engine.live
     let open = turn.reply.end is .Open
     let on = open && live.busy() && i + 1 == live.chat.turns.len()
@@ -233,7 +233,7 @@ priv fn answer_of(s: State, i: u64, turn: rycast.ai.Turn, y: f32, mut look: kit.
                 if copies {
                     v.row("copy", ui.Box { style: v.style(ui.Style { radius: 6.0, hover_bg: .Some(look.palette.over(look.palette.ground(), .Control)) }), w: .Fixed(24.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v =>
                         v.on_click(.Ai(.CopyAnswer(i)))
-                        look.icons.draw(mut v, "mark", "rycast-copy", 13.0, look.palette.rgba(.SecondaryText))
+                        look.icons.draw(mut v, "mark", "bloodtype-copy", 13.0, look.palette.rgba(.SecondaryText))
                     }
                     tip(s, mut v, "Copy Answer", true)
                 }
@@ -296,7 +296,7 @@ test "the time under an answer is the user's own" {
 
 /// A file as a tile `side` high: a picture cropped to a rounded square, any other file as its icon, its
 /// name and its kind.
-priv fn tile(at: u64, file: rycast.ai.Attachment, side: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+priv fn tile(at: u64, file: bloodtype.ai.Attachment, side: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
     let ground = look.palette.over(look.palette.ground(), .Control)
     let radius = std.num.min(std.f32.round(side * 0.18), 12.0)
     let edge = ui.Style { radius, border_w: 1.0, border: .Some(look.palette.over(ground, .Border)), blocks_input: false }
@@ -325,7 +325,7 @@ priv fn tile(at: u64, file: rycast.ai.Attachment, side: f32, mut look: kit.Look,
 }
 
 /// A file's kind in a word: its extension, or what its type says.
-priv fn kind_of(file: rycast.ai.Attachment) -> str {
+priv fn kind_of(file: bloodtype.ai.Attachment) -> str {
     let parts = file.name.split(".")
     if parts.len() > 1 && !parts[parts.len() - 1].is_empty() { parts[parts.len() - 1].upper() } else if file.mime.starts_with("text/") { "Text" } else { "File" }
 }

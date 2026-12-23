@@ -1,5 +1,5 @@
 /// What the panel shows besides its rows, in words, for a script or an agent that can't see it.
-namespace rycast
+namespace bloodtype
 
 fn screen_of(s: State) -> Option<str> {
     if s.host.filling is .Some(_) { return .Some("arguments: ${std.text.join(argument_lines(s), " | ")}") }
@@ -17,7 +17,7 @@ fn screen_of(s: State) -> Option<str> {
 }
 
 /// The filter, whether it loads, its empty view, and whether more pages follow.
-priv fn list_notes(s: State, frame: Frame, shows: rycast.views.View) -> Option<str> {
+priv fn list_notes(s: State, frame: Frame, shows: bloodtype.views.View) -> Option<str> {
     let notes: Vec<str> = []
     if shows.dropdown is .Some(d) {
         let choices = [o.value.clone() for o in d.options]

@@ -1,6 +1,6 @@
 /// Signing in to a web service: OAuth 2.0's authorization code with PKCE (S256). The browser comes
 /// back to a page only this computer can reach, `http://127.0.0.1:<port>/callback`.
-namespace rycast.os
+namespace bloodtype.os
 
 pub struct SignIn {
     pub authorize_url: str

@@ -1,4 +1,4 @@
-namespace rycast
+namespace bloodtype
 
 test "a chord has one action, and its default needs no entry" {
     let o = Overrides { chords: [] }

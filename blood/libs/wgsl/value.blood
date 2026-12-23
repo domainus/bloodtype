@@ -1,6 +1,6 @@
 /// Constants and the arithmetic on them, as WGSL asks: whole numbers in 64 bits and floats in `f64`
 /// until a constant's type is settled, then rounded as the GPU's `f32` would be.
-namespace rycast.wgsl
+namespace bloodtype.wgsl
 
 fn Unit.val(mut u: Unit, ty: Ty, xs: [Lane]) -> u32 {
     let at = u.lanes.len().to_u32()

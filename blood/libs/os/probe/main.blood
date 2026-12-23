@@ -1,18 +1,18 @@
-/// `rycast.os` from a terminal: one command for each thing the OS layer does, so any of it can be
+/// `bloodtype.os` from a terminal: one command for each thing the OS layer does, so any of it can be
 /// tried on a real desktop without the app around it (`docs/mac-check.md` says what to look for).
-namespace rycast.os.probe
+namespace bloodtype.os.probe
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, rycast.os.Native, AppLoop } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, bloodtype.os.Native, AppLoop } {
         let words: Vec<str> = []
         let i: u64 = 0
         while std.sys.Env.arg(i) is .Some(word) { words.push(word.clone()); i += 1 }
-        let session = rycast.platform.Session.resolve()
+        let session = bloodtype.platform.Session.resolve()
         try {
             let first = word(words, 0)?
             if first == "hotkeys" { hotkeys(session, words)? } else if first == "changes" { changes(words)? } else if first == "typing" { typing(words)? } else if first == "folders" { folders(words)? } else if first == "hyper" { hyper(words)? } else { say(command(session, first, words)?) }
             0
-        } catch { rycast.os.Refused { why } => { std.sys.Stdio.eprintln(why); 1 } }
+        } catch { bloodtype.os.Refused { why } => { std.sys.Stdio.eprintln(why); 1 } }
     }
 }
 
@@ -21,25 +21,25 @@ priv fn say(line: str) needs { std.sys.Stdio } {
     let _ = try { std.sys.Stdio.write_out("${line}\n")?; true } catch { std.sys.IoError { .. } => false }
 }
 
-priv fn word(words: [str], i: u64) -> str fails { rycast.os.Refused } {
-    if i < words.len() { words[i].clone() } else { fail rycast.os.Refused { why: "say what to do it to" } }
+priv fn word(words: [str], i: u64) -> str fails { bloodtype.os.Refused } {
+    if i < words.len() { words[i].clone() } else { fail bloodtype.os.Refused { why: "say what to do it to" } }
 }
 
-priv fn number(words: [str], i: u64) -> i64 fails { rycast.os.Refused } {
+priv fn number(words: [str], i: u64) -> i64 fails { bloodtype.os.Refused } {
     let text = word(words, i)?
-    try { std.num.parse_i64(text)? } catch { _ => fail rycast.os.Refused { why: "`${text}` isn't a number" } }
+    try { std.num.parse_i64(text)? } catch { _ => fail bloodtype.os.Refused { why: "`${text}` isn't a number" } }
 }
 
 /// `hotkeys cmd+alt+j ctrl+space`: says which is pressed, until stopped.
-priv fn hotkeys(session: rycast.platform.Session, words: [str]) needs { AppLoop, rycast.os.Hotkeys, std.sys.Stdio, std.tasks.Tasks } fails { rycast.os.Refused } {
-    let port = rycast.os.Hotkeys.open()?
-    let keys: Vec<rycast.os.Hotkey> = [rycast.os.Hotkey { id: i.to_u32(), chord: words[i].clone() } for i in 1..words.len()]
-    rycast.os.Hotkeys.bind(port, keys)
+priv fn hotkeys(session: bloodtype.platform.Session, words: [str]) needs { AppLoop, bloodtype.os.Hotkeys, std.sys.Stdio, std.tasks.Tasks } fails { bloodtype.os.Refused } {
+    let port = bloodtype.os.Hotkeys.open()?
+    let keys: Vec<bloodtype.os.Hotkey> = [bloodtype.os.Hotkey { id: i.to_u32(), chord: words[i].clone() } for i in 1..words.len()]
+    bloodtype.os.Hotkeys.bind(port, keys)
     scope {
         let listener = fork {
-            let watch = rycast.os.HotkeyWatch.new()
+            let watch = bloodtype.os.HotkeyWatch.new()
             while true {
-                let event = rycast.os.Hotkeys.next(session, port, mut watch)
+                let event = bloodtype.os.Hotkeys.next(session, port, mut watch)
                 std.sys.Stdio.eprintln("${event}")
                 if event is .Closed { break }
             }
@@ -50,141 +50,141 @@ priv fn hotkeys(session: rycast.platform.Session, words: [str]) needs { AppLoop,
 }
 
 /// `changes system|power|network`: says each change, until stopped.
-priv fn changes(words: [str]) needs { AppLoop, rycast.os.Changes, std.sys.Stdio, std.tasks.Tasks } fails { rycast.os.Refused } {
-    let kind: rycast.os.ChangeKind = match word(words, 1)? { "power" => .Power, "network" => .Network, _ => .System }
-    let port = rycast.os.Changes.start(kind)?
+priv fn changes(words: [str]) needs { AppLoop, bloodtype.os.Changes, std.sys.Stdio, std.tasks.Tasks } fails { bloodtype.os.Refused } {
+    let kind: bloodtype.os.ChangeKind = match word(words, 1)? { "power" => .Power, "network" => .Network, _ => .System }
+    let port = bloodtype.os.Changes.start(kind)?
     scope {
-        let listener = fork { while rycast.os.Changes.next(port) is .Some(change) { std.sys.Stdio.eprintln("${change}") } }
+        let listener = fork { while bloodtype.os.Changes.next(port) is .Some(change) { std.sys.Stdio.eprintln("${change}") } }
         run_app()
         let _ = listener.join()
     }
 }
 
 /// `typing ;sig ;date`: says which keyword was typed, anywhere.
-priv fn typing(words: [str]) needs { rycast.os.KeyMonitor, std.sys.Stdio } fails { rycast.os.Refused } {
-    let port = rycast.os.KeyMonitor.start()?
-    let typed = rycast.os.Typed.new()
-    while rycast.os.KeyMonitor.next(port) is .Some(stroke) {
-        if rycast.os.type_step(mut typed, stroke, words[1..words.len()]) is .Some(fired) { std.sys.Stdio.eprintln("${words[1 + fired.index]}: ${fired.chars} characters") }
+priv fn typing(words: [str]) needs { bloodtype.os.KeyMonitor, std.sys.Stdio } fails { bloodtype.os.Refused } {
+    let port = bloodtype.os.KeyMonitor.start()?
+    let typed = bloodtype.os.Typed.new()
+    while bloodtype.os.KeyMonitor.next(port) is .Some(stroke) {
+        if bloodtype.os.type_step(mut typed, stroke, words[1..words.len()]) is .Some(fired) { std.sys.Stdio.eprintln("${words[1 + fired.index]}: ${fired.chars} characters") }
     }
 }
 
 /// `folders ~/x 30`: says which files change below that folder, for so many seconds.
-priv fn folders(words: [str]) needs { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { rycast.os.Refused } {
+priv fn folders(words: [str]) needs { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { bloodtype.os.Refused } {
     let until = std.sys.Clock.wall().ns + number(words, 2)? * 1_000_000_000
-    let (watch, lost) = rycast.os.FolderWatch.open([word(words, 1)?])?
+    let (watch, lost) = bloodtype.os.FolderWatch.open([word(words, 1)?])?
     for l in lost { std.sys.Stdio.eprintln("can't watch ${l}") }
-    while std.sys.Clock.wall().ns < until { for path in rycast.os.FolderWatch.next(mut watch) { std.sys.Stdio.eprintln(path) } }
-    rycast.os.FolderWatch.close(move watch)
+    while std.sys.Clock.wall().ns < until { for path in bloodtype.os.FolderWatch.next(mut watch) { std.sys.Stdio.eprintln(path) } }
+    bloodtype.os.FolderWatch.close(move watch)
 }
 
 /// `hyper caps-lock escape 30`: that key is Hyper for so many seconds, then says what it saw.
-priv fn hyper(words: [str]) needs { rycast.os.Hyper, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { rycast.os.Refused } {
-    let .Some(key) = rycast.os.HyperKey.parse(word(words, 1)?) else { fail rycast.os.Refused { why: "no such key" } }
-    let .Some(quick) = rycast.os.QuickPress.parse(word(words, 2)?) else { fail rycast.os.Refused { why: "no such quick press" } }
+priv fn hyper(words: [str]) needs { bloodtype.os.Hyper, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { bloodtype.os.Refused } {
+    let .Some(key) = bloodtype.os.HyperKey.parse(word(words, 1)?) else { fail bloodtype.os.Refused { why: "no such key" } }
+    let .Some(quick) = bloodtype.os.QuickPress.parse(word(words, 2)?) else { fail bloodtype.os.Refused { why: "no such quick press" } }
     let seconds = number(words, 3)?
-    if rycast.os.Hyper.grants().missing() is .Some(grant) { rycast.os.Hyper.ask(grant)? }
-    rycast.os.Hyper.clear_leftovers()
-    let port = rycast.os.Hyper.start(rycast.os.HyperConfig { key, quick })?
+    if bloodtype.os.Hyper.grants().missing() is .Some(grant) { bloodtype.os.Hyper.ask(grant)? }
+    bloodtype.os.Hyper.clear_leftovers()
+    let port = bloodtype.os.Hyper.start(bloodtype.os.HyperConfig { key, quick })?
     scope {
-        let server = fork { rycast.os.Hyper.serve(port) }
+        let server = fork { bloodtype.os.Hyper.serve(port) }
         std.sys.Clock.sleep(std.time.seconds(seconds))
-        std.sys.Stdio.eprintln(rycast.os.Hyper.report(port))
-        rycast.os.Hyper.stop(port)
+        std.sys.Stdio.eprintln(bloodtype.os.Hyper.report(port))
+        bloodtype.os.Hyper.stop(port)
         let _ = server.join()
     }
 }
 
-priv fn command(session: rycast.platform.Session, name: str, words: [str]) -> str
-    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Login, rycast.os.Accessibility, rycast.os.Files, rycast.os.Hyper, rycast.os.Calendars, rycast.os.Camera }
-    fails { rycast.os.Refused } {
+priv fn command(session: bloodtype.platform.Session, name: str, words: [str]) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, bloodtype.os.Icons, bloodtype.os.Desktop, bloodtype.os.Clipboard, bloodtype.os.Login, bloodtype.os.Accessibility, bloodtype.os.Files, bloodtype.os.Hyper, bloodtype.os.Calendars, bloodtype.os.Camera }
+    fails { bloodtype.os.Refused } {
     match name {
-        "apps" => std.text.join(["${a.name}\t${a.ident()}\t${std.text.join(a.alternate_names, ", ")}\t${a.path}" for a in rycast.os.scan(session)], "\n")
+        "apps" => std.text.join(["${a.name}\t${a.ident()}\t${std.text.join(a.alternate_names, ", ")}\t${a.path}" for a in bloodtype.os.scan(session)], "\n")
         "icon" => {
-            let .Some(p) = rycast.os.app_icon(session, "/tmp/rycast-os-probe", word(words, 1)?) else { fail rycast.os.Refused { why: "no icon" } }
+            let .Some(p) = bloodtype.os.app_icon(session, "/tmp/bloodtype-os-probe", word(words, 1)?) else { fail bloodtype.os.Refused { why: "no icon" } }
             "${p.w}x${p.h} ${if p.shows() { "drawn" } else { "blank" }}"
         }
-        "launch" => { rycast.os.launch(word(words, 1)?, if words.len() > 2 { .Some(words[2].clone()) } else { .None })?; "" }
-        "open" => { rycast.os.open(word(words, 1)?)?; "" }
-        "reveal" => { rycast.os.reveal(word(words, 1)?)?; "" }
-        "path" => rycast.os.login_path(session) ?? "the shell didn't say"
-        "front" => "${rycast.os.Desktop.frontmost(session)}"
-        "running" => std.text.join(["${a.pid}\t${a.name}\t${a.path ?? ""}" for a in rycast.os.Desktop.running()], "\n")
-        "activate" => { rycast.os.Desktop.activate(session, number(words, 1)?)?; "" }
-        "quit" => { rycast.os.Desktop.quit(number(words, 1)?, false)?; "" }
-        "paste" => { rycast.os.paste_into(session, .Some(number(words, 1)?), word(words, 2)?, 0)?; "" }
-        "expand" => { rycast.os.replace_typed(session, number(words, 1)?.to_u64(), word(words, 2)?, 0)?; "" }
-        "clip" => "${rycast.os.Clipboard.read(session)?}"
-        "copy" => { rycast.os.Clipboard.write_text(session, word(words, 1)?)?; "" }
-        "copy-files" => { rycast.os.Clipboard.write_files(session, words[1..words.len()].to_vec())?; "" }
-        "copy-image" => { rycast.os.Clipboard.write_image(session, word(words, 1)?)?; "" }
-        "save-image" => { rycast.os.Clipboard.save_image(session, word(words, 1)?)?; "" }
+        "launch" => { bloodtype.os.launch(word(words, 1)?, if words.len() > 2 { .Some(words[2].clone()) } else { .None })?; "" }
+        "open" => { bloodtype.os.open(word(words, 1)?)?; "" }
+        "reveal" => { bloodtype.os.reveal(word(words, 1)?)?; "" }
+        "path" => bloodtype.os.login_path(session) ?? "the shell didn't say"
+        "front" => "${bloodtype.os.Desktop.frontmost(session)}"
+        "running" => std.text.join(["${a.pid}\t${a.name}\t${a.path ?? ""}" for a in bloodtype.os.Desktop.running()], "\n")
+        "activate" => { bloodtype.os.Desktop.activate(session, number(words, 1)?)?; "" }
+        "quit" => { bloodtype.os.Desktop.quit(number(words, 1)?, false)?; "" }
+        "paste" => { bloodtype.os.paste_into(session, .Some(number(words, 1)?), word(words, 2)?, 0)?; "" }
+        "expand" => { bloodtype.os.replace_typed(session, number(words, 1)?.to_u64(), word(words, 2)?, 0)?; "" }
+        "clip" => "${bloodtype.os.Clipboard.read(session)?}"
+        "copy" => { bloodtype.os.Clipboard.write_text(session, word(words, 1)?)?; "" }
+        "copy-files" => { bloodtype.os.Clipboard.write_files(session, words[1..words.len()].to_vec())?; "" }
+        "copy-image" => { bloodtype.os.Clipboard.write_image(session, word(words, 1)?)?; "" }
+        "save-image" => { bloodtype.os.Clipboard.save_image(session, word(words, 1)?)?; "" }
         "watch-clip" => {
             // For as many seconds as asked.
-            let watch = rycast.os.ClipWatch.new()
+            let watch = bloodtype.os.ClipWatch.new()
             let until = std.sys.Clock.now() + number(words, 1)?.to_u64() * 1_000_000_000
-            while std.sys.Clock.now() < until { if rycast.os.next_clip(session, mut watch) is .Some(clip) { say("${clip}") } }
-            rycast.os.Clipboard.stop(mut watch)
+            while std.sys.Clock.now() < until { if bloodtype.os.next_clip(session, mut watch) is .Some(clip) { say("${clip}") } }
+            bloodtype.os.Clipboard.stop(mut watch)
             ""
         }
-        "login" => if words.len() > 1 { "${rycast.os.Login.set(session, words[1] == "on")?}" } else { "${rycast.os.Login.read(session)}" }
-        "trusted" => "${rycast.os.Accessibility.trusted(false)}"
-        "access" => { rycast.os.open_accessibility_settings()?; "" }
-        "selected" => rycast.os.Accessibility.selected_text(session)?
-        "windows" => std.text.join(["${w}" for w in rycast.os.Accessibility.windows(.None)?], "\n")
-        "screens" => std.text.join(["${s}" for s in rycast.os.Accessibility.screens()?], "\n")
+        "login" => if words.len() > 1 { "${bloodtype.os.Login.set(session, words[1] == "on")?}" } else { "${bloodtype.os.Login.read(session)}" }
+        "trusted" => "${bloodtype.os.Accessibility.trusted(false)}"
+        "access" => { bloodtype.os.open_accessibility_settings()?; "" }
+        "selected" => bloodtype.os.Accessibility.selected_text(session)?
+        "windows" => std.text.join(["${w}" for w in bloodtype.os.Accessibility.windows(.None)?], "\n")
+        "screens" => std.text.join(["${s}" for s in bloodtype.os.Accessibility.screens()?], "\n")
         "left-half" => {
-            let .Some(w) = rycast.os.Accessibility.focused_window(number(words, 1)?)? else { fail rycast.os.Refused { why: "no window" } }
-            let screen = rycast.os.Accessibility.screens()?[0].visible
-            "${rycast.os.Accessibility.place(w.at, rycast.os.Placement { frame: rycast.os.Rect { x: screen.x, y: screen.y, w: screen.w / 2.0, h: screen.h }, within: .Some(screen) })?}"
+            let .Some(w) = bloodtype.os.Accessibility.focused_window(number(words, 1)?)? else { fail bloodtype.os.Refused { why: "no window" } }
+            let screen = bloodtype.os.Accessibility.screens()?[0].visible
+            "${bloodtype.os.Accessibility.place(w.at, bloodtype.os.Placement { frame: bloodtype.os.Rect { x: screen.x, y: screen.y, w: screen.w / 2.0, h: screen.h }, within: .Some(screen) })?}"
         }
         "fullscreen" => {
-            let .Some(w) = rycast.os.Accessibility.focused_window(number(words, 1)?)? else { fail rycast.os.Refused { why: "no window" } }
-            rycast.os.Accessibility.set_fullscreen(w.at, !w.fullscreen)?
+            let .Some(w) = bloodtype.os.Accessibility.focused_window(number(words, 1)?)? else { fail bloodtype.os.Refused { why: "no window" } }
+            bloodtype.os.Accessibility.set_fullscreen(w.at, !w.fullscreen)?
             ""
         }
-        "menus" => std.text.join(["${std.text.join(m.path, " → ")}\t${std.text.join(m.keycaps, "")}" for m in rycast.os.Accessibility.menus(number(words, 1)?)?], "\n")
-        "menu" => { rycast.os.Accessibility.press_menu(number(words, 1)?, words[2..words.len()].to_vec())?; "" }
+        "menus" => std.text.join(["${std.text.join(m.path, " → ")}\t${std.text.join(m.keycaps, "")}" for m in bloodtype.os.Accessibility.menus(number(words, 1)?)?], "\n")
+        "menu" => { bloodtype.os.Accessibility.press_menu(number(words, 1)?, words[2..words.len()].to_vec())?; "" }
         "find" => {
-            let scope = rycast.os.FileScope.new([session.home.clone()], [], session.home)
+            let scope = bloodtype.os.FileScope.new([session.home.clone()], [], session.home)
             let began = std.sys.Clock.now()
-            let found = rycast.os.find(word(words, 1)?, scope, 20, { => false })?
+            let found = bloodtype.os.find(word(words, 1)?, scope, 20, { => false })?
             "${std.text.join(found, "\n")}\n${found.len()} in ${(std.sys.Clock.now() - began) / 1_000_000} ms"
         }
-        "complete" => std.text.join(rycast.os.complete(word(words, 1)?, 20), "\n")
-        "info" => "${rycast.os.file_info(word(words, 1)?)}"
-        "finder" => std.text.join(rycast.os.finder_selection()?, "\n")
-        "trash" => { rycast.os.trash(session, word(words, 1)?)?; "" }
-        "pick" => std.text.join(rycast.os.Files.pick(rycast.os.Pick { title: "Choose something", kind: .Either, many: true })?, "\n")
-        "pointer" => "${rycast.os.Desktop.pointer()}"
-        "awake" => { rycast.os.Desktop.stay_responsive(); "" }
-        "system" => rycast.os.run_system(session, rycast.os.SystemAction.parse(word(words, 1)?)?)?
-        "grants" => "${rycast.os.Hyper.grants()}"
+        "complete" => std.text.join(bloodtype.os.complete(word(words, 1)?, 20), "\n")
+        "info" => "${bloodtype.os.file_info(word(words, 1)?)}"
+        "finder" => std.text.join(bloodtype.os.finder_selection()?, "\n")
+        "trash" => { bloodtype.os.trash(session, word(words, 1)?)?; "" }
+        "pick" => std.text.join(bloodtype.os.Files.pick(bloodtype.os.Pick { title: "Choose something", kind: .Either, many: true })?, "\n")
+        "pointer" => "${bloodtype.os.Desktop.pointer()}"
+        "awake" => { bloodtype.os.Desktop.stay_responsive(); "" }
+        "system" => bloodtype.os.run_system(session, bloodtype.os.SystemAction.parse(word(words, 1)?)?)?
+        "grants" => "${bloodtype.os.Hyper.grants()}"
         "calendar" => {
             // The day around now; `calendar ID` says who is invited.
-            let access = rycast.os.Calendars.request()
-            let port = rycast.os.Calendars.open()?
-            defer rycast.os.Calendars.close(port)
-            if words.len() > 1 { return std.text.join(["${a}" for a in rycast.os.Calendars.attendees(port, words[1])?], "\n") }
+            let access = bloodtype.os.Calendars.request()
+            let port = bloodtype.os.Calendars.open()?
+            defer bloodtype.os.Calendars.close(port)
+            if words.len() > 1 { return std.text.join(["${a}" for a in bloodtype.os.Calendars.attendees(port, words[1])?], "\n") }
             let now = std.time.wall_ns() / 1_000_000
             let lines: Vec<str> = ["${access}"]
-            for c in rycast.os.Calendars.calendars(port) { lines.push("${c}") }
-            for e in rycast.os.Calendars.events(port, now - 43_200_000, now + 43_200_000) { lines.push("${e}") }
+            for c in bloodtype.os.Calendars.calendars(port) { lines.push("${c}") }
+            for e in bloodtype.os.Calendars.events(port, now - 43_200_000, now + 43_200_000) { lines.push("${e}") }
             std.text.join(lines, "\n")
         }
-        "cameras" => std.text.join(["${d}" for d in rycast.os.Camera.devices()], "\n")
+        "cameras" => std.text.join(["${d}" for d in bloodtype.os.Camera.devices()], "\n")
         "photo" => {
             // The tenth frame, once the light has settled, as raw pixels.
-            let port = rycast.os.Camera.start(.None)?
-            let shot: Option<rycast.os.Picture> = .None
-            for i in 0..10 { if rycast.os.Camera.next(port) is .Some(frame) && i == 9 { shot = .Some(frame.still(true)) } }
-            rycast.os.Camera.stop(port)
-            while rycast.os.Camera.next(port).is_some() {}
-            let .Some(p) = shot else { fail rycast.os.Refused { why: "no frame came" } }
+            let port = bloodtype.os.Camera.start(.None)?
+            let shot: Option<bloodtype.os.Picture> = .None
+            for i in 0..10 { if bloodtype.os.Camera.next(port) is .Some(frame) && i == 9 { shot = .Some(frame.still(true)) } }
+            bloodtype.os.Camera.stop(port)
+            while bloodtype.os.Camera.next(port).is_some() {}
+            let .Some(p) = shot else { fail bloodtype.os.Refused { why: "no frame came" } }
             let file = word(words, 1)?
-            try { std.sys.Fs.write_atomic(file, p.pixels)? } catch { std.sys.IoError { path, .. } => fail rycast.os.Refused { why: "can't write ${path}" } }
+            try { std.sys.Fs.write_atomic(file, p.pixels)? } catch { std.sys.IoError { path, .. } => fail bloodtype.os.Refused { why: "can't write ${path}" } }
             "${p.w}x${p.h} from ${port.device.name}"
         }
-        other => fail rycast.os.Refused { why: "no command `${other}`" }
+        other => fail bloodtype.os.Refused { why: "no command `${other}`" }
     }
 }

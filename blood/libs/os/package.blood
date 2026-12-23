@@ -1,14 +1,14 @@
-/// `rycast.os`: what Rycast asks the operating system for. Each capability is plain functions over
+/// `bloodtype.os`: what Blood Type asks the operating system for. Each capability is plain functions over
 /// `std.sys` services where a file or a program can do it; what needs a native framework is a service
 /// with a `Native` layer, so the app and tests can stand in for the machine. `Native` is all of those.
 Package {
-    name: "rycast.os"
-    deps: [Dep { name: "rycast.platform" }, Dep { name: "image" }, Dep { name: "svg" }, Dep { name: "xml" }, Dep { name: "watch", caps: [.Clock, .Env, .Fs], allow_ffi: true }]
+    name: "bloodtype.os"
+    deps: [Dep { name: "bloodtype.platform" }, Dep { name: "image" }, Dep { name: "svg" }, Dep { name: "xml" }, Dep { name: "watch", caps: [.Clock, .Env, .Fs], allow_ffi: true }]
     test_deps: [Dep { name: "verify" }]
     test_caps: [.Process]
     ffi: .Some { value: Ffi {
         symbols: [
-            "CF*", "kCF*", "CG*", "kCG*", "objc_*", "rycast_os_*", "AX*", "kAX*", "@indirect"
+            "CF*", "kCF*", "CG*", "kCG*", "objc_*", "bloodtype_os_*", "AX*", "kAX*", "@indirect"
             "AVCaptureDevice", "AVCaptureDeviceInput", "AVCaptureSession", "AVCaptureSessionPresetHigh"
             "AVCaptureVideoDataOutput", "AVMediaTypeVideo", "CMSampleBufferGetImageBuffer"
             "CVPixelBufferGetBaseAddressOfPlane", "CVPixelBufferGetBytesPerRowOfPlane", "CVPixelBufferGetHeight"

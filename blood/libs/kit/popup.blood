@@ -1,6 +1,6 @@
 /// A pop-up button and its menu, as macOS draws one in a form: the menu opens over the button with
 /// the choice now in force on top of it, and a press can be held, dragged to a choice and let go.
-namespace rycast.kit
+namespace bloodtype.kit
 
 priv const POPUP_ROW_H: f32 = 28.0
 /// Between the menu's edge and its rows.
@@ -68,7 +68,7 @@ pub fn popup<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, text: str, coun
     v.row(key, ui.Box { style, w: .Hug, h: .Fixed(PUSH_H), gap: 8.0, align: .Center }) { mut v =>
         label(look, mut v, "text", text, look.style.types.body, .Text)
         let box = v.style(ui.Style { radius: std.num.min(look.style.control_radius, 9.0), bg: .Some(look.palette.over(ground, .Control)) })
-        v.row("chevrons", ui.Box { style: box, w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "icon", "rycast-settings-up-down", 12.0, look.palette.rgba(.Text)) }
+        v.row("chevrons", ui.Box { style: box, w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "icon", "bloodtype-settings-up-down", 12.0, look.palette.rgba(.Text)) }
     }
     v.on_input { move e =>
         if count == 0 { return .Pass }
@@ -142,7 +142,7 @@ priv fn popup_row<Msg>(mut look: Look, mut v: ui.View<Msg>, i: u64, title: str, 
     let fill = ui.Style { radius: std.num.min(look.style.row_radius, 6.0), corners: look.style.corners.shape(), pad: ui.Insets.xy(8.0, 0.0), blocks_input: false }
     if picked { fill.bg = .Some(ground); fill = ringed(look, move fill) }
     v.row_ix(i, ui.Box { style: v.style(fill), h: .Fixed(POPUP_ROW_H), align: .Center }) { mut v =>
-        v.row("tick", ui.Box { w: .Fixed(POPUP_LEAD - 8.0), align: .Center }) { mut v => if on { look.icons.draw(mut v, "mark", "rycast-check", 12.0, look.palette.rgba(ink)) } }
+        v.row("tick", ui.Box { w: .Fixed(POPUP_LEAD - 8.0), align: .Center }) { mut v => if on { look.icons.draw(mut v, "mark", "bloodtype-check", 12.0, look.palette.rgba(ink)) } }
         label(look, mut v, "title", title, look.style.types.body, ink, .Fill)
     }
 }

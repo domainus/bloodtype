@@ -3,7 +3,7 @@
 # own code: `ui`'s Linux host names the system libraries it links from inline assembly, which the
 # compiler turns off in fetched packages. anomalyco/crypt vendors `ui` for the same reason.
 #
-# patches/<package>.patch holds what Rycast changes in one. To add to it, edit pkg/<package> and save
+# patches/<package>.patch holds what Blood Type changes in one. To add to it, edit pkg/<package> and save
 # `git diff --no-index --no-prefix a b` against an untouched copy.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -27,7 +27,7 @@ git -C "$source/engine" fetch --quiet --depth 1 https://github.com/anomalyco/psy
 git -C "$source/engine" archive FETCH_HEAD blood/psychoscript/package.blood blood/psychoscript/src | tar xf - -C "$source"
 mv "$source/blood/psychoscript" pkg/psychoscript
 find pkg/psychoscript -name '*_tests.blood' -delete
-# Platforms and programs Rycast has no use for.
+# Platforms and programs Blood Type has no use for.
 rm -rf pkg/ui/{android,web,terminal,examples,inbox}
 # `ui.app`'s own tests need capabilities its manifest doesn't declare, and would be ours to check.
 rm pkg/ui/app/*_tests.blood

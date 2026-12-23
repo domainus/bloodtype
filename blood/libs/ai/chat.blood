@@ -1,7 +1,7 @@
-/// The chats Quick AI keeps. Each is one OpenCode session; Rycast keeps its own copy of what was
+/// The chats Quick AI keeps. Each is one OpenCode session; Blood Type keeps its own copy of what was
 /// asked and answered, so a transcript opens at once and works while the service is down. The files
 /// are the ones the Rust app writes: an index `chats.json`, newest first, and `<id>.json` per chat.
-namespace rycast.ai
+namespace bloodtype.ai
 
 /// A summon after this long without a question starts a new chat (Tinycast's
 /// `Features/AI/AIConversationOpenPolicy.swift`, 5 minutes).
@@ -23,7 +23,7 @@ pub struct Chat {
     pub title: str = ""
     /// Its OpenCode session, once the first question made one.
     pub session: Option<str> = .None
-    /// The model Rycast last set its session to; none for OpenCode's default when it began.
+    /// The model Blood Type last set its session to; none for OpenCode's default when it began.
     pub model: Option<ModelRef> = .None
     /// The MCP servers it asks with ("@linear"), by their OpenCode names; empty for all of them.
     /// Fixed once its session exists, which was made with only these servers' tools.
@@ -43,11 +43,11 @@ pub struct Turn {
     pub asked_ms: u64 = 0
 }
 
-/// A file sent with a question. Rycast keeps its own copy, so the chat still shows it after the
+/// A file sent with a question. Blood Type keeps its own copy, so the chat still shows it after the
 /// original moves.
 @derive(std.Json, Eq, Show)
 pub struct Attachment {
-    /// Rycast's copy, in `<data>/ai/attachments/<key>/`.
+    /// Blood Type's copy, in `<data>/ai/attachments/<key>/`.
     pub path: str
     /// The name it had (a pasted picture: "Image.png").
     pub name: str

@@ -2,10 +2,10 @@
 /// after Raycast's `@` mentions, manual.raycast.com/model-context-protocol). OpenCode holds the
 /// connections and sign-ins: a scoped chat is a session made with rules that deny the others' tools.
 /// The list last seen is kept in `mcp-servers.json`, as the Rust app writes it.
-namespace rycast.ai
+namespace bloodtype.ai
 
-/// Rycast's own server, which OpenCode reaches over Rycast's WebSocket: never one to ask or deny.
-pub const RYCAST: str = "rycast"
+/// Blood Type's own server, which OpenCode reaches over Blood Type's WebSocket: never one to ask or deny.
+pub const BLOOD_TYPE: str = "bloodtype"
 
 /// Where a server stands in OpenCode.
 @derive(Copy, Eq, Show, std.Json)
@@ -63,14 +63,14 @@ priv fn capitalised(name: str) -> str {
     "${first.upper()}${name[first.len()..]}"
 }
 
-/// Reads `GET /api/mcp`'s answer, Rycast's own server left out, sorted by label.
+/// Reads `GET /api/mcp`'s answer, Blood Type's own server left out, sorted by label.
 pub fn read_servers(answer: std.json.Value) -> Vec<McpServer> {
     let listed = if at(answer, "data") is .Null { items(answer) } else { list_at(answer, "data") }
     let out: Vec<McpServer> = []
     for v in listed {
         let .Some(name) = text_at(v, "name") else { continue }
         let .Some(status) = mcp_status(text_at(v, "status/status") ?? text_at(v, "status") ?? "") else { continue }
-        if name != RYCAST { out.push(McpServer { name, title: text_at(v, "title"), status }) }
+        if name != BLOOD_TYPE { out.push(McpServer { name, title: text_at(v, "title"), status }) }
     }
     out.sort_by { (a: McpServer, b: McpServer) -> Ordering => std.text.cmp(a.label().lower(), b.label().lower()) }
     out

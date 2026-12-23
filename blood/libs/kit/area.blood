@@ -2,7 +2,7 @@
 /// arrow keys and the pointer go by the rows drawn. The row with the caret is a native field, so
 /// typing, input methods and the caret itself are the system's; the text, the selection and undo are
 /// kept here, for all the rows together.
-namespace rycast.kit
+namespace bloodtype.kit
 
 pub struct TextArea {
     pub text: str = ""

@@ -1,7 +1,7 @@
 /// Settings from the command line: each command calls the function its row in Settings calls.
-namespace rycast
+namespace bloodtype
 
-fn app_answer(mut s: State, command: rycast.control.AppCommand, mut _cmds: ui.Cmds<Msg>) -> rycast.control.Reply {
+fn app_answer(mut s: State, command: bloodtype.control.AppCommand, mut _cmds: ui.Cmds<Msg>) -> bloodtype.control.Reply {
     if theme_answer(mut s, command) is .Some(reply) { return reply }
     match command {
         .SettingsOpen { tab } => {
@@ -16,7 +16,7 @@ fn app_answer(mut s: State, command: rycast.control.AppCommand, mut _cmds: ui.Cm
         .Login { set } => login_answer(mut s, set)
         .Hyper { key, shift, quick_press, glyph } => hyper_answer(mut s, key, shift, quick_press, glyph)
         _ => {
-            let whole: rycast.control.Command = .App(command.clone())
+            let whole: bloodtype.control.Command = .App(command.clone())
             .Error { code: .Failed, message: "${whole.name()} isn't in the Blood version yet" }
         }
     }

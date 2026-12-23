@@ -1,6 +1,6 @@
 /// The functions written into the core. A plugin can't redefine these names (a clash is a load
 /// error), but it can build on them in its own `Function` names.
-namespace rycast.calc
+namespace bloodtype.calc
 
 @derive(Copy, Eq)
 pub enum Builtin {

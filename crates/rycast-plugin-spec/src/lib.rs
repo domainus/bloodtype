@@ -1,7 +1,7 @@
 //! The Rycast plugin contract. [`contract.json`](../contract.json) is the single source of
 //! truth; `cargo run -p rycast-plugin-spec -- --write` regenerates from it:
-//! - `plugins/rycast.d.ts`: every contract type, as TypeScript ambient declarations.
-//! - `plugins/types/plugin.d.ts`: the `@rycast/plugin` module's types.
+//! - `plugins/bloodtype.d.ts`: every contract type, as TypeScript ambient declarations.
+//! - `plugins/types/plugin.d.ts`: the `@bloodtype/plugin` module's types.
 //! - `plugins/plugin.schema.json`: the `plugin.toml` schema (editor completion and checks).
 //! - `crates/rycast-plugin-spec/docs/api.md`: the API reference.
 //! - `crates/rycast-plugin-spec/src/generated.rs`: [`Method`] and [`Permission`], the contract's

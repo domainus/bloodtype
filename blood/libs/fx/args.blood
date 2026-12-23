@@ -1,5 +1,5 @@
 /// The parameters of an effect as a theme writes them, and what is wrong with them in words.
-namespace rycast.fx
+namespace bloodtype.fx
 
 /// Why an effect can't be drawn, worded for whoever wrote the theme.
 @derive(Eq, Show)

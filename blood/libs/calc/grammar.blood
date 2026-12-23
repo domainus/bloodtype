@@ -1,6 +1,6 @@
 /// The compiled grammar: every name and phrase from the core and the plugins' sets, checked as each
 /// set is added. A set that fails any check is not added at all.
-namespace rycast.calc
+namespace bloodtype.calc
 
 struct Phrase {
     parts: Vec<Part>

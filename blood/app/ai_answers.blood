@@ -1,16 +1,16 @@
-/// Quick AI's actions (⌘K, the buttons, Chat History) and `rycast ai …`, which do the same things by the
+/// Quick AI's actions (⌘K, the buttons, Chat History) and `bloodtype ai …`, which do the same things by the
 /// same functions.
-namespace rycast
+namespace bloodtype
 
 /// What became of a command: answered, or `keep_promise` answers it later.
-pub enum AiReply { Now { reply: rycast.control.Reply }, Later }
+pub enum AiReply { Now { reply: bloodtype.control.Reply }, Later }
 
-/// Runs `rycast ai …`.
-pub fn ai_command(mut s: State, does: rycast.control.AiCommand, mut cmds: ui.Cmds<Msg>) -> AiReply {
+/// Runs `bloodtype ai …`.
+pub fn ai_command(mut s: State, does: bloodtype.control.AiCommand, mut cmds: ui.Cmds<Msg>) -> AiReply {
     let ask = promise(mut s)
     match does {
-        .Open { prompt, ask: true } if !(prompt is .None) => { ask_from_root(mut s, prompt ?? "", mut cmds); return .Now(rycast.control.Reply.done("asked in a new chat")) }
-        .Open { prompt, .. } => { open_ai(mut s, prompt, mut cmds); return .Now(rycast.control.Reply.done("quick ai open")) }
+        .Open { prompt, ask: true } if !(prompt is .None) => { ask_from_root(mut s, prompt ?? "", mut cmds); return .Now(bloodtype.control.Reply.done("asked in a new chat")) }
+        .Open { prompt, .. } => { open_ai(mut s, prompt, mut cmds); return .Now(bloodtype.control.Reply.done("quick ai open")) }
         .Copy { turn } => return .Now(copy_answer(mut s, turn))
         .Paste => return .Now(paste_answer(mut s, mut cmds))
         .Save { turn, title } => return match save_answer(mut s, ask, turn, title) { .None => .Later, .Some(why) => .Now(why) }
@@ -25,51 +25,51 @@ pub fn ai_command(mut s: State, does: rycast.control.AiCommand, mut cmds: ui.Cmd
         _ => false
     }
     if there { open_ai(mut s, .None, mut cmds) }
-    let effects: Vec<rycast.ai.Effect> = []
+    let effects: Vec<bloodtype.ai.Effect> = []
     let handled = s.ai.engine.command(does, ask, s.now_ms, mut effects)
     carry(mut s, effects, mut cmds)
     match handled {
         .Reply { reply } => .Now(reply.clone())
         .Later => .Later
-        .App => .Now(rycast.control.Reply.error(.Failed, "Quick AI doesn't know that"))
+        .App => .Now(bloodtype.control.Reply.error(.Failed, "Quick AI doesn't know that"))
     }
 }
 
 /// Copies answer `turn` (from 1), or the last.
-pub fn copy_answer(mut s: State, turn: Option<u64>) -> rycast.control.Reply {
+pub fn copy_answer(mut s: State, turn: Option<u64>) -> bloodtype.control.Reply {
     let chat = s.ai.engine.live.chat
     let found: Option<str> = match turn { .None => chat.last_answer(), .Some(n) => if n == 0 { .None } else { chat.answer(n - 1) } }
     let .Some(text) = found else {
         s.toast = .Some("There's no answer to copy yet")
-        return rycast.control.Reply.error(.NotFound, "there's no answer to copy yet")
+        return bloodtype.control.Reply.error(.NotFound, "there's no answer to copy yet")
     }
     s.copied = .Some(text)
     s.toast = .Some("Answer copied")
-    rycast.control.Reply.done("copied")
+    bloodtype.control.Reply.done("copied")
 }
 
 /// Pastes the last answer into the app in front, once the panel is out of the way.
-priv fn paste_answer(mut s: State, mut cmds: ui.Cmds<Msg>) -> rycast.control.Reply {
+priv fn paste_answer(mut s: State, mut cmds: ui.Cmds<Msg>) -> bloodtype.control.Reply {
     let .Some(text) = s.ai.engine.live.chat.last_answer() else {
         s.toast = .Some("There's no answer to paste yet")
-        return rycast.control.Reply.error(.NotFound, "there's no answer to paste yet")
+        return bloodtype.control.Reply.error(.NotFound, "there's no answer to paste yet")
     }
     dispatch(mut s, .Dismiss, mut cmds)
     s.jobs.push(.Ai(.Paste { text }))
-    rycast.control.Reply.done("pasted")
+    bloodtype.control.Reply.done("pasted")
 }
 
 /// Save as Command: has a worker write the plugin's files. Answers only when it can't.
-priv fn save_answer(mut s: State, ask: u64, turn: Option<u64>, title: Option<str>) -> Option<rycast.control.Reply> {
+priv fn save_answer(mut s: State, ask: u64, turn: Option<u64>, title: Option<str>) -> Option<bloodtype.control.Reply> {
     try {
-        let saving = s.ai.engine.save_command(turn, title, rycast.plugins.CONTRACT, s.now_ms)?
-        s.jobs.push(.Ai(.Save { ask, program: saving.program.clone(), files: saving.files.clone(), dir: "${s.config}/plugins/${rycast.ai.SAVED_PLUGIN}" }))
+        let saving = s.ai.engine.save_command(turn, title, bloodtype.plugins.CONTRACT, s.now_ms)?
+        s.jobs.push(.Ai(.Save { ask, program: saving.program.clone(), files: saving.files.clone(), dir: "${s.config}/plugins/${bloodtype.ai.SAVED_PLUGIN}" }))
         .None
-    } catch { rycast.ai.CantSave { code, why } => { s.toast = .Some(why.clone()); .Some(rycast.control.Reply.error(code, why)) } }
+    } catch { bloodtype.ai.CantSave { code, why } => { s.toast = .Some(why.clone()); .Some(bloodtype.control.Reply.error(code, why)) } }
 }
 
 /// Runs one of Quick AI's actions; `chat` is the one it is about in Chat History.
-pub fn run_ai(mut s: State, does: rycast.launcher.AiDoes, chat: Option<str>, mut cmds: ui.Cmds<Msg>) {
+pub fn run_ai(mut s: State, does: bloodtype.launcher.AiDoes, chat: Option<str>, mut cmds: ui.Cmds<Msg>) {
     match does {
         .Stop => tell(mut s, .Stop { chat: chat.clone() }, mut cmds)
         .Switch => tell(mut s, .Focus { chat: .None }, mut cmds)
@@ -91,38 +91,38 @@ pub fn run_ai(mut s: State, does: rycast.launcher.AiDoes, chat: Option<str>, mut
 }
 
 /// The ⌘K actions while Quick AI shows. Their shortcuts work without opening the panel.
-pub fn ai_actions(s: State) -> Vec<rycast.launcher.Action> {
+pub fn ai_actions(s: State) -> Vec<bloodtype.launcher.Action> {
     let e = s.ai.engine
     let busy = e.live.busy()
-    let out: Vec<rycast.launcher.Action> = []
-    if busy { out.push(rycast.launcher.Action.ai("Stop", "cmd+.", .Stop)) }
+    let out: Vec<bloodtype.launcher.Action> = []
+    if busy { out.push(bloodtype.launcher.Action.ai("Stop", "cmd+.", .Stop)) }
     // Chats still answering behind this one.
-    if e.next_behind() is .Some(i) { out.push(rycast.launcher.Action.ai("Go to “${rycast.ai.short_title(e.background[i].chat.title)}”", "cmd+j", .Switch)) }
+    if e.next_behind() is .Some(i) { out.push(bloodtype.launcher.Action.ai("Go to “${bloodtype.ai.short_title(e.background[i].chat.title)}”", "cmd+j", .Switch)) }
     if e.live.chat.last_answer().is_some() {
         // ⌘↵ is Always Allow while OpenCode asks.
-        out.push(rycast.launcher.Action.ai("Paste Answer", if e.live.run is .Approving { .. } { "" } else { "cmd+enter" }, .Paste))
-        out.push(rycast.launcher.Action.ai("Copy Answer", "cmd+shift+c", .Copy))
+        out.push(bloodtype.launcher.Action.ai("Paste Answer", if e.live.run is .Approving { .. } { "" } else { "cmd+enter" }, .Paste))
+        out.push(bloodtype.launcher.Action.ai("Copy Answer", "cmd+shift+c", .Copy))
     }
-    if !busy && !e.live.chat.turns.is_empty() { out.push(rycast.launcher.Action.ai("Ask Again", "cmd+r", .Regenerate)) }
+    if !busy && !e.live.chat.turns.is_empty() { out.push(bloodtype.launcher.Action.ai("Ask Again", "cmd+r", .Regenerate)) }
     // The code the answer ran, kept as a command that reruns it with no model.
-    if !busy && e.live.chat.turns.any({ t => t.reply.program().is_some() }) { out.push(rycast.launcher.Action.ai("Save as Command", "cmd+s", .Save)) }
-    out.push(rycast.launcher.Action.ai("New Chat", "cmd+n", .New))
-    out.push(rycast.launcher.Action.ai("Chat History", "cmd+y", .History))
+    if !busy && e.live.chat.turns.any({ t => t.reply.program().is_some() }) { out.push(bloodtype.launcher.Action.ai("Save as Command", "cmd+s", .Save)) }
+    out.push(bloodtype.launcher.Action.ai("New Chat", "cmd+n", .New))
+    out.push(bloodtype.launcher.Action.ai("Chat History", "cmd+y", .History))
     out
 }
 
 /// What can be done with the picked row of Chat History.
-pub fn history_actions(s: State) -> Vec<rycast.launcher.Action> {
+pub fn history_actions(s: State) -> Vec<bloodtype.launcher.Action> {
     let row = s.phase.row()
     if row >= s.rows.len() { return [] }
     let .ViewItem(at) = s.rows[row].target else { return [] }
     let id: Option<str> = showing(s, { page => page.shows.items[at].id.clone() })
-    let out: Vec<rycast.launcher.Action> = [
-        rycast.launcher.Action.ai("Open Chat", "enter", .Open, id)
-        rycast.launcher.Action.ai("Delete Chat", "ctrl+x", .Delete, id)
-        rycast.launcher.Action.ai("Delete All Chats", "ctrl+shift+x", .DeleteAll)
+    let out: Vec<bloodtype.launcher.Action> = [
+        bloodtype.launcher.Action.ai("Open Chat", "enter", .Open, id)
+        bloodtype.launcher.Action.ai("Delete Chat", "ctrl+x", .Delete, id)
+        bloodtype.launcher.Action.ai("Delete All Chats", "ctrl+shift+x", .DeleteAll)
     ]
-    if chat_standing(s, id ?? "") is .Some(.Running | .Waiting) { out.push(rycast.launcher.Action.ai("Stop Chat", "cmd+.", .Stop, id)) }
+    if chat_standing(s, id ?? "") is .Some(.Running | .Waiting) { out.push(bloodtype.launcher.Action.ai("Stop Chat", "cmd+.", .Stop, id)) }
     out
 }
 

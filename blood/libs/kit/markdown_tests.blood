@@ -1,5 +1,5 @@
 /// Drawing Markdown, against `ui`'s headless widths.
-namespace rycast.kit
+namespace bloodtype.kit
 
 priv enum Press { Never }
 

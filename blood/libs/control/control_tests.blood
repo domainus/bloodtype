@@ -1,5 +1,5 @@
 /// The table and the protocol agree, and every command survives the wire.
-namespace rycast.control
+namespace bloodtype.control
 
 test "every row's command line and JSON example make its own command" {
     provide { std.sys.MemFs, std.sys.SystemEnv } {

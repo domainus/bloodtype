@@ -1,4 +1,4 @@
-namespace rycast.plugins
+namespace bloodtype.plugins
 
 /// A plugin's `plugin.toml`.
 @derive(Eq, Show)
@@ -32,6 +32,8 @@ pub fn Manifest.read(text: str) -> Manifest fails { BadPlugin } {
     let permissions: Vec<str> = []
     for p in doc.get_array("permissions") ?? [] {
         let .Str(name) = p else { fail BadPlugin { why: "`permissions` must be a list of names" } }
+        // Its name in plugins written before the app was called Blood Type.
+        if name == "rycast" { permissions.push("bloodtype"); continue }
         if permission(name) is .None { fail BadPlugin { why: "unknown permission `${name}`" } }
         permissions.push(name.clone())
     }

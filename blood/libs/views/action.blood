@@ -3,7 +3,7 @@
 /// render with its name instead of drawing an action that does nothing.
 ///
 /// The kinds follow Raycast's `Action.*` components (developers.raycast.com, "Actions").
-namespace rycast.views
+namespace bloodtype.views
 
 /// What a plugin's action does.
 @derive(Eq)
@@ -33,7 +33,7 @@ pub enum Does {
 @derive(Eq)
 pub struct ActionSpec {
     pub title: str
-    pub icon: rycast.catalog.Icon = .None
+    pub icon: bloodtype.catalog.Icon = .None
     pub shortcut: Option<str> = .None
     /// Drawn in red: it removes something.
     pub destructive: bool = false

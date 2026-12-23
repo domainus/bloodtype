@@ -1,5 +1,5 @@
 /// What happens in one chat, whether it shows or runs behind the one showing.
-namespace rycast.ai
+namespace bloodtype.ai
 
 /// What a chat's transitions need of the rest.
 pub struct Core { pub server: Option<Server>, pub wanted: Option<ModelRef> }

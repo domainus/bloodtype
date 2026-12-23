@@ -1,16 +1,16 @@
 /// The watchers behind background tasks and text expansion: the clipboard, folders, the computer's
 /// own changes, the calendar and the keyboard. Each runs only while something needs it. The OS tells
 /// each of a change, so nothing polls but the clipboard on macOS, which tells nobody of a copy.
-namespace rycast
+namespace bloodtype
 
 /// What a watcher noticed.
 pub enum Heard {
     Copied { text: str }
     Files { paths: Vec<str> }
     Calendar
-    Change { change: rycast.os.Change }
+    Change { change: bloodtype.os.Change }
     /// The keyboard is listened to for `keywords`, or can't be.
-    Keys { keywords: Vec<str>, on: Result<rycast.os.KeyPort, str> }
+    Keys { keywords: Vec<str>, on: Result<bloodtype.os.KeyPort, str> }
     /// Keyword `keyword`, `chars` characters long, was just typed.
     Typed { keyword: str, chars: u64 }
     /// These folders couldn't be watched.
@@ -19,17 +19,17 @@ pub enum Heard {
 
 /// What a listening worker waits on until it is stopped.
 pub enum Ear {
-    Changes { port: rycast.os.ChangePort }
-    Calendar { watch: rycast.os.CalendarWatch }
+    Changes { port: bloodtype.os.ChangePort }
+    Calendar { watch: bloodtype.os.CalendarWatch }
     /// Starts the key monitor too: that waits. What is typed stays on the worker.
     Keys { keywords: Vec<str> }
 }
 
 /// What stops one.
 pub enum Leash {
-    Changes { port: rycast.os.ChangePort }
-    Calendar { port: rycast.os.CalendarPort, watch: rycast.os.CalendarWatch }
-    Keys { port: rycast.os.KeyPort }
+    Changes { port: bloodtype.os.ChangePort }
+    Calendar { port: bloodtype.os.CalendarPort, watch: bloodtype.os.CalendarWatch }
+    Keys { port: bloodtype.os.KeyPort }
 }
 
 pub enum Watcher {
@@ -53,8 +53,8 @@ pub struct Watches {
     pub calendar: Watcher = .Off
     pub keys: Watcher = .Off
     /// The last reports: a trigger fires on a change from these.
-    pub last_power: Option<rycast.os.Power> = .None
-    pub last_network: Option<rycast.os.Network> = .None
+    pub last_power: Option<bloodtype.os.Power> = .None
+    pub last_network: Option<bloodtype.os.Network> = .None
 }
 
 /// Where the watching workers take their orders.
@@ -69,7 +69,7 @@ fn data_folder(s: State) -> str { "${s.store.dir}/plugins" }
 
 /// Starts and stops the watchers to match what needs them. On the main thread, where macOS wants its
 /// observers made.
-fn tend_watches(mut s: State, orders: Orders) needs { rycast.os.Changes, rycast.os.Calendars, rycast.os.KeyMonitor } {
+fn tend_watches(mut s: State, orders: Orders) needs { bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.KeyMonitor } {
     if !s.host.watch.stale { return }
     s.host.watch.stale = false
     let clips = wants(s, ["clipboard"])
@@ -92,55 +92,55 @@ fn tend_watches(mut s: State, orders: Orders) needs { rycast.os.Changes, rycast.
     tend_keys(mut s, orders.ears)
 }
 
-priv fn tend_changes(mut w: Watcher, wanted: bool, kind: rycast.os.ChangeKind, ears: std.sync.Sink<Ear>) needs { rycast.os.Changes } {
+priv fn tend_changes(mut w: Watcher, wanted: bool, kind: bloodtype.os.ChangeKind, ears: std.sync.Sink<Ear>) needs { bloodtype.os.Changes } {
     if wanted && w is .Off {
         w = try {
-            let port = rycast.os.Changes.start(kind)?
+            let port = bloodtype.os.Changes.start(kind)?
             let _ = ears.send(.Changes(port.clone()))
             Watcher.On(.Changes(move port))
-        } catch { rycast.os.Refused { why } => .Failed(why) }
+        } catch { bloodtype.os.Refused { why } => .Failed(why) }
     } else if !wanted {
-        if move std.mem.replace(mut w, .Off) is .On(.Changes(port)) { rycast.os.Changes.stop(port) }
+        if move std.mem.replace(mut w, .Off) is .On(.Changes(port)) { bloodtype.os.Changes.stop(port) }
     }
 }
 
 /// Watching the calendar needs access. Asking is the plugin's job, from something the user did, so
 /// until then the watch waits: a later look, after a grant, starts it.
-priv fn tend_calendar(mut w: Watcher, wanted: bool, ears: std.sync.Sink<Ear>) needs { rycast.os.Calendars } {
-    if wanted && w is .Off && rycast.os.Calendars.access() is .Granted {
+priv fn tend_calendar(mut w: Watcher, wanted: bool, ears: std.sync.Sink<Ear>) needs { bloodtype.os.Calendars } {
+    if wanted && w is .Off && bloodtype.os.Calendars.access() is .Granted {
         w = try {
-            let port = rycast.os.Calendars.open()?
-            let watch = rycast.os.Calendars.watch(port)?
+            let port = bloodtype.os.Calendars.open()?
+            let watch = bloodtype.os.Calendars.watch(port)?
             let _ = ears.send(.Calendar(watch.clone()))
             Watcher.On(.Calendar { port, watch: move watch })
-        } catch { rycast.os.Refused { why } => .Failed(why) }
+        } catch { bloodtype.os.Refused { why } => .Failed(why) }
     } else if !wanted { stop_calendar(mut w) }
 }
 
-priv fn stop_calendar(mut w: Watcher) needs { rycast.os.Calendars } {
-    if move std.mem.replace(mut w, .Off) is .On(.Calendar { port, watch }) { rycast.os.Calendars.unwatch(watch); rycast.os.Calendars.close(port) }
+priv fn stop_calendar(mut w: Watcher) needs { bloodtype.os.Calendars } {
+    if move std.mem.replace(mut w, .Off) is .On(.Calendar { port, watch }) { bloodtype.os.Calendars.unwatch(watch); bloodtype.os.Calendars.close(port) }
 }
 
 /// The key monitor runs while some plugin has a text trigger. New keywords start it anew.
-priv fn tend_keys(mut s: State, ears: std.sync.Sink<Ear>) needs { rycast.os.KeyMonitor } {
+priv fn tend_keys(mut s: State, ears: std.sync.Sink<Ear>) needs { bloodtype.os.KeyMonitor } {
     // Whoever starts it says when it is on; this runs again then.
     if s.host.watch.keys is .Starting { return }
     let now = trigger_words(s)
     if now == s.host.watch.keywords { return }
     s.host.watch.keywords = now.clone()
-    if move std.mem.replace(mut s.host.watch.keys, .Off) is .On(.Keys(port)) { rycast.os.KeyMonitor.stop(port) }
+    if move std.mem.replace(mut s.host.watch.keys, .Off) is .On(.Keys(port)) { bloodtype.os.KeyMonitor.stop(port) }
     if now.is_empty() { return }
     s.host.watch.keys = .Starting
     let _ = ears.send(.Keys(move now))
 }
 
-/// Stops every watcher, as Rycast quits.
-fn end_watches(mut s: State) needs { rycast.os.Changes, rycast.os.Calendars, rycast.os.KeyMonitor } {
+/// Stops every watcher, as Blood Type quits.
+fn end_watches(mut s: State) needs { bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.KeyMonitor } {
     for w in [move std.mem.replace(mut s.host.watch.system, .Off), move std.mem.replace(mut s.host.watch.power, .Off), move std.mem.replace(mut s.host.watch.network, .Off)] {
-        if w is .On(.Changes(port)) { rycast.os.Changes.stop(port) }
+        if w is .On(.Changes(port)) { bloodtype.os.Changes.stop(port) }
     }
     stop_calendar(mut s.host.watch.calendar)
-    if s.host.watch.keys is .On(.Keys(port)) { rycast.os.KeyMonitor.stop(port) }
+    if s.host.watch.keys is .On(.Keys(port)) { bloodtype.os.KeyMonitor.stop(port) }
     s.host.watch.keys = .Off
 }
 
@@ -163,60 +163,60 @@ priv fn report_on(mut out: Vec<(str, Option<str>)>, name: str, w: Watcher) {
 // On the workers.
 
 /// Hands on each new copy while told to, until the orders end.
-fn watch_clips(orders: std.sync.Channel<bool>, done: std.sync.Sink<Landed>, session: rycast.platform.Session) needs { rycast.os.Clipboard, rycast.control.Poke } {
+fn watch_clips(orders: std.sync.Channel<bool>, done: std.sync.Sink<Landed>, session: bloodtype.platform.Session) needs { bloodtype.os.Clipboard, bloodtype.control.Poke } {
     loop {
         // Off: nothing runs until it is wanted.
         if !(try { orders.recv()? } catch { std.sync.ChannelClosed {} => return }) { continue }
-        let watch = rycast.os.ClipWatch.new()
+        let watch = bloodtype.os.ClipWatch.new()
         let on = true
         while on {
-            if rycast.os.next_clip(session, mut watch) is .Some(clip) {
-                if clip.readable() is .Some(text) { let _ = done.send(.Host(.Heard(.Copied(text)))); rycast.control.Poke.poke() }
+            if bloodtype.os.next_clip(session, mut watch) is .Some(clip) {
+                if clip.readable() is .Some(text) { let _ = done.send(.Host(.Heard(.Copied(text)))); bloodtype.control.Poke.poke() }
             }
-            match orders.try_recv() { .Ok(wanted) => on = wanted, .Err(.Closed) => { rycast.os.Clipboard.stop(mut watch); return }, .Err(_) => {} }
+            match orders.try_recv() { .Ok(wanted) => on = wanted, .Err(.Closed) => { bloodtype.os.Clipboard.stop(mut watch); return }, .Err(_) => {} }
         }
-        rycast.os.Clipboard.stop(mut watch)
+        bloodtype.os.Clipboard.stop(mut watch)
     }
 }
 
 /// Tells what changes in the folders last ordered, until the orders end.
-fn watch_folders(orders: std.sync.Channel<Vec<str>>, done: std.sync.Sink<Landed>) needs { std.os.Libc, std.sys.Fs, std.sys.Clock, rycast.control.Poke } {
+fn watch_folders(orders: std.sync.Channel<Vec<str>>, done: std.sync.Sink<Landed>) needs { std.os.Libc, std.sys.Fs, std.sys.Clock, bloodtype.control.Poke } {
     let dirs = try { orders.recv()? } catch { std.sync.ChannelClosed {} => return }
     loop {
-        // Rycast's own two, which a new user doesn't have yet. A task's folder is the user's to make.
+        // Blood Type's own two, which a new user doesn't have yet. A task's folder is the user's to make.
         for i in 0..std.num.min(dirs.len(), 2) { std.sys.Fs.make_dir_all(dirs[i]) ?? () }
-        let opened: Option<(rycast.os.FolderWatch, Vec<str>)> = try { .Some(rycast.os.FolderWatch.open(dirs)?) } catch { rycast.os.Refused { .. } => .None }
+        let opened: Option<(bloodtype.os.FolderWatch, Vec<str>)> = try { .Some(bloodtype.os.FolderWatch.open(dirs)?) } catch { bloodtype.os.Refused { .. } => .None }
         let .Some((watch, lost)) = move opened else { let _ = done.send(.Host(.Heard(.Lost(dirs.clone())))); return }
-        if !lost.is_empty() { let _ = done.send(.Host(.Heard(.Lost(move lost)))); rycast.control.Poke.poke() }
+        if !lost.is_empty() { let _ = done.send(.Host(.Heard(.Lost(move lost)))); bloodtype.control.Poke.poke() }
         let next: Option<Vec<str>> = .None
         let over = false
         while next is .None && !over {
-            let paths = rycast.os.FolderWatch.next(mut watch)
-            if !paths.is_empty() { let _ = done.send(.Host(.Heard(.Files(move paths)))); rycast.control.Poke.poke() }
+            let paths = bloodtype.os.FolderWatch.next(mut watch)
+            if !paths.is_empty() { let _ = done.send(.Host(.Heard(.Files(move paths)))); bloodtype.control.Poke.poke() }
             let order = orders.try_recv()
             if order is .Err(.Closed) { over = true }
             if move order is .Ok(d) { next = .Some(move d) }
         }
-        rycast.os.FolderWatch.close(move watch)
+        bloodtype.os.FolderWatch.close(move watch)
         if over { return }
         dirs = next ?? []
     }
 }
 
 /// Waits on one watcher at a time, until the orders end. As many run as there are kinds.
-fn listen(ears: std.sync.Channel<Ear>, done: std.sync.Sink<Landed>) needs { rycast.os.Changes, rycast.os.Calendars, rycast.os.KeyMonitor, rycast.control.Poke } {
+fn listen(ears: std.sync.Channel<Ear>, done: std.sync.Sink<Landed>) needs { bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.KeyMonitor, bloodtype.control.Poke } {
     loop {
         match try { ears.recv()? } catch { std.sync.ChannelClosed {} => return } {
-            .Changes(port) => while rycast.os.Changes.next(port) is .Some(change) { let _ = done.send(.Host(.Heard(.Change(change)))); rycast.control.Poke.poke() }
-            .Calendar(watch) => while rycast.os.Calendars.changed(watch) { let _ = done.send(.Host(.Heard(.Calendar))); rycast.control.Poke.poke() }
+            .Changes(port) => while bloodtype.os.Changes.next(port) is .Some(change) { let _ = done.send(.Host(.Heard(.Change(change)))); bloodtype.control.Poke.poke() }
+            .Calendar(watch) => while bloodtype.os.Calendars.changed(watch) { let _ = done.send(.Host(.Heard(.Calendar))); bloodtype.control.Poke.poke() }
             .Keys(keywords) => {
-                let on: Result<rycast.os.KeyPort, str> = try { .Ok(rycast.os.KeyMonitor.start()?) } catch { rycast.os.Refused { why } => .Err(why) }
+                let on: Result<bloodtype.os.KeyPort, str> = try { .Ok(bloodtype.os.KeyMonitor.start()?) } catch { bloodtype.os.Refused { why } => .Err(why) }
                 let _ = done.send(.Host(.Heard(.Keys { keywords: keywords.clone(), on: on.clone() })))
-                rycast.control.Poke.poke()
+                bloodtype.control.Poke.poke()
                 let .Ok(port) = on else { continue }
-                let typed = rycast.os.Typed.new()
-                while rycast.os.KeyMonitor.next(port) is .Some(stroke) {
-                    if rycast.os.type_step(mut typed, stroke, keywords) is .Some(f) { let _ = done.send(.Host(.Heard(.Typed { keyword: keywords[f.index].clone(), chars: f.chars }))); rycast.control.Poke.poke() }
+                let typed = bloodtype.os.Typed.new()
+                while bloodtype.os.KeyMonitor.next(port) is .Some(stroke) {
+                    if bloodtype.os.type_step(mut typed, stroke, keywords) is .Some(f) { let _ = done.send(.Host(.Heard(.Typed { keyword: keywords[f.index].clone(), chars: f.chars }))); bloodtype.control.Poke.poke() }
                 }
             }
         }

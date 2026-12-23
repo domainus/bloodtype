@@ -1,6 +1,6 @@
 /// Text expansion (`AddTextTrigger`): a keyword typed in any app becomes its text, or whatever the
 /// plugin's `expand()` answers. Only the worker that listens sees what is typed (`watches.blood`).
-namespace rycast
+namespace bloodtype
 
 /// Every keyword some running plugin expands.
 fn trigger_words(s: State) -> Vec<str> {
@@ -32,7 +32,7 @@ fn expanded(mut s: State, plugin: str, chars: u64, result: Result<std.json.Value
         s.jobs.push(.Host(.Expand { chars, text: t, back }))
         return
     }
-    let nav = try { rycast.views.Nav.from_json(value)? } catch { rycast.views.BadView { .. } => return }
+    let nav = try { bloodtype.views.Nav.from_json(value)? } catch { bloodtype.views.BadView { .. } => return }
     // The keyword goes first, then the launcher opens over the app it was typed in, so the view's
     // paste lands where the keyword was.
     if nav.go is .Push { .. } { s.jobs.push(.Host(.Erase { chars, plugin: plugin.clone(), value })) }

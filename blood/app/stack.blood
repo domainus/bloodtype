@@ -1,5 +1,5 @@
 /// The views over root search: pushing and popping them, and what a form does.
-namespace rycast
+namespace bloodtype
 
 fn in_form(s: State) -> bool { !s.stack.is_empty() && s.stack[s.stack.len() - 1].is_form() }
 
@@ -18,7 +18,7 @@ fn home_id(s: State) -> ui.Id {
 }
 
 /// A row's heading: root search's groups name themselves, a view's sections are its own.
-pub fn heading_of(s: State, row: rycast.launcher.Row) -> str {
+pub fn heading_of(s: State, row: bloodtype.launcher.Row) -> str {
     let .Section(at) = row.group else { return row.group.heading(s.query.value) }
     if s.stack.is_empty() { return "" }
     match s.stack[s.stack.len() - 1].content {
@@ -28,7 +28,7 @@ pub fn heading_of(s: State, row: rycast.launcher.Row) -> str {
 }
 
 /// What a view's section says beside its title.
-pub fn subheading_of(s: State, row: rycast.launcher.Row) -> str {
+pub fn subheading_of(s: State, row: bloodtype.launcher.Row) -> str {
     let .Section(at) = row.group else { return "" }
     showing(s) { page => if at < page.shows.sections.len() { page.shows.sections[at].subtitle.clone() ?? "" } else { "" } } ?? ""
 }
@@ -92,7 +92,7 @@ fn flip(mut input: Input, part: u64) -> bool {
 }
 
 /// Moves a dropdown field to its next choice, or back, wrapping.
-fn choose(mut s: State, at: u64, way: rycast.launcher.Move) {
+fn choose(mut s: State, at: u64, way: bloodtype.launcher.Move) {
     let count: u64 = 0
     if !s.stack.is_empty() {
         if s.stack[s.stack.len() - 1].content is .Ready(page) {
@@ -100,7 +100,7 @@ fn choose(mut s: State, at: u64, way: rycast.launcher.Move) {
         }
     }
     if count == 0 { return }
-    edit_field(mut s, at) { mut input => if input is .Choice(k) { input = .Choice(rycast.launcher.wrap(k, way, count)); true } else { false } }
+    edit_field(mut s, at) { mut input => if input is .Choice(k) { input = .Choice(bloodtype.launcher.wrap(k, way, count)); true } else { false } }
     field_edited(mut s, at)
 }
 

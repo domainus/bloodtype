@@ -1,6 +1,6 @@
 /// Evaluates one reading. Every evaluation has a step budget and a depth limit, so a plugin's
 /// function that never ends just fails its reading: it can't hang the launcher.
-namespace rycast.calc
+namespace bloodtype.calc
 
 /// The steps one query may take, every reading together.
 const STEPS: u32 = 300_000

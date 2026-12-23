@@ -1,5 +1,5 @@
 /// UI outlines: a ```` ```ui ```` fence in Markdown (Quick AI's answers, plugin detail views) drawn
-/// as Rycast's own frames, rows, statuses and controls instead of a code block. One part per line,
+/// as Blood Type's own frames, rows, statuses and controls instead of a code block. One part per line,
 /// children indented two spaces under their frame:
 ///
 ///     box Status
@@ -8,7 +8,7 @@
 ///
 /// After anomalyco/opencode packages/desktop `skills/rune-ui` (the same grammar, less the phone
 /// frame). The grammar the model is taught is Quick AI's `ui` skill: keep the two in step.
-namespace rycast.kit
+namespace bloodtype.kit
 
 /// Most lines one outline may have, and most frames (`box`, `screen`) it may nest.
 pub const MAX_LINES: u64 = 120

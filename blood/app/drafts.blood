@@ -1,10 +1,10 @@
-/// What Rycast remembers of the plugins' forms: what was typed when one was last left unsubmitted
+/// What Blood Type remembers of the plugins' forms: what was typed when one was last left unsubmitted
 /// (views with `drafts`), and the last submitted value of each `storeValue` field. Kept in each
 /// plugin's own store folder (`forms.json`), beside its `Store` data; in memory by plugin.
-namespace rycast
+namespace bloodtype
 
 /// Every plugin's, read at startup.
-fn read_forms(store: rycast.store.Store) -> std.json.Value needs { std.sys.Fs } {
+fn read_forms(store: bloodtype.store.Store) -> std.json.Value needs { std.sys.Fs } {
     let out = std.json.object()
     for e in std.sys.Fs.list("${store.dir}/plugins") ?? [] {
         if store.scope("plugins/${e.name}").read<std.json.Value>("forms") is .Some(v) { out.push(e.name, v) }
@@ -122,12 +122,12 @@ fn step_date(mut s: State, at: u64, days: i64) {
 fn choose_paths(mut s: State, at: u64) {
     let depth = s.stack.len()
     if depth == 0 { return }
-    let pick = rycast.os.Pick {}
+    let pick = bloodtype.os.Pick {}
     let ready = false
     if s.stack[depth - 1].content is .Ready(page) {
         let f = page.shows.fields[at]
         if f.kind is .Paths { pick: what, multiple } {
-            pick = rycast.os.Pick { title: f.title.clone(), kind: if what is .Folders { .Folders } else { .Files }, many: multiple }
+            pick = bloodtype.os.Pick { title: f.title.clone(), kind: if what is .Folders { .Folders } else { .Files }, many: multiple }
             ready = page.fields[at].input is .Paths { choosing: false, .. }
         }
     }

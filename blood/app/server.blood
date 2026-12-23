@@ -1,11 +1,11 @@
-/// The control socket's place in the app: this run is the one Rycast, or it hands its summon to
+/// The control socket's place in the app: this run is the one Blood Type, or it hands its summon to
 /// the one already running.
-namespace rycast
+namespace bloodtype
 
 pub const VERSION: str = "0.1.0"
 
 /// Wakes the window whose handle `host` holds (0 while there is none).
-pub layer PokeWindow(host: std.sync.Atomic<u64>): rycast.control.Poke needs { Wake } {
+pub layer PokeWindow(host: std.sync.Atomic<u64>): bloodtype.control.Poke needs { Wake } {
     fn poke() {
         let window = host.load(.Acquire)
         if window != 0 { let _ = Wake.post(window, ui.engine.EV_TICK.to_u64(), 0, 0, 0) }
@@ -13,18 +13,18 @@ pub layer PokeWindow(host: std.sync.Atomic<u64>): rycast.control.Poke needs { Wa
 }
 
 /// A command whose answer has to wait: `promise` numbers it (`Promises`).
-linear struct Held { promise: u64, asked: rycast.control.Asked }
+linear struct Held { promise: u64, asked: bloodtype.control.Asked }
 
 /// Answers every command that has come in, and those in `held` whose answer is here now. True when
 /// any was.
-fn answer_all(mut s: State, mut r: ui.app.Runner<Win, Msg>, asked: std.sync.Channel<rycast.control.Asked>, mut held: Vec<Held>) -> bool
+fn answer_all(mut s: State, mut r: ui.app.Runner<Win, Msg>, asked: std.sync.Channel<bloodtype.control.Asked>, mut held: Vec<Held>) -> bool
     needs { ui.WindowHost, std.sys.Clock } {
-    let waiting: Vec<rycast.control.Asked> = []
+    let waiting: Vec<bloodtype.control.Asked> = []
     let _ = asked.drain(mut waiting)
     let any = !waiting.is_empty()
     for one in move waiting {
         let start = std.sys.Clock.now()
-        let reply: rycast.control.Reply = .Error { code: .Failed, message: "the window is closed" }
+        let reply: bloodtype.control.Reply = .Error { code: .Failed, message: "the window is closed" }
         // Any message will do: it only carries the answer to where commands to the window can go.
         let _ = r.send(mut s, .Launcher, .ClickAway, { mut s, move _m, mut c => { reply = answer(mut s, one.command, mut c); host_settle(mut s, mut c) } })
         if one.command is .Panel(.Search { .. }) {
@@ -39,7 +39,7 @@ fn answer_all(mut s: State, mut r: ui.app.Runner<Win, Msg>, asked: std.sync.Chan
     let kept = move std.mem.replace(mut s.host.promises.kept, [])
     let waits: Vec<Held> = []
     for h in move std.mem.replace(mut held, []) {
-        let reply: Option<rycast.control.Reply> = .None
+        let reply: Option<bloodtype.control.Reply> = .None
         for k in kept { if k.0 == h.promise { reply = .Some(k.1.clone()) } }
         match move reply { .Some(r) => { let Held { asked, .. } = move h; asked.reply(move r) }, .None => waits.push(move h) }
     }

@@ -5,7 +5,7 @@
 
 use naga::back::msl;
 
-/// rune-fx's shaders in the order `rycast.fx`'s `Kind` numbers them. Themes can't name a motion.
+/// rune-fx's shaders in the order `bloodtype.fx`'s `Kind` numbers them. Themes can't name a motion.
 const KINDS: [&str; 8] = ["glow", "pulse", "electric", "fire", "distort", "", "extras", "fill"];
 
 fn main() {
@@ -15,11 +15,11 @@ fn main() {
     let copy = read("copy");
     let shared = format!("{}\n{}\n", read("fx/clip"), read("fx/common"));
     let fx: Vec<Option<String>> = KINDS.iter().map(|k| (!k.is_empty()).then(|| format!("{shared}{}", read(&format!("fx/{k}"))))).collect();
-    let mut wgsl = one("rycast_copy_wgsl", &copy);
-    wgsl += &many("rycast_fx_wgsl", &fx);
+    let mut wgsl = one("bloodtype_copy_wgsl", &copy);
+    wgsl += &many("bloodtype_fx_wgsl", &fx);
     write(&format!("{out}/looks_wgsl.h"), &wgsl);
-    let mut metal = one("rycast_copy_msl", &to_metal(&copy, &["copy_vertex", "copy_fragment"], &COPY));
-    metal += &many("rycast_fx_msl", &fx.iter().map(|f| f.as_ref().map(|f| to_metal(f, &["vs", "fs"], &FX))).collect::<Vec<_>>());
+    let mut metal = one("bloodtype_copy_msl", &to_metal(&copy, &["copy_vertex", "copy_fragment"], &COPY));
+    metal += &many("bloodtype_fx_msl", &fx.iter().map(|f| f.as_ref().map(|f| to_metal(f, &["vs", "fs"], &FX))).collect::<Vec<_>>());
     write(&format!("{out}/looks_msl.h"), &metal);
 }
 

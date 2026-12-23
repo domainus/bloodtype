@@ -1,6 +1,6 @@
 /// AVFoundation: a capture session with one camera and a video output, whose delegate copies each frame
 /// out on a queue of its own.
-namespace rycast.os
+namespace bloodtype.os
 
 @target(os: "macos")
 pub shareable extern service CameraSys {
@@ -15,7 +15,7 @@ pub shareable extern service CameraSys {
     @objc("localizedName") fn name(device: Ref) -> Option<Ref>
     @objc("authorizationStatusForMediaType:") fn access(class: Ref, kind: Ref) -> i64
     @objc("requestAccessForMediaType:completionHandler:") fn request(class: Ref, kind: Ref, block: Ref)
-    @c_symbol("rycast_os_camera_answer") fn answer_work() -> std.ffi.CFn<fn(Option<Ref>, u8) -> ()>
+    @c_symbol("bloodtype_os_camera_answer") fn answer_work() -> std.ffi.CFn<fn(Option<Ref>, u8) -> ()>
     @objc_class("AVCaptureDeviceInput") fn input_class() -> Ref
     @objc("deviceInputWithDevice:error:") fn input(class: Ref, device: Ref, mut error: Option<Ref>) -> Option<Ref>
     @objc_class("AVCaptureSession") fn session_class() -> Ref
@@ -41,9 +41,9 @@ pub shareable extern service CameraSys {
     fn queue(name: std.ffi.CStr, attributes: Option<Ref>) -> Ref = "dispatch_queue_create"
     fn release_queue(queue: Ref) = "dispatch_release"
     fn on_queue(queue: Ref, context: Ref, work: std.ffi.CFn<fn(Option<Ref>) -> ()>) = "dispatch_sync_f"
-    @c_symbol("rycast_os_camera_settled") fn settled_work() -> std.ffi.CFn<fn(Option<Ref>) -> ()>
+    @c_symbol("bloodtype_os_camera_settled") fn settled_work() -> std.ffi.CFn<fn(Option<Ref>) -> ()>
     fn add_method(class: Ref, selector: Ref, work: std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>, Option<Ref>, Option<Ref>) -> ()>, types: std.ffi.CStr) -> u8 = "class_addMethod"
-    @c_symbol("rycast_os_camera_frame") fn frame_work() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>, Option<Ref>, Option<Ref>) -> ()>
+    @c_symbol("bloodtype_os_camera_frame") fn frame_work() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>, Option<Ref>, Option<Ref>) -> ()>
     fn image(sample: Ref) -> Option<Ref> = "CMSampleBufferGetImageBuffer"
     fn format(image: Ref) -> u32 = "CVPixelBufferGetPixelFormatType"
     fn lock(image: Ref, flags: u64) -> i32 = "CVPixelBufferLockBaseAddress"
@@ -85,7 +85,7 @@ priv fn describe_camera(device: Ref) -> CameraDevice needs { Cf, CameraSys } {
     CameraDevice { id: text_of(CameraSys.id(device)) ?? "", name: text_of(CameraSys.name(device)) ?? "Camera" }
 }
 
-/// Whether Rycast may use the camera. The first time macOS asks the user, and this waits.
+/// Whether Blood Type may use the camera. The first time macOS asks the user, and this waits.
 priv fn camera_allowed(kind: Ref) -> bool needs { Cf, CameraSys, NetSys, std.os.Libc, std.sys.Net } fails { Refused } {
     if !(std.os.target() is .MacOs) { return false }
     let status = CameraSys.access(CameraSys.device_class(), kind)
@@ -100,7 +100,7 @@ priv fn camera_allowed(kind: Ref) -> bool needs { Cf, CameraSys, NetSys, std.os.
     CameraSys.access(CameraSys.device_class(), kind) == 3
 }
 
-@c_fn("rycast_os_camera_answer")
+@c_fn("bloodtype_os_camera_answer")
 pub fn on_camera_answer(block: Option<Ref>, _granted: u8) {
     if !(std.os.target() is .MacOs) { return }
     let .Some(me) = block else { return }
@@ -126,7 +126,7 @@ fn mac_camera_start(id: Option<str>) -> CameraPort needs { Cf, CameraSys, Calend
 
     let pipe = pipe_open()?
     let (session, output) = (CameraSys.new(CameraSys.session_class()), CameraSys.new(CameraSys.output_class()))
-    let queue = CameraSys.queue(c"rycast.camera", .None)
+    let queue = CameraSys.queue(c"bloodtype.camera", .None)
     let memory = Cf.calloc(48, 1)
     for p in [(0u64, pipe.write.to_u64()), (AT_WANTED, 1), (AT_SESSION, session.raw), (AT_OUTPUT, output.raw), (AT_DELEGATE, delegate.raw), (AT_QUEUE, queue.raw)] { poke(memory, p.0, p.1) }
     poke(ObserveSys.memory(delegate), 0, memory.raw)
@@ -162,7 +162,7 @@ priv fn delegate_class() -> Option<Ref> needs { ObserveSys, CameraSys } {
     .Some(class)
 }
 
-@c_fn("rycast_os_camera_frame")
+@c_fn("bloodtype_os_camera_frame")
 pub fn on_camera_frame(delegate: Option<Ref>, _selector: Option<Ref>, _output: Option<Ref>, sample: Option<Ref>, _connection: Option<Ref>) {
     if !(std.os.target() is .MacOs) { return }
     let (.Some(me), .Some(buffer)) = (delegate, sample) else { return }
@@ -215,7 +215,7 @@ fn mac_camera_next(port: CameraPort) -> Option<Frame> needs { Cf, std.os.Libc, s
 }
 
 /// Runs on the camera's queue after its last frame.
-@c_fn("rycast_os_camera_settled")
+@c_fn("bloodtype_os_camera_settled")
 pub fn on_camera_settled(_context: Option<Ref>) {}
 
 fn mac_camera_stop(port: CameraPort) needs { Cf, CameraSys, std.os.Libc } {

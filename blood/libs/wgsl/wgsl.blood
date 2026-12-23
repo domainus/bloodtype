@@ -1,6 +1,6 @@
-/// `rycast.wgsl`: the WGSL fragment shader a theme's author wrote, as what each system draws with.
+/// `bloodtype.wgsl`: the WGSL fragment shader a theme's author wrote, as what each system draws with.
 ///
-/// `build` puts Rycast's prelude and the theme's params before the author's text, checks the whole
+/// `build` puts Blood Type's prelude and the theme's params before the author's text, checks the whole
 /// and writes it again as Metal. Linux hands `wgsl` to wgpu as it is; macOS compiles `msl` with
 /// `newLibraryWithSource:` (language version 2.4 or later). `MTLMathModeSafe` is the mode to compile
 /// it with (`fastMathEnabled = NO` before macOS 15): fast maths may assume no NaN or infinity ever
@@ -10,7 +10,7 @@
 /// same three things: the surface (`t_src`, texture 0) as linear, premultiplied light, its sampler
 /// (`s_src`; binding 1, sampler 0 on Metal) and `RuneShaderUniforms` (`u_rune`; binding 2, buffer 0
 /// of both stages on Metal), 496 bytes with `srgb_blend` 1.
-namespace rycast.wgsl
+namespace bloodtype.wgsl
 
 pub struct Shader {
     /// A whole WGSL module.
@@ -41,7 +41,7 @@ priv fn short(text: str) -> str {
     if end < text.len() { "${text[0..end]}…" } else { text.clone() }
 }
 
-/// Checks the module `wgsl`, whose first `hosts` lines are Rycast's, and writes it as Metal.
+/// Checks the module `wgsl`, whose first `hosts` lines are Blood Type's, and writes it as Metal.
 fn translate(wgsl: str, hosts: u32) -> str fails { Oops } {
     let u = parse(wgsl)?
     u.check(hosts)?

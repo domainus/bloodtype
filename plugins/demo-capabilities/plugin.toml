@@ -4,4 +4,4 @@ name = "Demo: Capabilities"
 version = "0.1.0"
 contract = "0.4"
 description = "Command arguments, launch props and context, toast styles and buttons, the HUD, confirm alerts, environment, the frontmost app and Finder's selection."
-permissions = ["selection", "rycast"]
+permissions = ["selection", "bloodtype"]

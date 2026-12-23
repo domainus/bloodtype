@@ -1,7 +1,7 @@
 /// JSON requests and event streams to a service on this machine. The password lives only in a
 /// `Server`'s private header text: showing a `Server` prints its address, and a `WireError` is worded
 /// here from what went wrong, never from what was sent.
-namespace rycast.ai
+namespace bloodtype.ai
 
 /// Why a request failed.
 @derive(Eq)
@@ -82,7 +82,7 @@ priv fn after(text: str, prefix: str) -> Option<str> {
 
 priv fn Server.request(s: Server, method: http.Method, path: str, accept: str) -> http.ClientRequest fails { WireError } {
     try {
-        let r = http.ClientRequest.new(method, "${s.base()}${path}").with_header("User-Agent", "rycast")?.with_header("Accept", accept)?
+        let r = http.ClientRequest.new(method, "${s.base()}${path}").with_header("User-Agent", "bloodtype")?.with_header("Accept", accept)?
         if s.auth.is_empty() { r } else { r.with_header("Authorization", s.auth)? }
     } catch { _ => fail WireError.Shape { why: "a password OpenCode can't take" } }
 }

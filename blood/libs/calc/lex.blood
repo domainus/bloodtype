@@ -2,7 +2,7 @@
 /// become the symbol they spell here, after an operand only, as Tinycast's tokenizer does
 /// (`Tinycast/Features/Calculator/Model/CalcOperator.swift`): then they take the ordinary
 /// precedence, and no phrase has to define them.
-namespace rycast.calc
+namespace bloodtype.calc
 
 @derive(Copy)
 enum Tok {

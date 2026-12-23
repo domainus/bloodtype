@@ -1,5 +1,5 @@
 /// Settings → Extensions: each plugin with its permissions, its preferences and its switch.
-namespace rycast
+namespace bloodtype
 
 fn extensions_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     if s.plugins.running.is_empty() && s.plugins.off.is_empty() {
@@ -20,7 +20,7 @@ fn extensions_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     }
     let errors = plugin_errors(s)
     for i in 0..errors.len() { v.row("error-${i}", ui.Box { pad: ui.Insets.xy(10.0, 0.0) }) { mut v => kit.paragraph(look, mut v, "text", errors[i], look.style.types.body, .Danger) } }
-    // As their folders list, Rycast's own first: a reload moves a plugin in `running`.
+    // As their folders list, Blood Type's own first: a reload moves a plugin in `running`.
     let order = [i for i in 0..s.plugins.running.len()]
     order.sort_by { (a: u64, b: u64) -> Ordering =>
         let own = s.plugins.running[a].builtin
@@ -56,7 +56,7 @@ priv fn manage(s: State, id: str, builtin: bool, on: bool, look: kit.Look, mut v
 
 fn plugin_msg(move does: PluginEdit) -> Msg { .Settings(.Plugin(does)) }
 
-priv fn plugin_card(s: State, p: Plugin, tasks: [rycast.control.TaskInfo], mut look: kit.Look, mut v: ui.View<Msg>) {
+priv fn plugin_card(s: State, p: Plugin, tasks: [bloodtype.control.TaskInfo], mut look: kit.Look, mut v: ui.View<Msg>) {
     let id = p.manifest.id.clone()
     let ground = look.palette.ground()
     v.col("plugin-${id}", ui.Box { gap: 8.0 }) { mut v =>
@@ -79,7 +79,7 @@ priv fn plugin_card(s: State, p: Plugin, tasks: [rycast.control.TaskInfo], mut l
     }
 }
 
-priv fn task_row(t: rycast.control.TaskInfo, mut look: kit.Look, mut v: ui.View<Msg>, first: bool) {
+priv fn task_row(t: bloodtype.control.TaskInfo, mut look: kit.Look, mut v: ui.View<Msg>, first: bool) {
     kit.setting(mut look, mut v, "task-${t.id}", kit.Words { title: "Background task: ${t.id[t.plugin.len() + 1..t.id.len()]}", about: task_about(t), first: first }) { mut look, mut v =>
         let ground = kit.card_ground(look)
         kit.push(look, mut v, "run", "Run Now", .Some(plugin_msg(.RunTask(t.id.clone()))), ground)
@@ -88,7 +88,7 @@ priv fn task_row(t: rycast.control.TaskInfo, mut look: kit.Look, mut v: ui.View<
 }
 
 /// When a task runs, when it did, and what is wrong with it.
-fn task_about(t: rycast.control.TaskInfo) -> str {
+fn task_about(t: bloodtype.control.TaskInfo) -> str {
     let out = "Runs ${std.text.join(t.triggers, "; ")}."
     match (t.last_run, t.next_run) {
         (.Some(last), .Some(next)) => out = "${out} Last ran ${last}, next ${next}."
@@ -110,7 +110,7 @@ priv fn consent_row(s: State, p: Plugin, name: str, mut look: kit.Look, mut v: u
     let plugin = p.manifest.id.clone()
     let what = if name.starts_with("net:") { "Send HTTP requests to ${name[4..name.len()]}" }
         else if name.starts_with("files.watch:") { "See which files change in ${name[12..name.len()]}" }
-        else if rycast.plugins.permission(name) is .Some(known) { if known.doc.ends_with(".") { known.doc[0..known.doc.len() - 1].clone() } else { known.doc.clone() } }
+        else if bloodtype.plugins.permission(name) is .Some(known) { if known.doc.ends_with(".") { known.doc[0..known.doc.len() - 1].clone() } else { known.doc.clone() } }
         else { name.clone() }
     let answer = s.host.gate.grant(plugin, name)
     let asked = !p.builtin && asks_first(name)
@@ -124,13 +124,13 @@ priv fn consent_row(s: State, p: Plugin, name: str, mut look: kit.Look, mut v: u
     }
 }
 
-priv fn pref_row(s: State, plugin: str, p: rycast.plugins.Preference, mut look: kit.Look, mut v: ui.View<Msg>, first: bool) {
+priv fn pref_row(s: State, plugin: str, p: bloodtype.plugins.Preference, mut look: kit.Look, mut v: ui.View<Msg>, first: bool) {
     kit.setting(mut look, mut v, "pref-${p.id}", kit.Words { title: p.title.clone(), about: p.description.clone() ?? "", first: first }) { mut look, mut v =>
         pref_control(s, plugin, p, mut look, mut v)
     }
 }
 
-priv fn pref_control(s: State, plugin: str, p: rycast.plugins.Preference, mut look: kit.Look, mut v: ui.View<Msg>) {
+priv fn pref_control(s: State, plugin: str, p: bloodtype.plugins.Preference, mut look: kit.Look, mut v: ui.View<Msg>) {
     let now = pref_value(s, plugin, p)
     match p.kind {
         "checkbox" => {
@@ -151,7 +151,7 @@ priv fn pref_control(s: State, plugin: str, p: rycast.plugins.Preference, mut lo
 }
 
 test "a task's row says when it runs and what is wrong" {
-    let t = rycast.control.TaskInfo { id: "a.b", plugin: "a", triggers: ["every hour", "on each copy"], on: true, status: "waiting", next_run: .Some("at 10:00") }
+    let t = bloodtype.control.TaskInfo { id: "a.b", plugin: "a", triggers: ["every hour", "on each copy"], on: true, status: "waiting", next_run: .Some("at 10:00") }
     assert task_about(t) == "Runs every hour; on each copy. Next at 10:00."
     t.last_run = .Some("at 9:00")
     t.status = "failed; trying again at 9:30"

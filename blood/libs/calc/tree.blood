@@ -1,6 +1,6 @@
 /// Readings of some text as trees of small nodes, held in one arena and named by their place in it.
 /// Two readings share whatever they have in common, and nothing here is counted or cloned.
-namespace rycast.calc
+namespace bloodtype.calc
 
 @derive(Copy, Eq)
 enum BinOp { Add, Subtract, Multiply, Divide, Mod, Power, Same, Differs, Less, LessSame, More, MoreSame, And, Or }

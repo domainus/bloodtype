@@ -1,7 +1,7 @@
 /// What each expression is: its type, its value when it is constant, and what its names mean.
 /// Follows the WGSL specification where naga does, and naga where they differ, since naga is what
 /// compiles the module on Linux.
-namespace rycast.wgsl
+namespace bloodtype.wgsl
 
 fn Unit.ty(u: Unit, e: u32) -> Ty { u.info[e].ty }
 fn Unit.value(u: Unit, e: u32) -> u32 { u.info[e].val }

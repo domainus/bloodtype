@@ -1,6 +1,6 @@
 /// The fills: styles that paint the whole shape. Names, starting values and presets are rune-fx's
 /// (`fill/styles.rs`, `catalog.rs`).
-namespace rycast.fx
+namespace bloodtype.fx
 
 /// Up to six colours in order, in linear light.
 struct Stops { n: u64, c: [[f32; 3]; 6] }

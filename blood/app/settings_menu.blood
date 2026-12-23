@@ -1,5 +1,5 @@
 /// Settings' pop-up buttons: what each one offers, and what choosing does.
-namespace rycast
+namespace bloodtype
 
 /// Which pop-up button.
 @derive(Eq)
@@ -15,16 +15,16 @@ priv fn offered(s: State, of: MenuOf) -> (Vec<str>, Option<u64>) {
         .HyperKey => {
             let titles: Vec<str> = ["None"]
             let now: u64 = 0
-            for i in 0..rycast.os.HYPER_KEYS.len() {
-                titles.push(rycast.os.HYPER_KEYS[i].2.clone())
-                if c.key is .Some(k) { if k == rycast.os.HYPER_KEYS[i].1 { now = i + 1 } }
+            for i in 0..bloodtype.os.HYPER_KEYS.len() {
+                titles.push(bloodtype.os.HYPER_KEYS[i].2.clone())
+                if c.key is .Some(k) { if k == bloodtype.os.HYPER_KEYS[i].1 { now = i + 1 } }
             }
             (titles, .Some(now))
         }
         .QuickPress => {
             let now: u64 = 0
-            for i in 0..rycast.os.QUICK_PRESSES.len() { if rycast.os.QUICK_PRESSES[i].1 == c.quick_press { now = i } }
-            ([q.2.clone() for q in rycast.os.QUICK_PRESSES], .Some(now))
+            for i in 0..bloodtype.os.QUICK_PRESSES.len() { if bloodtype.os.QUICK_PRESSES[i].1 == c.quick_press { now = i } }
+            ([q.2.clone() for q in bloodtype.os.QUICK_PRESSES], .Some(now))
         }
         .Pref { plugin, id } => {
             let .Some(p) = pref_of(s, plugin, id) else { return ([], .None) }
@@ -45,8 +45,8 @@ pub fn menu_step(mut s: State, move of: MenuOf, move does: kit.PopEvent) {
 priv fn take_choice(mut s: State, of: MenuOf, row: u64) {
     let c = s.settings.hyper.choice.clone()
     match of {
-        .HyperKey => choose_hyper(mut s, c.with_key(if row == 0 { .None } else { .Some(rycast.os.HYPER_KEYS[row - 1].1.clone()) }))
-        .QuickPress => { c.quick_press = rycast.os.QUICK_PRESSES[row].1.clone(); choose_hyper(mut s, c) }
+        .HyperKey => choose_hyper(mut s, c.with_key(if row == 0 { .None } else { .Some(bloodtype.os.HYPER_KEYS[row - 1].1.clone()) }))
+        .QuickPress => { c.quick_press = bloodtype.os.QUICK_PRESSES[row].1.clone(); choose_hyper(mut s, c) }
         .Pref { plugin, id } => {
             // The plugin may have reloaded with other choices since the menu opened.
             let (titles, _) = offered(s, of)

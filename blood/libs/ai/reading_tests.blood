@@ -1,5 +1,5 @@
 /// Reading what OpenCode sends: models, servers, forms and events.
-namespace rycast.ai
+namespace bloodtype.ai
 
 priv fn json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
 

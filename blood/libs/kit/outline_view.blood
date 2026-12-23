@@ -1,7 +1,7 @@
 /// Draws a read outline with the theme's palette and type: frames like the launcher's cards, items
 /// with a status dot, facts ruled like a detail view's metadata, chat lines as Quick AI's bubbles,
 /// and Settings-style toggles and buttons. Nothing in it can be pressed: it is a picture of a UI.
-namespace rycast.kit
+namespace bloodtype.kit
 
 priv const PART_GAP: f32 = 10.0
 priv const FRAME_PAD: f32 = 14.0
@@ -152,7 +152,7 @@ priv fn draw_part<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, part: Part,
                 v.col("in", ui.Box { pad: ui.Insets.xy(FRAME_PAD, FRAME_PAD) }) { mut v => stack_parts(mut look, mut v, kids, width - 2.0 * FRAME_PAD, PART_GAP, raised) }
             }
         }
-        .Arrow => v.row_ix(ix, ui.Box { align: .Center, justify: .Center, ..all }) { mut v => look.icons.draw(mut v, "arrow", "rycast-arrow-right", 14.0, p.rgba(.SecondaryText)) }
+        .Arrow => v.row_ix(ix, ui.Box { align: .Center, justify: .Center, ..all }) { mut v => look.icons.draw(mut v, "arrow", "bloodtype-arrow-right", 14.0, p.rgba(.SecondaryText)) }
         .Title { text } => v.row_ix(ix, ui.Box { align: .Center, ..all }) { mut v => label(look, mut v, "text", text, t.title, .Text) }
         .Text { text } => {
             let set = wrapped(mut look, mut v, text, t.body, .Text, width)

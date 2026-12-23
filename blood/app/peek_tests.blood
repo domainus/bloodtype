@@ -1,5 +1,5 @@
 /// What Quick Look reads.
-namespace rycast
+namespace bloodtype
 
 priv fn peek(path: str) -> Holds needs { std.sys.Fs, std.sys.Clock } { read_peek(path) }
 

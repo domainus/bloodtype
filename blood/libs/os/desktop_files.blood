@@ -1,11 +1,11 @@
 /// Linux apps: every `.desktop` file under `<data dir>/applications/` (XDG Desktop Entry spec),
 /// the user's data dir first so a user override hides the system entry with the same id.
-namespace rycast.os
+namespace bloodtype.os
 
 /// How deep under `applications/` vendors put their files.
 priv const DEEPEST: u64 = 3
 
-priv fn scan_desktop_files(session: rycast.platform.Session) -> Vec<App> needs { std.sys.Fs } {
+priv fn scan_desktop_files(session: bloodtype.platform.Session) -> Vec<App> needs { std.sys.Fs } {
     let seen: Map<str, bool> = []
     let found: Vec<App> = []
     for dir in session.data_dirs {

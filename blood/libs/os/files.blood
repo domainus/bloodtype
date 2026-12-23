@@ -3,7 +3,7 @@
 /// questions, from the strictest to the loosest, and the caller ranks the names it gets. Linux asks
 /// `plocate` or `locate` once, which knows what its daily `updatedb` saw. A query that reads as a path
 /// lists that one folder instead. Everything here reads the disk: call it on a worker.
-namespace rycast.os
+namespace bloodtype.os
 
 /// The most lines read from one question: enough to rank well, never a flood.
 priv const MOST_LINES: u64 = 256
@@ -206,7 +206,7 @@ pub fn file_info(path: str) -> Option<FileInfo> needs { std.sys.Fs } {
 }
 
 /// The files selected in Finder's front window, asked of Finder through AppleScript. The first time,
-/// macOS asks the user whether Rycast may control Finder.
+/// macOS asks the user whether Blood Type may control Finder.
 pub fn finder_selection() -> Vec<str> needs { std.sys.Process } fails { Refused } {
     if !std.os.macos() { fail Refused { why: "The file manager's selection can't be read on Linux" } }
     let script = "tell application \"Finder\"\nset out to \"\"\nrepeat with f in (get selection)\nset out to out & POSIX path of (f as alias) & linefeed\nend repeat\nreturn out\nend tell"

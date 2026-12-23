@@ -5,7 +5,7 @@
 // preference) and Tinycast's rule that nothing runs per keystroke: the rows are handed to the
 // host once, as data, and the host's own matcher ranks them.
 
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 const data = require("./data");
 
 /** How many recently used glyphs the grid shows first. */

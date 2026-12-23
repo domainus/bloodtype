@@ -1,6 +1,6 @@
 /// Hold ⌘ for a moment and the first nine rows show ⌘1 to ⌘9 (Alfred's ⌘-number hotkeys: a result you
 /// can see is one chord away). The hint waits, so ⌘K and every other chord don't flash it.
-namespace rycast.launcher
+namespace bloodtype.launcher
 
 /// The most rows a digit reaches.
 pub const DIGITS: u64 = 9

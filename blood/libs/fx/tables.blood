@@ -1,7 +1,7 @@
 /// The tables of things that move by themselves: embers, sparkles, an aurora's curtains, a mesh's
 /// points, metaballs and the blue-noise tile. Each is worked out once a frame here rather than once
 /// a pixel. Follows rune-fx's `cpu.rs`, draw for draw.
-namespace rycast.fx
+namespace bloodtype.fx
 
 /// Lays `more` on the end of the table.
 fn add(mut data: Vec<f32>, more: [f32]) { for x in more { data.push(x) } }

@@ -1,10 +1,10 @@
 // The JavaScript side of a plugin's sandbox. Blood Type puts this in front of a plugin's own
 // modules and runs both as one session of the engine, with no host functions at all: what a plugin
 // asks for (a service call, a log line, a changed contribution) is written down here and read by
-// `take()` after each call. A plugin can't reach anything Rycast didn't hand it as data.
+// `take()` after each call. A plugin can't reach anything Blood Type didn't hand it as data.
 //
 // Behaviour follows crates/rycast-plugin-runtime (context.rs, services.rs, triggers.rs).
-const $rycast = (function () {
+const $bloodtype = (function () {
   const modules = Object.create(null); // path -> function(module, exports, require)
   const loaded = Object.create(null);
   let world = null; // { id, contract, permissions, methods, prefs, defaults, store, environment }
@@ -295,6 +295,8 @@ const $rycast = (function () {
     calls.push({ id: 0, method: method, args: args.map(plain) });
   }
   function service(name) {
+    // Its name in plugins written before the app was called Blood Type.
+    if (name === "Rycast") name = "BloodType";
     const mine = world.methods.filter(function (m) { return m.service === name; });
     if (mine.length === 0) throw new Error("no service `" + name + "`");
     const out = {};
@@ -324,11 +326,12 @@ const $rycast = (function () {
     },
   };
   function resolve(from, name) {
-    if (name === "@rycast/plugin") return name;
+    // `@rycast/plugin` is its name in plugins written before the app was called Blood Type.
+    if (name === "@bloodtype/plugin" || name === "@rycast/plugin") return "@bloodtype/plugin";
     let parts;
     if (name.startsWith("@self/")) parts = [];
     else if (name.startsWith("./") || name.startsWith("../")) parts = from.split("/").slice(0, -1);
-    else throw new Error("can't require `" + name + "`: use `@rycast/plugin`, `@self/<path>` or `./<path>`");
+    else throw new Error("can't require `" + name + "`: use `@bloodtype/plugin`, `@self/<path>` or `./<path>`");
     for (const p of name.replace(/^@self\//, "").split("/")) {
       if (p === "..") { if (parts.length === 0) throw new Error("`" + name + "` leaves the plugin's folder"); parts.pop(); }
       else if (p !== "." && p !== "") parts.push(p);
@@ -343,7 +346,7 @@ const $rycast = (function () {
     loaded[path] = module;
     modules[path].call(undefined, module, module.exports, function (name) {
       const found = resolve(path, name);
-      return found === "@rycast/plugin" ? plugin : load(found);
+      return found === "@bloodtype/plugin" ? plugin : load(found);
     });
     return module.exports;
   }
@@ -429,4 +432,4 @@ const $rycast = (function () {
   const globals = { setTimeout: setTimeout, setInterval: setInterval, clearTimeout: clearTimeout, clearInterval: clearTimeout, console: console };
   return { modules: modules, host: host, globals: globals };
 })();
-const { setTimeout, setInterval, clearTimeout, clearInterval, console } = $rycast.globals;
+const { setTimeout, setInterval, clearTimeout, clearInterval, console } = $bloodtype.globals;

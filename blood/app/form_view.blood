@@ -1,5 +1,5 @@
 /// Draws the top view's form.
-namespace rycast
+namespace bloodtype
 
 /// Where the control of field `at` sits, for giving it the keyboard.
 pub fn field_id(at: u64) -> ui.Id { fields_id().child("field-${at}").child("control").child("input") }
@@ -16,7 +16,7 @@ pub fn form(s: State, page: Page, mut look: kit.Look, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn field(s: State, f: rycast.views.FormField, now: Field, at: u64, clock: LocalTime, mut look: kit.Look, mut v: ui.View<Msg>) {
+priv fn field(s: State, f: bloodtype.views.FormField, now: Field, at: u64, clock: LocalTime, mut look: kit.Look, mut v: ui.View<Msg>) {
     // Edge to edge, as Raycast's line between groups runs.
     if f.kind is .Separator {
         v.col("field-${at}", ui.Box { pad: ui.Insets.xy(0.0, 4.0) }) { mut v => kit.rule(look, mut v, "rule", look.palette.ground()) }
@@ -36,7 +36,7 @@ priv fn field(s: State, f: rycast.views.FormField, now: Field, at: u64, clock: L
     }
 }
 
-priv fn control(f: rycast.views.FormField, input: Input, at: u64, mut look: kit.Look, mut v: ui.View<Msg>) {
+priv fn control(f: bloodtype.views.FormField, input: Input, at: u64, mut look: kit.Look, mut v: ui.View<Msg>) {
     match input {
         .Text(edit) => kit.form_field(look, mut v, "input", f.placeholder.clone() ?? "", edit, { move change => .Field { at, change } })
         .Secret(edit) => kit.form_field(look, mut v, "input", f.placeholder.clone() ?? "", edit.shown, { move change => .Field { at, change } })

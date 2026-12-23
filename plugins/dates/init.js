@@ -8,7 +8,7 @@
 // time zone conversions (Tinycast/Features/Calculator/). Test phrases:
 // design/calculator-test-phrases.md, "Dates and time zones".
 
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 
 /** @param {string} id an IANA zone id */
 const zone = (id) => `zone("${id}")`;

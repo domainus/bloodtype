@@ -1,7 +1,7 @@
 /// What an action id names. Ids travel as text through hotkey files, saved rankings and the CLI;
 /// `ActionId.parse` reads that text once, where it comes in, and everything after matches on the
 /// enum.
-namespace rycast.launcher
+namespace bloodtype.launcher
 
 /// `ActionId.Summon` as text, for the default hotkey.
 pub const SUMMON: str = "launcher.summon"

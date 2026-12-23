@@ -1,7 +1,7 @@
 /// A query in, an answer row (or a reason for none) out. Readings are ranked by phrase words
 /// matched, then phrases used (fewest first); a remaining tie goes to the first found, which is the
 /// order the sets were added and, inside a set, the order its phrases are listed.
-namespace rycast.calc
+namespace bloodtype.calc
 
 /// The answer row.
 @derive(Eq, Show)
@@ -31,7 +31,7 @@ pub enum Silence {
     NotShowable(Kind)
 }
 
-/// As `rycast calc` says it.
+/// As `bloodtype calc` says it.
 pub fn Silence.text(s: Silence) -> str {
     match s {
         .Empty => "empty"
@@ -45,7 +45,7 @@ pub fn Silence.text(s: Silence) -> str {
 @derive(Eq, Show)
 pub enum Outcome { Answer(Answer), Silent(Silence) }
 
-/// One reading, for `rycast calc --explain`.
+/// One reading, for `bloodtype calc --explain`.
 @derive(Eq, Show)
 pub struct Reading {
     /// Fully bracketed.

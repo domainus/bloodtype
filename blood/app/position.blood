@@ -7,7 +7,7 @@
 /// lines: the home spot's left and right edges, top to bottom of the screen, and its top edge across
 /// it. The default top is 18% of the display's full height, as Raycast measures; Tinycast takes 18%
 /// of the area under the menu bar. All of it is in points from one display's top left.
-namespace rycast
+namespace bloodtype
 
 @derive(Copy, Eq, Show, std.Json)
 pub struct Spot { pub x: f32, pub y: f32 }
@@ -199,7 +199,7 @@ pub struct Placement {
     pub guides: Option<GuideShow> = .None
 }
 
-pub fn Placement.load(store: rycast.store.Store) -> Placement needs { std.sys.Fs } { Placement { saved: store.read<Spots>("window-position") ?? Spots { spots: [] } } }
+pub fn Placement.load(store: bloodtype.store.Store) -> Placement needs { std.sys.Fs } { Placement { saved: store.read<Spots>("window-position") ?? Spots { spots: [] } } }
 
 /// The frame clock runs while the panel is dragged and until the guides have gone.
 pub fn Placement.is_moving(p: Placement) -> bool { !(p.drag is .Resting) || p.guides.is_some() }
@@ -325,16 +325,16 @@ priv fn main_height(monitors: [Monitor]) -> f32 {
 }
 
 /// Looks at the displays, the main one first, and the pointer. Window's thread.
-pub fn look_around(mut w: ui.Window) -> Sight needs { ui.WindowHost, rycast.os.Accessibility, rycast.os.Desktop } {
+pub fn look_around(mut w: ui.Window) -> Sight needs { ui.WindowHost, bloodtype.os.Accessibility, bloodtype.os.Desktop } {
     let monitors: Vec<Monitor> = []
     if std.os.macos() {
-        let screens = try { rycast.os.Accessibility.screens()? } catch { rycast.os.Refused { .. } => [] }
+        let screens = try { bloodtype.os.Accessibility.screens()? } catch { bloodtype.os.Refused { .. } => [] }
         for r in screens {
             let m = Monitor { key: "display ${r.id}", at: Spot { x: r.frame.x.to_f32(), y: r.frame.y.to_f32() }, w: r.frame.w.to_f32(), h: r.frame.h.to_f32() }
             if m.at.x == 0.0 && m.at.y == 0.0 { monitors.insert(0, m) ?? () } else { monitors.push(m) }
         }
         let height = main_height(monitors)
-        let pointer: Option<Spot> = if rycast.os.Desktop.pointer() is .Some(p) { .Some(Spot { x: p.0.to_f32(), y: p.1.to_f32() }) } else { .None }
+        let pointer: Option<Spot> = if bloodtype.os.Desktop.pointer() is .Some(p) { .Some(Spot { x: p.0.to_f32(), y: p.1.to_f32() }) } else { .None }
         let panel: Option<Spot> = if w.panel_origin() is .Some(o) { .Some(Spot { x: o.0, y: height - o.1 - kit.PANEL_H }) } else { .None }
         return Sight { monitors, pointer, panel }
     }

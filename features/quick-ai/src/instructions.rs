@@ -16,9 +16,10 @@ const TEXT: &str = include_str!("instructions/AGENTS.md");
 /// Writes `<dir>/AGENTS.md`, replacing an older copy. Runs off the UI thread.
 pub fn install(workspace: &Path) -> std::io::Result<()> {
     let file = workspace.join("AGENTS.md");
-    if std::fs::read_to_string(&file).ok().as_deref() != Some(TEXT) {
+    let text = rycast_control::names::rycast(TEXT);
+    if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) {
         std::fs::create_dir_all(workspace)?;
-        std::fs::write(&file, TEXT)?;
+        std::fs::write(&file, text)?;
     }
     Ok(())
 }

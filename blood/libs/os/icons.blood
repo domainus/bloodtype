@@ -1,6 +1,6 @@
 /// Pictures of apps: found, decoded and scaled on a worker, and kept on disk as raw pixels so a
 /// later launch draws them without searching again.
-namespace rycast.os
+namespace bloodtype.os
 
 /// Straight-alpha RGBA, `w * h * 4` bytes.
 @derive(Eq)
@@ -43,7 +43,7 @@ pub layer Icons.Native: Icons needs { Cf, IconSys } {
 
 /// The icon of the app at `path`, `ICON_PX` square, from the cache folder or drawn anew. The cache
 /// goes by path and modification time, so an updated app gets its new icon.
-pub fn app_icon(session: rycast.platform.Session, cache: str, path: str) -> Option<Picture> needs { std.sys.Fs, Icons } {
+pub fn app_icon(session: bloodtype.platform.Session, cache: str, path: str) -> Option<Picture> needs { std.sys.Fs, Icons } {
     let stamp = try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => 0 }
     let kept = "${cache}/${cache_name(path, stamp)}"
     let bytes = try { std.sys.Fs.read(kept)? } catch { std.sys.IoError { .. } => [] }
@@ -82,7 +82,7 @@ priv fn word_at(bytes: [u8], at: u64) -> u32 {
 }
 
 /// Finds and draws the icon a `.desktop` file names (Icon Theme spec, without theme inheritance).
-priv fn find_icon(session: rycast.platform.Session, path: str) -> Option<Picture> needs { std.sys.Fs } {
+priv fn find_icon(session: bloodtype.platform.Session, path: str) -> Option<Picture> needs { std.sys.Fs } {
     let text = try { std.sys.Fs.read_text(path)? } catch { _ => return .None }
     let .Some(name) = Entry.parse(text).get("Icon") else { return .None }
     if name.starts_with("/") { return draw_file(name) }

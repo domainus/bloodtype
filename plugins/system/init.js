@@ -4,7 +4,7 @@
 // Esc cancels.
 // Each is a command, so it can have an alias and a hotkey (⌘K).
 
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 const { COMMANDS } = require("./actions");
 
 module.exports = plugin.defineLauncher((ctx) => {

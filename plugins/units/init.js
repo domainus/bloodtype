@@ -6,7 +6,7 @@
 // 1 lb = 0.45359237 kg, 1 gal = 231 in^3, standard gravity 9.80665 m/s^2. Volumes are US
 // customary, not imperial. This plugin owns `cup`: other plugins must not define it.
 
-const plugin = require("@rycast/plugin");
+const plugin = require("@bloodtype/plugin");
 
 /**
  * A unit name with its spellings.

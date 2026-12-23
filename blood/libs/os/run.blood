@@ -1,6 +1,6 @@
 /// Running a program and waiting for it, and HTTP through the system's `curl` (it brings the OS's
 /// certificates and proxy settings, and adds no TLS stack to the app).
-namespace rycast.os
+namespace bloodtype.os
 
 pub struct Program {
     pub name: str
@@ -62,11 +62,11 @@ pub fn run_ok(name: str, move args: Vec<str>) -> str needs { std.sys.Process } f
 /// system's short one, so tools installed by Homebrew, rustup or a version manager aren't found
 /// without it. `.None` when the shell can't be asked. The shell reads its rc files, up to 5 seconds:
 /// ask once, on a worker, and hand the answer to `run` as `PATH=…` in `env`.
-pub fn login_path(session: rycast.platform.Session) -> Option<str> needs { std.sys.Process } {
+pub fn login_path(session: bloodtype.platform.Session) -> Option<str> needs { std.sys.Process } {
     // Interactive and login, as a terminal would start it, so a `PATH` set in either kind of rc file
     // counts. `env` prints it `:`-joined whatever the shell (fish keeps a list). The mark skips
     // anything the rc files print.
-    let mark = "__RYCAST_ENV__"
+    let mark = "__BLOODTYPE_ENV__"
     let ran = try { run(Program { name: session.shell.clone(), args: ["-i", "-l", "-c", "echo ${mark}; /usr/bin/env"], timeout_ms: 5_000 })? } catch { Refused { .. } => return .None }
     let env = try { ran.stdout.split_once(mark)?.after.clone() } catch { std.NotFound { .. } => return .None }
     for line in env.lines() { if line.starts_with("PATH=") && line.len() > 5 { return .Some(line[5..line.len()].clone()) } }

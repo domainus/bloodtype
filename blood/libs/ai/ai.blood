@@ -1,4 +1,4 @@
-/// `rycast.ai`: Quick AI without its look.
+/// `bloodtype.ai`: Quick AI without its look.
 ///
 /// The app holds one `Ai` in its state and draws it. It gives `step` an `Event` for everything that
 /// happens and carries out the `Effect`s that come back. Nothing here draws, and `step` never waits.
@@ -14,7 +14,7 @@
 /// changed only by `step`.
 ///
 /// **Events to send.** The first half of `Event` is what the user does (`Ask`, `Stop`, `Decide`,
-/// `Answer`, `Open`, `Delete`…). `Ai.command` does the same for `rycast ai …` and gives its reply. The
+/// `Answer`, `Open`, `Delete`…). `Ai.command` does the same for `bloodtype ai …` and gives its reply. The
 /// second half comes from the workers and is passed to `step` as it is, in the order it was posted.
 ///
 /// **Effects to run.** `.Work` goes to any worker (several may run them at once): `perform`. `.Store`
@@ -23,7 +23,7 @@
 /// `.Notice`, and what changed (`.ChatsChanged`, `.ModelsChanged`, `.ServersChanged`).
 ///
 /// **Two tasks that live as long as the app**, each sleeping until `Link.point` names a service:
-/// `follow_events` (the answers as they come, reconnecting by itself) and `offer_tools` (Rycast's
+/// `follow_events` (the answers as they come, reconnecting by itself) and `offer_tools` (Blood Type's
 /// commands as the model's tools). Both end when their task is cancelled. `Link.new` makes what they
 /// share, and `Link.call_tool` is plugins' `MCP.Call`, for any worker.
 ///
@@ -33,15 +33,15 @@
 /// **Files**, all under `<data>/ai/` and as the Rust app writes them: `chats.json` (the list),
 /// `<chat>.json`, `model.json`, `mcp-servers.json`, `saved-programs.json`, `attachments/<key>/<name>`,
 /// and the folders OpenCode works in, `workspace/` and `asks/`.
-namespace rycast.ai
+namespace bloodtype.ai
 
 /// Quick AI with nothing kept, in a chat that begins now.
-pub fn Ai.new(store: rycast.store.Store, now_ms: u64) -> Ai {
-    Ai { live: Live { chat: Chat.new("c${now_ms}", now_ms) }, store: rycast.store.Store { dir: store.dir.clone(), mode: store.mode } }
+pub fn Ai.new(store: bloodtype.store.Store, now_ms: u64) -> Ai {
+    Ai { live: Live { chat: Chat.new("c${now_ms}", now_ms) }, store: bloodtype.store.Store { dir: store.dir.clone(), mode: store.mode } }
 }
 
 /// Quick AI as it was left. `store` is the one for `<data>/ai`.
-pub fn Ai.load(store: rycast.store.Store, now_ms: u64) -> Ai needs { std.sys.Fs } {
+pub fn Ai.load(store: bloodtype.store.Store, now_ms: u64) -> Ai needs { std.sys.Fs } {
     let ai = Ai.new(store, now_ms)
     ai.chats = store.read<Vec<Entry>>("chats") ?? []
     ai.pick = store.read<Pick>("model") ?? .Default
@@ -59,17 +59,17 @@ pub fn Ai.placeholder(ai: Ai) -> str {
     if chat.turns.is_empty() { "Ask ${who}…" } else { "Ask ${who} a follow-up…" }
 }
 
-/// What OpenCode is asking to do, in a line. Rycast's tools are its commands, so it names the
+/// What OpenCode is asking to do, in a line. Blood Type's tools are its commands, so it names the
 /// command.
 pub fn asking(ask: PermissionAsk) -> str {
-    let what = match after(ask.action, "rycast_") {
+    let what = match own_tool(ask.action) {
         .Some(tool) => "run Blood Type's “${tool.replace("_", " ")}” command"
         .None => ask.action.clone()
     }
     if ask.resources.is_empty() { what } else { "${what}: ${std.text.join(ask.resources, ", ")}" }
 }
 
-/// A finished answer's tool calls in one line, each tool named once: "Used Rycast: search, hotkeys
+/// A finished answer's tool calls in one line, each tool named once: "Used Blood Type: search, hotkeys
 /// list". Nothing when it used none.
 pub fn Reply.tools_line(r: Reply) -> Option<str> {
     let names: Vec<str> = []
@@ -77,14 +77,17 @@ pub fn Reply.tools_line(r: Reply) -> Option<str> {
     for b in r.blocks {
         if b is .Tool { name, .. } && !names.contains(name) {
             names.push(name.clone())
-            if after(name, "rycast_") is .Some(tool) { own.push(tool.replace("_", " ")) }
+            if own_tool(name) is .Some(tool) { own.push(tool.replace("_", " ")) }
         }
     }
     if names.is_empty() { return .None }
     if own.len() == names.len() { return .Some("Used Blood Type: ${std.text.join(own, ", ")}") }
-    let shown = names.map { n => match after(n, "rycast_") { .Some(tool) => "Blood Type · ${tool.replace("_", " ")}", .None => n.clone() } }
+    let shown = names.map { n => match own_tool(n) { .Some(tool) => "Blood Type · ${tool.replace("_", " ")}", .None => n.clone() } }
     .Some("Used ${std.text.join(shown, ", ")}")
 }
 
 /// Whether any of the answer's tools failed, which the line's mark shows.
 pub fn Reply.tool_failed(r: Reply) -> bool { r.blocks.any { b => b is .Tool { state: .Failed, .. } } }
+
+/// The tool `name` is, for one of Blood Type's own. Chats from before the app had that name say `rycast_`.
+priv fn own_tool(name: str) -> Option<str> { if after(name, "bloodtype_") is .Some(tool) { .Some(tool) } else { after(name, "rycast_") } }
