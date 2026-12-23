@@ -63,9 +63,12 @@ pub struct Settings {
     pub filter: ui.TextField = ui.TextField {}
     pub recorder: rycast.launcher.Recorder = .Idle
     pub picker: Picker = .Closed
+    pub menu: SettingsMenu = .Shut
     pub uninstall: Uninstall = .Idle
     pub edits: Vec<Edit> = []
     pub reach: Reach = .Nowhere
+    /// Asked for while it is open: its window comes to the front at its next turn.
+    pub raise: bool = false
     pub login: LoginState = .Unknown
     pub hyper: Hyper
 }
@@ -111,6 +114,7 @@ pub enum SettingsMsg {
     Edit { does: ThemeEdit }
     Plugin { does: PluginEdit }
     Hyper { choice: HyperChoice }
+    Menu { of: MenuOf, does: kit.PopEvent }
     /// Asks the system for one of the Hyper Key's permissions.
     Allow { grant: rycast.os.HyperGrant }
 }
@@ -160,7 +164,7 @@ pub fn open_settings(mut s: State, tab: Tab) {
     // Asked each time: the user may have changed it in System Settings meanwhile.
     ask_login(mut s)
     load_edits(mut s)
-    if !(s.settings.display is .Closed) { show_tab(mut s, tab); return }
+    if !(s.settings.display is .Closed) { show_tab(mut s, tab); s.settings.raise = true; return }
     s.settings.display = .Window
     s.settings.tab = tab
     s.settings.notice = .None
@@ -177,6 +181,7 @@ pub fn open_recorder(mut s: State, action: str) {
 }
 
 fn show_tab(mut s: State, tab: Tab) {
+    s.settings.menu = .Shut
     if s.settings.tab != tab {
         s.settings.back.push(s.settings.tab)
         s.settings.forward = []
@@ -191,6 +196,7 @@ priv fn travel(mut s: State, back: bool) {
     let to = try { if back { s.settings.back.pop()? } else { s.settings.forward.pop()? } } catch { std.NotFound { .. } => return }
     if back { s.settings.forward.push(now) } else { s.settings.back.push(now) }
     s.settings.tab = to
+    s.settings.menu = .Shut
     s.settings.notice = .None
 }
 
@@ -207,14 +213,15 @@ pub fn settings_step(mut s: State, move msg: SettingsMsg, mut cmds: ui.Cmds<Msg>
             s.settings.display = .Closed
             s.settings.recorder = .Idle
             s.settings.picker = .Closed
+            s.settings.menu = .Shut
             s.settings.uninstall = .Idle
         }
         .Find => { s.settings.search.select_all(); s.settings.reach = .Search }
         .Focus => {
-            let page = settings_id().child("main").child("body").child("page-${s.settings.tab.title()}").child("center").child("page")
+            let page = settings_id().child("page").child("main").child("body").child("page-${s.settings.tab.title()}").child("center").child("page")
             match std.mem.replace(mut s.settings.reach, .Nowhere) {
                 .Nowhere => {}
-                .Search => cmds.focus(settings_id().child("sidebar-place").child("sidebar").child("search-box").child("search"))
+                .Search => cmds.focus(settings_id().child("page").child("sidebar-place").child("sidebar").child("search-box").child("search"))
                 .Recorder => cmds.focus(page.child("recorder"))
                 .Hex => cmds.focus(page.child("hex-box").child("hex"))
                 .KnobText => cmds.focus(page.child("knob-box").child("knob"))
@@ -253,6 +260,7 @@ pub fn settings_step(mut s: State, move msg: SettingsMsg, mut cmds: ui.Cmds<Msg>
         .Edit(does) => edit_theme(mut s, move does)
         .Plugin(does) => edit_plugin(mut s, move does)
         .Hyper(choice) => choose_hyper(mut s, choice)
+        .Menu { of, does } => menu_step(mut s, move of, move does)
         .Allow(grant) => s.jobs.push(.Settings(.Allow(grant)))
     }
 }

@@ -1,0 +1,35 @@
+diff --git a/ui/linux/shell_linux.c b/ui/linux/shell_linux.c
+index db0623d..c3c08db 100644
+--- a/ui/linux/shell_linux.c
++++ b/ui/linux/shell_linux.c
+@@ -990,7 +990,12 @@ uint64_t blood_linux_present(
+ uint64_t blood_linux_set_visible(uint64_t host, uint64_t visible) {
+     BORROW_SHELL(s, host);
+     bool want_visible = visible != 0;
+-    if (!s || s->dead || s->kind == UI_SURFACE_HEADLESS || ui_shell_core_is_visible(&s->core) == want_visible) return 0;
++    if (!s || s->dead || s->kind == UI_SURFACE_HEADLESS) return 0;
++    if (ui_shell_core_is_visible(&s->core) == want_visible) {
++        // Showing a window that shows already brings it to the front, as on macOS.
++        if (want_visible && s->kind == UI_SURFACE_XCB && !s->is_panel) x11_set_visible(s);
++        return 0;
++    }
+     ui_shell_core_set_visible(&s->core, want_visible);
+     if (s->kind == UI_SURFACE_XCB) {
+         x11_set_visible(s);
+diff --git a/ui/linux/x11_linux.c b/ui/linux/x11_linux.c
+index 0b3ec74..d7cf517 100644
+--- a/ui/linux/x11_linux.c
++++ b/ui/linux/x11_linux.c
+@@ -1439,9 +1439,9 @@ UI_LINUX_INTERNAL void x11_set_visible(LinuxShell *s) {
+     if (!ui_shell_core_is_visible(&s->core)) xcb_unmap_window(s->xcb, s->xwin);
+     else {
+         xcb_map_window(s->xcb, s->xwin);
+-        // A panel summoned by a hotkey is what the user types into next. Source 2 (a pager) asks as
+-        // the user, which focus-stealing prevention lets through.
+-        xcb_atom_t active = s->is_panel && !s->no_key ? intern(s->xcb, "_NET_ACTIVE_WINDOW") : XCB_ATOM_NONE;
++        // A window shown for the user is what they type into next. Source 2 (a pager) asks as the
++        // user, which focus-stealing prevention lets through.
++        xcb_atom_t active = !s->no_key ? intern(s->xcb, "_NET_ACTIVE_WINDOW") : XCB_ATOM_NONE;
+         if (active != XCB_ATOM_NONE) {
+             xcb_client_message_event_t cm;
+             memset(&cm, 0, sizeof(cm));

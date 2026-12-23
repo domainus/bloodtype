@@ -14,6 +14,9 @@ pub enum PluginEdit {
     /// A text or secret preference is being typed in; Enter keeps a secret.
     Typed { plugin: str, id: str, change: ui.FieldChange }
     KeepSecret { plugin: str, id: str }
+    /// A background task by its `plugin.id`.
+    RunTask { key: str }
+    SwitchTask { key: str, on: bool }
 }
 
 pub fn edit_plugin(mut s: State, move does: PluginEdit) {
@@ -34,6 +37,8 @@ pub fn edit_plugin(mut s: State, move does: PluginEdit) {
             if text is .Some(now) { if !is_secret(s, plugin, id) { set_pref(mut s, plugin, id, .Str(now)) } }
         }
         .KeepSecret { plugin, id } => keep_secret(mut s, plugin, id)
+        .RunTask(key) => if run_task(mut s, key, .None) is .Err(why) { s.settings.notice = .Some(why) }
+        .SwitchTask { key, on } => if switch_task(mut s, key, on) is .Err(why) { s.settings.notice = .Some(why) }
     }
 }
 

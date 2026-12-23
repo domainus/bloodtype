@@ -175,9 +175,9 @@ priv fn knob_row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, k: kit.Knob,
         if open == key {
             v.row("knob-line", ui.Box { gap: 12.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0, top: 0.0, bottom: 12.0, specified: true } }) { mut v =>
                 kit.boxed_field(look, mut v, "knob", "Empty", field, .Fill, { move change => .Settings(.Edit(.TypedText(change))) })
+                v.on_key(.Enter, ui.Mods {}, .Settings(.Edit(.KeepText)))
                 kit.label(look, mut v, "hint", "↵ to set", look.style.types.caption, .SecondaryText)
             }
-            v.on_input { move e => match e.kind { .Key { key: .Enter, .. } => .Send(.Settings(.Edit(.KeepText))), _ => .Pass } }
         }
     }
 }

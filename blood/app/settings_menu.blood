@@ -1,0 +1,71 @@
+/// Settings' pop-up buttons: what each one offers, and what choosing does.
+namespace rycast
+
+/// Which pop-up button.
+@derive(Eq)
+pub enum MenuOf { HyperKey, QuickPress, Pref { plugin: str, id: str } }
+
+/// One menu at a time.
+pub enum SettingsMenu { Shut, Open { of: MenuOf, menu: kit.PopMenu } }
+
+/// Its choices as they read, and the one in force.
+priv fn offered(s: State, of: MenuOf) -> (Vec<str>, Option<u64>) {
+    let c = s.settings.hyper.choice
+    match of {
+        .HyperKey => {
+            let titles: Vec<str> = ["None"]
+            let now: u64 = 0
+            for i in 0..rycast.os.HYPER_KEYS.len() {
+                titles.push(rycast.os.HYPER_KEYS[i].2.clone())
+                if c.key is .Some(k) { if k == rycast.os.HYPER_KEYS[i].1 { now = i + 1 } }
+            }
+            (titles, .Some(now))
+        }
+        .QuickPress => {
+            let now: u64 = 0
+            for i in 0..rycast.os.QUICK_PRESSES.len() { if rycast.os.QUICK_PRESSES[i].1 == c.quick_press { now = i } }
+            ([q.2.clone() for q in rycast.os.QUICK_PRESSES], .Some(now))
+        }
+        .Pref { plugin, id } => {
+            let .Some(p) = pref_of(s, plugin, id) else { return ([], .None) }
+            let value = pref_value(s, plugin, p).as_str() ?? ""
+            (p.options.clone(), if p.options.contains(value) { .Some(index_in(p.options, value)) } else { .None })
+        }
+    }
+}
+
+pub fn menu_step(mut s: State, move of: MenuOf, move does: kit.PopEvent) {
+    match move does {
+        .Open(menu) => s.settings.menu = .Open { of, menu }
+        .Shut => s.settings.menu = .Shut
+        .Choose(row) => { s.settings.menu = .Shut; take_choice(mut s, of, row) }
+    }
+}
+
+priv fn take_choice(mut s: State, of: MenuOf, row: u64) {
+    let c = s.settings.hyper.choice.clone()
+    match of {
+        .HyperKey => choose_hyper(mut s, c.with_key(if row == 0 { .None } else { .Some(rycast.os.HYPER_KEYS[row - 1].1.clone()) }))
+        .QuickPress => { c.quick_press = rycast.os.QUICK_PRESSES[row].1.clone(); choose_hyper(mut s, c) }
+        .Pref { plugin, id } => {
+            // The plugin may have reloaded with other choices since the menu opened.
+            let (titles, _) = offered(s, of)
+            if row < titles.len() { set_pref(mut s, plugin, id, .Str(titles[row].clone())) }
+        }
+    }
+}
+
+/// The button for `of`, reading `text`.
+fn popup(s: State, mut look: kit.Look, mut v: ui.View<Msg>, of: MenuOf, text: str) {
+    let (titles, now) = offered(s, of)
+    let open: Option<kit.PopMenu> = if s.settings.menu is .Open { of: which, menu } { if which == of { .Some(menu) } else { .None } } else { .None }
+    kit.popup(mut look, mut v, "pick", text, titles.len(), now ?? 0, open, { does => .Settings(.Menu { of: of.clone(), does }) })
+}
+
+/// The menu that is open, over the window.
+fn settings_menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let .Open { of, menu } = s.settings.menu else { return }
+    let (titles, now) = offered(s, of)
+    if titles.is_empty() { return }
+    kit.popup_menu(mut look, mut v, titles, now, menu, { does => .Settings(.Menu { of: of.clone(), does }) })
+}

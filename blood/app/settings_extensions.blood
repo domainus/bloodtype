@@ -6,45 +6,102 @@ fn extensions_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
         kit.card(mut look, mut v, "none") { mut look, mut v => kit.note(look, mut v, "text", "No plugins are installed") }
         return
     }
+    let watchers = watch_report(s)
+    if !watchers.is_empty() {
+        kit.section(mut look, mut v, "Background Services") { mut look, mut v =>
+            for i in 0..watchers.len() {
+                let about: str = match watchers[i].1 { .Some(why) => why.clone(), .None => "" }
+                let runs = watchers[i].1 is .None
+                kit.setting(mut look, mut v, "service-${i}", kit.Words { title: watchers[i].0.clone(), about, first: i == 0 }) { mut look, mut v =>
+                    kit.state(look, mut v, "state", if runs { "Running" } else { "Off" }, if runs { .Green } else { .Danger })
+                }
+            }
+        }
+    }
+    let errors = plugin_errors(s)
+    for i in 0..errors.len() { v.row("error-${i}", ui.Box { pad: ui.Insets.xy(10.0, 0.0) }) { mut v => kit.paragraph(look, mut v, "text", errors[i], look.style.types.body, .Danger) } }
+    // As their folders list, Rycast's own first: a reload moves a plugin in `running`.
     let order = [i for i in 0..s.plugins.running.len()]
-    order.sort_by { (a: u64, b: u64) -> Ordering => std.text.cmp(std.text.lower(s.plugins.running[a].manifest.name), std.text.lower(s.plugins.running[b].manifest.name)) }
-    for i in order { plugin_card(s, s.plugins.running[i], mut look, mut v) }
+    order.sort_by { (a: u64, b: u64) -> Ordering =>
+        let own = s.plugins.running[a].builtin
+        if own != s.plugins.running[b].builtin { if own { .Less } else { .Greater } } else { std.text.cmp(s.plugins.running[a].manifest.id, s.plugins.running[b].manifest.id) }
+    }
+    let tasks = task_rows(s)
+    for i in order { plugin_card(s, s.plugins.running[i], tasks, mut look, mut v) }
     if s.plugins.off.is_empty() { return }
     // One that is off isn't loaded: all that is known of it is its name.
     kit.section(mut look, mut v, "Disabled") { mut look, mut v =>
         for i in 0..s.plugins.off.len() {
             let m = s.plugins.off[i]
-            kit.setting(mut look, mut v, "off-${m.id}", kit.Words { title: m.name.clone(), about: m.id.clone(), first: i == 0 }) { mut look, mut v => kit.switch(look, mut v, "switch", false, .Some(plugin_msg(.Enable { plugin: m.id.clone(), on: true })), kit.card_ground(look)) }
+            let builtin = s.plugins.builtin.contains(m.id)
+            kit.setting(mut look, mut v, "off-${m.id}", kit.Words { title: m.name.clone(), about: origin(builtin), first: i == 0 }) { mut look, mut v => manage(s, m.id, builtin, false, look, mut v, kit.card_ground(look)) }
         }
     }
 }
 
+/// Where a plugin comes from.
+priv fn origin(builtin: bool) -> str { if builtin { "built-in" } else { "user" } }
+
+/// A plugin's switch, and "Uninstall…" for the user's own.
+priv fn manage(s: State, id: str, builtin: bool, on: bool, look: kit.Look, mut v: ui.View<Msg>, ground: ui.Color) {
+    if !builtin {
+        if s.settings.uninstall == .Confirming(id.clone()) {
+            kit.push(look, mut v, "keep", "Cancel", .Some(plugin_msg(.KeepIt)), ground)
+            kit.push(look, mut v, "uninstall", "Uninstall", .Some(plugin_msg(.Uninstall(id.clone()))), ground, .Danger)
+        } else { kit.push(look, mut v, "ask", "Uninstall…", .Some(plugin_msg(.AskUninstall(id.clone()))), ground) }
+    }
+    kit.switch(look, mut v, "switch", on, .Some(plugin_msg(.Enable { plugin: id.clone(), on: !on })), ground)
+}
+
 fn plugin_msg(move does: PluginEdit) -> Msg { .Settings(.Plugin(does)) }
 
-priv fn plugin_card(s: State, p: Plugin, mut look: kit.Look, mut v: ui.View<Msg>) {
+priv fn plugin_card(s: State, p: Plugin, tasks: [rycast.control.TaskInfo], mut look: kit.Look, mut v: ui.View<Msg>) {
     let id = p.manifest.id.clone()
     let ground = look.palette.ground()
     v.col("plugin-${id}", ui.Box { gap: 8.0 }) { mut v =>
         v.row("head", ui.Box { gap: 8.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
             kit.label(look, mut v, "name", p.manifest.name, look.style.types.section, .Text)
-            kit.keys(mut look, mut v, [if p.builtin { "built-in" } else { "user" }], ground)
+            kit.keys(mut look, mut v, [origin(p.builtin)], ground)
             v.spacer("space", .Fill, .Fixed(1.0))
             let n = p.adds.commands.len() + p.adds.views.len()
             if n > 0 { kit.label(look, mut v, "count", if n == 1 { "1 command" } else { "${n} commands" }, look.style.types.caption, .SecondaryText) }
-            if !p.builtin {
-                if s.settings.uninstall == .Confirming(id.clone()) {
-                    kit.push(look, mut v, "keep", "Cancel", .Some(plugin_msg(.KeepIt)), ground)
-                    kit.push(look, mut v, "uninstall", "Uninstall", .Some(plugin_msg(.Uninstall(id.clone()))), ground, .Danger)
-                } else { kit.push(look, mut v, "ask", "Uninstall…", .Some(plugin_msg(.AskUninstall(id.clone()))), ground) }
-            }
-            kit.switch(look, mut v, "switch", true, .Some(plugin_msg(.Enable { plugin: id.clone(), on: false })), ground)
+            manage(s, id, p.builtin, true, look, mut v, ground)
         }
         kit.card(mut look, mut v, "card") { mut look, mut v =>
-            if p.manifest.permissions.is_empty() && p.adds.prefs.is_empty() { kit.note(look, mut v, "none", "No permissions or preferences") }
+            let above = p.manifest.permissions.len() + p.adds.prefs.len()
+            let mine = [i for i in 0..tasks.len() if tasks[i].plugin == id]
+            if above + mine.len() == 0 { kit.note(look, mut v, "none", "No permissions or preferences") }
             for i in 0..p.manifest.permissions.len() { consent_row(s, p, p.manifest.permissions[i], mut look, mut v, i == 0) }
             for i in 0..p.adds.prefs.len() { pref_row(s, id, p.adds.prefs[i], mut look, mut v, i == 0 && p.manifest.permissions.is_empty()) }
+            for i in mine { task_row(tasks[i], mut look, mut v, above == 0 && i == mine[0]) }
         }
     }
+}
+
+priv fn task_row(t: rycast.control.TaskInfo, mut look: kit.Look, mut v: ui.View<Msg>, first: bool) {
+    kit.setting(mut look, mut v, "task-${t.id}", kit.Words { title: "Background task: ${t.id[t.plugin.len() + 1..t.id.len()]}", about: task_about(t), first: first }) { mut look, mut v =>
+        let ground = kit.card_ground(look)
+        kit.push(look, mut v, "run", "Run Now", .Some(plugin_msg(.RunTask(t.id.clone()))), ground)
+        kit.switch(look, mut v, "switch", t.on, .Some(plugin_msg(.SwitchTask { key: t.id.clone(), on: !t.on })), ground)
+    }
+}
+
+/// When a task runs, when it did, and what is wrong with it.
+fn task_about(t: rycast.control.TaskInfo) -> str {
+    let out = "Runs ${std.text.join(t.triggers, "; ")}."
+    match (t.last_run, t.next_run) {
+        (.Some(last), .Some(next)) => out = "${out} Last ran ${last}, next ${next}."
+        (.Some(last), .None) => out = "${out} Last ran ${last}."
+        (.None, .Some(next)) => out = "${out} Next ${next}."
+        _ => {}
+    }
+    if !t.on || t.status.starts_with("failed") { out = "${out} ${t.status[0..1].upper()}${t.status[1..t.status.len()]}." }
+    // The first line: a thrown error's stack is in `rycast-blood plugins log`.
+    if t.last_error is .Some(e) {
+        let line = [l.clone() for l in e.lines()][0]
+        out = "${out} Last error: ${if line.starts_with("Error: ") { line[7..line.len()].clone() } else { line }}"
+    }
+    out
 }
 
 /// What a permission allows, in words, over its name in plugin.toml.
@@ -79,18 +136,24 @@ priv fn pref_control(s: State, plugin: str, p: rycast.plugins.Preference, mut lo
             let on = now is .Bool(true)
             kit.switch(look, mut v, "switch", on, .Some(plugin_msg(.Pref { plugin: plugin.clone(), id: p.id.clone(), value: .Bool(!on) })), kit.card_ground(look))
         }
-        // A press steps to the next choice, as Settings' other pop-ups do.
         "dropdown" => {
             let text = now.as_str() ?? ""
-            let next = if p.options.contains(text) { (index_in(p.options, text) + 1) % p.options.len() } else { 0 }
-            let to = if p.options.is_empty() { "" } else { p.options[next].clone() }
-            kit.popup(mut look, mut v, "pick", if text.is_empty() { "Choose" } else { text }, plugin_msg(.Pref { plugin: plugin.clone(), id: p.id.clone(), value: .Str(to) }))
+            popup(s, mut look, mut v, .Pref { plugin: plugin.clone(), id: p.id.clone() }, if text.is_empty() { "Choose" } else { text })
         }
         _ => for one in s.settings.edits {
             if one.plugin != plugin || one.id != p.id { continue }
             let secret = p.kind == "secret"
             kit.boxed_field(look, mut v, "edit", if secret { "Stored in the system keychain" } else { "" }, one.field, .Fixed(260.0), { move change => plugin_msg(.Typed { plugin: plugin.clone(), id: p.id.clone(), change }) })
-            if secret { v.on_input { move e => match e.kind { .Key { key: .Enter, .. } => .Send(plugin_msg(.KeepSecret { plugin: plugin.clone(), id: p.id.clone() })), _ => .Pass } } }
+            if secret { v.on_key(.Enter, ui.Mods {}, plugin_msg(.KeepSecret { plugin: plugin.clone(), id: p.id.clone() })) }
         }
     }
+}
+
+test "a task's row says when it runs and what is wrong" {
+    let t = rycast.control.TaskInfo { id: "a.b", plugin: "a", triggers: ["every hour", "on each copy"], on: true, status: "waiting", next_run: .Some("at 10:00") }
+    assert task_about(t) == "Runs every hour; on each copy. Next at 10:00."
+    t.last_run = .Some("at 9:00")
+    t.status = "failed; trying again at 9:30"
+    t.last_error = .Some("Error: no network\n  at main.js")
+    assert task_about(t) == "Runs every hour; on each copy. Last ran at 9:00, next at 10:00. Failed; trying again at 9:30. Last error: no network"
 }
