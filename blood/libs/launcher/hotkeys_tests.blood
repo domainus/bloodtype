@@ -1,0 +1,66 @@
+namespace rycast.launcher
+
+priv fn some() -> Hotkeys {
+    let saved: Map<str, Option<str>> = []
+    saved.insert("cmd:b", .Some("cmd+shift+!"))
+    saved.insert("cmd:c", .Some("Shift+Cmd+1"))
+    Hotkeys.new([HotkeyDefault { action: "launcher.summon", title: "Open Rycast", chord: "alt+space" }], saved)
+}
+
+test "of two saved bindings of one chord the first stays" {
+    let h = some()
+    assert(h.bindings() == [Binding { action: "launcher.summon", chord: "alt+space" }, Binding { action: "cmd:b", chord: "cmd+shift+1" }])
+}
+
+test "a default can be cleared, changed and put back" {
+    let h = some()
+    assert(h.bind("launcher.summon", .None) is .Ok(_))
+    assert(h.chord("launcher.summon") is .None)
+    assert((h.saved().get_str("launcher.summon") ?? .Some("")) is .None)
+    assert(h.bind("cmd:z", .Some("space+alt")) is .Ok(_))
+    assert(match h.bind("launcher.summon", .Some("alt+space")) { .Err(taken) => taken.by == "cmd:z", .Ok(_) => false })
+    assert(h.bind("cmd:z", .None) is .Ok(_))
+    // Its own default isn't a change.
+    assert(h.bind("launcher.summon", .Some("option+space")) is .Ok(_))
+    assert(h.saved().len() == 1)
+}
+
+test "saving and reading the changes gives the same bindings" {
+    let h = some()
+    let _ = h.bind("app:x", .Some("ctrl+alt+k"))
+    let _ = h.bind("launcher.summon", .None)
+    assert(Hotkeys.new(h.defaults.clone(), h.saved()).bindings() == h.bindings())
+}
+
+test "caps" {
+    let c = Chord.parse("cmd+ctrl+alt+shift+k") ?? Chord { key: "" }
+    assert(c.hotkey_text(false) == "Alt+Super+Ctrl+Shift+K")
+    assert(c.hotkey_text(true, .All) == "✦ K")
+    assert(c.hotkey_text(true, .NoShift) == "✦ ⇧ K")
+}
+
+struct Recording {}
+
+impl verify.Model<Recorder, RecorderEvent> for Recording {
+    fn init(_m: Self, mut out: Vec<Recorder>) { out.push(.Idle) }
+    fn actions(_m: Self, _s: Recorder, mut out: Vec<RecorderEvent>) {
+        for a in ["a", "b"] { out.push(.Start(a.clone())) }
+        out.push(.Pressed { chord: "alt+x", owner: .None })
+        out.push(.Pressed { chord: "alt+y", owner: .Some("c") })
+        out.push(.Replace)
+        out.push(.Cancel)
+    }
+    fn step(_m: Self, s: Recorder, e: RecorderEvent) -> Option<Recorder> { let r = s.clone(); let _ = record(mut r, e); .Some(r) }
+    fn check(_m: Self, s: Recorder, mut broken: Vec<verify.FailureId>) {
+        // Escape always gets out, and nothing is bound unless it was being recorded.
+        let r = s.clone()
+        let done = record(mut r, .Cancel)
+        if !(r is .Idle) || done is .Some(_) { broken.push(verify.FailureId.invariant("recorder", .Custom("cancel gets out"))) }
+        let again = s.clone()
+        if s is .Idle && record(mut again, .Pressed { chord: "alt+x", owner: .None }) is .Some(_) { broken.push(verify.FailureId.invariant("recorder", .Custom("idle binds nothing"))) }
+    }
+}
+
+test "every reachable recorder state is sound" {
+    let _ = verify.spec<Recording, Recorder, RecorderEvent>(Recording {}).explore(name: "recorder")
+}
