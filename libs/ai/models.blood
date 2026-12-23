@@ -1,6 +1,6 @@
 /// The models Quick AI can ask with: what OpenCode offers, and the one the user picked. "Default"
 /// follows OpenCode's own default, so changing it there changes Quick AI too. The pick is kept in
-/// `model.json`, as the Rust version writes it.
+/// `model.json`.
 namespace bloodtype.ai
 
 /// A model as OpenCode names it, written `provider/model`.

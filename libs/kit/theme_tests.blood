@@ -97,7 +97,7 @@ test "changes lie over the theme until they are reset" {
     }
 }
 
-test "the Rust version's saved files read" {
+test "saved files read" {
     provide { std.sys.SystemFs } {
         let choice: Choice = std.json.decode("{\"mode\":\"dark\",\"dark\":\"luxe\"}")?
         assert(choice.mode is .Dark)

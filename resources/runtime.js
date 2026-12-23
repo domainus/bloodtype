@@ -293,8 +293,6 @@ const $bloodtype = (function () {
     calls.push({ id: 0, method: method, args: args.map(plain) });
   }
   function service(name) {
-    // Its name in plugins written before the app was called Blood Type.
-    if (name === "Rycast") name = "BloodType";
     const mine = world.methods.filter(function (m) { return m.service === name; });
     if (mine.length === 0) throw new Error("no service `" + name + "`");
     const out = {};
@@ -324,8 +322,7 @@ const $bloodtype = (function () {
     },
   };
   function resolve(from, name) {
-    // `@rycast/plugin` is its name in plugins written before the app was called Blood Type.
-    if (name === "@bloodtype/plugin" || name === "@rycast/plugin") return "@bloodtype/plugin";
+    if (name === "@bloodtype/plugin") return name;
     let parts;
     if (name.startsWith("@self/")) parts = [];
     else if (name.startsWith("./") || name.startsWith("../")) parts = from.split("/").slice(0, -1);

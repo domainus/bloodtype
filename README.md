@@ -1,5 +1,8 @@
 # Blood Type
 
+> [!CAUTION]
+> **This is experimental personal software.** I build it for myself. You are free to use it, but I make no guarantees or promises about anything: it may break, change or lose your data at any time, and there may be no support or fixes. Use it at your own risk.
+
 A fast keyboard launcher for macOS, in the spirit of Raycast, written in [Blood](https://github.com/anomalyco/blood) and extended with JavaScript plugins that run on [Psychoscript](https://github.com/anomalyco/psychoscript).
 
 Press **⌥Space** to summon the panel, type to search, **↵** to run, **esc** to clear the search (again to dismiss). **⌘K** lists everything the picked row can do. Hold **⌘** for a moment to see **⌘1** to **⌘9** beside the first nine results; that chord opens one without moving to it.
@@ -64,8 +67,6 @@ build/bloodtype --resources resources --snap out.png --scene open   # draw it in
 ```
 
 [`AGENTS.md`](AGENTS.md) has the rules and [`ARCHITECTURE.md`](ARCHITECTURE.md) where code goes. Run `scripts/guardrails.sh` before pushing. It also builds and runs on Linux, which is how it is developed without a Mac at hand: that needs Clang 19 (`BLOOD_CC=clang-19`), a Vulkan driver, wgpu-native, and the Wayland, XCB and HarfBuzz development packages.
-
-Blood Type began as Rycast, a Rust app. [`ca789d0`](https://github.com/ryanmiville/bloodtype/tree/ca789d03055f7420ebb302d8ec43cd8fe75d8ca7) is the last commit with that code.
 
 ## License
 

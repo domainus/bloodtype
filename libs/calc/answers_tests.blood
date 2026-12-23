@@ -507,7 +507,7 @@ priv const ANSWERS: [(str, str); 502] = [
     ("5pm los angeles in tokyo", "Wed 23 Dec 2026, 10:00"),
 ]
 
-test "queries answer as they do in the Rust version" {
+test "queries answer as expected" {
     provide { std.sys.Host } {
         let c = everything()?
         for p in ANSWERS {

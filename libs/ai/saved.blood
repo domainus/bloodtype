@@ -78,8 +78,7 @@ priv fn callees(code: str) -> Vec<Callee> fails { CantSave } {
         let tool = identifier(rest[1..])
         if tool.is_empty() { continue }
         let callee = Callee { server, tool }
-        // `rycast` in programs saved before the app was called Blood Type.
-        if callee.server == BLOOD_TYPE || callee.server == "rycast" { callee.command = own_command(callee.tool)? }
+        if callee.server == BLOOD_TYPE { callee.command = own_command(callee.tool)? }
         if !out.contains(callee) { out.push(move callee) }
     }
     if out.is_empty() { fail CantSave { code: .Invalid, why: "this program calls no tools, so there's nothing to rerun" } }

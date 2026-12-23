@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Publishes "Blood Type.app" as a prerelease of ryanmiville/bloodtype, tagged blood-v<version>-<build>,
-# with Blood-Type.zip and release.json. Plain v… tags are releases of Rycast, the Rust version.
+# with Blood-Type.zip and release.json.
 # Runs on an Apple Silicon Mac with `gh` signed in.
 #
 #   scripts/release.sh [folder for the smoke pictures]

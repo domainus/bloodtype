@@ -1,7 +1,7 @@
 /// The MCP servers the user set up in OpenCode, and scoping a chat to some of them ("@linear …",
 /// after Raycast's `@` mentions, manual.raycast.com/model-context-protocol). OpenCode holds the
 /// connections and sign-ins: a scoped chat is a session made with rules that deny the others' tools.
-/// The list last seen is kept in `mcp-servers.json`, as the Rust version writes it.
+/// The list last seen is kept in `mcp-servers.json`.
 namespace bloodtype.ai
 
 /// Blood Type's own server, which OpenCode reaches over Blood Type's WebSocket: never one to ask or deny.

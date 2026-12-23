@@ -104,13 +104,8 @@ priv const GIVEN: [(str, str); 8] = [
     (".opencode/skills/bloodtype/references/bloodtype.d.ts", "skills/bloodtype/references/bloodtype.d.ts")
 ]
 
-/// The skills it gave OpenCode before the app was called Blood Type: left there, OpenCode would load both.
-priv const SKILLS_BEFORE: [str; 2] = ["rycast", "rycast-ui"]
-
 /// Writes what Blood Type gives OpenCode where it changed.
 priv fn install(places: Places) needs { std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.remove("${places.workspace()}/.opencode/plugins/rycast-mcp.ts") ?? ()
-    for skill in SKILLS_BEFORE { std.sys.Fs.remove_tree("${places.workspace()}/.opencode/skills/${skill}") ?? () }
     for (to, from) in GIVEN {
         let text = std.text.from_utf8_lossy(std.sys.Fs.read("${places.opencode}/${from}")?)
         let path = "${places.workspace()}/${to}"

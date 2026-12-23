@@ -51,7 +51,7 @@ Each `package.blood` declares what its package may reach (`deps`, `caps`), and t
 
 `resources/runtime.js` is loaded in front of each plugin in a sandbox of its own, with no host functions at all. A service call is written down, `libs/plugins` hands it to the app as data, `app/gate.blood` checks the permission (declared in `plugin.toml`? granted? else ask), and the answer settles the plugin's promise. `BloodType.Run` goes to the same `answers.blood` as the command line.
 
-Built-in plugins are in `plugins/`, linked from `resources/`; the user's load after them from `<config>/plugins/`. Plugins written when the app was called Rycast still load: `@rycast/plugin`, `Rycast.Run` and the `rycast` permission mean the same things under their old names.
+Built-in plugins are in `plugins/`, linked from `resources/`; the user's load after them from `<config>/plugins/`.
 
 ## Drawing
 

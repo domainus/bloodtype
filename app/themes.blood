@@ -5,7 +5,7 @@ namespace bloodtype
 
 pub struct Theming {
     pub themes: kit.Themes
-    /// The system's own appearance. Dark until it has said, as in the Rust version.
+    /// The system's own appearance. Dark until it has said.
     pub system_dark: bool = true
     /// Which change is showing, from 1. A window's `Look` keeps the one it was dressed for.
     pub turn: u64 = 1
@@ -88,7 +88,7 @@ fn dress(t: Theming, mut look: kit.Look, mut worn: u64, resources: str, mut w: u
 }
 
 /// The same for the launcher, whose theme may let the desktop through: macOS blurs it there with a
-/// popover's material, as the Rust version does. Elsewhere the fill shows as it is.
+/// popover's material. Elsewhere the fill shows as it is.
 fn dress_panel(t: Theming, mut look: kit.Look, mut worn: u64, resources: str, mut w: ui.Window) -> bool needs { ui.WindowHost } {
     if !dress(t, mut look, mut worn, resources, mut w) { return false }
     let (before, after) = look.style.margins()

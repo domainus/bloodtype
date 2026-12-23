@@ -1,6 +1,6 @@
 /// The chats Quick AI keeps. Each is one OpenCode session; Blood Type keeps its own copy of what was
 /// asked and answered, so a transcript opens at once and works while the service is down. The files
-/// are the ones the Rust version writes: an index `chats.json`, newest first, and `<id>.json` per chat.
+/// are an index `chats.json`, newest first, and `<id>.json` per chat.
 namespace bloodtype.ai
 
 /// A summon after this long without a question starts a new chat (Tinycast's

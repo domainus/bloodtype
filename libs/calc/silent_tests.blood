@@ -419,7 +419,7 @@ priv const SILENT: [(str, str); 303] = [
     ("10am in 3 h", "{z:Zone} got Quantity"),
 ]
 
-test "money answers as in the Rust version, and says how old its rates are" {
+test "money answers, and says how old its rates are" {
     provide { std.sys.Host } {
         let c = everything()?
         for p in MONEY { assert("${p.0} is ${noted(c, p.0)}" == "${p.0} is ${p.1}, fx as of 2026-12-09") }
@@ -439,7 +439,7 @@ test "copying leaves out the commas" {
     }
 }
 
-test "words, app names and mistakes get no row, for the reason the Rust version gives" {
+test "words, app names and mistakes get no row, and say why" {
     provide { std.sys.Host } {
         let c = everything()?
         for p in SILENT {

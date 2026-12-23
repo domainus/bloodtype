@@ -158,8 +158,6 @@ priv fn environment(s: State) -> std.json.Value {
     o.push("appearance", .Str(s.theme.showing().word()))
     o.push("theme", .Str(theme_id(s)))
     o.push("bloodtypeVersion", .Str(VERSION))
-    // Its name in plugins written before the app was called Blood Type.
-    o.push("rycastVersion", .Str(VERSION))
     o.push("platform", .Str(if std.os.macos() { "macos" } else { "linux" }))
     std.json.ObjectBuilder.finish(move o)
 }

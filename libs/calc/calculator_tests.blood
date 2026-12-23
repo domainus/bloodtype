@@ -107,7 +107,6 @@ test "a function that never ends fails its reading and nothing else" {
 test "numbers past a float's reach, and dates past the calendar" {
     provide { std.sys.Host } {
         let c = everything()?
-        // The Rust version shows `infe0` for the first two.
         assert(row(c, "1e300 * 1e300") == "1e600")
         assert(row(c, "1e400 * 1") == "1e400")
         for q in ["1e20 unix", "today + 1000000 years", "today + 9000 years", "now + 1e30 s", "25:00 + 1 h", "10 ^ 10 ^ 10", "2 ^ 99999999"] { assert(c.answer(NOW, q) is .None) }
@@ -115,7 +114,6 @@ test "numbers past a float's reach, and dates past the calendar" {
 }
 
 test "nothing converts to a unit of no size" {
-    // The Rust version answers "divide by zero" here, as if that were the result.
     let c = Calculator.new(Zones.utc())
     for q in ["5 m to 0 m", "5 to 0", "5 km to (m - m)"] {
         assert(c.answer(NOW, q) is .None)

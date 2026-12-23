@@ -137,9 +137,8 @@ priv fn running(r: bloodtype.os.Running) -> std.json.Value {
     std.json.ObjectBuilder.finish(move o)
 }
 
-/// A plugin's place in the OS's secret store. Each plugin sees only its own. The prefix is the app's
-/// first name, kept because changing it would lose every password saved so far.
-fn secret_key(plugin: str, kind: str, name: str) -> str { "rycast/${plugin}/${kind}/${name}" }
+/// A plugin's place in the OS's secret store. Each plugin sees only its own.
+fn secret_key(plugin: str, kind: str, name: str) -> str { "bloodtype/${plugin}/${kind}/${name}" }
 
 priv fn secret(plugin: str, kind: str, name: str) -> std.json.Value needs { bloodtype.os.Secrets } fails { bloodtype.os.Refused } { text_or_null(bloodtype.os.Secrets.read(secret_key(plugin, kind, name))?) }
 

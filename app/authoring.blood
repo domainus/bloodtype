@@ -73,7 +73,7 @@ priv fn module_problems(path: str, code: str, mut out: Vec<str>) {
         if end == arg.len() { continue }
         let name = arg[1..end]
         let found = false
-        for start in ["@bloodtype/", "@rycast/", "@rune/", "@self/", "./", "../"] { if name.starts_with(start) { found = true } }
+        for start in ["@bloodtype/", "@rune/", "@self/", "./", "../"] { if name.starts_with(start) { found = true } }
         if !found { out.push("${path}: require(\"${name}\"): only @bloodtype/<module>, @rune/<module>, @self/<path> and ./<path> resolve") }
     }
 }

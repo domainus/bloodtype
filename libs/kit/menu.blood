@@ -1,7 +1,7 @@
 /// What floats over a panel: the action panel's pieces, fades and status pills.
 namespace bloodtype.kit
 
-/// The surface of a menu: raised and outlined. No soft shadow: the Rust version clips its own away.
+/// The surface of a menu: raised and outlined. No soft shadow.
 pub fn floating<Msg>(look: Look, mut v: ui.View<Msg>) -> ui.StyleId {
     let raised = look.palette.of(.Raised)
     v.style(ui.Style {

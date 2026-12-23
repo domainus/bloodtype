@@ -53,7 +53,7 @@ priv fn clean(saved: Overrides) -> Overrides {
 }
 
 /// The character Shift types on a US layout back to its key ("cmd+shift+!" is ⌘⇧1): no OS takes the
-/// character, and builds of the Rust version once saved it.
+/// character itself.
 priv fn repair(chord: str) -> str {
     let shifted: [(str, str)] = [
         ("!", "1"), ("@", "2"), ("#", "3"), ("$$", "4"), ("%", "5"), ("^", "6"), ("&", "7"), ("*", "8"), ("(", "9"), (")", "0"), ("_", "minus"), ("+", "equal")

@@ -78,22 +78,9 @@ pub struct Host {
     pub reload: bool = false
 }
 
-/// The answers with the permission `bloodtype` under its name now: they had it as `rycast` before the app
-/// was called Blood Type.
-priv fn grants_now(move saved: std.json.Value) -> std.json.Value {
-    let plugins: Vec<str> = []
-    if saved is .Object { keys, .. } { for i in 0..keys.len() { plugins.push(keys[i].clone()) } }
-    let out = move saved
-    for plugin in plugins {
-        let .Some(answer) = member_at(out, plugin, "rycast") else { continue }
-        out = with_member_at(with_member_at(out, plugin, "bloodtype", .Some(answer)), plugin, "rycast", .None)
-    }
-    out
-}
-
 /// What was saved: the user's answers to permission questions.
 fn Host.load(store: bloodtype.store.Store, now_ms: u64) -> Host needs { std.sys.Fs, std.sys.Clock } {
-    Host { gate: Gate { grants: grants_now(store.read<std.json.Value>("grants") ?? .Null) }, filters: store.read<std.json.Value>("filters") ?? .Null, forms: read_forms(store), tasks: Tasks { kept: store.read<std.json.Value>("tasks") ?? .Null }, clock: LocalTime.read(now_ms) }
+    Host { gate: Gate { grants: store.read<std.json.Value>("grants") ?? .Null }, filters: store.read<std.json.Value>("filters") ?? .Null, forms: read_forms(store), tasks: Tasks { kept: store.read<std.json.Value>("tasks") ?? .Null }, clock: LocalTime.read(now_ms) }
 }
 
 fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {

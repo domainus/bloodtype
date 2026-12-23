@@ -30,7 +30,7 @@
 /// **At startup**, `Ai.load` reads what was kept: a few small files. `Places` is made then too, with
 /// `Lookout.resolve()`, as only the main task can read the environment.
 ///
-/// **Files**, all under `<data>/ai/` and as the Rust version writes them: `chats.json` (the list),
+/// **Files**, all under `<data>/ai/`: `chats.json` (the list),
 /// `<chat>.json`, `model.json`, `mcp-servers.json`, `saved-programs.json`, `attachments/<key>/<name>`,
 /// and the folders OpenCode works in, `workspace/` and `asks/`.
 namespace bloodtype.ai
@@ -89,5 +89,5 @@ pub fn Reply.tools_line(r: Reply) -> Option<str> {
 /// Whether any of the answer's tools failed, which the line's mark shows.
 pub fn Reply.tool_failed(r: Reply) -> bool { r.blocks.any { b => b is .Tool { state: .Failed, .. } } }
 
-/// The tool `name` is, for one of Blood Type's own. Chats from before the app had that name say `rycast_`.
-priv fn own_tool(name: str) -> Option<str> { if after(name, "bloodtype_") is .Some(tool) { .Some(tool) } else { after(name, "rycast_") } }
+/// The tool `name` is, for one of Blood Type's own.
+priv fn own_tool(name: str) -> Option<str> { after(name, "bloodtype_") }

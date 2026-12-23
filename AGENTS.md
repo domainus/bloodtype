@@ -1,6 +1,6 @@
 # Blood Type
 
-`ryanmiville/bloodtype` is **Blood Type**, a fast keyboard launcher (a Raycast alternative) written in [Blood](https://github.com/anomalyco/blood) and extended with JavaScript plugins that run on [Psychoscript](https://github.com/anomalyco/psychoscript). It was ported from Rycast, a Rust app; commit `ca789d0` is the last with that code, and nothing here depends on it.
+`ryanmiville/bloodtype` is **Blood Type**, a fast keyboard launcher (a Raycast alternative) written in [Blood](https://github.com/anomalyco/blood) and extended with JavaScript plugins that run on [Psychoscript](https://github.com/anomalyco/psychoscript).
 
 ## Layout
 
@@ -31,7 +31,7 @@ Much of it is written without a Mac at hand, so take care where the compiler can
 
 - A null that C returns, takes or writes into a plain `Ref` stops the app. Anything that may be null, out parameters included, is an `Option<Ref>`. To check: `blood build bloodtype.main --emit ir --target aarch64-apple-darwin -o /tmp/mac.ll`, and `hnzero_` must not appear.
 - What hasn't run on a Mac yet goes in [`docs/mac-check.md`](docs/mac-check.md), and comes off once someone has seen it work.
-- The bundle id, keychain service and signing certificate still carry the app's first name. Changing them would lose saved passwords and the permissions macOS was granted.
+- macOS ties permissions to the bundle id and the signing certificate, and saved passwords to the keychain service name. Leave all three as they are.
 
 ## Drivable from the CLI
 

@@ -1,4 +1,4 @@
-/// The text cursor's blink. A half period of 560 ms, measured from the Rust version on macOS; typing or
+/// The text cursor's blink. A half period of 560 ms; typing or
 /// moving starts it over, solid.
 namespace bloodtype.launcher
 

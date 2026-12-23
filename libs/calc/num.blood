@@ -261,7 +261,6 @@ pub fn Num.scientific(n: Num, digits: u64) -> str {
 }
 
 /// A whole number too large for a float: its first digits as one, and the rest as powers of ten.
-/// The Rust version showed `infe0`.
 priv fn beyond_floats(n: Num, digits: u64) -> str {
     let .Exact(r) = n else { return "inf" }
     let all = r.abs().round_bigint().to_str()

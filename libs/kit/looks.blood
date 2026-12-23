@@ -133,8 +133,7 @@ pub fn Theme.looks(t: Theme, files: [ShaderFile]) -> Looks {
         if flag(def, "off") { continue }
         let on = word(def, "on") ?? "panel"
         let .Some(surface) = Surface.parse(on) else { out.problems.push("effects.${id}: no surface `${on}` (one of ${surfaces()})"); continue }
-        // The Rust version refuses an effect that reads what is under it inside the list or under a shader,
-        // where Rune gives it black. Here every surface has the frame so far to read.
+        // An effect that reads what is under it can go anywhere: every surface has the frame so far.
         try {
             let fx = bloodtype.fx.read(def, { name => linear(palette, name) })?
             let under = match word(def, "place") { .Some(p) => p == "under", .None => fx.under() }

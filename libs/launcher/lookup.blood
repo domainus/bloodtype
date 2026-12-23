@@ -1,7 +1,7 @@
 /// Root search's file lookup: asked once typing pauses, one question to the OS's index at a time.
-/// After Nanolight's `files_live.zig` (github.com/justrach/nanolight). The Rust version ends a stale
-/// question early; here the newest query waits for it instead, so at most one worker is ever busy
-/// with files however fast someone types.
+/// After Nanolight's `files_live.zig` (github.com/justrach/nanolight). A stale question isn't
+/// ended early: the newest query waits for it, so at most one worker is ever busy with files however
+/// fast someone types.
 namespace bloodtype.launcher
 
 /// One file or folder found.
