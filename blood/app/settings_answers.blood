@@ -1,0 +1,8 @@
+/// Settings from the command line: each command calls the function its row in Settings calls.
+namespace rycast
+
+fn app_answer(mut s: State, command: rycast.control.AppCommand, mut cmds: ui.Cmds<Msg>) -> rycast.control.Reply {
+    if theme_answer(mut s, command) is .Some(reply) { return reply }
+    let whole: rycast.control.Command = .App(command.clone())
+    .Error { code: .Failed, message: "${whole.name()} isn't in the Blood version yet" }
+}

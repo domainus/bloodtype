@@ -9,6 +9,7 @@ pub fn answer(mut s: State, command: rycast.control.Command, mut cmds: ui.Cmds<M
         .Items { does } => item_answer(mut s, does)
         .App(.AppsRescan) => { rescan(mut s); .Done("scanning installed apps") }
         .App(.Quit) => { cmds.quit(); .Done("quitting") }
+        .App { does } => app_answer(mut s, does, mut cmds)
         other => .Error { code: .Failed, message: "${other.name()} isn't in the Blood version yet" }
     }
 }

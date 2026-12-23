@@ -71,6 +71,7 @@ priv fn land(mut s: State, move done: Landed, mut cmds: ui.Cmds<Msg>) {
         .Failed(why) => s.toast = .Some(why)
         .Peek { path, holds } => peek_landed(mut s, move path, move holds)
         .Plugin { news, slice } => plugin_news(mut s, move news, move slice, mut cmds)
+        .Theme(news) => theme_landed(mut s, move news)
         .Served { plugin, id, ok, value } => if ok { answer_call(mut s, plugin, id, value) } else { refuse(mut s, plugin, id, value.as_str() ?? "") }
     }
 }
@@ -123,7 +124,7 @@ pub fn dispatch(mut s: State, event: rycast.launcher.Event, mut cmds: ui.Cmds<Ms
     if event is .QueryEdited | .Summon | .Pushed | .Popped(_) { refresh(mut s) }
     for effect in effects {
         match effect {
-            .ShowWindow => { s.toast = .None; cmds.focus(home_id(s)) }
+            .ShowWindow => { s.toast = .None; s.jobs.push(.Theme(.System)); cmds.focus(home_id(s)) }
             .ClearQuery => { s.query.set(""); refresh(mut s) }
             .Rescan => rescan(mut s)
             .Run(row) => run_row(mut s, row, mut cmds)
@@ -164,6 +165,13 @@ priv fn follow(mut s: State, before: rycast.launcher.Phase, event: rycast.launch
     } else if s.phase != before || event is .QueryEdited {
         s.list.reveal(s.phase.row())
     }
+}
+
+/// The rows and the open menu again, in another style.
+fn laid_out_again(mut s: State) {
+    layout_rows(mut s)
+    if s.phase is .Actions { .. } { layout_menu(mut s) }
+    s.list.reveal(s.phase.row())
 }
 
 pub fn rescan(mut s: State) {

@@ -17,5 +17,6 @@ Package {
         Dep { name: "rycast.search" }
         Dep { name: "rycast.store" }
         Dep { name: "rycast.views" }
+        Dep { name: "watch", caps: [.Clock, .Env, .Fs], allow_ffi: true }
     ]
 }

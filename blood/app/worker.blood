@@ -9,11 +9,11 @@ pub shareable extern service Wake {
 }
 
 /// Does jobs until the app closes the channel.
-pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: rycast.platform.Session, icons: str)
+pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: rycast.platform.Session, icons: str, resources: str, config: str)
     needs { std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.control.Poke } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => break }
-        let landed = perform(move job, session, icons)
+        let landed = perform(move job, session, icons, resources, config)
         if move landed is .Some(l) {
             if done.send(move l) is .Err(_) { break }
             rycast.control.Poke.poke()
@@ -21,7 +21,7 @@ pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: r
     }
 }
 
-priv fn perform(move job: Job, session: rycast.platform.Session, icons: str) -> Option<Landed> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons } {
+priv fn perform(move job: Job, session: rycast.platform.Session, icons: str, resources: str, config: str) -> Option<Landed> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons } {
     match move job {
         .Scan => {
             let found = rycast.os.scan(session)
@@ -33,6 +33,7 @@ priv fn perform(move job: Job, session: rycast.platform.Session, icons: str) -> 
         .Launch(path) => try { rycast.os.launch(path, .None)?; .None } catch { rycast.os.Refused { why } => .Some(.Failed(why)) }
         .Reveal(path) => try { rycast.os.reveal(path)?; .None } catch { rycast.os.Refused { why } => .Some(.Failed(why)) }
         .Peek(path) => .Some(.Peek { path, holds: read_peek(expand_home(session, path)) })
+        .Theme(does) => .Some(.Theme(theme_job(move does, resources, config)))
         // The service workers' (`run_services`).
         .Serve { .. } => .None
     }

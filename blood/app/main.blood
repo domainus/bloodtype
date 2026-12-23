@@ -8,17 +8,34 @@ priv enum Mode {
     Snap { path: str, scene: str }
 }
 
-priv struct Start { mode: Mode, resources: str, palette: kit.Palette, style: kit.Style = kit.Style {}, names: kit.Names = kit.Names {} }
+priv struct Start {
+    mode: Mode
+    resources: str
+    /// For a picture: a theme by id or name and an appearance, whatever the user chose.
+    theme: Option<str> = .None
+    appearance: Option<kit.Mode> = .None
+    /// Other colours and corners than the theme's.
+    paint: Option<Paint> = .None
+}
+
+/// `Raw`: Rycast's colours blended Blood's way; `Native`: Blood's own greys and corners too.
+@derive(Copy, Eq)
+priv enum Paint { Raw, Native }
 
 fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, std.tasks.Tasks, rycast.control.Poke } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, rycast.os.Icons, std.tasks.Tasks, rycast.control.Poke } {
     let session = rycast.platform.Session.resolve()
     let mode: rycast.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
     let state = State.load(rycast.store.Store { dir: paths.data.clone(), mode }, start.resources, paths.config, now_ms(), std.sys.Process.pid())
-    state.style = start.style
+    if start.appearance is .Some(mode) { state.theme.themes.choice.mode = mode; restyle(mut state) }
+    if start.theme is .Some(name) {
+        if state.theme.themes.find(name, .Dark) is .Err(why) { std.sys.Stdio.eprintln("rycast-blood: ${why.text()}"); return 2 }
+        let _ = choose_theme(mut state, name)
+    }
     state.home = session.home.clone()
     let source = try { std.sys.Fs.read_text("${start.resources}/lucide/icons.txt")? } catch { _ => "" }
-    let look = kit.Look { palette: start.palette, style: start.style, names: start.names.clone(), icons: kit.Icons.new(move source, 2.0) }
+    let shown = state.theme.themes.shown(state.theme.showing()).resolve()
+    let look = kit.Look { palette: shown.palette, style: shown.style, names: shown.names.clone(), icons: kit.Icons.new(move source, 2.0) }
     let icons = "${paths.cache}/icons"
 
     let jobs = std.sync.Channel.new<Job>(256)
@@ -27,17 +44,21 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
     let asks = std.sync.Channel.new<rycast.plugins.Ask>(256)
     let ask = Hands { disk: jobs.sink(), services: services.sink(), plugins: asks.sink() }
     let tell = done.sink()
-    let code: u8 = scope(max_concurrency = 5) {
-        let disk = fork { work(jobs, tell, session, icons) }
+    let door = "${paths.cache}/closing"
+    let live = start.mode is .Window
+    let code: u8 = scope(max_concurrency = 6) {
+        let disk = fork { work(jobs, tell, session, icons, start.resources, paths.config) }
         let sandboxes = fork { run_plugins(asks, tell, start.resources) }
         // Three, so a slow web request doesn't hold up the next plugin's.
         let first = fork { run_services(services, tell, session, icons) }
         let second = fork { run_services(services, tell, session, icons) }
         let third = fork { run_services(services, tell, session, icons) }
+        let watcher = fork { if live { watch_themes(paths.config, door, session, tell) } }
         let code = match start.mode {
             .Window => windows(mut state, mut look, start.resources, ask, done, host, asked)
-            .Snap { path, scene } => snap(mut state, mut look, start.resources, path, scene, ask, done)
+            .Snap { path, scene } => snap(mut state, mut look, start.resources, path, scene, start.paint, ask, done)
         }
+        if live { end_watch(door, now_ms()) }
         ask.close()
         done.close()
         let _ = disk.join()
@@ -45,6 +66,7 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
         let _ = first.join()
         let _ = second.join()
         let _ = third.join()
+        let _ = watcher.join()
         code
     }
     ask.release()
@@ -92,8 +114,9 @@ fn exchange(mut s: State, mut r: ui.app.Runner<Win, Msg>, ask: Hands, done: std.
 
 /// Uploads what is waiting to draw, and asks for the pictures the last draw missed. True when the
 /// window has to draw again.
-fn settle(mut s: State, mut look: kit.Look, mut w: ui.Window) -> bool needs { ui.WindowHost } {
-    let again = look.icons.settle(mut w)
+fn settle(mut s: State, mut look: kit.Look, mut worn: u64, resources: str, mut w: ui.Window) -> bool needs { ui.WindowHost } {
+    let again = dress(s.theme, mut look, mut worn, resources, mut w)
+    if look.icons.settle(mut w) { again = true }
     if settle_reader(mut s, mut look) { again = true }
     for pair in move std.mem.replace(mut s.decoded, []) {
         let (key, picture) = move pair
@@ -112,6 +135,8 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, done: s
     // The first turn only opens the window; the second summons it, at once.
     r.wake_now()
     let opened = false
+    // The theme each window is dressed in (`Theming.turn`).
+    let worn: u64 = 0
     while r.next(mut s,
         { s, sh => declare(s, mut sh) },
         { _, s, mut v => draw_launcher(s, mut look, mut v) },
@@ -120,13 +145,13 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, done: s
         if !opened && r.is_open(.Launcher) {
             opened = true
             host.store(r.window_handle(.Launcher), .Release)
-            let _ = r.with_window(.Launcher) { mut w => kit.install_faces(mut w, "${resources}/fonts", look.names, look.style) }
+            let _ = r.with_window(.Launcher) { mut w => let _ = dress(s.theme, mut look, mut worn, resources, mut w) }
             let _ = r.send(mut s, .Launcher, .Summon, { mut s, move m, mut c => update(mut s, move m, mut c) })
             r.invalidate_all()
         }
         let again = opened && answer_all(mut s, mut r, asked)
         if opened && exchange(mut s, mut r, ask, done) { again = true }
-        let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut w) { again = true } }
+        let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut worn, resources, mut w) { again = true } }
         ask.take(mut s)
         if again { r.invalidate_all() }
     }
@@ -143,11 +168,12 @@ fn declare(s: State, mut sh: ui.app.Shell<Win, Msg>) {
 }
 
 /// Draws `scene` offscreen and saves the frame.
-fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str, ask: Hands, done: std.sync.Channel<Landed>) -> u8
+fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str, paint: Option<Paint>, ask: Hands, done: std.sync.Channel<Landed>) -> u8
     needs { ui.WindowHost, std.sys.Clock } {
     let r = ui.app.Runner.open_headless<Win, Msg>(.Retina2x)
     defer r.close()
     let quiet: u64 = 0
+    let worn: u64 = 0
     let first = true
     // The scene is played once what was there at the start has landed.
     let script = play(scene)
@@ -161,14 +187,15 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
             { mut s, move m, mut c => update(mut s, move m, mut c) })
         if first {
             first = false
-            let _ = r.with_window(.Launcher) { mut w => kit.install_faces(mut w, "${resources}/fonts", look.names, look.style) }
+            let _ = r.with_window(.Launcher) { mut w => let _ = dress(s.theme, mut look, mut worn, resources, mut w) }
+            if paint is .Some(p) { repaint(mut look, p) }
             let _ = r.send(mut s, .Launcher, .Summon, { mut s, move m, mut c => update(mut s, move m, mut c) })
             r.invalidate_all()
         }
         // A turn waits for an event, and nobody is there to make one.
         r.wake_now()
         let again = exchange(mut s, mut r, ask, done)
-        let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut w) { again = true } }
+        let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut worn, resources, mut w) { again = true } }
         let waiting = !(s.scan is .Idle) || !s.jobs.is_empty() || !s.plugins.calls.is_empty() || look.pictures.waiting()
         ask.take(mut s)
         if again { r.invalidate_all() }
@@ -184,6 +211,10 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
     let saved = false
     let _ = r.with_window(.Launcher) { mut w => saved = w.screenshot(path) }
     if saved { 0 } else { 1 }
+}
+
+priv fn repaint(mut look: kit.Look, paint: Paint) {
+    if paint is .Native { look.palette = kit.Palette.native(look.palette.appearance); look.style.corners = .Eased } else { look.palette.mix = .Linear }
 }
 
 /// What the user would have done to get to `scene`: its steps in order, `|` between them. A step is
@@ -213,9 +244,9 @@ priv fn typing(text: str) -> ui.FieldChange { ui.FieldChange { operation: .Type,
 
 /// Runs the one live Rycast and its command line, or summons the one already running.
 fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, rycast.os.Icons, std.sys.Stdio, std.tasks.Tasks, Wake } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, rycast.os.Icons, std.sys.Stdio, std.os.Libc, std.tasks.Tasks, Wake } {
     let paths = rycast.platform.Paths.resolve()
-    let start = Start { mode: .Window, resources: move resources, palette: kit.Palette.base(.Dark) }
+    let start = Start { mode: .Window, resources: move resources }
     let asked = std.sync.Channel.new<rycast.control.Asked>(16)
     let code: u8 = provide { PokeWindow(host) } {
         match rycast.control.bind(paths.data) {
@@ -251,7 +282,7 @@ fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
 
 /// Draws one picture and leaves. Nobody can send it commands.
 fn still(start: Start, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, std.tasks.Tasks, Wake } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, rycast.os.Icons, std.tasks.Tasks, Wake } {
     let asked = std.sync.Channel.new<rycast.control.Asked>(1)
     let code: u8 = provide { PokeWindow(host) } { run_app(start, rycast.platform.Paths.resolve(), host, asked) }
     for one in move std.sync.Channel.into_vec(move asked) { one.reply(.Error { code: .NotRunning, message: "" }) }
@@ -265,9 +296,8 @@ pub fn main() -> u8 {
         let resources = "resources"
         let snap_to: Option<str> = .None
         let scene = "open"
-        let appearance: kit.Appearance = .Dark
-        // `raw`: Rycast's colours blended Blood's way; `native`: Blood's own greys and corners too.
-        let look = "rycast"
+        let appearance: kit.Mode = .Dark
+        let paint: Option<Paint> = .None
         // A theme by id or name, instead of the appearance's default.
         let named: Option<str> = .None
         let i: u64 = 0
@@ -276,7 +306,7 @@ pub fn main() -> u8 {
                 "--resources" => resources = args[i + 1].clone()
                 "--snap" => snap_to = .Some(args[i + 1].clone())
                 "--appearance" => appearance = if args[i + 1] == "light" { .Light } else { .Dark }
-                "--look" => look = args[i + 1].clone()
+                "--look" => paint = match args[i + 1] { "raw" => .Some(.Raw), "native" => .Some(.Native), _ => .None }
                 "--theme" => named = .Some(args[i + 1].clone())
                 "--scene" => scene = args[i + 1].clone()
                 other => { std.sys.Stdio.eprintln("rycast-blood: unknown option ${other}"); return 2 }
@@ -285,18 +315,7 @@ pub fn main() -> u8 {
         }
         let host = std.sync.Atomic.new<u64>(0)
         let .Some(path) = snap_to else { return live(move resources, host) }
-        let palette = if look == "native" { kit.Palette.native(appearance) } else { kit.Palette.base(appearance) }
-        if look == "raw" { palette.mix = .Linear }
-        let style = kit.Style {}
-        if look == "native" { style.corners = .Eased }
-        let start = Start { mode: .Snap { path, scene }, resources: resources.clone(), palette, style }
-        if named is .Some(name) {
-            let themes = kit.Themes.new(kit.Choice {}, .Null, kit.built_in("${resources}/themes"), kit.user_themes("${rycast.platform.Paths.resolve().config}/themes"))
-            match themes.find(name, appearance) {
-                .Ok(at) => { let drawn = themes.all[at].resolve(); start.palette = drawn.palette; start.style = drawn.style; start.names = drawn.names.clone() }
-                .Err(why) => { std.sys.Stdio.eprintln("rycast-blood: ${why.text()}"); return 2 }
-            }
-        }
+        let start = Start { mode: .Snap { path, scene }, resources: resources.clone(), theme: named, appearance: .Some(appearance), paint }
         still(start, host)
     }
 }

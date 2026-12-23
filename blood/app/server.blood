@@ -28,5 +28,7 @@ fn answer_all(mut s: State, mut r: ui.app.Runner<Win, Msg>, asked: std.sync.Chan
         }
         one.reply(move reply)
     }
+    // `quit` ends the loop at its next turn, not at its next event.
+    if any { r.wake_now() }
     any
 }
