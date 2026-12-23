@@ -78,7 +78,7 @@ priv fn headless_did(mut ai: Ai, i: u64, did: Did, mut out: Out) {
             // Nobody watched it stream, and the stored copy is whole.
             .Succeeded => {
                 ai.asks[i].asking = .Reading { text }
-                out.work(.CatchUp { server, session, whom: .Headless { ask } })
+                out.work(.CatchUp { server, session, whom: .Headless { ask }, ended: true })
             }
             .Failed { why } => settle(mut ai, ask, .Err(why.clone()), mut out)
             .Interrupted => settle(mut ai, ask, .Err("the answer was stopped"), mut out)
@@ -90,7 +90,7 @@ priv fn headless_did(mut ai: Ai, i: u64, did: Did, mut out: Out) {
 /// The event stream opened again: read what was being answered.
 priv fn resync_asks(ai: Ai, server: Server, mut out: Out) {
     for h in ai.asks {
-        if h.asking is .Answering { session, .. } { out.work(.CatchUp { server: server.clone(), session: session.clone(), whom: .Headless { ask: h.ask } }) }
+        if h.asking is .Answering { session, .. } { out.work(.CatchUp { server: server.clone(), session: session.clone(), whom: .Headless { ask: h.ask }, ended: false }) }
     }
 }
 

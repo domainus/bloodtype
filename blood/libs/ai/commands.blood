@@ -53,7 +53,7 @@ pub fn Ai.command(mut ai: Ai, c: rycast.control.AiCommand, ask: u64, now_ms: u64
             rycast.control.Reply.done("resuming")
         } else { rycast.control.Reply.error(.NotFound, "no chat ${chat}") }
         .Delete { chat } => delete_reply(mut ai, chat, now_ms, mut effects)
-        .Status => .Ai { report: ai.report() }
+        .Status => rycast.control.Reply.Ai { report: ai.report() }
         .Tools => tools_reply()
         // Asked again, so the next call is current.
         .Models => { effects.append_move(step(mut ai, .WantModels)); models_reply(ai) }

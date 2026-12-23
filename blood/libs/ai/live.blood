@@ -18,8 +18,16 @@ pub fn Live.save(l: Live, mut out: Out) { out.saves.push(l.chat.clone()) }
 pub fn Live.end(mut l: Live, how: End, mut out: Out) {
     l.run = .Idle
     l.stream = .Whole
+    l.stray = false
     l.chat.reply { mut r => if r.end is .Open { r.finish(how) } }
     l.save(mut out)
+}
+
+/// Ends the last reply, and with it the run of an earlier question that was stopped but reached
+/// OpenCode all the same: nobody waits for that one.
+priv fn Live.over(mut l: Live, core: Core, how: End, mut out: Out) {
+    if l.stray && l.chat.session is .Some(id) { interrupt(core, id, mut out) }
+    l.end(how, mut out)
 }
 
 /// Sends the last question, or holds it until the service is found.
@@ -59,7 +67,7 @@ pub fn Live.session_created(mut l: Live, ask: u64, session: str, mut out: Out) {
 pub fn Live.sent(mut l: Live, core: Core, ask: u64, session: Option<str>, result: Result<(), str>, mut out: Out) {
     if l.ask == ask && l.run is .Sending {
         match result {
-            .Err(why) => l.end(.Failed { why: why.clone() }, mut out)
+            .Err(why) => l.over(core, .Failed { why: why.clone() }, mut out)
             .Ok(_) => {
                 l.run = .Answering
                 // Something came in on the stream before this: it may have been this answer's.
@@ -69,9 +77,9 @@ pub fn Live.sent(mut l: Live, core: Core, ask: u64, session: Option<str>, result
         return
     }
     // It was stopped before OpenCode had it, so nothing has told OpenCode to stop. A chat that
-    // asked again in the same session keeps it running: the new question is in that run.
+    // asked again in the same session waits: the new question may be in that run.
     if result is .Ok(_) && session is .Some(id) {
-        if !l.busy() && l.stopped() || l.chat.session != session { interrupt(core, id, mut out) }
+        if l.busy() && l.chat.session == session { l.stray = true } else { interrupt(core, id, mut out) }
     }
 }
 
@@ -116,7 +124,7 @@ pub fn Live.did(mut l: Live, core: Core, did: Did, mut out: Out) {
         // Answered here, in another OpenCode client, or cancelled by the run stopping.
         .FormSettled { form } => if l.run is .Asked { asked } && asked.form.id == form { l.run = .Answering }
         .Finished { how } => match l.stream {
-            .Whole => l.end(ended(how), mut out)
+            .Whole => l.over(core, ended(how), mut out)
             // The stored copy fills what the stream missed, and says whether this run ended.
             .Gapped | .Checking { .. } => {
                 l.run = .Answering
@@ -135,7 +143,7 @@ priv fn ended(how: Outcome) -> End {
 pub fn Live.catch_up(l: Live, core: Core, mut out: Out) {
     let .Some(server) = core.server else { return }
     let .Some(session) = l.chat.session else { return }
-    out.work(.CatchUp { server: server.clone(), session: session.clone(), whom: .Chat { chat: l.chat.id.clone(), ask: l.ask } })
+    out.work(.CatchUp { server: server.clone(), session: session.clone(), whom: .Chat { chat: l.chat.id.clone(), ask: l.ask }, ended: l.stream is .Checking { .. } })
 }
 
 /// The event stream opened again: whatever is in flight may have been missed.
@@ -154,22 +162,27 @@ pub fn Live.resync(mut l: Live, core: Core, mut out: Out) {
 /// The stored answer to question `ask` came in, or couldn't be read: then what streamed in stands.
 pub fn Live.caught_up(mut l: Live, core: Core, ask: u64, result: Result<Snapshot, str>, mut out: Out) {
     if l.ask != ask { return }
+    if l.run is .Idle {
+        // It ended by the stream's word meanwhile: the stored copy still has what the stream missed.
+        if !l.stopped() && result is .Ok(snap) && snap.outcome.is_some() && !snap.blocks.is_empty() {
+            l.chat.reply { mut r => r.blocks = snap.blocks.clone() }
+            l.save(mut out)
+        }
+        return
+    }
     match l.run { .Idle | .Queued { .. } | .Sending => { return }, .Answering | .Approving { .. } | .Asked { .. } => {} }
     let told: Option<Outcome> = if l.stream is .Checking { how } { .Some(how.clone()) } else { .None }
     let .Ok(snap) = result else {
-        if told is .Some(how) { l.end(ended(how), mut out) }
+        if told is .Some(how) { l.over(core, ended(how), mut out) }
         return
     }
     if snap.outcome is .Some(how) {
         if !snap.blocks.is_empty() { l.chat.reply { mut r => r.blocks = snap.blocks.clone() } }
-        l.end(ended(how), mut out)
+        l.over(core, ended(how), mut out)
         return
     }
-    // Still going, by OpenCode's word. An interruption was then the run before's.
-    if told is .Some(how) {
-        if !(how is .Interrupted) { l.end(ended(how), mut out); return }
-        l.stream = .Gapped
-    }
+    // Still going, by OpenCode's word: what ended was the run before.
+    if told is .Some(_) { l.stream = .Gapped }
     if !(l.run is .Answering) { return }
     if snap.permission is .Some(wanted) { l.run = .Approving { ask: wanted.clone() } } else if snap.form is .Some(form) { l.ask_form(core, form, mut out) }
 }

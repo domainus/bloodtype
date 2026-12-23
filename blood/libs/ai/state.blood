@@ -86,6 +86,8 @@ pub struct Live {
     pub stream: Stream = .Whole
     /// Its last question's number. A worker's news of an earlier question carries another.
     pub ask: u64 = 0
+    /// An earlier question was posted after it was stopped, so its run ends when this one does.
+    pub stray: bool = false
 }
 
 /// Where a background chat stands, in the order ⌘J visits them.
@@ -247,7 +249,9 @@ pub enum Job {
     ReplyForm { server: Server, session: str, form: str, answers: Answers }
     /// Cancel a form; the model reads `message` and goes on.
     CancelForm { server: Server, session: str, form: str, message: Option<str> }
-    CatchUp { server: Server, session: str, whom: Whom }
+    /// Read a session's stored answer. With `ended` the stream said its run is over, so OpenCode is
+    /// given a moment to have it stored.
+    CatchUp { server: Server, session: str, whom: Whom, ended: bool }
     LoadModels { server: Server }
     LoadServers { server: Server }
     /// Keep Rycast's copy of a file for the composer.

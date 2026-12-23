@@ -258,9 +258,10 @@ priv fn ask(mut ai: Ai, text: str, move files: Vec<Attachment>, now_ms: u64, mut
         question = rest.trim().clone()
     }
     if question.is_empty() && files.is_empty() { return false }
+    // In a session that ran before, the earlier run may still have its end to announce.
+    ai.live.stream = if ai.live.chat.session.is_none() { .Whole } else { .Gapped }
     ai.live.chat.ask(question, files.clone(), now_ms)
     ai.last_ms = now_ms
-    ai.live.stream = .Whole
     ai.live.ask = ai.next()
     connect(mut ai, mut out)
     let core = ai.core()
