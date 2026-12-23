@@ -1,0 +1,459 @@
+/// Quick AI's one transition: `step`. It touches no network and no disk, and says what to do instead.
+namespace rycast.ai
+
+/// What ↵ says while the chat showing still answers.
+pub const BUSY: str = "Still answering: ⌘. stops it, ⌘N asks in a new chat"
+
+/// Changes `ai` by what happened, and says what to do about it, in order.
+pub fn step(mut ai: Ai, event: Event) -> Vec<Effect> {
+    let out = Out {}
+    turn(mut ai, event, mut out)
+    keep(mut ai, mut out)
+    out.effects
+}
+
+priv fn turn(mut ai: Ai, event: Event, mut out: Out) {
+    match event {
+        .Summon { now_ms } => summon(mut ai, now_ms, mut out)
+        .Retry => if !(ai.service is .Ready { .. }) { connect(mut ai, mut out) }
+        .Ask { text, now_ms } => ask_typed(mut ai, text, now_ms, mut out)
+        .AskFresh { text, now_ms } => ask_fresh(mut ai, text, now_ms, mut out)
+        .Scope { scope, now_ms } => scope_chat(mut ai, scope, now_ms, mut out)
+        .WantServers => if ai.service is .Ready { .. } { load_servers(mut ai, mut out) } else { connect(mut ai, mut out) }
+        .WantModels => if ai.service is .Ready { .. } { load_models(mut ai, mut out) } else { connect(mut ai, mut out) }
+        .Attach { files } => for from in files { attach(mut ai, from, mut out) }
+        .Unattach { id } => unattach(mut ai, id, mut out)
+        .Prepared { id, result } => prepared(mut ai, id, result, mut out)
+        .Stop { chat } => stop(mut ai, chat, mut out)
+        .Focus { chat } => focus(mut ai, chat, mut out)
+        .Decide { decision } => { let core = ai.core(); ai.live.decide(core, decision, mut out) }
+        .Answer { input } => { let core = ai.core(); ai.live.answer(core, input, mut out) }
+        .Dismiss => { let core = ai.core(); ai.live.dismiss(core, mut out) }
+        .New { now_ms } => if !fresh(mut ai, now_ms, mut out) { out.toast("New chat") }
+        .Regenerate { now_ms } => regenerate(mut ai, now_ms, mut out)
+        .Open { chat } => open_chat(mut ai, chat, mut out)
+        .Opened { chat, found } => opened(mut ai, chat, found, mut out)
+        .Read { ask, chat, found } => out.effects.push(.Settle { ask, reply: read_reply(ai, chat, found) })
+        .Delete { chat, now_ms } => delete(mut ai, chat, now_ms, mut out)
+        .PickModel { pick } => if pick != ai.pick {
+            ai.pick = pick.clone()
+            store(ai.store.save("model", ai.pick), mut out)
+            out.effects.push(.ModelsChanged)
+        }
+        .AskHeadless { ask, prompt } => ask_headless(mut ai, ask, prompt, mut out)
+        .Connected { found } => connected(mut ai, found, mut out)
+        .Lost => lost(mut ai, mut out)
+        .Resync => resync(mut ai, mut out)
+        .Session { session, did } => session_did(mut ai, session, did, mut out)
+        .SessionCreated { chat, ask, session } => on_chat(mut ai, chat, mut out) { mut l, _, mut o => l.session_created(ask, session, mut o) }
+        .Sent { chat, ask, session, result } => sent(mut ai, chat, ask, session, result, mut out)
+        .HeadlessCreated { ask, session } => headless_created(mut ai, ask, session)
+        .HeadlessFailed { ask, why } => settle(mut ai, ask, .Err(why.clone()), mut out)
+        .Unanswered { session, why } => if place_of(ai, { l => l.chat.session is .Some(id) && id == session }) is .Some(at) {
+            on_live(mut ai, at, mut out) { mut l, core, mut o => l.unanswered(core, why, mut o) }
+        }
+        .CaughtUp { whom, result } => match whom {
+            .Headless { ask } => headless_caught_up(mut ai, ask, result, mut out)
+            .Chat { chat, ask } => on_chat(mut ai, chat, mut out) { mut l, core, mut o => l.caught_up(core, ask, result, mut o) }
+        }
+        .ModelsChanged => load_models(mut ai, mut out)
+        .ModelsCame { result } => models_came(mut ai, result, mut out)
+        .ServersCame { result } => servers_came(mut ai, result, mut out)
+        .Bridge { state } => ai.bridge = state
+        .SavedCommand { program } => {
+            ai.programs.push(program.clone())
+            store(ai.store.save("saved-programs", ai.programs), mut out)
+        }
+    }
+}
+
+// The service.
+
+/// Looks for the service, unless it's known or being looked for.
+priv fn connect(mut ai: Ai, mut out: Out) {
+    match ai.service {
+        .Ready { .. } | .Connecting => {}
+        .Unknown | .Unavailable { .. } => { ai.service = .Connecting; out.work(.Connect) }
+    }
+}
+
+priv fn connected(mut ai: Ai, found: Result<Server, Unavailable>, mut out: Out) {
+    match found {
+        .Ok(server) => {
+            ai.service = .Ready { server: server.clone() }
+            out.effects.push(.Point { server: server.clone() })
+            load_models(mut ai, mut out)
+            ai.servers.state = .Cached
+            load_servers(mut ai, mut out)
+            send_queued_asks(mut ai, server, mut out)
+            each(mut ai, mut out) { mut l, core, mut o => l.send_queued(core, mut o) }
+        }
+        // Only the search that is on can fail: a service found since stands.
+        .Err(why) => if ai.service is .Connecting {
+            ai.service = .Unavailable { why: why.clone() }
+            fail_asks(mut ai, why.message(), true, mut out)
+            each(mut ai, mut out) { mut l, _, mut o => l.unserved(why.message(), mut o) }
+        }
+    }
+}
+
+priv fn lost(mut ai: Ai, mut out: Out) {
+    if !(ai.service is .Ready { .. }) { return }
+    let why = Unavailable.Stopped
+    ai.service = .Unavailable { why: why.clone() }
+    fail_asks(mut ai, why.message(), false, mut out)
+    each(mut ai, mut out) { mut l, _, mut o => l.lost(why.message(), mut o) }
+}
+
+priv fn resync(mut ai: Ai, mut out: Out) {
+    let .Ready { server } = ai.service.clone() else { return }
+    // What changed while the stream was closed wasn't announced.
+    load_models(mut ai, mut out)
+    each(mut ai, mut out) { mut l, core, mut o => l.resync(core, mut o) }
+    resync_asks(ai, server, mut out)
+}
+
+priv fn load_models(mut ai: Ai, mut out: Out) {
+    let .Ready { server } = ai.service.clone() else { return }
+    if !(ai.models is .Loaded { .. }) { ai.models = .Loading }
+    if ai.refresh is .Idle { ai.refresh = .Asking; out.work(.LoadModels { server }) } else { ai.refresh = .Stale }
+}
+
+priv fn models_came(mut ai: Ai, result: Result<Catalog, str>, mut out: Out) {
+    let stale = ai.refresh is .Stale
+    ai.refresh = .Idle
+    match result {
+        .Ok(catalog) => { ai.models = .Loaded { catalog: catalog.clone() }; out.effects.push(.ModelsChanged) }
+        .Err(why) => if !(ai.models is .Loaded { .. }) { ai.models = .Failed { why: why.clone() }; out.effects.push(.ModelsChanged) }
+    }
+    if stale { load_models(mut ai, mut out) }
+}
+
+/// Asks for the MCP servers, unless they are being asked for.
+priv fn load_servers(mut ai: Ai, mut out: Out) {
+    let .Ready { server } = ai.service.clone() else { return }
+    if ai.servers.state is .Loading { return }
+    ai.servers.state = .Loading
+    out.work(.LoadServers { server })
+}
+
+priv fn servers_came(mut ai: Ai, result: Result<Vec<McpServer>, str>, mut out: Out) {
+    match result {
+        .Ok(list) => {
+            ai.servers.state = .Loaded
+            if ai.servers.list == list { return }
+            ai.servers.list = list.clone()
+            store(ai.store.save("mcp-servers", ai.servers.list), mut out)
+            out.effects.push(.ServersChanged)
+        }
+        .Err(why) => ai.servers.state = .Failed { why: why.clone() }
+    }
+}
+
+// The chats.
+
+/// Where a chat is.
+@derive(Copy, Eq)
+priv enum Place { Showing, Behind { i: u64 } }
+
+/// The first chat `f` picks, the one showing before those behind it.
+priv fn place_of(ai: Ai, f: |Live| -> bool) -> Option<Place> {
+    if f(ai.live) { return .Some(.Showing) }
+    for i in 0..ai.background.len() { if f(ai.background[i]) { return .Some(.Behind { i }) } }
+    .None
+}
+
+/// Changes the chat at `at`, and says so when one behind the one showing came to need the user or
+/// ended.
+priv fn on_live(mut ai: Ai, at: Place, mut out: Out, change: |mut Live, Core, mut Out| -> ()) {
+    let core = ai.core()
+    let i = match at { .Showing => { change(mut ai.live, core, mut out); return }, .Behind { i } => i }
+    let before = ai.background[i].standing()
+    change(mut ai.background[i], core, mut out)
+    let live = ai.background[i].clone()
+    let (chat, title) = (live.chat.id.clone(), live.chat.title.clone())
+    if live.standing() == before { return }
+    match live.standing() {
+        .Waiting => out.effects.push(.Notice { notice: .Waiting { chat, title } })
+        .Ended => out.effects.push(.Notice { notice: .Ended { chat, title, end: live.last_end() } })
+        .Running => {}
+    }
+}
+
+priv fn on_chat(mut ai: Ai, chat: str, mut out: Out, change: |mut Live, Core, mut Out| -> ()) {
+    if place_of(ai, { l => l.chat.id == chat }) is .Some(at) { on_live(mut ai, at, mut out, { mut l, core, mut o => change(mut l, core, mut o) }) }
+}
+
+priv fn each(mut ai: Ai, mut out: Out, change: |mut Live, Core, mut Out| -> ()) {
+    on_live(mut ai, .Showing, mut out, { mut l, core, mut o => change(mut l, core, mut o) })
+    for i in 0..ai.background.len() { on_live(mut ai, .Behind { i }, mut out, { mut l, core, mut o => change(mut l, core, mut o) }) }
+}
+
+/// How the last answer ended, for a chat that has.
+pub fn Live.last_end(l: Live) -> End {
+    let n = l.chat.turns.len()
+    if n == 0 { .Done } else { l.chat.turns[n - 1].reply.end.clone() }
+}
+
+pub fn Ai.core(ai: Ai) -> Core {
+    Core { server: if ai.service is .Ready { server } { .Some(server.clone()) } else { .None }, wanted: ai.wanted() }
+}
+
+/// The model a question goes to; nothing before OpenCode's list is in, when a session just takes
+/// OpenCode's default.
+pub fn Ai.wanted(ai: Ai) -> Option<ModelRef> {
+    if ai.pick is .Model { model } { return .Some(model.clone()) }
+    if ai.models is .Loaded { catalog } { catalog.default.clone() } else { .None }
+}
+
+priv fn session_did(mut ai: Ai, session: str, did: Did, mut out: Out) {
+    if headless_of(ai, session) is .Some(i) { headless_did(mut ai, i, did, mut out); return }
+    if place_of(ai, { l => l.chat.session is .Some(id) && id == session }) is .Some(at) {
+        on_live(mut ai, at, mut out) { mut l, core, mut o => l.did(core, did, mut o) }
+    }
+}
+
+priv fn sent(mut ai: Ai, chat: str, ask: u64, session: Option<str>, result: Result<(), str>, mut out: Out) {
+    if place_of(ai, { l => l.chat.id == chat }) is .Some(at) {
+        on_live(mut ai, at, mut out) { mut l, core, mut o => l.sent(core, ask, session, result, mut o) }
+    } else if result is .Ok(_) && session is .Some(id) {
+        // The chat was stopped and left, or deleted, before OpenCode had its question.
+        interrupt(ai.core(), id, mut out)
+    }
+}
+
+priv fn summon(mut ai: Ai, now_ms: u64, mut out: Out) {
+    if !ai.live.chat.turns.is_empty() && on_summon(ai.last_ms, now_ms, ai.live.busy()) is .Fresh { let _ = fresh(mut ai, now_ms, mut out) }
+    // Models come and go as the user sets providers up in OpenCode: ask again each time.
+    match ai.service {
+        .Unknown => connect(mut ai, mut out)
+        .Ready { .. } => { load_models(mut ai, mut out); load_servers(mut ai, mut out) }
+        .Connecting | .Unavailable { .. } => {}
+    }
+}
+
+priv fn ask_typed(mut ai: Ai, text: str, now_ms: u64, mut out: Out) {
+    if (ai.tray.any { d => d is .Preparing { .. } }) { out.toast("Still adding the files…"); return }
+    if ai.live.busy() { out.toast(BUSY); return }
+    let files: Vec<Attachment> = []
+    for d in ai.tray { if d is .Ready { file, .. } { files.push(file.clone()) } }
+    if ask(mut ai, text, move files, now_ms, mut out) { ai.tray = [] }
+}
+
+priv fn ask_fresh(mut ai: Ai, text: str, now_ms: u64, mut out: Out) {
+    let (scope, rest) = mentions(text, ai.servers.list)
+    if !scope.is_empty() && rest.trim().is_empty() { scope_chat(mut ai, scope, now_ms, mut out); return }
+    if text.trim().is_empty() { return }
+    let _ = fresh(mut ai, now_ms, mut out)
+    let _ = ask(mut ai, text, [], now_ms, mut out)
+}
+
+/// Asks in the chat showing, and says whether there was anything to ask. In a chat that hasn't begun,
+/// leading `@server` words name the servers it asks with and aren't sent; alone, they only scope it.
+priv fn ask(mut ai: Ai, text: str, move files: Vec<Attachment>, now_ms: u64, mut out: Out) -> bool {
+    let question = text.trim().clone()
+    if ai.live.chat.turns.is_empty() && ai.live.chat.session.is_none() {
+        let (scope, rest) = mentions(question, ai.servers.list)
+        for name in scope { if !ai.live.chat.scope.contains(name) { ai.live.chat.scope.push(name.clone()) } }
+        question = rest.trim().clone()
+    }
+    if question.is_empty() && files.is_empty() { return false }
+    ai.live.chat.ask(question, files.clone(), now_ms)
+    ai.last_ms = now_ms
+    ai.live.stream = .Whole
+    ai.live.ask = ai.next()
+    connect(mut ai, mut out)
+    let core = ai.core()
+    ai.live.send(core, Question { text: question, files: move files }, mut out)
+    ai.live.save(mut out)
+    true
+}
+
+/// A number no question or file has had.
+pub fn Ai.next(mut ai: Ai) -> u64 {
+    ai.last += 1
+    ai.last
+}
+
+priv fn regenerate(mut ai: Ai, now_ms: u64, mut out: Out) {
+    if ai.live.busy() { out.toast(BUSY); return }
+    let n = ai.live.chat.turns.len()
+    if n == 0 { out.toast("Nothing to ask again"); return }
+    let last = ai.live.chat.turns[n - 1].clone()
+    ai.live.chat.turns.truncate(n - 1)
+    let _ = ask(mut ai, last.prompt, last.files.clone(), now_ms, mut out)
+}
+
+/// Shows `next`. The chat showing keeps running behind it if it's answering; it's saved otherwise.
+priv fn show(mut ai: Ai, move next: Live, mut out: Out) -> bool {
+    let was = std.mem.replace(mut ai.live, move next)
+    if !was.busy() { return false }
+    out.toast("“${short_title(was.chat.title)}” keeps going · ⌘J to go back")
+    ai.background.push(move was)
+    true
+}
+
+/// Shows a new chat, unless the one showing is empty. Says whether the one showing keeps running.
+priv fn fresh(mut ai: Ai, now_ms: u64, mut out: Out) -> bool {
+    if ai.live.chat.turns.is_empty() && !ai.live.busy() { return false }
+    let chat = Chat.new(chat_id(ai, now_ms), now_ms)
+    show(mut ai, Live { chat }, mut out)
+}
+
+/// An id no chat has: two may begin in one millisecond.
+priv fn chat_id(ai: Ai, now_ms: u64) -> str {
+    let ms = now_ms
+    loop {
+        let id = "c${ms}"
+        if !(ai.chats.any { e => e.id == id }) && place_of(ai, { l => l.chat.id == id }) is .None { return id }
+        ms += 1
+    }
+}
+
+priv fn scope_chat(mut ai: Ai, scope: Vec<str>, now_ms: u64, mut out: Out) {
+    let c = ai.live.chat.clone()
+    if !ai.live.busy() && c.turns.is_empty() && c.session.is_none() && c.scope == scope { return }
+    let chat = Chat.new(chat_id(ai, now_ms), now_ms)
+    chat.scope = scope.clone()
+    let _ = show(mut ai, Live { chat }, mut out)
+}
+
+priv fn stop(mut ai: Ai, chat: Option<str>, mut out: Out) {
+    let core = ai.core()
+    let at = match chat { .None => Option.Some(Place.Showing), .Some(id) => place_of(ai, { l => l.chat.id == id }) }
+    match at {
+        .None => {}
+        .Some(.Showing) => ai.live.stop(core, mut out)
+        .Some(.Behind { i }) => {
+            // Stopping it is looking at it: it's saved, and leaves.
+            ai.background[i].stop(core, mut out)
+            let _ = leave(mut ai, i)
+        }
+    }
+}
+
+/// The background chat ⌘J goes to: the one waiting longest on the user, then the one that ended
+/// first, then the one running longest.
+priv fn neediest(ai: Ai) -> Option<u64> {
+    for want in [Standing.Waiting, Standing.Ended, Standing.Running] {
+        for i in 0..ai.background.len() { if ai.background[i].standing() == want { return .Some(i) } }
+    }
+    .None
+}
+
+priv fn place_behind(ai: Ai, chat: str) -> Option<u64> {
+    if place_of(ai, { l => l.chat.id == chat }) is .Some(.Behind { i }) { .Some(i) } else { .None }
+}
+
+priv fn focus(mut ai: Ai, chat: Option<str>, mut out: Out) {
+    let i = match chat {
+        .None => neediest(ai)
+        .Some(id) => place_behind(ai, id)
+    }
+    match i { .Some(n) => bring(mut ai, n, mut out), .None => out.toast("No other chats are running") }
+}
+
+/// Takes background chat `i` out of there.
+priv fn leave(mut ai: Ai, i: u64) -> Live {
+    let live = ai.background[i].clone()
+    ai.background.retain { l => l.chat.id != live.chat.id }
+    live
+}
+
+/// Shows background chat `i`.
+priv fn bring(mut ai: Ai, i: u64, mut out: Out) {
+    let live = leave(mut ai, i)
+    ai.last_ms = live.chat.updated_ms
+    let _ = show(mut ai, move live, mut out)
+}
+
+priv fn open_chat(mut ai: Ai, chat: str, mut out: Out) {
+    match place_of(ai, { l => l.chat.id == chat }) {
+        .Some(.Showing) => {}
+        .Some(.Behind { i }) => bring(mut ai, i, mut out)
+        .None => out.effects.push(.Store { task: .Open { chat: chat.clone() } })
+    }
+}
+
+priv fn opened(mut ai: Ai, chat: str, found: Option<Chat>, mut out: Out) {
+    let .Some(c) = found else { out.toast("This chat wasn't saved, so it can't be opened"); return }
+    // Deleted, or opened already, while it was being read.
+    if place_of(ai, { l => l.chat.id == chat }).is_some() || !(ai.chats.any { e => e.id == chat }) { return }
+    ai.last_ms = c.updated_ms
+    let _ = show(mut ai, Live { chat: c.clone() }, mut out)
+}
+
+/// Deletes chat `id`, or all. One still answering is stopped; one showing gives way to a new one.
+priv fn delete(mut ai: Ai, id: Option<str>, now_ms: u64, mut out: Out) {
+    let core = ai.core()
+    let doomed: Vec<str> = []
+    for e in ai.chats { if id is .None || id == .Some(e.id.clone()) { doomed.push(e.id.clone()) } }
+    if id is .Some(one) && !doomed.contains(one) { doomed.push(one.clone()) }
+    for i in 0..ai.background.len() { if id is .None || doomed.contains(ai.background[i].chat.id) { ai.background[i].stop(core, mut out) } }
+    ai.background.retain { l => id.is_some() && !doomed.contains(l.chat.id) }
+    if id is .None || doomed.contains(ai.live.chat.id) {
+        ai.live.stop(core, mut out)
+        ai.live = Live { chat: Chat.new(chat_id(ai, now_ms), now_ms) }
+    }
+    ai.chats.retain { e => !doomed.contains(e.id) }
+    // Stopping saved them: they are going.
+    out.saves.retain { c => id.is_some() && !doomed.contains(c.id) }
+    for chat in doomed { out.effects.push(.Store { task: .Forget { chat: chat.clone() } }) }
+    store(ai.store.save("chats", ai.chats), mut out)
+    out.effects.push(.ChatsChanged)
+}
+
+/// Saves the chats this step changed, and moves them to the top of the list.
+priv fn keep(mut ai: Ai, mut out: Out) {
+    if !(out.saves.any { c => !c.turns.is_empty() }) { return }
+    for chat in std.mem.replace(mut out.saves, []) {
+        if chat.turns.is_empty() { continue }
+        let entry = chat.entry()
+        let rest = std.mem.replace(mut ai.chats, [entry])
+        for e in rest { if e.id != chat.id { ai.chats.push(e.clone()) } }
+        // A reply still coming in is saved as it stands; read back later, it shows as stopped.
+        let c = chat.clone()
+        for i in 0..c.turns.len() { if c.turns[i].reply.end is .Open { c.turns[i].reply.finish(.Stopped) } }
+        store(ai.store.save_blob(chat_blob(c.id), c.to_bytes()), mut out)
+    }
+    store(ai.store.save("chats", ai.chats), mut out)
+    out.effects.push(.ChatsChanged)
+}
+
+priv fn store(change: Option<rycast.store.Change>, mut out: Out) {
+    if change is .Some(c) { out.effects.push(.Store { task: .Write { change: c.clone() } }) }
+}
+
+// The composer's files.
+
+priv fn attach(mut ai: Ai, from: Pasted, mut out: Out) {
+    let id = ai.next()
+    let name = match from { .File { path } => file_name(path), .Image { .. } => "Image.png" }
+    ai.tray.push(.Preparing { id, name })
+    out.work(.Prepare { id, from: from.clone() })
+}
+
+pub fn Draft.id(d: Draft) -> u64 { match d { .Preparing { id, .. } => id, .Ready { id, .. } => id } }
+
+priv fn unattach(mut ai: Ai, id: u64, mut out: Out) {
+    for d in ai.tray { if d is .Ready { id: at, file } && at == id { discard(file, mut out) } }
+    ai.tray.retain { d => d.id() != id }
+}
+
+priv fn prepared(mut ai: Ai, id: u64, result: Result<Attachment, str>, mut out: Out) {
+    let at: Option<u64> = .None
+    for i in 0..ai.tray.len() { if ai.tray[i].id() == id { at = .Some(i) } }
+    match result {
+        // One taken out while it was being copied: its copy goes too.
+        .Ok(file) => match at { .Some(i) => ai.tray[i] = .Ready { id, file: file.clone() }, .None => discard(file, mut out) }
+        .Err(why) => if at is .Some(_) { ai.tray.retain { d => d.id() != id }; out.toast(why) }
+    }
+}
+
+priv fn discard(file: Attachment, mut out: Out) { out.effects.push(.Store { task: .Discard { file: file.clone() } }) }
+
+/// A path's last part.
+priv fn file_name(path: str) -> str {
+    let parts = path.split("/")
+    parts[parts.len() - 1].clone()
+}

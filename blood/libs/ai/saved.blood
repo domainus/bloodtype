@@ -1,0 +1,196 @@
+/// Save as Command: the Code Mode program an answer ran becomes a launcher command that runs it again
+/// with no model. The programs live in one user plugin Rycast writes, `saved-commands`, a command and
+/// a `programs/<id>.js` each, so they are an ordinary plugin the user can read, edit or delete. A
+/// program's `tools.<server>.<tool>(…)` calls go to `MCP.Call`, and its `tools.rycast.<tool>(…)` calls
+/// to `Rycast.Run`. The tools it calls are read from its text when it's saved, and saving grants the
+/// plugin `mcp` and `rycast`, so a run never asks.
+namespace rycast.ai
+
+/// The plugin the saved commands live in.
+pub const SAVED_PLUGIN: str = "saved-commands"
+
+@derive(std.Json, Eq, Show)
+pub struct Program {
+    pub id: str
+    pub title: str
+    /// The question whose answer ran it.
+    pub question: str
+    pub code: str
+    pub saved_ms: u64
+}
+
+/// A program ready to save: the plugin's files with it added. Once they are written, send
+/// `Event.SavedCommand`.
+pub struct Saving {
+    /// The new command is `plugin:saved-commands.<id>`.
+    pub program: Program
+    /// Paths within the plugin's folder, and their text.
+    pub files: Vec<(str, str)>
+}
+
+@derive(Eq, Show)
+pub struct CantSave { pub code: rycast.control.ErrorCode, pub why: str }
+
+/// A tool a program calls.
+@derive(Eq)
+priv struct Callee {
+    server: str
+    tool: str
+    /// The command it is, for one of Rycast's own.
+    command: str = ""
+}
+
+/// Gets the program answer `turn` ran (from 1; without it, the last answer that ran one) ready to
+/// save as a command called `title` (without it, its question). `contract` is the plugin contract's
+/// version.
+pub fn Ai.save_command(ai: Ai, turn: Option<u64>, title: Option<str>, contract: str, now_ms: u64) -> Saving fails { CantSave } {
+    let turns = ai.live.chat.turns.clone()
+    let found: Option<(str, str)> = .None
+    for i in 0..turns.len() {
+        if turn is .Some(n) && n != i + 1 { continue }
+        if turns[i].reply.program() is .Some(code) { found = .Some((turns[i].prompt.clone(), code.clone())) }
+    }
+    let .Some(ran) = found else { fail CantSave { code: .NotFound, why: "no answer here ran a Code Mode program to save" } }
+    let (question, code) = ran.clone()
+    let _ = callees(code)?
+    let named = (title ?? "").trim().clone()
+    if named.is_empty() { named = capitalised(one_line(question, 60)) }
+    let program = Program { id: unique_id(named, ai.programs), title: named, question, code, saved_ms: now_ms }
+    let programs = ai.programs.clone()
+    programs.push(program.clone())
+    Saving { files: plugin_files(programs, contract)?, program }
+}
+
+/// The tools `code` calls, or why it can't run outside OpenCode's Code Mode.
+priv fn callees(code: str) -> Vec<Callee> fails { CantSave } {
+    // Code Mode globals Rycast doesn't have, and calls it can't see from the text.
+    for (needle, what) in [("tools[", "looks tools up by a computed name"), ("opencode://", "calls OpenCode's own API"), ("fetch(", "uses fetch"), ("agent(", "starts an agent"), ("llm(", "asks a model")] {
+        if code.contains(needle) { fail CantSave { code: .Invalid, why: "this program ${what}, which a saved command can't do" } }
+    }
+    if calls_search(code) { fail CantSave { code: .Invalid, why: "this program looks tools up with search(), which a saved command can't do" } }
+    let out: Vec<Callee> = []
+    let parts = code.split("tools.")
+    for i in 1..parts.len() {
+        if ends_a_word(parts[i - 1]) { continue }
+        let server = identifier(parts[i])
+        let rest = parts[i][server.len()..].clone()
+        if server.is_empty() || !rest.starts_with(".") { continue }
+        let tool = identifier(rest[1..])
+        if tool.is_empty() { continue }
+        let callee = Callee { server, tool }
+        if callee.server == RYCAST { callee.command = own_command(callee.tool)? }
+        if !out.contains(callee) { out.push(move callee) }
+    }
+    if out.is_empty() { fail CantSave { code: .Invalid, why: "this program calls no tools, so there's nothing to rerun" } }
+    out.sort_by { (a: Callee, b: Callee) -> Ordering => std.text.cmp("${a.server}.${a.tool}", "${b.server}.${b.tool}") }
+    out
+}
+
+/// The command Rycast's tool `tool` is.
+priv fn own_command(tool: str) -> str fails { CantSave } {
+    for d in rycast.control.commands() {
+        if rycast.control.tool_name(d.name) != tool { continue }
+        if d.plugin is .Hidden { fail CantSave { code: .Invalid, why: "Rycast's ${tool} can't run from a command" } }
+        return d.name.clone()
+    }
+    fail CantSave { code: .Invalid, why: "Rycast has no tool ${tool}" }
+}
+
+priv fn word_byte(b: u8) -> bool {
+    let c = b.to_u32()
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$'
+}
+
+/// The name `text` begins with.
+priv fn identifier(text: str) -> str {
+    let n: u64 = 0
+    while n < text.len() && word_byte(text.byte(n)) { n += 1 }
+    text[..n].clone()
+}
+
+/// Whether what follows `text` is part of a longer name, or a field of something.
+priv fn ends_a_word(text: str) -> bool { !text.is_empty() && (word_byte(text.byte(text.len() - 1)) || text.ends_with(".")) }
+
+/// Whether `code` calls a global `search(…)`, not a method.
+priv fn calls_search(code: str) -> bool {
+    let parts = code.split("search")
+    for i in 1..parts.len() { if parts[i].trim_start().starts_with("(") && !ends_a_word(parts[i - 1]) { return true } }
+    false
+}
+
+/// The plugin's files for every saved program.
+priv fn plugin_files(programs: Vec<Program>, contract: str) -> Vec<(str, str)> fails { CantSave } {
+    let files: Vec<(str, str)> = [("plugin.toml", "id = \"${SAVED_PLUGIN}\"\nname = \"Saved Commands\"\nversion = \"0.1.0\"\ncontract = \"${contract}\"\ndescription = \"Code Mode programs saved from Quick AI answers, rerun with no model.\"\npermissions = [\"mcp\", \"rycast\"]\n")]
+    let init = "// Written by Rycast (Quick AI → ⌘K → Save as Command) and rewritten on every save: edit the\n// programs in programs/, not this file.\nconst plugin = require(\"@rycast/plugin\");\n"
+    for p in programs { init.push("const ${program_var(p.id)} = require(\"./programs/${p.id}.js\");\n") }
+    init.push(LAUNCHER)
+    for p in programs {
+        let servers: Vec<(str, Vec<str>)> = []
+        for c in callees(p.code)? {
+            let entry = if c.command.is_empty() { "${c.tool}: mcp(${js(c.server)}, ${js(c.tool)})" } else { "${c.tool}: run(${js(c.command)})" }
+            // They are sorted, so a server's tools stand together.
+            let n = servers.len()
+            if n > 0 && servers[n - 1].0 == c.server { servers[n - 1].1.push(entry) } else { servers.push((c.server.clone(), [entry])) }
+        }
+        let tools = servers.map { s => "${s.0}: { ${std.text.join(s.1, ", ")} }" }
+        let subtitle = "Saved from “${one_line(p.question, 50)}”"
+        init.push("    add(${js(p.id)}, ${js(p.title)}, ${js(subtitle)}, ${program_var(p.id)}, { ${std.text.join(tools, ", ")} });\n")
+        files.push(("programs/${p.id}.js", program_file(p)))
+    }
+    init.push("});\n")
+    files.push(("init.js", init))
+    files
+}
+
+priv const LAUNCHER: str = "\nmodule.exports = plugin.defineLauncher((ctx) => {\n    const MCP = ctx.GetService(\"MCP\");\n    const Rycast = ctx.GetService(\"Rycast\");\n    const mcp = (server, tool) => (args) => MCP.Call(server, tool, args ?? {});\n    const run = (command) => (args) => Rycast.Run(command, args ?? {});\n    const shown = (result) =>\n        typeof result === \"string\" ? result\n        : result == null ? \"Done.\"\n        : Array.isArray(result) && result.every((r) => typeof r === \"string\") ? result.map((r) => \"- \" + r).join(\"\\n\")\n        : \"```json\\n\" + JSON.stringify(result, null, 2) + \"\\n```\";\n    ctx.AddView({ id: \"result\", title: \"Saved Command\", hidden: true, render: (props) => ({ kind: \"detail\", markdown: `# $${props.title}\\n\\n$${props.markdown}` }) });\n    const add = (id, title, subtitle, program, tools) =>\n        ctx.AddCommand({ id, title, subtitle, icon: \"✦\", keywords: [\"saved\"], run: async () => ({ push: \"result\", props: { title, markdown: shown(await program(tools)) } }) });\n"
+
+/// One program as a module: Code Mode's top-level code inside an async function of `tools`.
+priv fn program_file(p: Program) -> str {
+    "// ${one_line(p.title, 200)}\n// Saved from Quick AI: ${one_line(p.question, 200)}\n// Runs with no model: tools.<server>.<tool>(…) goes to that MCP server through OpenCode.\nmodule.exports = async (tools) => {\n${returning(p.code)}\n};\n"
+}
+
+/// Code Mode returns a program's last top-level expression, as a REPL does, and a function doesn't:
+/// that expression gets a `return`. A top-level line is one with no indentation, which is how models
+/// write these programs.
+priv fn returning(code: str) -> str {
+    let lines = code.trim_end().split("\n")
+    let last: Option<u64> = .None
+    for i in 0..lines.len() {
+        if lines[i].is_empty() || lines[i].starts_with(" ") || lines[i].starts_with("\t") { continue }
+        if lines[i].starts_with("return") { return code.trim_end().clone() }
+        last = .Some(i)
+    }
+    let .Some(at) = last else { return code.trim_end().clone() }
+    for word in ["const ", "let ", "var ", "if ", "if(", "for ", "for(", "while", "function", "class ", "try", "switch", "do ", "throw ", "//", "}", ")", "]"] {
+        if lines[at].starts_with(word) { return code.trim_end().clone() }
+    }
+    lines[at] = "return ${lines[at]}"
+    std.text.join(lines, "\n")
+}
+
+/// `text` on one line, at most `most` characters of it.
+priv fn one_line(text: str, most: u64) -> str {
+    let line = std.text.join(words(text), " ")
+    if first_chars(line, most) == line { line } else { "${first_chars(line, most - 1).trim()}…" }
+}
+
+/// A command id from `title`, unlike any saved one.
+priv fn unique_id(title: str, programs: Vec<Program>) -> str {
+    let plain = ""
+    for c in title.lower().chars() { if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') { plain.push_char(c) } else { plain.push(" ") } }
+    let parts = words(plain)
+    parts.truncate(6)
+    let base = std.text.join(parts, "-")
+    if base.is_empty() { base = "program" } else if base.byte(0).to_u32() < 'a' { base = "program-${base}" }
+    let id = base.clone()
+    let n: u64 = 2
+    while (programs.any { p => p.id == id }) {
+        id = "${base}-${n}"
+        n += 1
+    }
+    id
+}
+
+priv fn program_var(id: str) -> str { "p_${id.replace("-", "_")}" }
+
+priv fn js(text: str) -> str { std.json.encode(text) }

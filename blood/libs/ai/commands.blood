@@ -1,0 +1,125 @@
+/// `rycast ai …`, answered with the same events the user interface sends.
+namespace rycast.ai
+
+/// What became of a command.
+@derive(Eq)
+pub enum Handled {
+    Reply { reply: rycast.control.Reply }
+    /// `Effect.Settle` answers it, under the number given.
+    Later
+    /// It is about the panel, the clipboard or the plugins (`Open`, `Copy`, `Paste`, `Save`), which
+    /// the app has: nothing was done.
+    App
+}
+
+/// Runs `c`, adding what to do about it to `effects`. `ask` is a number of the caller's that no
+/// waiting command has. `Resume`, `Switch` and `Attach` only change the state: the app also shows
+/// Quick AI.
+pub fn Ai.command(mut ai: Ai, c: rycast.control.AiCommand, ask: u64, now_ms: u64, mut effects: Vec<Effect>) -> Handled {
+    let reply = match c {
+        .Open { .. } | .Copy { .. } | .Paste | .Save { .. } => { return .App }
+        .Ask { prompt } => { effects.append_move(step(mut ai, .AskHeadless { ask, prompt: prompt.clone() })); return .Later }
+        .Show { chat } => if chat is .Some(id) && id != ai.live.chat.id {
+            effects.push(.Store { task: .Read { ask, chat: id.clone() } })
+            return .Later
+        } else { ai.report_with(ai.live.chat) }
+        .Stop { chat } => stop_reply(mut ai, chat, mut effects)
+        .Switch => if ai.background.is_empty() { rycast.control.Reply.error(.NotFound, "no other chats are running") } else {
+            effects.append_move(step(mut ai, .Focus { chat: .None }))
+            rycast.control.Reply.done("showing ${ai.live.chat.id}")
+        }
+        .New => { effects.append_move(step(mut ai, .New { now_ms })); rycast.control.Reply.done("new chat") }
+        .Regenerate => if ai.live.busy() { rycast.control.Reply.error(.Busy, BUSY) } else if ai.live.chat.turns.is_empty() {
+            rycast.control.Reply.error(.NotFound, "nothing to ask again")
+        } else {
+            effects.append_move(step(mut ai, .Regenerate { now_ms }))
+            rycast.control.Reply.done("asking again")
+        }
+        .Allow { decision } => if ai.live.run is .Approving { .. } {
+            effects.append_move(step(mut ai, .Decide { decision: match decision { .Once => .Once, .Always => .Always, .Deny => .Reject } }))
+            rycast.control.Reply.done("answered")
+        } else { rycast.control.Reply.error(.Busy, "OpenCode isn't asking for anything") }
+        .Answer { text } => if ai.live.run is .Asked { .. } {
+            effects.append_move(step(mut ai, .Answer { input: .Text { text: text.clone() } }))
+            if ai.live.run is .Asked { asked } { rycast.control.Reply.done("answered; next: ${asked.summary()}") } else { rycast.control.Reply.done("answered") }
+        } else { rycast.control.Reply.error(.Busy, "OpenCode isn't asking anything") }
+        .Dismiss => if ai.live.run is .Asked { .. } {
+            effects.append_move(step(mut ai, .Dismiss))
+            rycast.control.Reply.done("dismissed")
+        } else { rycast.control.Reply.error(.Busy, "OpenCode isn't asking anything") }
+        .History => history_reply(ai)
+        .Resume { chat } => if has_chat(ai, chat) {
+            effects.append_move(step(mut ai, .Open { chat: chat.clone() }))
+            rycast.control.Reply.done("resuming")
+        } else { rycast.control.Reply.error(.NotFound, "no chat ${chat}") }
+        .Delete { chat } => delete_reply(mut ai, chat, now_ms, mut effects)
+        .Status => .Ai { report: ai.report() }
+        .Tools => tools_reply()
+        // Asked again, so the next call is current.
+        .Models => { effects.append_move(step(mut ai, .WantModels)); models_reply(ai) }
+        .Model { model } => pick_reply(mut ai, model, mut effects)
+        .Servers => servers_reply(ai)
+        .Attach { files } => {
+            effects.append_move(step(mut ai, .Attach { files: files.map { path => Pasted.File { path: path.clone() } } }))
+            rycast.control.Reply.done(if files.len() == 1 { "attached 1 file" } else { "attached ${files.len()} files" })
+        }
+    }
+    .Reply { reply }
+}
+
+priv fn has_chat(ai: Ai, id: str) -> bool {
+    ai.live.chat.id == id || ai.chats.any { e => e.id == id } || ai.background.any { l => l.chat.id == id }
+}
+
+priv fn stop_reply(mut ai: Ai, chat: Option<str>, mut effects: Vec<Effect>) -> rycast.control.Reply {
+    let id = chat.clone() ?? ai.live.chat.id.clone()
+    if !has_chat(ai, id) { return rycast.control.Reply.error(.NotFound, "no chat ${id}") }
+    match ai.chat_state(id) ?? .Idle {
+        .Idle | .Failed => { return rycast.control.Reply.unchanged(if chat is .None { "nothing to stop" } else { "that chat isn't answering" }) }
+        _ => {}
+    }
+    effects.append_move(step(mut ai, .Stop { chat: .Some(id) }))
+    rycast.control.Reply.done("stopped")
+}
+
+priv fn delete_reply(mut ai: Ai, chat: Option<str>, now_ms: u64, mut effects: Vec<Effect>) -> rycast.control.Reply {
+    let n = ai.chats.len()
+    if chat is .Some(id) {
+        if !(ai.chats.any { e => e.id == id }) { return rycast.control.Reply.error(.NotFound, "no chat ${id}") }
+        n = 1
+    }
+    effects.append_move(step(mut ai, .Delete { chat: chat.clone(), now_ms }))
+    rycast.control.Reply.done(if n == 1 { "deleted 1 chat" } else { "deleted ${n} chats" })
+}
+
+/// `rycast ai model`: by `provider/model`, the model's own id, or its name. Without OpenCode's list,
+/// any `provider/model` is taken as written.
+priv fn pick_reply(mut ai: Ai, wanted: str, mut effects: Vec<Effect>) -> rycast.control.Reply {
+    let want = wanted.trim().clone()
+    let pick: Pick = .Default
+    if want.lower() != "default" {
+        let found: Option<ModelRef> = if ai.models is .Loaded { catalog } { catalog.named(want) } else { ModelRef.parse(want) }
+        if found is .Some(model) { pick = .Model { model: model.clone() } } else if ai.models is .Loaded { .. } {
+            return rycast.control.Reply.error(.NotFound, "OpenCode offers no model `${want}` (rycast ai models lists them)")
+        } else { return rycast.control.Reply.error(.Invalid, "`${want}` isn't a model: write it provider/model, or default") }
+    }
+    let said = describe_pick(ai, pick)
+    if pick == ai.pick { return rycast.control.Reply.unchanged("already asking with ${said}") }
+    effects.append_move(step(mut ai, .PickModel { pick }))
+    rycast.control.Reply.done("asking with ${said}")
+}
+
+pub fn Catalog.named(c: Catalog, want: str) -> Option<ModelRef> {
+    for m in c.models { if m.model.text() == want { return .Some(m.model.clone()) } }
+    for m in c.models { if m.model.id == want { return .Some(m.model.clone()) } }
+    for m in c.models { if m.name.lower() == want.lower() { return .Some(m.model.clone()) } }
+    .None
+}
+
+priv fn describe_pick(ai: Ai, pick: Pick) -> str {
+    let catalog = if ai.models is .Loaded { catalog } { catalog.clone() } else { Catalog {} }
+    match pick {
+        .Default => match catalog.default { .Some(m) => "OpenCode's default, ${catalog.name_of(m)}", .None => "OpenCode's default" }
+        .Model { model } => catalog.name_of(model)
+    }
+}

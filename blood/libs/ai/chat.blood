@@ -269,7 +269,7 @@ impl std.Json for Block {
     fn absent() -> Block fails { std.json.Bad } { fail bad(0, "a block") }
 }
 
-priv fn ToolState.word(s: ToolState) -> str { match s { .Running => "running", .Done => "done", .Failed => "failed" } }
+pub fn ToolState.word(s: ToolState) -> str { match s { .Running => "running", .Done => "done", .Failed => "failed" } }
 
 impl std.Json for End {
     fn to_json(x: Self, mut out: [u8], mut at: u64) {

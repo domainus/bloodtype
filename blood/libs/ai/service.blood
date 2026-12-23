@@ -1,0 +1,135 @@
+/// Finds the local OpenCode service, or starts it. OpenCode's desktop app runs
+/// `opencode serve --service` in the background and registers it in `opencode/service.json`; Rycast
+/// uses that one, so its chats are ordinary OpenCode sessions. The order looked in is the one
+/// OpenCode's own clients use.
+namespace rycast.ai
+
+/// Why there's no service to talk to.
+@derive(Eq, Show)
+pub enum Unavailable {
+    /// `opencode` isn't installed, or not where an app can find it.
+    NotInstalled
+    /// It was started but never answered.
+    NotStarting { why: str }
+    /// The registered service isn't OpenCode, or refused the password.
+    Refused { why: str }
+    /// The service in use went away and none took its place.
+    Stopped
+}
+
+/// The panel's headline for it.
+pub fn Unavailable.title(u: Unavailable) -> str {
+    match u {
+        .NotInstalled => "OpenCode Isn't Installed"
+        .NotStarting { .. } => "OpenCode Didn't Start"
+        .Refused { .. } => "OpenCode Refused Rycast"
+        .Stopped => "OpenCode Stopped"
+    }
+}
+
+/// What the panel says under it.
+pub fn Unavailable.message(u: Unavailable) -> str {
+    match u {
+        .NotInstalled => "Quick AI runs on OpenCode. Install it from opencode.ai, then press ↵ to try again."
+        .NotStarting { why } => "OpenCode didn't start: ${why}. Press ↵ to try again."
+        .Refused { why } => "OpenCode's service refused Rycast: ${why}. Press ↵ to try again."
+        .Stopped => "OpenCode's service stopped. Quick AI picks it up again when it's back, or press ↵ to start it."
+    }
+}
+
+/// The service OpenCode says is running, without asking it anything. `$OPENCODE_SERVER_URL` names one
+/// server and nothing else; then the registration, then the CLI's own config.
+pub fn registered() -> Option<Server> needs { std.sys.Env, std.sys.Fs } {
+    if rycast.platform.set("OPENCODE_SERVER_URL") is .Some(url) {
+        return Server.local(url, rycast.platform.set("OPENCODE_SERVER_PASSWORD"))
+    }
+    let home = rycast.platform.set("HOME") ?? ""
+    let places: Vec<str> = []
+    places.push("${rycast.platform.set("XDG_STATE_HOME") ?? "${home}/.local/state"}/opencode")
+    if rycast.platform.set("OPENCODE_CONFIG_DIR") is .Some(dir) { places.push(dir.clone()) }
+    places.push("${rycast.platform.set("XDG_CONFIG_HOME") ?? "${home}/.config"}/opencode")
+    for dir in places { if read_registration("${dir}/service.json") is .Some(server) { return .Some(server) } }
+    .None
+}
+
+/// A `service.json`: the registration (`url`, `password`) or the CLI's config (`hostname`, `port`,
+/// `password`).
+priv fn read_registration(path: str) -> Option<Server> needs { std.sys.Fs } {
+    let v = std.json.Value.parse(read_file_text(path) ?? "") ?? .Null
+    let password = text_at(v, "password")
+    if text_at(v, "url") is .Some(url) { return Server.local(url, password) }
+    let .Some(port) = at(v, "port").as_u64() else { return .None }
+    Server.local("http://${text_at(v, "hostname") ?? "127.0.0.1"}:${port}", password)
+}
+
+priv fn read_file_text(path: str) -> Option<str> needs { std.sys.Fs } {
+    try { Option.Some(std.sys.Fs.read_text(path)?) } catch { std.sys.IoError { .. } | std.Malformed { .. } => .None }
+}
+
+/// Whether `s` answers as OpenCode.
+pub fn Server.answers(s: Server) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Unavailable } {
+    let info = try { s.json(.Get, "/api/info", .None, 2000)? } catch {
+        e => fail if e is .Status { status, .. } && (status == 401 || status == 403) { Unavailable.Refused { why: "wrong password" } } else { Unavailable.NotStarting { why: e.message() } }
+    }
+    if !(info is .Object { .. }) { fail Unavailable.Refused { why: "its /api/info isn't OpenCode's" } }
+}
+
+/// A file, or a link to one.
+priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?.kind is .File } catch { std.sys.IoError { .. } => false }
+}
+
+/// Where `opencode` is: `$PATH`, then where its installers put it (an app started from the Dock gets
+/// a short `PATH`).
+priv fn opencode_program() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let home = rycast.platform.set("HOME") ?? ""
+    let places: Vec<str> = []
+    for dir in (rycast.platform.set("PATH") ?? "").split(":") { if !dir.is_empty() { places.push("${dir}/opencode") } }
+    if !home.is_empty() { for at in [".opencode/bin", ".bun/bin", ".local/bin"] { places.push("${home}/${at}/opencode") } }
+    for dir in ["/opt/homebrew/bin", "/usr/local/bin"] { places.push("${dir}/opencode") }
+    for path in places { if is_file(path) { return .Some(path.clone()) } }
+    .None
+}
+
+/// The running service, starting `opencode serve --service` when none answers. Takes up to 20 s. The
+/// service makes its own password and registers it: none is ever passed to it.
+pub fn find_service() -> Server
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { Unavailable } {
+    if registered() is .Some(server) {
+        let answer = try server.answers()
+        match answer {
+            .Ok(_) => { return server.clone() }
+            // The override names one server: another isn't started behind it. A stale registration
+            // is just a service that died.
+            .Err(why) => if rycast.platform.set("OPENCODE_SERVER_URL").is_some() { fail why.clone() }
+        }
+    } else if rycast.platform.set("OPENCODE_SERVER_URL").is_some() {
+        fail Unavailable.Refused { why: "$$OPENCODE_SERVER_URL isn't a server on this computer" }
+    }
+    let .Some(program) = opencode_program() else { fail Unavailable.NotInstalled }
+    start_service(program)?
+    let until = std.sys.Clock.now() + 20000000000
+    let last = Unavailable.NotStarting { why: "it never registered" }
+    while std.sys.Clock.now() < until {
+        std.tasks.sleep(std.time.millis(250)) ?? fail Unavailable.NotStarting { why: "Rycast stopped waiting" }
+        let .Some(server) = registered() else { continue }
+        let answer = try server.answers()
+        match answer {
+            .Ok(_) => { return server.clone() }
+            .Err(why) => { last = why.clone() }
+        }
+    }
+    fail last
+}
+
+/// Starts the service on its own, so it outlives Rycast and never writes to Rycast's terminal.
+priv fn start_service(program: str) needs { std.sys.Process } fails { Unavailable } {
+    let cmd = std.sys.command(program)
+    std.sys.arg(mut cmd, "serve")
+    std.sys.arg(mut cmd, "--service")
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true }) ?? fail Unavailable.NotStarting { why: "${program} wouldn't run" }
+    match std.sys.IoChild.detach(move child) {
+        .Ok(_) => {}
+        .Err(e) => { let std.sys.IoDetachError { child, .. } = move e; std.sys.IoChild.abort(move child) }
+    }
+}
