@@ -92,6 +92,14 @@ fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
     if s.phase is .Asking(_) { if key is .Enter | .Escape { answer_question(mut s, key is .Enter, mut cmds) }; return }
     if scroll_key(mut s, key) { return }
     let n = count(s)
+    if s.phase is .Arguments(_) {
+        match key {
+            .Up | .Down => { step_argument(mut s, if key is .Up { .Up } else { .Down }, mut cmds); return }
+            .Enter => { submit_arguments(mut s, mut cmds); return }
+            .Escape => {}
+            _ => return
+        }
+    }
     match key {
         .PageUp | .PageDown => {}
         .Peek => toggle_peek(mut s, mut cmds)
@@ -100,7 +108,8 @@ fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
         .Left => dispatch(mut s, .Move { way: .Back(1), count: n }, mut cmds)
         .Right => dispatch(mut s, .Move { way: .On(1), count: n }, mut cmds)
         .Dropdown => toggle_dropdown(mut s, mut cmds)
-        .Enter => if s.phase is .Open(_) && in_form(s) { submit_form(mut s, mut cmds) }
+        .Enter => if s.phase is .Open(_) && then_title(s).is_some() { run_then(mut s, mut cmds) }
+        else if s.phase is .Open(_) && in_form(s) { submit_form(mut s, mut cmds) }
         // With no rows (a detail, an empty list) Enter is the view's own first action.
         else if s.phase is .Open(_) && n == 0 && !row_actions(s).is_empty() { run_action(mut s, row_actions(s)[0].does.clone(), mut cmds) }
         else { dispatch(mut s, .Submit(n), mut cmds) }
@@ -148,12 +157,15 @@ pub fn dispatch(mut s: State, event: rycast.launcher.Event, mut cmds: ui.Cmds<Ms
             .ClosePreview => s.preview = .Closed
             .ClearFind => s.find.set("")
             .Refocus => cmds.focus(if s.phase is .Actions { .. } | .Dropdown { .. } { find_id() } else { home_id(s) })
-            _ => {}
+            .RunArguments => run_arguments(mut s, mut cmds)
+            .DropArguments => s.host.filling = .None
+            .LeaveArguments => leave_arguments(mut s, mut cmds)
         }
     }
     // Another row's text, or another view's, starts at its top.
     if s.phase.row() != before.row() || event is .QueryEdited | .Pushed | .Popped(_) { s.reader.offset = 0.0 }
     follow(mut s, before, event)
+    follow_arguments(mut s)
     if event is .QueryEdited { view_searched(mut s) }
     // A question asked while the panel was hidden shows on the next open.
     if event is .Summon && s.phase is .Open(_) && s.host.gate.asks() { dispatch(mut s, .Ask, mut cmds); return }
@@ -181,7 +193,7 @@ pub fn rescan(mut s: State) {
 
 /// The rows again, for a new query, view or catalog, from the top.
 pub fn refresh(mut s: State) {
-    let rows: Vec<rycast.launcher.Row> = if s.stack.is_empty() { rycast.launcher.root_rows(s.catalog, s.query.value, s.now_ms) }
+    let rows: Vec<rycast.launcher.Row> = if s.stack.is_empty() { rycast.launcher.root_rows(s.catalog, s.query.value, s.now_ms, offers(s, s.query.value)) }
         else { match s.stack[s.stack.len() - 1].content { .Ready(page) => page.rows(s.query.value, s.now_ms), _ => [] } }
     s.rows = move rows
     layout_rows(mut s)
@@ -261,11 +273,14 @@ priv fn run_row(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
     let target = s.rows[at].target.clone()
     match target {
         .Action(id) => {
+            // Its fields show beside the search: they run it, or say what is missing.
+            if inline(s) { submit_arguments(mut s, mut cmds); return }
             let typed = s.query.value.trim().clone()
+            if id is .Fallback { .. } { run_or_say(mut s, id, Launch { query: .Some(typed) }, mut cmds); return }
             let key = id.text()
-            s.catalog.visit(key, if typed.is_empty() { .None } else { .Some(typed) }, s.now_ms)
+            s.catalog.visit(key, if typed.is_empty() { .None } else { .Some(typed.clone()) }, s.now_ms)
             keep_usage(mut s)
-            run_or_say(mut s, id, mut cmds)
+            run_or_say(mut s, id, Launch { query: .Some(typed) }, mut cmds)
         }
         .Argument { id, text, .. } => run_with(mut s, id, text, mut cmds)
         .ViewItem(_) => {
@@ -280,19 +295,15 @@ priv fn run_row(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
 priv fn run_with(mut s: State, id: rycast.launcher.ActionId, text: str, mut cmds: ui.Cmds<Msg>) {
     s.catalog.visit(id.text(), .None, s.now_ms)
     keep_usage(mut s)
-    match id {
-        .PluginItem { plugin, group, item } => run_plugin_item(mut s, plugin, group, item, .Some(text.clone()))
-        .PluginCommand { plugin, command } => if run_plugin_command(mut s, plugin, command, .Some(text.clone()), "launcher", mut cmds) is .Err(why) { s.toast = .Some(why.clone()) }
-        _ => run_or_say(mut s, id, mut cmds)
-    }
+    run_or_say(mut s, id, Launch { text: .Some(text.clone()) }, mut cmds)
 }
 
-priv fn run_or_say(mut s: State, id: rycast.launcher.ActionId, mut cmds: ui.Cmds<Msg>) {
-    if run(mut s, id, mut cmds) is .Err(why) { s.toast = .Some(why.clone()) }
+priv fn run_or_say(mut s: State, id: rycast.launcher.ActionId, launch: Launch, mut cmds: ui.Cmds<Msg>) {
+    if run(mut s, id, launch, mut cmds) is .Err(why) { s.toast = .Some(why.clone()) }
 }
 
 /// Runs an action id, wherever it came from, or says why it can't.
-pub fn run(mut s: State, id: rycast.launcher.ActionId, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
+pub fn run(mut s: State, id: rycast.launcher.ActionId, launch: Launch, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
     match id {
         .Summon => dispatch(mut s, .Summon, mut cmds)
         .App(_) => {
@@ -308,8 +319,9 @@ pub fn run(mut s: State, id: rycast.launcher.ActionId, mut cmds: ui.Cmds<Msg>) -
             "plugins.reload" => { load_plugins(mut s); dispatch(mut s, .Dismiss, mut cmds) }
             _ => return .Err("There is no command `${name}`")
         }
-        .PluginCommand { plugin, command } => return run_plugin_command(mut s, plugin, command, .None, "launcher", mut cmds)
-        .PluginItem { plugin, group, item } => run_plugin_item(mut s, plugin, group, item, .None)
+        .PluginCommand { plugin, command } => return run_plugin_command(mut s, plugin, command, launch, mut cmds)
+        .PluginItem { plugin, group, item } => run_plugin_item(mut s, plugin, group, item, launch.text)
+        .Fallback { plugin, fallback } => run_fallback(mut s, plugin, fallback, launch.query ?? launch.text ?? "")
         _ => return .Err("That can't run yet")
     }
     .Ok(())

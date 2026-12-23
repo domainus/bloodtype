@@ -58,8 +58,16 @@ pub struct Row {
     pub kind: str
 }
 
+/// What a plugin does with any text: "Search the web for {query}".
+pub struct Offer {
+    pub id: ActionId
+    pub title: str
+    pub detail: str
+    pub icon: rycast.catalog.Icon
+}
+
 /// The rows for `query`. `now_ms` is read once per pass by the caller.
-pub fn root_rows(catalog: rycast.catalog.Catalog, query: str, now_ms: u64) -> Vec<Row> {
+pub fn root_rows(catalog: rycast.catalog.Catalog, query: str, now_ms: u64, offers: [Offer]) -> Vec<Row> {
     let typed = !query.trim().is_empty()
     let by_alias: Vec<Row> = []
     let by_keyword: Vec<Row> = []
@@ -101,6 +109,7 @@ pub fn root_rows(catalog: rycast.catalog.Catalog, query: str, now_ms: u64) -> Ve
     }
     rows.append_move(move by_keyword)
     if typed {
+        for o in offers { rows.push(Row { target: .Action(o.id.clone()), title: o.title.clone(), detail: o.detail.clone(), icon: o.icon.clone(), group: .UseWith, kind: "Command" }) }
         rows.push(Row { target: .AskAi, title: "Ask AI “${query.trim()}”", icon: .Glyph("✦"), group: .UseWith, kind: "Quick AI" })
     }
     rows

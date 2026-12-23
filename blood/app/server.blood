@@ -22,7 +22,7 @@ fn answer_all(mut s: State, mut r: ui.app.Runner<Win, Msg>, asked: std.sync.Chan
         let start = std.sys.Clock.now()
         let reply: rycast.control.Reply = .Error { code: .Failed, message: "the window is closed" }
         // Any message will do: it only carries the answer to where commands to the window can go.
-        let _ = r.send(mut s, .Launcher, .ClickAway, { mut s, move _m, mut c => reply = answer(mut s, one.command, mut c) })
+        let _ = r.send(mut s, .Launcher, .ClickAway, { mut s, move _m, mut c => { reply = answer(mut s, one.command, mut c); host_settle(mut s, mut c) } })
         if one.command is .Panel(.Search { .. }) {
             if reply is .Items { items, .. } { reply = .Items { items: items.clone(), micros: (std.sys.Clock.now() - start) / 1000 } }
         }

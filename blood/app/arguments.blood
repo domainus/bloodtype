@@ -1,0 +1,268 @@
+/// A command's arguments (Raycast's command arguments: `Raycast/API/Arguments`): up to three fields
+/// beside the search bar, filled before the command runs. They show as soon as a root row whose
+/// command takes them is picked, after what was typed, as in Raycast and Tinycast
+/// (`docs/features/palette.md`, Inline row arguments): ⇥ or → at the query's end walks into them, ↵
+/// runs the command with them (or moves to a required one left empty), and moving the pick takes
+/// them away. A launch that needs them with no such row picked (its hotkey) shows them in place of
+/// the search field. The launcher's `Phase.Arguments` says the keyboard is in them.
+namespace rycast
+
+/// One field's value.
+pub enum ArgInput {
+    Text { edit: ui.TextField }
+    Secret { edit: kit.SecretField }
+    /// A dropdown: the place of its choice.
+    Choice { at: u64 }
+}
+
+/// Where the fields came from, which decides where they show and how they go.
+@derive(Copy, Eq)
+pub enum Origin {
+    /// The picked root row's command: they sit after the query while that row is picked.
+    Row
+    /// A launch that needs them: they take the search field's place until the command runs or
+    /// escape drops them.
+    Launch
+}
+
+/// The fields showing, and the command they are for.
+pub struct Filling {
+    pub action: rycast.launcher.ActionId
+    pub title: str
+    pub icon: rycast.catalog.Icon
+    pub specs: Vec<rycast.plugins.Argument>
+    pub inputs: Vec<ArgInput>
+    /// Which field has (or last had) the keyboard.
+    pub focus: u64
+    /// What the command runs with besides them.
+    pub launch: Launch
+    pub origin: Origin
+}
+
+pub fn ArgInput.is_empty(i: ArgInput) -> bool {
+    match i { .Text(t) => t.value.trim().is_empty(), .Secret(t) => t.text().trim().is_empty(), .Choice(_) => false }
+}
+
+/// The input for `a`, starting at `value`.
+priv fn arg_input(a: rycast.plugins.Argument, value: str) -> ArgInput {
+    match a.kind {
+        "dropdown" => .Choice(choice_at(a, value) ?? 0)
+        "password" => .Secret(kit.SecretField.of(value))
+        _ => {
+            let edit = ui.TextField {}
+            edit.set(value)
+            .Text(move edit)
+        }
+    }
+}
+
+/// The fields for `info`, filled from what `launch` already has.
+priv fn filling(action: rycast.launcher.ActionId, info: rycast.plugins.Command, launch: Launch, origin: Origin) -> Filling {
+    let text = launch.text.clone()
+    let inputs: Vec<ArgInput> = []
+    for a in info.arguments {
+        let value = given(launch, a.name) ?? ""
+        if value.is_empty() && a.kind == "text" { value = text ?? ""; text = .None }
+        inputs.push(arg_input(a, value))
+    }
+    let f = Filling { action: action.clone(), title: info.title.clone(), icon: plugin_icon(info.icon), specs: info.arguments.clone(), inputs: move inputs, focus: 0, launch: launch.clone(), origin }
+    f.focus = f.first_missing() ?? f.first_empty() ?? 0
+    f
+}
+
+/// The first required field left empty.
+priv fn Filling.first_missing(f: Filling) -> Option<u64> {
+    for i in 0..f.specs.len() { if f.specs[i].required && f.inputs[i].is_empty() { return .Some(i) } }
+    .None
+}
+
+priv fn Filling.first_empty(f: Filling) -> Option<u64> {
+    for i in 0..f.specs.len() { if f.inputs[i].is_empty() { return .Some(i) } }
+    .None
+}
+
+/// Changes the fields showing, if any do.
+priv fn with_filling(mut s: State, change: |mut Filling| -> ()) {
+    if move std.mem.replace(mut s.host.filling, .None) is .Some(f) {
+        change(mut f)
+        s.host.filling = .Some(move f)
+    }
+}
+
+/// Where field `at` sits, for giving it the keyboard.
+fn argument_id(at: u64) -> ui.Id { kit.panel_id().child("content").child("search-band").child("search").child("args").child("arg-${at}").child("field").child("input") }
+
+/// Puts the keyboard in field `at`.
+fn enter_argument(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
+    with_filling(mut s) { mut f => f.focus = at }
+    if !(s.phase is .Arguments(_)) { dispatch(mut s, .FillArguments, mut cmds) }
+    cmds.focus(argument_id(at))
+}
+
+/// A launch of `action` needs its fields filled: the picked row's own, when that row is the command
+/// (⌘K's Open on it), else fields in the search field's place.
+fn open_arguments(mut s: State, action: rycast.launcher.ActionId, info: rycast.plugins.Command, launch: Launch, mut cmds: ui.Cmds<Msg>) {
+    if inline(s) { if s.host.filling is .Some(f) { if f.action == action { submit_arguments(mut s, mut cmds); return } } }
+    let f = filling(action, info, launch, .Launch)
+    let at = f.focus
+    s.host.filling = .Some(move f)
+    enter_argument(mut s, at, mut cmds)
+}
+
+/// The picked root row's command, when it takes arguments.
+priv fn picked_command(s: State) -> Option<(rycast.launcher.ActionId, rycast.plugins.Command)> {
+    if !s.stack.is_empty() || s.phase.row() >= s.rows.len() { return .None }
+    let .Action(id) = s.rows[s.phase.row()].target.clone() else { return .None }
+    let .PluginCommand { plugin, command } = id.clone() else { return .None }
+    let .Some(info) = command_of(s, plugin, "${plugin}.${command}") else { return .None }
+    if info.arguments.is_empty() || info.opens_view is .Some(_) { .None } else { .Some((id, info)) }
+}
+
+/// After every launcher event: the picked row's fields show while it stays picked, empty when it
+/// was just picked, and go when the pick moves off it.
+fn follow_arguments(mut s: State) {
+    if !(s.phase is .Open(_) | .Actions { .. } | .Dropdown { .. }) { return }
+    match picked_command(s) {
+        .None => s.host.filling = .None
+        .Some((id, info)) => {
+            let same = match s.host.filling { .Some(f) => f.origin is .Row && f.action == id, .None => false }
+            if !same { s.host.filling = .Some(filling(id, info, Launch {}, .Row)) }
+        }
+    }
+}
+
+/// Whether the picked row's own fields show after the query.
+fn inline(s: State) -> bool {
+    match s.host.filling { .Some(f) => f.origin is .Row && s.stack.is_empty() && !(s.phase is .Hidden | .Asking(_) | .Peek(_)), .None => false }
+}
+
+/// ↵ in a field, or on the row whose fields show: runs the command, or moves to a required field
+/// left empty (Tinycast focuses it rather than launching a half-filled row).
+fn submit_arguments(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let inside = s.phase is .Arguments(_)
+    let missing: Option<(u64, str)> = .None
+    if s.host.filling is .Some(f) { if f.first_missing() is .Some(i) { missing = .Some((i, f.specs[i].placeholder.clone())) } } else { return }
+    if missing is .Some((at, name)) {
+        enter_argument(mut s, at, mut cmds)
+        if inside { s.toast = .Some("${name} is required") }
+        return
+    }
+    if inside { dispatch(mut s, .Submit(s.rows.len()), mut cmds) } else { run_arguments(mut s, mut cmds) }
+}
+
+/// Runs the command with the fields' values.
+fn run_arguments(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let .Some(f) = move std.mem.replace(mut s.host.filling, .None) else { return }
+    let launch = Launch { how: f.launch.how, query: f.launch.query.clone(), context: f.launch.context.clone() }
+    // Searched for, the command learns what found it.
+    if f.origin is .Row { launch.query = .Some(s.query.value.clone()) }
+    for i in 0..f.specs.len() {
+        let value = match f.inputs[i] {
+            .Text(t) => t.value.clone()
+            .Secret(t) => t.text()
+            .Choice(at) => if at < f.specs[i].choices.len() { f.specs[i].choices[at].value.clone() } else { "" }
+        }
+        launch.arguments.push((f.specs[i].name.clone(), value))
+    }
+    if run(mut s, f.action, launch, mut cmds) is .Err(why) { s.toast = .Some(why) }
+    follow_arguments(mut s)
+}
+
+/// The keyboard left the fields: the row's stay with their values, a launch's go.
+fn leave_arguments(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let going = match s.host.filling { .Some(f) => f.origin is .Launch, .None => false }
+    if going { s.host.filling = .None }
+    cmds.focus(home_id(s))
+}
+
+/// What a key does among the fields.
+@derive(Copy, Eq)
+pub enum ArgStep {
+    /// ⇥, and ⇧⇥: past either end of a row's fields it goes back to the query, as Tinycast's ring
+    /// does; a launch's wrap.
+    Next
+    Back
+    /// ↑ and ↓: a dropdown's other choices, else the pick moves off the row.
+    Up
+    Down
+}
+
+fn step_argument(mut s: State, step: ArgStep, mut cmds: ui.Cmds<Msg>) {
+    let .Some(f) = s.host.filling else { return }
+    let (at, n, origin) = (f.focus, f.inputs.len(), f.origin)
+    let choosing = f.inputs[at] is .Choice(_)
+    let inside = s.phase is .Arguments(_)
+    if !inside { if step is .Next { enter_argument(mut s, 0, mut cmds) }; return }
+    match step {
+        .Next => if at + 1 < n { enter_argument(mut s, at + 1, mut cmds) } else if origin is .Launch { enter_argument(mut s, 0, mut cmds) } else { dispatch(mut s, .Escape(0), mut cmds) }
+        .Back => if at > 0 { enter_argument(mut s, at - 1, mut cmds) } else if origin is .Launch { enter_argument(mut s, n - 1, mut cmds) } else { dispatch(mut s, .Escape(0), mut cmds) }
+        .Up | .Down => {
+            let way: rycast.launcher.Move = if step is .Up { .Back(1) } else { .On(1) }
+            if choosing { cycle_choice(mut s, at, way) } else if origin is .Row { dispatch(mut s, .Move { way, count: s.rows.len() }, mut cmds) }
+        }
+    }
+}
+
+fn cycle_choice(mut s: State, at: u64, way: rycast.launcher.Move) {
+    with_filling(mut s) { mut f =>
+        f.focus = at
+        let n = f.specs[at].choices.len()
+        if n > 0 { if f.inputs[at] is .Choice(now) { f.inputs[at] = .Choice(rycast.launcher.wrap(now, way, n)) } }
+    }
+}
+
+/// Types into field `at`. A click may have put the caret there: the keyboard is in the fields now.
+fn type_argument(mut s: State, at: u64, change: ui.FieldChange, mut cmds: ui.Cmds<Msg>) {
+    if !(s.phase is .Arguments(_)) { enter_argument(mut s, at, mut cmds) }
+    with_filling(mut s) { mut f =>
+        f.focus = at
+        f.inputs[at] = match move std.mem.replace(mut f.inputs[at], .Choice(0)) {
+            .Text(edit) => { let _ = edit.apply_change(change); .Text(move edit) }
+            .Secret(edit) => { let _ = edit.apply(change); .Secret(move edit) }
+            other => move other
+        }
+    }
+}
+
+/// Whether the caret is at the `end` (else the start) of the field with the keyboard, with nothing
+/// selected: an arrow then steps to the field beside it.
+fn at_edge(s: State, end: bool) -> bool {
+    let .Some(f) = s.host.filling else { return false }
+    match f.inputs[f.focus] {
+        .Text(t) => t.selection.empty() && t.selection.caret == (if end { t.value.len } else { 0 })
+        .Secret(t) => t.shown.selection.empty() && t.shown.selection.caret == (if end { t.shown.value.len } else { 0 })
+        .Choice(_) => true
+    }
+}
+
+/// `rycast-blood launcher`'s lines for the fields: each placeholder and its value.
+fn argument_lines(s: State) -> Vec<str> {
+    let .Some(f) = s.host.filling else { return [] }
+    let out: Vec<str> = []
+    for i in 0..f.specs.len() {
+        let a = f.specs[i]
+        let value = match f.inputs[i] { .Text(t) => t.value.clone(), .Secret(_) => "••••", .Choice(at) => if at < a.choices.len() { a.choices[at].title.clone() } else { "" } }
+        out.push("${a.placeholder}${if a.required { "*" } else { "" }}: ${value}")
+    }
+    out
+}
+
+/// `rycast-blood form set NAME VALUE` while the fields show: sets the argument named (or
+/// placeholdered) `field`.
+fn set_argument(mut s: State, field: str, value: str) -> Result<(), str> {
+    let .Some(f) = s.host.filling else { return .Err("no arguments are showing") }
+    for i in 0..f.specs.len() {
+        let a = f.specs[i]
+        if a.name != field && a.placeholder.lower() != field.lower() { continue }
+        let given = value.clone()
+        if a.kind == "dropdown" {
+            let found: Option<str> = .None
+            for c in a.choices { if found is .None && (c.value == value || c.title.lower() == value.lower()) { found = .Some(c.value.clone()) } }
+            let .Some(v) = found else { return .Err("`${field}` has no choice `${value}`") }
+            given = v
+        }
+        with_filling(mut s) { mut f => f.inputs[i] = arg_input(f.specs[i], given) }
+        return .Ok(())
+    }
+    .Err("no argument `${field}`")
+}

@@ -149,7 +149,7 @@ priv fn run_for_plugin(mut s: State, plugin: str, call: rycast.plugins.Call, mut
         return
     }
     let command = try { rycast.control.command(name, std.json.encode<std.json.Value>(args))? } catch { rycast.control.Usage { why } => { refuse(mut s, plugin, call.id, why); return } }
-    match answer(mut s, command, mut cmds) {
+    match answer(mut s, command, mut cmds, .Plugin) {
         .Error { message, .. } => refuse(mut s, plugin, call.id, message)
         reply => {
             let value = try { std.json.decode<std.json.Value>(std.json.encode(reply))? } catch { std.json.Bad { .. } => .Null }

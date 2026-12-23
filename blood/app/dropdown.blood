@@ -25,11 +25,41 @@ pub fn toggle_dropdown(mut s: State, mut cmds: ui.Cmds<Msg>) {
 pub fn pick_filter(mut s: State, at: u64) {
     let .Some(d) = dropdown_of(s) else { return }
     if at >= s.places.len() { return }
-    let value = d.options[s.places[at]].value.clone()
+    choose_filter(mut s, d, d.options[s.places[at]].value)
+}
+
+/// Takes `value`: remembers it if the plugin asked (`storeValue`), tells it, and renders again.
+priv fn choose_filter(mut s: State, d: rycast.views.Dropdown, value: str) {
     let top = s.stack.len() - 1
     if s.stack[top].filter == .Some(value.clone()) { return }
-    s.stack[top].filter = .Some(value)
+    s.stack[top].filter = .Some(value.clone())
+    if s.stack[top].source.clone() is .Plugin { plugin, view_id } {
+        if d.store {
+            s.host.filters = with_member(s.host.filters, "${plugin}/${view_id}", .Some(.Str(value.clone())))
+            save(mut s, s.store.save("filters", s.host.filters.clone()))
+        }
+        tell_filter(mut s, plugin, view_id, value)
+    }
     render(mut s, .Render)
+}
+
+/// The choice remembered for a view that just opened, when it still exists and isn't the one in
+/// force.
+fn remembered(s: State) -> Option<str> {
+    let .Some(d) = dropdown_of(s) else { return .None }
+    let .Plugin { plugin, view_id } = s.stack[s.stack.len() - 1].source.clone() else { return .None }
+    if !d.store { return .None }
+    let .Some(kept) = member(s.host.filters, "${plugin}/${view_id}") else { return .None }
+    if kept == chosen(s) || !d.options.any({ o => o.value == kept }) { .None } else { .Some(kept) }
+}
+
+/// `rycast-blood filter`: a choice by its value, else by its title in any case.
+fn pick_choice(mut s: State, wanted: str) -> rycast.control.Reply {
+    let .Some(d) = dropdown_of(s) else { return .Error { code: .NotFound, message: "the view showing has no dropdown" } }
+    let word = wanted.trim()
+    for o in d.options { if o.value == word { choose_filter(mut s, d, o.value); return .Done("picked ${o.title}") } }
+    for o in d.options { if o.title.lower() == word.lower() { choose_filter(mut s, d, o.value); return .Done("picked ${o.title}") } }
+    .Error { code: .NotFound, message: "the dropdown has no choice `${wanted}`" }
 }
 
 /// The menu's lines: its choices under their sections' headings, with a rule between sections.

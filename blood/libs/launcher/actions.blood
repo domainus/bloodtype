@@ -75,6 +75,7 @@ pub fn for_row(catalog: rycast.catalog.Catalog, row: Row, macos: bool) -> Vec<Ac
         .AskAi => groups.push([act("Ask AI", "enter", .Primary)])
         .Argument { .. } => groups.push([act("Run", "enter", .Primary)])
         .ViewItem(_) => {}
+        .Action(.Fallback { .. }) => groups.push([act("Run", "enter", .Primary)])
         .Action(id) => {
             let key = id.text()
             let item = catalog.get(key)

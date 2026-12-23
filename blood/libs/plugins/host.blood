@@ -29,6 +29,8 @@ pub struct Given {
     pub prefs: std.json.Value
     /// `Environment.Get`'s answer, without what differs per plugin.
     pub environment: std.json.Value
+    /// Whether a plugin that uses its support folder finds it made; a picture changes nothing.
+    pub writes: bool = false
 }
 
 /// What came of it.
@@ -125,6 +127,9 @@ priv fn Host.load(mut h: Host, folders: [Folder], given: Given, tell: (move News
             let kept = manifest.clone()
             let modules: Vec<Module> = []
             read_modules("${f.dir}/${name}", "", mut modules)
+            if given.writes && modules.any({ m => m.text.contains("supportPath") }) {
+                let _ = try { std.sys.Fs.make_dir_all("${given.data}/plugins/${name}/support")?; true } catch { _ => false }
+            }
             let (box, step) = try { Sandbox.start(move manifest, given.runtime, modules.view_of(), world(given, name, f.builtin))? } catch {
                 BadPlugin { why } => { tell(.Failed { plugin: name.clone(), why }); continue }
             }

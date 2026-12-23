@@ -124,3 +124,16 @@ fn dialog_hints(s: State) -> Vec<kit.Hint> {
     let .Some(q) = question(s) else { return [] }
     [kit.Hint { title: q.yes.title.clone(), caps: ["↵"] }, kit.Hint { title: q.no.title.clone(), caps: ["esc"] }]
 }
+
+/// The question showing, in one line, for `rycast-blood launcher`.
+fn question_line(s: State) -> Option<str> {
+    let g = s.host.gate
+    if !g.wishes.is_empty() {
+        let w = g.wishes[0]
+        let doc = if rycast.plugins.permission(w.permission) is .Some(p) { p.doc } else { "" }
+        return .Some("${s.plugins.name(w.plugin)} wants `${w.permission}`: ${doc}")
+    }
+    if g.alerts.is_empty() { return .None }
+    let a = g.alerts[0]
+    .Some("${s.plugins.name(a.plugin)} asks: ${a.title}${if a.message is .Some(m) { " (${m})" } else { "" }} (${a.yes.title} / ${a.no.title})")
+}

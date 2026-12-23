@@ -37,6 +37,7 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
         v.key(.PageDown, ui.Mods {}, .Key(.PageDown))
     }
     if s.phase is .Peek(_) { v.key(.Char('y'), kit.primary(), .Key(.Peek)) }
+    argument_keys(s, mut v)
     // The Emacs keys every macOS field and Raycast know.
     let control = kit.mods(false, true, false, false)
     v.key(.Char('n'), control, .Key(.Down))
@@ -80,7 +81,8 @@ priv fn search_bar(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 priv fn search_row(s: State, side: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
     let st = look.style
     v.row("search", ui.Box { h: .Fixed(st.search_height), gap: 12.0, align: .Center, pad: ui.Insets.xy(side, 0.0) }) { mut v =>
-        if !s.stack.is_empty() { view_bar(s, s.stack[s.stack.len() - 1], mut look, mut v); return }
+        if !s.stack.is_empty() && !(s.phase is .Arguments(_)) { view_bar(s, s.stack[s.stack.len() - 1], mut look, mut v); return }
+        if s.host.filling is .Some(f) { if inline(s) || s.phase is .Arguments(_) { arguments_bar(s, f, mut look, mut v); return } }
         kit.search_mark(mut look, mut v)
         kit.field(look, mut v, "query", "Search for apps and commands…", s.query, st.types.search, { move change => .Typed(change) })
         v.row("ask", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
@@ -186,6 +188,8 @@ priv fn hints(s: State) -> Vec<kit.Hint> {
         let close = kit.Hint { title: "Close", caps: kit.caps("cmd+y") }
         return if s.preview is .Nothing { [close] } else { [kit.Hint { title: "Open", caps: ["↵"] }, close] }
     }
+    if s.phase is .Arguments(_) { return [kit.Hint { title: "Run", caps: ["↵"] }, kit.Hint { title: "Next", caps: ["⇥"] }, kit.Hint { title: "Back", caps: ["esc"] }] }
+    if then_title(s) is .Some(title) { return [kit.Hint { title, caps: ["↵"] }, kit.Hint { title: "Actions", caps: toggle }] }
     let actions = row_actions(s)
     if actions.is_empty() { return [kit.Hint { title: "Actions", caps: toggle }] }
     [kit.Hint { title: actions[0].title.clone(), caps: ["↵"] }, kit.Hint { title: "Actions", caps: toggle }]

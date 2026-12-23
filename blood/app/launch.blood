@@ -1,0 +1,164 @@
+/// Running a plugin command: its arguments filled from what the launch carries (typed text, named
+/// values, a dropdown's first choice), the launcher's fields when some are missing and whoever
+/// started it is at the launcher, then `run(props)` with `LaunchProps`.
+namespace rycast
+
+/// How an action was started: plugin commands read it as `launchType`.
+@derive(Copy, Eq)
+pub enum How {
+    /// Picked in the launcher.
+    Launcher
+    Hotkey
+    /// `rycast-blood run`.
+    Cli
+    /// A Quick AI tool call.
+    Ai
+    /// A plugin's `Rycast.Run("run", …)`.
+    Plugin
+}
+
+/// The contract's spelling (`LaunchType`).
+pub fn How.name(h: How) -> str { match h { .Launcher => "launcher", .Hotkey => "hotkey", .Cli => "cli", .Ai => "ai", .Plugin => "plugin" } }
+
+/// What an action runs with besides its id.
+pub struct Launch {
+    pub how: How = .Launcher
+    /// The text typed after an item's or command's keyword ("gh rycast"): an item's text, or a
+    /// command's first text argument.
+    pub text: Option<str> = .None
+    /// What the search field held; a fallback runs with it.
+    pub query: Option<str> = .None
+    /// A command's arguments: `(name, value)`.
+    pub arguments: Vec<(str, str)> = []
+    /// Data for the command (`props.context`; a view command's view props).
+    pub context: std.json.Value = .Null
+}
+
+/// What a launch's values make of a command's arguments.
+priv enum Filled {
+    /// `(name, value)` for every argument.
+    Ready { values: Vec<(str, str)> }
+    /// This required argument has no value.
+    Missing { name: str }
+}
+
+/// The value given for argument `name`.
+fn given(launch: Launch, name: str) -> Option<str> {
+    for pair in launch.arguments { if pair.0 == name { return .Some(pair.1.clone()) } }
+    .None
+}
+
+/// The place among `a`'s choices of the value `v`.
+fn choice_at(a: rycast.plugins.Argument, v: str) -> Option<u64> {
+    for i in 0..a.choices.len() { if a.choices[i].value == v { return .Some(i) } }
+    .None
+}
+
+priv fn fill(specs: [rycast.plugins.Argument], launch: Launch) -> Result<Filled, str> {
+    for pair in launch.arguments { if !specs.any({ a => a.name == pair.0 }) { return .Err("no argument `${pair.0}`") } }
+    let text = launch.text.clone()
+    let values: Vec<(str, str)> = []
+    for a in specs {
+        let value = given(launch, a.name) ?? ""
+        match a.kind {
+            "dropdown" => if given(launch, a.name) is .Some(v) {
+                if choice_at(a, v) is .None { return .Err("`${v}` isn't one of `${a.name}`'s choices") }
+            } else if !a.choices.is_empty() { value = a.choices[0].value.clone() }
+            "text" => if given(launch, a.name) is .None { value = text ?? ""; text = .None }
+            _ => {}
+        }
+        if a.required && value.trim().is_empty() { return .Ok(.Missing(a.name.clone())) }
+        values.push((a.name.clone(), value))
+    }
+    .Ok(.Ready(values))
+}
+
+/// Plugin command `id` (`plugin.command`).
+fn command_of(s: State, plugin: str, id: str) -> Option<rycast.plugins.Command> {
+    if s.plugins.get(plugin) is .Some(p) { for c in p.adds.commands { if c.id == id { return .Some(c.clone()) } } }
+    .None
+}
+
+/// Runs plugin command `command`; from the launcher or a hotkey, one with arguments shows their
+/// fields unless the launch already filled them, as Raycast does.
+pub fn run_plugin_command(mut s: State, plugin: str, command: str, launch: Launch, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
+    let id = "${plugin}.${command}"
+    let .Some(info) = command_of(s, plugin, id) else { return .Err("no command `${id}`") }
+    if info.opens_view is .Some(view_id) { push_view(mut s, plugin, view_id, launch.context, mut cmds); return .Ok(()) }
+    let bare = launch.text is .None && launch.arguments.is_empty()
+    let ask = launch.how is .Launcher | .Hotkey && !info.arguments.is_empty()
+    let filled = fill(info.arguments, launch)
+    match filled {
+        .Err(why) => return .Err(why)
+        .Ok(.Missing(name)) => {
+            if !ask { return .Err("`${id}` needs its `${name}` argument") }
+            open_arguments(mut s, .PluginCommand { plugin: plugin.clone(), command: command.clone() }, info, launch, mut cmds)
+        }
+        .Ok(.Ready(values)) => {
+            if ask && bare { open_arguments(mut s, .PluginCommand { plugin: plugin.clone(), command: command.clone() }, info, launch, mut cmds); return .Ok(()) }
+            let named = std.json.object()
+            for pair in values { named.push(pair.0, .Str(pair.1.clone())) }
+            let props = std.json.object()
+            props.push("arguments", std.json.ObjectBuilder.finish(move named))
+            props.push("launchType", .Str(launch.how.name()))
+            props.push("context", launch.context.clone())
+            invoke(mut s, plugin, .Command(id), [std.json.ObjectBuilder.finish(move props)], .Root(plugin.clone()))
+        }
+    }
+    .Ok(())
+}
+
+/// Runs a plugin's root item, with the text typed after its keyword.
+pub fn run_plugin_item(mut s: State, plugin: str, group: str, item: str, text: Option<str>) {
+    let args: Vec<std.json.Value> = [.Str(item.clone())]
+    if text is .Some(t) { args.push(.Str(t.clone())) }
+    invoke(mut s, plugin, .Group(group.clone()), move args, .Root(plugin.clone()))
+}
+
+/// Runs a plugin's fallback with what was typed.
+fn run_fallback(mut s: State, plugin: str, fallback: str, query: str) {
+    invoke(mut s, plugin, .Fallback(fallback.clone()), [.Str(query.trim().clone())], .Root(plugin.clone()))
+}
+
+/// What plugins offer for `query`, for the rows under "Use … with".
+fn offers(s: State, query: str) -> Vec<rycast.launcher.Offer> {
+    let out: Vec<rycast.launcher.Offer> = []
+    for i in 0..s.plugins.running.len() {
+        let p = s.plugins.running[i]
+        for f in p.adds.fallbacks {
+            out.push(rycast.launcher.Offer {
+                id: .Fallback { plugin: p.manifest.id.clone(), fallback: f.id.clone() }
+                title: f.title.replace("{query}", query.trim())
+                detail: p.manifest.name.clone()
+                icon: plugin_icon(f.icon)
+            })
+        }
+    }
+    out
+}
+
+/// After running an action with a step chained to it (`run`'s `then`): hands the step to the view
+/// it opened (more than `depth` show), or runs the step at once when it opened none.
+fn attach_then(mut s: State, depth: u64, then: rycast.control.Then, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
+    if s.stack.len() > depth { s.stack[s.stack.len() - 1].then = .Some(then.clone()); return .Ok(()) }
+    go_then(mut s, then, mut cmds)
+}
+
+/// What ↵ reads in the view showing, when a step is chained to it.
+fn then_title(s: State) -> Option<str> {
+    if s.stack.is_empty() { return .None }
+    match s.stack[s.stack.len() - 1].then { .Some(t) => .Some(t.title.clone()), .None => .None }
+}
+
+/// ↵ in a view with a chained step: closes the launcher and runs the step.
+fn run_then(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let top = s.stack.len() - 1
+    let .Some(then) = std.mem.replace(mut s.stack[top].then, .None) else { return }
+    dispatch(mut s, .Dismiss, mut cmds)
+    if go_then(mut s, then, mut cmds) is .Err(why) { s.toast = .Some(why) }
+}
+
+priv fn go_then(mut s: State, then: rycast.control.Then, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
+    let .Some(id) = rycast.launcher.ActionId.parse(then.action) else { return .Err("`${then.action}` isn't an action id") }
+    run(mut s, id, Launch { how: .Plugin, context: then.context.clone() ?? .Null }, mut cmds)
+}

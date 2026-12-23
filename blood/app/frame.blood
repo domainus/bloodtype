@@ -39,6 +39,8 @@ pub struct Frame {
     /// The picked item the plugin was last told of.
     pub selection: Option<str> = .None
     pub paging: Paging = .Idle
+    /// A step chained after this view (`run`'s `then`): its ↵.
+    pub then: Option<rycast.control.Then> = .None
 }
 
 /// Whether the next page is on its way.

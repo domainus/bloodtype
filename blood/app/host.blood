@@ -4,7 +4,6 @@ namespace rycast
 
 /// What they hear from the user and from their timers. A timer names the showing it was set for, so
 /// one that rings late finds something else and does nothing.
-@derive(Copy, Eq)
 pub enum HostMsg {
     /// A toast's button.
     PressToast { at: u64 }
@@ -15,6 +14,12 @@ pub enum HostMsg {
     BannerOver { serial: u64 }
     /// The question showing: yes or no.
     Answer { yes: bool }
+    /// Argument field `at` was typed in, or clicked; a key moved among the fields.
+    TypeArgument { at: u64, change: ui.FieldChange }
+    PressArgument { at: u64 }
+    StepArgument { step: ArgStep }
+    /// Typing paused in a view that searches for itself.
+    SearchDue { serial: u64 }
 }
 
 /// The usable part of a screen, in points.
@@ -40,11 +45,17 @@ pub struct Host {
     /// The usable part of the screen the pointer is on.
     pub screen: Screen = Screen {}
     pub clock: LocalTime = LocalTime {}
+    /// A command's argument fields, while some show.
+    pub filling: Option<Filling> = .None
+    /// Which pause in typing a throttled search waits for.
+    pub search: u64 = 0
+    /// `plugin/view` → the dropdown choice remembered for it (`storeValue`).
+    pub filters: std.json.Value = .Null
 }
 
 /// What was saved: the user's answers to permission questions.
 fn Host.load(store: rycast.store.Store, now_ms: u64) -> Host needs { std.sys.Fs, std.sys.Clock } {
-    Host { gate: Gate { grants: store.read<std.json.Value>("grants") ?? .Null }, clock: LocalTime.read(now_ms) }
+    Host { gate: Gate { grants: store.read<std.json.Value>("grants") ?? .Null }, filters: store.read<std.json.Value>("filters") ?? .Null, clock: LocalTime.read(now_ms) }
 }
 
 fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {
@@ -55,6 +66,10 @@ fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {
         .PressBanner(at) => banner_event(mut s, .Press(at))
         .BannerOver(serial) => banner_event(mut s, .Over(serial))
         .Answer(yes) => answer_question(mut s, yes, mut cmds)
+        .TypeArgument { at, change } => type_argument(mut s, at, change, mut cmds)
+        .PressArgument(at) => enter_argument(mut s, at, mut cmds)
+        .StepArgument(step) => step_argument(mut s, step, mut cmds)
+        .SearchDue(serial) => if s.host.search == serial { render(mut s, .Search) }
     }
 }
 
@@ -65,7 +80,7 @@ fn host_settle(mut s: State, mut cmds: ui.Cmds<Msg>) {
 }
 
 /// Wakes `msg` in `ms`.
-fn ring_in(mut s: State, ms: u64, msg: HostMsg) { s.host.later.push(Later { ms, msg }) }
+fn ring_in(mut s: State, ms: u64, move msg: HostMsg) { s.host.later.push(Later { ms, msg }) }
 
 /// A plugin's call whose Promise is still waiting.
 pub struct Caller { pub plugin: str, pub id: u64 }
