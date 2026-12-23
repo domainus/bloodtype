@@ -20,6 +20,7 @@ pub fn run_plugins(asks: std.sync.Channel<rycast.plugins.Ask>, done: std.sync.Si
         for a in move got {
             let ask = match move a {
                 .Load { folders, given } => { given.runtime = runtime.clone(); rycast.plugins.Ask.Load { folders, given } }
+                .Restart { plugin, folder, given } => { given.runtime = runtime.clone(); rycast.plugins.Ask.Restart { plugin, folder, given } }
                 other => move other
             }
             host.perform(move ask, { move n => tell_of(move n, mut known, done) })

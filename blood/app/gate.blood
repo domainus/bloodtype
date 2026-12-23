@@ -41,6 +41,8 @@ pub struct Gate {
     pub alerts: Vec<Alert> = []
     /// When each plugin's recent `Rycast.Run`s were, newest last.
     pub runs: Vec<(str, u64)> = []
+    /// Answers given outside the question, to act on at the end of the update.
+    pub said: Vec<(str, str, Option<Grant>)> = []
 }
 
 pub fn Gate.grant(g: Gate, plugin: str, permission: str) -> Option<Grant> {
@@ -120,10 +122,29 @@ pub fn set_grant(mut s: State, plugin: str, permission: str, grant: Option<Grant
     let word: Option<std.json.Value> = match grant { .Some(.Granted) => .Some(.Str("Granted")), .Some(.Denied) => .Some(.Str("Denied")), .None => .None }
     s.host.gate.grants = with_member_at(s.host.gate.grants, plugin, permission, word)
     save(mut s, s.store.save("grants", s.host.gate.grants))
+    // Background tasks wait for a grant too.
+    check_permissions(mut s)
+    tick_tasks(mut s)
     let .Some(answer) = grant else { return }
     for call in move s.host.gate.settle(plugin, permission) {
         if answer is .Granted { perform_service(mut s, plugin, move call, mut cmds) } else { refuse(mut s, plugin, call.id, "the user denied `${permission}`") }
     }
+    answered(mut s, mut cmds)
+}
+
+/// An answer from Settings or the command line: `.None` forgets it. It takes effect at the end of
+/// this update. False when it changes nothing.
+pub fn set_consent(mut s: State, plugin: str, permission: str, allow: Option<bool>) -> bool {
+    let grant: Option<Grant> = match allow { .Some(yes) => .Some(if yes { .Granted } else { .Denied }), .None => .None }
+    if s.host.gate.grant(plugin, permission) == grant { return false }
+    s.host.gate.said.push((plugin.clone(), permission.clone(), grant))
+    true
+}
+
+/// Drops the questions of `plugin`, or of all: whoever asked is gone.
+fn drop_questions(mut s: State, plugin: Option<str>, mut cmds: ui.Cmds<Msg>) {
+    s.host.gate.wishes.retain { w => plugin is .Some(p) && w.plugin != p }
+    s.host.gate.alerts.retain { a => !(a.then is .Tell(_)) || (plugin is .Some(p) && a.plugin != p) }
     answered(mut s, mut cmds)
 }
 
@@ -144,7 +165,7 @@ fn answer_question(mut s: State, yes: bool, mut cmds: ui.Cmds<Msg>) {
     answered(mut s, mut cmds)
     match was.then {
         .Tell(to) => answer_call(mut s, to.plugin, to.id, .Bool(yes))
-        .Uninstall(plugin) => if yes { uninstall_answered(mut s, plugin, mut cmds) }
+        .Uninstall(plugin) => if yes { let reply = uninstall_plugin(mut s, plugin); toast_reply(mut s, reply, false) }
     }
 }
 
@@ -169,5 +190,9 @@ fn read_alert(plugin: str, call: rycast.plugins.Call) -> Result<Alert, str> {
     .Ok(Alert { plugin: plugin.clone(), title, message: member(spec, "message"), yes, no, then: .Tell(Caller { plugin: plugin.clone(), id: call.id }) })
 }
 
-fn uninstall_answered(mut s: State, _plugin: str, mut _cmds: ui.Cmds<Msg>) { s.toast = .Some("Uninstalling isn't in the Blood version yet") }
-fn calendar_asked(mut _s: State, _access: std.json.Value) {}
+/// The user was asked about their calendars. A grant starts the watch, and is news to the tasks.
+fn calendar_asked(mut s: State, access: std.json.Value) {
+    if access.as_str() != .Some("granted") || !(s.host.watch.calendar is .Off) { return }
+    s.host.watch.stale = true
+    heard(mut s, .Calendar)
+}

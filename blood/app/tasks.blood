@@ -1,0 +1,405 @@
+/// One background task (`AddBackgroundTask`): when it runs, what waits while it runs, timeouts,
+/// backing off after failures and switching off. Pure: `task_runs.blood` calls the plugin, saves and
+/// logs. A task hears of the computer's changes from Rycast (`watches.blood`) and may name its own
+/// next time, so none has to poll or keep a timer that dies on reload.
+namespace rycast
+
+/// Which time trigger came round.
+@derive(Copy, Eq, Show)
+pub enum TaskTime {
+    Every
+    At
+    /// The time the last run asked for (`{ next }`).
+    Next
+}
+
+/// What fired a run: its `TaskEvent`.
+@derive(Eq)
+pub enum Fire {
+    Start
+    Timed { by: TaskTime, scheduled: u64, late: bool }
+    /// Settings' Run Now or `rycast-blood tasks run`, with the JSON given.
+    Manual { data: Option<std.json.Value> }
+    Clipboard { text: str }
+    Calendar
+    Files { paths: Vec<str> }
+    App { change: str, bundle: str, name: str }
+    /// `wake`, `sleep`, `lock` or `unlock`.
+    System { change: str }
+    Power { power: rycast.os.Power }
+    Battery { power: rycast.os.Power }
+    Network { network: rycast.os.Network }
+}
+
+/// Its `on` in the event.
+pub fn Fire.name(f: Fire) -> str {
+    match f {
+        .Start => "start"
+        .Timed { by, .. } => match by { .Every => "every", .At => "at", .Next => "next" }
+        .Manual(_) => "manual"
+        .Clipboard(_) => "clipboard"
+        .Calendar => "calendar"
+        .Files(_) => "files"
+        .App { .. } => "app"
+        .System(change) => change.clone()
+        .Power(_) => "power"
+        .Battery(_) => "battery"
+        .Network(_) => "network"
+    }
+}
+
+/// The `TaskEvent` the plugin's `run` gets.
+fn Fire.event(f: Fire) -> std.json.Value {
+    let o = std.json.object()
+    o.push("on", .Str(f.name()))
+    match f {
+        .Timed { scheduled, late, .. } => { o.push("scheduled", std.json.Value.from_u64(scheduled)); o.push("late", .Bool(late)) }
+        .Manual(.Some(data)) => o.push("data", data.clone())
+        .Clipboard(text) => o.push("text", .Str(text.clone()))
+        .Files(paths) => {
+            let items = std.buf.new<std.json.Value>()
+            for p in paths { items.push(.Str(p.clone())) }
+            o.push("paths", .List { items: move items })
+        }
+        .App { change, bundle, name } => { o.push("kind", .Str(change.clone())); o.push("bundleId", .Str(bundle.clone())); o.push("name", .Str(name.clone())) }
+        .Power(p) | .Battery(p) => {
+            o.push("onBattery", .Bool(p.on_battery))
+            if p.level is .Some(l) { o.push("level", std.json.Value.from_u64(l.to_u64())) }
+            o.push("charging", .Bool(p.charging))
+        }
+        .Network(n) => {
+            o.push("online", .Bool(n.online))
+            if n.by is .Some(by) { o.push("interface", .Str(match by { .Wifi => "wifi", .Ethernet => "ethernet", .Cellular => "cellular", .Other => "other" })) }
+        }
+        _ => {}
+    }
+    std.json.ObjectBuilder.finish(move o)
+}
+
+/// What a task keeps across restarts (`tasks.json`, by `plugin.id`).
+@derive(Copy, Eq)
+pub struct TaskKept {
+    /// When its last run settled (ms since 1970).
+    pub last_run: Option<u64> = .None
+    /// The time its last run asked to run again at.
+    pub next: Option<u64> = .None
+    /// The user switched it off.
+    pub off: bool = false
+}
+
+fn TaskKept.from_json(v: std.json.Value) -> TaskKept {
+    TaskKept { last_run: count_in(v, "last_run"), next: count_in(v, "next"), off: if v.get_view("off") is .Some(o) { o.as_bool() ?? false } else { false } }
+}
+
+priv fn count_in(v: std.json.Value, key: str) -> Option<u64> { if v.get_view(key) is .Some(n) { n.as_u64() } else { .None } }
+
+fn TaskKept.to_json(k: TaskKept) -> std.json.Value {
+    let o = std.json.object()
+    if k.last_run is .Some(at) { o.push("last_run", std.json.Value.from_u64(at)) }
+    if k.next is .Some(at) { o.push("next", std.json.Value.from_u64(at)) }
+    if k.off { o.push("off", .Bool(true)) }
+    std.json.ObjectBuilder.finish(move o)
+}
+
+@derive(Eq)
+pub enum TaskOff {
+    /// The user switched it off.
+    User
+    /// It failed too many times in a row.
+    Failing
+    /// A user plugin's trigger needs a permission the user hasn't allowed.
+    Permission { name: str }
+}
+
+fn TaskOff.reason(o: TaskOff) -> str {
+    match o { .User => "switched off", .Failing => "it kept failing", .Permission(name) => "needs `${name}`" }
+}
+
+@derive(Eq)
+pub enum TaskPhase {
+    Idle
+    /// Run number `run` started at `since`; what fired meanwhile waits in `queued`.
+    Running { run: u64, since: u64, queued: Vec<Fire> }
+    /// After a failure, nothing runs until `until`.
+    Resting { until: u64, queued: Vec<Fire> }
+    Off { why: TaskOff }
+}
+
+pub enum TaskEvent {
+    Fired { fire: Fire }
+    /// The clock: start what is due, time out what runs too long.
+    Tick
+    /// Run `run` settled: what its `next` said, or why it failed.
+    Settled { run: u64, result: Result<TaskNext, str> }
+    /// The user switched it on or off.
+    Switch { on: bool }
+    /// The permission its triggers lack, if any.
+    Permission { lacks: Option<str> }
+    /// Its plugin was started again: a run under way will never settle.
+    Lost
+}
+
+/// What a run's `{ next }` said.
+@derive(Copy, Eq, Show)
+pub enum TaskNext { Keep, At { ms: u64 }, Clear }
+
+pub enum TaskEffect {
+    /// Call the plugin's `run` with this event, as run number `run`.
+    Invoke { run: u64, fire: Fire }
+    /// Write what it keeps.
+    Save
+    /// Log this failure.
+    Failed { why: str }
+}
+
+/// A run that takes longer counts as failed.
+priv const TASK_LIMIT_MS: u64 = 60_000
+/// A timed run this late says so.
+priv const LATE_MS: u64 = 60_000
+/// Failures in a row that switch a task off.
+priv const MOST_FAILURES: u64 = 5
+/// Copies waiting behind a run, at most: the oldest go first.
+priv const QUEUED: u64 = 100
+
+/// How long to rest after this many failures in a row.
+priv fn rest(failures: u64) -> u64 { match failures { 1 => 60_000, 2 => 5 * 60_000, _ => 30 * 60_000 } }
+
+pub struct Task {
+    pub plugin: str
+    pub id: str
+    pub triggers: Vec<rycast.plugins.Trigger>
+    pub phase: TaskPhase = .Idle
+    pub kept: TaskKept = TaskKept {}
+    /// Failures in a row.
+    pub failures: u64 = 0
+    pub last_error: Option<str> = .None
+    /// When this launch first saw it: a time trigger counts from here before its first run.
+    pub added: u64
+    /// The start of its plugin that it last ran `start` for.
+    pub started: u64 = 0
+    /// Numbers its runs, so one that timed out and settles later is told from the next.
+    pub runs: u64 = 0
+}
+
+/// `plugin.id`, as `rycast-blood tasks` names it.
+pub fn Task.key(t: Task) -> str { "${t.plugin}.${t.id}" }
+
+pub fn Task.is_off(t: Task) -> bool { t.phase is .Off(_) }
+
+/// Whether it runs on the clock, and so must hear the computer wake.
+fn Task.is_timed(t: Task) -> bool { t.kept.next.is_some() || t.triggers.any({ g => g.kind == "every" || g.kind == "at" }) }
+
+/// The next time trigger to come round, and when.
+fn Task.upcoming(t: Task, clock: LocalTime) -> Option<(TaskTime, u64)> {
+    let first: Option<(TaskTime, u64)> = .None
+    for g in t.triggers {
+        let at: Option<u64> = match g.kind {
+            "every" => .Some(if t.kept.last_run is .Some(last) { last + (g.seconds * 1000.0).to_u64() } else { t.added })
+            "at" => clock.next_at(g.times, g.days, t.kept.last_run ?? t.added)
+            _ => .None
+        }
+        if at is .Some(ms) { if first is .None || ms < (first ?? (.At, ms)).1 { first = .Some((if g.kind == "every" { TaskTime.Every } else { .At }, ms)) } }
+    }
+    if t.kept.next is .Some(ms) { if first is .None || ms < (first ?? (.Next, ms)).1 { first = .Some((.Next, ms)) } }
+    first
+}
+
+/// When it next needs the clock: to start, to time out, or to stop resting.
+fn Task.wake_at(t: Task, clock: LocalTime) -> Option<u64> {
+    match t.phase {
+        .Idle => if t.upcoming(clock) is .Some(u) { .Some(u.1) } else { .None }
+        .Running { since, .. } => .Some(since + TASK_LIMIT_MS)
+        .Resting { until, .. } => .Some(until)
+        .Off(_) => .None
+    }
+}
+
+/// The one transition function.
+fn Task.step(mut t: Task, move event: TaskEvent, now: u64, clock: LocalTime) -> Vec<TaskEffect> {
+    let out: Vec<TaskEffect> = []
+    match move event {
+        .Fired(fire) => match move std.mem.replace(mut t.phase, .Idle) {
+            .Off(why) => t.phase = .Off(move why)
+            .Idle => t.begin(move fire, [], now, mut out)
+            .Running { run, since, queued } => { hold(mut queued, move fire); t.phase = .Running { run, since, queued: move queued } }
+            .Resting { until, queued } => { hold(mut queued, move fire); t.phase = .Resting { until, queued: move queued } }
+        }
+        .Tick => {
+            let over = match t.phase { .Running { since, .. } => now >= since + TASK_LIMIT_MS, _ => false }
+            let rested = match t.phase { .Resting { until, .. } => now >= until, _ => false }
+            if over { t.fail_run("took over 60 seconds", now, mut out) } else if rested { t.resume(now, mut out) }
+            if t.phase is .Idle {
+                if t.upcoming(clock) is .Some(u) { if u.1 <= now { t.begin(.Timed { by: u.0, scheduled: u.1, late: now > u.1 + LATE_MS }, [], now, mut out) } }
+            }
+        }
+        .Settled { run, result } => {
+            let current = match t.phase { .Running { run: r, .. } => r == run, _ => false }
+            if !current { return out }
+            match move result {
+                .Ok(next) => {
+                    t.failures = 0
+                    t.last_error = .None
+                    t.kept.last_run = .Some(now)
+                    match next { .Keep => {}, .At(ms) => t.kept.next = .Some(ms), .Clear => t.kept.next = .None }
+                    out.push(.Save)
+                    t.resume(now, mut out)
+                }
+                .Err(why) => t.fail_run(why, now, mut out)
+            }
+        }
+        .Switch(on) => {
+            if !on { t.phase = .Off(.User) } else if t.phase is .Off(.User) | .Off(.Failing) { t.phase = .Idle }
+            if on { t.failures = 0 }
+            t.kept.off = !on
+            out.push(.Save)
+        }
+        .Permission(.Some(name)) => if !(t.phase is .Off(.User)) { t.phase = .Off(.Permission(name)) }
+        .Permission(.None) => if t.phase is .Off(.Permission(_)) { t.phase = if t.kept.off { .Off(.User) } else { .Idle } }
+        .Lost => if t.phase is .Running { .. } { t.resume(now, mut out) }
+    }
+    out
+}
+
+priv fn Task.begin(mut t: Task, move fire: Fire, move queued: Vec<Fire>, now: u64, mut out: Vec<TaskEffect>) {
+    // The time asked for is used up; the run may ask again.
+    if fire is .Timed { by: .Next, .. } { t.kept.next = .None; out.push(.Save) }
+    t.runs += 1
+    t.phase = .Running { run: t.runs, since: now, queued: move queued }
+    out.push(.Invoke { run: t.runs, fire: move fire })
+}
+
+/// What fired during the run or rest that just ended, taken out.
+priv fn Task.take_queued(mut t: Task) -> Vec<Fire> {
+    match move std.mem.replace(mut t.phase, .Idle) { .Running { queued, .. } | .Resting { queued, .. } => move queued, _ => [] }
+}
+
+priv fn Task.resume(mut t: Task, now: u64, mut out: Vec<TaskEffect>) {
+    let queued = t.take_queued()
+    if queued.is_empty() { return }
+    let fire = try { queued.remove(0)? } catch { std.NotFound { .. } => return }
+    t.begin(move fire, move queued, now, mut out)
+}
+
+priv fn Task.fail_run(mut t: Task, why: str, now: u64, mut out: Vec<TaskEffect>) {
+    let queued = t.take_queued()
+    t.failures += 1
+    t.last_error = .Some(why.clone())
+    t.kept.last_run = .Some(now)
+    out.push(.Failed(why.clone()))
+    out.push(.Save)
+    if t.failures >= MOST_FAILURES {
+        t.phase = .Off(.Failing)
+        out.push(.Failed("failed ${MOST_FAILURES} times in a row, so it is off until you switch it back on (last: ${why})"))
+    } else { t.phase = .Resting { until: now + rest(t.failures), queued: move queued } }
+}
+
+/// Holds what fired during a run: every copy and manual run in order (history must not drop one),
+/// changed files gathered into one run, and only the latest of anything else.
+priv fn hold(mut queued: Vec<Fire>, move fire: Fire) {
+    if fire is .Files(paths) {
+        for i in 0..queued.len() {
+            let .Files(waiting) = queued[i] else { continue }
+            let all = waiting.clone()
+            for p in paths { if !all.contains(p) { all.push(p.clone()) } }
+            queued[i] = .Files(move all)
+            return
+        }
+    } else if fire is .Clipboard(_) | .Manual(_) {
+        if queued.len() >= QUEUED { let _ = queued.try_remove(0) }
+    } else {
+        let name = fire.name()
+        queued = [f.clone() for f in queued if f.name() != name]
+    }
+    queued.push(move fire)
+}
+
+/// The first of `times` (minutes after midnight) on one of `days` (bit 0 is Monday) after `after`.
+fn LocalTime.next_at(l: LocalTime, times: [u32], days: u32, after: u64) -> Option<u64> {
+    let (start, _) = l.split(after.to_i64())
+    let first = std.time.days_from_civil(start)
+    for d in 0..8 {
+        let day = first + d.to_i64()
+        // 1970-01-01 was a Thursday.
+        let weekday = (day + 3) % 7
+        if (days >> weekday.to_u32()) & 1 == 0 { continue }
+        let best: Option<u64> = .None
+        for m in times {
+            let at = l.moment(std.time.civil_from_days(day), m.to_i64())
+            if at > after.to_i64() { best = .Some(std.num.min(at.to_u64(), best ?? at.to_u64())) }
+        }
+        if best is .Some(_) { return best }
+    }
+    .None
+}
+
+/// `14:05`, `tomorrow 09:00`, `yesterday 18:30`, `Dec 16 09:00`, as Settings shows a run.
+fn LocalTime.near(l: LocalTime, at: u64, now: u64) -> str {
+    let (day, minute) = l.split(at.to_i64())
+    let (today, _) = l.split(now.to_i64())
+    let time = "${two_digits(minute / 60)}:${two_digits(minute % 60)}"
+    match std.time.days_from_civil(day) - std.time.days_from_civil(today) {
+        0 => time
+        1 => "tomorrow ${time}"
+        -1 => "yesterday ${time}"
+        _ => "${MONTHS[day.month.to_u64() - 1]} ${day.day.to_u64()} ${time}"
+    }
+}
+
+priv fn two_digits(n: i64) -> str { if n < 10 { "0${n}" } else { "${n}" } }
+
+/// One line on when a trigger fires, for Settings and `rycast-blood tasks`.
+fn trigger_line(g: rycast.plugins.Trigger) -> str {
+    match g.kind {
+        "start" => "when it loads"
+        "every" => "every ${span(g.seconds)}"
+        "at" => "at ${std.text.join(["${two_digits(m.to_i64() / 60)}:${two_digits(m.to_i64() % 60)}" for m in g.times], ", ")} ${day_names(g.days)}"
+        "clipboard" => "on each copy"
+        "calendar" => "when the calendar changes"
+        "files" => if g.glob is .Some(glob) { "when ${glob} changes in ${g.folder}" } else { "when files change in ${g.folder}" }
+        "app" => "when ${g.bundle ?? "an app"} ${match g.change { "launched" => "launches", "quit" => "quits", _ => "comes to the front" }}"
+        "power" => "when plugged in or unplugged"
+        "battery" => "when the battery drops below ${g.below}%"
+        "network" => "when the network changes"
+        other => "on ${other}"
+    }
+}
+
+priv fn day_names(days: u32) -> str {
+    match days {
+        127 => return "daily"
+        31 => return "weekdays"
+        96 => return "weekends"
+        _ => {}
+    }
+    let names = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+    std.text.join([names[i].clone() for i in 0..7 if (days >> i.to_u32()) & 1 == 1], ", ")
+}
+
+/// `90` as "90s", `600` as "10m", `7200` as "2h".
+priv fn span(seconds: f64) -> str {
+    let s = seconds.round().to_u64()
+    if s % 86_400 == 0 { "${s / 86_400}d" } else if s % 3600 == 0 { "${s / 3600}h" } else if s % 60 == 0 { "${s / 60}m" } else { "${s}s" }
+}
+
+priv fn letters(text: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in std.text.chars(text) { let n: u32 = c; out.push(n) }
+    out
+}
+
+/// Whether file `name` matches `glob`: `*` any run of characters, `?` any one, case ignored.
+fn glob_matches(name: str, glob: str) -> bool {
+    let text = letters(name.lower())
+    let wants = letters(glob.lower())
+    let (n, p, mark): (u64, u64, u64) = (0, 0, 0)
+    // 42 is `*` and 63 `?`. Where to go back to: the last `*`.
+    let star: Option<u64> = .None
+    while n < text.len() {
+        if p < wants.len() && (wants[p] == 63 || (wants[p] == text[n] && wants[p] != 42)) { n += 1; p += 1 }
+        else if p < wants.len() && wants[p] == 42 { star = .Some(p); mark = n; p += 1 }
+        else if star is .Some(at) { p = at + 1; mark += 1; n = mark }
+        else { return false }
+    }
+    while p < wants.len() && wants[p] == 42 { p += 1 }
+    p == wants.len()
+}

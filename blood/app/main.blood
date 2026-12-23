@@ -11,7 +11,7 @@ priv enum Mode {
 priv struct Start { mode: Mode, resources: str, palette: kit.Palette, style: kit.Style = kit.Style {}, names: kit.Names = kit.Names {} }
 
 fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, std.tasks.Tasks, rycast.control.Poke } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.os.Changes, rycast.os.KeyMonitor, rycast.os.Folders, std.tasks.Tasks, rycast.control.Poke } {
     let session = rycast.platform.Session.resolve()
     let mode: rycast.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
     let state = State.load(rycast.store.Store { dir: paths.data.clone(), mode }, start.resources, paths.config, now_ms(), std.sys.Process.pid())
@@ -26,19 +26,34 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
     let done = std.sync.Channel.new<Landed>(256)
     let services = std.sync.Channel.new<Job>(256)
     let asks = std.sync.Channel.new<rycast.plugins.Ask>(256)
+    let clips = std.sync.Channel.new<bool>(16)
+    let folders = std.sync.Channel.new<Vec<str>>(16)
+    let ears = std.sync.Channel.new<Ear>(16)
+    let orders = Orders { clips: clips.sink(), folders: folders.sink(), ears: ears.sink() }
     let ask = Hands { disk: jobs.sink(), services: services.sink(), plugins: asks.sink() }
     let tell = done.sink()
-    let code: u8 = scope(max_concurrency = 5) {
+    let code: u8 = scope(max_concurrency = 12) {
         let disk = fork { work(jobs, tell, session, icons) }
         let sandboxes = fork { run_plugins(asks, tell, start.resources) }
         // Three, so a slow web request doesn't hold up the next plugin's.
         let first = fork { run_services(services, tell, session, icons) }
         let second = fork { run_services(services, tell, session, icons) }
         let third = fork { run_services(services, tell, session, icons) }
+        // The watchers, waiting until something needs them; a listener for each kind of news the OS
+        // tells: the computer's, power's, the network's, the calendar's and the keyboard's.
+        let copies = fork { watch_clips(clips, tell, session) }
+        let files = fork { watch_folders(folders, tell) }
+        let ear1 = fork { listen(ears, tell) }
+        let ear2 = fork { listen(ears, tell) }
+        let ear3 = fork { listen(ears, tell) }
+        let ear4 = fork { listen(ears, tell) }
+        let ear5 = fork { listen(ears, tell) }
         let code = match start.mode {
-            .Window => windows(mut state, mut look, start.resources, ask, done, host, asked)
+            .Window => windows(mut state, mut look, start.resources, ask, orders, done, host, asked)
             .Snap { path, scene } => snap(mut state, mut look, start.resources, path, scene, ask, done)
         }
+        end_watches(mut state)
+        orders.close()
         ask.close()
         done.close()
         let _ = disk.join()
@@ -46,9 +61,16 @@ fn run_app(start: Start, paths: rycast.platform.Paths, host: std.sync.Atomic<u64
         let _ = first.join()
         let _ = second.join()
         let _ = third.join()
+        let _ = copies.join()
+        let _ = files.join()
+        let _ = (ear1.join(), ear2.join(), ear3.join(), ear4.join(), ear5.join())
         code
     }
     ask.release()
+    orders.release()
+    let _ = std.sync.Channel.into_vec(move clips)
+    let _ = std.sync.Channel.into_vec(move folders)
+    let _ = std.sync.Channel.into_vec(move ears)
     tell.release()
     let _ = std.sync.Channel.into_vec(move jobs)
     let _ = std.sync.Channel.into_vec(move services)
@@ -105,8 +127,8 @@ fn settle(mut s: State, mut look: kit.Look, mut w: ui.Window) -> bool needs { ui
     again
 }
 
-fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, done: std.sync.Channel<Landed>, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>) -> u8
-    needs { ui.WindowHost, std.sys.Clock } {
+fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders: Orders, done: std.sync.Channel<Landed>, host: std.sync.Atomic<u64>, asked: std.sync.Channel<rycast.control.Asked>) -> u8
+    needs { ui.WindowHost, std.sys.Clock, rycast.os.Changes, rycast.os.Calendars, rycast.os.KeyMonitor } {
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
     r.set_quit_policy(.Explicit)
@@ -116,6 +138,8 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, done: s
     // Pictures belong to the window they were uploaded to, so the overlays keep their own.
     let over = kit.Look { palette: look.palette, style: look.style, names: look.names.clone(), icons: kit.Icons.new("", 2.0) }
     let overlaid = false
+    // Commands whose answer is still on its way.
+    let held: Vec<Held> = []
     while r.next(mut s,
         { s, sh => declare(s, mut sh) },
         { win, s, mut v => match win { .Launcher => draw_launcher(s, mut look, mut v), .Hud => draw_hud(s, over, mut v), .Banner => draw_banner(s, mut over, mut v) } },
@@ -128,7 +152,7 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, done: s
             let _ = r.send(mut s, .Launcher, .Summon, { mut s, move m, mut c => update(mut s, move m, mut c) })
             r.invalidate_all()
         }
-        let again = opened && answer_all(mut s, mut r, asked)
+        let again = opened && answer_all(mut s, mut r, asked, mut held)
         if opened && exchange(mut s, mut r, ask, done) { again = true }
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut w) { again = true } }
         // Faces are a window's own too.
@@ -140,9 +164,12 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, done: s
         }
         if s.host.banner.now is .Some(_) { let _ = r.with_window(.Banner) { mut w => if over.icons.settle(mut w) { again = true } } }
         let _ = r.with_window(.Launcher) { mut w => if w.display_at_pointer() is .Some(d) { let r = d.visible_rect(); s.host.screen = Screen { x: r.x, y: r.y, w: r.w, h: r.h, from_bottom: !d.top_left_origin() } } }
+        if !s.host.promises.kept.is_empty() { let _ = answer_all(mut s, mut r, asked, mut held) }
+        tend_watches(mut s, orders)
         ask.take(mut s)
         if again { r.invalidate_all() }
     }
+    for h in move held { let Held { asked: one, .. } = move h; one.reply(.Error { code: .NotRunning, message: "Rycast is quitting" }) }
     host.store(0, .Release)
     0
 }
@@ -229,7 +256,7 @@ priv fn typing(text: str) -> ui.FieldChange { ui.FieldChange { operation: .Type,
 
 /// Runs the one live Rycast and its command line, or summons the one already running.
 fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, std.sys.Stdio, std.tasks.Tasks, Wake } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.os.Changes, rycast.os.KeyMonitor, rycast.os.Folders, std.sys.Stdio, std.tasks.Tasks, Wake } {
     let paths = rycast.platform.Paths.resolve()
     let start = Start { mode: .Window, resources: move resources, palette: kit.Palette.base(.Dark) }
     let asked = std.sync.Channel.new<rycast.control.Asked>(16)
@@ -267,7 +294,7 @@ fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
 
 /// Draws one picture and leaves. Nobody can send it commands.
 fn still(start: Start, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, std.tasks.Tasks, Wake } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, rycast.os.Icons, rycast.os.Desktop, rycast.os.Clipboard, rycast.os.Accessibility, rycast.os.Calendars, rycast.os.Files, rycast.os.Notices, rycast.os.Secrets, rycast.os.Changes, rycast.os.KeyMonitor, rycast.os.Folders, std.tasks.Tasks, Wake } {
     let asked = std.sync.Channel.new<rycast.control.Asked>(1)
     let code: u8 = provide { PokeWindow(host) } { run_app(start, rycast.platform.Paths.resolve(), host, asked) }
     for one in move std.sync.Channel.into_vec(move asked) { one.reply(.Error { code: .NotRunning, message: "" }) }

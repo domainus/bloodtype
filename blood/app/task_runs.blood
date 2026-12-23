@@ -1,0 +1,229 @@
+/// Background tasks at work: which ones there are, what fires them, and what their runs do. Clipboard
+/// history, My Schedule's banner and the currency rates are ordinary tasks here, as any user's are.
+namespace rycast
+
+pub struct Tasks {
+    pub list: Vec<Task> = []
+    /// `plugin.id` → what each keeps, those not running now included. Saved as `tasks.json`.
+    pub kept: std.json.Value = .Null
+    /// The time the wake is set for, and which wake that is.
+    pub armed: Option<u64> = .None
+    pub wake: u64 = 0
+}
+
+/// Matches a plugin's tasks to what it adds now, keeping the state of those that stay, checks their
+/// permissions and runs new `start` triggers. A plugin that is gone loses its tasks.
+fn sync_tasks(mut s: State, plugin: str) {
+    // A picture changes nothing, and background work would.
+    if s.store.mode is .ReadOnly { return }
+    let old: Vec<Task> = []
+    let list: Vec<Task> = []
+    for t in move std.mem.replace(mut s.host.tasks.list, []) { if t.plugin == plugin { old.push(move t) } else { list.push(move t) } }
+    let starts: u64 = 0
+    if s.plugins.get(plugin) is .Some(p) {
+        starts = p.starts
+        for info in p.adds.tasks {
+            let at: Option<u64> = .None
+            for i in 0..old.len() { if old[i].id == info.id { at = .Some(i) } }
+            let task: Task = if at is .Some(i) { old.try_remove(i) ?? new_task(s, plugin, info.id) } else { new_task(s, plugin, info.id) }
+            task.triggers = info.triggers.clone()
+            list.push(move task)
+        }
+    }
+    s.host.tasks.list = move list
+    s.host.watch.stale = true
+    check_permissions(mut s)
+    for i in 0..s.host.tasks.list.len() {
+        if s.host.tasks.list[i].plugin != plugin || s.host.tasks.list[i].started == starts { continue }
+        if s.host.tasks.list[i].started != 0 { step_task(mut s, i, .Lost) }
+        s.host.tasks.list[i].started = starts
+        if s.host.tasks.list[i].triggers.any({ g => g.kind == "start" }) { step_task(mut s, i, .Fired(.Start)) }
+    }
+    tick_tasks(mut s)
+}
+
+priv fn new_task(s: State, plugin: str, id: str) -> Task {
+    let kept = TaskKept {}
+    if s.host.tasks.kept.get_view("${plugin}.${id}") is .Some(v) { kept = TaskKept.from_json(v) }
+    Task { plugin: plugin.clone(), id: id.clone(), triggers: [], kept, phase: if kept.off { .Off(.User) } else { .Idle }, added: s.now_ms }
+}
+
+/// The permission a trigger needs.
+priv fn trigger_permission(g: rycast.plugins.Trigger) -> Option<str> {
+    match g.kind { "clipboard" => .Some("clipboard.read"), "calendar" => .Some("calendar"), "files" => .Some("files.watch:${g.folder}"), "app" => .Some("apps.watch"), _ => .None }
+}
+
+/// Switches off tasks whose triggers need a permission the user hasn't allowed (built-in plugins are
+/// granted what they list), and back on once it is. A background trigger never brings up the
+/// permission question: the plugin's own calls or Settings do.
+fn check_permissions(mut s: State) {
+    for i in 0..s.host.tasks.list.len() {
+        let plugin = s.host.tasks.list[i].plugin.clone()
+        let lacks: Option<str> = .None
+        if !(if s.plugins.get(plugin) is .Some(p) { p.builtin } else { false }) {
+            for g in s.host.tasks.list[i].triggers {
+                if trigger_permission(g) is .Some(p) { if lacks is .None && asks_first(p) && s.host.gate.grant(plugin, p) != .Some(.Granted) { lacks = .Some(p) } }
+            }
+        }
+        step_task(mut s, i, .Permission(lacks))
+    }
+    s.host.watch.stale = true
+}
+
+/// Steps task `i` and does what it asks.
+priv fn step_task(mut s: State, i: u64, move event: TaskEvent) {
+    let effects = s.host.tasks.list[i].step(move event, s.now_ms, s.host.clock)
+    let (plugin, id) = (s.host.tasks.list[i].plugin.clone(), s.host.tasks.list[i].id.clone())
+    for effect in move effects {
+        match move effect {
+            .Invoke { run, fire } => invoke(mut s, plugin, .Task(id.clone()), [fire.event()], .Task { id: id.clone(), run })
+            .Save => {
+                s.host.tasks.kept = with_member(s.host.tasks.kept, "${plugin}.${id}", .Some(s.host.tasks.list[i].kept.to_json()))
+                save(mut s, s.store.save("tasks", s.host.tasks.kept))
+            }
+            .Failed(why) => note(mut s, plugin, .Error, "background task ${id}: ${why}")
+        }
+    }
+}
+
+/// Starts what is due, times out what runs too long, and sets one wake for the soonest next time.
+fn tick_tasks(mut s: State) {
+    let next: Option<u64> = .None
+    for i in 0..s.host.tasks.list.len() {
+        step_task(mut s, i, .Tick)
+        if s.host.tasks.list[i].wake_at(s.host.clock) is .Some(at) { next = .Some(std.num.min(at, next ?? at)) }
+    }
+    if next == s.host.tasks.armed { return }
+    s.host.tasks.armed = next
+    s.host.tasks.wake += 1
+    if next is .Some(at) { ring_in(mut s, at.saturating_sub(s.now_ms), .TasksDue(s.host.tasks.wake)) }
+}
+
+/// The wake numbered `wake` rang.
+fn tasks_due(mut s: State, wake: u64) {
+    if wake != s.host.tasks.wake { return }
+    s.host.tasks.armed = .None
+    tick_tasks(mut s)
+}
+
+/// A run settled with what the plugin returned, or why it failed.
+fn task_settled(mut s: State, plugin: str, id: str, run: u64, result: Result<std.json.Value, str>) {
+    let said: Result<TaskNext, str> = match result {
+        .Err(why) => .Err(why.clone())
+        .Ok(v) => .Ok(match v.get_view("next") { .None => .Keep, .Some(n) => if n.is_null() { .Clear } else { match n.as_f64() { .Some(at) => .At(std.num.max(at, 0.0).to_u64()), .None => .Keep } } })
+    }
+    for i in 0..s.host.tasks.list.len() { if s.host.tasks.list[i].plugin == plugin && s.host.tasks.list[i].id == id { step_task(mut s, i, .Settled { run, result: said.clone() }) } }
+    tick_tasks(mut s)
+}
+
+/// Runs every task one of whose triggers `fires` answers for.
+priv fn fire_tasks(mut s: State, fires: |rycast.plugins.Trigger| -> Option<Fire>) {
+    for i in 0..s.host.tasks.list.len() {
+        let fire: Option<Fire> = .None
+        for g in s.host.tasks.list[i].triggers { if fire is .None { fire = fires(g) } }
+        if move fire is .Some(f) { step_task(mut s, i, .Fired(move f)) }
+    }
+    tick_tasks(mut s)
+}
+
+/// A watcher noticed something.
+fn heard(mut s: State, move what: Heard) {
+    match move what {
+        .Copied(text) => fire_tasks(mut s) { g => if g.kind == "clipboard" { .Some(.Clipboard(text.clone())) } else { .None } }
+        .Calendar => fire_tasks(mut s) { g => if g.kind == "calendar" { .Some(.Calendar) } else { .None } }
+        .Change(change) => changed(mut s, change)
+        .Files(paths) => {
+            files_changed(mut s, paths)
+            let home = s.home.clone()
+            fire_tasks(mut s) { g => if g.kind == "files" { files_fire(home, g, paths) } else { .None } }
+        }
+        .Lost(folders) => for f in folders { note(mut s, "", .Warning, "${f} can't be watched") }
+        .Keys { keywords, on } => {
+            s.host.watch.keywords = move keywords
+            s.host.watch.keys = match on { .Ok(port) => .On(.Keys(port)), .Err(why) => .Failed(why.clone()) }
+            s.host.watch.stale = true
+        }
+        .Typed { keyword, chars } => keyword_typed(mut s, keyword, chars)
+    }
+}
+
+/// The changed files a trigger is about: in its folder or below, and named as its `glob`.
+priv fn files_fire(home: str, g: rycast.plugins.Trigger, paths: [str]) -> Option<Fire> {
+    let folder = "${expand(home, g.folder)}/"
+    let hit = [p.clone() for p in paths if p.starts_with(folder) && glob_matches(std.path.file_name(p) ?? "", g.glob ?? "*")]
+    if hit.is_empty() { .None } else { .Some(.Files(move hit)) }
+}
+
+priv fn changed(mut s: State, change: rycast.os.Change) {
+    match change {
+        .App { change, bundle, name } => {
+            let word = match change { .Launched => "launched", .Quit => "quit", .Activated => "activated" }
+            fire_tasks(mut s) { g => if g.kind == "app" && g.change == word && (g.bundle ?? bundle) == bundle { .Some(.App { change: word.clone(), bundle: bundle.clone(), name: name.clone() }) } else { .None } }
+        }
+        // The first report only says how things stand.
+        .Power(now) => {
+            let .Some(before) = std.mem.replace(mut s.host.watch.last_power, .Some(now)) else { return }
+            fire_tasks(mut s) { g => match g.kind {
+                "power" if before.on_battery != now.on_battery => .Some(.Power(now))
+                "battery" => if before.level is .Some(was) { if now.level is .Some(is_now) { if was.to_f64() >= g.below && is_now.to_f64() < g.below { .Some(.Battery(now)) } else { .None } } else { .None } } else { .None }
+                _ => .None
+            } }
+        }
+        .Network(now) => {
+            let .Some(before) = std.mem.replace(mut s.host.watch.last_network, .Some(now)) else { return }
+            if before != now { fire_tasks(mut s) { g => if g.kind == "network" { .Some(.Network(now)) } else { .None } } }
+        }
+        other => {
+            let word = match other { .Sleep => "sleep", .Lock => "lock", .Unlock => "unlock", _ => "wake" }
+            fire_tasks(mut s) { g => if g.kind == word { .Some(.System(word.clone())) } else { .None } }
+            // Timed runs that came due while the computer slept run now, late.
+            if other is .Wake { s.host.tasks.armed = .None; tick_tasks(mut s) }
+        }
+    }
+}
+
+// What the command line and Settings ask.
+
+priv fn find_task(s: State, key: str) -> Result<u64, str> {
+    for i in 0..s.host.tasks.list.len() { if s.host.tasks.list[i].key() == key { return .Ok(i) } }
+    .Err("no background task `${key}` (`rycast-blood tasks` lists them)")
+}
+
+/// Runs task `key` (`plugin.id`) now, as Settings' Run Now does.
+pub fn run_task(mut s: State, key: str, data: Option<std.json.Value>) -> Result<(), str> {
+    let i = match find_task(s, key) { .Ok(i) => i, .Err(why) => return .Err(why) }
+    if s.host.tasks.list[i].phase is .Off(why) { return .Err("`${key}` is off (${why.reason()}); switch it on first") }
+    step_task(mut s, i, .Fired(.Manual(data.clone())))
+    tick_tasks(mut s)
+    .Ok(())
+}
+
+pub fn switch_task(mut s: State, key: str, on: bool) -> Result<(), str> {
+    let i = match find_task(s, key) { .Ok(i) => i, .Err(why) => return .Err(why) }
+    step_task(mut s, i, .Switch(on))
+    // Back on, it may still lack a permission; either way the watchers follow.
+    check_permissions(mut s)
+    tick_tasks(mut s)
+    .Ok(())
+}
+
+/// Every task as `rycast-blood tasks` and Settings show it.
+pub fn task_rows(s: State) -> Vec<rycast.control.TaskInfo> {
+    let out: Vec<rycast.control.TaskInfo> = []
+    let clock = s.host.clock
+    for t in s.host.tasks.list {
+        let next: Option<str> = .None
+        if t.phase is .Idle { if t.upcoming(clock) is .Some(u) { next = .Some(clock.near(u.1, s.now_ms)) } }
+        out.push(rycast.control.TaskInfo {
+            id: t.key()
+            plugin: t.plugin.clone()
+            triggers: [trigger_line(g) for g in t.triggers]
+            on: !t.is_off()
+            status: match t.phase { .Idle => "waiting", .Running { .. } => "running", .Resting { until, .. } => "failed; trying again ${clock.near(until, s.now_ms)}", .Off(why) => why.reason() }
+            last_run: if t.kept.last_run is .Some(at) { Option.Some(clock.near(at, s.now_ms)) } else { .None }
+            next_run: next
+            last_error: t.last_error.clone()
+        })
+    }
+    out
+}

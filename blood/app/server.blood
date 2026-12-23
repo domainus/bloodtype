@@ -12,8 +12,12 @@ pub layer PokeWindow(host: std.sync.Atomic<u64>): rycast.control.Poke needs { Wa
     }
 }
 
-/// Answers every command that has come in. True when any had.
-fn answer_all(mut s: State, mut r: ui.app.Runner<Win, Msg>, asked: std.sync.Channel<rycast.control.Asked>) -> bool
+/// A command whose answer has to wait: `promise` numbers it (`Promises`).
+linear struct Held { promise: u64, asked: rycast.control.Asked }
+
+/// Answers every command that has come in, and those in `held` whose answer is here now. True when
+/// any was.
+fn answer_all(mut s: State, mut r: ui.app.Runner<Win, Msg>, asked: std.sync.Channel<rycast.control.Asked>, mut held: Vec<Held>) -> bool
     needs { ui.WindowHost, std.sys.Clock } {
     let waiting: Vec<rycast.control.Asked> = []
     let _ = asked.drain(mut waiting)
@@ -26,7 +30,16 @@ fn answer_all(mut s: State, mut r: ui.app.Runner<Win, Msg>, asked: std.sync.Chan
         if one.command is .Panel(.Search { .. }) {
             if reply is .Items { items, .. } { reply = .Items { items: items.clone(), micros: (std.sys.Clock.now() - start) / 1000 } }
         }
-        one.reply(move reply)
+        if std.mem.replace(mut s.host.promises.made, .None) is .Some(promise) { held.push(Held { promise, asked: move one }) } else { one.reply(move reply) }
     }
-    any
+    if s.host.promises.kept.is_empty() { return any }
+    let kept = move std.mem.replace(mut s.host.promises.kept, [])
+    let waits: Vec<Held> = []
+    for h in move std.mem.replace(mut held, []) {
+        let reply: Option<rycast.control.Reply> = .None
+        for k in kept { if k.0 == h.promise { reply = .Some(k.1.clone()) } }
+        match move reply { .Some(r) => { let Held { asked, .. } = move h; asked.reply(move r) }, .None => waits.push(move h) }
+    }
+    for h in move waits { held.push(move h) }
+    true
 }

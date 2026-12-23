@@ -149,11 +149,19 @@ priv fn run_for_plugin(mut s: State, plugin: str, call: rycast.plugins.Call, mut
         return
     }
     let command = try { rycast.control.command(name, std.json.encode<std.json.Value>(args))? } catch { rycast.control.Usage { why } => { refuse(mut s, plugin, call.id, why); return } }
-    match answer(mut s, command, mut cmds, .Plugin) {
-        .Error { message, .. } => refuse(mut s, plugin, call.id, message)
-        reply => {
+    let reply = answer(mut s, command, mut cmds, .Plugin)
+    let caller = Caller { plugin: plugin.clone(), id: call.id }
+    if std.mem.replace(mut s.host.promises.made, .None) is .Some(n) { s.host.promises.callers.push((n, move caller)); return }
+    reply_to_plugin(mut s, caller, reply)
+}
+
+/// Settles a plugin's `Rycast.Run`.
+fn reply_to_plugin(mut s: State, to: Caller, reply: rycast.control.Reply) {
+    match reply {
+        .Error { message, .. } => refuse(mut s, to.plugin, to.id, message)
+        _ => {
             let value = try { std.json.decode<std.json.Value>(std.json.encode(reply))? } catch { std.json.Bad { .. } => .Null }
-            answer_call(mut s, plugin, call.id, value)
+            answer_call(mut s, to.plugin, to.id, value)
         }
     }
 }

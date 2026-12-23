@@ -1,0 +1,144 @@
+/// Writing and reading the user's own plugins from the command line, so an agent gets write, reload
+/// and check in one call. Built-in plugins are read-only.
+namespace rycast
+
+/// The most a saved plugin may hold, so a runaway agent can't fill the disk.
+priv const MOST_BYTES: u64 = 4 * 1024 * 1024
+priv const PLUGIN_FILES: [str; 4] = [".js", ".toml", ".json", ".md"]
+
+fn save_plugin(mut s: State, id: str, files: Map<str, str>) -> rycast.control.Reply {
+    let all = [(f.0.clone(), f.1.clone()) for f in files.entries()]
+    if check_plugin(s, id, all) is .Some(why) { return .Error { code: .Invalid, message: why } }
+    s.host.own_save_ms = s.now_ms
+    s.jobs.push(.Host(.WritePlugin { id: id.clone(), root: own_folder(s), files: move all, promise: promise(mut s) }))
+    .Done("saving ${id}")
+}
+
+/// Its folder was swapped in, or `why` says why not. Saving a plugin means using it: one that was
+/// off comes back on, with a clean journal.
+fn plugin_written(mut s: State, id: str, files: Vec<str>, why: Option<str>, promised: u64) {
+    s.host.own_save_ms = s.now_ms
+    if why is .Some(w) { keep_promise(mut s, promised, .Error { code: .Failed, message: "writing ${id}: ${w}" }); return }
+    s.plugins.journal.retain { l => l.plugin != id }
+    set_disabled(mut s, id, false)
+    s.host.promises.loads.push(Owed { promise: promised, what: .Report { id: id.clone(), files: files.clone() } })
+    ask_reload(mut s)
+}
+
+/// Why `files` can't be saved as plugin `id`.
+fn check_plugin(s: State, id: str, files: [(str, str)]) -> Option<str> {
+    if !is_plugin_id(id) { return .Some("`${id}` isn't a plugin id: use lowercase kebab-case (`kitchen-units`)") }
+    if s.plugins.builtin.contains(id) { return .Some("`${id}` is a built-in plugin: built-in plugins can't be changed. Make a new plugin with its own id instead; it can use the built-in plugin's names.") }
+    let size: u64 = 0
+    let about: Option<str> = .None
+    for f in files {
+        size += f.1.len()
+        if !is_safe_path(f.0) { return .Some("`${f.0}`: paths are relative to the plugin folder, with `/` and no `..`") }
+        if !is_plugin_file(f.0) { return .Some("`${f.0}`: a plugin holds only .js, .toml, .json and .md files") }
+        if f.0 == "plugin.toml" { about = .Some(f.1.clone()) }
+    }
+    if size > MOST_BYTES { return .Some("the plugin is ${size} bytes; the limit is ${MOST_BYTES}") }
+    let .Some(toml) = about else { return .Some("every plugin needs a plugin.toml") }
+    let manifest = try { rycast.plugins.Manifest.read(toml)? } catch { rycast.plugins.BadPlugin { why } => return .Some("plugin.toml: ${why}") }
+    if manifest.id != id { return .Some("plugin.toml: id \"${manifest.id}\" differs from the plugin id `${id}`") }
+    if !files.any({ f => f.0 == manifest.entry }) { return .Some("plugin.toml: entry ${manifest.entry} isn't one of the files") }
+    let problems: Vec<str> = []
+    for f in files { if f.0.ends_with(".js") { module_problems(f.0, f.1, mut problems) } }
+    if problems.is_empty() { .None } else { .Some(std.text.join(problems, "\n")) }
+}
+
+priv fn is_plugin_file(path: str) -> bool { for end in PLUGIN_FILES { if path.ends_with(end) { return true } }; false }
+
+priv fn is_safe_path(path: str) -> bool {
+    if path.contains("\\") { return false }
+    for part in path.split("/") { if part.is_empty() || part == "." || part == ".." { return false } }
+    true
+}
+
+/// CommonJS only, and `require` only of what the runtime finds.
+priv fn module_problems(path: str, code: str, mut out: Vec<str>) {
+    for line in code.split("\n") {
+        let t = line.trim()
+        if t.starts_with("export ") || t.starts_with("import ") {
+            out.push("${path}: `${start_of(t, 60)}`: modules are CommonJS (require / module.exports), never import/export")
+        }
+    }
+    for rest in code.split("require(") {
+        let arg = rest.trim()
+        // The first piece is what comes before any `require`; it can start with a string too, which
+        // then names no module.
+        if arg.is_empty() || code.starts_with(rest) { continue }
+        let quote = arg.byte(0)
+        if quote != '"' && quote != 39 && quote != '`' { continue }
+        let end: u64 = 1
+        while end < arg.len() && arg.byte(end) != quote { end += 1 }
+        if end == arg.len() { continue }
+        let name = arg[1..end]
+        let found = false
+        for start in ["@rycast/", "@rune/", "@self/", "./", "../"] { if name.starts_with(start) { found = true } }
+        if !found { out.push("${path}: require(\"${name}\"): only @rycast/<module>, @rune/<module>, @self/<path> and ./<path> resolve") }
+    }
+}
+
+priv fn start_of(text: str, most: u64) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in std.text.chars(text) { if n == most { break }; out.push_char(c); n += 1 }
+    out
+}
+
+/// What `id` adds now that it started again.
+fn plugin_report(s: State, id: str, files: Vec<str>) -> rycast.control.PluginReport {
+    let r = rycast.control.PluginReport { id: id.clone(), loaded: false, errors: [e.1.clone() for e in s.plugins.errors if e.0 == id], calc_errors: [], commands: [], calc_sets: [], fallbacks: [], tasks: [], prefs: [], triggers: [], permissions: [], files: files.clone() }
+    if s.plugins.get(id) is .Some(p) {
+        r.loaded = true
+        r.commands = ["plugin:${c.id}" for c in p.adds.commands]
+        r.calc_sets = [c.id.clone() for c in p.adds.calcs]
+        r.fallbacks = ["${f.id}: ${f.title}" for f in p.adds.fallbacks]
+        r.tasks = ["${t.id}: runs ${std.text.join([trigger_line(g) for g in t.triggers], "; ")}" for t in p.adds.tasks]
+        r.prefs = ["${f.id} (${f.kind}): ${f.title}" for f in p.adds.prefs]
+        r.triggers = [t.keyword.clone() for t in p.adds.triggers]
+        r.permissions = p.manifest.permissions.clone()
+    }
+    r
+}
+
+// On a worker.
+
+/// Writes the folder beside the old one, then swaps it in, so a failed write leaves the old plugin
+/// whole.
+fn write_plugin(root: str, id: str, files: [(str, str)]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (fresh, old, dir) = ("${root}/.${id}.saving", "${root}/.${id}.old", "${root}/${id}")
+    std.sys.Fs.make_dir_all(root)?
+    // Leftovers of a save that died halfway.
+    remove_folder(fresh)?
+    remove_folder(old)?
+    std.sys.Fs.make_dir_all(fresh)?
+    for f in files {
+        let file = "${fresh}/${f.0}"
+        std.sys.Fs.make_dir_all(std.path.parent(file) ?? fresh)?
+        let bytes: [u8] = f.1
+        std.sys.Fs.write(file, bytes.to_vec())?
+    }
+    if std.sys.Fs.exists(dir)? { std.sys.Fs.rename(dir, old)? }
+    std.sys.Fs.rename(fresh, dir)?
+    remove_folder(old)?
+}
+
+fn remove_folder(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } { if std.sys.Fs.exists(dir)? { std.sys.Fs.remove_tree(dir)? } }
+
+/// Every text file of the plugin in `dir`, by its path from there.
+fn read_plugin(dir: str, id: str, builtin: bool) -> rycast.control.Reply needs { std.sys.Fs } {
+    if !(std.sys.Fs.exists(dir) ?? false) { return .Error { code: .NotFound, message: "no plugin `${id}` (rycast-blood plugins lists them)" } }
+    let files: Map<str, str> = []
+    collect_files(dir, "", mut files)
+    .PluginFiles { id: id.clone(), origin: if builtin { .BuiltIn } else { .User }, files: move files }
+}
+
+priv fn collect_files(dir: str, under: str, mut out: Map<str, str>) needs { std.sys.Fs } {
+    for e in std.sys.Fs.list("${dir}/${under}") ?? [] {
+        let path = "${under}${e.name}"
+        if is_plugin_file(e.name) { let _ = try { out.insert(path.clone(), std.sys.Fs.read_text("${dir}/${path}")?); true } catch { _ => false } }
+        else if !e.name.contains(".") { collect_files(dir, "${path}/", mut out) }
+    }
+}

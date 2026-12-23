@@ -7,6 +7,7 @@ pub fn answer(mut s: State, command: rycast.control.Command, mut cmds: ui.Cmds<M
     match command {
         .Panel { does } => panel_answer(mut s, does, from, mut cmds)
         .Items { does } => item_answer(mut s, does)
+        .Plugins { does } => plugin_answer(mut s, does)
         .App(.AppsRescan) => { rescan(mut s); .Done("scanning installed apps") }
         .App(.Quit) => { cmds.quit(); .Done("quitting") }
         other => .Error { code: .Failed, message: "${other.name()} isn't in the Blood version yet" }
@@ -196,8 +197,8 @@ priv fn status(s: State) -> rycast.control.StatusReport {
         pid: s.pid
         launcher: phase_name(s.phase)
         items: s.catalog.len()
-        plugins: 0
-        plugin_errors: []
+        plugins: s.plugins.running.len()
+        plugin_errors: plugin_errors(s)
         refused_hotkeys: []
         uptime_ms: s.now_ms.saturating_sub(s.started_ms)
     }

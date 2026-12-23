@@ -240,7 +240,7 @@ pub fn row_actions(s: State) -> Vec<rycast.launcher.Action> {
         return rycast.launcher.view_actions(page.shows, .None)
     }
     if row >= s.rows.len() { return [] }
-    rycast.launcher.for_row(s.catalog, s.rows[row], std.os.macos())
+    rycast.launcher.for_row(s.catalog, s.rows[row], std.os.macos(), own_plugins(s))
 }
 
 priv fn layout_menu(mut s: State) {
@@ -317,7 +317,7 @@ pub fn run(mut s: State, id: rycast.launcher.ActionId, launch: Launch, mut cmds:
         .Command(name) => match name {
             "shell.quit" => cmds.quit()
             "shell.rescan-apps" => { rescan(mut s); dispatch(mut s, .Dismiss, mut cmds) }
-            "plugins.reload" => { load_plugins(mut s); dispatch(mut s, .Dismiss, mut cmds) }
+            "shell.reload-plugins" => { ask_reload(mut s); dispatch(mut s, .Dismiss, mut cmds) }
             _ => return .Err("There is no command `${name}`")
         }
         .PluginCommand { plugin, command } => return run_plugin_command(mut s, plugin, command, launch, mut cmds)
@@ -340,6 +340,8 @@ priv fn run_action(mut s: State, does: rycast.launcher.Does, mut cmds: ui.Cmds<M
         // A form's own action submits it.
         .View { does: .Plugin(_), .. } if in_form(s) => submit_form(mut s, mut cmds)
         .View { does: inner, item } => run_view_action(mut s, inner, item, mut cmds)
+        .DisablePlugin(plugin) => { let reply = enable_plugin(mut s, plugin, false); toast_reply(mut s, reply, true) }
+        .UninstallPlugin(plugin) => ask_uninstall(mut s, plugin, mut cmds)
         .ResetRanking(key) => { forget(mut s, key); s.toast = .Some("Ranking reset") }
         .Favorite { key, how } => {
             // Places count from 1 on the command line, which this goes through to say the same.

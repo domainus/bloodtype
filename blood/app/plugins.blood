@@ -7,6 +7,8 @@ pub struct Plugin {
     pub manifest: rycast.plugins.Manifest
     pub builtin: bool
     pub adds: rycast.plugins.Contributions
+    /// Counts every plugin's starts, so each start is told from the one before.
+    pub starts: u64 = 0
 }
 
 /// Why a plugin's function was called, so its answer lands in the right place.
@@ -19,6 +21,10 @@ pub enum Purpose {
     Root { plugin: str }
     /// The data of frame `depth`, asked with the search text `query`.
     Render { depth: u64, generation: u64, query: str }
+    /// Run `run` of background task `id`.
+    Task { id: str, run: u64 }
+    /// What a keyword `chars` characters long becomes.
+    Expand { plugin: str, chars: u64 }
 }
 
 /// A line of the journal `rycast-blood plugins log` reads.
@@ -35,6 +41,20 @@ pub struct Plugins {
     pub asks: Vec<rycast.plugins.Ask> = []
     /// Plugin → preference → value.
     pub prefs: std.json.Value = .Null
+    /// The ids the user switched off (`disabled-plugins.json`); every plugin there is; and those of
+    /// them that are Rycast's own.
+    pub disabled: Vec<str> = []
+    pub found: Vec<str> = []
+    pub builtin: Vec<str> = []
+    /// What went wrong at the last start: a plugin and why.
+    pub errors: Vec<(str, str)> = []
+    /// What Rycast lately wrote as plugins' data: a plugin and the text's hash.
+    pub written: Vec<(str, u64)> = []
+    /// Starts counted so far, and how many there were when the load under way began.
+    pub starts: u64 = 0
+    pub before: u64 = 0
+    /// Loads not finished yet.
+    pub loading: u64 = 0
 }
 
 /// How many journal lines are kept, across all plugins.
@@ -112,15 +132,23 @@ fn slice_name(plugin: str) -> str { "plugin ${plugin}" }
 pub fn load_plugins(mut s: State) {
     s.plugins.asks.push(.Load {
         folders: [rycast.plugins.Folder { dir: "${s.resources}/plugins", builtin: true }, rycast.plugins.Folder { dir: "${s.config}/plugins", builtin: false }]
-        given: rycast.plugins.Given {
-            runtime: ""
-            data: s.store.dir.clone()
-            off: []
-            prefs: s.plugins.prefs.clone()
-            environment: environment(s)
-            writes: s.store.mode is .Keep
-        }
+        given: plugin_world(s)
     })
+    s.plugins.before = s.plugins.starts
+    s.plugins.loading += 1
+    s.plugins.errors.clear()
+}
+
+/// What starting a plugin needs to know.
+fn plugin_world(s: State) -> rycast.plugins.Given {
+    rycast.plugins.Given {
+        runtime: ""
+        data: s.store.dir.clone()
+        off: s.plugins.disabled.clone()
+        prefs: s.plugins.prefs.clone()
+        environment: environment(s)
+        writes: s.store.mode is .Keep
+    }
 }
 
 priv fn environment(s: State) -> std.json.Value {
@@ -135,17 +163,41 @@ priv fn environment(s: State) -> std.json.Value {
 /// What the plugin worker reports. `slice` is the plugin's items, folded there.
 pub fn plugin_news(mut s: State, move news: rycast.plugins.News, move slice: Option<rycast.catalog.Slice>, mut cmds: ui.Cmds<Msg>) {
     match move news {
-        .Loaded(off) => { s.plugins.off = move off; if s.host.reader is .Ready(_) { s.host.reader = .Unasked } }
+        .Loaded { off, found, builtin } => {
+            s.plugins.off = move off
+            s.plugins.found = move found
+            s.plugins.builtin = move builtin
+            if s.host.reader is .Ready(_) { s.host.reader = .Unasked }
+            // Those that didn't start again are gone.
+            let gone = [s.plugins.running[i].manifest.id.clone() for i in 0..s.plugins.running.len() if s.plugins.running[i].starts <= s.plugins.before]
+            for id in gone { drop_plugin(mut s, id) }
+            s.plugins.loading = s.plugins.loading.saturating_sub(1)
+            if s.plugins.loading == 0 { keep_loads(mut s) }
+        }
+        .Gone(plugin) => { drop_plugin(mut s, plugin); while !s.stack.is_empty() && top_is_of(s, plugin) { pop(mut s, mut cmds) } }
         .Started { manifest, builtin, step } => {
             let id = manifest.id.clone()
             s.plugins.running = without(move std.mem.replace(mut s.plugins.running, []), id)
-            s.plugins.running.push(Plugin { manifest, builtin, adds: rycast.plugins.Contributions {} })
+            s.plugins.starts += 1
+            s.plugins.running.push(Plugin { manifest, builtin, adds: rycast.plugins.Contributions {}, starts: s.plugins.starts })
+            if !s.plugins.found.contains(id) { s.plugins.found.push(id.clone()) }
+            s.plugins.errors.retain { e => e.0 != id }
             stepped(mut s, id, move step, move slice, mut cmds)
+            // One that adds nothing still loses what it added before.
+            sync_tasks(mut s, id)
+            // A view of its own on screen shows what is new.
+            if top_is_of(s, id) { render(mut s, .Render) }
         }
         .Stepped { plugin, step, .. } => stepped(mut s, plugin, move step, move slice, mut cmds)
-        .Failed { plugin, why } => note(mut s, plugin, .Error, why)
+        .Failed { plugin, why } => { note(mut s, plugin, .Error, why); s.plugins.errors.push((plugin, why)) }
         .Refused { plugin, id, why } => settled(mut s, plugin, id, .Err(why), mut cmds)
     }
+}
+
+/// Whether the view showing is `plugin`'s.
+priv fn top_is_of(s: State, plugin: str) -> bool {
+    if s.stack.is_empty() { return false }
+    match s.stack[s.stack.len() - 1].source { .Plugin { plugin: p, .. } => p == plugin, _ => false }
 }
 
 priv fn without(move running: Vec<Plugin>, id: str) -> Vec<Plugin> {
@@ -158,11 +210,16 @@ priv fn stepped(mut s: State, plugin: str, move step: rycast.plugins.Step, move 
     let rycast.plugins.Step { contributions, results, calls, logs, store, .. } = move step
     if move contributions is .Some(adds) {
         for i in 0..s.plugins.running.len() { if s.plugins.running[i].manifest.id == plugin { s.plugins.running[i].adds = move adds; break } }
+        sync_tasks(mut s, plugin)
     }
     if move slice is .Some(items) {
         if s.catalog.publish(slice_name(plugin), move items) && s.stack.is_empty() { refresh(mut s) }
     }
-    if store is .Some(data) { save(mut s, s.store.scope("plugins/${plugin}").save("store", data)) }
+    if store is .Some(data) {
+        let change = s.store.scope("plugins/${plugin}").save("store", data)
+        wrote_store(mut s, plugin, change)
+        save(mut s, move change)
+    }
     for l in logs { note(mut s, plugin, if l.level == "warning" { .Warning } else { .Info }, l.text) }
     for c in move calls { service(mut s, plugin, move c, mut cmds) }
     for r in move results { settled(mut s, plugin, r.id, if r.ok { .Ok(r.value.clone()) } else { .Err(r.error.clone()) }, mut cmds) }
@@ -179,6 +236,8 @@ fn invoke(mut s: State, plugin: str, target: rycast.plugins.Target, move args: V
 priv fn settled(mut s: State, plugin: str, id: u64, result: Result<std.json.Value, str>, mut cmds: ui.Cmds<Msg>) {
     let .Some(purpose) = s.plugins.calls.remove(id) else { return }
     match purpose {
+        .Task { id, run } => task_settled(mut s, plugin, id, run, result)
+        .Expand { chars, .. } => expanded(mut s, plugin, chars, result)
         .Render { depth, generation, query } => rendered(mut s, depth, generation, query, result, mut cmds)
         .Nav(_) => match result {
             .Ok(value) => { let _ = navigate(mut s, plugin, value, mut cmds) }
@@ -201,7 +260,7 @@ priv fn failed(mut s: State, plugin: str, why: str) {
 }
 
 /// Goes where an answer says. True when that pushed a view.
-priv fn navigate(mut s: State, plugin: str, value: std.json.Value, mut cmds: ui.Cmds<Msg>) -> bool {
+fn navigate(mut s: State, plugin: str, value: std.json.Value, mut cmds: ui.Cmds<Msg>) -> bool {
     let nav = try { rycast.views.Nav.from_json(value)? } catch { rycast.views.BadView { .. } => rycast.views.Nav {} }
     let pushed = false
     // Popping restores the query below, which `clearSearchBar` then empties.

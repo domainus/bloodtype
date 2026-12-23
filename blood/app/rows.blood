@@ -124,7 +124,7 @@ pub fn ago(at: f64, now: f64) -> str {
     if apart < 0.0 { "in ${short}" } else { short }
 }
 
-priv const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 /// "Mar 4" for a time in ms since 1970 (UTC), by Howard Hinnant's days-to-civil.
 priv fn month_day(ms: f64) -> str {

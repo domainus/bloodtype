@@ -145,7 +145,9 @@ pub fn State.load(move store: rycast.store.Store, resources: str, config: str, n
     let _ = catalog.publish("commands", rycast.catalog.prepare(commands()))
     let _ = catalog.publish("apps", rycast.catalog.prepare(app_items(store.read<Vec<rycast.os.App>>("apps") ?? [])))
     let host = Host.load(store, now_ms)
-    let s = State { store: move store, resources: resources.clone(), config: config.clone(), catalog: move catalog, plugins: Plugins { calls: [] }, host: move host, list: Lines.empty(), menu: Lines.empty(), now_ms, started_ms: now_ms, pid }
+    let prefs = store.read<std.json.Value>("preferences") ?? .Null
+    let disabled = store.read<Vec<str>>("disabled-plugins") ?? []
+    let s = State { store: move store, resources: resources.clone(), config: config.clone(), catalog: move catalog, plugins: Plugins { calls: [], prefs, disabled }, host: move host, list: Lines.empty(), menu: Lines.empty(), now_ms, started_ms: now_ms, pid }
     refresh(mut s)
     load_plugins(mut s)
     s
@@ -154,6 +156,7 @@ pub fn State.load(move store: rycast.store.Store, resources: str, config: str, n
 /// Rycast's own commands.
 priv fn commands() -> Vec<rycast.catalog.Item> {
     [
+        command("shell.reload-plugins", "Reload Plugins", "refresh-cw", ["javascript", "refresh", "extensions"])
         command("shell.rescan-apps", "Rescan Applications", "layout-grid", ["refresh", "index", "apps"])
         command("shell.quit", "Quit Rycast", "power", ["exit"])
     ]

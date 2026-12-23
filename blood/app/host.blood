@@ -25,6 +25,8 @@ pub enum HostMsg {
     StepDate { at: u64, days: i64 }
     ChoosePaths { at: u64 }
     ClearPaths { at: u64 }
+    /// A background task comes due.
+    TasksDue { wake: u64 }
 }
 
 /// The usable part of a screen, in points.
@@ -61,11 +63,18 @@ pub struct Host {
     pub reader: DateReader = .Unasked
     /// `$TZ`, which only the main thread may read.
     pub tz: Option<str> = .None
+    pub tasks: Tasks = Tasks {}
+    pub watch: Watches = Watches {}
+    pub promises: Promises = Promises {}
+    /// The plugins start again at the end of this update.
+    pub reload: bool = false
+    /// When Rycast last wrote or deleted a plugin's folder itself.
+    pub own_save_ms: u64 = 0
 }
 
 /// What was saved: the user's answers to permission questions.
 fn Host.load(store: rycast.store.Store, now_ms: u64) -> Host needs { std.sys.Fs, std.sys.Clock } {
-    Host { gate: Gate { grants: store.read<std.json.Value>("grants") ?? .Null }, filters: store.read<std.json.Value>("filters") ?? .Null, forms: read_forms(store), clock: LocalTime.read(now_ms) }
+    Host { gate: Gate { grants: store.read<std.json.Value>("grants") ?? .Null }, filters: store.read<std.json.Value>("filters") ?? .Null, forms: read_forms(store), tasks: Tasks { kept: store.read<std.json.Value>("tasks") ?? .Null }, clock: LocalTime.read(now_ms) }
 }
 
 fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {
@@ -83,12 +92,15 @@ fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {
         .StepDate { at, days } => step_date(mut s, at, days)
         .ChoosePaths(at) => choose_paths(mut s, at)
         .ClearPaths(at) => clear_paths(mut s, at)
+        .TasksDue(wake) => tasks_due(mut s, wake)
         .SearchDue(serial) => if s.host.search == serial { render(mut s, .Search) }
     }
 }
 
 /// The end of every update: a quiet word anything left becomes a toast, and the timers start.
 fn host_settle(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    for a in move std.mem.replace(mut s.host.gate.said, []) { set_grant(mut s, a.0, a.1, a.2, mut cmds) }
+    if s.host.reload { s.host.reload = false; reload_plugins(mut s, mut cmds) }
     if move std.mem.replace(mut s.toast, .None) is .Some(text) { toast_event(mut s, .Show(Toast { title: text.clone() })) }
     for l in move std.mem.replace(mut s.host.later, []) { cmds.after(std.time.millis(l.ms.to_i64()), .Host(l.msg)) }
 }
