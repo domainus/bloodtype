@@ -1,0 +1,402 @@
+/// The Settings window's pieces, after macOS System Settings (Tinycast's and Raycast's settings
+/// windows are the same shape): a sidebar of tabs with coloured tiles, and pages of inset cards whose
+/// rows carry a title, a quieter line and a control at the right.
+namespace rycast.kit
+
+pub const SIDEBAR_W: f32 = 220.0
+/// The sidebar floats this far in from the window's edges.
+pub const SIDEBAR_INSET: f32 = 8.0
+/// The band the traffic lights sit in, level with the toolbar.
+pub const TOP_H: f32 = 52.0
+/// The page's column: as wide as the window lets it be, up to this.
+pub const PAGE_MAX_W: f32 = 640.0
+/// A button's height.
+pub const PUSH_H: f32 = 26.0
+/// The words of a row never narrow past this, however wide its control.
+priv const WORDS_MIN_W: f32 = 220.0
+priv const WHITE: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+
+fn insets(left: f32, top: f32, right: f32, bottom: f32) -> ui.Insets { ui.Insets { left, top, right, bottom, specified: true } }
+
+/// The picked tab's and an on switch's fill: the accent, solid.
+priv fn accent(look: Look) -> ui.Color { look.palette.of(.Accent).with_alpha(1.0) }
+
+/// What the controls in a card lie on.
+pub fn card_ground(look: Look) -> ui.Color {
+    let ground = look.palette.ground()
+    match look.style.card_fill { .Wash => look.palette.over(ground, .Control, 0.55), .Raised => look.palette.of(.Raised), .None => ground }
+}
+
+/// What the sidebar's rows lie on.
+fn sidebar_ground(look: Look) -> ui.Color { look.palette.over(look.palette.ground(), .Control, 0.45) }
+
+pub fn sidebar<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui.View<Msg>| -> ()) {
+    let ground = look.palette.ground()
+    let style = v.style(ui.Style {
+        radius: look.style.card_radius + 2.0
+        corners: look.style.corners.shape()
+        bg: .Some(sidebar_ground(look))
+        border_w: look.style.card_border
+        border: .Some(look.palette.over(ground, .Separator))
+        pad: insets(10.0, 0.0, 10.0, 10.0)
+    })
+    v.col("sidebar-place", ui.Box { w: .Fixed(SIDEBAR_W + 2.0 * SIDEBAR_INSET), h: .Fill, pad: ui.Insets.xy(SIDEBAR_INSET, SIDEBAR_INSET) }) { mut v =>
+        v.col("sidebar", ui.Box { style, w: .Fill, h: .Fill, gap: 2.0 }) { mut v => body(mut look, mut v) }
+    }
+}
+
+/// The quiet heading over a group of tabs.
+pub fn side_heading<Msg>(look: Look, mut v: ui.View<Msg>, text: str) {
+    v.row("heading-${text}", ui.Box { h: .Fixed(26.0), align: .End, pad: insets(6.0, 8.0, 6.0, 0.0) }) { mut v =>
+        label(look, mut v, "text", look.names.heading(look.style, text), look.style.types.group, if look.style.heading_accent { .Accent } else { .SecondaryText })
+    }
+}
+
+pub fn side_row<Msg>(mut look: Look, mut v: ui.View<Msg>, title: str, icon: str, tint: u32, picked: bool, move press: Msg) {
+    let s = look.style
+    let ground = sidebar_ground(look)
+    let solid = picked && s.sidebar_accent
+    let h = std.num.clamp(s.row_height - 6.0, 28.0, 44.0)
+    let radius = std.num.min(s.row_radius, 16.0)
+    let fill = ui.Style { radius, corners: s.corners.shape(), pad: ui.Insets.xy(6.0, 0.0) }
+    if solid { fill.bg = .Some(accent(look)); fill.hover_bg = fill.bg }
+    else if picked { fill.bg = .Some(look.palette.over(ground, .Selection)); fill.hover_bg = fill.bg; fill = ringed(look, move fill) }
+    else { fill.hover_bg = .Some(look.palette.over(ground, .Control, 0.6)) }
+    let ink = if solid { WHITE } else { look.palette.of(if picked { .SelectionText } else { .Text }) }
+    v.stack("tab-${title}", ui.Box { h: .Fixed(h) }) { mut v =>
+        if picked && !solid { under_pick(look, mut v, SIDEBAR_W - 20.0, h, ground, true) }
+        v.row("row", ui.Box { style: v.style(fill), h: .Fixed(h), gap: 9.0, align: .Center }) { mut v =>
+            v.on_click(move press)
+            tile(mut look, mut v, icon, tint)
+            words(mut v, "title", title, s.types.body, ink)
+        }
+        if picked && !solid { over_pick(look, mut v) }
+    }
+}
+
+/// A tab's icon as the theme draws them: white on a tile of its colour, in its colour, or grey.
+priv fn tile<Msg>(mut look: Look, mut v: ui.View<Msg>, icon: str, tint: u32) {
+    let tiles = look.style.sidebar_tiles
+    let style = if tiles is .Filled { v.style(ui.Style { radius: std.num.min(look.style.icon_radius + 1.0, 11.0), corners: look.style.corners.shape(), bg: .Some(color(tint | 0xff)) }) } else { ui.StyleId.none() }
+    let (size, ink): (f32, u32) = match tiles { .Filled => (14.0, 0xffffffff), .Glyph => (15.0, tint | 0xff), .Mono => (15.0, look.palette.rgba(.SecondaryText)) }
+    v.row("tile", ui.Box { style, w: .Fixed(22.0), h: .Fixed(22.0), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "icon", icon, size, ink) }
+}
+
+/// The toolbar's back and forward in their capsule, each dim with nowhere to go.
+pub fn nav_pill<Msg>(mut look: Look, mut v: ui.View<Msg>, can: (bool, bool), move back: Msg, move forward: Msg) {
+    let ground = look.palette.over(look.palette.ground(), .Control)
+    let style = v.style(outlined(look, ui.Style { radius: look.style.rounder(28.0, 9.0), bg: .Some(ground), pad: ui.Insets.xy(3.0, 0.0) }, look.palette.ground()))
+    v.row("nav", ui.Box { style, w: .Hug, h: .Fixed(28.0), align: .Center }) { mut v =>
+        nav(mut look, mut v, "back", can.0, move back)
+        v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fixed(16.0), style: v.style(ui.Style { bg: .Some(look.palette.over(ground, .Separator)) }) })
+        nav(mut look, mut v, "forward", can.1, move forward)
+    }
+}
+
+priv fn nav<Msg>(mut look: Look, mut v: ui.View<Msg>, way: str, on: bool, move press: Msg) {
+    v.row(way, ui.Box { w: .Fixed(30.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
+        if on { v.on_click(move press) }
+        look.icons.draw(mut v, "icon", "rycast-settings-${way}", 14.0, look.palette.rgba(if on { .Text } else { .TertiaryText }))
+    }
+}
+
+/// The magnifier and field of a search box `h` tall, on `ground`.
+pub fn search_box<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, hint: str, f: ui.TextField, h: f32, ground: ui.Color, send: |move ui.FieldChange| -> Msg) {
+    let style = v.style(ui.Style { radius: look.style.rounder(28.0, 3.0), corners: look.style.corners.shape(), bg: .Some(look.palette.over(ground, .Control)), pad: ui.Insets.xy(h / 3.0, 0.0) })
+    v.row("${key}-box", ui.Box { style, h: .Fixed(h), gap: 6.0, align: .Center }) { mut v =>
+        look.icons.draw(mut v, "icon", "rycast-settings-search", 14.0, look.palette.rgba(.SecondaryText))
+        quiet_field(look, mut v, key, hint, f, .SecondaryText, send)
+    }
+}
+
+/// A field with no box of its own, its hint in `hint_ink`.
+fn quiet_field<Msg>(look: Look, mut v: ui.View<Msg>, key: str, hint: str, f: ui.TextField, hint_ink: Token, send: |move ui.FieldChange| -> Msg) {
+    let type_ = look.style.types.body
+    let style = v.style(ui.Style {
+        font: type_.face()
+        color: .Some(look.palette.of(if f.value.is_empty() { hint_ink } else { .Text }))
+        caret_ink: .Some(look.palette.of(.Text))
+        pad: insets(0.0, 0.0, 0.0, 0.0)
+        bg: .Some(ui.Color.clear())
+    })
+    v.text_field(key, hint, f, ui.FieldSpec { h: .Fixed(std.f32.ceil(type_.size * 1.25)), style }, send)
+}
+
+/// A field in a box: a preference's text, a font's name, a colour's code.
+pub fn boxed_field<Msg>(look: Look, mut v: ui.View<Msg>, key: str, hint: str, f: ui.TextField, w: ui.Sizing, send: |move ui.FieldChange| -> Msg) {
+    let ground = card_ground(look)
+    let style = v.style(outlined(look, ui.Style { radius: 6.0, corners: look.style.corners.shape(), bg: .Some(look.palette.over(ground, .Control)), pad: ui.Insets.xy(8.0, 0.0) }, ground))
+    v.row("${key}-box", ui.Box { style, w, h: .Fixed(PUSH_H), align: .Center }) { mut v => quiet_field(look, mut v, key, hint, f, .SecondaryText, send) }
+}
+
+// Pages.
+
+/// A titled card of rows.
+pub fn section<Msg>(mut look: Look, mut v: ui.View<Msg>, title: str, body: |mut Look, mut ui.View<Msg>| -> ()) {
+    v.col("section-${title}", ui.Box { gap: 8.0 }) { mut v =>
+        if !title.is_empty() { v.row("head", ui.Box { pad: ui.Insets.xy(10.0, 0.0) }) { mut v => label(look, mut v, "title", look.names.heading(look.style, title), look.style.types.section, .Text) } }
+        card(mut look, mut v, "card", body)
+    }
+}
+
+/// A card as the theme draws them: its fill, its outline (a box or rules) and its shadow. Rows after
+/// the first start with a `hairline`.
+pub fn card<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, body: |mut Look, mut ui.View<Msg>| -> ()) {
+    let (s, p) = (look.style, look.palette)
+    let line = p.over(p.ground(), .Separator)
+    let style = ui.Style { radius: s.card_radius, corners: s.corners.shape() }
+    if !(s.card_fill is .None) { style.bg = .Some(card_ground(look)) }
+    if s.card_border > 0.0 && s.card_edges is .Box { style.border_w = s.card_border; style.border = .Some(line) }
+    if s.card_shadow is .Soft { style.shadow_blur = 20.0; style.shadow_dy = 6.0; style.shadow_alpha = p.shadow_alpha(p.ground(), 0.45) }
+    let off = if s.card_shadow is .Hard { s.drop(0.6) } else { 0.0 }
+    v.stack(key, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        if off > 0.0 {
+            v.col("ghost", ui.Box { w: .Fill, h: .Fill, pad: insets(off, off, 0.0, 0.0) }) { mut v =>
+                v.rect("block", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: s.card_radius, bg: .Some(p.of(.Shadow)) }) })
+            }
+        }
+        v.col("place", ui.Box { w: .Fill, h: .Hug, pad: insets(0.0, 0.0, off, off) }) { mut v =>
+            v.col("rows", ui.Box { style: v.style(style), w: .Fill, h: .Hug }) { mut v =>
+                let ruled = s.card_border > 0.0 && s.card_edges is .Rules
+                if ruled { v.rect("top", ui.Box { h: .Fixed(s.card_border), style: v.style(ui.Style { bg: .Some(line) }) }) }
+                body(mut look, mut v)
+                if ruled { v.rect("foot", ui.Box { h: .Fixed(s.card_border), style: v.style(ui.Style { bg: .Some(line) }) }) }
+            }
+        }
+    }
+}
+
+/// The line between two rows of a card.
+pub fn hairline<Msg>(look: Look, mut v: ui.View<Msg>, key: str) {
+    v.row("line-${key}", ui.Box { h: .Fixed(1.0), pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(look.palette.over(card_ground(look), .Separator)) }) })
+    }
+}
+
+/// What a row says: a title, a quieter line, and a state in its own colour (why a switch is off).
+pub struct Words { pub title: str, pub about: str = "", pub state: str = "", pub ink: Token = .SecondaryText }
+
+/// A row of a card, its control at the right. `divided` draws the line over it.
+pub fn setting<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, w: Words, control: |mut Look, mut ui.View<Msg>| -> (), divided: bool = true) {
+    if divided { hairline(look, mut v, key) }
+    v.row(key, ui.Box { min_h: 44.0, gap: 16.0, align: .Center, pad: ui.Insets.xy(12.0, 8.0) }) { mut v =>
+        v.col("words", ui.Box { w: .Fill, gap: 2.0, min_w: WORDS_MIN_W }) { mut v =>
+            paragraph(look, mut v, "title", w.title, look.style.types.body, .Text)
+            if !w.about.is_empty() { paragraph(look, mut v, "about", w.about, look.style.types.caption, .SecondaryText) }
+            if !w.state.is_empty() { paragraph(look, mut v, "state", w.state, look.style.types.caption, w.ink) }
+        }
+        v.row("control", ui.Box { w: .Hug, gap: 10.0, align: .Center }) { mut v => control(mut look, mut v) }
+    }
+}
+
+/// A row of anything, padded as a setting is: hotkeys, aliases.
+pub fn plain_row<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, body: |mut Look, mut ui.View<Msg>| -> (), divided: bool = true) {
+    if divided { hairline(look, mut v, key) }
+    v.row(key, ui.Box { min_h: 40.0, gap: 8.0, align: .Center, pad: ui.Insets.xy(12.0, 6.0) }) { mut v => body(mut look, mut v) }
+}
+
+/// Quiet text in a card.
+pub fn note<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, ink: Token = .SecondaryText) {
+    v.row(key, ui.Box { min_h: 40.0, align: .Center, pad: ui.Insets.xy(12.0, 8.0) }) { mut v => paragraph(look, mut v, "text", text, look.style.types.body, ink) }
+}
+
+/// Text between cards, in line with their titles.
+pub fn caption<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, ink: Token = .SecondaryText) {
+    v.row(key, ui.Box { pad: ui.Insets.xy(10.0, 0.0) }) { mut v => paragraph(look, mut v, "text", text, look.style.types.caption, ink) }
+}
+
+// Controls.
+
+/// `move press` is `.None` for a switch that can't be moved now.
+pub fn switch<Msg>(look: Look, mut v: ui.View<Msg>, key: str, on: bool, move press: Option<Msg>, ground: ui.Color) {
+    let r = look.style.switch_radius
+    let fill = if on { accent(look) } else { look.palette.over(ground, .Control, 2.0) }
+    let style = outlined(look, ui.Style { radius: r, bg: .Some(fill), hover_bg: .Some(fill), pressed_bg: .Some(fill), pad: ui.Insets.xy(2.0, 2.0), opacity: if press is .None { 0.45 } else { 1.0 } }, ground)
+    v.row(key, ui.Box { style: v.style(style), w: .Fixed(38.0), h: .Fixed(22.0), align: .Center, justify: if on { .End } else { .Start } }) { mut v =>
+        if move press is .Some(msg) { v.on_click(move msg); v.describe_switch(on) }
+        v.rect("knob", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), style: v.style(ui.Style { radius: std.num.max(r - 2.0, 0.0), bg: .Some(WHITE), shadow_blur: 2.0, shadow_dy: 1.0, shadow_alpha: 0.25, blocks_input: false }) })
+    }
+}
+
+/// How a push button is inked and filled.
+@derive(Copy, Eq)
+pub enum Push { Plain, Primary, Danger }
+
+/// A push button; `.None` for one that can't be pressed now.
+pub fn push<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, move press: Option<Msg>, ground: ui.Color, how: Push = .Plain) {
+    let (s, p) = (look.style, look.palette)
+    let off = if s.button_shadow { s.drop(0.3) } else { 0.0 }
+    let main = how is .Primary
+    let fill = if main { accent(look) } else if off > 0.0 { p.of(.Raised) } else { p.over(ground, .Control) }
+    let style = outlined(look, ui.Style {
+        radius: s.rounder(PUSH_H, 2.0)
+        corners: s.corners.shape()
+        pad: ui.Insets.xy(12.0, 0.0)
+        bg: .Some(fill)
+        hover_bg: .Some(if main { p.wash(fill, WHITE, 0.08) } else { p.over(ground, .Control, 1.7) })
+        opacity: if press is .None { 0.45 } else { 1.0 }
+    }, ground)
+    let ink = match how { .Plain => p.of(.Text), .Primary => WHITE, .Danger => p.of(.Danger) }
+    v.stack(key, ui.Box { w: .Hug, h: .Hug }) { mut v =>
+        if off > 0.0 {
+            v.col("ghost", ui.Box { w: .Fill, h: .Fill, pad: insets(off, off, 0.0, 0.0) }) { mut v =>
+                v.rect("block", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: s.rounder(PUSH_H, 2.0), bg: .Some(p.of(.Shadow)) }) })
+            }
+        }
+        v.row("place", ui.Box { w: .Hug, h: .Hug, pad: insets(0.0, 0.0, off, off) }) { mut v =>
+            v.row("button", ui.Box { style: v.style(style), w: .Hug, h: .Fixed(PUSH_H), align: .Center }) { mut v =>
+                if move press is .Some(msg) { v.on_click(move msg) }
+                words(mut v, "text", s.button_case.of(text), if main { s.types.label } else { s.types.button }, ink)
+            }
+        }
+    }
+}
+
+/// A pop-up button: the choice now and the chevrons. A press moves on to the next one.
+pub fn popup<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, text: str, move press: Msg) {
+    let ground = card_ground(look)
+    let style = v.style(ui.Style { radius: look.style.rounder(PUSH_H, 2.0), pad: insets(10.0, 0.0, 4.0, 0.0), hover_bg: .Some(look.palette.over(ground, .Control, 0.6)) })
+    v.row(key, ui.Box { style, w: .Hug, h: .Fixed(PUSH_H), gap: 8.0, align: .Center }) { mut v =>
+        v.on_click(move press)
+        label(look, mut v, "text", text, look.style.types.body, .Text)
+        let box = v.style(ui.Style { radius: std.num.min(look.style.control_radius, 9.0), bg: .Some(look.palette.over(ground, .Control)) })
+        v.row("chevrons", ui.Box { style: box, w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "icon", "rycast-settings-up-down", 12.0, look.palette.rgba(.Text)) }
+    }
+}
+
+/// A few choices side by side. `press` is what clicking choice `i` sends.
+pub fn segments<Msg>(look: Look, mut v: ui.View<Msg>, key: str, titles: [str], now: u64, press: |u64| -> Msg) {
+    let p = look.palette
+    let ground = p.over(card_ground(look), .Control)
+    let track = v.style(outlined(look, ui.Style { radius: look.style.rounder(28.0, 3.0), bg: .Some(ground), pad: ui.Insets.xy(2.0, 2.0) }, card_ground(look)))
+    v.row(key, ui.Box { style: track, w: .Hug, h: .Fixed(28.0), gap: 2.0, align: .Center }) { mut v =>
+        for i in 0..titles.len() {
+            let on = i == now
+            let style = v.style(ui.Style { radius: look.style.rounder(24.0, 1.0), pad: ui.Insets.xy(12.0, 0.0), bg: if on { .Some(p.of(.Raised)) } else { .None }, hover_bg: .Some(if on { p.of(.Raised) } else { p.over(ground, .Control) }) })
+            v.row_ix(i, ui.Box { style, w: .Hug, h: .Fixed(24.0), align: .Center }) { mut v =>
+                v.on_click(press(i))
+                label(look, mut v, "text", titles[i], look.style.types.body, if on { .Text } else { .SecondaryText })
+            }
+        }
+    }
+}
+
+/// A shortcut field, as macOS's Keyboard Shortcuts draw one: the chord's caps, "Record Shortcut"
+/// without one, or a ringed "Press keys…" while it listens.
+pub fn shortcut_field<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, caps: [str], listening: bool, move press: Msg) {
+    let (p, ground) = (look.palette, card_ground(look))
+    let style = ui.Style { radius: look.style.rounder(PUSH_H, 2.0), corners: look.style.corners.shape(), pad: ui.Insets.xy(6.0, 0.0) }
+    if listening { style.bg = .Some(p.over(ground, .Accent, 0.14)); style.border_w = 1.5; style.border = .Some(p.over(ground, .Focus)) }
+    else { style.bg = .Some(p.over(ground, .Control, 0.5)); style.hover_bg = .Some(p.over(ground, .Control)); style.border_w = 1.0; style.border = .Some(p.over(ground, .Border)) }
+    v.row(key, ui.Box { style: v.style(style), w: .Fixed(150.0), h: .Fixed(PUSH_H), align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move press)
+        if listening { label(look, mut v, "text", "Press keys…", look.style.types.label, .Text) }
+        else if caps.is_empty() { label(look, mut v, "text", "Record Shortcut", look.style.types.label, .SecondaryText) }
+        else { keys(mut look, mut v, caps, p.over(ground, .Control, 0.5)) }
+    }
+}
+
+/// A small round ✕ that clears what sits beside it.
+pub fn clear_button<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, move press: Msg) {
+    let ground = card_ground(look)
+    let style = v.style(ui.Style { radius: 10.0, bg: .Some(look.palette.over(ground, .Control)), hover_bg: .Some(look.palette.over(ground, .SecondaryText, 0.35)) })
+    v.row(key, ui.Box { style, w: .Fixed(20.0), h: .Fixed(20.0), align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move press)
+        look.icons.draw(mut v, "icon", "rycast-settings-clear", 10.0, look.palette.rgba(.SecondaryText))
+    }
+}
+
+/// A state in words after a coloured dot: a permission's answer, a service running.
+pub fn state<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, dot: Token) {
+    v.row(key, ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+        v.rect("dot", ui.Box { w: .Fixed(7.0), h: .Fixed(7.0), style: v.style(ui.Style { radius: 3.5, bg: .Some(look.palette.of(dot)) }) })
+        label(look, mut v, "text", text, look.style.types.body, .SecondaryText)
+    }
+}
+
+/// The range of a slider, and how far a step moves it.
+@derive(Copy)
+pub struct Span { pub min: f32, pub max: f32, pub step: f32 }
+
+/// The value `ratio` of the way along, on a step.
+pub fn Span.at(s: Span, ratio: f32) -> f32 {
+    let n = s.min + std.f32.round(std.num.clamp(ratio, 0.0, 1.0) * (s.max - s.min) / s.step) * s.step
+    // Tenths added up again and again drift.
+    std.num.clamp(std.f32.round(n * 1000.0) / 1000.0, s.min, s.max)
+}
+
+pub fn slider<Msg>(look: Look, mut v: ui.View<Msg>, key: str, value: f32, span: Span, w: f32, send: |f32| -> Msg) {
+    let (p, ground) = (look.palette, card_ground(look))
+    let knob: f32 = 14.0
+    let filled = (w - knob) * std.num.clamp((value - span.min) / (span.max - span.min), 0.0, 1.0)
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(22.0), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()) }) }) { mut v =>
+        v.on_drag({ e => if e.kind is .Cancel { Option.None } else { .Some(send(span.at((e.x - e.rect.x - 7.0) / (e.rect.w - 14.0)))) } })
+        v.col("track-place", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
+            v.row("track", ui.Box { h: .Fixed(4.0), style: v.style(ui.Style { radius: 2.0, bg: .Some(p.over(ground, .Control, 2.0)), blocks_input: false }) }) { mut v =>
+                v.rect("filled", ui.Box { w: .Fixed(filled + knob / 2.0), h: .Fixed(4.0), style: v.style(ui.Style { radius: 2.0, bg: .Some(accent(look)), blocks_input: false }) })
+            }
+        }
+        v.row("knob-place", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: insets(filled, 0.0, 0.0, 0.0) }) { mut v =>
+            v.rect("knob", ui.Box { w: .Fixed(knob), h: .Fixed(knob), style: v.style(ui.Style { radius: knob / 2.0, bg: .Some(WHITE), shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.3, blocks_input: false }) })
+        }
+    }
+}
+
+// Colours.
+
+pub const SQUARE_W: f32 = 260.0
+priv const SQUARE_H: f32 = 140.0
+priv const CLEAR_WHITE: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 0.0 }
+priv const BLACK: ui.Color = ui.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
+
+/// The saturation and brightness square over a strip of hues.
+pub fn color_picker<Msg>(look: Look, mut v: ui.View<Msg>, now: Hsv, send: |Hsv| -> Msg) {
+    let line = look.palette.over(card_ground(look), .Border)
+    v.col("picker", ui.Box { w: .Fixed(SQUARE_W), gap: 10.0 }) { mut v =>
+        let pure = color(Hsv { h: now.h, s: 1.0, v: 1.0 }.rgba())
+        v.stack("square", ui.Box { w: .Fixed(SQUARE_W), h: .Fixed(SQUARE_H), style: v.style(ui.Style { radius: 8.0, clip_children: true, bg: .Some(pure), hover_bg: .Some(pure), pressed_bg: .Some(pure) }) }) { mut v =>
+            v.on_drag({ e => if e.kind is .Cancel { Option.None } else { .Some(send(Hsv { h: now.h, s: e.ratio_x(), v: 1.0 - e.ratio_y() })) } })
+            v.rect("white", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 8.0, gradient: .Some(ui.Gradient { from: WHITE, to: CLEAR_WHITE, vertical: false }), blocks_input: false }) })
+            v.rect("black", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 8.0, gradient: .Some(ui.Gradient { from: ui.Color.clear(), to: BLACK, vertical: true }), blocks_input: false }) })
+            picked_dot(mut v, now.s * SQUARE_W, (1.0 - now.v) * SQUARE_H, SQUARE_W, SQUARE_H, color(now.rgba()))
+        }
+        v.stack("hues", ui.Box { w: .Fixed(SQUARE_W), h: .Fixed(14.0), style: v.style(ui.Style { radius: 7.0, border_w: 1.0, border: .Some(line), clip_children: true, bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()) }) }) { mut v =>
+            v.on_drag({ e => if e.kind is .Cancel { Option.None } else { .Some(send(Hsv { h: std.num.min(e.ratio_x(), 0.9999), s: now.s, v: now.v })) } })
+            v.row("strip", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                for i in 0..6u64 {
+                    let gradient = ui.Gradient { from: color(Hsv { h: i.to_f32() / 6.0, s: 1.0, v: 1.0 }.rgba()), to: color(Hsv { h: (i + 1).to_f32() / 6.0, s: 1.0, v: 1.0 }.rgba()), vertical: false }
+                    v.col_ix(i, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { gradient: .Some(gradient), blocks_input: false }) }) { mut _v => {} }
+                }
+            }
+            picked_dot(mut v, now.h * SQUARE_W, 7.0, SQUARE_W, 14.0, pure)
+        }
+    }
+}
+
+/// The ringed dot at a picked place, kept inside its box.
+priv fn picked_dot<Msg>(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+    let side: f32 = 12.0
+    let left = std.num.clamp(x - side / 2.0, 1.0, w - side - 1.0)
+    let top = std.num.clamp(y - side / 2.0, 1.0, h - side - 1.0)
+    v.col("dot-place", ui.Box { w: .Fill, h: .Fill, pad: insets(left, top, 0.0, 0.0) }) { mut v =>
+        v.rect("dot", ui.Box { w: .Fixed(side), h: .Fixed(side), style: v.style(ui.Style { radius: side / 2.0, bg: .Some(ink), border_w: 2.0, border: .Some(WHITE), shadow_blur: 2.0, shadow_alpha: 0.4, blocks_input: false }) })
+    }
+}
+
+/// A colour's swatch: over a checkerboard, so its opacity shows, and ringed while its picker is open.
+pub fn swatch<Msg>(look: Look, mut v: ui.View<Msg>, key: str, rgba: u32, open: bool, move press: Msg) {
+    let ring = if open { accent(look) } else { ui.Color.clear() }
+    v.col(key, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets.xy(4.0, 4.0), style: v.style(ui.Style { radius: 8.0, border_w: 2.0, border: .Some(ring), hover_border: .Some(ring) }) }) { mut v =>
+        v.on_click(move press)
+        v.stack("board", ui.Box { w: .Fixed(36.0), h: .Fixed(22.0), style: v.style(ui.Style { radius: 6.0, clip_children: true, bg: .Some(WHITE), blocks_input: false }) }) { mut v =>
+            v.col("checks", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                for y in 0..2u64 {
+                    v.row_ix(y, ui.Box { h: .Fill }) { mut v =>
+                        for x in 0..3u64 { v.col_ix(x, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(if (x + y) % 2 == 0 { WHITE } else { color(0x999999ff) }) }) }) { mut _v => {} } }
+                    }
+                }
+            }
+            v.rect("color", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 6.0, bg: .Some(color(rgba)), border_w: 1.0, border: .Some(look.palette.over(card_ground(look), .Separator, 2.0)) }) })
+        }
+    }
+}
