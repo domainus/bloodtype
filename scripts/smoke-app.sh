@@ -20,7 +20,7 @@ run() {
   local watcher=$!
   wait "$pid" || code=$?
   kill "$watcher" 2>/dev/null || true
-  [ "$code" = 0 ] || { echo "smoke: \`bloodtype $*\` ended with $code" >&2; tail -n 40 "$home/log" >&2; exit 1; }
+  [ "$code" = 0 ] || { echo "smoke: \`bloodtype $*\` ended with $code" >&2; tail -n 200 "$home/log" >&2; exit 1; }
 }
 
 run --version
