@@ -1,0 +1,29 @@
+/// Hue, saturation and brightness, for the colour picker: dragging through grey keeps the hue, which
+/// a colour's own numbers lose.
+namespace rycast.kit
+
+/// Each from 0 to 1.
+@derive(Copy, Eq, Show)
+pub struct Hsv { pub h: f32, pub s: f32, pub v: f32 }
+
+/// The hue of `rgba` (`0xRRGGBBAA`), whose opacity is left behind.
+pub fn Hsv.of(rgba: u32) -> Hsv {
+    let (r, g, b) = (((rgba >> 24) & 0xff).to_f32() / 255.0, ((rgba >> 16) & 0xff).to_f32() / 255.0, ((rgba >> 8) & 0xff).to_f32() / 255.0)
+    let top = std.num.max(r, std.num.max(g, b))
+    let span = top - std.num.min(r, std.num.min(g, b))
+    if span == 0.0 { return Hsv { h: 0.0, s: 0.0, v: top } }
+    let sixth = if top == r { (g - b) / span } else if top == g { 2.0 + (b - r) / span } else { 4.0 + (r - g) / span }
+    Hsv { h: (if sixth < 0.0 { sixth + 6.0 } else { sixth }) / 6.0, s: span / top, v: top }
+}
+
+/// As `0xRRGGBBAA`, with `alpha` from 0 to 1.
+pub fn Hsv.rgba(c: Hsv, alpha: f32 = 1.0) -> u32 {
+    (c.part(0.0) << 24) | (c.part(2.0) << 16) | (c.part(4.0) << 8) | std.f32.round(std.num.clamp(alpha, 0.0, 1.0) * 255.0).to_u32()
+}
+
+/// Red, green or blue, by its own hue in sixths: full a sixth either side of it, gone two away.
+priv fn Hsv.part(c: Hsv, own: f32) -> u32 {
+    let away = std.f32.abs(c.h * 6.0 - own)
+    if away > 3.0 { away = 6.0 - away }
+    std.f32.round(c.v * (1.0 - c.s + c.s * std.num.clamp(2.0 - away, 0.0, 1.0)) * 255.0).to_u32()
+}

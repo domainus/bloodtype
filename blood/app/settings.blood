@@ -1,0 +1,298 @@
+/// The Settings window: what it holds, and every change made in it. Each row calls the function its
+/// command on the command line calls (`settings_answers.blood`).
+namespace rycast
+
+/// Where Settings draws.
+@derive(Copy, Eq)
+pub enum Display {
+    Closed
+    Window
+    /// Inside the launcher's panel, for `--snap --scene settings`.
+    InLauncher
+}
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Tab { General, Appearance, Hotkeys, Aliases, Extensions }
+
+/// One tab: its place in the sidebar, and the words the sidebar's search finds it by besides its title.
+pub struct TabRow { pub tab: Tab, pub title: str, pub group: str, pub icon: str, pub keywords: str }
+
+pub const TABS: [TabRow; 5] = [
+    TabRow { tab: .General, title: "General", group: "Rycast", icon: "rycast-settings-gear", keywords: "open launch login startup index rescan rankings folder data reload" }
+    TabRow { tab: .Appearance, title: "Appearance", group: "Rycast", icon: "rycast-settings-appearance", keywords: "theme dark light colors colours editor accent look" }
+    TabRow { tab: .Hotkeys, title: "Hotkeys", group: "Rycast", icon: "rycast-settings-command", keywords: "shortcuts keyboard record bind chord hyper caps lock" }
+    TabRow { tab: .Aliases, title: "Aliases", group: "Rycast", icon: "rycast-settings-alias", keywords: "alias abbreviation keyword" }
+    TabRow { tab: .Extensions, title: "Extensions", group: "Plugins", icon: "rycast-settings-puzzle", keywords: "plugins permissions preferences commands" }
+]
+
+pub fn Tab.title(t: Tab) -> str { TABS[std.arena.Ordinal.index(t)].title.clone() }
+
+/// The tab called `word`, in any case.
+pub fn Tab.parse(word: str) -> Option<Tab> {
+    for row in TABS { if std.text.lower(row.title) == std.text.lower(word.trim()) { return .Some(row.tab) } }
+    .None
+}
+
+/// Whether the sidebar's search `typed` finds this tab.
+pub fn TabRow.found(row: TabRow, typed: str) -> bool {
+    let q = std.text.lower(typed.trim())
+    std.text.lower(row.title).contains(q) || row.keywords.split(" ").any({ k => k.contains(q) }) || row.keywords.contains(q)
+}
+
+/// "Uninstall…" asks once more, in place, before it acts.
+@derive(Eq)
+pub enum Uninstall { Idle, Confirming { plugin: str } }
+
+/// A plugin's text or secret preference being typed.
+pub struct Edit { pub plugin: str, pub id: str, pub field: ui.TextField }
+
+/// What takes the keyboard at the window's next turn.
+@derive(Copy, Eq)
+pub enum Reach { Nowhere, Search, Recorder, Hex, KnobText }
+
+pub struct Settings {
+    pub display: Display = .Closed
+    pub tab: Tab = .General
+    /// The tabs visited, for the toolbar's arrows.
+    pub back: Vec<Tab> = []
+    pub forward: Vec<Tab> = []
+    /// The newest message: a refused chord, a saved secret.
+    pub notice: Option<str> = .None
+    /// The sidebar's search, and the Hotkeys tab's.
+    pub search: ui.TextField = ui.TextField {}
+    pub filter: ui.TextField = ui.TextField {}
+    pub recorder: rycast.launcher.Recorder = .Idle
+    pub picker: Picker = .Closed
+    pub uninstall: Uninstall = .Idle
+    pub edits: Vec<Edit> = []
+    pub reach: Reach = .Nowhere
+    pub login: LoginState = .Unknown
+    pub hyper: Hyper
+    pub consent: Consent
+}
+
+pub fn Settings.load(store: rycast.store.Store) -> Settings needs { std.sys.Fs } {
+    Settings { hyper: Hyper.load(store), consent: Consent.load(store) }
+}
+
+pub enum SettingsMsg {
+    /// ⌘, in the launcher.
+    Open
+    Show { tab: Tab }
+    Back
+    Forward
+    Search { change: ui.FieldChange }
+    /// Enter in the sidebar's search goes to the first tab it lists.
+    Go
+    Filter { change: ui.FieldChange }
+    /// The window was closed.
+    Close
+    /// ⌘F.
+    Find
+    /// Gives the keyboard to what `reach` names; only the window's own turn can.
+    Focus
+    /// For a drawn scene.
+    Preview { tab: Tab }
+    /// The Hyper Key waiting for its second permission.
+    PreviewHyper
+    Record { event: rycast.launcher.RecorderEvent }
+    /// Takes the chord a plugin suggests, as if it had been pressed.
+    Suggested { action: str, chord: str }
+    Unbind { action: str }
+    ResetHotkey { action: str }
+    Login { on: bool }
+    Rescan
+    ForgetRankings
+    ReloadPlugins
+    OpenFolder { path: str }
+    Reveal { path: str }
+    RemoveAlias { key: str }
+    Mode { mode: kit.Mode }
+    Theme { id: str }
+    Edit { does: ThemeEdit }
+    Plugin { does: PluginEdit }
+    Hyper { choice: HyperChoice }
+    /// Asks the system for one of the Hyper Key's permissions.
+    Allow { grant: rycast.os.HyperGrant }
+}
+
+/// Settings' work off the UI thread.
+pub enum SettingsJob {
+    ReadLogin
+    WriteLogin { on: bool }
+    /// Opens a folder, making it first if it isn't there yet (a fresh install has no plugins folder).
+    OpenFolder { path: str }
+    StopHyper { port: rycast.os.HyperPort }
+    Allow { grant: rycast.os.HyperGrant }
+}
+
+pub enum SettingsNews {
+    Login { is: rycast.os.LoginItem }
+    LoginRefused { why: str }
+    Hyper { news: HyperNews }
+    Failed { why: str }
+}
+
+pub fn settings_job(session: rycast.platform.Session, job: SettingsJob) -> Option<SettingsNews> needs { std.sys.Fs, std.sys.Process, rycast.os.Login, rycast.os.Hyper } {
+    match job {
+        .ReadLogin => .Some(.Login(rycast.os.Login.read(session)))
+        .WriteLogin(on) => try { .Some(.Login(rycast.os.Login.set(session, on)?)) } catch { rycast.os.Refused { why } => .Some(.LoginRefused(why)) }
+        .OpenFolder(path) => try { std.sys.Fs.make_dir_all(path)?; rycast.os.open(path)?; .None } catch {
+            rycast.os.Refused { why } => .Some(.Failed("Couldn't open ${path}: ${why}"))
+            std.sys.IoError { kind, .. } => .Some(.Failed("Couldn't open ${path}: ${kind}"))
+        }
+        .StopHyper(port) => { rycast.os.Hyper.stop(port); .None }
+        .Allow(grant) => try { rycast.os.Hyper.ask(grant)?; .None } catch { rycast.os.Refused { why } => .Some(.Failed(why)) }
+    }
+}
+
+pub fn settings_landed(mut s: State, move news: SettingsNews) {
+    match move news {
+        .Login(is) => s.settings.login = .Known(is)
+        // What the system has now decides, not what was asked for.
+        .LoginRefused(why) => { s.settings.notice = .Some(why); s.settings.login = .Unknown; ask_login(mut s) }
+        .Hyper(news) => hyper_news(mut s, move news)
+        .Failed(why) => s.settings.notice = .Some(why)
+    }
+}
+
+/// Opens Settings on `tab`, or goes there when it is open.
+pub fn open_settings(mut s: State, tab: Tab) {
+    // Asked each time: the user may have changed it in System Settings meanwhile.
+    ask_login(mut s)
+    load_edits(mut s)
+    if !(s.settings.display is .Closed) { show_tab(mut s, tab); return }
+    s.settings.display = .Window
+    s.settings.tab = tab
+    s.settings.notice = .None
+    s.settings.back = []
+    s.settings.forward = []
+    s.settings.search.set("")
+}
+
+/// "Set Hotkey…": Settings → Hotkeys, listening for `action`'s chord.
+pub fn open_recorder(mut s: State, action: str) {
+    open_settings(mut s, .Hotkeys)
+    s.settings.filter.set("")
+    record_hotkey(mut s, .Start(action.clone()))
+}
+
+fn show_tab(mut s: State, tab: Tab) {
+    if s.settings.tab != tab {
+        s.settings.back.push(s.settings.tab)
+        s.settings.forward = []
+        s.settings.tab = tab
+    }
+    s.settings.notice = .None
+}
+
+/// Through the tabs visited: `s.settings.back`, or forward again.
+priv fn travel(mut s: State, back: bool) {
+    let now = s.settings.tab
+    let to = try { if back { s.settings.back.pop()? } else { s.settings.forward.pop()? } } catch { std.NotFound { .. } => return }
+    if back { s.settings.forward.push(now) } else { s.settings.back.push(now) }
+    s.settings.tab = to
+    s.settings.notice = .None
+}
+
+pub fn settings_step(mut s: State, move msg: SettingsMsg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Open => { dispatch(mut s, .Dismiss, mut cmds); open_settings(mut s, .General) }
+        .Show(tab) => show_tab(mut s, tab)
+        .Back => travel(mut s, true)
+        .Forward => travel(mut s, false)
+        .Search(change) => { let _ = s.settings.search.apply_change(change) }
+        .Go => for row in TABS { if row.found(s.settings.search.value) { show_tab(mut s, row.tab); break } }
+        .Filter(change) => { let _ = s.settings.filter.apply_change(change) }
+        .Close => {
+            s.settings.display = .Closed
+            s.settings.recorder = .Idle
+            s.settings.picker = .Closed
+            s.settings.uninstall = .Idle
+        }
+        .Find => { s.settings.search.select_all(); s.settings.reach = .Search }
+        .Focus => {
+            let page = settings_id().child("main").child("body").child("page-${s.settings.tab.title()}").child("center").child("page")
+            match std.mem.replace(mut s.settings.reach, .Nowhere) {
+                .Nowhere => {}
+                .Search => cmds.focus(settings_id().child("sidebar-place").child("sidebar").child("search-box").child("search"))
+                .Recorder => cmds.focus(page.child("recorder"))
+                .Hex => cmds.focus(page.child("hex-box").child("hex"))
+                .KnobText => cmds.focus(page.child("knob-box").child("knob"))
+            }
+        }
+        .Preview(tab) => { s.settings.display = .InLauncher; s.settings.tab = tab; s.settings.login = .Known(.On); load_edits(mut s) }
+        .PreviewHyper => {
+            s.settings.display = .InLauncher
+            s.settings.tab = .Hotkeys
+            s.settings.hyper.choice.key = .Some("left-control")
+            s.settings.hyper.phase = .NeedsAccess(rycast.os.HyperGrants { accessibility: true, input_monitoring: false })
+        }
+        .Record(event) => { if s.settings.tab != .Hotkeys { show_tab(mut s, .Hotkeys) }; record_hotkey(mut s, event) }
+        .Suggested { action, chord } => {
+            let owner = s.native.hotkeys.changes.owner(chord, action)
+            record_hotkey(mut s, .Start(action))
+            record_hotkey(mut s, .Pressed { chord, owner })
+        }
+        .Unbind(action) => s.settings.notice = match bind_hotkey(mut s, action, .None) { .Err(why) => .Some(why.clone()), .Ok(_) => .None }
+        .ResetHotkey(action) => reset_hotkey(mut s, action)
+        .Login(on) => { let _ = set_login(mut s, on) }
+        .Rescan => rescan(mut s)
+        .ForgetRankings => {
+            forget_all(mut s)
+            s.settings.notice = .Some("Every ranking was reset")
+        }
+        .ReloadPlugins => load_plugins(mut s)
+        .OpenFolder(path) => s.jobs.push(.Settings(.OpenFolder(path)))
+        .Reveal(path) => s.jobs.push(.Reveal(path))
+        .RemoveAlias(key) => { let _ = set_alias(mut s, key, "") }
+        .Mode(mode) => { let _ = choose_mode(mut s, mode) }
+        .Theme(id) => {
+            let _ = choose_theme(mut s, id)
+            s.settings.picker = .Closed
+        }
+        .Edit(does) => edit_theme(mut s, move does)
+        .Plugin(does) => edit_plugin(mut s, move does)
+        .Hyper(choice) => choose_hyper(mut s, choice)
+        .Allow(grant) => s.jobs.push(.Settings(.Allow(grant)))
+    }
+}
+
+/// Forgets how often everything was opened.
+pub fn forget_all(mut s: State) {
+    s.catalog.reset_all_usage()
+    keep_usage(mut s)
+    refresh(mut s)
+}
+
+/// Steps the recorder, and binds what it recorded.
+pub fn record_hotkey(mut s: State, event: rycast.launcher.RecorderEvent) {
+    let done = rycast.launcher.record(mut s.settings.recorder, event)
+    if s.settings.recorder is .Recording(_) { s.settings.reach = .Recorder }
+    let .Some(r) = done else { return }
+    if r.from is .Some(owner) { let _ = bind_hotkey(mut s, owner, .None) }
+    s.settings.notice = match bind_hotkey(mut s, r.action, .Some(r.chord.clone())) { .Err(why) => .Some(why.clone()), .Ok(_) => .None }
+}
+
+/// What a key press while recording means: a chord, a cancel, or nothing yet (a modifier alone).
+pub fn recorder_key(s: State, key: ui.KeyIn, held: ui.Mods) -> Option<rycast.launcher.RecorderEvent> {
+    // Off macOS `ui` reports Ctrl as `cmd` and the Super key as `ctrl`; a hotkey names the real keys.
+    let (cmd, ctrl) = if std.os.macos() { (held.cmd, held.ctrl) } else { (held.ctrl, held.cmd) }
+    if key is .Escape && !cmd && !ctrl && !held.opt { return .Some(.Cancel) }
+    let name: str = match key {
+        .Char(ch) => {
+            let typed = std.text.lower(std.text.from_scalar(ch))
+            rycast.launcher.us_key(typed) ?? typed
+        }
+        .Space => "space", .Enter => "enter", .Tab => "tab", .Up => "up", .Down => "down", .Left => "left", .Right => "right"
+        .Delete => "delete", .Backspace => "backspace", .Escape => "escape", .Home => "home", .End => "end", .PageUp => "pageup", .PageDown => "pagedown"
+        .F(n) => "f${n}"
+        _ => return .None
+    }
+    // Shift alone would steal typing; a function key is fine on its own.
+    if !cmd && !ctrl && !held.opt && !(key is .F(_)) { return .None }
+    let chord = rycast.launcher.Chord { cmd, ctrl, alt: held.opt, shift: held.shift, key: name }.text()
+    let .Recording(action) = s.settings.recorder else { return .None }
+    let owner = s.native.hotkeys.changes.owner(chord, action)
+    .Some(.Pressed { chord, owner })
+}

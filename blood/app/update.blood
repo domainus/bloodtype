@@ -52,6 +52,7 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Active(on) => if !on && !camera_asks(s) { dispatch(mut s, .Dismiss, mut cmds) }
         .Summon => dispatch(mut s, .Summon, mut cmds)
         .Native(m) => native_step(mut s, move m, mut cmds)
+        .Settings(does) => settings_step(mut s, move does, mut cmds)
         .Landed(done) => land(mut s, move done, mut cmds)
     }
 }
@@ -72,6 +73,8 @@ priv fn land(mut s: State, move done: Landed, mut cmds: ui.Cmds<Msg>) {
         .Failed(why) => s.toast = .Some(why)
         .Peek { path, holds } => peek_landed(mut s, move path, move holds)
         .Plugin { news, slice } => plugin_news(mut s, move news, move slice, mut cmds)
+        .Theme(news) => theme_landed(mut s, move news)
+        .Settings(news) => settings_landed(mut s, move news)
         .Native(done) => native_landed(mut s, move done, mut cmds)
         .Served { plugin, id, ok, value } => if ok { answer_call(mut s, plugin, id, value) } else { refuse(mut s, plugin, id, value.as_str() ?? "") }
     }
@@ -126,7 +129,7 @@ pub fn dispatch(mut s: State, event: rycast.launcher.Event, mut cmds: ui.Cmds<Ms
     for effect in effects {
         match effect {
             .RecordFrontmost => native_opens(mut s)
-            .ShowWindow => { s.toast = .None; cmds.focus(home_id(s)) }
+            .ShowWindow => { s.toast = .None; s.jobs.push(.Theme(.System)); cmds.focus(home_id(s)) }
             .ClearQuery => { s.query.set(""); refresh(mut s) }
             .Rescan => rescan(mut s)
             .Run(row) => run_row(mut s, row, mut cmds)
@@ -169,6 +172,13 @@ priv fn follow(mut s: State, before: rycast.launcher.Phase, event: rycast.launch
     } else if s.phase != before || event is .QueryEdited {
         s.list.reveal(s.phase.row())
     }
+}
+
+/// The rows and the open menu again, in another style.
+fn laid_out_again(mut s: State) {
+    layout_rows(mut s)
+    if s.phase is .Actions { .. } { layout_menu(mut s) }
+    s.list.reveal(s.phase.row())
 }
 
 pub fn rescan(mut s: State) {
@@ -304,6 +314,7 @@ pub fn run_as(mut s: State, id: rycast.launcher.ActionId, launch: str, mut cmds:
         }
         .Command(name) => match name {
             "shell.quit" => cmds.quit()
+            "settings.open" => { dispatch(mut s, .Dismiss, mut cmds); open_settings(mut s, .General) }
             "shell.rescan-apps" => { rescan(mut s); dispatch(mut s, .Dismiss, mut cmds) }
             "plugins.reload" => { load_plugins(mut s); dispatch(mut s, .Dismiss, mut cmds) }
             _ => return native_command(mut s, name, mut cmds) ?? .Err("There is no command `${name}`")
@@ -324,6 +335,7 @@ priv fn run_action(mut s: State, does: rycast.launcher.Does, mut cmds: ui.Cmds<M
             let current = if s.catalog.aliases().get(key) is .Some(a) { a.to_owned() } else { "" }
             push(mut s, Frame.alias(key, title, current, s.query.value, s.phase.row()), mut cmds)
         }
+        .SetHotkey(key) => { dispatch(mut s, .Dismiss, mut cmds); open_recorder(mut s, key) }
         // A form's own action submits it.
         .View { does: .Plugin(_), .. } if in_form(s) => submit_form(mut s, mut cmds)
         .View { does: inner, item } => run_view_action(mut s, inner, item, mut cmds)

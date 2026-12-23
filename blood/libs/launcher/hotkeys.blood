@@ -1,0 +1,114 @@
+/// Recording and showing hotkeys: chords that run an action from any app.
+namespace rycast.launcher
+
+/// What the shortcut editor is doing.
+@derive(Eq, Show, Hash)
+pub enum Recorder {
+    Idle
+    /// Waiting for a chord to be pressed for `action`.
+    Recording { action: str }
+    /// The one pressed belongs to `owner`: asking whether to move it.
+    Asking { action: str, chord: str, owner: str }
+}
+
+@derive(Eq, Show)
+pub enum RecorderEvent {
+    Start { action: str }
+    /// `owner` is the other action that holds the chord.
+    Pressed { chord: str, owner: Option<str> }
+    /// Move it.
+    Replace
+    Cancel
+}
+
+/// Binds `chord` to `action`, after taking it from `from`.
+@derive(Eq, Show)
+pub struct Recorded { pub action: str, pub chord: str, pub from: Option<str> }
+
+pub fn record(mut r: Recorder, event: RecorderEvent) -> Option<Recorded> {
+    let was = std.mem.replace(mut r, .Idle)
+    match (was, event) {
+        (_, .Start(action)) => r = .Recording { action: action.clone() }
+        (.Recording(action), .Pressed { chord, owner }) => match owner {
+            .Some(by) => r = .Asking { action: action.clone(), chord: chord.clone(), owner: by.clone() }
+            .None => return .Some(Recorded { action: action.clone(), chord: chord.clone(), from: .None })
+        }
+        (.Asking { action, chord, owner }, .Replace) => return .Some(Recorded { action: action.clone(), chord: chord.clone(), from: .Some(owner.clone()) })
+        (_, .Cancel) => {}
+        (other, _) => r = other.clone()
+    }
+    .None
+}
+
+/// The key of a US keyboard that types `typed`, when that takes Shift or is a symbol's name.
+pub fn us_key(typed: str) -> Option<str> {
+    match typed {
+        "!" => .Some("1"), "@" => .Some("2"), "#" => .Some("3"), "$$" => .Some("4"), "%" => .Some("5")
+        "^" => .Some("6"), "&" => .Some("7"), "*" => .Some("8"), "(" => .Some("9"), ")" => .Some("0")
+        "_" | "-" => .Some("minus")
+        "+" | "=" => .Some("equal")
+        "{" | "[" => .Some("bracketleft")
+        "}" | "]" => .Some("bracketright")
+        "|" | "\\" => .Some("backslash")
+        ":" | ";" => .Some("semicolon")
+        "\"" | "'" => .Some("quote")
+        "<" | "," => .Some("comma")
+        ">" | "." => .Some("period")
+        "?" | "/" => .Some("slash")
+        "~" | "`" => .Some("backquote")
+        _ => .None
+    }
+}
+
+// Showing a chord.
+
+/// How the chord the Hyper Key holds down is drawn: as ✦, or as its keys.
+@derive(Copy, Eq, Show)
+pub enum HyperCap {
+    Keys
+    /// ⌃⌥⇧⌘ is ✦.
+    All
+    /// ⌃⌥⌘ is, and ⇧ stands beside it.
+    NoShift
+}
+
+/// One label per keycap of a hotkey. Unlike a shortcut inside Rycast, its `cmd` is a key of its own
+/// off macOS: Super.
+pub fn Chord.hotkey_caps(c: Chord, macos: bool, hyper: HyperCap = .Keys) -> Vec<str> {
+    let out: Vec<str> = []
+    let held = c.cmd && c.ctrl && c.alt && (c.shift || hyper is .NoShift) && !(hyper is .Keys)
+    if held {
+        out.push("✦")
+        if c.shift && hyper is .NoShift { out.push(if macos { "⇧" } else { "Shift" }) }
+    } else {
+        // In the order they are saved.
+        if c.alt { out.push(if macos { "⌥" } else { "Alt" }) }
+        if c.cmd { out.push(if macos { "⌘" } else { "Super" }) }
+        if c.ctrl { out.push(if macos { "⌃" } else { "Ctrl" }) }
+        if c.shift { out.push(if macos { "⇧" } else { "Shift" }) }
+    }
+    out.push(hotkey_cap(c.key))
+    out
+}
+
+/// A chord in a sentence: `⌥ Space`, `Alt+Space`.
+pub fn Chord.hotkey_text(c: Chord, macos: bool, hyper: HyperCap = .Keys) -> str { std.text.join(c.hotkey_caps(macos, hyper), if macos { " " } else { "+" }) }
+
+priv fn hotkey_cap(key: str) -> str {
+    match key {
+        "minus" => "-"
+        "equal" | "plus" => "="
+        "comma" => ","
+        "period" => "."
+        "slash" => "/"
+        "backslash" => "\\"
+        "semicolon" => ";"
+        "quote" => "'"
+        "backquote" => "`"
+        "bracketleft" => "["
+        "bracketright" => "]"
+        "up" | "down" | "left" | "right" | "enter" | "space" => key_cap(key)
+        "escape" => "Esc"
+        _ => if key.is_empty() { "" } else { "${key[0..1].upper()}${key[1..key.len()]}" }
+    }
+}

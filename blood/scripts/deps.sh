@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 tag=v0.0.19
-packages=(abi ansi color http image md rational regex schedule svg syntax time tls toml ui verify xml)
+packages=(abi ansi color http image md rational regex schedule svg syntax time tls toml ui verify walk watch xml)
 # The JavaScript engine plugins run on: anomalyco/psychoscript's Blood version. A commit whose
 # `rt_*` sessions are public, which the one anomalyco/thorn pins lacks.
 engine=02a954549d25e0fe9feaaa66fe1cdd1566300155
@@ -39,5 +39,9 @@ rm -rf pkg/http/{refusals,h3}
 for package in http tls tls/io; do
     sed -i.bak '/unloaded:/d; /name: "tests"/d' "pkg/$package/package.blood" && rm "pkg/$package/package.blood.bak"
 done
+# `watch` reports theme files as they are saved (`walk` lists its folders); its tests are upstream's.
+find pkg/walk pkg/watch -name '*_tests.blood' -delete
+rm -rf pkg/watch/{refusals,cabi}
+sed -i.bak '/unloaded:/d' pkg/watch/package.blood && rm pkg/watch/package.blood.bak
 for patch in patches/*.patch; do patch --quiet --directory pkg --strip 1 < "$patch"; done
 echo "$stamp" > pkg/.tag

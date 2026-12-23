@@ -1,0 +1,23 @@
+/// Settings from the command line: each command calls the function its row in Settings calls.
+namespace rycast
+
+fn app_answer(mut s: State, command: rycast.control.AppCommand, mut _cmds: ui.Cmds<Msg>) -> rycast.control.Reply {
+    if theme_answer(mut s, command) is .Some(reply) { return reply }
+    match command {
+        .SettingsOpen { tab } => {
+            let to: Tab = .General
+            if tab is .Some(word) {
+                let .Some(found) = Tab.parse(word) else { return .Error { code: .Invalid, message: "no Settings tab `${word}` (${std.text.join([std.text.lower(t.title) for t in TABS], ", ")})" } }
+                to = found
+            }
+            open_settings(mut s, to)
+            .Done("opened Settings → ${to.title()}")
+        }
+        .Login { set } => login_answer(mut s, set)
+        .Hyper { key, shift, quick_press, glyph } => hyper_answer(mut s, key, shift, quick_press, glyph)
+        _ => {
+            let whole: rycast.control.Command = .App(command.clone())
+            .Error { code: .Failed, message: "${whole.name()} isn't in the Blood version yet" }
+        }
+    }
+}

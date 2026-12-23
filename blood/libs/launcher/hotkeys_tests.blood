@@ -1,0 +1,34 @@
+namespace rycast.launcher
+
+test "caps" {
+    let c = Chord.parse("cmd+ctrl+alt+shift+k") ?? Chord { key: "" }
+    assert(c.hotkey_text(false) == "Alt+Super+Ctrl+Shift+K")
+    assert(c.hotkey_text(true, .All) == "✦ K")
+    assert(c.hotkey_text(true, .NoShift) == "✦ ⇧ K")
+}
+
+struct Recording {}
+
+impl verify.Model<Recorder, RecorderEvent> for Recording {
+    fn init(_m: Self, mut out: Vec<Recorder>) { out.push(.Idle) }
+    fn actions(_m: Self, _s: Recorder, mut out: Vec<RecorderEvent>) {
+        for a in ["a", "b"] { out.push(.Start(a.clone())) }
+        out.push(.Pressed { chord: "alt+x", owner: .None })
+        out.push(.Pressed { chord: "alt+y", owner: .Some("c") })
+        out.push(.Replace)
+        out.push(.Cancel)
+    }
+    fn step(_m: Self, s: Recorder, e: RecorderEvent) -> Option<Recorder> { let r = s.clone(); let _ = record(mut r, e); .Some(r) }
+    fn check(_m: Self, s: Recorder, mut broken: Vec<verify.FailureId>) {
+        // Escape always gets out, and nothing is bound unless it was being recorded.
+        let r = s.clone()
+        let done = record(mut r, .Cancel)
+        if !(r is .Idle) || done is .Some(_) { broken.push(verify.FailureId.invariant("recorder", .Custom("cancel gets out"))) }
+        let again = s.clone()
+        if s is .Idle && record(mut again, .Pressed { chord: "alt+x", owner: .None }) is .Some(_) { broken.push(verify.FailureId.invariant("recorder", .Custom("idle binds nothing"))) }
+    }
+}
+
+test "every reachable recorder state is sound" {
+    let _ = verify.spec<Recording, Recorder, RecorderEvent>(Recording {}).explore(name: "recorder")
+}

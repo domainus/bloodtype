@@ -109,7 +109,7 @@ pub fn load_plugins(mut s: State) {
         given: rycast.plugins.Given {
             runtime: ""
             data: s.store.dir.clone()
-            off: []
+            off: s.settings.consent.off.clone()
             prefs: s.plugins.prefs.clone()
             environment: environment(s)
         }
@@ -118,11 +118,24 @@ pub fn load_plugins(mut s: State) {
 
 priv fn environment(s: State) -> std.json.Value {
     let o = std.json.object()
-    o.push("appearance", .Str("dark"))
-    o.push("theme", .Str("Rycast"))
+    o.push("appearance", .Str(s.theme.showing().word()))
+    o.push("theme", .Str(theme_id(s)))
     o.push("rycastVersion", .Str(VERSION))
     o.push("platform", .Str(if std.os.macos() { "macos" } else { "linux" }))
     std.json.ObjectBuilder.finish(move o)
+}
+
+/// The id of the theme showing.
+priv fn theme_id(s: State) -> str {
+    let a = s.theme.showing()
+    match s.theme.themes.in_use(a) { .Some(at) => s.theme.themes.all[at].id.clone(), .None => a.word() }
+}
+
+/// `environment` for the plugins already running.
+fn environment_change(s: State) -> std.json.Value {
+    let o = std.json.object()
+    o.push("environment", environment(s))
+    o.finish()
 }
 
 /// What the plugin worker reports. `slice` is the plugin's items, folded there.

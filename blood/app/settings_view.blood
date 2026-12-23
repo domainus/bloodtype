@@ -1,0 +1,139 @@
+/// Settings as it is drawn, shaped like macOS System Settings (Tinycast's and Raycast's settings
+/// windows follow it too: `Tinycast/Features/Settings/`): a floating sidebar, a toolbar, and a page of
+/// cards. Each bigger page has its own file.
+namespace rycast
+
+/// The window's root.
+pub fn settings_id() -> ui.Id { ui.key("settings") }
+
+pub fn draw_settings(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let p = look.palette
+    let ground = ui.Style { bg: .Some(p.ground().with_alpha(1.0)) }
+    if p.fades() { ground = ui.Style { gradient: .Some(ui.Gradient { from: p.of(.Background).with_alpha(1.0), to: p.of(.BackgroundEnd).with_alpha(1.0), vertical: true }) } }
+    v.key(.Char('f'), kit.primary(), .Settings(.Find))
+    if s.settings.recorder is .Idle { v.key(.Char('w'), kit.primary(), .Settings(.Close)) }
+    v.row("settings", ui.Box { style: v.style(ground), w: .Fill, h: .Fill }) { mut v =>
+        kit.sidebar(mut look, mut v) { mut look, mut v => sidebar_rows(s, mut look, mut v) }
+        v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            settings_bar(s, mut look, mut v)
+            // The colours stay in view while the page that changes them scrolls.
+            if s.settings.tab is .Appearance { v.row("preview", ui.Box { justify: .Center }) { mut v => v.col("place", ui.Box { w: .Fill, max_w: kit.PAGE_MAX_W, pad: ui.Insets { left: 24.0, right: 24.0, top: 0.0, bottom: 10.0, specified: true } }) { mut v => theme_preview(mut look, mut v) } } }
+            // Keyed by tab, so each opens at its top.
+            v.stack("body", ui.Box { w: .Fill, h: .Fill }) { mut v => settings_page(s, mut look, mut v) }
+        }
+    }
+}
+
+priv fn settings_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    v.scroll("page-${s.settings.tab.title()}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.row("center", ui.Box { justify: .Center }) { mut v =>
+            v.col("page", ui.Box { w: .Fill, max_w: kit.PAGE_MAX_W, gap: 22.0, pad: ui.Insets { left: 24.0, right: 24.0, top: 4.0, bottom: 28.0, specified: true } }) { mut v =>
+                if s.settings.notice is .Some(text) { v.row("notice", ui.Box { pad: ui.Insets.xy(10.0, 0.0) }) { mut v => kit.paragraph(look, mut v, "text", text, look.style.types.body, .Danger) } }
+                match s.settings.tab {
+                    .General => general_page(s, mut look, mut v)
+                    .Appearance => appearance_page(s, mut look, mut v)
+                    .Hotkeys => hotkeys_page(s, mut look, mut v)
+                    .Aliases => aliases_page(s, mut look, mut v)
+                    .Extensions => extensions_page(s, mut look, mut v)
+                }
+            }
+        }
+    }
+    // Rows fade out at the foot instead of being cut there.
+    v.col("fade-place", ui.Box { w: .Fill, h: .Fill, justify: .End, style: v.style(ui.Style { blocks_input: false }) }) { mut v => if !look.palette.fades() { kit.fade(look, mut v, "fade", 20.0, false) } }
+}
+
+/// How wide a row of a card is, inside its padding.
+fn card_room(mut v: ui.View<Msg>) -> f32 { std.num.min(v.width() - kit.SIDEBAR_W - 2.0 * kit.SIDEBAR_INSET, kit.PAGE_MAX_W) - 48.0 - 24.0 }
+
+priv fn sidebar_rows(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    v.spacer("lights", .Fill, .Fixed(kit.TOP_H - kit.SIDEBAR_INSET))
+    kit.search_box(mut look, mut v, "search", "Search", s.settings.search, 28.0, look.palette.ground(), { move change => .Settings(.Search(change)) })
+    v.on_input { move e => match e.kind { .Key { key: .Enter, .. } => .Send(.Settings(.Go)), _ => .Pass } }
+    let group = ""
+    for row in TABS {
+        if !row.found(s.settings.search.value) { continue }
+        if row.group != group { group = row.group.clone(); kit.side_heading(look, mut v, group) }
+        let token: kit.Token = match row.tab { .General => .SecondaryText, .Appearance => .Blue, .Hotkeys => .Red, .Aliases => .Green, .Extensions => .Purple }
+        kit.side_row(mut look, mut v, row.title, row.icon, look.palette.rgba(token), s.settings.tab == row.tab, .Settings(.Show(row.tab)))
+    }
+    if group.is_empty() { v.row("none", ui.Box { pad: ui.Insets.xy(6.0, 10.0) }) { mut v => kit.label(look, mut v, "text", "No Results", look.style.types.body, .SecondaryText) } }
+}
+
+priv fn settings_bar(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    v.row("bar", ui.Box { h: .Fixed(kit.TOP_H), gap: 14.0, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+        kit.nav_pill(mut look, mut v, (!s.settings.back.is_empty(), !s.settings.forward.is_empty()), .Settings(.Back), .Settings(.Forward))
+        kit.label(look, mut v, "title", s.settings.tab.title(), look.style.types.page_title, .Text)
+        v.spacer("space", .Fill, .Fixed(1.0))
+        if s.settings.tab is .Appearance { draft_buttons(s, mut look, mut v) }
+    }
+}
+
+priv fn general_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let ground = kit.card_ground(look)
+    kit.section(mut look, mut v, "") { mut look, mut v =>
+        let summon = rycast.launcher.SUMMON
+        kit.setting(mut look, mut v, "summon", kit.Words { title: "Open Rycast", about: "The hotkey that summons the launcher from any app.", first: true }) { mut look, mut v =>
+            kit.shortcut_field(mut look, mut v, "record", caps_of(s, s.native.hotkeys.changes.chord(summon)), false, .Settings(.Record(.Start(summon.clone()))))
+        }
+        let (state, ink, on, flip) = login_row(s.settings.login)
+        kit.setting(mut look, mut v, "login", kit.Words { title: "Launch at login", about: "Open Rycast in the menu bar when you log in.", state, ink }) { mut look, mut v =>
+            kit.switch(look, mut v, "switch", on, if flip is .Some(to) { Option.Some(Msg.Settings(.Login(to))) } else { .None }, ground)
+        }
+    }
+    kit.section(mut look, mut v, "Search") { mut look, mut v =>
+        kit.setting(mut look, mut v, "indexed", kit.Words { title: "Items indexed", about: "Apps, commands and plugin items root search finds.", first: true }) { mut look, mut v =>
+            kit.label(look, mut v, "count", "${s.catalog.len()}", look.style.types.body, .SecondaryText)
+            kit.push(look, mut v, "rescan", "Rescan Apps", .Some(.Settings(.Rescan)), ground)
+        }
+        kit.setting(mut look, mut v, "rankings", kit.Words { title: "Rankings", about: "What you pick often rises to the top of search." }) { mut look, mut v =>
+            kit.push(look, mut v, "forget", "Reset All Rankings", .Some(.Settings(.ForgetRankings)), ground)
+        }
+    }
+    let plugins = "${s.config}/plugins"
+    kit.section(mut look, mut v, "Folders") { mut look, mut v =>
+        kit.setting(mut look, mut v, "data", kit.Words { title: "Data folder", about: s.store.dir.clone(), first: true }) { mut look, mut v =>
+            kit.push(look, mut v, "open", "Open", .Some(.Settings(.OpenFolder(s.store.dir.clone()))), ground)
+        }
+        kit.setting(mut look, mut v, "plugins", kit.Words { title: "Plugins folder", about: plugins.clone() }) { mut look, mut v =>
+            kit.push(look, mut v, "open", "Open", .Some(.Settings(.OpenFolder(plugins.clone()))), ground)
+            kit.push(look, mut v, "reload", "Reload Plugins", .Some(.Settings(.ReloadPlugins)), ground)
+        }
+    }
+}
+
+priv fn aliases_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    kit.caption(look, mut v, "about", "Typing an alias puts its item first. Add one with “Set Alias…” (${menu_chord()}) in the launcher.")
+    let all = s.catalog.aliases().entries()
+    all.sort_by { (a: (str, str), b: (str, str)) -> Ordering => std.text.cmp(a.0, b.0) }
+    if all.is_empty() {
+        v.col("empty-place", ui.Box { h: .Fixed(320.0) }) { mut v =>
+            kit.empty_state(mut look, mut v, true, "No Aliases Yet", "Pick any app or command in the launcher, press ${menu_chord()} and choose “Set Alias…”. Then a few letters open it.") { mut look, mut v => look.icons.draw(mut v, "icon", "rycast-settings-alias", 28.0, look.palette.rgba(.Green)) }
+        }
+        return
+    }
+    let ground = kit.card_ground(look)
+    kit.section(mut look, mut v, "") { mut look, mut v =>
+        for i in 0..all.len() {
+            let (key, alias) = all[i].clone()
+            // An alias whose item went (an app removed) says so, so it can be cleared.
+            let (title, detail, ink): (str, str, kit.Token) = match s.catalog.get(key) { .Some(item) => (item.title.clone(), item.detail(), .Text), .None => (key.clone(), "Not found", .SecondaryText) }
+            kit.plain_row(mut look, mut v, "alias-${i}", i == 0) { mut look, mut v =>
+                kit.label(look, mut v, "title", title, look.style.types.body, ink)
+                kit.label(look, mut v, "detail", detail, look.style.types.caption, .SecondaryText)
+                v.spacer("space", .Fill, .Fixed(1.0))
+                kit.chip(look, mut v, alias, ground)
+                kit.push(look, mut v, "remove", "Remove", .Some(.Settings(.RemoveAlias(key.clone()))), ground)
+            }
+        }
+    }
+}
+
+/// The launcher's own shortcut for its actions, in a sentence.
+fn menu_chord() -> str { std.text.join(kit.caps("cmd+k"), if std.os.macos() { "" } else { "+" }) }
+
+/// A hotkey's caps, ✦ and all.
+fn caps_of(s: State, chord: Option<str>) -> Vec<str> {
+    let .Some(text) = chord else { return [] }
+    match rycast.launcher.Chord.parse(text) { .Some(c) => c.hotkey_caps(std.os.macos(), s.settings.hyper.choice.cap()), .None => [text.clone()] }
+}

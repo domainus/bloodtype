@@ -389,3 +389,13 @@ pub fn Style.with(base: Style, o: Overrides) -> Style {
 pub fn Overrides.names(o: Overrides) -> Names {
     try { std.json.decode<Names>(o.style.encode())? } catch { std.json.Bad { .. } => Names {} }
 }
+
+/// Every `[style]` setting's value now, by key, for an editor to show.
+pub fn Resolved.settings(r: Resolved) -> std.json.Value { flat(json_of(r.names) ?? .Null, json_of(r.style) ?? .Null) }
+
+/// The text style `key` names.
+pub fn Types.named(t: Types, key: str) -> Type {
+    let .Some(whole) = json_of(t) else { return t.body }
+    let .Some(one) = whole.get_view(key) else { return t.body }
+    try { std.json.decode<Type>(one.encode())? } catch { std.json.Bad { .. } => t.body }
+}

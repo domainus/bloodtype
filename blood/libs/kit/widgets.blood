@@ -11,6 +11,9 @@ pub struct Look {
     pub texts: Texts = Texts.new()
 }
 
+/// The same look for another window: pictures belong to the window they were uploaded to.
+pub fn Look.fresh(look: Look) -> Look { Look { palette: look.palette, style: look.style, names: look.names.clone(), icons: look.icons.fresh() } }
+
 /// Text in one of the theme's styles, on one line.
 pub fn label<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, type_: Type, ink: Token, w: ui.Sizing = .Hug) {
     v.text_box(key, text, w, .Hug, v.style(ui.Style { font: type_.face(), color: .Some(look.palette.of(ink)) }))

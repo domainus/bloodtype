@@ -1,13 +1,8 @@
 name: Release
 
-# Manual only: builds Rycast.app on Apple Silicon, publishes it as a GitHub release of this
-# repository and points ryanmiville/homebrew-tap's Casks/rycast.rb at it (scripts/release.sh).
-# Run it from the Actions tab or with `gh workflow run release.yml` when a Homebrew build is wanted.
-# The tap push needs the RYCAST_TAP_TOKEN secret (a fine-grained token with Contents read/write
-# on ryanmiville/homebrew-tap); without it the release is still published and the tap is
-# updated by hand. Signing needs the RYCAST_SIGN_P12 and RYCAST_SIGN_P12_PASSWORD secrets
-# (scripts/signing-cert.sh): without them the build is signed ad hoc, with a warning, and macOS
-# forgets Rycast's permissions after the upgrade.
+# On this branch the Release workflow builds the Blood rewrite, not the Rust app: "Rycast Blood.app",
+# published as a prerelease (blood/scripts/release.sh). Manual only, like main's; run it on this branch
+# with `gh workflow run release.yml --ref rycast-blood`. The signing secrets are the Rust app's.
 on:
   workflow_dispatch:
 
@@ -15,25 +10,25 @@ permissions:
   contents: write
 
 concurrency:
-  group: release
-  cancel-in-progress: false
+  group: release-blood
+  cancel-in-progress: true
 
 jobs:
   release:
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Rust toolchain
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: release-thin-local
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
+      - name: Blood
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --quiet --depth 1 --branch v0.0.19 https://github.com/anomalyco/blood "$RUNNER_TEMP/blood"
+          sh "$RUNNER_TEMP/blood/tools/install/install.sh" --version 0.0.19
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          clang --version
       - name: Signing certificate
         env:
           RYCAST_SIGN_P12: ${{ secrets.RYCAST_SIGN_P12 }}
@@ -57,15 +52,14 @@ jobs:
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           security find-identity -p codesigning "$KEYCHAIN"
           echo "RYCAST_SIGN=Rycast Code Signing" >> "$GITHUB_ENV"
-      - name: Build, publish and update the tap
+      - name: Build, check and publish
         env:
           GH_TOKEN: ${{ github.token }}
-          RYCAST_TAP_TOKEN: ${{ secrets.RYCAST_TAP_TOKEN }}
-          GIT_AUTHOR_NAME: github-actions[bot]
-          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
-        run: |
-          if [ -z "$RYCAST_TAP_TOKEN" ]; then
-            echo "::warning::No RYCAST_TAP_TOKEN secret: publishing the release only; update the tap by hand"
-            export RYCAST_SKIP_TAP=1
-          fi
-          scripts/release.sh
+        run: blood/scripts/release.sh "$RUNNER_TEMP/pictures"
+      - name: Pictures from the check
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore

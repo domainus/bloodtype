@@ -108,7 +108,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/$NAME"
 # Fonts, icons, plugins and themes: the program finds them here (app/bundle.blood).
-cp -R "$BLOOD_DIR/resources/." "$APP/Contents/Resources/"
+# -L: some are links to files the Rust app shares.
+cp -RL "$BLOOD_DIR/resources/." "$APP/Contents/Resources/"
 cp "$ROOT/apps/desktop/assets/icon.icns" "$APP/Contents/Resources/icon.icns"
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
 plist > "$APP/Contents/Info.plist"
