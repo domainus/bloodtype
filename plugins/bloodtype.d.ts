@@ -951,6 +951,24 @@ interface BannerSpec {
     timeout?: number;
 }
 
+/** A tool of an MCP server. */
+interface McpTool {
+    /** Its server's name in OpenCode's config: what `MCP.Call` takes. */
+    server: string;
+    /** The server's own title (`Linear`), else its name with a capital. */
+    serverTitle: string;
+    /** Its name, as the server has it (`list_issues`): what `MCP.Call` takes. */
+    name: string;
+    /** The name in words (`List Issues`). */
+    title: string;
+    /** What it does, in the server's words, written for a model. */
+    description: string;
+    /** The JSON Schema of its arguments, an object's. */
+    input: any;
+    /** The server says that it only reads, or that running it twice does no more than once. False for a tool that says nothing. */
+    repeatable: boolean;
+}
+
 /** Writes to the host's log, prefixed with the plugin's id. `ctx.GetService("Log")`. */
 interface LogService {
     /** An informational line. */
@@ -1155,6 +1173,8 @@ interface ProcessService {
 
 /** The MCP servers the user set up in OpenCode, called with no model. OpenCode holds every connection and sign-in; Blood Type passes the call through it, so OpenCode's own permission rules still apply. `ctx.GetService("MCP")`. */
 interface MCPService {
+    /** Every tool of the servers that are connected, by server, as OpenCode has them now. Starts OpenCode when it isn't running, and waits a moment for servers that are still connecting. `BloodType.Run("ai.servers")` lists the servers themselves, the ones that need a sign-in too. Needs `mcp` in `permissions`. */
+    Tools(): Promise<McpTool[]>;
     /** Calls `tool` of `server` (as Code Mode names them: `tools.<server>.<tool>`) and resolves with its result: the structured result, JSON a text result holds, or the text. Rejects with the server's error, or when OpenCode isn't reachable. Needs `mcp` in `permissions`. */
     Call(server: string, tool: string, args?: Record<string, unknown>): Promise<any>;
 }

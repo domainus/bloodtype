@@ -2443,6 +2443,54 @@
           "optional": true
         }
       ]
+    },
+    {
+      "name": "McpTool",
+      "doc": "A tool of an MCP server.",
+      "fields": [
+        {
+          "name": "server",
+          "type": "string",
+          "doc": "Its server's name in OpenCode's config: what `MCP.Call` takes.",
+          "optional": false
+        },
+        {
+          "name": "serverTitle",
+          "type": "string",
+          "doc": "The server's own title (`Linear`), else its name with a capital.",
+          "optional": false
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "Its name, as the server has it (`list_issues`): what `MCP.Call` takes.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The name in words (`List Issues`).",
+          "optional": false
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "doc": "What it does, in the server's words, written for a model.",
+          "optional": false
+        },
+        {
+          "name": "input",
+          "type": "any",
+          "doc": "The JSON Schema of its arguments, an object's.",
+          "optional": false
+        },
+        {
+          "name": "repeatable",
+          "type": "boolean",
+          "doc": "The server says that it only reads, or that running it twice does no more than once. False for a tool that says nothing.",
+          "optional": false
+        }
+      ]
     }
   ],
   "services": [
@@ -2954,6 +3002,13 @@
       "name": "MCP",
       "doc": "The MCP servers the user set up in OpenCode, called with no model. OpenCode holds every connection and sign-in; Blood Type passes the call through it, so OpenCode's own permission rules still apply.",
       "methods": [
+        {
+          "name": "Tools",
+          "params": "",
+          "returns": "Promise<McpTool[]>",
+          "doc": "Every tool of the servers that are connected, by server, as OpenCode has them now. Starts OpenCode when it isn't running, and waits a moment for servers that are still connecting. `BloodType.Run(\"ai.servers\")` lists the servers themselves, the ones that need a sign-in too.",
+          "permission": "mcp"
+        },
         {
           "name": "Call",
           "params": "server: string, tool: string, args?: Record<string, unknown>",

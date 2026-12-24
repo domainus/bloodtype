@@ -334,6 +334,12 @@ const issues = [
   { identifier: "RY-4", title: "Settings → AI: pick which models show", state: "Backlog" },
 ];
 
+// What its `list` would answer.
+const mcpTools = [
+  { id: "linear_list_issues", namespace: "linear", description: "List issues in the workspace", repeatable: true, input: { type: "object", properties: { query: { type: "string", description: "Words in the title" } } } },
+  { id: "linear_create_issue", namespace: "linear", description: "Create a new issue", repeatable: false, input: { type: "object", required: ["title"], properties: { title: { type: "string" }, priority: { enum: ["Urgent", "High", "Low"] } } } },
+];
+
 // What the bridge plugin's `call` would answer: `{ output, text }`, or an RpcError.
 function mcpCall(input) {
   if (!sessions.has(input?.sessionID)) return [404, { _tag: "SessionNotFoundError", message: `Session not found: ${input?.sessionID}` }];
@@ -549,6 +555,7 @@ const server = createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/api/provider") return json(res, 200, located(url, warm(url) ? providers : []));
   if (req.method === "GET" && url.pathname === "/api/plugin") return json(res, 200, located(url, warm(url) ? [{ id: "opencode", status: "active" }] : []));
   if (req.method === "GET" && url.pathname === "/api/mcp") return json(res, 200, located(url, warm(url) ? mcpServers : []));
+  if (req.method === "POST" && url.pathname === "/api/rpc/bloodtype.mcp/list") return json(res, 200, { output: { tools: mcpTools } });
   if (req.method === "POST" && url.pathname === "/api/rpc/bloodtype.mcp/call") {
     const body = await readBody(req);
     const [status, answer] = mcpCall(body?.input);

@@ -113,15 +113,20 @@ pub fn publish_servers(mut s: State) {
     if s.catalog.publish("mcp", bloodtype.catalog.prepare(items)) { refresh(mut s) }
 }
 
-/// An `@` alone in root search asks OpenCode for its servers again, so one set up a minute ago shows.
+/// An `@` alone in root search asks OpenCode for its servers and their tools again, so one set up a
+/// minute ago shows.
 pub fn ai_typed(mut s: State, mut cmds: ui.Cmds<Msg>) {
-    if s.stack.is_empty() && s.query.value.trim() == "@" { tell(mut s, .WantServers, mut cmds) }
+    if !s.stack.is_empty() || !s.query.value.trim_start().starts_with("@") { return }
+    let alone = s.query.value.trim() == "@"
+    if alone { tell(mut s, .WantServers, mut cmds) }
+    if alone || s.ai.engine.tools.state is .Unasked { tell(mut s, .WantTools, mut cmds) }
 }
 
 /// Root search's rows for a query that starts with `@`; `.None` for any other, or when no word names a
 /// server, so the text is searched as usual. While a mention is being typed ("@li") they are the
-/// servers it could be; after whole ones ("@linear what's blocking me") one row asks the rest with them.
-pub fn mention_rows(known: [bloodtype.ai.McpServer], query: str) -> Option<Vec<bloodtype.launcher.Row>> {
+/// servers it could be; after whole ones ("@linear what's blocking me") one row asks the rest with them,
+/// and under it are their tools the rest names, to run with no model.
+pub fn mention_rows(known: [bloodtype.ai.McpServer], tools: [bloodtype.ai.McpTool], query: str) -> Option<Vec<bloodtype.launcher.Row>> {
     let q = query.trim_start().clone()
     if !q.starts_with("@") { return .None }
     let (scope, rest) = bloodtype.ai.mentions(q, known)
@@ -145,14 +150,35 @@ pub fn mention_rows(known: [bloodtype.ai.McpServer], query: str) -> Option<Vec<b
     let who = bloodtype.ai.scope_labels(scope, known)
     let notes: Vec<str> = []
     for name in scope { if bloodtype.ai.find_server(known, name) is .Some(one) { if one.status.note() is .Some(note) { notes.push("${one.label()}: ${note}") } } }
-    .Some([bloodtype.launcher.Row {
+    let rows: Vec<bloodtype.launcher.Row> = [bloodtype.launcher.Row {
         target: .AskAi
         title: if rest.trim().is_empty() { "Ask ${who}" } else { "Ask ${who} “${rest.trim()}”" }
         detail: std.text.join(notes, " · ")
         icon: .Glyph("@")
         group: .Mentions
         kind: "Quick AI"
-    }])
+    }]
+    for t in bloodtype.ai.find_tools(tools, scope, rest) {
+        rows.push(bloodtype.launcher.Row {
+            target: .Tool { server: t.server.clone(), tool: t.name.clone() }
+            title: t.title()
+            detail: first_line(t.description)
+            icon: bloodtype.catalog.Icon.symbol("plug")
+            group: .Tools
+            kind: if scope.len() > 1 { t.server_title.clone() } else { "MCP Tool" }
+        })
+    }
+    .Some(rows)
+}
+
+priv fn first_line(text: str) -> str { text.split("\n")[0].trim().clone() }
+
+/// Runs a server's tool as Search MCP Tools does: at once, or after its form.
+pub fn run_tool(mut s: State, server: str, tool: str, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
+    let context = std.json.object()
+    context.push("server", .Str(server.clone()))
+    context.push("tool", .Str(tool.clone()))
+    run(mut s, .PluginCommand { plugin: "mcp-tools", command: "run" }, Launch { context: std.json.ObjectBuilder.finish(move context) }, mut cmds)
 }
 
 /// ↵ or ⇥ on a server being typed after `@`: "@li" becomes "@linear ".

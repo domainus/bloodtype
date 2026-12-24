@@ -227,7 +227,7 @@ pub fn rescan(mut s: State) {
 
 /// The rows again, for a new query, view or catalog, from the top.
 pub fn refresh(mut s: State) {
-    let rows: Vec<bloodtype.launcher.Row> = if s.stack.is_empty() { mention_rows(s.ai.engine.servers.list, s.query.value) ?? root_list(s) }
+    let rows: Vec<bloodtype.launcher.Row> = if s.stack.is_empty() { mention_rows(s.ai.engine.servers.list, s.ai.engine.tools.list, s.query.value) ?? root_list(s) }
         else { match s.stack[s.stack.len() - 1].content { .Ready(page) => page.rows(s.query.value, s.now_ms), _ => [] } }
     s.rows = move rows
     layout_rows(mut s)
@@ -333,6 +333,7 @@ priv fn run_row(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
         }
         .AskAi => ask_from_root(mut s, s.query.value.clone(), mut cmds)
         .Mention(server) => complete_mention(mut s, server, mut cmds)
+        .Tool { server, tool } => if run_tool(mut s, server, tool, mut cmds) is .Err(why) { s.toast = .Some(why.clone()) }
     }
 }
 

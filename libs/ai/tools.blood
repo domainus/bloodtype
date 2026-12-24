@@ -1,0 +1,167 @@
+/// The tools of OpenCode's MCP servers, for the ones the user runs without a model: `MCP.Tools`, which
+/// Search MCP Tools lists, and the rows under `@server` in root search. The plugin of `bridge.blood`
+/// gives them, as OpenCode has no route for it.
+namespace bloodtype.ai
+
+/// How long a list waits for servers that are still connecting.
+priv const JOIN_MS: u64 = 3000
+/// How long one that just connected may take to hand its tools over.
+priv const SETTLE_MS: u64 = 600
+
+@derive(Eq)
+pub struct McpTool {
+    /// Its server's name in OpenCode's config.
+    pub server: str
+    pub server_title: str
+    /// What `Link.call_tool` takes.
+    pub name: str
+    pub description: str
+    /// The JSON Schema of its arguments.
+    pub input: std.json.Value
+    /// It only reads, or running it twice does no more than once.
+    pub repeatable: bool
+}
+
+/// The name in words: "List Issues" for `list_issues`, `list-issues` and `listIssues`.
+pub fn McpTool.title(t: McpTool) -> str { in_words(t.name) }
+
+priv fn in_words(name: str) -> str {
+    let out = ""
+    let begins = true
+    let small = false
+    for c in name.chars() {
+        if c == '_' || c == '-' || c == '.' || c == '/' || c == ' ' { begins = true; small = false; continue }
+        let big = c >= 'A' && c <= 'Z'
+        if big && small { begins = true }
+        if begins && !out.is_empty() { out.push(" ") }
+        let one = ""
+        one.push_char(c)
+        out.push(if begins { one.upper() } else { one })
+        begins = false
+        small = !big
+    }
+    out
+}
+
+/// It as plugins get it (`McpTool` in the contract).
+pub fn McpTool.wire(t: McpTool) -> std.json.Value {
+    json_object([
+        ("server", .Str(t.server.clone()))
+        ("serverTitle", .Str(t.server_title.clone()))
+        ("name", .Str(t.name.clone()))
+        ("title", .Str(t.title()))
+        ("description", .Str(t.description.clone()))
+        ("input", t.input.clone())
+        ("repeatable", .Bool(t.repeatable))
+    ])
+}
+
+/// All of them, as plugins get them.
+pub fn wire_tools(tools: [McpTool]) -> std.json.Value { json_list([t.wire() for t in tools]) }
+
+/// Reads the plugin's list, by server in `known`'s order. A tool of a server that isn't known is left out.
+priv fn read_tools(answer: std.json.Value, known: [McpServer]) -> Vec<McpTool> {
+    let out: Vec<McpTool> = []
+    for s in known {
+        let ns = mcp_namespace(s.name)
+        for v in list_at(answer, "output/tools") {
+            if text_at(v, "namespace") != .Some(ns.clone()) { continue }
+            let .Some(name) = after(text_at(v, "id") ?? "", "${ns}_") else { continue }
+            out.push(McpTool {
+                server: s.name.clone()
+                server_title: s.label()
+                name
+                description: (text_at(v, "description") ?? "").trim().clone()
+                input: at(v, "input").clone()
+                repeatable: at(v, "repeatable").as_bool() ?? false
+            })
+        }
+    }
+    out
+}
+
+/// Every tool there is now. Finds or starts the service as `Link.call_tool` does, and waits for servers
+/// still connecting.
+pub fn Link.tools(l: Link, places: Places, post: |Event| -> ()) -> Vec<McpTool>
+    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { CantCall } {
+    let service = l.reach(places, { e => post(e) })?
+    let folder = places.workspace()
+    let until = in_ms(START_MS)
+    let joined = in_ms(JOIN_MS)
+    let listed = in_ms(SETTLE_MS)
+    loop {
+        // The servers first: one that has connected by then has its tools in the list.
+        let known = try { service.mcp_servers(folder)? } catch { e => fail CantCall { why: "OpenCode didn't list its MCP servers: ${e.message()}" } }
+        match service.rpc(folder, "list", json_object([]), LIST_MS) {
+            .Ok(answer) => {
+                let tools = read_tools(answer, known)
+                let now = std.sys.Clock.now()
+                let joining = now < joined && known.any({ s => s.status is .Pending })
+                let settling = now < listed && known.any({ s => s.status is .Connected && !(tools.any { t => t.server == s.name }) })
+                if !joining && !settling {
+                    post(.ServersCame { result: .Ok(known) })
+                    return tools
+                }
+            }
+            .Err(.NotYet { why }) => if std.sys.Clock.now() > until { fail CantCall { why: why.clone() } }
+            .Err(.NoTool { why }) | .Err(.Refused { why }) => fail CantCall { why: "OpenCode didn't list its MCP tools: ${why}" }
+            .Err(_) => fail CantCall { why: "OpenCode didn't list its MCP tools" }
+        }
+        std.tasks.sleep(std.time.millis(LOOK_MS)) ?? fail CantCall { why: "Blood Type is quitting" }
+    }
+}
+
+/// What root search holds of them, read once `@` is typed there.
+@derive(Eq)
+pub struct Tools {
+    pub list: Vec<McpTool> = []
+    pub state: ToolsState = .Unasked
+}
+
+@derive(Copy, Eq, Show)
+pub enum ToolsState {
+    Unasked
+    /// Wanted before the service was there: read once it is.
+    Waiting
+    Loading
+    Loaded
+    /// Asked again with the next `@`.
+    Failed
+}
+
+priv fn want_tools(mut ai: Ai, mut out: Out) {
+    if ai.tools.state is .Loading { return }
+    if ai.service is .Ready { .. } { ai.tools.state = .Loading; out.effects.push(.LoadTools) } else { ai.tools.state = .Waiting }
+}
+
+/// A service was found: what waited for one is read, and what another one was asked is asked of it.
+priv fn tools_served(mut ai: Ai, mut out: Out) {
+    if ai.tools.state is .Waiting | .Loading { ai.tools.state = .Loading; out.effects.push(.LoadTools) }
+}
+
+/// A list that failed to come is no reason to drop the last one.
+priv fn tools_came(mut ai: Ai, result: Result<Vec<McpTool>, str>, mut out: Out) {
+    let .Ok(list) = result else { ai.tools.state = .Failed; return }
+    ai.tools.state = .Loaded
+    if ai.tools.list == list { return }
+    ai.tools.list = list.clone()
+    out.effects.push(.ToolsChanged)
+}
+
+/// The tools of the servers in `scope` that every word of `text` is in, best first: those with a word's
+/// start in the name before those with it only in the description.
+pub fn find_tools(tools: [McpTool], scope: Vec<str>, text: str) -> Vec<McpTool> {
+    let sought = words(text.lower())
+    let named: Vec<McpTool> = []
+    let told: Vec<McpTool> = []
+    for t in tools {
+        if !scope.contains(t.server) { continue }
+        let title = words(t.title().lower())
+        if sought.all({ w => title.any { have => have.starts_with(w) } }) { named.push(t.clone()); continue }
+        let about = t.description.lower()
+        // Short words are in every description.
+        if sought.all({ w => w.len() > 3 && about.contains(w) }) { told.push(t.clone()) }
+    }
+    named.append_move(move told)
+    named
+}

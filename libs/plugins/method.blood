@@ -59,11 +59,12 @@ pub enum Method {
     SelectionFiles
     SystemRun
     ProcessRun
+    MCPTools
     MCPCall
     BloodTypeRun
 }
 
-pub const METHODS: [Method; 55] = [
+pub const METHODS: [Method; 56] = [
     .LogInfo
     .LogWarn
     .EnvironmentGet
@@ -117,6 +118,7 @@ pub const METHODS: [Method; 55] = [
     .SelectionFiles
     .SystemRun
     .ProcessRun
+    .MCPTools
     .MCPCall
     .BloodTypeRun
 ]
@@ -176,6 +178,7 @@ pub fn Method.service(m: Method) -> str {
         .SelectionFiles => "Selection"
         .SystemRun => "System"
         .ProcessRun => "Process"
+        .MCPTools => "MCP"
         .MCPCall => "MCP"
         .BloodTypeRun => "BloodType"
     }
@@ -236,6 +239,7 @@ pub fn Method.name(m: Method) -> str {
         .SelectionFiles => "Files"
         .SystemRun => "Run"
         .ProcessRun => "Run"
+        .MCPTools => "Tools"
         .MCPCall => "Call"
         .BloodTypeRun => "Run"
     }
@@ -297,6 +301,7 @@ pub fn Method.need(m: Method) -> Option<str> {
         .SelectionFiles => .Some("selection")
         .SystemRun => .Some("system")
         .ProcessRun => .Some("process")
+        .MCPTools => .Some("mcp")
         .MCPCall => .Some("mcp")
         .BloodTypeRun => .None
     }

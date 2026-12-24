@@ -103,6 +103,7 @@ pub fn carry(mut s: State, effects: Vec<bloodtype.ai.Effect>, mut cmds: ui.Cmds<
     for effect in effects {
         match effect {
             .Work { job } => s.jobs.push(.Ai(.Work { job: job.clone() }))
+            .LoadTools => s.jobs.push(.Ai(.LoadTools))
             .Store { task } => s.jobs.push(.Ai(.Store { task: task.clone(), dir: s.ai.store.dir.clone(), mode: s.ai.store.mode }))
             .Point { server } => s.jobs.push(.Ai(.Point { server: server.clone() }))
             .Toast { text } => s.toast = .Some(text.clone())
@@ -113,6 +114,7 @@ pub fn carry(mut s: State, effects: Vec<bloodtype.ai.Effect>, mut cmds: ui.Cmds<
             .ChatsChanged => refresh_history(mut s)
             .ModelsChanged => refresh_models(mut s)
             .ServersChanged => publish_servers(mut s)
+            .ToolsChanged => if s.stack.is_empty() && s.query.value.trim_start().starts_with("@") { refresh(mut s) }
         }
     }
     let shown = s.ai.engine.live.chat.id.clone()

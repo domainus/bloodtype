@@ -293,6 +293,7 @@ The MCP servers the user set up in OpenCode, called with no model. OpenCode hold
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
+| `MCP.Tools()` | `Promise<McpTool[]>` | `mcp` | Every tool of the servers that are connected, by server, as OpenCode has them now. Starts OpenCode when it isn't running, and waits a moment for servers that are still connecting. `BloodType.Run("ai.servers")` lists the servers themselves, the ones that need a sign-in too. |
 | `MCP.Call(server: string, tool: string, args?: Record<string, unknown>)` | `Promise<any>` | `mcp` | Calls `tool` of `server` (as Code Mode names them: `tools.<server>.<tool>`) and resolves with its result: the structured result, JSON a text result holds, or the text. Rejects with the server's error, or when OpenCode isn't reachable. |
 
 ### BloodType
@@ -1235,3 +1236,17 @@ A small alert in the middle of the screen, drawn like a macOS alert: the icon (o
 | `date?` | `number` | A moment (ms since the epoch) whose day is drawn as a calendar tile ("DEC 17") in the icon's place, as Raycast's meeting prompt does. |
 | `actions?` | `BannerAction[]` | Up to two buttons beside its Cancel button; the first is the primary one. With two, all three stack. |
 | `timeout?` | `number` | Seconds before it goes by itself (default 0: it stays until a button or Cancel is pressed). |
+
+### McpTool
+
+A tool of an MCP server.
+
+| Field | Type | Description |
+|---|---|---|
+| `server` | `string` | Its server's name in OpenCode's config: what `MCP.Call` takes. |
+| `serverTitle` | `string` | The server's own title (`Linear`), else its name with a capital. |
+| `name` | `string` | Its name, as the server has it (`list_issues`): what `MCP.Call` takes. |
+| `title` | `string` | The name in words (`List Issues`). |
+| `description` | `string` | What it does, in the server's words, written for a model. |
+| `input` | `any` | The JSON Schema of its arguments, an object's. |
+| `repeatable` | `boolean` | The server says that it only reads, or that running it twice does no more than once. False for a tool that says nothing. |

@@ -163,6 +163,8 @@ pub enum Event {
     Scope { scope: Vec<str>, now_ms: u64 }
     /// Someone wants the MCP servers (an `@` typed in root search).
     WantServers
+    /// Someone wants their tools.
+    WantTools
     /// Someone wants the models.
     WantModels
     Attach { files: Vec<Pasted> }
@@ -219,6 +221,7 @@ pub enum Event {
     ModelsChanged
     ModelsCame { result: Result<Catalog, str> }
     ServersCame { result: Result<Vec<McpServer>, str> }
+    ToolsCame { result: Result<Vec<McpTool>, str> }
     Bridge { state: bloodtype.control.AiBridge }
     /// A chat was read from disk.
     Opened { chat: str, found: Option<Chat> }
@@ -233,6 +236,8 @@ pub enum Effect {
     Work { job: Job }
     /// Give `task` to the one worker that does disk work in order, which runs `Disk.run`.
     Store { task: Disk }
+    /// Have a worker that may wait long run `Link.tools`, for `Event.ToolsCame`.
+    LoadTools
     /// Point the event stream and the tools at this service (`Link.point`).
     Point { server: Server }
     Toast { text: str }
@@ -247,6 +252,7 @@ pub enum Effect {
     ChatsChanged
     ModelsChanged
     ServersChanged
+    ToolsChanged
 }
 
 /// Requests to OpenCode and other slow work. Any number may run at once, in any order.
@@ -324,6 +330,7 @@ pub struct Ai {
     pub models: Models = .Unknown
     pub refresh: Refresh = .Idle
     pub servers: Servers = Servers {}
+    pub tools: Tools = Tools {}
     /// The model questions are asked with.
     pub pick: Pick = .Default
     /// The files in the composer, in order.

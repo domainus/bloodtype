@@ -20,6 +20,7 @@ priv fn turn(mut ai: Ai, event: Event, mut out: Out) {
         .AskFresh { text, now_ms } => ask_fresh(mut ai, text, now_ms, mut out)
         .Scope { scope, now_ms } => scope_chat(mut ai, scope, now_ms, mut out)
         .WantServers => if ai.service is .Ready { .. } { load_servers(mut ai, mut out) } else { connect(mut ai, mut out) }
+        .WantTools => { want_tools(mut ai, mut out); connect(mut ai, mut out) }
         .WantModels => if ai.service is .Ready { .. } { load_models(mut ai, mut out) } else { connect(mut ai, mut out) }
         .Attach { files } => for from in files { attach(mut ai, from, mut out) }
         .Unattach { id } => unattach(mut ai, id, mut out)
@@ -64,6 +65,7 @@ priv fn turn(mut ai: Ai, event: Event, mut out: Out) {
         .ModelsChanged => load_models(mut ai, mut out)
         .ModelsCame { result } => models_came(mut ai, result, mut out)
         .ServersCame { result } => servers_came(mut ai, result, mut out)
+        .ToolsCame { result } => tools_came(mut ai, result, mut out)
         .Bridge { state } => ai.bridge = state
         .SavedCommand { program } => {
             ai.programs.push(program.clone())
@@ -90,6 +92,7 @@ priv fn connected(mut ai: Ai, found: Result<Server, Unavailable>, mut out: Out) 
             load_models(mut ai, mut out)
             ai.servers.state = .Cached
             load_servers(mut ai, mut out)
+            tools_served(mut ai, mut out)
             send_queued_asks(mut ai, server, mut out)
             each(mut ai, mut out) { mut l, core, mut o => l.send_queued(core, mut o) }
         }

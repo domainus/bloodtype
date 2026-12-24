@@ -9,11 +9,13 @@ namespace bloodtype.ai
 
 /// A tool may take a while (a search across a big workspace).
 priv const CALL_MS: u64 = 120000
+priv const LIST_MS: u64 = 10000
 
 /// Why a tool call failed, for whoever called it.
 @derive(Eq, Show)
 pub struct CantCall { pub why: str }
 
+@derive(Eq)
 priv enum Answered {
     Output { value: std.json.Value }
     /// The session calls run in is gone: make another and call again.
@@ -37,17 +39,8 @@ priv const LOOK_MS: i64 = 200
 pub fn Link.call_tool(l: Link, places: Places, server: str, tool: str, args: std.json.Value, post: |Event| -> ()) -> std.json.Value
     needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { CantCall } {
     let called = "${mcp_namespace(server)}.${tool}"
-    let service = match l.server() {
-        .Some(known) => known
-        .None => {
-            let found = try { places.lookout.find_service()? } catch { e => fail CantCall { why: e.message() } }
-            // The event stream starts with it, and brings what a call has to ask.
-            post(.Connected { found: .Ok(found.clone()) })
-            found
-        }
-    }
+    let service = l.reach(places, { e => post(e) })?
     let folder = places.workspace()
-    try { install(places)? } catch { std.sys.IoError { kind, .. } => fail CantCall { why: "can't write Blood Type's MCP bridge for OpenCode: ${kind}" } }
     let until = in_ms(START_MS)
     let lost = false
     loop {
@@ -77,6 +70,17 @@ pub fn Link.call_tool(l: Link, places: Places, server: str, tool: str, args: std
     }
 }
 
+/// The service, found or started when Quick AI hasn't yet, with the plugin in place.
+fn Link.reach(l: Link, places: Places, post: |Event| -> ()) -> Server
+    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { CantCall } {
+    try { install(places)? } catch { std.sys.IoError { kind, .. } => fail CantCall { why: "can't write Blood Type's MCP bridge for OpenCode: ${kind}" } }
+    if l.server() is .Some(known) { return known.clone() }
+    let found = try { places.lookout.find_service()? } catch { e => fail CantCall { why: e.message() } }
+    // The event stream starts with it, and brings what a call has to ask.
+    post(.Connected { found: .Ok(found.clone()) })
+    found
+}
+
 /// The session calls run in, made for the first.
 priv fn Link.calls_session(l: Link, service: Server, folder: str) -> str
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { WireError } {
@@ -95,12 +99,21 @@ priv fn Server.call_session(s: Server, folder: str) -> str
 
 priv fn Server.call(s: Server, folder: str, session: str, tool: str, args: std.json.Value) -> Answered
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
-    let input = json_object([("input", json_object([("sessionID", .Str(session.clone())), ("tool", .Str(tool.clone())), ("args", args.clone())]))])
-    let answer = try s.json(.Post, "/api/rpc/bloodtype.mcp/call?${located(folder)}", .Some(input), CALL_MS)
-    match answer {
+    let input = json_object([("sessionID", .Str(session.clone())), ("tool", .Str(tool.clone())), ("args", args.clone())])
+    match s.rpc(folder, "call", input, CALL_MS) {
         .Ok(v) => .Output { value: output(if at(v, "output") is .Null { v.clone() } else { at(v, "output") }) }
-        .Err(.Status { status, body }) => refused(status, body)
-        .Err(why) => .Refused { why: why.message() }
+        .Err(why) => why.clone()
+    }
+}
+
+/// Has the plugin do `method`, or says why it didn't.
+fn Server.rpc(s: Server, folder: str, method: str, input: std.json.Value, wait_ms: u64) -> Result<std.json.Value, Answered>
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let answer = try s.json(.Post, "/api/rpc/bloodtype.mcp/${method}?${located(folder)}", .Some(json_object([("input", input.clone())])), wait_ms)
+    match answer {
+        .Ok(v) => .Ok(v.clone())
+        .Err(.Status { status, body }) => .Err(refused(status, body))
+        .Err(why) => .Err(.Refused { why: why.message() })
     }
 }
 
@@ -120,7 +133,8 @@ priv fn refused(status: u16, body: str) -> Answered {
     if why.contains("Session not found") || (text_at(v, "_tag") ?? "") == "SessionNotFoundError" { return .NoSession }
     if status == 404 || kind.starts_with("rpc.") && kind != "rpc.invalid_output" {
         let missing = "OpenCode didn't load Blood Type's MCP bridge (is it new enough for plugin RPC?): ${why}"
-        return if kind == "rpc.unavailable" { .NotYet { why: missing } } else { .Refused { why: missing } }
+        // An update of Blood Type changes the plugin, and OpenCode takes a moment to load the new one.
+        return if kind == "rpc.unavailable" || kind == "rpc.method_not_found" { .NotYet { why: missing } } else { .Refused { why: missing } }
     }
     if kind == "not_found" { return .NoTool { why } }
     // The user said no: OpenCode gives no words for that.
