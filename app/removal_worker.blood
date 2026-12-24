@@ -9,10 +9,10 @@ pub enum RemovalJob {
     ShowInfo { path: str }
 }
 
-/// As Tinycast's: long enough for any app to quit.
+/// Long enough for any app to quit.
 priv const QUIT_MS: u64 = 5_000
 
-fn removal_work(session: bloodtype.platform.Session, move job: RemovalJob) -> HostDone needs { std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Files, bloodtype.os.Desktop } {
+fn removal_work(session: bloodtype.platform.Session, move job: RemovalJob) -> HostDone needs { std.os.Libc, walk.DarwinBulkSys, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Files, bloodtype.os.Desktop } {
     match move job {
         .Scan { serial, app } => .Removal(.Scanned { serial, found: find_leftovers(session, app) })
         .Count { serial, path } => { let size = bloodtype.uninstall.count(path); .Removal(.Counted { serial, path, size }) }
@@ -22,7 +22,7 @@ fn removal_work(session: bloodtype.platform.Session, move job: RemovalJob) -> Ho
 }
 
 /// Looks at every app afresh: the launcher's list leaves out second copies, whose files these are too.
-priv fn find_leftovers(session: bloodtype.platform.Session, app: bloodtype.uninstall.Installed) -> Result<bloodtype.uninstall.Plan, str> needs { std.sys.Fs, std.sys.Process, bloodtype.os.Files, bloodtype.os.Desktop } {
+priv fn find_leftovers(session: bloodtype.platform.Session, app: bloodtype.uninstall.Installed) -> Result<bloodtype.uninstall.Plan, str> needs { std.os.Libc, walk.DarwinBulkSys, std.sys.Fs, std.sys.Process, bloodtype.os.Files, bloodtype.os.Desktop } {
     let target = app.clone()
     let others: Vec<bloodtype.uninstall.Installed> = []
     for a in bloodtype.os.scan_bundles(session.home) {

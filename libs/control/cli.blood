@@ -169,6 +169,7 @@ priv fn parse_words(w: [str], f: Flags) -> Command needs { std.sys.Fs, std.sys.E
         }
         "settings" if n < 3 => .App(.SettingsOpen { tab: given(w, 1) })
         "apps" if n == 2 && sub == "rescan" => .App(.AppsRescan)
+        "apps" if n == 3 && sub == "notifications" => .App(.AppsNotifications(w[2].clone()))
         "apps" if n == 3 && sub == "uninstall" => .App(.AppsUninstall(w[2].clone()))
         "apps" => match sub {
             "hide" | "quit" | "force-quit" | "restart" if n == 3 => .App(.AppsDo { does: sub, action: third })
@@ -177,6 +178,7 @@ priv fn parse_words(w: [str], f: Flags) -> Command needs { std.sys.Fs, std.sys.E
         }
         "welcome" if n == 2 && sub == "reset" => .App(.WelcomeReset)
         "window" if n == 2 && sub == "reset" => .App(.WindowReset)
+        "window" if sub == "screen" && n < 4 => .App(.WindowScreen { set: if n == 3 { .Some(show_on(third)?) } else { .None } })
         "diag" if sub == "capture" && n < 4 => .App(.DiagCapture { path: if n > 2 { .Some(absolute(third)) } else { .None } })
         "theme" => theme(w)?
         "login" if n < 3 => match sub { "" => .App(.Login {}), "on" => .App(.Login { set: .Some(.On) }), "off" => .App(.Login { set: .Some(.Off) }), _ => unknown(w)? }
@@ -345,6 +347,10 @@ priv fn ai(w: [str], f: Flags) -> Command needs { std.sys.Env } fails { Usage } 
 
 priv fn switch(w: [str]) -> Switch fails { Usage } {
     match w[2] { "on" => .On, "off" => .Off, other => fail Usage { why: "${w[0]} ${w[1]} is on or off, not `${other}`" } }
+}
+
+priv fn show_on(word: str) -> ShowOn fails { Usage } {
+    match word { "mouse" => .Mouse, "window" => .Window, "main" => .Main, other => fail Usage { why: "window screen is mouse, window or main, not `${other}`" } }
 }
 
 /// The words from `from` on, as one text.

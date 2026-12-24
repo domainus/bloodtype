@@ -52,7 +52,7 @@ module.exports = function background(ctx, app) {
     ctx.AddPreference({ id: "menuBarLinks", title: "Only events with a link there", type: "checkbox", description: "Leave out events you can't join.", default: true });
     ctx.AddPreference({ id: "menuBarHide", title: "Hide the current event there", type: "dropdown", options: Object.keys(agenda.HIDES), default: "When it ends" });
 
-    /** Each occurrence is joined or asked about once a launch, as Tinycast's auto join is. @type {Set<string>} */
+    /** Each occurrence is joined or asked about once a launch. @type {Set<string>} */
     const done = new Set();
     /** The next run, sooner where calendars have to be asked again. @param {number | null} next @param {number} now */
     const sooner = (next, now) => (next !== null && app.linked() ? Math.min(next, now + AGAIN) : next);
@@ -66,7 +66,7 @@ module.exports = function background(ctx, app) {
         Banner.Show({
             id: "meeting",
             title: e.title,
-            message: `${when}. Do you want to join the ${meeting.TITLES[link ? link.provider : "generic"]} event?`,
+            message: `${when}. Do you want to join the ${meeting.LOOKS[link ? link.provider : "generic"].title} event?`,
             date: e.start,
             actions: [{ id: "join", title: "Join Event" }],
             // Gone five minutes after it starts.

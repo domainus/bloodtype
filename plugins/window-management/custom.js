@@ -3,9 +3,8 @@
 // (`50%`), and stay text in the store, so a layout follows a display that changes size. Raycast's
 // Create Command and Create Layout are the model (https://manual.raycast.com/window-management).
 
-const engine = require("./engine");
+const layout = require("./layout");
 
-/** @typedef {import("./engine").Rect} Rect */
 /**
  * @typedef {object} Spec
  * @property {string} width Empty keeps the window's own.
@@ -27,17 +26,17 @@ const engine = require("./engine");
 const SAME = "Same Display";
 const MAIN = "Main Display";
 
-/** @type {Record<string, import("./engine").Pin>} */
+/** In the order the form lists them. @type {Record<string, Anchor>} */
 const POSITIONS = {
-    "Top Left": { x: "start", y: "start" },
-    "Top": { x: "center", y: "start" },
-    "Top Right": { x: "end", y: "start" },
-    "Left": { x: "start", y: "center" },
-    "Center": { x: "center", y: "center" },
-    "Right": { x: "end", y: "center" },
-    "Bottom Left": { x: "start", y: "end" },
-    "Bottom": { x: "center", y: "end" },
-    "Bottom Right": { x: "end", y: "end" },
+    "Top Left": "topLeft",
+    "Top": "top",
+    "Top Right": "topRight",
+    "Left": "left",
+    "Center": "center",
+    "Right": "right",
+    "Bottom Left": "bottomLeft",
+    "Bottom": "bottom",
+    "Bottom Right": "bottomRight",
 };
 
 /** @param {string} text @returns {{ value: number, share: boolean } | undefined} */
@@ -79,34 +78,38 @@ function read(values) {
 const mainOf = (screens) => screens.find((s) => s.frame.x === 0 && s.frame.y === 0) || screens[0];
 
 /** The display a spec names, or `undefined` for one that isn't connected.
- * @param {string} display @param {Rect} window @param {ScreenInfo[]} screens */
+ * @param {string} display @param {Frame} window @param {ScreenInfo[]} screens */
 function displayOf(display, window, screens) {
     if (display === MAIN) return mainOf(screens);
     const n = /^Display (\d+)$/.exec(display);
-    return n ? engine.ordered(screens)[Number(n[1]) - 1] : engine.screenOf(window, screens);
+    return n ? layout.ordered(screens)[Number(n[1]) - 1] : layout.screenOf(window, screens);
 }
 
 // Numbered whether or not they are connected now: a layout can be made for the desk while away from it.
 const DISPLAYS = [SAME, MAIN, "Display 1", "Display 2", "Display 3", "Display 4"];
 
 /** Where `spec` puts a window. A display that isn't connected gives way to the main one.
- * @param {Spec} spec @param {Rect} window @param {ScreenInfo[]} screens
- * @returns {import("./engine").Placement | undefined} */
+ * @param {Spec} spec @param {Frame} window @param {ScreenInfo[]} screens
+ * @returns {import("./layout").Placement | undefined} */
 function placement(spec, window, screens) {
     const screen = displayOf(spec.display, window, screens) || mainOf(screens);
     if (!screen) return undefined;
-    const v = screen.visible, pin = POSITIONS[spec.position] || POSITIONS.Center;
+    const v = screen.visible, anchor = POSITIONS[spec.position] || "center";
     const w = Math.min(v.w, points(spec.width, v.w) ?? window.w);
     const h = Math.min(v.h, points(spec.height, v.h) ?? window.h);
-    const at = engine.place(pin, w, h, v);
-    const frame = engine.rounded({ x: at.x + (points(spec.x, v.w) ?? 0), y: at.y + (points(spec.y, v.h) ?? 0), w, h });
-    return { frame, screen: screen.id, anchor: pin, resizes: !!(spec.width || spec.height) };
+    // Three across, then the next three down: 0, 1 and 2 halves of the room left over.
+    const at = layout.ANCHORS.indexOf(anchor);
+    const x = v.x + ((v.w - w) * (at % 3)) / 2 + (points(spec.x, v.w) ?? 0);
+    const y = v.y + ((v.h - h) * Math.floor(at / 3)) / 2 + (points(spec.y, v.h) ?? 0);
+    return { frame: layout.frameOf([x, x + w], [y, y + h]), screen, within: v, anchor, resize: !!(spec.width || spec.height) };
 }
 
 /** A built-in tile as a custom command's fields, to start one from. @param {string} command @returns {Spec | undefined} */
 function fromBuiltIn(command) {
-    const f = engine.tileFractions(command);
-    return f && { width: share(f.x1 - f.x0, 1), height: share(f.y1 - f.y0, 1), position: "Top Left", x: f.x0 ? share(f.x0, 1) : "", y: f.y0 ? share(f.y0, 1) : "", display: SAME };
+    const tile = layout.sharesOf(command);
+    if (!tile) return undefined;
+    const [[left, right], [top, bottom]] = [tile.across, tile.down];
+    return { width: share(right - left, 1), height: share(bottom - top, 1), position: "Top Left", x: left ? share(left, 1) : "", y: top ? share(top, 1) : "", display: SAME };
 }
 
 /** Two typed whole numbers: `1920 x 1080`, `100,100`. @param {string} text @returns {[number, number] | undefined} */
@@ -138,10 +141,10 @@ const arrangeable = (w, own) => !(w.pid === own || w.minimized || w.fullscreen |
 function capture(windows, screens, running, own) {
     /** @type {Slot[]} */
     const out = [];
-    const order = engine.ordered(screens), main = mainOf(screens);
+    const order = layout.ordered(screens), main = mainOf(screens);
     for (const w of windows) {
         if (!arrangeable(w, own)) continue;
-        const s = engine.screenOf(w.frame, screens);
+        const s = layout.screenOf(w.frame, screens);
         if (!s) continue;
         const v = s.visible, app = running.find((r) => r.pid === w.pid);
         out.push({

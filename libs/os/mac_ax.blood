@@ -190,7 +190,7 @@ fn window_frame(w: Ref) -> Option<Rect> needs { Cf, AxSys } {
 fn set_position(w: Ref, r: Rect) needs { Cf, AxSys } fails { Refused } { ax_set_point(w, "AXPosition", AS_POINT, CgPoint { x: r.x, y: r.y })? }
 fn set_size(w: Ref, r: Rect) needs { Cf, AxSys } fails { Refused } { ax_set_point(w, "AXSize", AS_SIZE, CgPoint { x: r.w, y: r.h })? }
 
-/// The window server's number for a window (as Tinycast's `AXWindowAccess.windowID`).
+/// The window server's number for a window.
 fn window_number(w: Ref) -> Option<u32> needs { AxSys } {
     if !(std.os.target() is .MacOs) { return .None }
     let id: u32 = 0
@@ -247,8 +247,7 @@ priv fn peek_rect(memory: Ref, at: u64) -> Rect needs { Cf } {
 }
 
 /// Cocoa measures up from the bottom of the main display, so turning a frame over needs that display's
-/// height, never the screen's own: the mistake shows only with displays of different heights
-/// (Tinycast's `AXScreens.AXGeometry`).
+/// height, never the screen's own: the mistake shows only with displays of different heights.
 fn turned_over(r: Rect, main_height: f64) -> Rect { Rect { x: r.x, y: main_height - (r.y + r.h), w: r.w, h: r.h } }
 
 fn mac_screens() -> Vec<Screen> needs { Cf, AxSys } fails { Refused } {

@@ -53,6 +53,9 @@ First of all, that it links: the build names several frameworks and one undocume
 - A window with a smallest size (System Settings) ends up inside the screen.
 - `/tmp/probe menus PID` lists shortcuts as the menus draw them; `menu PID File "New Window"` runs one.
 
+- Window Management: halves, quarters, thirds, next display and the resize commands land where they say, the
+  same command again cycles, and Restore puts the window back. Try one app that resists (Terminal snaps to
+  whole characters).
 - Sixths, fourths, Resize Window (1280, 720), Move Window (100,100), and Minimize on This Display with two displays.
 - Toggle Grid Overlay: the grid covers the window's display and the app stays in front. A drag fills that part, with the
   gap; Restore goes back. Cancel, the command again and half a minute each close it. With another window brought
@@ -110,7 +113,7 @@ Still to try:
 - A password field on a web page and in a native app: its contents appear nowhere. 1Password is refused.
 - Ask About This Window from the launcher and from a hotkey: a chip named after the window, a click on it
   opens the text, ⌫ removes it, nothing is sent before ↵.
-- Demo Draft a Reply with a hotkey: the reply lands in the app you were in.
+- Demo Draft a Reply (`scripts/build-app.sh --install --demos`) with a hotkey: the reply lands in the app you were in.
 - Without Accessibility: it says so and System Settings opens at the list.
 
 ## System actions
@@ -195,11 +198,16 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
 
 - It builds, signs and opens; no Dock icon, not even for a moment, and no Blood Type menu
   bar; fonts, icons and plugins are there (they come from the bundle's `Resources`).
+- `scripts/clear-permissions.sh`: Blood Type is gone from the Input Monitoring list, not just off.
 - A bare `bloodtype` in a terminal opens the app and returns, and Accessibility names Blood Type,
   not the terminal. `bloodtype status` answers.
 - ⌥Space opens and closes the panel. While another app holds it, `bloodtype hotkeys list` says so.
-- The panel opens on the main display (the one with the menu bar in System Settings → Displays), a little
-  above the middle, or where it was last dropped there; over full-screen apps too.
+- With two displays, the panel opens on the one the mouse is on, a little above the middle, or where it was
+  last dropped there; over full-screen apps too. It never shows on the other display first, and is sharp on both
+  when one is Retina and the other isn't.
+- Settings → General → Show on: "Screen with active window" follows the window in front, wherever the mouse is, and
+  goes by the mouse with only the desktop in front; "Main screen" is the one with the menu bar in System Settings →
+  Displays. `sleep 3; /tmp/probe front-window` prints that window's place and how long finding it took.
 - Escape, a click elsewhere and the hotkey each close it, and typing goes on in the app it came from. The
   same the first time after opening Blood Type from Finder, when Blood Type itself is the app in front.
 - ⌘Q, ⌘W, ⌘H and ⌘M in the launcher don't quit, close or hide anything. ⌘A, ⌘C, ⌘X, ⌘V and ⌘Z work in its
@@ -208,18 +216,27 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
   open; ⌘, again brings it forward. Closing it takes the Dock icon away and gives the keyboard back, and
   the launcher still opens on every Space and over full-screen apps after that.
 - With Settings open, ⌘Q quits Blood Type, as does Quit in the Dock's menu. Logging out isn't held up by it.
+- Emoji & Symbols: ❤️ ☺️ ☝️ ©️ 1️⃣ are in colour (they came out grey), and symbols such as → ⌘ are still plain text.
 - ↵ on something that pastes (a snippet, an emoji): it lands in the app behind. Without Accessibility it is
   copied, the HUD says so, and System Settings opens at the list.
 - Dragging the search bar shows dashed guides on that screen; near one the panel snaps and the line
   turns solid. Escape puts it back.
-- Open Camera: the panel stays while macOS asks; ↵ puts a photo in Pictures; the light goes out when the
+- Open Camera: the panel stays while macOS asks, and has the keyboard again after Allow and after Don't Allow
+  (`tccutil reset Camera app.bloodtype.BloodType` makes it ask again); ⌘⇧S lists the cameras; ↵ puts a photo in Pictures; the light goes out when the
   view closes, when Blood Type quits, and when it closes while the camera is still starting.
 - Uninstall Application (⌘K on an app, try it on one you can spare): the list has its files with sizes and
   icons, an App Store app is locked and says why, a click checks and unchecks. After the question a
-  running app quits, everything checked is in the Trash with Put Back, and the app leaves the list.
+  running app quits, everything checked is in the Trash with Put Back, and the app leaves the list. A folder's
+  size agrees with Finder's Get Info.
+- System Settings pages: `scripts/check-settings-pages.sh` opens each one and asks whether it was right. Take
+  the wrong ones out of `plugins/system-settings/pages.js`. ⌘K on an app → Notification Settings opens that
+  app's page under Notifications (the script tries Notes).
 - Save Diagnostic Capture shows its file in Finder.
 - On macOS 15 it crashed as it drew its first picture (`scripts/smoke-app.sh`, December 23, 2026): macOS threw an
   exception on a worker's call. The same build is fine on 26, so 26 is what the README and the cask ask for.
+
+- `bloodtype preview` from the installed app prints four PNG paths in a few seconds, with no Dock icon, window
+  or question from macOS; asking Quick AI to make a small plugin with a view has it look at the picture.
 
 ## The chat window
 
@@ -247,6 +264,12 @@ Every animation inside the window was looked at frame by frame (`--film`). On a 
 - Dead Air: the tape effect and red glow, in the launcher and Settings.
 - A theme with its own `.wgsl` file, and one with a shader on `search`, `picked` or `bar` alone.
 - The window's corners and shadow stay as they are with a shader on.
+
+## MCP servers' icons
+
+- `@` in the launcher, against the real OpenCode: Gmail and Google Calendar have their marks, a server at a
+  website of its own has that site's icon a moment later, and one that runs on the Mac keeps the `@`. So far
+  only seen with a stand-in for OpenCode and a stand-in website.
 
 ## Web pages (docs/browser.md)
 

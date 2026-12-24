@@ -1,0 +1,227 @@
+/// Dragging the launcher: where it stands on a display, the guides it catches on, and the machine that
+/// follows the pointer. Everything here is in points from the top left of one display, and displays go
+/// by their place in the list read as the drag began.
+///
+/// There are two guides: the line the launcher is centred on, and on that line the height it opens at.
+/// On both it is home, and dropping it there forgets the display's own spot. Raycast draws the same.
+namespace bloodtype
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Spot { pub x: f32, pub y: f32 }
+
+fn Spot.plus(a: Spot, b: Spot) -> Spot { Spot { x: a.x + b.x, y: a.y + b.y } }
+fn Spot.minus(a: Spot, b: Spot) -> Spot { Spot { x: a.x - b.x, y: a.y - b.y } }
+
+/// A display: what a spot on it is saved under, and where it is among the others, y down.
+@derive(Eq, Show)
+pub struct Monitor { pub key: str, pub at: Spot, pub w: f32, pub h: f32 }
+
+/// The launcher's size, and how tall its search bar is: the part that has to stay on screen.
+@derive(Copy, Eq)
+pub struct Extent { pub w: f32, pub h: f32, pub bar: f32 }
+
+/// How far down a display the launcher opens, as Raycast's does.
+priv const HOME_DOWN: f32 = 0.18
+
+/// How close to a guide the launcher is caught, and how much further it has to be pulled to come off.
+priv const CATCH: f32 = 8.0
+priv const CLING: f32 = 8.0
+/// Points a second. Anything faster is on its way elsewhere, and isn't caught.
+priv const THROWN: f32 = 600.0
+
+/// How long a guide lights up as it catches.
+priv const GLOW_MS: u64 = 480
+
+/// How much of the search bar has to show for the launcher to be found again.
+priv const GRASP: f32 = 44.0
+
+pub fn home_spot(m: Monitor, e: Extent) -> Spot { Spot { x: (m.w - e.w) / 2.0, y: std.f32.round(m.h * HOME_DOWN) } }
+
+/// Dropped spots by display, as the launcher's top left: the document `window-position`.
+@derive(std.Json, Eq, Show)
+pub struct Spots { pub spots: Map<str, Vec<f32>> }
+
+/// Where the launcher opens on `m`: where it was dropped, unless too little of its search bar would show.
+pub fn opening(saved: Spots, m: Monitor, e: Extent) -> Spot {
+    let kept = saved.spots.get(m.key) ?? return home_spot(m, e)
+    if kept.len() != 2 { return home_spot(m, e) }
+    let is_found = overlap(kept[0], e.w, m.w) >= std.num.min(GRASP, e.w) && overlap(kept[1], e.bar, m.h) >= std.num.min(GRASP, e.bar)
+    if is_found { Spot { x: kept[0], y: kept[1] } } else { home_spot(m, e) }
+}
+
+/// How much of what starts at `from` and is `size` long lies between 0 and `end`.
+fn overlap(from: f32, size: f32, end: f32) -> f32 { std.num.min(from + size, end) - std.num.max(from, 0.0) }
+
+/// The guides the launcher is on.
+@derive(Copy, Eq, Show)
+pub enum Caught { Loose, Centred, Home }
+
+@derive(Copy, Eq, Show)
+pub struct Drag {
+    /// The display it is on.
+    pub on: u64
+    /// Where it is, on its guides.
+    pub at: Spot
+    pub caught: Caught
+    /// Where on the launcher the pointer holds it.
+    pub grab: Spot
+    /// Where it goes back to when the drag is called off.
+    pub start_on: u64
+    pub start: Spot
+    /// The pointer, and when it was there.
+    pub seen: Spot
+    pub seen_ms: u64
+    /// Until when each guide glows.
+    pub line_glows: u64 = 0
+    pub height_glows: u64 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum Dragging {
+    Resting
+    /// Held, and not moved yet.
+    Held { drag: Drag }
+    Moving { drag: Drag }
+}
+
+@derive(Copy, Eq, Show)
+pub enum DragEvent {
+    /// Pressed with the launcher at `at`, `grab` from its corner.
+    Press { on: u64, at: Spot, grab: Spot, now: u64 }
+    Point { on: u64, pointer: Spot, now: u64 }
+    Release
+    /// Called off: Escape, or the launcher went away.
+    Cancel
+}
+
+@derive(Copy, Eq, Show)
+pub enum DragEffect {
+    /// Move the launcher.
+    Place { on: u64, at: Spot }
+    /// It was dropped here. `home` when it needs no remembering.
+    Drop { on: u64, at: Spot, home: bool }
+}
+
+pub fn Dragging.now(d: Dragging) -> Option<Drag> { match d { .Resting => .None, .Held(drag) | .Moving(drag) => .Some(drag) } }
+
+pub fn drag_step(mut state: Dragging, monitors: [Monitor], e: Extent, event: DragEvent) -> Option<DragEffect> {
+    if event is .Press { on, at, grab, now } {
+        // What it already rests on has caught it, so it doesn't glow as the drag begins.
+        state = .Held(Drag { on, at, grab, caught: catch_at(at, home_spot(monitors[on], e), .Home, 0.0), start_on: on, start: at, seen: at.plus(grab), seen_ms: now })
+        return .None
+    }
+    let .Some(drag) = state.now() else { return .None }
+    let has_moved = state is .Moving(_)
+    match event {
+        .Press { .. } => .None
+        .Point { on, pointer, now } => {
+            let moved = drag.follow(monitors, e, on, pointer, now)
+            state = .Moving(moved)
+            .Some(.Place { on, at: moved.at })
+        }
+        .Release => { state = .Resting; if has_moved { .Some(.Drop { on: drag.on, at: drag.at, home: drag.caught is .Home }) } else { .None } }
+        .Cancel => { state = .Resting; if has_moved { .Some(.Place { on: drag.start_on, at: drag.start }) } else { .None } }
+    }
+}
+
+/// The drag with the pointer at `pointer` on display `on`.
+priv fn Drag.follow(d: Drag, monitors: [Monitor], e: Extent, on: u64, pointer: Spot, now: u64) -> Drag {
+    let home = home_spot(monitors[on], e)
+    let free = pointer.minus(d.grab)
+    // Another display has guides of its own, and a pointer's jump there is no speed.
+    let same = on == d.on
+    let was: Caught = if same { d.caught } else { .Loose }
+    let far = pointer.minus(d.seen)
+    let speed = if same { std.f32.sqrt(far.x * far.x + far.y * far.y) * 1000.0 / std.num.max(now.saturating_sub(d.seen_ms), 1).to_f32() } else { 0.0 }
+    let caught = catch_at(free, home, was, speed)
+    let next = d
+    next.on = on
+    next.caught = caught
+    next.at = Spot { x: if caught is .Loose { free.x } else { home.x }, y: if caught is .Home { home.y } else { free.y } }
+    next.seen = pointer
+    next.seen_ms = now
+    if was is .Loose && !(caught is .Loose) { next.line_glows = now + GLOW_MS }
+    if !(was is .Home) && caught is .Home { next.height_glows = now + GLOW_MS }
+    next
+}
+
+/// What catches a launcher at `free` that was on `was` before.
+priv fn catch_at(free: Spot, home: Spot, was: Caught, speed: f32) -> Caught {
+    if !is_caught(free.x - home.x, !(was is .Loose), speed) { .Loose } else if is_caught(free.y - home.y, was is .Home, speed) { .Home } else { .Centred }
+}
+
+/// Whether a guide `off` points away has it. One that does already lets go later, and at any speed.
+priv fn is_caught(off: f32, already: bool, speed: f32) -> bool {
+    std.f32.abs(off) <= (if already { CATCH + CLING } else { CATCH }) && (already || speed <= THROWN)
+}
+
+// The guides as they are drawn.
+
+/// How long they take to go after a drop.
+priv const FADE_MS: u64 = 240
+/// They show while the launcher is this near, and are gone `DIM` further.
+priv const BRIGHT: f32 = 36.0
+priv const DIM: f32 = 180.0
+
+/// Raycast's: how thick a line is, its dashes, and the room between them.
+priv const THICK: f32 = 2.0
+priv const DASH: f32 = 8.0
+priv const ROOM: f32 = 12.0
+
+/// The guides over a display: the last drag, and since when it is over.
+@derive(Copy)
+pub struct Guides { pub drag: Drag, pub over: Option<u64> = .None }
+
+pub fn Guides.is_gone(g: Guides, now: u64) -> bool { if g.over is .Some(since) { now >= since + FADE_MS } else { false } }
+
+/// Draws them: home's two sides down the whole display and its top edge across it, leaving out what
+/// the launcher covers. One node, however many dashes.
+pub fn draw_guides(s: State, look: kit.Look, mut v: ui.View<Msg>) {
+    let .Some(g) = s.native.position.guides else { return }
+    let d = g.drag
+    if d.on >= s.native.position.monitors.len() { return }
+    let e = extent(s)
+    let home = home_spot(s.native.position.monitors[d.on], e)
+    let (w, h) = (s.native.position.monitors[d.on].w, s.native.position.monitors[d.on].h)
+    let left = if g.over is .Some(since) { 1.0 - s.now_ms.saturating_sub(since).to_f32() / FADE_MS.to_f32() } else { 1.0 }
+    let sides = std.num.max(left, 0.0) * nearness(d.at.x - home.x)
+    let top = sides * nearness(d.at.y - home.y)
+    v.stack("guides", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        if sides > 0.0 {
+            let ink = guide_ink(look, s.now_ms < d.line_glows, sides)
+            for x in [home.x - THICK, home.x + e.w] {
+                let covered = if x + THICK > d.at.x && x < d.at.x + e.w { (d.at.y, d.at.y + e.h) } else { (0.0f32, 0.0f32) }
+                for dash in dash_line(home.y - THICK / 2.0, h, covered) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, dash.0, THICK, dash.1), fill: ink }) }
+            }
+        }
+        if top > 0.0 {
+            let ink = guide_ink(look, s.now_ms < d.height_glows, top)
+            let y = home.y - THICK
+            let covered = if y + THICK > d.at.y && y < d.at.y + e.h { (d.at.x, d.at.x + e.w) } else { (0.0f32, 0.0f32) }
+            for dash in dash_line(home.x - THICK / 2.0, w, covered) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(dash.0, y, dash.1, THICK), fill: ink }) }
+        }
+    }
+}
+
+/// Grey, and the accent while it glows.
+priv fn guide_ink(look: kit.Look, glows: bool, by: f32) -> ui.Color { if glows { look.palette.of(.Accent).scale_alpha(by) } else { look.palette.of(.SecondaryText).scale_alpha(0.6 * by) } }
+
+priv fn nearness(off: f32) -> f32 { std.num.clamp(1.0 - (std.f32.abs(off) - BRIGHT) / DIM, 0.0, 1.0) }
+
+/// Every dash of a line from 0 to `end`, as where it starts and how long it is, less what lies in
+/// `covered`. One is centred on `cross`, where another line meets this one, so the corner is drawn.
+fn dash_line(cross: f32, end: f32, covered: (f32, f32)) -> Vec<(f32, f32)> {
+    let out: Vec<(f32, f32)> = []
+    let step = DASH + ROOM
+    let first = cross - DASH / 2.0
+    let at = first - std.f32.ceil(first / step) * step
+    while at < end {
+        let (from, to) = (std.num.max(at, 0.0), std.num.min(at + DASH, end))
+        at += step
+        let is_apart = covered.0 >= covered.1 || to <= covered.0 || from >= covered.1
+        if is_apart { if to > from { out.push((from, to - from)) }; continue }
+        if from < covered.0 { out.push((from, covered.0 - from)) }
+        if to > covered.1 { out.push((covered.1, to - covered.1)) }
+    }
+    out
+}

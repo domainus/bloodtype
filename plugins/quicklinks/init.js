@@ -4,8 +4,7 @@
 // A link with {query} (or Raycast's {argument name="…"}, several if need be) takes text: type its keyword, a space and
 // the text ("gh bloodtype") and the host offers it first; picked without text, it asks for some.
 // The host ranks the rows and matches the keyword (`ItemSpec.argument`), so no JavaScript runs
-// while the user types. Follows Tinycast's quicklinks (`Tinycast/Features/Quicklinks/`), less
-// its pinning; tags, the library and the JSON format are Raycast's.
+// while the user types. Tags, the library and the JSON format are Raycast's.
 
 const plugin = require("@bloodtype/plugin");
 const { gather } = require("../shared/placeholders");

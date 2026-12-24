@@ -84,6 +84,20 @@ test "publishing over old slices is the same as publishing afresh" {
         }
         let fresh = empty()
         for source in seen { let _ = fresh.publish("s${source}", prepare(last[source].clone())) }
-        c.items().eq(fresh.items()) && c.entries.len() == c.items.len() && c.rank("s", NOW, 99) == fresh.rank("s", NOW, 99)
+        c.items().eq(fresh.items()) && c.index.len() == c.items.len() && c.rank("s", NOW, 99) == fresh.rank("s", NOW, 99)
     }
+}
+
+test "aliases are kept as typed, and a blank one is none" {
+    let a = Aliases.new()
+    assert(a.set("app:Mail", " Zz ") && !a.set("app:Mail", " Zz ") && !a.set("app:Notes", "  "))
+    assert(a.get("app:Mail") == .Some(" Zz ") && a.calls("app:Mail", "zz") && !a.calls("app:Notes", "zz"))
+    assert(a.set("app:Notes", "n") && a.set("app:Mail", "") && a.entries() == [("app:Notes", "n")])
+    assert(a.get("app:Mail").is_none() && a.get("").is_none())
+}
+
+test "aliases are saved as an object, and blank ones in the file are dropped" {
+    let a = std.json.decode<Aliases>("{\"b\":\"1\",\"a\":\" \",\"c\":\"3\"}")?
+    assert(a.entries() == [("b", "1"), ("c", "3")])
+    assert(std.json.encode(a) == "{\"b\":\"1\",\"c\":\"3\"}")
 }

@@ -142,7 +142,7 @@ pub fn draw_scaled(from: str, fit: Fit, fonts: str = "") -> Option<Picture> need
             .Some(Picture { w: s.width.to_u32(), h: s.height.to_u32(), pixels: s.pixels.clone() })
         } catch { _ => .None }
     } else {
-        try { .Some(scale(image.decode(bytes, image.Caps.default())?, fit)?) } catch { _ => .None }
+        try { .Some(scale(if is_ico(bytes) { ico_decode(bytes)? } else { image.decode(bytes, image.Caps.default())? }, fit)?) } catch { _ => .None }
     }
     let .Some(p) = move drawn else { return .None }
     if fit.tint != 0 { stain(mut p.pixels, fit.tint) }

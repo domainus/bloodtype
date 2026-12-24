@@ -1,6 +1,5 @@
 /// Other apps' windows on macOS: listing, focusing and placing them. The order things are done in is
-/// Tinycast's (`Tinycast/Features/WindowManagement/Service/AXWindowAccess.swift`, explained in its
-/// `docs/features/window-management.md`).
+/// what gets the frame asked for out of apps that each bend it in their own way.
 namespace bloodtype.os
 
 priv const WINDOW_SECONDS: f32 = 1.0
@@ -165,7 +164,7 @@ fn mac_fullscreen(at: WindowRef, on: bool) needs { Cf, AxSys, std.sys.Clock } fa
     defer Cf.pool_pop(pool)
     let w = find_window(at)?
     if ax_flag(w, "AXFullScreen") == .Some(on) { return }
-    // The attribute isn't documented; the green button is what is left (Tinycast's `requestFullScreen`).
+    // The attribute isn't documented; the green button is what is left.
     if !ax_can_set(w, "AXFullScreen") {
         let .Some(button) = ax_child(w, "AXFullScreenButton") else { fail Refused { why: "That window can't go fullscreen" } }
         ax_act(button, "AXPress")?

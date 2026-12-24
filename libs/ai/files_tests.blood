@@ -29,7 +29,7 @@ test "picks, servers and the index have the saved shapes" {
     assert(std.json.encode(pick) == "{\"kind\":\"model\",\"model\":\"a/b\"}")
     assert((std.json.decode<Pick>("{\"kind\":\"model\",\"model\":\"a/b\"}") ?? Pick.Default) == pick)
     let server = McpServer { name: "x", status: .NeedsAuth }
-    assert(std.json.encode(server) == "{\"name\":\"x\",\"title\":null,\"status\":\"needs_auth\"}")
+    assert(std.json.encode(server) == "{\"name\":\"x\",\"title\":null,\"status\":\"needs_auth\",\"icon\":\"Plain\"}")
     let entry = Entry { id: "c1", title: "t", updated_ms: 2, turns: 3 }
     assert(std.json.encode(entry) == "{\"id\":\"c1\",\"title\":\"t\",\"updated_ms\":2,\"turns\":3,\"pinned\":false}")
 }

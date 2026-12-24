@@ -99,14 +99,14 @@ pub fn native_commands() -> Vec<bloodtype.catalog.Item> {
 }
 
 /// The panel is about to show.
-pub fn native_opens(mut s: State) { s.native.position.opens = true; welcome_summoned(mut s); refresh_cards(mut s) }
+pub fn native_opens(mut s: State) { s.native.position.put = .Opening; welcome_summoned(mut s); refresh_cards(mut s) }
 
 /// The windows beside the launcher, and the clock they and the panel's drag run on.
 pub fn native_windows(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     looks_clock(s, mut sh)
     // On Linux an overlay can't be seen through, so the panel snaps there without its guides.
-    if std.os.macos() && s.native.position.guides is .Some(show) {
-        let on = show.drag.on
+    if std.os.macos() && s.native.position.guides is .Some(show) && show.drag.on < s.native.position.monitors.len() {
+        let on = s.native.position.monitors[show.drag.on].clone()
         sh.window_with(.Guides, "Blood Type Guides", ui.app.WindowSpec {
             motion: s.theme.motion()
             kind: .OverlayHud { size: ui.app.Size { w: on.w, h: on.h }, origin: .Some(from_top(s, on.at, on.h)), ignores_mouse: true, level: .Floating }
@@ -125,8 +125,13 @@ fn camera_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, wires: Wires) -> bo
     for start in move std.mem.replace(mut s.native.camera.starts, []) { let _ = wires.camera.send(move start) }
     wires.link.mirrored.store(s.native.camera.mirrored, .Release)
     if s.native.camera.wants_still { s.native.camera.wants_still = false; wires.link.still.store(true, .Release) }
+    let takes_keys = std.mem.replace(mut s.native.camera.wants_keys, false) && camera_showing(s)
     let drawn = false
-    let _ = r.with_window(.Launcher) { mut w => drawn = camera_draws(mut s, mut w) }
+    let _ = r.with_window(.Launcher) { mut w =>
+        // Showing a panel that shows already gives it the keyboard.
+        if takes_keys { w.set_visible(true) }
+        drawn = camera_draws(mut s, mut w)
+    }
     if drawn { wires.link.full.store(false, .Release) }
     drawn
 }
@@ -140,12 +145,13 @@ pub fn native_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, keys: Option<bl
     } }
     if s.host.picking.now is .Some(pick) && !pick.placed {
         // Its place is counted from the main display, which may have changed.
-        let _ = r.with_window(.Launcher) { mut w => s.native.position.monitors = look_around(mut w).monitors }
+        let _ = r.with_window(.Launcher) { mut w => s.native.position.monitors = look_around(mut w, false).monitors }
         s.host.picking.now = .Some(RegionPick { placed: true, ..pick.clone() })
         return true
     }
     if !s.native.position.is_curious() { return false }
     let before = s.native.position.at
-    let _ = r.with_window(.Launcher) { mut w => position_turn(mut s, look_around(mut w)) }
+    let window = s.native.position.put is .Opening && s.native.position.show_on is .Window
+    let _ = r.with_window(.Launcher) { mut w => position_turn(mut s, look_around(mut w, window)) }
     s.native.position.at != before
 }

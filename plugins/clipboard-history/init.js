@@ -4,7 +4,7 @@
 // host's own momentary writes (text expansion) never arrive.
 //
 // Behaviour follows Raycast's Clipboard History (pins on top, newest first, a size limit,
-// Enter pastes) and Tinycast's speed rule: the list is data the host filters, no JS per keystroke.
+// Enter pastes). The list is data the host filters: no JS per keystroke.
 
 const plugin = require("@bloodtype/plugin");
 const fmt = require("./format");

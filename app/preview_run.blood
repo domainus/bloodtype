@@ -1,0 +1,157 @@
+/// The headless run that draws one picture for `preview`: it opens what the picture shows with the
+/// functions a key press calls, and says on its output what went wrong.
+namespace bloodtype
+
+/// A step on the way to a picture; what one opens has to land before the next means anything.
+enum Step {
+    Press { msg: Msg }
+    Show { shown: Shown }
+}
+
+/// What to do to get to what `w` shows.
+fn steps_to(w: Shown) -> Vec<Step> {
+    match w {
+        .Search { query } => [.Press(.Typed(typing(query)))]
+        .View { query, .. } => if query.is_empty() { [.Show(w.clone())] } else { [.Show(w.clone()), .Press(.Typed(typing(query)))] }
+        .Screen { name } => match name {
+            "detail" | "form" | "view" | "permission" => [.Show(w.clone())]
+            "search" => pressing("s")
+            "calc" => pressing("5 miles in km")
+            "actions" => pressing("open settings|actions")
+            "ai" => pressing("quick ai|enter")
+            _ => pressing(name)
+        }
+    }
+}
+
+/// A scene's steps (`play`).
+fn pressing(scene: str) -> Vec<Step> {
+    let out: Vec<Step> = []
+    for m in move play(scene) { out.push(.Press(move m)) }
+    out
+}
+
+/// Opens what no key press gets to.
+fn show(mut s: State, w: Shown, mut cmds: ui.Cmds<Msg>) {
+    match w {
+        .View { action, context, .. } => show_view(mut s, action, context, mut cmds)
+        .Screen { name: "view" } => show_view(mut s, "plugin:quicklinks.search", .Null, mut cmds)
+        .Screen { name: "detail" } => show_sample(mut s, SAMPLE_DETAIL, mut cmds)
+        .Screen { name: "form" } => show_sample(mut s, SAMPLE_FORM, mut cmds)
+        .Screen { .. } => ask_permission(mut s, "clipboard-history", "clipboard.read", .Call(bloodtype.plugins.Call { id: 0, method: "", args: [] }), mut cmds)
+        .Search { .. } => {}
+    }
+}
+
+/// A plugin's view, opened as its command would. One that asks for the window in front gets a made up
+/// one: a program is asking, so the user's own is never read (`glance.blood`).
+priv fn show_view(mut s: State, action: str, context: std.json.Value, mut cmds: ui.Cmds<Msg>) {
+    let .Some((plugin, view, window)) = view_of(s, action) else { note(mut s, "", .Error, "`${action}` doesn't open a view here"); return }
+    let given = context.get_view("window") is .Some(_)
+    let props = if window && !given { with_member(context, "window", .Some(window_value(SAMPLE_WINDOW))) } else { context.clone() }
+    push_view(mut s, plugin, view, props, mut cmds)
+}
+
+priv const SAMPLE_WINDOW: bloodtype.os.WindowText = bloodtype.os.WindowText {
+    app: "Mail"
+    pid: 1
+    title: "Lunch on Thursday?"
+    selection: ""
+    text: "Lunch on Thursday?\nFrom: Sam\nAre you free for lunch on Thursday? The new place on the corner opens at noon.\nSam"
+}
+
+/// A view that comes from no plugin.
+priv fn show_sample(mut s: State, json: str, mut cmds: ui.Cmds<Msg>) {
+    let shows = try { bloodtype.views.View.from_json(std.json.Value.parse(json)?)? } catch { _ => return }
+    let frame = Frame { source: .Plugin { plugin: "", view_id: "" }, title: "", content: .Loading, saved_query: "", saved_row: 0 }
+    frame.land(move shows, .Null)
+    let form = frame.is_form()
+    push(mut s, move frame, mut cmds)
+    if form { read_dates(mut s) }
+}
+
+priv const SAMPLE_DETAIL: str = """
+{"kind": "detail", "title": "Blood Type",
+ "markdown": "# Blood Type\\n\\nA fast keyboard launcher, extended with **JavaScript** plugins.\\n\\n- Plugins hand the host `data`\\n- The host ranks, draws and remembers\\n\\n> Quick to open, quick to leave.",
+ "metadata": [
+   {"title": "Status", "text": "Passing", "color": "green"},
+   {"title": "Stars", "text": "1,204", "color": "yellow"},
+   {"type": "separator"},
+   {"type": "tags", "title": "Topics", "tags": [{"text": "launcher", "color": "blue"}, {"text": "plugins", "color": "purple"}, {"text": "macOS"}]},
+   {"type": "separator"},
+   {"type": "link", "title": "Website", "text": "example.com", "url": "https://example.com"}
+ ]}
+"""
+
+priv const SAMPLE_FORM: str = """
+{"kind": "form", "title": "New Issue",
+ "fields": [
+   {"id": "about", "type": "description", "text": "Files an issue in the tracker."},
+   {"id": "title", "type": "text", "title": "Title", "value": "Date field ignores the arrow keys", "error": "Already filed as #12"},
+   {"id": "due", "type": "date", "title": "Due", "value": "tomorrow", "info": "Type a date: dec 24, next fri."},
+   {"id": "labels", "type": "tags", "title": "Labels", "options": ["bug", "forms", "docs"], "value": ["bug", "forms"]},
+   {"id": "sep", "type": "separator"},
+   {"id": "urgent", "type": "checkbox", "title": "Urgent", "placeholder": "Page whoever is on call"}
+ ],
+ "actions": [{"id": "file", "title": "File Issue"}]}
+"""
+
+/// Whether `m` reaches past Blood Type's own window. A run that only draws a picture refuses it.
+fn outward(m: bloodtype.plugins.Method, call: bloodtype.plugins.Call) -> bool {
+    match m {
+        .NotifyShow | .BannerShow | .CalendarRequestAccess | .OpenUrl | .OpenPath | .OpenWith | .ClipboardWriteText | .PasteText => true
+        .OAuthSignIn | .OAuthSignOut | .SecretsSet | .SecretsDelete | .AccessibilityRequest => true
+        .WindowsFocus | .WindowsMove | .WindowsSetFullscreen | .MenusPress | .AppsQuit | .FilesReveal | .FilesTrash | .SystemRun => true
+        .CalendarSave | .CalendarDelete | .ContactsRequestAccess | .ContactsCreate | .BrowserFocus | .MenuBarShow => true
+        .ClipboardWriteFiles | .ClipboardWriteImage | .ClipboardKeepImages | .PasteFiles | .PasteImage => true
+        .WindowsMinimize | .WindowsClose | .WindowsMoveToDesktop | .WindowsPickRegion | .AppsHide => true
+        // A program may do anything.
+        .ProcessRun | .ProcessOpen | .ProcessWrite => true
+        .BloodTypeRun => if bloodtype.control.def_of(text_arg(call, 0)) is .Some(d) { !(d.plugin is .Read) } else { true }
+        _ => false
+    }
+}
+
+/// What is wrong with what is drawn, said in words so that it is plain without reading the picture.
+fn problems(s: State, w: Shown) -> Vec<str> {
+    let out: Vec<str> = []
+    let failed = ""
+    let asked = if w is .Screen { .. } { false } else { true }
+    if asked && !s.host.gate.wishes.is_empty() {
+        let first = s.host.gate.wishes[0]
+        out.push("${s.plugins.name(first.plugin)} asks the user for the permission `${first.permission}`: they'll see this question first")
+    } else if asked && !s.host.gate.alerts.is_empty() { out.push("a question covers the view") }
+    if !s.stack.is_empty() {
+        match s.stack[s.stack.len() - 1].content {
+            .Failed(why) => { failed = why.clone(); out.push("the view couldn't open: ${why}") }
+            .Loading if s.host.gate.wishes.is_empty() => out.push("still loading when the picture was taken")
+            _ => {}
+        }
+    } else if w is .View { .. } { out.push("the view didn't open") }
+    if w is .View { action, .. } {
+        let plugin = if bloodtype.launcher.ActionId.parse(action) is .Some(.PluginCommand { plugin, .. }) { plugin } else { "" }
+        for l in s.plugins.journal {
+            // The log has why the view failed too.
+            if !failed.is_empty() && l.entry.text.contains(failed) { continue }
+            if (l.plugin == plugin || l.plugin.is_empty()) && l.entry.kind is .Error | .Warning { out.push(l.entry.text.clone()) }
+        }
+    }
+    for p in s.theme.looks.problems { out.push(p.clone()) }
+    let said: Vec<str> = []
+    for p in out { let line = p.replace("\n", " "); if !said.contains(line) { said.push(line) } }
+    said
+}
+
+test "every screen has steps to it, and a view's search is typed after it opened" {
+    for name in SCREENS { assert(name == "open" || !steps_to(.Screen(name.clone())).is_empty()) }
+    let steps = steps_to(.View { action: "plugin:a.b", context: .Null, query: "x" })
+    assert(steps.len() == 2 && steps[0] is .Show(_) && steps[1] is .Press(_))
+}
+
+priv fn call_to(name: str) -> bloodtype.plugins.Call { bloodtype.plugins.Call { id: 1, method: "", args: [.Str(name.clone())] } }
+
+test "a picture's plugin may look, but not act" {
+    assert(outward(.PasteText, call_to("")) && outward(.BloodTypeRun, call_to("ai.open")))
+    assert(outward(.CalendarDelete, call_to("")) && outward(.WindowsClose, call_to("")) && outward(.ProcessRun, call_to("")))
+    assert(!outward(.HttpFetch, call_to("")) && !outward(.StoreGet, call_to("")) && !outward(.BloodTypeRun, call_to("search")))
+}

@@ -1,6 +1,5 @@
 /// Named system actions: these run and nothing else, so a plugin can't run a script of its own through
-/// them. The macOS set and how each runs follow Tinycast
-/// (`Tinycast/Features/SystemActions/Service/SystemActionRunner.swift`).
+/// them.
 namespace bloodtype.os
 
 @derive(Copy, Eq, Show)
@@ -147,7 +146,7 @@ wanted ? 'on' : 'off';
 """
 
 /// Locks at once, as the menu bar's Lock Screen does, through the private `login.framework` function
-/// Tinycast uses, which needs no permission. JavaScript for Automation can call it by name; this app
+/// `SACLockScreenImmediate`, which needs no permission. JavaScript for Automation can call it by name; this app
 /// can't link it, for Apple ships nothing to link against. Failing that, ⌃⌘Q, which needs
 /// Accessibility.
 priv fn mac_lock() -> str needs { std.sys.Process } fails { Refused } {

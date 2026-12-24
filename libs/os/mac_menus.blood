@@ -1,6 +1,5 @@
 /// An app's menu bar on macOS, read element by element. A menu bar item holds an untitled menu, which
-/// holds items, any of which may hold a menu of its own. The limits are Tinycast's
-/// (`Tinycast/Features/MenuSearch/Model/MenuSnapshotPolicy.swift`, `Service/AXMenuAccess.swift`), with
+/// holds items, any of which may hold a menu of its own. The limits leave
 /// room for Safari's 2,800 items.
 namespace bloodtype.os
 
@@ -86,7 +85,7 @@ priv fn walk_menus(mut walk: Walk, nodes: [Ref], trail: [str], depth: u64) needs
 }
 
 /// The item at `path`, found the way the walk lists it, so what was listed is found while the menu
-/// stays as it was (Tinycast's `AXMenuAccess.resolveLeaf`).
+/// stays as it was.
 priv fn find_item(nodes: [Ref], trail: [str], path: [str], depth: u64) -> Option<Ref> needs { Cf, AxSys } {
     if depth >= DEEPEST_MENU { return .None }
     let above = path[0..path.len() - 1]

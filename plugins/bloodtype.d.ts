@@ -161,7 +161,7 @@ type Color = ColorName | ThemedColor | (string & {});
 /** A shape an image is clipped to. */
 type ImageMask = "circle" | "roundedRectangle";
 
-/** An image with its source and how to draw it. Give exactly one source: `glyph`, `symbol`, `url`, `asset`, `file`, `fileIcon`, `app` or `color`. Pictures load off the UI thread; the row draws `fallback` (else nothing) until one lands or when it fails. */
+/** An image with its source and how to draw it. Give exactly one source: `glyph`, `symbol`, `url`, `asset`, `file`, `fileIcon`, `app`, `mcpServer` or `color`. Pictures load off the UI thread; the row draws `fallback` (else nothing) until one lands or when it fails. */
 interface ImageSpec {
     /** A short text glyph (an emoji or symbol). */
     glyph?: string;
@@ -177,6 +177,8 @@ interface ImageSpec {
     fileIcon?: string;
     /** An app's icon, by bundle id (`com.apple.Safari`), name (`Safari`) or path. */
     app?: string;
+    /** The icon of an MCP server set up in OpenCode, by its name there (`McpTool.server`). One that runs on this computer usually has none, so give a `fallback`. */
+    mcpServer?: string;
     /** A swatch filled with this colour (a grid of colours, a status dot). */
     color?: Color;
     /** Drawn instead in dark appearance (a light logo on a dark panel). */
@@ -1813,6 +1815,8 @@ declare namespace BloodType {
      */
     uptime_ms: number, };
     type Switch = "on" | "off";
+    /** Which display the launcher opens on: the mouse's, the one with the window in front (or the mouse's without one), or the main one. */
+    type ShowOn = "mouse" | "window" | "main";
     type TaskInfo = { 
     /**
      * `plugin.id`.
@@ -1972,8 +1976,12 @@ declare namespace BloodType {
         "settings.open": { args: Args<"settings.open">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Put the launcher back at its default spot (forget where it was dragged). Needs `bloodtype` in `permissions`. */
         "window.reset": { args: Args<"window.reset">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Which display the launcher opens on: the mouse's, the one with the window in front, or the main one. Needs `bloodtype` in `permissions`. */
+        "window.screen": { args: Args<"window.screen">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Rescan installed applications. Needs `bloodtype` in `permissions`. */
         "apps.rescan": { args: Args<"apps.rescan">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Open System Settings at an app's notifications (macOS only). Needs `bloodtype` in `permissions`. */
+        "apps.notifications": { args: Args<"apps.notifications">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Show an app and the files it would leave behind, for you to move to the Trash (macOS only). Needs `bloodtype` in `permissions`. */
         "apps.uninstall": { args: Args<"apps.uninstall">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Hide, quit or restart a running app. Needs `bloodtype` in `permissions`. */

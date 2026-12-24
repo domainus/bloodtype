@@ -37,7 +37,7 @@ pub enum Group {
     Commands
     Items
     Settings
-    /// The calculator's answer, above everything (as Raycast and Tinycast put it).
+    /// The calculator's answer, above everything (as Raycast puts it).
     Calculator
     /// The matches for what is typed.
     Results
@@ -101,11 +101,11 @@ pub fn root_rows(catalog: bloodtype.catalog.Catalog, query: str, now_ms: u64, of
     // what was typed ("ai chat history" opens AI Chat History).
     if catalog.with_argument(query, now_ms) is .Some(found) {
         let word = first_word(query)
+        let called = word.lower()
         for i in found.items {
             let item = catalog.items()[i]
             let .Some(row) = argument_row(item, word, found.text) else { continue }
-            let mine = if catalog.aliases().get(item.key) is .Some(a) { a.trim().lower() == word.lower() } else { false }
-            if mine { by_alias.push(move row) } else { by_keyword.push(move row) }
+            if catalog.aliases().calls(item.key, called) { by_alias.push(move row) } else { by_keyword.push(move row) }
         }
     }
     let rows: Vec<Row> = []

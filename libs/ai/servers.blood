@@ -24,6 +24,7 @@ pub struct McpServer {
     /// Its own title, while it's connected and gives one.
     pub title: Option<str> = .None
     pub status: McpStatus
+    pub icon: McpIcon = .Plain
 }
 
 priv fn mcp_status(word: str) -> Option<McpStatus> {
@@ -63,14 +64,15 @@ priv fn capitalised(name: str) -> str {
     "${first.upper()}${name[first.len()..]}"
 }
 
-/// Reads `GET /api/mcp`'s answer, Blood Type's own server left out, sorted by label.
-pub fn read_servers(answer: std.json.Value) -> Vec<McpServer> {
+/// Reads `GET /api/mcp`'s answer, Blood Type's own server left out, sorted by label. `config` is
+/// `GET /api/config`'s, for their icons.
+pub fn read_servers(answer: std.json.Value, config: std.json.Value) -> Vec<McpServer> {
     let listed = if at(answer, "data") is .Null { items(answer) } else { list_at(answer, "data") }
     let out: Vec<McpServer> = []
     for v in listed {
         let .Some(name) = text_at(v, "name") else { continue }
         let .Some(status) = mcp_status(text_at(v, "status/status") ?? text_at(v, "status") ?? "") else { continue }
-        if name != BLOOD_TYPE { out.push(McpServer { name, title: text_at(v, "title"), status }) }
+        if name != BLOOD_TYPE { let icon = server_icon(name, v, configured(config, name)); out.push(McpServer { name, title: text_at(v, "title"), status, icon }) }
     }
     out.sort_by { (a: McpServer, b: McpServer) -> Ordering => std.text.cmp(a.label().lower(), b.label().lower()) }
     out

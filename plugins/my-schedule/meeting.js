@@ -1,195 +1,162 @@
-// Finding an event's meeting link, and the URL that opens it: pure, no services. A port of
-// Tinycast's `Tinycast/Features/Calendar/Model/MeetingLink.swift` (AGPL-3.0-or-later, as this
-// folder is; see LICENSE), whose `docs/features/calendar.md` explains each rule.
+// An event's meeting link: found in its text, and the addresses that open it. No services here.
 
 /** @typedef {"zoom" | "googleMeet" | "teams" | "webex" | "jitsi" | "whereby" | "chime" | "gotoMeeting" | "blueJeans" | "skype" | "telemost" | "slack" | "faceTime" | "around" | "chorus" | "riverside" | "streamYard" | "generic"} Provider */
 /** @typedef {{ provider: Provider, url: string, account?: string }} Link */
+/** @typedef {{ provider: Provider, meets: RegExp }} Site */
 
-/** @type {Record<Provider, string>} */
-const TITLES = {
-    zoom: "Zoom",
-    googleMeet: "Google Meet",
-    teams: "Microsoft Teams",
-    webex: "Webex",
-    jitsi: "Jitsi",
-    whereby: "Whereby",
-    chime: "Amazon Chime",
-    gotoMeeting: "GoTo Meeting",
-    blueJeans: "BlueJeans",
-    skype: "Skype",
-    telemost: "Yandex Telemost",
-    slack: "Slack Huddle",
-    faceTime: "FaceTime",
-    around: "Around",
-    chorus: "Chorus",
-    riverside: "Riverside",
-    streamYard: "StreamYard",
-    generic: "Meeting Link",
+/** What each service is called, and the colour its icon is drawn in. */
+/** @type {Record<Provider, { title: string, color: string }>} */
+const LOOKS = {
+    zoom: { title: "Zoom", color: "#0B5CFF" },
+    googleMeet: { title: "Google Meet", color: "#00AC47" },
+    teams: { title: "Microsoft Teams", color: "#6264A7" },
+    webex: { title: "Webex", color: "#00BC70" },
+    jitsi: { title: "Jitsi", color: "#5E87D4" },
+    whereby: { title: "Whereby", color: "#7B61FF" },
+    chime: { title: "Amazon Chime", color: "#527FFF" },
+    gotoMeeting: { title: "GoTo Meeting", color: "#F98B1D" },
+    blueJeans: { title: "BlueJeans", color: "#1C8DFF" },
+    skype: { title: "Skype", color: "#0078D7" },
+    telemost: { title: "Yandex Telemost", color: "#FF3333" },
+    slack: { title: "Slack Huddle", color: "#E01E5A" },
+    faceTime: { title: "FaceTime", color: "#32D74B" },
+    around: { title: "Around", color: "#FF7A59" },
+    chorus: { title: "Chorus", color: "#19B5A5" },
+    riverside: { title: "Riverside", color: "#9671FF" },
+    streamYard: { title: "StreamYard", color: "#2C6BFF" },
+    generic: { title: "Meeting Link", color: "secondaryText" },
 };
 
-// Each provider's colour, for its icon in a row. Tinycast ships no brand artwork either: the
-// icon is a plain camera, and the colour and name say which service it is.
-/** @type {Record<Provider, string>} */
-const COLORS = {
-    zoom: "#2D8CFF",
-    googleMeet: "#34A853",
-    teams: "#7B83EB",
-    webex: "#07C160",
-    jitsi: "#1D76BA",
-    whereby: "#6A5AE0",
-    chime: "#3F8CFF",
-    gotoMeeting: "#F68D2E",
-    blueJeans: "#2C6EF2",
-    skype: "#00AFF0",
-    telemost: "#FC3F1D",
-    slack: "#E01E5A",
-    faceTime: "#32D74B",
-    around: "#FF7A59",
-    chorus: "#19B5A5",
-    riverside: "#9671FF",
-    streamYard: "#2C6BFF",
-    generic: "secondaryText",
-};
+// Services whose every page but the first is a room.
+const ANY_ROOM = /^\/[^/]/;
+const ZOOM = /^\/(?:[jsw]|my)\//i;
+const TEAMS = /^\/(?:l\/meetup-join|meet)\//i;
 
-// Host suffixes, matched whole or as a subdomain. Disjoint by construction.
-/** @type {[Provider, string[]][]} */
-const HOSTS = [
-    ["zoom", ["zoom.us", "zoom.com", "zoomgov.com"]],
-    ["googleMeet", ["meet.google.com"]],
-    ["teams", ["teams.microsoft.com", "teams.microsoft.us", "teams.live.com"]],
-    ["webex", ["webex.com", "webex.com.cn"]],
-    ["jitsi", ["meet.jit.si", "8x8.vc"]],
-    ["whereby", ["whereby.com"]],
-    ["chime", ["chime.aws"]],
-    ["gotoMeeting", ["gotomeeting.com", "gotomeet.me", "app.goto.com"]],
-    ["blueJeans", ["bluejeans.com"]],
-    ["skype", ["join.skype.com"]],
-    ["telemost", ["telemost.yandex.ru", "telemost.yandex.com", "telemost.360.yandex.ru"]],
-    ["slack", ["app.slack.com"]],
-    ["faceTime", ["facetime.apple.com"]],
-    ["around", ["around.co"]],
-    ["chorus", ["chorus.ai"]],
-    ["riverside", ["riverside.fm", "riverside.com"]],
-    ["streamYard", ["streamyard.com"]],
-];
+/**
+ * Who runs meetings where. A subdomain is its parent's (`acme.zoom.us`). `meets` is the paths that
+ * are a meeting: a link to anything else there (a download, a sign-up) is no link at all.
+ * @type {Map<string, Site>}
+ */
+const SITES = new Map([
+    ["zoom.us", { provider: "zoom", meets: ZOOM }],
+    ["zoom.com", { provider: "zoom", meets: ZOOM }],
+    ["zoomgov.com", { provider: "zoom", meets: ZOOM }],
+    ["meet.google.com", { provider: "googleMeet", meets: /^\/[a-z-]+$/i }],
+    ["teams.microsoft.com", { provider: "teams", meets: TEAMS }],
+    ["teams.microsoft.us", { provider: "teams", meets: TEAMS }],
+    ["teams.live.com", { provider: "teams", meets: TEAMS }],
+    ["webex.com", { provider: "webex", meets: ANY_ROOM }],
+    ["webex.com.cn", { provider: "webex", meets: ANY_ROOM }],
+    ["meet.jit.si", { provider: "jitsi", meets: ANY_ROOM }],
+    ["8x8.vc", { provider: "jitsi", meets: ANY_ROOM }],
+    ["whereby.com", { provider: "whereby", meets: ANY_ROOM }],
+    ["chime.aws", { provider: "chime", meets: ANY_ROOM }],
+    ["gotomeeting.com", { provider: "gotoMeeting", meets: ANY_ROOM }],
+    ["gotomeet.me", { provider: "gotoMeeting", meets: ANY_ROOM }],
+    ["app.goto.com", { provider: "gotoMeeting", meets: ANY_ROOM }],
+    ["bluejeans.com", { provider: "blueJeans", meets: ANY_ROOM }],
+    ["join.skype.com", { provider: "skype", meets: ANY_ROOM }],
+    ["telemost.yandex.ru", { provider: "telemost", meets: ANY_ROOM }],
+    ["telemost.yandex.com", { provider: "telemost", meets: ANY_ROOM }],
+    ["telemost.360.yandex.ru", { provider: "telemost", meets: ANY_ROOM }],
+    ["app.slack.com", { provider: "slack", meets: /^\/huddle\/[^/]/i }],
+    ["facetime.apple.com", { provider: "faceTime", meets: /^\/join(?:\/|$)/i }],
+    ["around.co", { provider: "around", meets: ANY_ROOM }],
+    ["chorus.ai", { provider: "chorus", meets: ANY_ROOM }],
+    ["riverside.fm", { provider: "riverside", meets: /^\/studio(?:\/|$)/i }],
+    ["riverside.com", { provider: "riverside", meets: /^\/studio(?:\/|$)/i }],
+    ["streamyard.com", { provider: "streamYard", meets: ANY_ROOM }],
+]);
 
-const TERMINATORS = " \t\n\r\"'<>«» ";
-const TRAILING_NOISE = ".,;:)]}!?";
+/** What an address in running text ends before: a space, a quote or a bracket of HTML's. */
+const END = /[\s"'<>«»]/;
+// An address's host (past any sign-in, short of any port), path and query.
+const PARTS = /^https?:\/\/(?:[^/?#@]*@)?([^/?#:]+)(?::\d+)?([^?#]*)(?:\?([^#]*))?/i;
+/** What ends a sentence or closes a bracket around an address, rather than being part of it. */
+const AFTER = /[.,;:!?)\]}]+$/;
 
-/** The http(s) runs in `text`, trailing punctuation trimmed: `(https://whereby.com/acme).` gives the URL alone. */
-function webUrls(text) {
+/**
+ * Every web address in `text`. Looks for the `://`, which is rare, rather than the `h`, which isn't.
+ * @param {string} text
+ */
+function addresses(text) {
+    /** @type {string[]} */
     const found = [];
-    const lower = text.toLowerCase();
-    let cursor = 0;
-    for (;;) {
-        const start = lower.indexOf("http", cursor);
-        if (start < 0) break;
-        let end = start;
-        while (end < text.length && !TERMINATORS.includes(text[end])) end++;
-        let candidate = text.slice(start, end);
-        while (candidate && TRAILING_NOISE.includes(candidate[candidate.length - 1])) candidate = candidate.slice(0, -1);
-        const l = candidate.toLowerCase();
-        if (l.startsWith("http://") || l.startsWith("https://")) found.push(candidate);
-        cursor = end > start ? end : start + 1;
+    for (let at = text.indexOf("://"); at >= 0; at = text.indexOf("://", at + 3)) {
+        const before = text.slice(Math.max(0, at - 5), at).toLowerCase();
+        const scheme = before === "https" ? 5 : before.endsWith("http") ? 4 : 0;
+        if (!scheme) continue;
+        const rest = text.slice(at - scheme);
+        const end = rest.search(END);
+        found.push((end < 0 ? rest : rest.slice(0, end)).replace(AFTER, ""));
+        if (end < 0) break;
+        at += end - scheme - 3;
     }
     return found;
 }
 
-/** `url`'s host, path and query, or null when it isn't http(s). */
-function parts(url) {
-    const m = /^https?:\/\/([^/?#]+)([^?#]*)(\?[^#]*)?/i.exec(url);
-    if (!m) return null;
-    const host = m[1].replace(/^[^@]*@/, "").replace(/:\d+$/, "").toLowerCase();
-    return { host, path: m[2] || "/", query: m[3] ? m[3].slice(1) : "" };
-}
-
-/** Whether the path shape is a meeting rather than a download page or a dial-in helper. */
-function admits(provider, path) {
-    const segments = path.split("/").filter(Boolean).map((s) => s.toLowerCase());
-    switch (provider) {
-        case "zoom":
-            return segments.some((s) => ["j", "w", "s", "my"].includes(s));
-        case "googleMeet":
-            return segments.length === 1 && segments[0] !== "tel";
-        case "teams":
-            return segments.includes("meetup-join") || segments.includes("meet");
-        case "telemost":
-            return segments[0] === "j" && segments.length > 1;
-        case "slack":
-            return segments[0] === "huddle" && segments.length > 1;
-        case "faceTime":
-            return segments[0] === "join";
-        case "riverside":
-            return segments[0] === "studio";
-        default:
-            return segments.length > 0;
+/** @param {string} host @returns {Site | undefined} */
+function siteOf(host) {
+    for (let name = host.toLowerCase(); ; ) {
+        const site = SITES.get(name);
+        if (site) return site;
+        const dot = name.indexOf(".");
+        if (dot < 0) return undefined;
+        name = name.slice(dot + 1);
     }
 }
 
-/** A URL's provider; null when a known host fails its path rule (`zoom.us/download` is no meeting). */
-function classify(url) {
-    const p = parts(url);
-    if (!p) return null;
-    const hit = HOSTS.find(([, suffixes]) => suffixes.some((s) => p.host === s || p.host.endsWith("." + s)));
-    if (!hit) return "generic";
-    return admits(hit[0], p.path) ? hit[0] : null;
-}
-
 /**
- * The meeting link among `fields`, in precedence order (URL, location, notes). A named provider
- * anywhere beats a bare link found earlier, so a "reset your password" URL at the top of an
- * invite never wins over the Meet link below it.
+ * The link to join an event by: the first to a service we know in any of `fields`, else the first
+ * link there is.
  * @param {(string | null | undefined)[]} fields
- * @param {string} [account]
+ * @param {string} [account] Who was invited.
  * @returns {Link | null}
  */
 function detect(fields, account) {
-    /** @type {Link | null} */
-    let fallback = null;
-    for (const field of fields) {
-        if (!field) continue;
-        for (const url of webUrls(field)) {
-            const provider = classify(url);
-            if (!provider) continue;
-            if (provider !== "generic") return { provider, url, account };
-            if (!fallback) fallback = { provider, url, account };
+    /** @param {Provider} provider @param {string} url @returns {Link} */
+    const link = (provider, url) => (account ? { provider, url, account } : { provider, url });
+    let other = "";
+    for (const text of fields) {
+        if (!text) continue;
+        for (const url of addresses(text)) {
+            const parts = PARTS.exec(url);
+            if (!parts) continue;
+            const site = siteOf(parts[1]);
+            if (!site) other ||= url;
+            else if (site.meets.test(parts[2])) return link(site.provider, url);
         }
     }
-    return fallback;
+    return other ? link("generic", other) : null;
 }
 
 /**
- * The link to open in a browser: a Google Meet link names the account whose calendar carried it
- * (`authuser`), so someone signed into several Google accounts doesn't land on the chooser. A
- * link that names its own account was written deliberately and is left alone.
+ * The link for a browser. Google Meet opens as the invited account, which may not be the one the
+ * browser is signed in with first.
  * @param {Link} link
  */
-function webUrl(link) {
-    if (link.provider !== "googleMeet" || !link.account || /[?&]authuser=/.test(link.url)) return link.url;
-    const encoded = encodeURIComponent(link.account).replace(/%40/g, "@");
-    return link.url + (link.url.includes("?") ? "&" : "?") + "authuser=" + encoded;
+function webUrl({ provider, url, account }) {
+    if (provider !== "googleMeet" || !account || /[?&]authuser=/.test(url)) return url;
+    return `${url}${url.includes("?") ? "&" : "?"}authuser=${encodeURIComponent(account).replaceAll("%40", "@")}`;
 }
 
 /**
- * The desktop app's own URL, only where Apple's handlers make the rewrite unambiguous (Zoom and
- * Teams); null means open the web.
+ * The link for the service's own app, for those that have an address for it.
  * @param {Link} link
+ * @returns {string | null}
  */
-function appUrl(link) {
-    const p = parts(link.url);
-    if (!p) return null;
-    if (link.provider === "zoom") {
-        const segments = p.path.split("/").filter(Boolean);
-        const marker = segments.findIndex((s) => ["j", "w", "s"].includes(s.toLowerCase()));
-        const conference = marker >= 0 ? segments[marker + 1] : undefined;
-        if (!conference) return null;
-        const pwd = p.query.split("&").find((kv) => kv.startsWith("pwd="));
-        return `zoommtg://zoom.us/join?confno=${conference}${pwd ? "&" + pwd : ""}`;
+function appUrl({ provider, url }) {
+    if (provider !== "zoom" && provider !== "teams") return null;
+    const parts = PARTS.exec(url);
+    if (!parts) return null;
+    if (provider === "zoom") {
+        const number = /^\/[jsw]\/([^/]+)/i.exec(parts[2]);
+        const password = parts[3] && /(?:^|&)(pwd=[^&]+)/.exec(parts[3]);
+        return number ? `zoommtg://zoom.us/join?confno=${number[1]}${password ? `&${password[1]}` : ""}` : null;
     }
-    if (link.provider === "teams" && p.host.endsWith("teams.microsoft.com")) {
-        return "msteams:" + p.path + (p.query ? "?" + p.query : "");
-    }
-    return null;
+    // The app takes work accounts' meetings, not teams.live.com's.
+    if (parts[1].toLowerCase() !== "teams.microsoft.com") return null;
+    return `msteams:${parts[2]}${parts[3] ? `?${parts[3]}` : ""}`;
 }
 
-module.exports = { detect, webUrl, appUrl, TITLES, COLORS };
+module.exports = { detect, webUrl, appUrl, LOOKS };

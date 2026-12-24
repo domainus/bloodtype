@@ -62,8 +62,7 @@ pub fn HyperChoice.cap(c: HyperChoice) -> bloodtype.launcher.HyperCap {
     if c.key is .None || !c.glyph { .Keys } else if c.include_shift { .All } else { .NoShift }
 }
 
-/// Another key. A quick press means nothing for a different one, so it goes back to Nothing (Tinycast's
-/// `hyperKeySelection`).
+/// Another key. A quick press means nothing for a different one, so it goes back to Nothing.
 pub fn HyperChoice.with_key(c: HyperChoice, key: Option<str>) -> HyperChoice {
     let out = c.clone()
     if out.key != key { out.key = key.clone(); out.quick_press = "nothing" }
@@ -127,7 +126,7 @@ pub fn run_hyper(wishes: std.sync.Channel<Option<bloodtype.os.HyperConfig>>, don
 
 priv enum Awaited { Granted, Wish { config: Option<bloodtype.os.HyperConfig> }, Closed }
 
-/// Looks once a second, as Tinycast does (`HyperKeyManager.healthCheck`), and tells each change, so
+/// Looks once a second and tells each change, so
 /// each permission's row turns on its own.
 priv fn await_grants(wishes: std.sync.Channel<Option<bloodtype.os.HyperConfig>>, done: std.sync.Sink<Landed>) -> Awaited needs { bloodtype.os.Hyper, bloodtype.control.Poke } {
     let seen: Option<bloodtype.os.HyperGrants> = .None

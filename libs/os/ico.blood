@@ -1,0 +1,73 @@
+/// Windows icon files, which most sites' `favicon.ico` are: several sizes in one, each a PNG or a
+/// bitmap without its file header.
+namespace bloodtype.os
+
+priv fn is_ico(b: [u8]) -> bool { b.len() > 22 && b[0] == 0 && b[1] == 0 && b[2] == 1 && b[3] == 0 && half_at(b, 4) > 0 }
+
+/// The biggest picture in it; of two as big, the one with more colours.
+priv fn ico_decode(b: [u8]) -> image.Image fails { image.Error } {
+    let best: Option<(u32, u64, u64)> = .None
+    for i in 0..half_at(b, 4).to_u64() {
+        let entry = 6 + i * 16
+        if entry + 16 > b.len() { break }
+        let (size, start) = (word_at(b, entry + 8).to_u64(), word_at(b, entry + 12).to_u64())
+        if size < 40 || start + size > b.len() { continue }
+        // A side of 256 is written 0.
+        let side = if b[entry] == 0 { 256u32 } else { b[entry].to_u32() }
+        let rank = side * 64 + std.num.min(half_at(b, entry + 6), 63)
+        if best is .Some((had, _, _)) && had >= rank { continue }
+        best = .Some((rank, start, size))
+    }
+    let .Some((_, start, size)) = best else { fail image.Error.Malformed }
+    let one = b[start..start + size]
+    if one[0] == 0x89 { return image.decode(one, image.Caps.default())? }
+    bitmap(one)?
+}
+
+/// A bitmap as icons hold it: twice as high as the picture, for the mask under it, whose set bits are clear.
+priv fn bitmap(b: [u8]) -> image.Image fails { image.Error } {
+    let (head, w, h, bits) = (word_at(b, 0).to_u64(), word_at(b, 4), word_at(b, 8) / 2, half_at(b, 14))
+    if head < 40 || head > b.len() || w == 0 || h == 0 || w > 256 || h > 256 || word_at(b, 16) != 0 || !(bits == 1 || bits == 4 || bits == 8 || bits == 24 || bits == 32) { fail image.Error.Unsupported }
+    let used = word_at(b, 32)
+    if used > 256 { fail image.Error.Malformed }
+    let colours = if bits > 8 { 0u32 } else if used == 0 { 1u32 << bits } else { used }
+    let from = head + colours.to_u64() * 4
+    let (wide, high) = (w.to_u64(), h.to_u64())
+    let row = (wide * bits.to_u64() + 31) / 32 * 4
+    let mask = from + row * high
+    let mask_row = (wide + 31) / 32 * 4
+    if mask > b.len() { fail image.Error.Malformed }
+    let pixels: Vec<u8> = Vec.with_capacity(wide * high * 4)
+    let seen = false
+    for y in 0..high {
+        let line = from + (high - 1 - y) * row
+        for x in 0..wide {
+            if bits >= 24 {
+                let p = line + x * (bits / 8).to_u64()
+                for c in [b[p + 2], b[p + 1], b[p]] { pixels.push(c) }
+                let a: u8 = if bits == 32 { b[p + 3] } else { 0 }
+                if a != 0 { seen = true }
+                pixels.push(a)
+            } else {
+                let bit = x * bits.to_u64()
+                let index = b[line + bit / 8].to_u32() >> (8 - bits - (bit % 8).to_u32()) & ((1u32 << bits) - 1)
+                let p = head + index.to_u64() * 4
+                if index >= colours { fail image.Error.Malformed }
+                for c in [b[p + 2], b[p + 1], b[p], 0u8] { pixels.push(c) }
+            }
+        }
+    }
+    // Only a 32-bit one may say how clear it is itself; for the others the mask does.
+    if !seen {
+        for y in 0..high {
+            let line = mask + (high - 1 - y) * mask_row
+            for x in 0..wide {
+                let clear = line + mask_row <= b.len() && b[line + x / 8] >> (7 - (x % 8).to_u8()) & 1 == 1
+                if !clear { pixels[(y * wide + x) * 4 + 3] = 255 }
+            }
+        }
+    }
+    image.Image { w, h, pixels }
+}
+
+priv fn half_at(b: [u8], at: u64) -> u32 { b[at].to_u32() | b[at + 1].to_u32() << 8 }

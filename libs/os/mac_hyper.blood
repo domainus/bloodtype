@@ -1,5 +1,5 @@
-/// The Hyper key's event tap (Tinycast's `Service/HyperKeyTap.swift`). Left out on purpose, as in
-/// Blood Type before: Secure Input, Universal Control, input sources on a quick press, and looking for
+/// The Hyper key as macOS runs it: an event tap, and Caps Lock remapped. Left out on purpose:
+/// Secure Input, Universal Control, input sources on a quick press, and looking for
 /// other Hyper key apps.
 namespace bloodtype.os
 
@@ -60,7 +60,7 @@ fn mac_hyper_ask(grant: HyperGrant) needs { TapSys, std.sys.Process } fails { Re
 
 fn mac_hyper_start(config: HyperConfig) -> HyperPort needs { Cf, TapSys, MainSys, LockSys, std.os.Libc, std.sys.Net, std.sys.Process } fails { Refused } {
     // Without Input Monitoring the tap still sees modifiers move but no key, so Hyper would seem to do
-    // nothing. (Tinycast asks for Accessibility alone.)
+    // nothing.
     if mac_grants().missing().is_some() { fail Refused { why: "The Hyper Key needs Blood Type turned on under System Settings → Privacy & Security → Accessibility and Input Monitoring" } }
     let pipe = pipe_open()?
     let .Some(context) = tap_start(pipe, .Hyper, [(AT_CONFIG, pack_config(config))]) else {

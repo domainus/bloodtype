@@ -1,0 +1,44 @@
+/// Finding a website's icon, and reading icon files.
+namespace bloodtype.os
+
+test "a page's own icons come best first, and other sites' not at all" {
+    let page = "<HEAD><link rel=\"stylesheet\" href=\"/a.css\"><LINK REL='shortcut icon' HREF='/f.ico?a=1&amp;b=2'><link href=/big.png sizes=512x512 rel=icon><link rel=icon sizes=\"96x96\" href=\"i/96.png\"><link rel=\"icon\" type=\"image/svg+xml\" href=\"//static.linear.app/i.svg\"><link rel=\"apple-touch-icon\" data-href=\"/no.png\" href=\"/touch.png\"><link rel=\"mask-icon\" href=\"/mask.svg\"><link rel=icon href=\"https://cdn.example.com/i.png\"><link rel=icon href=\"data:image/png;base64,AA\"><link rel=icon"
+    assert(page_icons(page, "https://linear.app/start/") == ["https://linear.app/touch.png", "https://static.linear.app/i.svg", "https://linear.app/start/i/96.png", "https://linear.app/big.png", "https://linear.app/f.ico?a=1&b=2"])
+    assert(page_icons("no icons <link>", "https://a.com/").is_empty())
+}
+
+test "a site is what someone registered, over https" {
+    assert(same_site("https://linear.app/", "https://www.linear.app/x") && same_site("https://a.co.uk", "https://b.a.co.uk"))
+    assert(!same_site("https://linear.app/", "https://linear.app.evil.com/") && !same_site("https://a.co.uk", "https://b.co.uk"))
+    assert(!same_site("https://linear.app/", "http://linear.app/") && !same_site("https://10.0.0.1/", "https://10.1.0.2/"))
+}
+
+/// An icon file of one bitmap, `bits` deep and 2 by 1, from its colours, row and mask.
+priv fn one_icon(bits: u8, rest: [u8]) -> Vec<u8> {
+    let size = (40 + rest.len()).to_u8()
+    let b: Vec<u8> = [0, 0, 1, 0, 1, 0, 2, 1, 0, 0, 1, 0, bits, 0, size, 0, 0, 0, 22, 0, 0, 0]
+    for x in [40u8, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 1, 0, bits, 0] { b.push(x) }
+    for _ in 0..24 { b.push(0) }
+    for x in rest { b.push(x) }
+    b
+}
+
+test "bitmaps in icon files keep their colours and what is clear" {
+    let deep = one_icon(32, [1, 2, 3, 128, 4, 5, 6, 255, 0, 0, 0, 0])
+    assert(is_ico(deep) && ico_decode(deep)?.pixels == [3, 2, 1, 128, 6, 5, 4, 255])
+    let flat = one_icon(24, [1, 2, 3, 4, 5, 6, 0, 0, 0x40, 0, 0, 0])
+    assert(ico_decode(flat)?.pixels == [3, 2, 1, 255, 6, 5, 4, 0])
+    let two = one_icon(1, [1, 2, 3, 0, 4, 5, 6, 0, 0x40, 0, 0, 0, 0x80, 0, 0, 0])
+    assert(ico_decode(two)?.pixels == [3, 2, 1, 0, 6, 5, 4, 255])
+}
+
+test "a cut or senseless icon file is refused, not read past its end" {
+    let whole = one_icon(32, [1, 2, 3, 128, 4, 5, 6, 255, 0, 0, 0, 0])
+    for n in 23..whole.len() { let cut = try ico_decode(whole[0..n]); assert(cut is .Err(_)) }
+    for at in 0..whole.len() {
+        let odd = whole.clone()
+        odd[at] = 255
+        // Whatever it makes of it, it answers.
+        let _ = try ico_decode(odd)
+    }
+}

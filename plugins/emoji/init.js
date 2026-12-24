@@ -2,7 +2,7 @@
 // plus a grid to browse them. Enter pastes into the app you came from; ⌘C copies.
 //
 // Behaviour follows Raycast's "Search Emoji & Symbols" (recently used first, a skin tone
-// preference) and Tinycast's rule that nothing runs per keystroke: the rows are handed to the
+// preference). Nothing runs per keystroke: the rows are handed to the
 // host once, as data, and the host's own matcher ranks them.
 
 const plugin = require("@bloodtype/plugin");

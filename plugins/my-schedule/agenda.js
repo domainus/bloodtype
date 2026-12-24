@@ -7,7 +7,7 @@ const meeting = require("./meeting");
 /** The event's meeting link: its URL, location and notes in that order. @param {CalendarEvent} e */
 const linkOf = (e) => meeting.detect([e.url, e.location, e.notes], e.account);
 
-/** What counts as happening: timed, not declined (Tinycast's `UpcomingWindow.agenda`). @param {CalendarEvent} e */
+/** What counts as happening: timed, not declined. @param {CalendarEvent} e */
 const counts = (e) => !e.allDay && e.status !== "declined";
 
 /** "Show events in the menu bar": how many minutes before it starts an event shows. @type {Record<string, number>} */
@@ -95,7 +95,7 @@ function plan(events, settings, now, dismissed, mac) {
     const rows = [];
     if (event) {
         const link = linkOf(event);
-        if (link) rows.push({ title: `Join ${meeting.TITLES[link.provider]}`, command: "join-event", context: { link } });
+        if (link) rows.push({ title: `Join ${meeting.LOOKS[link.provider].title}`, command: "join-event", context: { link } });
         rows.push({ title: `Dismiss “${short(named(event))}”`, command: "dismiss-event", context: { id: event.id } }, { type: "separator" });
     }
     const tomorrow = midnight(now, 1);

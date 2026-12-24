@@ -453,7 +453,7 @@
     },
     {
       "name": "ImageSpec",
-      "doc": "An image with its source and how to draw it. Give exactly one source: `glyph`, `symbol`, `url`, `asset`, `file`, `fileIcon`, `app` or `color`. Pictures load off the UI thread; the row draws `fallback` (else nothing) until one lands or when it fails.",
+      "doc": "An image with its source and how to draw it. Give exactly one source: `glyph`, `symbol`, `url`, `asset`, `file`, `fileIcon`, `app`, `mcpServer` or `color`. Pictures load off the UI thread; the row draws `fallback` (else nothing) until one lands or when it fails.",
       "fields": [
         {
           "name": "glyph",
@@ -495,6 +495,12 @@
           "name": "app",
           "type": "string",
           "doc": "An app's icon, by bundle id (`com.apple.Safari`), name (`Safari`) or path.",
+          "optional": true
+        },
+        {
+          "name": "mcpServer",
+          "type": "string",
+          "doc": "The icon of an MCP server set up in OpenCode, by its name there (`McpTool.server`). One that runs on this computer usually has none, so give a `fallback`.",
           "optional": true
         },
         {

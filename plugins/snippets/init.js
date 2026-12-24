@@ -2,10 +2,9 @@
 // keyword. The host's key monitor matches keywords (`AddTextTrigger`); this plugin never sees
 // a keystroke.
 //
-// Placeholders are Tinycast's (and Raycast's) set, filled in when the snippet is pasted, copied
-// or expanded: see shared/placeholders.js. A formatted snippet is written in Markdown (formatted.js). A snippet with an `{argument}` asks for its values first, in
-// the launcher, then pastes into the app it was asked from (Tinycast's argument dialog,
-// `Tinycast/Features/Snippets/UI/SnippetArgumentFields.swift`).
+// Placeholders are filled in when the snippet is pasted, copied or expanded: see shared/placeholders.js.
+// A formatted snippet is written in Markdown (formatted.js). A snippet with an `{argument}` asks for its
+// values first, in the launcher, then pastes into the app it was asked from.
 
 const plugin = require("@bloodtype/plugin");
 const place = require("../shared/placeholders");

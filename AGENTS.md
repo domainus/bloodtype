@@ -6,7 +6,7 @@
 
 [`ARCHITECTURE.md`](ARCHITECTURE.md) has each package, what it may reach, and "Where does it go?".
 
-- **`plugins/`**: the built-in JavaScript plugins, and the default place for a new feature. A change here needs no build. Start one with `scripts/new-plugin.sh <id>`.
+- **`plugins/`**: the built-in JavaScript plugins, and the default place for a new feature. A change here needs no build. Start one with `scripts/new-plugin.sh <id>`. The `demo-*` ones show off the contract: running with `--resources resources` has them, the packaged app only with `scripts/build-app.sh --demos`.
 - **`libs/`**: headless engines, one package each (search, calculator, launcher, plugins, Quick AI, the OS layer…), and `kit`, the look.
 - **`app/`**: the app itself: a pure `update`, the views, and workers for anything that waits.
 - **`contract/`**: the plugin contract. TypeScript, docs and the app's own list of methods are generated from it.
@@ -23,7 +23,7 @@
 - **Tests** sit beside the code as `*_tests.blood`. State machines are model checked with `verify`: a new one gets its invariants checked over every reachable state. Prefer that to examples. How something looks is judged from a snap.
 - **Changing the plugin contract:** edit `contract/contract.json` (and `contract/commands.d.ts` when a command's arguments or reply change), run `python3 scripts/gen-contract.py`, then implement it in `app/services.blood` or `resources/runtime.js`. Never edit a generated file by hand; each says so at its top.
 - Keep personal paths, hostnames and credentials out of code, scripts and commits.
-- GitHub Actions runs the checks in `.github/workflows` for pull requests by itself. Release is the exception: it is started by hand when a Homebrew build is wanted; then the tap is updated by hand (`scripts/release.sh` says how).
+- GitHub Actions runs the checks in `.github/workflows` for pull requests and pushes to `main` by itself. Release and Publish are the exceptions. When a Homebrew build is wanted, start the Release workflow by hand; or build the zip on a Mac with `scripts/release.sh --zip`, put it on a throwaway branch and start Publish, which needs no Mac. Then the tap is updated by hand (`scripts/publish.sh` says how).
 
 ## The macOS code
 

@@ -232,6 +232,8 @@ refused_hotkeys: Array<string>,
  */
 uptime_ms: number, };
 type Switch = "on" | "off";
+/** Which display the launcher opens on: the mouse's, the one with the window in front (or the mouse's without one), or the main one. */
+type ShowOn = "mouse" | "window" | "main";
 type TaskInfo = { 
 /**
  * `plugin.id`.

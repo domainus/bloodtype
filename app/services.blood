@@ -68,6 +68,7 @@ fn own_service(mut s: State, m: bloodtype.plugins.Method, move args: Vec<std.jso
 /// Does a call that is allowed.
 fn perform_service(mut s: State, plugin: str, move call: bloodtype.plugins.Call, mut cmds: ui.Cmds<Msg>) {
     let .Some(m) = method(call.method) else { return }
+    if s.store.mode is .ReadOnly && outward(m, call) { refuse(mut s, plugin, call.id, "a preview only draws: ${call.method} was refused"); return }
     match m {
         .ToastShow => match read_toast(plugin, call) {
             .Ok(toast) => { note(mut s, plugin, .Toast, toast.title); toast_event(mut s, .Show(toast)) }

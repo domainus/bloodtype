@@ -1,190 +1,25 @@
-/// Where the launcher stands: its default spot, dragging it by the search bar or the foot with
-/// dotted guides it snaps to, and the spot it was dropped at, kept per display until Reset Window
-/// Position or a drop back home.
-///
-/// After Tinycast (`Tinycast/Palette/PalettePlacement.swift`, `PaletteWindowController.swift`'s
-/// Dragging section, `PaletteDropGuideView.swift`) and Raycast's guides, which are the same three
-/// lines: the home spot's left and right edges, top to bottom of the screen, and its top edge across
-/// it. The default top is 18% of the display's full height, as Raycast measures; Tinycast takes 18%
-/// of the area under the menu bar. All of it is in points from one display's top left.
+/// Where the launcher stands: the display it opens on, its home spot there or the spot it was dropped
+/// at, kept per display until Reset Window Position or a drop back home, and the drag in between
+/// (`drag.blood`).
 namespace bloodtype
-
-@derive(Copy, Eq, Show, std.Json)
-pub struct Spot { pub x: f32, pub y: f32 }
-
-/// The default spot's top, as a fraction of the display's height (Tinycast's
-/// `paletteTopMarginFraction`).
-pub const TOP_FRACTION: f32 = 0.18
-/// How near the centre line (or the home height on it) a drag has to come to snap
-/// (`paletteSnapDistance`).
-priv const SNAP: f32 = 8.0
-/// A drag faster than this many points a second passes a guide without latching onto it, so a fling
-/// across the screen isn't caught (`maxSnapEntrySpeedPointsPerSecond`).
-priv const MAX_ENTRY_SPEED: f32 = 600.0
-/// A remembered spot is dropped once less than this much of the search bar would show, so the panel
-/// can always be grabbed again (`paletteMinimumVisible`).
-priv const MIN_VISIBLE: f32 = 44.0
-/// How long a guide lights up when the panel snaps onto it (twice `dropGuide`), and how long the
-/// guides take to go.
-priv const FLASH_MS: u64 = 480
-priv const LEAVE_MS: u64 = 240
-/// Guides fade once the panel is this far from them, over `FADE_OVER` more.
-priv const FADE_FROM: f32 = 36.0
-priv const FADE_OVER: f32 = 180.0
-
-/// A display: what a spot on it is saved under, and where it is among the others, y down.
-@derive(Eq, Show)
-pub struct Monitor { pub key: str, pub at: Spot, pub w: f32, pub h: f32 }
-
-/// The launcher's size, and how tall its search bar is: the part that has to stay on screen.
-@derive(Copy, Eq)
-pub struct Extent { pub w: f32, pub h: f32, pub bar: f32 }
-
-/// The untouched spot: centred, its top `TOP_FRACTION` of the way down.
-pub fn home_spot(m: Monitor, e: Extent) -> Spot { Spot { x: (m.w - e.w) / 2.0, y: std.f32.round(m.h * TOP_FRACTION) } }
-
-/// Dropped spots by display, as the panel's top left: the document `window-position`.
-@derive(std.Json, Eq, Show)
-pub struct Spots { pub spots: Map<str, Vec<f32>> }
-
-/// Where the launcher opens on `m`: its dropped spot while enough of the search bar would show
-/// (`PalettePlacement.restored`), else home.
-pub fn opening(saved: Spots, m: Monitor, e: Extent) -> Spot {
-    let .Some(kept) = saved.spots.get_view_str(m.key) else { return home_spot(m, e) }
-    if kept.len() != 2 { return home_spot(m, e) }
-    let (x, y) = (kept[0], kept[1])
-    let shown_w = std.num.min(x + e.w, m.w) - std.num.max(x, 0.0)
-    let shown_h = std.num.min(y + e.bar, m.h) - std.num.max(y, 0.0)
-    if shown_w >= MIN_VISIBLE && shown_h >= MIN_VISIBLE { Spot { x, y } } else { home_spot(m, e) }
-}
-
-/// Which guides the panel sits on. `Home`: a drop here forgets the display's spot.
-@derive(Copy, Eq, Show)
-pub enum Snap { Free, Centred, Home }
-
-/// Which guides light up.
-@derive(Copy, Eq, Show)
-pub enum Lit { None, Sides, Top, Both }
-
-/// A drag in progress, on display `on`.
-@derive(Eq, Show)
-pub struct Drag {
-    pub on: Monitor
-    /// The pointer's offset in the panel when it was pressed.
-    pub grab: Spot
-    /// Where the panel was when the drag began: Escape puts it back.
-    pub from: Spot
-    pub from_on: Monitor
-    /// Where it is now (snapped).
-    pub at: Spot
-    pub snap: Snap
-    /// The last pointer sample and when, for its speed.
-    pub last: Spot
-    pub last_ms: u64
-    pub lit: Lit = .None
-    pub lit_until: u64 = 0
-}
-
-@derive(Eq, Show)
-pub enum Dragging {
-    Resting
-    /// Pressed on a drag handle; the panel hasn't moved yet.
-    Pressed { drag: Drag }
-    Moving { drag: Drag }
-}
-
-@derive(Eq, Show)
-pub enum DragEvent {
-    /// A press on a drag handle, `grab` into the panel, which sits at `at` on `on`.
-    Press { on: Monitor, at: Spot, grab: Spot, now: u64 }
-    Move { on: Monitor, pointer: Spot, now: u64 }
-    Release
-    /// Called off (Escape, focus lost): the panel goes back.
-    Cancel
-    /// The frame clock, for a guide's flash.
-    Tick { now: u64 }
-}
-
-/// What the caller does after a transition.
-@derive(Eq, Show)
-pub enum DragEffect {
-    Place { on: Monitor, at: Spot }
-    Guides
-    HideGuides
-    Keep { on: Monitor, at: Spot }
-    Forget { on: Monitor }
-}
-
-pub fn drag_step(mut state: Dragging, e: Extent, event: DragEvent) -> Vec<DragEffect> {
-    match (std.mem.replace(mut state, .Resting), event) {
-        (_, .Press { on, at, grab, now }) => {
-            // Already on a guide counts as on it, so a drag that starts home doesn't flash.
-            let h = home_spot(on, e)
-            let snap: Snap = if !near(at.x, h.x, 1.0) { .Free } else if near(at.y, h.y, 1.0) { .Home } else { .Centred }
-            state = .Pressed(Drag { on: on.clone(), grab, from: at, from_on: on.clone(), at, snap, last: Spot { x: at.x + grab.x, y: at.y + grab.y }, last_ms: now })
-            []
-        }
-        (.Pressed(drag), .Move { on, pointer, now }) | (.Moving(drag), .Move { on, pointer, now }) => {
-            let d = drag.clone()
-            moved(mut d, e, on, pointer, now)
-            let effects: Vec<DragEffect> = [.Place { on: d.on.clone(), at: d.at }, .Guides]
-            state = .Moving(d)
-            effects
-        }
-        (.Pressed(_), .Release) | (.Pressed(_), .Cancel) => []
-        (.Moving(drag), .Release) => [.HideGuides, if drag.snap is .Home { .Forget(drag.on.clone()) } else { .Keep { on: drag.on.clone(), at: drag.at } }]
-        (.Moving(drag), .Cancel) => [.Place { on: drag.from_on.clone(), at: drag.from }, .HideGuides]
-        (.Moving(drag), .Tick(now)) => {
-            let d = drag.clone()
-            let ended = !(d.lit is .None) && now >= d.lit_until
-            if ended { d.lit = .None }
-            state = .Moving(d)
-            if ended { [.Guides] } else { [] }
-        }
-        (was, _) => { state = was.clone(); [] }
-    }
-}
-
-priv fn near(a: f32, b: f32, by: f32) -> bool { std.f32.abs(a - b) <= by }
-
-priv fn moved(mut d: Drag, e: Extent, on: Monitor, pointer: Spot, now: u64) {
-    let seconds = std.num.max(now.saturating_sub(d.last_ms), 1).to_f32() / 1000.0
-    let (dx, dy) = (pointer.x - d.last.x, pointer.y - d.last.y)
-    let speed = std.f32.sqrt(dx * dx + dy * dy) / seconds
-    d.last = pointer
-    d.last_ms = now
-    if on.key != d.on.key {
-        // Onto another display: its own guides, nothing latched yet.
-        d.on = on.clone()
-        d.snap = .Free
-        d.lit = .None
-    }
-    let raw = Spot { x: pointer.x - d.grab.x, y: pointer.y - d.grab.y }
-    let h = home_spot(d.on, e)
-    let snap = snapped(raw, h, d.snap, speed)
-    d.at = match snap { .Free => raw, .Centred => Spot { x: h.x, y: raw.y }, .Home => h }
-    // A guide lights as the panel lands on it (Tinycast's `flash`).
-    let lit: Lit = match (d.snap, snap) { (.Free, .Centred) => .Sides, (.Free, .Home) => .Both, (.Centred, .Home) => .Top, _ => .None }
-    if !(lit is .None) { d.lit = lit; d.lit_until = now + FLASH_MS }
-    d.snap = snap
-}
-
-/// `PalettePlacement.snapped`, without its detent at the screen's middle, which no guide shows: the
-/// centre line catches within `SNAP` and holds to twice that once caught; home's height only on it. A
-/// fast drag passes a guide it isn't already on.
-pub fn snapped(raw: Spot, h: Spot, was: Snap, speed: f32) -> Snap {
-    let entering = speed <= MAX_ENTRY_SPEED
-    let centred = !(was is .Free)
-    if !near(raw.x, h.x, if centred { 2.0 * SNAP } else { SNAP }) || !(centred || entering) { return .Free }
-    if near(raw.y, h.y, SNAP) && (entering || was is .Home) { .Home } else { .Centred }
-}
-
-/// The guide overlay: which display it covers, and since when it is on its way out.
-pub struct GuideShow { pub drag: Drag, pub gone_from: Option<u64> = .None }
 
 /// What a drag handle reported, waiting for the window's thread to say where the pointer is.
 @derive(Copy, Eq)
 pub struct Handle { pub kind: ui.DragKind, pub x: f32, pub y: f32 }
+
+/// Whether the panel is to be put somewhere at the window's next turn.
+@derive(Copy, Eq)
+pub enum Put {
+    Settled
+    /// About to show: on the display the user chose.
+    Opening
+    /// Reset while it shows: home, on the display it is on.
+    Homing
+}
+
+/// The document `window-screen`.
+@derive(std.Json)
+priv struct Showing { on: bloodtype.control.ShowOn }
 
 pub struct Placement {
     pub drag: Dragging = .Resting
@@ -194,12 +29,16 @@ pub struct Placement {
     /// The panel's top left among the displays; `.None` until one is known.
     pub at: Option<Spot> = .None
     pub handles: Vec<Handle> = []
-    /// The panel is about to show, or was reset: put it where it opens.
-    pub opens: bool = false
-    pub guides: Option<GuideShow> = .None
+    pub put: Put = .Settled
+    /// The mouse's display unless the user says otherwise.
+    pub show_on: bloodtype.control.ShowOn = .Mouse
+    pub guides: Option<Guides> = .None
 }
 
-pub fn Placement.load(store: bloodtype.store.Store) -> Placement needs { std.sys.Fs } { Placement { saved: store.read<Spots>("window-position") ?? Spots { spots: [] } } }
+pub fn Placement.load(store: bloodtype.store.Store) -> Placement needs { std.sys.Fs } {
+    let show_on: bloodtype.control.ShowOn = if store.read<Showing>("window-screen") is .Some(kept) { kept.on } else { .Mouse }
+    Placement { saved: store.read<Spots>("window-position") ?? Spots { spots: [] }, show_on }
+}
 
 /// The frame clock runs while the panel is dragged and until the guides have gone.
 pub fn Placement.is_moving(p: Placement) -> bool { !(p.drag is .Resting) || p.guides.is_some() }
@@ -210,7 +49,27 @@ fn extent(s: State) -> Extent { Extent { w: kit.PANEL_W, h: kit.PANEL_H, bar: s.
 pub fn reset_position(mut s: State) {
     s.native.position.saved = Spots { spots: [] }
     save(mut s, s.store.save("window-position", s.native.position.saved))
-    if !(s.phase is .Hidden) { s.native.position.opens = true }
+    if !(s.phase is .Hidden) { s.native.position.put = .Homing }
+}
+
+/// The displays the launcher can open on, as Settings lists them.
+const SHOW_ON: [(bloodtype.control.ShowOn, str); 3] = [(.Mouse, "Screen with mouse"), (.Window, "Screen with active window"), (.Main, "Main screen")]
+
+fn show_on_title(on: bloodtype.control.ShowOn) -> str {
+    for (which, title) in SHOW_ON { if which == on { return title.clone() } }
+    ""
+}
+
+/// Chooses the display the launcher opens on from the next time.
+pub fn choose_screen(mut s: State, on: bloodtype.control.ShowOn) {
+    s.native.position.show_on = on
+    save(mut s, s.store.save("window-screen", Showing { on }))
+}
+
+fn screen_answer(mut s: State, set: Option<bloodtype.control.ShowOn>) -> bloodtype.control.Reply {
+    let .Some(on) = set else { return .Unchanged("the launcher opens on: ${show_on_title(s.native.position.show_on)}") }
+    choose_screen(mut s, on)
+    .Done("the launcher opens on: ${show_on_title(on)}")
 }
 
 /// Calls a drag off. False when there is none.
@@ -221,42 +80,74 @@ pub fn cancel_drag(mut s: State) -> bool {
 }
 
 priv fn send_drag(mut s: State, event: DragEvent) {
-    let e = extent(s)
-    for effect in drag_step(mut s.native.position.drag, e, event) {
-        match effect {
-            .Place { on, at } => s.native.position.at = .Some(Spot { x: on.at.x + at.x, y: on.at.y + at.y })
-            .Guides => if s.native.position.drag is .Moving(d) { s.native.position.guides = .Some(GuideShow { drag: d.clone() }) }
-            .HideGuides => if move std.mem.replace(mut s.native.position.guides, .None) is .Some(g) { s.native.position.guides = .Some(GuideShow { drag: g.drag.clone(), gone_from: .Some(s.now_ms) }) }
-            .Keep { on, at } => {
-                s.native.position.saved.spots.insert(on.key.clone(), [at.x, at.y])
-                save(mut s, s.store.save("window-position", s.native.position.saved))
-            }
-            .Forget(on) => {
-                let _ = s.native.position.saved.spots.remove(on.key)
-                save(mut s, s.store.save("window-position", s.native.position.saved))
-            }
+    let effect = drag_step(mut s.native.position.drag, s.native.position.monitors, extent(s), event)
+    match s.native.position.drag {
+        .Moving(drag) => s.native.position.guides = .Some(Guides { drag })
+        _ => if s.native.position.guides is .Some(g) && g.over is .None { s.native.position.guides = .Some(Guides { drag: g.drag, over: .Some(s.now_ms) }) }
+    }
+    match effect {
+        .Some(.Place { on, at }) => s.native.position.at = .Some(s.native.position.monitors[on].at.plus(at))
+        .Some(.Drop { on, at, home }) => {
+            let key = s.native.position.monitors[on].key.clone()
+            if home { let _ = s.native.position.saved.spots.remove(key) } else { s.native.position.saved.spots.insert(key, [at.x, at.y]) }
+            save(mut s, s.store.save("window-position", s.native.position.saved))
         }
+        .None => {}
     }
 }
 
 /// Where the machine says things are, in points from the main display's top left.
-pub struct Sight { pub monitors: Vec<Monitor>, pub pointer: Option<Spot>, pub panel: Option<Spot> }
+pub struct Sight {
+    /// The main one first.
+    pub monitors: Vec<Monitor>
+    pub pointer: Option<Spot>
+    pub panel: Option<Spot>
+    /// The window in front, looked for only when it decides where the launcher opens.
+    pub window: Option<bloodtype.os.Rect> = .None
+}
+
+/// The display to open on, as its place in `seen.monitors`. Without a window in front it is the
+/// mouse's, and without a mouse the main one.
+fn Sight.opens_on(seen: Sight, on: bloodtype.control.ShowOn) -> u64 {
+    if on is .Main { return 0 }
+    if on is .Window { if seen.window is .Some(w) { if mostly_on(seen.monitors, w) is .Some(i) { return i } } }
+    if seen.pointer is .Some(p) { if locate(seen.monitors, p) is .Some(found) { return found.0 } }
+    0
+}
+
+/// The display that shows the most of `r`.
+priv fn mostly_on(monitors: [Monitor], r: bloodtype.os.Rect) -> Option<u64> {
+    let best: Option<u64> = .None
+    let most: f32 = 0.0
+    for i in 0..monitors.len {
+        let m = monitors[i]
+        let (across, down) = (overlap(r.x.to_f32() - m.at.x, r.w.to_f32(), m.w), overlap(r.y.to_f32() - m.at.y, r.h.to_f32(), m.h))
+        if across > 0.0 && down > 0.0 && across * down > most { most = across * down; best = .Some(i) }
+    }
+    best
+}
 
 /// Whether `position_turn` has to look at the displays and the pointer.
-pub fn Placement.is_curious(p: Placement) -> bool { p.opens || !p.handles.is_empty() || !(p.drag is .Resting) }
+pub fn Placement.is_curious(p: Placement) -> bool { !(p.put is .Settled) || !p.handles.is_empty() || !(p.drag is .Resting) }
 
 /// Moves the panel: once as it opens, and after the pointer in a drag. The pointer is asked of the
 /// OS, not of the panel's own events, which lag a window that moves under it.
 pub fn position_turn(mut s: State, seen: Sight) {
     let now = s.now_ms
-    if s.native.position.opens {
-        s.native.position.opens = false
+    let put = std.mem.replace(mut s.native.position.put, .Settled)
+    if !(put is .Settled) {
+        // A drag goes by the displays it began with.
+        let _ = cancel_drag(mut s)
         if !seen.monitors.is_empty() {
             // `from_top` turns the place over with these, so it needs them before any drag.
             s.native.position.monitors = seen.monitors.clone()
-            let m = seen.monitors[0]
+            let on = match put {
+                .Homing => if seen.panel is .Some(p) { mostly_on(seen.monitors, bloodtype.os.Rect { x: p.x.to_f64(), y: p.y.to_f64(), w: kit.PANEL_W.to_f64(), h: kit.PANEL_H.to_f64() }) ?? 0 } else { 0 }
+                _ => seen.opens_on(s.native.position.show_on)
+            }
+            let m = seen.monitors[on]
             let at = opening(s.native.position.saved, m, extent(s))
-            s.native.position.at = .Some(Spot { x: m.at.x + at.x, y: m.at.y + at.y })
+            s.native.position.at = .Some(m.at.plus(at))
         }
     }
     let handles = std.mem.replace(mut s.native.position.handles, [])
@@ -265,13 +156,13 @@ pub fn position_turn(mut s: State, seen: Sight) {
     for h in handles {
         match h.kind {
             .Start => {
+                let _ = cancel_drag(mut s)
                 s.native.position.monitors = seen.monitors.clone()
                 let (.Some(p), .Some(panel)) = (seen.pointer, seen.panel) else { continue }
                 // Where the press was in the panel, whatever has moved since.
                 if locate(seen.monitors, p) is .Some(found) {
-                    let m = found.0.clone()
-                    let at = Spot { x: panel.x - m.at.x, y: panel.y - m.at.y }
-                    send_drag(mut s, .Press { on: m, at, grab: Spot { x: h.x, y: h.y }, now })
+                    let at = panel.minus(seen.monitors[found.0].at)
+                    send_drag(mut s, .Press { on: found.0, at, grab: Spot { x: h.x, y: h.y }, now })
                 }
             }
             .Move => follow_pointer(mut s, seen.pointer, now)
@@ -284,26 +175,22 @@ pub fn position_turn(mut s: State, seen: Sight) {
 }
 
 priv fn follow_pointer(mut s: State, pointer: Option<Spot>, now: u64) {
-    if s.native.position.drag is .Resting { return }
-    let .Some(p) = pointer else { return }
-    if locate(s.native.position.monitors, p) is .Some(found) {
-        // A pointer that rests moves nothing, and has no speed to forget.
-        let still = match s.native.position.drag { .Pressed(d) | .Moving(d) => d.last == found.1 && d.on.key == found.0.key, _ => true }
-        if !still { send_drag(mut s, .Move { on: found.0.clone(), pointer: found.1, now }) }
-    }
+    let (.Some(drag), .Some(p)) = (s.native.position.drag.now(), pointer) else { return }
+    let .Some((on, pointer)) = locate(s.native.position.monitors, p) else { return }
+    // A pointer that rests moves nothing, and has no speed to forget.
+    if on != drag.on || pointer != drag.seen { send_drag(mut s, .Point { on, pointer, now }) }
 }
 
-/// The frame clock.
+/// The frame clock: the guides glow and fade by it.
 pub fn position_tick(mut s: State) {
-    send_drag(mut s, .Tick(s.now_ms))
-    if s.native.position.guides is .Some(g) { if g.gone_from is .Some(from) { if s.now_ms >= from + LEAVE_MS { s.native.position.guides = .None } } }
+    if s.native.position.guides is .Some(g) && g.is_gone(s.now_ms) { s.native.position.guides = .None }
 }
 
 /// The display a point is on, and the point from its top left.
-priv fn locate(monitors: [Monitor], p: Spot) -> Option<(Monitor, Spot)> {
-    for m in monitors {
-        let local = Spot { x: p.x - m.at.x, y: p.y - m.at.y }
-        if local.x >= 0.0 && local.y >= 0.0 && local.x < m.w && local.y < m.h { return .Some((m.clone(), local)) }
+priv fn locate(monitors: [Monitor], p: Spot) -> Option<(u64, Spot)> {
+    for i in 0..monitors.len {
+        let local = p.minus(monitors[i].at)
+        if local.x >= 0.0 && local.y >= 0.0 && local.x < monitors[i].w && local.y < monitors[i].h { return .Some((i, local)) }
     }
     .None
 }
@@ -324,8 +211,9 @@ priv fn main_height(monitors: [Monitor]) -> f32 {
     if monitors.is_empty() { 0.0 } else { monitors[0].h }
 }
 
-/// Looks at the displays, the main one first, and the pointer. Window's thread.
-pub fn look_around(mut w: ui.Window) -> Sight needs { ui.WindowHost, bloodtype.os.Accessibility, bloodtype.os.Desktop } {
+/// Looks at the displays, the main one first, the pointer, and with `window` the window in front.
+/// Window's thread.
+pub fn look_around(mut w: ui.Window, window: bool) -> Sight needs { ui.WindowHost, bloodtype.os.Accessibility, bloodtype.os.Desktop } {
     let monitors: Vec<Monitor> = []
     if std.os.macos() {
         let screens = try { bloodtype.os.Accessibility.screens(.None)? } catch { bloodtype.os.Refused { .. } => [] }
@@ -336,16 +224,17 @@ pub fn look_around(mut w: ui.Window) -> Sight needs { ui.WindowHost, bloodtype.o
         let height = main_height(monitors)
         let pointer: Option<Spot> = if bloodtype.os.Desktop.pointer() is .Some(p) { .Some(Spot { x: p.0.to_f32(), y: p.1.to_f32() }) } else { .None }
         let panel: Option<Spot> = if w.panel_origin() is .Some(o) { .Some(Spot { x: o.0, y: height - o.1 - kit.PANEL_H }) } else { .None }
-        return Sight { monitors, pointer, panel }
+        return Sight { monitors, pointer, panel, window: if window { bloodtype.os.Desktop.window_in_front() } else { .None } }
     }
     // The host names no display, so its place and size stand for it: the same two screens side by
-    // side keep their spots.
+    // side keep their spots. Only the window's and the mouse's are known, so "main" is a Mac setting.
     for seen in [w.window_display(), w.display_at_pointer()] {
         let .Some(m) = seen else { continue }
         let f = std.simd.f32x4.to_array(m.frame)
         let key = "${f[2].to_i64()}x${f[3].to_i64()}+${f[0].to_i64()}+${f[1].to_i64()}"
         if monitors.any({ k => k.key == key }) { continue }
-        monitors.push(Monitor { key, at: Spot { x: f[0], y: f[1] }, w: f[2], h: f[3] })
+        let m = Monitor { key, at: Spot { x: f[0], y: f[1] }, w: f[2], h: f[3] }
+        if m.at.x == 0.0 && m.at.y == 0.0 { monitors.insert(0, m) ?? () } else { monitors.push(m) }
     }
     // patches/ui-x11-panels.patch: the pointer comes with the window's place.
     let xy: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
@@ -357,71 +246,4 @@ pub fn look_around(mut w: ui.Window) -> Sight needs { ui.WindowHost, bloodtype.o
 pub fn grip(mut v: ui.View<Msg>) {
     v.rect("grip", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
     v.on_drag { e => .Some(.Native(.Drag(Handle { kind: e.kind, x: e.x, y: e.y }))) }
-}
-
-/// The guides' look (`dropGuideWidth`, `dropGuideDash`, `dropGuideGap`, which Raycast's match).
-priv const GUIDE: f32 = 2.0
-priv const DASH: f32 = 8.0
-priv const GUIDE_GAP: f32 = 12.0
-
-/// The overlay: home's left and right edges, top to bottom, and its top edge, side to side, stopping
-/// where the panel covers them.
-pub fn draw_guides(s: State, look: kit.Look, mut v: ui.View<Msg>) {
-    let .Some(show) = s.native.position.guides else { return }
-    let d = show.drag
-    let e = extent(s)
-    let h = home_spot(d.on, e)
-    let going: f32 = if show.gone_from is .Some(from) { std.num.max(1.0 - s.now_ms.saturating_sub(from).to_f32() / LEAVE_MS.to_f32(), 0.0) } else { 1.0 }
-    let sides = faded(std.f32.abs(d.at.x - h.x)) * going
-    let top = std.num.min(sides, faded(std.f32.abs(d.at.y - h.y)) * going)
-    v.stack("guides", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        if sides > 0.0 {
-            let c = tint(look, d.lit is .Sides | .Both, sides)
-            for i in 0..2 {
-                let x = if i == 0 { h.x - GUIDE } else { h.x + e.w }
-                let covered = x + GUIDE > d.at.x && x < d.at.x + e.w
-                // Each line's dashes are phased so one is centred where the lines cross
-                // (`strokeStyle(dash:crossing:)`).
-                dashes(mut v, i, true, x, h.y, d.on.h, if covered { (d.at.y, d.at.y + e.h) } else { (0.0, 0.0) }, c)
-            }
-        }
-        if top > 0.0 {
-            let y = h.y - GUIDE / 2.0
-            let covered = y + GUIDE > d.at.y && y < d.at.y + e.h
-            dashes(mut v, 2, false, y, h.x - GUIDE / 2.0, d.on.w, if covered { (d.at.x, d.at.x + e.w) } else { (0.0, 0.0) }, tint(look, d.lit is .Top | .Both, top))
-        }
-    }
-}
-
-/// A quiet grey, and the accent while a guide is lit.
-priv fn tint(look: kit.Look, lit: bool, by: f32) -> ui.Color { if lit { look.palette.of(.Accent).scale_alpha(by) } else { look.palette.of(.SecondaryText).scale_alpha(0.6 * by) } }
-
-priv fn faded(distance: f32) -> f32 { std.num.max(std.num.min(1.0 - std.num.max(distance - FADE_FROM, 0.0) / FADE_OVER, 1.0), 0.0) }
-
-/// One dashed line, `across` from the edge it runs beside, with none between `hidden`'s two ends.
-priv fn dashes(mut v: ui.View<Msg>, key: u64, down: bool, across: f32, cross: f32, length: f32, hidden: (f32, f32), color: ui.Color) {
-    let period = DASH + GUIDE_GAP
-    let start = cross - DASH / 2.0
-    start -= std.f32.floor(start / period) * period + period
-    let style = v.style(ui.Style { bg: .Some(color) })
-    let pad = if down { ui.Insets { left: across, top: 0.0, right: 0.0, bottom: 0.0, specified: true } } else { ui.Insets { left: 0.0, top: across, right: 0.0, bottom: 0.0, specified: true } }
-    if down { v.col_at("line", key, ui.Box { w: .Fill, h: .Fill, pad }) { mut v => dash_run(mut v, true, start, length, hidden, style) } }
-    else { v.row_at("line", key, ui.Box { w: .Fill, h: .Fill, pad }) { mut v => dash_run(mut v, false, start, length, hidden, style) } }
-}
-
-priv fn dash_run(mut v: ui.View<Msg>, down: bool, first: f32, length: f32, hidden: (f32, f32), style: ui.StyleId) {
-    let start = first
-    let at: f32 = 0.0
-    let i: u64 = 0
-    while start < length {
-        let (from, to) = (std.num.max(start, 0.0), std.num.min(start + DASH, length))
-        start += DASH + GUIDE_GAP
-        if to <= from || (to > hidden.0 && from < hidden.1) { continue }
-        // The room before it goes inside the dash's own box, so one line is one run of nodes.
-        let (before, long) = (from - at, to - at)
-        if down { v.col_at("dash", i, ui.Box { w: .Fixed(GUIDE), h: .Fixed(long), pad: ui.Insets { left: 0.0, top: before, right: 0.0, bottom: 0.0, specified: true } }) { mut v => v.rect("ink", ui.Box { w: .Fill, h: .Fill, style }) } }
-        else { v.row_at("dash", i, ui.Box { w: .Fixed(long), h: .Fixed(GUIDE), pad: ui.Insets { left: before, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v => v.rect("ink", ui.Box { w: .Fill, h: .Fill, style }) } }
-        at = to
-        i += 1
-    }
 }

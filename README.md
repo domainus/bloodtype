@@ -7,7 +7,7 @@ A fast keyboard launcher for macOS, with Linux support in progress, in the spiri
 
 Press **⌥Space** to summon the panel, type to search, **↵** to run, **esc** to clear the search (again to dismiss). **⌘K** lists everything the picked row can do. Hold **⌘** for a moment to see **⌘1** to **⌘9** beside the first nine results; that chord opens one without moving to it.
 
-It finds apps, files and commands, answers math, units, dates and currencies as you type, and comes with plugins for clipboard history, screenshots, emoji, snippets, quicklinks, scripts, open windows and window layouts, bookmarks and history, focus sessions, your calendar and system actions. Notes float over your work, and widgets show what is next. Quick AI answers through your own [OpenCode](https://opencode.ai), and can use the launcher itself. AI commands rewrite or explain the text you selected, automations ask on a schedule, and dictation writes down what you say on your own computer. The tools of your MCP servers there run from the launcher too, with no model (**Search MCP Tools**, or `@linear`). An answer that used them can be kept as a command (⌘K → **Save as Command**), which can have the model answer again from fresh data.
+It finds apps, files and commands, answers math, units, dates and currencies as you type, and comes with plugins for clipboard history, screenshots, emoji, snippets, quicklinks, scripts, open windows and window layouts, bookmarks and history, focus sessions, your calendar, system actions and the pages of System Settings. Notes float over your work, and widgets show what is next. Quick AI answers through your own [OpenCode](https://opencode.ai), and can use the launcher itself. AI commands rewrite or explain the text you selected, automations ask on a schedule, and dictation writes down what you say on your own computer. The tools of your MCP servers there run from the launcher too, with no model (**Search MCP Tools**, or `@linear`). An answer that used them can be kept as a command (⌘K → **Save as Command**), which can have the model answer again from fresh data.
 
 ## Install on a Mac
 
@@ -35,11 +35,11 @@ cd bloodtype
 scripts/build-app.sh --install
 ```
 
-That builds `Blood Type.app`, puts it in `/Applications`, links the `bloodtype` command and opens the app. To update, run `git pull && scripts/build-app.sh --install`. Keep one copy or the other: before switching to Homebrew, quit Blood Type and delete the app and the `bloodtype` link. Your settings stay.
+That builds `Blood Type.app`, puts it in `/Applications`, links the `bloodtype` command and opens the app. To update, run `git pull && scripts/build-app.sh --install`. Add `--demos` to include the demo plugins. Keep one copy or the other: before switching to Homebrew, quit Blood Type and delete the app and the `bloodtype` link. Your settings stay.
 
 ### Permissions
 
-macOS asks for Accessibility and Input Monitoring when something first needs them: pasting, text expansion, window management, the Hyper Key. Grant them to **Blood Type**, not your terminal. Builds are signed ad hoc unless your keychain has the certificate `scripts/signing-cert.sh` makes, and macOS forgets those permissions at each ad hoc build, Homebrew's included. If one is on in System Settings but doesn't work, remove Blood Type from that list and add it again.
+macOS asks for Accessibility and Input Monitoring when something first needs them: pasting, text expansion, window management, the Hyper Key. Grant them to **Blood Type**, not your terminal. Builds are signed ad hoc unless your keychain has the certificate `scripts/signing-cert.sh` makes, and macOS forgets those permissions at each ad hoc build, Homebrew's included. The old switches stay on in System Settings but do nothing, so after a Homebrew upgrade run `scripts/clear-permissions.sh`: it clears every permission Blood Type has, and macOS asks again. `scripts/build-app.sh --install` does it for you.
 
 Some of the macOS side has not been tried on a Mac yet: [`docs/mac-check.md`](docs/mac-check.md) lists what.
 
@@ -94,8 +94,9 @@ build/bloodtype --resources resources --snap out.png --scene open   # draw it in
 
 ## License
 
-[MIT](LICENSE), except for these, which carry their own licences:
+[MIT](LICENSE). What others made is under licences as free, kept beside it:
 
-- [`libs/search`](libs/search/LICENSE), [`libs/uninstall`](libs/uninstall/LICENSE) and the [`window-management`](plugins/window-management/LICENSE) and [`my-schedule`](plugins/my-schedule/LICENSE) plugins are ported from [Tinycast](https://github.com/abue-ammar/tinycast): AGPL-3.0-or-later.
-- [`looks/fx`](looks/fx/LICENSE) holds rune-fx's shaders (MIT).
-- Icons are [Lucide](https://lucide.dev) ([ISC](resources/lucide/LICENSE), some MIT from Feather), fonts are under the [SIL Open Font License](resources/fonts), and emoji data under the [Unicode License](plugins/emoji/UNICODE-LICENSE.txt).
+- [`libs/search/readings.blood`](libs/search/ANY-ASCII-LICENSE) holds [any_ascii](https://github.com/anyascii/anyascii)'s table of how other scripts read in Latin letters (ISC).
+- [`looks/fx`](looks/fx/LICENSE) holds rune-fx's shaders, and [`libs/fx`](libs/fx) its other half (MIT).
+- File search ([`libs/os/files.blood`](libs/os/NANOLIGHT-LICENSE), [`libs/launcher/lookup.blood`](libs/launcher/lookup.blood)) follows [Nanolight](https://github.com/justrach/nanolight) (MIT).
+- Icons are [Lucide](https://lucide.dev) ([ISC](resources/lucide/LICENSE), some MIT from Feather), fonts are under the [SIL Open Font License](resources/fonts), the marks of Google's apps ([`resources/brands`](resources/brands)) are from [Simple Icons](https://simpleicons.org) (CC0; the trademarks are Google's), and emoji data under the [Unicode License](plugins/emoji/UNICODE-LICENSE.txt).

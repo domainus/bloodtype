@@ -144,8 +144,7 @@ priv fn between(store: Ref, from: i64, to: i64) -> Vec<Ref> needs { Cf, Calendar
     out
 }
 
-/// A person's address. EventKit's links for people have an empty path, so the whole link is read, as
-/// Tinycast does.
+/// A person's address. EventKit's links for people have an empty path, so the whole link is read.
 priv fn address(person: Option<Ref>) -> Option<str> needs { Cf, CalendarSys } {
     if !(std.os.target() is .MacOs) { return .None }
     let .Some(p) = person else { return .None }

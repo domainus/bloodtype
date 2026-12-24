@@ -19,6 +19,7 @@ priv fn answered_by(mut s: State, command: bloodtype.control.Command, mut cmds: 
         .Items { does } => item_answer(mut s, does)
         .Plugins { does } => plugin_answer(mut s, does)
         .App(.AppsRescan) => { rescan_all(mut s); .Done("scanning installed apps") }
+        .App(.AppsNotifications { action }) => match app_notifications(mut s, action) { .Ok(told) => .Done(told), .Err(why) => .Error { code: .Failed, message: why } }
         .App(.AppsUninstall { action }) => match uninstall_app(mut s, action, mut cmds) { .Ok(told) => .Done(told), .Err(why) => .Error { code: .Failed, message: why } }
         .App(.AppsDo { does, action }) => app_verb_answer(mut s, action, does)
         .App(.AppsHotkeys { hide }) => set_hotkey_hides(mut s, hide)
@@ -37,6 +38,7 @@ priv fn answered_by(mut s: State, command: bloodtype.control.Command, mut cmds: 
         }
         .App(.WelcomeReset) => { welcome_event(mut s, .Restart); .Done("the welcome card shows on the next summon") }
         .App(.WindowReset) => { reset_position(mut s); .Done("the launcher opens at its default spot") }
+        .App(.WindowScreen { set }) => screen_answer(mut s, set)
         .App { does } => app_answer(mut s, does, mut cmds)
         .Ai { does } => match ai_command(mut s, does, mut cmds) { .Now(reply) => { s.host.promises.made = .None; reply }, .Later => .Done("asked") }
     }
@@ -63,6 +65,7 @@ priv fn panel_answer(mut s: State, command: bloodtype.control.PanelCommand, from
             // The caller, who has a clock, fills in how long it took.
             return .Items { items: [info(s, s.catalog.items()[i]) for i in s.catalog.rank(query, s.now_ms, most)], micros: 0 }
         }
+        .Preview { view, query, screens, theme, context } => return preview(mut s, view, query, screens, theme, context)
         .Calc { query, explain } => return calc_report(s, query, explain)
         .Actions { prefix } => {
             let items = [info(s, i) for i in s.catalog.items() if i.key.starts_with(prefix ?? "")]
@@ -116,10 +119,7 @@ priv fn panel_answer(mut s: State, command: bloodtype.control.PanelCommand, from
             press(mut s, .Actions, mut cmds)
             .Done("the launcher is ${phase_name(s.phase)}")
         }
-        other => {
-            let whole: bloodtype.control.Command = .Panel(other.clone())
-            .Error { code: .Failed, message: "${whole.name()} isn't in the Blood version yet" }
-        }
+        _ => .Unchanged("")
     }
 }
 

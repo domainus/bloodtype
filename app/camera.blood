@@ -1,6 +1,6 @@
-/// Open Camera: a live preview over root search, photos from it, and which camera it shows. After
-/// Tinycast (`Tinycast/Features/Camera/`): it starts with the view on the camera last used, stops the
-/// moment the view goes, and shows you mirrored.
+/// Open Camera: a live preview over root search, photos from it, and which camera it shows. It
+/// starts with the view on the camera last used, stops the moment the view goes, and shows you
+/// mirrored.
 ///
 /// `camera_step` is the whole machine. One worker (`run_camera`) waits for frames; stopping goes
 /// through another, so a camera that sends none can still be turned off.
@@ -51,6 +51,9 @@ pub enum CameraEffect {
     Stop { attempt: u64 }
     /// Ask for the next frame whole.
     Grab
+    /// Give the panel the keyboard again: macOS's question about access took it, and closing the question
+    /// hands it to no window.
+    TakeKeys
     /// Drop the last frame, so the next preview doesn't open on a stale one.
     Clear
     Toast { text: str }
@@ -88,12 +91,12 @@ pub fn camera_step(mut c: Camera, event: CameraEvent) -> Vec<CameraEffect> {
             let changed = c.last != .Some(device.id.clone())
             c.last = .Some(device.id.clone())
             c.phase = .Live { attempt, device: device.clone(), cameras: cameras.clone(), shot: .Idle }
-            if changed { [.Remember(device.id.clone())] } else { [] }
+            if changed { [.TakeKeys, .Remember(device.id.clone())] } else { [.TakeKeys] }
         }
         .Refused { attempt, why } => {
             if c.phase != .Starting(attempt) { return [] }
             c.phase = .Unavailable(why.clone())
-            [.Clear]
+            [.TakeKeys, .Clear]
         }
         .Switch { to, reply } => {
             let .Live { attempt, device, cameras, shot: .Idle } = c.phase else {
@@ -166,6 +169,7 @@ pub struct CameraState {
     /// For the camera's worker and its switches, in order.
     pub starts: Vec<CameraStart> = []
     pub wants_still: bool = false
+    pub wants_keys: bool = false
     /// The running feeds: normally one, two while a late one is stopped.
     pub ports: Vec<(u64, bloodtype.os.CameraPort)> = []
 }
@@ -203,6 +207,7 @@ pub fn camera_event(mut s: State, event: CameraEvent) {
                 s.native.camera.ports = move kept
             }
             .Grab => { s.native.camera.wants_still = true; s.native.camera.flashed = s.now_ms }
+            .TakeKeys => s.native.camera.wants_keys = true
             .Clear => { s.native.camera.shows = false; s.native.camera.frame = .None }
             .Toast(text) => s.toast = .Some(text.clone())
             .Reply { to, reply } => keep_promise(mut s, to, reply)
@@ -277,7 +282,7 @@ pub fn camera_actions(s: State) -> Vec<bloodtype.launcher.Action> {
     [
         bloodtype.launcher.act("Take Photo", "enter", .Camera(.Photo))
         bloodtype.launcher.act("Copy Photo", "cmd+c", .Camera(.Copy))
-        bloodtype.launcher.act("Switch Camera…", "cmd+n", move switch)
+        bloodtype.launcher.act("Switch Camera…", "cmd+shift+s", move switch)
         bloodtype.launcher.act("Mirror", "cmd+m", .Camera(.Mirror))
     ]
 }

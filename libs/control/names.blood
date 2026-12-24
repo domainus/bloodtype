@@ -113,11 +113,13 @@ priv fn app_name(c: AppCommand) -> str {
     match c {
         .SettingsOpen { .. } => "settings.open"
         .AppsRescan => "apps.rescan"
+        .AppsNotifications(_) => "apps.notifications"
         .AppsUninstall(_) => "apps.uninstall"
         .AppsDo { .. } => "apps.do"
         .AppsHotkeys { .. } => "apps.hotkeys"
         .WelcomeReset => "welcome.reset"
         .WindowReset => "window.reset"
+        .WindowScreen { .. } => "window.screen"
         .DiagCapture { .. } => "diag.capture"
         .ThemeList => "theme.list"
         .ThemeSet { .. } => "theme.set"

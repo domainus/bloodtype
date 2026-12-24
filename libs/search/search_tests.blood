@@ -1,142 +1,200 @@
-/// What the ranking promises, stated once as examples and once as laws over random input.
+/// What a search promises: examples of what people type, and laws checked against slow, obvious
+/// versions of the same matching over random text.
 namespace bloodtype.search
 
-
 priv const NOW: u64 = 1_800_000_000_000
-priv const DAY: u64 = 86_400_000
 
-/// An entry to rank, by its title and whatever else finds it.
-priv struct Given {
-    subtitle: str = ""
-    keywords: Vec<str> = []
-    alias: str = ""
+priv fn index_of(titles: [str]) -> Index {
+    let x = Index.new(Visits { visits: [] })
+    x.put(0, Shelf.new([Entry { key: t.clone(), title: t.clone() } for t in titles]))
+    x
 }
 
-priv fn entry(title: str, given: Given = Given {}) -> Entry {
-    let names = Names { keywords: given.keywords.clone() }
-    if !given.subtitle.is_empty() { names.subtitle = .Some(given.subtitle.clone()) }
-    let short: Option<SearchText> = .None
-    if !given.alias.is_empty() { short = .Some(SearchText.as_typed(given.alias)) }
-    Entry { key: title.clone(), title: title.clone(), profile: Profile.of(title, names), alias: move short }
+priv fn found(x: Index, titles: [str], query: str) -> Vec<str> { [titles[i].clone() for i in x.rank(Query.new(query), NOW, 99)] }
+
+priv fn matched(title: str, query: str) -> Match {
+    let s = Shelf.new([Entry { key: "k", title: title.clone() }])
+    if s.fields.is_empty() || Query.new(query).is_empty() { return .None }
+    match_item(Query.new(query), s.text, fields_of(s, 0), std.u64.MAX).kind
 }
 
-priv fn found_after(entries: [Entry], raw: str, visits: Visits) -> Vec<str> {
-    [entries[i].title.clone() for i in rank(entries, visits, Query.new(raw), .Medium, NOW, 50)]
+test "text folds to small bare letters with one space between words" {
+    assert(Folded.of("  Café — Müller's  (2) ", .Own).to_str() == "cafe mullers 2")
+    assert(Folded.of("ＳＡＦＡＲＩ Й", .Own).to_str() == "safari и")
+    assert(Folded.of("微信 カレンダー 카카오톡 Straße", .Latin).to_str() == "weixin karenda kakaotog strasse")
+    assert(Folded.of("...", .Own).to_str() == "")
+    assert(fold("É-B c") == "e-b c")
 }
 
-priv fn found(entries: [Entry], raw: str) -> Vec<str> { found_after(entries, raw, Visits { visits: [] }) }
-
-test "folding drops case, accents and width" {
-    assert(fold("Café ＡＢＣ") == "cafe abc")
-    assert(fold("İstanbul") == "istanbul")
+test "words start after gaps, at capitals, and where letters meet digits" {
+    let f = Folded.of("OpenHTMLFile2 x", .Own)
+    assert(f.to_str() == "openhtmlfile2 x")
+    let starts = [i for i in 0..f.len() if f.starts_from(0) >> i & 1 != 0]
+    assert(starts == [0, 4, 8, 12, 14])
+    assert(f.starts_from(4) == f.starts_from(0) >> 4)
 }
 
-test "another script is found by its Latin reading" {
-    assert(SearchText.romanized("微信").to_str() == "wei xin")
-    assert(found([entry("Safari"), entry("微信")], "weixin") == ["微信"])
+test "each kind of match is told from the others" {
+    assert(matched("Safari", "safari") == Match.Name)
+    assert(matched("Safari", "saf") == Match.Start)
+    assert(matched("Microsoft Edge", "me") == Match.Initials)
+    assert(matched("System Settings", "sett") == Match.Word)
+    assert(matched("Visual Studio Code", "vs code") == Match.Hops)
+    assert(matched("CleanMyMac", "clean my mac") == Match.Hops)
+    assert(matched("Visual Studio Code", "code vis") == Match.Words)
+    assert(matched("Safari", "fari") == Match.Inside)
+    assert(matched("Terminal", "trmnl") == Match.Loose)
+    assert(matched("Safari", "ri") == Match.Fragment)
+    assert(matched("Safari", "safarix") == Match.None)
+    assert(matched("微信", "信") == Match.Word)
+    assert(matched("微信", "weixin") == Match.Name)
+    assert(matched("Telegram", "телег") == Match.Inside)
 }
 
-test "word starts beat scattered letters" {
-    let all = [entry("Spreadsheet"), entry("Open Settings"), entry("Safari")]
-    assert(found(all, "set")[0] == "Open Settings")
-    assert(found(all, "saf") == ["Safari"])
+test "better matches go first, then apps before commands, then the alphabet" {
+    let titles = ["Xcode", "Open Camera", "Code", "Visual Studio Code", "CodeRunner", "Barcode"]
+    assert(found(index_of(titles), titles, "code") == ["Code", "CodeRunner", "Visual Studio Code", "Barcode", "Xcode"])
+    let x = Index.new(Visits { visits: [] })
+    x.put(0, Shelf.new([Entry { key: "a", title: "Sleep", priority: 3 }, Entry { key: "b", title: "Slides", priority: 4 }]))
+    assert(x.rank(Query.new("sl"), NOW, 9) == [1, 0])
 }
 
-test "an exact alias wins over any title" {
-    let all = [entry("Gh"), entry("GitHub", alias: "gh")]
-    assert(found(all, "gh")[0] == "GitHub")
+test "keywords and subtitles find an item, under anything a name matches" {
+    let x = Index.new(Visits { visits: [] })
+    x.put(0, Shelf.new([
+        Entry { key: "a", title: "Open Settings", keywords: ["preferences"], subtitle: .Some("Blood Type") }
+        Entry { key: "b", title: "My Preferences" }
+        Entry { key: "c", title: "Safari" }
+    ]))
+    assert(x.rank(Query.new("preferences"), NOW, 9) == [1, 0])
+    assert(x.rank(Query.new("open pref"), NOW, 9) == [0])
+    assert(x.rank(Query.new("blood"), NOW, 9) == [0])
+    assert(x.rank(Query.new("."), NOW, 9).is_empty())
 }
 
-test "a keyword matches only from a word start" {
-    let all = [entry("Emoji", keywords: ["characters"])]
-    assert(found(all, "char") == ["Emoji"])
-    assert(found(all, "arac").is_empty())
+test "usage decides between equal matches, and a query is remembered" {
+    let titles = ["Charles", "Chess", "Google Chrome"]
+    let x = index_of(titles)
+    x.visit("Chess", .None, NOW - 1000)
+    assert(found(x, titles, "ch") == ["Chess", "Charles", "Google Chrome"])
+    x.visit("Google Chrome", .Some("Chr"), NOW - 1000)
+    assert(found(x, titles, "ch")[0] == "Google Chrome")
+    x.reset("Google Chrome")
+    assert(found(x, titles, "ch") == ["Chess", "Charles", "Google Chrome"])
+    assert(x.by_usage(9) == [1, 0, 2])
 }
 
-test "title and subtitle are found together, either way round" {
-    let all = [entry("Spotify", subtitle: "Music")]
-    assert(found(all, "spotify music") == ["Spotify"])
-    assert(found(all, "music spotify") == ["Spotify"])
+test "an alias goes first, even for a bulk row never opened, and is listed once" {
+    let x = Index.new(Visits { visits: [] })
+    x.put(0, Shelf.new([Entry { key: "a", title: "Mail" }, Entry { key: "b", title: "Mail pilot", bulk: true }]))
+    assert(x.rank(Query.new("mail"), NOW, 9) == [0, 1])
+    x.set_alias(1, .Some("mail"))
+    assert(x.rank(Query.new("mail"), NOW, 9) == [1, 0])
+    x.set_alias(1, .None)
+    assert(x.rank(Query.new("mail"), NOW, 9) == [0, 1])
 }
 
-test "the query an entry was opened by brings it back first" {
-    let all = [entry("Screen Saver"), entry("Screenshot")]
-    let visits = Visits { visits: [] }
-    visits.visit("Screenshot", .Some("sc"), NOW - DAY)
-    assert(found_after(all, "sc", visits)[0] == "Screenshot")
+test "a name longer than a field is found by any part of it" {
+    let name = "a very long window title that goes on and on until well past the hundredth letter where it says Zebra"
+    assert(matched(name, "zebra") == Match.Word)
+    assert(matched(name, "on until well past the hundredth") == Match.Word)
+    assert(matched(name, name) == Match.Start)
 }
 
-test "natural order counts numbers" {
-    assert(collate("Item 2", "Item 10") is .Less)
-    assert(collate("Item 02", "item 2") is .Equal)
-    assert(collate("a", "ab") is .Less)
+test "usage halves every ten days and ends" {
+    let v = Visits { visits: [] }
+    v.visit("a", .None, NOW)
+    assert((v.frecency("a", NOW) - 100.0).abs() < 0.01)
+    assert((v.frecency("a", NOW + 864_000_000) - 49.5).abs() < 0.01)
+    v.visit("a", .None, NOW)
+    assert((v.frecency("a", NOW) - 200.0).abs() < 0.01)
+    v.prune(NOW + 30 * 86_400_000)
+    assert(v.contains("a"))
+    v.prune(NOW + 100 * 86_400_000)
+    assert(!v.contains("a"))
 }
 
-test "a score halves in ten days and ends at one" {
-    let visits = Visits { visits: [] }
-    visits.visit("a", .None, NOW)
-    let fresh = visits.frecency("a", NOW)
-    assert(std.f64.abs(fresh - 101.0) < 0.001)
-    assert(std.f64.abs(visits.frecency("a", NOW + 10 * DAY) - 50.5) < 0.001)
-    assert(visits.frecency("a", NOW + 400 * DAY) == 1.0)
-    visits.prune(NOW + 400 * DAY)
-    assert(!visits.contains("a"))
-}
-
-test "usage remembers three distinct queries, newest last" {
-    let visits = Visits { visits: [] }
-    for q in ["one", "two", "One", "three", "four"] { visits.visit("a", .Some(q.clone()), NOW) }
-    assert(visits.visits.get("a")?.search_terms == ["one", "three", "four"])
-}
-
-/// A word over few letters, so random queries hit random texts often.
-priv fn word(mut t: std.Tape, longest: u64) -> str {
-    let out = ""
-    for _ in 0..t.uint_span(0, longest) {
-        out.push(match t.uint_span(0, 5) { 0 => "a", 1 => "b", 2 => "c", 3 => " ", 4 => "-", _ => "B" })
-    }
+/// Words of a few letters, so that repeats and near misses are common.
+priv fn some_text(mut t: std.Tape, most: u64) -> str {
+    let out: str = ""
+    for _ in 0..t.uint_span(1, most) { out.push(["a", "b", "c", "A", "B", " ", "1"][t.uint_span(0, 6)]) }
     out
 }
 
-/// Whether `q`'s letters appear in `t` in order: the slow, obvious reading of "matches".
-priv fn in_order(q: [u32], t: [u32]) -> bool {
-    let at: u64 = 0
-    for unit in q {
-        if is_separator(unit) { continue }
-        while at < t.len() && t[at] != unit { at += 1 }
-        if at == t.len() { return false }
-        at += 1
+/// Whether `q[i..]` can be matched from `at` on, each next letter beside the last or at a later
+/// word's start: every way tried.
+priv fn hops_slowly(text: [u8], starts: u64, q: [u8], i: u64, last: u64) -> bool {
+    if i == q.len() { return true }
+    let spaced = q[i] == ' '
+    let j = if spaced { i + 1 } else { i }
+    for at in last + 1..text.len() {
+        if text[at] != q[j] { continue }
+        let word = starts >> at & 1 != 0
+        if (word || !spaced && at == last + 1) && hops_slowly(text, starts, q, j + 1, at) { return true }
+        // A space typed may also be the one that is there.
+        if spaced && at == last + 1 && text[at] == ' ' && hops_slowly(text, starts, q, j, at) { return true }
     }
-    true
+    false
 }
 
-test "a fit is exactly the query's letters in order" {
-    verify.property(seed: 1, trials: 4000) { mut t =>
-        let q = SearchText.as_typed(word(mut t, 5))
-        let text = SearchText.as_typed(word(mut t, 12))
-        let m = Matcher.new()
-        m.fit(q, text).is_none() || in_order(q.units(), text.units())
-    }
-}
-
-test "folding twice changes nothing" {
-    verify.property(seed: 2, trials: 2000) { mut t =>
-        let raw = std.bytes.Bytes.with_capacity(16)
-        for _ in 0..t.uint_span(0, 6) { let _ = raw.push_scalar(t.uint_span(0, 0x2FFF).to_u32()) }
-        let once = fold(raw.into_str_lossy())
-        fold(once) == once
-    }
-}
-
-test "the sort is a stable permutation" {
-    verify.property(seed: 3, trials: 2000) { mut t =>
-        let keys: Vec<u64> = [t.uint_span(0, 4) for _ in 0..t.uint_span(0, 20)]
-        let order = merge_sorted(keys.len(), { (a: u64, b: u64) -> Ordering => keys[a].cmp(keys[b]) })
-        let held = order.len() == keys.len()
-        for i in 1..order.len() {
-            let (a, b) = (order[i - 1], order[i])
-            held = held && (keys[a] < keys[b] || (keys[a] == keys[b] && a < b))
+test "a run, a word's start and hops are what trying every place finds" {
+    verify.property(seed: 11, trials: 3000) { mut t =>
+        let (name, typed) = (some_text(mut t, 14), some_text(mut t, 5))
+        let (text, q) = (Folded.of(name, .Own), Folded.of(typed, .Own))
+        if q.len() == 0 || text.len() == 0 { return matched(name, typed) == Match.None }
+        let starts = text.starts_from(0)
+        let (run, word, start) = (false, false, false)
+        for at in 0..text.len() {
+            if at + q.len() > text.len() || !text.bytes[at..at + q.len()].eq(q.bytes) { continue }
+            run = true
+            if starts >> at & 1 != 0 { word = true }
+            if at == 0 { start = true }
         }
-        held
+        let hops = false
+        for at in 0..text.len() {
+            if starts >> at & 1 != 0 && text.bytes[at] == q.bytes[0] && hops_slowly(text.bytes, starts, q.bytes, 1, at) { hops = true }
+        }
+        let got = matched(name, typed)
+        if start { return got == (if q.len() == text.len() { Match.Name } else { Match.Start }) }
+        if got == Match.Initials { return hops }
+        if word { return got == Match.Word }
+        if hops { return got == Match.Hops }
+        if run && q.len() > 1 { return got.rank() >= Match.Fragment.rank() && got.rank() <= Match.Words.rank() }
+        got.rank() <= Match.Loose.rank() || got == Match.Words
+    }
+}
+
+test "the letters check never hides a match" {
+    verify.property(seed: 12, trials: 2000) { mut t =>
+        let names = [some_text(mut t, 12) for _ in 0..5]
+        let typed = some_text(mut t, 4)
+        let x = index_of(names)
+        let got = x.rank(Query.new(typed), NOW, 99)
+        for i in 0..names.len() { if got.contains(i) == (matched(names[i], typed) == Match.None) { return false } }
+        true
+    }
+}
+
+test "shelves put in any order, replaced and removed rank as one list does" {
+    verify.property(seed: 13, trials: 400) { mut t =>
+        let x = Index.new(Visits { visits: [] })
+        let shelves: Vec<Vec<str>> = []
+        for _ in 0..t.uint_span(1, 8) {
+            let names = ["${some_text(mut t, 6)}${i}" for i in 0..t.uint_span(0, 4)]
+            let at = t.uint_span(0, shelves.len())
+            if at < shelves.len() && t.uint_span(0, 2) == 0 {
+                x.remove(at)
+                let _ = shelves.remove(at) ?? []
+                continue
+            }
+            x.put(at, Shelf.new([Entry { key: "${at}-${n}", title: n.clone() } for n in names]))
+            if at < shelves.len() { shelves[at] = move names } else { shelves.push(move names) }
+        }
+        let all: Vec<str> = []
+        for names in shelves { for n in names { all.push(n.clone()) } }
+        let one = index_of(all)
+        let shown = [Folded.of(n, .Own).to_str() for n in all]
+        // Two items whose names fold alike may trade places: what is listed, and in which order, is the same.
+        found(x, shown, "a") == found(one, shown, "a") && [shown[i].clone() for i in x.by_usage(99)] == [shown[i].clone() for i in one.by_usage(99)]
     }
 }

@@ -1,0 +1,17 @@
+/// How long telling an app's files from all others takes: `blood bench libs/uninstall`.
+namespace bloodtype.uninstall
+
+/// About as many names as a used Mac has in these folders.
+priv const NAMES: u64 = 2_500
+
+/// One step looks at every name once.
+pub fn bench_names(mut b: std.perf.Bencher) -> u64 {
+    let makers = ["com.apple", "com.google", "com.microsoft", "org.mozilla", "com.acme"]
+    let names: Vec<str> = []
+    for i in 0..NAMES { names.push(if i % 4 == 0 { "Some App ${i}" } else { "${makers[i % 5]}.thing${i}.plist" }) }
+    names.push("com.acme.Ink.plist")
+    let who = identify(Installed { path: "/Applications/Ink Well.app", id: .Some("com.acme.Ink"), names: ["Ink Well"] }, [])
+    let found: u64 = 0
+    while b.step() { for n in names { if evidence(n, .IdOrName, who) is .Some(_) { found += 1 } } }
+    found
+}

@@ -1,7 +1,6 @@
 /// Installed apps: finding them.
 ///
-/// Discovery follows Tinycast's folder walk (`Tinycast/Features/Launcher/Model/SearchScopes.swift`,
-/// `Tinycast/Features/Launcher/Service/AppIndex.swift`): a fixed list of folders, walked again on a
+/// They are found in a fixed list of folders, walked again on a
 /// worker each time the launcher opens. It is a plain directory read, cheap enough to repeat, and
 /// never asks a system index that can lag behind an install.
 namespace bloodtype.os

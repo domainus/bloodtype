@@ -42,7 +42,7 @@ function shortDay(ms) {
     return `${DAYS[d.getDay()].slice(0, 3)}, ${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}`;
 }
 
-/** Minutes until `ms`, rounded up: "in 1 min" at 20 seconds out (Tinycast's countdown). @param {number} ms @param {number} now */
+/** Minutes until `ms`, rounded up: "in 1 min" at 20 seconds out. @param {number} ms @param {number} now */
 const minutesUntil = (ms, now) => Math.max(1, Math.ceil((ms - now) / MINUTE));
 
 /** @param {number} m */

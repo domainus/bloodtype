@@ -2,7 +2,7 @@
 // hotkeys and aliases like any row), and running a layout.
 
 const custom = require("./custom");
-const memory = require("./memory");
+const history = require("./history");
 
 /** @typedef {import("./custom").Custom} Custom */
 /** @typedef {import("./custom").Layout} Layout */
@@ -128,7 +128,7 @@ function add(ctx, host) {
         const screens = await Windows.Screens();
         /** @type {string[]} */
         const missing = [];
-        const isNew = (/** @type {WindowInfo} */ w) => !before.some((b) => memory.key(b) === memory.key(w));
+        const isNew = (/** @type {WindowInfo} */ w) => !before.some((b) => history.nameOf(b) === history.nameOf(w));
         /** Every window that was some slot's, moved or not. @type {Set<string>} */
         const ours = new Set();
         /** @type {{ slot: Slot, window: WindowInfo }[]} */
@@ -152,15 +152,14 @@ function add(ctx, host) {
                 }
                 for (let i = 0; i < a.slots.length; i++) {
                     const window = found[i], slot = a.slots[i];
-                    if (window) ours.add(memory.key(window));
+                    if (window) ours.add(history.nameOf(window));
                     const p = window && custom.placement(slot, window.frame, screens);
                     if (!window || !p) {
                         missing.push(slot.app);
                         continue;
                     }
-                    const screen = screens.find((s) => s.id === p.screen);
                     try {
-                        await Windows.Move(window, p.frame, { resize: p.resizes, within: screen && screen.visible });
+                        await Windows.Move(window, p.frame, { resize: p.resize, within: p.within });
                         placed.push({ slot, window });
                     } catch (e) {
                         missing.push(slot.app);
@@ -196,11 +195,11 @@ function add(ctx, host) {
         return BloodType.Run("run", { action: link.action });
     }
 
-    /** Deals with the windows the layout doesn't place. @param {Layout} layout @param {Set<string>} ours By `memory.key`. */
+    /** Deals with the windows the layout doesn't place. @param {Layout} layout @param {Set<string>} ours By `history.nameOf`. */
     async function clear(layout, ours) {
         if (!layout.others || layout.others === "leave") return;
         const [windows, status] = await Promise.all([Windows.List(true), BloodType.Run("status")]);
-        const rest = windows.filter((w) => custom.arrangeable(w, status.pid) && !ours.has(memory.key(w)));
+        const rest = windows.filter((w) => custom.arrangeable(w, status.pid) && !ours.has(history.nameOf(w)));
         if (!rest.length) return;
         const closes = layout.others === "close";
         if (closes && !(await Alert.Confirm({ title: `Close ${rest.length === 1 ? "the other window" : `${rest.length} other windows`}?`, message: `${custom.summary(rest)}. An app may ask about unsaved changes.`, primaryAction: { title: "Close", style: "destructive" } }))) return;

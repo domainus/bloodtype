@@ -26,7 +26,7 @@ run() {
 run --version
 version=$(head -n 1 "$home/log")
 [ -n "$version" ] || { echo "smoke: --version printed nothing" >&2; exit 1; }
-for scene in open "emoji|enter" "demo issue|enter"; do
+for scene in open "emoji|enter" "search snippets|enter"; do
   name=$(printf '%s' "$scene" | tr -c 'a-z' '-')
   run --snap "$pictures/$name.png" --scene "$scene"
   size=$(wc -c <"$pictures/$name.png" 2>/dev/null || echo 0)

@@ -8,7 +8,7 @@ namespace bloodtype.os
 pub struct Rect { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
 
 /// Rounds the four edges, not the corner and the size, so two tiles that share an edge round it the
-/// same way (`Tinycast/Features/WindowManagement/Model/WindowPlacementEngine.swift`).
+/// same way.
 pub fn Rect.rounded(r: Rect) -> Rect {
     let (left, top) = (std.f64.round(r.x), std.f64.round(r.y))
     let (right, bottom) = (std.f64.round(r.x + r.w), std.f64.round(r.y + r.h))
@@ -181,8 +181,7 @@ pub fn open_accessibility_settings() needs { Accessibility, std.sys.Process } fa
 
 /// A menu item's keycaps from the attributes `AXMenuItemCmdChar`, `AXMenuItemCmdGlyph` (set instead
 /// for a key that types nothing) and `AXMenuItemCmdModifiers`: bit 0 is Shift, 1 Option, 2 Control,
-/// and 3 takes away the ⌘ a menu shortcut otherwise has
-/// (`Tinycast/Features/MenuSearch/Model/MenuSearchShortcut.swift`). Other bits mean something this
+/// and 3 takes away the ⌘ a menu shortcut otherwise has. Other bits mean something this
 /// can't read, and no shortcut is better than a wrong one.
 fn menu_keycaps(character: str, glyph: i64, modifiers: i64) -> Vec<str> {
     let key = if character.trim().is_empty() && character != " " { glyph_cap(glyph) } else { char_cap(character) }

@@ -3,5 +3,5 @@ id = "window-management"
 name = "Window Management"
 version = "0.1.0"
 contract = "0.4"
-description = "Snap the window in front to halves, quarters, thirds, fourths and sixths, or a part you pick on a grid; maximize, center, resize, nudge, move it to another display or fullscreen, and Restore it. Make your own sizes, and save layouts of several apps' windows. Ported from Tinycast (AGPL-3.0-or-later, see LICENSE)."
+description = "Snap the window in front to halves, quarters, thirds, fourths and sixths, or a part you pick on a grid; maximize, center, resize, nudge, move it to another display or fullscreen, and Restore it. Make your own sizes, and save layouts of several apps' windows."
 permissions = ["accessibility", "bloodtype"]

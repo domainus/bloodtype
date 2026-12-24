@@ -1,0 +1,144 @@
+/// What becomes of each key while there is a Hyper key. The numbers are macOS's: `kVK_*` for keys,
+/// `CGEventFlags` for modifiers, whose low bits (`NX_DEVICE*`) tell the left one from the right.
+///
+/// Caps Lock only says that it was pressed, never that it was let go, so it is remapped to F18, which
+/// says both. A modifier is down for as long as the keys pressed with it say so.
+namespace bloodtype.os
+
+const CODE_CAPS_LOCK: u16 = 57
+const CODE_F18: u16 = 79
+const CODE_ESCAPE: u16 = 53
+const CODE_COMMAND: u16 = 55
+
+const FLAG_CAPS_LOCK: u64 = 0x1_0000
+const FLAG_SHIFT: u64 = 0x2_0000
+const FLAG_CONTROL: u64 = 0x4_0000
+const FLAG_OPTION: u64 = 0x8_0000
+const FLAG_COMMAND: u64 = 0x10_0000
+const FLAG_FN: u64 = 0x80_0000
+
+@derive(Copy, Eq, Hash, Show)
+enum HyperEventKind { KeyDown, KeyUp, FlagsChanged }
+
+/// A key as macOS shows it, `at` in milliseconds.
+@derive(Copy, Eq, Hash, Show)
+struct HyperEvent { kind: HyperEventKind, code: u16, flags: u64, autorepeat: bool = false, at: u64 = 0 }
+
+@derive(Copy, Eq, Hash, Show)
+enum HyperHold {
+    Up
+    /// Down, and no key pressed with it yet.
+    Alone { since: u64 }
+    Used
+}
+
+@derive(Copy, Eq, Hash, Show)
+enum Decision {
+    Pass
+    /// No app sees it.
+    Suppress
+    /// It goes on with these modifiers. `edge`: it was the Hyper key, and goes on as Left Command would
+    /// going down or up, so that apps see the chord come and go.
+    Rewrite { flags: u64, edge: bool }
+}
+
+/// What is left to do once the key has gone on.
+@derive(Copy, Eq, Hash, Show)
+enum HyperEffect {
+    /// It was down this long, and nothing was pressed with it.
+    QuickPress { held_ms: u64 }
+    /// Caps Lock came as itself: its keyboard was plugged in after the remap.
+    RawCapsLock
+}
+
+/// The Hyper key as events show it.
+@derive(Copy)
+priv struct Source {
+    code: u16
+    /// The bit both sides share, this side's and the other side's; none for Caps Lock.
+    either: u64 = 0
+    this: u64 = 0
+    other: u64 = 0
+}
+
+priv fn HyperKey.source(key: HyperKey) -> Source {
+    match key {
+        .CapsLock => Source { code: CODE_F18 }
+        .LeftControl => Source { code: 59, either: FLAG_CONTROL, this: 0x1, other: 0x2000 }
+        .RightControl => Source { code: 62, either: FLAG_CONTROL, this: 0x2000, other: 0x1 }
+        .LeftShift => Source { code: 56, either: FLAG_SHIFT, this: 0x2, other: 0x4 }
+        .RightShift => Source { code: 60, either: FLAG_SHIFT, this: 0x4, other: 0x2 }
+        .LeftOption => Source { code: 58, either: FLAG_OPTION, this: 0x20, other: 0x40 }
+        .RightOption => Source { code: 61, either: FLAG_OPTION, this: 0x40, other: 0x20 }
+        .LeftCommand => Source { code: CODE_COMMAND, either: FLAG_COMMAND, this: 0x8, other: 0x10 }
+        .RightCommand => Source { code: 54, either: FLAG_COMMAND, this: 0x10, other: 0x8 }
+    }
+}
+
+/// ⌃⌥⌘ as the left keys send them, and ⇧ if it is part of the chord.
+priv fn HyperConfig.chord(c: HyperConfig) -> u64 {
+    FLAG_CONTROL | 0x1 | FLAG_OPTION | 0x20 | FLAG_COMMAND | 0x8 | (if c.include_shift { FLAG_SHIFT | 0x2 } else { 0 })
+}
+
+/// The modifiers that others hold: `flags` without the Hyper key's part in them.
+priv fn Source.taken_from(s: Source, flags: u64) -> u64 {
+    if s.this == 0 { return flags & ~FLAG_CAPS_LOCK }
+    let rest = flags & ~s.this
+    if rest & s.other != 0 { rest } else { rest & ~s.either }
+}
+
+/// Whether the Hyper key is down as a key comes with `flags`. A modifier's own bit says so even if its
+/// press went unseen. Left Control's is missing from the keys that some Macs send while it is held, so
+/// for one that is known to be down the shared bit will do.
+priv fn Source.shows(s: Source, flags: u64, hold: HyperHold) -> bool {
+    if s.this == 0 { return !(hold is .Up) }
+    flags & s.this != 0 || !(hold is .Up) && flags & s.either != 0
+}
+
+fn hyper_step(mut hold: HyperHold, c: HyperConfig, e: HyperEvent) -> (Decision, Option<HyperEffect>) {
+    let s = c.key.source()
+    if s.this == 0 {
+        if e.kind is .FlagsChanged && e.code == CODE_CAPS_LOCK { if hold is .Alone(_) { hold = .Used }; return (.Pass, .Some(.RawCapsLock)) }
+        if e.code == CODE_F18 {
+            // F18 comes with fn, which nobody holds.
+            let flags = s.taken_from(e.flags) & ~FLAG_FN
+            return match e.kind {
+                .KeyDown => if e.autorepeat { (.Suppress, .None) } else { (hyper_down(mut hold, c, flags, e.at), .None) }
+                .KeyUp => if hold is .Up { (.Suppress, .None) } else { hyper_up(mut hold, flags, e.at) }
+                .FlagsChanged => (.Pass, .None)
+            }
+        }
+    } else if e.kind is .FlagsChanged && e.code == s.code {
+        // Any of the shared bit left after it went up is another key's. Pressed alone it does nothing.
+        return if e.flags & s.this != 0 { (hyper_down(mut hold, c, s.taken_from(e.flags), e.at), .None) } else { (hyper_up(mut hold, e.flags, e.at).0, .None) }
+    }
+    if !s.shows(e.flags, hold) { hold = .Up; return (.Pass, .None) }
+    // Letting go of a key from before says nothing about this press.
+    if hold is .Alone(_) && !(e.kind is .KeyUp) { hold = .Used }
+    (.Rewrite { flags: s.taken_from(e.flags) | c.chord(), edge: false }, .None)
+}
+
+priv fn hyper_down(mut hold: HyperHold, c: HyperConfig, flags: u64, at: u64) -> Decision {
+    if hold is .Up { hold = .Alone(at) }
+    .Rewrite { flags: flags | c.chord(), edge: true }
+}
+
+priv fn hyper_up(mut hold: HyperHold, flags: u64, at: u64) -> (Decision, Option<HyperEffect>) {
+    let alone: Option<HyperEffect> = if hold is .Alone { since } { .Some(.QuickPress(at.saturating_sub(since))) } else { .None }
+    hold = .Up
+    (.Rewrite { flags, edge: true }, alone)
+}
+
+/// Lets go after a while in which nothing was seen. True when apps have to be told: a modifier's own
+/// release still reaches them, F18's may have come and gone.
+fn hyper_reset(mut hold: HyperHold, c: HyperConfig) -> bool {
+    let was_down = !(hold is .Up)
+    hold = .Up
+    was_down && c.key is .CapsLock
+}
+
+/// How long macOS wants Caps Lock pressed before it turns on. Any press turns it off.
+priv const CAPS_ON_MS: u64 = 75
+
+/// What a quick press makes of Caps Lock, or `None` when it stays as it is.
+fn caps_lock_after(held_ms: u64, on: bool) -> Option<bool> { if on { .Some(false) } else if held_ms >= CAPS_ON_MS { .Some(true) } else { .None } }

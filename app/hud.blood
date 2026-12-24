@@ -14,7 +14,7 @@ pub enum HudNow {
 
 /// Raycast's shows for about two seconds.
 priv const HUD_MS: u64 = 2_000
-priv const FADE_MS: u64 = 260
+priv const HUD_FADE_MS: u64 = 260
 priv const HUD_W: f32 = 560.0
 priv const HUD_H: f32 = 80.0
 /// How far above the bottom of the screen.
@@ -29,7 +29,7 @@ pub fn show_hud(mut s: State, text: str) {
 /// The timer of HUD `serial` ran out: first of its words, then of its window.
 fn hud_over(mut s: State, serial: u64) {
     if serial != s.host.hud.serial { return }
-    if s.host.hud.now is .Shown(_) { s.host.hud.now = .Fading; ring_in(mut s, FADE_MS, .HudOver(serial)) } else { s.host.hud.now = .Gone }
+    if s.host.hud.now is .Shown(_) { s.host.hud.now = .Fading; ring_in(mut s, HUD_FADE_MS, .HudOver(serial)) } else { s.host.hud.now = .Gone }
 }
 
 /// A banner's button.

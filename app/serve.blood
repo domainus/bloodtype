@@ -50,8 +50,7 @@ fn serve(session: bloodtype.platform.Session, mut path: LoginPath, a: Asked, don
         .OpenUrl => { bloodtype.os.open(text_arg(call, 0))?; .Null }
         .OpenPath => {
             let file = expand_home(session, text_arg(call, 0))
-            // Checked first, so a moved file names itself instead of opening nothing (Tinycast's
-            // `QuicklinkLauncher.open` does the same).
+            // Checked first, so a moved file names itself instead of opening nothing.
             if !(std.sys.Fs.exists(file) ?? false) { fail bloodtype.os.Refused { why: "nothing exists at ${file}" } }
             // A Linux app is a text file to `xdg-open`; one in an `applications` folder is installed, so it starts.
             if !std.os.macos() && file.ends_with(".desktop") && file.contains("/applications/") { bloodtype.os.launch(file, .None)? } else { bloodtype.os.open(file)? }

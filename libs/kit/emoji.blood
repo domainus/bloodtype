@@ -1,0 +1,33 @@
+/// Which text is an emoji, by Unicode's rules (UTS #51).
+namespace bloodtype.kit
+
+/// Asks for the coloured form of the character before it: ❤ and ❤️ differ by this alone.
+priv const AS_EMOJI: u32 = 0xFE0F
+/// Asks for the plain form.
+priv const AS_TEXT: u32 = 0xFE0E
+
+/// Whether a glyph is drawn in colour. Many of the oldest emoji (❤️ ☺️ ©️ 1️⃣) start with a character
+/// that is also plain text, so the first one alone doesn't tell.
+pub fn is_emoji(text: str) -> bool {
+    let pictures = false
+    for c in text.chars() {
+        if c == AS_EMOJI { return true }
+        if c == AS_TEXT { return false }
+        if is_picture(c) { pictures = true }
+    }
+    pictures
+}
+
+/// Whether a character is a picture with nothing after it to say so. Below U+1F000 these are the ones
+/// Unicode lists as `Emoji_Presentation`; above it, every pictograph, since none has a better plain form.
+priv fn is_picture(c: u32) -> bool {
+    if c >= 0x1F000 { return c <= 0x1FAFF }
+    match c {
+        0x231A | 0x231B | 0x23E9 | 0x23EA | 0x23EB | 0x23EC | 0x23F0 | 0x23F3 => true
+        0x25FD | 0x25FE | 0x2614 | 0x2615 | 0x267F | 0x2693 | 0x26A1 | 0x26AA | 0x26AB => true
+        0x26BD | 0x26BE | 0x26C4 | 0x26C5 | 0x26CE | 0x26D4 | 0x26EA | 0x26F2 | 0x26F3 | 0x26F5 | 0x26FA | 0x26FD => true
+        0x2705 | 0x270A | 0x270B | 0x2728 | 0x274C | 0x274E | 0x2753 | 0x2754 | 0x2755 | 0x2757 => true
+        0x2795 | 0x2796 | 0x2797 | 0x27B0 | 0x27BF | 0x2B1B | 0x2B1C | 0x2B50 | 0x2B55 => true
+        _ => c >= 0x2648 && c <= 0x2653
+    }
+}

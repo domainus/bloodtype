@@ -18,7 +18,7 @@ pub enum Tab { General, Appearance, Hotkeys, Aliases, Widgets, Extensions }
 pub struct TabRow { pub tab: Tab, pub title: str, pub group: str, pub icon: str, pub keywords: str }
 
 pub const TABS: [TabRow; 6] = [
-    TabRow { tab: .General, title: "General", group: "Blood Type", icon: "bloodtype-settings-gear", keywords: "open launch login startup hotkey hide toggle index rescan rankings folder data reload" }
+    TabRow { tab: .General, title: "General", group: "Blood Type", icon: "bloodtype-settings-gear", keywords: "open launch login startup hotkey hide toggle screen display monitor mouse index rescan rankings folder data reload" }
     TabRow { tab: .Appearance, title: "Appearance", group: "Blood Type", icon: "bloodtype-settings-appearance", keywords: "theme dark light colors colours editor accent look" }
     TabRow { tab: .Hotkeys, title: "Hotkeys", group: "Blood Type", icon: "bloodtype-settings-command", keywords: "shortcuts keyboard record bind chord hyper caps lock" }
     TabRow { tab: .Aliases, title: "Aliases", group: "Blood Type", icon: "bloodtype-settings-alias", keywords: "alias abbreviation keyword" }

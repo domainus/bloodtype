@@ -67,8 +67,7 @@ fn windows_call(session: bloodtype.platform.Session, m: bloodtype.plugins.Method
         }
         .WindowsFocused => {
             // A named app (a layout placing the apps it opened), else the app in front now (a hotkey
-            // fires over it), unless that is Blood Type itself: then the app it opened over (Tinycast's
-            // `WindowTarget`).
+            // fires over it), unless that is Blood Type itself: then the app it opened over.
             let target: Option<i64> = if arg(call, 0).as_f64() is .Some(pid) { .Some(pid.to_i64()) } else { .None }
             // Plasma tells by itself which window is in front.
             if target is .None && std.os.macos() { target = if in_front(session) is .Some(f) { .Some(f.pid) } else { front } }

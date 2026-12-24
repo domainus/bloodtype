@@ -1,0 +1,169 @@
+/// How long searching takes, through the catalog as the launcher uses it: `blood bench libs/catalog`.
+///
+/// Each benchmark types its queries letter by letter, as a person does, and one step is all of them:
+/// divide by KEYSTROKES for one keystroke. The lists are the size of real ones: root search with a
+/// Mac's apps, an emoji picker, and ten thousand file names.
+namespace bloodtype.catalog
+
+priv const NOW_MS: u64 = 1_800_000_000_000
+
+/// What a person might type in root search.
+priv const TYPED: [str; 12] = ["safari", "chrome", "vsc", "vs code", "settings", "term", "ps", "quit", "slack", "gogle", "dark mode", "zzz"]
+/// Letters in TYPED.
+pub const KEYSTROKES: u64 = 62
+
+priv const APPS: [str; 295] = [
+    "App Store", "Automator", "Books", "Calculator", "Calendar", "Chess", "Clock", "Contacts", "Dictionary", "FaceTime", "Find My", "Font Book", "Freeform",
+    "Home", "Image Capture", "Launchpad", "Mail", "Maps", "Messages", "Mission Control", "Music", "News", "Notes", "Passwords", "Photo Booth", "Photos",
+    "Podcasts", "Preview", "QuickTime Player", "Reminders", "Safari", "Shortcuts", "Siri", "Stickies", "Stocks", "System Settings", "TextEdit",
+    "Time Machine", "Tips", "TV", "Voice Memos", "Weather", "iPhone Mirroring", "Activity Monitor", "AirPort Utility", "Audio MIDI Setup",
+    "Bluetooth File Exchange", "Boot Camp Assistant", "ColorSync Utility", "Console", "Digital Color Meter", "Disk Utility", "Grapher", "Keychain Access",
+    "Migration Assistant", "Screenshot", "Screen Sharing", "Script Editor", "System Information", "Terminal", "VoiceOver Utility", "Google Chrome",
+    "Google Chrome Canary", "Firefox", "Firefox Developer Edition", "Arc", "Brave Browser", "Microsoft Edge", "Opera", "Vivaldi", "Zen Browser", "Orion",
+    "Slack", "Discord", "Telegram", "WhatsApp", "Signal", "Zoom", "zoom.us", "Microsoft Teams", "Webex", "Skype", "Visual Studio Code",
+    "Visual Studio Code - Insiders", "Cursor", "Zed", "Zed Preview", "Sublime Text", "Sublime Merge", "Xcode", "Instruments", "Simulator", "FileMerge",
+    "Android Studio", "IntelliJ IDEA", "IntelliJ IDEA CE", "PyCharm", "WebStorm", "CLion", "RustRover", "GoLand", "DataGrip", "Nova", "BBEdit", "CotEditor",
+    "MacVim", "Neovide", "Emacs", "iTerm", "Ghostty", "Alacritty", "kitty", "WezTerm", "Warp", "Hyper", "Tabby", "Docker", "Docker Desktop", "OrbStack",
+    "UTM", "Parallels Desktop", "VMware Fusion", "VirtualBox", "Postman", "Insomnia", "Bruno", "Proxyman", "Charles", "Wireshark", "TablePlus", "Postico 2",
+    "Sequel Ace", "DBeaver", "MongoDB Compass", "Redis Insight", "GitHub Desktop", "Tower", "Fork", "Sourcetree", "GitKraken", "Kaleidoscope", "Figma",
+    "Sketch", "Affinity Designer 2", "Affinity Photo 2", "Affinity Publisher 2", "Adobe Photoshop 2026", "Adobe Illustrator 2026", "Adobe InDesign 2026",
+    "Adobe Premiere Pro 2026", "Adobe After Effects 2026", "Adobe Lightroom Classic", "Adobe Acrobat", "Blender", "Cinema 4D", "Pixelmator Pro",
+    "Final Cut Pro", "Motion", "Compressor", "Logic Pro", "MainStage", "GarageBand", "iMovie", "DaVinci Resolve", "OBS", "HandBrake", "VLC", "IINA", "Plex",
+    "Spotify", "TIDAL", "Audacity", "Ableton Live 12 Suite", "Reaper", "Notion", "Notion Calendar", "Obsidian", "Bear", "Craft", "Things", "Todoist",
+    "OmniFocus 4", "TickTick", "Fantastical", "Evernote", "Logseq", "Anki", "Zotero", "Linear", "Asana", "Trello", "ClickUp", "Miro", "Loom",
+    "Microsoft Word", "Microsoft Excel", "Microsoft PowerPoint", "Microsoft Outlook", "Microsoft OneNote", "OneDrive", "Dropbox", "Google Drive", "Box",
+    "Pages", "Numbers", "Keynote", "LibreOffice", "1Password", "Bitwarden", "LastPass", "KeePassXC", "Tailscale", "WireGuard", "NordVPN", "Mullvad VPN",
+    "Little Snitch", "Raycast", "Alfred", "Rectangle", "Magnet", "BetterTouchTool", "Karabiner-Elements", "Karabiner-EventViewer", "Hammerspoon",
+    "Bartender 5", "Ice", "Stats", "iStat Menus", "CleanMyMac", "AppCleaner", "DaisyDisk", "The Unarchiver", "Keka", "Transmit 5", "Cyberduck", "ForkLift",
+    "Commander One", "Steam", "Epic Games Launcher", "Battle.net", "Minecraft", "League of Legends", "Ollama", "LM Studio", "ChatGPT", "Claude",
+    "Perplexity", "Copilot", "OpenCode", "Hex", "CleanShot X", "Shottr", "Snagit 2025", "Kap", "ScreenFlow", "Amphetamine", "Caffeine", "f.lux", "Lunar",
+    "MonitorControl", "Homerow", "Superhuman", "Spark", "Mimestream", "Thunderbird", "Airmail 5", "NetNewsWire", "Reeder", "Pocket Casts", "Kindle",
+    "calibre", "Skim", "PDF Expert", "Highlights", "Marked 2", "Typora", "iA Writer", "Ulysses", "Scrivener 3", "Day One", "Soulver 3", "PCalc", "Numi",
+    "Yandex Disk", "WeChat", "微信", "QQ音乐", "网易云音乐", "哔哩哔哩", "カレンダー", "Яндекс Музыка", "Телеграм", "카카오톡", "Café Müller", "Smörgåsbord",
+]
+
+/// Command titles, each with its keywords after a colon.
+priv const COMMANDS: [str; 39] = [
+    "Open Settings:preferences hotkeys shortcuts extensions aliases", "Reload Plugins:javascript refresh extensions",
+    "Quick AI:ask chat opencode assistant llm gpt claude", "Ask About This Window:screen context ask page this summarize awareness",
+    "AI Chat History:ask chats opencode previous", "Rescan Applications:refresh index apps", "Quit Blood Type:exit",
+    "Reset Window Position:move drag center centre default place", "Open Camera:photo selfie webcam facetime mirror",
+    "Save Diagnostic Capture:bug glitch report rewind runecap", "Search Files:find files folders documents spotlight",
+    "Search MCP Tools:mcp tools opencode servers code mode", "Search Menu Bar Items:menu menubar menu bar commands", "Lock Screen:lock away security",
+    "Sleep:suspend standby", "Sleep Displays:screen off monitor display", "Start Screen Saver:screensaver", "Restart:reboot",
+    "Shut Down:power off shutdown turn off", "Log Out:sign out logout", "Open Trash:bin recycle", "Empty Trash:bin recycle delete",
+    "Eject All Disks:unmount drives volumes", "Toggle Dark Mode:appearance light mode theme", "Toggle Hidden Files:finder dotfiles show hidden",
+    "Show Desktop:hide windows", "Turn Volume Up:louder sound", "Turn Volume Down:quieter sound", "Toggle Mute:mute unmute sound silence",
+    "Maximize:fill full", "Make Larger:bigger grow", "Make Smaller:shrink", "Restore Window:undo back", "Move Left:nudge", "Move Right:nudge",
+    "Move Up:nudge", "Move Down:nudge", "Move to Next Display:screen monitor", "Move to Previous Display:screen monitor",
+]
+
+priv const FIRST: [str; 24] = ["Grinning", "Red", "Smiling", "Flag of", "Waving", "Broken", "Sleeping", "Blue", "Woman", "Man", "Person", "Upside-down", "Clapping", "Black", "Growing", "Left", "Right", "Double", "Rolling", "Party", "Heavy", "Open", "Face with", "Crescent"]
+priv const SECOND: [str; 24] = ["face", "heart", "cat", "hand", "arrow", "star", "France", "moon", "book", "circle", "hat", "tree", "running", "dancing", "fire", "car", "ball", "clock", "envelope", "cloud", "eyes", "square", "crown", "pizza"]
+priv const THIRD: [str; 5] = ["", " button", " and smiling eyes", " with tears of joy", " symbol"]
+
+priv fn root_items() -> Vec<Item> {
+    let items: Vec<Item> = [Item { key: "app:${name}", title: name.clone(), kind: .App } for name in APPS]
+    for line in COMMANDS {
+        let parts = line.split(":")
+        items.push(Item { key: "cmd:${parts[0]}", title: parts[0].clone(), kind: .Command, subtitle: .Some("Blood Type"), keywords: parts[1].split(" ") })
+    }
+    items
+}
+
+/// `n` rows of a plugin's, each with a few keywords, no two alike.
+priv fn rows(n: u64) -> Vec<Item> {
+    [Item {
+        key: "item:bench/${i}"
+        title: "${FIRST[i % 24]} ${SECOND[i / 24 % 24]}${THIRD[i / 576 % 5]}${if i < 2880 { "" } else { " ${i / 2880}" }}"
+        kind: .PluginItem
+        keywords: [SECOND[(i * 7 + 3) % 24].lower(), FIRST[(i * 5 + 1) % 24].lower(), SECOND[(i * 11 + 5) % 24].lower(), "emoji"]
+    } for i in 0..n]
+}
+
+priv fn catalog_of(move items: Vec<Item>) -> Catalog {
+    let c = Catalog.new(bloodtype.search.Visits { visits: [] }, Aliases.new(), Favorites.new())
+    let _ = c.publish("bench", prepare(move items))
+    for i in 0..20 { c.visit(c.items()[i * 11].key.clone(), .Some("s"), NOW_MS - i * 3_600_000) }
+    c
+}
+
+priv fn type_all(c: Catalog) -> u64 {
+    let found: u64 = 0
+    for query in TYPED { for end in 1..query.len() + 1 { found += c.rank(query[..end], NOW_MS, RANK_LIMIT).len() } }
+    found
+}
+
+priv fn bench_typing(mut b: std.perf.Bencher, c: Catalog) -> u64 {
+    let found: u64 = 0
+    while b.step() { found = found.wrapping_add(type_all(c)) }
+    found
+}
+
+/// Root search: a Mac's apps and Blood Type's commands.
+pub fn bench_root(mut b: std.perf.Bencher) -> u64 { bench_typing(mut b, catalog_of(root_items())) }
+
+/// Root search with a plugin's 2,300 rows in it, or an emoji picker.
+pub fn bench_emoji(mut b: std.perf.Bencher) -> u64 {
+    let items = root_items()
+    items.append_move(rows(2300))
+    bench_typing(mut b, catalog_of(move items))
+}
+
+pub fn bench_ten_thousand(mut b: std.perf.Bencher) -> u64 { bench_typing(mut b, catalog_of(rows(10_000))) }
+
+/// The empty query, which opening the launcher asks.
+pub fn bench_open(mut b: std.perf.Bencher) -> u64 {
+    let c = catalog_of(root_items())
+    let found: u64 = 0
+    while b.step() { found = found.wrapping_add(c.rank("", NOW_MS, RANK_LIMIT).len()) }
+    found
+}
+
+/// Taking in a plugin's 2,300 rows, from their titles to searchable.
+pub fn bench_take_in(mut b: std.perf.Bencher) -> u64 {
+    let items = rows(2300)
+    let n: u64 = 0
+    while b.step() {
+        let c = Catalog.new(bloodtype.search.Visits { visits: [] }, Aliases.new(), Favorites.new())
+        let _ = c.publish("bench", prepare(items.clone()))
+        n = n.wrapping_add(c.len())
+    }
+    n
+}
+
+/// Sixteen items the user has named.
+priv fn named(items: [Item]) -> Aliases {
+    let a = Aliases.new()
+    for i in 0..16 { let _ = a.set(items[i * 20].key, "Al${i}") }
+    a
+}
+
+/// Looking up every item's alias, as taking in 2,300 rows does.
+pub fn bench_aliases(mut b: std.perf.Bencher) -> u64 {
+    let items = rows(2300)
+    let a = named(items)
+    let n: u64 = 0
+    while b.step() { for item in items { if a.get(item.key).is_some() { n = n.wrapping_add(1) } } }
+    n
+}
+
+/// A keyword and a space, with 2,300 rows that take an argument.
+pub fn bench_keyword(mut b: std.perf.Bencher) -> u64 {
+    let items = rows(2300)
+    for i in 0..items.len() { items[i].argument = .Some("Text") }
+    let c = Catalog.new(bloodtype.search.Visits { visits: [] }, named(items), Favorites.new())
+    let _ = c.publish("bench", prepare(move items))
+    let n: u64 = 0
+    while b.step() { if c.with_argument("al7 hello", NOW_MS) is .Some(found) { n = n.wrapping_add(found.items.len()) } }
+    n
+}
+
+test "the benchmarks search what they say they do" {
+    let letters: u64 = 0
+    for query in TYPED { letters += query.len() }
+    assert(letters == KEYSTROKES)
+    let c = catalog_of(root_items())
+    assert(c.items()[c.rank("vsc", NOW_MS, 9)[0]].title == "Visual Studio Code")
+    assert(c.rank("zzz", NOW_MS, 9).is_empty())
+}

@@ -1,5 +1,5 @@
 /// File search over the OS's own index, after Nanolight's `src/files.zig`
-/// (github.com/justrach/nanolight, MIT). Spotlight owns the index on macOS: it is asked short
+/// (github.com/justrach/nanolight, MIT, `NANOLIGHT-LICENSE`). Spotlight owns the index on macOS: it is asked short
 /// questions, from the strictest to the loosest, and the caller ranks the names it gets. Linux asks
 /// `plocate` or `locate` once, which knows what its daily `updatedb` saw. A query that reads as a path
 /// lists that one folder instead. Everything here reads the disk: call it on a worker.

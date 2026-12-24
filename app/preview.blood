@@ -1,0 +1,140 @@
+/// `bloodtype preview`, and Quick AI's `preview` tool: draws what the user would see into PNG files
+/// without touching the launcher on their screen, so Quick AI can look at a plugin or a theme change
+/// it made and fix what is plainly wrong before the user sees it.
+///
+/// The live app plans the pictures (`preview`) and a worker starts one headless Blood Type for each
+/// (`--preview out.png`, with a `Drawing` as JSON on its input). That run reads the user's plugins,
+/// themes, permissions and preferences and changes none: its store drops every write, and what would
+/// reach past its own window is refused (`outward`).
+namespace bloodtype
+
+/// What one headless run draws.
+@derive(Eq, std.Json)
+pub struct Drawing {
+    pub shows: Shown
+    /// The live app's appearance: a headless run can't ask the system.
+    pub light: bool
+    /// The theme to draw with, by id.
+    pub theme: str
+}
+
+@derive(Eq, std.Json)
+pub enum Shown {
+    /// One of `SCREENS`.
+    @std.Json(rename_all: "lowercase") Screen { name: str }
+    /// Root search with `query` typed.
+    Search { query: str }
+    /// A plugin's view with `context` as its props, then `query` typed in its search bar.
+    View { action: str, context: std.json.Value, query: str }
+}
+
+const SCREENS: [str; 11] = ["open", "search", "calc", "actions", "detail", "form", "view", "permission", "ai", "general", "appearance"]
+/// Drawn when nothing else is asked for: what a theme change touches most.
+priv const TOUR: [str; 4] = ["search", "actions", "detail", "form"]
+/// Runs side by side, and the most one request may ask for.
+priv const AT_ONCE: u64 = 4
+priv const MOST_PICTURES: u64 = 8
+/// When a run is stopped. Two rounds of these fit in what the command line waits (`PREVIEW_NS`).
+priv const RUN_MS: u64 = 25_000
+/// Pictures kept in the folder; older ones go as new ones are drawn.
+priv const KEPT: u64 = 40
+/// Starts a line of the run's output that says what went wrong.
+const PROBLEM: str = "problem: "
+
+pub fn Shown.words(w: Shown) -> str {
+    match w {
+        .Screen { name } => "screen ${name}"
+        .Search { query } => "search \"${query}\""
+        .View { action, query, .. } => if query.is_empty() { "view ${action}" } else { "view ${action} \"${query}\"" }
+    }
+}
+
+/// Has a worker draw what was asked for, or says why it can't be.
+fn preview(mut s: State, view: Option<str>, query: Option<str>, screens: Vec<str>, theme: Option<str>, context: Option<std.json.Value>) -> bloodtype.control.Reply {
+    let light = s.theme.showing() is .Light
+    let id = s.theme.themes.shown(s.theme.showing()).id.clone()
+    if theme is .Some(named) {
+        match s.theme.themes.find(named, s.theme.showing()) {
+            .Ok(i) => { id = s.theme.themes.all[i].id.clone(); light = s.theme.themes.all[i].appearance is .Light }
+            .Err(why) => return .Error { code: .NotFound, message: why.text() }
+        }
+    }
+    let shown: Vec<Shown> = []
+    let typed = (query ?? "").clone()
+    if view is .Some(action) {
+        if view_of(s, action) is .None { return .Error { code: .Invalid, message: "`${action}` doesn't open a view: preview draws `plugin:<id>.<command>` for a command added with AddView. Try a command with `run`, then read `plugins_log`" } }
+        shown.push(.View { action: action.clone(), context: (context ?? .Null).clone(), query: typed.clone() })
+    } else if !typed.trim().is_empty() { shown.push(.Search(typed.clone())) }
+    for name in screens {
+        if !SCREENS[0..SCREENS.len()].any({ known => known == name }) { return .Error { code: .Invalid, message: "no screen `${name}` (screens: ${std.text.join([known.clone() for known in SCREENS], ", ")})" } }
+        shown.push(.Screen(name.clone()))
+    }
+    if shown.is_empty() { for name in TOUR { shown.push(.Screen(name.clone())) } }
+    if shown.len() > MOST_PICTURES { return .Error { code: .Invalid, message: "at most ${MOST_PICTURES} pictures at a time" } }
+    let promise = promise(mut s)
+    // Quick AI's own folder, so OpenCode reads the pictures without asking the user.
+    let folder = "${s.store.dir}/ai/workspace/previews"
+    let drawings = [Drawing { shows: w.clone(), light, theme: id.clone() } for w in shown]
+    s.jobs.push(.Host(.Preview { drawings, folder, resources: s.resources.clone(), stamp: s.now_ms, promise }))
+    .Done("drawing")
+}
+
+/// The view that action `action` opens.
+fn view_of(s: State, action: str) -> Option<(str, str, bool)> {
+    let .Some(.PluginCommand { plugin, command }) = bloodtype.launcher.ActionId.parse(action) else { return .None }
+    let .Some(info) = command_of(s, plugin, "${plugin}.${command}") else { return .None }
+    let .Some(view) = info.opens_view else { return .None }
+    .Some((plugin, view, info.window))
+}
+
+/// Draws every picture, a few at a time, and says what went wrong with each.
+fn draw_previews(drawings: Vec<Drawing>, folder: str, resources: str, stamp: u64) -> bloodtype.control.Reply needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
+    try { std.sys.Fs.make_dir_all(folder)? } catch { std.sys.IoError { .. } => return .Error { code: .Failed, message: "can't make ${folder}" } }
+    let program = try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => return .Error { code: .Failed, message: "can't find Blood Type's own program" } }
+    let run = Darkroom { program, folder: folder.clone(), resources: resources.clone(), stamp }
+    let shots: Vec<bloodtype.control.Shot> = []
+    let at: u64 = 0
+    while at < drawings.len() {
+        let done = scope(max_concurrency = 4) {
+            let a = fork { run.nth(drawings, at) }
+            let b = fork { run.nth(drawings, at + 1) }
+            let c = fork { run.nth(drawings, at + 2) }
+            let d = fork { run.nth(drawings, at + 3) }
+            [a.join(), b.join(), c.join(), d.join()]
+        }
+        for one in done { if one is .Ok(.Some(shot)) { shots.push(shot.clone()) } }
+        at += AT_ONCE
+    }
+    prune(folder)
+    .Preview { shots }
+}
+
+priv struct Darkroom { program: str, folder: str, resources: str, stamp: u64 }
+
+priv fn Darkroom.nth(d: Darkroom, drawings: Vec<Drawing>, i: u64) -> Option<bloodtype.control.Shot> needs { std.sys.Fs, std.sys.Process } {
+    if i >= drawings.len() { return .None }
+    let shows = drawings[i].shows.words()
+    let out = "${d.folder}/${d.stamp}-${i + 1}-${slug(shows)}.png"
+    let ran = try {
+        bloodtype.os.run(bloodtype.os.Program { name: d.program.clone(), args: ["--resources", d.resources.clone(), "--preview", out.clone()], stdin: .Some(std.json.encode(drawings[i])), timeout_ms: RUN_MS })?
+    } catch { bloodtype.os.Refused { why } => return .Some(bloodtype.control.Shot { shows, problems: [why] }) }
+    let problems = [line[PROBLEM.len()..line.len()].clone() for line in ran.stdout.lines() if line.starts_with(PROBLEM)]
+    let drawn = ran.status == 0 && (std.sys.Fs.exists(out) ?? false)
+    if !drawn { problems.push("the headless run failed (${ran.status}): ${ran.stderr.trim()}") }
+    .Some(bloodtype.control.Shot { shows, image: if drawn { .Some(out) } else { .None }, problems })
+}
+
+/// `text` as part of a file's name.
+priv fn slug(text: str) -> str {
+    let plain = ""
+    for c in text.lower().chars() { if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' { plain.push_char(c) } else { plain.push(" ") } }
+    let words = plain.split_whitespace()
+    std.text.join(words[0..std.num.min(words.len(), 6)].to_vec(), "-")
+}
+
+/// Deletes all but the newest pictures: their names start with when they were drawn.
+priv fn prune(folder: str) needs { std.sys.Fs } {
+    let names = [f.name.clone() for f in std.sys.Fs.list(folder) ?? [] if f.name.ends_with(".png")]
+    names.sort_by { (a: str, b: str) -> Ordering => std.text.cmp(a, b) }
+    for i in 0..names.len().saturating_sub(KEPT) { std.sys.Fs.remove("${folder}/${names[i]}") ?? () }
+}

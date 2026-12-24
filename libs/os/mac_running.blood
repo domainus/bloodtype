@@ -23,6 +23,11 @@ pub shareable extern service AppSys {
     @objc_class("NSProcessInfo") fn process_class() -> Ref
     @objc("processInfo") fn process_info(class: Ref) -> Ref
     @objc("beginActivityWithOptions:reason:") fn begin_activity(info: Ref, options: u64, reason: Ref) -> Ref
+    fn on_screen(options: u32, beside: u32) -> Option<Ref> = "CGWindowListCopyWindowInfo"
+    fn rect(dictionary: Ref, mut out: CgRect) -> u8 = "CGRectMakeWithDictionaryRepresentation"
+    @objc("objectForKey:") fn value(dictionary: Ref, key: Ref) -> Option<Ref>
+    @objc("longLongValue") fn whole(number: Ref) -> i64
+    @objc("doubleValue") fn real(number: Ref) -> f64
 }
 
 @target(os: "macos")
@@ -133,6 +138,37 @@ fn mac_pointer() -> Option<(f64, f64)> needs { Cf, KeySys } {
     let at = KeySys.location(event)
     Cf.release(event)
     .Some((at.x, at.y))
+}
+
+/// `kCGWindowListOptionOnScreenOnly` and `kCGWindowListExcludeDesktopElements`.
+priv const SHOWING: u32 = 1 | 16
+/// Smaller than this either way, it is an app's hidden helper and not a window anyone works in.
+priv const REAL_WINDOW: f64 = 50.0
+
+fn mac_window_in_front() -> Option<Rect> needs { Cf, IconSys, AppSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let .Some(copied) = AppSys.on_screen(SHOWING, 0) else { return .None }
+    let list = Cf.autorelease(copied)
+    // Each of these constants is a string that reads as its own name.
+    let (owner, layer, alpha, bounds) = (ns("kCGWindowOwnerPID"), ns("kCGWindowLayer"), ns("kCGWindowAlpha"), ns("kCGWindowBounds"))
+    let workspace = IconSys.shared_workspace(IconSys.workspace_class())
+    // The second as in `mac_frontmost`: Blood Type can be in front without a window.
+    for found in [AppSys.frontmost(workspace), AppSys.menu_owner(workspace)] {
+        let .Some(app) = found else { continue }
+        let pid = AppSys.pid(app).to_i64()
+        // Front to back, so the app's first ordinary one is where the user is.
+        for i in 0..Cf.count(list) {
+            let w = Cf.at(list, i)
+            let (.Some(of), .Some(level), .Some(shape)) = (AppSys.value(w, owner), AppSys.value(w, layer), AppSys.value(w, bounds)) else { continue }
+            if AppSys.whole(of) != pid || AppSys.whole(level) != 0 { continue }
+            if AppSys.value(w, alpha) is .Some(a) { if AppSys.real(a) <= 0.0 { continue } }
+            let r = CgRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+            if AppSys.rect(shape, mut r) != 0 && r.w >= REAL_WINDOW && r.h >= REAL_WINDOW { return .Some(Rect { x: r.x, y: r.y, w: r.w, h: r.h }) }
+        }
+    }
+    .None
 }
 
 /// `NSActivityUserInitiatedAllowingIdleSystemSleep`: turns App Nap off and nothing else (Apple's Energy

@@ -86,7 +86,7 @@ pub enum Effect {
     ShowWindow
     HideWindow
     ClearQuery
-    /// Scan installed apps again on a worker (Tinycast scans on every open).
+    /// Scan installed apps again on a worker.
     Rescan
     Run { row: u64 }
     RunWidget { at: u64 }
@@ -296,7 +296,7 @@ priv fn from_asking(picked: u64, event: Event) -> Turn {
 priv fn from_arguments(picked: u64, event: Event) -> Turn {
     match event {
         .Escape(_) => Turn { to: .Open(picked), effects: [.LeaveArguments] }
-        // Moving the pick takes the row's fields with it (Tinycast's `moveVertically`).
+        // Moving the pick takes the row's fields with it.
         .Move { way, count } if count > 0 => Turn { to: .Open(wrap(picked, way, count)), effects: [.LeaveArguments] }
         .QueryEdited => Turn { to: .Open(0), effects: [.LeaveArguments] }
         // The app checked the required fields first.

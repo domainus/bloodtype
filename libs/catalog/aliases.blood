@@ -1,0 +1,94 @@
+/// The user's short names for items, by item key.
+namespace bloodtype.catalog
+
+/// A few names, asked about for every item there is. So most keys are turned away by one bit of
+/// `ends`, without reading them. In JSON it is an object of names by key.
+pub struct Aliases {
+    /// In the order they were first given.
+    priv given: Vec<Given>
+    /// A bit for each key's length and last letter.
+    priv ends: u64
+}
+
+@derive(Eq, Show)
+priv struct Given {
+    key: str
+    /// As typed: spaces are the user's, perhaps with a word still to come.
+    name: str
+    /// `name` as a query spells it: no spaces around it, in lower case.
+    word: str
+}
+
+pub fn Aliases.new() -> Aliases { Aliases { given: [], ends: 0 } }
+
+/// The bit of `ends` a key has.
+priv fn end_of(key: str) -> u64 {
+    let n = key.len()
+    if n == 0 { return 1 }
+    1 << ((n * 7 + key.byte(n - 1).to_u64()) & 63)
+}
+
+priv fn Aliases.at(a: Aliases, key: str) -> Option<u64> {
+    if a.ends & end_of(key) == 0 { return .None }
+    for i in 0..a.given.len() { if a.given[i].key == key { return .Some(i) } }
+    .None
+}
+
+pub fn Aliases.get(a: Aliases, key: str) -> Option<view str> {
+    match a.at(key) { .Some(i) => .Some(a.given[i].name), .None => .None }
+}
+
+/// Whether `word`, in lower case, is what the user calls `key`.
+pub fn Aliases.calls(a: Aliases, key: str, word: str) -> bool {
+    match a.at(key) { .Some(i) => a.given[i].word == word, .None => false }
+}
+
+/// Names `key`, or takes its name away when `name` is blank. Returns whether that changed anything.
+pub fn Aliases.set(mut a: Aliases, key: str, name: str) -> bool {
+    let word = name.trim().lower()
+    match a.at(key) {
+        .Some(i) => {
+            if a.given[i].name == name { return false }
+            if word.is_empty() {
+                let kept: Vec<Given> = []
+                for g in std.mem.replace(mut a.given, []) { if g.key != key { kept.push(g.clone()) } }
+                a.given = move kept
+                a.ends = 0
+                for g in a.given { a.ends = a.ends | end_of(g.key) }
+            } else {
+                a.given[i].name = name.clone()
+                a.given[i].word = move word
+            }
+            true
+        }
+        .None => {
+            if word.is_empty() { return false }
+            a.given.push(Given { key: key.clone(), name: name.clone(), word: move word })
+            a.ends = a.ends | end_of(key)
+            true
+        }
+    }
+}
+
+/// Every key with its name.
+pub fn Aliases.entries(a: Aliases) -> Vec<(str, str)> { [(g.key.clone(), g.name.clone()) for g in a.given] }
+
+impl std.Json for Aliases {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        let names: Map<str, str> = []
+        for g in x.given { names.insert(g.key.clone(), g.name.clone()) }
+        std.Json.to_json(names, mut out, mut at)
+    }
+
+    fn from_json(bytes: [u8], mut at: u64) -> Aliases fails { std.json.Bad } { Aliases.from_json_at(bytes, mut at, 0)? }
+
+    /// `set` leaves out the blank names a file edited by hand may hold.
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Aliases fails { std.json.Bad } {
+        let names: Map<str, str> = std.Json.from_json_at(bytes, mut at, depth)?
+        let a = Aliases.new()
+        for e in names.entries() { let _ = a.set(e.0, e.1) }
+        a
+    }
+
+    fn absent() -> Aliases fails { std.json.Bad } { fail std.json.Bad { at: 0, field: .None, expected: "names by key", found: .Missing } }
+}

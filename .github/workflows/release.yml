@@ -2,7 +2,7 @@ name: Release
 
 # Manual only: builds "Blood Type.app" on Apple Silicon and publishes it as a release of this
 # repository (scripts/release.sh). Start it from the Actions tab or with `gh workflow run release.yml`
-# when a Homebrew build is wanted, then point the tap at it (see scripts/release.sh). Signing needs
+# when a Homebrew build is wanted, then point the tap at it (see scripts/publish.sh). Signing needs
 # the BLOODTYPE_SIGN_P12 (base64) and BLOODTYPE_SIGN_P12_PASSWORD secrets, from
 # scripts/signing-cert.sh: without them the build is signed ad hoc, and macOS forgets Blood Type's
 # permissions at each upgrade.

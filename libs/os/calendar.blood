@@ -1,5 +1,5 @@
 /// The user's calendars and events: EventKit on macOS, which has every account set up in Calendar. It
-/// changes one occurrence of an event at a time, and invites nobody: no public call does. After Tinycast's `Tinycast/Features/Calendar/Service/CalendarStore.swift`: the
+/// changes one occurrence of an event at a time, and invites nobody: no public call does. The
 /// store expands repeating events, a cancelled one never leaves here, one occurrence's id is its event's
 /// id and its start (a series shares one), who is invited is read for one event at a time, and the store
 /// says when it changed, so nothing polls. Every call can wait: call them on a worker, one at a time for
@@ -54,8 +54,7 @@ pub struct CalendarEvent {
     pub status: Attendance
     /// How many are invited, the user among them.
     pub attendees: u64
-    /// The address the user was invited by, which Google Meet should open as (Tinycast's
-    /// `accountEmail`).
+    /// The address the user was invited by, which Google Meet should open as.
     pub account: Option<str> = .None
     pub url: Option<str> = .None
     pub location: Option<str> = .None

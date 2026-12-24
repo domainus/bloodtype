@@ -7,6 +7,8 @@ priv enum Mode {
     /// Draws one frame of a scene to a PNG and leaves, changing nothing. `film` draws that many after
     /// its last step instead, as they come, to look at how it moves.
     Snap { path: str, scene: str, film: u64 }
+    /// The same for `preview`, saying on its output what went wrong.
+    Preview { path: str, drawing: Drawing }
 }
 
 priv struct Start {
@@ -24,7 +26,7 @@ priv struct Start {
 priv enum Paint { Raw, Native }
 
 fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<u64>, asked: std.sync.Channel<bloodtype.control.Asked>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.tasks.Tasks, bloodtype.control.Poke, std.sys.Stdio, Looks, std.os.Libc, bloodtype.os.Login, bloodtype.os.Hyper, std.sys.Net, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, std.sys.Poll } {
+    needs { walk.DarwinBulkSys, ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.tasks.Tasks, bloodtype.control.Poke, std.sys.Stdio, Looks, std.os.Libc, bloodtype.os.Login, bloodtype.os.Hyper, std.sys.Net, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, std.sys.Poll } {
     let session = bloodtype.platform.Session.resolve()
     let mode: bloodtype.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
     let state = State.load(bloodtype.store.Store { dir: paths.data.clone(), mode }, start.resources, paths.config, now_ms(), std.sys.Process.pid())
@@ -105,11 +107,20 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
         let call2 = fork { work_ai(calls, tell, chat, places, session) }
         let call3 = fork { work_ai(calls, tell, chat, places, session) }
         let events = fork { follow_ai(chat, places, tell) }
-        let tools = fork { offer_ai(chat, places, line, tell) }
+        // One that only draws must not take the tools' place from the Blood Type that is running.
+        let tools = fork { if live { offer_ai(chat, places, line, tell) } }
         if live { ask_login(mut state); start_hyper(mut state) }
         let code = match start.mode {
             .Window => windows(mut state, mut look, start.resources, ask, orders, done, host, asked, keys, wires)
-            .Snap { path, scene, film } => snap(mut state, mut look, start.resources, path, scene, film, start.paint, ask, done, wires)
+            .Snap { path, scene, film } => {
+                let over = overlay_scene(mut state, scene)
+                snap(mut state, mut look, start.resources, path, over, if over { [] } else { pressing(scene) }, film, start.paint, ask, done, wires)
+            }
+            .Preview { path, drawing } => {
+                let code = snap(mut state, mut look, start.resources, path, false, steps_to(drawing.shows), 0, .None, ask, done, wires)
+                for p in problems(state, drawing.shows) { let line: [u8] = "${PROBLEM}${p}\n"; std.sys.Stdio.write_out(line) ?? () }
+                code
+            }
         }
         // A feed still running would keep its worker, and the camera's light, on.
         dismiss_camera(mut state)
@@ -275,7 +286,7 @@ fn settle(mut s: State, mut look: kit.Look, mut worn: u64, resources: str, mut w
 }
 
 fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders: Orders, done: std.sync.Channel<Landed>, host: std.sync.Atomic<u64>, asked: std.sync.Channel<bloodtype.control.Asked>, keys: Option<bloodtype.os.HotkeyPort>, wires: Wires) -> u8
-    needs { std.os.Libc, ui.WindowHost, std.sys.Clock, Looks, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.KeyMonitor, bloodtype.os.Gestures } {
+    needs { walk.DarwinBulkSys, std.os.Libc, ui.WindowHost, std.sys.Clock, Looks, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.KeyMonitor, bloodtype.os.Gestures } {
     bloodtype.os.Desktop.stay_responsive()
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
@@ -376,9 +387,10 @@ fn declare(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     if s.host.hud.serial > 0 || s.host.banner.serial > 0 { declare_overlays(s, mut sh) }
 }
 
-/// Draws `scene` offscreen and saves the frame.
-fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str, film: u64, paint: Option<Paint>, ask: Hands, done: std.sync.Channel<Landed>, wires: Wires) -> u8
-    needs { std.os.Libc, ui.WindowHost, std.sys.Clock, Looks } {
+/// Takes `script`'s steps offscreen, or with `over` draws the HUD or banner, and saves the frame. `film`
+/// draws that many after the last step instead.
+fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, over: bool, move script: Vec<Step>, film: u64, paint: Option<Paint>, ask: Hands, done: std.sync.Channel<Landed>, wires: Wires) -> u8
+    needs { std.os.Libc, ui.WindowHost, walk.DarwinBulkSys, std.sys.Clock, Looks } {
     let r = ui.app.Runner.open_headless<Win, Msg>(.Retina2x)
     defer r.close()
     let quiet: u64 = 0
@@ -386,9 +398,6 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
     let put = Worn {}
     let first = true
     let filmed: Option<u64> = .None
-    // The scene is played once what was there at the start has landed.
-    let over = overlay_scene(mut s, scene)
-    let script = if over { [] } else { play(scene) }
     r.wake_now()
     let deadline = std.sys.Clock.now() + 30_000_000_000
     // Until a few turns pass with nothing left to land.
@@ -433,8 +442,11 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
         if quiet == 4 && !script.is_empty() {
             quiet = 0
             // One at a time: what a step opens has to land before the next one means anything.
-            let step = script.remove(0) ?? Msg.Summon
-            let _ = r.send(mut s, .Launcher, move step, { mut s, move m, mut c => update(mut s, move m, mut c) })
+            match move (script.remove(0) ?? Step.Press(.Summon)) {
+                .Press(msg) => { let _ = r.send(mut s, .Launcher, move msg, { mut s, move m, mut c => update(mut s, move m, mut c) }) }
+                // Any message will do, as in `answer_all`.
+                .Show(shown) => { let _ = r.send(mut s, .Launcher, .ClickAway, { mut s, move _m, mut c => show(mut s, shown, mut c) }) }
+            }
             r.invalidate_all()
             if script.is_empty() && film > 0 { filmed = .Some(0) }
         }
@@ -488,7 +500,7 @@ priv fn typing(text: str) -> ui.FieldChange { ui.FieldChange { operation: .Type,
 
 /// Runs the one live Blood Type and its command line, or summons the one already running.
 fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.sys.Stdio, std.tasks.Tasks, Wake, Looks, bloodtype.os.Login, bloodtype.os.Hyper, std.os.Libc, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures } {
+    needs { walk.DarwinBulkSys, ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.sys.Stdio, std.tasks.Tasks, Wake, Looks, bloodtype.os.Login, bloodtype.os.Hyper, std.os.Libc, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures } {
     let paths = bloodtype.platform.Paths.resolve()
     let start = Start { mode: .Window, resources: move resources }
     let asked = std.sync.Channel.new<bloodtype.control.Asked>(16)
@@ -529,7 +541,7 @@ fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
 /// Draws one picture and leaves. Nobody can send it commands, the camera is a test card, and the
 /// calendar and the contacts are made up.
 fn still(start: Start, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.tasks.Tasks, Wake, std.sys.Stdio, Looks, std.os.Libc, bloodtype.os.Login, bloodtype.os.Hyper, std.sys.Net, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, std.sys.Poll } {
+    needs { walk.DarwinBulkSys, ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.tasks.Tasks, Wake, std.sys.Stdio, Looks, std.os.Libc, bloodtype.os.Login, bloodtype.os.Hyper, std.sys.Net, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, std.sys.Poll } {
     let asked = std.sync.Channel.new<bloodtype.control.Asked>(1)
     let code: u8 = provide { PokeWindow(host), bloodtype.os.Camera.TestCard(std.sync.Atomic.new<bool>(false)), bloodtype.os.Calendars.Sample, bloodtype.os.Contacts.Sample } { run_app(start, bloodtype.platform.Paths.resolve(), host, asked) }
     for one in move std.sync.Channel.into_vec(move asked) { one.reply(.Error { code: .NotRunning, message: "" }) }
@@ -537,7 +549,7 @@ fn still(start: Start, host: std.sync.Atomic<u64>) -> u8
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost, Wake, Looks, bloodtype.os.Native, bloodtype.os.PipeSys } {
+    provide { walk.DarwinBulkSys, std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost, Wake, Looks, bloodtype.os.Native, bloodtype.os.PipeSys } {
         let args = std.os.args()
         if args.len() == 1 && args[0] == "mcp" { return bloodtype.ai.serve_stdio(bloodtype.platform.Paths.resolve().data) }
         // The process that stays behind a copy with formatting, on Wayland.
@@ -550,6 +562,7 @@ pub fn main() -> u8 {
         let snap_to: Option<str> = .None
         let scene = "open"
         let film: u64 = 0
+        let preview_to: Option<str> = .None
         let appearance: kit.Mode = .Dark
         let paint: Option<Paint> = .None
         // A theme by id or name, instead of the appearance's default.
@@ -559,6 +572,7 @@ pub fn main() -> u8 {
             match args[i] {
                 "--resources" => resources = args[i + 1].clone()
                 "--snap" => snap_to = .Some(args[i + 1].clone())
+                "--preview" => preview_to = .Some(args[i + 1].clone())
                 "--appearance" => appearance = if args[i + 1] == "light" { .Light } else { .Dark }
                 "--look" => paint = match args[i + 1] { "raw" => .Some(.Raw), "native" => .Some(.Native), _ => .None }
                 "--theme" => named = .Some(args[i + 1].clone())
@@ -569,6 +583,11 @@ pub fn main() -> u8 {
             i += 2
         }
         let host = std.sync.Atomic.new<u64>(0)
+        if preview_to is .Some(path) {
+            let drawing = try { std.json.decode<Drawing>(std.sys.Fs.read_text("/dev/stdin")?)? } catch { _ => { std.sys.Stdio.eprintln("bloodtype: --preview needs what to draw on its input"); return 2 } }
+            let start = Start { mode: .Preview { path, drawing: drawing.clone() }, resources: resources.clone(), theme: .Some(drawing.theme.clone()), appearance: .Some(if drawing.light { .Light } else { .Dark }) }
+            return still(start, host)
+        }
         let .Some(path) = snap_to else { return live(move resources, host) }
         let start = Start { mode: .Snap { path, scene, film }, resources: resources.clone(), theme: named, appearance: .Some(appearance), paint }
         still(start, host)

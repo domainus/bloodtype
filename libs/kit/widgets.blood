@@ -39,10 +39,11 @@ pub fn words<Msg>(mut v: ui.View<Msg>, key: str, text: str, type_: Type, ink: ui
     v.text_box(key, text, w, .Hug, v.style(ui.Style { font: type_.face(), color: .Some(ink) }))
 }
 
-/// An emoji or symbol, centred. macOS draws emoji in colour as pictures; text would come out flat.
+/// An emoji or symbol, centred. On macOS `ui` keeps text as one-colour shapes, so an emoji drawn as
+/// text comes out grey; as an icon it has its colours.
 /// Elsewhere they are text in a one-colour emoji font, since `ui` draws no coloured glyphs there.
 pub fn glyph<Msg>(mut v: ui.View<Msg>, key: str, text: str, type_: Type, ink: ui.Color) {
-    if std.os.macos() && !text.is_empty() && text.byte(0) >= 0xF0 {
+    if std.os.macos() && is_emoji(text) {
         v.icon(key, text, ui.Size { w: type_.size * 1.25, h: type_.size * 1.25 }, ui.IconSpec { kind: .Emoji, pt_size: type_.size, tint: .Native })
         return
     }

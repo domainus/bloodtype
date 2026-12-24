@@ -1,33 +1,29 @@
-// Window Management: Rectangle-style commands for the window in front (halves, quarters,
-// thirds, fourths, sixths, sizing, nudges, edge moves, display moves, fullscreen, Restore), each a root
-// search command that can have a hotkey. A port of Tinycast's
-// `Tinycast/Features/WindowManagement/` (AGPL-3.0-or-later, as this folder is; see LICENSE):
-// `engine.js` is its placement engine, `memory.js` its action memory, and `perform` below its
-// `WindowMover`. The OS side (finding the window, the size → position → size write, the
-// read-back, fullscreen) is the `Windows` service in libs/os.
+// Window Management: commands for the window in front (halves, quarters, thirds, fourths, sixths, sizing,
+// nudges, edges, displays, fullscreen, Restore), each a root search command that can have a hotkey.
+// `layout.js` works out where a window goes and `history.js` what was done to it before; the OS
+// side (finding the window, moving it, fullscreen) is the `Windows` service in libs/os.
 //
-// Sizes and layouts the user makes are in `layouts.js`, over `custom.js`.
+// Sizes and layouts the user makes are in `layouts.js`, over `custom.js`. Moving a window to another
+// Space is left out: macOS has no public way.
 //
-// Left out for now: moving a window to another Space (macOS has no public way), Tinycast's Space
-// switching (a synthetic Dock swipe on undocumented event fields), Rooms and shortcut presets. The hotkeys below are
-// Rectangle's, as Tinycast's Rectangle preset gives them; like every plugin hotkey they are only
+// The hotkeys are Rectangle's, for hands that know them; like every plugin hotkey they are only
 // suggested until accepted in Settings.
 //
 // Everything here lives in this folder: deleting it removes the feature.
 
 const plugin = require("@bloodtype/plugin");
-const engine = require("./engine");
-const memory = require("./memory");
+const layout = require("./layout");
+const history = require("./history");
 const custom = require("./custom");
 const layouts = require("./layouts");
 
 /**
  * A place of the command's own instead of a built-in one.
  * @typedef {object} How
- * @property {(window: Frame, screens: ScreenInfo[]) => import("./engine").Placement | undefined} place
- * @property {boolean=} gapped Whether it keeps to the gap.
- * @property {string=} expects The window it is for, by `memory.key`: with another one in front nothing moves.
+ * @property {(window: Frame, host: ScreenInfo, screens: ScreenInfo[]) => import("./layout").Placement | undefined} place
+ * @property {string=} expects The window it is for, by `history.nameOf`: with another one in front nothing moves.
  */
+
 /** @typedef {{ id: string, title: string, icon: Image, group: string, hotkey?: string, keywords?: string[] }} Command */
 
 /** @param {string} name @returns {Image} A window diagram from `assets/`, drawn in the text colour. */
@@ -35,7 +31,7 @@ const pic = (name) => ({ asset: `assets/${name}.png`, tint: "primaryText", fallb
 /** @param {string} symbol A Lucide icon. @returns {Image} */
 const sym = (symbol) => ({ symbol });
 
-/** Tinycast's catalog (`Model/WindowCommand.swift`), in its group order, without Spaces. @type {Command[]} */
+/** @type {Command[]} */
 const COMMANDS = [
     { id: "left-half", title: "Left Half", icon: pic("left-half"), group: "Halves", hotkey: "ctrl+alt+left" },
     { id: "right-half", title: "Right Half", icon: pic("right-half"), group: "Halves", hotkey: "ctrl+alt+right" },
@@ -86,25 +82,15 @@ const COMMANDS = [
     { id: "toggle-fullscreen", title: "Toggle Fullscreen", icon: sym("fullscreen"), group: "Fullscreen", keywords: ["full screen"] },
 ];
 
-/** @type {Record<string, import("./engine").Cycle>} */
+/** @type {Record<string, import("./layout").Options["cycle"]>} */
 const CYCLES = { "None": "off", "Cycle ½, ⅓ and ⅔": "sizes", "Cycle displays": "displays" };
 
-// Outlasts macOS's exit animation, before which some apps undo a frame write (Tinycast's
-// `WindowMover.fullScreenSettleDelay`; the `AXFullScreen` flag flips ~550 ms before it ends).
-const FULLSCREEN_SETTLE_MS = 750;
+// macOS says a window has left fullscreen some half a second before its animation ends, and until
+// then some apps undo a move.
+const LEAVES_FULLSCREEN_MS = 750;
 
 /** @param {number} ms */
 const sleep = (ms) => new Promise((done) => setTimeout(() => done(undefined), ms));
-
-/** @param {import("./engine").Pin} a @returns {Anchor} */
-function anchorName(a) {
-    const y = { start: "top", center: "", end: "bottom" }[a.y];
-    const x = { start: "left", center: "", end: "right" }[a.x];
-    if (!x && !y) return "center";
-    if (!y) return /** @type {Anchor} */ (x);
-    if (!x) return /** @type {Anchor} */ (y);
-    return /** @type {Anchor} */ (y + x[0].toUpperCase() + x.slice(1));
-}
 
 module.exports = plugin.defineLauncher((ctx) => {
     const Windows = ctx.GetService("Windows");
@@ -152,16 +138,14 @@ module.exports = plugin.defineLauncher((ctx) => {
         keepsProportions: Preferences.Get("keepsProportions") !== false,
     });
 
-    /** A newer command on a window supersedes one waiting out its fullscreen exit. @type {Map<string, number>} */
-    const pending = new Map();
-    let presses = 0;
+    /** The last press for each window: one that waited has nothing to do once there is a newer. @type {Map<string, number>} */
+    const presses = new Map();
+    let pressed = 0;
 
     /** Without Accessibility access no window can move: ask in the launcher (it opens if a
      * hotkey fired the command), with a button to the settings pane, rather than fail in a HUD.
-     * Tinycast's `Permissions.ensureAccessibility` shows the system prompt the same way.
-     * @returns {Promise<boolean>} Whether Blood Type has the access. */
-    async function allowed() {
-        if (await Accessibility.Granted()) return true;
+     */
+    async function askForAccess() {
         const open = await Alert.Confirm({
             title: "Allow Accessibility Access",
             message: "Moving other apps' windows needs Accessibility access. Turn it on for this app in System Settings, then try again.",
@@ -169,86 +153,113 @@ module.exports = plugin.defineLauncher((ctx) => {
             dismissAction: { title: "Not Now" },
         });
         if (open) await Accessibility.Request();
-        return false;
+    }
+
+    /** Whether windows can be moved; asks for it when not. */
+    async function allowed() {
+        const granted = await Accessibility.Granted();
+        if (!granted) await askForAccess();
+        return granted;
+    }
+
+    /**
+     * Where `command` puts `win`, given what came before.
+     * @param {string} command
+     * @param {WindowInfo} win
+     * @param {ScreenInfo[]} screens
+     * @param {import("./layout").Options} options
+     * @param {import("./history").Past} past
+     * @param {How=} how
+     */
+    function plan(command, win, screens, options, past, how) {
+        const host = layout.screenOf(win.frame, screens);
+        if (!host) return undefined;
+        if (how) return how.place(win.frame, host, screens);
+        if (command === "restore") return past.known ? layout.restore(past.before, host, screens, options.gap) : undefined;
+        return layout.place(command, win.frame, host, screens, options, past);
+    }
+
+    /**
+     * The window in front and the displays, or undefined once the user knows why nothing will move.
+     * @param {string=} expects As `How`'s.
+     */
+    async function inFront(expects) {
+        /** Why there is no window or display to ask about. @type {unknown} */
+        let why;
+        const without = (/** @type {null | ScreenInfo[]} */ none) => (/** @type {unknown} */ e) => ((why = why || e), none);
+        // Asked together, as each answer is a trip to another thread. Without access the last two
+        // may fail, which then says nothing new.
+        const asked = [Accessibility.Granted(), Windows.Focused().catch(without(null)), Windows.Screens().catch(without([]))];
+        const [granted, win, screens] = /** @type {[boolean, WindowInfo | null, ScreenInfo[]]} */ (await Promise.all(asked));
+        if (!granted) return askForAccess();
+        if (why) throw why;
+        if (win && (!expects || expects === history.nameOf(win))) return { win, screens };
+        return HUD.Show(win ? "Focused window changed" : "No window to move");
     }
 
     /** @param {string} command @param {How=} how */
     async function perform(command, how) {
-        if (!(await allowed())) return;
-        const win = await Windows.Focused();
-        if (!win) {
-            await HUD.Show("No window to move");
-            return;
-        }
-        const k = memory.key(win);
-        if (how && how.expects && how.expects !== k) {
-            await HUD.Show("Focused window changed");
-            return;
-        }
-        const press = ++presses;
-        pending.set(k, press);
-        const opts = settings();
-
+        const seen = await inFront(how?.expects);
+        if (!seen) return;
+        /** @type {{ win: WindowInfo | null, screens: ScreenInfo[] }} */
+        let { win, screens } = seen;
+        if (!win) return;
+        const name = history.nameOf(win);
+        const press = ++pressed;
+        presses.set(name, press);
         if (command === "toggle-fullscreen") {
             await Windows.SetFullscreen(win, !win.fullscreen);
-            // The size chain is moot, but the frame before it is still what Restore goes back to.
-            memory.forgetCycle(k, !win.fullscreen);
+            history.toggled(win, !win.fullscreen);
             return;
         }
 
-        let screens = await Windows.Screens();
-        const host = engine.screenOf(win.frame, screens);
+        const options = settings();
+        const host = layout.screenOf(win.frame, screens);
         if (!host) return;
-        const d = memory.decide(k, command, win.frame, host.id, engine.cycleLength(command, screens, opts.cycle), win.fullscreen);
-        // Whatever chain led here, Restore after leaving fullscreen goes back into it.
-        if (win.fullscreen && command !== "restore") d.restoresFullscreen = true;
+        const past = history.recall(win, command, host.id, layout.turnsOf(command, screens, options.cycle));
+        /** @param {Frame} landed @param {number} screen @param {boolean} landedFullscreen @param {string} [tile] */
+        const remember = (landed, screen, landedFullscreen, tile) =>
+            history.remember(/** @type {WindowInfo} */ (win), { ...past, landed, landedFullscreen, command, tile, screen });
 
-        if (command === "restore" && d.canRestore && d.restoresFullscreen) {
+        if (command === "restore" && past.known && past.beforeFullscreen) {
             if (win.fullscreen) return;
             await Windows.SetFullscreen(win, true);
-            memory.commit(k, command, undefined, d, win.frame, host.id, true);
+            remember(win.frame, host.id, true);
             return;
         }
 
-        /** @param {Frame} frame @param {ScreenInfo[]} on */
-        const plan = (frame, on) =>
-            how ? how.place(frame, on) : engine.placement({ command, window: frame, screens: on, gap: opts.gap, step: d.step, cycle: opts.cycle, origin: d.origin, restore: d.canRestore ? d.restore : undefined, lastTile: d.lastTile, wraps: opts.wraps, keepsProportions: opts.keepsProportions });
+        // On another display a fullscreen window is fullscreen again; anything else takes it out,
+        // and Restore puts it back in. With nowhere to go it is left alone.
+        const wasFullscreen = win.fullscreen;
+        const entersAgain = wasFullscreen && (command === "next-display" || command === "previous-display");
+        if (wasFullscreen) {
+            if (command !== "restore") past.beforeFullscreen = true;
+            if (!plan(command, win, screens, options, past, how)) return;
+            await Windows.SetFullscreen(win, false);
+            await sleep(LEAVES_FULLSCREEN_MS);
+            if (presses.get(name) !== press) return;
+            [win, screens] = await Promise.all([Windows.Focused(), Windows.Screens()]);
+            if (!win || history.nameOf(win) !== name) return;
+        }
 
-        /** @param {WindowInfo} w @param {boolean} endsFullscreen */
-        const apply = async (w, endsFullscreen) => {
-            const p = plan(w.frame, screens);
-            if (!p) return;
-            const to = screens.find((s) => s.id === p.screen);
-            const within = to && engine.canvas(to.visible, how && !how.gapped ? 0 : engine.sanitizedGap(opts.gap, to.visible));
-            const landed = await Windows.Move(w, p.frame, { anchor: anchorName(p.anchor), resize: p.resizes, within });
-            const on = engine.screenOf(landed, screens);
-            memory.commit(k, command, p.tile, d, landed, on ? on.id : p.screen, endsFullscreen);
-        };
-
-        if (!win.fullscreen) return apply(win, false);
-
-        // Resolved first, so a command with nowhere to go never takes a window out of fullscreen.
-        if (!plan(win.frame, screens)) return;
-        const back = command === "next-display" || command === "previous-display";
-        await Windows.SetFullscreen(win, false);
-        await sleep(FULLSCREEN_SETTLE_MS);
-        if (pending.get(k) !== press) return;
-        // A fresh frame and fresh displays: one may have gone while the window was fullscreen.
-        const settled = await Windows.Focused();
-        if (!settled || memory.key(settled) !== k) return;
-        screens = await Windows.Screens();
-        await apply(settled, back);
-        // Back into fullscreen, which macOS does on the display now holding the window.
-        if (back) await Windows.SetFullscreen(settled, true);
+        const to = plan(command, win, screens, options, past, how);
+        if (!to) return;
+        const landed = await Windows.Move(win, to.frame, { anchor: to.anchor, resize: to.resize, within: to.within });
+        // Most windows land where they are put.
+        const { x, y, w, h } = to.frame;
+        const asPut = landed.x === x && landed.y === y && landed.w === w && landed.h === h;
+        const on = asPut ? to.screen : (layout.screenOf(landed, screens) ?? to.screen);
+        remember(landed, on.id, entersAgain, to.tile);
+        if (entersAgain) await Windows.SetFullscreen(win, true);
     }
 
     /** Minimizes every window on the display of the one in front. */
     async function minimizeDisplay() {
         if (!(await allowed())) return;
         const [win, screens, windows] = await Promise.all([Windows.Focused(), Windows.Screens(), Windows.List(true)]);
-        const here = win ? engine.screenOf(win.frame, screens) : custom.mainOf(screens);
+        const here = win ? layout.screenOf(win.frame, screens) : custom.mainOf(screens);
         for (const w of windows) {
-            if (w.minimized || w.fullscreen || engine.screenOf(w.frame, screens) !== here) continue;
+            if (w.minimized || w.fullscreen || layout.screenOf(w.frame, screens) !== here) continue;
             // One that can't be minimized (a dialog) shouldn't stop the rest.
             await Windows.Minimize(w).catch(() => undefined);
         }
@@ -258,7 +269,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     async function grid() {
         if (!(await allowed())) return;
         const [win, screens] = await Promise.all([Windows.Focused(), Windows.Screens()]);
-        const host = win && engine.screenOf(win.frame, screens);
+        const host = win && layout.screenOf(win.frame, screens);
         if (!win || !host) {
             await HUD.Show("No window to move");
             return;
@@ -267,8 +278,13 @@ module.exports = plugin.defineLauncher((ctx) => {
         const [cols, rows] = host.frame.h > host.frame.w ? [4, 6] : [6, 4];
         const part = await Windows.PickRegion(host.visible, cols, rows);
         if (!part) return;
-        const share = { x0: part.x / cols, x1: (part.x + part.w) / cols, y0: part.y / rows, y1: (part.y + part.h) / rows };
-        await perform("grid", { expects: memory.key(win), gapped: true, place: (_, on) => engine.region(share, host.id, settings().gap, on) });
+        await perform("grid", {
+            expects: history.nameOf(win),
+            place: (now, _, on) => {
+                const there = on.find((s) => s.id === host.id);
+                return there && layout.region([part.x / cols, (part.x + part.w) / cols], [part.y / rows, (part.y + part.h) / rows], now, there, settings().gap);
+            },
+        });
     }
 
     /** @param {number} by */
@@ -292,7 +308,7 @@ module.exports = plugin.defineLauncher((ctx) => {
 
     layouts.add(ctx, {
         allowed,
-         runCustom: (c) => run(c.name, () => perform(`custom:${c.id}`, { place: (w, on) => custom.placement(c, w, on) })),
+        runCustom: (c) => run(c.name, () => perform(`custom:${c.id}`, { place: (now, _, on) => custom.placement(c, now, on) })),
         builtIns: COMMANDS.filter((c) => custom.fromBuiltIn(c.id)),
     });
 
@@ -314,12 +330,12 @@ module.exports = plugin.defineLauncher((ctx) => {
     command("resize-window", "Resize Window", "scaling", ["size", "width", "height", "exact"], async ({ arguments: typed }) => {
         const w = Number(typed.width), h = Number(typed.height);
         if (!(w > 0 && h > 0)) return HUD.Show("Type a width and a height, such as 1920 and 1080");
-        return run("Resize Window", () => perform("resize-window", { place: (now, on) => engine.sized(w, h, now, on) }));
+        return run("Resize Window", () => perform("resize-window", { place: (now, here) => layout.resized(w, h, now, here) }));
     }, [{ name: "width", placeholder: "Width", required: true }, { name: "height", placeholder: "Height", required: true }]);
     command("move-window", "Move Window", "move", ["position", "exact", "coordinates"], async ({ arguments: typed }) => {
         const at = custom.pair(String(typed.position || ""));
         if (!at) return HUD.Show("Type a position from the display's top left, such as 100,100");
-        return run("Move Window", () => perform("move-window", { place: (now, on) => engine.movedTo(at[0], at[1], now, on) }));
+        return run("Move Window", () => perform("move-window", { place: (now, here) => layout.movedTo(at[0], at[1], now, here) }));
     }, [{ name: "position", placeholder: "Position (100,100)", required: true }]);
     command("minimize-display", "Minimize on This Display", "minimize-2", ["hide", "all", "desktop", "screen"], () => run("Minimize on This Display", minimizeDisplay));
     if (ctx.GetService("Environment").Get().platform === "linux") {

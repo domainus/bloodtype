@@ -1,4 +1,4 @@
-// My Schedule: today's and tomorrow's events from every calendar, after Raycast's "My Schedule" and Tinycast's (`Tinycast/Features/Calendar/`, see docs/features/calendar.md).
+// My Schedule: today's and tomorrow's events from every calendar, after Raycast's "My Schedule".
 // Events that are over stay in the list, faded, as Raycast keeps them; the view opens on the next
 // one. ↵ joins its meeting.
 //
@@ -81,7 +81,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         if (!checkCamera) return openLink(link);
         await BloodType.Run("run", {
             action: "cmd:camera.open",
-            then: { title: `Join ${meeting.TITLES[link.provider]}`, action: "plugin:my-schedule.join", context: { link } },
+            then: { title: `Join ${meeting.LOOKS[link.provider].title}`, action: "plugin:my-schedule.join", context: { link } },
         });
     }
     async function join(e, checkCamera) {
@@ -131,13 +131,13 @@ module.exports = plugin.defineLauncher((ctx) => {
         if (running) accessories.push({ tag: `Now · until ${clock(e.end)}`, color: "green" });
         else if (e === next && e.start - now <= 60 * MINUTE) accessories.push({ tag: `in ${duration(minutesUntil(e.start, now))}`, color: "purple" });
         if (e.attendees > 0) accessories.push({ text: String(e.attendees), icon: { asset: "assets/person.png", tint: "secondaryText" }, tooltip: plural(e.attendees, "person") + " invited" });
-        if (link) accessories.push({ icon: { asset: link.provider === "generic" ? "assets/link.png" : "assets/video.png", tint: meeting.COLORS[link.provider] }, tooltip: meeting.TITLES[link.provider] });
+        if (link) accessories.push({ icon: { asset: link.provider === "generic" ? "assets/link.png" : "assets/video.png", tint: meeting.LOOKS[link.provider].color }, tooltip: meeting.LOOKS[link.provider].title });
         else if (e.location) accessories.push({ icon: { asset: "assets/pin.png", tint: "secondaryText" }, tooltip: e.location });
 
         /** @type {(ActionSpec | ActionSection)[]} */
         const actions = [];
         if (link) {
-            const name = meeting.TITLES[link.provider];
+            const name = meeting.LOOKS[link.provider].title;
             const first = cameraFirst();
             actions.push({ id: first ? "join-camera" : "join", title: `Join ${name}`, icon: { asset: "assets/video.png" } });
             actions.push({ id: first ? "join" : "join-camera", title: first ? `Join ${name} Without Camera Check` : `Check Camera, Then Join`, shortcut: "cmd+shift+enter" });
@@ -297,7 +297,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             if (cal) metadata.push({ title: "Calendar", text: cal.title, icon: { asset: "assets/calendar.png", tint: cal.color } });
             metadata.push({ title: "Your Response", text: answerOf(e), icon: { asset: `assets/${e.status}.png`, tint: cal ? cal.color : "secondaryText" } });
             metadata.push({ type: "separator" });
-            if (link) metadata.push({ type: "link", title: "Video Call", text: meeting.TITLES[link.provider], url: meeting.webUrl(link) });
+            if (link) metadata.push({ type: "link", title: "Video Call", text: meeting.LOOKS[link.provider].title, url: meeting.webUrl(link) });
             if (e.location && !(link && e.location.includes(link.url))) metadata.push({ title: "Location", text: e.location });
             if (organizer) metadata.push({ title: "Organizer", text: organizer.name });
             const guests = people.filter((p) => !p.organizer);
@@ -310,7 +310,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 metadata,
                 actions: link
                     ? [
-                          { id: "join", title: `Join ${meeting.TITLES[link.provider]}` },
+                          { id: "join", title: `Join ${meeting.LOOKS[link.provider].title}` },
                           { kind: "Copy", title: "Copy Meeting Link", content: meeting.webUrl(link), shortcut: "cmd+shift+c" },
                       ]
                     : [],
@@ -345,7 +345,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 lines: e.location && !link ? [e.location] : [],
                 date: running ? undefined : e.start,
                 expires: e.end,
-                actions: link ? [{ id: e.id, title: `Join ${meeting.TITLES[link.provider]}`, icon: { asset: "assets/video.png", tint: meeting.COLORS[link.provider] } }, schedule] : [schedule],
+                actions: link ? [{ id: e.id, title: `Join ${meeting.LOOKS[link.provider].title}`, icon: { asset: "assets/video.png", tint: meeting.LOOKS[link.provider].color } }, schedule] : [schedule],
             };
         },
         async onAction(id) {

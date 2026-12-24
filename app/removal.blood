@@ -1,6 +1,5 @@
 /// Uninstall Application: an app and the files it leaves behind, each with a checkbox, moved to the
-/// Trash after one more question. After Tinycast's (`Tinycast/Features/Uninstall/`). The rules and the
-/// machine are `bloodtype.uninstall`; here are its screen and what its effects do.
+/// Trash after one more question. The rules and the machine are `bloodtype.uninstall`; here are its screen and what its effects do.
 namespace bloodtype
 
 fn removal_showing(s: State) -> bool { !s.stack.is_empty() && s.stack[s.stack.len() - 1].source is .Removal }
@@ -18,7 +17,7 @@ fn uninstall_app(mut s: State, key: str, mut cmds: ui.Cmds<Msg>) -> Result<str, 
     let title = item.title.clone()
     let app = bloodtype.uninstall.Installed { path: path.clone(), names: [title.clone()] }
     // Whose hotkey and alias go with it; the worker reads the rest from the bundle.
-    if key != "app:${path}" { app.id = .Some(key[4..key.len()].clone()) }
+    app.id = item.bundle_id()
     let f = own_frame(s, .Removal, "Uninstall ${title}")
     let busy = s.host.removal.phase is .Removing(_)
     removal_event(mut s, .Begin(app), mut cmds)
@@ -121,7 +120,7 @@ priv fn leftover_row(i: bloodtype.uninstall.Leftover) -> bloodtype.views.ViewIte
     }
 }
 
-/// ⌘K on the screen, with Tinycast's keys.
+/// ⌘K on the screen.
 fn removal_actions(s: State) -> Vec<bloodtype.launcher.Action> {
     let .Some(i) = picked_leftover(s) else { return [] }
     if !(s.host.removal.phase is .Choosing(_) | .Confirming(_)) { return [] }

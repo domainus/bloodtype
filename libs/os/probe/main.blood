@@ -153,6 +153,11 @@ priv fn command(session: bloodtype.platform.Session, name: str, words: [str]) ->
         "window-count" => "${bloodtype.os.Accessibility.windows(session, .None)?.len()}"
         "image-text" => bloodtype.os.image_text(word(words, 1)?)?
         "screens" => std.text.join(["${s}" for s in bloodtype.os.Accessibility.screens(.Some(session.clone()))?], "\n")
+        "front-window" => {
+            let began = std.sys.Clock.now()
+            let seen = bloodtype.os.Desktop.window_in_front()
+            "${seen}\n${(std.sys.Clock.now() - began) / 1_000} µs"
+        }
         "left-half" => {
             let .Some(w) = bloodtype.os.Accessibility.focused_window(session, .Some(number(words, 1)?))? else { fail bloodtype.os.Refused { why: "no window" } }
             let screen = bloodtype.os.Accessibility.screens(.Some(session.clone()))?[0].visible

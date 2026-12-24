@@ -32,7 +32,7 @@ Package {
             "clearContents", "color", "colorUsingColorSpace:", "commitConfiguration", "count", "dataForType:"
             "dataWithContentsOfFile:", "dateWithTimeIntervalSince1970:", "defaultCenter", "defaultDeviceWithMediaType:"
             "defaultManager", "deviceInputWithDevice:error:", "deviceWithUniqueID:", "devicesWithMediaType:"
-            "dictionary", "dictionaryWithObject:forKey:", "dispatch_queue_create", "dispatch_release", "dispatch_sync_f"
+            "dictionary", "dictionaryWithObject:forKey:", "dispatch_queue_create", "dispatch_release", "dispatch_sync_f", "doubleValue"
             "endDate", "eventIdentifier", "eventsMatchingPredicate:", "filePathURL", "fileURLWithPath:", "forceTerminate"
             "frame", "free", "frontmostApplication", "generalPasteboard", "greenComponent", "hide", "iconForFile:"
             "imageRepWithData:", "intValue", "isAllDay", "isCurrentUser", "isVisible", "isVoiceOverEnabled"

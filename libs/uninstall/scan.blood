@@ -1,77 +1,116 @@
-/// Finding an app's leftovers, and counting what they take. Waits for the disk: call it on a worker.
+/// Looking through the folders: which files are the app's, and how much a folder holds.
 namespace bloodtype.uninstall
 
-/// The app and everything it leaves behind, checked where it can go. Empty when the app is gone.
-/// `facts` reads one path (`bloodtype.os.Files.facts`).
-pub fn leftovers(who: Identity, home: str, full_access: bool, facts: |str| -> Option<bloodtype.platform.Facts>) -> Vec<Leftover> needs { std.sys.Fs } {
-    let out: Vec<Leftover> = []
+/// One folder's entries, read into buffers that the next folder uses again.
+priv struct Listing { raw: std.bytes.Bytes, names: std.bytes.Bytes, items: Vec<walk.RawDirItem> }
+
+priv fn Listing.new() -> Listing { Listing { raw: std.bytes.Bytes.new(), names: std.bytes.Bytes.new(), items: [] } }
+
+/// Reads what `folder` holds, in no order. Sizes come along where the system gives them for free.
+priv fn Listing.read(mut l: Listing, folder: std.os.DirFd, sizes: bool) needs { std.os.Libc, walk.DarwinBulkSys } fails { std.os.Errno } {
+    let _ = walk.list_dir_raw(folder, walk.RawListConfig { scan_ignore_dots: false, sort_entries: false, want_meta: sizes }, { _ => true }, mut l.raw, mut l.names, mut l.items)?
+}
+
+priv fn Listing.name(l: Listing, i: walk.RawDirItem) -> [u8] { l.names.view_range(i.off.to_u64(), (i.off + i.len).to_u64()) }
+
+/// The app and every file it leaves behind: the bundle, then the rest by path. Empty when the app is gone.
+pub fn leftovers(who: Identity, home: str, full_access: bool, facts: |str| -> Option<bloodtype.platform.Facts>) -> Vec<Leftover> needs { std.sys.Fs, std.os.Libc, walk.DarwinBulkSys } {
     let parent = std.path.parent(who.bundle) ?? "/"
-    if facts(parent) is .Some(folder) { if facts(who.bundle) is .Some(it) { out.push(leftover(who.bundle, .Bundle, it, folder, home, full_access)) } }
-    if out.is_empty() { return out }
-    let found: Vec<Leftover> = []
-    for place in places(home) {
-        let names = names_in(place.path)
-        if names.is_empty() { continue }
-        let .Some(folder) = facts(place.path) else { continue }
-        for name in names {
-            let .Some(why) = evidence(name, place.by, who) else { continue }
-            if !is_safe(name, place.path, home, who.bundle) { continue }
-            let path = "${place.path}/${name}"
-            if facts(path) is .Some(it) { found.push(leftover(path, why, it, folder, home, full_access)) }
+    let .Some(first) = leftover(who.bundle, .Bundle, home, false, facts(parent), facts) else { return [] }
+    let rest: Vec<Leftover> = []
+    let seen = Listing.new()
+    if who.id.is_some() || !who.names.is_empty() {
+        for p in PLACES {
+            let folder = at_home(p.path, home)
+            if !list(mut seen, folder) { continue }
+            let around: Option<bloodtype.platform.Facts> = .None
+            for i in seen.items {
+                let .Some(why) = evidence(seen.name(i), p.keyed, who) else { continue }
+                let name = std.text.from_utf8_slice(seen.name(i)) ?? continue
+                if around is .None { around = facts(folder) }
+                if leftover("${folder}/${name}", why, home, p.private && !full_access, around, facts) is .Some(found) { rest.push(found) }
+            }
         }
     }
-    for dir in tool_places(home) {
-        for name in names_in(dir) {
-            let path = "${dir}/${name}"
-            let to = try { std.sys.Fs.read_link(path)? } catch { std.sys.IoError { .. } => continue }
-            if !leads_into(to, dir, who.bundle) { continue }
-            let .Some(folder) = facts(dir) else { continue }
-            if facts(path) is .Some(it) { found.push(leftover(path, .Tool, it, folder, home, full_access)) }
+    for t in TOOL_FOLDERS {
+        let folder = at_home(t, home)
+        if !list(mut seen, folder) { continue }
+        for i in seen.items {
+            if !(i.kind is .Symlink) { continue }
+            let name = std.text.from_utf8_slice(seen.name(i)) ?? continue
+            let path = "${folder}/${name}"
+            let to = std.sys.Fs.read_link(path) ?? continue
+            if !is_within(std.path.normalize(if to.starts_with("/") { to } else { "${folder}/${to}" }), who.bundle) { continue }
+            if leftover(path, .Tool, home, false, facts(folder), facts) is .Some(found) { rest.push(found) }
         }
     }
-    found.sort_by { (a: Leftover, b: Leftover) -> Ordering => std.text.cmp(a.path, b.path) }
-    for f in move found { if f.path != out[out.len() - 1].path { out.push(move f) } }
+    // Never something that holds the app itself, or the user's home.
+    rest.retain({ i => !is_within(who.bundle, i.path) && !is_within(home, i.path) })
+    rest.sort_by({ a, b => a.path.cmp(b.path) })
+    let out: Vec<Leftover> = [move first]
+    for i in move rest { out.push(move i) }
     out
 }
 
-/// Hidden ones too: those are what a user would never find.
-priv fn names_in(dir: str) -> Vec<str> needs { std.sys.Fs } {
-    try { [e.name.clone() for e in std.sys.Fs.list(dir)?] } catch { std.sys.IoError { .. } => [] }
+priv fn list(mut seen: Listing, folder: str) -> bool needs { std.os.Libc, walk.DarwinBulkSys } {
+    try {
+        let open = std.os.DirFd.open_dir(folder)?
+        defer std.os.DirFd.close_quiet(move open)
+        seen.read(open, false)?
+        true
+    } catch { std.os.Errno { .. } => false }
 }
 
-priv fn leftover(path: str, evidence: Evidence, it: bloodtype.platform.Facts, folder: bloodtype.platform.Facts, home: str, full_access: bool) -> Leftover {
-    let file = std.path.file_name(path) ?? path.clone()
-    let dir = std.path.parent(path) ?? "/"
-    Leftover {
-        path: path.clone()
-        name: if evidence is .Bundle && file.ends_with(".app") { file[0..file.len() - 4].clone() } else { file.clone() }
-        place: if is_within(dir, home) { "~${dir[home.len()..dir.len()]}" } else { dir.clone() }
-        evidence
-        // A link goes as the link, whatever it points at.
+/// The file at `path`, if it is still there, with what keeps it from being moved.
+priv fn leftover(path: str, evidence: Evidence, home: str, sealed: bool, folder: Option<bloodtype.platform.Facts>, facts: |str| -> Option<bloodtype.platform.Facts>) -> Option<Leftover> {
+    let .Some(it) = facts(path) else { return .None }
+    let around = folder ?? bloodtype.platform.Facts { entry: .Folder, writable: false }
+    let name = std.path.file_name(path) ?? path.clone()
+    .Some(Leftover {
+        name: if evidence is .Bundle && name.ends_with(".app") { name[0..name.len() - 4].clone() } else { move name }
+        place: from_home(std.path.parent(path) ?? "/", home)
         size: if it.entry is .Folder { .None } else { .Some(Size { bytes: it.bytes }) }
-        mark: match lock_of(path, it, folder, home, full_access) { .Some(by) => .Locked(by), .None => .Going }
-    }
+        mark: match lock_of(it, around, sealed) { .Some(by) => .Locked(by), .None => .Going }
+        path: path.clone()
+        evidence
+    })
 }
 
-/// Generous: an editor's support folder runs to 90,000 entries.
+/// Enough for any app. Past it a size is "at least".
 priv const MOST_ENTRIES: u64 = 250_000
 
-/// What the files under `path` hold, as Finder counts them. Links aren't followed, and a folder that
-/// can't be read counts as empty.
-pub fn count(path: str, most: u64 = MOST_ENTRIES) -> Size needs { std.sys.Fs } {
+/// How deep folders are followed: each level keeps one open.
+priv const DEEPEST: u64 = 100
+
+/// How much the files under `path` take up. Links aren't followed.
+pub fn count(path: str, most: u64 = MOST_ENTRIES) -> Size needs { std.os.Libc, walk.DarwinBulkSys } {
     let size = Size {}
-    let seen: u64 = 0
-    let dirs: Vec<str> = [path.clone()]
-    while !dirs.is_empty() {
-        let dir = dirs.pop() ?? ""
-        let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => continue }
-        for e in entries {
-            seen += 1
-            if seen > most { size.least = true; return size }
-            let at = "${dir}/${e.name}"
-            if e.kind is .Dir { dirs.push(at); continue }
-            size.bytes += try { std.sys.Fs.stat(at)?.len } catch { std.sys.IoError { .. } => 0 }
-        }
-    }
+    let left = most
+    try {
+        let top = std.os.DirFd.open_dir_nofollow(path)?
+        defer std.os.DirFd.close_quiet(move top)
+        let levels: Vec<Listing> = []
+        add_up(top, 0, mut levels, mut left, mut size)
+    } catch { std.os.Errno { .. } => { size.least = true } }
     size
+}
+
+/// `levels` has a listing for each depth, kept for the next folder that deep.
+priv fn add_up(folder: std.os.DirFd, depth: u64, mut levels: Vec<Listing>, mut left: u64, mut size: Size) needs { std.os.Libc, walk.DarwinBulkSys } {
+    if depth == levels.len() { levels.push(Listing.new()) }
+    try { levels[depth].read(folder, true)? } catch { std.os.Errno { .. } => { size.least = true; return } }
+    for k in 0..levels[depth].items.len() {
+        if left == 0 { size.least = true; return }
+        left -= 1
+        let i = levels[depth].items[k]
+        try {
+            if i.kind is .Dir {
+                if depth + 1 == DEEPEST { size.least = true; continue }
+                let inner = folder.open_dir_at_nofollow_bytes(levels[depth].name(i))?
+                defer std.os.DirFd.close_quiet(move inner)
+                add_up(inner, depth + 1, mut levels, mut left, mut size)
+            } else if i.meta.present { size.bytes += i.meta.size }
+            else { size.bytes += std.sys.stat_meta(folder.fstatat_bytes(levels[depth].name(i), std.os.AT_SYMLINK_NOFOLLOW)?).len }
+        } catch { std.os.Errno { .. } => { size.least = true } }
+    }
 }

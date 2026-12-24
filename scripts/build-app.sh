@@ -3,7 +3,10 @@
 #
 #   scripts/build-app.sh             build build/app/Blood Type.app
 #   scripts/build-app.sh --install   ...then quit any running Blood Type, replace the one in
-#                                          /Applications, link the CLI, open it
+#                                          /Applications, link the CLI, open it. Signed ad hoc, it also
+#                                          clears the permissions the last build was given
+#   scripts/build-app.sh --demos     ...with the demo plugins (plugins/demo-*), for development;
+#                                          goes with --install. Releases never have them.
 #
 # macOS grants Accessibility, the camera, calendars and contacts to the app that asks, so it has to be a bundle:
 # a bare program run from Terminal borrows Terminal's.
@@ -24,11 +27,13 @@
 set -euo pipefail
 
 INSTALL=0
+DEMOS=0
 OUT=
 for arg in "$@"; do
   case "$arg" in
     --install) INSTALL=1 ;;
-    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --demos) DEMOS=1 ;;
+    -h|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "build-app.sh: unknown flag $arg" >&2; exit 2 ;;
     *) OUT=$arg ;;
   esac
@@ -44,8 +49,9 @@ BIN="$ROOT/build/$NAME"
 VERSION=$(sed -n 's/^pub const VERSION: str = "\(.*\)"$/\1/p' "$ROOT/app/server.blood")
 [ -n "$VERSION" ] || { echo "build-app.sh: no VERSION in app/server.blood" >&2; exit 1; }
 BUILD=${BLOODTYPE_BUILD:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 0)}
+COMMIT=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)  # scripts/publish.sh reads it back
 
-# LSUIElement: no Dock icon and no menu bar of its own, as Raycast and Tinycast. The usage strings are
+# LSUIElement: no Dock icon and no menu bar of its own, as Raycast. The usage strings are
 # what macOS shows when Blood Type first asks.
 plist() {
   cat <<PLIST
@@ -61,6 +67,7 @@ plist() {
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD</string>
+  <key>BloodTypeCommit</key><string>$COMMIT</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
@@ -116,6 +123,7 @@ cp "$BIN" "$APP/Contents/MacOS/$NAME"
 # -L: the plugins and docs among them are links.
 cp -RL "$ROOT/resources/." "$APP/Contents/Resources/"
 rm -rf "$APP/Contents/Resources/raycast/"{test,fixtures} "$APP/Contents/Resources/browser-extension/test"
+[ "$DEMOS" = 1 ] || rm -rf "$APP/Contents/Resources/plugins"/demo-*
 cp "$ROOT/icon/icon.icns" "$APP/Contents/Resources/icon.icns"
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
 plist > "$APP/Contents/Info.plist"
@@ -143,6 +151,11 @@ mkdir -p "$APPS_DIR"
 rm -rf "$DEST"
 /usr/bin/ditto "$APP" "$DEST"
 echo "installed $DEST"
+if [ "$SIGN" = - ]; then
+  # Useless to this build, and in the way: they show as granted.
+  BLOODTYPE_BUNDLE_ID=$BUNDLE_ID BLOODTYPE_APPS_DIR=$APPS_DIR "$ROOT/scripts/clear-permissions.sh" ||
+    echo "build-app.sh: couldn't clear the last build's permissions; run scripts/clear-permissions.sh" >&2
+fi
 
 on_path() { case ":$PATH:" in *":$1:"*) return 0 ;; *) return 1 ;; esac; }
 CLI_DIR=${BLOODTYPE_CLI_DIR:-}

@@ -1,5 +1,5 @@
-/// Settings as it is drawn, shaped like macOS System Settings (Tinycast's and Raycast's settings
-/// windows follow it too: `Tinycast/Features/Settings/`): a floating sidebar, a toolbar, and a page of
+/// Settings as it is drawn, shaped like macOS System Settings, as Raycast's
+/// is: a floating sidebar, a toolbar, and a page of
 /// cards. Each bigger page has its own file.
 namespace bloodtype
 
@@ -98,6 +98,9 @@ priv fn general_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
         kit.setting(mut look, mut v, "summon", kit.Words { title: "Open Blood Type", about: "The hotkey that summons the launcher from any app.", first: true }) { mut look, mut v =>
             kit.shortcut_field(mut look, mut v, "record", caps_of(s, s.native.hotkeys.changes.chord(summon)), false, .Settings(.Record(.Start(summon.clone()))))
             settings_tip(s, mut v, RECORD_TIP)
+        }
+        kit.setting(mut look, mut v, "show-on", kit.Words { title: "Show on", about: "The screen the launcher opens on when you have more than one." }) { mut look, mut v =>
+            popup(s, mut look, mut v, .ShowOn, show_on_title(s.native.position.show_on))
         }
         let (state, ink, on, flip) = login_row(s.settings.login)
         kit.setting(mut look, mut v, "login", kit.Words { title: "Launch at login", about: "Open Blood Type in the menu bar when you log in.", state, ink }) { mut look, mut v =>

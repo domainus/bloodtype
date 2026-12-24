@@ -74,7 +74,7 @@ fn note_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut look: kit.Look, m
         s.notes.raise = s.notes.shown
         if !s.notes.shown {
             let _ = r.with_window(.Launcher) { mut w =>
-                let seen = look_around(mut w)
+                let seen = look_around(mut w, false)
                 s.notes.place = note_opening(s.notes.place, seen.monitors, seen.pointer)
                 if std.os.macos() { s.native.position.monitors = seen.monitors.clone() }
             }

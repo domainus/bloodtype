@@ -20,9 +20,11 @@ Package {
         Dep { name: "bloodtype.plugins" }
         Dep { name: "bloodtype.search" }
         Dep { name: "bloodtype.store" }
-        Dep { name: "bloodtype.uninstall", caps: [.Fs] }
+        Dep { name: "bloodtype.uninstall", caps: [.Env, .Fs], allow_ffi: true }
         Dep { name: "bloodtype.views" }
         Dep { name: "time", caps: [.Fs] }
+        Dep { name: "walk", caps: [.Env, .Fs], allow_ffi: true }
         Dep { name: "watch", caps: [.Clock, .Env, .Fs], allow_ffi: true }
     ]
+    test_deps: [Dep { name: "verify" }]
 }

@@ -21,6 +21,8 @@ pub enum Does {
     /// Turns the plugin off, or asks whether to uninstall it.
     DisablePlugin { plugin: str }
     UninstallPlugin { plugin: str }
+    /// Opens System Settings at the notifications of the app `key`.
+    AppNotifications { key: str }
     /// Lists what the app `key` would leave behind, to uninstall it.
     UninstallApp { key: str }
     /// Something for the running app `key`, or a plugin's command run with it.
@@ -110,6 +112,7 @@ pub fn Does.symbol(d: Does) -> str {
         .DisablePlugin(_) => "ban"
         .UninstallPlugin(_) | .UninstallApp(_) => "trash-2"
         .Removal(does) => match does { .Uninstall => "trash-2", .Toggle { on, .. } => if on { "square" } else { "square-check" }, .ShowInfo(_) => "info" }
+        .AppNotifications(_) => "bell"
         .Favorite { how, .. } => match how { .Add => "star", .Remove => "star-off", .Up => "arrow-up", .Down => "arrow-down" }
         .Ai { does, .. } => does.symbol()
         .View { does, .. } => view_symbol(does)
@@ -174,6 +177,7 @@ pub fn for_row(catalog: bloodtype.catalog.Catalog, row: Row, macos: bool, own: [
                     if macos { first.push(act("Show Package Contents", "cmd+alt+i", .View { does: .Open { target: "${path}/Contents", app: .None }, item: .None })) }
                 }
             }
+            if macos && item is .Some(it) && it.bundle_id() is .Some(_) { first.push(act("Notification Settings", "", .AppNotifications(key.clone()))) }
             groups.push(move first)
             groups.push(favorite_actions(catalog, key))
             let about: Vec<Action> = [act("Set Alias…", "", .SetAlias(key.clone())), act("Set Hotkey…", "", .SetHotkey(key.clone()))]
@@ -188,7 +192,7 @@ pub fn for_row(catalog: bloodtype.catalog.Catalog, row: Row, macos: bool, own: [
                 groups.push(move manage)
             }
             if id is .App(_) && item is .Some(it) { if it.target is .Some(path) { groups.append_move(app_groups(key, path, macos, extras)) } }
-            // Tinycast's (`Tinycast/Features/Launcher/UI/AppActionsMenu.swift`): last, and in red.
+            // Last, and in red.
             if id is .App(_) && macos { groups.push([Action { title: "Uninstall Application", destructive: true, does: .UninstallApp(key.clone()) }]) }
         }
     }

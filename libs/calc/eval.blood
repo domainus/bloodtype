@@ -158,7 +158,7 @@ fn World.today(w: World) -> std.time.Date { w.zones.civil(Moment { at: w.now, zo
 fn World.midnight(w: World, d: std.time.Date) -> Moment fails { Wrong } { w.zones.day(d.year.to_i64(), d.month.to_i64(), d.day.to_i64())? }
 
 /// A date with no year is the nearest such day: three days back is likelier meant than a year
-/// ahead (`Tinycast/Features/Calculator/Model/CalcDateTime.swift`, "nearest" bias).
+/// ahead.
 fn World.nearest(w: World, month: u8, day: u8) -> Moment fails { Wrong } {
     let today = w.today()
     let here = std.time.days_from_civil(today)

@@ -1,7 +1,6 @@
 // What a quicklink's link points at, and the link with its {query} filled in.
 //
-// Detection by shape alone, as Tinycast does it
-// (`Tinycast/Features/Quicklinks/Model/QuicklinkDestination.swift`): an absolute or `~` path is a
+// Told by its shape alone: an absolute or `~` path is a
 // file or folder, anything with a scheme is a URL (`https:`, `mailto:`, `slack:`), and a bare
 // host ("github.com/anomalyco") is a website and gets `https://`.
 

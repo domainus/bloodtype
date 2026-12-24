@@ -47,6 +47,8 @@ pub enum Source {
     FileIcon { path: str }
     /// An app's icon, by bundle id, name or path.
     App { id: str }
+    /// The icon of an MCP server, by its name in OpenCode.
+    McpServer { name: str }
     /// A swatch.
     Color { color: Color }
 }
@@ -77,6 +79,11 @@ pub struct BadImage { pub why: str }
 /// A Lucide icon by name, drawn plain.
 pub fn Icon.symbol(name: str) -> Icon { plain(.Symbol(name.clone())) }
 
+/// The icon of the MCP server OpenCode calls `name`, or `fallback` while it has none.
+pub fn Icon.mcp_server(name: str, move fallback: Icon) -> Icon {
+    .Image(Box.new(Image { source: .McpServer(name.clone()), dark: .None, mask: .None, tint: .None, fallback: move fallback }))
+}
+
 /// A plain string as plugins write one: a URL when it starts `http(s)://` or `data:image/`, else a glyph.
 pub fn Icon.parse(raw: str) -> Icon {
     let text = raw.trim()
@@ -90,7 +97,7 @@ priv fn plain(move source: Source) -> Icon {
 
 priv fn is_url(text: str) -> bool { text.starts_with("https://") || text.starts_with("http://") || text.starts_with("data:image/") }
 
-priv const SOURCES: str = "glyph, symbol, url, asset, file, fileIcon, app or color"
+priv const SOURCES: str = "glyph, symbol, url, asset, file, fileIcon, app, mcpServer or color"
 
 /// Reads the contract's `Image`: a string, or an object with one source.
 pub fn Icon.from_json(v: std.json.Value) -> Icon fails { BadImage } {
@@ -110,6 +117,7 @@ pub fn Icon.from_json(v: std.json.Value) -> Icon fails { BadImage } {
     if text_at(v, "file") is .Some(t) { sources.push(.File(t)) }
     if text_at(v, "fileIcon") is .Some(t) { sources.push(.FileIcon(t)) }
     if text_at(v, "app") is .Some(t) { sources.push(.App(t)) }
+    if text_at(v, "mcpServer") is .Some(t) { sources.push(.McpServer(t)) }
     if v.get_view("color") is .Some(c) { if !c.is_null() { sources.push(.Color(Color.from_json(c)?)) } }
     if sources.len() > 1 { fail BadImage { why: "an image takes only one of ${SOURCES}" } }
     let mask = match text_at(v, "mask") {

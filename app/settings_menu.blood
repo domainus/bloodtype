@@ -3,7 +3,7 @@ namespace bloodtype
 
 /// Which pop-up button.
 @derive(Eq)
-pub enum MenuOf { HyperKey, QuickPress, Pref { plugin: str, id: str } }
+pub enum MenuOf { ShowOn, HyperKey, QuickPress, Pref { plugin: str, id: str } }
 
 /// One menu at a time.
 pub enum SettingsMenu { Shut, Open { of: MenuOf, menu: kit.PopMenu } }
@@ -12,6 +12,11 @@ pub enum SettingsMenu { Shut, Open { of: MenuOf, menu: kit.PopMenu } }
 priv fn offered(s: State, of: MenuOf) -> (Vec<str>, Option<u64>) {
     let c = s.settings.hyper.choice
     match of {
+        .ShowOn => {
+            let now: u64 = 0
+            for i in 0..SHOW_ON.len() { if SHOW_ON[i].0 == s.native.position.show_on { now = i } }
+            ([o.1.clone() for o in SHOW_ON], .Some(now))
+        }
         .HyperKey => {
             let titles: Vec<str> = ["None"]
             let now: u64 = 0
@@ -45,6 +50,7 @@ pub fn menu_step(mut s: State, move of: MenuOf, move does: kit.PopEvent) {
 priv fn take_choice(mut s: State, of: MenuOf, row: u64) {
     let c = s.settings.hyper.choice.clone()
     match of {
+        .ShowOn => choose_screen(mut s, SHOW_ON[row].0)
         .HyperKey => choose_hyper(mut s, c.with_key(if row == 0 { .None } else { .Some(bloodtype.os.HYPER_KEYS[row - 1].1.clone()) }))
         .QuickPress => { c.quick_press = bloodtype.os.QUICK_PRESSES[row].1.clone(); choose_hyper(mut s, c) }
         .Pref { plugin, id } => {

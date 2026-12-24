@@ -154,9 +154,7 @@ priv fn listening_mark(mut look: kit.Look, mut v: ui.View<Msg>) {
     kit.push(look, mut v, "cancel", "Cancel", .Some(.Settings(.Record(.Cancel))), ground)
 }
 
-/// The Hyper Key's card (Tinycast has its own in Settings → General,
-/// `Tinycast/Features/HotKeys/Settings/HyperKeySettingsSection.swift`; here it sits with the hotkeys it
-/// is for).
+/// The Hyper Key's card, with the hotkeys it is for.
 priv fn hyper_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let ground = kit.card_ground(look)
     let c = s.settings.hyper.choice

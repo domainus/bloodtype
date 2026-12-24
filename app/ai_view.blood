@@ -1,7 +1,7 @@
 /// Quick AI's look: the transcript (questions, answers as Markdown, tool lines), the chats running
-/// behind it, and the composer's tray. After Tinycast's Quick AI (questions in bubbles at the right, a
-/// copy button and the time under each answer, a ↓ button when the newest line is out of sight) and
-/// Raycast's (quiet tool lines, long questions folded behind "Show more").
+/// behind it, and the composer's tray. Questions are bubbles at the right, each
+/// answer has a copy button and its time under it, and a ↓ button shows while the newest line is out of
+/// sight. As in Raycast's, tool lines are quiet and long questions fold behind "Show more".
 ///
 /// The transcript scrolls by `State.ai.reader`, so every part returns how high it is.
 namespace bloodtype
@@ -67,7 +67,7 @@ pub fn draw_ai(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     }
 }
 
-/// An empty chat, as plain as Tinycast's: a sparkle, what to do, and the key that sends. Only a missing
+/// An empty chat, kept plain: a sparkle, what to do, and the key that sends. Only a missing
 /// service says more.
 pub fn blank(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let e = s.ai.engine
@@ -389,7 +389,7 @@ priv fn kind_of(file: bloodtype.ai.Attachment) -> str {
 }
 
 /// The files waiting to be sent, under the field: a tile each, with an × to take it out (Raycast's AI
-/// Chat attachments; Tinycast has none).
+/// Chat attachments).
 fn tray(s: State, home: bloodtype.launcher.TipHome, mut look: kit.Look, mut v: ui.View<Msg>) {
     let drafts = s.ai.engine.tray
     let t = look.style.types

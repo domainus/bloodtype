@@ -106,7 +106,7 @@ pub fn publish_servers(mut s: State) {
             kind: .Command
             subtitle: .Some(match one.status.note() { .Some(note) => "MCP server, ${note}", .None => "Quick AI with ${label}'s tools" })
             keywords: [one.name.clone(), "mcp", "ai", "@"]
-            icon: .Glyph("@")
+            icon: bloodtype.catalog.Icon.mcp_server(one.name, .Glyph("@"))
             argument: .Some("Question")
         })
     }
@@ -139,7 +139,7 @@ pub fn mention_rows(known: [bloodtype.ai.McpServer], tools: [bloodtype.ai.McpToo
                 target: .Mention(one.name.clone())
                 title: "@${one.name}"
                 detail: match one.status.note() { .Some(note) => "Ask ${one.label()}: ${note}", .None => "Ask ${one.label()}" }
-                icon: .Glyph("@")
+                icon: bloodtype.catalog.Icon.mcp_server(one.name, .Glyph("@"))
                 group: .Mentions
                 kind: "MCP Server"
             })
@@ -154,7 +154,7 @@ pub fn mention_rows(known: [bloodtype.ai.McpServer], tools: [bloodtype.ai.McpToo
         target: .AskAi
         title: if rest.trim().is_empty() { "Ask ${who}" } else { "Ask ${who} “${rest.trim()}”" }
         detail: std.text.join(notes, " · ")
-        icon: .Glyph("@")
+        icon: if scope.len() == 1 { bloodtype.catalog.Icon.mcp_server(scope[0], .Glyph("@")) } else { .Glyph("@") }
         group: .Mentions
         kind: "Quick AI"
     }]
@@ -163,7 +163,7 @@ pub fn mention_rows(known: [bloodtype.ai.McpServer], tools: [bloodtype.ai.McpToo
             target: .Tool { server: t.server.clone(), tool: t.name.clone() }
             title: t.title()
             detail: first_line(t.description)
-            icon: bloodtype.catalog.Icon.symbol("plug")
+            icon: bloodtype.catalog.Icon.mcp_server(t.server, bloodtype.catalog.Icon.symbol("plug"))
             group: .Tools
             kind: if scope.len() > 1 { t.server_title.clone() } else { "MCP Tool" }
         })

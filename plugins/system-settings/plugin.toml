@@ -1,0 +1,6 @@
+#:schema ../plugin.schema.json
+id = "system-settings"
+name = "System Settings"
+version = "0.1.0"
+contract = "0.4"
+description = "Open any page of macOS System Settings from root search: Wi-Fi, Sound, Login Items, who may use the camera and more."

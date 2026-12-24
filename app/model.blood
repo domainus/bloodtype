@@ -73,6 +73,8 @@ pub enum Job {
     Save { change: bloodtype.store.Change }
     Launch { path: str }
     Reveal { path: str }
+    /// Open System Settings at the notifications of the app with this bundle id.
+    AppNotifications { bundle: str }
     /// Read what Quick Look shows of a file.
     Peek { path: str }
     Theme { does: ThemeJob }
@@ -193,7 +195,7 @@ pub fn State.load(move store: bloodtype.store.Store, resources: str, config: str
     visits.prune(now_ms)
     let aliases = store.read<bloodtype.catalog.Aliases>("aliases") ?? bloodtype.catalog.Aliases.new()
     let favorites = store.read<bloodtype.catalog.Favorites>("favorites") ?? bloodtype.catalog.Favorites.new()
-    let catalog = bloodtype.catalog.Catalog.new(move visits, aliases.clean(), favorites.clean())
+    let catalog = bloodtype.catalog.Catalog.new(move visits, move aliases, favorites.clean())
     let _ = catalog.publish("commands", bloodtype.catalog.prepare(commands()))
     let _ = catalog.publish("apps", bloodtype.catalog.prepare(app_items(store.read<Vec<bloodtype.os.App>>("apps") ?? [])))
     let theme = Theming.load(store, resources, config)
@@ -241,7 +243,7 @@ fn command(id: str, title: str, symbol: str, move keywords: Vec<str>) -> bloodty
 }
 
 /// The catalog items for `apps`. Two copies of one app get their folder (and version) as a
-/// subtitle, so the rows differ (Tinycast does the same for duplicate installs).
+/// subtitle, so the rows differ.
 pub fn app_items(apps: [bloodtype.os.App]) -> Vec<bloodtype.catalog.Item> {
     let named: Map<str, u64> = []
     for a in apps { named.insert(a.name.clone(), (named.get_str(a.name) ?? 0) + 1) }

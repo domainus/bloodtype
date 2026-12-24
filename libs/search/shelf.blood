@@ -1,0 +1,208 @@
+/// The items of one source, folded once and laid out to be scanned: every name's text in one buffer,
+/// and beside it, per item, which characters it has at all.
+namespace bloodtype.search
+
+/// One item, as its source gives it.
+pub struct Entry {
+    /// Its stable identity: usage is kept under it.
+    pub key: str
+    pub title: str
+    /// Ranked like the title.
+    pub alternates: Vec<str> = []
+    pub subtitle: Option<str> = .None
+    /// Found by, but ranked under a match in a name.
+    pub keywords: Vec<str> = []
+    /// Higher goes first between equal matches. At most 15.
+    pub priority: u8 = 0
+    /// One of many rows handed over in bulk, listed after everything else until it is opened once.
+    pub bulk: bool = false
+}
+
+@derive(Copy, Eq)
+priv enum Part {
+    Title
+    /// Another name.
+    Alternate
+    /// More of a name longer than a field.
+    Rest
+    Keywords
+    Subtitle
+}
+
+/// The most text one field holds, so that a set of places in it is one u64.
+priv const FIELD: u64 = 64
+
+/// A stretch of folded text, and where words start in it (bit `i` is byte `i`).
+@derive(Copy)
+priv struct Field {
+    at: u32
+    len: u8
+    part: Part
+    starts: u64
+    letters: u64
+}
+
+priv struct Listed {
+    key: str
+    priority: u8
+    bulk: bool
+    /// Whether it was ever opened.
+    seen: bool = false
+    /// Its first field; its last is before the next item's first.
+    first: u32
+    /// The start of its title's folded text, as a number that compares as the text does.
+    lead: u64
+}
+
+pub struct Shelf {
+    /// The fields' text, end to end, and then 64 zeros so that any field can be loaded whole.
+    priv text: Vec<u8> = []
+    priv fields: Vec<Field> = []
+    priv items: Vec<Listed> = []
+    /// Per item, the characters any of its fields has.
+    priv letters: Vec<u64> = []
+    /// Per item, its place among all items, by priority and then title.
+    priv places: Vec<u32> = []
+    /// The items in that order.
+    priv sorted: Vec<u32> = []
+    /// The aliases of items here.
+    priv aliases: Vec<Nickname> = []
+}
+
+priv struct Nickname { item: u32, text: Folded }
+
+/// The set with `b` in it: letters and digits have a bit each, the rest share.
+@inline
+priv fn letter(b: u8) -> u64 {
+    if b >= 'a' && b <= 'z' { return 1u64 << (b - 'a').to_u64() }
+    if b >= '0' && b <= '9' { return 1u64 << (b - '0' + 26).to_u64() }
+    if b == ' ' { return 0 }
+    1u64 << (36 + b.to_u64() % 28)
+}
+
+priv fn letters(text: [u8]) -> u64 {
+    let set: u64 = 0
+    for b in text { set |= letter(b) }
+    set
+}
+
+/// Folds and lays out `entries`. The costly part of a search, done once per list: a worker does it.
+pub fn Shelf.new(move entries: Vec<Entry>) -> Shelf {
+    let s = Shelf {}
+    let (own, latin) = (Folded {}, Folded {})
+    for e in move entries {
+        let first = s.fields.len()
+        let start = s.text.len()
+        s.add_name(e.title, .Title, mut own, mut latin)
+        let lead: u64 = 0
+        for i in start..start + 8 { lead = (lead << 8) | (if i < s.text.len() { s.text[i].to_u64() } else { 0 }) }
+        for name in e.alternates { s.add_name(name, .Alternate, mut own, mut latin) }
+        if !e.keywords.is_empty() { s.add_keywords(e.keywords, mut own, mut latin) }
+        if e.subtitle is .Some(text) {
+            own.clear()
+            own.push(text, .Latin)
+            s.add_field(own, 0, .Subtitle)
+        }
+        let all: u64 = 0
+        for i in first..s.fields.len() { all |= s.fields[i].letters }
+        s.letters.push(all)
+        s.items.push(Listed { key: e.key, priority: std.num.min(e.priority, 15), bulk: e.bulk, first: first.to_u32(), lead })
+    }
+    for _ in 0..FIELD { s.text.push(0) }
+    s.sorted = [i.to_u32() for i in 0..s.items.len()]
+    let order = std.mem.take(mut s.sorted)
+    order.sort_by { (a: u32, b: u32) -> Ordering => compare(s, a, s, b) }
+    s.sorted = move order
+    s.places = Vec.filled(s.items.len(), 0u32)
+    s
+}
+
+pub fn Shelf.len(s: Shelf) -> u64 { s.items.len() }
+
+/// The fields of item `i`.
+@inline
+priv fn fields_of(s: Shelf, i: u64) -> [Field] {
+    let end = if i + 1 < s.items.len() { s.items[i + 1].first.to_u64() } else { s.fields.len() }
+    s.fields[s.items[i].first.to_u64()..end]
+}
+
+/// Adds a name as it is written and, where that isn't in Latin letters, as it reads.
+priv fn Shelf.add_name(mut s: Shelf, name: str, part: Part, mut own: Folded, mut latin: Folded) {
+    own.clear()
+    own.push(name, .Own)
+    if own.is_wide() {
+        latin.clear()
+        latin.push(name, .Latin)
+        // First, so that a list in mixed scripts sorts as it reads.
+        s.add_text(latin, part)
+    }
+    s.add_text(own, part)
+}
+
+priv fn Shelf.add_text(mut s: Shelf, f: Folded, part: Part) {
+    s.add_field(f, 0, part)
+    // Fields of a long name overlap by half, so whatever is typed of it is whole in one of them.
+    let at = FIELD / 2
+    while at + FIELD / 2 < f.len() && at < 512 {
+        s.add_field(f, at, .Rest)
+        at += FIELD / 2
+    }
+}
+
+/// Packs keywords into as few fields as hold them.
+priv fn Shelf.add_keywords(mut s: Shelf, words: [str], mut own: Folded, mut line: Folded) {
+    line.clear()
+    for word in words {
+        own.clear()
+        own.push(word, .Own)
+        let wide = own.is_wide()
+        if line.len() + own.len() >= FIELD {
+            s.add_field(line, 0, .Keywords)
+            line.clear()
+        }
+        line.push(word, .Own)
+        if wide {
+            s.add_field(line, 0, .Keywords)
+            line.clear()
+            line.push(word, .Latin)
+        }
+    }
+    s.add_field(line, 0, .Keywords)
+}
+
+priv fn Shelf.add_field(mut s: Shelf, f: Folded, from: u64, part: Part) {
+    let len = std.num.min(f.len() - from, FIELD)
+    if len == 0 { return }
+    let at = s.text.len()
+    let set: u64 = 0
+    for i in from..from + len {
+        s.text.push(f.bytes[i])
+        set |= letter(f.bytes[i])
+    }
+    s.fields.push(Field { at: at.to_u32(), len: len.to_u8(), part, starts: f.starts_from(from), letters: set })
+}
+
+/// The order of two items that match equally well.
+priv fn compare(s: Shelf, i: u32, t: Shelf, j: u32) -> Ordering {
+    let a = s.items[i]
+    let b = t.items[j]
+    if a.priority != b.priority { return b.priority.cmp(a.priority) }
+    if a.lead != b.lead { return a.lead.cmp(b.lead) }
+    let by_title = s.title(i).cmp(t.title(j))
+    if !(by_title is .Equal) { return by_title }
+    a.key.cmp(b.key)
+}
+
+/// Sets, or clears, the alias of item `i`.
+pub fn Shelf.name(mut s: Shelf, i: u32, alias: Option<str>) {
+    s.aliases.retain { a => a.item != i }
+    if alias is .Some(text) { s.aliases.push(Nickname { item: i, text: Folded.of(text, .Own) }) }
+}
+
+/// The folded title of item `i`.
+priv fn Shelf.title(s: Shelf, i: u32) -> [u8] {
+    let fields = fields_of(s, i.to_u64())
+    if fields.is_empty() { return s.text[0..0] }
+    let f = fields[0]
+    s.text[f.at.to_u64()..f.at.to_u64() + f.len.to_u64()]
+}

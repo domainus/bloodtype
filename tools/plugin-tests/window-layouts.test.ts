@@ -4,7 +4,7 @@ import { startFolder } from "../raycast/test/harness";
 
 const FOLDER = join(import.meta.dir, "../../plugins/window-management");
 const custom = require(join(FOLDER, "custom.js"));
-const engine = require(join(FOLDER, "engine.js"));
+const layout = require(join(FOLDER, "layout.js"));
 
 const screen = (id: number, x: number, w: number, h: number) => ({ id, frame: { x, y: 0, w, h }, visible: { x, y: 25, w, h: h - 25 } });
 const ONE = [screen(1, 0, 1000, 825)];
@@ -30,7 +30,7 @@ test("a custom size lands at its position, offset and display", () => {
   expect(place({ width: "50%", height: "50%", position: "Top Left", display: "Display 1" }, TWO)).toEqual({ x: -2000, y: 25, w: 1000, h: 500 });
   // A display that is gone gives way to the main one.
   expect(place({ position: "Top Left", display: "Display 4" }, TWO)).toEqual({ x: 0, y: 25, w: 400, h: 300 });
-  expect(custom.placement(spec({ position: "Top" }), at, ONE).resizes).toBe(false);
+  expect(custom.placement(spec({ position: "Top" }), at, ONE).resize).toBe(false);
 });
 
 test("captured windows go back to where they were", () => {
@@ -89,7 +89,7 @@ const over = (front: any, answers: Record<string, any> = {}, options: any = {}) 
 const command = (id: string, args = {}) => [{ kind: "command", id: `window-management.${id}` }, { arguments: args }] as const;
 
 test("fourths and sixths tile the display", () => {
-  const place = (command: string) => engine.placement({ command, window: at, screens: ONE, gap: 0, step: 0, cycle: "off", wraps: true, keepsProportions: true }).frame;
+  const place = (command: string) => layout.place(command, at, ONE[0], ONE, { gap: 0, cycle: "off", wraps: true, keepsProportions: true }).frame;
   expect(["first-fourth", "second-fourth", "third-fourth", "last-fourth"].map((c) => place(c).x)).toEqual([0, 250, 500, 750]);
   expect(place("bottom-center-sixth")).toEqual({ x: 333, y: 425, w: 334, h: 400 });
   expect(place("top-right-sixth")).toEqual({ x: 667, y: 25, w: 333, h: 400 });
