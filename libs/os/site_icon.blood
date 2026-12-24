@@ -1,0 +1,115 @@
+/// A website's icon, asked of the site itself: no favicon service hears which sites are looked up.
+///
+/// The rules are the MCP specification's for icons (2026-07-28, basic, `icons`): HTTPS only, no
+/// credentials, nothing from another site, not by a redirect either, with limits on size, and kept only
+/// once it decodes as a picture.
+namespace bloodtype.os
+
+/// How many of a page's icons are tried.
+priv const TRIES: u64 = 3
+priv const HOPS: u64 = 4
+
+/// Puts the icon of `site` in `file`: a host, for the best its front page names or `/favicon.ico`, or
+/// the `https` address of one picture.
+pub fn site_icon(site: str, file: str) needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+    let part = "${file}.part"
+    defer { std.sys.Fs.remove(part) ?? () }
+    let choices: Vec<str> = []
+    if site.starts_with("https://") { choices.push(site.clone()) } else {
+        let home = "https://${site}/"
+        // A front page that won't be read may still have the usual file.
+        try {
+            let at = grab(home, part)?
+            let page = std.text.from_utf8_lossy(std.sys.Fs.read(part)?)
+            for one in page_icons(page, at) { if choices.len() < TRIES { choices.push(one.clone()) } }
+        } catch { _ => {} }
+        choices.push("${home}favicon.ico")
+    }
+    for url in choices {
+        try {
+            let _ = grab(url, part)?
+            if draw_file(part) is .Some(p) && p.shows() { std.sys.Fs.rename(part, file)?; return }
+        } catch { _ => {} }
+    }
+    fail Refused { why: "${site} has no icon" }
+}
+
+/// Downloads `url` to `file`, following redirects within its site, and gives where it was in the end.
+priv fn grab(url: str, file: str) -> str needs { std.sys.Process } fails { Refused } {
+    let at = url.clone()
+    for _ in 0..HOPS {
+        // `-q`: the user's own `.curlrc` may add credentials.
+        let ran = run(Program { name: "curl", args: ["-q", "-sS", "--compressed", "--proto", "=https", "--max-time", "8", "--max-filesize", "3000000", "-o", file.clone(), "-w", "%{http_code} %{redirect_url}", "--", at.clone()], timeout_ms: 10_000 })?
+        let said = ran.stdout.trim().split(" ")
+        if ran.status != 0 { fail Refused { why: "couldn't reach ${at}" } }
+        if said[0] == "200" { return at }
+        if said.len() < 2 || !same_site(url, said[1]) { break }
+        at = said[1].clone()
+    }
+    fail Refused { why: "${url} isn't there" }
+}
+
+/// Whether both are `https` and of one site: `www.linear.app` and `static.linear.app` are.
+priv fn same_site(a: str, b: str) -> bool {
+    if !a.starts_with("https://") || !b.starts_with("https://") { return false }
+    let .Some(x) = host_of(a) else { return false }
+    let .Some(y) = host_of(b) else { return false }
+    x == y || registered(x) == registered(y)
+}
+
+/// The part of a host someone registered: its last two names, or three under endings like `co.uk`.
+priv fn registered(host: str) -> str {
+    let names = host.split(".")
+    let n = names.len()
+    let kept: u64 = if n > 2 && names[n - 1].len() == 2 && names[n - 2].len() <= 3 { 3 } else { 2 }
+    if n <= kept { host.clone() } else { std.text.join(names[n - kept..n].to_vec(), ".") }
+}
+
+/// The icons the page at `url` names that are its own site's, best first.
+priv fn page_icons(page: str, url: str) -> Vec<str> {
+    let found: Vec<(u64, str)> = []
+    let at: u64 = 0
+    let low = std.text.ascii_lower_str(page)
+    loop {
+        let start = try { low.find_from("<link", at)? } catch { std.NotFound { .. } => break }
+        let end = try { low.find_from(">", start)? } catch { std.NotFound { .. } => break }
+        at = end
+        let tag: str = page[start + 5..end].clone()
+        let rel = (attribute(tag, "rel") ?? "").lower()
+        let touch = rel.starts_with("apple-touch-icon")
+        if !touch && !rel.split_whitespace().any({ w => w == "icon" }) { continue }
+        let href = (attribute(tag, "href") ?? "").replace("&amp;", "&")
+        if href.is_empty() { continue }
+        let full = try { std.url.resolve(url, href)?.href() } catch { std.Malformed { .. } => continue }
+        if !same_site(url, full) { continue }
+        found.push((worth(touch, (attribute(tag, "sizes") ?? "").lower(), href), full))
+    }
+    found.sort_by { (a: (u64, str), b: (u64, str)) -> Ordering => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { .Equal } }
+    [f.1.clone() for f in found]
+}
+
+/// A touch icon first: it has a ground of its own, so a black mark shows on a dark panel too. Then
+/// drawings, then the smallest that fills a row's box, then the biggest of those too small.
+priv fn worth(touch: bool, sizes: str, href: str) -> u64 {
+    if touch { return 3000 }
+    if sizes == "any" || href.contains(".svg") { return 2000 }
+    let side = std.num.parse_u64(sizes.split("x")[0]) ?? 16
+    if side >= ICON_PX.to_u64() { 1000 + 1000 / side } else { side }
+}
+
+/// The value of `name` in a tag's text, quoted or bare.
+priv fn attribute(tag: str, name: str) -> Option<str> {
+    let low = std.text.ascii_lower_str(tag)
+    let at: u64 = 0
+    loop {
+        let i = try { low.find_from(name, at)? } catch { std.NotFound { .. } => return .None }
+        at = i + name.len()
+        // `data-href` isn't `href`.
+        if i == 0 || !" \t\r\n\"'/".contains(low[i - 1..i]) { continue }
+        let rest = tag[at..].trim_start().clone()
+        if !rest.starts_with("=") { continue }
+        let value = rest[1..].trim_start().clone()
+        for quote in ["\"", "'"] { if value.starts_with(quote) { let parts = value[1..].clone().split(quote); return .Some(parts[0].trim().clone()) } }
+        return .Some((value.split_whitespace().get_cloned(0) ?? "").clone())
+    }
+}

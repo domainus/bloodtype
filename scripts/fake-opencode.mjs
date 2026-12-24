@@ -6,7 +6,7 @@
 // `/api/provider`), the `GET /api/event` stream, and the client-MCP WebSocket, where it
 // is the MCP *client*: it lists Blood Type's tools and calls them, as Code Mode would.
 //
-//   node scripts/fake-opencode.mjs [--port 4199] [--password secret] [--cold MS]
+//   node scripts/fake-opencode.mjs [--port 4199] [--password secret] [--cold MS] [--site HOST]
 //   OPENCODE_SERVER_URL=http://127.0.0.1:4199 OPENCODE_SERVER_PASSWORD=secret build/bloodtype
 //
 // `--cold MS`: a folder's lists (models, providers, MCP servers, plugins) are empty until MS after
@@ -43,7 +43,7 @@
 // runs and waits. `POST /api/session` and `…/prompt` take the client's own `id` and return
 // the first one again for a repeated id. `GET /api/event?types=…` sends only those types.
 //
-// `GET /api/mcp` lists three MCP servers: linear and github connected, sentry needing sign-in.
+// `GET /api/mcp` lists six MCP servers, all connected but sentry, which needs sign-in.
 // `POST /api/rpc/bloodtype.mcp/call` plays Blood Type's bridge plugin (resources/opencode/):
 // `linear_list_issues` answers with fake issues, any other tool is not found.
 //   - anything else  streams a short Markdown answer, word by word.
@@ -101,7 +101,23 @@ const mcpServers = [
   { name: "linear", title: "Linear", status: { status: "connected" } },
   { name: "github", title: "GitHub", status: { status: "connected" } },
   { name: "sentry", status: { status: "needs_auth", error: "sign in required" }, integrationID: "int_sentry" },
+  { name: "browse", status: { status: "connected" } },
+  { name: "gmail", title: "Gmail", status: { status: "connected" } },
+  { name: "google-calendar", title: "Google Calendar", status: { status: "connected" } },
   { name: "bloodtype", status: { status: "connected" } },
+];
+// `GET /api/config`: where they are, which Blood Type picks their icons by. `--site HOST` puts linear at
+// `mcp.HOST`, to try a website's icon.
+const mcpConfig = [
+  { type: "directory", path: "/fake/.config/opencode" },
+  { type: "document", path: "/fake/.config/opencode/opencode.json", info: { mcp: { servers: {
+    linear: { type: "remote", url: `https://mcp.${arg("--site", "linear.app")}/mcp`, headers: { Authorization: "Bearer not-for-you" } },
+    github: { type: "remote", url: "https://api.githubcopilot.com/mcp/" },
+    sentry: { type: "remote", url: "https://mcp.sentry.dev/mcp" },
+    browse: { type: "local", command: ["browse", "mcp"] },
+    gmail: { type: "remote", url: "https://gmailmcp.googleapis.com/mcp/v1" },
+    "google-calendar": { type: "local", command: ["npx", "google-calendar-mcp"] },
+  } } } },
 ];
 // OpenCode's wildcard (`packages/core/src/util/wildcard.ts`): `*` any run, `?` one character.
 const wild = (input, pattern) => new RegExp("^" + pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$").test(input);
@@ -338,6 +354,9 @@ const issues = [
 const mcpTools = [
   { id: "linear_list_issues", namespace: "linear", description: "List issues in the workspace", repeatable: true, input: { type: "object", properties: { query: { type: "string", description: "Words in the title" } } } },
   { id: "linear_create_issue", namespace: "linear", description: "Create a new issue", repeatable: false, input: { type: "object", required: ["title"], properties: { title: { type: "string" }, priority: { enum: ["Urgent", "High", "Low"] } } } },
+  { id: "gmail_search_threads", namespace: "gmail", description: "Search the mailbox", repeatable: true, input: { type: "object", properties: { query: { type: "string" } } } },
+  { id: "google-calendar_list_events", namespace: "google-calendar", description: "List events of a day", repeatable: true, input: { type: "object", properties: { day: { type: "string" } } } },
+  { id: "browse_open_page", namespace: "browse", description: "Open a page and read it", repeatable: true, input: { type: "object", properties: { url: { type: "string" } } } },
 ];
 
 // What the bridge plugin's `call` would answer: `{ output, text }`, or an RpcError.
@@ -555,6 +574,7 @@ const server = createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/api/provider") return json(res, 200, located(url, warm(url) ? providers : []));
   if (req.method === "GET" && url.pathname === "/api/plugin") return json(res, 200, located(url, warm(url) ? [{ id: "opencode", status: "active" }] : []));
   if (req.method === "GET" && url.pathname === "/api/mcp") return json(res, 200, located(url, warm(url) ? mcpServers : []));
+  if (req.method === "GET" && url.pathname === "/api/config") return json(res, 200, mcpConfig);
   if (req.method === "POST" && url.pathname === "/api/rpc/bloodtype.mcp/list") return json(res, 200, { output: { tools: mcpTools } });
   if (req.method === "POST" && url.pathname === "/api/rpc/bloodtype.mcp/call") {
     const body = await readBody(req);

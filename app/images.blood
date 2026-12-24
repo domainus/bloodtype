@@ -70,8 +70,34 @@ priv fn styled(s: State, mut look: kit.Look, mut v: ui.View<Msg>, key: str, i: b
         .File(path) => picture(s, mut look, mut v, key, path, to, radius, tint, .Some(i.fallback.clone()))
         .FileIcon(path) => picture(s, mut look, mut v, key, "app:${path}", to, radius, tint, .Some(i.fallback.clone()))
         .App(id) => picture(s, mut look, mut v, key, "app:${app_path(s, id) ?? id}", to, radius, tint, .Some(i.fallback.clone()))
+        .McpServer(name) => match server_picture(s, name) {
+            // Sites draw theirs to the edges, as apps do.
+            .Some((from, .Site)) => picture(s, mut look, mut v, key, from, Slot { cover: true, ..to }, std.num.max(radius, side * 0.22), tint, .Some(i.fallback.clone()))
+            .Some((from, .Mark)) => {
+                let inner = std.f32.round(side * kit.IN_BOX)
+                v.row(key, ui.Box { w: .Fixed(slot.w), h: .Fixed(slot.h), align: .Center, justify: .Center }) { mut v => picture(s, mut look, mut v, "mark", from, Slot { w: inner, h: inner, ..to }, radius, tint, .Some(i.fallback.clone())) }
+            }
+            .None => icon(s, mut look, mut v, key, i.fallback, slot)
+        }
         .Asset { plugin, path } => picture(s, mut look, mut v, key, "${plugin_dir(s, plugin)}/${path}", to, radius, tint, .Some(i.fallback.clone()))
     }
+}
+
+@derive(Copy)
+priv enum Drawn { Site, Mark }
+
+/// Where the picture of the MCP server `name` comes from, for a `PictureKey`, and which kind it is.
+priv fn server_picture(s: State, name: str) -> Option<(str, Drawn)> {
+    for one in s.ai.engine.servers.list {
+        if one.name != name { continue }
+        return match one.icon {
+            .Plain => .None
+            .Own { url } => .Some(("site:${url}", .Site))
+            .Site { host } => .Some(("site:${host}", .Site))
+            .Brand { name: mark } => .Some(("${s.resources}/brands/${mark}.svg", .Mark))
+        }
+    }
+    .None
 }
 
 /// Where a plugin's own files are.

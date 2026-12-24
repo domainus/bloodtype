@@ -5,7 +5,8 @@ namespace bloodtype.kit
 /// One picture at one size, as it is decoded.
 @derive(Eq, Hash)
 pub struct PictureKey {
-    /// `app:<path>` for the OS icon of an app or file, else a URL or a file's path.
+    /// `app:<path>` for the OS icon of an app or file, `site:<host or URL>` for a website's
+    /// icon (`bloodtype.os.site_icon`), else a URL or a file's path.
     pub from: str
     /// The box it is scaled to, in pixels.
     pub w: u32

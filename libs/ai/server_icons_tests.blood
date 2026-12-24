@@ -1,0 +1,47 @@
+/// Which icon an MCP server gets.
+namespace bloodtype.ai
+
+priv fn icon_for(name: str, config: str, listed: str = "{}") -> McpIcon { server_icon(name, json(listed), json(config)) }
+
+priv fn remote(url: str) -> str { "{\"type\":\"remote\",\"url\":\"${url}\"}" }
+
+test "a remote server has its website's icon" {
+    assert(icon_for("linear", remote("https://mcp.linear.app/mcp")) == .Site { host: "linear.app" })
+    assert(icon_for("x", remote("https://user:key@MCP.Api.Example.co.uk:8443/a?key=1")) == .Site { host: "example.co.uk" })
+    assert(icon_for("mine", remote("https://me.vercel.app/mcp")) == .Site { host: "me.vercel.app" })
+    assert(icon_for("github", remote("https://api.githubcopilot.com/mcp/")) == .Site { host: "github.com" })
+    assert(icon_for("short", remote("https://mcp.run/x")) == .Site { host: "mcp.run" })
+}
+
+test "nothing is looked up for a server on this computer, a bare address or plain http" {
+    for url in ["http://mcp.linear.app", "https://localhost:3000/mcp", "https://127.0.0.1/mcp", "https://[::1]/mcp", "https://nas/mcp", "https://nas.local/mcp", "nonsense"] {
+        assert(icon_for("x", remote(url)) == .Plain)
+    }
+    assert(icon_for("browse", "{\"type\":\"local\",\"command\":[\"npx\",\"browse\",\"--mcp\"]}") == .Plain)
+    assert(server_icon("gone", .Null, .Null) == .Plain)
+}
+
+test "Google's services have their marks however they are set up" {
+    assert(icon_for("gmail", "null") == .Brand { name: "gmail" })
+    assert(icon_for("google-calendar", "null") == .Brand { name: "google-calendar" })
+    assert(icon_for("Google_Calendar", "null") == .Brand { name: "google-calendar" })
+    assert(icon_for("mail", remote("https://gmailmcp.googleapis.com/mcp/v1")) == .Brand { name: "gmail" })
+    assert(icon_for("cal", remote("https://calendarmcp.googleapis.com/mcp/v1")) == .Brand { name: "google-calendar" })
+    assert(icon_for("mail", "{\"command\":[\"npx\",\"@gongrzhe/server-gmail-autoauth-mcp\"]}") == .Brand { name: "gmail" })
+    assert(icon_for("notes", "{\"command\":[\"notes-mcp\",\"you@gmail.example\"]}") == .Plain)
+}
+
+test "a server's own icon comes first, when it's from where the server is" {
+    let at_home = "{\"icons\":[{\"src\":\"http://a.example.com/i.png\"},{\"src\":\"https://cdn.other.com/i.png\"},{\"src\":\"https://a.example.com/i.png\"}]}"
+    assert(icon_for("gmail", remote("https://a.example.com/mcp"), at_home) == .Own { url: "https://a.example.com/i.png" })
+    assert(icon_for("x", remote("https://b.example.com/mcp"), at_home) == .Site { host: "b.example.com" })
+}
+
+test "the config of highest priority says where a server is, and the list kept from before still reads" {
+    let config = json("[{\"type\":\"document\",\"info\":{\"mcp\":{\"servers\":{\"a/b\":{\"url\":\"https://old.com\"}}}}},{\"type\":\"directory\",\"path\":\"/x\"},{\"type\":\"document\",\"info\":{\"mcp\":{\"servers\":{\"a/b\":{\"url\":\"https://new.com\"}}}}},{\"type\":\"document\",\"info\":{}}]")
+    let found = read_servers(json("{\"data\":[{\"name\":\"a/b\",\"status\":{\"status\":\"connected\"}}]}"), config)
+    assert(found.len() == 1 && found[0].icon == .Site { host: "new.com" })
+    let kept = std.json.decode<Vec<McpServer>>("[{\"name\":\"a\",\"status\":\"connected\"}]")?
+    assert(kept[0].icon == .Plain)
+    assert(std.json.decode<Vec<McpServer>>(std.json.encode(found))? == found)
+}

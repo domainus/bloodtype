@@ -1,0 +1,91 @@
+/// Which icon an MCP server gets in rows. OpenCode's list has none, so it's worked out from the
+/// server's address in OpenCode's config, which is read for that and not kept: it may hold keys, so
+/// only a host name leaves here.
+namespace bloodtype.ai
+
+@derive(Eq, Show, std.Json)
+pub enum McpIcon {
+    /// Nothing is known: a server that runs on this computer, usually.
+    Plain
+    /// The one the server gives itself (`icons` in the MCP specification).
+    Own { url: str }
+    /// The icon of the website at `host`.
+    Site { host: str }
+    /// A mark that comes with Blood Type: `resources/brands/<name>.svg`.
+    Brand { name: str }
+}
+
+priv struct Mark { name: str, said: [str; 3] }
+
+/// Services whose servers mostly run locally or on a domain that isn't theirs (`gmailmcp.googleapis.com`),
+/// by what their names, addresses and packages say, in lowercase letters only.
+priv const MARKS: [Mark; 6] = [
+    Mark { name: "gmail", said: ["gmail", "gmailmcp", "googlemail"] }
+    Mark { name: "google-calendar", said: ["googlecalendar", "gcal", "calendarmcpgoogleapis"] }
+    Mark { name: "google-drive", said: ["googledrive", "gdrive", "drivemcpgoogleapis"] }
+    Mark { name: "google-docs", said: ["googledocs", "gdocs", "docsmcpgoogleapis"] }
+    Mark { name: "google-sheets", said: ["googlesheets", "gsheets", "sheetsmcpgoogleapis"] }
+    Mark { name: "google-slides", said: ["googleslides", "gslides", "slidesmcpgoogleapis"] }
+]
+
+/// The icon of the server `name`, from its entry in OpenCode's list and in its config.
+priv fn server_icon(name: str, listed: std.json.Value, config: std.json.Value) -> McpIcon {
+    let host = secure_host(text_at(config, "url") ?? "")
+    // OpenCode (2.6.7) doesn't pass these on yet. The specification has clients take one only over
+    // HTTPS and from where the server is.
+    if host is .Some(home) {
+        for one in list_at(listed, "icons") {
+            let url = text_at(one, "src") ?? ""
+            if secure_host(url) == .Some(home.clone()) { return .Own { url } }
+        }
+    }
+    if mark(name) is .Some(known) { return .Brand { name: known } }
+    if host is .Some(home) {
+        if mark(home) is .Some(known) { return .Brand { name: known } }
+        return .Site { host: site_of(home) }
+    }
+    for word in list_at(config, "command") {
+        // An account in an argument ("you@gmail.example") says nothing of the server.
+        let said = word.as_str() ?? ""
+        let at_sign = said.contains("@") && !said.starts_with("@")
+        if !at_sign && mark(said) is .Some(known) { return .Brand { name: known } }
+    }
+    .Plain
+}
+
+priv fn mark(text: str) -> Option<str> {
+    let letters = ""
+    for c in text.lower().chars() { if c >= 'a' && c <= 'z' { letters.push_char(c) } }
+    for m in MARKS { for said in m.said { if letters.contains(said) { return .Some(m.name.clone()) } } }
+    .None
+}
+
+/// The host of an `https` address on the internet: `.None` for this computer, a bare name or an IP address.
+priv fn secure_host(url: str) -> Option<str> {
+    let parsed = try { std.url.parse(url)? } catch { std.Malformed { .. } => return .None }
+    if parsed.scheme != "https" { return .None }
+    let host = parsed.host.lower()
+    let labels = host.split(".")
+    let last = labels[labels.len() - 1].clone()
+    if labels.len() < 2 || last.is_empty() || last.byte(0) < 'a' || last.byte(0) > 'z' || last == "localhost" || last == "local" { return .None }
+    .Some(host)
+}
+
+/// The website behind a server's host: `mcp.linear.app` is Linear's, at `linear.app`. Only names
+/// that say "a service of" are dropped, as `me.vercel.app` isn't Vercel's.
+priv fn site_of(host: str) -> str {
+    // GitHub's server, at a domain with no site of its own.
+    if host == "api.githubcopilot.com" { return "github.com" }
+    let labels = host.split(".")
+    if labels.len() > 2 && (labels[0] == "mcp" || labels[0] == "api") { site_of(host[labels[0].len() + 1..].clone()) } else { host.clone() }
+}
+
+/// The server `name` in OpenCode's config: documents come from lowest to highest priority.
+priv fn configured(config: std.json.Value, name: str) -> std.json.Value {
+    let found = std.json.Value.Null
+    for document in items(config) {
+        let servers = at(document, "info/mcp/servers")
+        if servers.get_view(name) is .Some(one) { found = one.to_owned() }
+    }
+    found
+}

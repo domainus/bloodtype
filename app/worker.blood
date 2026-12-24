@@ -42,12 +42,16 @@ priv fn perform(move job: Job, session: bloodtype.platform.Session, icons: str, 
 }
 
 /// Whether a job may take seconds, so belongs on a service worker.
-pub fn Job.slow(j: Job) -> bool { match j { .Serve { .. } | .Native(_) | .Front | .Glance { .. } | .Host(_) => true, .Picture(key) => key.from.starts_with("http"), _ => false } }
+pub fn Job.slow(j: Job) -> bool { match j { .Serve { .. } | .Native(_) | .Front | .Glance { .. } | .Host(_) => true, .Picture(key) => key.from.starts_with("http") || key.from.starts_with("site:"), _ => false } }
 
-/// The picture `key` names, scaled to its box; a web picture is kept in the cache folder.
+/// The picture `key` names, scaled to its box; a web picture or a site's icon (`site:`) is kept in the cache folder.
 pub fn decode(session: bloodtype.platform.Session, cache: str, key: kit.PictureKey) -> Option<bloodtype.os.Picture> needs { std.sys.Fs, std.sys.Process, bloodtype.os.Icons } {
     if key.from.starts_with("app:") { return bloodtype.os.app_icon(session, cache, key.from[4..key.from.len()]) }
     let file = expand_home(session, key.from)
+    if key.from.starts_with("site:") {
+        file = "${cache}/${std.hash.xxh64(key.from, 0)}.site"
+        if !(std.sys.Fs.exists(file) ?? false) { try { std.sys.Fs.make_dir_all(cache)?; bloodtype.os.site_icon(key.from[5..key.from.len()], file)? } catch { _ => return .None } }
+    }
     if key.from.starts_with("http://") || key.from.starts_with("https://") {
         file = "${cache}/${std.hash.xxh64(key.from, 0)}.web"
         if !(std.sys.Fs.exists(file) ?? false) { try { std.sys.Fs.make_dir_all(cache)?; bloodtype.os.download(key.from, file)? } catch { _ => return .None } }

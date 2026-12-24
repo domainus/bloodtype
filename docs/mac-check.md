@@ -138,3 +138,9 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
 - Dead Air: the tape effect and red glow, in the launcher and Settings.
 - A theme with its own `.wgsl` file, and one with a shader on `search`, `picked` or `bar` alone.
 - The window's corners and shadow stay as they are with a shader on.
+
+## MCP servers' icons
+
+- `@` in the launcher, against the real OpenCode: Gmail and Google Calendar have their marks, a server at a
+  website of its own has that site's icon a moment later, and one that runs on the Mac keeps the `@`. So far
+  only seen with a stand-in for OpenCode and a stand-in website.

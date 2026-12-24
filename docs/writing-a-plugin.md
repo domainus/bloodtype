@@ -190,6 +190,7 @@ icon: { file: "~/Pictures/me.jpg", mask: "circle" }   // a picture file; masks: 
 icon: { fileIcon: hit.path, fallback: "📄" }           // what Finder shows for that file or folder
 icon: { app: "com.apple.Safari" }                     // an app's icon, by bundle id, name or path
 icon: { asset: "assets/mono.png", tint: "blue" }      // recolour a one-colour picture, a glyph or a symbol
+icon: { mcpServer: "linear", fallback: { symbol: "plug" } } // the icon of an MCP server set up in OpenCode
 icon: { color: "#ff8800" }                            // a swatch
 icon: { url: lightLogo, dark: { url: darkLogo } }     // drawn instead on the dark panel
 ```

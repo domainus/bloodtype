@@ -110,7 +110,10 @@ pub fn Server.models(s: Server, directory: str) -> Catalog
 pub fn Server.mcp_servers(s: Server, directory: str) -> Vec<McpServer>
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { WireError } {
     s.settle(directory)
-    read_servers(s.json(.Get, "/api/mcp?${located(directory)}", .None, ASK_MS)?)
+    let answer = s.json(.Get, "/api/mcp?${located(directory)}", .None, ASK_MS)?
+    // The list says nothing of where a server is, which only its icon needs: without it, it's plain.
+    let config = s.json(.Get, "/api/config?${located(directory)}", .None, ASK_MS) ?? .Null
+    read_servers(answer, config)
 }
 
 /// What `session` answered since its last question, whether its run ended, and what it waits on.

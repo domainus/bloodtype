@@ -543,7 +543,7 @@ type ImageMask = "circle" | "roundedRectangle";
 
 ### ImageSpec
 
-An image with its source and how to draw it. Give exactly one source: `glyph`, `symbol`, `url`, `asset`, `file`, `fileIcon`, `app` or `color`. Pictures load off the UI thread; the row draws `fallback` (else nothing) until one lands or when it fails.
+An image with its source and how to draw it. Give exactly one source: `glyph`, `symbol`, `url`, `asset`, `file`, `fileIcon`, `app`, `mcpServer` or `color`. Pictures load off the UI thread; the row draws `fallback` (else nothing) until one lands or when it fails.
 
 | Field | Type | Description |
 |---|---|---|
@@ -554,6 +554,7 @@ An image with its source and how to draw it. Give exactly one source: `glyph`, `
 | `file?` | `string` | A picture file by absolute path (`~/` allowed): PNG, JPEG, GIF, WebP or ICO. |
 | `fileIcon?` | `string` | The OS icon of any file or folder, by path (`~/` allowed): what Finder shows for it. |
 | `app?` | `string` | An app's icon, by bundle id (`com.apple.Safari`), name (`Safari`) or path. |
+| `mcpServer?` | `string` | The icon of an MCP server set up in OpenCode, by its name there (`McpTool.server`). One that runs on this computer usually has none, so give a `fallback`. |
 | `color?` | `Color` | A swatch filled with this colour (a grid of colours, a status dot). |
 | `dark?` | `Image` | Drawn instead in dark appearance (a light logo on a dark panel). |
 | `mask?` | `ImageMask` | Clips the picture: `circle` for avatars, `roundedRectangle` for tiles. |

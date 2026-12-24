@@ -14,6 +14,8 @@ const results = require("./results");
  */
 
 const ICON = { symbol: "plug" };
+/** Its server's own icon. @param {McpTool} tool */
+const iconOf = (tool) => ({ mcpServer: tool.server, fallback: ICON });
 const PIN = { symbol: "pin" };
 
 module.exports = plugin.defineLauncher((ctx) => {
@@ -109,7 +111,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                     id: p.id,
                     title: p.tool.title,
                     subtitle: [p.tool.serverTitle, schema.summary(p.args)].filter((x) => x).join(" · "),
-                    icon: ICON,
+                    icon: iconOf(p.tool),
                     // A single word here would offer the row for any text typed after it.
                     keywords: [p.tool.name, `${p.tool.server} ${p.tool.title}`],
                     argument: text ? text.title : undefined,
@@ -187,7 +189,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                         id: `pin:${p.id}`,
                         title: p.tool.title,
                         subtitle: [p.tool.serverTitle, schema.summary(p.args)].filter((x) => x).join(" · "),
-                        icon: PIN,
+                        icon: iconOf(p.tool),
                         detail: about(p.tool),
                         actions: [{ id: "run", title: "Run Tool" }, pinAction(p.tool, p.args)],
                     })),
@@ -200,7 +202,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                     id: `${tool.server}.${tool.name}`,
                     title: tool.title,
                     keywords: [`${tool.serverTitle} ${tool.title}`, `${tool.title} ${tool.serverTitle}`, tool.server, tool.name, ...tool.description.split("\n")[0].split(/\s+/).slice(0, 24)],
-                    icon: ICON,
+                    icon: iconOf(tool),
                     detail: about(tool),
                     actions: [
                         { id: "run", title: "Run Tool" },
