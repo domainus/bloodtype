@@ -66,6 +66,16 @@ test "a translated list renders, runs an action and filters" {
     }
 }
 
+test "class components, an error boundary and lazy parts run in Psychoscript" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live } {
+        let (box, _) = raycast()?
+        let shown = answer(box.invoke(1, view("gallery", .Render), [.Null, .Str(""), .Null])?)
+        assert(shown.contains("\"title\":\"Sea\""))
+        assert(shown.contains("\"title\":\"No such colour\""))
+        assert(shown.contains("\"title\":\"Circle\""))
+    }
+}
+
 test "a translated action pushes a screen, which pops" {
     provide { std.sys.SystemFs, std.sys.Clock.Live } {
         let (box, _) = raycast()?

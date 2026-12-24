@@ -269,7 +269,18 @@ var init_os = __esm(() => {
   init_host();
 });
 
-var process2;
+function kill(pid, signal = "SIGTERM") {
+  if (!Number.isInteger(pid))
+    throw new TypeError("process.kill needs a process id, not " + String(pid));
+  if (signal === 0)
+    throw new Error("process.kill(pid, 0) isn't available in Blood Type: run `ps -p` with child_process instead");
+  call("Process", "Run", "/bin/kill", ["-" + String(signal).replace(/^SIG/, ""), "--", String(pid)], {}).then((ran) => {
+    if (ran.status !== 0)
+      warn("process.kill " + pid + ": " + ran.stderr.trim());
+  }, (e) => warn("process.kill " + pid + ": " + describe(e)));
+  return true;
+}
+var process2, env, argv, cwd, nextTick, exit;
 var init_process = __esm(() => {
   init_os();
   init_host();
@@ -290,6 +301,7 @@ var init_process = __esm(() => {
       Promise.resolve().then(() => fn(...args));
     },
     uptime: () => 0,
+    kill,
     on: () => process2,
     once: () => process2,
     off: () => process2,
@@ -302,6 +314,7 @@ var init_process = __esm(() => {
       return true;
     } }
   };
+  ({ env, argv, cwd, nextTick, exit } = process2);
 });
 
 class Signal {
@@ -439,6 +452,7 @@ class Renderer {
   round = 0;
   dirty = true;
   alive = true;
+  waiting = new Set;
   onDirty;
   constructor(onDirty) {
     this.onDirty = onDirty;
@@ -453,7 +467,7 @@ class Renderer {
     this.round++;
     this.dirty = false;
     this.effects = [];
-    const tree = this.nodes(element, "", new Map);
+    const tree = this.attempt(() => this.nodes(element, "", new Map), "", (e) => this.awaits(e) ? [] : null);
     for (const [path, f] of Array.from(this.fibers)) {
       if (f.seen === this.round)
         continue;
@@ -468,6 +482,41 @@ class Renderer {
     for (const h of effects)
       h.cleanup = h.run();
     return tree;
+  }
+  attempt(make, path, rescue) {
+    const before = this.effects.length;
+    try {
+      return make();
+    } catch (e) {
+      this.effects.splice(before);
+      for (const [at, f] of Array.from(this.fibers)) {
+        if (!at.startsWith(path))
+          continue;
+        if (f.seen === this.round)
+          for (const h of f.effects)
+            h.deps = undefined;
+        f.seen = this.round;
+      }
+      const instead = rescue(e);
+      if (instead === null)
+        throw e;
+      return instead;
+    }
+  }
+  awaits(thrown) {
+    if (!thrown || typeof thrown.then !== "function")
+      return false;
+    if (this.waiting.has(thrown))
+      return true;
+    this.waiting.add(thrown);
+    const release = hold();
+    const wake = () => {
+      this.waiting.delete(thrown);
+      this.touch();
+      release();
+    };
+    thrown.then(wake, wake);
+    return true;
   }
   unmount() {
     this.alive = false;
@@ -492,6 +541,9 @@ class Renderer {
     const { type, props } = what;
     if (type === Fragment)
       return this.nodes(props.children, path + "/f", scope);
+    if (type === Suspense) {
+      return this.attempt(() => this.nodes(props.children, path + "/s", scope), path + "/s/", (e) => this.awaits(e) ? this.nodes(props.fallback, path + "/w", scope) : null);
+    }
     if (type && type.$provider) {
       const inner = new Map(scope);
       inner.set(type.$provider, props.value);
@@ -506,11 +558,25 @@ class Renderer {
     if (typeof type !== "function")
       throw new Error("Unknown element type `" + String(type) + "`: HTML elements don't exist in Raycast views");
     const at = path + "/" + (type.name || "component") + (what.key === null ? "" : "#" + what.key);
-    const { made, effects } = this.run(type, props, at, scope);
-    const out = this.nodes(made, at, scope);
+    const body = isClass(type) ? (given) => classBody(type, given) : type;
+    const { made, effects } = this.run(type, body, props, at, scope);
+    const out = isClass(type) ? this.attempt(() => this.nodes(made, at, scope), at + "/", (e) => this.caught(e, what, at, path, scope)) : this.nodes(made, at, scope);
     for (const h of effects)
-      this.effects.push(h);
+      if (!this.effects.includes(h))
+        this.effects.push(h);
     return out;
+  }
+  caught(e, what, at, path, scope) {
+    const self = this.fibers.get(at).hooks[0].self;
+    const derive = what.type.getDerivedStateFromError;
+    if (e && typeof e.then === "function" || self.$failed === this.round || !(derive || self.componentDidCatch))
+      return null;
+    self.$failed = this.round;
+    if (derive)
+      self.setState(derive(e));
+    if (self.componentDidCatch)
+      self.componentDidCatch(e, { componentStack: "" });
+    return this.nodes(what, path, scope);
   }
   host(el, path, scope) {
     const props = {};
@@ -525,7 +591,7 @@ class Renderer {
     }
     return { kind: el.type.$kind, key: el.key, path, props, children: this.nodes(el.props.children, path, scope) };
   }
-  run(type, props, path, scope) {
+  run(type, body, props, path, scope) {
     let f = this.fibers.get(path);
     if (f && f.type !== type) {
       cleanUp(f);
@@ -542,7 +608,7 @@ class Renderer {
     fiber = f;
     slot = 0;
     try {
-      return { made: type(props), effects: f.effects };
+      return { made: body(props), effects: f.effects };
     } finally {
       fiber = outer;
       slot = outerSlot;
@@ -603,8 +669,108 @@ function useEffect(run, deps) {
   h.deps = deps;
   fiber.effects.push(h);
 }
-var Fragment = "$fragment", fiber = null, slot = 0, same = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => Object.is(v, b[i])), basic = (state, action) => typeof action === "function" ? action(state) : action;
-var init_react = () => {};
+function useContext(ctx) {
+  if (!fiber)
+    throw new Error("useContext was called outside of a component");
+  return fiber.scope.has(ctx) ? fiber.scope.get(ctx) : ctx.initial;
+}
+function Suspense(props) {
+  return props.children;
+}
+function use(source) {
+  if (typeof source.then !== "function")
+    return useContext(source);
+  const done = settled.get(source);
+  if (!done) {
+    source.then((value) => settled.set(source, { value, failed: false }), (error) => settled.set(source, { error, failed: true }));
+    throw source;
+  }
+  if (done.failed)
+    throw done.error;
+  return done.value;
+}
+function lazy(load) {
+  let module2 = null;
+  return function Lazy(props) {
+    if (!module2)
+      module2 = load();
+    return createElement(use(module2).default, props);
+  };
+}
+
+class Component {
+  static $class = true;
+  props;
+  state;
+  context = undefined;
+  refs = {};
+  $queue = [];
+  $failed = 0;
+  $touch = () => {};
+  constructor(props) {
+    this.props = props;
+  }
+  setState(change, then) {
+    this.$queue.push({ change, then });
+    this.$touch();
+  }
+  forceUpdate(then) {
+    this.setState(null, then);
+  }
+  render() {
+    return null;
+  }
+}
+function classBody(type, given) {
+  const props = Object.assign({}, type.defaultProps, given);
+  const { ref } = props;
+  delete props.ref;
+  const root = fiber.root;
+  const h = hook(() => ({ self: new type(props), mounted: false }));
+  const self = h.self;
+  const context = type.contextType ? useContext(type.contextType) : undefined;
+  const before = { props: self.props, state: self.state };
+  self.$touch = () => root.touch();
+  self.props = props;
+  self.context = context;
+  const queue = self.$queue;
+  self.$queue = [];
+  for (const { change } of queue)
+    self.state = Object.assign({}, self.state, typeof change === "function" ? change.call(self, self.state, props) : change);
+  if (type.getDerivedStateFromProps)
+    self.state = Object.assign({}, self.state, type.getDerivedStateFromProps(props, self.state || {}));
+  const made = self.render();
+  useEffect(() => {
+    if (h.mounted && self.componentDidUpdate)
+      self.componentDidUpdate(before.props, before.state);
+    for (const { then } of queue)
+      if (then)
+        then.call(self);
+  });
+  useEffect(() => {
+    h.mounted = true;
+    if (typeof ref === "function")
+      ref(self);
+    else if (ref)
+      ref.current = self;
+    if (self.componentDidMount)
+      self.componentDidMount();
+    return () => {
+      if (typeof ref === "function")
+        ref(null);
+      else if (ref)
+        ref.current = null;
+      if (self.componentWillUnmount)
+        self.componentWillUnmount();
+    };
+  }, []);
+  return made;
+}
+var Fragment = "$fragment", fiber = null, slot = 0, same = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => Object.is(v, b[i])), basic = (state, action) => typeof action === "function" ? action(state) : action, settled, isClass = (type) => type.$class === true;
+var init_react = __esm(() => {
+  init_host();
+  settled = new WeakMap;
+});
 
 var LUCIDE, ICON_PREFIX = "raycast-icon:", Icon;
 var init_icons = __esm(() => {
@@ -3007,34 +3173,74 @@ var init_lookup = __esm(() => {
   init_jsx_runtime();
 });
 
+var exports_shapes = {};
+__export(exports_shapes, {
+  default: () => Shapes
+});
+function Shapes() {
+  return /* @__PURE__ */ jsx(Grid.Item, {
+    title: "Circle",
+    content: Icon.Circle
+  });
+}
+var init_shapes = __esm(() => {
+  init_api();
+  init_jsx_runtime();
+});
+
 var exports_gallery = {};
 __export(exports_gallery, {
   default: () => Command5
 });
+function Broken() {
+  throw new Error("No such colour");
+}
 function Command5() {
   return /* @__PURE__ */ jsx(Grid, {
     columns: 4,
     inset: Grid.Inset.Medium,
     aspectRatio: "3/2",
-    children: /* @__PURE__ */ jsx(Grid.Section, {
-      title: "Colours",
-      children: Object.entries(COLOURS).map(([name, color]) => /* @__PURE__ */ jsx(Grid.Item, {
-        title: name,
-        content: { color },
-        actions: /* @__PURE__ */ jsx(ActionPanel, {
-          children: /* @__PURE__ */ jsx(Action.CopyToClipboard, {
-            content: name
+    children: [
+      /* @__PURE__ */ jsx(Grid.Section, {
+        title: "Colours",
+        children: Object.entries(COLOURS).map(([name, color]) => /* @__PURE__ */ jsx(Grid.Item, {
+          title: name,
+          content: { color },
+          actions: /* @__PURE__ */ jsx(ActionPanel, {
+            children: /* @__PURE__ */ jsx(Action.CopyToClipboard, {
+              content: name
+            })
           })
-        })
-      }, name))
-    })
+        }, name))
+      }),
+      /* @__PURE__ */ jsx(Boundary, {
+        children: /* @__PURE__ */ jsx(Broken, {})
+      }),
+      /* @__PURE__ */ jsx(Suspense, {
+        children: /* @__PURE__ */ jsx(Shapes2, {})
+      })
+    ]
   });
 }
-var COLOURS;
+var COLOURS, Shapes2, Boundary;
 var init_gallery = __esm(() => {
   init_api();
+  init_react();
   init_jsx_runtime();
   COLOURS = { Red: Color.Red, Sea: { light: "#0a84ff", dark: "#64b5ff" } };
+  Shapes2 = lazy(() => Promise.resolve().then(() => (init_shapes(), exports_shapes)));
+  Boundary = class Boundary extends Component {
+    state = { error: null };
+    static getDerivedStateFromError(error) {
+      return { error };
+    }
+    render() {
+      return this.state.error ? /* @__PURE__ */ jsx(Grid.Item, {
+        title: this.state.error.message,
+        content: { color: Color.Red }
+      }) : this.props.children;
+    }
+  };
 });
 
 init_globals();

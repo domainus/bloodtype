@@ -9,7 +9,7 @@ const USES: [string, RegExp][] = [
   ["files.search", /\bAction\.(ShowInFinder|RevealInFinder)\b|\bshowInFinder\b/],
   ["files.trash", /\bAction\.Trash\b|\btrash\s*\(/],
   ["selection", /\bgetSelected(Text|FinderItems)\b/],
-  ["process", /["'](node:)?(child_process|fs|fs\/promises)["']|\brunAppleScript\b|\buseExec\b/],
+  ["process", /["'](node:)?(child_process|fs|fs\/promises)["']|\brunAppleScript\b|\buseExec\b|\bprocess\.kill\b/],
   ["bloodtype", /\blaunchCommand\b|\bopen(Extension|Command)Preferences\b|\bAI\.ask\b/],
 ];
 const FETCHES = /\bfetch\s*\(|\buseFetch\b|["'](node-fetch|cross-fetch)["']/;

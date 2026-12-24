@@ -82,9 +82,11 @@ in Settings → Extensions.
 
 An import that isn't listed here fails the build and is named, so nothing is missing without notice.
 
-**React:** function components, fragments, context, `memo`, `forwardRef`, and the hooks `useState`,
-`useReducer`, `useEffect`, `useLayoutEffect`, `useMemo`, `useCallback`, `useRef`, `useContext` and the
-other small ones. There is no DOM, and there are no class components.
+**React:** function and class components, error boundaries, fragments, context, `memo`, `forwardRef`,
+`lazy` and `Suspense`, `use`, `cache` (which only calls through, as outside of a server), and the hooks
+`useState`, `useReducer`, `useEffect`, `useLayoutEffect`, `useMemo`, `useCallback`, `useRef`,
+`useContext` and the other small ones. There is no DOM. Every render draws the whole tree, so
+`shouldComponentUpdate`, `PureComponent` and `memo` skip nothing, and `getSnapshotBeforeUpdate` isn't called.
 
 **`@raycast/api`:**
 
@@ -105,9 +107,11 @@ other small ones. There is no DOM, and there are no class components.
 `showSuccessToast`, `getFavicon`, `getAvatarIcon`, `getProgressIcon`, `runAppleScript` (macOS only).
 
 **Node and the web:** `fetch` (also as `node-fetch` and `cross-fetch`) with text bodies, timers and
-`AbortController`; `path`, `os`, `url`, `util`, `events`, `buffer`, `process`; `crypto` for random
-values and `md5`, `sha1`, `sha256` hashes and HMACs; `child_process` (`exec`, `execFile`, `spawn`) and
-the asynchronous half of `fs`, which both run programs and so need `process`.
+`AbortController`; `path`, `os`, `url`, `util`, `events`, `buffer`, `process`, `timers`,
+`querystring`, `string_decoder`; `crypto` for random values and `md5`, `sha1`, `sha256` hashes and
+HMACs; `child_process` (`exec`, `execFile`, `spawn`) and the asynchronous half of `fs`, which both
+run programs and so need `process`. So does `process.kill`, which sends its signal but can't say
+whether a program runs (signal 0); a failure goes to the log.
 
 ## Permissions
 

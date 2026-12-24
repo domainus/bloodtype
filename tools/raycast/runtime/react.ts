@@ -1,6 +1,7 @@
 // The part of React a Raycast extension uses, without a DOM or a scheduler. A `Root` (root.ts)
 // expands an element into a plain tree of Raycast components; hook state lives in one fiber per
 // component, keyed by where it stands in the tree, and lasts from one expansion to the next.
+import { hold } from "./host";
 
 export interface Element { $element: true; type: any; key: string | null; props: any }
 
@@ -68,6 +69,8 @@ export class Renderer {
   round = 0;
   dirty = true;
   alive = true;
+  /** Promises that components wait for. */
+  waiting = new Set<any>();
   onDirty: () => void;
   constructor(onDirty: () => void) { this.onDirty = onDirty; }
 
@@ -82,7 +85,7 @@ export class Renderer {
     this.round++;
     this.dirty = false;
     this.effects = [];
-    const tree = this.nodes(element, "", new Map());
+    const tree = this.attempt(() => this.nodes(element, "", new Map()), "", (e) => this.awaits(e) ? [] : null);
     for (const [path, f] of Array.from(this.fibers)) {
       if (f.seen === this.round) continue;
       this.fibers.delete(path);
@@ -93,6 +96,40 @@ export class Renderer {
     for (const h of effects) if (typeof h.cleanup === "function") h.cleanup();
     for (const h of effects) h.cleanup = h.run();
     return tree;
+  }
+
+  /**
+   * Runs `make`. When that throws and `rescue` has an answer, no effect of the part that failed
+   * runs, and its components keep their state for the next try.
+   */
+  attempt(make: () => Node[], path: string, rescue: (e: any) => Node[] | null): Node[] {
+    const before = this.effects.length;
+    try { return make(); } catch (e) {
+      this.effects.splice(before);
+      for (const [at, f] of Array.from(this.fibers)) {
+        if (!at.startsWith(path)) continue;
+        if (f.seen === this.round) for (const h of f.effects) h.deps = undefined;
+        f.seen = this.round;
+      }
+      const instead = rescue(e);
+      if (instead === null) throw e;
+      return instead;
+    }
+  }
+
+  /** A component threw a promise, as `use` and `lazy` do: renders again once that is settled. */
+  awaits(thrown: any): boolean {
+    if (!thrown || typeof thrown.then !== "function") return false;
+    if (this.waiting.has(thrown)) return true;
+    this.waiting.add(thrown);
+    const release = hold();
+    const wake = () => {
+      this.waiting.delete(thrown);
+      this.touch();
+      release();
+    };
+    thrown.then(wake, wake);
+    return true;
   }
 
   unmount(): void {
@@ -114,6 +151,9 @@ export class Renderer {
     if (!isValidElement(what)) throw new Error("Objects aren't valid as a React child: " + JSON.stringify(what));
     const { type, props } = what;
     if (type === Fragment) return this.nodes(props.children, path + "/f", scope);
+    if (type === Suspense) {
+      return this.attempt(() => this.nodes(props.children, path + "/s", scope), path + "/s/", (e) => this.awaits(e) ? this.nodes(props.fallback, path + "/w", scope) : null);
+    }
     if (type && type.$provider) {
       const inner = new Map(scope);
       inner.set(type.$provider, props.value);
@@ -127,11 +167,26 @@ export class Renderer {
     if (typeof type !== "function") throw new Error("Unknown element type `" + String(type) + "`: HTML elements don't exist in Raycast views");
     // A new key starts a component afresh, as in React.
     const at = path + "/" + (type.name || "component") + (what.key === null ? "" : "#" + what.key);
-    const { made, effects } = this.run(type, props, at, scope);
-    const out = this.nodes(made, at, scope);
+    const body = isClass(type) ? (given: any) => classBody(type, given) : type;
+    const { made, effects } = this.run(type, body, props, at, scope);
+    const out = isClass(type)
+      ? this.attempt(() => this.nodes(made, at, scope), at + "/", (e) => this.caught(e, what, at, path, scope))
+      : this.nodes(made, at, scope);
     // After the children's, as in React: a parent's effect finds its children set up.
-    for (const h of effects) this.effects.push(h);
+    // An error boundary that ran twice has pushed some already.
+    for (const h of effects) if (!this.effects.includes(h)) this.effects.push(h);
     return out;
+  }
+
+  /** What an error boundary shows for an error below it, or null when it is none. */
+  caught(e: any, what: Element, at: string, path: string, scope: Map<any, any>): Node[] | null {
+    const self = (this.fibers.get(at) as Fiber).hooks[0].self;
+    const derive = what.type.getDerivedStateFromError;
+    if ((e && typeof e.then === "function") || self.$failed === this.round || !(derive || self.componentDidCatch)) return null;
+    self.$failed = this.round; // Its fallback failing is for the boundary above.
+    if (derive) self.setState(derive(e));
+    if (self.componentDidCatch) self.componentDidCatch(e, { componentStack: "" });
+    return this.nodes(what, path, scope);
   }
 
   /** A Raycast component's element props (`actions`, `detail`) are expanded like children. */
@@ -147,7 +202,7 @@ export class Renderer {
     return { kind: el.type.$kind, key: el.key, path, props, children: this.nodes(el.props.children, path, scope) };
   }
 
-  run(type: any, props: any, path: string, scope: Map<any, any>): { made: any; effects: any[] } {
+  run(type: any, body: any, props: any, path: string, scope: Map<any, any>): { made: any; effects: any[] } {
     let f = this.fibers.get(path);
     if (f && f.type !== type) {
       cleanUp(f);
@@ -163,7 +218,7 @@ export class Renderer {
     const outer = fiber, outerSlot = slot;
     fiber = f;
     slot = 0;
-    try { return { made: type(props), effects: f.effects }; } finally { fiber = outer; slot = outerSlot; }
+    try { return { made: body(props), effects: f.effects }; } finally { fiber = outer; slot = outerSlot; }
   }
 }
 
@@ -244,12 +299,99 @@ export function useContext(ctx: any): any {
 
 export function memo(type: any): any { return type; }
 export function forwardRef(render: any): any { return (props: any) => render(props, props.ref || null); }
-export const Suspense = (props: any) => props.children;
-export const StrictMode = Suspense;
+export function StrictMode(props: any): any { return props.children; }
+/** What it shows while `use` or `lazy` below it waits is `fallback`. */
+export function Suspense(props: any): any { return props.children; }
+
+// ---- promises
+
+const settled = new WeakMap<any, { value?: any; error?: any; failed: boolean }>();
+/** Reads a context or a promise. A promise that is still out is thrown, for `Suspense`. */
+export function use(source: any): any {
+  // Psychoscript refuses to look for anything else on a promise.
+  if (typeof source.then !== "function") return useContext(source);
+  const done = settled.get(source);
+  if (!done) {
+    source.then((value: any) => settled.set(source, { value, failed: false }), (error: any) => settled.set(source, { error, failed: true }));
+    throw source;
+  }
+  if (done.failed) throw done.error;
+  return done.value;
+}
+export function lazy(load: () => Promise<any>): any {
+  let module: any = null;
+  return function Lazy(props: any) {
+    if (!module) module = load();
+    return createElement(use(module).default, props);
+  };
+}
+/** Calls through, as React's own does outside of a server. */
+export function cache(fn: any): any { return (...args: any[]) => fn(...args); }
+
+// ---- class components
+
+export class Component {
+  static $class = true;
+  props: any;
+  state: any;
+  context: any = undefined;
+  refs: any = {};
+  $queue: any[] = [];
+  $failed = 0;
+  $touch: () => void = () => {};
+  constructor(props?: any) { this.props = props; }
+  setState(change: any, then?: () => void): void {
+    this.$queue.push({ change, then });
+    this.$touch();
+  }
+  forceUpdate(then?: () => void): void { this.setState(null, then); }
+  render(): any { return null; }
+}
+/** Every render draws the whole tree, so there is nothing for it to skip. */
+export class PureComponent extends Component {}
+
+const isClass = (type: any): boolean => type.$class === true;
+
+/** A class component's turn as a function one: its instance is a hook, its lifecycle effects. */
+function classBody(type: any, given: any): any {
+  const props = Object.assign({}, type.defaultProps, given);
+  const { ref } = props;
+  delete props.ref;
+  const root = (fiber as Fiber).root;
+  const h = hook(() => ({ self: new type(props), mounted: false }));
+  const self = h.self;
+  const context = type.contextType ? useContext(type.contextType) : undefined;
+  const before = { props: self.props, state: self.state };
+  self.$touch = () => root.touch();
+  self.props = props;
+  self.context = context;
+  const queue = self.$queue;
+  self.$queue = [];
+  for (const { change } of queue) self.state = Object.assign({}, self.state, typeof change === "function" ? change.call(self, self.state, props) : change);
+  if (type.getDerivedStateFromProps) self.state = Object.assign({}, self.state, type.getDerivedStateFromProps(props, self.state || {}));
+  const made = self.render();
+  useEffect(() => {
+    if (h.mounted && self.componentDidUpdate) self.componentDidUpdate(before.props, before.state);
+    for (const { then } of queue) if (then) then.call(self);
+  });
+  useEffect(() => {
+    h.mounted = true;
+    if (typeof ref === "function") ref(self);
+    else if (ref) ref.current = self;
+    if (self.componentDidMount) self.componentDidMount();
+    return () => {
+      if (typeof ref === "function") ref(null);
+      else if (ref) ref.current = null;
+      if (self.componentWillUnmount) self.componentWillUnmount();
+    };
+  }, []);
+  return made;
+}
+
 export function createRef(): { current: any } { return { current: null }; }
 
 export default {
-  Fragment, Children, createElement, cloneElement, isValidElement, createContext, createRef, memo, forwardRef, Suspense, StrictMode, startTransition,
+  Fragment, Children, Component, PureComponent, createElement, cloneElement, isValidElement, createContext, createRef, memo, forwardRef, Suspense, StrictMode, startTransition, use, lazy, cache,
   useState, useReducer, useRef, useMemo, useCallback, useEffect, useLayoutEffect, useInsertionEffect, useImperativeHandle, useId, useDebugValue,
   useDeferredValue, useTransition, useSyncExternalStore, useContext,
 };

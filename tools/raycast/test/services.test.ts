@@ -1,6 +1,7 @@
 // `@raycast/api`, `@raycast/utils` and Node shims against Blood Type's services.
 import { expect, test } from "bun:test";
 import { createHash, createHmac } from "node:crypto";
+import { parse as parseQuery } from "node:querystring";
 import { sample, type World } from "./harness";
 
 /** Runs the body of a no-view command, and gives what it logged as JSON. */
@@ -158,4 +159,29 @@ test("the rest of the API", async () => {
   expect([p.called("Open.Url"), p.called("Open.With"), p.called("Files.Trash")]).toEqual([[["https://example.com"]], [["/tmp/x", "TextEdit"]], [[["/tmp/x"]]]]);
   expect(p.called("BloodType.Run").at(-1)).toEqual(["run", { action: "plugin:sample.main", arguments: { a: "1" } }]);
   expect(nav).toBeNull();
+});
+
+test("querystring, string_decoder and timers", async () => {
+  const text = "a=1&a=2&b=x%20y+z&c&bad=%zz&=e";
+  const { said } = await run(`import qs from "querystring"; import { StringDecoder } from "node:string_decoder"; import { setTimeout as later, clearTimeout as stop, setInterval as every, clearInterval as cease } from "timers";`, `
+    say(qs.parse(${JSON.stringify(text)})); say(qs.stringify({ a: [1, 2], b: "x y&z", c: true, d: null })); say(qs.parse("a:1;b:2", ";", ":"));
+    const pieces = (name: string, bytes: number[]) => { const d = new StringDecoder(name); return bytes.map((b) => d.write(Buffer.from([b]))).concat(d.end()); };
+    say(pieces("utf8", [0x61, 0xc3, 0xa9, 0xe2, 0x82, 0xac, 0xf0, 0x9f, 0x98, 0x80])); say(pieces("base64", [1, 2, 3, 4])); say(pieces("hex", [255, 1]));
+    stop(later(() => say("never"), 1));
+    await new Promise<void>((done) => later((v: any) => { say(v); done(); }, 1, "late"));
+    let n = 0; await new Promise<void>((done) => { const id = every(() => { if (++n === 2) { cease(id); done(); } }, 1); }); say(n);`);
+  expect(said[0]).toEqual({ ...parseQuery(text) });
+  expect(said.slice(1)).toEqual([
+    "a=1&a=2&b=x%20y%26z&c=true&d=", { a: "1", b: "2" },
+    ["a", "", "é", "", "", "€", "", "", "", "😀", ""], ["", "", "AQID", "", "BA=="], ["ff", "01", ""], "late", 2,
+  ]);
+});
+
+test("process.kill sends its signal with kill", async () => {
+  const ran = (status: number) => ({ answer: (m: string) => (m === "Process.Run" ? { status, stdout: "", stderr: "No such process\n" } : null) });
+  const { p, said } = await run(`import { kill } from "process";`, `say(process.kill(42)); say(kill(43, "SIGKILL")); try { process.kill(42, 0); } catch (e: any) { say(e.message); } await new Promise((r) => setTimeout(r, 5));`, ran(1));
+  expect(p.called("Process.Run").map(([program, args]) => [program, args])).toEqual([["/bin/kill", ["-TERM", "--", "42"]], ["/bin/kill", ["-KILL", "--", "43"]]]);
+  expect(said.slice(0, 2)).toEqual([true, true]);
+  expect(said[2]).toContain("process.kill(pid, 0) isn't available");
+  expect(said[3]).toBe("process.kill 42: No such process");
 });

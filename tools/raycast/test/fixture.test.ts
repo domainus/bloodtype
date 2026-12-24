@@ -16,7 +16,9 @@ test("the list renders everything it was given", async () => {
 
 test("the gallery and the note form render, with nothing logged", async () => {
   const p = await open();
-  expect(await p.render("gallery")).toMatchObject({ kind: "grid" });
+  const gallery = await p.render("gallery");
+  expect(gallery).toMatchObject({ kind: "grid" });
+  expect(gallery.items.map((i: any) => i.title)).toEqual(["No such colour", "Circle"]);
   expect((await p.render("new-note")).fields.map((f: any) => f.type)).toEqual(["description", "text", "date", "separator", "dropdown", "tags", "checkbox"]);
   expect(p.logs).toEqual([]);
 });

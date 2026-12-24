@@ -1,6 +1,24 @@
 import { Action, ActionPanel, Color, Grid } from "@raycast/api";
+import { Component, lazy, Suspense } from "react";
 
 const COLOURS = { Red: Color.Red, Sea: { light: "#0a84ff", dark: "#64b5ff" } };
+
+const Shapes = lazy(() => import("./shapes"));
+
+/** Shows what went wrong below it in place of its children. */
+class Boundary extends Component<{ children?: any }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  render() {
+    return this.state.error ? <Grid.Item title={this.state.error.message} content={{ color: Color.Red }} /> : this.props.children;
+  }
+}
+
+function Broken(): any {
+  throw new Error("No such colour");
+}
 
 export default function Command() {
   return (
@@ -19,6 +37,12 @@ export default function Command() {
           />
         ))}
       </Grid.Section>
+      <Boundary>
+        <Broken />
+      </Boundary>
+      <Suspense>
+        <Shapes />
+      </Suspense>
     </Grid>
   );
 }

@@ -16,10 +16,10 @@ const SHIMS: Record<string, string> = {
   "@raycast/api": "api", "@raycast/utils": "utils", react: "react", "react/jsx-runtime": "jsx-runtime", "react/jsx-dev-runtime": "jsx-runtime",
   "node-fetch": "node-fetch", "cross-fetch": "node-fetch",
 };
-const NODE = ["path", "fs", "fs/promises", "os", "crypto", "child_process", "util", "url", "buffer", "events", "process", "timers/promises"];
+const NODE = ["path", "fs", "fs/promises", "os", "crypto", "child_process", "util", "url", "buffer", "events", "process", "querystring", "string_decoder", "timers", "timers/promises"];
 const NODE_OTHERS = [
-  "assert", "async_hooks", "cluster", "dgram", "dns", "http", "http2", "https", "inspector", "module", "net", "perf_hooks", "querystring", "readline",
-  "repl", "sqlite", "stream", "stream/promises", "string_decoder", "timers", "tls", "tty", "v8", "vm", "worker_threads", "zlib",
+  "assert", "async_hooks", "cluster", "dgram", "dns", "http", "http2", "https", "inspector", "module", "net", "perf_hooks", "readline",
+  "repl", "sqlite", "stream", "stream/promises", "tls", "tty", "v8", "vm", "worker_threads", "zlib",
 ];
 
 export interface Options { id?: string; permissions?: string[]; force?: boolean }

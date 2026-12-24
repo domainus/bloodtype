@@ -173,3 +173,71 @@ test("a component that never settles fails with a reason", async () => {
   const broken = await sample(API + `export default function Main(): any { throw new Error("no data"); }`);
   await expect(broken.render("main")).rejects.toThrow("no data");
 });
+
+test("class components keep state, run their lifecycle and take refs and context", async () => {
+  const p = await sample(API + `
+    import { Component, PureComponent, createRef } from "react";
+    const Name = createContext("nobody");
+    const counter = createRef<any>();
+    class Counter extends Component<any, any> {
+      static contextType = Name;
+      static defaultProps = { unit: "x" };
+      state = { count: this.props.from };
+      static getDerivedStateFromProps(props: any, state: any) { return { doubled: state.count * 2 }; }
+      componentDidMount() { console.log("mounted"); this.setState({ count: this.state.count + 1 }, () => console.log("then " + this.state.count)); }
+      componentDidUpdate(props: any, state: any) { if (state.count !== this.state.count) console.log(state.count + " to " + this.state.count); }
+      componentWillUnmount() { console.log("gone"); }
+      add() { this.setState((s: any) => ({ count: s.count + 1 })); this.setState((s: any) => ({ count: s.count + 1 })); }
+      render() { return <List.Item id="c" title={this.context + " " + this.state.count + this.props.unit + " " + this.state.doubled} />; }
+    }
+    class Plain extends PureComponent<any> { render() { return this.props.children; } }
+    export default () => {
+      const [shown, show] = useState(true);
+      return <Name.Provider value="Ann"><List><Plain>{shown ? <Counter ref={counter} from={1} /> : null}</Plain>
+        <List.Item id="a" title="A" actions={<ActionPanel><Action title="Add" onAction={() => counter.current.add()} /><Action title="Hide" onAction={() => show(false)} /></ActionPanel>} /></List></Name.Provider>;
+    };`);
+  expect((await p.render("main")).items[0].title).toBe("Ann 2x 4");
+  expect(p.logs).toEqual(["mounted", "1 to 2", "then 2"]);
+  await p.hook("main", "onAction", "add", "a", null);
+  expect((await p.render("main")).items[0].title).toBe("Ann 4x 8");
+  await p.hook("main", "onAction", "hide", "a", null);
+  expect((await p.render("main")).items.length).toBe(1);
+  expect(p.logs.slice(3)).toEqual(["2 to 4", "gone"]);
+});
+
+test("an error boundary shows its fallback, and an error without one still fails", async () => {
+  const p = await sample(API + `
+    import { Component } from "react";
+    class Boundary extends Component<any, any> {
+      state = { error: null as any };
+      static getDerivedStateFromError(error: any) { return { error }; }
+      componentDidCatch(error: any) { console.log("caught " + error.message); }
+      componentDidMount() { console.log("mounted"); }
+      render() { return this.state.error ? <List.Item title={"Failed: " + this.state.error.message} /> : this.props.children; }
+    }
+    const Bad = () => { useEffect(() => console.log("never")); throw new Error("no luck"); };
+    export default () => <List><Boundary><List.Item title="lost" /><Bad /></Boundary><List.Item title="kept" /></List>;`);
+  expect((await p.render("main")).items.map((i: any) => i.title)).toEqual(["Failed: no luck", "kept"]);
+  expect(p.logs).toEqual(["caught no luck", "mounted"]);
+  const q = await sample(API + `const Bad = () => { throw new Error("no luck"); }; export default () => <List><Bad /></List>;`);
+  await expect(q.render("main")).rejects.toThrow("no luck");
+});
+
+test("lazy and use wait for their promise, within Suspense or without", async () => {
+  const source = (open: string, close: string) => API + `
+    import { Suspense, lazy, use, cache } from "react";
+    const load = cache((n: number) => new Promise<string>((done) => setTimeout(() => done("row " + n), 5)));
+    const one = load(1);
+    const Lazy = lazy(() => import("./part"));
+    const Name = createContext("Ann");
+    const Row = () => { const [n] = useState(() => { console.log("state"); return 7; }); useEffect(() => { console.log("effect"); }, []); return <List.Item title={use(one) + " " + n + use(Name)} />; };
+    export default () => <List><List.Item title="first" />${open}<Row /><Lazy title="lazy" />${close}</List>;`;
+  const files = { "src/part.tsx": `import { List } from "@raycast/api"; export default ({ title }: any) => <List.Item title={title} />;` };
+  for (const [open, close] of [["<Suspense fallback={<List.Item title='wait' />}>", "</Suspense>"], ["", ""]]) {
+    const p = await sample(source(open, close), {}, { files });
+    expect((await p.render("main")).items.map((i: any) => i.title)).toEqual(["first", "row 1 7Ann", "lazy"]);
+    expect(p.logs).toEqual(["state", "effect"]);
+  }
+  const failed = await sample(API + `import { use } from "react"; const bad = Promise.reject(new Error("offline")); export default () => <List>{use(bad)}</List>;`);
+  await expect(failed.render("main")).rejects.toThrow("offline");
+});
