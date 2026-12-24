@@ -31,9 +31,16 @@ jobs:
       - run: shellcheck scripts/install-linux.sh packaging/linux/bloodtype.sh
 
   linux:
+    name: linux (${{ matrix.task }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [test, build]
     env:
+      # The restored store only saves compile time: every test still runs.
+      BLOOD_NO_VERDICT_CACHE: "1"
       BLOOD_CC: clang-19
       WGPU: v29.0.1.1
     steps:
@@ -57,9 +64,18 @@ jobs:
           sh "$RUNNER_TEMP/blood/tools/install/install.sh" --version 0.0.22
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - run: scripts/deps.sh
+      - uses: actions/cache/restore@v6
+        with:
+          path: .blood
+          key: blood-0.0.22-${{ matrix.task }}-${{ github.sha }}
+          restore-keys: blood-0.0.22-${{ matrix.task }}-
       - run: blood check app
+        if: matrix.task == 'build'
       - run: scripts/complexity.sh blood
+        if: matrix.task == 'build'
+      # One package at a time: two compilers can't share the store.
       - name: Tests
+        if: matrix.task == 'test'
         run: |
           failed=""
           for package in app libs/*/; do
@@ -69,22 +85,31 @@ jobs:
           done
           [ -z "$failed" ] || { echo "::error::Tests failed in$failed"; exit 1; }
       - name: Build
+        if: matrix.task == 'build'
         run: mkdir -p build && blood build bloodtype.main -o build/bloodtype
       # A software renderer draws the launcher, so a build without its window or text code fails here.
       - name: Draw a scene
+        if: matrix.task == 'build'
         run: |
           BLOODTYPE_HOME=$(mktemp -d) build/bloodtype --resources resources --snap "$RUNNER_TEMP/launcher.png" --scene open
           test -s "$RUNNER_TEMP/launcher.png"
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && matrix.task == 'build'
         with:
           name: launcher
           path: ${{ runner.temp }}/launcher.png
           if-no-files-found: ignore
       - name: Install, check and remove
+        if: matrix.task == 'build'
         run: |
           scripts/install-linux.sh --no-start
           "$HOME/.local/bin/bloodtype" --snap "$RUNNER_TEMP/installed.png" --scene open
           test -s "$RUNNER_TEMP/installed.png"
           scripts/install-linux.sh --uninstall
           test ! -e "$HOME/.local/lib/bloodtype"
+      # Pull requests read the store of main and do not store their own.
+      - uses: actions/cache/save@v6
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: .blood
+          key: blood-0.0.22-${{ matrix.task }}-${{ github.sha }}
