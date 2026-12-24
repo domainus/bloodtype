@@ -31,7 +31,7 @@ test "the user's folder wins, and apps come sorted" {
         std.sys.Fs.write_atomic("/s/applications/kde-z.desktop", bytes("Old Zed"))?
         std.sys.Fs.write_atomic("/s/applications/a.desktop", bytes("ark"))?
         let session = bloodtype.platform.Session { home: "/", data_dirs: ["/u", "/s", "/none"], desktops: [], display: .X11, pictures: "", shell: "", path: [] }
-        assert([a.name.clone() for a in scan(session)] == ["ark", "Zed"])
+        assert([a.name.clone() for a in finish(scan_desktop_files(session))] == ["ark", "Zed"])
     }
 }
 
@@ -80,10 +80,13 @@ test "a kept picture reads back, and a cut one doesn't" {
     assert(unpack(file) is .None)
 }
 
-priv layer NoIcons: Icons { fn of(_path: str, _px: u32) -> Option<Picture> { .None } }
+/// Stands in for macOS, which draws an app's icon itself: here from the file Linux finds by name.
+priv layer DrawnIcons: Icons needs { std.sys.Fs } {
+    fn of(_path: str, _px: u32) -> Option<Picture> { draw_file("/s/icons/hicolor/scalable/apps/x.svg") }
+}
 
 test "an app's icon is drawn once, then comes from the cache" {
-    provide { std.sys.MemFs, Icons = NoIcons } {
+    provide { std.sys.MemFs, Icons = DrawnIcons } {
         let svg: [u8] = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 4 4\"><rect width=\"4\" height=\"4\" fill=\"#ff0000\"/></svg>"
         let app: [u8] = "[Desktop Entry]\nIcon=x\n"
         std.sys.Fs.make_dir_all("/s/icons/hicolor/scalable/apps")?
@@ -132,7 +135,9 @@ test "a path's facts are the link's own, and say who may write" {
         std.sys.Fs.write_atomic("${dir}/a", b.to_vec())?
         let .Some(file) = read_facts("${dir}/a") else { assert(false); return }
         assert(file.entry is .File && file.bytes == 3 && file.mine && file.writable && !file.system && !file.locked)
-        let .Some(folder) = read_facts("/tmp") else { assert(false); return }
+        // macOS's /tmp is a link to the folder.
+        if std.os.macos() { assert(read_facts("/tmp") is .Some(link) && link.entry is .Link) }
+        let .Some(folder) = read_facts(if std.os.macos() { "/private/tmp" } else { "/tmp" }) else { assert(false); return }
         assert(folder.entry is .Folder && folder.sticky)
         assert(read_facts("${dir}/none") is .None)
     }
