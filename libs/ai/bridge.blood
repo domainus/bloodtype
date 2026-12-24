@@ -45,7 +45,7 @@ pub fn Link.call_tool(l: Link, places: Places, server: str, tool: str, args: std
     let lost = false
     loop {
         let session = try { l.calls_session(service, folder)? } catch { e => fail CantCall { why: "OpenCode couldn't start a session for tool calls: ${e.message()}" } }
-        post(.CallsBegan { session: session.clone() })
+        post(.CallsBegan { caller: .Tools, session: session.clone() })
         let answered = service.call(folder, session, "${mcp_namespace(server)}_${tool}", args)
         post(.CallEnded)
         match answered {

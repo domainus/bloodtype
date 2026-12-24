@@ -38,7 +38,7 @@ pub fn Ai.command(mut ai: Ai, c: bloodtype.control.AiCommand, ask: u64, now_ms: 
         .Allow { decision } => {
             let said: Decision = match decision { .Once => .Once, .Always => .Always, .Deny => .Reject }
             // A call's question covers whatever chat there is.
-            let does: Option<Event> = if !ai.calling.asks.is_empty() { .Some(.DecideCall { request: ai.calling.asks[0].request.clone(), decision: said }) }
+            let does: Option<Event> = if ai.call_ask() is .Some(ask) { .Some(.DecideCall { request: ask.request.clone(), decision: said }) }
                 else if ai.live.run is .Approving { .. } { .Some(.Decide { decision: said }) } else { .None }
             if does is .Some(event) {
                 effects.append_move(step(mut ai, event))

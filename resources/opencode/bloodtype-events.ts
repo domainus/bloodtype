@@ -50,7 +50,7 @@ export const BloodTypeEvents = Rpc.define({
       },
       output: {
         type: "object",
-        properties: { watches: { type: "array", items: object }, events: { type: "array", items: object } },
+        properties: { watches: { type: "array", items: object }, events: { type: "array", items: object }, session: { type: "string" } },
         required: ["watches", "events"],
       },
     },
@@ -76,7 +76,13 @@ function keyOf(w: Wanted): string {
   return JSON.stringify([w.server, w.event, sorted(w.args)])
 }
 
-const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
+/** Why something failed, in words. OpenCode's own refusals carry only a tag. */
+function said(error: unknown): string {
+  const { _tag: tag, message } = (error ?? {}) as { _tag?: string; message?: string }
+  if (tag === "Permission.DeclinedError") return "you didn't allow it"
+  if (tag === "Permission.BlockedError") return "OpenCode's permission rules don't allow it"
+  return message || tag || String(error)
+}
 
 let calls = 0
 
@@ -101,8 +107,12 @@ export default Plugin.define({
       return out
     }
 
+    // Two watches started at once share the session that the first one makes.
+    let finding: Promise<{ id: string; agent: string }> | undefined
+    const session = () => (finding ??= findSession().finally(() => (finding = undefined)))
+
     /** The session the automations belong to, made for the first one and again if the user deleted it. */
-    async function session(): Promise<{ id: string; agent: string }> {
+    async function findSession(): Promise<{ id: string; agent: string }> {
       const known = (await ctx.storage.get(mine("session"))) as { id: string; agent: string } | undefined
       if (known) {
         const there = await ctx.session.get({ sessionID: known.id as never }).then(() => true, () => false)
@@ -200,12 +210,16 @@ export default Plugin.define({
         starting.push(start(key, w))
       }
       if (starting.length > 0) {
-        const all = Promise.all(starting).then(() => true)
-        const settled = await Promise.race([all, new Promise<boolean>((r) => setTimeout(() => r(false), PATIENCE_MS))])
-        // A permission question may take the user a while.
-        if (!settled) void all.then(changed)
+        let answered = false
+        // A permission question may take the user a while: each that settles later says so.
+        const all = Promise.all(starting.map((one) => one.then(() => void (answered && changed()))))
+        await Promise.race([all, new Promise((r) => setTimeout(r, PATIENCE_MS))])
+        answered = true
       }
+      const known = (await ctx.storage.get(mine("session"))) as { id: string } | undefined
       return {
+        // Where OpenCode's permission questions about the watches wait.
+        ...(known && { session: known.id }),
         watches: [...wanted].map(([key, w]) => ({ ...w, ...(states.get(key) ?? attempts.get(key) ?? { state: "on" }) })),
         events: (await stored<Kept>("event:")).map(([key, kept]) => ({ ...kept, key })),
       }

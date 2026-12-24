@@ -209,7 +209,14 @@ pub fn switch_task(mut s: State, key: str, on: bool) -> Result<(), str> {
 
 /// What a waiting task says of itself: that it waits, or why a server's events don't reach it.
 priv fn waits(s: State, t: Task) -> str {
-    for g in t.triggers { if g.kind == "mcp" { if s.host.watch.mcp.state(mcp_watch(g)) is .Failed { why } { return "not hearing ${g.server}: ${why}" } } }
+    for g in t.triggers {
+        if g.kind != "mcp" { continue }
+        match s.host.watch.mcp.state(mcp_watch(g)) {
+            .Failed { why } => return "not hearing ${g.server}: ${why}"
+            .Starting => return "waiting for OpenCode to listen to ${g.server}"
+            .On => {}
+        }
+    }
     "waiting"
 }
 

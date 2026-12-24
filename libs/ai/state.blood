@@ -211,8 +211,8 @@ pub enum Event {
     HeadlessFailed { ask: u64, why: str }
     /// OpenCode didn't take an answer to its permission request or question.
     Unanswered { session: str, why: str }
-    /// Tools called with no model run in this session (`calling.blood`).
-    CallsBegan { session: str }
+    /// What `caller` does with no model runs in this session (`calling.blood`).
+    CallsBegan { caller: Caller, session: str }
     CallEnded
     /// The permission requests that wait in it.
     CallAsksCame { session: str, result: Result<Vec<PermissionAsk>, str> }
@@ -338,8 +338,8 @@ pub struct Ai {
     /// The files in the composer, in order.
     pub tray: Vec<Draft> = []
     pub asks: Vec<Headless> = []
-    /// The tools called with no model.
-    pub calling: Calling = Calling {}
+    /// What runs with no model, one for each `Caller` at most.
+    pub calling: Vec<Calling> = []
     /// Whether OpenCode has Blood Type's tools.
     pub bridge: bloodtype.control.AiBridge = .Detached
     /// When the last question was asked.

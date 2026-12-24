@@ -52,10 +52,10 @@ priv fn turn(mut ai: Ai, event: Event, mut out: Out) {
         .Sent { chat, ask, session, result } => sent(mut ai, chat, ask, session, result, mut out)
         .HeadlessCreated { ask, session } => headless_created(mut ai, ask, session)
         .HeadlessFailed { ask, why } => settle(mut ai, ask, .Err(why.clone()), mut out)
-        .CallsBegan { session } => calls_began(mut ai, session, mut out)
+        .CallsBegan { caller, session } => calls_began(mut ai, caller, session, mut out)
         .CallEnded => call_ended(mut ai, mut out)
         .CallAsksCame { session, result } => call_asks_came(mut ai, session, result, mut out)
-        .Unanswered { session, why } => if ai.calling.session == .Some(session.clone()) { call_unanswered(mut ai, why, mut out) } else if place_of(ai, { l => l.chat.session is .Some(id) && id == session }) is .Some(at) {
+        .Unanswered { session, why } => if calling_in(ai, session) is .Some(i) { ai.calling[i].untaken(ai.service, why, mut out) } else if place_of(ai, { l => l.chat.session is .Some(id) && id == session }) is .Some(at) {
             on_live(mut ai, at, mut out) { mut l, core, mut o => l.unanswered(core, why, mut o) }
         }
         .CaughtUp { whom, result } => match whom {
@@ -111,7 +111,7 @@ priv fn lost(mut ai: Ai, mut out: Out) {
     let why = Unavailable.Stopped
     ai.service = .Unavailable { why: why.clone() }
     fail_asks(mut ai, why.message(), false, mut out)
-    drop_call_asks(mut ai, mut out)
+    calls_lost(mut ai, mut out)
     each(mut ai, mut out) { mut l, _, mut o => l.lost(why.message(), mut o) }
 }
 
@@ -121,7 +121,7 @@ priv fn resync(mut ai: Ai, mut out: Out) {
     load_models(mut ai, mut out)
     each(mut ai, mut out) { mut l, core, mut o => l.resync(core, mut o) }
     resync_asks(ai, server, mut out)
-    read_call_asks(mut ai, mut out)
+    calls_resync(mut ai, mut out)
 }
 
 priv fn load_models(mut ai: Ai, mut out: Out) {
@@ -218,7 +218,7 @@ pub fn Ai.wanted(ai: Ai) -> Option<ModelRef> {
 }
 
 priv fn session_did(mut ai: Ai, session: str, did: Did, mut out: Out) {
-    if ai.calling.session == .Some(session.clone()) { call_did(mut ai, session, did, mut out); return }
+    if calling_in(ai, session) is .Some(i) { ai.calling[i].did(ai.service, did, mut out); return }
     if headless_of(ai, session) is .Some(i) { headless_did(mut ai, i, did, mut out); return }
     if place_of(ai, { l => l.chat.session is .Some(id) && id == session }) is .Some(at) {
         on_live(mut ai, at, mut out) { mut l, core, mut o => l.did(core, did, mut o) }

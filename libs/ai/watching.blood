@@ -168,22 +168,25 @@ priv fn Watching.stand(mut w: Watching, move states: Vec<(McpWatch, WatchState)>
 
 // On a worker.
 
-/// Sends `sync`, finding or starting OpenCode when it says so, and points the event stream there.
-pub fn Link.sync(l: Link, places: Places, sync: Sync) -> Synced
+/// Sends `sync`, finding or starting OpenCode when it says so. `post` hears what `step` has to know: the
+/// service, whose event stream then opens, and the watches' session, so that its permission requests
+/// reach the user.
+pub fn Link.sync(l: Link, places: Places, sync: Sync, post: |Event| -> ()) -> Synced
     needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { CantCall } {
     let service = match l.server() {
         .Some(known) => known
         .None => {
             if !sync.start { fail CantCall { why: "OpenCode isn't running" } }
             let found = try { places.lookout.find_service()? } catch { e => fail CantCall { why: e.message() } }
-            // Its opening asks again, by which time this answer is in.
-            l.point(found)
+            post(.Connected { found: .Ok(found.clone()) })
             found
         }
     }
     let watches = [watch_json(w) for w in sync.watches]
     let done = [std.json.Value.Str(key.clone()) for key in sync.done]
-    read_synced(service.events_rpc(places, "sync", json_object([("watches", json_list(move watches)), ("done", json_list(move done)), ("retry", .Bool(sync.retry))]))?)
+    let answer = service.events_rpc(places, "sync", json_object([("watches", json_list(move watches)), ("done", json_list(move done)), ("retry", .Bool(sync.retry))]))?
+    if text_at(answer, "session") is .Some(session) { post(.CallsBegan { caller: .Events, session: session.clone() }) }
+    read_synced(answer)
 }
 
 /// The events `server` offers, as `MCP.Events` gives them.
