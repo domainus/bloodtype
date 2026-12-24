@@ -130,7 +130,10 @@ fn camera_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, wires: Wires) -> bo
 /// What only the window's own thread may do, once a turn. True when the windows changed.
 pub fn native_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, keys: Option<bloodtype.os.HotkeyPort>) -> bool
     needs { ui.WindowHost, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop } {
-    if keys is .Some(port) { if s.native.hotkeys.take() is .Some(chords) { bloodtype.os.Hotkeys.bind(port, chords) } }
+    if keys is .Some(port) { if s.native.hotkeys.take() is .Some(chords) {
+        for i in 0..chords.len() { chords[i].title = hotkey_info(s, s.native.hotkeys.bound[i].action).title }
+        bloodtype.os.Hotkeys.bind(port, chords)
+    } }
     if !s.native.position.is_curious() { return false }
     let before = s.native.position.at
     let _ = r.with_window(.Launcher) { mut w => position_turn(mut s, look_around(mut w)) }

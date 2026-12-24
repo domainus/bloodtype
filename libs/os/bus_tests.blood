@@ -1,0 +1,146 @@
+/// The message bus's bytes, and what KGlobalAccel and the portal say in them.
+namespace bloodtype.os
+
+priv fn round_trip(sent: [BusValue]) fails { Refused } {
+    // Read from every offset an argument list may start at once a message's head is aligned.
+    let bytes: Vec<u8> = []
+    for v in sent { bus_encode(mut bytes, v) }
+    let at: u64 = 0
+    let back = bus_decode(bytes, mut at, std.text.join([v.signature() for v in sent], ""), 0)?
+    assert(back == sent.to_vec())
+    assert(at == bytes.len())
+}
+
+test "every kind of value comes back as it was sent" {
+    round_trip([bus_text("héllo"), .Text { sig: 'o', text: "/a/b" }, .Text { sig: 'g', text: "a{sv}" }])?
+    round_trip([.Num { sig: 'y', n: 7 }, .Num { sig: 'q', n: 65535 }, .Num { sig: 'b', n: 1 }, .Num { sig: 'y', n: 1 }, .Num { sig: 't', n: 0x0102030405060708 }])?
+    round_trip([.Num { sig: 'y', n: 1 }, bus_options([("a", "one"), ("bcdefg", "")]), bus_u32(9)])?
+    round_trip([.Num { sig: 'y', n: 1 }, bus_options([]), kde_keys(0x06000031, 0x04000021), bus_u32(6)])?
+    round_trip([.List { of: "as", items: [row("bloodtype-shortcut-1"), row("b")] }])?
+    round_trip([portal_shortcuts([key(1, "alt+space"), key(2, "f5")]), bus_text("")])?
+}
+
+test "a call is laid out as the specification has it" {
+    let bytes = bus_call_bytes(1, BusMethod { name: "b.c", path: "/", iface: "i.f", member: "M" }, [bus_u32(5)])
+    // Little-endian, a call, no flags, version 1; four bytes of body; serial 1.
+    assert(bytes[0..12].to_vec() == ['l', 1, 0, 1, 4, 0, 0, 0, 1, 0, 0, 0])
+    let fields = field(bytes, 12, 4)
+    let head = (16 + fields + 7) / 8 * 8
+    assert(bytes.len() == head + 4)
+    let m = bus_message(bytes, head)?
+    assert(m.path == "/" && m.iface == "i.f" && m.member == "M" && m.args == [bus_u32(5)])
+}
+
+/// Whether reading fails, as it must for anything that doesn't fit.
+priv fn broken(bytes: [u8], sig: str) -> bool {
+    let at: u64 = 0
+    try { let _ = bus_decode(bytes, mut at, sig, 0)?; false } catch { Refused { .. } => true }
+}
+
+test "nothing is read past the end, or without end" {
+    assert(broken([5, 0, 0, 0, 'a'], "s"))
+    assert(broken([255, 255, 255, 255, 'a', 0], "s"))
+    assert(broken([255, 255, 255, 255, 0, 0, 0, 0], "ai"))
+    assert(broken([6, 0, 0, 0, 1, 0, 0, 0, 2, 0], "ai"))
+    assert(broken([1, 0, 0, 0], "a"))
+    assert(broken([1, 0], "i"))
+    assert(broken([0, 0, 0, 0], "(i"))
+    assert(broken([0, 0, 0, 0], ")"))
+    assert(broken([0, 0, 0, 0], "z"))
+    // Items that take no room would never fill the array.
+    assert(broken([4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "a()"))
+    // Variants in variants.
+    let deep: Vec<u8> = []
+    for _ in 0..400 { deep.push(1); deep.push('v'); deep.push(0) }
+    assert(broken(deep, "v"))
+}
+
+test "the bus is found where the session says" {
+    assert(bus_socket("unix:path=/run/user/1000/bus,guid=ab", "/tmp") == "/run/user/1000/bus")
+    assert(bus_socket("tcp:host=x;unix:guid=1,path=/a", "/tmp") == "/a")
+    assert(bus_socket("", "/run/user/1000") == "/run/user/1000/bus")
+}
+
+priv fn signal(path: str, iface: str, member: str, move args: Vec<BusValue>) -> BusMessage {
+    BusMessage { kind: 4, path: path.clone(), iface: iface.clone(), member: member.clone(), args }
+}
+
+test "a service coming and going is told from others doing so" {
+    let came = signal("/", "org.freedesktop.DBus", "NameOwnerChanged", [bus_text("a.b"), bus_text(""), bus_text(":1.2")])
+    let went = signal("/", "org.freedesktop.DBus", "NameOwnerChanged", [bus_text("a.b"), bus_text(":1.2"), bus_text("")])
+    assert(came.owner("a.b") == .Some(true) && went.owner("a.b") == .Some(false))
+    assert(came.owner("a.c") is .None)
+}
+
+priv fn row(name: str) -> BusValue { .List { of: "s", items: [bus_text("bloodtype"), bus_text(name), bus_text("Blood Type"), bus_text("x")] } }
+
+priv fn press(component: str, action: str) -> Option<u32> {
+    kde_pressed(signal("/component/bloodtype", "org.kde.kglobalaccel.Component", "globalShortcutPressed", [bus_text(component), bus_text(action), .Num { sig: 'x', n: 5 }]))
+}
+
+test "KGlobalAccel's answers: our actions, the chord it gave, the one pressed" {
+    assert(kde_actions([.List { of: "as", items: [row("bloodtype-shortcut-3"), row("other")] }]) == ["bloodtype-shortcut-3"])
+    assert(kde_actions([]).is_empty())
+
+    let (chord, shifted) = (0x06000031u32, 0x04000021u32)
+    assert(kde_keys(chord, 0).signature() == "a(ai)")
+    assert(kde_took([kde_keys(chord, 0)], chord, shifted) && kde_took([kde_keys(shifted, 0)], chord, shifted))
+    assert(!kde_took([kde_keys(0, 0)], chord, 0) && !kde_took([kde_keys(1, 0)], chord, shifted) && !kde_took([.List { of: "(ai)", items: [] }], chord, 0) && !kde_took([], chord, 0))
+
+    assert(press("bloodtype", "bloodtype-shortcut-12") == .Some(12))
+    assert(press("bloodtype", "bloodtype-shortcut-") is .None && press("kwin", "bloodtype-shortcut-1") is .None && press("bloodtype", "x") is .None)
+    assert(kde_pressed(signal("/component/bloodtype", "", "globalShortcutReleased", [bus_text("bloodtype"), bus_text("bloodtype-shortcut-1")])) is .None)
+}
+
+priv fn key(id: u32, chord: str) -> WaylandKey { WaylandKey { id, chord: chord.clone(), title: "Open", qt: 0, qt_alt: 0, trigger: "ALT+space" } }
+
+test "a chord is written as the portal reads it" {
+    assert(portal_trigger(Keys.parse("cmd+shift+space", false)?) == "CTRL+SHIFT+space")
+    assert(portal_trigger(Keys.parse("super+alt+a", false)?) == "ALT+LOGO+a")
+    assert(portal_trigger(Keys.parse("f5", false)?) == "F5")
+    assert(portal_trigger(Keys.parse("f", false) ?? Keys { code: 33 }) == "f")
+    assert(portal_trigger(Keys.parse("cmd+pageup", false)?) == "CTRL+Page_Up")
+    assert(portal_trigger(Keys.parse("cmd+`", false)?) == "CTRL+grave")
+}
+
+priv fn activated(session: str, chord: str, keys: [WaylandKey]) -> Option<HotkeyEvent> {
+    portal_pressed(signal("/", "", "Activated", [.Text { sig: 'o', text: session.clone() }, bus_text(chord)]), .Live { session: "/s/1" }, keys)
+}
+
+test "the portal's signals: an answer, what it left out, a press" {
+    let made = signal("/r/1", "org.freedesktop.portal.Request", "Response", [bus_u32(0), bus_options([("session_handle", "/s/1")])])
+    assert(portal_news(made) == .Some(.Answered { request: "/r/1", ok: true, session: "/s/1" }))
+    let closed = signal("/s/1", "org.freedesktop.portal.Session", "Closed", [bus_options([])])
+    assert(portal_news(closed) == .Some(.Ended { session: "/s/1" }))
+
+    let keys = [key(1, "alt+space"), key(2, "f5")]
+    let results = BusValue.List { of: "{sv}", items: [BusValue.Entry { items: [bus_text("shortcuts"), BusValue.Any { items: [portal_shortcuts([key(9, "f5")])] }] }] }
+    let left = portal_left_out(signal("/r/2", "", "Response", [bus_u32(0), results]), keys)
+    assert(left.len() == 1 && left[0].id == 1)
+
+    assert(activated("/s/1", "f5", keys) == .Some(.Pressed(2)))
+    assert(activated("/s/0", "f5", keys) is .None && activated("/s/1", "f6", keys) is .None)
+}
+
+test "every order of the portal's news ends decided or given up, and old news changes nothing" {
+    let news: Vec<PortalNews> = []
+    for request in ["/r/1", "/r/2"] {
+        for ok in [true, false] { for session in ["", "/s/1"] { news.push(.Answered { request: request.clone(), ok, session: session.clone() }) } }
+    }
+    for session in ["/s/1", "/s/2"] { news.push(.Ended { session: session.clone() }) }
+    let phases: [PortalPhase] = [.Idle, .Creating { request: "/r/1" }, .Binding { session: "/s/1", request: "/r/1" }, .Live { session: "/s/1" }]
+    for from in phases {
+        for n in news {
+            let phase = from.clone()
+            let next = portal_step(mut phase, n)
+            let about_us = match n { .Answered { request, .. } => request == "/r/1", .Ended { session } => session == "/s/1" }
+            if !about_us || from is .Idle { assert(next is .Ignore) }
+            match next {
+                .Ignore => assert(phase == from)
+                .Bind { .. } => assert(from is .Creating { .. })
+                .Decided => assert(from is .Binding { .. } && phase is .Live { .. })
+                .GiveUp => assert(phase is .Idle)
+            }
+        }
+    }
+}

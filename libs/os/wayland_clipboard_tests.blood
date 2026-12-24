@@ -1,0 +1,24 @@
+/// The Wayland bytes the clipboard is read with. The rest needs a compositor.
+namespace bloodtype.os
+
+test "a request says whose it is, its size and what is asked" {
+    assert(wl_request(2, 0, []) == [2, 0, 0, 0, 0, 0, 8, 0])
+    assert(wl_request(5, 1, [6, 0, 0, 0, 4, 0, 0, 0]) == [5, 0, 0, 0, 1, 0, 16, 0, 6, 0, 0, 0, 4, 0, 0, 0])
+}
+
+test "text goes with its zero, in whole words, and comes back" {
+    assert(wl_text("abc") == [4, 0, 0, 0, 'a', 'b', 'c', 0])
+    assert(wl_text("abcd") == [5, 0, 0, 0, 'a', 'b', 'c', 'd', 0, 0, 0, 0])
+    for text in ["", "a", "wl_seat", "text/plain;charset=utf-8"] {
+        assert(wl_text(text).len() % 4 == 0)
+        assert(wl_text_at(wl_text(text), 0) == text)
+    }
+    assert(wl_text_at([255, 255, 255, 255, 'a', 0, 0, 0], 0) == "")
+    assert(wl_text_at([9, 0, 0, 0, 'a', 0, 0, 0], 0) == "")
+    assert(wl_text_at([0, 0], 0) == "")
+}
+
+test "the compositor's socket is in the session's folder unless it says where" {
+    assert(wl_socket("wayland-0", "/run/user/1000") == "/run/user/1000/wayland-0")
+    assert(wl_socket("/tmp/w", "/run/user/1000") == "/tmp/w")
+}

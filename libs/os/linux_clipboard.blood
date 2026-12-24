@@ -1,5 +1,6 @@
 /// The clipboard on Linux, through `xclip` on X11 and `wl-clipboard` on Wayland, which also stay
-/// behind to hand out what was copied, as somebody must once Blood Type has quit.
+/// behind to hand out what was copied, as somebody must once Blood Type has quit. Where the Wayland
+/// compositor lets an app read the clipboard itself, `wayland_clipboard.blood` does.
 namespace bloodtype.os
 
 /// What KeePassXC and KDE's own wallet add to a password they copy.
@@ -27,26 +28,35 @@ priv fn linux_paste(session: bloodtype.platform.Session, kind: str, primary: boo
     if ran.status == 0 { ran.stdout.clone() } else { "" }
 }
 
-fn linux_clip_read(session: bloodtype.platform.Session) -> Clip needs { std.sys.Process, std.sys.Fs } fails { Refused } {
-    let forms = linux_paste(session, "TARGETS", false)?.lines()
-    let has = "\n${std.text.join(forms, "\n")}\n"
-    if has.contains("\n${SECRET_HINT}\n") { return Clip { origin: .Concealed } }
-    if has.contains("\ntext/uri-list\n") {
+fn linux_clip_read(session: bloodtype.platform.Session) -> Clip needs { FdSys, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Fs } fails { Refused } {
+    let direct = WlClip.connect(session)
+    defer { if direct is .Some(w) { close_raw(w.fd) } }
+    let forms = if direct is .Some(w) { w.kinds(false) } else { linux_paste(session, "TARGETS", false)?.lines().map { l => l.clone() } }
+    if forms.contains(SECRET_HINT) { return Clip { origin: .Concealed } }
+    if forms.contains("text/uri-list") {
         let files: Vec<str> = []
-        for line in linux_paste(session, "text/uri-list", false)?.lines() { if file_path(line.trim()) is .Some(p) { files.push(p.clone()) } }
+        for line in clip_text(session, direct, "text/uri-list")?.lines() { if file_path(line.trim()) is .Some(p) { files.push(p.clone()) } }
         if !files.is_empty() { return Clip { files } }
     }
-    let wanted = if session.display is .Wayland { "text/plain;charset=utf-8" } else { "UTF8_STRING" }
-    if has.contains("\n${wanted}\n") || has.contains("\nSTRING\n") || has.contains("\ntext/plain\n") {
-        let text = linux_paste(session, wanted, false)?
+    for kind in TEXTS {
+        if !forms.contains(kind) { continue }
+        let text = clip_text(session, direct, kind)?
         return Clip { origin: if is_transient(session, text) { .Transient } else { .Normal }, text: .Some(text) }
     }
-    if has.contains("\nimage/png\n") {
+    if forms.contains("image/png") {
+        if direct is .Some(w) { return Clip { image: .Some(std.hash.xxh64(w.read("image/png", false), 0)) } }
         let (name, args) = paste_args(session, "image/png", false)
         let sum = run_ok("sh", through_shell("exec \"$$@\" | cksum", name, move args))?
         return Clip { image: .Some(std.hash.xxh64(sum, 0)) }
     }
     Clip {}
+}
+
+/// The names plain text goes by, best first.
+priv const TEXTS: [str; 4] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING"]
+
+priv fn clip_text(session: bloodtype.platform.Session, direct: Option<WlClip>, kind: str) -> str needs { FdSys, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process } fails { Refused } {
+    if direct is .Some(w) { std.text.from_utf8_lossy(w.read(kind, false)) } else { linux_paste(session, kind, false)? }
 }
 
 /// `script`, a line of `sh` in which `"$@"` is `name` and its `args`.
@@ -80,7 +90,14 @@ fn linux_clip_write(session: bloodtype.platform.Session, kind: str, text: str) n
 
 fn linux_clip_write_file(session: bloodtype.platform.Session, kind: str, path: str) needs { std.sys.Process } fails { Refused } { linux_copy(session, kind, .Some(path.clone()), .None)? }
 
-fn linux_clip_save(session: bloodtype.platform.Session, path: str) needs { std.sys.Process } fails { Refused } {
+fn linux_clip_save(session: bloodtype.platform.Session, path: str) needs { FdSys, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Fs } fails { Refused } {
+    if WlClip.connect(session) is .Some(w) {
+        let picture: Vec<u8> = if w.kinds(false).contains("image/png") { w.read("image/png", false) } else { [] }
+        w.close()
+        if picture.is_empty() { fail Refused { why: "There is no picture on the clipboard" } }
+        try { std.sys.Fs.write_atomic(path, picture)? } catch { std.sys.IoError { .. } => fail Refused { why: "Couldn't write ${path}" } }
+        return
+    }
     let (name, args) = paste_args(session, "image/png", false)
     let words: Vec<str> = ["-c", "f=$$1; shift; \"$$@\" >\"$$f.part\" 2>/dev/null && [ -s \"$$f.part\" ] && mv \"$$f.part\" \"$$f\" || { rm -f \"$$f.part\"; exit 1; }", "sh", path.clone(), name]
     words.append_move(move args)
@@ -88,7 +105,12 @@ fn linux_clip_save(session: bloodtype.platform.Session, path: str) needs { std.s
 }
 
 /// Selecting text on Linux is what puts it in the primary selection.
-fn linux_selected(session: bloodtype.platform.Session) -> str needs { std.sys.Process } fails { Refused } {
+fn linux_selected(session: bloodtype.platform.Session) -> str needs { FdSys, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process } fails { Refused } {
+    if WlClip.connect(session) is .Some(w) {
+        defer { close_raw(w.fd) }
+        for kind in TEXTS { if w.kinds(true).contains(kind) { return std.text.from_utf8_lossy(w.read(kind, true)) } }
+        return ""
+    }
     linux_paste(session, if session.display is .Wayland { "text/plain;charset=utf-8" } else { "UTF8_STRING" }, true)?
 }
 
@@ -110,15 +132,27 @@ priv fn is_transient(session: bloodtype.platform.Session, text: str) -> bool nee
     false
 }
 
-/// Waits up to `LOOK_MS`: for the X server's word where it gives it, else just the time.
+/// Waits up to `LOOK_MS` for word of a copy. Never looks on its own accord in a Wayland session: there,
+/// looking takes the keyboard focus. The X server GNOME runs for older apps hears of every copy too.
 fn linux_clip_changed(session: bloodtype.platform.Session, mut watch: ClipWatch) -> bool needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock } {
-    if watch.server is .Untried { watch.server = if session.display is .X11 { listen_for_copies(session) } else { .Absent } }
-    let .Listening(x) = std.mem.replace(mut watch.server, .Absent) else { pause(LOOK_MS); return true }
-    if x.seen.is_empty() && !readable_within(x.fd, LOOK_MS) { watch.server = .Listening(move x); return false }
-    // One copy can bring several events; each packet read here is one the server has already sent.
-    let heard = x.event().is_some()
-    if heard { watch.server = .Listening(move x) } else { close_raw(x.fd) }
-    true
+    if watch.server is .Untried { watch.server = if WlClip.connect(session) is .Some(w) { .Hearing(move w) } else { listen_for_copies(session) } }
+    match std.mem.replace(mut watch.server, .Absent) {
+        .Hearing(w) => {
+            if !readable_within(w.fd, LOOK_MS) { watch.server = .Hearing(move w); return false }
+            let heard = w.event(LOOK_MS)
+            // Lost, it is asked for anew at the next look.
+            if heard is .None { w.close(); pause(LOOK_MS); watch.server = .Untried } else { watch.server = .Hearing(move w) }
+            heard ?? false
+        }
+        .Listening(x) => {
+            if x.seen.is_empty() && !readable_within(x.fd, LOOK_MS) { watch.server = .Listening(move x); return false }
+            // One copy can bring several events; each packet read here is one the server has already sent.
+            let heard = x.event().is_some()
+            if heard { watch.server = .Listening(move x) } else { close_raw(x.fd) }
+            true
+        }
+        _ => { pause(LOOK_MS); session.display is .X11 }
+    }
 }
 
 priv fn listen_for_copies(session: bloodtype.platform.Session) -> ClipServer needs { std.os.Libc, std.sys.Net, std.sys.Fs } {
@@ -152,7 +186,7 @@ priv fn name_words(name: str) -> Vec<u32> {
 }
 
 /// Whether `fd` has something to read within `ms`.
-priv fn readable_within(fd: i32, ms: u64) -> bool needs { std.sys.Poll } {
+fn readable_within(fd: i32, ms: u64) -> bool needs { std.sys.Poll } {
     try {
         let poll = std.sys.Poll.open()?
         defer { try { std.sys.Poll.close(mut poll)? } catch { std.sys.IoError { .. } => {} } }

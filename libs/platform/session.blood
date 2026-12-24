@@ -21,6 +21,8 @@ pub struct Session {
     /// This process's `PATH`: the system's short one when the app started from Finder, so programs are
     /// run with `bloodtype.os.login_path` instead.
     pub path: Vec<str>
+    /// `$WAYLAND_DISPLAY`.
+    pub wayland: str = ""
     /// `$DISPLAY` and the file with the key to it, for the X server.
     pub x11: str = ""
     pub xauthority: str = ""
@@ -30,6 +32,8 @@ pub struct Session {
     pub appimage: str = ""
     /// `$XDG_RUNTIME_DIR`: files for this session only, which other users can't read.
     pub runtime: str = "/tmp"
+    /// `$DBUS_SESSION_BUS_ADDRESS`.
+    pub bus: str = ""
 }
 
 pub fn Session.resolve() -> Session needs { std.sys.Env } {
@@ -43,11 +47,13 @@ pub fn Session.resolve() -> Session needs { std.sys.Env } {
         pictures: set("XDG_PICTURES_DIR") ?? "${home}/Pictures"
         shell: set("SHELL") ?? (if std.os.macos() { "/bin/zsh" } else { "/bin/sh" })
         path: parts("PATH", "/usr/bin:/bin")
+        wayland: set("WAYLAND_DISPLAY") ?? ""
         x11: set("DISPLAY") ?? ""
         xauthority: set("XAUTHORITY") ?? "${home}/.Xauthority"
         config: set("XDG_CONFIG_HOME") ?? "${home}/.config"
         appimage: set("APPIMAGE") ?? ""
         runtime: set("XDG_RUNTIME_DIR") ?? "/tmp"
+        bus: set("DBUS_SESSION_BUS_ADDRESS") ?? ""
         home: move home
     }
 }

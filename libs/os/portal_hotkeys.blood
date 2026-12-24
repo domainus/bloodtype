@@ -1,0 +1,164 @@
+/// Global shortcuts through the desktop portal, which GNOME, Hyprland and others offer: the desktop
+/// shows the user the shortcuts and the user decides. A set of shortcuts belongs to a session and can
+/// be given only once, so new chords mean a new session. Answers come later, as signals.
+///
+/// From `org.freedesktop.portal.GlobalShortcuts`, version 1.
+namespace bloodtype.os
+
+priv const PORTAL: str = "org.freedesktop.portal.Desktop"
+priv const PORTAL_PATH: str = "/org/freedesktop/portal/desktop"
+
+/// Who the portal takes us for: the name of the menu entry `scripts/install-linux.sh` writes. GNOME
+/// turns away an app it can't name.
+priv const APP_ID: str = "app.bloodtype.BloodType"
+
+@derive(Eq, Hash, Show)
+pub enum PortalPhase {
+    /// Nothing is asked for and nothing held.
+    Idle
+    /// Waiting for a session.
+    Creating { request: str }
+    /// The desktop may be asking the user.
+    Binding { session: str, request: str }
+    Live { session: str }
+}
+
+/// What the portal says, as far as this goes.
+@derive(Eq, Hash, Show)
+pub enum PortalNews {
+    /// A request was answered; `session` is the new session's, if it made one.
+    Answered { request: str, ok: bool, session: str }
+    /// The desktop ended a session.
+    Ended { session: str }
+}
+
+@derive(Eq, Hash, Show)
+pub enum PortalNext {
+    /// It was about a session or request that is over.
+    Ignore
+    /// There is a session: give it the shortcuts.
+    Bind { session: str }
+    /// The user or the desktop decided about them.
+    Decided
+    /// There will be no shortcuts.
+    GiveUp
+}
+
+/// Takes the news in. `Bind` leaves the phase to `portal_heard`, which learns the new request's name.
+pub fn portal_step(mut phase: PortalPhase, news: PortalNews) -> PortalNext {
+    match (phase.clone(), news) {
+        (.Creating { request }, .Answered { request: about, ok, session }) => {
+            if request != about { return .Ignore }
+            if ok && !session.is_empty() { return .Bind { session: session.clone() } }
+            phase = .Idle
+            .GiveUp
+        }
+        (.Binding { session, request }, .Answered { request: about, ok, .. }) => {
+            if request != about { return .Ignore }
+            phase = if ok { .Live { session } } else { .Idle }
+            if ok { .Decided } else { .GiveUp }
+        }
+        (.Binding { session, .. }, .Ended { session: about }) => {
+            if session != about { return .Ignore }
+            phase = .Idle
+            .GiveUp
+        }
+        (.Live { session }, .Ended { session: about }) => {
+            if session != about { return .Ignore }
+            phase = .Idle
+            .GiveUp
+        }
+        _ => .Ignore
+    }
+}
+
+/// The session the phase holds, or nothing.
+priv fn PortalPhase.session(p: PortalPhase) -> str { match p { .Binding { session, .. } => session.clone(), .Live { session } => session.clone(), _ => "" } }
+
+/// Says who we are. It must be the first the portal hears from this connection. Portals older than
+/// 1.19 don't know the question and go by the systemd unit the app runs in.
+priv fn portal_introduce(mut bus: Bus) needs { std.sys.Net, std.sys.Poll } {
+    let to = BusMethod { name: PORTAL, path: PORTAL_PATH, iface: "org.freedesktop.host.portal.Registry", member: "Register" }
+    let _ = try { let _ = bus.call(to, [bus_text(APP_ID), bus_options([])])?; true } catch { Refused { .. } => false }
+}
+
+priv fn portal_ask(mut bus: Bus, member: str, args: [BusValue]) -> str needs { std.sys.Net, std.sys.Poll } fails { Refused } {
+    let answer = bus.call(BusMethod { name: PORTAL, path: PORTAL_PATH, iface: "org.freedesktop.portal.GlobalShortcuts", member: member.clone() }, args)?
+    if answer.is_empty() { "" } else { answer[0].text() }
+}
+
+/// Lets go of the old session and, if there is something to bind, asks for a new one.
+priv fn portal_create(mut bus: Bus, mut phase: PortalPhase, wanted: bool) needs { std.sys.Net, std.sys.Poll } fails { Refused } {
+    let old = phase.session()
+    phase = .Idle
+    if !old.is_empty() {
+        // One the portal already forgot is as good as closed.
+        let _ = try { let _ = bus.call(BusMethod { name: PORTAL, path: old, iface: "org.freedesktop.portal.Session", member: "Close" }, [])?; true } catch { Refused { .. } => false }
+    }
+    if !wanted { return }
+    let token = "bloodtype${bus.serial}"
+    let request = portal_ask(mut bus, "CreateSession", [bus_options([("handle_token", token.clone()), ("session_handle_token", token)])])?
+    // That call may have started the portal, which is no reason to ask again.
+    bus.forget_owner(PORTAL)
+    phase = .Creating { request }
+}
+
+/// Takes in a signal and answers what the app should know of.
+priv fn portal_heard(mut watch: HotkeyWatch, m: BusMessage) -> Option<HotkeyEvent> needs { std.sys.Net, std.sys.Poll } {
+    if m.member == "Activated" { return portal_pressed(m, watch.portal, watch.wanted) }
+    let .Some(news) = portal_news(m) else { return .None }
+    match portal_step(mut watch.portal, news) {
+        .Ignore => .None
+        .Decided => {
+            let refused = watch.refused.clone()
+            refused.append_move(move portal_left_out(m, watch.wanted))
+            .Some(.Bound(refused))
+        }
+        .GiveUp => .Some(.Bound(wayland_refuse_all(watch, "The desktop's shortcut dialog was closed or turned down")))
+        .Bind { session } => {
+            let .Some(bus) = std.mem.replace(mut watch.bus, Option.None) else { return .None }
+            let failed: Option<str> = .None
+            try {
+                let token = "bloodtype${bus.serial}"
+                let request = portal_ask(mut bus, "BindShortcuts", [bus_path(session), portal_shortcuts(watch.wanted), bus_text(""), bus_options([("handle_token", token)])])?
+                watch.portal = .Binding { session, request }
+            } catch { Refused { why } => { watch.portal = .Idle; failed = .Some(portal_why(why)) } }
+            watch.bus = .Some(move bus)
+            if failed is .Some(why) { .Some(.Bound(wayland_refuse_all(watch, why))) } else { .None }
+        }
+    }
+}
+
+pub fn portal_news(m: BusMessage) -> Option<PortalNews> {
+    if m.iface == "org.freedesktop.portal.Request" && m.member == "Response" && m.args.len() == 2 {
+        let session = if m.args[1].under("session_handle") is .Some(s) { s.text() } else { "" }
+        return .Some(.Answered { request: m.path.clone(), ok: m.args[0].number() == 0, session })
+    }
+    if m.iface == "org.freedesktop.portal.Session" && m.member == "Closed" { return .Some(.Ended { session: m.path.clone() }) }
+    .None
+}
+
+/// `a(sa{sv})`. A shortcut goes by its chord: the desktop remembers what the user said about a name,
+/// so another chord has to be another name.
+pub fn portal_shortcuts(keys: [WaylandKey]) -> BusValue {
+    .List { of: "(sa{sv})", items: [BusValue.Struct { items: [bus_text(k.chord), bus_options([("description", k.title.clone()), ("preferred_trigger", k.trigger.clone())])] } for k in keys] }
+}
+
+/// The wanted keys the answer to `BindShortcuts` doesn't list.
+pub fn portal_left_out(m: BusMessage, keys: [WaylandKey]) -> Vec<HotkeyRefusal> {
+    let given: Vec<str> = []
+    if m.args[1].under("shortcuts") is .Some(list) { for one in list.inside() { let parts = one.inside(); if !parts.is_empty() { given.push(parts[0].text()) } } }
+    let out: Vec<HotkeyRefusal> = []
+    for k in keys { if !given.contains(k.chord) { out.push(HotkeyRefusal { id: k.id, why: "Turned off in the desktop's shortcut settings" }) } }
+    out
+}
+
+pub fn portal_pressed(m: BusMessage, phase: PortalPhase, keys: [WaylandKey]) -> Option<HotkeyEvent> {
+    if m.args.len() < 2 || m.args[0].text() != phase.session() { return .None }
+    for k in keys { if k.chord == m.args[1].text() { return .Some(.Pressed(k.id)) } }
+    .None
+}
+
+priv fn portal_why(why: str) -> str {
+    if bus_missing(why) { "This desktop has no global shortcuts for apps. Bind a key to `bloodtype toggle` in its settings" } else { why.clone() }
+}

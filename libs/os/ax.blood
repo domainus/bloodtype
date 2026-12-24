@@ -120,7 +120,7 @@ pub shareable service Accessibility {
     fn selected_text(session: bloodtype.platform.Session) -> str fails { Refused }
 }
 
-pub layer Accessibility.Native: Accessibility needs { Cf, AxSys, IconSys, AppSys, std.sys.Process, std.sys.Clock } {
+pub layer Accessibility.Native: Accessibility needs { FdSys, std.os.Libc, std.sys.Net, std.sys.Poll, Cf, AxSys, IconSys, AppSys, std.sys.Process, std.sys.Clock } {
     fn trusted(ask: bool) -> bool { mac_trusted(ask) }
     fn windows(pid: Option<i64>) -> Vec<WindowInfo> fails { Refused } { mac_windows(pid)? }
     fn focused_window(pid: i64) -> Option<WindowInfo> fails { Refused } { mac_focused_window(pid)? }

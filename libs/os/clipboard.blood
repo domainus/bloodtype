@@ -62,12 +62,13 @@ pub struct ClipWatch {
     seen: Seen = .Unprimed
     /// macOS's change counter at the last look.
     count: Option<i64> = .None
-    /// The X server tells this connection about each copy.
+    /// The display server tells this connection about each copy.
     server: ClipServer = .Untried
 }
 
-/// Whether the X server can say when the clipboard changes; looking twice a second is what is left.
-enum ClipServer { Untried, Listening(X11), Absent }
+/// Who says when the clipboard changes on Linux: the Wayland compositor or the X server. With neither,
+/// looking twice a second is what is left on X11.
+enum ClipServer { Untried, Hearing(WlClip), Listening(X11), Absent }
 
 pub fn ClipWatch.new() -> ClipWatch { ClipWatch {} }
 
@@ -99,7 +100,7 @@ pub fn next_clip(session: bloodtype.platform.Session, mut watch: ClipWatch) -> O
 /// How often macOS is looked at. Raycast and Tinycast look too: it tells nobody of a copy.
 priv const LOOK_MS: u64 = 500
 
-pub layer Clipboard.Native: Clipboard needs { Cf, ClipSys, LoginSys, AppSys, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+pub layer Clipboard.Native: Clipboard needs { Cf, ClipSys, LoginSys, AppSys, FdSys, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Process, std.sys.Clock } {
     fn read(session: bloodtype.platform.Session) -> Clip fails { Refused } { if std.os.macos() { mac_clip_read() } else { linux_clip_read(session)? } }
     fn write_text(session: bloodtype.platform.Session, text: str) fails { Refused } {
         if std.os.macos() { mac_clip_write(text, false)? } else { linux_clip_write(session, "UTF8_STRING", text)? }
@@ -130,6 +131,7 @@ pub layer Clipboard.Native: Clipboard needs { Cf, ClipSys, LoginSys, AppSys, std
     }
     fn stop(mut watch: ClipWatch) {
         if watch.server is .Listening(x) { close_raw(x.fd) }
+        if watch.server is .Hearing(w) { close_raw(w.fd) }
         watch.server = .Absent
     }
 }

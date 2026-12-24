@@ -2,16 +2,16 @@
 
 Blood Type runs natively on Wayland. The target is [Bazzite](https://bazzite.gg) with KDE Plasma; other distributions and X11 sessions use the same program.
 
-> [!IMPORTANT]
-> The Wayland code (hotkeys, typing, windows, system actions) and the installer were written on a Mac. It builds, passes its tests, draws its window to a file and installs on Ubuntu 24.04 in a container, which has no Plasma and no systemd session. **None of it has run on Bazzite, or on any Plasma or GNOME Wayland session yet.** What follows describes what the code does; the [checklist](#to-try-on-bazzite) lists what someone has to see work.
+> [!NOTE]
+> **What has been seen to work, in December 2026.** On a Bazzite PC (Fedora 45, Plasma on Wayland, KWin 6.8.4): the build, the installer and its service, hotkeys, and pasting with `ydotool`. On GNOME Shell in a container (Fedora 43): hotkeys through the desktop portal, summoning and typing. X11 has only been built and tested without a desktop since the Wayland work. The [checklist](#still-to-try) lists what nobody has seen yet.
 
 ## Desktops
 
 | Session | What to expect |
 | --- | --- |
 | KDE Plasma, Wayland (Bazzite's default) | The one this is written for. Every feature below has a way to work. |
-| GNOME, Wayland (Bazzite's GNOME images) | The launcher, clipboard, dark mode, hidden files, volume and power. No global hotkeys, no bringing apps forward, no Show Desktop, no turning displays off. Pasting needs `ydotool` or `dotool`. |
-| wlroots compositors (Sway and others) | As GNOME, except that pasting works through `wtype`. Dark mode sets GNOME's preference; there is no hidden files switch. |
+| GNOME, Wayland (Bazzite's GNOME images) | The launcher, global hotkeys once you agree to them, copying, dark mode, hidden files, volume and power. Clipboard history goes through XWayland, for GNOME lets no app watch the clipboard. No bringing apps forward, no Show Desktop, no turning displays off. Pasting needs `ydotool` or `dotool`. |
+| wlroots compositors (Sway and others) | As GNOME, except that pasting works through `wtype`, clipboard history needs no XWayland, and global hotkeys need a portal that offers them (Hyprland's does, `xdg-desktop-portal-wlr` doesn't). Dark mode sets GNOME's preference; there is no hidden files switch. |
 | X11 | As before, through `xdotool`, `xclip`, `xset` and the X server's own key grabs. |
 | Steam Game Mode | Not supported: see [below](#game-mode-and-steam-deck). |
 
@@ -25,11 +25,11 @@ Blood Type calls small programs for what a Wayland app may not do by itself. A m
 
 | Feature | Programs on Wayland | Notes |
 | --- | --- | --- |
-| Global hotkeys | `gdbus` (glib2), and Plasma's KGlobalAccel | Plasma only. A chord another app holds is refused. |
+| Global hotkeys | none: Plasma's KGlobalAccel, elsewhere the desktop portal | On Plasma a chord another app holds is refused. Elsewhere the desktop asks you first: see [below](#hotkeys-outside-plasma). |
 | The app in front, bringing it forward | [`kdotool`](https://github.com/jinliu/kdotool) | Plasma only. Fedora packages it from 43 on. Bazzite's package list doesn't name it. |
 | Pasting into apps | the first that works of `wtype`, `kwin-input`, `ydotool`, `dotool` | See [Pasting on Plasma](#pasting-on-plasma). Terminals get Ctrl+Shift+V, where `kdotool` (or `xdotool` on X11) can say which app is in front. |
 | Pressing Backspace and arrows | the first that works of `wtype`, `kwin-input`, `ydotool`, `dotool` | |
-| Clipboard | `wl-copy`, `wl-paste` (wl-clipboard) | Clipboard history looks at the clipboard at intervals. |
+| Clipboard | `wl-copy` (wl-clipboard) to copy; `wl-paste` only where the compositor lets no app read the clipboard | Blood Type reads and watches the clipboard itself where it can, as on Plasma. |
 | Turn displays off | `kscreen-doctor` | |
 | Dark mode | `plasma-apply-colorscheme` on Plasma, `gsettings` elsewhere | Plasma: swaps `Light` and `Dark` in the scheme's name, or uses Breeze. |
 | Hidden files | `kreadconfig6` and `kwriteconfig6` on Plasma, `gsettings` on GNOME | Plasma: file dialogs only. Dolphin has its own setting (Ctrl+H), which Blood Type leaves alone. |
@@ -44,6 +44,14 @@ Blood Type calls small programs for what a Wayland app may not do by itself. A m
 | Notifications | `notify-send` | |
 
 On X11, `xdotool` (typing, windows), `xclip` (clipboard) and `xset` (displays) take the place of the Wayland tools.
+
+## Hotkeys outside Plasma
+
+GNOME, Hyprland and others hand out global shortcuts through the desktop portal (`org.freedesktop.portal.GlobalShortcuts`). The desktop shows the shortcuts Blood Type asks for, and you agree or change them there. On GNOME:
+
+- **Add Keyboard Shortcuts** appears at the first start, and again when you bind a new chord. Choose **Add**. It doesn't come back at later starts.
+- If you close it or choose Cancel, `bloodtype hotkeys` says the chords were refused. Start Blood Type again to be asked again.
+- GNOME turns away an app it can't name, and it finds the name in the menu entry. So hotkeys need the installer's `app.bloodtype.BloodType.desktop`: don't use `--no-desktop` there.
 
 ## Pasting on Plasma
 
@@ -129,7 +137,7 @@ scripts/install-linux.sh --dry-run   # says what it would do
 scripts/install-linux.sh
 ```
 
-The package list comes from the headers the code includes. It hasn't been tried on a fresh box.
+This list was enough in a fresh Fedora 45 box. The release build takes about a minute on 16 threads.
 
 ### On other distributions
 
@@ -143,7 +151,7 @@ It writes only to your home folder, never to `/usr`, and refuses to run as root.
 | --- | --- |
 | `~/.local/bin/bloodtype` | The command: a script that starts the program with its resources |
 | `~/.local/lib/bloodtype/` | The program, `libwgpu_native.so` if it was beside the build, the icon, `resources/` |
-| `~/.local/share/applications/bloodtype.desktop` | The menu entry |
+| `~/.local/share/applications/app.bloodtype.BloodType.desktop` | The menu entry, by whose name desktop portals know the app. Installing removes the `bloodtype.desktop` an older version wrote |
 | `~/.config/systemd/user/bloodtype.service` | Starts it with your desktop session, and again if it crashes |
 
 `XDG_DATA_HOME` and `XDG_CONFIG_HOME` move the last two. `--help` lists the options: `--prefix`, `--bin-dir`, `--resources-dir`, `--binary`, `--build`, `--autostart`, `--no-unit`, `--no-desktop`, `--no-start`.
@@ -201,9 +209,15 @@ bloodtype hotkeys                                # what is bound, and what was r
 bloodtype hotkeys bind launcher.summon ctrl+alt+space
 ```
 
-**No global hotkeys on GNOME or wlroots.** They have no KGlobalAccel. Bind a key to `bloodtype toggle` in the desktop's own keyboard settings; give the command's full path, `~/.local/bin/bloodtype` written out.
+**No global hotkeys outside Plasma.** See [Hotkeys outside Plasma](#hotkeys-outside-plasma). `bloodtype hotkeys` gives the reason beside each chord. This says whether your desktop offers them at all:
 
-**"Global shortcuts on Wayland need `gdbus`".** Install glib2's tools; Bazzite should have them. **"…need KDE Plasma's KGlobalAccel"** means nothing answered on the session bus:
+```sh
+gdbus introspect --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop | grep GlobalShortcuts
+```
+
+If it doesn't, bind a key to `bloodtype toggle` in the desktop's own keyboard settings; give the command's full path, `~/.local/bin/bloodtype` written out.
+
+**No global hotkeys on Plasma.** Blood Type asks KGlobalAccel on the session bus, and registers again when that restarts. This says whether it answers:
 
 ```sh
 gdbus introspect --session --dest org.kde.kglobalaccel --object-path /kglobalaccel | head
@@ -235,32 +249,38 @@ Desktops do this at login; if it's needed every time, use `--autostart` instead 
 
 **The window has no text or icons, or doesn't open.** Start it as `bloodtype`, not `~/.local/lib/bloodtype/bloodtype`. If the installer named missing libraries, build in a box of the host's own Fedora release, and copy `libwgpu_native.so` beside the build. `vulkaninfo --summary` says whether there is a Vulkan driver.
 
-## To try on Bazzite
+## Seen to work
 
-Strike a line off once someone has seen it work, and say on which image, Plasma and KWin version.
+On Bazzite (Fedora 45, `45.20261221`, x86_64), Plasma on Wayland with KWin 6.8.4, December 2026. The refused and changed chords and the idle time were seen in a second KWin of its own on that PC, the rest on the desktop itself:
 
-Build and install:
+- The Distrobox build with that package list, its `--snap` picture, and every package's tests in the box.
+- The installer names no missing libraries, and `bloodtype status` answers. The menu entry and the unit are valid. The service starts Blood Type, brings it back three seconds after a crash, and leaves it alone after `bloodtype quit`. Installing over a running one, and `--uninstall`.
+- Stopping the service leaves an app opened from the launcher running.
+- The summon hotkey from a Wayland app and an XWayland app. A new chord works at once and the old one is free again; Alt+F4 is refused with a reason. Quitting gives the chords back to Plasma.
+- Pasting lands in a Wayland app and an XWayland app, with `ydotool` alone.
+- Hidden, it uses no measurable processor time (one tick of 10 ms or none in five seconds).
+- A translated Raycast extension loads and shows its views.
 
-- The Distrobox build, with that package list, gives a program that draws the `--snap` picture.
-- `scripts/install-linux.sh` on the host names no missing libraries, and `bloodtype status` answers.
-- `systemd-analyze --user verify ~/.config/systemd/user/bloodtype.service` and `desktop-file-validate ~/.local/share/applications/bloodtype.desktop` have no complaints.
-- After logging in again it runs. After `bloodtype quit` it stays quit; after `pkill -SEGV -f lib/bloodtype/bloodtype` it comes back.
-- Stopping the service leaves apps opened from the launcher running, and the clipboard keeps its content.
-- Installing again over a running one works; `--uninstall` leaves only settings and data.
-- With the service, Launch at Login in Settings shows on, turning it off makes `systemctl --user is-enabled bloodtype` say `disabled` while Blood Type keeps running, and no autostart entry appears.
+With Plasma's KWin 6.7.6 in a container (Fedora 43), with no person or real keyboard:
+
+- Pasting into Konsole. Copied text, a large picture and files reach the history, and a copy marked as a password shows as concealed. Hotkeys come back after KWin restarts.
+
+With GNOME Shell in a container (Fedora 43), which had no XWayland:
+
+- GNOME's dialog names the shortcut. Agreed to, the chord summons and hides the launcher, typing lands in it, and a restart doesn't ask again. A new chord asks again.
+
+## Still to try
+
+Strike a line off once someone has seen it work, and say on which image, desktop and compositor version.
+
+- After logging in again, Blood Type runs. With the service, Launch at Login in Settings shows on, and turning it off makes `systemctl --user is-enabled bloodtype` say `disabled` while Blood Type keeps running.
 - With `--no-unit`, Launch at Login in Settings writes an autostart entry that starts the installed wrapper, and the switch reads it back.
-
-Plasma on Wayland:
-
-- The summon hotkey works from a Wayland app, an XWayland app and a full-screen game.
-- A new chord works at once and the old one is free again. A chord in use is refused with a reason.
-- Pasting from clipboard history lands in the app you came from: with `kwin-input` alone, then with `ydotool` alone.
-- Copying text, a picture and files; a password copied from KeePassXC stays out of the history.
+- The summon hotkey over a full-screen game.
+- Pasting with `kwin-input` alone, and picking a row in clipboard history by hand.
+- A password copied from KeePassXC itself stays out of the history.
 - `bloodtype actions plugin:system.` lists the system actions. Run each: displays off, dark mode both ways, hidden files, Show Desktop, lock, sleep, trash, volume.
 - Log out with Blood Type started by the service: it asks logind to terminate the caller's session (`loginctl terminate-session auto`).
-
-Elsewhere:
-
-- GNOME on Wayland: it opens, what the table promises works, and the rest says why it doesn't.
+- GNOME on a real computer: clipboard history through XWayland, pasting with `ydotool`, and the rest says why it doesn't work.
+- Hyprland or another desktop with the portal's shortcuts.
 - An X11 session: hotkeys, pasting and window switching as before.
 - A Deck image: Desktop Mode works, and going to Game Mode and back leaves one running Blood Type.

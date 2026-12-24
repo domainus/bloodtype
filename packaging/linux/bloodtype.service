@@ -15,6 +15,8 @@ Environment="PATH=@BIN_DIR@:%h/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/loca
 # `bloodtype quit` ends with 0 and stays quit.
 Restart=on-failure
 RestartSec=2
+# A crash logs its own backtrace. Saving a core as well held the restart up for half a minute.
+LimitCORE=0
 # Apps started from the launcher, and wl-copy holding the clipboard, share this unit's control group:
 # leave them running when Blood Type stops.
 KillMode=process

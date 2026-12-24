@@ -1,0 +1,225 @@
+/// Just enough of the Wayland protocol, over the compositor's own socket, to be told of each copy and
+/// read it. `wl-paste` can't do either on a compositor that only has the newer of the two clipboard
+/// protocols (KWin 6.7): it opens a tiny window to get the clipboard with the keyboard focus, which
+/// closes the launcher. All of it waits, so all of it runs on workers.
+///
+/// `ext_data_control_v1` and `zwlr_data_control_v1`, which it was made from, number everything alike.
+namespace bloodtype.os
+
+/// What one copy can be read as, by the number the compositor gave it.
+struct WlOffer { id: u32, kinds: Vec<str> = [] }
+
+/// A connection that hears about the clipboard.
+struct WlClip {
+    fd: i32
+    /// The last object number used here.
+    last: u32
+    offers: Vec<WlOffer> = []
+    /// The offers the clipboard and the selected text hold, 0 for none.
+    copied: u32 = 0
+    selected: u32 = 0
+}
+
+priv const DISPLAY: u32 = 1
+priv const REGISTRY: u32 = 2
+priv const SEAT: u32 = 4
+priv const MANAGER: u32 = 5
+priv const DEVICE: u32 = 6
+
+/// How long the compositor, or the app that copied, gets to say something.
+priv const WORD_MS: u64 = 2_000
+/// The biggest copy that is read.
+priv const BIGGEST: u64 = 268_435_456
+
+@target(os: "linux")
+pub shareable extern service FdSys {
+    fn calloc(n: u64, size: u64) -> Ref = "calloc"
+    fn free(p: Ref) = "free"
+    fn put(to: Ref, from: [u8]) -> Ref = "memcpy"
+    fn send(fd: i32, message: Ref, flags: i32) -> i64 = "sendmsg"
+}
+
+pub fn wl_socket(display: str, runtime: str) -> str { if display.starts_with("/") { display.clone() } else { "${runtime}/${display}" } }
+
+/// A request: the object, what is asked of it, and the arguments' bytes.
+pub fn wl_request(object: u32, code: u16, args: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_le(object)
+    out.push_u32_le((8 + args.len()).to_u32() << 16 | code.to_u32())
+    out.push_bytes(args)
+    out.view_of().to_vec()
+}
+
+/// A text argument: its length with the zero after it, then both, padded to whole words.
+pub fn wl_text(text: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_le(text.len().to_u32() + 1)
+    out.push_bytes(text)
+    for _ in text.len()..padded(text.len() + 1) { out.push_byte(0) }
+    out.view_of().to_vec()
+}
+
+/// The text argument at `at`, or nothing when it doesn't fit.
+pub fn wl_text_at(args: [u8], at: u64) -> str {
+    let size = field(args, at, 4)
+    if size == 0 || size > args.len() || at + 4 + size > args.len() { return "" }
+    std.text.from_utf8_lossy(args[at + 4..at + 3 + size])
+}
+
+priv fn wl_numbers(numbers: [u32]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for n in numbers { out.push_u32_le(n) }
+    out.view_of().to_vec()
+}
+
+/// Connects, or `.None` where the compositor lets no app watch the clipboard (GNOME's doesn't).
+fn WlClip.connect(session: bloodtype.platform.Session) -> Option<WlClip> needs { std.os.Libc, std.sys.Net, std.sys.Poll } {
+    if session.wayland.is_empty() { return .None }
+    let fd = try { std.os.into_raw(std.os.unix_connect(wl_socket(session.wayland, session.runtime))?) } catch { std.os.Errno { .. } => return .None }
+    let w = WlClip { fd, last: 3 }
+    if w.begin() { return .Some(move w) }
+    close_raw(fd)
+    .None
+}
+
+/// Finds the seat and the clipboard's manager, asks for the seat's clipboard, and waits for what is on it.
+priv fn WlClip.begin(mut w: WlClip) -> bool needs { std.sys.Net, std.sys.Poll } {
+    if !w.send(DISPLAY, 1, wl_numbers([REGISTRY])) || !w.send(DISPLAY, 0, wl_numbers([3])) { return false }
+    let seat: Option<u32> = .None
+    let manager: Option<(u32, str, u32)> = .None
+    while true {
+        let .Some((object, code, args)) = w.next(WORD_MS) else { return false }
+        if object == 3 { break }
+        if object != REGISTRY || code != 0 { continue }
+        let (number, name) = (field(args, 0, 4).to_u32(), wl_text_at(args, 4))
+        if name == "wl_seat" && seat is .None { seat = .Some(number) }
+        if name == "ext_data_control_manager_v1" || name == "zwlr_data_control_manager_v1" && manager is .None {
+            // The older protocol tells of selected text from version 2 on; the newer has only 1.
+            let offered = field(args, args.len() - 4, 4).to_u32()
+            manager = .Some((number, name, std.num.min(offered, 2)))
+        }
+    }
+    let .Some(seat) = seat else { return false }
+    let .Some((number, name, version)) = manager else { return false }
+    w.last = DEVICE
+    w.bind(seat, "wl_seat", 1, SEAT) && w.bind(number, name, version, MANAGER) && w.send(MANAGER, 1, wl_numbers([DEVICE, SEAT])) && w.settle()
+}
+
+priv fn WlClip.bind(w: WlClip, number: u32, name: str, version: u32, id: u32) -> bool needs { std.sys.Net } {
+    let args = wl_numbers([number])
+    args.append_move(wl_text(name))
+    args.append_move(wl_numbers([version, id]))
+    w.send(REGISTRY, 0, args)
+}
+
+priv fn WlClip.send(w: WlClip, object: u32, code: u16, args: [u8]) -> bool needs { std.sys.Net } { write_socket(w.fd, wl_request(object, code, args)) }
+
+/// The next event: whose it is, which, and its arguments. `.None` when the compositor hung up, found
+/// fault, or says nothing for `ms`.
+priv fn WlClip.next(w: WlClip, ms: u64) -> Option<(u32, u16, Vec<u8>)> needs { std.sys.Net, std.sys.Poll } {
+    if !readable_within(w.fd, ms) { return .None }
+    let head = read_exact(w.fd, 8)?
+    let size = field(head, 6, 2)
+    if size < 8 { return .None }
+    let args: Vec<u8> = if size == 8 { [] } else { read_exact(w.fd, size - 8)? }
+    let object = field(head, 0, 4).to_u32()
+    let code = field(head, 4, 2).to_u16()
+    if object == DISPLAY && code == 0 { return .None }
+    .Some((object, code, move args))
+}
+
+/// Takes one event in and answers whether there is a new copy. `.None` when the connection is over.
+fn WlClip.event(mut w: WlClip, ms: u64) -> Option<bool> needs { std.sys.Net, std.sys.Poll } {
+    let (object, code, args) = w.next(ms)?
+    w.take(object, code, args)
+}
+
+priv fn WlClip.take(mut w: WlClip, object: u32, code: u16, args: [u8]) -> Option<bool> needs { std.sys.Net } {
+    if object != DEVICE {
+        // A form the offer can be read as.
+        for o in mut w.offers { if o.id == object && code == 0 { o.kinds.push(wl_text_at(args, 0)) } }
+        return .Some(false)
+    }
+    let about = field(args, 0, 4).to_u32()
+    match code {
+        0 => w.offers.push(WlOffer { id: about })
+        1 => w.copied = about
+        3 => w.selected = about
+        // The seat is gone.
+        _ => return .None
+    }
+    if code != 0 { w.let_go() }
+    .Some(code == 1)
+}
+
+/// Gives back the offers nothing holds any more.
+priv fn WlClip.let_go(mut w: WlClip) needs { std.sys.Net } {
+    let kept: Vec<WlOffer> = []
+    while !w.offers.is_empty() {
+        if w.offers.try_remove(0) is .Some(o) {
+            if o.id == w.copied || o.id == w.selected { kept.push(move o) } else { let _ = w.send(o.id, 1, []) }
+        }
+    }
+    w.offers = kept
+}
+
+/// Waits until the compositor has said all it had to say.
+priv fn WlClip.settle(mut w: WlClip) -> bool needs { std.sys.Net, std.sys.Poll } {
+    w.last += 1
+    let done = w.last
+    if !w.send(DISPLAY, 0, wl_numbers([done])) { return false }
+    while true {
+        let .Some((object, code, args)) = w.next(WORD_MS) else { return false }
+        if object == done { return true }
+        if w.take(object, code, args) is .None { return false }
+    }
+    false
+}
+
+/// The forms the clipboard, or the selected text, can be read as.
+fn WlClip.kinds(w: WlClip, selected: bool) -> Vec<str> {
+    let wanted = if selected { w.selected } else { w.copied }
+    for o in w.offers { if o.id == wanted { return o.kinds.clone() } }
+    []
+}
+
+/// The clipboard, or the selected text, as `kind`: the app that copied writes it into a pipe whose end
+/// the compositor hands it. What it hasn't finished in time is left out.
+fn WlClip.read(w: WlClip, kind: str, selected: bool) -> Vec<u8> needs { FdSys, std.os.Libc, std.sys.Net, std.sys.Poll } {
+    let pipe = try { pipe_open()? } catch { Refused { .. } => return [] }
+    let request = wl_request(if selected { w.selected } else { w.copied }, 0, wl_text(kind))
+    let asked = send_with_fd(w.fd, request, pipe.write)
+    close_raw(pipe.write)
+    let out = std.bytes.Bytes.new()
+    let fd = std.os.from_raw(pipe.read)
+    let more = asked
+    while more && out.len() < BIGGEST {
+        more = readable_within(pipe.read, WORD_MS) && try { std.sys.Net.recv_upto(fd, mut out, 65_536)? > 0 } catch { std.sys.IoError { .. } => false }
+    }
+    let _ = std.os.into_raw(move fd)
+    close_raw(pipe.read)
+    out.view_of().to_vec()
+}
+
+/// Sends `bytes` with a copy of the descriptor `fd` along: `sendmsg` with one `SCM_RIGHTS`. Laid out
+/// as 64-bit Linux has it: a `msghdr`, the `iovec` it points to, the control message, then the bytes.
+priv fn send_with_fd(socket: i32, bytes: [u8], fd: i32) -> bool needs { FdSys } {
+    if !(std.os.target() is .Linux) { return false }
+    let memory = FdSys.calloc(1, 96 + bytes.len())
+    let out = std.bytes.Bytes.new()
+    // No name; one `iovec`, at 56; 24 bytes of control, at 72; no flags.
+    for n in [0u64, 0, memory.raw + 56, 1, memory.raw + 72, 24, 0] { out.push_u64_le(n) }
+    out.push_u64_le(memory.raw + 96)
+    out.push_u64_le(bytes.len())
+    // `CMSG_LEN(4)`, `SOL_SOCKET`, `SCM_RIGHTS`.
+    out.push_u64_le(20)
+    for n in [1u32, 1, fd.to_u32(), 0] { out.push_u32_le(n) }
+    out.push_bytes(bytes)
+    let _ = FdSys.put(memory, out.view_of())
+    // `MSG_NOSIGNAL`: a compositor that has gone is an error, not the end of us.
+    let sent = FdSys.send(socket, memory, 0x4000)
+    FdSys.free(memory)
+    sent == bytes.len().to_i64()
+}
+
+fn WlClip.close(move w: WlClip) needs { std.os.Libc } { close_raw(w.fd) }

@@ -5,5 +5,5 @@ pub bundle Native = {
     Icons.Native, Hotkeys.Native, Desktop.Native, Clipboard.Native, Login.Native, Accessibility.Native, Files.Native, KeyMonitor.Native, Hyper.Native,
     Changes.Native, Calendars.Native, Camera.Native, Notices.Native, Secrets.Native,
     Cf, IconSys, Carbon, AppSys, KeySys, ClipSys, LoginSys, AxSys, FileSys, MetaSys, MainSys, TapSys, LockSys,
-    ObserveSys, PowerSys, NetSys, CalendarSys, CameraSys, NoticeSys, SecretSys, std.os.Libc
+    ObserveSys, PowerSys, NetSys, CalendarSys, CameraSys, NoticeSys, SecretSys, FdSys, std.os.Libc
 }

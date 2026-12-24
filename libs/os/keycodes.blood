@@ -179,3 +179,20 @@ pub fn qt_shifted(k: Keys) -> Option<u32> {
     let mods: u32 = (if k.ctrl { 0x04000000u32 } else { 0 }) | (if k.alt { 0x08000000 } else { 0 }) | (if k.logo { 0x10000000 } else { 0 })
     .Some(key | mods)
 }
+
+/// The chord as the XDG shortcuts specification writes it: modifiers, then the key's X name.
+pub fn portal_trigger(k: Keys) -> str {
+    let name = ""
+    for entry in KEYS { if entry.2 == k.code { name = keysym(entry.0) } }
+    "${if k.ctrl { "CTRL+" } else { "" }}${if k.alt { "ALT+" } else { "" }}${if k.shift { "SHIFT+" } else { "" }}${if k.logo { "LOGO+" } else { "" }}${name}"
+}
+
+priv fn keysym(name: str) -> str {
+    match name {
+        "escape" => "Escape", "enter" => "Return", "tab" => "Tab", "backspace" => "BackSpace", "delete" => "Delete", "insert" => "Insert"
+        "home" => "Home", "end" => "End", "pageup" => "Page_Up", "pagedown" => "Page_Down"
+        "left" => "Left", "right" => "Right", "up" => "Up", "down" => "Down", "printscreen" => "Print"
+        "quote" => "apostrophe", "backquote" => "grave"
+        _ => if name.len() > 1 && name.byte(0) == 'f' { name.upper() } else { name.clone() }
+    }
+}

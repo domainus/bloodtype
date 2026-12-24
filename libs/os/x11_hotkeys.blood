@@ -51,7 +51,7 @@ fn key_step(mut held: Held, event: KeyEvent) -> bool {
 
 fn x11_hotkeys_next(session: bloodtype.platform.Session, pipe: Pipe, mut watch: HotkeyWatch) -> HotkeyEvent needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs } {
     while true {
-        let woke: Woke = if watch.x is .Some(x) { wait_either(pipe, x) } else { .ByPipe }
+        let woke: Woke = if watch.x is .Some(x) { wait_either(pipe, x.fd, !x.seen.is_empty()) } else { .ByPipe }
         if woke is .ByPipe {
             let .Some(m) = pipe_next(pipe) else { break }
             if m.kind == REFUSED { watch.refused = unpack_refusals(m.body); continue }

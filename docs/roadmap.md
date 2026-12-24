@@ -4,13 +4,13 @@ Blood Type is not aiming for Raycast parity. [Tinycast](https://github.com/abue-
 
 ## In progress
 
-- **Linux on Wayland, for Bazzite:** hotkeys through KGlobalAccel, pasting, windows and system actions on KDE Plasma, and an installer for systems with a read-only `/usr`. It compiles on a Mac; nobody has built or run it on Bazzite yet. [`linux.md`](linux.md) has what works where, and the list to try.
+- **Linux on Wayland, for Bazzite:** hotkeys, pasting, windows and system actions on KDE Plasma, and an installer for systems with a read-only `/usr`. It runs on Bazzite, and its hotkeys work on GNOME too. [`linux.md`](linux.md) has what works where, what has been seen to work, and what is left to try.
 
 ## Next
 
 - **Try the rest on a Mac:** [`mac-check.md`](mac-check.md) lists what hasn't been.
 - **A Homebrew cask.**
-- **Launch at Login on Linux:** the Settings switch turns the installer's systemd user service on and off, or writes an autostart entry where there is no service; verify it on Bazzite.
+- **Launch at Login on Linux:** the Settings switch turns the installer's systemd user service on and off, or writes an autostart entry where there is no service; try the switch itself on Bazzite.
 
 ## Later
 
@@ -18,7 +18,7 @@ Blood Type is not aiming for Raycast parity. [Tinycast](https://github.com/abue-
 - **More AI providers:** Anthropic's API directly, behind the same chat and transcript.
 - **Window management:** Spaces, layouts, custom sizes.
 - **Open Camera on Linux** (it needs a V4L2 backend).
-- **The rest of Linux:** the Hyper Key, text expansion, a list of running apps, and global hotkeys on GNOME, which has no KGlobalAccel.
+- **The rest of Linux:** the Hyper Key, text expansion, a list of running apps, and copying without `wl-copy`, which takes the focus for a moment with Fedora 43's wl-clipboard.
 
 ## File search: a stopgap, likely replaced
 

@@ -7,7 +7,12 @@ namespace bloodtype.os
 
 /// A chord and the number its presses come back with.
 @derive(Eq, Show)
-pub struct Hotkey { pub id: u32, pub chord: str }
+pub struct Hotkey {
+    pub id: u32
+    pub chord: str
+    /// What it does, for a desktop that shows the user its shortcuts.
+    pub title: str = ""
+}
 
 /// A chord the OS wouldn't give, and why, for the shortcut editor to show.
 @derive(Eq, Show, std.Json)
@@ -25,45 +30,21 @@ pub enum HotkeyEvent {
 @derive(Copy, Eq)
 pub struct HotkeyPort { pipe: Pipe, context: Ref }
 
-/// One shortcut as KDE's KGlobalAccel takes it: the port id, its chord text (used as the friendly
-/// name), the combined Qt key code, and the shifted symbol's spelling when KWin drops Shift.
-@derive(Eq, std.Json)
-pub struct WaylandKey { pub id: u32, pub chord: str, pub qt: u32, pub qt_alt: u32 }
-
-/// What the waiting worker keeps between presses: its connection to the X server and the keys it
-/// holds there (or, on Wayland, the KGlobalAccel monitor). Nothing on macOS.
+/// What the waiting worker keeps between presses. Nothing on macOS.
 pub struct HotkeyWatch {
-    x: Option<X11> = .None,
-    grabs: Vec<Grab> = [],
-    held: Held = .Up,
-    refused: Vec<HotkeyRefusal> = [],
-    /// The monitor child on Wayland and the partial line read from it.
-    helper: Option<std.sys.IoChild> = .None,
-    buffer: str = "",
-    /// A `globalShortcutPressed` header was seen; its action name is on a following line.
-    press_waiting: bool = false,
-    /// Presses read in one chunk wait here until the worker hands them over one at a time.
-    pressed: Vec<u32> = [],
-    /// The last wayland bind, to restore hotkeys if the monitor exits (KGlobalAccel restarts).
-    last_body: str = "",
-    restart_pending: bool = false,
-    /// The monitor was running and exited; keep retrying a failed restore until it comes back.
-    monitor_lost: bool = false,
-    /// Which action ids the last Wayland bind installed, so removed ones can be released.
-    wayland_ids: Vec<u32> = [],
+    /// Chords that make no sense here, which go with what the system refuses.
+    refused: Vec<HotkeyRefusal> = []
+    /// On X11, the connection to the server and the keys held there.
+    x: Option<X11> = .None
+    grabs: Vec<Grab> = []
+    held: Held = .Up
+    /// On Wayland, the connection to the message bus and what was last asked for over it.
+    bus: Option<Bus> = .None
+    wanted: Vec<WaylandKey> = []
+    portal: PortalPhase = .Idle
 }
 
 pub fn HotkeyWatch.new() -> HotkeyWatch { HotkeyWatch {} }
-
-/// Lets go of the Wayland monitor child, if one is running.
-pub fn HotkeyWatch.close(move w: HotkeyWatch) needs { std.sys.Process } {
-    let HotkeyWatch { helper, wayland_ids, .. } = move w
-    match helper {
-        .Some(child) => child.abort()
-        .None => {}
-    }
-    for id in wayland_ids { wayland_forget(id) }
-}
 
 pub shareable service Hotkeys {
     /// Main thread on macOS.
@@ -77,7 +58,7 @@ pub shareable service Hotkeys {
     fn next(session: bloodtype.platform.Session, port: HotkeyPort, mut watch: HotkeyWatch) -> HotkeyEvent
 }
 
-pub layer Hotkeys.Native: Hotkeys needs { Cf, Carbon, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Process } {
+pub layer Hotkeys.Native: Hotkeys needs { Cf, Carbon, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs } {
     fn open() -> HotkeyPort fails { Refused } {
         let pipe = pipe_open()?
         if std.os.macos() { HotkeyPort { pipe, context: mac_hotkeys_open(pipe)? } } else { HotkeyPort { pipe, context: NIL } }
@@ -90,17 +71,15 @@ pub layer Hotkeys.Native: Hotkeys needs { Cf, Carbon, std.os.Libc, std.sys.Net, 
             try {
                 let parsed = Keys.parse(k.chord, std.os.macos())?
                 ready.push((k.id, parsed))
-                // Qt code 0 tells the Wayland worker this key has no KGlobalAccel spelling.
-                let qt = qt_shortcut(parsed) ?? 0
-                let qt_alt = qt_shifted(parsed) ?? 0
-                wayland.push(WaylandKey { id: k.id, chord: k.chord.clone(), qt, qt_alt })
+                let title = if k.title.is_empty() { k.chord.clone() } else { k.title.clone() }
+                wayland.push(WaylandKey { id: k.id, chord: k.chord.clone(), title, qt: qt_shortcut(parsed) ?? 0, qt_alt: qt_shifted(parsed) ?? 0, trigger: portal_trigger(parsed) })
             } catch { Refused { why } => refused.push(HotkeyRefusal { id: k.id, why }) }
         }
         if std.os.macos() {
             mac_hotkeys_bind(port.context, ready, mut refused)
             pipe_send(port.pipe, BOUND, pack_refusals(refused))
         } else {
-            // The worker adds these to what the X server or KGlobalAccel refuses.
+            // The worker adds these to what the system refuses.
             pipe_send(port.pipe, REFUSED, pack_refusals(refused))
             pipe_send(port.pipe, BIND, pack_keys(ready))
             let body: [u8] = std.json.encode(wayland)

@@ -45,13 +45,13 @@ Some of the macOS side has not been tried on a Mac yet: [`docs/mac-check.md`](do
 
 ## On Linux and Bazzite
 
-This fork adds Wayland-native support, aimed at [Bazzite](https://bazzite.gg) with KDE Plasma: global hotkeys through KGlobalAccel, pasting, windows and system actions through the desktop's own tools. On Linux the default summon chord is **Ctrl+Shift+Space** (Alt+Space belongs to KRunner and GNOME's window menu). It compiles on a Mac, but **hasn't been built or tried on Bazzite yet**. After building on Linux, this installs it into `~/.local`, never touching `/usr`:
+This fork adds Wayland-native support, aimed at [Bazzite](https://bazzite.gg) with KDE Plasma: global hotkeys, pasting, windows and system actions through the desktop's own services and tools. GNOME gets the hotkeys too. On Linux the default summon chord is **Ctrl+Shift+Space** (Alt+Space belongs to KRunner and GNOME's window menu). It has been built, installed and used on Bazzite with Plasma; some of it nobody has tried yet. After building on Linux, this installs it into `~/.local`, never touching `/usr`:
 
 ```sh
 scripts/install-linux.sh
 ```
 
-[`docs/linux.md`](docs/linux.md) has the build steps, what each feature needs on Plasma, GNOME and X11, and what is still to try.
+[`docs/linux.md`](docs/linux.md) has the build steps, what each feature needs on Plasma, GNOME and X11, what has been seen to work and what is still to try.
 
 ## Drive it from the command line
 

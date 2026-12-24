@@ -148,19 +148,20 @@ fn X11.event(mut x: X11) -> Option<Vec<u8>> needs { std.sys.Net } {
     .None
 }
 
-/// What woke a wait on a pipe and an X connection.
+/// What woke a wait on a pipe and a server's connection.
 @derive(Copy, Eq)
 enum Woke { ByPipe, ByServer, Lost }
 
 /// Waits until either can be read; the pipe goes first, so a new binding isn't kept waiting.
-fn wait_either(pipe: Pipe, x: X11) -> Woke needs { std.sys.Poll } {
-    if !x.seen.is_empty() { return .ByServer }
+/// `waiting` says the server's events are already here.
+fn wait_either(pipe: Pipe, server: i32, waiting: bool) -> Woke needs { std.sys.Poll } {
+    if waiting { return .ByServer }
     try {
         let poll = std.sys.Poll.open()?
         defer { try { std.sys.Poll.close(mut poll)? } catch { std.sys.IoError { .. } => {} } }
         let readable = std.sys.Interest.of(.Readable)
         std.sys.Poll.register(mut poll, pipe.read, std.sys.Token { raw: 1 }, readable)?
-        std.sys.Poll.register(mut poll, x.fd, std.sys.Token { raw: 2 }, readable)?
+        std.sys.Poll.register(mut poll, server, std.sys.Token { raw: 2 }, readable)?
         let ready: Vec<std.sys.PollEvent> = []
         while ready.is_empty() { let _ = std.sys.Poll.wait(mut poll, mut ready, .None)? }
         if ready.any({ e => e.token.raw == 1 }) { .ByPipe } else { .ByServer }

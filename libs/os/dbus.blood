@@ -1,0 +1,353 @@
+/// Just enough of the D-Bus protocol, over the session bus's own socket, for what needs a connection
+/// that stays: hearing global shortcuts. Everything asked once goes through `gdbus` instead. All of it
+/// waits, so all of it runs on workers.
+///
+/// Names and numbers are from the D-Bus Specification, version 0.43.
+namespace bloodtype.os
+
+/// A value as D-Bus types it. `sig` is its type code; the containers hold their items in order.
+@derive(Eq, Show)
+pub enum BusValue {
+    /// `y b n q i u x t d`, as bits.
+    Num { sig: u8, n: u64 }
+    /// `s o g`.
+    Text { sig: u8, text: str }
+    /// `a`, with the signature of its items, for an empty one has none to ask.
+    List { of: str, items: Vec<BusValue> }
+    Struct { items: Vec<BusValue> }
+    /// A dictionary's `{key value}`.
+    Entry { items: Vec<BusValue> }
+    /// `v`: exactly one item.
+    Any { items: Vec<BusValue> }
+}
+
+pub fn bus_text(text: str) -> BusValue { .Text { sig: 's', text: text.clone() } }
+fn bus_path(path: str) -> BusValue { .Text { sig: 'o', text: path.clone() } }
+pub fn bus_u32(n: u32) -> BusValue { .Num { sig: 'u', n: n.to_u64() } }
+fn bus_i32(n: u32) -> BusValue { .Num { sig: 'i', n: n.to_u64() } }
+fn bus_texts(all: [str]) -> BusValue { .List { of: "s", items: [bus_text(t) for t in all] } }
+/// `a{sv}` with text for every value, which is all the options sent here are.
+pub fn bus_options(pairs: [(str, str)]) -> BusValue {
+    .List { of: "{sv}", items: [BusValue.Entry { items: [bus_text(p.0), BusValue.Any { items: [bus_text(p.1)] }] } for p in pairs] }
+}
+
+fn BusValue.text(v: BusValue) -> str { match v { .Text { text, .. } => text.clone(), .Any { items } => if items.is_empty() { "" } else { items[0].text() }, _ => "" } }
+fn BusValue.number(v: BusValue) -> u64 { match v { .Num { n, .. } => n, _ => 0 } }
+/// What a container holds, and nothing for the rest.
+pub fn BusValue.inside(v: BusValue) -> Vec<BusValue> {
+    match v { .List { items, .. } => items.clone(), .Struct { items } => items.clone(), .Entry { items } => items.clone(), .Any { items } => items.clone(), _ => [] }
+}
+/// The value under `key` in an `a{sv}`, out of its variant.
+pub fn BusValue.under(v: BusValue, key: str) -> Option<BusValue> {
+    for entry in v.inside() {
+        let pair = entry.inside()
+        if pair.len() == 2 && pair[0].text() == key {
+            let held = pair[1].inside()
+            return if held.is_empty() { .None } else { .Some(held[0].clone()) }
+        }
+    }
+    .None
+}
+
+pub fn BusValue.signature(v: BusValue) -> str {
+    match v {
+        .Num { sig, .. } => letter(sig)
+        .Text { sig, .. } => letter(sig)
+        .List { of, .. } => "a${of}"
+        .Struct { items } => "(${signature_of(items)})"
+        .Entry { items } => "{${signature_of(items)}}"
+        .Any { .. } => "v"
+    }
+}
+fn signature_of(all: [BusValue]) -> str { std.text.join([v.signature() for v in all], "") }
+priv fn letter(sig: u8) -> str { std.text.from_utf8_lossy([sig]) }
+
+/// Where a type starts: at a multiple of this.
+priv fn alignment(sig: u8) -> u64 {
+    match sig { 'y' | 'g' | 'v' => 1, 'n' | 'q' => 2, 'x' | 't' | 'd' | '(' | '{' => 8, _ => 4 }
+}
+priv fn width(sig: u8) -> u64 { alignment(sig) }
+
+priv fn pad(mut out: Vec<u8>, to: u64) { while out.len() % to != 0 { out.push(0) } }
+priv fn push_number(mut out: Vec<u8>, n: u64, bytes: u64) { for i in 0..bytes { out.push((n >> (8 * i) & 0xFF).to_u8()) } }
+
+pub fn bus_encode(mut out: Vec<u8>, v: BusValue) {
+    match v {
+        .Num { sig, n } => { pad(mut out, alignment(sig)); push_number(mut out, n, width(sig)) }
+        .Text { sig, text } => {
+            if sig != 'g' { pad(mut out, 4) }
+            push_number(mut out, text.len(), if sig == 'g' { 1 } else { 4 })
+            let bytes: [u8] = text
+            for b in bytes { out.push(b) }
+            out.push(0)
+        }
+        .List { of, items } => {
+            pad(mut out, 4)
+            let length = out.len()
+            push_number(mut out, 0, 4)
+            // The padding before the first item isn't counted.
+            pad(mut out, alignment(of.byte(0)))
+            let start = out.len()
+            for item in items { bus_encode(mut out, item) }
+            let size = out.len() - start
+            for i in 0..4 { out[length + i] = (size >> (8 * i) & 0xFF).to_u8() }
+        }
+        .Struct { items } => { pad(mut out, 8); for item in items { bus_encode(mut out, item) } }
+        .Entry { items } => { pad(mut out, 8); for item in items { bus_encode(mut out, item) } }
+        .Any { items } => {
+            bus_encode(mut out, .Text { sig: 'g', text: signature_of(items) })
+            for item in items { bus_encode(mut out, item) }
+        }
+    }
+}
+
+/// Where the one complete type starting at `from` ends.
+priv fn type_end(sig: str, from: u64) -> u64 fails { Refused } {
+    let at = from
+    while at < sig.len() && sig.byte(at) == 'a' { at += 1 }
+    let open: u64 = 0
+    while at < sig.len() {
+        let c = sig.byte(at)
+        at += 1
+        if c == '(' || c == '{' { open += 1 } else if c == ')' || c == '}' {
+            if open == 0 { fail unreadable() }
+            open -= 1
+        }
+        if open == 0 { return at }
+    }
+    fail unreadable()
+}
+priv fn unreadable() -> Refused { Refused { why: "The session's message bus sent something unreadable" } }
+
+/// Reads the values `sig` names from `bytes`, starting at `at`. Everything read is checked against the
+/// end, and nesting is as deep as the specification allows at most.
+pub fn bus_decode(bytes: [u8], mut at: u64, sig: str, depth: u64) -> Vec<BusValue> fails { Refused } {
+    if depth > 64 { fail unreadable() }
+    let out: Vec<BusValue> = []
+    let next: u64 = 0
+    while next < sig.len() {
+        let end = type_end(sig, next)?
+        let c = sig.byte(next)
+        let inner = if c == 'a' { sig[next + 1..end].clone() } else if end - next > 2 { sig[next + 1..end - 1].clone() } else { "" }
+        next = end
+        let to = alignment(c)
+        at = (at + to - 1) / to * to
+        match c {
+            's' | 'o' | 'g' => {
+                let size = take_number(bytes, mut at, if c == 'g' { 1 } else { 4 })?
+                if size >= bytes.len() || at + size + 1 > bytes.len() { fail unreadable() }
+                out.push(.Text { sig: c, text: std.text.from_utf8_lossy(bytes[at..at + size]) })
+                at += size + 1
+            }
+            'a' => {
+                if inner.is_empty() { fail unreadable() }
+                let size = take_number(bytes, mut at, 4)?
+                let first = alignment(inner.byte(0))
+                at = (at + first - 1) / first * first
+                if size > bytes.len() || at + size > bytes.len() { fail unreadable() }
+                let stop = at + size
+                let items: Vec<BusValue> = []
+                while at < stop {
+                    let before = at
+                    items.append_move(move bus_decode(bytes[0..stop], mut at, inner, depth + 1)?)
+                    if at == before { fail unreadable() }
+                }
+                out.push(.List { of: inner, items })
+            }
+            '(' => out.push(.Struct { items: bus_decode(bytes, mut at, inner, depth + 1)? })
+            '{' => out.push(.Entry { items: bus_decode(bytes, mut at, inner, depth + 1)? })
+            'v' => {
+                let held = bus_decode(bytes, mut at, "g", depth + 1)?[0].text()
+                out.push(.Any { items: bus_decode(bytes, mut at, held, depth + 1)? })
+            }
+            'y' | 'b' | 'n' | 'q' | 'i' | 'u' | 'x' | 't' | 'd' | 'h' => out.push(.Num { sig: c, n: take_number(bytes, mut at, width(c))? })
+            _ => fail unreadable()
+        }
+    }
+    out
+}
+
+priv fn take_number(bytes: [u8], mut at: u64, size: u64) -> u64 fails { Refused } {
+    if at + size > bytes.len() { fail unreadable() }
+    let n = field(bytes, at, size)
+    at += size
+    n
+}
+
+/// A method and the object it is asked of.
+pub struct BusMethod { pub name: str, pub path: str, pub iface: str, pub member: str }
+
+/// A message as it came. Fields it doesn't have are empty.
+@derive(Eq, Show)
+pub struct BusMessage {
+    pub kind: u8
+    pub reply_to: u32 = 0
+    pub path: str = ""
+    pub iface: str = ""
+    pub member: str = ""
+    pub error: str = ""
+    pub args: Vec<BusValue> = []
+}
+
+priv const CALL: u8 = 1
+priv const RETURN: u8 = 2
+priv const FAILED: u8 = 3
+priv const SIGNAL: u8 = 4
+/// The specification allows 128 MiB; nothing heard here comes near this.
+priv const LARGEST: u64 = 4_194_304
+
+/// One of a message's header fields, by its number.
+priv fn header(code: u8, move value: BusValue) -> BusValue { .Struct { items: [.Num { sig: 'y', n: code.to_u64() }, .Any { items: [move value] }] } }
+
+/// The bytes of a call, whole.
+pub fn bus_call_bytes(serial: u32, to: BusMethod, args: [BusValue]) -> Vec<u8> {
+    let body: Vec<u8> = []
+    for a in args { bus_encode(mut body, a) }
+    let fields: Vec<BusValue> = [header(1, bus_path(to.path)), header(2, bus_text(to.iface)), header(3, bus_text(to.member)), header(6, bus_text(to.name))]
+    if !args.is_empty() { fields.push(header(8, .Text { sig: 'g', text: signature_of(args) })) }
+    // Little-endian, a call, no flags, protocol 1.
+    let out: Vec<u8> = ['l', CALL, 0, 1]
+    push_number(mut out, body.len(), 4)
+    push_number(mut out, serial.to_u64(), 4)
+    bus_encode(mut out, .List { of: "(yv)", items: move fields })
+    pad(mut out, 8)
+    out.append_move(move body)
+    out
+}
+
+/// A connection. `seen` holds signals that came while an answer was awaited.
+pub struct Bus { fd: i32, serial: u32 = 0, seen: Vec<BusMessage> = [] }
+
+/// The socket of a `$DBUS_SESSION_BUS_ADDRESS`: the first `unix:path=` in it, or the usual place.
+pub fn bus_socket(address: str, runtime: str) -> str {
+    for one in address.split(";") {
+        if one.starts_with("unix:") {
+            let parts = one[5..one.len()].clone()
+            for part in parts.split(",") { if part.starts_with("path=") { return part[5..part.len()].clone() } }
+        }
+    }
+    "${runtime}/bus"
+}
+
+pub fn Bus.connect(session: bloodtype.platform.Session) -> Bus needs { std.os.Libc, std.sys.Net, std.sys.Poll } fails { Refused } {
+    let fd = try { std.os.into_raw(std.os.unix_connect(bus_socket(session.bus, session.runtime))?) } catch { std.os.Errno { .. } => fail Refused { why: "Can't reach the session's message bus" } }
+    // `EXTERNAL` with nothing after it: the bus asks the kernel who is calling.
+    let hello: [u8] = "\0AUTH EXTERNAL\r\nDATA\r\n"
+    let begin: [u8] = "BEGIN\r\n"
+    if write_socket(fd, hello) && read_line(fd).starts_with("DATA") && read_line(fd).starts_with("OK") && write_socket(fd, begin) {
+        let bus = Bus { fd }
+        let greeted = try { let _ = bus.ask("Hello", [])?; true } catch { Refused { .. } => false }
+        if greeted { return bus }
+    }
+    close_raw(fd)
+    fail Refused { why: "The session's message bus turned Blood Type away" }
+}
+
+/// One line of the greeting, without its end; empty when the bus hangs up or goes on too long.
+priv fn read_line(fd: i32) -> str needs { std.sys.Net, std.sys.Poll } {
+    let line: Vec<u8> = []
+    while line.len() < 512 {
+        if !readable_within(fd, ANSWER_MS) { return "" }
+        let .Some(b) = read_exact(fd, 1) else { return "" }
+        if b[0] == '\n' { return std.text.from_utf8_lossy(line).trim().clone() }
+        line.push(b[0])
+    }
+    ""
+}
+
+pub fn Bus.close(move b: Bus) needs { std.os.Libc } { close_raw(b.fd) }
+
+/// How long a service gets to answer.
+priv const ANSWER_MS: u64 = 3_000
+
+/// Calls a method and waits for its answer, keeping signals that come first. Fails with the error's
+/// name and text.
+pub fn Bus.call(mut b: Bus, to: BusMethod, args: [BusValue]) -> Vec<BusValue> needs { std.sys.Net, std.sys.Poll } fails { Refused } {
+    b.serial += 1
+    let serial = b.serial
+    if !write_socket(b.fd, bus_call_bytes(serial, to, args)) { fail Refused { why: "The session's message bus went away" } }
+    while readable_within(b.fd, ANSWER_MS) {
+        let .Some(m) = b.read() else { fail Refused { why: "The session's message bus went away" } }
+        if m.kind == SIGNAL { b.seen.push(move m); continue }
+        if m.reply_to != serial { continue }
+        if m.kind == RETURN { return m.args.clone() }
+        if m.kind == FAILED { fail Refused { why: "${m.error}: ${if m.args.is_empty() { "" } else { m.args[0].text() }}" } }
+    }
+    fail Refused { why: "${to.name} didn't answer" }
+}
+
+/// Calls a method whose answer nobody reads.
+fn Bus.tell(mut b: Bus, to: BusMethod, args: [BusValue]) needs { std.sys.Net } {
+    b.serial += 1
+    let _ = write_socket(b.fd, bus_call_bytes(b.serial, to, args))
+}
+
+/// Asks the bus itself.
+fn Bus.ask(mut b: Bus, member: str, args: [BusValue]) -> Vec<BusValue> needs { std.sys.Net, std.sys.Poll } fails { Refused } {
+    b.call(BusMethod { name: "org.freedesktop.DBus", path: "/org/freedesktop/DBus", iface: "org.freedesktop.DBus", member: member.clone() }, args)?
+}
+
+/// Has the bus send every signal of `name`, and say when it comes and goes.
+pub fn Bus.hear(mut b: Bus, name: str) needs { std.sys.Net, std.sys.Poll } fails { Refused } {
+    let _ = b.ask("AddMatch", [bus_text("type='signal',sender='${name}'")])?
+    let _ = b.ask("AddMatch", [bus_text("type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='${name}'")])?
+}
+
+/// Drops what was heard so far about `name` coming and going.
+fn Bus.forget_owner(mut b: Bus, name: str) {
+    let kept: Vec<BusMessage> = []
+    while !b.seen.is_empty() {
+        if b.seen.try_remove(0) is .Some(m) { if m.owner(name) is .None { kept.push(m.clone()) } }
+    }
+    b.seen = kept
+}
+
+/// The next signal. `.None` when the connection has gone.
+pub fn Bus.event(mut b: Bus) -> Option<BusMessage> needs { std.sys.Net } {
+    if !b.seen.is_empty() { return b.seen.try_remove(0) }
+    while true {
+        let .Some(m) = b.read() else { return .None }
+        if m.kind == SIGNAL { return .Some(move m) }
+    }
+    .None
+}
+
+/// What a `NameOwnerChanged` says about `name`: `true` when it came, `false` when it went.
+pub fn BusMessage.owner(m: BusMessage, name: str) -> Option<bool> {
+    if m.member != "NameOwnerChanged" || m.args.len() != 3 || m.args[0].text() != name { return .None }
+    .Some(!m.args[2].text().is_empty())
+}
+
+/// The next message, whole. One whose body can't be read has no `args`.
+priv fn Bus.read(b: Bus) -> Option<BusMessage> needs { std.sys.Net } {
+    let .Some(whole) = read_exact(b.fd, 16) else { return .None }
+    let (body, fields) = (field(whole, 4, 4), field(whole, 12, 4))
+    if whole[0] != 'l' || body > LARGEST || fields > LARGEST { return .None }
+    let head = (16 + fields + 7) / 8 * 8
+    let .Some(rest) = read_exact(b.fd, head - 16 + body) else { return .None }
+    whole.append_cloned(rest)
+    try { .Some(bus_message(whole, head)?) } catch { Refused { .. } => .Some(BusMessage { kind: 0 }) }
+}
+
+/// Reads a whole message, whose body starts at `head`.
+pub fn bus_message(whole: [u8], head: u64) -> BusMessage fails { Refused } {
+    let m = BusMessage { kind: whole[1] }
+    let at: u64 = 12
+    let signature = ""
+    for f in bus_decode(whole[0..head], mut at, "a(yv)", 0)?[0].inside() {
+        let pair = f.inside()
+        let value = pair[1].text()
+        match pair[0].number() {
+            1 => m.path = value
+            2 => m.iface = value
+            3 => m.member = value
+            4 => m.error = value
+            5 => m.reply_to = pair[1].inside()[0].number().to_u32()
+            8 => signature = value
+            _ => {}
+        }
+    }
+    let start: u64 = 0
+    m.args = bus_decode(whole[head..whole.len()], mut start, signature, 0)?
+    m
+}

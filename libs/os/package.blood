@@ -48,7 +48,7 @@ Package {
             "requestAccessForMediaType:completionHandler:", "requestAccessToEntityType:completion:"
             "requestFullAccessToEventsWithCompletion:", "respondsToSelector:", "runModal"
             "runningApplicationWithProcessIdentifier:", "runningApplications", "sRGBColorSpace", "screens"
-            "sel_registerName", "setAllowsMultipleSelection:", "setAlwaysDiscardsLateVideoFrames:"
+            "sel_registerName", "sendmsg", "setAllowsMultipleSelection:", "setAlwaysDiscardsLateVideoFrames:"
             "setCanChooseDirectories:", "setCanChooseFiles:", "setCanCreateDirectories:", "setData:forType:"
             "setMessage:", "setSampleBufferDelegate:queue:", "setSessionPreset:", "setString:forType:"
             "setVideoSettings:", "sharedApplication", "sharedWorkspace", "source", "startDate", "startRunning", "status"

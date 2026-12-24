@@ -24,7 +24,7 @@
 # What goes where, from packaging/linux/:
 #   PREFIX/bin/bloodtype                         a script that starts the program with its resources
 #   PREFIX/lib/bloodtype/                        the program, its icon, resources
-#   $XDG_DATA_HOME/applications/bloodtype.desktop
+#   $XDG_DATA_HOME/applications/app.bloodtype.BloodType.desktop
 #   $XDG_CONFIG_HOME/systemd/user/bloodtype.service, or $XDG_CONFIG_HOME/autostart/bloodtype.desktop
 #
 # Environment:
@@ -99,7 +99,10 @@ case "$LIB_DIR/ $BIN_DIR/" in
 esac
 
 COMMAND=$BIN_DIR/bloodtype
-MENU_ENTRY=$DATA_HOME/applications/bloodtype.desktop
+# The desktop portal knows the app by this file's name (APP_ID in libs/os/portal_hotkeys.blood).
+MENU_ENTRY=$DATA_HOME/applications/app.bloodtype.BloodType.desktop
+# What it was called before.
+OLD_MENU_ENTRY=$DATA_HOME/applications/bloodtype.desktop
 UNIT=$CONFIG_HOME/systemd/user/bloodtype.service
 AUTOSTART=$CONFIG_HOME/autostart/bloodtype.desktop
 
@@ -164,6 +167,9 @@ quit_running() {
 
 refresh_menu() { if have update-desktop-database; then try update-desktop-database -q "$DATA_HOME/applications"; fi; }
 
+# Only one that starts this copy: the name isn't ours alone.
+remove_old_entry() { if grep -qsF "$COMMAND" "$OLD_MENU_ENTRY"; then remove "$OLD_MENU_ENTRY"; fi; }
+
 # --- Commands
 
 status() {
@@ -193,6 +199,7 @@ uninstall() {
     if user_systemd; then try systemctl --user daemon-reload; fi
   fi
   if our_autostart; then remove "$AUTOSTART"; fi
+  remove_old_entry
   if [ -e "$MENU_ENTRY" ]; then remove "$MENU_ENTRY"; refresh_menu; fi
   remove "$COMMAND"
   if [ -e "$RESOURCES_DIR" ]; then run rm -rf "$RESOURCES_DIR"; fi
@@ -294,6 +301,7 @@ install() {
   copy_resources
   fill 755 bloodtype.sh "$COMMAND"
   if [ "$DESKTOP" = 1 ]; then
+    remove_old_entry
     fill 644 bloodtype.desktop "$MENU_ENTRY"
     refresh_menu
   fi

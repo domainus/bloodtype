@@ -221,7 +221,7 @@ priv fn is_known(s: State, action: str) -> bool {
 priv fn unknown_action(action: str) -> bloodtype.control.Reply { .Error { code: .NotFound, message: "no action `${action}` (bloodtype actions lists them)" } }
 
 /// Waits for presses until the port closes.
-pub fn run_hotkeys(session: bloodtype.platform.Session, port: bloodtype.os.HotkeyPort, done: std.sync.Sink<Landed>) needs { bloodtype.os.Hotkeys, bloodtype.control.Poke, std.sys.Process } {
+pub fn run_hotkeys(session: bloodtype.platform.Session, port: bloodtype.os.HotkeyPort, done: std.sync.Sink<Landed>) needs { bloodtype.os.Hotkeys, bloodtype.control.Poke } {
     let watch = bloodtype.os.HotkeyWatch.new()
     loop {
         let event = bloodtype.os.Hotkeys.next(session, port, mut watch)
@@ -229,5 +229,4 @@ pub fn run_hotkeys(session: bloodtype.platform.Session, port: bloodtype.os.Hotke
         if done.send(.Native(.Hotkey(event))) is .Err(_) { break }
         bloodtype.control.Poke.poke()
     }
-    bloodtype.os.HotkeyWatch.close(move watch)
 }

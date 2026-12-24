@@ -192,7 +192,3 @@ pub fn linux_desktop_action(session: bloodtype.platform.Session, action: SystemA
         _ => .None
     }
 }
-
-/// KDE's KGlobalAccel action id for a shortcut. `id` is the port's numeric id so presses map back to
-/// it; the friendly name is the chord.
-pub fn kde_action_id(id: u32) -> str { "bloodtype-shortcut-${id}" }

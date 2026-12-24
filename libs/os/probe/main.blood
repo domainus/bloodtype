@@ -31,7 +31,7 @@ priv fn number(words: [str], i: u64) -> i64 fails { bloodtype.os.Refused } {
 }
 
 /// `hotkeys cmd+alt+j ctrl+space`: says which is pressed, until stopped.
-priv fn hotkeys(session: bloodtype.platform.Session, words: [str]) needs { AppLoop, bloodtype.os.Hotkeys, std.sys.Stdio, std.tasks.Tasks, std.sys.Process } fails { bloodtype.os.Refused } {
+priv fn hotkeys(session: bloodtype.platform.Session, words: [str]) needs { AppLoop, bloodtype.os.Hotkeys, std.sys.Stdio, std.tasks.Tasks } fails { bloodtype.os.Refused } {
     let port = bloodtype.os.Hotkeys.open()?
     let keys: Vec<bloodtype.os.Hotkey> = [bloodtype.os.Hotkey { id: i.to_u32(), chord: words[i].clone() } for i in 1..words.len()]
     bloodtype.os.Hotkeys.bind(port, keys)
@@ -43,7 +43,6 @@ priv fn hotkeys(session: bloodtype.platform.Session, words: [str]) needs { AppLo
                 std.sys.Stdio.eprintln("${event}")
                 if event is .Closed { break }
             }
-            bloodtype.os.HotkeyWatch.close(move watch)
         }
         run_app()
         let _ = listener.join()
