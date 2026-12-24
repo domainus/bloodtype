@@ -39,7 +39,7 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .ClickHint(at) => { let all = hints(s); if at < all.len() { press_caps(mut s, all[at].caps, mut cmds) } }
         .Shortcut(at) => {
             let list = row_actions(s)
-            if at < list.len() { run_action(mut s, list[at].does.clone(), mut cmds) }
+            if at < list.len() { take_action(mut s, list[at].does.clone(), at, mut cmds) }
         }
         .Field { at, change } => {
             edit_field(mut s, at) { mut input => type_into(mut input, change) }
@@ -170,10 +170,9 @@ pub fn dispatch(mut s: State, event: bloodtype.launcher.Event, mut cmds: ui.Cmds
             .Run(row) => run_row(mut s, row, mut cmds)
             .RunAction { menu, action, .. } => if action < s.actions.len() {
                 let does = s.actions[action].does.clone()
-                let inside = bloodtype.launcher.submenu(does).len()
+                if menu is .Top { take_action(mut s, does, s.places[action], mut cmds) }
                 // One level of submenus: one inside another opens nothing.
-                if inside == 0 { run_action(mut s, does, mut cmds) }
-                else if menu is .Top { dispatch(mut s, .OpenSubmenu { index: s.places[action], count: inside }, mut cmds) }
+                else if bloodtype.launcher.submenu(does).is_empty() { run_action(mut s, does, mut cmds) }
             }
             .PopView => pop(mut s, mut cmds)
             .ClearStack => if !s.stack.is_empty() { s.stack.clear(); refresh(mut s) }
@@ -382,6 +381,12 @@ pub fn run(mut s: State, id: bloodtype.launcher.ActionId, launch: Launch, mut cm
         .Ask(server) => ask_server(mut s, server, launch.text ?? "", mut cmds)
     }
     .Ok(())
+}
+
+/// Runs action `at` of the row's own, from ⌘K or by its shortcut: a submenu opens instead.
+priv fn take_action(mut s: State, does: bloodtype.launcher.Does, at: u64, mut cmds: ui.Cmds<Msg>) {
+    let inside = bloodtype.launcher.submenu(does).len()
+    if inside == 0 { run_action(mut s, does, mut cmds) } else { dispatch(mut s, .OpenSubmenu { index: at, count: inside }, mut cmds) }
 }
 
 priv fn run_action(mut s: State, does: bloodtype.launcher.Does, mut cmds: ui.Cmds<Msg>) {

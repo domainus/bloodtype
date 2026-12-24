@@ -282,7 +282,7 @@ pub fn camera_actions(s: State) -> Vec<bloodtype.launcher.Action> {
     [
         bloodtype.launcher.act("Take Photo", "enter", .Camera(.Photo))
         bloodtype.launcher.act("Copy Photo", "cmd+c", .Camera(.Copy))
-        bloodtype.launcher.act("Switch Camera…", "cmd+n", move switch)
+        bloodtype.launcher.act("Switch Camera…", "cmd+shift+s", move switch)
         bloodtype.launcher.act("Mirror", "cmd+m", .Camera(.Mirror))
     ]
 }

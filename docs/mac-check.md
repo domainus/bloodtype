@@ -122,7 +122,7 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
 - Dragging the search bar shows dashed guides on that screen; near one the panel snaps and the line
   turns solid. Escape puts it back.
 - Open Camera: the panel stays while macOS asks, and has the keyboard again after Allow and after Don't Allow
-  (`tccutil reset Camera app.bloodtype.BloodType` makes it ask again); ↵ puts a photo in Pictures; the light goes out when the
+  (`tccutil reset Camera app.bloodtype.BloodType` makes it ask again); ⌘⇧S lists the cameras; ↵ puts a photo in Pictures; the light goes out when the
   view closes, when Blood Type quits, and when it closes while the camera is still starting.
 - Uninstall Application (⌘K on an app, try it on one you can spare): the list has its files with sizes and
   icons, an App Store app is locked and says why, a click checks and unchecks. After the question a
