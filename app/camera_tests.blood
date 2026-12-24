@@ -19,6 +19,15 @@ test "a camera that starts after the view closed is stopped" {
     assert c.phase is .Off
 }
 
+test "the panel takes the keyboard back once the camera has started or was refused" {
+    let c = Camera {}
+    let _ = camera_step(mut c, .Open)
+    assert camera_step(mut c, .Started { attempt: 1, device: webcam("a"), cameras: [webcam("a")] })[0] is .TakeKeys
+    let no = Camera {}
+    let _ = camera_step(mut no, .Open)
+    assert camera_step(mut no, .Refused { attempt: 1, why: "no access" })[0] is .TakeKeys
+}
+
 test "switching stops one feed and starts the next" {
     let c = filming()
     let effects = camera_step(mut c, .Switch { to: .Some("camera B"), reply: .None })

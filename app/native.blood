@@ -121,8 +121,13 @@ fn camera_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, wires: Wires) -> bo
     for start in move std.mem.replace(mut s.native.camera.starts, []) { let _ = wires.camera.send(move start) }
     wires.link.mirrored.store(s.native.camera.mirrored, .Release)
     if s.native.camera.wants_still { s.native.camera.wants_still = false; wires.link.still.store(true, .Release) }
+    let takes_keys = std.mem.replace(mut s.native.camera.wants_keys, false) && camera_showing(s)
     let drawn = false
-    let _ = r.with_window(.Launcher) { mut w => drawn = camera_draws(mut s, mut w) }
+    let _ = r.with_window(.Launcher) { mut w =>
+        // Showing a panel that shows already gives it the keyboard.
+        if takes_keys { w.set_visible(true) }
+        drawn = camera_draws(mut s, mut w)
+    }
     if drawn { wires.link.full.store(false, .Release) }
     drawn
 }
