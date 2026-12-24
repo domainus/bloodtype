@@ -25,6 +25,7 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: scripts/guardrails.sh
+      - run: scripts/complexity.sh js
       - run: shellcheck scripts/install-linux.sh packaging/linux/bloodtype.sh
 
   linux:
@@ -55,6 +56,7 @@ jobs:
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - run: scripts/deps.sh
       - run: blood check app
+      - run: scripts/complexity.sh blood
       - name: Tests
         run: |
           failed=""

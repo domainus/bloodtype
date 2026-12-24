@@ -90,7 +90,7 @@ build/bloodtype --resources resources            # run it
 build/bloodtype --resources resources --snap out.png --scene open   # draw it into a file
 ```
 
-[`AGENTS.md`](AGENTS.md) has the rules and [`ARCHITECTURE.md`](ARCHITECTURE.md) where code goes. Run `scripts/guardrails.sh` before pushing. It also builds and runs on Linux, which is how it is developed without a Mac at hand: that needs Clang 19 (`BLOOD_CC=clang-19`), a Vulkan driver, wgpu-native, and the Wayland, XCB and HarfBuzz development packages ([`docs/linux.md`](docs/linux.md) names them for Fedora).
+[`AGENTS.md`](AGENTS.md) has the rules and [`ARCHITECTURE.md`](ARCHITECTURE.md) where code goes. Run `scripts/guardrails.sh` and `scripts/complexity.sh` before pushing. It also builds and runs on Linux, which is how it is developed without a Mac at hand: that needs Clang 19 (`BLOOD_CC=clang-19`), a Vulkan driver, wgpu-native, and the Wayland, XCB and HarfBuzz development packages ([`docs/linux.md`](docs/linux.md) names them for Fedora).
 
 ## License
 
