@@ -59,11 +59,13 @@ pub enum Method {
     SelectionFiles
     SystemRun
     ProcessRun
+    MCPTools
     MCPCall
+    MCPEvents
     BloodTypeRun
 }
 
-pub const METHODS: [Method; 55] = [
+pub const METHODS: [Method; 57] = [
     .LogInfo
     .LogWarn
     .EnvironmentGet
@@ -117,7 +119,9 @@ pub const METHODS: [Method; 55] = [
     .SelectionFiles
     .SystemRun
     .ProcessRun
+    .MCPTools
     .MCPCall
+    .MCPEvents
     .BloodTypeRun
 ]
 
@@ -176,7 +180,9 @@ pub fn Method.service(m: Method) -> str {
         .SelectionFiles => "Selection"
         .SystemRun => "System"
         .ProcessRun => "Process"
+        .MCPTools => "MCP"
         .MCPCall => "MCP"
+        .MCPEvents => "MCP"
         .BloodTypeRun => "BloodType"
     }
 }
@@ -236,7 +242,9 @@ pub fn Method.name(m: Method) -> str {
         .SelectionFiles => "Files"
         .SystemRun => "Run"
         .ProcessRun => "Run"
+        .MCPTools => "Tools"
         .MCPCall => "Call"
+        .MCPEvents => "Events"
         .BloodTypeRun => "Run"
     }
 }
@@ -297,7 +305,9 @@ pub fn Method.need(m: Method) -> Option<str> {
         .SelectionFiles => .Some("selection")
         .SystemRun => .Some("system")
         .ProcessRun => .Some("process")
+        .MCPTools => .Some("mcp")
         .MCPCall => .Some("mcp")
+        .MCPEvents => .Some("mcp.events")
         .BloodTypeRun => .None
     }
 }
@@ -313,6 +323,7 @@ pub fn permission(name: str) -> Option<Permission> {
         "notifications" => .Some(Permission { doc: "Show system notifications.", asks: false })
         "clipboard.read" => .Some(Permission { doc: "Read the clipboard and see every new copy (password managers' entries excluded).", asks: true })
         "selection" => .Some(Permission { doc: "Read what is selected in the app you came from: text, or files in Finder.", asks: true })
+        "window.read" => .Some(Permission { doc: "Read the text in the window you're in, each time you run one of its commands that asks for it.", asks: true })
         "calendar" => .Some(Permission { doc: "Read your calendars and events.", asks: true })
         "net:" => .Some(Permission { doc: "Send HTTP requests to that host.", asks: true })
         "oauth" => .Some(Permission { doc: "Sign in to a web service in the browser and keep its tokens.", asks: true })
@@ -326,6 +337,7 @@ pub fn permission(name: str) -> Option<Permission> {
         "text.expand" => .Some(Permission { doc: "Expand keywords wherever you type.", asks: true })
         "process" => .Some(Permission { doc: "Run programs on this computer.", asks: true })
         "mcp" => .Some(Permission { doc: "Call tools of the MCP servers set up in OpenCode.", asks: true })
+        "mcp.events" => .Some(Permission { doc: "Hear what the MCP servers set up in OpenCode report, such as a new issue.", asks: true })
         "bloodtype" => .Some(Permission { doc: "Run Blood Type's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.", asks: true })
         _ => .None
     }

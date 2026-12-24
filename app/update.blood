@@ -87,6 +87,7 @@ priv fn land(mut s: State, move done: Landed, mut cmds: ui.Cmds<Msg>) {
         .Native(done) => native_landed(mut s, move done, mut cmds)
         .Served { plugin, id, ok, value, after } => served(mut s, plugin, id, ok, value, after)
         .Front(app) => s.host.front = move app
+        .Glance { wanted, seen } => glanced(mut s, move wanted, seen, mut cmds)
         .Host(done) => host_landed(mut s, move done, mut cmds)
         .Ai(done) => ai_landed(mut s, move done, mut cmds)
     }
@@ -113,7 +114,7 @@ priv fn press_caps(mut s: State, caps: Vec<str>, mut cmds: ui.Cmds<Msg>) {
 
 fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
     // A question takes only its answers: ↵ and the primary button say yes, esc no.
-    if s.phase is .Asking(_) { if key is .Enter | .Escape { answer_question(mut s, key is .Enter, mut cmds) }; return }
+    if s.phase is .Asking(_) { if key is .Enter | .Escape { answer_question(mut s, if key is .Enter { .Yes } else { .No }, mut cmds) }; return }
     if key is .Escape && cancel_drag(mut s) || ai_press(mut s, key, mut cmds) || scroll_key(mut s, key) { return }
     let n = count(s)
     if s.phase is .Arguments(_) {
@@ -227,7 +228,7 @@ pub fn rescan(mut s: State) {
 
 /// The rows again, for a new query, view or catalog, from the top.
 pub fn refresh(mut s: State) {
-    let rows: Vec<bloodtype.launcher.Row> = if s.stack.is_empty() { mention_rows(s.ai.engine.servers.list, s.query.value) ?? root_list(s) }
+    let rows: Vec<bloodtype.launcher.Row> = if s.stack.is_empty() { mention_rows(s.ai.engine.servers.list, s.ai.engine.tools.list, s.query.value) ?? root_list(s) }
         else { match s.stack[s.stack.len() - 1].content { .Ready(page) => page.rows(s.query.value, s.now_ms), _ => [] } }
     s.rows = move rows
     layout_rows(mut s)
@@ -333,6 +334,7 @@ priv fn run_row(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
         }
         .AskAi => ask_from_root(mut s, s.query.value.clone(), mut cmds)
         .Mention(server) => complete_mention(mut s, server, mut cmds)
+        .Tool { server, tool } => if run_tool(mut s, server, tool, mut cmds) is .Err(why) { s.toast = .Some(why.clone()) }
     }
 }
 
@@ -368,6 +370,7 @@ pub fn run(mut s: State, id: bloodtype.launcher.ActionId, launch: Launch, mut cm
             "settings.open" => { dispatch(mut s, .Dismiss, mut cmds); open_settings(mut s, .General) }
             "shell.rescan-apps" => { rescan(mut s); dispatch(mut s, .Dismiss, mut cmds) }
             "shell.reload-plugins" => { ask_reload(mut s); dispatch(mut s, .Dismiss, mut cmds) }
+            "ai.window" => return ask_window(mut s, launch)
             "ai.quick" => open_ai(mut s, .None, mut cmds)
             "ai.history" => open_history(mut s, mut cmds)
             _ => return native_command(mut s, name, mut cmds) ?? .Err("There is no command `${name}`")

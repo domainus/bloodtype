@@ -40,6 +40,7 @@ Every user-facing action is also a `bloodtype <command>` ([`docs/cli.md`](docs/c
 - **New action, new command:** add it to `libs/control` (`command.blood`, a row in `table.blood` or `table_plugins.blood`, its CLI spelling in `cli.blood`), answer it in `app/answers.blood` (or the feature's own `*_answers.blood`) by calling what the UI calls, and run `python3 scripts/gen-contract.py`. Never a second implementation for the CLI, a tool or a plugin.
 - **Two layers for plugins:** something the OS can do (clipboard, selection, HTTP, files) is a plugin service with its own permission; anything Blood Type itself does is a command, reached through `BloodType.Run`. Never both.
 - Anything reachable by an action id (`app:`, `cmd:`, `plugin:`, `item:`, `file:<path>`, `ask:<server>`) already runs through `bloodtype run <id>`.
+- The one exception: what reads the window in front (`window: true` commands, Ask About This Window) runs only by a person's pick or hotkey (`app/glance.blood`). Never give the CLI, a tool or a plugin a way to read the screen.
 - Secrets never cross the socket, a command line or a log.
 
 ## Speed

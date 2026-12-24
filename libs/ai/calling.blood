@@ -1,0 +1,141 @@
+/// Tools called with no model (`Link.call_tool`) run in a session of their own, as do the watches of MCP
+/// events, and OpenCode's rules may want the user's yes there as they do in a chat. No chat shows it, so the app asks in a question of
+/// its own: `.AskCall` puts one up, `.DropCallAsk` takes it down, and `Event.DecideCall` is the answer.
+namespace bloodtype.ai
+
+/// What the model hears when a tool asks for more in the middle of such a call.
+priv const NO_FORM: str = "Blood Type can't answer a tool's questions outside a chat."
+
+/// OpenCode's permission for listening to a server's events.
+priv const WATCH_EVENT: str = "opencode_watch_mcp_event"
+
+/// Who works in such a session.
+@derive(Copy, Eq, Show)
+pub enum Caller {
+    /// `Link.call_tool`.
+    Tools
+    /// The watches of MCP events (`bloodtype-events.ts`).
+    Events
+}
+
+/// A session of theirs, and what OpenCode waits for in it.
+@derive(Eq)
+pub struct Calling {
+    pub caller: Caller
+    pub session: str
+    /// Oldest first.
+    pub asks: Vec<PermissionAsk> = []
+    /// Answered, though OpenCode may not have heard yet: a list read meanwhile still has them.
+    priv answered: Vec<str> = []
+    /// The reading of OpenCode's own list.
+    priv reading: Refresh = .Idle
+}
+
+/// Which of `Ai.calling` runs in `session`.
+priv fn calling_in(ai: Ai, session: str) -> Option<u64> {
+    for i in 0..ai.calling.len() { if ai.calling[i].session == session { return .Some(i) } }
+    .None
+}
+
+/// The question to answer next, of whichever caller.
+pub fn Ai.call_ask(ai: Ai) -> Option<PermissionAsk> {
+    for c in ai.calling { if !c.asks.is_empty() { return .Some(c.asks[0].clone()) } }
+    .None
+}
+
+/// `caller` runs in `session` from now on.
+priv fn calls_began(mut ai: Ai, caller: Caller, session: str, mut out: Out) {
+    if calling_in(ai, session) is .Some(_) { return }
+    for c in ai.calling { if c.caller == caller { drop_asks(c, mut out) } }
+    ai.calling.retain { c => c.caller != caller }
+    ai.calling.push(Calling { caller, session: session.clone() })
+    ai.calling[ai.calling.len() - 1].read(ai.service, mut out)
+}
+
+/// A call ended. When it gave up waiting, nothing says that its request went with it.
+priv fn call_ended(mut ai: Ai, mut out: Out) {
+    for i in 0..ai.calling.len() { if !ai.calling[i].asks.is_empty() || !(ai.calling[i].reading is .Idle) { ai.calling[i].read(ai.service, mut out) } }
+}
+
+fn Calling.did(mut c: Calling, service: Service, did: Did, mut out: Out) {
+    match did {
+        // News only says to look: a request may be gone again by the time it's heard of.
+        .Permission { .. } | .PermissionSettled { .. } => c.read(service, mut out)
+        .Form { form } => if service is .Ready { server } { out.work(.CancelForm { server: server.clone(), session: c.session.clone(), form: form.id.clone(), message: .Some(NO_FORM) }) }
+        _ => {}
+    }
+}
+
+/// The user's answer.
+priv fn decide_call(mut ai: Ai, request: str, decision: Decision, mut out: Out) {
+    let .Ready { server } = ai.service.clone() else { return }
+    for i in 0..ai.calling.len() {
+        if !(ai.calling[i].asks.any { a => a.request == request }) { continue }
+        ai.calling[i].drop_ask(request, mut out)
+        ai.calling[i].answered.push(request.clone())
+        out.work(.Reply { server, session: ai.calling[i].session.clone(), request: request.clone(), decision })
+        return
+    }
+}
+
+/// OpenCode didn't take an answer: what it still waits for is asked again.
+fn Calling.untaken(mut c: Calling, service: Service, why: str, mut out: Out) {
+    out.toast(why)
+    c.answered = []
+    c.read(service, mut out)
+}
+
+/// Reads what waits. A list on its way may be older than what was just heard, so it's read again.
+fn Calling.read(mut c: Calling, service: Service, mut out: Out) {
+    let .Ready { server } = service else { return }
+    if c.reading is .Idle { c.reading = .Asking; out.work(.ReadAsks { server: server.clone(), session: c.session.clone() }) } else { c.reading = .Stale }
+}
+
+priv fn call_asks_came(mut ai: Ai, session: str, result: Result<Vec<PermissionAsk>, str>, mut out: Out) {
+    // Of a session given up meanwhile.
+    let .Some(i) = calling_in(ai, session) else { return }
+    ai.calling[i].asks_came(ai.service, result, mut out)
+}
+
+priv fn Calling.asks_came(mut c: Calling, service: Service, result: Result<Vec<PermissionAsk>, str>, mut out: Out) {
+    let stale = c.reading is .Stale
+    c.reading = .Idle
+    if stale { c.read(service, mut out); return }
+    let .Ok(waiting) = result else { return }
+    for a in c.asks.clone() { if !(waiting.any { w => w.request == a.request }) { c.drop_ask(a.request, mut out) } }
+    c.answered.retain { r => waiting.any { w => w.request == r } }
+    for w in waiting {
+        if c.answered.contains(w.request) || c.asks.any({ a => a.request == w.request }) { continue }
+        c.asks.push(w.clone())
+        out.effects.push(.AskCall { ask: w.clone() })
+    }
+}
+
+priv fn Calling.drop_ask(mut c: Calling, request: str, mut out: Out) {
+    if !(c.asks.any { a => a.request == request }) { return }
+    c.asks.retain { a => a.request != request }
+    out.effects.push(.DropCallAsk { request: request.clone() })
+}
+
+priv fn drop_asks(c: Calling, mut out: Out) { for a in c.asks { out.effects.push(.DropCallAsk { request: a.request.clone() }) } }
+
+/// The service is gone: none of them can be answered any more.
+priv fn calls_lost(mut ai: Ai, mut out: Out) {
+    for i in 0..ai.calling.len() { drop_asks(ai.calling[i], mut out); ai.calling[i].asks = [] }
+}
+
+priv fn calls_resync(mut ai: Ai, mut out: Out) { for i in 0..ai.calling.len() { ai.calling[i].read(ai.service, mut out) } }
+
+/// What a call wants to do, in words: "Linear EU: create issue" for the tool `linear_eu_create_issue`.
+pub fn Ai.call_title(ai: Ai, ask: PermissionAsk) -> str {
+    // Its resource is the server.
+    if ask.action == WATCH_EVENT && !ask.resources.is_empty() {
+        let label = ask.resources[0].clone()
+        for s in ai.servers.list { if s.name == label { label = s.label() } }
+        return "${label}: hear its events"
+    }
+    for s in ai.servers.list {
+        if after(ask.action, "${mcp_namespace(s.name)}_") is .Some(tool) { return "${s.label()}: ${tool.replace("_", " ").replace("-", " ")}" }
+    }
+    asking(ask)
+}

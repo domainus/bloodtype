@@ -12,6 +12,8 @@ pub enum Target {
     AskAi
     /// An MCP server whose `@` mention is being typed: picking it completes the mention.
     Mention { server: str }
+    /// A tool of an MCP server, run with no model.
+    Tool { server: str, tool: str }
     /// The calculator's answer: `text` as shown, `copy` as copied.
     Answer { text: str, copy: str, note: Option<str> }
     /// Item `index` of the top view.
@@ -38,6 +40,8 @@ pub enum Group {
     UseWith
     /// With `@` typed: the MCP servers to ask with.
     Mentions
+    /// Under a mention: that server's tools.
+    Tools
     /// Section `at` of the top view, whose heading the view holds.
     Section { at: u64 }
 }
@@ -54,6 +58,7 @@ pub fn Group.heading(g: Group, query: str) -> str {
         .Files => "Files"
         .UseWith => "Use “${query.trim()}” with…"
         .Mentions => "Ask Quick AI with"
+        .Tools => "Run a Tool"
         .Section(_) => ""
     }
 }

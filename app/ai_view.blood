@@ -342,6 +342,7 @@ priv fn tray(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
         for i in 0..drafts.len() {
             v.stack_ix(i, ui.Box { w: .Hug, h: .Fixed(DRAFT_TILE + OUT) }) { mut v =>
                 v.row("tile", ui.Box { w: .Hug, h: .Fixed(DRAFT_TILE + OUT), pad: insets(0.0, OUT, OUT, 0.0) }) { mut v =>
+                    if drafts[i] is .Ready { file, .. } { v.on_click(.Ai(.Inspect(file.path.clone()))) }
                     match drafts[i] {
                         .Ready { file, .. } => { if file.is_image() { pictures += 1 }; tile(0, file, DRAFT_TILE, mut look, mut v) }
                         // Being copied, and a big picture scaled down.

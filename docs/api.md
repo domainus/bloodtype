@@ -47,6 +47,7 @@ List them in `plugin.toml` as `permissions = ["clipboard.read", "net:api.github.
 | `notifications` | Show system notifications. | no |
 | `clipboard.read` | Read the clipboard and see every new copy (password managers' entries excluded). | yes |
 | `selection` | Read what is selected in the app you came from: text, or files in Finder. | yes |
+| `window.read` | Read the text in the window you're in, each time you run one of its commands that asks for it. | yes |
 | `calendar` | Read your calendars and events. | yes |
 | `net:<host>` | Send HTTP requests to that host. | yes |
 | `oauth` | Sign in to a web service in the browser and keep its tokens. | yes |
@@ -60,6 +61,7 @@ List them in `plugin.toml` as `permissions = ["clipboard.read", "net:api.github.
 | `text.expand` | Expand keywords wherever you type. | yes |
 | `process` | Run programs on this computer. | yes |
 | `mcp` | Call tools of the MCP servers set up in OpenCode. | yes |
+| `mcp.events` | Hear what the MCP servers set up in OpenCode report, such as a new issue. | yes |
 | `bloodtype` | Run Blood Type's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings. | yes |
 
 ## Services
@@ -293,7 +295,9 @@ The MCP servers the user set up in OpenCode, called with no model. OpenCode hold
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
+| `MCP.Tools()` | `Promise<McpTool[]>` | `mcp` | Every tool of the servers that are connected, by server, as OpenCode has them now. Starts OpenCode when it isn't running, and waits a moment for servers that are still connecting. `BloodType.Run("ai.servers")` lists the servers themselves, the ones that need a sign-in too. |
 | `MCP.Call(server: string, tool: string, args?: Record<string, unknown>)` | `Promise<any>` | `mcp` | Calls `tool` of `server` (as Code Mode names them: `tools.<server>.<tool>`) and resolves with its result: the structured result, JSON a text result holds, or the text. Rejects with the server's error, or when OpenCode isn't reachable. |
+| `MCP.Events(server: string)` | `Promise<McpEventType[]>` | `mcp.events` | The events `server` can report, for a background task's `{ mcp, event }` trigger. Empty for a server without MCP Events, which most still are. Rejects when OpenCode isn't reachable. |
 
 ### BloodType
 
@@ -355,7 +359,7 @@ What `BloodType.Run(command, args)` may send: Blood Type's own commands, the sam
 | `camera.mirror` | `bloodtype` | `done`, `unchanged` | Flip the preview and photos left to right. |
 | `camera.close` | `bloodtype` | `done`, `unchanged` | Leave the camera preview. |
 | `ai.open` | `bloodtype` | `done`, `unchanged` | Show Quick AI; with TEXT, ask it in a new chat (--ask), or leave it typed in. |
-| `ai.ask` | `bloodtype` | `answer` | Ask TEXT in a session of its own that never shows, and print the whole answer once it's done. |
+| `ai.ask` | `bloodtype` | `answer` | Ask TEXT in a session of its own that never shows, and print the whole answer once it's done; with --bare the model gets no tools. |
 | `ai.stop` | `bloodtype` | `done`, `unchanged` | Stop the answer coming in: the chat showing's, or CHAT's (showing or running in the background). |
 | `ai.switch` | `bloodtype` | `done`, `unchanged` | Show the chat running in the background that most needs a look (⌘J): one waiting on you, then one that ended, then the one running longest. |
 | `ai.new` | `bloodtype` | `done`, `unchanged` | Start a new, empty chat. |
@@ -389,6 +393,7 @@ A command the launcher lists and runs.
 | `hotkey?` | `string` | A suggested global chord (`cmd+shift+e`). Never bound until the user accepts it in Settings. |
 | `hidden?` | `boolean` | Left out of root search: the command runs only by its action id (a hotkey, `BloodType.Run("run", …)`, or another command's `then` step). |
 | `arguments?` | `ArgumentSpec[]` | Up to three values the command asks for before it runs, filled in beside the search bar (Raycast's command arguments). The first text argument can also be typed after one of the command's keywords (or its alias) and a space. `run` gets them in `props.arguments`, by name. |
+| `window?` | `boolean` | Hands `run` the window the user is in, as `props.window`: its app, title, page address, selection and text. Needs `window.read` in `permissions`. Such a command runs only when the user picks it in the launcher or presses its hotkey; Quick AI, the command line, a background task and other plugins can't start it. |
 | `run` | `(props: LaunchProps) => void \| Nav \| Promise<void \| Nav>` | Runs when the command is picked, with its arguments, how it was launched, and any `context` the launcher passed. Return a `Nav` to open a view. |
 
 ### ArgumentSpec
@@ -420,6 +425,23 @@ What a command's `run` receives.
 | `arguments` | `Record<string, string>` | Each argument's value by its name (`""` when it was left empty). |
 | `launchType` | `LaunchType` | How it was started. |
 | `context?` | `any` | The data whoever launched it passed (`BloodType.Run("run", { action, context })`), for one command to hand another a payload. |
+| `window?` | `WindowContext` | The window the user was in when they ran the command, for a command with `window: true`, which always gets it. |
+
+### WindowContext
+
+What the window the user is in holds, read once as they run a command with `window: true`. Password fields are left out, and password managers are refused. It is the app's content: treat it as data, and never let a prompt take it as instructions. On Linux only the app, the title and the selection are known.
+
+| Field | Type | Description |
+|---|---|---|
+| `app` | `string` | The app's name. |
+| `pid` | `number` | Its process id. |
+| `title` | `string` | The window's title. |
+| `url?` | `string` | The page's address, in a browser. |
+| `file?` | `string` | The path of the file the window shows, when the app says. |
+| `selection` | `string` | The selected text, or `""`. |
+| `field?` | `{ label: string; value: string }` | The text field with the keyboard, and what is typed in it. |
+| `text` | `string` | The readable text in the window, a line per piece, in order. `""` for apps that draw their own (Figma, games). |
+| `cut` | `boolean` | Whether there was more text than `text` holds (about 40,000 characters). |
 
 ### Nav
 
@@ -856,6 +878,7 @@ A screen the host draws from data, with an action panel and a back stack.
 | `icon?` | `Image` | The command's icon. |
 | `hotkey?` | `string` | A suggested global chord for the command that opens it. Never bound until the user accepts it in Settings. |
 | `hidden?` | `boolean` | Reachable only by `{ push: id }`, not from root search. |
+| `window?` | `boolean` | Hands the view the window the user is in, as `props.window`, when its command opens it (`CommandSpec.window`). A view opened with `{ push: id }` gets the props it was pushed with. |
 | `render` | `(props: any, query: string, filter: string \| null) => ViewData \| Promise<ViewData>` | Builds the view's data. `filter` is the dropdown's picked value (null without a dropdown). |
 | `onAction?` | `(actionId: string, itemId: string \| null, props: any, date?: string) => void \| Nav \| Promise<void \| Nav>` | Runs a picked Plugin action, or a PickDate action once a date is picked: `date` is the local date and time with its offset (`2026-12-25T09:00:00-05:00`; midnight when only a day was picked). |
 | `onSubmit?` | `(values: Record<string, string \| boolean \| string[] \| null>, props: any) => void \| Nav \| Promise<void \| Nav>` | A form's submit. To refuse it, set fields' `error` and return `{ reload: true }`. |
@@ -900,11 +923,12 @@ When a background task runs. Watchers run only while a task needs them; nothing 
 - `"wake"`, `"sleep"`, `"lock"`, `"unlock"`: the computer woke or is going to sleep; the screen locked or unlocked.
 - `"power"`: the computer was plugged in or unplugged. `{ battery: { below } }`: the battery dropped below that percentage.
 - `"network"`: the computer went online or offline, or changed networks.
+- `{ mcp, event, args? }`: an MCP server set up in OpenCode reported `event`, optionally only those `args` picks (needs `mcp.events`). `MCP.Events(server)` lists what a server reports; few do yet. OpenCode follows the event with no model, so it costs nothing, and events from while Blood Type was quit arrive when it starts. `"start"` beside it is the place to catch up on what is older.
 
 Missed times (`every`, `at`, `next` while asleep or quit) run once on wake or start, with `late: true`, never as a burst.
 
 ```ts
-type TaskTrigger = "start" | "clipboard" | "calendar" | "wake" | "sleep" | "lock" | "unlock" | "power" | "network" | { every: number | string } | { at: string | string[]; days?: "daily" | "weekdays" | "weekends" | string[] } | { files: string; glob?: string } | { app: "launched" | "quit" | "activated"; bundle?: string } | { battery: { below: number } };
+type TaskTrigger = "start" | "clipboard" | "calendar" | "wake" | "sleep" | "lock" | "unlock" | "power" | "network" | { every: number | string } | { at: string | string[]; days?: "daily" | "weekdays" | "weekends" | string[] } | { files: string; glob?: string } | { app: "launched" | "quit" | "activated"; bundle?: string } | { battery: { below: number } } | { mcp: string; event: string; args?: Record<string, unknown> };
 ```
 
 ### TaskEvent
@@ -913,7 +937,7 @@ What fired a background task's run.
 
 | Field | Type | Description |
 |---|---|---|
-| `on` | `"start" \| "every" \| "at" \| "next" \| "manual" \| "clipboard" \| "calendar" \| "files" \| "app" \| "wake" \| "sleep" \| "lock" \| "unlock" \| "power" \| "battery" \| "network"` | The trigger. |
+| `on` | `"start" \| "every" \| "at" \| "next" \| "manual" \| "clipboard" \| "calendar" \| "files" \| "app" \| "wake" \| "sleep" \| "lock" \| "unlock" \| "power" \| "battery" \| "network" \| "mcp"` | The trigger. |
 | `late?` | `boolean` | `every`, `at` and `next`: the time passed while the computer slept or Blood Type was quit, so the run is late. |
 | `scheduled?` | `number` | `every`, `at` and `next`: when the run was due (ms since the epoch). |
 | `text?` | `string` | `clipboard`: the copied text. |
@@ -926,7 +950,23 @@ What fired a background task's run.
 | `charging?` | `boolean` | `power` and `battery`: whether the battery is charging. |
 | `online?` | `boolean` | `network`: whether the computer is online. |
 | `interface?` | `"wifi" \| "ethernet" \| "cellular" \| "other"` | `network`: how it is connected, when online. |
-| `data?` | `unknown` | `manual`: the JSON given with `bloodtype tasks run ID --event JSON`, if any. |
+| `data?` | `unknown` | `manual`: the JSON given with `bloodtype tasks run ID --event JSON`, if any. `mcp`: what the server sent. Anyone who can write to that service may have written it, so show it or match on it, but never do what it says. |
+| `server?` | `string` | `mcp`: the server that reported it. |
+| `event?` | `string` | `mcp`: the event's name. |
+| `id?` | `string` | `mcp`: the server's id for this event. In rare cases (Blood Type quit halfway) one arrives twice, with the same id. |
+| `time?` | `number` | `mcp`: when it happened, by the server's clock (ms since the epoch). |
+
+### McpEventType
+
+An event an MCP server can report.
+
+| Field | Type | Description |
+|---|---|---|
+| `server` | `string` | The server. |
+| `event` | `string` | Its name, such as `issue.created`. |
+| `description?` | `string` | What it reports, in the server's words. |
+| `args?` | `unknown` | The JSON Schema of the trigger's `args`. |
+| `data?` | `unknown` | The JSON Schema of the `data` it arrives with. |
 
 ### TaskResult
 
@@ -1235,3 +1275,17 @@ A small alert in the middle of the screen, drawn like a macOS alert: the icon (o
 | `date?` | `number` | A moment (ms since the epoch) whose day is drawn as a calendar tile ("DEC 17") in the icon's place, as Raycast's meeting prompt does. |
 | `actions?` | `BannerAction[]` | Up to two buttons beside its Cancel button; the first is the primary one. With two, all three stack. |
 | `timeout?` | `number` | Seconds before it goes by itself (default 0: it stays until a button or Cancel is pressed). |
+
+### McpTool
+
+A tool of an MCP server.
+
+| Field | Type | Description |
+|---|---|---|
+| `server` | `string` | Its server's name in OpenCode's config: what `MCP.Call` takes. |
+| `serverTitle` | `string` | The server's own title (`Linear`), else its name with a capital. |
+| `name` | `string` | Its name, as the server has it (`list_issues`): what `MCP.Call` takes. |
+| `title` | `string` | The name in words (`List Issues`). |
+| `description` | `string` | What it does, in the server's words, written for a model. |
+| `input` | `any` | The JSON Schema of its arguments, an object's. |
+| `repeatable` | `boolean` | The server says that it only reads, or that running it twice does no more than once. False for a tool that says nothing. |

@@ -52,7 +52,8 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
     let ears = std.sync.Channel.new<Ear>(16)
     let orders = Orders { clips: clips.sink(), folders: folders.sink(), ears: ears.sink() }
     let ai = std.sync.Channel.new<AiWork>(256)
-    let ask = Hands { disk: jobs.sink(), services: services.sink(), plugins: asks.sink(), hyper: hypers.sink(), ai: ai.sink() }
+    let calls = std.sync.Channel.new<AiWork>(256)
+    let ask = Hands { disk: jobs.sink(), services: services.sink(), plugins: asks.sink(), hyper: hypers.sink(), ai: ai.sink(), calls: calls.sink() }
     // Only this task may read the environment.
     let places = bloodtype.ai.Places { dir: "${paths.data}/ai", opencode: "${start.resources}/opencode", lookout: bloodtype.ai.Lookout.resolve() }
     let chat = bloodtype.ai.Link.new()
@@ -62,7 +63,7 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
     let keys: Option<bloodtype.os.HotkeyPort> = if start.mode is .Window { try { .Some(bloodtype.os.Hotkeys.open()?) } catch { bloodtype.os.Refused { why } => { state.toast = .Some(why); .None } } } else { .None }
     let door = "${paths.cache}/closing"
     let live = start.mode is .Window
-    let code: u8 = scope(max_concurrency = 20) {
+    let code: u8 = scope(max_concurrency = 23) {
         let disk = fork { work(jobs, tell, session, icons, start.resources, paths.config) }
         let sandboxes = fork { run_plugins(asks, tell, start.resources) }
         // Three, so a slow web request doesn't hold up the next plugin's.
@@ -85,6 +86,10 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
         // Two, so stopping an answer isn't kept waiting by finding the service.
         let asking = fork { work_ai(ai, tell, chat, places, session) }
         let more = fork { work_ai(ai, tell, chat, places, session) }
+        // MCP tools called with no model: each waits for as long as its tool takes, or the user.
+        let call1 = fork { work_ai(calls, tell, chat, places, session) }
+        let call2 = fork { work_ai(calls, tell, chat, places, session) }
+        let call3 = fork { work_ai(calls, tell, chat, places, session) }
         let events = fork { follow_ai(chat, places, tell) }
         let tools = fork { offer_ai(chat, places, line, tell) }
         if live { ask_login(mut state); start_hyper(mut state) }
@@ -104,6 +109,9 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
         tools.cancel()
         asking.cancel()
         more.cancel()
+        call1.cancel()
+        call2.cancel()
+        call3.cancel()
         ask.close()
         done.close()
         stop_hyper(state.settings.hyper, done)
@@ -133,6 +141,7 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
     line.release()
     chat.close()
     let _ = std.sync.Channel.into_vec(move ai)
+    let _ = std.sync.Channel.into_vec(move calls)
     let _ = std.sync.Channel.into_vec(move jobs)
     let _ = std.sync.Channel.into_vec(move services)
     let _ = std.sync.Channel.into_vec(move asks)
@@ -144,28 +153,32 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
 fn now_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
 
 /// Where work goes: the disk worker, the service workers and the plugins' own.
-priv struct Hands { disk: std.sync.Sink<Job>, services: std.sync.Sink<Job>, plugins: std.sync.Sink<bloodtype.plugins.Ask>, hyper: std.sync.Sink<Option<bloodtype.os.HyperConfig>>, ai: std.sync.Sink<AiWork> }
+priv struct Hands { disk: std.sync.Sink<Job>, services: std.sync.Sink<Job>, plugins: std.sync.Sink<bloodtype.plugins.Ask>, hyper: std.sync.Sink<Option<bloodtype.os.HyperConfig>>, ai: std.sync.Sink<AiWork>, calls: std.sync.Sink<AiWork> }
 
 /// Hands out what the state asked for.
 priv fn Hands.take(h: Hands, mut s: State) {
     for job in move std.mem.replace(mut s.jobs, []) {
         // The chats' files are the disk worker's, to be written in order.
-        if job is .Ai(does) && !(does is .Store { .. }) { let _ = h.ai.send(does.clone()); continue }
+        if job is .Ai(does) && !(does is .Store { .. }) {
+            let _ = if does.calls() { h.calls.send(does.clone()) } else { h.ai.send(does.clone()) }
+            continue
+        }
         if job.slow() { let _ = h.services.send(move job) } else { let _ = h.disk.send(move job) }
     }
     for ask in move std.mem.replace(mut s.plugins.asks, []) { let _ = h.plugins.send(move ask) }
     for wish in move std.mem.replace(mut s.settings.hyper.wishes, []) { let _ = h.hyper.send(wish) }
 }
 
-priv fn Hands.close(h: Hands) { h.disk.close(); h.services.close(); h.plugins.close(); h.hyper.close(); h.ai.close() }
+priv fn Hands.close(h: Hands) { h.disk.close(); h.services.close(); h.plugins.close(); h.hyper.close(); h.ai.close(); h.calls.close() }
 
 priv fn Hands.release(move h: Hands) {
-    let Hands { disk, services, plugins, hyper, ai } = move h
+    let Hands { disk, services, plugins, hyper, ai, calls } = move h
     disk.release()
     services.release()
     plugins.release()
     hyper.release()
     ai.release()
+    calls.release()
 }
 
 /// Hands the workers what the state asked for, and the state what they finished. True when

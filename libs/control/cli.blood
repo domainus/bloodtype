@@ -24,6 +24,8 @@ priv struct Flags {
     theme: Option<str>
     explain: bool
     ask: bool
+    bare: bool
+    answer: bool
 }
 
 /// Whether these arguments are a CLI command (otherwise the app runs). Any first word that isn't a
@@ -73,6 +75,8 @@ priv fn take_flags(mut words: Vec<str>) -> Flags fails { Usage } {
         theme: take_flag(mut words, "--theme")?
         explain: take_switch(mut words, "--explain")
         ask: take_switch(mut words, "--ask")
+        bare: take_switch(mut words, "--bare")
+        answer: take_switch(mut words, "--answer")
     }
 }
 
@@ -83,6 +87,8 @@ priv fn check_flags(c: Command, f: Flags) fails { Usage } {
     if f.theme.is_some() && !(c is .Panel(.Preview { .. })) { fail Usage { why: "--theme only goes with preview" } }
     let runs = f.query.is_some() || f.arguments.is_some() || f.then.is_some() || (f.context.is_some() && !(c is .Panel(.Preview { view: .Some(_), .. })))
     if runs && !(c is .Panel(.Run { .. })) { fail Usage { why: "--query, --arg and --context only go with run (and --context with preview view)" } }
+    if f.bare && !(c is .Ai(.Ask { .. })) { fail Usage { why: "--bare only goes with ai ask TEXT" } }
+    if f.answer && !(c is .Ai(.Save { .. })) { fail Usage { why: "--answer only goes with ai save" } }
     if f.ask && !(c is .Ai(.Open { prompt: .Some(_), .. })) { fail Usage { why: "--ask only goes with ai open TEXT" } }
 }
 
@@ -264,7 +270,7 @@ priv fn ai(w: [str], f: Flags) -> Command needs { std.sys.Env } fails { Usage } 
     let one = given(w, 2)
     match w[1] {
         "open" => .Ai(.Open { prompt: if n > 2 { .Some(rest(w, 2)) } else { .None }, ask: f.ask })
-        "ask" if n > 2 => .Ai(.Ask { prompt: rest(w, 2) })
+        "ask" if n > 2 => .Ai(.Ask { prompt: rest(w, 2), bare: f.bare })
         "stop" if n < 4 => .Ai(.Stop { chat: one })
         "switch" if n == 2 => .Ai(.Switch)
         "new" if n == 2 => .Ai(.New)
@@ -285,7 +291,7 @@ priv fn ai(w: [str], f: Flags) -> Command needs { std.sys.Env } fails { Usage } 
         "save" => {
             let turn: Option<u64> = if n > 2 { number(w[2]) } else { .None }
             let from: u64 = if turn.is_some() { 3 } else { 2 }
-            .Ai(.Save { turn, title: if n > from { .Some(rest(w, from)) } else { .None } })
+            .Ai(.Save { turn, title: if n > from { .Some(rest(w, from)) } else { .None }, answer: f.answer })
         }
         "model" if n > 2 => .Ai(.Model { model: rest(w, 2) })
         "attach" if n > 2 => .Ai(.Attach { files: [absolute(file) for file in w[2..n]] })

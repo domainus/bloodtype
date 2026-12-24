@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "mcp-tools"
+name = "MCP Tools"
+version = "0.1.0"
+contract = "0.4"
+description = "Search the tools of the MCP servers set up in OpenCode, run them with no model, and pin the ones you use as commands."
+permissions = ["mcp", "clipboard.write"]

@@ -61,6 +61,10 @@ pub fn run_services(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, se
             }
             .Native(job) => match native_work(session, move job) { .Some(told) => .Native(told), .None => continue }
             .Front => .Front(bloodtype.os.Desktop.frontmost(session))
+            .Glance { wanted, front } => {
+                let seen: Result<bloodtype.os.WindowText, str> = try { .Ok(read_window(session, front)?) } catch { bloodtype.os.Refused { why } => .Err(why) }
+                .Glance { wanted, seen }
+            }
             .Host(job) => .Host(host_work(session, move job))
             _ => continue
         }

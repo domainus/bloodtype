@@ -28,6 +28,7 @@ First of all, that it links: the build names several frameworks and one undocume
 - The open dialog (`Files.pick`) needs the app's own loop, so only the app can show it: it comes up in
   front of the launcher, the app still draws behind it, Cancel gives nothing. The launcher stays, and
   typing goes to it at once when the dialog closes.
+- The app's own icon is clear, not static, in System Settings > Privacy & Security > Input Monitoring.
 
 ## Shortcuts, pasting, clipboard
 
@@ -51,6 +52,20 @@ First of all, that it links: the build names several frameworks and one undocume
   bar and Dock on each), `left-half PID`, `fullscreen PID` twice.
 - A window with a smallest size (System Settings) ends up inside the screen.
 - `/tmp/probe menus PID` lists shortcuts as the menus draw them; `menu PID File "New Window"` runs one.
+
+## The window in front, as context
+
+`sleep 3; probe window` (`libs/os/probe`) prints what is read from the app you switch to, and how long it took.
+
+- Mail, Notes, TextEdit: title, text in reading order, the selection, the field you type in.
+- Safari, Chrome, Firefox: `url` is the page's address and `text` the page, not the tabs and toolbar.
+  Chrome may take up to two seconds the first time; its windows still animate and tile afterwards.
+- Slack, VS Code (Electron): text comes, also the first time.
+- A password field on a web page and in a native app: its contents appear nowhere. 1Password is refused.
+- Ask About This Window from the launcher and from a hotkey: a chip named after the window, a click on it
+  opens the text, ⌫ removes it, nothing is sent before ↵.
+- Demo Draft a Reply with a hotkey: the reply lands in the app you were in.
+- Without Accessibility: it says so and System Settings opens at the list.
 
 ## System actions
 

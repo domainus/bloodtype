@@ -36,7 +36,7 @@ pub fn service(mut s: State, plugin: str, move call: bloodtype.plugins.Call, mut
         .Err(why) => { refuse(mut s, plugin, call.id, why); return }
         .Ok(.Some(permission)) => match verdict(s, plugin, permission) {
             .Allow => {}
-            .Ask => { ask_permission(mut s, plugin, permission, move call, mut cmds); return }
+            .Ask => { ask_permission(mut s, plugin, permission, .Call(move call), mut cmds); return }
             .Refuse(why) => { refuse(mut s, plugin, call.id, why); return }
         }
         _ => {}
@@ -123,6 +123,8 @@ fn perform_service(mut s: State, plugin: str, move call: bloodtype.plugins.Call,
             send_service(mut s, plugin, m, move call, .None, .Nothing)
         }
         .CalendarRequestAccess => send_service(mut s, plugin, m, move call, .None, .CalendarAsked)
+        .MCPTools => s.jobs.push(.Ai(.Tools { plugin: plugin.clone(), id: call.id }))
+        .MCPEvents => s.jobs.push(.Ai(.EventTypes { plugin: plugin.clone(), id: call.id, server: text_arg(call, 0) }))
         .MCPCall => s.jobs.push(.Ai(.Call { plugin: plugin.clone(), id: call.id, server: text_arg(call, 0), tool: text_arg(call, 1), args: if call.args.len() > 2 { call.args[2].clone() } else { std.json.ObjectBuilder.finish(std.json.object()) } }))
         _ => send_service(mut s, plugin, m, move call, .None, .Nothing)
     }

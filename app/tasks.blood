@@ -29,6 +29,7 @@ pub enum Fire {
     Power { power: bloodtype.os.Power }
     Battery { power: bloodtype.os.Power }
     Network { network: bloodtype.os.Network }
+    Mcp { event: bloodtype.ai.McpEvent }
 }
 
 /// Its `on` in the event.
@@ -45,6 +46,7 @@ pub fn Fire.name(f: Fire) -> str {
         .Power(_) => "power"
         .Battery(_) => "battery"
         .Network(_) => "network"
+        .Mcp(_) => "mcp"
     }
 }
 
@@ -70,6 +72,13 @@ fn Fire.event(f: Fire) -> std.json.Value {
         .Network(n) => {
             o.push("online", .Bool(n.online))
             if n.by is .Some(by) { o.push("interface", .Str(match by { .Wifi => "wifi", .Ethernet => "ethernet", .Cellular => "cellular", .Other => "other" })) }
+        }
+        .Mcp(e) => {
+            o.push("server", .Str(e.watch.server.clone()))
+            o.push("event", .Str(e.watch.event.clone()))
+            o.push("id", .Str(e.id.clone()))
+            o.push("time", std.json.Value.from_u64(e.at_ms))
+            o.push("data", e.data.clone())
         }
         _ => {}
     }
@@ -158,7 +167,7 @@ priv const TASK_LIMIT_MS: u64 = 60_000
 priv const LATE_MS: u64 = 60_000
 /// Failures in a row that switch a task off.
 priv const MOST_FAILURES: u64 = 5
-/// Copies waiting behind a run, at most: the oldest go first.
+/// Copies, or anything else that waits in full, behind a run, at most: the oldest go first.
 priv const QUEUED: u64 = 100
 
 /// How long to rest after this many failures in a row.
@@ -293,7 +302,7 @@ priv fn Task.fail_run(mut t: Task, why: str, now: u64, mut out: Vec<TaskEffect>)
     } else { t.phase = .Resting { until: now + rest(t.failures), queued: move queued } }
 }
 
-/// Holds what fired during a run: every copy and manual run in order (history must not drop one),
+/// Holds what fired during a run: every copy, MCP event and manual run in order (none may be dropped),
 /// changed files gathered into one run, and only the latest of anything else.
 priv fn hold(mut queued: Vec<Fire>, move fire: Fire) {
     if fire is .Files(paths) {
@@ -304,7 +313,7 @@ priv fn hold(mut queued: Vec<Fire>, move fire: Fire) {
             queued[i] = .Files(move all)
             return
         }
-    } else if fire is .Clipboard(_) | .Manual(_) {
+    } else if fire is .Clipboard(_) | .Manual(_) | .Mcp(_) {
         if queued.len() >= QUEUED { let _ = queued.try_remove(0) }
     } else {
         let name = fire.name()
@@ -360,6 +369,7 @@ fn trigger_line(g: bloodtype.plugins.Trigger) -> str {
         "power" => "when plugged in or unplugged"
         "battery" => "when the battery drops below ${g.below}%"
         "network" => "when the network changes"
+        "mcp" => "when ${g.server} reports ${g.event}"
         other => "on ${other}"
     }
 }

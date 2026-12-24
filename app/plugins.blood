@@ -186,6 +186,8 @@ pub fn plugin_news(mut s: State, move news: bloodtype.plugins.News, move slice: 
             let gone = [s.plugins.running[i].manifest.id.clone() for i in 0..s.plugins.running.len() if s.plugins.running[i].starts <= s.plugins.before]
             for id in gone { drop_plugin(mut s, id) }
             s.plugins.loading = s.plugins.loading.saturating_sub(1)
+            // Only now is it known which MCP events are wanted.
+            s.host.watch.stale = true
             sync_calc(mut s)
             keep_loads(mut s)
         }

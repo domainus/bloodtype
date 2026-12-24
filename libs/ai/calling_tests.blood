@@ -1,0 +1,150 @@
+/// Proves that the questions the app shows for tools called with no model are the ones OpenCode waits
+/// on, whatever order the calls, the event stream, the workers and the user act in.
+namespace bloodtype.ai
+
+priv const CALLS: u64 = 2
+
+priv struct Desk {
+    ai: Ai
+    /// The requests OpenCode waits on, and the questions the app has up.
+    waiting: Vec<str> = []
+    up: Vec<str> = []
+    /// Events the stream has yet to hand over, and jobs a worker has yet to finish. A list is read
+    /// first and handed over later.
+    wire: Vec<Event> = []
+    jobs: Vec<Job> = []
+    read: Vec<Vec<str>> = []
+    asked: u64 = 0
+    drops: u64 = 0
+}
+
+@derive(Copy, Eq, Show)
+priv enum Act { Ask, GiveUp { i: u64 }, Hear, Work { i: u64 }, HandOver, Decide { i: u64 }, Drop }
+
+priv fn Desk.key(d: Desk) -> str {
+    let k = "${d.asked}.${d.drops}|${d.waiting}|${d.up}|${d.read}|${d.ai.calling[0].answered}|${d.ai.calling[0].reading}|"
+    for e in d.wire { k.push(match e { .Session { did: .Permission { ask }, .. } => "+${ask.request}", .Session { did: .PermissionSettled { request }, .. } => "-${request}", _ => "e" }) }
+    for j in d.jobs { k.push(match j { .Reply { request, .. } => "r${request}", _ => "l" }) }
+    k
+}
+
+impl std.Eq for Desk { fn eq(a: Self, b: Self) -> bool { a.key() == b.key() } }
+impl std.Hash for Desk { fn hash(x: Self) -> u64 { x.key().hash() } }
+
+priv fn a_request(id: str) -> PermissionAsk { PermissionAsk { request: id.clone(), action: "toy_go", resources: ["*"], message: .None } }
+
+priv fn hand(mut d: Desk, event: Event) {
+    for e in step(mut d.ai, event) {
+        match e {
+            .AskCall { ask } => d.up.push(ask.request.clone())
+            .DropCallAsk { request } => d.up.retain { r => r != request }
+            .Work { job } => if job is .Reply { .. } | .ReadAsks { .. } { d.jobs.push(job.clone()) }
+            _ => {}
+        }
+    }
+}
+
+priv fn without<T: std.Clone>(list: Vec<T>, i: u64) -> Vec<T> {
+    let out: Vec<T> = []
+    for n in 0..list.len() { if n != i { out.push(list[n].clone()) } }
+    out
+}
+
+priv struct Desks {}
+
+impl verify.Model<Desk, Act> for Desks {
+    fn init(_m: Self, mut out: Vec<Desk>) {
+        let d = Desk { ai: Ai.new(bloodtype.store.Store { dir: "/d", mode: .ReadOnly }, 0) }
+        if Server.local("http://localhost:1", .None) is .Some(server) { hand(mut d, .Connected { found: .Ok(server.clone()) }) }
+        hand(mut d, .CallsBegan { caller: .Tools, session: "s" })
+        out.push(d)
+    }
+
+    fn actions(_m: Self, d: Desk, mut out: Vec<Act>) {
+        if d.asked < CALLS { out.push(.Ask) }
+        for i in 0..d.waiting.len() { out.push(.GiveUp { i }) }
+        if !d.wire.is_empty() { out.push(.Hear) }
+        for i in 0..d.jobs.len() { out.push(.Work { i }) }
+        if !d.read.is_empty() { out.push(.HandOver) }
+        for i in 0..d.up.len() { out.push(.Decide { i }) }
+        if d.drops == 0 { out.push(.Drop) }
+    }
+
+    fn step(_m: Self, from: Desk, a: Act) -> Option<Desk> {
+        let d = from.clone()
+        match a {
+            .Ask => {
+                d.asked += 1
+                d.waiting.push("p${d.asked}")
+                d.wire.push(.Session { session: "s", did: .Permission { ask: a_request("p${d.asked}") } })
+            }
+            // The call ran out of time: OpenCode forgets its request, and says nothing.
+            .GiveUp { i } => { d.waiting = without(d.waiting, i); hand(mut d, .CallEnded) }
+            .Hear => { let first = d.wire[0].clone(); d.wire = without(d.wire, 0); hand(mut d, first) }
+            .Work { i } => {
+                let job = d.jobs[i].clone()
+                d.jobs = without(d.jobs, i)
+                match job {
+                    .Reply { request, .. } => if d.waiting.contains(request) {
+                        d.waiting.retain { r => r != request }
+                        d.wire.push(.Session { session: "s", did: .PermissionSettled { request: request.clone() } })
+                    } else { hand(mut d, .Unanswered { session: "s", why: "gone" }) }
+                    _ => d.read.push(d.waiting.clone())
+                }
+            }
+            .HandOver => { let list = d.read[0].clone(); d.read = without(d.read, 0); let result: Result<Vec<PermissionAsk>, str> = .Ok([a_request(r) for r in list]); hand(mut d, .CallAsksCame { session: "s", result }) }
+            .Decide { i } => hand(mut d, .DecideCall { request: d.up[i].clone(), decision: .Once })
+            // The stream lost what it had yet to say.
+            .Drop => { d.drops += 1; d.wire = []; hand(mut d, .Resync) }
+        }
+        .Some(d)
+    }
+
+    fn check(_m: Self, d: Desk, mut broken: Vec<verify.FailureId>) {
+        if d.up != [a.request.clone() for a in d.ai.calling[0].asks] { broken.push(verify.FailureId.invariant("calls", .Custom("the app shows what the engine holds"))) }
+        if d.wire.is_empty() && d.jobs.is_empty() && d.read.is_empty() {
+            let (up, waiting) = (d.up.clone(), d.waiting.clone())
+            if up.any({ r => !waiting.contains(r) }) || waiting.any({ r => !up.contains(r) }) { broken.push(verify.FailureId.invariant("calls", .Custom("once all is heard, what waits is what's asked"))) }
+        }
+    }
+}
+
+test "a call's question is up just while OpenCode waits on it, however late anything comes in" {
+    let proof = verify.spec<Desks, Desk, Act>(Desks {}).try_explore(.{ name: "calls" }).verdict
+    if proof is .Violated { id, witness: .Trace { steps, .. }, .. } {
+        let _ = dbg(id.text())
+        let states: Vec<Desk> = []
+        verify.Model.init(Desks {}, mut states)
+        let d = states[0].clone()
+        for m in steps { d = verify.Model.step(Desks {}, d, m) ?? d; let _ = dbg("${m} -> ${d.key()}") }
+    }
+    assert(proof is .Proved { .. })
+}
+
+test "a call's question names the server, and `ai allow` answers it" {
+    let ai = Ai.new(bloodtype.store.Store { dir: "/d", mode: .ReadOnly }, 0)
+    ai.servers.list = [McpServer { name: "linear eu", title: .Some("Linear"), status: .Connected }]
+    if Server.local("http://localhost:1", .None) is .Some(server) { let _ = step(mut ai, .Connected { found: .Ok(server.clone()) }) }
+    let _ = step(mut ai, .CallsBegan { caller: .Tools, session: "s" })
+    let ask = PermissionAsk { request: "p", action: "${mcp_namespace("linear eu")}_create_issue", resources: ["*"], message: .None }
+    assert(ai.call_title(ask) == "Linear: create issue")
+    assert(ai.call_title(PermissionAsk { request: "q", action: WATCH_EVENT.clone(), resources: ["linear eu"], message: .None }) == "Linear: hear its events")
+    let _ = step(mut ai, .CallAsksCame { session: "s", result: .Ok([ask.clone()]) })
+    let effects = step(mut ai, .DecideCall { request: "p", decision: .Always })
+    assert(effects.any { e => e is .DropCallAsk { .. } } && effects.any { e => e is .Work { job: .Reply { decision: .Always, .. } } })
+}
+
+test "tools and events each have a session, and a question goes to the one that asked it" {
+    let ai = Ai.new(bloodtype.store.Store { dir: "/d", mode: .ReadOnly }, 0)
+    if Server.local("http://localhost:1", .None) is .Some(server) { let _ = step(mut ai, .Connected { found: .Ok(server.clone()) }) }
+    let _ = step(mut ai, .CallsBegan { caller: .Tools, session: "tools" })
+    let _ = step(mut ai, .CallsBegan { caller: .Events, session: "events" })
+    let _ = step(mut ai, .CallAsksCame { session: "tools", result: .Ok([a_request("t")]) })
+    let _ = step(mut ai, .CallAsksCame { session: "events", result: .Ok([a_request("e")]) })
+    let effects = step(mut ai, .DecideCall { request: "e", decision: .Once })
+    assert(effects.any { e => e is .Work { job: .Reply { session, .. } } && session == "events" })
+    // A new session for one leaves the other's question up.
+    let effects = step(mut ai, .CallsBegan { caller: .Events, session: "events 2" })
+    assert(!(effects.any { e => e is .DropCallAsk { .. } }))
+    assert(ai.call_ask() is .Some(ask) && ask.request == "t")
+}

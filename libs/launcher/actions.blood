@@ -48,7 +48,7 @@ pub enum Pin { Add, Remove, Up, Down }
 
 /// Quick AI's own actions, on its chat or in Chat History.
 @derive(Copy, Eq, Show)
-pub enum AiDoes { Stop, Switch, Paste, Copy, Regenerate, Save, New, History, Open, Delete, DeleteAll }
+pub enum AiDoes { Stop, Switch, Paste, Copy, Regenerate, Save, SaveAnswering, New, History, Open, Delete, DeleteAll }
 
 pub fn AiDoes.symbol(d: AiDoes) -> str {
     match d {
@@ -118,6 +118,7 @@ pub fn for_row(catalog: bloodtype.catalog.Catalog, row: Row, macos: bool, own: [
     let groups: Vec<Vec<Action>> = []
     match row.target {
         .AskAi => groups.push([act("Ask AI", "enter", .Primary)])
+        .Tool { .. } => groups.push([act("Run Tool", "enter", .Primary)])
         .Mention(_) => groups.push([act("Complete", "enter", .Primary)])
         .Argument { .. } => groups.push([act("Run", "enter", .Primary)])
         .ViewItem(_) => {}

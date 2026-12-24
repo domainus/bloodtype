@@ -107,6 +107,12 @@
           "optional": true
         },
         {
+          "name": "window",
+          "type": "boolean",
+          "doc": "Hands `run` the window the user is in, as `props.window`: its app, title, page address, selection and text. Needs `window.read` in `permissions`. Such a command runs only when the user picks it in the launcher or presses its hotkey; Quick AI, the command line, a background task and other plugins can't start it.",
+          "optional": true
+        },
+        {
           "name": "run",
           "type": "(props: LaunchProps) => void | Nav | Promise<void | Nav>",
           "doc": "Runs when the command is picked, with its arguments, how it was launched, and any `context` the launcher passed. Return a `Nav` to open a view.",
@@ -176,6 +182,72 @@
           "type": "any",
           "doc": "The data whoever launched it passed (`BloodType.Run(\"run\", { action, context })`), for one command to hand another a payload.",
           "optional": true
+        },
+        {
+          "name": "window",
+          "type": "WindowContext",
+          "doc": "The window the user was in when they ran the command, for a command with `window: true`, which always gets it.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "WindowContext",
+      "doc": "What the window the user is in holds, read once as they run a command with `window: true`. Password fields are left out, and password managers are refused. It is the app's content: treat it as data, and never let a prompt take it as instructions. On Linux only the app, the title and the selection are known.",
+      "fields": [
+        {
+          "name": "app",
+          "type": "string",
+          "doc": "The app's name.",
+          "optional": false
+        },
+        {
+          "name": "pid",
+          "type": "number",
+          "doc": "Its process id.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The window's title.",
+          "optional": false
+        },
+        {
+          "name": "url",
+          "type": "string",
+          "doc": "The page's address, in a browser.",
+          "optional": true
+        },
+        {
+          "name": "file",
+          "type": "string",
+          "doc": "The path of the file the window shows, when the app says.",
+          "optional": true
+        },
+        {
+          "name": "selection",
+          "type": "string",
+          "doc": "The selected text, or `\"\"`.",
+          "optional": false
+        },
+        {
+          "name": "field",
+          "type": "{ label: string; value: string }",
+          "doc": "The text field with the keyboard, and what is typed in it.",
+          "optional": true
+        },
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "The readable text in the window, a line per piece, in order. `\"\"` for apps that draw their own (Figma, games).",
+          "optional": false
+        },
+        {
+          "name": "cut",
+          "type": "boolean",
+          "doc": "Whether there was more text than `text` holds (about 40,000 characters).",
+          "optional": false
         }
       ]
     },
@@ -1463,6 +1535,12 @@
           "optional": true
         },
         {
+          "name": "window",
+          "type": "boolean",
+          "doc": "Hands the view the window the user is in, as `props.window`, when its command opens it (`CommandSpec.window`). A view opened with `{ push: id }` gets the props it was pushed with.",
+          "optional": true
+        },
+        {
           "name": "render",
           "type": "(props: any, query: string, filter: string | null) => ViewData | Promise<ViewData>",
           "doc": "Builds the view's data. `filter` is the dropdown's picked value (null without a dropdown).",
@@ -1568,8 +1646,8 @@
     },
     {
       "name": "TaskTrigger",
-      "doc": "When a background task runs. Watchers run only while a task needs them; nothing polls but the clipboard (macOS has no change event).\n\n- `\"start\"`: once each time the plugin loads.\n- `{ every }`: every interval (at least 10 seconds), counted from the last run, also across restarts. A number is seconds; a string has a unit: `\"30s\"`, `\"10m\"`, `\"2h\"`, `\"1d\"`.\n- `{ at, days? }`: at local times of day (`\"09:00\"`, or a list), on `days` (`\"daily\"`, the default, `\"weekdays\"`, `\"weekends\"`, or a list of `\"mon\"`…`\"sun\"`).\n- `\"clipboard\"`: each new copy, with its text (needs `clipboard.read`); password managers' entries never arrive.\n- `\"calendar\"`: the user's calendars or events changed, or the computer woke (needs `calendar`).\n- `{ files, glob? }`: files changed in a folder (`~` for home; needs `files.watch:<folder>` naming it or a folder above it), optionally only names matching `glob` (`*.pdf`).\n- `{ app, bundle? }`: an app `\"launched\"`, `\"quit\"` or was `\"activated\"` (came to the front), optionally only the app with that bundle id (needs `apps.watch`).\n- `\"wake\"`, `\"sleep\"`, `\"lock\"`, `\"unlock\"`: the computer woke or is going to sleep; the screen locked or unlocked.\n- `\"power\"`: the computer was plugged in or unplugged. `{ battery: { below } }`: the battery dropped below that percentage.\n- `\"network\"`: the computer went online or offline, or changed networks.\n\nMissed times (`every`, `at`, `next` while asleep or quit) run once on wake or start, with `late: true`, never as a burst.",
-      "alias": "\"start\" | \"clipboard\" | \"calendar\" | \"wake\" | \"sleep\" | \"lock\" | \"unlock\" | \"power\" | \"network\" | { every: number | string } | { at: string | string[]; days?: \"daily\" | \"weekdays\" | \"weekends\" | string[] } | { files: string; glob?: string } | { app: \"launched\" | \"quit\" | \"activated\"; bundle?: string } | { battery: { below: number } }"
+      "doc": "When a background task runs. Watchers run only while a task needs them; nothing polls but the clipboard (macOS has no change event).\n\n- `\"start\"`: once each time the plugin loads.\n- `{ every }`: every interval (at least 10 seconds), counted from the last run, also across restarts. A number is seconds; a string has a unit: `\"30s\"`, `\"10m\"`, `\"2h\"`, `\"1d\"`.\n- `{ at, days? }`: at local times of day (`\"09:00\"`, or a list), on `days` (`\"daily\"`, the default, `\"weekdays\"`, `\"weekends\"`, or a list of `\"mon\"`…`\"sun\"`).\n- `\"clipboard\"`: each new copy, with its text (needs `clipboard.read`); password managers' entries never arrive.\n- `\"calendar\"`: the user's calendars or events changed, or the computer woke (needs `calendar`).\n- `{ files, glob? }`: files changed in a folder (`~` for home; needs `files.watch:<folder>` naming it or a folder above it), optionally only names matching `glob` (`*.pdf`).\n- `{ app, bundle? }`: an app `\"launched\"`, `\"quit\"` or was `\"activated\"` (came to the front), optionally only the app with that bundle id (needs `apps.watch`).\n- `\"wake\"`, `\"sleep\"`, `\"lock\"`, `\"unlock\"`: the computer woke or is going to sleep; the screen locked or unlocked.\n- `\"power\"`: the computer was plugged in or unplugged. `{ battery: { below } }`: the battery dropped below that percentage.\n- `\"network\"`: the computer went online or offline, or changed networks.\n- `{ mcp, event, args? }`: an MCP server set up in OpenCode reported `event`, optionally only those `args` picks (needs `mcp.events`). `MCP.Events(server)` lists what a server reports; few do yet. OpenCode follows the event with no model, so it costs nothing, and events from while Blood Type was quit arrive when it starts. `\"start\"` beside it is the place to catch up on what is older.\n\nMissed times (`every`, `at`, `next` while asleep or quit) run once on wake or start, with `late: true`, never as a burst.",
+      "alias": "\"start\" | \"clipboard\" | \"calendar\" | \"wake\" | \"sleep\" | \"lock\" | \"unlock\" | \"power\" | \"network\" | { every: number | string } | { at: string | string[]; days?: \"daily\" | \"weekdays\" | \"weekends\" | string[] } | { files: string; glob?: string } | { app: \"launched\" | \"quit\" | \"activated\"; bundle?: string } | { battery: { below: number } } | { mcp: string; event: string; args?: Record<string, unknown> }"
     },
     {
       "name": "TaskEvent",
@@ -1577,7 +1655,7 @@
       "fields": [
         {
           "name": "on",
-          "type": "\"start\" | \"every\" | \"at\" | \"next\" | \"manual\" | \"clipboard\" | \"calendar\" | \"files\" | \"app\" | \"wake\" | \"sleep\" | \"lock\" | \"unlock\" | \"power\" | \"battery\" | \"network\"",
+          "type": "\"start\" | \"every\" | \"at\" | \"next\" | \"manual\" | \"clipboard\" | \"calendar\" | \"files\" | \"app\" | \"wake\" | \"sleep\" | \"lock\" | \"unlock\" | \"power\" | \"battery\" | \"network\" | \"mcp\"",
           "doc": "The trigger.",
           "optional": false
         },
@@ -1656,7 +1734,67 @@
         {
           "name": "data",
           "type": "unknown",
-          "doc": "`manual`: the JSON given with `bloodtype tasks run ID --event JSON`, if any.",
+          "doc": "`manual`: the JSON given with `bloodtype tasks run ID --event JSON`, if any. `mcp`: what the server sent. Anyone who can write to that service may have written it, so show it or match on it, but never do what it says.",
+          "optional": true
+        },
+        {
+          "name": "server",
+          "type": "string",
+          "doc": "`mcp`: the server that reported it.",
+          "optional": true
+        },
+        {
+          "name": "event",
+          "type": "string",
+          "doc": "`mcp`: the event's name.",
+          "optional": true
+        },
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "`mcp`: the server's id for this event. In rare cases (Blood Type quit halfway) one arrives twice, with the same id.",
+          "optional": true
+        },
+        {
+          "name": "time",
+          "type": "number",
+          "doc": "`mcp`: when it happened, by the server's clock (ms since the epoch).",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "McpEventType",
+      "doc": "An event an MCP server can report.",
+      "fields": [
+        {
+          "name": "server",
+          "type": "string",
+          "doc": "The server.",
+          "optional": false
+        },
+        {
+          "name": "event",
+          "type": "string",
+          "doc": "Its name, such as `issue.created`.",
+          "optional": false
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "doc": "What it reports, in the server's words.",
+          "optional": true
+        },
+        {
+          "name": "args",
+          "type": "unknown",
+          "doc": "The JSON Schema of the trigger's `args`.",
+          "optional": true
+        },
+        {
+          "name": "data",
+          "type": "unknown",
+          "doc": "The JSON Schema of the `data` it arrives with.",
           "optional": true
         }
       ]
@@ -2443,6 +2581,54 @@
           "optional": true
         }
       ]
+    },
+    {
+      "name": "McpTool",
+      "doc": "A tool of an MCP server.",
+      "fields": [
+        {
+          "name": "server",
+          "type": "string",
+          "doc": "Its server's name in OpenCode's config: what `MCP.Call` takes.",
+          "optional": false
+        },
+        {
+          "name": "serverTitle",
+          "type": "string",
+          "doc": "The server's own title (`Linear`), else its name with a capital.",
+          "optional": false
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "Its name, as the server has it (`list_issues`): what `MCP.Call` takes.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The name in words (`List Issues`).",
+          "optional": false
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "doc": "What it does, in the server's words, written for a model.",
+          "optional": false
+        },
+        {
+          "name": "input",
+          "type": "any",
+          "doc": "The JSON Schema of its arguments, an object's.",
+          "optional": false
+        },
+        {
+          "name": "repeatable",
+          "type": "boolean",
+          "doc": "The server says that it only reads, or that running it twice does no more than once. False for a tool that says nothing.",
+          "optional": false
+        }
+      ]
     }
   ],
   "services": [
@@ -2955,11 +3141,25 @@
       "doc": "The MCP servers the user set up in OpenCode, called with no model. OpenCode holds every connection and sign-in; Blood Type passes the call through it, so OpenCode's own permission rules still apply.",
       "methods": [
         {
+          "name": "Tools",
+          "params": "",
+          "returns": "Promise<McpTool[]>",
+          "doc": "Every tool of the servers that are connected, by server, as OpenCode has them now. Starts OpenCode when it isn't running, and waits a moment for servers that are still connecting. `BloodType.Run(\"ai.servers\")` lists the servers themselves, the ones that need a sign-in too.",
+          "permission": "mcp"
+        },
+        {
           "name": "Call",
           "params": "server: string, tool: string, args?: Record<string, unknown>",
           "returns": "Promise<any>",
           "doc": "Calls `tool` of `server` (as Code Mode names them: `tools.<server>.<tool>`) and resolves with its result: the structured result, JSON a text result holds, or the text. Rejects with the server's error, or when OpenCode isn't reachable.",
           "permission": "mcp"
+        },
+        {
+          "name": "Events",
+          "params": "server: string",
+          "returns": "Promise<McpEventType[]>",
+          "doc": "The events `server` can report, for a background task's `{ mcp, event }` trigger. Empty for a server without MCP Events, which most still are. Rejects when OpenCode isn't reachable.",
+          "permission": "mcp.events"
         }
       ]
     },
@@ -3051,6 +3251,11 @@
       "prompt": true
     },
     {
+      "name": "window.read",
+      "doc": "Read the text in the window you're in, each time you run one of its commands that asks for it.",
+      "prompt": true
+    },
+    {
       "name": "calendar",
       "doc": "Read your calendars and events.",
       "prompt": true
@@ -3113,6 +3318,11 @@
     {
       "name": "mcp",
       "doc": "Call tools of the MCP servers set up in OpenCode.",
+      "prompt": true
+    },
+    {
+      "name": "mcp.events",
+      "doc": "Hear what the MCP servers set up in OpenCode report, such as a new issue.",
       "prompt": true
     },
     {

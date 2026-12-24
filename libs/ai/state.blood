@@ -114,6 +114,8 @@ pub enum Pasted {
     File { path: str }
     /// A picture from the clipboard, as PNG.
     Image { png: Vec<u8> }
+    /// Text to send as a file called `name`.
+    Text { name: str, text: str }
 }
 
 /// A question asked outside any chat (`ai.ask`), in a session of its own that never shows.
@@ -123,7 +125,7 @@ pub struct Headless { pub ask: u64, pub asking: Asking }
 @derive(Eq, Show)
 pub enum Asking {
     /// Asked before the service was found: sent once it is.
-    Queued { prompt: str }
+    Queued { prompt: str, bare: bool }
     Creating
     Answering { session: str, text: str }
     /// It ended well: the stored answer is being read, `text` standing in if it can't be.
@@ -163,6 +165,8 @@ pub enum Event {
     Scope { scope: Vec<str>, now_ms: u64 }
     /// Someone wants the MCP servers (an `@` typed in root search).
     WantServers
+    /// Someone wants their tools.
+    WantTools
     /// Someone wants the models.
     WantModels
     Attach { files: Vec<Pasted> }
@@ -175,6 +179,8 @@ pub enum Event {
     Decide { decision: Decision }
     /// The user's answer to OpenCode's question.
     Answer { input: Input }
+    /// The user's answer to a permission request of a tool called with no model (`Effect.AskCall`).
+    DecideCall { request: str, decision: Decision }
     /// Close OpenCode's question without answering it.
     Dismiss
     New { now_ms: u64 }
@@ -187,8 +193,8 @@ pub enum Event {
     PickModel { pick: Pick }
     /// The plugin that `Ai.save_command` made is written: keep its program.
     SavedCommand { program: Program }
-    /// A headless question. The caller numbers it, and `Effect.Settle` answers under that number.
-    AskHeadless { ask: u64, prompt: str }
+    /// A headless question, with no tools when it's `bare`. The caller numbers it, and `Effect.Settle` answers under that number.
+    AskHeadless { ask: u64, prompt: str, bare: bool }
 
     // From the workers.
 
@@ -197,6 +203,8 @@ pub enum Event {
     Lost
     /// The event stream opened, or opened again: events may have been missed.
     Resync
+    /// Blood Type's plugin in OpenCode has news of the MCP events watched, which is `Watching`'s to hear.
+    WatchesChanged
     Session { session: str, did: Did }
     /// A question's new session exists. Posted before its question is, so its events find it.
     SessionCreated { chat: str, ask: u64, session: str }
@@ -205,6 +213,11 @@ pub enum Event {
     HeadlessFailed { ask: u64, why: str }
     /// OpenCode didn't take an answer to its permission request or question.
     Unanswered { session: str, why: str }
+    /// What `caller` does with no model runs in this session (`calling.blood`).
+    CallsBegan { caller: Caller, session: str }
+    CallEnded
+    /// The permission requests that wait in it.
+    CallAsksCame { session: str, result: Result<Vec<PermissionAsk>, str> }
     CaughtUp { whom: Whom, result: Result<Snapshot, str> }
     /// Something behind the scenes failed that the user should know of.
     Trouble { why: str }
@@ -212,6 +225,7 @@ pub enum Event {
     ModelsChanged
     ModelsCame { result: Result<Catalog, str> }
     ServersCame { result: Result<Vec<McpServer>, str> }
+    ToolsCame { result: Result<Vec<McpTool>, str> }
     Bridge { state: bloodtype.control.AiBridge }
     /// A chat was read from disk.
     Opened { chat: str, found: Option<Chat> }
@@ -226,17 +240,23 @@ pub enum Effect {
     Work { job: Job }
     /// Give `task` to the one worker that does disk work in order, which runs `Disk.run`.
     Store { task: Disk }
+    /// Have a worker that may wait long run `Link.tools`, for `Event.ToolsCame`.
+    LoadTools
     /// Point the event stream and the tools at this service (`Link.point`).
     Point { server: Server }
     Toast { text: str }
     /// A chat behind the one showing needs the user, or ended.
     Notice { notice: Notice }
+    /// Ask the user for a tool called with no model, and take that question down again.
+    AskCall { ask: PermissionAsk }
+    DropCallAsk { request: str }
     /// Answer whoever asked under `ask`.
     Settle { ask: u64, reply: bloodtype.control.Reply }
     /// The chat list, the model menu or the "Ask …" rows changed.
     ChatsChanged
     ModelsChanged
     ServersChanged
+    ToolsChanged
 }
 
 /// Requests to OpenCode and other slow work. Any number may run at once, in any order.
@@ -245,10 +265,12 @@ pub enum Job {
     /// Find the service, or start it.
     Connect
     Send { server: Server, out: Outgoing }
-    SendHeadless { server: Server, ask: u64, model: Option<ModelRef>, prompt: str }
+    SendHeadless { server: Server, ask: u64, model: Option<ModelRef>, prompt: str, bare: bool }
     Interrupt { server: Server, session: str }
     Reply { server: Server, session: str, request: str, decision: Decision }
     ReplyForm { server: Server, session: str, form: str, answers: Answers }
+    /// Read the permission requests that wait in a session.
+    ReadAsks { server: Server, session: str }
     /// Cancel a form; the model reads `message` and goes on.
     CancelForm { server: Server, session: str, form: str, message: Option<str> }
     /// Read a session's stored answer. With `ended` the stream said its run is over, so OpenCode is
@@ -312,11 +334,14 @@ pub struct Ai {
     pub models: Models = .Unknown
     pub refresh: Refresh = .Idle
     pub servers: Servers = Servers {}
+    pub tools: Tools = Tools {}
     /// The model questions are asked with.
     pub pick: Pick = .Default
     /// The files in the composer, in order.
     pub tray: Vec<Draft> = []
     pub asks: Vec<Headless> = []
+    /// What runs with no model, one for each `Caller` at most.
+    pub calling: Vec<Calling> = []
     /// Whether OpenCode has Blood Type's tools.
     pub bridge: bloodtype.control.AiBridge = .Detached
     /// When the last question was asked.

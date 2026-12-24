@@ -6,14 +6,24 @@ namespace bloodtype
 @derive(Copy, Eq)
 pub enum Grant { Granted, Denied }
 
-/// Calls waiting behind one permission question.
-pub struct Wish { pub plugin: str, pub permission: str, pub calls: Vec<bloodtype.plugins.Call> }
+/// What waits behind one permission question.
+pub struct Wish { pub plugin: str, pub permission: str, pub parked: Vec<Parked> }
+
+pub enum Parked {
+    Call { call: bloodtype.plugins.Call }
+    /// A command that gets the window in front.
+    Start { it: PluginStart }
+}
 
 /// How an alert's button looks.
 @derive(Copy, Eq)
 pub enum ButtonTone { Plain, Primary, Danger }
 
 pub struct AlertButton { pub title: str, pub tone: ButtonTone }
+
+/// The answer to a question: esc, ↵, or ⌘↵ where it offers a third.
+@derive(Copy, Eq)
+pub enum Said { No, Yes, Always }
 
 /// Who hears an alert's answer.
 pub enum Then {
@@ -23,6 +33,8 @@ pub enum Then {
     Uninstall { plugin: str }
     /// Yes uninstalls the app whose files are listed (`removal.blood`).
     Remove
+    /// OpenCode's permission request for a tool called with no model.
+    Call { request: str }
     /// Nobody: it only tells the user something.
     Nothing
 }
@@ -37,6 +49,8 @@ pub struct Alert {
     pub message: Option<str> = .None
     /// `.None` when there is nothing to agree to, only a way out.
     pub yes: Option<AlertButton>
+    /// Yes, from now on (⌘↵).
+    pub always: Option<AlertButton> = .None
     pub no: AlertButton
     pub then: Then
 }
@@ -58,24 +72,24 @@ pub fn Gate.grant(g: Gate, plugin: str, permission: str) -> Option<Grant> {
     match v.as_str() { .Some("Granted") => .Some(.Granted), .Some("Denied") => .Some(.Denied), _ => .None }
 }
 
-/// Parks `call` behind the question for `permission`. True when that is a new question.
-priv fn Gate.park(mut g: Gate, plugin: str, permission: str, move call: bloodtype.plugins.Call) -> bool {
+/// Parks `one` behind the question for `permission`. True when that is a new question.
+priv fn Gate.park(mut g: Gate, plugin: str, permission: str, move one: Parked) -> bool {
     for i in 0..g.wishes.len() {
-        if g.wishes[i].plugin == plugin && g.wishes[i].permission == permission { g.wishes[i].calls.push(move call); return false }
+        if g.wishes[i].plugin == plugin && g.wishes[i].permission == permission { g.wishes[i].parked.push(move one); return false }
     }
-    g.wishes.push(Wish { plugin: plugin.clone(), permission: permission.clone(), calls: [move call] })
+    g.wishes.push(Wish { plugin: plugin.clone(), permission: permission.clone(), parked: [move one] })
     true
 }
 
-/// The calls that waited for `permission`, taken out with their question.
-priv fn Gate.settle(mut g: Gate, plugin: str, permission: str) -> Vec<bloodtype.plugins.Call> {
+/// What waited for `permission`, taken out with its question.
+priv fn Gate.settle(mut g: Gate, plugin: str, permission: str) -> Vec<Parked> {
     let kept: Vec<Wish> = []
-    let calls: Vec<bloodtype.plugins.Call> = []
+    let out: Vec<Parked> = []
     for w in move std.mem.replace(mut g.wishes, []) {
-        if w.plugin == plugin && w.permission == permission { for c in w.calls { calls.push(c.clone()) } } else { kept.push(move w) }
+        if w.plugin == plugin && w.permission == permission { let Wish { parked, .. } = move w; out.append_move(move parked) } else { kept.push(move w) }
     }
     g.wishes = move kept
-    calls
+    out
 }
 
 fn Gate.asks(g: Gate) -> bool { !g.wishes.is_empty() || !g.alerts.is_empty() }
@@ -113,9 +127,9 @@ fn verdict(s: State, plugin: str, permission: str) -> Verdict {
     }
 }
 
-/// Asks the user for `permission`; `call` runs once they say yes.
-fn ask_permission(mut s: State, plugin: str, permission: str, move call: bloodtype.plugins.Call, mut cmds: ui.Cmds<Msg>) {
-    if s.host.gate.park(plugin, permission, move call) { dispatch(mut s, .Ask, mut cmds) }
+/// Asks the user for `permission`; `one` runs once they say yes.
+fn ask_permission(mut s: State, plugin: str, permission: str, move one: Parked, mut cmds: ui.Cmds<Msg>) {
+    if s.host.gate.park(plugin, permission, move one) { dispatch(mut s, .Ask, mut cmds) }
 }
 
 /// Shows `alert` once the questions before it are answered, opening the launcher if it is hidden.
@@ -134,8 +148,12 @@ pub fn set_grant(mut s: State, plugin: str, permission: str, grant: Option<Grant
     check_permissions(mut s)
     tick_tasks(mut s)
     let .Some(answer) = grant else { return }
-    for call in move s.host.gate.settle(plugin, permission) {
-        if answer is .Granted { perform_service(mut s, plugin, move call, mut cmds) } else { refuse(mut s, plugin, call.id, "the user denied `${permission}`") }
+    for one in move s.host.gate.settle(plugin, permission) {
+        match move one {
+            .Call(call) => if answer is .Granted { perform_service(mut s, plugin, move call, mut cmds) } else { refuse(mut s, plugin, call.id, "the user denied `${permission}`") }
+            // Denied, the command the user picked just doesn't run.
+            .Start(it) => if answer is .Granted { glance(mut s, .Command(move it)) }
+        }
     }
     answered(mut s, mut cmds)
 }
@@ -161,20 +179,43 @@ fn answered(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if !s.host.gate.asks() && s.phase is .Asking(_) { dispatch(mut s, .Answered, mut cmds); cmds.focus(home_id(s)) }
 }
 
-/// The user answered the question showing: yes (↵, the primary button) or no (esc).
-fn answer_question(mut s: State, yes: bool, mut cmds: ui.Cmds<Msg>) {
+/// Asks for a tool called with no model, as OpenCode's rules want it to be.
+fn ask_call(mut s: State, ask: bloodtype.ai.PermissionAsk, mut cmds: ui.Cmds<Msg>) {
+    ask_user(mut s, Alert {
+        plugin: ""
+        icon: bloodtype.catalog.Icon.symbol("plug")
+        title: "Allow “${s.ai.engine.call_title(ask)}”?"
+        message: .Some(ask.message.clone() ?? "Your OpenCode rules ask before this tool runs.")
+        yes: .Some(AlertButton { title: "Allow Once", tone: .Primary })
+        always: .Some(AlertButton { title: "Always Allow", tone: .Plain })
+        no: AlertButton { title: "Don't Allow", tone: .Plain }
+        then: .Call(ask.request.clone())
+    }, mut cmds)
+}
+
+/// OpenCode no longer waits for that answer, or has it.
+fn drop_call_ask(mut s: State, request: str, mut cmds: ui.Cmds<Msg>) {
+    let before = s.host.gate.alerts.len()
+    s.host.gate.alerts.retain { a => !(a.then is .Call(r) && r == request) }
+    if s.host.gate.alerts.len() != before { answered(mut s, mut cmds) }
+}
+
+/// The user answered the question showing.
+fn answer_question(mut s: State, said: Said, mut cmds: ui.Cmds<Msg>) {
+    let yes = !(said is .No)
     if !s.host.gate.wishes.is_empty() {
         let (plugin, permission) = (s.host.gate.wishes[0].plugin.clone(), s.host.gate.wishes[0].permission.clone())
         set_grant(mut s, plugin, permission, .Some(if yes { .Granted } else { .Denied }), mut cmds)
         return
     }
-    if s.host.gate.alerts.is_empty() { return }
+    if s.host.gate.alerts.is_empty() || said is .Always && s.host.gate.alerts[0].always is .None { return }
     let was = try { s.host.gate.alerts.remove(0)? } catch { std.NotFound { .. } => return }
     answered(mut s, mut cmds)
     match was.then {
         .Tell(to) => answer_call(mut s, to.plugin, to.id, .Bool(yes))
         .Uninstall(plugin) => if yes { let reply = uninstall_plugin(mut s, plugin); toast_reply(mut s, reply, false) }
         .Remove => removal_event(mut s, .Answer(yes), mut cmds)
+        .Call(request) => tell(mut s, .DecideCall { request, decision: match said { .Yes => .Once, .Always => .Always, .No => .Reject } }, mut cmds)
         .Nothing => {}
     }
 }

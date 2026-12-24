@@ -27,6 +27,10 @@
 /// commands as the model's tools). Both end when their task is cancelled. `Link.new` makes what they
 /// share, and `Link.call_tool` is plugins' `MCP.Call`, for any worker.
 ///
+/// **MCP events** (`watching.blood`) stand apart from the chats: the app steps a `Watching` of its own, and
+/// runs its `.Ask` with `Link.sync` on any worker. `.Resync` and `.WatchesChanged` are its `.Opened` and
+/// `.Changed`.
+///
 /// **At startup**, `Ai.load` reads what was kept: a few small files. `Places` is made then too, with
 /// `Lookout.resolve()`, as only the main task can read the environment.
 ///

@@ -11,10 +11,14 @@ pub fn perform(job: Job, places: Places, post: |Event| -> ())
             post(.Connected { found: try places.lookout.find_service() })
         }
         .Send { server, out } => server.send(out, places, { e => post(e) })
-        .SendHeadless { server, ask, model, prompt } => server.send_headless(ask, model, prompt, places, { e => post(e) })
+        .SendHeadless { server, ask, model, prompt, bare } => server.send_headless(ask, model, prompt, bare, places, { e => post(e) })
         .Interrupt { server, session } => try { server.interrupt(session)? } catch { e => post(.Trouble { why: "OpenCode didn't stop the answer: ${e.message()}" }) }
         .Reply { server, session, request, decision } => try { server.reply_permission(session, request, decision)? } catch { e => post(untaken(session, e)) }
         .ReplyForm { server, session, form, answers } => try { server.reply_form(session, form, answers)? } catch { e => post(untaken(session, e)) }
+        .ReadAsks { server, session } => {
+            let result: Result<Vec<PermissionAsk>, str> = try { .Ok(server.permissions(session)?) } catch { e => .Err(e.message()) }
+            post(.CallAsksCame { session: session.clone(), result })
+        }
         .CancelForm { server, session, form, message } => try { server.cancel_form(session, form, message)? } catch { e => post(untaken(session, e)) }
         .CatchUp { server, session, whom, ended } => {
             let result: Result<Snapshot, str> = try { .Ok(server.settled_snapshot(session, ended)?) } catch { e => .Err("OpenCode didn't give the answer back: ${e.message()}") }
@@ -101,14 +105,17 @@ priv fn make_folder(folder: str) needs { std.sys.Fs } fails { Undone } {
     try { std.sys.Fs.make_dir_all(folder)? } catch { std.sys.IoError { kind, .. } => fail Undone { why: "Couldn't make Quick AI's folder: ${kind}" } }
 }
 
+/// The rules that leave a session no tools: what it reads can't have it do anything.
+priv fn no_tools() -> std.json.Value { json_list([json_object([("action", .Str("*")), ("resource", .Str("*")), ("effect", .Str("deny"))])]) }
+
 /// Makes a headless question's session, then posts the question.
-priv fn Server.send_headless(s: Server, ask: u64, model: Option<ModelRef>, prompt: str, places: Places, post: |Event| -> ())
+priv fn Server.send_headless(s: Server, ask: u64, model: Option<ModelRef>, prompt: str, bare: bool, places: Places, post: |Event| -> ())
     needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
     try {
         make_folder(places.asks())?
         let id = try {
             let id = new_id("ses_", true)?
-            s.create_session(places.asks(), id, "ai.ask: ${title_of(prompt)}", model, .None)?
+            s.create_session(places.asks(), id, "ai.ask: ${title_of(prompt)}", model, if bare { .Some(no_tools()) } else { .None })?
             id
         } catch { e => fail Undone { why: "OpenCode couldn't start a session: ${e.message()}" } }
         post(.HeadlessCreated { ask, session: id.clone() })

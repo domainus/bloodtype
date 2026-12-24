@@ -1,0 +1,117 @@
+/// The window in front on macOS, read through Accessibility (`window_text.blood` says what is kept).
+namespace bloodtype.os
+
+/// For each answer, so an app that hangs can't use up the time.
+priv const ANSWER_SECONDS: f32 = 0.25
+/// For one read of the window, and for an app that has to build its text first: Chromium makes a page's
+/// elements only once something asks, which takes it a moment.
+priv const READ_NS: u64 = 900_000_000
+priv const WAKE_NS: u64 = 2_000_000_000
+/// How often such an app is looked at again.
+priv const WAKE_LOOK_MS: u64 = 120
+
+priv const ELEMENT_PARTS: [str; 5] = ["AXRole", "AXSubrole", "AXValue", "AXTitle", "AXDescription"]
+
+/// Reads until `until`.
+priv layer Elements.Mac(until: u64): Elements needs { Cf, AxSys, ClipSys, std.sys.Clock } {
+    fn look(at: Ref) -> Element { mac_element(at) }
+    fn inside(at: Ref, e: Element) -> Vec<Ref> { mac_inside(at, e.role) }
+    fn late() -> bool { std.sys.Clock.now() >= until }
+}
+
+/// All its parts in one question to the app: each question is a round trip, and a page has thousands of
+/// elements. A part it lacks comes back as an error value, which is no string.
+priv fn mac_element(at: Ref) -> Element needs { Cf, AxSys, ClipSys } {
+    if !(std.os.target() is .MacOs) { return Element { role: "" } }
+    ax_timeout(at, ANSWER_SECONDS)
+    let names = ClipSys.array(ClipSys.array_class())
+    for n in ELEMENT_PARTS { ClipSys.add(names, ns(n)) }
+    let out: Option<Ref> = .None
+    if AxSys.copy_values(at, names, 0, mut out) != 0 { return Element { role: "" } }
+    let .Some(got) = out else { return Element { role: "" } }
+    let list = Cf.autorelease(got)
+    let parts: Vec<str> = []
+    for i in 0..ELEMENT_PARTS.len() {
+        let part: Option<str> = .None
+        if i < Cf.count(list) { let v = Cf.at(list, i); if AxSys.type_of(v) == AxSys.string_type() { part = text_of(.Some(v)) } }
+        parts.push(part ?? "")
+    }
+    let e = Element { role: parts[0].clone(), subrole: parts[1].clone(), value: parts[2].clone(), title: parts[3].clone(), about: parts[4].clone() }
+    // Never kept, not even until the walk leaves it out.
+    if e.is_secret() { e.value = "" }
+    if e.value.len() > MOST_PART { e.value = part_from(e.value, ax_visible_from(at)) }
+    if e.role == "AXWebArea" { e.url = ax_page(at) }
+    e
+}
+
+/// What is in it; of a long list, the rows that show.
+priv fn mac_inside(at: Ref, role: str) -> Vec<Ref> needs { Cf, AxSys } {
+    if !(std.os.target() is .MacOs) { return [] }
+    if role == "AXTable" || role == "AXOutline" || role == "AXList" {
+        for name in ["AXVisibleRows", "AXVisibleChildren"] {
+            let shown = ax_children(at, name)
+            if !shown.is_empty() { return shown }
+        }
+    }
+    ax_children(at, "AXChildren")
+}
+
+/// A web page's address, when it is on the web (Electron apps' own pages are files).
+priv fn ax_page(at: Ref) -> Option<str> needs { Cf, AxSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let .Some(url) = ax_get(at, "AXURL", AxSys.url_type()) else { return .None }
+    let .Some(text) = text_of(AxSys.url_text(url)) else { return .None }
+    if text.starts_with("http://") || text.starts_with("https://") { .Some(text) } else { .None }
+}
+
+priv fn app_frameworks(app: Running) -> Vec<str> needs { std.sys.Fs } {
+    let .Some(path) = app.path else { return [] }
+    let found = try { std.sys.Fs.list("${path}/Contents/Frameworks")? } catch { std.sys.IoError { .. } => return [] }
+    [f.name.clone() for f in found]
+}
+
+fn mac_window_text(app: Running) -> WindowText needs { Cf, AxSys, ClipSys, IconSys, std.sys.Clock, std.sys.Fs } fails { Refused } {
+    ax_allowed()?
+    not_a_vault(app.name)?
+    let seen = WindowText { app: app.name.clone(), pid: app.pid }
+    if !(std.os.target() is .MacOs) { return seen }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let element = ax_app(app.pid, ANSWER_SECONDS)
+    let drawn = drawn_by(app_frameworks(app))
+    // Electron's own switch for this, with no other effect, stays on, so the next read is quick.
+    // Chromium listens only to the one VoiceOver sets, which also changes how windows move: it goes back
+    // to what it was.
+    if drawn is .Electron { let _ = ax_set_flag(element, "AXManualAccessibility", true) }
+    let ours = drawn is .Chromium && ax_flag(element, "AXEnhancedUserInterface") != .Some(true)
+    if ours { let _ = ax_set_flag(element, "AXEnhancedUserInterface", true) }
+    defer { if ours && AxSys.voice_over(IconSys.shared_workspace(IconSys.workspace_class())) == 0 { let _ = ax_set_flag(element, "AXEnhancedUserInterface", false) } }
+
+    let windows = ax_children(element, "AXWindows")
+    if front_window(element, windows) is .Some(w) {
+        seen.title = (ax_text(w, "AXTitle") ?? "").trim().clone()
+        if ax_text(w, "AXDocument") is .Some(url) { seen.file = file_path(url) }
+        let give_up = std.sys.Clock.now() + WAKE_NS
+        loop {
+            let read = Reading {}
+            provide { Elements = Elements.Mac(std.sys.Clock.now() + READ_NS) } { read_element(mut read, w, mac_element(w), 0, .NewLine) }
+            seen.text = read.text.clone()
+            seen.cut = read.cut
+            seen.url = read.url.clone()
+            if drawn is .Native || read.paged || std.sys.Clock.now() >= give_up { break }
+            pause(WAKE_LOOK_MS)
+        }
+    }
+    if ax_child(element, "AXFocusedUIElement") is .Some(focus) {
+        let e = mac_element(focus)
+        if !e.is_secret() {
+            seen.selection = part_from((ax_text(focus, "AXSelectedText") ?? "").trim(), 0)
+            if e.is_field() {
+                let label = ""
+                for name in [e.title, e.about, ax_text(focus, "AXPlaceholderValue") ?? ""] { if label.is_empty() { label = name.trim().clone() } }
+                seen.field = .Some(FieldText { label, value: e.value.clone() })
+            }
+        }
+    }
+    seen
+}

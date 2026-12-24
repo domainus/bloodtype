@@ -1,0 +1,249 @@
+/// MCP Events (modelcontextprotocol.io/extensions/events): hearing what the servers set up in OpenCode
+/// report, a new issue say, with no model.
+///
+/// OpenCode holds the connections and follows each watched event, across restarts too. Blood Type's
+/// plugin in it (`bloodtype-events.ts`) keeps what arrives until Blood Type says it has it. One request does
+/// it all, `Sync`: what to watch, what was taken in, and back how each watch stands and what came.
+/// `Watching` decides when to send it.
+namespace bloodtype.ai
+
+/// Longer than the plugin waits for new watches.
+priv const SYNC_MS: u64 = 20000
+/// A folder's plugins take a moment to start, and until then OpenCode knows none of their methods.
+priv const STARTING_MS: u64 = 5000
+
+/// One event of one server, narrowed by `args`: `.Null` for none, else an object with its keys sorted, so
+/// that equal ones are equal.
+@derive(Eq)
+pub struct McpWatch { pub server: str, pub event: str, pub args: std.json.Value = .Null }
+
+/// How a watch stands.
+@derive(Eq, Show)
+pub enum WatchState {
+    /// Not answered for yet: OpenCode may be asking the user whether it may.
+    Starting
+    On
+    Failed { why: str }
+}
+
+/// An event a server reported.
+@derive(Eq)
+pub struct McpEvent {
+    /// The plugin's own id for it, which `Sync.done` names.
+    pub key: str
+    pub watch: McpWatch
+    /// The server's id for it.
+    pub id: str
+    /// When it happened, by the server's clock (ms since 1970).
+    pub at_ms: u64
+    pub data: std.json.Value
+}
+
+@derive(Eq)
+pub struct Sync {
+    pub watches: Vec<McpWatch>
+    /// Events taken in, by `key`.
+    pub done: Vec<str>
+    /// Try the watches that failed again.
+    pub retry: bool
+    /// Start OpenCode when it isn't running.
+    pub start: bool
+}
+
+@derive(Eq)
+pub struct Synced { pub states: Vec<(McpWatch, WatchState)>, pub events: Vec<McpEvent> }
+
+/// Where the request is: one at a time.
+@derive(Copy, Eq, Show)
+pub enum Syncing {
+    Quiet
+    Asking
+    /// Something changed since it was sent: ask again once the answer is in.
+    Again { retry: bool, start: bool }
+}
+
+pub struct Watching {
+    /// What the tasks want watched; nothing until that is known, so a start never drops the watches of
+    /// plugins that haven't loaded yet.
+    pub wanted: Option<Vec<McpWatch>> = .None
+    pub states: Vec<(McpWatch, WatchState)> = []
+    pub syncing: Syncing = .Quiet
+    /// Events taken in that the plugin may still hold.
+    pub taken: Vec<str> = []
+    /// How many of them the request under way names.
+    pub told: u64 = 0
+}
+
+pub enum WatchEvent {
+    /// The tasks want these now.
+    Want { watches: Vec<McpWatch> }
+    /// The event stream to OpenCode opened: it may have started anew, or been away.
+    Opened
+    /// The plugin has news.
+    Changed
+    Answered { result: Result<Synced, str> }
+}
+
+@derive(Eq)
+pub enum WatchEffect {
+    Ask { sync: Sync }
+    /// Hand these to the tasks.
+    Arrived { events: Vec<McpEvent> }
+    /// This watch failed just now.
+    Broke { watch: McpWatch, why: str }
+}
+
+pub fn Watching.state(w: Watching, watch: McpWatch) -> WatchState {
+    for (of, state) in w.states { if of == watch { return state.clone() } }
+    .Starting
+}
+
+/// The one transition function.
+pub fn Watching.step(mut w: Watching, move event: WatchEvent) -> Vec<WatchEffect> {
+    let out: Vec<WatchEffect> = []
+    match move event {
+        .Want { watches } => {
+            let before = w.wanted.clone() ?? []
+            let same = before == watches
+            let start = !watches.is_empty()
+            w.states.retain { s => watches.contains(s.0) }
+            w.wanted = .Some(move watches)
+            if !same { w.ask(true, start, mut out) }
+        }
+        .Opened => w.ask(true, false, mut out)
+        .Changed => w.ask(false, false, mut out)
+        .Answered { result } => {
+            let next = w.syncing
+            w.syncing = .Quiet
+            let news = false
+            match move result {
+                .Ok(synced) => {
+                    let Synced { states, events } = move synced
+                    // The plugin has let go of what this request named.
+                    w.taken = [w.taken[i].clone() for i in w.told..w.taken.len()]
+                    w.stand(move states, mut out)
+                    let fresh = [e.clone() for e in events if !w.taken.contains(e.key)]
+                    for e in fresh { w.taken.push(e.key.clone()) }
+                    news = !fresh.is_empty()
+                    if news { out.push(.Arrived { events: move fresh }) }
+                }
+                .Err(why) => {
+                    let states: Vec<(McpWatch, WatchState)> = [(watch.clone(), WatchState.Failed { why: why.clone() }) for watch in w.wanted.clone() ?? []]
+                    w.stand(move states, mut out)
+                }
+            }
+            w.told = 0
+            match next {
+                .Again { retry, start } => w.ask(retry, start, mut out)
+                // Says that they arrived.
+                _ => if news { w.ask(false, false, mut out) }
+            }
+        }
+    }
+    out
+}
+
+priv fn Watching.ask(mut w: Watching, retry: bool, start: bool, mut out: Vec<WatchEffect>) {
+    let .Some(watches) = w.wanted.clone() else { return }
+    match w.syncing {
+        .Quiet => {
+            w.syncing = .Asking
+            w.told = w.taken.len()
+            out.push(.Ask { sync: Sync { watches, done: w.taken.clone(), retry, start } })
+        }
+        .Asking => w.syncing = .Again { retry, start }
+        .Again { retry: r, start: s } => w.syncing = .Again { retry: r || retry, start: s || start }
+    }
+}
+
+/// Takes in how the watches still wanted stand.
+priv fn Watching.stand(mut w: Watching, move states: Vec<(McpWatch, WatchState)>, mut out: Vec<WatchEffect>) {
+    let wanted = w.wanted.clone() ?? []
+    states.retain { s => wanted.contains(s.0) }
+    for (watch, state) in states {
+        if state is .Failed { why } && w.state(watch) != state { out.push(.Broke { watch: watch.clone(), why: why.clone() }) }
+    }
+    w.states = move states
+}
+
+// On a worker.
+
+/// Sends `sync`, finding or starting OpenCode when it says so. `post` hears what `step` has to know: the
+/// service, whose event stream then opens, and the watches' session, so that its permission requests
+/// reach the user.
+pub fn Link.sync(l: Link, places: Places, sync: Sync, post: |Event| -> ()) -> Synced
+    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { CantCall } {
+    let service = match l.server() {
+        .Some(known) => known
+        .None => {
+            if !sync.start { fail CantCall { why: "OpenCode isn't running" } }
+            let found = try { places.lookout.find_service()? } catch { e => fail CantCall { why: e.message() } }
+            post(.Connected { found: .Ok(found.clone()) })
+            found
+        }
+    }
+    let watches = [watch_json(w) for w in sync.watches]
+    let done = [std.json.Value.Str(key.clone()) for key in sync.done]
+    let answer = service.events_rpc(places, "sync", json_object([("watches", json_list(move watches)), ("done", json_list(move done)), ("retry", .Bool(sync.retry))]))?
+    if text_at(answer, "session") is .Some(session) { post(.CallsBegan { caller: .Events, session: session.clone() }) }
+    read_synced(answer)
+}
+
+/// The events `server` offers, as `MCP.Events` gives them.
+pub fn Link.event_types(l: Link, places: Places, server: str) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { CantCall } {
+    let service = match l.server() {
+        .Some(known) => known
+        .None => try { places.lookout.find_service()? } catch { e => fail CantCall { why: e.message() } }
+    }
+    at(service.events_rpc(places, "types", json_object([("server", .Str(server.clone()))]))?, "events")
+}
+
+/// Calls `method` of the events plugin, giving it time to start.
+priv fn Server.events_rpc(s: Server, places: Places, method: str, input: std.json.Value) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { CantCall } {
+    try { install(places)? } catch { std.sys.IoError { kind, .. } => fail CantCall { why: "can't write Blood Type's plugin for OpenCode: ${kind}" } }
+    let path = "/api/rpc/bloodtype.events/${method}?${located(places.workspace())}"
+    let until = std.sys.Clock.now() + STARTING_MS * 1000000
+    loop {
+        let answer = try s.json(.Post, path, .Some(json_object([("input", input.clone())])), SYNC_MS)
+        match answer {
+            .Ok(v) => return at(v, "output")
+            .Err(.Status { status, body }) => {
+                let v = std.json.Value.parse(body) ?? .Null
+                let missing = status == 404 || (text_at(v, "type") ?? "") == "rpc.unavailable"
+                if !missing { fail CantCall { why: said(body) } }
+                if std.sys.Clock.now() > until { fail CantCall { why: "OpenCode didn't load Blood Type's events plugin (MCP events need OpenCode 2.4 or newer)" } }
+                std.tasks.sleep(std.time.millis(250)) ?? fail CantCall { why: "Blood Type stopped waiting" }
+            }
+            .Err(why) => fail CantCall { why: why.message() }
+        }
+    }
+}
+
+priv fn watch_json(w: McpWatch) -> std.json.Value {
+    json_object([("server", .Str(w.server.clone())), ("event", .Str(w.event.clone())), ("args", if w.args is .Null { json_object([]) } else { w.args.clone() })])
+}
+
+priv fn read_watch(v: std.json.Value) -> McpWatch {
+    let args = at(v, "args")
+    McpWatch { server: text_at(v, "server") ?? "", event: text_at(v, "event") ?? "", args: if args == json_object([]) { .Null } else { args } }
+}
+
+/// Reads the plugin's answer to a `Sync`.
+priv fn read_synced(v: std.json.Value) -> Synced {
+    let states: Vec<(McpWatch, WatchState)> = []
+    for w in list_at(v, "watches") {
+        states.push((read_watch(w), match text_at(w, "state") ?? "" {
+            "on" => .On
+            "failed" => .Failed { why: text_at(w, "why") ?? "OpenCode didn't say why" }
+            _ => .Starting
+        }))
+    }
+    let events: Vec<McpEvent> = []
+    for e in list_at(v, "events") {
+        let .Some(key) = text_at(e, "key") else { continue }
+        events.push(McpEvent { key, watch: read_watch(e), id: text_at(e, "id") ?? "", at_ms: at(e, "at").as_u64() ?? 0, data: at(e, "data") })
+    }
+    Synced { states: move states, events: move events }
+}

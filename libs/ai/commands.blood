@@ -18,7 +18,7 @@ pub enum Handled {
 pub fn Ai.command(mut ai: Ai, c: bloodtype.control.AiCommand, ask: u64, now_ms: u64, mut effects: Vec<Effect>) -> Handled {
     let reply = match c {
         .Open { .. } | .Copy { .. } | .Paste | .Save { .. } => { return .App }
-        .Ask { prompt } => { effects.append_move(step(mut ai, .AskHeadless { ask, prompt: prompt.clone() })); return .Later }
+        .Ask { prompt, bare } => { effects.append_move(step(mut ai, .AskHeadless { ask, prompt: prompt.clone(), bare })); return .Later }
         .Show { chat } => if chat is .Some(id) && id != ai.live.chat.id {
             effects.push(.Store { task: .Read { ask, chat: id.clone() } })
             return .Later
@@ -35,10 +35,16 @@ pub fn Ai.command(mut ai: Ai, c: bloodtype.control.AiCommand, ask: u64, now_ms: 
             effects.append_move(step(mut ai, .Regenerate { now_ms }))
             bloodtype.control.Reply.done("asking again")
         }
-        .Allow { decision } => if ai.live.run is .Approving { .. } {
-            effects.append_move(step(mut ai, .Decide { decision: match decision { .Once => .Once, .Always => .Always, .Deny => .Reject } }))
-            bloodtype.control.Reply.done("answered")
-        } else { bloodtype.control.Reply.error(.Busy, "OpenCode isn't asking for anything") }
+        .Allow { decision } => {
+            let said: Decision = match decision { .Once => .Once, .Always => .Always, .Deny => .Reject }
+            // A call's question covers whatever chat there is.
+            let does: Option<Event> = if ai.call_ask() is .Some(ask) { .Some(.DecideCall { request: ask.request.clone(), decision: said }) }
+                else if ai.live.run is .Approving { .. } { .Some(.Decide { decision: said }) } else { .None }
+            if does is .Some(event) {
+                effects.append_move(step(mut ai, event))
+                bloodtype.control.Reply.done("answered")
+            } else { bloodtype.control.Reply.error(.Busy, "OpenCode isn't asking for anything") }
+        }
         .Answer { text } => if ai.live.run is .Asked { .. } {
             effects.append_move(step(mut ai, .Answer { input: .Text { text: text.clone() } }))
             if ai.live.run is .Asked { asked } { bloodtype.control.Reply.done("answered; next: ${asked.summary()}") } else { bloodtype.control.Reply.done("answered") }

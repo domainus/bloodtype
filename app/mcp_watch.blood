@@ -1,0 +1,45 @@
+/// MCP events as a trigger for background tasks (`{ mcp: "linear", event: "issue.created" }`): says which
+/// ones the tasks want and runs the tasks when they come. `libs/ai/watching.blood` does the rest.
+namespace bloodtype
+
+/// What a trigger of kind `mcp` watches.
+fn mcp_watch(g: bloodtype.plugins.Trigger) -> bloodtype.ai.McpWatch {
+    bloodtype.ai.McpWatch { server: g.server.clone(), event: g.event.clone(), args: g.args.clone() }
+}
+
+/// Tells OpenCode what the tasks that are on want to hear, when that changed.
+fn want_events(mut s: State) {
+    // While plugins load, a task that isn't there yet would lose its watch, and what came for it. A
+    // picture's empty list would take every watch away from the app that is running.
+    if s.store.mode is .ReadOnly || s.plugins.loading > 0 || s.plugins.starts == 0 { return }
+    let watches: Vec<bloodtype.ai.McpWatch> = []
+    for t in s.host.tasks.list {
+        if t.is_off() { continue }
+        for g in t.triggers {
+            if g.kind != "mcp" { continue }
+            let w = mcp_watch(g)
+            if !watches.contains(w) { watches.push(w) }
+        }
+    }
+    step_events(mut s, .Want { watches: move watches })
+}
+
+fn step_events(mut s: State, move event: bloodtype.ai.WatchEvent) {
+    for effect in s.host.watch.mcp.step(move event) {
+        match effect {
+            .Ask { sync } => s.jobs.push(.Ai(.Watch { sync: sync.clone() }))
+            .Arrived { events } => for e in events {
+                fire_tasks(mut s) { g => if g.kind == "mcp" && mcp_watch(g) == e.watch { .Some(.Mcp(e.clone())) } else { .None } }
+            }
+            .Broke { watch, why } => note(mut s, "", .Warning, "not hearing ${watch.event} from ${watch.server}: ${why}")
+        }
+    }
+}
+
+/// The line on MCP events for `watch_report`, while some are wanted.
+fn events_report(s: State) -> Option<(str, Option<str>)> {
+    let watches = s.host.watch.mcp.wanted.clone() ?? []
+    if watches.is_empty() { return .None }
+    for w in watches { if s.host.watch.mcp.state(w) is .Failed { why } { return .Some(("MCP events", .Some("${w.server}: ${why}"))) } }
+    .Some(("MCP events", .None))
+}

@@ -81,6 +81,23 @@ test "a command waits for its service call and says where to go" {
     }
 }
 
+test "a command gets the window only with the permission for it" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live } {
+        let runtime = std.sys.Fs.read_text(RUNTIME)?
+        let init = "module.exports = require(\"@bloodtype/plugin\").defineLauncher((ctx) => { ctx.AddCommand({ id: \"a\", title: \"A\", window: true, run() {} }); ctx.AddCommand({ id: \"b\", title: \"B\", run() {} }); });"
+        for allowed in [true, false] {
+            let grants = if allowed { "\"window.read\"" } else { "" }
+            let manifest = Manifest.read("id = \"w\"\nname = \"W\"\nversion = \"1\"\ncontract = \"0.4\"\npermissions = [${grants}]")?
+            let modules = [Module { path: "init.js", text: init.clone() }]
+            try {
+                let (_, step) = Sandbox.start(move manifest, runtime, modules, World { store: empty(), prefs: empty(), environment: empty() })?
+                let c = step.contributions ?? Contributions {}
+                assert(allowed && c.commands[0].window && !c.commands[1].window)
+            } catch { BadPlugin { why } => assert(!allowed && why.contains("window.read")) }
+        }
+    }
+}
+
 test "a refused call and an error end as failures" {
     provide { std.sys.SystemFs, std.sys.Clock.Live } {
         let box = demo()?

@@ -7,6 +7,7 @@
 // and sign-in. OpenCode has no HTTP route for that, so this plugin offers one over plugin RPC:
 //   POST /api/rpc/bloodtype.mcp/call?location[directory]=<folder>
 //   { "input": { "sessionID": "ses_…", "agent"?: "…", "tool": "<server>_<tool>", "args": {…} } }
+//   POST …/list, with an empty input, gives every MCP tool with its description and arguments.
 // The call runs the tool's own `execute` with a context naming a Blood Type-owned session: the path a
 // model's call takes (anomalyco/opencode packages/core/src/tool/mcp.ts), so OpenCode's permission
 // rules run as usual and any ask shows in that session.
@@ -16,6 +17,11 @@ import { Rpc } from "@opencode/plugin/rpc"
 export const BloodTypeMcp = Rpc.define({
   id: "bloodtype.mcp",
   methods: {
+    list: {
+      input: { type: "object" },
+      output: { type: "object", properties: { tools: { type: "array" } }, required: ["tools"] },
+      errors: {},
+    },
     call: {
       input: {
         type: "object",
@@ -39,10 +45,28 @@ export const BloodTypeMcp = Rpc.define({
 
 let calls = 0
 
+// MCP tools carry their server as namespace; Blood Type's own and OpenCode's are left out.
+const fromServer = (namespace: string | undefined) =>
+  namespace !== undefined && namespace !== "opencode" && namespace !== "bloodtype"
+
 export default Plugin.define({
   id: "bloodtype.mcp",
   async setup(ctx) {
     await ctx.rpc.register(BloodTypeMcp, {
+      list: async () => {
+        const tools = (await ctx.tool.list())
+          .filter((t) => fromServer(t.options?.namespace))
+          .map((t) => ({
+            id: t.id,
+            namespace: t.options?.namespace,
+            description: t.description,
+            input: t.input,
+            // OpenCode keeps a server's readOnlyHint and idempotentHint as this one word.
+            repeatable: (t.options?.codemode as { idempotent?: boolean } | undefined)?.idempotent === true,
+          }))
+        // Through JSON, as an answer may hold no `undefined`.
+        return JSON.parse(JSON.stringify({ tools }))
+      },
       call: async (input, context) => {
         const { sessionID, agent, tool: id, args } = input as {
           sessionID: string
@@ -50,11 +74,7 @@ export default Plugin.define({
           tool: string
           args?: Record<string, unknown>
         }
-        // MCP tools carry their server as namespace; Blood Type's own and OpenCode's are left out.
-        const tool = (await ctx.tool.list()).find((t) => {
-          const ns = t.options?.namespace
-          return t.id === id && ns !== undefined && ns !== "opencode" && ns !== "bloodtype"
-        })
+        const tool = (await ctx.tool.list()).find((t) => t.id === id && fromServer(t.options?.namespace))
         if (!tool) return context.error("not_found", `OpenCode has no MCP tool ${id}`, { tool: id })
         try {
           const result = await tool.execute(args ?? {}, {

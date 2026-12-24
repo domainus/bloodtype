@@ -1,0 +1,43 @@
+/// The MCP servers' tools: reading them, when they are read, and which ones a mention offers.
+namespace bloodtype.ai
+
+priv fn a_tool(server: str, name: str, description: str) -> McpTool {
+    McpTool { server: server.clone(), server_title: capitalised(server), name: name.clone(), description: description.clone(), input: .Null, repeatable: false }
+}
+
+priv fn offered(tools: [McpTool], text: str) -> Vec<str> { [t.name.clone() for t in find_tools(tools, ["linear"], text)] }
+
+priv fn loads(effects: Vec<Effect>) -> u64 { effects.filter({ e => e is .LoadTools }).len() }
+
+test "a tool's name is put in words" {
+    assert(in_words("list_issues") == "List Issues" && in_words("create-pull-request") == "Create Pull Request")
+    assert(in_words("getURLFor") == "Get URLFor" && in_words("search") == "Search" && in_words("__x") == "X")
+}
+
+test "tools come by server, and one of a server OpenCode doesn't list is left out" {
+    let known = [McpServer { name: "linear eu", title: .Some("Linear"), status: .Connected }]
+    let answer = json("{\"output\":{\"tools\":[{\"id\":\"linear_eu_get\",\"namespace\":\"linear_eu\",\"description\":\" Get one \",\"input\":{\"type\":\"object\"},\"repeatable\":true},{\"id\":\"gone_get\",\"namespace\":\"gone\"}]}}")
+    let tools = read_tools(answer, known)
+    assert(tools.len() == 1 && tools[0].server == "linear eu" && tools[0].server_title == "Linear" && tools[0].name == "get")
+    assert(tools[0].description == "Get one" && tools[0].repeatable && text_at(tools[0].wire(), "title") == .Some("Get"))
+}
+
+test "a mention offers its server's tools that the rest names, and none for a question" {
+    let tools = [a_tool("linear", "list_issues", "List issues by label"), a_tool("linear", "create_issue", "Make one"), a_tool("sentry", "list_issues", "")]
+    assert(offered(tools, "") == ["list_issues", "create_issue"])
+    assert(offered(tools, "cre iss") == ["create_issue"] && offered(tools, "label") == ["list_issues"])
+    assert(offered(tools, "what's blocking me").is_empty())
+}
+
+test "tools wanted before the service is there are read once it is, one list at a time" {
+    let ai = Ai.new(bloodtype.store.Store { dir: "/d", mode: .ReadOnly }, 0)
+    assert(loads(step(mut ai, .WantTools)) == 0 && ai.tools.state is .Waiting && ai.service is .Connecting)
+    let .Some(server) = Server.local("http://localhost:1", .None) else { return }
+    assert(loads(step(mut ai, .Connected { found: .Ok(server) })) == 1)
+    assert(loads(step(mut ai, .WantTools)) == 0)
+    assert(step(mut ai, .ToolsCame { result: .Ok([a_tool("linear", "get", "")]) }).any { e => e is .ToolsChanged })
+    // A list that didn't come leaves the last one.
+    assert(loads(step(mut ai, .WantTools)) == 1)
+    let _ = step(mut ai, .ToolsCame { result: .Err("no") })
+    assert(ai.tools.list.len() == 1 && ai.tools.state is .Failed)
+}

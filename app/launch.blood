@@ -84,15 +84,17 @@ fn command_of(s: State, plugin: str, id: str) -> Option<bloodtype.plugins.Comman
 pub fn run_plugin_command(mut s: State, plugin: str, command: str, launch: Launch, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
     let id = "${plugin}.${command}"
     let .Some(info) = command_of(s, plugin, id) else { return .Err("no command `${id}`") }
-    if info.opens_view is .Some(view_id) { push_view(mut s, plugin, view_id, launch.context, mut cmds); return .Ok(()) }
+    if info.window && !by_hand(s, launch) { return .Err(only_by_hand(info.title)) }
+    if info.opens_view is .Some(_) { return start(mut s, PluginStart { plugin: plugin.clone(), command: info, props: launch.context.clone() }, mut cmds) }
     let bare = launch.text is .None && launch.arguments.is_empty()
     let ask = launch.how is .Launcher | .Hotkey && !info.arguments.is_empty()
     let filled = fill(info.arguments, launch)
     match filled {
-        .Err(why) => return .Err(why)
+        .Err(why) => .Err(why)
         .Ok(.Missing(name)) => {
             if !ask { return .Err("`${id}` needs its `${name}` argument") }
             open_arguments(mut s, .PluginCommand { plugin: plugin.clone(), command: command.clone() }, info, launch, mut cmds)
+            .Ok(())
         }
         .Ok(.Ready(values)) => {
             if ask && bare { open_arguments(mut s, .PluginCommand { plugin: plugin.clone(), command: command.clone() }, info, launch, mut cmds); return .Ok(()) }
@@ -102,10 +104,29 @@ pub fn run_plugin_command(mut s: State, plugin: str, command: str, launch: Launc
             props.push("arguments", std.json.ObjectBuilder.finish(move named))
             props.push("launchType", .Str(launch.how.name()))
             props.push("context", launch.context.clone())
-            invoke(mut s, plugin, .Command(id), [std.json.ObjectBuilder.finish(move props)], .Root(plugin.clone()))
+            start(mut s, PluginStart { plugin: plugin.clone(), command: info, props: std.json.ObjectBuilder.finish(move props) }, mut cmds)
         }
     }
+}
+
+/// A plugin command ready to run: with `props`, a command's `LaunchProps` or its view's props.
+pub struct PluginStart { pub plugin: str, pub command: bloodtype.plugins.Command, pub props: std.json.Value }
+
+/// Runs it, or first gets the window it asks for.
+priv fn start(mut s: State, move it: PluginStart, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
+    if !it.command.window { go(mut s, it, mut cmds); return .Ok(()) }
+    match verdict(s, it.plugin, WINDOW_READ) {
+        .Allow => glance(mut s, .Command(move it))
+        .Ask => ask_permission(mut s, it.plugin.clone(), WINDOW_READ, .Start(move it), mut cmds)
+        .Refuse(why) => return .Err(why)
+    }
     .Ok(())
+}
+
+/// Calls the command, or opens its view.
+fn go(mut s: State, it: PluginStart, mut cmds: ui.Cmds<Msg>) {
+    if it.command.opens_view is .Some(view_id) { push_view(mut s, it.plugin, view_id, it.props, mut cmds) }
+    else { invoke(mut s, it.plugin, .Command(it.command.id.clone()), [it.props.clone()], .Root(it.plugin.clone())) }
 }
 
 /// Runs a plugin's root item, with the text typed after its keyword.

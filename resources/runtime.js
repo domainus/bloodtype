@@ -108,9 +108,10 @@ const $bloodtype = (function () {
     return out;
   }
   function command(spec, kind, local) {
+    if (spec.window === true) declares("window.read", kind + " with `window`");
     return {
       id: world.id + "." + local, title: need(spec, kind, "title"), subtitle: text(spec, "subtitle"), keywords: list(spec, "keywords"),
-      icon: icon(spec), hotkey: text(spec, "hotkey"), arguments: [], opens_view: null, hidden: false,
+      icon: icon(spec), hotkey: text(spec, "hotkey"), arguments: [], opens_view: null, hidden: false, window: spec.window === true,
     };
   }
   const HOOKS = ["render", "onAction", "onSubmit", "onChange", "onSearch", "onSelectionChange", "onDropdownChange", "onLoadMore"];
@@ -222,6 +223,12 @@ const $bloodtype = (function () {
   function declares(permission, what) {
     if (!world.permissions.includes(permission)) throw new Error(what + " needs `" + permission + "` in plugin.toml's permissions");
   }
+  // Two tasks that want the same event share one watch, however they order the arguments.
+  function sorted(v) {
+    if (Array.isArray(v)) return v.map(sorted);
+    if (v === null || typeof v !== "object") return v;
+    return Object.fromEntries(Object.keys(v).sort().map(function (k) { return [k, sorted(v[k])]; }));
+  }
   function readTrigger(t) {
     if (typeof t === "string") {
       if (!NAMED.includes(t)) throw new Error("unknown trigger `" + t + "`");
@@ -259,6 +266,14 @@ const $bloodtype = (function () {
       const below = t.battery && t.battery.below;
       if (!(below >= 1 && below <= 100)) throw new Error("`battery` needs `below`, a percentage");
       return { kind: "battery", below: below };
+    }
+    if ("mcp" in t) {
+      if (typeof t.mcp !== "string" || t.mcp === "") throw new Error("`mcp` must be the name of an MCP server in OpenCode");
+      if (typeof t.event !== "string" || t.event === "") throw new Error("`mcp` needs `event`, the name of the server's event");
+      const args = t.args == null ? {} : t.args;
+      if (typeof args !== "object" || Array.isArray(args)) throw new Error("`args` must be an object");
+      declares("mcp.events", "when " + t.mcp + " reports " + t.event);
+      return { kind: "mcp", server: t.mcp, event: t.event, args: Object.keys(args).length === 0 ? null : sorted(plain(args)) };
     }
     if ("interval" in t) throw new Error("`interval` is gone: use `on: { every: \"10m\" }`");
     throw new Error("unknown trigger { " + Object.keys(t).join(", ") + " }");

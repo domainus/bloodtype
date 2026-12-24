@@ -50,6 +50,12 @@ priv fn placement(frame: std.json.Value, options: std.json.Value) -> bloodtype.o
     bloodtype.os.Placement { frame: rect(frame), across, down, resize, within }
 }
 
+/// The app in front now, unless that is Blood Type itself.
+fn in_front(session: bloodtype.platform.Session) -> Option<bloodtype.os.Running> needs { bloodtype.os.Desktop, std.sys.Process } {
+    let .Some(f) = bloodtype.os.Desktop.frontmost(session) else { return .None }
+    if f.pid == std.sys.Process.pid().to_i64() { .None } else { .Some(f) }
+}
+
 fn windows_call(session: bloodtype.platform.Session, m: bloodtype.plugins.Method, call: bloodtype.plugins.Call, front: Option<i64>) -> std.json.Value
     needs { bloodtype.os.Accessibility, bloodtype.os.Desktop, std.sys.Process } fails { bloodtype.os.Refused } {
     match m {
@@ -64,10 +70,7 @@ fn windows_call(session: bloodtype.platform.Session, m: bloodtype.plugins.Method
             // fires over it), unless that is Blood Type itself: then the app it opened over (Tinycast's
             // `WindowTarget`).
             let target: Option<i64> = if arg(call, 0).as_f64() is .Some(pid) { .Some(pid.to_i64()) } else { .None }
-            if target is .None {
-                if bloodtype.os.Desktop.frontmost(session) is .Some(f) { if f.pid != std.sys.Process.pid().to_i64() { target = .Some(f.pid) } }
-            }
-            if target is .None { target = front }
+            if target is .None { target = if in_front(session) is .Some(f) { .Some(f.pid) } else { front } }
             let .Some(pid) = target else { return .Null }
             if bloodtype.os.Accessibility.focused_window(pid)? is .Some(w) { window_json(w) } else { .Null }
         }

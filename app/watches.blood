@@ -52,6 +52,8 @@ pub struct Watches {
     pub network: Watcher = .Off
     pub calendar: Watcher = .Off
     pub keys: Watcher = .Off
+    /// The MCP events wanted, which OpenCode follows.
+    pub mcp: bloodtype.ai.Watching = bloodtype.ai.Watching {}
     /// The last reports: a trigger fires on a change from these.
     pub last_power: Option<bloodtype.os.Power> = .None
     pub last_network: Option<bloodtype.os.Network> = .None
@@ -90,6 +92,7 @@ fn tend_watches(mut s: State, orders: Orders) needs { bloodtype.os.Changes, bloo
     if !network { s.host.watch.last_network = .None }
     tend_calendar(mut s.host.watch.calendar, wants(s, ["calendar"]), orders.ears)
     tend_keys(mut s, orders.ears)
+    want_events(mut s)
 }
 
 priv fn tend_changes(mut w: Watcher, wanted: bool, kind: bloodtype.os.ChangeKind, ears: std.sync.Sink<Ear>) needs { bloodtype.os.Changes } {
@@ -153,6 +156,7 @@ pub fn watch_report(s: State) -> Vec<(str, Option<str>)> {
     report_on(mut out, "Power changes", s.host.watch.power)
     report_on(mut out, "Network changes", s.host.watch.network)
     report_on(mut out, "Text expansion", s.host.watch.keys)
+    if events_report(s) is .Some(line) { out.push(line) }
     out
 }
 

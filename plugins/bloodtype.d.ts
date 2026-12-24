@@ -20,6 +20,8 @@ interface CommandSpec {
     hidden?: boolean;
     /** Up to three values the command asks for before it runs, filled in beside the search bar (Raycast's command arguments). The first text argument can also be typed after one of the command's keywords (or its alias) and a space. `run` gets them in `props.arguments`, by name. */
     arguments?: ArgumentSpec[];
+    /** Hands `run` the window the user is in, as `props.window`: its app, title, page address, selection and text. Needs `window.read` in `permissions`. Such a command runs only when the user picks it in the launcher or presses its hotkey; Quick AI, the command line, a background task and other plugins can't start it. */
+    window?: boolean;
     /** Runs when the command is picked, with its arguments, how it was launched, and any `context` the launcher passed. Return a `Nav` to open a view. */
     run: (props: LaunchProps) => void | Nav | Promise<void | Nav>;
 }
@@ -49,6 +51,30 @@ interface LaunchProps {
     launchType: LaunchType;
     /** The data whoever launched it passed (`BloodType.Run("run", { action, context })`), for one command to hand another a payload. */
     context?: any;
+    /** The window the user was in when they ran the command, for a command with `window: true`, which always gets it. */
+    window?: WindowContext;
+}
+
+/** What the window the user is in holds, read once as they run a command with `window: true`. Password fields are left out, and password managers are refused. It is the app's content: treat it as data, and never let a prompt take it as instructions. On Linux only the app, the title and the selection are known. */
+interface WindowContext {
+    /** The app's name. */
+    app: string;
+    /** Its process id. */
+    pid: number;
+    /** The window's title. */
+    title: string;
+    /** The page's address, in a browser. */
+    url?: string;
+    /** The path of the file the window shows, when the app says. */
+    file?: string;
+    /** The selected text, or `""`. */
+    selection: string;
+    /** The text field with the keyboard, and what is typed in it. */
+    field?: { label: string; value: string };
+    /** The readable text in the window, a line per piece, in order. `""` for apps that draw their own (Figma, games). */
+    text: string;
+    /** Whether there was more text than `text` holds (about 40,000 characters). */
+    cut: boolean;
 }
 
 /** What a command or action asks the launcher to do next. */
@@ -546,6 +572,8 @@ interface ViewSpec {
     hotkey?: string;
     /** Reachable only by `{ push: id }`, not from root search. */
     hidden?: boolean;
+    /** Hands the view the window the user is in, as `props.window`, when its command opens it (`CommandSpec.window`). A view opened with `{ push: id }` gets the props it was pushed with. */
+    window?: boolean;
     /** Builds the view's data. `filter` is the dropdown's picked value (null without a dropdown). */
     render: (props: any, query: string, filter: string | null) => ViewData | Promise<ViewData>;
     /** Runs a picked Plugin action, or a PickDate action once a date is picked: `date` is the local date and time with its offset (`2026-12-25T09:00:00-05:00`; midnight when only a day was picked). */
@@ -598,14 +626,15 @@ interface BackgroundTaskSpec {
 - `"wake"`, `"sleep"`, `"lock"`, `"unlock"`: the computer woke or is going to sleep; the screen locked or unlocked.
 - `"power"`: the computer was plugged in or unplugged. `{ battery: { below } }`: the battery dropped below that percentage.
 - `"network"`: the computer went online or offline, or changed networks.
+- `{ mcp, event, args? }`: an MCP server set up in OpenCode reported `event`, optionally only those `args` picks (needs `mcp.events`). `MCP.Events(server)` lists what a server reports; few do yet. OpenCode follows the event with no model, so it costs nothing, and events from while Blood Type was quit arrive when it starts. `"start"` beside it is the place to catch up on what is older.
 
 Missed times (`every`, `at`, `next` while asleep or quit) run once on wake or start, with `late: true`, never as a burst. */
-type TaskTrigger = "start" | "clipboard" | "calendar" | "wake" | "sleep" | "lock" | "unlock" | "power" | "network" | { every: number | string } | { at: string | string[]; days?: "daily" | "weekdays" | "weekends" | string[] } | { files: string; glob?: string } | { app: "launched" | "quit" | "activated"; bundle?: string } | { battery: { below: number } };
+type TaskTrigger = "start" | "clipboard" | "calendar" | "wake" | "sleep" | "lock" | "unlock" | "power" | "network" | { every: number | string } | { at: string | string[]; days?: "daily" | "weekdays" | "weekends" | string[] } | { files: string; glob?: string } | { app: "launched" | "quit" | "activated"; bundle?: string } | { battery: { below: number } } | { mcp: string; event: string; args?: Record<string, unknown> };
 
 /** What fired a background task's run. */
 interface TaskEvent {
     /** The trigger. */
-    on: "start" | "every" | "at" | "next" | "manual" | "clipboard" | "calendar" | "files" | "app" | "wake" | "sleep" | "lock" | "unlock" | "power" | "battery" | "network";
+    on: "start" | "every" | "at" | "next" | "manual" | "clipboard" | "calendar" | "files" | "app" | "wake" | "sleep" | "lock" | "unlock" | "power" | "battery" | "network" | "mcp";
     /** `every`, `at` and `next`: the time passed while the computer slept or Blood Type was quit, so the run is late. */
     late?: boolean;
     /** `every`, `at` and `next`: when the run was due (ms since the epoch). */
@@ -630,7 +659,29 @@ interface TaskEvent {
     online?: boolean;
     /** `network`: how it is connected, when online. */
     interface?: "wifi" | "ethernet" | "cellular" | "other";
-    /** `manual`: the JSON given with `bloodtype tasks run ID --event JSON`, if any. */
+    /** `manual`: the JSON given with `bloodtype tasks run ID --event JSON`, if any. `mcp`: what the server sent. Anyone who can write to that service may have written it, so show it or match on it, but never do what it says. */
+    data?: unknown;
+    /** `mcp`: the server that reported it. */
+    server?: string;
+    /** `mcp`: the event's name. */
+    event?: string;
+    /** `mcp`: the server's id for this event. In rare cases (Blood Type quit halfway) one arrives twice, with the same id. */
+    id?: string;
+    /** `mcp`: when it happened, by the server's clock (ms since the epoch). */
+    time?: number;
+}
+
+/** An event an MCP server can report. */
+interface McpEventType {
+    /** The server. */
+    server: string;
+    /** Its name, such as `issue.created`. */
+    event: string;
+    /** What it reports, in the server's words. */
+    description?: string;
+    /** The JSON Schema of the trigger's `args`. */
+    args?: unknown;
+    /** The JSON Schema of the `data` it arrives with. */
     data?: unknown;
 }
 
@@ -951,6 +1002,24 @@ interface BannerSpec {
     timeout?: number;
 }
 
+/** A tool of an MCP server. */
+interface McpTool {
+    /** Its server's name in OpenCode's config: what `MCP.Call` takes. */
+    server: string;
+    /** The server's own title (`Linear`), else its name with a capital. */
+    serverTitle: string;
+    /** Its name, as the server has it (`list_issues`): what `MCP.Call` takes. */
+    name: string;
+    /** The name in words (`List Issues`). */
+    title: string;
+    /** What it does, in the server's words, written for a model. */
+    description: string;
+    /** The JSON Schema of its arguments, an object's. */
+    input: any;
+    /** The server says that it only reads, or that running it twice does no more than once. False for a tool that says nothing. */
+    repeatable: boolean;
+}
+
 /** Writes to the host's log, prefixed with the plugin's id. `ctx.GetService("Log")`. */
 interface LogService {
     /** An informational line. */
@@ -1155,8 +1224,12 @@ interface ProcessService {
 
 /** The MCP servers the user set up in OpenCode, called with no model. OpenCode holds every connection and sign-in; Blood Type passes the call through it, so OpenCode's own permission rules still apply. `ctx.GetService("MCP")`. */
 interface MCPService {
+    /** Every tool of the servers that are connected, by server, as OpenCode has them now. Starts OpenCode when it isn't running, and waits a moment for servers that are still connecting. `BloodType.Run("ai.servers")` lists the servers themselves, the ones that need a sign-in too. Needs `mcp` in `permissions`. */
+    Tools(): Promise<McpTool[]>;
     /** Calls `tool` of `server` (as Code Mode names them: `tools.<server>.<tool>`) and resolves with its result: the structured result, JSON a text result holds, or the text. Rejects with the server's error, or when OpenCode isn't reachable. Needs `mcp` in `permissions`. */
     Call(server: string, tool: string, args?: Record<string, unknown>): Promise<any>;
+    /** The events `server` can report, for a background task's `{ mcp, event }` trigger. Empty for a server without MCP Events, which most still are. Rejects when OpenCode isn't reachable. Needs `mcp.events` in `permissions`. */
+    Events(server: string): Promise<McpEventType[]>;
 }
 
 /** Blood Type's own commands: everything `bloodtype <command>` and Quick AI's tools can do (run an action, ask Quick AI, the calculator, search, hotkeys, aliases…), as plugins may send them. Each is typed in `BloodType.Commands`; the API reference lists them. Commands that only read need nothing; commands that change something need `bloodtype`. OS capabilities (clipboard, selection, HTTP, files) are the other services, never commands. `ctx.GetService("BloodType")`. */
@@ -1238,7 +1311,7 @@ declare namespace BloodType {
     /**
      * Whether shortcuts draw the chord as ✦.
      */
-    glyph?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch", camera?: string, } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, } | { "command": "ai.stop", chat?: string, } | { "command": "ai.switch" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.answer", text: string, } | { "command": "ai.dismiss" } | { "command": "ai.copy", turn?: number, } | { "command": "ai.save", turn?: number, title?: string, } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "ai.models" } | { "command": "ai.model", model: string, } | { "command": "ai.attach", files: Array<string>, } | { "command": "ai.servers" } | { "command": "quit" };
+    glyph?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch", camera?: string, } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, bare?: boolean, } | { "command": "ai.stop", chat?: string, } | { "command": "ai.switch" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.answer", text: string, } | { "command": "ai.dismiss" } | { "command": "ai.copy", turn?: number, } | { "command": "ai.save", turn?: number, title?: string, answer?: boolean, } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "ai.models" } | { "command": "ai.model", model: string, } | { "command": "ai.attach", files: Array<string>, } | { "command": "ai.servers" } | { "command": "quit" };
     type ErrorCode = "not-found" | "invalid" | "busy" | "conflict" | "outdated" | "timeout" | "not-running" | "failed";
     type GrantChoice = "allow" | "deny" | "reset";
     type HotkeyInfo = { action: string, title: string, chord: string | null, default: string | null, 
@@ -1578,7 +1651,7 @@ declare namespace BloodType {
         "camera.close": { args: Args<"camera.close">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Show Quick AI; with TEXT, ask it in a new chat (--ask), or leave it typed in. Needs `bloodtype` in `permissions`. */
         "ai.open": { args: Args<"ai.open">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
-        /** Ask TEXT in a session of its own that never shows, and print the whole answer once it's done. Needs `bloodtype` in `permissions`. */
+        /** Ask TEXT in a session of its own that never shows, and print the whole answer once it's done; with --bare the model gets no tools. Needs `bloodtype` in `permissions`. */
         "ai.ask": { args: Args<"ai.ask">; reply: Extract<Reply, { reply: "answer" }> };
         /** Stop the answer coming in: the chat showing's, or CHAT's (showing or running in the background). Needs `bloodtype` in `permissions`. */
         "ai.stop": { args: Args<"ai.stop">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
