@@ -148,7 +148,7 @@ pub fn empty_ground(look: Look, failed: bool) -> ui.Color {
 /// What a list shows with no rows, and what a view that failed shows: `mark`, on a soft tile if
 /// `tiled`, a title and a quiet line, centred in what shows above the action bar.
 pub fn empty_state<Msg>(mut look: Look, mut v: ui.View<Msg>, tiled: bool, title: str, text: str, mark: |mut Look, mut ui.View<Msg>| -> ()) {
-    v.col("empty", empty_box(look)) { mut v =>
+    v.col("empty", empty_box(look, v.style(turning(6.0)))) { mut v =>
         let tile = if tiled { v.style(ui.Style { radius: 16.0, bg: .Some(empty_ground(look, false)) }) } else { ui.StyleId.none() }
         // A picture is its own tile, and a little smaller.
         let side: f32 = if tiled { 56.0 } else { 48.0 }
@@ -159,7 +159,7 @@ pub fn empty_state<Msg>(mut look: Look, mut v: ui.View<Msg>, tiled: bool, title:
 
 /// An empty state led by one of Blood Type's own marks; a failure's is in the danger hue.
 pub fn empty_mark<Msg>(mut look: Look, mut v: ui.View<Msg>, symbol: str, failed: bool, title: str, text: str) {
-    v.col("empty", empty_box(look)) { mut v =>
+    v.col("empty", empty_box(look, v.style(turning(6.0)))) { mut v =>
         let tile = v.style(ui.Style { radius: 16.0, bg: .Some(empty_ground(look, failed)) })
         v.row("tile", ui.Box { style: tile, w: .Fixed(56.0), h: .Fixed(56.0), align: .Center, justify: .Center }) { mut v =>
             look.icons.draw(mut v, "mark", symbol, if failed { 28.0 } else { 26.0 }, look.palette.rgba(if failed { .Danger } else { .SecondaryText }))
@@ -168,8 +168,8 @@ pub fn empty_mark<Msg>(mut look: Look, mut v: ui.View<Msg>, symbol: str, failed:
     }
 }
 
-priv fn empty_box(look: Look) -> ui.Box {
-    ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, justify: .Center, pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: look.style.foot_height() * 0.5, specified: true } }
+priv fn empty_box(look: Look, style: ui.StyleId) -> ui.Box {
+    ui.Box { style, w: .Fill, h: .Fill, gap: 6.0, align: .Center, justify: .Center, pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: look.style.foot_height() * 0.5, specified: true } }
 }
 
 priv fn empty_words<Msg>(look: Look, mut v: ui.View<Msg>, title: str, text: str) {

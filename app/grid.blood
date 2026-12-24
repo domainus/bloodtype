@@ -42,6 +42,29 @@ pub fn grid_of(s: State) -> Option<Grid> {
     .Some(Grid { columns, pictures, cells, gap, cell_w, cell_h })
 }
 
+/// What a glyph's tile is filled with.
+priv fn quiet_tile(look: kit.Look) -> ui.Color { look.palette.over(look.palette.ground(), .Control, 0.55) }
+
+/// The style of the tile under one: it clears as the pick comes in under it, and fills again behind it.
+priv fn tile_style(look: kit.Look, picked: bool, glides: bool) -> ui.Style {
+    let quiet = quiet_tile(look)
+    ui.Style {
+        radius: 10.0
+        bg: .Some(if picked { quiet.with_alpha(0.0) } else { quiet })
+        hover_bg: if picked { .None } else { .Some(look.palette.over(look.palette.ground(), .Control)) }
+        animate: glides
+        transition: if glides { kit.FOLLOW } else { .Inherit }
+    }
+}
+
+/// The mark of the picked cell, under the cells: a tinted tile with a ring, or round a picture a ring
+/// alone, just outside its tile, so a photo can't hide it.
+fn picked_cell(g: Grid, look: kit.Look, mut v: ui.View<Msg>) {
+    let ring = ui.Style { radius: if g.pictures { 12.0 } else { 10.0 }, border_w: 2.0, border: .Some(look.palette.over(look.palette.ground(), .Focus)), blocks_input: false }
+    if !g.pictures { ring.bg = .Some(look.palette.over(quiet_tile(look), .Selection)) }
+    v.rect("ring", ui.Box { w: .Fill, h: .Fill, style: v.style(ring) })
+}
+
 pub fn cell(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
     let .Some(g) = grid_of(s) else { return }
     let picked = n == s.phase.row() && s.phase.widget() is .None
@@ -50,9 +73,7 @@ pub fn cell(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
     if g.pictures {
         v.col_at("cell", n, ui.Box { w: .Fixed(g.cell_w), gap: TITLE_GAP }) { mut v =>
             v.on_click(.ClickRow(n))
-            // The pick is a bright ring just outside the tile, so a photo can't hide it.
-            let ring = v.style(ui.Style { radius: 12.0, border_w: if picked { 2.0 } else { 0.0 }, border: .Some(look.palette.over(bg, .Focus)) })
-            v.row("ring", ui.Box { style: ring, w: .Fixed(g.cell_w), h: .Fixed(g.cell_h), align: .Center, justify: .Center }) { mut v =>
+            v.row("ring", ui.Box { w: .Fixed(g.cell_w), h: .Fixed(g.cell_h), align: .Center, justify: .Center }) { mut v =>
                 let fill = look.palette.over(bg, .Control)
                 let tile = v.style(ui.Style { radius: 9.0, bg: .Some(fill), clip_children: true })
                 v.row("tile", ui.Box { style: tile, w: .Fixed(g.cell_w - RING * 2.0), h: .Fixed(g.cell_h - RING * 2.0), align: .Center, justify: .Center }) { mut v =>
@@ -66,15 +87,7 @@ pub fn cell(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
     }
     // Quiet tiles; the pick is the tinted one with a ring. Narrow cells show only the glyph: the
     // foot names the pick.
-    let quiet = look.palette.over(bg, .Control, 0.55)
-    let ground = if picked { look.palette.over(quiet, .Selection) } else { quiet }
-    let style = v.style(ui.Style {
-        radius: 10.0
-        bg: .Some(ground)
-        hover_bg: .Some(if picked { ground } else { look.palette.over(bg, .Control) })
-        border_w: if picked { 2.0 } else { 0.0 }
-        border: .Some(look.palette.over(bg, .Focus))
-    })
+    let style = v.style(tile_style(look, picked, s.list.glides && look.glides))
     let ink = look.palette.of(if picked { .SelectionText } else { .Text })
     v.col_at("cell", n, ui.Box { style, w: .Fixed(g.cell_w), h: .Fixed(g.cell_h), gap: 4.0, align: .Center, justify: .Center }) { mut v =>
         v.on_click(.ClickRow(n))

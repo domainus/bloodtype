@@ -195,6 +195,8 @@ pub enum AppCommand {
     @std.Json(rename: "theme.set") ThemeSet { theme: str }
     /// Follow the system's appearance (`system`), or always show `light` or `dark`.
     @std.Json(rename: "theme.appearance") ThemeAppearance { mode: str }
+    /// How much moves: as the system's Reduce Motion says (`system`), `full`, `less` (fades only) or `off`.
+    @std.Json(rename: "theme.motion") ThemeMotion { motion: str }
     /// A theme as it draws (the one showing when left out): every colour, style setting and
     /// text style, and the user's changes to it.
     @std.Json(rename: "theme.show") ThemeShow { @std.Json(omit_empty: true) theme: Option<str> = .None }

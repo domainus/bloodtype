@@ -102,7 +102,9 @@ test "saved files read" {
         let choice: Choice = std.json.decode("{\"mode\":\"dark\",\"dark\":\"luxe\"}")?
         assert(choice.mode is .Dark)
         assert(choice.light == "bloodtype-light")
-        assert(std.json.encode(choice) == "{\"mode\":\"dark\",\"dark\":\"luxe\",\"light\":\"bloodtype-light\"}")
+        // One saved before there was a motion to choose.
+        assert(choice.motion is .System)
+        assert(std.json.encode(choice) == "{\"mode\":\"dark\",\"dark\":\"luxe\",\"light\":\"bloodtype-light\",\"motion\":\"system\"}")
         let changes = json("{\"gone\":{\"style\":{\"nope\":1}},\"luxe\":{\"colors\":{\"accent\":\"#ff00ff\"},\"type\":{\"row\":{\"size\":15.0}},\"effects\":{\"g\":{\"fx\":\"grain\",\"amount\":0.2}}}}")
         let t = Themes.new(move choice, changes, ours(), Found {})
         assert(t.shown(.Dark).palette().rgba(.Accent) == 0xff00ffff)

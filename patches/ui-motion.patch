@@ -1,0 +1,553 @@
+diff --git a/ui/fade_exit_ghost_tests.blood b/ui/fade_exit_ghost_tests.blood
+index cac8572..eaf157d 100644
+--- a/ui/fade_exit_ghost_tests.blood
++++ b/ui/fade_exit_ghost_tests.blood
+@@ -808,3 +808,78 @@ test "active IME preedit on a non-fading field does not allocate ghost_payload o
+     assert w.slab.shown.ghost_payload_cap == 0u64
+     assert w.slab.shown.id.len() > w.slab.shown.exiting_from.to_u64()
+ }
++
++@derive(Copy)
++struct PictureApp { open: bool = true }
++
++priv fn picture_draw(s: PictureApp, mut v: ui.View<CardMsg>) {
++    v.col("root", ui.Box {}, |mut v| {
++        v.image("stays", ui.Size { w: 10.0, h: 10.0 }, ui.ImageId.external(ui.ExternalSlot { raw: 1u32 }))
++        if s.open {
++            v.col("card", ui.Box { style: v.style(ui.Style { fade_exit: true }) }, |mut v| {
++                v.text("title", "Leave?", ui.StyleId.none())
++                v.image("picture", ui.Size { w: 16.0, h: 16.0 }, ui.ImageId.external(ui.ExternalSlot { raw: 2u32 }))
++            })
++        }
++    })
++}
++
++priv fn picture_on(mut s: PictureApp, move _msg: CardMsg, move cmds: ui.Cmds<CardMsg>) -> ui.Cmds<CardMsg> {
++    s.open = !s.open
++    cmds
++}
++
++// Blood Type
++test "a leaving card's picture fades with it, and is then gone" {
++    let app = PictureApp {}
++    let w = ui.Scene.open<CardMsg>(32u64, 400.0, 300.0)
++    let sh = ui.Window.headless(.Dark)
++    let _ = w.step_with(app, mut sh, ui.OutlineText {}, picture_draw)
++    assert sh.core.fb.images.len() == 2u64
++    w.input_with(mut app, .Tick { now_ns: FRAME_NS }, picture_draw, picture_on)
++    ui.dispatch_with(mut w, mut app, CardMsg.Toggle, picture_draw, picture_on)
++    w.input_with(mut app, .Tick { now_ns: FRAME_NS * 4u64 }, picture_draw, picture_on)
++    let _ = w.step_with(app, mut sh, ui.OutlineText {}, picture_draw)
++    assert sh.core.fb.images.len() == 2u64
++    for n in 5u64..90u64 {
++        w.input_with(mut app, .Tick { now_ns: FRAME_NS * n }, picture_draw, picture_on)
++        let _ = w.step_with(app, mut sh, ui.OutlineText {}, picture_draw)
++    }
++    assert sh.core.fb.images.len() == 1u64
++}
++
++@derive(Copy)
++struct MenuApp { step: u64 = 0u64 }
++
++priv fn menu_draw(s: MenuApp, mut v: ui.View<CardMsg>) {
++    v.col("root", ui.Box {}, |mut v| {
++        if s.step < 2u64 {
++            v.col("menu", ui.Box { style: v.style(ui.Style { fade_exit: true, fade_whole: true }) }, |mut v| {
++                v.text("stays", "One", ui.StyleId.none())
++                if s.step == 0u64 { v.text("goes", "Two", ui.StyleId.none()) }
++            })
++        }
++    })
++}
++
++priv fn menu_on(mut s: MenuApp, move _msg: CardMsg, move cmds: ui.Cmds<CardMsg>) -> ui.Cmds<CardMsg> {
++    s.step += 1u64
++    cmds
++}
++
++// Blood Type
++test "a fade_whole menu's row goes at once while the menu stays, and fades with the menu" {
++    let app = MenuApp {}
++    let w = ui.Scene.open<CardMsg>(32u64, 400.0, 300.0)
++    let sh = ui.Window.headless(.Dark)
++    let _ = w.step_with(app, mut sh, ui.OutlineText {}, menu_draw)
++    w.input_with(mut app, .Tick { now_ns: FRAME_NS }, menu_draw, menu_on)
++    ui.dispatch_with(mut w, mut app, CardMsg.Toggle, menu_draw, menu_on)
++    let _ = w.step_with(app, mut sh, ui.OutlineText {}, menu_draw)
++    assert w.slab.shown.id.len() == w.slab.shown.exiting_from.to_u64()
++    ui.dispatch_with(mut w, mut app, CardMsg.Toggle, menu_draw, menu_on)
++    let _ = w.step_with(app, mut sh, ui.OutlineText {}, menu_draw)
++    let left = [w.slab.shown.id[i] for i in w.slab.shown.exiting_from.to_u64()..w.slab.shown.id.len()]
++    let menu = ui.key("root").child("menu")
++    assert count_id(left, menu) == 1u64 && count_id(left, menu.child("stays")) == 1u64 && left.len() == 2u64
++}
+diff --git a/ui/gpu/encode.blood b/ui/gpu/encode.blood
+index ece12ba..a5fd76a 100644
+--- a/ui/gpu/encode.blood
++++ b/ui/gpu/encode.blood
+@@ -328,7 +328,7 @@ pub fn FrameBuffers.ensure_for(mut fb: FrameBuffers, decl: ui.engine.Decl, shown
+     }
+     ui.engine.grow_vec(mut fb.icons, decl.icons.len() + ghost_icons)
+     ui.engine.grow_vec(mut fb.tris, std.num.max<u64>(decl.tris.len(), shown.tris.len()))
+-    ui.engine.grow_vec(mut fb.images, decl.images.len())
++    ui.engine.grow_vec(mut fb.images, decl.images.len() + shown.fade_images.len())
+     ui.engine.grow_vec(mut fb.strokes, std.num.max<u64>(decl.strokes.len(), shown.live.len()))
+     let ml_fields: u64 = 0
+     for mk in decl.marks { if mk.multiline_field { ml_fields += 1 } }
+@@ -530,6 +530,7 @@ pub struct DrawBands {
+     base: LayerBand = LayerBand {}
+     ov: LayerBand = LayerBand {}
+     img_cur: u64 = 0u64
++    ghost_img_cur: u64 = 0u64
+     icon_cur: u64 = 0u64
+     ghost_icon_cur: u64 = 0u64
+     tri_cur: u64 = 0u64
+@@ -836,6 +837,27 @@ priv fn emit_tris_before(shown: ui.engine.Shown, limit_node: u64, mut bands: Dra
+     }
+ }
+ 
++/// Row `node`'s image, over its rect.
++@inline
++@budget(max_heap_allocs: 0)
++priv fn emit_image(image: ui.ImageId, shown: ui.engine.Shown, node: u64, mut bands: DrawBands, mut fb: FrameBuffers) {
++    let clip = safe_clip(shown.clip[node])
++    if touches_clip(shown.presented[node], clip, 0.0) {
++        let at = shown.presented[node]
++        let alpha = shown.alpha[node]
++        let overlay = shown.style[node].overlay
++        let band: u32 = if at.w > 0.0 && at.h > 0.0 && alpha > 0.0 {
++            band_place_rect(mut bands, overlay, RANK_IMAGE, at, clip)
++        } else {
++            band_current(bands, overlay)
++        }
++        let flags: u32 = (if overlay { ui.engine.QUAD_OVERLAY } else { 0u32 })
++            | (band << ui.engine.IMAGE_DRAW_BAND_SHIFT)
++        let inst = ui.engine.image_inst(at, clip, image, flags, alpha)
++        fb.images.push(apply_image_clip(inst, clip, shown.clip_radii_at(node), mut fb))
++    }
++}
++
+ @inline
+ @budget(max_heap_allocs: 0)
+ priv fn emit_images_before(decl: ui.engine.Decl, shown: ui.engine.Shown, limit_node: u64, mut bands: DrawBands, mut fb: FrameBuffers) {
+@@ -845,23 +867,16 @@ priv fn emit_images_before(decl: ui.engine.Decl, shown: ui.engine.Shown, limit_n
+         let node = im.node.to_u64()
+         if node >= limit_node { break }
+         bands.img_cur += 1u64
+-        if node < n && !im.image.is_none() {
+-            let clip = safe_clip(shown.clip[node])
+-            if touches_clip(shown.presented[node], clip, 0.0) {
+-                let at = shown.presented[node]
+-                let alpha = shown.alpha[node]
+-                let overlay = shown.style[node].overlay
+-                let band: u32 = if at.w > 0.0 && at.h > 0.0 && alpha > 0.0 {
+-                    band_place_rect(mut bands, overlay, RANK_IMAGE, at, clip)
+-                } else {
+-                    band_current(bands, overlay)
+-                }
+-                let flags: u32 = (if overlay { ui.engine.QUAD_OVERLAY } else { 0u32 })
+-                    | (band << ui.engine.IMAGE_DRAW_BAND_SHIFT)
+-                let inst = ui.engine.image_inst(at, clip, im.image, flags, alpha)
+-                fb.images.push(apply_image_clip(inst, clip, shown.clip_radii_at(node), mut fb))
+-            }
+-        }
++        if node < n && !im.image.is_none() { emit_image(im.image, shown, node, mut bands, mut fb) }
++    }
++    // Blood Type: then those of the ghosts, whose rows follow every live one.
++    let from = shown.ghost_images_from.to_u64()
++    while from + bands.ghost_img_cur < shown.fade_images.len() {
++        let im = shown.fade_images[from + bands.ghost_img_cur]
++        let node = im.node.to_u64()
++        if node >= limit_node { break }
++        bands.ghost_img_cur += 1u64
++        if node < n && !im.image.is_none() { emit_image(im.image, shown, node, mut bands, mut fb) }
+     }
+ }
+ 
+@@ -1179,6 +1194,11 @@ priv fn emit_sidecars_before(decl: ui.engine.Decl, shown: ui.engine.Shown, theme
+             let nd = decl.images[bands.img_cur].node.to_u64()
+             if nd < next { next = nd }
+         }
++        let ghost_image = shown.ghost_images_from.to_u64() + bands.ghost_img_cur
++        if ghost_image < shown.fade_images.len() {
++            let nd = shown.fade_images[ghost_image].node.to_u64()
++            if nd < next { next = nd }
++        }
+         if bands.icon_cur < decl.icons.len() {
+             let nd = decl.icons[bands.icon_cur].node.to_u64()
+             if nd < next { next = nd }
+diff --git a/ui/linux/shell_linux.c b/ui/linux/shell_linux.c
+index 4b9f91b..da154c0 100644
+--- a/ui/linux/shell_linux.c
++++ b/ui/linux/shell_linux.c
+@@ -1797,6 +1797,12 @@ uint64_t blood_linux_post_next(uint64_t host, UiLinuxPostPass fn, void *ctx) {
+     return s && s->gpu && ui_gpu_post_next(s->gpu, fn, ctx);
+ }
+ 
++// Blood Type: a window's arrival is the compositor's to draw.
++uint64_t bloodtype_arrives(uint64_t host, uint64_t how) {
++    (void)host; (void)how;
++    return 1;
++}
++
+ // Blood Type: a theme's shaders and effects, for `app/looks.blood`.
+ uint64_t bloodtype_look_shader(uint64_t host, uint64_t surface, const uint8_t *text, uint64_t len) {
+     BORROW_SHELL(s, host);
+@@ -2553,6 +2559,10 @@ uint64_t blood_linux_post_next(uint64_t host, UiLinuxPostPass fn, void *ctx) {
+     (void)host; (void)fn; (void)ctx;
+     return 0;
+ }
++uint64_t bloodtype_arrives(uint64_t host, uint64_t how) {
++    (void)host; (void)how;
++    return 0;
++}
+ uint64_t bloodtype_look_shader(uint64_t host, uint64_t surface, const uint8_t *text, uint64_t len) {
+     (void)host; (void)surface; (void)text; (void)len;
+     return 0;
+diff --git a/ui/mac/shell_mac.m b/ui/mac/shell_mac.m
+index 041e3c5..f1c13a1 100644
+--- a/ui/mac/shell_mac.m
++++ b/ui/mac/shell_mac.m
+@@ -26,6 +26,8 @@
+ #import <QuartzCore/CAMetalLayer.h>
+ #import <QuartzCore/CADisplayLink.h>
+ #import <QuartzCore/CATransaction.h>
++#import <QuartzCore/CAAnimation.h>
++#import <QuartzCore/CAMediaTimingFunction.h>
+ #include <crt_externs.h>
+ #include <dispatch/dispatch.h>
+ #include <fcntl.h>
+@@ -99,6 +101,7 @@ typedef struct MacShell {
+     bool               is_panel;
+     bool               is_overlay;
+     bool               no_key;
++    uint8_t            arrives; // Blood Type: how the window comes in (`bloodtype_arrives`).
+     bool               ignores_mouse;
+     bool               activating;
+     bool               tabbed;
+@@ -2547,6 +2550,36 @@ static void give_back_focus_soon(void) {
+     });
+ }
+ 
++// Blood Type: brings a window ordered in clear this turn up from that, and with `grow` from a touch
++// smaller. Both run beside its frames: it is there, has the keyboard and draws from the first moment.
++static void arrive(NSWindow *win, bool grow) {
++    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *with) {
++        with.duration = 0.10;
++        with.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
++        win.animator.alphaValue = 1.0;
++    } completionHandler:nil];
++    CALayer *layer = win.contentView.layer;
++    if (!grow || !layer) return;
++    // About the middle of the box, wherever AppKit keeps the layer's anchor.
++    CGRect box = layer.bounds;
++    CGFloat dx = CGRectGetWidth(box) * (0.5 - layer.anchorPoint.x), dy = CGRectGetHeight(box) * (0.5 - layer.anchorPoint.y);
++    CATransform3D small = CATransform3DMakeTranslation(dx, dy, 0.0);
++    small = CATransform3DScale(small, 0.97, 0.97, 1.0);
++    small = CATransform3DTranslate(small, -dx, -dy, 0.0);
++    CABasicAnimation *up = [CABasicAnimation animationWithKeyPath:@"transform"];
++    up.fromValue = [NSValue valueWithCATransform3D:small];
++    up.toValue = [NSValue valueWithCATransform3D:CATransform3DIdentity];
++    up.duration = 0.18;
++    // A start of its own: AppKit hosts the layer afresh a moment after it is shown again, and one
++    // without would play twice.
++    up.beginTime = [layer convertTime:CACurrentMediaTime() fromLayer:nil];
++    up.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.16f :1.0f :0.3f :1.0f];
++    [layer addAnimation:up forKey:@"bloodtype.arrive"];
++    // The shadow is cut from the pixels, which are only now where they stay.
++    __weak NSWindow *shown = win;
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [shown invalidateShadow]; });
++}
++
+ uint64_t blood_ui_set_visible(uint64_t host, uint64_t visible) {
+     BORROW_SHELL(s, host);
+     if (!s) return 0;
+@@ -2562,6 +2595,8 @@ uint64_t blood_ui_set_visible(uint64_t host, uint64_t visible) {
+     if (wake && !s->headless && !tl_live_poll.in_appkit_send) post_wakeup_event();
+     if (s->headless || !s->window) return 1;
+     @autoreleasepool {
++        bool arriving = visible && s->arrives && !s->window.isVisible;
++        if (arriving) s->window.alphaValue = 0.0;
+         if (visible && s->is_panel) {
+             if (NSApp.isHidden) [NSApp unhideWithoutActivation];
+             // Showing or hiding the Dock icon can leave a panel tied to one Space while AppKit still
+@@ -2587,6 +2622,7 @@ uint64_t blood_ui_set_visible(uint64_t host, uint64_t visible) {
+             [s->window makeKeyAndOrderFront:nil];
+             [NSApp activateIgnoringOtherApps:YES];
+         }
++        if (arriving) arrive(s->window, s->arrives == 2);
+         if (visible && !s->no_key && s->metal_view) [s->window makeFirstResponder:s->metal_view];
+         if (visible && s->is_panel && !s->is_overlay) {
+             // The window server shapes a transparent window's shadow from its pixels as it orders
+@@ -4842,6 +4878,15 @@ void blood_mac_set_post_pass(uint64_t host, UiMetalPostPassFn fn, void *ctx) {
+     ui_metal_set_post_pass(s->metal, fn, ctx);
+ }
+ 
++// Blood Type: how the window comes in from now on: 0 at once, 1 from clear, 2 from clear and a touch
++// smaller. For `app/looks.blood`.
++uint64_t bloodtype_arrives(uint64_t host, uint64_t how) {
++    BORROW_SHELL(s, host);
++    if (!s) return 0;
++    s->arrives = how > 2 ? 0 : (uint8_t)how;
++    return 1;
++}
++
+ // Blood Type: a theme's shaders and effects, for `app/looks.blood`.
+ uint64_t bloodtype_look_shader(uint64_t host, uint64_t surface, const uint8_t *text, uint64_t len) {
+     BORROW_SHELL(s, host);
+diff --git a/ui/routing/projection.blood b/ui/routing/projection.blood
+index 681206e..0c23ac0 100644
+--- a/ui/routing/projection.blood
++++ b/ui/routing/projection.blood
+@@ -374,6 +374,7 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
+     let p_stack: [ParentCache; 32] = [ParentCache {}; 32]
+     let p_sp: u64 = 0u64
+     let fade_icon_ix: u64 = 0u64
++    let fade_image_ix: u64 = 0u64
+     let fade_slide_ix: u64 = 0u64
+     let hover_ix: u64 = std.u64.MAX
+     let press_ix: u64 = std.u64.MAX
+@@ -487,6 +488,14 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
+         if show_focus && alpha > 0.0 && shown.style[i].focus_for == eph.focus {
+             shown.focus_anchor = i.to_u32()
+         }
++        if next_fade && shown.style[i].fade_whole { shown.fade_roots.push(ui.engine.FadeRoot { node: i.to_u32(), end: decl.end[i] }) }
++        if next_fade && decl.kind[i] is ui.engine.Kind.Spacer {
++            while fade_image_ix < decl.images.len() && decl.images[fade_image_ix].node.to_u64() < i { fade_image_ix += 1u64 }
++            if fade_image_ix < decl.images.len() && decl.images[fade_image_ix].node.to_u64() == i {
++                shown.fade_exit_count = shown.fade_exit_count + 1u64
++                shown.fade_images.push(decl.images[fade_image_ix])
++            }
++        }
+         if next_fade && is_ghostable_kind(decl.kind[i]) {
+             shown.fade_exit_count = shown.fade_exit_count + 1u64
+             snapshot_fade_content(decl, i, mut fade_icon_ix, mut fade_slide_ix, mut shown)
+diff --git a/ui/slab/motion.blood b/ui/slab/motion.blood
+index dd89d87..bde0f93 100644
+--- a/ui/slab/motion.blood
++++ b/ui/slab/motion.blood
+@@ -939,6 +939,36 @@ priv fn find_live_fade_icon(prev: ui.engine.Shown, node: u64, mut cursor: u64) -
+     if cursor < limit && prev.fade_icons[cursor].node.to_u64() == node { cursor.to_u32() } else { ui.NO_NODE }
+ }
+ 
++/// Blood Type: the image row `node` of `prev` shows, among those from `from` on.
++@budget(max_heap_allocs: 0)
++priv fn fade_image(prev: ui.engine.Shown, from: u64, end: u64, node: u64, mut cursor: u64) -> Option<ui.ImageId> {
++    if cursor < from { cursor = from }
++    while cursor < end && prev.fade_images[cursor].node.to_u64() < node { cursor += 1u64 }
++    if cursor < end && prev.fade_images[cursor].node.to_u64() == node { .Some(prev.fade_images[cursor].image) } else { .None }
++}
++
++/// Blood Type: whether row `node` lies in a `fade_whole` one; then that is `nest[deep - 1]`. Rows come
++/// in ascending order; `at` is the next of `fade_roots`, `nest` those `node` lies in.
++@budget(max_heap_allocs: 0)
++priv fn fades_within(prev: ui.engine.Shown, node: u64, mut at: u64, mut nest: [FadeRoot; 8], mut deep: u64) -> bool {
++    while at < prev.fade_roots.len() && prev.fade_roots[at].node.to_u64() <= node {
++        let next = prev.fade_roots[at]
++        while deep > 0u64 && nest[deep - 1u64].end <= next.node { deep -= 1u64 }
++        if deep < 8u64 { nest[deep] = next; deep += 1u64 }
++        at += 1u64
++    }
++    while deep > 0u64 && nest[deep - 1u64].end.to_u64() <= node { deep -= 1u64 }
++    deep > 0u64 && nest[deep - 1u64].node.to_u64() != node
++}
++
++/// Blood Type: gives the ghost just appended for `id`, if one was, the image it fades. One that took
++/// a fainter ghost's row goes without.
++@budget(max_heap_allocs: 0)
++priv fn ghost_image(id: ui.Id, image: Option<ui.ImageId>, rows: u64, mut shown: ui.engine.Shown) {
++    let .Some(image) = image else { return }
++    if shown.id.len() > rows && shown.id[rows] == id { shown.fade_images.push(ImageAt { node: rows.to_u32(), image }) }
++}
++
+ /// Appends row `j` of `prev` as a ghost where it was last shown (preserving its unscrolled
+ /// `prev.laid[j]` so re-entry inside a scrolled parent does not jump), bounded by `ghost_limit`
+ /// so multi-wave churn at `cap` never reallocates `Shown` or `Tracks`.
+@@ -972,6 +1002,9 @@ priv fn ghost(prev: ui.engine.Shown, j: u64, src_text: u32, src_icon: u32, use_p
+         if alpha > shown.alpha[victim] {
+             t.drop(shown.id[victim], ui.Prop.Alpha)
+             if track_payload { clear_ghost_payload(mut shown, victim, live_now) }
++            for m in shown.ghost_images_from.to_u64()..shown.fade_images.len() {
++                if shown.fade_images[m].node.to_u64() == victim { shown.fade_images[m].image = ui.ImageId.none() }
++            }
+             shown.id[victim] = id
+             shown.kind[victim] = prev.kind[j]
+             shown.laid[victim] = prev.laid[j]
+@@ -1056,6 +1089,7 @@ pub fn keep_ghosts(decl: ui.engine.Decl, prev: ui.engine.Shown, mut t: ui.engine
+     shown.ghost_texts_from = shown.fade_texts.len().to_u32()
+     shown.ghost_icons_from = shown.fade_icons.len().to_u32()
+     shown.ghost_bytes_from = shown.fade_bytes.len().to_u32()
++    shown.ghost_images_from = shown.fade_images.len().to_u32()
+     if t.pref is .Instant {
+         if t.items.len() > 0 { t.now.fill(decl.id); prune_dead_tracks(decl, shown, live_now, mut t) }
+         return
+@@ -1075,6 +1109,8 @@ pub fn keep_ghosts(decl: ui.engine.Decl, prev: ui.engine.Shown, mut t: ui.engine
+         && prev.field_text.len() > 0u64
+     let track_payload = has_prev_ghost_payload
+         || (animate && (prev.fade_texts.len() > 0u64 || prev.fade_icons.len() > 0u64 || prev_preedit_live))
++    let images_from = prev.ghost_images_from.to_u64()
++    let prev_gi = images_from
+     for j in prev_live..prev.id.len() {
+         let back = t.now.find(decl.id, prev.id[j]) is .Some(_)
+         if !back && !t.morph.pending {
+@@ -1083,20 +1119,31 @@ pub fn keep_ghosts(decl: ui.engine.Decl, prev: ui.engine.Shown, mut t: ui.engine
+             let pk = prev.kind[j]
+             let src_text = if pk is .Text | .Button { p } else { ui.NO_NODE }
+             let src_icon = if pk is .Icon { p } else { ui.NO_NODE }
++            let image: Option<ui.ImageId> = if pk is .Spacer { fade_image(prev, images_from, prev.fade_images.len(), j, mut prev_gi) } else { .None }
++            let rows = shown.id.len()
+             ghost(prev, j, src_text, src_icon, false, .None, track_payload, mut t, t_ns, live_now, ghost_limit, mut shown)
++            ghost_image(prev.id[j], image, rows, mut shown)
+         }
+     }
+     if animate {
+         let prev_ti: u64 = 0u64
+         let prev_ii: u64 = 0u64
+         let prev_fsi: u64 = 0u64
++        let prev_mi: u64 = 0u64
++        let root: u64 = 0u64
++        let nest: [FadeRoot; 8] = [FadeRoot { node: 0u32, end: 0u32 }; 8]
++        let deep: u64 = 0u64
+         for j in 0..prev_live {
+             if !prev.style[j].fade_exit { continue }
+             let k = prev.kind[j]
+-            if !is_ghostable_kind(k) { continue }
++            let image: Option<ui.ImageId> = if k is .Spacer { fade_image(prev, 0u64, images_from, j, mut prev_mi) } else { .None }
++            if !is_ghostable_kind(k) && image is .None { continue }
+             let id = prev.id[j]
+             if t.now.find(decl.id, id) is .Some(_) { continue }
+             if ghost_alive(shown, live_now, id) { continue }
++            if fades_within(prev, j, mut root, mut nest, mut deep) {
++                if t.now.find(decl.id, prev.id[nest[deep - 1u64].node.to_u64()]) is .Some(_) { continue }
++            }
+             let is_text_like = k is .Text | .Button
+             let src_text = if is_text_like { find_live_fade_text(prev, j, mut prev_ti) } else { ui.NO_NODE }
+             let src_icon = if k is .Icon { find_live_fade_icon(prev, j, mut prev_ii) } else { ui.NO_NODE }
+@@ -1119,7 +1166,9 @@ pub fn keep_ghosts(decl: ui.engine.Decl, prev: ui.engine.Shown, mut t: ui.engine
+                 } else { cur_v }
+                 let start_v = std.num.min<f32>(std.num.max<f32>(scaled_v, -64.0), 0.0)
+                 t.transition(id, ui.Prop.Alpha, ui.motion.Pose { x: start_a, v: start_v }, 0.0, t_ns, exit_transition)
++                let rows = shown.id.len()
+                 ghost(prev, j, src_text, src_icon, use_preedit, fslide, track_payload, mut t, t_ns, live_now, ghost_limit, mut shown)
++                ghost_image(id, image, rows, mut shown)
+             }
+         }
+     }
+diff --git a/ui/slab/slab.blood b/ui/slab/slab.blood
+index d03060a..88cc9b5 100644
+--- a/ui/slab/slab.blood
++++ b/ui/slab/slab.blood
+@@ -385,6 +385,9 @@ pub struct Style {
+     /// Blood Type: which of a theme's surfaces the subtree is, from 1 (0: none). It draws in bands of its
+     /// own, and its place goes to the host with the frame (`FrameBuffers.looks`).
+     look: u8 = 0u8
++    /// Blood Type: with `fade_exit`, the subtree leaves only as a whole: what goes from inside it while
++    /// it stays is gone at once.
++    fade_whole: bool = false
+     /// Optional explicit opacity (`0..=1`) used on the Paint-only path while hovered (and while
+     /// pressed or keyboard-focus-visible when `pressed_opacity` is `.None`), replacing `opacity`
+     /// before `opacity_window` and ancestor opacity multiplication. Sanitized via `clamp01` in `View.style`.
+@@ -1177,6 +1180,10 @@ pub struct FadeIcon {
+     spec: ui.IconSpec = ui.IconSpec {}
+ }
+ 
++/// Blood Type: a `fade_whole` row, and where its subtree ends.
++@derive(Eq, Copy)
++pub struct FadeRoot { node: u32, end: u32 }
++
+ /// Phase 3: each node's id, kind and layout target, where it is shown (its target moved by its
+ /// motion offsets and the scroll offsets above it), its opacity and hover/press/focus bits, and
+ /// its sampled `Style`. Rows from `exiting_from` on are ghosts, nodes that left and are fading
+@@ -1240,6 +1247,14 @@ pub struct Shown {
+     ghost_payload: Vec<u32> = []
+     ghost_texts_from: u32 = 0u32
+     ghost_icons_from: u32 = 0u32
++    /// Blood Type: the uploaded images of `fade_exit` rows, by row: live ones, then from
++    /// `ghost_images_from` those of ghosts.
++    fade_images: Vec<ui.engine.ImageAt> = []
++    ghost_images_from: u32 = 0u32
++    fade_images_cap: u64 = 0u64
++    /// Blood Type: the live `fade_whole` rows, in order, each with its subtree's end.
++    fade_roots: Vec<ui.engine.FadeRoot> = []
++    fade_roots_cap: u64 = 0u64
+     ghost_bytes_from: u32 = 0u32
+     fade_texts_cap: u64 = 0u64
+     fade_icons_cap: u64 = 0u64
+@@ -1316,6 +1331,9 @@ pub fn Shown.clear(mut s: ui.engine.Shown) {
+     s.field_text.clear()
+     s.fade_texts.clear()
+     s.fade_icons.clear()
++    s.fade_images.clear()
++    s.fade_roots.clear()
++    s.ghost_images_from = 0u32
+     s.fade_bytes.clear()
+     s.ghost_payload.clear()
+     s.ghost_texts_from = 0u32
+diff --git a/ui/window/reserve.blood b/ui/window/reserve.blood
+index 3217e66..ea12efd 100644
+--- a/ui/window/reserve.blood
++++ b/ui/window/reserve.blood
+@@ -209,18 +209,18 @@ priv fn decl_clip_bound(d: ui.engine.Decl) -> u64 {
+     n
+ }
+ 
++/// Whether any style of `d` sets `fade_exit`.
++@budget(max_heap_allocs: 0)
++priv fn fades(d: ui.engine.Decl) -> bool {
++    for si in 0u64..d.styles.len() { if d.styles[si].fade_exit { return true } }
++    false
++}
++
+ /// Conservative upper bound on `(fade_texts, fade_icons, fade_bytes)` emitted from live rows of `d`.
+ /// Returns `(0, 0, 0)` in `O(d.styles.len())` when no style sets `fade_exit`.
+ @budget(max_heap_allocs: 0)
+ priv fn decl_fade_need(d: ui.engine.Decl) -> (u64, u64, u64) {
+-    let any_fade = false
+-    for si in 0u64..d.styles.len() {
+-        if d.styles[si].fade_exit {
+-            any_fade = true
+-            break
+-        }
+-    }
+-    if !any_fade { return (0u64, 0u64, 0u64) }
++    if !fades(d) { return (0u64, 0u64, 0u64) }
+     let texts: u64 = 0u64
+     let icons: u64 = 0u64
+     let bytes: u64 = 0u64
+@@ -362,6 +362,21 @@ pub fn ensure_sidecars(
+         if next > shown.fade_bytes_cap { grow_vec(mut shown.fade_bytes, next); shown.fade_bytes_cap = next }
+         if next > prev.fade_bytes_cap { grow_vec(mut prev.fade_bytes, next); prev.fade_bytes_cap = next }
+     }
++    // Blood Type: every image once live and once leaving, and those already on their way out.
++    let gone = std.num.max<u64>(shown.fade_images.len(), prev.fade_images.len())
++    let need_im = if gone == 0u64 && !fades(primary) { 0u64 } else { ui.sat_add_u64(ui.sat_add_u64(primary.images.len(), primary.images.len()), gone) }
++    let need_fr: u64 = 0u64
++    if fades(primary) { for i in 0u64..primary.len() { if primary.styles[primary.style[i].to_u64()].fade_whole { need_fr += 1u64 } } }
++    if need_fr > shown.fade_roots_cap || need_fr > prev.fade_roots_cap {
++        let next = next_pow2_from(FADE_ICON_FLOOR, need_fr)
++        if next > shown.fade_roots_cap { grow_vec(mut shown.fade_roots, next); shown.fade_roots_cap = next }
++        if next > prev.fade_roots_cap { grow_vec(mut prev.fade_roots, next); prev.fade_roots_cap = next }
++    }
++    if need_im > shown.fade_images_cap || need_im > prev.fade_images_cap {
++        let next = next_pow2_from(FADE_ICON_FLOOR, need_im)
++        if next > shown.fade_images_cap { grow_vec(mut shown.fade_images, next); shown.fade_images_cap = next }
++        if next > prev.fade_images_cap { grow_vec(mut prev.fade_images, next); prev.fade_images_cap = next }
++    }
+     if need_ft > 0u64 || need_fi > 0u64 {
+         let need_gp = std.num.max<u64>(std.num.max<u64>(shown.ghost_cap, prev.ghost_cap), primary.len())
+         if need_gp > shown.ghost_payload_cap || need_gp > prev.ghost_payload_cap {
+@@ -676,6 +691,14 @@ fn trim_sidecars(
+         reset_vec(mut prev.fade_icons, target_fi)
+         prev.fade_icons_cap = target_fi
+     }
++    let need_im = shown.fade_images.len()
++    let target_im = if need_im == 0u64 { 0u64 } else { next_pow2_from(FADE_ICON_FLOOR, need_im) }
++    if shown.fade_images_cap > target_im || prev.fade_images_cap > target_im {
++        shrink_copy_vec(mut shown.fade_images, target_im)
++        shown.fade_images_cap = target_im
++        reset_vec(mut prev.fade_images, target_im)
++        prev.fade_images_cap = target_im
++    }
+     let need_fb = if need_ft > 0u64 || need_fi > 0u64 {
+         ui.sat_add_u64(shown.fade_bytes.len(), shown.field_text.len())
+     } else { 0u64 }

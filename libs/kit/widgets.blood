@@ -16,6 +16,8 @@ pub struct Look {
     pub wears: [bool; 7] = [false; 7]
     /// Whether a shader is over the launcher's list.
     pub list_shaded: bool = false
+    /// Whether a pick may glide (`Palette.glides`).
+    pub glides: bool = true
 }
 
 /// What the box that is `surface` says of it (`ui.Style.look`): nothing unless the theme draws there.
@@ -25,7 +27,7 @@ pub fn Look.mark(look: Look, surface: Surface) -> u8 { if look.wears[surface.ind
 fn Look.caret(look: Look) -> ui.Color { if look.caret_on { look.palette.of(.Text) } else { ui.Color.clear() } }
 
 /// The same look for another window: pictures belong to the window they were uploaded to.
-pub fn Look.fresh(look: Look) -> Look { Look { palette: look.palette, style: look.style, names: look.names.clone(), icons: look.icons.fresh(), wears: look.wears, list_shaded: look.list_shaded } }
+pub fn Look.fresh(look: Look) -> Look { Look { palette: look.palette, style: look.style, names: look.names.clone(), icons: look.icons.fresh(), wears: look.wears, list_shaded: look.list_shaded, glides: look.glides } }
 
 /// Text in one of the theme's styles, on one line.
 pub fn label<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, type_: Type, ink: Token, w: ui.Sizing = .Hug) {
@@ -80,7 +82,7 @@ fn quiet_on(look: Look, selected: bool, ground: ui.Color) -> ui.Color {
     if selected && look.palette.of(.Selection).a > 0.9 { look.palette.over(ground, .SelectionText, 0.7) } else { look.palette.of(.SecondaryText) }
 }
 
-/// `lead` draws the row's icon, `style.icon_size` square; `ends` whatever sits at its right end.
+/// The mark of the pick is not the row's to draw (`picked_row`). `lead` draws the row's icon, `style.icon_size` square; `ends` whatever sits at its right end.
 /// `over` hangs a tooltip on the row just drawn.
 pub fn result_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, row: Row, selected: bool, move press: Msg, over: |mut ui.View<Msg>| -> (), lead: |mut Look, mut ui.View<Msg>| -> (), ends: |mut Look, mut ui.View<Msg>| -> ()) {
     let s = look.style
@@ -98,7 +100,6 @@ pub fn result_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, row: Row, s
     }
     let gap: f32 = match s.icons { .Tiles => 12.0, .Caret => 6.0, .None => 14.0 }
     v.stack_ix(ix, ui.Box { h: .Fixed(s.row_height) }) { mut v =>
-        if selected { under_pick(look, mut v, s.panel_w() - 2.0 * s.list_inset, s.row_height, look.palette.ground(), true); highlight(look, mut v, look.palette.on_panel(.Selection)) }
         v.row("row", ui.Box { style: v.style(fill), h: .Fixed(s.row_height), gap, align: .Center }) { mut v =>
             v.on_click(move press)
             match s.icons {
@@ -126,7 +127,6 @@ pub fn result_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, row: Row, s
             } else if s.kinds && !row.kind.is_empty() { words(mut v, "kind", s.kind_case.of(row.kind), s.types.kind, quiet) }
         }
         over(mut v)
-        if selected { over_pick(look, mut v) }
         if s.row_rules && !selected {
             v.col("rule", ui.Box { w: .Fill, h: .Fill, justify: .End, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
                 v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(look.palette.on_panel(.Separator)), blocks_input: false }) })
@@ -210,7 +210,7 @@ pub fn action_bar<Msg>(mut look: Look, mut v: ui.View<Msg>, hints: [Hint], press
         v.row("place", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: 0.0, top: 0.0, right: off, bottom: off, specified: true } }) { mut v =>
             v.row("bar", ui.Box { style: bar, w: .Hug, h: .Fixed(s.bar_height), gap: 2.0, align: .Center }) { mut v =>
                 for i in 0..hints.len() {
-                    let style = v.style(ui.Style { radius: std.num.min(s.pill(), (s.bar_height - 8.0) / 2.0), pad: ui.Insets.xy(6.0, 0.0), hover_bg: .Some(look.palette.over(raised, .Control)) })
+                    let style = v.style(ui.Style { radius: std.num.min(s.pill(), (s.bar_height - 8.0) / 2.0), pad: ui.Insets.xy(6.0, 0.0), hover_bg: .Some(look.palette.over(raised, .Control)), pressed_bg: .Some(look.palette.over(raised, .Control, 1.8)) })
                     v.row_ix(i, ui.Box { style, w: .Hug, h: .Fixed(s.bar_height - 8.0), gap: 8.0, align: .Center }) { mut v =>
                         v.on_click(press(i))
                         label(look, mut v, "title", hints[i].title, s.types.bar, if i == 0 { .Text } else { .SecondaryText })

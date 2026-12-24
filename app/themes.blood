@@ -7,6 +7,8 @@ pub struct Theming {
     pub themes: kit.Themes
     /// The system's own appearance. Dark until it has said.
     pub system_dark: bool = true
+    /// Whether the system asks for less motion.
+    pub system_calm: bool = false
     /// Which change is showing, from 1. A window's `Look` keeps the one it was dressed for.
     pub turn: u64 = 1
     /// Its shaders and effects.
@@ -15,7 +17,7 @@ pub struct Theming {
 
 /// Theme work for the disk worker.
 pub enum ThemeJob {
-    /// Asks the system whether it is dark.
+    /// Asks the system whether it is dark, and whether it asks for less motion.
     System
     /// Reads every theme file again.
     Files
@@ -24,7 +26,7 @@ pub enum ThemeJob {
 }
 
 pub enum ThemeNews {
-    System { dark: bool }
+    System { dark: bool, calm: bool }
     /// `pick` is a theme to use now that it can be read.
     Files { built_in: kit.Found, user: kit.Found, pick: Option<str> }
     /// The watcher saw a theme file or the system's settings saved.
@@ -48,6 +50,9 @@ pub fn Theming.load(store: bloodtype.store.Store, resources: str, config: str) -
 
 /// The appearance showing.
 pub fn Theming.showing(t: Theming) -> kit.Appearance { t.themes.choice.mode.shows(t.system_dark) }
+
+/// How much every window moves.
+pub fn Theming.motion(t: Theming) -> ui.MotionPref { t.themes.choice.motion.shows(t.system_calm) }
 
 /// What is wrong with the theme files, and with what the theme showing would draw.
 fn Theming.broken(t: Theming) -> Vec<str> {
@@ -81,6 +86,7 @@ fn dress(t: Theming, mut look: kit.Look, mut worn: u64, resources: str, mut w: u
     look.style = now.style
     look.names = now.names.clone()
     look.wears = t.looks.wears()
+    look.glides = look.palette.glides()
     look.list_shaded = t.looks.shades(.List)
     if fonts {
         kit.install_faces(mut w, "${resources}/fonts", look.names, look.style)
@@ -108,6 +114,8 @@ fn dress_panel(t: Theming, mut look: kit.Look, mut worn: u64, resources: str, mu
 
 fn choose_mode(mut s: State, mode: kit.Mode) -> kit.Answer { let answer = s.theme.themes.set_mode(mode); choice_made(mut s); answer }
 fn choose_theme(mut s: State, named: str) -> kit.Answer { let answer = s.theme.themes.set_theme(named); choice_made(mut s); answer }
+
+fn choose_motion(mut s: State, motion: kit.Motion) -> kit.Answer { let answer = s.theme.themes.set_motion(motion); save(mut s, s.store.save("appearance", s.theme.themes.choice)); answer }
 
 priv fn choice_made(mut s: State) {
     save(mut s, s.store.save("appearance", s.theme.themes.choice))
@@ -139,7 +147,10 @@ fn customize(mut s: State, a: kit.Appearance) -> str {
 
 fn theme_landed(mut s: State, move news: ThemeNews) {
     match move news {
-        .System(dark) => if dark != s.theme.system_dark { s.theme.system_dark = dark; restyle(mut s) }
+        .System { dark, calm } => {
+            s.theme.system_calm = calm
+            if dark != s.theme.system_dark { s.theme.system_dark = dark; restyle(mut s) }
+        }
         .Files { built_in, user, pick } => {
             s.theme.themes.landed(move built_in, move user)
             if pick is .Some(id) { let _ = choose_theme(mut s, id) } else { restyle(mut s) }
@@ -154,7 +165,7 @@ fn theme_job(move job: ThemeJob, resources: str, config: str) -> ThemeNews needs
     let folder = themes_folder(config)
     let pick: Option<str> = .None
     match move job {
-        .System => return .System(system_is_dark())
+        .System => return .System { dark: system_is_dark(), calm: bloodtype.os.less_motion() }
         .Files => {}
         .Custom { id, text } => {
             let path = "${folder}/${id}.toml"
@@ -197,7 +208,7 @@ fn watch_themes(config: str, door: str, session: bloodtype.platform.Session, don
                 // By its own name too: a folder reached through a link is reported under its real path.
                 if e.path.starts_with(door) || e.path.contains("/closing/") { left = true }
                 if e.path.starts_with(folder) { files = true }
-                if e.path.ends_with(".GlobalPreferences.plist") || e.path.ends_with("/dconf/user") { system = true }
+                if e.path.ends_with(".GlobalPreferences.plist") || e.path.ends_with("com.apple.universalaccess.plist") || e.path.ends_with("/dconf/user") { system = true }
             }
             if left { break }
             if files { let now = kit.stamp(folder); files = now != seen; seen = now }
@@ -218,6 +229,7 @@ fn theme_answer(mut s: State, command: bloodtype.control.AppCommand) -> Option<b
         .ThemeList => return .Some(.Themes(theme_list(s)))
         .ThemeSet { theme } => choose_theme(mut s, theme)
         .ThemeAppearance { mode } => match kit.Mode.parse(mode) { .Some(m) => choose_mode(mut s, m), .None => .Invalid("no appearance `${mode}` (system, light, dark)") }
+        .ThemeMotion { motion } => match kit.Motion.parse(motion) { .Some(m) => choose_motion(mut s, m), .None => .Invalid("no motion `${motion}` (system, full, less, off)") }
         .ThemeShow { theme } => match s.theme.themes.find(theme ?? "", s.theme.showing()) { .Ok(at) => return .Some(.Theme(theme_report(s, at))), .Err(why) => why }
         .ThemeChange { set } => {
             let keys = [k.clone() for k in set.keys()]
@@ -253,6 +265,7 @@ priv fn theme_list(s: State) -> bloodtype.control.ThemesReport {
     let t = s.theme.themes
     bloodtype.control.ThemesReport {
         appearance: std.text.lower(t.choice.mode.title())
+        motion: std.text.lower(t.choice.motion.title())
         folder: themes_folder(s.config)
         themes: [bloodtype.control.ThemeInfo {
             id: t.all[i].id.clone(), name: t.all[i].name.clone(), appearance: t.all[i].appearance.word()

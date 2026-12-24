@@ -414,6 +414,7 @@ What `BloodType.Run(command, args)` may send: Blood Type's own commands, the sam
 | `theme.list` | nothing | `themes` | The appearance (system, light, dark), the theme each uses, and every theme. |
 | `theme.set` | `bloodtype` | `done`, `unchanged` | Use THEME (an id or name) for its appearance. |
 | `theme.appearance` | `bloodtype` | `done`, `unchanged` | Follow the system's appearance, or always show light or dark. |
+| `theme.motion` | `bloodtype` | `done`, `unchanged` | Follow the system's Reduce Motion, or always move fully, less (fades only) or not at all. |
 | `theme.show` | nothing | `theme` | A theme as it draws (the one showing when left out): every colour, style setting and text style, and your changes to it. |
 | `theme.change` | `bloodtype` | `done`, `unchanged` | Change only what KEY names in the theme showing (a colour like accent, a style setting like row_height, a text style like row); VALUE is JSON, else text. |
 | `theme.reset` | `bloodtype` | `done`, `unchanged` | Drop every change to a theme (the one showing when left out), so it looks as it comes. |

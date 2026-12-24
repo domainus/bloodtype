@@ -177,7 +177,7 @@ priv fn asked_line(s: State, at: Sheet, i: u64, turn: bloodtype.ai.Turn, mut loo
     let versions = s.ai.engine.versions(s.ai.engine.live.chat.id, i)
     let under = versions is .Some(_) || at.home is .Chat
     if under { h += 6.0 + UNDER_H }
-    v.col_at("q", i, ui.Box { h: .Fixed(h), gap: 6.0, align: .End }) { mut v =>
+    v.col_at("q", i, ui.Box { style: v.style(kit.turning(12.0)), h: .Fixed(h), gap: 6.0, align: .End }) { mut v =>
         if !turn.files.is_empty() { v.row("files", ui.Box { w: .Hug, h: .Fixed(SENT_TILE), gap: 6.0 }) { mut v => for n in 0..turn.files.len() { tile(n, turn.files[n], SENT_TILE, mut look, mut v) } } }
         if bubble {
             let fold = if whole { "Show less" } else { "Show more" }
@@ -215,7 +215,7 @@ priv fn answer_of(s: State, at: Sheet, i: u64, turn: bloodtype.ai.Turn, y: f32, 
     let w = at.lines
     let h: f32 = 0.0
     let parts: u64 = 0
-    v.col_at("a", i, ui.Box { gap: BLOCK_GAP }) { mut v =>
+    v.col_at("a", i, ui.Box { style: v.style(kit.turning(6.0)), gap: BLOCK_GAP }) { mut v =>
         for b in 0..turn.reply.blocks.len() {
             let .Text(value) = turn.reply.blocks[b] else { continue }
             if value.trim().is_empty() { continue }
@@ -430,7 +430,7 @@ fn tray(s: State, home: bloodtype.launcher.TipHome, mut look: kit.Look, mut v: u
 /// The ↓ button that goes back to the newest line, in the foot's band so it never covers that line.
 pub fn to_newest(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let over = look.style.bar_inset + (look.style.bar_height - 28.0) / 2.0
-    v.row("to-newest", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center, pad: insets(0.0, 0.0, 0.0, over) }) { mut v =>
+    v.row("to-newest", ui.Box { style: v.style(kit.arrives(ui.Style { blocks_input: false }, 8.0)), w: .Fill, h: .Fill, align: .End, justify: .Center, pad: insets(0.0, 0.0, 0.0, over) }) { mut v =>
         newest_button(s, .Ai(.ToNewest), .Launcher, mut look, mut v)
     }
 }

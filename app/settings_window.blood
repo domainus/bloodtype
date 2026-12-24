@@ -6,6 +6,7 @@ priv const SETTINGS_H: f32 = 620.0
 
 fn declare_settings(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     sh.window_with(.Settings, "Blood Type Settings", ui.app.WindowSpec {
+        motion: s.theme.motion()
         kind: .Standard {
             initial_size: ui.app.Size { w: SETTINGS_W, h: SETTINGS_H }
             min: .Some(ui.app.Size { w: 700.0, h: 460.0 })

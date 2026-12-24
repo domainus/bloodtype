@@ -232,6 +232,16 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
 - An answer comes in at the same time here and in Quick AI. ⌥Space over the window keeps its chat.
 - A picture sent with a question shows in both.
 
+## Motion
+
+Every animation inside the window was looked at frame by frame (`--film`). On a real desktop, look at:
+
+- Summoning: the panel fades and grows in once, without a second small jump, and the first letters typed at once land in
+  the field. Its shadow fits it afterwards. Escape hides it at once. Summon, hide and summon fast.
+- The HUD ("Copied"): it rises in, fades out, and leaves nothing on the screen to click on.
+- The pick keeps up with a held arrow key, on a 60 Hz and a 120 Hz display.
+- Reduce Motion in System Settings, with Motion on System: fades stay, nothing travels. `bloodtype theme motion off`.
+
 ## Theme shaders and effects
 
 - Dead Air: the tape effect and red glow, in the launcher and Settings.

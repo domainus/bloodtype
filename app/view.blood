@@ -10,7 +10,7 @@ fn inside(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     keys(s, mut v)
     v.col("content", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         search_bar(s, mut look, mut v)
-        if sweeps(s) { kit.sweep(look, mut v, s.now_ms) } else { v.spacer("sweep", .Fill, .Fixed(2.0)) }
+        v.stack("sweep", ui.Box { h: .Fixed(2.0) }) { mut v => if sweeps(s) { kit.sweep(look, mut v, s.now_ms) } }
         v.col("view", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { look: look.mark(.List) }) }) { mut v =>
             let mix = look.palette.mix
             if look.list_shaded { look.palette.mix = .Through }
@@ -97,7 +97,8 @@ priv const ROOT_HINT: str = "Search for apps and commands…"
 priv fn view_hint(s: State, frame: Frame) -> str {
     if frame.source is .Ai { return s.ai.engine.placeholder() }
     if frame.content is .Ready(page) { if page.shows.placeholder is .Some(own) { return own.clone() } }
-    "Search ${frame.title}…"
+    // "Search Emoji" already says so.
+    if frame.title.starts_with("Search ") { "${frame.title}…" } else { "Search ${frame.title}…" }
 }
 
 priv fn search_row(s: State, side: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
@@ -152,7 +153,21 @@ priv fn link(shows: bloodtype.views.View, look: kit.Look, mut v: ui.View<Msg>) {
     }
 }
 
+/// The page showing. One that takes another's place comes in from the side it was on: a view pushed
+/// from below, the one it goes back to from above.
 priv fn body(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    // A form's fields are found by their place in the tree, so it comes in by itself.
+    if in_form(s) { page(s, mut look, mut v); return }
+    let waits = if s.stack.is_empty() { false } else { s.stack[s.stack.len() - 1].content is .Loading }
+    v.col("page-${s.stack.len()}${if waits { "-waits" } else if s.phase is .Peek(_) { "-peek" } else { "" }}", ui.Box { w: .Fill, h: .Fill, style: turned(s, mut v) }) { mut v => page(s, mut look, mut v) }
+}
+
+/// How a page comes in.
+fn turned(s: State, mut v: ui.View<Msg>) -> ui.StyleId {
+    match s.turn { .Stay => ui.StyleId.none(), .In => v.style(kit.turning(8.0)), .Back => v.style(kit.turning(0.0 - 8.0)) }
+}
+
+priv fn page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     if s.phase is .Peek(_) { draw_peek(s, mut look, mut v); return }
     if s.stack.is_empty() { rows(s, mut look, mut v, look.style.list_inset); return }
     let frame = s.stack[s.stack.len() - 1]
@@ -290,7 +305,7 @@ priv fn menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: u64) {
     let empty = s.actions.is_empty()
     let lines_h = if empty { kit.MENU_ROW_H } else { s.menu.view }
     let menu_h = lines_h + kit.MENU_CHROME_H
-    v.col("menu-place", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, pad: ui.Insets.all(kit.MENU_INSET) }) { mut v =>
+    v.col("menu-place", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, pad: ui.Insets.all(kit.MENU_INSET), style: v.style(kit.arriving(10.0)) }) { mut v =>
         let raised = look.palette.of(.Raised)
         v.col("menu", ui.Box { style: kit.floating(look, mut v), w: .Fixed(kit.MENU_W), h: .Fixed(menu_h) }) { mut v =>
             v.spacer("above", .Fill, .Fixed(kit.MENU_PAD))
@@ -300,6 +315,8 @@ priv fn menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: u64) {
                     v.row("none", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v => kit.label(look, mut v, "text", "No actions", look.style.types.body, .TertiaryText) }
                 } else {
                     let at = s.menu.scroller.shown()
+                    menu_pick(s, look, mut v, picked, kit.MENU_W, kit.MENU_PAD)
+                    let style = s.menu.line_style(look, mut v)
                     v.list("lines", ui.Box { w: .Fill, h: .Fill }, at) { mut v =>
                         for i in at.first..at.end {
                             match s.menu.lines[i] {
@@ -312,13 +329,13 @@ priv fn menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: u64) {
                                         danger: a.destructive
                                         more: !bloodtype.launcher.submenu(a.does).is_empty()
                                     }
-                                    v.col_at("line", i, ui.Box { pad: ui.Insets.xy(kit.MENU_PAD, 0.0) }) { mut v => kit.menu_row(mut look, mut v, n, item, n == picked, .ClickAction(n), { mut look, mut v =>
+                                    v.col_at("line", i, ui.Box { style, pad: ui.Insets.xy(kit.MENU_PAD, 0.0) }) { mut v => kit.menu_row(mut look, mut v, n, item, n == picked, .ClickAction(n), { mut look, mut v =>
                                         if a.icon is .None { look.icons.draw(mut v, "symbol", a.does.symbol(), 16.0, look.palette.rgba(item.quiet(n == picked))) }
                                         else { icon(s, mut look, mut v, "own", a.icon, Slot.square(18.0, if n == picked { look.palette.over(raised, .Selection) } else { raised }, n == picked)) }
                                     }) }
                                 }
-                                .Heading(n) => v.col_at("line", i, ui.Box {}) { mut v => kit.menu_heading(look, mut v, s.actions[n].heading.clone() ?? "", "section") }
-                                _ => v.col_at("line", i, ui.Box { pad: ui.Insets.xy(0.0, 4.0) }) { mut v => kit.rule(look, mut v, "rule", raised) }
+                                .Heading(n) => v.col_at("line", i, ui.Box { style }) { mut v => kit.menu_heading(look, mut v, s.actions[n].heading.clone() ?? "", "section") }
+                                _ => v.col_at("line", i, ui.Box { style, pad: ui.Insets.xy(0.0, 4.0) }) { mut v => kit.rule(look, mut v, "rule", raised) }
                             }
                         }
                     }

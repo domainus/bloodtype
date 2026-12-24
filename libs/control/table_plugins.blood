@@ -201,6 +201,15 @@ fn plugin_rows() -> Vec<Def> {
             ]
         }
         Def {
+            name: "theme.motion", usage: "theme motion system|full|less|off", example: "theme motion less"
+            about: "follow the system's Reduce Motion, or always move fully, less (fades only) or not at all"
+            ai: .Act, plugin: .Act, args: "{\"motion\":\"less\"}"
+            tool: "How much Blood Type's windows animate: as the system's Reduce Motion says (`system`), `full`, `less` (fades only) or `off`."
+            params: [
+                Param { name: "motion", kind: .Text, required: true, about: "`system`, `full`, `less` or `off`." }
+            ]
+        }
+        Def {
             name: "theme.show", usage: "theme show [THEME...]", example: "theme show luxe"
             about: "a theme as it draws (the one showing when left out): every colour, style setting and text style, and your changes to it"
             ai: .Read, plugin: .Read, args: "{\"theme\":\"luxe\"}", reply: "theme"

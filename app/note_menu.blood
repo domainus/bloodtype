@@ -91,17 +91,21 @@ fn draw_note_menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, wide: f32, 
     let w = std.num.min(kit.MENU_W, wide - 2.0 * kit.MENU_INSET)
     v.rect("away", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
     v.on_click(.Note(.Menu(.Shut)))
-    v.col("menu-place", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: kit.MENU_INSET, bottom: NOTE_FOOT, specified: true }, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+    v.col("menu-place", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: kit.MENU_INSET, bottom: NOTE_FOOT, specified: true }, style: v.style(kit.arrives(ui.Style { blocks_input: false }, 8.0)) }) { mut v =>
         let box = ui.Box { w: .Fixed(w), h: .Fixed(view), style: kit.floating(look, mut v) }
         v.stack("menu", box) { mut v =>
             v.list("rows", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - m.offset, sticky: .None, count: 1 }) { mut v =>
-                v.col("all", ui.Box { w: .Fill, h: .Fixed(note_row_top(rows.len(), rows.len()) + kit.MENU_PAD), pad: ui.Insets.xy(kit.MENU_PAD, kit.MENU_PAD) }) { mut v =>
-                    for i in 0..rows.len() {
-                        if NOTE_BREAKS.any({ b => b == i }) { v.col_at("break", i, ui.Box { h: .Fixed(kit.MENU_RULE_H), justify: .Center }) { mut v => kit.rule(look, mut v, "line", look.palette.of(.Raised)) } }
-                        let r = rows[i]
-                        let item = kit.MenuItem { title: r.title.clone(), caps: if r.chord.is_empty() { [] } else { kit.caps(r.chord) } }
-                        let ink = look.palette.rgba(item.quiet(i == m.pick))
-                        kit.menu_row(mut look, mut v, i, item, i == m.pick, .Note(.Menu(.Choose(i)))) { mut look, mut v => look.icons.draw(mut v, "symbol", r.icon, 16.0, ink) }
+                v.stack("all", ui.Box { w: .Fill, h: .Fixed(note_row_top(rows.len(), rows.len()) + kit.MENU_PAD), pad: ui.Insets.xy(kit.MENU_PAD, kit.MENU_PAD) }) { mut v =>
+                    let wide = w - 2.0 * kit.MENU_PAD
+                    if m.pick < rows.len() { kit.pick_within(mut v, look.glides, note_row_top(m.pick, rows.len()) - kit.MENU_PAD, wide, kit.MENU_ROW_H) { mut v => kit.picked_choice(look, mut v, wide, kit.MENU_ROW_H) } }
+                    v.col("choices", ui.Box {}) { mut v =>
+                        for i in 0..rows.len() {
+                            if NOTE_BREAKS.any({ b => b == i }) { v.col_at("break", i, ui.Box { h: .Fixed(kit.MENU_RULE_H), justify: .Center }) { mut v => kit.rule(look, mut v, "line", look.palette.of(.Raised)) } }
+                            let r = rows[i]
+                            let item = kit.MenuItem { title: r.title.clone(), caps: if r.chord.is_empty() { [] } else { kit.caps(r.chord) } }
+                            let ink = look.palette.rgba(item.quiet(i == m.pick))
+                            kit.menu_row(mut look, mut v, i, item, i == m.pick, .Note(.Menu(.Choose(i)))) { mut look, mut v => look.icons.draw(mut v, "symbol", r.icon, 16.0, ink) }
+                        }
                     }
                 }
             }

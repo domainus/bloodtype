@@ -109,7 +109,7 @@ pub fn dropdown_menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: 
     v.on_click(.ClickAway)
     let top = look.style.search_height - 6.0
     let menu_h = kit.MENU_FIND_H + 13.0 + (if s.places.is_empty() { CHOICE_H } else { s.menu.view })
-    v.col("menu-place", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { left: 0.0, right: look.style.bar_inset, top, bottom: 0.0, specified: true } }) { mut v =>
+    v.col("menu-place", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { left: 0.0, right: look.style.bar_inset, top, bottom: 0.0, specified: true }, style: v.style(kit.arriving(0.0 - 8.0)) }) { mut v =>
         let raised = look.palette.of(.Raised)
         let empty = s.places.is_empty()
         let lines_h = if empty { CHOICE_H } else { s.menu.view }
@@ -124,6 +124,7 @@ pub fn dropdown_menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: 
                     v.row("none", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v => kit.label(look, mut v, "text", "No matches", look.style.types.body, .TertiaryText) }
                 } else {
                     let at = s.menu.scroller.shown()
+                    menu_pick(s, look, mut v, picked, CHOICES_W, 6.0)
                     v.list("lines", ui.Box { w: .Fill, h: .Fill }, at) { mut v => for i in at.first..at.end { choice_line(s, d, mut look, mut v, i, picked) } }
                 }
                 menu_edges(s, look, mut v)
@@ -131,6 +132,13 @@ pub fn dropdown_menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: 
             v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.ScrollMenu(dy)), _ => .Pass } }
         }
     }
+}
+
+/// The mark of the open menu's pick, `inset` from the sides of a menu `w` wide.
+fn menu_pick(s: State, look: kit.Look, mut v: ui.View<Msg>, picked: u64, w: f32, inset: f32) {
+    let .Some((top, h, _)) = s.menu.place(picked) else { return }
+    let wide = w - 2.0 * inset
+    kit.pick_under(mut v, kit.Spot { top, w: wide, h, inset }, s.menu.glides && look.glides) { mut v => kit.picked_choice(look, mut v, wide, h) }
 }
 
 /// Softens a menu's edges where more of its lines lie past them.
@@ -143,18 +151,18 @@ pub fn menu_edges(s: State, look: kit.Look, mut v: ui.View<Msg>) {
 
 priv fn choice_line(s: State, d: bloodtype.views.Dropdown, mut look: kit.Look, mut v: ui.View<Msg>, i: u64, picked: u64) {
     let raised = look.palette.of(.Raised)
+    let style = s.menu.line_style(look, mut v)
     match s.menu.lines[i] {
-        .Heading(k) => v.row_at("line", i, ui.Box { h: .Fixed(CHOICE_HEAD_H), align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+        .Heading(k) => v.row_at("line", i, ui.Box { style, h: .Fixed(CHOICE_HEAD_H), align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
             kit.label(look, mut v, "text", d.sections[d.options[s.places[k]].section].title.clone() ?? "", look.style.types.heading, .SecondaryText, .Fill)
         }
         .Row(k) => {
             let o = d.options[s.places[k]]
             let selected = k == picked
             let ground = if selected { look.palette.over(raised, .Selection) } else { raised }
-            v.col_at("line", i, ui.Box { pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
+            v.col_at("line", i, ui.Box { style, pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
                 let fill = ui.Style { radius: look.style.row_radius, corners: look.style.corners.shape(), pad: ui.Insets.xy(8.0, 0.0), hover_bg: if selected { .None } else { .Some(look.palette.over(raised, .Control, 0.5)) } }
                 v.stack("pick", ui.Box { h: .Fixed(CHOICE_H) }) { mut v =>
-                    if selected { kit.under_pick(look, mut v, CHOICES_W - 12.0, CHOICE_H, raised, false); kit.highlight(look, mut v, ground) }
                     v.row_ix(k, ui.Box { style: v.style(fill), h: .Fixed(CHOICE_H), gap: 9.0, align: .Center }) { mut v =>
                         v.on_click(.ClickAction(k))
                         // One choice at a time: a tick, not a checkbox (which reads as many).
@@ -162,10 +170,9 @@ priv fn choice_line(s: State, d: bloodtype.views.Dropdown, mut look: kit.Look, m
                         if !(o.icon is .None) { icon(s, mut look, mut v, "icon", o.icon, Slot.square(16.0, ground, selected)) }
                         kit.label(look, mut v, "title", o.title, look.style.types.body, if selected { .SelectionText } else { .Text }, .Fill)
                     }
-                    if selected { kit.over_pick(look, mut v) }
                 }
             }
         }
-        _ => v.col_at("line", i, ui.Box { pad: ui.Insets.xy(0.0, 4.0) }) { mut v => kit.rule(look, mut v, "rule", raised) }
+        _ => v.col_at("line", i, ui.Box { style, pad: ui.Insets.xy(0.0, 4.0) }) { mut v => kit.rule(look, mut v, "rule", raised) }
     }
 }

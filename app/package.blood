@@ -2,7 +2,7 @@
 Package {
     name: "bloodtype"
     entry: "bloodtype.main"
-    ffi: .Some { value: Ffi { symbols: ["blood_ui_post_event", "bloodtype_look_shader", "bloodtype_looks", "bloodtype_look_error", "bloodtype_look_places"] } }
+    ffi: .Some { value: Ffi { symbols: ["blood_ui_post_event", "bloodtype_arrives", "bloodtype_look_shader", "bloodtype_looks", "bloodtype_look_error", "bloodtype_look_places"] } }
     deps: [
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.app", allow_ffi: true }

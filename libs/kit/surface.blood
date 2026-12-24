@@ -17,6 +17,30 @@ pub fn Palette.on_panel(p: Palette, token: Token, k: f32 = 1.0) -> ui.Color {
     tuned(p.ground(), p.over(p.ground(), token, k), p.of(token).a * k)
 }
 
+/// Whether a pick can glide from row to row: words show on it and beside it in either ink meanwhile, so
+/// both have to be read on both. Where one ink is there for the pick alone, it goes there at once.
+pub fn Palette.glides(p: Palette) -> bool {
+    let ground = p.ground()
+    let fill = p.over(ground, .Selection)
+    apart(p.of(.SelectionText), ground) >= 3.0 && apart(p.of(.Text), fill) >= 3.0
+}
+
+/// How far apart two colours are to the eye: WCAG's contrast, 1 to 21.
+pub fn apart(a: ui.Color, b: ui.Color) -> f32 {
+    let (x, y) = (light(a), light(b))
+    (std.num.max(x, y) + 0.05) / (std.num.min(x, y) + 0.05)
+}
+
+priv fn light(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+
+test "a pick glides only where both inks can be read on it and beside it" {
+    let p = Palette.base(.Dark)
+    assert p.glides() && Palette.base(.Light).glides()
+    p.set(.Selection, 0x33ff66ff)
+    p.set(.SelectionText, 0x020502ff)
+    assert !p.glides()
+}
+
 /// The translucent colour that, blended in linear light over `ground`, gives `want`: no more see
 /// through than `least`, and more solid only as far as it has to be.
 priv fn tuned(ground: ui.Color, want: ui.Color, least: f32) -> ui.Color {
@@ -266,6 +290,23 @@ pub fn over_pick<Msg>(look: Look, mut v: ui.View<Msg>) {
     v.col("mark", ui.Box { w, h: .Fill, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
         v.rect("bar", ui.Box { w, h: .Fill, style: v.style(ui.Style { bg: .Some(look.palette.of(.Accent)), blocks_input: false }) })
     }
+}
+
+/// The whole of the theme's mark on a pick `w` by `h`: its fill, what it throws and its bar. It goes
+/// under the row (`pick_under`), so it can move while the words stay.
+pub fn picked<Msg>(look: Look, mut v: ui.View<Msg>, w: f32, h: f32, fill: ui.Color, ground: ui.Color, flush: bool) {
+    under_pick(look, mut v, w, h, ground, flush)
+    highlight(look, mut v, fill)
+    over_pick(look, mut v)
+}
+
+/// The same on the panel itself, under one of its rows.
+pub fn picked_row<Msg>(look: Look, mut v: ui.View<Msg>, w: f32, h: f32) { picked(look, mut v, w, h, look.palette.on_panel(.Selection), look.palette.ground(), true) }
+
+/// The same in a menu.
+pub fn picked_choice<Msg>(look: Look, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let raised = look.palette.of(.Raised)
+    picked(look, mut v, w, h, look.palette.over(raised, .Selection), raised, false)
 }
 
 /// What leads the search field: Blood's drop, a magnifier, the theme's own text in its accent, or nothing.

@@ -1,0 +1,12 @@
+/// Whether the system asks for less motion.
+namespace bloodtype.os
+
+priv fn asked(name: str, move args: Vec<str>) -> str needs { std.sys.Process } { try { run_ok(name, move args)?.trim().clone() } catch { Refused { .. } => "" } }
+
+/// macOS's Reduce Motion (kept only once it was turned on), GNOME's Animation Effects off, or Plasma's
+/// animation speed at Instant.
+pub fn less_motion() -> bool needs { std.sys.Process } {
+    if std.os.macos() { return asked("defaults", ["read", "com.apple.universalaccess", "reduceMotion"]) == "1" }
+    asked("gsettings", ["get", "org.gnome.desktop.interface", "enable-animations"]) == "false"
+        || asked("kreadconfig6", ["--file", "kdeglobals", "--group", "KDE", "--key", "AnimationDurationFactor"]) == "0"
+}

@@ -23,6 +23,9 @@ pub struct Lines {
     /// How tall the viewport is, and how much of its foot something floats over.
     pub view: f32
     pub cover: f32
+    /// The last thing that moved the pick or the lines was the pick going to a line close by, so both
+    /// glide there. A new list, the wheel and a jump just are where they are.
+    pub glides: bool = false
 }
 
 /// How far outside the viewport lines are drawn ahead.
@@ -52,8 +55,10 @@ priv fn Line.holds(l: Line, row: u64) -> bool {
     match l { .Row(n) => n == row, .Cells { first, count } => row >= first && row < first + count, _ => false }
 }
 
-/// Scrolls the least that shows row `row` clear of the cover, with the headings just above it.
-pub fn Lines.reveal(mut l: Lines, row: u64) {
+/// Scrolls the least that shows row `row` clear of the cover, with the headings just above it. `moved`
+/// is whether the pick just went there from another row.
+pub fn Lines.reveal(mut l: Lines, row: u64, moved: bool = false) {
+    l.glides = moved
     let at: u64 = 0
     while at < l.lines.len() && !l.lines[at].holds(row) { at += 1 }
     if at == l.lines.len() { return }
@@ -65,7 +70,26 @@ pub fn Lines.reveal(mut l: Lines, row: u64) {
     for i in first..=at { bottom += l.heights[i] }
     let from = ui.engine.points(l.scroller.offset())
     let to = std.num.min(top, std.num.max(from, bottom - (l.view - l.cover)))
+    // Past the lines drawn ahead there is nothing to glide in from.
+    if std.f32.abs(to - from) > AHEAD { l.glides = false }
     if to != from { let _ = l.scroller.scroll_to(ui.engine.units(to)) }
 }
+
+/// The wheel's: it is the hand's own motion already.
+pub fn Lines.roll(mut l: Lines, dy: f32) { l.glides = false; let _ = l.scroller.scroll_by(dy) }
+
+/// Where row `row` lies: how far under the viewport's top, how high its line is, and its place among
+/// the cells of that line.
+pub fn Lines.place(l: Lines, row: u64) -> Option<(f32, f32, u64)> {
+    let top = 0.0 - ui.engine.points(l.scroller.offset())
+    for i in 0..l.lines.len() {
+        if l.lines[i].holds(row) { return .Some((top, l.heights[i], if l.lines[i] is .Cells { first, .. } { row - first } else { 0 })) }
+        top += l.heights[i]
+    }
+    .None
+}
+
+/// How a line is drawn, for the lines to glide with a pick that scrolls them.
+fn Lines.line_style(l: Lines, look: kit.Look, mut v: ui.View<Msg>) -> ui.StyleId { if l.glides && look.glides { v.style(ui.Style { animate: true, transition: kit.FOLLOW }) } else { ui.StyleId.none() } }
 
 pub fn Lines.scrolled(l: Lines) -> bool { l.scroller.offset() > 0 }

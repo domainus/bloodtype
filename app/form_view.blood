@@ -7,7 +7,7 @@ pub fn field_id(at: u64) -> ui.Id { fields_id().child("field-${at}").child("cont
 priv fn fields_id() -> ui.Id { kit.panel_id().child("content").child("view").child("form").child("fields") }
 
 pub fn form(s: State, page: Page, mut look: kit.Look, mut v: ui.View<Msg>) {
-    v.scroll("form", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+    v.scroll("form", ui.Box { w: .Fill, h: .Fill, style: turned(s, mut v) }) { mut v =>
         let pad = ui.Insets { left: 0.0, right: 0.0, top: 20.0, bottom: 16.0 + look.style.foot_height(), specified: true }
         v.col("fields", ui.Box { w: .Fill, gap: 14.0, align: .Center, pad }) { mut v =>
             let specs = page.shows.fields

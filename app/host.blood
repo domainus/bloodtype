@@ -111,7 +111,7 @@ fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {
     match msg {
         .PressToast(at) => toast_event(mut s, .Press(at))
         .ToastOver(serial) => toast_event(mut s, .Over(serial))
-        .HudOver(serial) => if s.host.hud.serial == serial { s.host.hud.text = .None }
+        .HudOver(serial) => hud_over(mut s, serial)
         .PressBanner(at) => banner_event(mut s, .Press(at))
         .BannerOver(serial) => banner_event(mut s, .Over(serial))
         .Region(does) => region_msg(mut s, does)

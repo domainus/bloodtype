@@ -4,8 +4,9 @@ namespace bloodtype
 /// How the program was asked to run.
 priv enum Mode {
     Window
-    /// Draws one frame of a scene to a PNG and leaves, changing nothing.
-    Snap { path: str, scene: str }
+    /// Draws one frame of a scene to a PNG and leaves, changing nothing. `film` draws that many after
+    /// its last step instead, as they come, to look at how it moves.
+    Snap { path: str, scene: str, film: u64 }
 }
 
 priv struct Start {
@@ -108,7 +109,7 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
         if live { ask_login(mut state); start_hyper(mut state) }
         let code = match start.mode {
             .Window => windows(mut state, mut look, start.resources, ask, orders, done, host, asked, keys, wires)
-            .Snap { path, scene } => snap(mut state, mut look, start.resources, path, scene, start.paint, ask, done, wires)
+            .Snap { path, scene, film } => snap(mut state, mut look, start.resources, path, scene, film, start.paint, ask, done, wires)
         }
         // A feed still running would keep its worker, and the camera's light, on.
         dismiss_camera(mut state)
@@ -334,6 +335,7 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders:
         tend_dock(s, mut r, mut docked)
         if s.settings.display is .Closed { if pane_worn != 0 { pane = look.fresh(); pane_worn = 0; pane_put = Worn {} } }
         else if settle_settings(mut s, mut r, mut pane, mut pane_worn, resources) { again = true }
+        if opened { put_arrival(s, r.window_handle(.Launcher), mut panel_put) }
         if opened { if put_look(mut s, .Panel, r.window_handle(.Launcher), mut panel_put) { again = true } }
         if r.is_open(.Settings) { if put_look(mut s, .Settings, r.window_handle(.Settings), mut pane_put) { again = true } }
         if opened && camera_turn(mut s, mut r, wires) { again = true }
@@ -362,6 +364,7 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders:
 /// The windows showing now.
 fn declare(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     sh.window_with(.Launcher, "Blood Type", ui.app.WindowSpec {
+        motion: s.theme.motion()
         kind: .FloatingPanel { size: ui.app.Size { w: kit.PANEL_W, h: kit.PANEL_H }, origin: host_origin(s), visible: !(s.phase is .Hidden) }
     })
     sh.on_change { info => .Active(info.focused) }
@@ -374,7 +377,7 @@ fn declare(s: State, mut sh: ui.app.Shell<Win, Msg>) {
 }
 
 /// Draws `scene` offscreen and saves the frame.
-fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str, paint: Option<Paint>, ask: Hands, done: std.sync.Channel<Landed>, wires: Wires) -> u8
+fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str, film: u64, paint: Option<Paint>, ask: Hands, done: std.sync.Channel<Landed>, wires: Wires) -> u8
     needs { std.os.Libc, ui.WindowHost, std.sys.Clock, Looks } {
     let r = ui.app.Runner.open_headless<Win, Msg>(.Retina2x)
     defer r.close()
@@ -382,6 +385,7 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
     let worn: u64 = 0
     let put = Worn {}
     let first = true
+    let filmed: Option<u64> = .None
     // The scene is played once what was there at the start has landed.
     let over = overlay_scene(mut s, scene)
     let script = if over { [] } else { play(scene) }
@@ -390,7 +394,11 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
     // Until a few turns pass with nothing left to land.
     while quiet < 4 && std.sys.Clock.now() < deadline {
         let _ = r.next(mut s,
-            { s, sh => if s.chat.show.is_up() { sh.window(.Launcher, "Blood Type", 940.0, 680.0) } else if s.notes.shown { sh.window(.Launcher, "Blood Type", 380.0, 420.0) } else { sh.window(.Launcher, "Blood Type", kit.PANEL_W, kit.PANEL_H) } },
+            { s, sh =>
+                let (w, h): (f32, f32) = if s.chat.show.is_up() { (940.0, 680.0) } else if s.notes.shown { (380.0, 420.0) } else { (kit.PANEL_W, kit.PANEL_H) }
+                // Only what is filmed takes its time.
+                sh.window_with(.Launcher, "Blood Type", ui.app.WindowSpec { motion: if filmed is .None { .Instant } else { s.theme.motion() }, ..ui.app.WindowSpec.standard(w, h) })
+            },
             { _, s, mut v => if s.chat.show.is_up() { draw_chat(s, mut look, mut v) } else if s.notes.shown { draw_note(s, mut look, mut v) } else if over { draw_overlay(s, mut look, mut v) } else if s.settings.display is .InLauncher { kit.panel(mut look, mut v, { mut look, mut v => draw_settings(s, mut look, mut v) }, .Settings) } else { draw_launcher(s, mut look, mut v) } },
             { mut s, move m, mut c => update(mut s, move m, mut c) })
         if first {
@@ -414,6 +422,13 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
         let waiting = s.plugins.loading > 0 || camera_asks(s) || camera_showing(s) && !s.native.camera.shows && s.native.camera.machine.phase is .Live { .. } || !(s.scan is .Idle) || !s.jobs.is_empty() || !s.plugins.calls.is_empty() && !(s.phase is .Asking(_)) || ai_waits(s) || removal_waits(s) || look.pictures.waiting() || s.host.reader is .Loading || s.preview is .Loading { .. }
         ask.take(mut s)
         if again { r.invalidate_all() }
+        if filmed is .Some(n) {
+            if n > 0 { let _ = r.with_window(.Launcher) { mut w => let _ = w.screenshot("${path}-${100 + n}.png") } }
+            if n == film { return 0 }
+            filmed = .Some(n + 1)
+            r.invalidate_all()
+            continue
+        }
         if again || waiting { quiet = 0; std.sys.Clock.sleep(std.time.Duration { ns: 5_000_000 }) } else { quiet += 1 }
         if quiet == 4 && !script.is_empty() {
             quiet = 0
@@ -421,6 +436,7 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
             let step = script.remove(0) ?? Msg.Summon
             let _ = r.send(mut s, .Launcher, move step, { mut s, move m, mut c => update(mut s, move m, mut c) })
             r.invalidate_all()
+            if script.is_empty() && film > 0 { filmed = .Some(0) }
         }
     }
     let saved = false
@@ -451,6 +467,8 @@ fn play(scene: str) -> Vec<Msg> {
             "pagedown" => steps.push(.Key(.PageDown))
             "settings" | "hotkeys" => steps.push(.Settings(.Preview(.Hotkeys)))
             "general" | "appearance" | "aliases" | "widgets" | "extensions" => steps.push(.Settings(.Preview(Tab.parse(step) ?? .General)))
+            "light" => steps.push(.Settings(.Mode(.Light)))
+            "hotkey-hides" => steps.push(.Settings(.HotkeyHides(false)))
             "hyper-access" => steps.push(.Settings(.PreviewHyper))
             // The Hyper Key's menu, over its button.
             "hyper-menu" => steps.push(.Settings(.Menu { of: .HyperKey, does: .Open(kit.PopMenu { at: ui.Rect { x: 641.0, y: 125.0, w: 72.0, h: 26.0 }, picked: 0 }) }))
@@ -531,6 +549,7 @@ pub fn main() -> u8 {
         if args.is_empty() && hand_off(bloodtype.platform.Paths.resolve().data) { return 0 }
         let snap_to: Option<str> = .None
         let scene = "open"
+        let film: u64 = 0
         let appearance: kit.Mode = .Dark
         let paint: Option<Paint> = .None
         // A theme by id or name, instead of the appearance's default.
@@ -543,6 +562,7 @@ pub fn main() -> u8 {
                 "--appearance" => appearance = if args[i + 1] == "light" { .Light } else { .Dark }
                 "--look" => paint = match args[i + 1] { "raw" => .Some(.Raw), "native" => .Some(.Native), _ => .None }
                 "--theme" => named = .Some(args[i + 1].clone())
+                "--film" => film = std.num.parse_u64(args[i + 1]) ?? 0
                 "--scene" => scene = args[i + 1].clone()
                 other => { std.sys.Stdio.eprintln("bloodtype: unknown option ${other}"); return 2 }
             }
@@ -550,7 +570,7 @@ pub fn main() -> u8 {
         }
         let host = std.sync.Atomic.new<u64>(0)
         let .Some(path) = snap_to else { return live(move resources, host) }
-        let start = Start { mode: .Snap { path, scene }, resources: resources.clone(), theme: named, appearance: .Some(appearance), paint }
+        let start = Start { mode: .Snap { path, scene, film }, resources: resources.clone(), theme: named, appearance: .Some(appearance), paint }
         still(start, host)
     }
 }

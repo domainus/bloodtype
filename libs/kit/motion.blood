@@ -1,0 +1,98 @@
+/// How things move: one small set of springs for the whole app. Motion says where something came from
+/// or went; nothing waits for it, and typing never sets it off.
+namespace bloodtype.kit
+
+/// How much moves.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Motion {
+    /// As the system's Reduce Motion says.
+    @std.Json(rename_all: "lowercase") System
+    Full
+    /// Fades only: nothing travels.
+    Less
+    Off
+}
+
+pub fn Motion.title(m: Motion) -> str { match m { .System => "System", .Full => "Full", .Less => "Less", .Off => "Off" } }
+
+/// The choice `word` names, in any case.
+pub fn Motion.parse(word: str) -> Option<Motion> {
+    match std.text.lower(word.trim()) { "system" => .Some(.System), "full" => .Some(.Full), "less" => .Some(.Less), "off" => .Some(.Off), _ => .None }
+}
+
+/// What windows move by. `calm` is whether the system asks for less.
+pub fn Motion.shows(m: Motion, calm: bool) -> ui.MotionPref {
+    match m { .Full => .Full, .Less => .Reduced, .Off => .Instant, .System => if calm { .Reduced } else { .Full } }
+}
+
+/// A pick on its way to another row, and the rows a key scrolls: quick enough to keep up with a held
+/// arrow key.
+pub const FOLLOW: ui.Transition = .Curve(ui.motion.Spring { duration: 0.16, bounce: 0.0 })
+/// What arrives: a menu, a toast, a page.
+pub const ARRIVE: ui.Transition = .Curve(ui.motion.Spring { duration: 0.24, bounce: 0.0 })
+/// A knob or a pill on its track.
+pub const SLIDE: ui.Transition = .Curve(ui.motion.Spring { duration: 0.26, bounce: 0.12 })
+
+/// A box that fades in from `dy` below its place (above it, when negative) and fades out where it is.
+/// For the outermost box of what comes: inside one that is new itself, nothing moves on its own, and
+/// what goes from inside one that stays is gone at once.
+pub fn arriving(dy: f32) -> ui.Style { ui.Style { fade_enter: true, fade_exit: true, fade_whole: true, enter_dy: dy, transition: ARRIVE } }
+
+/// The same for a box that has a look of its own.
+pub fn arrives(move look: ui.Style, dy: f32) -> ui.Style {
+    let out = move look
+    out.fade_enter = true
+    out.fade_exit = true
+    out.fade_whole = true
+    out.enter_dy = dy
+    out.transition = ARRIVE
+    out
+}
+
+/// A page that takes another's place: it comes from `dy` below, and the old one is gone at once, so the
+/// two never lie over each other.
+pub fn turning(dy: f32) -> ui.Style { ui.Style { fade_enter: true, enter_dy: dy, transition: ARRIVE } }
+
+/// A box that goes to its new place, and takes its new colours, by itself.
+pub fn slides(move look: ui.Style) -> ui.Style {
+    let out = move look
+    out.animate = true
+    out.transition = SLIDE
+    out
+}
+
+/// A box that goes to its new place by itself, and fades in where it has no old one; `on` is whether
+/// it does now.
+pub fn follows(on: bool) -> ui.Style { ui.Style { animate: on, fade_enter: on, transition: if on { FOLLOW } else { .Inherit } } }
+
+/// The pick of a list, a grid or a menu, drawn once under all of its rows so that it can move from one
+/// to the next: `h` high and `w` wide, `left` and `top` into a viewport padded by `inset`. `top` may
+/// lie outside it, which cuts it off as the rows are.
+pub fn pick_under<Msg>(mut v: ui.View<Msg>, at: Spot, on: bool, body: |mut ui.View<Msg>| -> ()) {
+    v.list("picks", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(at.inset, 0.0) }, ui.ListAt { first: 0, end: 1, anchor: 0, top: at.top, sticky: .None, count: 1 }) { mut v =>
+        v.row("down", ui.Box { h: .Fixed(at.h), pad: insets(at.left, 0.0, 0.0, 0.0), style: v.style(follows(on)) }) { mut v =>
+            v.stack("across", ui.Box { w: .Fixed(at.w), h: .Fixed(at.h), style: v.style(follows(on)) }, body)
+        }
+    }
+}
+
+/// The same under rows that all are drawn and scroll as one: in the stack the rows are in, `top` from
+/// its own top.
+pub fn pick_within<Msg>(mut v: ui.View<Msg>, on: bool, top: f32, w: f32, h: f32, body: |mut ui.View<Msg>| -> ()) {
+    v.col("pick-place", ui.Box { h: .Fixed(top + h), pad: insets(0.0, top, 0.0, 0.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        v.stack("pick", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(follows(on)) }) { mut v => body(mut v) }
+    }
+}
+
+/// Where a pick lies in its list (`pick_under`).
+@derive(Copy)
+pub struct Spot { pub top: f32, pub left: f32 = 0.0, pub w: f32, pub h: f32, pub inset: f32 = 0.0 }
+
+test "the system's Reduce Motion counts only while the choice is to follow it" {
+    assert Motion.System.shows(true) is .Reduced
+    assert Motion.System.shows(false) is .Full
+    assert Motion.Full.shows(true) is .Full
+    assert Motion.Off.shows(false) is .Instant
+    assert Motion.parse(" Less ") == .Some(.Less)
+    assert Motion.parse("fast") is .None
+}

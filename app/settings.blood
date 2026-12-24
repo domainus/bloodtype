@@ -116,6 +116,7 @@ pub enum SettingsMsg {
     Widget { key: str, on: bool }
     MoveWidget { key: str, left: bool }
     Mode { mode: kit.Mode }
+    Motion { motion: kit.Motion }
     Theme { id: str }
     Edit { does: ThemeEdit }
     Plugin { does: PluginEdit }
@@ -263,6 +264,7 @@ pub fn settings_step(mut s: State, move msg: SettingsMsg, mut cmds: ui.Cmds<Msg>
         .Widget { key, on } => { let _ = show_card(mut s, key, on, mut cmds) }
         .MoveWidget { key, left } => move_card(mut s, key, left, mut cmds)
         .Mode(mode) => { let _ = choose_mode(mut s, mode) }
+        .Motion(motion) => { let _ = choose_motion(mut s, motion) }
         .Theme(id) => {
             let _ = choose_theme(mut s, id)
             s.settings.picker = .Closed

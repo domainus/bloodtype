@@ -118,7 +118,7 @@ fn draw_tip(s: State, mut look: kit.Look, mut v: ui.View<Msg>, home: bloodtype.l
     // Under it, or over it at the window's foot.
     let below = over.y + over.h + 6.0
     let y = if below + h > tall - 4.0 { over.y - h - 6.0 } else { below }
-    v.col("tip-place", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: std.num.max(y, 4.0), right: 0.0, bottom: 0.0, specified: true }, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+    v.col("tip-place", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: std.num.max(y, 4.0), right: 0.0, bottom: 0.0, specified: true }, style: v.style(kit.arrives(ui.Style { blocks_input: false }, if y < over.y { 3.0 } else { 0.0 - 3.0 })) }) { mut v =>
         v.col("tip", ui.Box { w: .Fixed(w), h: .Fixed(h), pad: ui.Insets.xy(7.0, 4.0), style: v.style(ui.Style { radius: 7.0, bg: .Some(kit.color(fill)), border_w: 1.0, border: .Some(kit.color(edge)), blocks_input: false }) }) { mut v =>
             set.draw(mut v, "text", TIP.line_height, .Start, 0, set.lines, { _ => .None })
         }

@@ -108,6 +108,7 @@ fn declare_region(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     let .Some(p) = s.host.picking.now else { return }
     if !p.placed { return }
     sh.window_with(.Region, "Blood Type Grid", ui.app.WindowSpec {
+        motion: s.theme.motion()
         kind: .OverlayHud { size: ui.app.Size { w: p.w, h: p.h }, origin: .Some(from_top(s, p.at, p.h)) }
         capacity: 1024
     })

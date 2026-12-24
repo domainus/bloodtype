@@ -53,7 +53,7 @@ pub struct MenuItem {
 /// The colour of an item's symbol.
 pub fn MenuItem.quiet(item: MenuItem, selected: bool) -> Token { if item.danger { .Danger } else if selected { .SelectionText } else { .SecondaryText } }
 
-/// `icon` draws what goes in the slot, 18 points square.
+/// A menu's row, over the mark of the pick (`picked_choice`). `icon` draws what goes in the slot, 18 points square.
 pub fn menu_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, item: MenuItem, selected: bool, move press: Msg, icon: |mut Look, mut ui.View<Msg>|) {
     let raised = look.palette.of(.Raised)
     let ground = if selected { look.palette.over(raised, .Selection) } else { raised }
@@ -65,7 +65,6 @@ pub fn menu_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, item: MenuIte
         hover_bg: if selected { .None } else { .Some(look.palette.over(raised, .Control, 0.5)) }
     }
     v.stack_ix(ix, ui.Box { h: .Fixed(MENU_ROW_H) }) { mut v =>
-        if selected { under_pick(look, mut v, MENU_W - 2.0 * MENU_PAD, MENU_ROW_H, raised, false); highlight(look, mut v, ground) }
         v.row("row", ui.Box { style: v.style(fill), h: .Fixed(MENU_ROW_H), gap: 10.0, align: .Center }) { mut v =>
             v.on_click(move press)
             if item.slot {
@@ -75,7 +74,6 @@ pub fn menu_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, item: MenuIte
             if !item.caps.is_empty() { keys(mut look, mut v, item.caps, ground) }
             if item.more { label(look, mut v, "more", "›", look.style.types.body, ink) }
         }
-        if selected { over_pick(look, mut v) }
     }
 }
 
@@ -133,7 +131,10 @@ pub fn foot_fade<Msg>(look: Look, mut v: ui.View<Msg>, height: f32) {
 /// `led` when `lead` draws an icon before it.
 pub fn status_pill<Msg>(mut look: Look, mut v: ui.View<Msg>, text: str, led: bool, lead: |mut Look, mut ui.View<Msg>| -> ()) {
     let raised = look.palette.of(.Raised)
+    // Gone at once: a toast or the next command's takes its place.
     let style = v.style(ui.Style {
+        fade_enter: true
+        transition: ARRIVE
         radius: look.style.pill()
         pad: ui.Insets { left: if led { 8.0 } else { 14.0 }, right: 14.0, top: 0.0, bottom: 0.0, specified: true }
         bg: .Some(raised)
@@ -150,7 +151,7 @@ pub fn status_pill<Msg>(mut look: Look, mut v: ui.View<Msg>, text: str, led: boo
 priv fn rise(i: u64, along: f32) -> f32 { if i == 0 { along } else { 1.0 - along } }
 
 /// The sweep under the search field while a view loads: a streak of the accent crossing the panel
-/// once every 1.1 s. Blood's gradients have two stops, so it is drawn as its two halves, each cut
+/// once every 1.1 s. It comes up slowly, so a view that is soon there never shows one. Blood's gradients have two stops, so it is drawn as its two halves, each cut
 /// where it leaves the panel.
 pub fn sweep<Msg>(look: Look, mut v: ui.View<Msg>, now_ms: u64) {
     let t = (now_ms % 1100).to_f32() / 1100.0
@@ -159,7 +160,7 @@ pub fn sweep<Msg>(look: Look, mut v: ui.View<Msg>, now_ms: u64) {
     let half = wide * 0.15
     let left = half * 2.0 * (4.4 * eased - 1.0)
     let accent = look.palette.of(.Accent)
-    v.row("sweep", ui.Box { h: .Fixed(2.0), pad: ui.Insets { left: std.num.clamp(left, 0.0, wide), right: 0.0, top: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+    v.row("streak", ui.Box { style: v.style(ui.Style { fade_enter: true, fade_exit: true, transition: .Curve(ui.motion.Spring { duration: 0.6, bounce: 0.0 }) }), h: .Fixed(2.0), pad: ui.Insets { left: std.num.clamp(left, 0.0, wide), right: 0.0, top: 0.0, bottom: 0.0, specified: true } }) { mut v =>
         for i in 0..2u64 {
             let from = left + half * i.to_f32()
             let (a, b) = (std.num.clamp(from, 0.0, wide), std.num.clamp(from + half, 0.0, wide))

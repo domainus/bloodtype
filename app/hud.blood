@@ -2,11 +2,19 @@
 /// happens while the launcher is closed. Neither takes the keyboard.
 namespace bloodtype
 
-/// The HUD: what it says while it shows, and how many there have been.
-pub struct Hud { pub text: Option<str> = .None, pub serial: u64 = 0 }
+/// The HUD, and how many there have been.
+pub struct Hud { pub now: HudNow = .Gone, pub serial: u64 = 0 }
+
+pub enum HudNow {
+    Gone
+    Shown { text: str }
+    /// Its words are gone; its window stays while they fade.
+    Fading
+}
 
 /// Raycast's shows for about two seconds.
 priv const HUD_MS: u64 = 2_000
+priv const FADE_MS: u64 = 260
 priv const HUD_W: f32 = 560.0
 priv const HUD_H: f32 = 80.0
 /// How far above the bottom of the screen.
@@ -14,8 +22,14 @@ priv const HUD_LIFT: f32 = 140.0
 
 pub fn show_hud(mut s: State, text: str) {
     s.host.hud.serial += 1
-    s.host.hud.text = .Some(text.clone())
+    s.host.hud.now = .Shown(text.clone())
     ring_in(mut s, HUD_MS, .HudOver(s.host.hud.serial))
+}
+
+/// The timer of HUD `serial` ran out: first of its words, then of its window.
+fn hud_over(mut s: State, serial: u64) {
+    if serial != s.host.hud.serial { return }
+    if s.host.hud.now is .Shown(_) { s.host.hud.now = .Fading; ring_in(mut s, FADE_MS, .HudOver(serial)) } else { s.host.hud.now = .Gone }
 }
 
 /// A banner's button.
@@ -109,15 +123,15 @@ priv fn Banner.height(b: Banner) -> f32 {
 fn declare_overlays(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     let screen = s.host.screen
     let middle = screen.x + screen.w / 2.0
-    sh.window_with(.Hud, "Blood Type HUD", ui.app.WindowSpec { kind: .OverlayHud {
+    sh.window_with(.Hud, "Blood Type HUD", ui.app.WindowSpec { motion: s.theme.motion(), kind: .OverlayHud {
         size: ui.app.Size { w: HUD_W, h: HUD_H }
         origin: .Some(ui.app.Point { x: middle - HUD_W / 2.0, y: screen.top(screen.h - HUD_LIFT - HUD_H, HUD_H) })
         ignores_mouse: true
-        visible: s.host.hud.text is .Some(_)
+        visible: !(s.host.hud.now is .Gone)
     } })
     let tall = if s.host.banner.now is .Some(b) { b.height() } else { 240.0 }
     let wide = CARD_W + 2.0 * MARGIN
-    sh.window_with(.Banner, "Blood Type Banner", ui.app.WindowSpec { kind: .OverlayHud {
+    sh.window_with(.Banner, "Blood Type Banner", ui.app.WindowSpec { motion: s.theme.motion(), kind: .OverlayHud {
         size: ui.app.Size { w: wide, h: tall }
         // A little above the middle, where macOS puts its alerts and Raycast its window.
         origin: .Some(ui.app.Point { x: middle - wide / 2.0, y: screen.top(std.num.max(screen.h * 0.45 - tall / 2.0, MARGIN), tall) })
@@ -131,7 +145,7 @@ fn overlay_scene(mut s: State, scene: str) -> bool {
         "note" | "note-aside" | "note-code" | "note-menu" => { note_scene(mut s, scene); true }
         "chat" | "chat-models" | "chat-menu" | "chat-delete" | "chat-import" | "chat-project" | "chat-personal" | "chat-empty" => { chat_scene(mut s, scene); true }
         "grid" => { region_scene(mut s); true }
-        "hud" => { s.host.hud.text = .Some("Copied to Clipboard"); true }
+        "hud" => { s.host.hud.now = .Shown("Copied to Clipboard"); true }
         "banner" => {
             s.host.banner.now = .Some(Banner {
                 from: Caller { plugin: "my-schedule", id: 0 }
@@ -157,9 +171,9 @@ fn draw_overlay(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 
 /// A tall dark pill with a hairline border and medium-weight text.
 fn draw_hud(s: State, look: kit.Look, mut v: ui.View<Msg>) {
-    let .Some(text) = s.host.hud.text else { return }
+    let .Shown(text) = s.host.hud.now else { return }
     let raised = look.palette.faded(.Raised, 0.96)
-    v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+    v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(kit.arriving(12.0)) }) { mut v =>
         let style = v.style(ui.Style {
             radius: 23.0
             bg: .Some(raised)
@@ -180,7 +194,7 @@ fn draw_hud(s: State, look: kit.Look, mut v: ui.View<Msg>) {
 fn draw_banner(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let .Some(b) = s.host.banner.now else { return }
     let buttons = [CardButton { title: b.buttons[i].title.clone(), ink: .Text, press: .Host(.PressBanner(.Some(i))) } for i in 0..b.buttons.len()]
-    v.col("place", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(MARGIN) }) { mut v =>
+    v.col("place", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(MARGIN), style: v.style(kit.arriving(12.0)) }) { mut v =>
         alert_card(mut look, mut v, b.title, b.message, way_out("Cancel", .Host(.PressBanner(.None))), move buttons, { mut look, mut v =>
             if b.date is .Some(day) { card_day(look, mut v, day.0, day.1) }
             else { card_icon(s, if b.icon is .None { plugin_mark(s, b.from.plugin) } else { b.icon.clone() }, mut look, mut v) }

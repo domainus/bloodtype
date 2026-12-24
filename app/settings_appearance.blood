@@ -51,7 +51,11 @@ priv fn themes_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     kit.section(mut look, mut v, "Appearance") { mut look, mut v =>
         kit.setting(mut look, mut v, "mode", kit.Words { title: "Appearance", about: "Follow the system, or always use light or dark.", first: true }) { mut look, mut v =>
             let now: u64 = match s.theme.themes.choice.mode { .System => 0, .Light => 1, .Dark => 2 }
-            kit.segments(look, mut v, "modes", ["System", "Light", "Dark"], now, { i => .Settings(.Mode(match i { 0 => .System, 1 => .Light, _ => .Dark })) })
+            kit.segments(mut look, mut v, "modes", ["System", "Light", "Dark"], now, { i => .Settings(.Mode(match i { 0 => .System, 1 => .Light, _ => .Dark })) })
+        }
+        kit.setting(mut look, mut v, "motion", kit.Words { title: "Motion", about: "Follow the system's Reduce Motion, or choose. Less keeps fades and stops things travelling." }) { mut look, mut v =>
+            let now: u64 = match s.theme.themes.choice.motion { .System => 0, .Full => 1, .Less => 2, .Off => 3 }
+            kit.segments(mut look, mut v, "motions", ["System", "Full", "Less", "Off"], now, { i => .Settings(.Motion(match i { 0 => .System, 1 => .Full, 2 => .Less, _ => .Off })) })
         }
         theme_swatches(s, look, mut v, .Dark)
         theme_swatches(s, look, mut v, .Light)
@@ -197,11 +201,15 @@ priv fn hues(look: kit.Look, mut v: ui.View<Msg>) {
 
 priv fn sample_row(mut look: kit.Look, mut v: ui.View<Msg>, at: u64, row: kit.Row, symbol: str) {
     let ground = kit.row_ground(look, at == 0)
-    kit.result_row(mut look, mut v, at, row, at == 0, .Settings(.Focus)
-        { mut _v => {} }
-        { mut look, mut v => sample_icon(mut look, mut v, symbol) }
-        { mut look, mut v => if at == 1 { kit.tag(look, mut v, "new", "New", look.palette.rgba(.Green), ground) } }
-    )
+    let (w, h) = (look.style.panel_w() - 2.0 * look.style.list_inset, look.style.row_height)
+    v.stack_ix(at, ui.Box { h: .Fixed(h) }) { mut v =>
+        if at == 0 { kit.picked_row(look, mut v, w, h) }
+        kit.result_row(mut look, mut v, at, row, at == 0, .Settings(.Focus)
+            { mut _v => {} }
+            { mut look, mut v => sample_icon(mut look, mut v, symbol) }
+            { mut look, mut v => if at == 1 { kit.tag(look, mut v, "new", "New", look.palette.rgba(.Green), ground) } }
+        )
+    }
 }
 
 priv fn sample_icon(mut look: kit.Look, mut v: ui.View<Msg>, symbol: str) {

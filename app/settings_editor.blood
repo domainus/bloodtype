@@ -163,7 +163,7 @@ priv fn knob_row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, k: kit.Knob,
             .Choice(words) => {
                 let all = [w.clone() for w in words.split(", ")]
                 let titles = [key_title(w) for w in all]
-                kit.segments(look, mut v, "choices", titles, index_in(all, now.as_str() ?? ""), { i => change(.Setting { key: key.clone(), value: .Str(all[i].clone()) }) })
+                kit.segments(mut look, mut v, "choices", titles, index_in(all, now.as_str() ?? ""), { i => change(.Setting { key: key.clone(), value: .Str(all[i].clone()) }) })
             }
             .Text => {
                 let text = now.as_str() ?? ""
@@ -221,23 +221,23 @@ priv fn type_row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, k: kit.TypeK
     if !open { return }
     let ground = kit.card_ground(look)
     v.col("type-editor", ui.Box { gap: 6.0, pad: ui.Insets { left: 24.0, right: 24.0, top: 0.0, bottom: 12.0, specified: true } }) { mut v =>
-        type_part(look, mut v, "Size") { mut v => slid(look, mut v, t.size, kit.Span { min: 8.0, max: 64.0, step: 0.5 }, { n => let to = t; to.size = n; change(.Type { key: key.clone(), to }) }) }
-        type_part(look, mut v, "Weight") { mut v => slid(look, mut v, t.weight, kit.Span { min: 100.0, max: 900.0, step: 50.0 }, { n => let to = t; to.weight = n; change(.Type { key: key.clone(), to }) }) }
-        type_part(look, mut v, "Font") { mut v =>
-            kit.segments(look, mut v, "fonts", ["Sans", "Mono", "Display"], match t.font { .Sans => 0, .Mono => 1, .Display => 2 }, { i => let to = t; to.font = match i { 0 => .Sans, 1 => .Mono, _ => .Display }; change(.Type { key: key.clone(), to }) })
+        type_part(mut look, mut v, "Size") { mut look, mut v => slid(look, mut v, t.size, kit.Span { min: 8.0, max: 64.0, step: 0.5 }, { n => let to = t; to.size = n; change(.Type { key: key.clone(), to }) }) }
+        type_part(mut look, mut v, "Weight") { mut look, mut v => slid(look, mut v, t.weight, kit.Span { min: 100.0, max: 900.0, step: 50.0 }, { n => let to = t; to.weight = n; change(.Type { key: key.clone(), to }) }) }
+        type_part(mut look, mut v, "Font") { mut look, mut v =>
+            kit.segments(mut look, mut v, "fonts", ["Sans", "Mono", "Display"], match t.font { .Sans => 0, .Mono => 1, .Display => 2 }, { i => let to = t; to.font = match i { 0 => .Sans, 1 => .Mono, _ => .Display }; change(.Type { key: key.clone(), to }) })
         }
-        type_part(look, mut v, "Italic") { mut v => let to = t; to.italic = !t.italic; kit.switch(look, mut v, "switch", t.italic, .Some(change(.Type { key: key.clone(), to })), ground) }
-        type_part(look, mut v, "Tracking") { mut v => slid(look, mut v, t.tracking, kit.Span { min: -2.0, max: 6.0, step: 0.1 }, { n => let to = t; to.tracking = n; change(.Type { key: key.clone(), to }) }) }
-        type_part(look, mut v, "Line height") { mut v => slid(look, mut v, t.line_height, kit.Span { min: 0.0, max: 64.0, step: 1.0 }, { n => let to = t; to.line_height = n; change(.Type { key: key.clone(), to }) }) }
+        type_part(mut look, mut v, "Italic") { mut look, mut v => let to = t; to.italic = !t.italic; kit.switch(look, mut v, "switch", t.italic, .Some(change(.Type { key: key.clone(), to })), ground) }
+        type_part(mut look, mut v, "Tracking") { mut look, mut v => slid(look, mut v, t.tracking, kit.Span { min: -2.0, max: 6.0, step: 0.1 }, { n => let to = t; to.tracking = n; change(.Type { key: key.clone(), to }) }) }
+        type_part(mut look, mut v, "Line height") { mut look, mut v => slid(look, mut v, t.line_height, kit.Span { min: 0.0, max: 64.0, step: 1.0 }, { n => let to = t; to.line_height = n; change(.Type { key: key.clone(), to }) }) }
         v.row("done", ui.Box { justify: .End }) { mut v => kit.push(look, mut v, "button", "Done", .Some(change(.Shut)), ground) }
     }
 }
 
-priv fn type_part(look: kit.Look, mut v: ui.View<Msg>, title: str, control: |mut ui.View<Msg>| -> ()) {
+priv fn type_part(mut look: kit.Look, mut v: ui.View<Msg>, title: str, control: |mut kit.Look, mut ui.View<Msg>| -> ()) {
     v.row(title, ui.Box { h: .Fixed(30.0), gap: 10.0, align: .Center }) { mut v =>
         kit.label(look, mut v, "title", title, look.style.types.body, .SecondaryText)
         v.spacer("space", .Fill, .Fixed(1.0))
-        control(mut v)
+        control(mut look, mut v)
     }
 }
 

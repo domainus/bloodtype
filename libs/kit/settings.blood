@@ -42,36 +42,60 @@ pub fn sidebar<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui
         pad: insets(10.0, 0.0, 10.0, 10.0)
     })
     v.col("sidebar-place", ui.Box { w: .Fixed(SIDEBAR_W + 2.0 * SIDEBAR_INSET), h: .Fill, pad: ui.Insets.xy(SIDEBAR_INSET, SIDEBAR_INSET) }) { mut v =>
-        v.col("sidebar", ui.Box { style, w: .Fill, h: .Fill, gap: 2.0 }) { mut v => body(mut look, mut v) }
+        v.col("sidebar", ui.Box { style, w: .Fill, h: .Fill, gap: SIDE_GAP }) { mut v => body(mut look, mut v) }
     }
 }
 
+/// How high a group's heading is.
+pub const SIDE_HEADING_H: f32 = 26.0
+/// Between the lines of the sidebar.
+pub const SIDE_GAP: f32 = 2.0
+
 /// The quiet heading over a group of tabs.
 pub fn side_heading<Msg>(look: Look, mut v: ui.View<Msg>, text: str) {
-    v.row("heading-${text}", ui.Box { h: .Fixed(26.0), align: .End, pad: insets(6.0, 8.0, 6.0, 0.0) }) { mut v =>
+    v.row("heading-${text}", ui.Box { h: .Fixed(SIDE_HEADING_H), align: .End, pad: insets(6.0, 8.0, 6.0, 0.0) }) { mut v =>
         label(look, mut v, "text", look.names.heading(look.style, text), look.style.types.group, if look.style.heading_accent { .Accent } else { .SecondaryText })
     }
 }
 
-pub fn side_row<Msg>(mut look: Look, mut v: ui.View<Msg>, title: str, icon: str, tint: u32, picked: bool, move press: Msg) {
-    let s = look.style
+/// How high a tab's row is.
+pub fn side_row_h(look: Look) -> f32 { std.num.clamp(look.style.row_height - 6.0, 28.0, 44.0) }
+
+priv fn side_radius(look: Look) -> f32 { std.num.min(look.style.row_radius, 16.0) }
+
+/// The mark of the picked tab, under all of them, `top` down from the first: solid where the theme
+/// has it so, else as the launcher marks a row. It slides to the tab picked next.
+pub fn side_pick<Msg>(look: Look, mut v: ui.View<Msg>, top: f32) {
+    let (w, h) = (SIDEBAR_W - 20.0, side_row_h(look))
+    // As `pick_within`, whose body would keep `look` from the rows drawn next.
+    v.col("pick-place", ui.Box { h: .Fixed(top + h), pad: insets(0.0, top, 0.0, 0.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        let glides = if look.style.sidebar_accent { apart(WHITE, sidebar_ground(look)) >= 3.0 } else { look.glides }
+        v.stack("pick", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(follows(glides)) }) { mut v => side_fill(look, mut v, w, h) }
+    }
+}
+
+priv fn side_fill<Msg>(look: Look, mut v: ui.View<Msg>, w: f32, h: f32) {
     let ground = sidebar_ground(look)
-    let solid = picked && s.sidebar_accent
-    let h = std.num.clamp(s.row_height - 6.0, 28.0, 44.0)
-    let radius = std.num.min(s.row_radius, 16.0)
-    let fill = ui.Style { radius, corners: s.corners.shape(), pad: ui.Insets.xy(6.0, 0.0) }
-    if solid { fill.bg = .Some(accent(look)); fill.hover_bg = fill.bg }
-    else if picked { fill.bg = .Some(look.palette.over(ground, .Selection)); fill.hover_bg = fill.bg; fill = ringed(look, move fill) }
-    else { fill.hover_bg = .Some(look.palette.over(ground, .Control, 0.6)) }
-    let ink = if solid { WHITE } else { look.palette.of(if picked { .SelectionText } else { .Text }) }
-    v.stack("tab-${title}", ui.Box { h: .Fixed(h) }) { mut v =>
-        if picked && !solid { under_pick(look, mut v, SIDEBAR_W - 20.0, h, ground, true) }
-        v.row("row", ui.Box { style: v.style(fill), h: .Fixed(h), gap: 9.0, align: .Center }) { mut v =>
-            v.on_click(move press)
-            tile(mut look, mut v, icon, tint)
-            words(mut v, "title", title, s.types.body, ink)
-        }
-        if picked && !solid { over_pick(look, mut v) }
+    let fill = ui.Style { radius: side_radius(look), corners: look.style.corners.shape(), blocks_input: false }
+    if look.style.sidebar_accent { fill.bg = .Some(accent(look)) } else {
+        under_pick(look, mut v, w, h, ground, true)
+        fill.bg = .Some(look.palette.over(ground, .Selection))
+        fill = ringed(look, move fill)
+    }
+    v.rect("fill", ui.Box { w: .Fill, h: .Fill, style: v.style(fill) })
+    if !look.style.sidebar_accent { over_pick(look, mut v) }
+}
+
+/// A tab, over `side_pick`.
+pub fn side_row<Msg>(mut look: Look, mut v: ui.View<Msg>, title: str, icon: str, tint: u32, picked: bool, move press: Msg) {
+    let h = side_row_h(look)
+    let fill = ui.Style { radius: side_radius(look), corners: look.style.corners.shape(), pad: ui.Insets.xy(6.0, 0.0) }
+    if !picked { fill.hover_bg = .Some(look.palette.over(sidebar_ground(look), .Control, 0.6)) }
+    let ink = if picked && look.style.sidebar_accent { WHITE } else { look.palette.of(if picked { .SelectionText } else { .Text }) }
+    v.row("tab-${title}", ui.Box { style: v.style(fill), h: .Fixed(h), gap: 9.0, align: .Center }) { mut v =>
+        v.on_click(move press)
+        tile(mut look, mut v, icon, tint)
+        words(mut v, "title", title, look.style.types.body, ink)
     }
 }
 
@@ -220,9 +244,9 @@ pub fn switch<Msg>(look: Look, mut v: ui.View<Msg>, key: str, on: bool, move pre
     let fill = look.palette.wash(ground, if on { accent(look) } else { look.palette.over(ground, .Control, 2.0) }, k)
     let white = look.palette.wash(ground, WHITE, k)
     let style = outlined(look, ui.Style { radius: r, bg: .Some(fill), hover_bg: .Some(fill), pressed_bg: .Some(fill), pad: ui.Insets.xy(2.0, 2.0) }, ground)
-    v.row(key, ui.Box { style: v.style(style), w: .Fixed(54.0), h: .Fixed(24.0), align: .Center, justify: if on { .End } else { .Start } }) { mut v =>
+    v.row(key, ui.Box { style: v.style(slides(move style)), w: .Fixed(54.0), h: .Fixed(24.0), align: .Center, justify: if on { .End } else { .Start } }) { mut v =>
         if move press is .Some(msg) { v.on_click(move msg); v.describe_switch(on) }
-        v.rect("knob", ui.Box { w: .Fixed(32.0), h: .Fixed(20.0), style: v.style(ui.Style { radius: std.num.max(r - 2.0, 0.0), bg: .Some(white), shadow_blur: 2.0, shadow_dy: 1.0, shadow_alpha: 0.25 * k, blocks_input: false }) })
+        v.rect("knob", ui.Box { w: .Fixed(32.0), h: .Fixed(20.0), style: v.style(slides(ui.Style { radius: std.num.max(r - 2.0, 0.0), bg: .Some(white), shadow_blur: 2.0, shadow_dy: 1.0, shadow_alpha: 0.25 * k, blocks_input: false })) })
     }
 }
 
@@ -242,10 +266,11 @@ pub fn push<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, move pres
         pad: ui.Insets.xy(if main { 14.0 } else { 12.0 }, 0.0)
         bg: .Some(fill)
         hover_bg: .Some(if main { p.wash(fill, WHITE, 0.08) } else { p.over(ground, .Control, 1.7) })
+        pressed_bg: .Some(if main { p.wash(fill, BLACK, 0.18) } else { p.over(ground, .Control, 2.6) })
     }, ground)
     let ink = match how { .Plain => p.of(.Text), .Primary => WHITE, .Danger => p.of(.Danger) }
     // Dimmed alike, the button and its words.
-    if press is .None { style.bg = .Some(p.wash(ground, fill, 0.45)); style.hover_bg = style.bg; ink = p.wash(ground, ink, 0.45) }
+    if press is .None { style.bg = .Some(p.wash(ground, fill, 0.45)); style.hover_bg = style.bg; style.pressed_bg = style.bg; ink = p.wash(ground, ink, 0.45) }
     v.stack(key, ui.Box { w: .Hug, h: .Hug }) { mut v =>
         if off > 0.0 {
             v.col("ghost", ui.Box { w: .Fill, h: .Fill, pad: insets(off, off, 0.0, 0.0) }) { mut v =>
@@ -261,18 +286,34 @@ pub fn push<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, move pres
     }
 }
 
-/// A few choices side by side. `press` is what clicking choice `i` sends.
-pub fn segments<Msg>(look: Look, mut v: ui.View<Msg>, key: str, titles: [str], now: u64, press: |u64| -> Msg) {
+/// A few choices side by side, a pill under the one in force that slides to the next. `press` is what
+/// clicking choice `i` sends.
+pub fn segments<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, titles: [str], now: u64, press: |u64| -> Msg) {
     let p = look.palette
+    let type_ = look.style.types.body
     let ground = p.over(card_ground(look), .Control)
     let track = v.style(outlined(look, ui.Style { radius: look.style.rounder(28.0, 3.0), bg: .Some(ground), pad: ui.Insets.xy(2.0, 2.0) }, card_ground(look)))
-    v.row(key, ui.Box { style: track, w: .Hug, h: .Fixed(28.0), gap: 2.0, align: .Center }) { mut v =>
-        for i in 0..titles.len() {
-            let on = i == now
-            let style = v.style(ui.Style { radius: look.style.rounder(24.0, 1.0), pad: ui.Insets.xy(12.0, 0.0), bg: if on { .Some(p.of(.Raised)) } else { .None }, hover_bg: .Some(if on { p.of(.Raised) } else { p.over(ground, .Control) }) })
-            v.row_ix(i, ui.Box { style, w: .Hug, h: .Fixed(24.0), align: .Center }) { mut v =>
-                v.on_click(press(i))
-                label(look, mut v, "text", titles[i], look.style.types.body, if on { .Text } else { .SecondaryText })
+    // The pill lies under every title, so it needs to know where each one is.
+    let wide: Vec<f32> = [std.f32.ceil(look.texts.widths.of(mut v, t, type_)) + 24.0 for t in titles]
+    let left: f32 = 0.0
+    for i in 0..std.num.min(now, wide.len()) { left += wide[i] + 2.0 }
+    let radius = look.style.rounder(24.0, 1.0)
+    v.stack(key, ui.Box { style: track, w: .Hug, h: .Fixed(28.0) }) { mut v =>
+        if now < titles.len() {
+            v.row("pill-place", ui.Box { w: .Hug, h: .Fixed(24.0), pad: insets(left, 0.0, 0.0, 0.0) }) { mut v =>
+                // One for each palette, so that a new theme's is there at once.
+                v.rect("pill-${look.palette.rgba(.Raised)}", ui.Box { w: .Fixed(wide[now]), h: .Fixed(24.0), style: v.style(slides(ui.Style { radius, bg: .Some(p.of(.Raised)) })) })
+                v.spring_size()
+            }
+        }
+        v.row("titles", ui.Box { w: .Hug, h: .Fixed(24.0), gap: 2.0 }) { mut v =>
+            for i in 0..titles.len() {
+                let on = i == now
+                let style = v.style(ui.Style { radius, hover_bg: if on { .None } else { .Some(p.over(ground, .Control)) } })
+                v.row_ix(i, ui.Box { style, w: .Fixed(wide[i]), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v =>
+                    v.on_click(press(i))
+                    label(look, mut v, "text", titles[i], type_, if on { .Text } else { .SecondaryText })
+                }
             }
         }
     }

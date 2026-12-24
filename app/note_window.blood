@@ -57,6 +57,7 @@ fn declare_note(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     let p = s.notes.place
     let size = ui.app.Size { w: p.w, h: p.h }
     sh.window_with(.Note, "Blood Type Note", ui.app.WindowSpec {
+        motion: s.theme.motion()
         kind: if std.os.macos() { .FloatingPanel { size, origin: .Some(from_top(s, Spot { x: p.x, y: p.y }, p.h)), min: .Some(NOTE_MIN) } }
             else { .Standard { initial_size: size, min: .Some(NOTE_MIN) } }
         theme: if s.theme.showing() is .Dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }

@@ -133,7 +133,7 @@ priv fn hotkey(h: HotkeyInfo) -> str {
 }
 
 priv fn themes_text(t: ThemesReport) -> Vec<str> {
-    let out: Vec<str> = ["appearance: ${t.appearance}"]
+    let out: Vec<str> = ["appearance: ${t.appearance}", "motion: ${t.motion}"]
     for x in t.themes {
         out.push("${star(x.current)} ${end(x.appearance, 5)}  ${end(x.id, 16)}  ${x.name}${if x.user { "  (yours)" } else { "" }}${if x.changed { "  (changed)" } else { "" }}")
     }

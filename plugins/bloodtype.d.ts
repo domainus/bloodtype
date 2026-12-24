@@ -1984,6 +1984,8 @@ declare namespace BloodType {
         "theme.set": { args: Args<"theme.set">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Follow the system's appearance, or always show light or dark. Needs `bloodtype` in `permissions`. */
         "theme.appearance": { args: Args<"theme.appearance">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Follow the system's Reduce Motion, or always move fully, less (fades only) or not at all. Needs `bloodtype` in `permissions`. */
+        "theme.motion": { args: Args<"theme.motion">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** A theme as it draws (the one showing when left out): every colour, style setting and text style, and your changes to it. Only reads: needs no permission. */
         "theme.show": { args: Args<"theme.show">; reply: Extract<Reply, { reply: "theme" }> };
         /** Change only what KEY names in the theme showing (a colour like accent, a style setting like row_height, a text style like row); VALUE is JSON, else text. Needs `bloodtype` in `permissions`. */

@@ -19,6 +19,7 @@ priv const REWRITE_H: f32 = 28.0
 fn declare_chat(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     let p = s.chat.place
     sh.window_with(.Chat, "Blood Type Chat", ui.app.WindowSpec {
+        motion: s.theme.motion()
         kind: .Standard {
             initial_size: if p.w >= CHAT_MIN.w && p.h >= CHAT_MIN.h { ui.app.Size { w: p.w, h: p.h } } else { ui.app.Size { w: CHAT_W, h: CHAT_H } }
             min: .Some(CHAT_MIN)

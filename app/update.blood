@@ -51,8 +51,8 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Toggle { at, part } => { edit_field(mut s, at) { mut input => flip(mut input, part) }; field_edited(mut s, at) }
         .Choose { at, way } => choose(mut s, at, way)
         .ClickAway => if s.phase is .Dropdown { .. } { toggle_dropdown(mut s, mut cmds) } else { dispatch(mut s, .ToggleActions(0), mut cmds) }
-        .Scroll(dy) => { let _ = s.list.scroller.scroll_by(dy) }
-        .ScrollMenu(dy) => { let _ = s.menu.scroller.scroll_by(dy) }
+        .Scroll(dy) => s.list.roll(dy)
+        .ScrollMenu(dy) => s.menu.roll(dy)
         .Read(dy) => s.reader.scroll(dy)
         .Follow(url) => s.jobs.push(.Serve { plugin: "", does: .OpenUrl, call: bloodtype.plugins.Call { id: 0, method: "", args: [.Str(url.clone())] }, app: .None })
         .CopyCode(text) => { s.copied = .Some(text.clone()); toast_done(mut s, "Code copied") }
@@ -166,6 +166,7 @@ fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
 pub fn dispatch(mut s: State, event: bloodtype.launcher.Event, mut cmds: ui.Cmds<Msg>) {
     let before = s.phase
     let effects = bloodtype.launcher.step(mut s.phase, event)
+    match event { .Pushed | .TogglePeek => s.turn = .In, .Popped(_) => s.turn = .Back, .Summon | .Dismiss => s.turn = .Stay, _ => {} }
     if event is .QueryEdited | .Summon | .Pushed | .Popped(_) { files_typed(mut s); refresh(mut s) }
     for effect in effects {
         match effect {
@@ -211,15 +212,16 @@ pub fn dispatch(mut s: State, event: bloodtype.launcher.Event, mut cmds: ui.Cmds
 /// Lays the menu out when it changed, and keeps the pick in view when it moved. A wheel scrolls
 /// without an event, so the pick can sit out of view until a key moves it, as in Raycast.
 priv fn follow(mut s: State, before: bloodtype.launcher.Phase, event: bloodtype.launcher.Event) {
+    let moved = event is .Move { .. } | .Pick { .. } | .ToWidgets { .. } | .LeaveWidgets { .. }
     if s.phase is .Actions { picked, menu, .. } {
         let same = match before { .Actions { menu: was, .. } => was == menu, _ => false }
         if !same || event is .FindEdited { layout_menu(mut s) }
-        s.menu.reveal(picked)
+        s.menu.reveal(picked, moved)
     } else if s.phase is .Dropdown { picked, .. } {
         if !(before is .Dropdown { .. }) || event is .FindEdited { layout_choices(mut s) }
-        s.menu.reveal(picked)
+        s.menu.reveal(picked, moved)
     } else if s.phase != before || event is .QueryEdited {
-        s.list.reveal(s.phase.row())
+        s.list.reveal(s.phase.row(), moved)
     }
 }
 

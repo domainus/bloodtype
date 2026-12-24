@@ -153,13 +153,16 @@ priv fn beat(now_ms: u64) -> f32 {
 fn draw_toast(s: State, t: Toast, mut look: kit.Look, mut v: ui.View<Msg>) {
     let st = look.style
     let raised = look.palette.of(.Raised)
-    let style = v.style(ui.Style {
+    let look_of = kit.arrives(ui.Style {
         radius: st.pill()
         pad: ui.Insets { left: if t.style is .Plain { 14.0 } else { 10.0 }, right: if t.buttons.is_empty() { 14.0 } else { 4.0 }, top: 0.0, bottom: 0.0, specified: true }
         bg: .Some(raised)
         border_w: std.num.min(st.border_width, 2.0)
         border: .Some(look.palette.over(raised, .Border))
-    })
+    }, 10.0)
+    // A command's name comes back where it was: the two never lie over each other.
+    look_of.fade_exit = s.stack.is_empty()
+    let style = v.style(look_of)
     v.row("toast", ui.Box { style, w: .Hug, h: .Fixed(st.bar_height), gap: 8.0, align: .Center }) { mut v =>
         match t.style {
             .Plain => {}
@@ -173,7 +176,7 @@ fn draw_toast(s: State, t: Toast, mut look: kit.Look, mut v: ui.View<Msg>) {
         if t.message is .Some(m) { kit.label(look, mut v, "message", kit.shorten(m, 60), st.types.label, .SecondaryText) }
         for i in 0..t.buttons.len() {
             let h = st.bar_height - 8.0
-            let fill = v.style(ui.Style { radius: std.num.min(st.pill(), h / 2.0), pad: ui.Insets.xy(8.0, 0.0), bg: .Some(look.palette.over(raised, .Control)), hover_bg: .Some(look.palette.over(raised, .Control, 1.6)) })
+            let fill = v.style(ui.Style { radius: std.num.min(st.pill(), h / 2.0), pad: ui.Insets.xy(8.0, 0.0), bg: .Some(look.palette.over(raised, .Control)), hover_bg: .Some(look.palette.over(raised, .Control, 1.6)), pressed_bg: .Some(look.palette.over(raised, .Control, 2.4)) })
             v.row_ix(i, ui.Box { style: fill, w: .Hug, h: .Fixed(h), gap: 6.0, align: .Center }) { mut v =>
                 v.on_click(.Host(.PressToast(i)))
                 kit.label(look, mut v, "text", t.buttons[i].title, st.types.label, .Text)
@@ -184,7 +187,7 @@ fn draw_toast(s: State, t: Toast, mut look: kit.Look, mut v: ui.View<Msg>) {
 }
 
 priv fn badge(mut look: kit.Look, mut v: ui.View<Msg>, symbol: str, ground: kit.Token) {
-    v.row("mark", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 8.0, bg: .Some(look.palette.of(ground)) }) }) { mut v =>
+    v.row("mark-${symbol}", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 8.0, bg: .Some(look.palette.of(ground)), fade_enter: true, enter_dy: 6.0, transition: kit.SLIDE }) }) { mut v =>
         look.icons.draw(mut v, "symbol", symbol, 12.0, 0xffffffff)
     }
 }

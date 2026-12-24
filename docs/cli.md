@@ -65,6 +65,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `bloodtype theme [list]` | the appearance (system, light, dark), the theme each uses, and every theme |
 | `bloodtype theme set THEME...` | use THEME (an id or name) for its appearance |
 | `bloodtype theme appearance system\|light\|dark` | follow the system's appearance, or always show light or dark |
+| `bloodtype theme motion system\|full\|less\|off` | follow the system's Reduce Motion, or always move fully, less (fades only) or not at all |
 | `bloodtype theme show [THEME...]` | a theme as it draws (the one showing when left out): every colour, style setting and text style, and your changes to it |
 | `bloodtype theme change KEY VALUE [KEY VALUE...]` | change only what KEY names in the theme showing (a colour like accent, a style setting like row_height, a text style like row); VALUE is JSON, else text |
 | `bloodtype theme reset [THEME...]` | drop every change to a theme (the one showing when left out), so it looks as it comes |

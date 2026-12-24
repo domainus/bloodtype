@@ -33,7 +33,7 @@ priv fn settings_panes(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 }
 
 priv fn settings_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
-    v.scroll("page-${s.settings.tab.title()}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+    v.scroll("page-${s.settings.tab.title()}", ui.Box { w: .Fill, h: .Fill, style: v.style(kit.turning(8.0)) }) { mut v =>
         v.row("center", ui.Box { justify: .Center }) { mut v =>
             v.col("page", ui.Box { w: .Fill, max_w: kit.PAGE_MAX_W, gap: 22.0, pad: ui.Insets { left: 24.0, right: 24.0, top: 4.0, bottom: 28.0, specified: true } }) { mut v =>
                 if s.settings.notice is .Some(text) { v.row("notice", ui.Box { pad: ui.Insets.xy(10.0, 0.0) }) { mut v => kit.paragraph(look, mut v, "text", text, look.style.types.body, .Danger) } }
@@ -59,14 +59,27 @@ priv fn sidebar_rows(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     v.spacer("lights", .Fill, .Fixed(kit.TOP_H - kit.SIDEBAR_INSET))
     kit.search_box(mut look, mut v, "search", "Search", s.settings.search, 28.0, kit.sidebar_ground(look), { move change => .Settings(.Search(change)) })
     v.on_key(.Enter, ui.Mods {}, .Settings(.Go))
-    let group = ""
-    for row in TABS {
-        if !row.found(s.settings.search.value) { continue }
-        if row.group != group { group = row.group.clone(); kit.side_heading(look, mut v, group) }
-        let token: kit.Token = match row.tab { .General => .SecondaryText, .Appearance => .Blue, .Hotkeys => .Red, .Aliases => .Green, .Widgets => .Orange, .Extensions => .Purple }
-        kit.side_row(mut look, mut v, row.title, row.icon, look.palette.rgba(token), s.settings.tab == row.tab, .Settings(.Show(row.tab)))
+    let shown = [i for i in 0..TABS.len() if TABS[i].found(s.settings.search.value)]
+    // Which of them starts a group.
+    let heads = [k == 0 || TABS[shown[k]].group != TABS[shown[k - 1]].group for k in 0..shown.len()]
+    v.stack("tabs", ui.Box { h: .Hug }) { mut v =>
+        let top: f32 = 0.0
+        for k in 0..shown.len() {
+            if heads[k] { top += kit.SIDE_HEADING_H + kit.SIDE_GAP }
+            if TABS[shown[k]].tab == s.settings.tab { kit.side_pick(look, mut v, top) }
+            top += kit.side_row_h(look) + kit.SIDE_GAP
+        }
+        v.col("rows", ui.Box { gap: kit.SIDE_GAP }) { mut v =>
+            for k in 0..shown.len() {
+                let row = TABS[shown[k]]
+                if heads[k] { kit.side_heading(look, mut v, row.group) }
+                let token: kit.Token = match row.tab { .General => .SecondaryText, .Appearance => .Blue, .Hotkeys => .Red, .Aliases => .Green, .Widgets => .Orange, .Extensions => .Purple }
+                let tint = look.palette.rgba(token)
+                kit.side_row(mut look, mut v, row.title, row.icon, tint, s.settings.tab == row.tab, .Settings(.Show(row.tab)))
+            }
+        }
     }
-    if group.is_empty() { v.row("none", ui.Box { pad: ui.Insets.xy(6.0, 10.0) }) { mut v => kit.label(look, mut v, "text", "No Results", look.style.types.body, .SecondaryText) } }
+    if shown.is_empty() { v.row("none", ui.Box { pad: ui.Insets.xy(6.0, 10.0) }) { mut v => kit.label(look, mut v, "text", "No Results", look.style.types.body, .SecondaryText) } }
 }
 
 priv fn settings_bar(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {

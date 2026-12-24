@@ -6,6 +6,9 @@ pub extern service Looks {
     /// The shader over a surface: WGSL on Linux, Metal's language on macOS, nothing to take it away.
     /// 0 when it can't be compiled.
     fn shader(host: u64, surface: u64, @ptr text: [u8], len: u64) -> u64 = "bloodtype_look_shader"
+    /// How the window comes in when it is next shown: 0 at once, 1 from clear, 2 from clear and a touch
+    /// smaller. On Linux the compositor says.
+    fn arrives(host: u64, how: u64) -> u64 = "bloodtype_arrives"
     /// `kit.Looks.records` for the frames from now on. 0 when the window can't draw yet.
     fn set(host: u64, @ptr v: [f32], count: u64) -> u64 = "bloodtype_looks"
     /// Why the last shader couldn't be compiled: the length of what it wrote.
@@ -22,6 +25,14 @@ pub struct Worn {
     shaders: Vec<str> = ["", "", "", "", "", "", ""]
     /// Where the surfaces were that its effects are laid out over.
     places: Vec<kit.Place> = []
+    /// How it comes in (`Looks.arrives`).
+    arrives: u64 = 0
+}
+
+/// Tells the launcher's host how the summoned panel comes in, as the motion chosen has it.
+fn put_arrival(s: State, host: u64, mut worn: Worn) needs { Looks } {
+    let how: u64 = match s.theme.motion() { .Full => 2, .Reduced => 1, .Instant => 0 }
+    if how != worn.arrives && Looks.arrives(host, how) == 1 { worn.arrives = how }
 }
 
 /// The shaders' own clock. It runs only while a window that moves can be seen, and at 30 frames a

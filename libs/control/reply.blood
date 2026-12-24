@@ -158,6 +158,8 @@ pub struct ThemeReport {
 pub struct ThemesReport {
     /// `system`, `light` or `dark`.
     pub appearance: str
+    /// `system`, `full`, `less` or `off`.
+    pub motion: str
     /// Where the user's theme files live.
     pub folder: str
     pub themes: Vec<ThemeInfo>

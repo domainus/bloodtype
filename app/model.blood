@@ -115,6 +115,10 @@ pub enum Landed {
     ProgramSaid { plugin: str, text: str }
 }
 
+/// Which way the page showing came in, while the launcher shows.
+@derive(Copy, Eq)
+pub enum Turn { Stay, In, Back }
+
 pub struct State {
     pub store: bloodtype.store.Store
     /// The app's own files, and the user's settings.
@@ -133,6 +137,7 @@ pub struct State {
     /// The views pushed over root search, the one showing last.
     pub stack: Vec<Frame> = []
     pub list: Lines
+    pub turn: Turn = .Stay
     pub menu: Lines
     pub scan: bloodtype.os.Scan = .Idle
     /// Decoded pictures waiting for a frame to upload them.

@@ -26,8 +26,11 @@ pub fn rows(s: State, mut look: kit.Look, mut v: ui.View<Msg>, inset: f32) {
             if header_of(s) is .Some(h) { greeting(h, look, mut v) }
             if grid_of(s) is .Some(g) { if !g.pictures { v.spacer("above", .Fill, .Fixed(GRID_TOP)) } }
             let at = s.list.scroller.shown()
-            v.list("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(inset, 0.0) }, at) { mut v =>
-                for i in at.first..at.end { line(s, mut look, mut v, i) }
+            v.stack("lines", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                pick(s, look, mut v, inset)
+                v.list("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(inset, 0.0) }, at) { mut v =>
+                    for i in at.first..at.end { line(s, mut look, mut v, i) }
+                }
             }
         }
         v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Scroll(dy)), _ => .Pass } }
@@ -36,11 +39,25 @@ pub fn rows(s: State, mut look: kit.Look, mut v: ui.View<Msg>, inset: f32) {
     }
 }
 
+/// The mark of the picked row, under all of them. An answer's card carries its own.
+priv fn pick(s: State, look: kit.Look, mut v: ui.View<Msg>, inset: f32) {
+    let row = s.phase.row()
+    if row >= s.rows.len() || s.phase.widget() is .Some(_) || s.rows[row].target is .Answer { .. } { return }
+    let .Some((top, h, nth)) = s.list.place(row) else { return }
+    if grid_of(s) is .Some(g) {
+        kit.pick_under(mut v, kit.Spot { top, left: nth.to_f32() * (g.cell_w + g.gap), w: g.cell_w, h: g.cell_h, inset }, s.list.glides && look.glides) { mut v => picked_cell(g, look, mut v) }
+        return
+    }
+    let w = if splits(s) { SPLIT_W - 2.0 * ROWS_PAD } else { look.style.panel_w() - 2.0 * inset }
+    kit.pick_under(mut v, kit.Spot { top, w, h, inset }, s.list.glides && look.glides) { mut v => kit.picked_row(look, mut v, w, h) }
+}
+
 priv fn line(s: State, mut look: kit.Look, mut v: ui.View<Msg>, i: u64) {
+    let style = s.list.line_style(look, mut v)
     match s.list.lines[i] {
-        .Heading(n) => v.col_at("line", i, ui.Box {}) { mut v => kit.heading(look, mut v, "heading", heading_of(s, s.rows[n]), subheading_of(s, s.rows[n]), if grid_of(s) is .Some(g) { if g.pictures { 2.0 } else { 8.0 } } else { 8.0 }) }
-        .Row(n) => v.col_at("line", i, ui.Box {}) { mut v => row(s, mut look, mut v, n) }
-        .Cells { first, count } => v.row_at("line", i, ui.Box { w: .Fill, h: .Fixed(s.list.heights[i]), gap: if grid_of(s) is .Some(g) { g.gap } else { 0.0 } }) { mut v =>
+        .Heading(n) => v.col_at("line", i, ui.Box { style }) { mut v => kit.heading(look, mut v, "heading", heading_of(s, s.rows[n]), subheading_of(s, s.rows[n]), if grid_of(s) is .Some(g) { if g.pictures { 2.0 } else { 8.0 } } else { 8.0 }) }
+        .Row(n) => v.col_at("line", i, ui.Box { style }) { mut v => row(s, mut look, mut v, n) }
+        .Cells { first, count } => v.row_at("line", i, ui.Box { style, w: .Fill, h: .Fixed(s.list.heights[i]), gap: if grid_of(s) is .Some(g) { g.gap } else { 0.0 } }) { mut v =>
             for n in first..first + count { 
                 cell(s, mut look, mut v, n)
                 if s.rows[n].target is .ViewItem(at) { if (showing(s, { page => page.shows.items[at].tooltip.clone() }) ?? .None) is .Some(text) { tip(s, mut v, text, true) } }

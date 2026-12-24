@@ -23,6 +23,7 @@ pub struct Choice {
     /// The ids of the themes the dark and the light appearance use.
     pub dark: str = "bloodtype-dark"
     pub light: str = "bloodtype-light"
+    pub motion: Motion = .System
 }
 
 pub fn Mode.title(m: Mode) -> str { match m { .System => "System", .Light => "Light", .Dark => "Dark" } }
@@ -165,6 +166,12 @@ pub fn Themes.set_mode(mut t: Themes, mode: Mode) -> Answer {
     if t.choice.mode == mode { return .Unchanged("appearance is already ${mode.title()}") }
     t.choice.mode = mode
     .Done("appearance: ${mode.title()}")
+}
+
+pub fn Themes.set_motion(mut t: Themes, motion: Motion) -> Answer {
+    if t.choice.motion == motion { return .Unchanged("motion is already ${motion.title()}") }
+    t.choice.motion = motion
+    .Done("motion: ${motion.title()}")
 }
 
 /// Uses a theme for its appearance; with a fixed appearance, switches to it so it shows.

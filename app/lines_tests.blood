@@ -1,0 +1,30 @@
+/// Where the pick lies, and when it glides there.
+namespace bloodtype
+
+priv fn ten() -> Lines { Lines.new([Line.Row(n) for n in 0..10], [40.0 for _n in 0..10], 200.0, 0.0) }
+
+test "the pick glides to a row close by, and jumps to one far off" {
+    let l = ten()
+    l.reveal(1, true)
+    assert l.glides && l.place(1) == .Some((40.0, 40.0, 0))
+    // The row under the last one in view: the lines scroll by one row.
+    l.reveal(5, true)
+    assert l.glides && l.place(5) == .Some((160.0, 40.0, 0))
+    l.reveal(9, true)
+    assert !l.glides && l.place(9) == .Some((160.0, 40.0, 0))
+}
+
+test "a new list and the wheel move nothing by themselves" {
+    let l = ten()
+    l.reveal(1)
+    assert !l.glides
+    l.reveal(2, true)
+    l.roll(30.0)
+    assert !l.glides && l.place(2) == .Some((50.0, 40.0, 0))
+}
+
+test "a cell's place counts from the first of its line" {
+    let l = Lines.new([Line.Cells { first: 0, count: 4 }, Line.Cells { first: 4, count: 3 }], [80.0, 80.0], 200.0, 0.0)
+    assert l.place(6) == .Some((80.0, 80.0, 2))
+    assert l.place(7) is .None
+}
