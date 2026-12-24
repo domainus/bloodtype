@@ -1,0 +1,27 @@
+namespace bloodtype.kit
+
+/// The glyphs in one list of the emoji plugin's data: the first field of each line.
+priv fn glyphs(data: str, list: str) -> Vec<str> fails { std.NotFound } {
+    let head = "const ${list} = `\n"
+    let from = data.find(head)? + head.len()
+    let to = data.find_from("`", from)?
+    let out: Vec<str> = []
+    for line in data[from..to].clone().split("\n") { if line.contains("\t") { out.push(line.split("\t")[0].clone()) } }
+    out
+}
+
+test "every emoji the plugin lists is drawn in colour" {
+    provide { std.sys.SystemFs } {
+        let all = glyphs(std.sys.Fs.read_text("plugins/emoji/data.js")?, "EMOJI")?
+        assert(all.len() > 1800)
+        for one in all { assert(is_emoji(one)) }
+    }
+}
+
+test "emoji that start with a character of plain text" {
+    for one in ["❤️", "☺️", "©️", "1️⃣", "☝🏽", "❤️‍🔥"] { assert(is_emoji(one)) }
+}
+
+test "symbols and letters stay text" {
+    for one in ["", "A", "1", "©", "❤", "→", "⌘", "✓", "✦", "€", "𝕏", "微", "☺︎"] { assert(!is_emoji(one)) }
+}

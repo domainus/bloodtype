@@ -122,6 +122,7 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
   open; ⌘, again brings it forward. Closing it takes the Dock icon away and gives the keyboard back, and
   the launcher still opens on every Space and over full-screen apps after that.
 - With Settings open, ⌘Q quits Blood Type, as does Quit in the Dock's menu. Logging out isn't held up by it.
+- Emoji & Symbols: ❤️ ☺️ ☝️ ©️ 1️⃣ are in colour (they came out grey), and symbols such as → ⌘ are still plain text.
 - ↵ on something that pastes (a snippet, an emoji): it lands in the app behind. Without Accessibility it is
   copied, the HUD says so, and System Settings opens at the list.
 - Dragging the search bar shows dashed guides on that screen; near one the panel snaps and the line
