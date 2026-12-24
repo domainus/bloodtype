@@ -10,7 +10,11 @@ priv const HOTKEYS: str = "hotkeys"
 /// A chord Blood Type binds out of the box.
 pub struct DefaultKey { pub action: str, pub title: str, pub chord: str }
 
-pub fn default_keys() -> Vec<DefaultKey> { [DefaultKey { action: bloodtype.launcher.SUMMON, title: "Open Blood Type", chord: "alt+space" }] }
+/// The summon chord out of the box. Plasma's KRunner and GNOME's window menu own Alt+Space, so
+/// Linux uses Ctrl+Shift+Space; macOS keeps the familiar Option+Space.
+pub fn default_chord(macos: bool) -> str { if macos { "alt+space" } else { "ctrl+shift+space" } }
+
+pub fn default_keys() -> Vec<DefaultKey> { [DefaultKey { action: bloodtype.launcher.SUMMON, title: "Open Blood Type", chord: default_chord(std.os.macos()) }] }
 
 @derive(std.Json, Eq, Show)
 @std.Json(transparent)
@@ -217,7 +221,7 @@ priv fn is_known(s: State, action: str) -> bool {
 priv fn unknown_action(action: str) -> bloodtype.control.Reply { .Error { code: .NotFound, message: "no action `${action}` (bloodtype actions lists them)" } }
 
 /// Waits for presses until the port closes.
-pub fn run_hotkeys(session: bloodtype.platform.Session, port: bloodtype.os.HotkeyPort, done: std.sync.Sink<Landed>) needs { bloodtype.os.Hotkeys, bloodtype.control.Poke } {
+pub fn run_hotkeys(session: bloodtype.platform.Session, port: bloodtype.os.HotkeyPort, done: std.sync.Sink<Landed>) needs { bloodtype.os.Hotkeys, bloodtype.control.Poke, std.sys.Process } {
     let watch = bloodtype.os.HotkeyWatch.new()
     loop {
         let event = bloodtype.os.Hotkeys.next(session, port, mut watch)
@@ -225,4 +229,5 @@ pub fn run_hotkeys(session: bloodtype.platform.Session, port: bloodtype.os.Hotke
         if done.send(.Native(.Hotkey(event))) is .Err(_) { break }
         bloodtype.control.Poke.poke()
     }
+    bloodtype.os.HotkeyWatch.close(move watch)
 }

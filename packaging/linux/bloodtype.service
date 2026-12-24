@@ -1,0 +1,23 @@
+# Runs Blood Type for as long as the desktop session lasts. scripts/install-linux.sh fills in the paths.
+[Unit]
+Description=Blood Type launcher
+PartOf=graphical-session.target
+After=graphical-session.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=exec
+ExecStart="@BIN_DIR@/bloodtype"
+# The helpers Blood Type calls (gdbus, kdotool, wl-copy). Homebrew comes last, as on Bazzite, so its
+# programs don't replace the system's.
+Environment="PATH=@BIN_DIR@:%h/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin"
+# `bloodtype quit` ends with 0 and stays quit.
+Restart=on-failure
+RestartSec=2
+# Apps started from the launcher, and wl-copy holding the clipboard, share this unit's control group:
+# leave them running when Blood Type stops.
+KillMode=process
+
+[Install]
+WantedBy=graphical-session.target

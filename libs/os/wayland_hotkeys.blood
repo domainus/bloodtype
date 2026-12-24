@@ -1,0 +1,367 @@
+/// Global shortcuts on Wayland through KDE's KGlobalAccel (Bazzite's KDE Plasma default) and its
+/// session-bus signal. The worker that waits on the hotkey port calls KGlobalAccel with `gdbus` and
+/// keeps a `gdbus monitor` child open for presses; a bind message rebinds the same actions, so the
+/// main thread keeps one protocol for X11 and Wayland.
+namespace bloodtype.os
+
+/// How long the monitor read waits before checking the port for a rebind; the read wakes as soon as
+/// a chord is pressed.
+priv const POLL_NS: u64 = 50_000_000
+
+/// How long the worker sleeps on the port between restore attempts after KGlobalAccel goes away.
+priv const RESTORE_NS: u64 = 2_000_000_000
+
+/// The KGlobalAccel component name Blood Type registers under.
+priv const COMPONENT: str = "bloodtype"
+
+/// Whether `fd` has something to read within `ms`.
+priv fn wayland_readable(fd: i32, ms: u64) -> bool needs { std.sys.Poll } {
+    try {
+        let poll = std.sys.Poll.open()?
+        defer { try { std.sys.Poll.close(mut poll)? } catch { std.sys.IoError { .. } => {} } }
+        std.sys.Poll.register(mut poll, fd, std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+        let ready: Vec<std.sys.PollEvent> = []
+        std.sys.Poll.wait(mut poll, mut ready, .Some(ms * 1_000_000))? > 0
+    } catch { std.sys.IoError { .. } => true }
+}
+
+/// KGlobalAccel's reason, made useful when the daemon or session bus is missing.
+priv fn wayland_why(why: str) -> str {
+    if why.contains("ServiceUnknown") || why.contains("No such name") || why.contains("not provided by any") || why.contains("connecting") {
+        "Global shortcuts on Wayland need KDE Plasma's KGlobalAccel".clone()
+    } else if why.ends_with("is not installed") {
+        "Global shortcuts on Wayland need `gdbus`".clone()
+    } else {
+        why.clone()
+    }
+}
+
+/// A gdbus call with a short timeout, so a stopped daemon can't hold up a rebind or shutdown.
+priv fn gdbus_call(move args: Vec<str>, timeout_ms: u64) -> Ran needs { std.sys.Process } fails { Refused } {
+    run(Program { name: "gdbus", args: move args, timeout_ms })?
+}
+
+priv fn gdbus_prefix(method: str) -> Vec<str> {
+    ["call", "--session", "--dest", "org.kde.kglobalaccel", "--object-path", "/kglobalaccel", "--timeout", "2", "--method", method.clone()]
+}
+
+/// Removes one of our actions from KGlobalAccel, freeing its keys and deleting it from its saved list.
+priv fn wayland_unregister(component: str, action: str) needs { std.sys.Process } {
+    let args = gdbus_prefix("org.kde.KGlobalAccel.unregister")
+    args.push(gvariant_text(component))
+    args.push(gvariant_text(action))
+    let _ = try { gdbus_call(move args, 2_000)?; true } catch { Refused { .. } => false }
+}
+
+/// Clears an action's shortcut and unregisters it, freeing its keys for other apps.
+pub fn wayland_forget(id: u32) needs { std.sys.Process } {
+    wayland_unregister(COMPONENT, kde_action_id(id))
+}
+
+/// Action unique names in `allActionsForComponent`'s GVariant text.
+priv fn wayland_action_names(raw: str) -> Vec<str> {
+    let names: Vec<str> = []
+    let prefix = "bloodtype-shortcut-"
+    let at: u64 = 0
+    while at < raw.len() {
+        let tail = raw[at..raw.len()].clone()
+        let rel = tail.find(prefix) ?? tail.len()
+        if rel >= tail.len() { break }
+        let start = at + rel
+        let end: u64 = start + prefix.len()
+        while end < raw.len() {
+            let c = raw.byte(end)
+            if c == '\'' || c == '"' || c == ',' || c == ']' || c == ')' || c == ' ' || c == '\n' || c == '\t' { break }
+            end += 1
+        }
+        let name = raw[start..end].clone()
+        if !name.is_empty() && !names.contains(name.clone()) { names.push(name) }
+        at = end
+    }
+    names
+}
+
+/// Unregisters every action of our component, including ones a crashed run left holding keys.
+priv fn wayland_clear_component() -> bool needs { std.sys.Process } {
+    let args = gdbus_prefix("org.kde.KGlobalAccel.allActionsForComponent")
+    args.push("['${COMPONENT}']".clone())
+    let ran = try { gdbus_call(move args, 3_000)? } catch { Refused { .. } => return false }
+    if ran.status != 0 { return false }
+    for name in wayland_action_names(ran.stdout.clone()) { wayland_unregister(COMPONENT, name) }
+    true
+}
+
+/// Keeps `child` as the monitor, letting go of any previous one.
+priv fn wayland_keep(mut watch: HotkeyWatch, move child: std.sys.IoChild) needs { std.sys.Process } {
+    let old = std.mem.replace(mut watch.helper, Option.Some(move child))
+    match old {
+        .Some(prev) => prev.abort()
+        .None => {}
+    }
+}
+
+/// The action id array gdbus wants for one shortcut: component, action, friendly names.
+priv fn action_names(id: u32, chord: str) -> str {
+    let component = gvariant_text(COMPONENT)
+    let action = gvariant_text(kde_action_id(id))
+    let friendly = gvariant_text("Blood Type")
+    let title = gvariant_text(chord)
+    "[${component}, ${action}, ${friendly}, ${title}]"
+}
+
+/// The GVariant `(ai)` KGlobalAccel's availability method takes for one Qt key code.
+priv fn wayland_sequence(qt: u32) -> str { "([${qt}, 0, 0, 0],)".clone() }
+
+/// The GVariant `a(ai)` `setShortcutKeys` takes: the chord, plus the shifted symbol KWin reports
+/// without Shift for digits and punctuation.
+pub fn wayland_keys_gvariant(qt: u32, alt: u32) -> str {
+    if alt == 0 { return "[([${qt}, 0, 0, 0],)]".clone() }
+    "[([${qt}, 0, 0, 0],), ([${alt}, 0, 0, 0],)]".clone()
+}
+
+/// Whether KGlobalAccel's `setShortcutKeys` reply holds one of the keys we asked for. A refusal is
+/// an empty list or zeros, and Plasma 6.7 can echo a conflicting key while returning it.
+pub fn wayland_reply_ok(reply: str, qt: u32, alt: u32) -> bool {
+    let compact = reply.replace(" ", "").replace("\n", "")
+    if compact.contains("[${qt},0,0,0]") { return true }
+    alt != 0 && compact.contains("[${alt},0,0,0]")
+}
+
+/// Whether KGlobalAccel says `qt` is free; `.None` when the query method isn't available.
+priv fn wayland_available(qt: u32) -> Option<bool> needs { std.sys.Process } {
+    let args = gdbus_prefix("org.kde.KGlobalAccel.globalShortcutAvailable")
+    args.push(wayland_sequence(qt))
+    args.push(gvariant_text(COMPONENT))
+    let ran = try { gdbus_call(move args, 3_000)? } catch { Refused { .. } => return .None }
+    if ran.status != 0 { return .None }
+    if ran.stdout.contains("false") { .Some(false) } else if ran.stdout.contains("true") { .Some(true) } else { .None }
+}
+
+/// Starts a fresh monitor for our component; the old one, if any, is let go.
+priv fn wayland_start_monitor(mut watch: HotkeyWatch) -> bool needs { std.sys.Process } {
+    let .Some(path) = kde_component_path(COMPONENT) else { return false }
+    let cmd = std.sys.command("gdbus")
+    std.sys.arg(mut cmd, "monitor")
+    std.sys.arg(mut cmd, "--session")
+    std.sys.arg(mut cmd, "--dest")
+    std.sys.arg(mut cmd, "org.kde.kglobalaccel")
+    std.sys.arg(mut cmd, "--object-path")
+    std.sys.arg(mut cmd, path)
+    let how = std.sys.SpawnOptions.piped()
+    how.stdin = .Null
+    how.stderr = .Null
+    try {
+        let child = std.sys.spawn_io(cmd, how)?
+        wayland_keep(mut watch, move child)
+        watch.buffer = ""
+        watch.press_waiting = false
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+/// Registers `keys`, replacing everything our component held before. Releases come first, since
+/// KGlobalAccel gives an already-held chord an empty key on Plasma 6.3-6.6.
+priv fn wayland_apply_keys(mut watch: HotkeyWatch, keys: Vec<WaylandKey>) -> Vec<HotkeyRefusal> needs { std.sys.Process } {
+    let refused = std.mem.replace(mut watch.refused, [])
+    let current: Vec<u32> = []
+    let bound: Vec<u32> = []
+    let wanted: u64 = 0
+    let _ = wayland_clear_component()
+    let failure = ""
+    for k in keys {
+        current.push(k.id)
+        wanted += 1
+        if k.qt == 0 { refused.push(HotkeyRefusal { id: k.id, why: "KDE global shortcuts don't support this key" }); continue }
+        if !failure.is_empty() { refused.push(HotkeyRefusal { id: k.id, why: failure.clone() }); continue }
+        let names = action_names(k.id, k.chord.clone())
+        let args_reg = gdbus_prefix("org.kde.KGlobalAccel.doRegister")
+        args_reg.push(names.clone())
+        let registered = try { gdbus_call(move args_reg, 3_000)? } catch { Refused { why } => {
+            failure = wayland_why(why)
+            refused.push(HotkeyRefusal { id: k.id, why: failure.clone() })
+            continue
+        } }
+        if registered.status != 0 {
+            // A D-Bus error here means the daemon or bus is missing; stop asking for the rest.
+            let why = if registered.stderr.trim().is_empty() { "KGlobalAccel refused to register the shortcut".clone() } else { wayland_why(registered.stderr.trim().clone()) }
+            failure = why.clone()
+            refused.push(HotkeyRefusal { id: k.id, why })
+            continue
+        }
+        let busy = if wayland_available(k.qt) is .Some(false) { true } else if k.qt_alt != 0 && wayland_available(k.qt_alt) is .Some(false) { true } else { false }
+        if busy {
+            wayland_unregister(COMPONENT, kde_action_id(k.id))
+            refused.push(HotkeyRefusal { id: k.id, why: "Another app uses this shortcut" })
+            continue
+        }
+        let args_set = gdbus_prefix("org.kde.KGlobalAccel.setShortcutKeys")
+        args_set.push(names)
+        args_set.push(wayland_keys_gvariant(k.qt, k.qt_alt))
+        args_set.push("uint32 6".clone())
+        let answer = try { gdbus_call(move args_set, 3_000)? } catch { Refused { why } => {
+            failure = wayland_why(why)
+            refused.push(HotkeyRefusal { id: k.id, why: failure.clone() })
+            continue
+        } }
+        if answer.status != 0 {
+            let why = if answer.stderr.trim().is_empty() { "KGlobalAccel didn't take the shortcut".clone() } else { wayland_why(answer.stderr.trim().clone()) }
+            failure = why.clone()
+            refused.push(HotkeyRefusal { id: k.id, why })
+            continue
+        }
+        // A refusal comes back as zeros or an empty list; Plasma 6.7 can echo the key while it
+        // conflicts, which `globalShortcutAvailable` above catches.
+        if wayland_reply_ok(answer.stdout.clone(), k.qt, k.qt_alt) {
+            bound.push(k.id)
+        } else {
+            wayland_unregister(COMPONENT, kde_action_id(k.id))
+            refused.push(HotkeyRefusal { id: k.id, why: "Another app uses this shortcut" })
+        }
+    }
+    watch.wayland_ids = current
+    if !bound.is_empty() {
+        if wayland_start_monitor(mut watch) {
+            watch.restart_pending = false
+            watch.monitor_lost = false
+        } else {
+            for id in bound { refused.push(HotkeyRefusal { id, why: "Couldn't listen for global shortcuts on Wayland" }) }
+            for id in watch.wayland_ids.clone() { wayland_unregister(COMPONENT, kde_action_id(id)) }
+            watch.wayland_ids = []
+            watch.restart_pending = false
+            watch.monitor_lost = false
+        }
+    } else if watch.monitor_lost && wanted > 0 && !failure.is_empty() {
+        // KGlobalAccel restarted or is briefly unavailable: try the same chords again later.
+        watch.restart_pending = true
+    } else {
+        watch.restart_pending = false
+        watch.monitor_lost = false
+    }
+    refused
+}
+
+priv fn wayland_apply_body(mut watch: HotkeyWatch, text: str) -> Vec<HotkeyRefusal> needs { std.sys.Process } {
+    watch.last_body = text.clone()
+    let keys: Vec<WaylandKey> = try { std.json.decode<Vec<WaylandKey>>(text)? } catch { _ => [] }
+    wayland_apply_keys(mut watch, keys)
+}
+
+/// Applies `body` (the JSON wayland key list) to KGlobalAccel and answers the ones it wouldn't take.
+priv fn wayland_rebind(mut watch: HotkeyWatch, body: [u8]) -> Vec<HotkeyRefusal> needs { std.sys.Process } {
+    wayland_apply_body(mut watch, std.text.from_utf8_lossy(body))
+}
+
+/// The port id in an action name such as `bloodtype-shortcut-7`, on one line of gdbus output.
+/// gdbus monitor may put a signal's arguments on following lines, so the id may sit on the header
+/// line or on a later `string "..."` line.
+pub fn wayland_press_id(line: str) -> Option<u32> {
+    let prefix = "bloodtype-shortcut-"
+    let at = line.find(prefix) catch { std.NotFound {} => return .None }
+    let start = at + prefix.len()
+    let end: u64 = start
+    while end < line.len() {
+        let c = line.byte(end)
+        if c >= '0' && c <= '9' { end += 1 } else { break }
+    }
+    if end == start { return .None }
+    .Some(std.num.parse_u32(line[start..end]) ?? 0)
+}
+
+/// Finds presses in complete monitor lines and says whether a header is still waiting for its
+/// action-name line. Released and repeated lines are ignored; two presses in one read are both kept.
+pub fn wayland_scan_lines(lines: Vec<str>, mut waiting: bool) -> (Vec<u32>, bool) {
+    let ids: Vec<u32> = []
+    for line in lines {
+        if line.contains("globalShortcutPressed") {
+            if wayland_press_id(line) is .Some(id) {
+                ids.push(id)
+                waiting = false
+            } else {
+                waiting = true
+            }
+            continue
+        }
+        if waiting {
+            if wayland_press_id(line) is .Some(id) {
+                ids.push(id)
+                waiting = false
+            } else if line.contains("signal time=") {
+                waiting = false
+            }
+        }
+    }
+    (ids, waiting)
+}
+
+/// The wayland worker: reads bind messages from the port without blocking and presses from the
+/// KGlobalAccel monitor child. Returns `.Bound` after each rebind and `.Pressed` for each chord.
+pub fn wayland_hotkeys_next(session: bloodtype.platform.Session, pipe: Pipe, mut watch: HotkeyWatch) -> HotkeyEvent needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Process } {
+    let _ = session
+    while true {
+        if !watch.pressed.is_empty() {
+            let first = watch.pressed[0]
+            let _ = watch.pressed.try_remove(0)
+            return .Pressed(first)
+        }
+        if wayland_readable(pipe.read, 0) {
+            let .Some(m) = pipe_next(pipe) else {
+                if watch.helper is .Some(_) {
+                    let .Some(child) = std.mem.replace(mut watch.helper, Option.None) else { return .Closed }
+                    child.abort()
+                }
+                close_raw(pipe.read)
+                return .Closed
+            }
+            if m.kind == REFUSED { watch.refused = unpack_refusals(m.body); continue }
+            if m.kind == WAYLAND_BIND { return .Bound(wayland_rebind(mut watch, m.body)) }
+            if m.kind == BIND { continue }
+            if m.kind == PRESSED { return .Pressed(number_le(m.body).to_u32()) }
+            continue
+        }
+        if watch.helper is .Some(_) {
+            let .Some(child) = std.mem.replace(mut watch.helper, Option.None) else { continue }
+            let into = std.bytes.Bytes.new()
+            let n: Option<u64> = try { .Some(child.read_stdout_within(mut into, POLL_NS)?) } catch { std.sys.IoError { kind, .. } => if kind is .TimedOut { .None } else { .Some(0) } }
+            let .Some(count) = n else { wayland_keep(mut watch, move child); continue }
+            if count == 0 {
+                let _ = try { child.close_exit()?; true } catch { std.sys.IoError { .. } => false }
+                watch.buffer = ""
+                watch.press_waiting = false
+                if !watch.wayland_ids.is_empty() {
+                    watch.restart_pending = true
+                    watch.monitor_lost = true
+                }
+                continue
+            }
+            let combined = "${watch.buffer}${std.text.from_utf8_lossy(into.view_of())}"
+            let cut = combined.rfind("\n") ?? combined.len()
+            let complete: str = if cut < combined.len() {
+                watch.buffer = combined[cut + 1..combined.len()].clone()
+                combined[0..cut + 1].clone()
+            } else {
+                watch.buffer = combined.clone()
+                "".clone()
+            }
+            wayland_keep(mut watch, move child)
+            let pending = watch.press_waiting
+            let (found, waiting) = wayland_scan_lines(complete.lines(), mut pending)
+            watch.press_waiting = waiting
+            for id in found { watch.pressed.push(id) }
+            continue
+        }
+        if watch.restart_pending {
+            // Let a restarted desktop daemon settle, then register and listen again.
+            if wayland_readable(pipe.read, RESTORE_NS / 1_000_000) { continue }
+            let text = watch.last_body.clone()
+            if !text.is_empty() {
+                let refused = wayland_apply_body(mut watch, text)
+                return .Bound(refused)
+            }
+            watch.restart_pending = false
+            watch.monitor_lost = false
+            continue
+        }
+        let _ = wayland_readable(pipe.read, 50)
+    }
+    .Closed
+}

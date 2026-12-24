@@ -38,10 +38,13 @@ pub shareable service Desktop {
 }
 
 pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, std.sys.Process, std.sys.Fs } {
-    fn frontmost(session: bloodtype.platform.Session) -> Option<Running> { if std.os.macos() { mac_frontmost() } else { x11_frontmost(session) } }
+    fn frontmost(session: bloodtype.platform.Session) -> Option<Running> {
+        if std.os.macos() { return mac_frontmost() }
+        if session.display is .Wayland { wayland_frontmost() } else { x11_frontmost(session) }
+    }
     fn activate(session: bloodtype.platform.Session, pid: i64) fails { Refused } {
         if std.os.macos() { mac_activate(pid)?; return }
-        if session.display is .Wayland { fail Refused { why: "Bringing another app forward isn't supported on Wayland" } }
+        if session.display is .Wayland { wayland_activate(pid)?; return }
         // The newest window of the process: older ones are often helpers without a frame.
         let ids = run_ok("xdotool", ["search", "--onlyvisible", "--pid", "${pid}"])?.lines()
         if ids.is_empty() { fail Refused { why: "Process ${pid} has no window" } }
@@ -60,10 +63,17 @@ pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, std.sys.P
     }
     fn press_paste(session: bloodtype.platform.Session) fails { Refused } {
         if std.os.macos() { mac_chord(KEY_V, COMMAND)?; return }
+        if session.display is .Wayland { wayland_paste()?; return }
         linux_keys(session, ["key", "--clearmodifiers", "ctrl+v"], ["-M", "ctrl", "v", "-m", "ctrl"])?
     }
-    fn press_backspace(session: bloodtype.platform.Session, count: u64) fails { Refused } { press_times(session, count, KEY_DELETE, "BackSpace")? }
-    fn press_left(session: bloodtype.platform.Session, count: u64) fails { Refused } { press_times(session, count, KEY_LEFT, "Left")? }
+    fn press_backspace(session: bloodtype.platform.Session, count: u64) fails { Refused } {
+        if session.display is .Wayland && !std.os.macos() { wayland_press_times(count, "BackSpace", 14)?; return }
+        press_times(session, count, KEY_DELETE, "BackSpace")?
+    }
+    fn press_left(session: bloodtype.platform.Session, count: u64) fails { Refused } {
+        if session.display is .Wayland && !std.os.macos() { wayland_press_times(count, "Left", 105)?; return }
+        press_times(session, count, KEY_LEFT, "Left")?
+    }
     fn pointer() -> Option<(f64, f64)> { mac_pointer() }
     fn stay_responsive() { mac_stay_responsive() }
 }
@@ -84,12 +94,144 @@ priv fn press_times(session: bloodtype.platform.Session, count: u64, code: u16, 
     linux_keys(session, ["key", "--clearmodifiers", "--repeat", "${count}", name.clone()], move presses)?
 }
 
-/// Types through the session's own tool: `xdotool` on X11, `wtype` on Wayland.
+/// Types through the session's own tool: `xdotool` on X11, `wtype` on Wayland (when supported).
 priv fn linux_keys(session: bloodtype.platform.Session, move xdotool: Vec<str>, move wtype: Vec<str>) needs { std.sys.Process } fails { Refused } {
     let (tool, args) = if session.display is .X11 { ("xdotool", move xdotool) } else { ("wtype", move wtype) }
     try { let _ = run_ok(tool, move args)? } catch {
         Refused { why } => fail Refused { why: if why.ends_with("is not installed") { "Typing into other apps needs `${tool}`" } else { why } }
     }
+}
+
+/// Runs `tool` and says whether it exited cleanly. A missing tool is only a failed attempt here: the
+/// Wayland input chain tries the next one.
+priv fn tool_ok(name: str, move args: Vec<str>) -> bool needs { std.sys.Process } {
+    let ran = try { run(Program { name: name.clone(), args: move args, timeout_ms: 5_000 })? } catch { Refused { .. } => return false }
+    ran.status == 0
+}
+
+/// Leading decimal digits of `text`.
+priv fn leading_digits(text: str) -> u64 {
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let c = text.byte(at)
+        if c >= '0' && c <= '9' { n = n * 10 + (c - '0').to_u64(); at += 1 } else { break }
+    }
+    n
+}
+
+/// Whether `token` is a version like `6.6.6` (or `6.6.6-1.fc43`) and is KWin 6.6.6 or newer.
+priv fn version_at_least_6_6_6(token: str) -> Option<bool> {
+    if token.is_empty() || !token.contains(".") { return .None }
+    let first = token.byte(0)
+    if first < '0' || first > '9' { return .None }
+    let parts = token.split(".")
+    if parts.len() < 2 { return .None }
+    let major = leading_digits(parts[0])
+    let minor = leading_digits(parts[1])
+    let patch = if parts.len() > 2 { leading_digits(parts[2]) } else { 0 }
+    .Some(major > 6 || (major == 6 && (minor > 6 || (minor == 6 && patch >= 6))))
+}
+
+/// Whether `raw` names KWin 6.6.6 or newer, the first release whose `kwin-input` holds modifiers.
+/// Reads the first version after a token naming KWin, so another program's version in the same line
+/// (such as Qt's) can't answer for KWin.
+pub fn kwin_version_ok(raw: str) -> bool {
+    let tokens = raw.split_whitespace()
+    let kwin_at: Option<u64> = .None
+    for i in 0..tokens.len() {
+        if kwin_at is .None && std.text.lower(tokens[i].clone()).contains("kwin") { kwin_at = .Some(i) }
+    }
+    if kwin_at is .Some(at) {
+        for i in (at + 1)..tokens.len() {
+            if version_at_least_6_6_6(tokens[i].clone()) is .Some(ok) { return ok }
+        }
+    }
+    for token in tokens {
+        if version_at_least_6_6_6(token.clone()) is .Some(ok) { return ok }
+    }
+    false
+}
+
+/// Whether KWin's `kwin-input` can be trusted not to drop held modifiers (KWin 6.6.6+).
+priv fn kwin_input_ready() -> bool needs { std.sys.Process } {
+    if ask("kwin_wayland", ["--version"]) is .Some(v) { if kwin_version_ok(v) { return true } }
+    match ask("kwin", ["--version"]) {
+        .Some(v) => kwin_version_ok(v)
+        .None => false
+    }
+}
+
+/// Sends a chord through `kwin-input` on KWin 6.6.6+, clearing held modifiers when the KWin bridge
+/// allows it and falling back to the plain chord when it doesn't.
+priv fn kwin_input_key(chord: str) -> bool needs { std.sys.Process } {
+    tool_ok("kwin-input", ["--clearmodifiers", "key", chord.clone()]) || tool_ok("kwin-input", ["key", chord.clone()])
+}
+
+/// Sends dotool commands on its input; false when dotool is missing or exits non-zero.
+priv fn dotool_keys(script: str) -> bool needs { std.sys.Process } {
+    let ran = try { run(Program { name: "dotool", args: [], stdin: .Some(script.clone()), timeout_ms: 5_000 })? } catch { Refused { .. } => return false }
+    ran.status == 0
+}
+
+/// Pastes with the first Wayland input bridge that answers: `wtype` on wlroots compositors, KWin's
+/// `kwin-input` on 6.6.6+, then `ydotool` (Bazzite ships it, but its `ydotoold` daemon must run and the
+/// user must be allowed to write `/dev/uinput`), then `dotool`.
+priv fn wayland_paste() -> str needs { std.sys.Process } fails { Refused } {
+    if tool_ok("wtype", ["-M", "ctrl", "v", "-m", "ctrl"]) { return "" }
+    if kwin_input_ready() && kwin_input_key("ctrl+v") { return "" }
+    if tool_ok("ydotool", ["key", "29:1", "47:1", "47:0", "29:0"]) { return "" }
+    if dotool_keys("key ctrl+v\n") { return "" }
+    fail Refused { why: "Pasting into apps on Wayland needs `wtype`, `kwin-input` (KWin 6.6.6+), `ydotool` with `ydotoold` running, or `dotool`" }
+}
+
+/// Presses a named key `count` times on Wayland with the same bridge order as `wayland_paste`. A
+/// bridge that already sent some presses is not asked to send them again.
+priv fn wayland_press_times(count: u64, keysym: str, input_code: u16) -> str needs { std.sys.Process } fails { Refused } {
+    if count == 0 { return "" }
+    let wtype: Vec<str> = []
+    for _ in 0..count { wtype.push("-k"); wtype.push(keysym.clone()) }
+    if tool_ok("wtype", move wtype) { return "" }
+    let sent: u64 = 0
+    if kwin_input_ready() {
+        while sent < count {
+            if kwin_input_key(keysym.clone()) { sent += 1 } else { break }
+        }
+        if sent == count { return "" }
+    }
+    let remaining = count - sent
+    let ydo: Vec<str> = ["key"]
+    for _ in 0..remaining { ydo.push("${input_code}:1"); ydo.push("${input_code}:0") }
+    if tool_ok("ydotool", move ydo) { return "" }
+    let dotool_name = std.text.lower(keysym.clone())
+    let script = ""
+    for _ in 0..remaining { script.push("key ${dotool_name}\n") }
+    if dotool_keys(script) { return "" }
+    fail Refused { why: "Typing into apps on Wayland needs `wtype`, `kwin-input` (KWin 6.6.6+), `ydotool` with `ydotoold` running, or `dotool`" }
+}
+
+/// The app in front through KWin's scripting bridge (`kdotool`), which works on Plasma Wayland.
+priv fn wayland_frontmost() -> Option<Running> needs { std.sys.Process, std.sys.Fs } {
+    try {
+        let raw = run_ok("kdotool", ["getactivewindow", "getwindowpid"])?
+        let lines = raw.lines()
+        if lines.is_empty() { return .None }
+        let pid = std.num.parse_i64(lines[lines.len() - 1].trim())?
+        let name = try { std.sys.Fs.read_text("/proc/${pid}/comm")?.trim().clone() } catch { _ => "" }
+        .Some(Running { pid, name })
+    } catch { _ => .None }
+}
+
+/// Brings a window of `pid` forward through KWin's scripting bridge (`kdotool`).
+priv fn wayland_activate(pid: i64) -> str needs { std.sys.Process } fails { Refused } {
+    try {
+        let ids = run_ok("kdotool", ["search", "--all", "--pid", "${pid}"])?.lines()
+        if ids.is_empty() { fail Refused { why: "Process ${pid} has no window" } }
+        let _ = run_ok("kdotool", ["windowactivate", ids[ids.len() - 1].trim().clone()])?
+    } catch {
+        Refused { why } => fail Refused { why: if why.ends_with("is not installed") { "Bringing another app forward on Wayland needs `kdotool` (KDE Plasma)" } else { why } }
+    }
+    ""
 }
 
 priv fn x11_frontmost(session: bloodtype.platform.Session) -> Option<Running> needs { std.sys.Process, std.sys.Fs } {

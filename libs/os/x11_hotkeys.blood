@@ -55,6 +55,8 @@ fn x11_hotkeys_next(session: bloodtype.platform.Session, pipe: Pipe, mut watch: 
         if woke is .ByPipe {
             let .Some(m) = pipe_next(pipe) else { break }
             if m.kind == REFUSED { watch.refused = unpack_refusals(m.body); continue }
+            // Wayland keys follow the X11 payload; the X11 worker only cares about BIND.
+            if m.kind != BIND { continue }
             return .Bound(rebind(session, m.body, mut watch))
         }
         let .Some(x) = std.mem.replace(mut watch.x, Option.None) else { continue }

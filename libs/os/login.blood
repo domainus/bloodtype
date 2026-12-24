@@ -22,10 +22,24 @@ pub layer Login.Native: Login needs { Cf, LoginSys, std.sys.Fs, std.sys.Process 
     fn read(session: bloodtype.platform.Session) -> LoginItem { if std.os.macos() { mac_login_read() } else { autostart_read(session) } }
     fn set(session: bloodtype.platform.Session, on: bool) -> LoginItem fails { Refused } {
         if std.os.macos() { return mac_login_set(on)? }
-        let program = if session.appimage.is_empty() { std.sys.Process.self_path() ?? "" } else { session.appimage.clone() }
-        if program.is_empty() { fail Refused { why: "Can't tell where Blood Type runs from" } }
+        let .Some(program) = linux_login_program(session) else { fail Refused { why: "Can't tell where Blood Type runs from" } }
         autostart_set(session, program, on)?
     }
+}
+
+/// The command a Linux autostart entry should run. The installer puts a wrapper beside the program
+/// that passes `--resources` and the folder holding `libwgpu_native.so`, so prefer it when it exists.
+priv fn linux_login_program(session: bloodtype.platform.Session) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    if !session.appimage.is_empty() { return .Some(session.appimage.clone()) }
+    let program = std.sys.Process.self_path() ?? ""
+    if program.is_empty() { return .None }
+    let suffix = "/lib/bloodtype/bloodtype"
+    if program.ends_with(suffix) {
+        let prefix = program[0..program.len() - suffix.len()].clone()
+        let wrapper = "${prefix}/bin/bloodtype"
+        if std.sys.Fs.exists(wrapper.clone()) ?? false { return .Some(wrapper) }
+    }
+    .Some(program)
 }
 
 /// Shows the page where the user allows it.

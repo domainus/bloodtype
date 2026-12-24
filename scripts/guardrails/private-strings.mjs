@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { ROOT, Report, files } from "./lib.mjs";
 
 const SKIP = /(^|\/)Cargo\.lock$|\.(png|jpe?g|gif|webp|ico|icns|ttf|otf|woff2?|mp4|mov|zip|psbc|pdf|wasm)$/i;
-const OK_USERS = new Set(["demo", "runner", "shared", "you", "me", "name", "user", "username", "public", "default", "runneradmin"]);
+const OK_USERS = new Set(["demo", "runner", "shared", "you", "me", "name", "user", "username", "public", "default", "runneradmin", "linuxbrew"]);
 
 const RULES = [
   { what: "a personal home folder", re: /(?:\/Users\/|\/home\/|C:\\\\?Users\\\\?)([A-Za-z0-9._-]+)/g, ok: (m) => OK_USERS.has(m[1].toLowerCase()) },

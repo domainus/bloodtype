@@ -3,7 +3,7 @@
 > [!CAUTION]
 > **This is experimental personal software.** I build it for myself. You are free to use it, but I make no guarantees or promises about anything: it may break or change at any time, and there may be no support or fixes. Use it at your own risk.
 
-A fast keyboard launcher for macOS, in the spirit of Raycast, written in [Blood](https://github.com/anomalyco/blood) and extended with JavaScript plugins that run on [Psychoscript](https://github.com/anomalyco/psychoscript).
+A fast keyboard launcher for macOS, with Linux support in progress, in the spirit of Raycast, written in [Blood](https://github.com/anomalyco/blood) and extended with JavaScript plugins that run on [Psychoscript](https://github.com/anomalyco/psychoscript).
 
 Press **⌥Space** to summon the panel, type to search, **↵** to run, **esc** to clear the search (again to dismiss). **⌘K** lists everything the picked row can do. Hold **⌘** for a moment to see **⌘1** to **⌘9** beside the first nine results; that chord opens one without moving to it.
 
@@ -43,6 +43,16 @@ macOS asks for Accessibility and Input Monitoring when something first needs the
 
 Some of the macOS side has not been tried on a Mac yet: [`docs/mac-check.md`](docs/mac-check.md) lists what.
 
+## On Linux and Bazzite
+
+This fork adds Wayland-native support, aimed at [Bazzite](https://bazzite.gg) with KDE Plasma: global hotkeys through KGlobalAccel, pasting, windows and system actions through the desktop's own tools. On Linux the default summon chord is **Ctrl+Shift+Space** (Alt+Space belongs to KRunner and GNOME's window menu). It compiles on a Mac, but **hasn't been built or tried on Bazzite yet**. After building on Linux, this installs it into `~/.local`, never touching `/usr`:
+
+```sh
+scripts/install-linux.sh
+```
+
+[`docs/linux.md`](docs/linux.md) has the build steps, what each feature needs on Plasma, GNOME and X11, and what is still to try.
+
 ## Drive it from the command line
 
 Every launcher action is also a command:
@@ -61,7 +71,9 @@ All of them: [`docs/cli.md`](docs/cli.md) or `bloodtype help`.
 
 A plugin is a folder with a `plugin.toml` and some JavaScript. Yours go in `~/Library/Application Support/Blood Type/plugins/<id>/`, and **Reload Plugins** picks up edits. Or ask Quick AI to write one.
 
-Start with [writing a plugin](docs/writing-a-plugin.md); the [API reference](docs/api.md) has every service. [`plugins/quicklinks`](plugins/quicklinks) is a small, complete example.
+Start with [writing a plugin](docs/writing-a-plugin.md); the [API reference](docs/api.md) has every service. [`plugins/quicklinks`](plugins/quicklinks) is a small, complete example. On Linux the folder is `~/.config/bloodtype/plugins/<id>/`.
+
+A translation layer that turns Raycast extensions into Blood Type plugins is in progress: [`docs/raycast.md`](docs/raycast.md).
 
 ## Make it look different
 
@@ -78,7 +90,7 @@ build/bloodtype --resources resources            # run it
 build/bloodtype --resources resources --snap out.png --scene open   # draw it into a file
 ```
 
-[`AGENTS.md`](AGENTS.md) has the rules and [`ARCHITECTURE.md`](ARCHITECTURE.md) where code goes. Run `scripts/guardrails.sh` before pushing. It also builds and runs on Linux, which is how it is developed without a Mac at hand: that needs Clang 19 (`BLOOD_CC=clang-19`), a Vulkan driver, wgpu-native, and the Wayland, XCB and HarfBuzz development packages.
+[`AGENTS.md`](AGENTS.md) has the rules and [`ARCHITECTURE.md`](ARCHITECTURE.md) where code goes. Run `scripts/guardrails.sh` before pushing. It also builds and runs on Linux, which is how it is developed without a Mac at hand: that needs Clang 19 (`BLOOD_CC=clang-19`), a Vulkan driver, wgpu-native, and the Wayland, XCB and HarfBuzz development packages ([`docs/linux.md`](docs/linux.md) names them for Fedora).
 
 ## License
 

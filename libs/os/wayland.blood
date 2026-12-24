@@ -1,0 +1,202 @@
+/// Desktop helpers for Linux sessions. Wayland has no XTest or root-window grabs, so Blood Type uses
+/// each desktop's own interface: KDE Plasma's KGlobalAccel and KWin scripting (`kdotool`), plus
+/// `kscreen-doctor`, KDE config tools, `gsettings` and `loginctl`. Bazzite's default desktop is KDE
+/// Plasma Wayland.
+namespace bloodtype.os
+
+/// Whether the session is KDE Plasma (including Bazzite's Kinoite/KDE images).
+pub fn is_kde(session: bloodtype.platform.Session) -> bool {
+    session.desktops.any({ d => { let n = d.lower(); n == "kde" || n.contains("plasma") } })
+}
+
+/// Whether the session is GNOME.
+pub fn is_gnome(session: bloodtype.platform.Session) -> bool {
+    session.desktops.any({ d => { let n = d.lower(); n == "gnome" || n == "ubuntu" || n.contains("gnome") } })
+}
+
+/// Runs `name` with `args` and returns its trimmed stdout, or `.None` when it is missing or fails.
+priv fn ask(name: str, move args: Vec<str>) -> Option<str> needs { std.sys.Process } {
+    try { .Some(run_ok(name, move args)?.trim().clone()) } catch { Refused { .. } => .None }
+}
+
+/// The same with the C locale, for tools whose English output we parse.
+priv fn ask_c(name: str, move args: Vec<str>) -> Option<str> needs { std.sys.Process } {
+    try {
+        let ran = run(Program { name: name.clone(), args: move args, env: ["LC_ALL=C"], timeout_ms: 8_000 })?
+        if ran.status == 0 { .Some(ran.stdout.trim().clone()) } else { .None }
+    } catch { Refused { .. } => .None }
+}
+
+/// Quotes `text` as a GVariant string literal.
+pub fn gvariant_text(text: str) -> str {
+    "'${text.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")}'"
+}
+
+/// The object path in `getComponent`'s GVariant reply, such as `(objectpath '/component/name',)`.
+pub fn gvariant_object_path(raw: str) -> Option<str> {
+    let start = raw.find("/") catch { std.NotFound {} => return .None }
+    let rest = raw[start..raw.len()].clone()
+    let end = rest.find(",") ?? rest.len()
+    let path = rest[0..end].trim().replace(")", "").trim().replace("'", "").trim().clone()
+    if path.starts_with("/") { .Some(path) } else { .None }
+}
+
+/// The object path `getComponent` names for `component`, if KGlobalAccel is running.
+fn kde_component_path(component: str) -> Option<str> needs { std.sys.Process } {
+    let raw = ask("gdbus", ["call", "--session", "--dest", "org.kde.kglobalaccel", "--object-path", "/kglobalaccel", "--method", "org.kde.KGlobalAccel.getComponent", gvariant_text(component)])?
+    gvariant_object_path(raw)
+}
+
+/// Invokes a KGlobalAccel action of a component, such as KWin's `Show Desktop`.
+pub fn kde_invoke_shortcut(component: str, action: str) -> bool needs { std.sys.Process } {
+    let .Some(path) = kde_component_path(component) else { return false }
+    let ran = try { run_ok("gdbus", ["call", "--session", "--dest", "org.kde.kglobalaccel", "--object-path", path, "--method", "org.kde.kglobalaccel.Component.invokeShortcut", gvariant_text(action)])?; true } catch { Refused { .. } => false }
+    ran
+}
+
+/// One line of `plasma-apply-colorscheme --list-schemes`: ` * Name` or ` * Name (current color scheme)`.
+pub fn kde_scheme_line(line: str) -> Option<(str, bool)> {
+    let trimmed = line.trim().clone()
+    if !trimmed.starts_with("*") { return .None }
+    let name = trimmed[1..trimmed.len()].trim().clone()
+    let suffix = "(current color scheme)"
+    if name.ends_with(suffix) {
+        let clean = name[0..name.len() - suffix.len()].trim().clone()
+        if clean.is_empty() { .None } else { .Some((clean, true)) }
+    } else if name.is_empty() { .None } else { .Some((name, false)) }
+}
+
+/// The names `plasma-apply-colorscheme --list-schemes` prints, keeping spaces in a scheme's name.
+fn kde_scheme_names() -> Vec<str> needs { std.sys.Process } {
+    let names: Vec<str> = []
+    if ask_c("plasma-apply-colorscheme", ["--list-schemes"]) is .Some(raw) {
+        for line in raw.lines() {
+            if kde_scheme_line(line) is .Some(pair) { names.push(pair.0) }
+        }
+    }
+    names
+}
+
+/// The colour scheme KDE Plasma uses now.
+fn kde_color_scheme() -> Option<str> needs { std.sys.Process } {
+    if ask_c("plasma-apply-colorscheme", ["--list-schemes"]) is .Some(list) {
+        for line in list.lines() {
+            match kde_scheme_line(line) {
+                .Some(pair) => if pair.1 { return .Some(pair.0) }
+                .None => {}
+            }
+        }
+    }
+    match ask("kreadconfig6", ["--file", "kdeglobals", "--group", "General", "--key", "ColorScheme"]) {
+        .Some(s) if !s.is_empty() => .Some(s)
+        _ => .None
+    }
+}
+
+/// Toggles KDE Plasma between its light and dark colour schemes and says where it landed.
+fn kde_toggle_dark() -> str needs { std.sys.Process } fails { Refused } {
+    let .Some(current) = kde_color_scheme() else { fail Refused { why: "Couldn't read Plasma's colour scheme" } }
+    let lower = current.lower()
+    let dark = if lower.contains("dark") { true } else if lower.contains("light") { false } else {
+        match ask("gsettings", ["get", "org.gnome.desktop.interface", "color-scheme"]) { .Some(s) => s.contains("dark"), .None => false }
+    }
+    let swapped = if dark {
+        if current.contains("Dark") { current.replace("Dark", "Light") } else { "BreezeLight".clone() }
+    } else {
+        if current.contains("Light") { current.replace("Light", "Dark") } else { "BreezeDark".clone() }
+    }
+    // A custom scheme's swapped name may not exist; fall back to Breeze's matching pair.
+    let available = kde_scheme_names()
+    let fallback = if dark { "BreezeLight".clone() } else { "BreezeDark".clone() }
+    let target = if available.is_empty() || available.contains(swapped) { swapped } else { fallback }
+    let _ = run_ok("plasma-apply-colorscheme", [target])?
+    // GTK apps on Plasma follow the portal, but setting the GNOME key too keeps them in step.
+    let gtk = if dark { "prefer-light" } else { "prefer-dark" }
+    let _ = ask("gsettings", ["set", "org.gnome.desktop.interface", "color-scheme", gtk])
+    appearance(!dark)
+}
+
+/// A KDE or GSettings boolean as text: `true`, `false`, `1` or `0` (with quotes or spaces).
+pub fn config_bool(text: str) -> bool {
+    let value = text.trim().trim_matches("'").lower()
+    value == "true" || value == "1"
+}
+
+/// Shows or hides hidden files in Dolphin and KDE file dialogs, answering the new state.
+fn kde_toggle_hidden(session: bloodtype.platform.Session) -> str needs { std.sys.Process } fails { Refused } {
+    let dolphin = "${session.home}/.local/share/dolphin/view_properties/global/.directory"
+    let dialog = ask("kreadconfig6", ["--file", "kdeglobals", "--group", "KFileDialog Settings", "--key", "Show hidden files"])
+    let dolphin_now = ask("kreadconfig6", ["--file", dolphin.clone(), "--group", "Settings", "--key", "HiddenFilesShown"])
+    // Dolphin's own view property and the dialog setting are separate; treat either as shown and
+    // write both, so they stay in step.
+    let shown = config_bool(dialog ?? "") || config_bool(dolphin_now ?? "")
+    let next = if shown { "false" } else { "true" }
+    let _ = ask("mkdir", ["-p", "${session.home}/.local/share/dolphin/view_properties/global"])
+    // Dolphin keeps its global view properties in this file; KDE file dialogs read kdeglobals.
+    let dialog_ok = ask("kwriteconfig6", ["--file", "kdeglobals", "--group", "KFileDialog Settings", "--key", "Show hidden files", next.clone()]).is_some()
+    let dolphin_ok = ask("kwriteconfig6", ["--file", dolphin, "--group", "Settings", "--key", "HiddenFilesShown", next]).is_some()
+    if !dialog_ok && !dolphin_ok { fail Refused { why: "Couldn't change KDE's hidden-files settings" } }
+    if shown { "Hidden files hidden" } else { "Hidden files shown" }
+}
+
+/// Toggles hidden files for GNOME's GTK 3 and GTK 4 file choosers.
+fn gnome_toggle_hidden() -> str needs { std.sys.Process } fails { Refused } {
+    let gtk3 = "org.gtk.Settings.FileChooser"
+    let gtk4 = "org.gtk.gtk4.Settings.FileChooser"
+    let one = ask("gsettings", ["get", gtk3.clone(), "show-hidden"])
+    let two = ask("gsettings", ["get", gtk4.clone(), "show-hidden"])
+    let shown = config_bool(one ?? "") || config_bool(two ?? "")
+    let next = if shown { "false" } else { "true" }
+    let first = ask("gsettings", ["set", gtk3, "show-hidden", next.clone()])
+    let second = ask("gsettings", ["set", gtk4, "show-hidden", next])
+    if first is .None && second is .None { fail Refused { why: "Couldn't change GTK's hidden-files setting" } }
+    if shown { "Hidden files hidden" } else { "Hidden files shown" }
+}
+
+/// KDE Plasma's or GNOME's dark-mode toggle.
+fn kde_or_gnome_dark(session: bloodtype.platform.Session) -> str needs { std.sys.Process } fails { Refused } {
+    if is_kde(session) { return kde_toggle_dark()? }
+    if is_gnome(session) {
+        let dark = !(ask("gsettings", ["get", "org.gnome.desktop.interface", "color-scheme"]) ?? "").contains("dark")
+        let _ = run_ok("gsettings", ["set", "org.gnome.desktop.interface", "color-scheme", if dark { "prefer-dark" } else { "default" }])?
+        return appearance(dark)
+    }
+    // Unknown desktop: follow the GNOME key when it exists.
+    let dark = !(ask("gsettings", ["get", "org.gnome.desktop.interface", "color-scheme"]) ?? "").contains("dark")
+    let _ = run_ok("gsettings", ["set", "org.gnome.desktop.interface", "color-scheme", if dark { "prefer-dark" } else { "default" }])?
+    appearance(dark)
+}
+
+priv fn linux_hidden(session: bloodtype.platform.Session) -> str needs { std.sys.Process } fails { Refused } {
+    if is_kde(session) { return kde_toggle_hidden(session)? }
+    if is_gnome(session) { return gnome_toggle_hidden()? }
+    fail Refused { why: "Showing hidden files isn't supported on Linux yet" }
+}
+
+pub fn linux_desktop_action(session: bloodtype.platform.Session, action: SystemAction) -> Option<str> needs { std.sys.Process } fails { Refused } {
+    match action {
+        .SleepDisplays => if session.display is .Wayland {
+            if is_kde(session) || ask("kscreen-doctor", ["--version"]).is_some() {
+                let _ = run_ok("kscreen-doctor", ["--dpms", "off"])?
+                .Some("")
+            } else {
+                fail Refused { why: "Turning displays off on Wayland needs `kscreen-doctor` (KDE Plasma)" }
+            }
+        } else {
+            let _ = run_ok("xset", ["dpms", "force", "off"])?
+            .Some("")
+        }
+        .ToggleDarkMode => .Some(kde_or_gnome_dark(session)?)
+        .ToggleHiddenFiles => .Some(linux_hidden(session)?)
+        .ShowDesktop => if session.display is .Wayland {
+            if kde_invoke_shortcut("kwin", "Show Desktop") { .Some("") } else if is_kde(session) { fail Refused { why: "KWin's Show Desktop shortcut didn't answer" } } else { fail Refused { why: "Showing the desktop on Wayland needs KDE Plasma's KWin" } }
+        } else {
+            .None
+        }
+        _ => .None
+    }
+}
+
+/// KDE's KGlobalAccel action id for a shortcut. `id` is the port's numeric id so presses map back to
+/// it; the friendly name is the chord.
+pub fn kde_action_id(id: u32) -> str { "bloodtype-shortcut-${id}" }

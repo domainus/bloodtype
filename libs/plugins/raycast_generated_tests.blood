@@ -1,0 +1,120 @@
+/// The plugin tools/raycast builds from its fixture extension, run in Psychoscript as the app runs
+/// it (docs/raycast.md). `bun test tools/raycast` checks that the built files are current.
+namespace bloodtype.plugins
+
+priv const BUILT: str = "tools/raycast/fixtures/hello-raycast/dist"
+
+priv fn raycast(prefs: str = "{}") -> (Sandbox, Contributions) needs { std.sys.Fs, std.sys.Clock } fails { BadPlugin, std.sys.IoError, std.Malformed, std.json.Bad } {
+    let manifest = Manifest.read(std.sys.Fs.read_text("${BUILT}/plugin.toml")?)?
+    assert(manifest.id == "hello-raycast")
+    assert(manifest.permissions == ["clipboard.write"])
+    let modules = [Module { path: "init.js", text: std.sys.Fs.read_text("${BUILT}/init.js")? }]
+    let world = World { store: empty(), prefs: std.json.decode<std.json.Value>(prefs)?, environment: empty() }
+    let (box, step) = Sandbox.start(move manifest, std.sys.Fs.read_text("resources/runtime.js")?, modules, move world)?
+    (move box, step.contributions ?? Contributions {})
+}
+
+priv fn view(id: str, hook: Hook) -> Target { .View { id: id.clone(), hook } }
+
+priv fn json_of(text: str) -> std.json.Value fails { std.json.Bad } { std.json.decode<std.json.Value>(text)? }
+
+/// The one answer in `step`, as JSON.
+priv fn answer(step: Step) -> str {
+    assert(step.results.len() == 1)
+    assert(step.results[0].error == "")
+    std.json.encode(step.results[0].value)
+}
+
+test "a translated extension adds its commands, views and preferences" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live } {
+        let (_, adds) = raycast()?
+        assert([c.id.clone() for c in adds.commands] == ["hello-raycast.hello", "hello-raycast.greet", "hello-raycast.new-note", "hello-raycast.lookup", "hello-raycast.gallery"])
+        assert(adds.commands[0].title == "Hello Planets")
+        assert(adds.commands[0].opens_view == .Some("hello"))
+        assert(adds.commands[1].opens_view is .None)
+        assert([a.kind.clone() for a in adds.commands[3].arguments] == ["text", "dropdown"])
+        assert([v.id.clone() for v in adds.views] == ["hello", "new-note", "lookup-view", "gallery", "raycast-pushed"])
+        assert([p.id.clone() for p in adds.prefs] == ["extension.language", "extension.loud", "command.greet.punctuation"])
+        assert(adds.prefs[0].options == ["English", "Français"])
+    }
+}
+
+test "a translated list renders, runs an action and filters" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live } {
+        let (box, _) = raycast()?
+        let first = answer(box.invoke(1, view("hello", .Render), [.Null, .Str(""), .Null])?)
+        assert(first.contains("\"kind\":\"list\""))
+        // The rows come from a promise, and the count from an effect.
+        assert(first.contains("\"placeholder\":\"Search planets (1)\""))
+        assert(first.contains("\"id\":\"earth\",\"title\":\"Earth\""))
+        assert(first.contains("\"icon\":{\"symbol\":\"globe\",\"tint\":\"orange\"}"))
+        assert(first.contains("\"kind\":\"Copy\",\"content\":\"Earth\""))
+        assert(first.contains("\"dropdown\":{\"tooltip\":\"Kind\""))
+        assert(first.contains("\"detail\":\"**Earth** has 1 moons.\""))
+
+        let starred = box.invoke(2, view("hello", .Action), [.Str("star"), .Str("earth"), .Null])?
+        assert(starred.calls.len() == 1)
+        assert(starred.calls[0].method == "Toast.Show")
+        assert(answer(starred) == "{\"reload\":true}")
+        let again = answer(box.invoke(3, view("hello", .Render), [.Null, .Str(""), .Str("all")])?)
+        assert(again.contains("\"tag\":\"Starred\""))
+
+        let _ = box.invoke(4, view("hello", .DropdownChange), [.Str("giant"), .Null])?
+        let giants = answer(box.invoke(5, view("hello", .Render), [.Null, .Str(""), .Str("giant")])?)
+        assert(giants.contains("\"title\":\"Jupiter\""))
+        assert(!giants.contains("\"title\":\"Earth\""))
+    }
+}
+
+test "a translated action pushes a screen, which pops" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live } {
+        let (box, _) = raycast()?
+        let _ = box.invoke(1, view("hello", .Render), [.Null, .Str(""), .Null])?
+        let pushed = box.invoke(2, view("hello", .Action), [.Str("show-details"), .Str("mars"), .Null])?
+        assert(answer(pushed).starts_with("{\"push\":\"raycast-pushed\",\"props\":"))
+        let .Some(props) = pushed.results[0].value.get_view("props") else { assert(false); return }
+        let detail = answer(box.invoke(3, view("raycast-pushed", .Render), [props.to_owned(), .Str(""), .Null])?)
+        assert(detail.contains("# Mars\\n\\n![icon](asset:hello-raycast/assets/icon.png)"))
+        assert(detail.contains("\"text\":\"3390 km\""))
+        assert(answer(box.invoke(4, view("raycast-pushed", .Action), [.Str("back"), .Null, props.to_owned()])?) == "{\"pop\":true}")
+    }
+}
+
+test "a translated form refuses an empty title, then submits" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live } {
+        let (box, _) = raycast()?
+        let form = answer(box.invoke(1, view("new-note", .Render), [.Null, .Str(""), .Null])?)
+        assert(form.contains("\"kind\":\"form\""))
+        assert(form.contains("\"options\":[\"Amber\",\"Blue\"],\"value\":\"Blue\""))
+        let bad = json_of("{\"title\":\"\",\"due\":null,\"colour\":\"Blue\",\"tags\":[],\"pinned\":false}")?
+        assert(answer(box.invoke(2, view("new-note", .Submit), [move bad, .Null])?) == "{\"reload\":true}")
+        assert(answer(box.invoke(3, view("new-note", .Render), [.Null, .Str(""), .Null])?).contains("\"error\":\"The item is required\""))
+        let good = json_of("{\"title\":\"Milk\",\"due\":\"2026-12-24\",\"colour\":\"Amber\",\"tags\":[\"Work\"],\"pinned\":true}")?
+        let saved = box.invoke(4, view("new-note", .Submit), [move good, .Null])?
+        assert(std.json.encode(saved.calls[0].args[0]).contains("\"title\":\"Saved Milk\",\"message\":\"a w 2026-12-24\""))
+        assert(answer(saved).contains("\"popToRoot\":true"))
+    }
+}
+
+test "a translated no-view command reads preferences, keeps a count and shows a toast" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live } {
+        let (box, _) = raycast("{\"extension.language\":\"Français\",\"extension.loud\":true}")?
+        let step = box.invoke(1, .Command("hello-raycast.greet"), [json_of("{\"arguments\":{\"name\":\"Ada\"},\"launchType\":\"launcher\"}")?])?
+        let _ = answer(step)
+        assert([c.method.clone() for c in step.calls] == ["Toast.Show", "HUD.Show"])
+        assert(std.json.encode(step.calls[0].args[0]).contains("\"title\":\"BONJOUR ADA!\""))
+        assert(std.json.encode(step.store ?? .Null) == "{\"local:greetings\":1}")
+    }
+}
+
+test "a translated view command takes its arguments from the command that opens it" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live } {
+        let (box, _) = raycast()?
+        let opened = box.invoke(1, .Command("hello-raycast.lookup"), [json_of("{\"arguments\":{\"planet\":\"mars\",\"unit\":\"mi\"},\"launchType\":\"launcher\"}")?])?
+        assert(answer(opened).contains("\"push\":\"lookup-view\""))
+        let .Some(props) = opened.results[0].value.get_view("props") else { assert(false); return }
+        let shown = answer(box.invoke(2, view("lookup-view", .Render), [props.to_owned(), .Str(""), .Null])?)
+        assert(shown.contains("(asset:hello-raycast/assets/icon.png?w=48)"))
+        assert(shown.contains("Mars: 2107 mi"))
+    }
+}

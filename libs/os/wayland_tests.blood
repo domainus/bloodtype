@@ -1,0 +1,122 @@
+/// Wayland helpers that don't need a live desktop: Qt key codes, GVariant text, KGlobalAccel replies
+/// and monitor lines, and KWin version checks.
+namespace bloodtype.os
+
+priv fn session(move desktops: Vec<str>) -> bloodtype.platform.Session {
+    bloodtype.platform.Session { home: "/", data_dirs: [], desktops, display: .Wayland, pictures: "", shell: "", path: [] }
+}
+
+test "shortcuts map to Qt key codes with modifier masks" {
+    assert(qt_shortcut(Keys.parse("cmd+shift+e", false)?) == .Some(0x06000045))
+    assert(qt_shortcut(Keys.parse("super+shift+space", false)?) == .Some(0x12000020))
+    assert(qt_shortcut(Keys.parse("super+/", false)?) == .Some(0x1000002f))
+    assert(qt_shortcut(Keys.parse("cmd+1", false)?) == .Some(0x04000031))
+    assert(qt_shortcut(Keys.parse("f5", false)?) == .Some(0x01000034))
+    assert(qt_shortcut(Keys.parse("f21", false)?) == .Some(0x01000044))
+    assert(qt_shortcut(Keys.parse("printscreen", false)?) == .Some(0x01000009))
+    assert(qt_shortcut(Keys.parse("cmd+return", false)?) == .Some(0x05000004))
+    assert(qt_shortcut(Keys.parse("alt+comma", false)?) == .Some(0x0800002c))
+    assert(qt_shortcut(Keys { code: 65535 }) is .None)
+}
+
+test "Shift with digits and punctuation also binds the shifted symbol KWin reports" {
+    assert(qt_shifted(Keys.parse("cmd+shift+1", false)?) == .Some(0x04000021))
+    assert(qt_shifted(Keys.parse("cmd+shift+slash", false)?) == .Some(0x0400003f))
+    assert(qt_shifted(Keys.parse("alt+shift+comma", false)?) == .Some(0x0800003c))
+    assert(qt_shifted(Keys.parse("cmd+shift+a", false)?) is .None)
+    assert(qt_shifted(Keys.parse("cmd+shift+f5", false)?) is .None)
+    assert(qt_shifted(Keys.parse("cmd+1", false)?) is .None)
+}
+
+test "GVariant strings escape quotes, slashes and newlines" {
+    assert(gvariant_text("BreezeDark") == "'BreezeDark'")
+    assert(gvariant_text("it's") == "'it\\'s'")
+    assert(gvariant_text("a\\b") == "'a\\\\b'")
+    assert(gvariant_text("a\nb") == "'a\\nb'")
+}
+
+test "GVariant object paths come from getComponent replies" {
+    assert(gvariant_object_path("(objectpath '/component/bloodtype',)") == .Some("/component/bloodtype"))
+    assert(gvariant_object_path("(/component/bloodtype)") == .Some("/component/bloodtype"))
+    assert(gvariant_object_path("()") is .None)
+    assert(gvariant_object_path("not a path") is .None)
+}
+
+test "KDE and GSettings booleans read quoted and unquoted values" {
+    assert(config_bool("true") && config_bool("1") && config_bool(" 'true' "))
+    assert(config_bool("false") == false && config_bool("0") == false && config_bool("") == false)
+}
+
+test "colour-scheme lines keep names with spaces and mark the current one" {
+    assert(kde_scheme_line(" * BreezeDark (current color scheme)") == .Some(("BreezeDark", true)))
+    assert(kde_scheme_line(" * Utterly Sweet") == .Some(("Utterly Sweet", false)))
+    assert(kde_scheme_line(" * My Dark Scheme (current color scheme)") == .Some(("My Dark Scheme", true)))
+    assert(kde_scheme_line("You have the following color schemes on your system:") is .None)
+    assert(kde_scheme_line(" * ") is .None)
+}
+
+test "KGlobalAccel keys and replies include the shifted spelling" {
+    assert(wayland_keys_gvariant(0x06000031, 0) == "[([100663345, 0, 0, 0],)]")
+    assert(wayland_keys_gvariant(0x06000031, 0x04000021) == "[([100663345, 0, 0, 0],), ([67108897, 0, 0, 0],)]")
+    assert(wayland_reply_ok("([([100663345, 0, 0, 0],)],)\n", 0x06000031, 0))
+    assert(wayland_reply_ok("([([0, 0, 0, 0],)],)", 0x06000031, 0) == false)
+    assert(wayland_reply_ok("(@a(ai) [],)", 0x06000031, 0) == false)
+    assert(wayland_reply_ok("([([67108897, 0, 0, 0],)],)", 0x06000031, 0x04000021))
+    assert(wayland_reply_ok("([([1, 0, 0, 0],)],)", 0x06000031, 0x04000021) == false)
+}
+
+test "KGlobalAccel presses survive chunk boundaries and keep both in one read" {
+    let wait_none = false
+    let none = wayland_scan_lines([
+        "signal time=1 sender=:1.2 path=/component/bloodtype; member=globalShortcutReleased",
+        "signal time=2 sender=:1.2 path=/component/bloodtype; member=globalShortcutRepeated"
+    ], mut wait_none)
+    assert(none.0.is_empty())
+
+    let wait_together = false
+    let together = wayland_scan_lines([
+        "signal time=3 sender=:1.2 path=/component/bloodtype; member=globalShortcutPressed string \"bloodtype-shortcut-4\"",
+        "signal time=4 sender=:1.2 path=/component/bloodtype; member=globalShortcutPressed string \"bloodtype-shortcut-9\""
+    ], mut wait_together)
+    assert(together.0 == [4, 9])
+
+    let wait_split = false
+    let split = wayland_scan_lines(["signal time=5 sender=:1.2 path=/component/bloodtype; member=globalShortcutPressed"], mut wait_split)
+    assert(split.0.is_empty() && split.1)
+    let pending_after = split.1
+    let next = wayland_scan_lines(["   string \"bloodtype-shortcut-12\"", "   int64 12345"], mut pending_after)
+    assert(next.0 == [12] && !next.1)
+}
+
+test "a KGlobalAccel press names its action id" {
+    assert(wayland_press_id("signal time=1 sender=:1.2 member=globalShortcutPressed bloodtype-shortcut-12") == .Some(12))
+    assert(wayland_press_id("   string \"bloodtype-shortcut-7\"") == .Some(7))
+    assert(wayland_press_id("bloodtype-shortcut-") is .None)
+    assert(wayland_press_id("something else") is .None)
+    assert(wayland_press_id("bloodtype-shortcut-42extra") == .Some(42))
+    assert(kde_action_id(3) == "bloodtype-shortcut-3")
+}
+
+test "desktop names pick KDE or GNOME helpers" {
+    assert(is_kde(session(["KDE"])) && !is_gnome(session(["KDE"])))
+    assert(is_kde(session(["KDE", "Plasma"])))
+    assert(!is_kde(session(["GNOME"])) && is_gnome(session(["GNOME"])))
+    assert(is_gnome(session(["ubuntu:GNOME"])))
+    assert(!is_kde(session(["sway"])) && !is_gnome(session(["sway"])))
+}
+
+test "kwin-input is trusted only on KWin 6.6.6 or newer" {
+    assert(kwin_version_ok("kwin 6.6.6"))
+    assert(kwin_version_ok("kwin_wayland 6.7.0"))
+    assert(kwin_version_ok("KWin 6.10.2"))
+    assert(kwin_version_ok("kwin 7.0.0"))
+    assert(kwin_version_ok("kwin 6.6.6.1"))
+    assert(kwin_version_ok("kwin 6.6.5") == false)
+    assert(kwin_version_ok("kwin 6.5.99") == false)
+    assert(kwin_version_ok("kwin 5.27.11") == false)
+    assert(kwin_version_ok("kwin") == false)
+    assert(kwin_version_ok("kwin_wayland 6.3.5 (Qt 6.9.0)") == false)
+    assert(kwin_version_ok("Qt 6.9.0; kwin_wayland 6.3.5") == false)
+    assert(kwin_version_ok("kwin 6.6.6-1.fc43") == true)
+    assert(kwin_version_ok("KWin version: 6.6.6") == true)
+}

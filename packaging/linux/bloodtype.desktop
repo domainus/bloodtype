@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Blood Type
+GenericName=Launcher
+Comment=Keyboard launcher with plugins
+Exec="@BIN_DIR@/bloodtype"
+Icon=@LIB_DIR@/icon.png
+Terminal=false
+Categories=Utility;
+Keywords=launcher;search;run;clipboard;
+StartupNotify=false
+StartupWMClass=blood-type

@@ -19,9 +19,20 @@ fn own_bundle() -> Option<str> needs { std.sys.Process } {
     bundle_of(exe)
 }
 
-/// Where fonts, icons, plugins and themes are: in the bundle, or beside the build.
-pub fn own_resources() -> str needs { std.sys.Process } {
-    match own_bundle() { .Some(app) => "${app}/Contents/Resources", .None => "resources" }
+/// Where fonts, icons, plugins and themes are: in the bundle, or beside the program and build. A
+/// login launch starts in another folder, so looking beside the executable finds the `resources`
+/// folder the Linux installer puts next to the program.
+pub fn own_resources() -> str needs { std.sys.Process, std.sys.Fs } {
+    match own_bundle() {
+        .Some(app) => "${app}/Contents/Resources"
+        .None => {
+            if std.sys.Fs.exists("resources/lucide/icons.txt") ?? false { return "resources" }
+            let exe = try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => return "resources" }
+            let dir = std.path.parent(exe) ?? "."
+            let beside = "${dir}/resources"
+            if std.sys.Fs.exists("${beside}/lucide/icons.txt") ?? false { beside } else { "resources" }
+        }
+    }
 }
 
 /// Whether this launch went to the bundle, and there is nothing left to do here. Finder, `open` and

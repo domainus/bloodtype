@@ -32,3 +32,9 @@ test "presses are numbered anew at each registration" {
     let .Some(second) = h.take() else { assert(false); return }
     assert(first.len() == 1 && second.len() == 1 && first[0].id != second[0].id)
 }
+
+test "Linux takes Ctrl+Shift+Space so KRunner keeps Alt+Space" {
+    assert(default_chord(true) == "alt+space")
+    assert(default_chord(false) == "ctrl+shift+space")
+    assert(bloodtype.launcher.Chord.parse(default_chord(false)) is .Some(_))
+}

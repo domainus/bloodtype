@@ -33,7 +33,7 @@ pub fn SystemAction.parse(name: str) -> SystemAction fails { Refused } {
 /// Runs `action` and says where it landed ("Dark appearance", "Trash is already empty"), or nothing
 /// when there is nothing to say. Waits: call it on a worker.
 pub fn run_system(session: bloodtype.platform.Session, action: SystemAction) -> str needs { std.sys.Process } fails { Refused } {
-    if std.os.macos() { mac_system(session, action)? } else { linux_system(action)? }
+    if std.os.macos() { mac_system(session, action)? } else { linux_system(session, action)? }
 }
 
 priv fn script(text: str) -> str needs { std.sys.Process } fails { Refused } { run_ok("/usr/bin/osascript", ["-e", text.clone()])?.trim().clone() }
@@ -98,15 +98,17 @@ priv fn mac_lock() -> str needs { std.sys.Process } fails { Refused } {
 
 priv const SINK: str = "@DEFAULT_AUDIO_SINK@"
 
-priv fn linux_system(action: SystemAction) -> str needs { std.sys.Process } fails { Refused } {
+priv fn linux_system(session: bloodtype.platform.Session, action: SystemAction) -> str needs { std.sys.Process } fails { Refused } {
+    let handled = linux_desktop_action(session, action)?
+    if handled is .Some(note) { return note }
+    // Displays, dark mode, hidden files and Show Desktop are answered by linux_desktop_action above.
     match action {
         .Lock => quiet("loginctl", ["lock-session"])?
         .Sleep => quiet("systemctl", ["suspend"])?
-        .SleepDisplays => quiet("xset", ["dpms", "force", "off"])?
         .ScreenSaver => quiet("xdg-screensaver", ["activate"])?
         .Restart => quiet("systemctl", ["reboot"])?
         .ShutDown => quiet("systemctl", ["poweroff"])?
-        .LogOut => quiet("loginctl", ["terminate-session", "self"])?
+        .LogOut => try { quiet("loginctl", ["terminate-session", "auto"])? } catch { Refused { .. } => quiet("loginctl", ["terminate-session", "self"])? }
         .OpenTrash => quiet("gio", ["open", "trash:///"])?
         .EmptyTrash => {
             if run_ok("gio", ["list", "trash:///"])?.trim().is_empty() { return "Trash is already empty" }
@@ -114,13 +116,7 @@ priv fn linux_system(action: SystemAction) -> str needs { std.sys.Process } fail
             "Trash emptied"
         }
         .EjectAll => fail Refused { why: "Ejecting every disk isn't supported on Linux" }
-        .ToggleHiddenFiles => fail Refused { why: "Showing hidden files isn't supported on Linux" }
         .ShowDesktop => fail Refused { why: "Showing the desktop isn't supported on Linux" }
-        .ToggleDarkMode => {
-            let dark = !run_ok("gsettings", ["get", "org.gnome.desktop.interface", "color-scheme"])?.contains("dark")
-            quiet("gsettings", ["set", "org.gnome.desktop.interface", "color-scheme", if dark { "prefer-dark" } else { "default" }])?
-            appearance(dark)
-        }
         .VolumeUp => quiet("wpctl", ["set-volume", SINK, "6%+"])?
         .VolumeDown => quiet("wpctl", ["set-volume", SINK, "6%-"])?
         .Mute => { quiet("wpctl", ["set-mute", SINK, "1"])?; "Muted" }
@@ -129,6 +125,7 @@ priv fn linux_system(action: SystemAction) -> str needs { std.sys.Process } fail
             quiet("wpctl", ["set-mute", SINK, "toggle"])?
             sound(run_ok("wpctl", ["get-volume", SINK])?.contains("MUTED"))
         }
+        _ => ""
     }
 }
 

@@ -91,3 +91,91 @@ pub fn Keys.parse(chord: str, macos: bool) -> Keys fails { Refused } {
     }
     keys
 }
+
+/// A key's Qt key code, as KDE's KGlobalAccel names shortcuts (`Qt::Key_*`). `.None` for a key Qt
+/// has no constant for.
+priv fn qt_key(name: str) -> Option<u32> {
+    if name.len() == 1 {
+        let c = name.byte(0)
+        if c >= 'a' && c <= 'z' { return .Some(c.to_u32() - 32) }
+        if c >= '0' && c <= '9' { return .Some(c.to_u32()) }
+    }
+    if name.starts_with("f") && name.len() > 1 {
+        let n = std.num.parse_u64(name[1..name.len()]) ?? 0
+        if n >= 1 && n <= 21 { return .Some(0x01000030 + (n - 1).to_u32()) }
+    }
+    match name {
+        "escape" => .Some(0x01000000)
+        "tab" => .Some(0x01000001)
+        "backspace" => .Some(0x01000003)
+        "enter" => .Some(0x01000004)
+        "insert" => .Some(0x01000006)
+        "delete" => .Some(0x01000007)
+        "printscreen" => .Some(0x01000009)
+        "home" => .Some(0x01000010)
+        "end" => .Some(0x01000011)
+        "left" => .Some(0x01000012)
+        "up" => .Some(0x01000013)
+        "right" => .Some(0x01000014)
+        "down" => .Some(0x01000015)
+        "pageup" => .Some(0x01000016)
+        "pagedown" => .Some(0x01000017)
+        "space" => .Some(0x20)
+        "minus" => .Some(0x2d)
+        "equal" => .Some(0x3d)
+        "comma" => .Some(0x2c)
+        "period" => .Some(0x2e)
+        "slash" => .Some(0x2f)
+        "semicolon" => .Some(0x3b)
+        "quote" => .Some(0x27)
+        "bracketleft" => .Some(0x5b)
+        "bracketright" => .Some(0x5d)
+        "backslash" => .Some(0x5c)
+        "backquote" => .Some(0x60)
+        _ => .None
+    }
+}
+
+/// The Qt key code of the symbol Shift produces on a US layout, for `name`.
+priv fn shifted_key(name: str) -> Option<u32> {
+    match name {
+        "1" => .Some(0x21), "2" => .Some(0x40), "3" => .Some(0x23), "4" => .Some(0x24), "5" => .Some(0x25)
+        "6" => .Some(0x5e), "7" => .Some(0x26), "8" => .Some(0x2a), "9" => .Some(0x28), "0" => .Some(0x29)
+        "minus" => .Some(0x5f), "equal" => .Some(0x2b), "comma" => .Some(0x3c), "period" => .Some(0x3e)
+        "slash" => .Some(0x3f), "semicolon" => .Some(0x3a), "quote" => .Some(0x22)
+        "bracketleft" => .Some(0x7b), "bracketright" => .Some(0x7d), "backslash" => .Some(0x7c)
+        "backquote" => .Some(0x7e)
+        _ => .None
+    }
+}
+
+/// The combined Qt key sequence code KGlobalAccel stores for this shortcut: the key plus Qt's
+/// modifier masks (Shift 0x02000000, Ctrl 0x04000000, Alt 0x08000000, Meta 0x10000000).
+pub fn qt_shortcut(k: Keys) -> Option<u32> {
+    let base: Option<u32> = .None
+    for entry in KEYS {
+        if entry.2 == k.code {
+            if qt_key(entry.0) is .Some(code) { base = .Some(code); break }
+        }
+    }
+    let .Some(key) = base else { return .None }
+    let mods: u32 = (if k.shift { 0x02000000u32 } else { 0 }) | (if k.ctrl { 0x04000000 } else { 0 }) | (if k.alt { 0x08000000 } else { 0 }) | (if k.logo { 0x10000000 } else { 0 })
+    .Some(key | mods)
+}
+
+
+/// KWin removes Shift from a chord that Shift was needed to type on a US layout (`Ctrl+Shift+1`
+/// arrives as `Ctrl+!` below KDE 6.7), so KGlobalAccel needs that spelling too. `.None` for keys
+/// whose shifted code is the same or that Shift does not change.
+pub fn qt_shifted(k: Keys) -> Option<u32> {
+    if !k.shift { return .None }
+    let base: Option<u32> = .None
+    for entry in KEYS {
+        if entry.2 == k.code {
+            if base is .None { base = shifted_key(entry.0) }
+        }
+    }
+    let .Some(key) = base else { return .None }
+    let mods: u32 = (if k.ctrl { 0x04000000u32 } else { 0 }) | (if k.alt { 0x08000000 } else { 0 }) | (if k.logo { 0x10000000 } else { 0 })
+    .Some(key | mods)
+}
