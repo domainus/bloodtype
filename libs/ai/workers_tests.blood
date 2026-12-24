@@ -94,7 +94,7 @@ test "a service that refuses the password is told apart, and the password isn't 
             let wrong = Server.local(server.base(), .Some("hunter2")) ?? server.clone()
             let work: [Job] = [
                 .Send { server: wrong.clone(), out: asked(.None, [], []) }
-                .SendHeadless { server: wrong.clone(), ask: 2, model: .None, prompt: "x" }
+                .SendHeadless { server: wrong.clone(), ask: 2, model: .None, prompt: "x", bare: true }
                 .Interrupt { server: wrong.clone(), session: "s" }
                 .Reply { server: wrong.clone(), session: "s", request: "r", decision: .Once }
                 .CatchUp { server: wrong.clone(), session: "s", whom: .Headless { ask: 2 }, ended: true }

@@ -264,8 +264,8 @@ fn plugin_rows() -> Vec<Def> {
             plugin: .Act, args: "{\"prompt\":\"Explain this\",\"ask\":true}"
         }
         Def {
-            name: "ai.ask", usage: "ai ask TEXT...", example: "ai ask what time is it"
-            about: "ask TEXT in a session of its own that never shows, and print the whole answer once it's done"
+            name: "ai.ask", usage: "ai ask TEXT... [--bare]", example: "ai ask what time is it"
+            about: "ask TEXT in a session of its own that never shows, and print the whole answer once it's done; with --bare the model gets no tools"
             plugin: .Act, args: "{\"prompt\":\"Fix the grammar: me and him goes\"}", reply: "answer"
         }
         Def {
@@ -365,8 +365,8 @@ fn plugin_rows() -> Vec<Def> {
             plugin: .Read, reply: "servers"
         }
         Def {
-            name: "ai.save", usage: "ai save [N] [TITLE...]", example: "ai save My open issues"
-            about: "save the Code Mode program answer N ran (the last one that ran one) as a command called TITLE that reruns it with no model"
+            name: "ai.save", usage: "ai save [N] [TITLE...] [--answer]", example: "ai save My open issues"
+            about: "save the Code Mode program answer N ran (the last one that ran one) as a command called TITLE that reruns it with no model; with --answer, a model then answers from what it returned"
             args: "{\"title\":\"My open issues\"}"
         }
         Def {

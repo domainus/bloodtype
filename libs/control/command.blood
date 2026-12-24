@@ -236,8 +236,8 @@ pub enum AiCommand {
     /// Show Quick AI. With `prompt`, a new chat asks it (`ask`), or it's left typed in.
     @std.Json(rename: "ai.open") Open { @std.Json(omit_empty: true) prompt: Option<str> = .None, ask: bool = false }
     /// Ask `prompt` in a session of its own that never shows, and reply with the whole answer
-    /// (`Reply.Answer`) once it's done.
-    @std.Json(rename: "ai.ask") Ask { prompt: str }
+    /// (`Reply.Answer`) once it's done. With `bare` the model gets no tools: it has only the prompt.
+    @std.Json(rename: "ai.ask") Ask { prompt: str, bare: bool = false }
     /// Stop the answer coming in: the chat showing's, or chat `chat`'s (showing or running in
     /// the background).
     @std.Json(rename: "ai.stop") Stop { @std.Json(omit_empty: true) chat: Option<str> = .None }
@@ -254,8 +254,9 @@ pub enum AiCommand {
     /// Copy answer `turn` (counted from 1), or the last one when it's left out.
     @std.Json(rename: "ai.copy") Copy { @std.Json(omit_empty: true) turn: Option<u64> = .None }
     /// Save the Code Mode program answer `turn` ran (counted from 1; the last answer that ran
-    /// one when it's left out) as a command called `title` that reruns it with no model.
-    @std.Json(rename: "ai.save") Save { @std.Json(omit_empty: true) turn: Option<u64> = .None, @std.Json(omit_empty: true) title: Option<str> = .None }
+    /// one when it's left out) as a command called `title` that reruns it with no model. With
+    /// `answer`, a model then answers the question again from what the program returned.
+    @std.Json(rename: "ai.save") Save { @std.Json(omit_empty: true) turn: Option<u64> = .None, @std.Json(omit_empty: true) title: Option<str> = .None, answer: bool = false }
     @std.Json(rename: "ai.paste") Paste
     @std.Json(rename: "ai.history") History
     @std.Json(rename: "ai.show") Show { @std.Json(omit_empty: true) chat: Option<str> = .None }

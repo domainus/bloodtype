@@ -13,7 +13,7 @@ pub fn ai_command(mut s: State, does: bloodtype.control.AiCommand, mut cmds: ui.
         .Open { prompt, .. } => { open_ai(mut s, prompt, mut cmds); return .Now(bloodtype.control.Reply.done("quick ai open")) }
         .Copy { turn } => return .Now(copy_answer(mut s, turn))
         .Paste => return .Now(paste_answer(mut s, mut cmds))
-        .Save { turn, title } => return match save_answer(mut s, ask, turn, title) { .None => .Later, .Some(why) => .Now(why) }
+        .Save { turn, title, answer } => return match save_answer(mut s, ask, turn, title, answer) { .None => .Later, .Some(why) => .Now(why) }
         // Files that aren't there are refused, which takes a look at the disk.
         .Attach { files } => { s.jobs.push(.Ai(.Check { ask, files: files.clone() })); return .Later }
         _ => {}
@@ -60,9 +60,9 @@ priv fn paste_answer(mut s: State, mut cmds: ui.Cmds<Msg>) -> bloodtype.control.
 }
 
 /// Save as Command: has a worker write the plugin's files. Answers only when it can't.
-priv fn save_answer(mut s: State, ask: u64, turn: Option<u64>, title: Option<str>) -> Option<bloodtype.control.Reply> {
+priv fn save_answer(mut s: State, ask: u64, turn: Option<u64>, title: Option<str>, answers: bool) -> Option<bloodtype.control.Reply> {
     try {
-        let saving = s.ai.engine.save_command(turn, title, bloodtype.plugins.CONTRACT, s.now_ms)?
+        let saving = s.ai.engine.save_command(turn, title, answers, bloodtype.plugins.CONTRACT, s.now_ms)?
         s.jobs.push(.Ai(.Save { ask, program: saving.program.clone(), files: saving.files.clone(), dir: "${s.config}/plugins/${bloodtype.ai.SAVED_PLUGIN}" }))
         .None
     } catch { bloodtype.ai.CantSave { code, why } => { s.toast = .Some(why.clone()); .Some(bloodtype.control.Reply.error(code, why)) } }
@@ -76,7 +76,8 @@ pub fn run_ai(mut s: State, does: bloodtype.launcher.AiDoes, chat: Option<str>, 
         .Paste => { let _ = paste_answer(mut s, mut cmds) }
         .Copy => { let _ = copy_answer(mut s, .None) }
         .Regenerate => tell(mut s, .Regenerate { now_ms: s.now_ms }, mut cmds)
-        .Save => { let _ = save_answer(mut s, 0, .None, .None) }
+        .Save => { let _ = save_answer(mut s, 0, .None, .None, false) }
+        .SaveAnswering => { let _ = save_answer(mut s, 0, .None, .None, true) }
         .New => tell(mut s, .New { now_ms: s.now_ms }, mut cmds)
         .History => open_history(mut s, mut cmds)
         .Open => {
@@ -104,8 +105,12 @@ pub fn ai_actions(s: State) -> Vec<bloodtype.launcher.Action> {
         out.push(bloodtype.launcher.Action.ai("Copy Answer", "cmd+shift+c", .Copy))
     }
     if !busy && !e.live.chat.turns.is_empty() { out.push(bloodtype.launcher.Action.ai("Ask Again", "cmd+r", .Regenerate)) }
-    // The code the answer ran, kept as a command that reruns it with no model.
-    if !busy && e.live.chat.turns.any({ t => t.reply.program().is_some() }) { out.push(bloodtype.launcher.Action.ai("Save as Command", "cmd+s", .Save)) }
+    // The code the answer ran, kept as a command that reruns it: with no model, or with one to put
+    // what it returns in words.
+    if !busy && e.live.chat.turns.any({ t => t.reply.program().is_some() }) {
+        out.push(bloodtype.launcher.Action.ai("Save as Command", "cmd+s", .Save))
+        out.push(bloodtype.launcher.Action.ai("Save as Command with AI Answer", "cmd+shift+s", .SaveAnswering))
+    }
     out.push(bloodtype.launcher.Action.ai("New Chat", "cmd+n", .New))
     out.push(bloodtype.launcher.Action.ai("Chat History", "cmd+y", .History))
     out

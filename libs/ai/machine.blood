@@ -42,7 +42,7 @@ priv fn turn(mut ai: Ai, event: Event, mut out: Out) {
             store(ai.store.save("model", ai.pick), mut out)
             out.effects.push(.ModelsChanged)
         }
-        .AskHeadless { ask, prompt } => ask_headless(mut ai, ask, prompt, mut out)
+        .AskHeadless { ask, prompt, bare } => ask_headless(mut ai, ask, prompt, bare, mut out)
         .Connected { found } => connected(mut ai, found, mut out)
         .Lost => lost(mut ai, mut out)
         .Resync => resync(mut ai, mut out)

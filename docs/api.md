@@ -358,7 +358,7 @@ What `BloodType.Run(command, args)` may send: Blood Type's own commands, the sam
 | `camera.mirror` | `bloodtype` | `done`, `unchanged` | Flip the preview and photos left to right. |
 | `camera.close` | `bloodtype` | `done`, `unchanged` | Leave the camera preview. |
 | `ai.open` | `bloodtype` | `done`, `unchanged` | Show Quick AI; with TEXT, ask it in a new chat (--ask), or leave it typed in. |
-| `ai.ask` | `bloodtype` | `answer` | Ask TEXT in a session of its own that never shows, and print the whole answer once it's done. |
+| `ai.ask` | `bloodtype` | `answer` | Ask TEXT in a session of its own that never shows, and print the whole answer once it's done; with --bare the model gets no tools. |
 | `ai.stop` | `bloodtype` | `done`, `unchanged` | Stop the answer coming in: the chat showing's, or CHAT's (showing or running in the background). |
 | `ai.switch` | `bloodtype` | `done`, `unchanged` | Show the chat running in the background that most needs a look (⌘J): one waiting on you, then one that ended, then the one running longest. |
 | `ai.new` | `bloodtype` | `done`, `unchanged` | Start a new, empty chat. |

@@ -123,7 +123,7 @@ pub struct Headless { pub ask: u64, pub asking: Asking }
 @derive(Eq, Show)
 pub enum Asking {
     /// Asked before the service was found: sent once it is.
-    Queued { prompt: str }
+    Queued { prompt: str, bare: bool }
     Creating
     Answering { session: str, text: str }
     /// It ended well: the stored answer is being read, `text` standing in if it can't be.
@@ -191,8 +191,8 @@ pub enum Event {
     PickModel { pick: Pick }
     /// The plugin that `Ai.save_command` made is written: keep its program.
     SavedCommand { program: Program }
-    /// A headless question. The caller numbers it, and `Effect.Settle` answers under that number.
-    AskHeadless { ask: u64, prompt: str }
+    /// A headless question, with no tools when it's `bare`. The caller numbers it, and `Effect.Settle` answers under that number.
+    AskHeadless { ask: u64, prompt: str, bare: bool }
 
     // From the workers.
 
@@ -263,7 +263,7 @@ pub enum Job {
     /// Find the service, or start it.
     Connect
     Send { server: Server, out: Outgoing }
-    SendHeadless { server: Server, ask: u64, model: Option<ModelRef>, prompt: str }
+    SendHeadless { server: Server, ask: u64, model: Option<ModelRef>, prompt: str, bare: bool }
     Interrupt { server: Server, session: str }
     Reply { server: Server, session: str, request: str, decision: Decision }
     ReplyForm { server: Server, session: str, form: str, answers: Answers }

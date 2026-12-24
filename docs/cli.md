@@ -76,7 +76,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `bloodtype camera mirror` | flip the preview and photos left to right |
 | `bloodtype camera close` | leave the camera preview |
 | `bloodtype ai [open [TEXT...] [--ask]]` | show Quick AI; with TEXT, ask it in a new chat (--ask), or leave it typed in |
-| `bloodtype ai ask TEXT...` | ask TEXT in a session of its own that never shows, and print the whole answer once it's done |
+| `bloodtype ai ask TEXT... [--bare]` | ask TEXT in a session of its own that never shows, and print the whole answer once it's done; with --bare the model gets no tools |
 | `bloodtype ai stop [CHAT]` | stop the answer coming in: the chat showing's, or CHAT's (showing or running in the background) |
 | `bloodtype ai switch` | show the chat running in the background that most needs a look (⌘J): one waiting on you, then one that ended, then the one running longest |
 | `bloodtype ai new` | start a new, empty chat |
@@ -96,7 +96,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `bloodtype ai model MODEL\|default` | ask with MODEL (provider/model, its id or its name) from the next question on; default follows OpenCode's |
 | `bloodtype ai attach FILE...` | show Quick AI with FILEs in the composer, sent with the next question (pictures show as thumbnails), as ⌘V of files copied in Finder does |
 | `bloodtype ai servers` | the MCP servers set up in OpenCode, which @NAME in root search and the "Ask NAME" commands (run ask:NAME) ask Quick AI with |
-| `bloodtype ai save [N] [TITLE...]` | save the Code Mode program answer N ran (the last one that ran one) as a command called TITLE that reruns it with no model |
+| `bloodtype ai save [N] [TITLE...] [--answer]` | save the Code Mode program answer N ran (the last one that ran one) as a command called TITLE that reruns it with no model; with --answer, a model then answers from what it returned |
 | `bloodtype quit` | quit Blood Type |
 | `bloodtype version` | this build's version, and the running app's when it's another build |
 

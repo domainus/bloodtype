@@ -145,7 +145,7 @@ test "deleting every chat stops them and saves none again" {
 
 test "a headless question is answered once, and nobody is asked anything for it" {
     let ai = ready()
-    let _ = step(mut ai, .AskHeadless { ask: 7, prompt: "hi" })
+    let _ = step(mut ai, .AskHeadless { ask: 7, prompt: "hi", bare: false })
     let _ = step(mut ai, .HeadlessCreated { ask: 7, session: "s1" })
     let refused = jobs(heard(mut ai, .Permission { ask: PermissionAsk { request: "p", action: "bash", resources: [], message: .None } }))
     assert(refused.any { j => j is .Reply { decision: .Reject, .. } })
@@ -161,7 +161,7 @@ test "a headless question is answered once, and nobody is asked anything for it"
 
 test "the service going away ends what was in flight" {
     let ai = answering()
-    let _ = step(mut ai, .AskHeadless { ask: 7, prompt: "hi" })
+    let _ = step(mut ai, .AskHeadless { ask: 7, prompt: "hi", bare: false })
     assert(settled_with(step(mut ai, .Lost)).len() == 1)
     assert(ai.live.last_end() is .Failed { .. } && ai.asks.is_empty())
 }
@@ -191,11 +191,15 @@ test "a program an answer ran becomes a command" {
     let _ = heard(mut ai, .ToolCalled { call: "t", program: .Some("const r = await tools.linear.list_issues({ mine: true });\ntools.bloodtype.hotkeys_list({});\nr.issues") })
     let _ = heard(mut ai, .ToolEnded { call: "t", failed: false })
     let _ = heard(mut ai, .Finished { how: .Succeeded })
-    let saving = ai.save_command(.None, .Some("My Issues"), "1.0", NOW)?
+    let saving = ai.save_command(.None, .Some("My Issues"), false, "1.0", NOW)?
     assert(saving.program.id == "my-issues")
     assert(file_of(saving.files, "programs/my-issues.js").contains("\nreturn r.issues\n"))
     assert(file_of(saving.files, "init.js").contains("bloodtype: { hotkeys_list: run(\"hotkeys.list\") }, linear: { list_issues: mcp(\"linear\", \"list_issues\") }"))
     let _ = step(mut ai, .SavedCommand { program: saving.program.clone() })
-    assert(ai.save_command(.None, .Some("My Issues"), "1.0", NOW)?.program.id == "my-issues-2")
+    assert(ai.save_command(.None, .Some("My Issues"), false, "1.0", NOW)?.program.id == "my-issues-2")
+    // With an answer, the model is handed the question, and gets no tools.
+    let answering_one = ai.save_command(.None, .Some("In Words"), true, "1.0", NOW)?
+    assert(file_of(answering_one.files, "init.js").contains("\"why?\");\n") && file_of(answering_one.files, "init.js").contains("bare: true"))
+    assert((try callees("tools.a.b(); llm(1)")) is .Ok(_))
     assert((try callees("tools.a.b(); fetch(1)")) is .Err(_))
 }

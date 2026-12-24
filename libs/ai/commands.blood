@@ -18,7 +18,7 @@ pub enum Handled {
 pub fn Ai.command(mut ai: Ai, c: bloodtype.control.AiCommand, ask: u64, now_ms: u64, mut effects: Vec<Effect>) -> Handled {
     let reply = match c {
         .Open { .. } | .Copy { .. } | .Paste | .Save { .. } => { return .App }
-        .Ask { prompt } => { effects.append_move(step(mut ai, .AskHeadless { ask, prompt: prompt.clone() })); return .Later }
+        .Ask { prompt, bare } => { effects.append_move(step(mut ai, .AskHeadless { ask, prompt: prompt.clone(), bare })); return .Later }
         .Show { chat } => if chat is .Some(id) && id != ai.live.chat.id {
             effects.push(.Store { task: .Read { ask, chat: id.clone() } })
             return .Later
