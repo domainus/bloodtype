@@ -400,7 +400,7 @@ selection when it's left empty. Bind the hotkey the user wants with
 
 ```js
 // permissions = ["selection", "bloodtype"]
-const Selection = ctx.GetService("Selection"), Blood Type = ctx.GetService("BloodType"), Toast = ctx.GetService("Toast");
+const Selection = ctx.GetService("Selection"), BloodType = ctx.GetService("BloodType"), Toast = ctx.GetService("Toast");
 ctx.AddCommand({
     id: "explain", title: "Explain Selection", arguments: [{ name: "text", placeholder: "Text" }],
     run: async ({ arguments: { text: typed } }) => {
