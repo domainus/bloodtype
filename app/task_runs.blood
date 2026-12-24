@@ -50,7 +50,7 @@ priv fn new_task(s: State, plugin: str, id: str) -> Task {
 
 /// The permission a trigger needs.
 priv fn trigger_permission(g: bloodtype.plugins.Trigger) -> Option<str> {
-    match g.kind { "clipboard" => .Some("clipboard.read"), "calendar" => .Some("calendar"), "files" => .Some("files.watch:${g.folder}"), "app" => .Some("apps.watch"), _ => .None }
+    match g.kind { "clipboard" => .Some("clipboard.read"), "calendar" => .Some("calendar"), "files" => .Some("files.watch:${g.folder}"), "app" => .Some("apps.watch"), "mcp" => .Some("mcp.events"), _ => .None }
 }
 
 /// Switches off tasks whose triggers need a permission the user hasn't allowed (built-in plugins are
@@ -117,7 +117,7 @@ fn task_settled(mut s: State, plugin: str, id: str, run: u64, result: Result<std
 }
 
 /// Runs every task one of whose triggers `fires` answers for.
-priv fn fire_tasks(mut s: State, fires: |bloodtype.plugins.Trigger| -> Option<Fire>) {
+fn fire_tasks(mut s: State, fires: |bloodtype.plugins.Trigger| -> Option<Fire>) {
     for i in 0..s.host.tasks.list.len() {
         let fire: Option<Fire> = .None
         for g in s.host.tasks.list[i].triggers { if fire is .None { fire = fires(g) } }
@@ -207,6 +207,12 @@ pub fn switch_task(mut s: State, key: str, on: bool) -> Result<(), str> {
     .Ok(())
 }
 
+/// What a waiting task says of itself: that it waits, or why a server's events don't reach it.
+priv fn waits(s: State, t: Task) -> str {
+    for g in t.triggers { if g.kind == "mcp" { if s.host.watch.mcp.state(mcp_watch(g)) is .Failed { why } { return "not hearing ${g.server}: ${why}" } } }
+    "waiting"
+}
+
 /// Every task as `bloodtype tasks` and Settings show it.
 pub fn task_rows(s: State) -> Vec<bloodtype.control.TaskInfo> {
     let out: Vec<bloodtype.control.TaskInfo> = []
@@ -219,7 +225,7 @@ pub fn task_rows(s: State) -> Vec<bloodtype.control.TaskInfo> {
             plugin: t.plugin.clone()
             triggers: [trigger_line(g) for g in t.triggers]
             on: !t.is_off()
-            status: match t.phase { .Idle => "waiting", .Running { .. } => "running", .Resting { until, .. } => "failed; trying again ${clock.near(until, s.now_ms)}", .Off(why) => why.reason() }
+            status: match t.phase { .Idle => waits(s, t), .Running { .. } => "running", .Resting { until, .. } => "failed; trying again ${clock.near(until, s.now_ms)}", .Off(why) => why.reason() }
             last_run: if t.kept.last_run is .Some(at) { Option.Some(clock.near(at, s.now_ms)) } else { .None }
             next_run: next
             last_error: t.last_error.clone()

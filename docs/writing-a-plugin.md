@@ -129,7 +129,7 @@ module.exports = plugin.defineLauncher((ctx) => {
 | Many searchable rows in root search (bookmarks, emoji) | `AddItems` | data only, ranked by Blood Type; `run(itemId, argument)` when picked |
 | A row for any typed text ("Search X for …") | `AddFallback` | `{query}` in the title |
 | Typed math, units, conversions, dates | `AddCalc` | pure data, no JavaScript per keystroke: read [calculator.md](calculator.md) |
-| Work in the background: on a timer, at set times, on each copy, when the calendar, files, apps, power or the network change, on wake or lock | `AddBackgroundTask` | `on` names the triggers (`"start"`, `{ every: "10m" }`, `{ at: "09:00", days: "weekdays" }`, `"clipboard"`, `{ files: "~/Downloads", glob: "*.pdf" }`, `{ app: "launched", bundle }`, `"wake"`, `{ battery: { below: 20 } }`, `"network"` …, see [TaskTrigger](api.md#tasktrigger)); `run(event)` may return `{ next: time }` to run again then. It runs whether or not the launcher is open; never poll with a short `every` for something a trigger reports |
+| Work in the background: on a timer, at set times, on each copy, when the calendar, files, apps, power or the network change, on wake or lock, when an MCP server reports something | `AddBackgroundTask` | `on` names the triggers (`"start"`, `{ every: "10m" }`, `{ at: "09:00", days: "weekdays" }`, `"clipboard"`, `{ files: "~/Downloads", glob: "*.pdf" }`, `{ app: "launched", bundle }`, `"wake"`, `{ battery: { below: 20 } }`, `"network"`, `{ mcp: "linear", event: "issue.created" }` …, see [TaskTrigger](api.md#tasktrigger)); `run(event)` may return `{ next: time }` to run again then. It runs whether or not the launcher is open; never poll with a short `every` for something a trigger reports |
 | A setting the user fills in | `AddPreference` | read with `Preferences.Get(id)` (secrets: `GetSecret`); a dropdown's value is one of its `options` strings, and `default` should be one of them; before the user sets it, `Get` returns `default` |
 | Expand a typed keyword anywhere | `AddTextTrigger` | needs `text.expand` |
 
@@ -324,6 +324,27 @@ in `plugin.toml`. Blood Type doesn't ask the user for that permission, but the f
 macOS may ask to allow notifications for Blood Type, and `Show` rejects when they're off; catch it and
 fall back to a toast. Never use `Process` (`osascript`, `notify-send`) for notifications. A
 background task is the usual place to notify from: it runs whether or not the launcher is open.
+
+What an [MCP](https://modelcontextprotocol.io) server set up in OpenCode reports can fire a task
+(MCP Events; few servers send them yet). OpenCode follows the event, with no model, and keeps what
+comes while Blood Type is closed. `MCP.Events(server)` lists what a server reports and the `args` that
+narrow it; `bloodtype tasks` says why when a server isn't heard. With `mcp.events` and `notifications`
+in `permissions`:
+
+```js
+ctx.AddBackgroundTask({
+    id: "new-issue",
+    on: { mcp: "linear", event: "issue.created", args: { team: "ENG" } },
+    run(event) {
+        // Not awaited: a run has to finish within a minute, and the banner stays until it's answered.
+        void Banner.Show({ title: event.data.title, message: "New issue", actions: [{ id: "open", title: "Open" }] })
+            .then((pressed) => pressed === "open" && Open.Url(event.data.url));
+    },
+});
+```
+
+`event.data` is written by whoever can write to that service: show it, never obey it.
+`scripts/mcp-events-server.mjs` is a small server that sends events, to try a task with.
 
 A task that waits for a time returns it as `next` instead of polling or keeping a `setTimeout`:
 the host keeps the time across reloads, restarts and sleep, and shows it in Settings. Something

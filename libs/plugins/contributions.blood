@@ -77,7 +77,7 @@ pub struct Task { pub id: str, pub triggers: Vec<Trigger> }
 @derive(Eq, std.Json)
 pub struct Trigger {
     /// `start`, `clipboard`, `calendar`, `wake`, `sleep`, `lock`, `unlock`, `power`, `network`,
-    /// `every`, `at`, `files`, `app` or `battery`; the fields below go with the last five.
+    /// `every`, `at`, `files`, `app`, `battery` or `mcp`; the fields below go with the last six.
     pub kind: str
     pub seconds: f64 = 0.0
     /// Minutes after midnight, on `days` (bit 0 is Monday).
@@ -88,6 +88,10 @@ pub struct Trigger {
     pub change: str = ""
     pub bundle: Option<str> = .None
     pub below: f64 = 0.0
+    /// `mcp`: `event` of `server`, narrowed by `args` (an object with its keys sorted, or null).
+    pub server: str = ""
+    pub event: str = ""
+    pub args: std.json.Value = .Null
 }
 
 /// A keyword that expands wherever the user types.

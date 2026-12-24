@@ -199,6 +199,8 @@ pub enum Event {
     Lost
     /// The event stream opened, or opened again: events may have been missed.
     Resync
+    /// Blood Type's plugin in OpenCode has news of the MCP events watched, which is `Watching`'s to hear.
+    WatchesChanged
     Session { session: str, did: Did }
     /// A question's new session exists. Posted before its question is, so its events find it.
     SessionCreated { chat: str, ask: u64, session: str }

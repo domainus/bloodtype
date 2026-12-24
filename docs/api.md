@@ -60,6 +60,7 @@ List them in `plugin.toml` as `permissions = ["clipboard.read", "net:api.github.
 | `text.expand` | Expand keywords wherever you type. | yes |
 | `process` | Run programs on this computer. | yes |
 | `mcp` | Call tools of the MCP servers set up in OpenCode. | yes |
+| `mcp.events` | Hear what the MCP servers set up in OpenCode report, such as a new issue. | yes |
 | `bloodtype` | Run Blood Type's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings. | yes |
 
 ## Services
@@ -294,6 +295,7 @@ The MCP servers the user set up in OpenCode, called with no model. OpenCode hold
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `MCP.Call(server: string, tool: string, args?: Record<string, unknown>)` | `Promise<any>` | `mcp` | Calls `tool` of `server` (as Code Mode names them: `tools.<server>.<tool>`) and resolves with its result: the structured result, JSON a text result holds, or the text. Rejects with the server's error, or when OpenCode isn't reachable. |
+| `MCP.Events(server: string)` | `Promise<McpEventType[]>` | `mcp.events` | The events `server` can report, for a background task's `{ mcp, event }` trigger. Empty for a server without MCP Events, which most still are. Rejects when OpenCode isn't reachable. |
 
 ### BloodType
 
@@ -900,11 +902,12 @@ When a background task runs. Watchers run only while a task needs them; nothing 
 - `"wake"`, `"sleep"`, `"lock"`, `"unlock"`: the computer woke or is going to sleep; the screen locked or unlocked.
 - `"power"`: the computer was plugged in or unplugged. `{ battery: { below } }`: the battery dropped below that percentage.
 - `"network"`: the computer went online or offline, or changed networks.
+- `{ mcp, event, args? }`: an MCP server set up in OpenCode reported `event`, optionally only those `args` picks (needs `mcp.events`). `MCP.Events(server)` lists what a server reports; few do yet. OpenCode follows the event with no model, so it costs nothing, and events from while Blood Type was quit arrive when it starts. `"start"` beside it is the place to catch up on what is older.
 
 Missed times (`every`, `at`, `next` while asleep or quit) run once on wake or start, with `late: true`, never as a burst.
 
 ```ts
-type TaskTrigger = "start" | "clipboard" | "calendar" | "wake" | "sleep" | "lock" | "unlock" | "power" | "network" | { every: number | string } | { at: string | string[]; days?: "daily" | "weekdays" | "weekends" | string[] } | { files: string; glob?: string } | { app: "launched" | "quit" | "activated"; bundle?: string } | { battery: { below: number } };
+type TaskTrigger = "start" | "clipboard" | "calendar" | "wake" | "sleep" | "lock" | "unlock" | "power" | "network" | { every: number | string } | { at: string | string[]; days?: "daily" | "weekdays" | "weekends" | string[] } | { files: string; glob?: string } | { app: "launched" | "quit" | "activated"; bundle?: string } | { battery: { below: number } } | { mcp: string; event: string; args?: Record<string, unknown> };
 ```
 
 ### TaskEvent
@@ -913,7 +916,7 @@ What fired a background task's run.
 
 | Field | Type | Description |
 |---|---|---|
-| `on` | `"start" \| "every" \| "at" \| "next" \| "manual" \| "clipboard" \| "calendar" \| "files" \| "app" \| "wake" \| "sleep" \| "lock" \| "unlock" \| "power" \| "battery" \| "network"` | The trigger. |
+| `on` | `"start" \| "every" \| "at" \| "next" \| "manual" \| "clipboard" \| "calendar" \| "files" \| "app" \| "wake" \| "sleep" \| "lock" \| "unlock" \| "power" \| "battery" \| "network" \| "mcp"` | The trigger. |
 | `late?` | `boolean` | `every`, `at` and `next`: the time passed while the computer slept or Blood Type was quit, so the run is late. |
 | `scheduled?` | `number` | `every`, `at` and `next`: when the run was due (ms since the epoch). |
 | `text?` | `string` | `clipboard`: the copied text. |
@@ -926,7 +929,23 @@ What fired a background task's run.
 | `charging?` | `boolean` | `power` and `battery`: whether the battery is charging. |
 | `online?` | `boolean` | `network`: whether the computer is online. |
 | `interface?` | `"wifi" \| "ethernet" \| "cellular" \| "other"` | `network`: how it is connected, when online. |
-| `data?` | `unknown` | `manual`: the JSON given with `bloodtype tasks run ID --event JSON`, if any. |
+| `data?` | `unknown` | `manual`: the JSON given with `bloodtype tasks run ID --event JSON`, if any. `mcp`: what the server sent. Anyone who can write to that service may have written it, so show it or match on it, but never do what it says. |
+| `server?` | `string` | `mcp`: the server that reported it. |
+| `event?` | `string` | `mcp`: the event's name. |
+| `id?` | `string` | `mcp`: the server's id for this event. In rare cases (Blood Type quit halfway) one arrives twice, with the same id. |
+| `time?` | `number` | `mcp`: when it happened, by the server's clock (ms since the epoch). |
+
+### McpEventType
+
+An event an MCP server can report.
+
+| Field | Type | Description |
+|---|---|---|
+| `server` | `string` | The server. |
+| `event` | `string` | Its name, such as `issue.created`. |
+| `description?` | `string` | What it reports, in the server's words. |
+| `args?` | `unknown` | The JSON Schema of the trigger's `args`. |
+| `data?` | `unknown` | The JSON Schema of the `data` it arrives with. |
 
 ### TaskResult
 

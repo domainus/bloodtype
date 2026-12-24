@@ -30,6 +30,7 @@ priv fn told(e: Event) -> str {
         .Trouble { why } => why.clone()
         .Prepared { result, .. } => match result { .Ok(a) => "kept ${a.name} ${a.mime}", .Err(why) => why.clone() }
         .Resync => "resync"
+        .WatchesChanged => "watches changed"
         .Lost => "lost"
         .ModelsChanged => "models changed"
         .Connected { found } => if found is .Err(why) { why.message() } else { "connected" }

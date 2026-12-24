@@ -45,6 +45,7 @@ priv fn turn(mut ai: Ai, event: Event, mut out: Out) {
         .Connected { found } => connected(mut ai, found, mut out)
         .Lost => lost(mut ai, mut out)
         .Resync => resync(mut ai, mut out)
+        .WatchesChanged => {}
         .Session { session, did } => session_did(mut ai, session, did, mut out)
         .SessionCreated { chat, ask, session } => on_chat(mut ai, chat, mut out) { mut l, _, mut o => l.session_created(ask, session, mut o) }
         .Sent { chat, ask, session, result } => sent(mut ai, chat, ask, session, result, mut out)
