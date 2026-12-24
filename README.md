@@ -35,7 +35,7 @@ cd bloodtype
 scripts/build-app.sh --install
 ```
 
-That builds `Blood Type.app`, puts it in `/Applications`, links the `bloodtype` command and opens the app. To update, run `git pull && scripts/build-app.sh --install`. Keep one copy or the other: before switching to Homebrew, quit Blood Type and delete the app and the `bloodtype` link. Your settings stay.
+That builds `Blood Type.app`, puts it in `/Applications`, links the `bloodtype` command and opens the app. To update, run `git pull && scripts/build-app.sh --install`. Add `--demos` to include the demo plugins. Keep one copy or the other: before switching to Homebrew, quit Blood Type and delete the app and the `bloodtype` link. Your settings stay.
 
 ### Permissions
 

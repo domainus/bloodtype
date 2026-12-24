@@ -64,7 +64,7 @@ First of all, that it links: the build names several frameworks and one undocume
 - A password field on a web page and in a native app: its contents appear nowhere. 1Password is refused.
 - Ask About This Window from the launcher and from a hotkey: a chip named after the window, a click on it
   opens the text, ⌫ removes it, nothing is sent before ↵.
-- Demo Draft a Reply with a hotkey: the reply lands in the app you were in.
+- Demo Draft a Reply (`scripts/build-app.sh --install --demos`) with a hotkey: the reply lands in the app you were in.
 - Without Accessibility: it says so and System Settings opens at the list.
 
 ## System actions

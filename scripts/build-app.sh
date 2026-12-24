@@ -4,6 +4,8 @@
 #   scripts/build-app.sh             build build/app/Blood Type.app
 #   scripts/build-app.sh --install   ...then quit any running Blood Type, replace the one in
 #                                          /Applications, link the CLI, open it
+#   scripts/build-app.sh --demos     ...with the demo plugins (plugins/demo-*), for development;
+#                                          goes with --install. Releases never have them.
 #
 # macOS grants Accessibility, the camera and calendars to the app that asks, so it has to be a bundle:
 # a bare program run from Terminal borrows Terminal's.
@@ -24,11 +26,13 @@
 set -euo pipefail
 
 INSTALL=0
+DEMOS=0
 OUT=
 for arg in "$@"; do
   case "$arg" in
     --install) INSTALL=1 ;;
-    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --demos) DEMOS=1 ;;
+    -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "build-app.sh: unknown flag $arg" >&2; exit 2 ;;
     *) OUT=$arg ;;
   esac
@@ -108,6 +112,7 @@ cp "$BIN" "$APP/Contents/MacOS/$NAME"
 # Fonts, icons, plugins and themes: the program finds them here (app/bundle.blood).
 # -L: the plugins and docs among them are links.
 cp -RL "$ROOT/resources/." "$APP/Contents/Resources/"
+[ "$DEMOS" = 1 ] || rm -rf "$APP/Contents/Resources/plugins"/demo-*
 cp "$ROOT/icon/icon.icns" "$APP/Contents/Resources/icon.icns"
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
 plist > "$APP/Contents/Info.plist"

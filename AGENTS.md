@@ -6,7 +6,7 @@
 
 [`ARCHITECTURE.md`](ARCHITECTURE.md) has each package, what it may reach, and "Where does it go?".
 
-- **`plugins/`**: the built-in JavaScript plugins, and the default place for a new feature. A change here needs no build. Start one with `scripts/new-plugin.sh <id>`.
+- **`plugins/`**: the built-in JavaScript plugins, and the default place for a new feature. A change here needs no build. Start one with `scripts/new-plugin.sh <id>`. The `demo-*` ones show off the contract: running with `--resources resources` has them, the packaged app only with `scripts/build-app.sh --demos`.
 - **`libs/`**: headless engines, one package each (search, calculator, launcher, plugins, Quick AI, the OS layer…), and `kit`, the look.
 - **`app/`**: the app itself: a pure `update`, the views, and workers for anything that waits.
 - **`contract/`**: the plugin contract. TypeScript, docs and the app's own list of methods are generated from it.
