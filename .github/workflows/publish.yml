@@ -41,7 +41,7 @@ jobs:
           BLOODTYPE_DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          git fetch --quiet --depth 1 origin "refs/heads/$BRANCH"
+          git fetch --quiet origin "refs/heads/$BRANCH"
           git show FETCH_HEAD:Blood-Type.zip > "$RUNNER_TEMP/Blood-Type.zip"
           echo "$SHA256  $RUNNER_TEMP/Blood-Type.zip" | sha256sum --check
           scripts/publish.sh "$RUNNER_TEMP/Blood-Type.zip"
