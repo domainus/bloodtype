@@ -48,6 +48,7 @@ BIN="$ROOT/build/$NAME"
 VERSION=$(sed -n 's/^pub const VERSION: str = "\(.*\)"$/\1/p' "$ROOT/app/server.blood")
 [ -n "$VERSION" ] || { echo "build-app.sh: no VERSION in app/server.blood" >&2; exit 1; }
 BUILD=${BLOODTYPE_BUILD:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 0)}
+COMMIT=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)  # scripts/publish.sh reads it back
 
 # LSUIElement: no Dock icon and no menu bar of its own, as Raycast and Tinycast. The usage strings are
 # what macOS shows when Blood Type first asks.
@@ -65,6 +66,7 @@ plist() {
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD</string>
+  <key>BloodTypeCommit</key><string>$COMMIT</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>

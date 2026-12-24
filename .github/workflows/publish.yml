@@ -1,0 +1,47 @@
+name: Publish
+
+# Manual only: publishes a Blood-Type.zip that was built elsewhere (`scripts/release.sh --zip` on a
+# Mac), so it needs no Mac runner. The zip comes as Blood-Type.zip at the top of a throwaway branch,
+# never merged. scripts/publish.sh checks it against main's history. Then point the tap at it (see
+# scripts/publish.sh).
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: The branch that holds Blood-Type.zip
+        required: true
+      sha256:
+        description: The zip's SHA-256
+        required: true
+      dry_run:
+        description: Check the zip and publish nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check and publish
+        env:
+          BRANCH: ${{ inputs.branch }}
+          SHA256: ${{ inputs.sha256 }}
+          BLOODTYPE_DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --quiet --depth 1 origin "refs/heads/$BRANCH"
+          git show FETCH_HEAD:Blood-Type.zip > "$RUNNER_TEMP/Blood-Type.zip"
+          echo "$SHA256  $RUNNER_TEMP/Blood-Type.zip" | sha256sum --check
+          scripts/publish.sh "$RUNNER_TEMP/Blood-Type.zip"
