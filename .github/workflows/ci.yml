@@ -25,7 +25,6 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: scripts/guardrails.sh
-      - run: bun test tools/raycast
       - run: shellcheck scripts/install-linux.sh packaging/linux/bloodtype.sh
 
   linux:

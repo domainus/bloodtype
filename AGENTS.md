@@ -23,7 +23,7 @@
 - **Tests** sit beside the code as `*_tests.blood`. State machines are model checked with `verify`: a new one gets its invariants checked over every reachable state. Prefer that to examples. How something looks is judged from a snap.
 - **Changing the plugin contract:** edit `contract/contract.json` (and `contract/commands.d.ts` when a command's arguments or reply change), run `python3 scripts/gen-contract.py`, then implement it in `app/services.blood` or `resources/runtime.js`. Never edit a generated file by hand; each says so at its top.
 - Keep personal paths, hostnames and credentials out of code, scripts and commits.
-- GitHub Actions runs CI on Linux for each pull request and push to `main`: the checks above, the tests, a build, a snap and the installer. The other workflow, Release, is started by hand when a Homebrew build is wanted; then the tap is updated by hand (`scripts/release.sh` says how).
+- GitHub Actions runs the checks in `.github/workflows` for pull requests by itself. Release is the exception: it is started by hand when a Homebrew build is wanted; then the tap is updated by hand (`scripts/release.sh` says how).
 
 ## The macOS code
 

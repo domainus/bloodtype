@@ -24,7 +24,7 @@ flowchart LR
 | | Where | Who changes it |
 |---|---|---|
 | Built-in plugins (`units`, `dates`, `quicklinks`, `snippets`, …) | inside Blood Type | nobody: they are read-only. Read them as examples. |
-| Your plugins | `<config>/bloodtype/plugins/<id>/` (macOS: `~/Library/Application Support/Blood Type/plugins`, Linux: `~/.config/bloodtype/plugins`) | you, through `plugins_save` |
+| Your plugins | `<config>/bloodtype/plugins/<id>/` (macOS: `~/Library/Application Support/bloodtype/plugins`, Linux: `~/.config/bloodtype/plugins`) | you, through `plugins_save` |
 
 A user plugin can't take a built-in plugin's id, and can't redefine a calculator name a built-in
 plugin owns. To extend a built-in plugin, make a new plugin that builds on its names (a calculator

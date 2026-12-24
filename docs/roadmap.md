@@ -5,7 +5,6 @@ Blood Type is not aiming for Raycast parity. [Tinycast](https://github.com/abue-
 ## In progress
 
 - **Linux on Wayland, for Bazzite:** hotkeys through KGlobalAccel, pasting, windows and system actions on KDE Plasma, and an installer for systems with a read-only `/usr`. It compiles on a Mac; nobody has built or run it on Bazzite yet. [`linux.md`](linux.md) has what works where, and the list to try.
-- **Raycast extensions:** a translation layer that turns a Raycast extension into a Blood Type plugin: [`raycast.md`](raycast.md). It is for reusing extensions, not for matching Raycast's features.
 
 ## Next
 
