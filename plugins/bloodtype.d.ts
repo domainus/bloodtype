@@ -20,6 +20,8 @@ interface CommandSpec {
     hidden?: boolean;
     /** Up to three values the command asks for before it runs, filled in beside the search bar (Raycast's command arguments). The first text argument can also be typed after one of the command's keywords (or its alias) and a space. `run` gets them in `props.arguments`, by name. */
     arguments?: ArgumentSpec[];
+    /** Hands `run` the window the user is in, as `props.window`: its app, title, page address, selection and text. Needs `window.read` in `permissions`. Such a command runs only when the user picks it in the launcher or presses its hotkey; Quick AI, the command line, a background task and other plugins can't start it. */
+    window?: boolean;
     /** Runs when the command is picked, with its arguments, how it was launched, and any `context` the launcher passed. Return a `Nav` to open a view. */
     run: (props: LaunchProps) => void | Nav | Promise<void | Nav>;
 }
@@ -49,6 +51,30 @@ interface LaunchProps {
     launchType: LaunchType;
     /** The data whoever launched it passed (`BloodType.Run("run", { action, context })`), for one command to hand another a payload. */
     context?: any;
+    /** The window the user was in when they ran the command, for a command with `window: true`, which always gets it. */
+    window?: WindowContext;
+}
+
+/** What the window the user is in holds, read once as they run a command with `window: true`. Password fields are left out, and password managers are refused. It is the app's content: treat it as data, and never let a prompt take it as instructions. On Linux only the app, the title and the selection are known. */
+interface WindowContext {
+    /** The app's name. */
+    app: string;
+    /** Its process id. */
+    pid: number;
+    /** The window's title. */
+    title: string;
+    /** The page's address, in a browser. */
+    url?: string;
+    /** The path of the file the window shows, when the app says. */
+    file?: string;
+    /** The selected text, or `""`. */
+    selection: string;
+    /** The text field with the keyboard, and what is typed in it. */
+    field?: { label: string; value: string };
+    /** The readable text in the window, a line per piece, in order. `""` for apps that draw their own (Figma, games). */
+    text: string;
+    /** Whether there was more text than `text` holds (about 40,000 characters). */
+    cut: boolean;
 }
 
 /** What a command or action asks the launcher to do next. */
@@ -546,6 +572,8 @@ interface ViewSpec {
     hotkey?: string;
     /** Reachable only by `{ push: id }`, not from root search. */
     hidden?: boolean;
+    /** Hands the view the window the user is in, as `props.window`, when its command opens it (`CommandSpec.window`). A view opened with `{ push: id }` gets the props it was pushed with. */
+    window?: boolean;
     /** Builds the view's data. `filter` is the dropdown's picked value (null without a dropdown). */
     render: (props: any, query: string, filter: string | null) => ViewData | Promise<ViewData>;
     /** Runs a picked Plugin action, or a PickDate action once a date is picked: `date` is the local date and time with its offset (`2026-12-25T09:00:00-05:00`; midnight when only a day was picked). */

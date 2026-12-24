@@ -108,9 +108,10 @@ const $bloodtype = (function () {
     return out;
   }
   function command(spec, kind, local) {
+    if (spec.window === true) declares("window.read", kind + " with `window`");
     return {
       id: world.id + "." + local, title: need(spec, kind, "title"), subtitle: text(spec, "subtitle"), keywords: list(spec, "keywords"),
-      icon: icon(spec), hotkey: text(spec, "hotkey"), arguments: [], opens_view: null, hidden: false,
+      icon: icon(spec), hotkey: text(spec, "hotkey"), arguments: [], opens_view: null, hidden: false, window: spec.window === true,
     };
   }
   const HOOKS = ["render", "onAction", "onSubmit", "onChange", "onSearch", "onSelectionChange", "onDropdownChange", "onLoadMore"];

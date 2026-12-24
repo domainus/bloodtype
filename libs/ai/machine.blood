@@ -441,7 +441,7 @@ priv fn store(change: Option<bloodtype.store.Change>, mut out: Out) {
 
 priv fn attach(mut ai: Ai, from: Pasted, mut out: Out) {
     let id = ai.next()
-    let name = match from { .File { path } => file_name(path), .Image { .. } => "Image.png" }
+    let name = match from { .File { path } => file_name(path), .Image { .. } => "Image.png", .Text { name, .. } => name.clone() }
     ai.tray.push(.Preparing { id, name })
     out.work(.Prepare { id, from: from.clone() })
 }

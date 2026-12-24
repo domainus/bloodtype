@@ -323,6 +323,7 @@ pub fn permission(name: str) -> Option<Permission> {
         "notifications" => .Some(Permission { doc: "Show system notifications.", asks: false })
         "clipboard.read" => .Some(Permission { doc: "Read the clipboard and see every new copy (password managers' entries excluded).", asks: true })
         "selection" => .Some(Permission { doc: "Read what is selected in the app you came from: text, or files in Finder.", asks: true })
+        "window.read" => .Some(Permission { doc: "Read the text in the window you're in, each time you run one of its commands that asks for it.", asks: true })
         "calendar" => .Some(Permission { doc: "Read your calendars and events.", asks: true })
         "net:" => .Some(Permission { doc: "Send HTTP requests to that host.", asks: true })
         "oauth" => .Some(Permission { doc: "Sign in to a web service in the browser and keep its tokens.", asks: true })

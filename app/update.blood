@@ -87,6 +87,7 @@ priv fn land(mut s: State, move done: Landed, mut cmds: ui.Cmds<Msg>) {
         .Native(done) => native_landed(mut s, move done, mut cmds)
         .Served { plugin, id, ok, value, after } => served(mut s, plugin, id, ok, value, after)
         .Front(app) => s.host.front = move app
+        .Glance { wanted, seen } => glanced(mut s, move wanted, seen, mut cmds)
         .Host(done) => host_landed(mut s, move done, mut cmds)
         .Ai(done) => ai_landed(mut s, move done, mut cmds)
     }
@@ -369,6 +370,7 @@ pub fn run(mut s: State, id: bloodtype.launcher.ActionId, launch: Launch, mut cm
             "settings.open" => { dispatch(mut s, .Dismiss, mut cmds); open_settings(mut s, .General) }
             "shell.rescan-apps" => { rescan(mut s); dispatch(mut s, .Dismiss, mut cmds) }
             "shell.reload-plugins" => { ask_reload(mut s); dispatch(mut s, .Dismiss, mut cmds) }
+            "ai.window" => return ask_window(mut s, launch)
             "ai.quick" => open_ai(mut s, .None, mut cmds)
             "ai.history" => open_history(mut s, mut cmds)
             _ => return native_command(mut s, name, mut cmds) ?? .Err("There is no command `${name}`")

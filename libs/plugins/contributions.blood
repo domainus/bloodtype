@@ -30,6 +30,8 @@ pub struct Command {
     pub opens_view: Option<str>
     /// Runs by id, never listed.
     pub hidden: bool
+    /// Gets the window in front (`WindowContext`), and so runs only when the user starts it.
+    pub window: bool = false
 }
 
 @derive(Eq, std.Json)

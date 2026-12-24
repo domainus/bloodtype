@@ -49,6 +49,8 @@ pub struct Host {
     pub gate: Gate
     /// An app on its way out.
     pub removal: bloodtype.uninstall.Removal = bloodtype.uninstall.Removal {}
+    /// Who drives the launcher right now.
+    pub hand: Hand = .Person
     /// Timers to start once this update is done.
     pub later: Vec<Later> = []
     /// The app in front when the panel opened: pasting and window commands act on it.

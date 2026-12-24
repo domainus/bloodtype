@@ -36,7 +36,7 @@ pub fn service(mut s: State, plugin: str, move call: bloodtype.plugins.Call, mut
         .Err(why) => { refuse(mut s, plugin, call.id, why); return }
         .Ok(.Some(permission)) => match verdict(s, plugin, permission) {
             .Allow => {}
-            .Ask => { ask_permission(mut s, plugin, permission, move call, mut cmds); return }
+            .Ask => { ask_permission(mut s, plugin, permission, .Call(move call), mut cmds); return }
             .Refuse(why) => { refuse(mut s, plugin, call.id, why); return }
         }
         _ => {}

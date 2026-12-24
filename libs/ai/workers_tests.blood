@@ -254,6 +254,8 @@ test "files attach with their type, folders and unreadable ones don't, and chats
         let root = attachments(places.dir)
         let file = prepare("${root}/1-1", .File { path: "${places.dir}/x/notes" })?
         assert(file.name == "notes" && file.mime == "text/plain")
+        let window = prepare("${root}/1-4", .Text { name: "Mail – Hi.txt", text: "Dear all" })?
+        assert(window.name == "Mail – Hi.txt" && window.mime == "text/plain" && std.sys.Fs.read_text(window.path)? == "Dear all")
         assert((try prepare("${root}/1-2", .File { path: "${places.dir}/x" })) is .Err(_))
         assert((try prepare("${root}/1-3", .File { path: "${places.dir}/none" })) is .Err(_))
         let store = bloodtype.store.Store { dir: places.dir.clone() }

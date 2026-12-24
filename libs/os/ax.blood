@@ -118,9 +118,12 @@ pub shareable service Accessibility {
     fn press_menu(pid: i64, path: Vec<str>) fails { Refused }
     /// The text selected in the app in front.
     fn selected_text(session: bloodtype.platform.Session) -> str fails { Refused }
+    /// What the window `app` has in front holds, never a password. An app that has to build its text
+    /// first takes up to three seconds. On Linux only the title and the selection.
+    fn window_text(session: bloodtype.platform.Session, app: Running) -> WindowText fails { Refused }
 }
 
-pub layer Accessibility.Native: Accessibility needs { Cf, AxSys, IconSys, AppSys, std.sys.Process, std.sys.Clock } {
+pub layer Accessibility.Native: Accessibility needs { Cf, AxSys, IconSys, AppSys, ClipSys, std.sys.Process, std.sys.Clock, std.sys.Fs } {
     fn trusted(ask: bool) -> bool { mac_trusted(ask) }
     fn windows(pid: Option<i64>) -> Vec<WindowInfo> fails { Refused } { mac_windows(pid)? }
     fn focused_window(pid: i64) -> Option<WindowInfo> fails { Refused } { mac_focused_window(pid)? }
@@ -132,6 +135,9 @@ pub layer Accessibility.Native: Accessibility needs { Cf, AxSys, IconSys, AppSys
     fn press_menu(pid: i64, path: Vec<str>) fails { Refused } { mac_press_menu(pid, path)? }
     fn selected_text(session: bloodtype.platform.Session) -> str fails { Refused } {
         if std.os.macos() { mac_selected_text()? } else { linux_selected(session)? }
+    }
+    fn window_text(session: bloodtype.platform.Session, app: Running) -> WindowText fails { Refused } {
+        if std.os.macos() { mac_window_text(app)? } else { not_a_vault(app.name)?; linux_window_text(session, app)? }
     }
 }
 

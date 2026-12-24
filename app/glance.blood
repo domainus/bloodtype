@@ -1,0 +1,103 @@
+/// Reading the window the user is in, for a plugin command that asks for it (`window: true`) and for
+/// Ask About This Window.
+///
+/// One rule holds for both: the window is read because a person just asked, never because a program did.
+/// So no service or command reads it. It is handed to a command as it starts, and only a pick in the
+/// launcher or a hotkey starts one: not Quick AI, the command line, a background task or a plugin, nor
+/// `bloodtype pick` and `submit`, which drive the launcher as a person would.
+namespace bloodtype
+
+/// Whose doing it is that the launcher acts.
+@derive(Copy, Eq)
+pub enum Hand {
+    Person
+    /// A command being answered (`answer`).
+    Program
+}
+
+/// Who gets the window.
+pub enum Wanted {
+    Command { it: PluginStart }
+    QuickAi
+}
+
+/// The permission a plugin needs for it.
+const WINDOW_READ: str = "window.read"
+
+/// Whether a person started this just now.
+fn by_hand(s: State, launch: Launch) -> bool { started_by_hand(launch.how, s.host.hand) }
+
+priv fn started_by_hand(how: How, hand: Hand) -> bool { hand is .Person && how is .Launcher | .Hotkey }
+
+fn only_by_hand(title: str) -> str { "“${title}” reads the window the user is in, so only they can run it: from the launcher or with its hotkey" }
+
+/// Has a worker read the window; `glanced` goes on from there.
+fn glance(mut s: State, move wanted: Wanted) { s.jobs.push(.Glance { wanted, front: s.host.front.clone() }) }
+
+/// Ask About This Window.
+fn ask_window(mut s: State, launch: Launch) -> Result<(), str> {
+    if !by_hand(s, launch) { return .Err(only_by_hand("Ask About This Window")) }
+    glance(mut s, .QuickAi)
+    .Ok(())
+}
+
+/// The window was read, or why it couldn't be.
+fn glanced(mut s: State, move wanted: Wanted, seen: Result<bloodtype.os.WindowText, str>, mut cmds: ui.Cmds<Msg>) {
+    match seen {
+        .Err(why) => {
+            if wanted is .Command(it) { note(mut s, it.plugin, .Error, why) }
+            // After a hotkey no launcher shows a toast.
+            if s.phase is .Hidden { show_hud(mut s, why) } else { toast_event(mut s, .Show(Toast { title: why.clone(), style: .Failure })) }
+        }
+        .Ok(window) => match move wanted {
+            .Command(it) => {
+                it.props = with_member(it.props, "window", .Some(window_value(window)))
+                go(mut s, it, mut cmds)
+            }
+            .QuickAi => {
+                // Another window joins the question being written; else it starts a chat of its own.
+                let writing = on_ai(s)
+                open_ai(mut s, .None, mut cmds)
+                if !writing && !s.ai.engine.live.chat.turns.is_empty() { tell(mut s, .New { now_ms: s.now_ms }, mut cmds) }
+                tell(mut s, .Attach { files: [.Text { name: chip_name(window), text: window.page() }] }, mut cmds)
+            }
+        }
+    }
+}
+
+/// A `WindowContext`.
+priv fn window_value(w: bloodtype.os.WindowText) -> std.json.Value {
+    try { std.json.decode<std.json.Value>(std.json.encode(w))? } catch { std.json.Bad { .. } => .Null }
+}
+
+/// The attachment's name, which its chip shows: "Mail – Launch review.txt".
+priv fn chip_name(w: bloodtype.os.WindowText) -> str {
+    let name = if w.title.is_empty() || w.title == w.app { w.app.clone() } else { "${w.app} – ${w.title}" }
+    let plain = ""
+    let n: u64 = 0
+    for c in name.chars() {
+        if n == 80 { break }
+        if c < 0x20 || c == '/' || c == ':' || c == '\\' { plain.push(" ") } else { plain.push_char(c) }
+        n += 1
+    }
+    "${std.text.join(plain.split_whitespace(), " ")}.txt"
+}
+
+/// Reads it, on a worker: the window of the app in front now (a hotkey fires over it), else of the one
+/// the launcher opened over. Without Accessibility access it opens the settings for it, as pasting does.
+fn read_window(session: bloodtype.platform.Session, front: Option<bloodtype.os.Running>) -> bloodtype.os.WindowText
+    needs { std.sys.Process, bloodtype.os.Desktop, bloodtype.os.Accessibility } fails { bloodtype.os.Refused } {
+    let app = in_front(session) ?? (front.clone() ?? fail bloodtype.os.Refused { why: "No app is in front" })
+    if std.os.macos() && !bloodtype.os.Accessibility.trusted(false) { bloodtype.os.open_accessibility_settings()? }
+    bloodtype.os.Accessibility.window_text(session, app)?
+}
+
+test "a chip's name is one line that can be a file's" {
+    assert(chip_name(bloodtype.os.WindowText { app: "Safari", pid: 1, title: "a/b:  c\nd" }) == "Safari – a b c d.txt")
+    assert(chip_name(bloodtype.os.WindowText { app: "Notes", pid: 1, title: "Notes" }) == "Notes.txt")
+}
+
+test "only a person's pick or hotkey counts as one" {
+    let how: [How; 5] = [.Launcher, .Hotkey, .Cli, .Ai, .Plugin]
+    for h in how { assert(started_by_hand(h, .Person) == (h is .Launcher | .Hotkey) && !started_by_hand(h, .Program)) }
+}

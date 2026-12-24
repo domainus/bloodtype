@@ -1,0 +1,92 @@
+namespace bloodtype.os
+
+/// A window as nested elements, each by its place in the list.
+priv struct Made { is: Element, holds: Vec<u64> }
+
+priv fn made(role: str, value: str, move holds: Vec<u64>) -> Made { Made { is: Element { role: role.clone(), value: value.clone() }, holds } }
+
+priv fn mail() -> Vec<Made> {
+    let all: Vec<Made> = [
+        made("AXWindow", "", [1, 3, 9])
+        made("AXToolbar", "", [2])
+        made("AXButton", "Archive", [])
+        made("AXWebArea", "", [4, 8, 10])
+        made("AXGroup", "", [5, 6, 7])
+        made("AXStaticText", "Can you look at", [])
+        made("AXLink", "", [11])
+        made("AXStaticText", "before noon?", [])
+        made("AXTextField", "hunter2", [])
+        made("AXGroup", "", [])
+        made("AXTextArea", "Sure, I", [])
+        made("AXStaticText", "the launch plan", [])
+    ]
+    all[3].is.url = .Some("https://mail.example.com/1")
+    all[8].is.subrole = "AXSecureTextField"
+    all[9].is.about = "Jenny, 3:04 PM"
+    all
+}
+
+priv layer Page(late: bool): Elements {
+    fn look(at: Ref) -> Element { mail()[at.raw].is.clone() }
+    fn inside(at: Ref, _e: Element) -> Vec<Ref> { [Ref { raw: i } for i in mail()[at.raw].holds] }
+    fn late() -> bool { late }
+}
+
+test "a window reads as its words in order, without its buttons or a password" {
+    provide { Elements = Page(false) } {
+        let r = Reading {}
+        read_element(mut r, Ref { raw: 0 }, mail()[0].is, 0, .NewLine)
+        assert(r.text == "Can you look at the launch plan before noon?\nSure, I\nJenny, 3:04 PM")
+        assert(r.url == .Some("https://mail.example.com/1"))
+        assert(r.paged && !r.cut)
+    }
+}
+
+test "reading stops when its time is up, and says so" {
+    provide { Elements = Page(true) } {
+        let r = Reading {}
+        read_element(mut r, Ref { raw: 0 }, mail()[0].is, 0, .NewLine)
+        assert(r.text.is_empty() && r.cut)
+    }
+}
+
+test "a long window is cut at a whole character" {
+    let r = Reading {}
+    let long = ""
+    for _ in 0..MOST_TEXT { long.push("é") }
+    r.add(long, .NewLine)
+    assert(r.cut && r.text.len() <= MOST_TEXT && r.text.len() + 4 > MOST_TEXT)
+    r.add("more", .NewLine)
+    assert(r.text.len() <= MOST_TEXT)
+}
+
+test "a long text is read from the part that shows" {
+    let log = ""
+    for i in 0..4000u64 { log.push("line ${i} 😀\n") }
+    assert(part_from("short", 3) == "short")
+    assert(part_from(log, 0).starts_with("line 0 😀\n"))
+    // Past the last screenful, it is the end.
+    let end = part_from(log, 1_000_000)
+    assert(end.ends_with("line 3999 😀\n") && end.len() <= MOST_PART)
+    // Ten lines of "line N 😀\n" are ten UTF-16 units each.
+    assert(part_from(log, 100).starts_with("line 10 😀\n"))
+}
+
+test "what draws an app is told by its frameworks" {
+    assert(drawn_by(["Sparkle.framework"]) is .Native)
+    assert(drawn_by(["Mantle.framework", "Electron Framework.framework", "Slack Helper (Renderer).app"]) is .Electron)
+    assert(drawn_by(["Google Chrome Framework.framework"]) is .Chromium)
+}
+
+test "password managers are never read" {
+    for app in ["1Password", "1Password 7", "Passwords", "Bitwarden"] { assert((try { not_a_vault(app)?; false } catch { Refused { .. } => true })) }
+    assert((try { not_a_vault("Mail")?; true } catch { Refused { .. } => false }))
+}
+
+test "an attached window names its parts and leaves out what is missing" {
+    let w = WindowText { app: "Mail", pid: 7, title: "Launch", selection: "noon", text: "Can you look", cut: true }
+    let page = w.page()
+    assert(page.contains("App: Mail\nWindow: Launch\n\nSelected text:\nnoon\n\nText in the window (only its beginning):\nCan you look\n"))
+    assert(!page.contains("Page:") && !page.contains("being typed"))
+    assert(!std.json.encode(w).contains("url"))
+}

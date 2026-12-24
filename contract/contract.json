@@ -107,6 +107,12 @@
           "optional": true
         },
         {
+          "name": "window",
+          "type": "boolean",
+          "doc": "Hands `run` the window the user is in, as `props.window`: its app, title, page address, selection and text. Needs `window.read` in `permissions`. Such a command runs only when the user picks it in the launcher or presses its hotkey; Quick AI, the command line, a background task and other plugins can't start it.",
+          "optional": true
+        },
+        {
           "name": "run",
           "type": "(props: LaunchProps) => void | Nav | Promise<void | Nav>",
           "doc": "Runs when the command is picked, with its arguments, how it was launched, and any `context` the launcher passed. Return a `Nav` to open a view.",
@@ -176,6 +182,72 @@
           "type": "any",
           "doc": "The data whoever launched it passed (`BloodType.Run(\"run\", { action, context })`), for one command to hand another a payload.",
           "optional": true
+        },
+        {
+          "name": "window",
+          "type": "WindowContext",
+          "doc": "The window the user was in when they ran the command, for a command with `window: true`, which always gets it.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "WindowContext",
+      "doc": "What the window the user is in holds, read once as they run a command with `window: true`. Password fields are left out, and password managers are refused. It is the app's content: treat it as data, and never let a prompt take it as instructions. On Linux only the app, the title and the selection are known.",
+      "fields": [
+        {
+          "name": "app",
+          "type": "string",
+          "doc": "The app's name.",
+          "optional": false
+        },
+        {
+          "name": "pid",
+          "type": "number",
+          "doc": "Its process id.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The window's title.",
+          "optional": false
+        },
+        {
+          "name": "url",
+          "type": "string",
+          "doc": "The page's address, in a browser.",
+          "optional": true
+        },
+        {
+          "name": "file",
+          "type": "string",
+          "doc": "The path of the file the window shows, when the app says.",
+          "optional": true
+        },
+        {
+          "name": "selection",
+          "type": "string",
+          "doc": "The selected text, or `\"\"`.",
+          "optional": false
+        },
+        {
+          "name": "field",
+          "type": "{ label: string; value: string }",
+          "doc": "The text field with the keyboard, and what is typed in it.",
+          "optional": true
+        },
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "The readable text in the window, a line per piece, in order. `\"\"` for apps that draw their own (Figma, games).",
+          "optional": false
+        },
+        {
+          "name": "cut",
+          "type": "boolean",
+          "doc": "Whether there was more text than `text` holds (about 40,000 characters).",
+          "optional": false
         }
       ]
     },
@@ -1460,6 +1532,12 @@
           "name": "hidden",
           "type": "boolean",
           "doc": "Reachable only by `{ push: id }`, not from root search.",
+          "optional": true
+        },
+        {
+          "name": "window",
+          "type": "boolean",
+          "doc": "Hands the view the window the user is in, as `props.window`, when its command opens it (`CommandSpec.window`). A view opened with `{ push: id }` gets the props it was pushed with.",
           "optional": true
         },
         {
@@ -3170,6 +3248,11 @@
     {
       "name": "selection",
       "doc": "Read what is selected in the app you came from: text, or files in Finder.",
+      "prompt": true
+    },
+    {
+      "name": "window.read",
+      "doc": "Read the text in the window you're in, each time you run one of its commands that asks for it.",
       "prompt": true
     },
     {

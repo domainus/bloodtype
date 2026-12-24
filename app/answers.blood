@@ -4,6 +4,14 @@
 namespace bloodtype
 
 pub fn answer(mut s: State, command: bloodtype.control.Command, mut cmds: ui.Cmds<Msg>, from: How = .Cli) -> bloodtype.control.Reply {
+    // A plugin's command may be answered while another is.
+    let before = std.mem.replace(mut s.host.hand, .Program)
+    let reply = answered_by(mut s, command, mut cmds, from)
+    s.host.hand = before
+    reply
+}
+
+priv fn answered_by(mut s: State, command: bloodtype.control.Command, mut cmds: ui.Cmds<Msg>, from: How) -> bloodtype.control.Reply {
     match command {
         .Panel { does } => panel_answer(mut s, does, from, mut cmds)
         .Items { does } => item_answer(mut s, does)

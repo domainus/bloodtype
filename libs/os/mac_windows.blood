@@ -43,6 +43,14 @@ priv fn is_window(w: Ref) -> bool needs { Cf, AxSys } {
     ax_text(w, "AXRole") == .Some("AXWindow") && ax_flag(w, "AXMinimized") != .Some(true) && window_frame(w).is_some()
 }
 
+/// The window a command on `app` acts on: its focused one, else its main one, else its first real one.
+fn front_window(app: Ref, windows: [Ref]) -> Option<Ref> needs { Cf, AxSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    for name in ["AXFocusedWindow", "AXMainWindow"] { if ax_child(app, name) is .Some(w) { if is_window(w) { return .Some(w) } } }
+    for w in windows { if is_window(w) { return .Some(w) } }
+    .None
+}
+
 fn mac_focused_window(pid: i64) -> Option<WindowInfo> needs { Cf, AxSys } fails { Refused } {
     ax_allowed()?
     if !(std.os.target() is .MacOs) { return .None }
@@ -50,15 +58,9 @@ fn mac_focused_window(pid: i64) -> Option<WindowInfo> needs { Cf, AxSys } fails 
     defer Cf.pool_pop(pool)
     let app = ax_app(pid, WINDOW_SECONDS)
     let windows = ax_children(app, "AXWindows")
-    let tries: Vec<Ref> = []
-    for name in ["AXFocusedWindow", "AXMainWindow"] { if ax_child(app, name) is .Some(w) { tries.push(w) } }
-    tries.append_cloned(windows)
-    for w in tries {
-        if !is_window(w) { continue }
-        for i in 0..windows.len() {
-            if AxSys.same(windows[i], w) != 0 { return .Some(window_info(pid, i, ax_text(app, "AXTitle") ?? "", w)) }
-        }
-        return .None
+    let .Some(w) = front_window(app, windows) else { return .None }
+    for i in 0..windows.len() {
+        if AxSys.same(windows[i], w) != 0 { return .Some(window_info(pid, i, ax_text(app, "AXTitle") ?? "", w)) }
     }
     .None
 }

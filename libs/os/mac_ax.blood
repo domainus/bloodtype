@@ -9,12 +9,14 @@ pub shareable extern service AxSys {
     fn application(pid: i32) -> Ref = "AXUIElementCreateApplication"
     fn system_wide() -> Ref = "AXUIElementCreateSystemWide"
     fn copy_value(element: Ref, name: Ref, mut out: Option<Ref>) -> i32 = "AXUIElementCopyAttributeValue"
+    fn copy_values(element: Ref, names: Ref, options: u32, mut out: Option<Ref>) -> i32 = "AXUIElementCopyMultipleAttributeValues"
     fn set_value(element: Ref, name: Ref, value: Ref) -> i32 = "AXUIElementSetAttributeValue"
     fn settable(element: Ref, name: Ref, mut out: u8) -> i32 = "AXUIElementIsAttributeSettable"
     fn copy_actions(element: Ref, mut out: Option<Ref>) -> i32 = "AXUIElementCopyActionNames"
     fn act(element: Ref, action: Ref) -> i32 = "AXUIElementPerformAction"
     fn set_timeout(element: Ref, seconds: f32) -> i32 = "AXUIElementSetMessagingTimeout"
     fn point(value: Ref, kind: u32, mut out: CgPoint) -> u8 = "AXValueGetValue"
+    fn range(value: Ref, kind: u32, mut out: CfRange) -> u8 = "AXValueGetValue"
     fn new_point(kind: u32, from: CgPoint) -> Option<Ref> = "AXValueCreate"
     fn element_type() -> u64 = "AXUIElementGetTypeID"
     fn value_type() -> u64 = "AXValueGetTypeID"
@@ -23,6 +25,8 @@ pub shareable extern service AxSys {
     fn number_type() -> u64 = "CFNumberGetTypeID"
     fn boolean_type() -> u64 = "CFBooleanGetTypeID"
     fn array_type() -> u64 = "CFArrayGetTypeID"
+    fn url_type() -> u64 = "CFURLGetTypeID"
+    @objc("absoluteString") fn url_text(url: Ref) -> Option<Ref>
     fn same(a: Ref, b: Ref) -> u8 = "CFEqual"
     @objc("longLongValue") fn whole(number: Ref) -> i64
     @objc("isVoiceOverEnabled") fn voice_over(workspace: Ref) -> u8
@@ -49,6 +53,11 @@ priv const API_DISABLED: i32 = -25211
 /// `kAXValueCGPointType`, `kAXValueCGSizeType`. A size is two numbers like a point, so both cross as one.
 priv const AS_POINT: u32 = 1
 priv const AS_SIZE: u32 = 2
+/// `kAXValueCFRangeType`.
+priv const AS_RANGE: u32 = 4
+
+/// `CFRange`.
+@derive(Copy) @repr(C) pub struct CfRange { at: i64, len: i64 }
 
 priv const DENIED: str = "Blood Type needs Accessibility access: System Settings → Privacy & Security → Accessibility"
 
@@ -156,6 +165,14 @@ priv fn ax_point(element: Ref, name: str, kind: u32) -> Option<CgPoint> needs { 
     let .Some(value) = ax_get(element, name, AxSys.value_type()) else { return .None }
     let out = CgPoint { x: 0.0, y: 0.0 }
     if AxSys.point(value, kind, mut out) != 0 { .Some(out) } else { .None }
+}
+
+/// Where the text that shows of a text element begins, in UTF-16 units.
+fn ax_visible_from(element: Ref) -> u64 needs { Cf, AxSys } {
+    if !(std.os.target() is .MacOs) { return 0 }
+    let .Some(value) = ax_get(element, "AXVisibleCharacterRange", AxSys.value_type()) else { return 0 }
+    let out = CfRange { at: 0, len: 0 }
+    if AxSys.range(value, AS_RANGE, mut out) != 0 && out.at > 0 { out.at.to_u64() } else { 0 }
 }
 
 priv fn ax_set_point(element: Ref, name: str, kind: u32, to: CgPoint) needs { Cf, AxSys } fails { Refused } {

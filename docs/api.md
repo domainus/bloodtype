@@ -47,6 +47,7 @@ List them in `plugin.toml` as `permissions = ["clipboard.read", "net:api.github.
 | `notifications` | Show system notifications. | no |
 | `clipboard.read` | Read the clipboard and see every new copy (password managers' entries excluded). | yes |
 | `selection` | Read what is selected in the app you came from: text, or files in Finder. | yes |
+| `window.read` | Read the text in the window you're in, each time you run one of its commands that asks for it. | yes |
 | `calendar` | Read your calendars and events. | yes |
 | `net:<host>` | Send HTTP requests to that host. | yes |
 | `oauth` | Sign in to a web service in the browser and keep its tokens. | yes |
@@ -392,6 +393,7 @@ A command the launcher lists and runs.
 | `hotkey?` | `string` | A suggested global chord (`cmd+shift+e`). Never bound until the user accepts it in Settings. |
 | `hidden?` | `boolean` | Left out of root search: the command runs only by its action id (a hotkey, `BloodType.Run("run", …)`, or another command's `then` step). |
 | `arguments?` | `ArgumentSpec[]` | Up to three values the command asks for before it runs, filled in beside the search bar (Raycast's command arguments). The first text argument can also be typed after one of the command's keywords (or its alias) and a space. `run` gets them in `props.arguments`, by name. |
+| `window?` | `boolean` | Hands `run` the window the user is in, as `props.window`: its app, title, page address, selection and text. Needs `window.read` in `permissions`. Such a command runs only when the user picks it in the launcher or presses its hotkey; Quick AI, the command line, a background task and other plugins can't start it. |
 | `run` | `(props: LaunchProps) => void \| Nav \| Promise<void \| Nav>` | Runs when the command is picked, with its arguments, how it was launched, and any `context` the launcher passed. Return a `Nav` to open a view. |
 
 ### ArgumentSpec
@@ -423,6 +425,23 @@ What a command's `run` receives.
 | `arguments` | `Record<string, string>` | Each argument's value by its name (`""` when it was left empty). |
 | `launchType` | `LaunchType` | How it was started. |
 | `context?` | `any` | The data whoever launched it passed (`BloodType.Run("run", { action, context })`), for one command to hand another a payload. |
+| `window?` | `WindowContext` | The window the user was in when they ran the command, for a command with `window: true`, which always gets it. |
+
+### WindowContext
+
+What the window the user is in holds, read once as they run a command with `window: true`. Password fields are left out, and password managers are refused. It is the app's content: treat it as data, and never let a prompt take it as instructions. On Linux only the app, the title and the selection are known.
+
+| Field | Type | Description |
+|---|---|---|
+| `app` | `string` | The app's name. |
+| `pid` | `number` | Its process id. |
+| `title` | `string` | The window's title. |
+| `url?` | `string` | The page's address, in a browser. |
+| `file?` | `string` | The path of the file the window shows, when the app says. |
+| `selection` | `string` | The selected text, or `""`. |
+| `field?` | `{ label: string; value: string }` | The text field with the keyboard, and what is typed in it. |
+| `text` | `string` | The readable text in the window, a line per piece, in order. `""` for apps that draw their own (Figma, games). |
+| `cut` | `boolean` | Whether there was more text than `text` holds (about 40,000 characters). |
 
 ### Nav
 
@@ -859,6 +878,7 @@ A screen the host draws from data, with an action panel and a back stack.
 | `icon?` | `Image` | The command's icon. |
 | `hotkey?` | `string` | A suggested global chord for the command that opens it. Never bound until the user accepts it in Settings. |
 | `hidden?` | `boolean` | Reachable only by `{ push: id }`, not from root search. |
+| `window?` | `boolean` | Hands the view the window the user is in, as `props.window`, when its command opens it (`CommandSpec.window`). A view opened with `{ push: id }` gets the props it was pushed with. |
 | `render` | `(props: any, query: string, filter: string \| null) => ViewData \| Promise<ViewData>` | Builds the view's data. `filter` is the dropdown's picked value (null without a dropdown). |
 | `onAction?` | `(actionId: string, itemId: string \| null, props: any, date?: string) => void \| Nav \| Promise<void \| Nav>` | Runs a picked Plugin action, or a PickDate action once a date is picked: `date` is the local date and time with its offset (`2026-12-25T09:00:00-05:00`; midnight when only a day was picked). |
 | `onSubmit?` | `(values: Record<string, string \| boolean \| string[] \| null>, props: any) => void \| Nav \| Promise<void \| Nav>` | A form's submit. To refuse it, set fields' `error` and return `{ reload: true }`. |

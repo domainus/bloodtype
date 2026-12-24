@@ -19,6 +19,7 @@ priv struct CantAttach { why: str }
 priv fn prepare(dir: str, from: Pasted) -> Attachment needs { std.sys.Fs } fails { CantAttach } {
     let (name, bytes) = match from {
         .Image { png } => ("Image.png", png.clone())
+        .Text { name, text } => { let bytes: [u8] = text; (name.clone(), bytes.to_vec()) }
         .File { path } => {
             let name = file_name(path)
             let stat = try { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)? } catch { e => fail unread(name, e) }

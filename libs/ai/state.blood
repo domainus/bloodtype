@@ -114,6 +114,8 @@ pub enum Pasted {
     File { path: str }
     /// A picture from the clipboard, as PNG.
     Image { png: Vec<u8> }
+    /// Text to send as a file called `name`.
+    Text { name: str, text: str }
 }
 
 /// A question asked outside any chat (`ai.ask`), in a session of its own that never shows.
