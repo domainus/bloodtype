@@ -13,7 +13,7 @@ pub enum HostMsg {
     PressBanner { at: Option<u64> }
     BannerOver { serial: u64 }
     /// The question showing: yes or no.
-    Answer { yes: bool }
+    Answer { said: Said }
     /// Argument field `at` was typed in, or clicked; a key moved among the fields.
     TypeArgument { at: u64, change: ui.FieldChange }
     PressArgument { at: u64 }
@@ -92,7 +92,7 @@ fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {
         .HudOver(serial) => if s.host.hud.serial == serial { s.host.hud.text = .None }
         .PressBanner(at) => banner_event(mut s, .Press(at))
         .BannerOver(serial) => banner_event(mut s, .Over(serial))
-        .Answer(yes) => answer_question(mut s, yes, mut cmds)
+        .Answer(said) => answer_question(mut s, said, mut cmds)
         .TypeArgument { at, change } => type_argument(mut s, at, change, mut cmds)
         .PressArgument(at) => enter_argument(mut s, at, mut cmds)
         .StepArgument(step) => step_argument(mut s, step, mut cmds)

@@ -175,6 +175,8 @@ pub enum Event {
     Decide { decision: Decision }
     /// The user's answer to OpenCode's question.
     Answer { input: Input }
+    /// The user's answer to a permission request of a tool called with no model (`Effect.AskCall`).
+    DecideCall { request: str, decision: Decision }
     /// Close OpenCode's question without answering it.
     Dismiss
     New { now_ms: u64 }
@@ -205,6 +207,11 @@ pub enum Event {
     HeadlessFailed { ask: u64, why: str }
     /// OpenCode didn't take an answer to its permission request or question.
     Unanswered { session: str, why: str }
+    /// Tools called with no model run in this session (`calling.blood`).
+    CallsBegan { session: str }
+    CallEnded
+    /// The permission requests that wait in it.
+    CallAsksCame { session: str, result: Result<Vec<PermissionAsk>, str> }
     CaughtUp { whom: Whom, result: Result<Snapshot, str> }
     /// Something behind the scenes failed that the user should know of.
     Trouble { why: str }
@@ -231,6 +238,9 @@ pub enum Effect {
     Toast { text: str }
     /// A chat behind the one showing needs the user, or ended.
     Notice { notice: Notice }
+    /// Ask the user for a tool called with no model, and take that question down again.
+    AskCall { ask: PermissionAsk }
+    DropCallAsk { request: str }
     /// Answer whoever asked under `ask`.
     Settle { ask: u64, reply: bloodtype.control.Reply }
     /// The chat list, the model menu or the "Ask …" rows changed.
@@ -249,6 +259,8 @@ pub enum Job {
     Interrupt { server: Server, session: str }
     Reply { server: Server, session: str, request: str, decision: Decision }
     ReplyForm { server: Server, session: str, form: str, answers: Answers }
+    /// Read the permission requests that wait in a session.
+    ReadAsks { server: Server, session: str }
     /// Cancel a form; the model reads `message` and goes on.
     CancelForm { server: Server, session: str, form: str, message: Option<str> }
     /// Read a session's stored answer. With `ended` the stream said its run is over, so OpenCode is
@@ -317,6 +329,8 @@ pub struct Ai {
     /// The files in the composer, in order.
     pub tray: Vec<Draft> = []
     pub asks: Vec<Headless> = []
+    /// The tools called with no model.
+    pub calling: Calling = Calling {}
     /// Whether OpenCode has Blood Type's tools.
     pub bridge: bloodtype.control.AiBridge = .Detached
     /// When the last question was asked.

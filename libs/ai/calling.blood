@@ -1,0 +1,93 @@
+/// Tools called with no model (`Link.call_tool`) run in a session of their own, and OpenCode's rules may
+/// want the user's yes there as they do in a chat. No chat shows it, so the app asks in a question of
+/// its own: `.AskCall` puts one up, `.DropCallAsk` takes it down, and `Event.DecideCall` is the answer.
+namespace bloodtype.ai
+
+/// What the model hears when a tool asks for more in the middle of such a call.
+priv const NO_FORM: str = "Blood Type can't answer a tool's questions outside a chat."
+
+/// The session of those calls, and what OpenCode waits for in it.
+@derive(Eq)
+pub struct Calling {
+    pub session: Option<str> = .None
+    /// Oldest first.
+    pub asks: Vec<PermissionAsk> = []
+    /// Answered, though OpenCode may not have heard yet: a list read meanwhile still has them.
+    priv answered: Vec<str> = []
+    /// The reading of OpenCode's own list.
+    priv reading: Refresh = .Idle
+}
+
+/// The calls run in `session` from now on.
+priv fn calls_began(mut ai: Ai, session: str, mut out: Out) {
+    if ai.calling.session == .Some(session.clone()) { return }
+    drop_call_asks(mut ai, mut out)
+    ai.calling.session = .Some(session.clone())
+    ai.calling.answered = []
+    read_call_asks(mut ai, mut out)
+}
+
+/// One of them ended. When it gave up waiting, nothing says that its request went with it.
+priv fn call_ended(mut ai: Ai, mut out: Out) { if !ai.calling.asks.is_empty() || !(ai.calling.reading is .Idle) { read_call_asks(mut ai, mut out) } }
+
+priv fn call_did(mut ai: Ai, session: str, did: Did, mut out: Out) {
+    match did {
+        // News only says to look: a request may be gone again by the time it's heard of.
+        .Permission { .. } | .PermissionSettled { .. } => read_call_asks(mut ai, mut out)
+        .Form { form } => if ai.service is .Ready { server } { out.work(.CancelForm { server: server.clone(), session: session.clone(), form: form.id.clone(), message: .Some(NO_FORM) }) }
+        _ => {}
+    }
+}
+
+/// The user's answer.
+priv fn decide_call(mut ai: Ai, request: str, decision: Decision, mut out: Out) {
+    let (.Some(session), .Ready { server }) = (ai.calling.session.clone(), ai.service.clone()) else { return }
+    if !(ai.calling.asks.any { a => a.request == request }) { return }
+    drop_call_ask(mut ai, request, mut out)
+    ai.calling.answered.push(request.clone())
+    out.work(.Reply { server, session, request: request.clone(), decision })
+}
+
+/// OpenCode didn't take an answer: what it still waits for is asked again.
+priv fn call_unanswered(mut ai: Ai, why: str, mut out: Out) {
+    out.toast(why)
+    ai.calling.answered = []
+    read_call_asks(mut ai, mut out)
+}
+
+/// Reads what waits. A list on its way may be older than what was just heard, so it's read again.
+priv fn read_call_asks(mut ai: Ai, mut out: Out) {
+    let (.Some(session), .Ready { server }) = (ai.calling.session.clone(), ai.service.clone()) else { return }
+    if ai.calling.reading is .Idle { ai.calling.reading = .Asking; out.work(.ReadAsks { server, session }) } else { ai.calling.reading = .Stale }
+}
+
+priv fn call_asks_came(mut ai: Ai, session: str, result: Result<Vec<PermissionAsk>, str>, mut out: Out) {
+    let stale = ai.calling.reading is .Stale || ai.calling.session != .Some(session.clone())
+    ai.calling.reading = .Idle
+    if stale { read_call_asks(mut ai, mut out); return }
+    let .Ok(waiting) = result else { return }
+    for a in ai.calling.asks.clone() { if !(waiting.any { w => w.request == a.request }) { drop_call_ask(mut ai, a.request, mut out) } }
+    ai.calling.answered.retain { r => waiting.any { w => w.request == r } }
+    for w in waiting {
+        if ai.calling.answered.contains(w.request) || ai.calling.asks.any({ a => a.request == w.request }) { continue }
+        ai.calling.asks.push(w.clone())
+        out.effects.push(.AskCall { ask: w.clone() })
+    }
+}
+
+priv fn drop_call_ask(mut ai: Ai, request: str, mut out: Out) {
+    if !(ai.calling.asks.any { a => a.request == request }) { return }
+    ai.calling.asks.retain { a => a.request != request }
+    out.effects.push(.DropCallAsk { request: request.clone() })
+}
+
+/// None of them can be answered any more.
+priv fn drop_call_asks(mut ai: Ai, mut out: Out) { for a in ai.calling.asks.clone() { drop_call_ask(mut ai, a.request, mut out) } }
+
+/// What a call wants to do, in words: "Linear EU: create issue" for the tool `linear_eu_create_issue`.
+pub fn Ai.call_title(ai: Ai, ask: PermissionAsk) -> str {
+    for s in ai.servers.list {
+        if after(ask.action, "${mcp_namespace(s.name)}_") is .Some(tool) { return "${s.label()}: ${tool.replace("_", " ").replace("-", " ")}" }
+    }
+    asking(ask)
+}

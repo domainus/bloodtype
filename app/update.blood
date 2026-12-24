@@ -113,7 +113,7 @@ priv fn press_caps(mut s: State, caps: Vec<str>, mut cmds: ui.Cmds<Msg>) {
 
 fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
     // A question takes only its answers: ↵ and the primary button say yes, esc no.
-    if s.phase is .Asking(_) { if key is .Enter | .Escape { answer_question(mut s, key is .Enter, mut cmds) }; return }
+    if s.phase is .Asking(_) { if key is .Enter | .Escape { answer_question(mut s, if key is .Enter { .Yes } else { .No }, mut cmds) }; return }
     if key is .Escape && cancel_drag(mut s) || ai_press(mut s, key, mut cmds) || scroll_key(mut s, key) { return }
     let n = count(s)
     if s.phase is .Arguments(_) {

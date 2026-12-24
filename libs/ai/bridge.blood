@@ -18,37 +18,72 @@ priv enum Answered {
     Output { value: std.json.Value }
     /// The session calls run in is gone: make another and call again.
     NoSession
+    /// The plugin has no tool by that name, or none yet.
+    NoTool { why: str }
+    /// OpenCode is still loading the plugin, or won't: `why` is for when it takes too long.
+    NotYet { why: str }
     Refused { why: str }
 }
 
+/// How long OpenCode may take to load the plugin and connect the server after it starts, and how
+/// often to look.
+priv const START_MS: u64 = 10000
+priv const LOOK_MS: i64 = 200
+
 /// Calls `tool` of the MCP server `server` with `args`, an object. Gives its structured result, or the
-/// JSON its text holds, or the text. Finds or starts the service when Quick AI hasn't yet.
-pub fn Link.call_tool(l: Link, places: Places, server: str, tool: str, args: std.json.Value) -> std.json.Value
+/// JSON its text holds, or the text. Finds or starts the service when Quick AI hasn't yet, and waits for
+/// one that is still starting. `post` hears what `step` has to know: the service, the calls' session, so
+/// that its permission requests reach the user, and a call's end.
+pub fn Link.call_tool(l: Link, places: Places, server: str, tool: str, args: std.json.Value, post: |Event| -> ()) -> std.json.Value
     needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { CantCall } {
     let called = "${mcp_namespace(server)}.${tool}"
     let service = match l.server() {
         .Some(known) => known
-        .None => try { places.lookout.find_service()? } catch { e => fail CantCall { why: e.message() } }
+        .None => {
+            let found = try { places.lookout.find_service()? } catch { e => fail CantCall { why: e.message() } }
+            // The event stream starts with it, and brings what a call has to ask.
+            post(.Connected { found: .Ok(found.clone()) })
+            found
+        }
     }
     let folder = places.workspace()
     try { install(places)? } catch { std.sys.IoError { kind, .. } => fail CantCall { why: "can't write Blood Type's MCP bridge for OpenCode: ${kind}" } }
-    for _ in 0..2 {
-        let kept = l.linked.with { mut s => s.calls.clone() }
-        let session = match kept {
-            .Some(id) => id
-            .None => {
-                let id = try { service.call_session(folder)? } catch { e => fail CantCall { why: "OpenCode couldn't start a session for tool calls: ${e.message()}" } }
-                l.linked.with { mut s => { s.calls = .Some(id.clone()); () } }
-                id
-            }
-        }
-        match service.call(folder, session, "${mcp_namespace(server)}_${tool}", args) {
+    let until = in_ms(START_MS)
+    let lost = false
+    loop {
+        let session = try { l.calls_session(service, folder)? } catch { e => fail CantCall { why: "OpenCode couldn't start a session for tool calls: ${e.message()}" } }
+        post(.CallsBegan { session: session.clone() })
+        let answered = service.call(folder, session, "${mcp_namespace(server)}_${tool}", args)
+        post(.CallEnded)
+        match answered {
             .Output { value } => return value.clone()
-            .NoSession => l.linked.with { mut s => { s.calls = .None; () } }
+            .NoSession => {
+                l.linked.with { mut s => { s.calls = .None; () } }
+                if lost { fail CantCall { why: "${called}: OpenCode keeps losing Blood Type's session" } }
+                lost = true
+                continue
+            }
+            .NotYet { why } => if std.sys.Clock.now() > until { fail CantCall { why: "${called}: ${why}" } }
+            .NoTool { why } => {
+                let known = service.mcp_servers(folder) ?? []
+                let status = if known.find({ s => mcp_namespace(s.name) == mcp_namespace(server) }) is .Some(s) { s.status } else { fail CantCall { why: "OpenCode has no MCP server “${server}”" } }
+                if !(status is .Pending) || std.sys.Clock.now() > until {
+                    fail CantCall { why: if status.note() is .Some(note) { "${server} is ${note}" } else { "${called}: ${why}" } }
+                }
+            }
             .Refused { why } => fail CantCall { why: "${called}: ${why}" }
         }
+        std.tasks.sleep(std.time.millis(LOOK_MS)) ?? fail CantCall { why: "${called}: Blood Type is quitting" }
     }
-    fail CantCall { why: "${called}: OpenCode keeps losing Blood Type's session" }
+}
+
+/// The session calls run in, made for the first.
+priv fn Link.calls_session(l: Link, service: Server, folder: str) -> str
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { WireError } {
+    if l.linked.with({ mut s => s.calls.clone() }) is .Some(id) { return id.clone() }
+    let id = service.call_session(folder)?
+    l.linked.with { mut s => { s.calls = .Some(id.clone()); () } }
+    id
 }
 
 priv fn Server.call_session(s: Server, folder: str) -> str
@@ -84,9 +119,12 @@ priv fn refused(status: u16, body: str) -> Answered {
     let kind = text_at(v, "type") ?? ""
     if why.contains("Session not found") || (text_at(v, "_tag") ?? "") == "SessionNotFoundError" { return .NoSession }
     if status == 404 || kind.starts_with("rpc.") && kind != "rpc.invalid_output" {
-        return .Refused { why: "OpenCode didn't load Blood Type's MCP bridge (is it new enough for plugin RPC?): ${why}" }
+        let missing = "OpenCode didn't load Blood Type's MCP bridge (is it new enough for plugin RPC?): ${why}"
+        return if kind == "rpc.unavailable" { .NotYet { why: missing } } else { .Refused { why: missing } }
     }
-    .Refused { why }
+    if kind == "not_found" { return .NoTool { why } }
+    // The user said no: OpenCode gives no words for that.
+    .Refused { why: if why.is_empty() { "it wasn't allowed to run" } else { why } }
 }
 
 /// What Blood Type gives OpenCode, by where it goes in the chats' folder and where the resources have it.

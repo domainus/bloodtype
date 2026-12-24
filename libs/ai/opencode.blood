@@ -118,10 +118,16 @@ pub fn Server.snapshot(s: Server, session: str) -> Snapshot needs { std.sys.Net,
     let at = "/api/session/${encoded(session)}"
     let out = read_answer(s.json(.Get, "${at}/message?order=desc&limit=50", .None, ASK_MS)?)
     if out.outcome is .Some(_) { return out }
-    for v in list_at(s.json(.Get, "${at}/permission", .None, ASK_MS)?, "data") {
-        if out.permission is .None { out.permission = read_permission(v) }
-    }
+    let waiting = s.permissions(session)?
+    if !waiting.is_empty() { out.permission = .Some(waiting[0].clone()) }
     for v in list_at(s.json(.Get, "${at}/form", .None, ASK_MS)?, "data") { if out.form is .None { out.form = Form.read(v) } }
+    out
+}
+
+/// The permission requests that wait in `session`, oldest first.
+pub fn Server.permissions(s: Server, session: str) -> Vec<PermissionAsk> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { WireError } {
+    let out: Vec<PermissionAsk> = []
+    for v in list_at(s.json(.Get, "/api/session/${encoded(session)}/permission", .None, ASK_MS)?, "data") { if read_permission(v) is .Some(ask) { out.push(ask.clone()) } }
     out
 }
 

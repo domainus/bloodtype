@@ -50,6 +50,7 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Char(','), kit.primary(), .Settings(.Open))
     toast_keys(s, mut v)
     ai_keys(s, mut v)
+    if s.phase is .Asking(_) && question(s) is .Some(Alert { always: .Some(_), .. }) { v.key(.Enter, kit.primary(), .Host(.Answer(.Always))) }
     if dropdown_of(s) is .Some(_) { v.key(.Char('p'), kit.primary(), .Key(.Dropdown)) }
     // A grid owns all four directions while it shows: the caret stays put, as in Raycast's.
     if s.phase is .Open(_) && grid_of(s) is .Some(_) {
@@ -106,7 +107,7 @@ priv fn search_row(s: State, side: f32, mut look: kit.Look, mut v: ui.View<Msg>)
     v.row("search", ui.Box { h: .Fixed(st.search_height), gap: if fields { 10.0 } else { 12.0 }, align: .Center, pad: ui.Insets.xy(side, 0.0) }) { mut v =>
         if s.phase is .Asking(_) {
             // Under a question the text stays as it was, but typing can't change it.
-            if s.stack.is_empty() { kit.search_mark(mut look, mut v) } else { kit.back(mut look, mut v, .Host(.Answer(false)), { mut v => tip(s, mut v, "Back") }) }
+            if s.stack.is_empty() { kit.search_mark(mut look, mut v) } else { kit.back(mut look, mut v, .Host(.Answer(.No)), { mut v => tip(s, mut v, "Back") }) }
             let typed = s.query.value.clone()
             let hint = if s.stack.is_empty() { ROOT_HINT } else { view_hint(s, s.stack[s.stack.len() - 1]) }
             kit.label(look, mut v, "still", if typed.is_empty() { hint } else { typed }, st.types.search, if typed.is_empty() { .TertiaryText } else { .Text }, .Fill)

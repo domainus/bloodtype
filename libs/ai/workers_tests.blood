@@ -190,6 +190,32 @@ test "the model runs Blood Type's commands over OpenCode's WebSocket" {
     }
 }
 
+test "a call waits for OpenCode to load the bridge and connect the server" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let places = own_places()
+        defer places.wipe()
+        let w = blank()
+        let route = "POST /api/rpc/bloodtype.mcp/call"
+        let missing = "{\"type\":\"not_found\",\"message\":\"OpenCode has no MCP tool linear_get\"}"
+        script(mut w, route, 503, "{\"type\":\"rpc.unavailable\",\"message\":\"not yet\"}")
+        script(mut w, route, 400, missing)
+        script(mut w, route, 200, "{\"output\":{\"output\":\"here\"}}")
+        script(mut w, route, 400, missing)
+        script(mut w, "GET /api/mcp", 200, "{\"data\":[{\"name\":\"linear\",\"status\":{\"status\":\"pending\"}}]}")
+        script(mut w, "GET /api/mcp", 200, "{\"data\":[{\"name\":\"linear\",\"status\":{\"status\":\"needs_auth\"}}]}")
+        let (notes, _) = with_fake(move w) { server, _, mut notes =>
+            let link = Link.new()
+            link.point(server)
+            for _ in 0..2 {
+                let called = try link.call_tool(places, "linear", "get", json_object([]), { _ => () })
+                notes.push(match called { .Ok(v) => v.encode(), .Err(e) => e.why.clone() })
+            }
+            link.close()
+        }?
+        assert(notes == ["\"here\"", "linear is ${McpStatus.NeedsAuth.note() ?? ""}"])
+    }
+}
+
 test "an MCP tool is called without a model, in a new session when OpenCode lost the old one" {
     provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
         let places = own_places()
@@ -205,7 +231,7 @@ test "an MCP tool is called without a model, in a new session when OpenCode lost
             let link = Link.new()
             link.point(server)
             for _ in 0..4 {
-                let called = try link.call_tool(places, "Linear EU", "get", json_object([]))
+                let called = try link.call_tool(places, "Linear EU", "get", json_object([]), { _ => () })
                 notes.push(match called { .Ok(v) => v.encode(), .Err(e) => e.why.clone() })
             }
             link.close()

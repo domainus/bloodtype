@@ -107,6 +107,8 @@ pub fn carry(mut s: State, effects: Vec<bloodtype.ai.Effect>, mut cmds: ui.Cmds<
             .Point { server } => s.jobs.push(.Ai(.Point { server: server.clone() }))
             .Toast { text } => s.toast = .Some(text.clone())
             .Notice { notice } => notify(mut s, notice)
+            .AskCall { ask } => ask_call(mut s, ask, mut cmds)
+            .DropCallAsk { request } => drop_call_ask(mut s, request, mut cmds)
             .Settle { ask, reply } => keep_promise(mut s, ask, reply)
             .ChatsChanged => refresh_history(mut s)
             .ModelsChanged => refresh_models(mut s)

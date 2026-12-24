@@ -15,6 +15,10 @@ pub fn perform(job: Job, places: Places, post: |Event| -> ())
         .Interrupt { server, session } => try { server.interrupt(session)? } catch { e => post(.Trouble { why: "OpenCode didn't stop the answer: ${e.message()}" }) }
         .Reply { server, session, request, decision } => try { server.reply_permission(session, request, decision)? } catch { e => post(untaken(session, e)) }
         .ReplyForm { server, session, form, answers } => try { server.reply_form(session, form, answers)? } catch { e => post(untaken(session, e)) }
+        .ReadAsks { server, session } => {
+            let result: Result<Vec<PermissionAsk>, str> = try { .Ok(server.permissions(session)?) } catch { e => .Err(e.message()) }
+            post(.CallAsksCame { session: session.clone(), result })
+        }
         .CancelForm { server, session, form, message } => try { server.cancel_form(session, form, message)? } catch { e => post(untaken(session, e)) }
         .CatchUp { server, session, whom, ended } => {
             let result: Result<Snapshot, str> = try { .Ok(server.settled_snapshot(session, ended)?) } catch { e => .Err("OpenCode didn't give the answer back: ${e.message()}") }

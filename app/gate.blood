@@ -15,6 +15,10 @@ pub enum ButtonTone { Plain, Primary, Danger }
 
 pub struct AlertButton { pub title: str, pub tone: ButtonTone }
 
+/// The answer to a question: esc, ↵, or ⌘↵ where it offers a third.
+@derive(Copy, Eq)
+pub enum Said { No, Yes, Always }
+
 /// Who hears an alert's answer.
 pub enum Then {
     /// A plugin's `Alert.Confirm`: its Promise resolves with the answer.
@@ -23,6 +27,8 @@ pub enum Then {
     Uninstall { plugin: str }
     /// Yes uninstalls the app whose files are listed (`removal.blood`).
     Remove
+    /// OpenCode's permission request for a tool called with no model.
+    Call { request: str }
     /// Nobody: it only tells the user something.
     Nothing
 }
@@ -37,6 +43,8 @@ pub struct Alert {
     pub message: Option<str> = .None
     /// `.None` when there is nothing to agree to, only a way out.
     pub yes: Option<AlertButton>
+    /// Yes, from now on (⌘↵).
+    pub always: Option<AlertButton> = .None
     pub no: AlertButton
     pub then: Then
 }
@@ -161,20 +169,43 @@ fn answered(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if !s.host.gate.asks() && s.phase is .Asking(_) { dispatch(mut s, .Answered, mut cmds); cmds.focus(home_id(s)) }
 }
 
-/// The user answered the question showing: yes (↵, the primary button) or no (esc).
-fn answer_question(mut s: State, yes: bool, mut cmds: ui.Cmds<Msg>) {
+/// Asks for a tool called with no model, as OpenCode's rules want it to be.
+fn ask_call(mut s: State, ask: bloodtype.ai.PermissionAsk, mut cmds: ui.Cmds<Msg>) {
+    ask_user(mut s, Alert {
+        plugin: ""
+        icon: bloodtype.catalog.Icon.symbol("plug")
+        title: "Allow “${s.ai.engine.call_title(ask)}”?"
+        message: .Some(ask.message.clone() ?? "Your OpenCode rules ask before this tool runs.")
+        yes: .Some(AlertButton { title: "Allow Once", tone: .Primary })
+        always: .Some(AlertButton { title: "Always Allow", tone: .Plain })
+        no: AlertButton { title: "Don't Allow", tone: .Plain }
+        then: .Call(ask.request.clone())
+    }, mut cmds)
+}
+
+/// OpenCode no longer waits for that answer, or has it.
+fn drop_call_ask(mut s: State, request: str, mut cmds: ui.Cmds<Msg>) {
+    let before = s.host.gate.alerts.len()
+    s.host.gate.alerts.retain { a => !(a.then is .Call(r) && r == request) }
+    if s.host.gate.alerts.len() != before { answered(mut s, mut cmds) }
+}
+
+/// The user answered the question showing.
+fn answer_question(mut s: State, said: Said, mut cmds: ui.Cmds<Msg>) {
+    let yes = !(said is .No)
     if !s.host.gate.wishes.is_empty() {
         let (plugin, permission) = (s.host.gate.wishes[0].plugin.clone(), s.host.gate.wishes[0].permission.clone())
         set_grant(mut s, plugin, permission, .Some(if yes { .Granted } else { .Denied }), mut cmds)
         return
     }
-    if s.host.gate.alerts.is_empty() { return }
+    if s.host.gate.alerts.is_empty() || said is .Always && s.host.gate.alerts[0].always is .None { return }
     let was = try { s.host.gate.alerts.remove(0)? } catch { std.NotFound { .. } => return }
     answered(mut s, mut cmds)
     match was.then {
         .Tell(to) => answer_call(mut s, to.plugin, to.id, .Bool(yes))
         .Uninstall(plugin) => if yes { let reply = uninstall_plugin(mut s, plugin); toast_reply(mut s, reply, false) }
         .Remove => removal_event(mut s, .Answer(yes), mut cmds)
+        .Call(request) => tell(mut s, .DecideCall { request, decision: match said { .Yes => .Once, .Always => .Always, .No => .Reject } }, mut cmds)
         .Nothing => {}
     }
 }

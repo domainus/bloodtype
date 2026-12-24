@@ -72,8 +72,9 @@ fn dialog(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
         v.rect("veil", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(veil), radius: st.panel_radius, corners: st.corners.shape() }) })
         v.on_input { move e => match e.kind { .Wheel { .. } => .Take, _ => .Pass } }
         v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            let no = way_out(q.no.title, .Host(.Answer(false)))
-            let yes: Vec<CardButton> = if q.yes is .Some(b) { [CardButton { title: b.title.clone(), ink: if b.tone is .Danger { .Danger } else { .Text }, press: .Host(.Answer(true)) }] } else { [] }
+            let no = way_out(q.no.title, .Host(.Answer(.No)))
+            let yes: Vec<CardButton> = if q.yes is .Some(b) { [CardButton { title: b.title.clone(), ink: if b.tone is .Danger { .Danger } else { .Text }, press: .Host(.Answer(.Yes)) }] } else { [] }
+            if q.always is .Some(b) { yes.push(CardButton { title: b.title.clone(), ink: .Text, press: .Host(.Answer(.Always)) }) }
             let mark = if q.icon is .None { asking_icon(s, q.plugin) } else { q.icon.clone() }
             alert_card(mut look, mut v, q.title, q.message, move no, move yes, { mut look, mut v => card_icon(s, mark, mut look, mut v) })
         }
@@ -82,7 +83,9 @@ fn dialog(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 
 /// The action bar while a question shows: ↵ is yes, esc is no.
 fn dialog_hints(s: State) -> Vec<kit.Hint> {
-    if question(s) is .Some(q) { if q.yes is .None { return [kit.Hint { title: q.no.title.clone(), caps: ["↵"] }] } }
+    if question(s) is .Some(q) { if q.yes is .None { return [kit.Hint { title: q.no.title.clone(), caps: ["↵"] }] }
+        if q.always is .Some(more) && q.yes is .Some(once) { return [kit.Hint { title: once.title.clone(), caps: ["↵"] }, kit.Hint { title: more.title.clone(), caps: ["⌘↵"] }, kit.Hint { title: q.no.title.clone(), caps: ["esc"] }] }
+    }
     let (yes, no) = if s.host.gate.wishes.is_empty() { ("Confirm", "Cancel") } else { ("Allow", "Don't Allow") }
     [kit.Hint { title: yes, caps: ["↵"] }, kit.Hint { title: no, caps: ["esc"] }]
 }
@@ -98,5 +101,5 @@ fn question_line(s: State) -> Option<str> {
     if g.alerts.is_empty() { return .None }
     let a = g.alerts[0]
     let who = if a.plugin.is_empty() { "" } else { "${s.plugins.name(a.plugin)} asks: " }
-    .Some("${who}${a.title}${if a.message is .Some(m) { " (${m})" } else { "" }} (${if a.yes is .Some(b) { "${b.title} / " } else { "" }}${a.no.title})")
+    .Some("${who}${a.title}${if a.message is .Some(m) { " (${m})" } else { "" }} (${if a.yes is .Some(b) { "${b.title} / " } else { "" }}${if a.always is .Some(b) { "${b.title} / " } else { "" }}${a.no.title})")
 }
