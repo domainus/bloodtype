@@ -42,6 +42,8 @@ fi
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" || true
 STATUS=0
 tccutil reset All "$BUNDLE_ID" || STATUS=$?
+# All only switches Input Monitoring off; by name, the app leaves the list too.
+tccutil reset ListenEvent "$BUNDLE_ID" || STATUS=$?
 
 [ "$REOPEN" = 0 ] || open "$APP"
 exit "$STATUS"
