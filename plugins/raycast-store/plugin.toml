@@ -1,0 +1,8 @@
+#:schema ../plugin.schema.json
+id = "raycast-store"
+name = "Raycast Store"
+version = "0.1.0"
+contract = "0.4"
+description = "Browse Raycast's extension store, and install extensions that translate into Blood Type plugins."
+entry = "init.js"
+permissions = ["net:backend.raycast.com", "net:api.github.com", "net:raw.githubusercontent.com", "process", "bloodtype", "clipboard.write"]

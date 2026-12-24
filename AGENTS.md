@@ -16,7 +16,7 @@
 
 ## Working here
 
-- **Before you write Blood:** read its skill, `skills/blood/SKILL.md` in `anomalyco/blood`, and the `errors` and `traps` references beside it. The compiler is pinned: 0.0.19.
+- **Before you write Blood:** read its skill, `skills/blood/SKILL.md` in `anomalyco/blood`, and the `errors` and `traps` references beside it. The compiler is pinned: 0.0.22.
 - **The loop:** `scripts/deps.sh` once, then `blood check app`, `blood test libs/<name>`, `blood build bloodtype.main -o build/bloodtype`. On Linux, `export BLOOD_CC=clang-19` first.
 - **Look at it:** `build/bloodtype --resources resources --snap out.png --scene open` draws a scene into a file. `BLOODTYPE_HOME=/tmp/x` keeps a run out of your own settings. Then drive the running app with `bloodtype open term`, `bloodtype pick 1`, `bloodtype --json status`.
 - **Before pushing:** `scripts/guardrails.sh` (files of at most 600 lines, no private strings, plugins well formed, generated files up to date). After changing a plugin, also `npx -p typescript tsc --noEmit -p plugins/tsconfig.json`.

@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "notes"
+name = "Notes"
+version = "0.1.0"
+contract = "0.4"
+description = "Notes as Markdown files in one folder: search them, and keep one in a floating window over your other apps."
+permissions = ["bloodtype", "clipboard.write", "files.search"]

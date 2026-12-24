@@ -5,7 +5,7 @@ namespace bloodtype
 
 /// What a watcher noticed.
 pub enum Heard {
-    Copied { text: str }
+    Copied { copied: Copied }
     Files { paths: Vec<str> }
     Calendar
     Change { change: bloodtype.os.Change }
@@ -13,6 +13,8 @@ pub enum Heard {
     Keys { keywords: Vec<str>, on: Result<bloodtype.os.KeyPort, str> }
     /// Keyword `keyword`, `chars` characters long, was just typed.
     Typed { keyword: str, chars: u64 }
+    /// A `bloodtype://` link was opened.
+    Link { url: str }
     /// These folders couldn't be watched.
     Lost { folders: Vec<str> }
 }
@@ -21,6 +23,7 @@ pub enum Heard {
 pub enum Ear {
     Changes { port: bloodtype.os.ChangePort }
     Calendar { watch: bloodtype.os.CalendarWatch }
+    Links { port: bloodtype.os.LinkPort }
     /// Starts the key monitor too: that waits. What is typed stays on the worker.
     Keys { keywords: Vec<str> }
 }
@@ -44,7 +47,7 @@ pub enum Watcher {
 pub struct Watches {
     /// What needs watching may have changed.
     pub stale: bool = true
-    pub clips: bool = false
+    pub clips: ClipOrder = ClipOrder {}
     pub folders: Vec<str> = []
     pub keywords: Vec<str> = []
     pub system: Watcher = .Off
@@ -59,8 +62,12 @@ pub struct Watches {
     pub last_network: Option<bloodtype.os.Network> = .None
 }
 
+/// Whether to watch the clipboard, and the folders copied pictures are saved in.
+@derive(Eq)
+pub struct ClipOrder { on: bool = false, folders: Vec<str> = [] }
+
 /// Where the watching workers take their orders.
-pub struct Orders { clips: std.sync.Sink<bool>, folders: std.sync.Sink<Vec<str>>, ears: std.sync.Sink<Ear> }
+pub struct Orders { clips: std.sync.Sink<ClipOrder>, folders: std.sync.Sink<Vec<str>>, ears: std.sync.Sink<Ear> }
 
 /// The triggers of the tasks that are on.
 priv fn wants(s: State, kinds: [str]) -> bool { s.host.tasks.list.any({ t => !t.is_off() && t.triggers.any({ g => kinds.any({ k => k == g.kind }) }) }) }
@@ -68,17 +75,25 @@ priv fn wants(s: State, kinds: [str]) -> bool { s.host.tasks.list.any({ t => !t.
 /// The user's own plugins, and every plugin's data: a change in either reloads the plugin.
 fn own_folder(s: State) -> str { "${s.config}/plugins" }
 fn data_folder(s: State) -> str { "${s.store.dir}/plugins" }
+/// Where a plugin's copied pictures are saved: in its support folder.
+fn pictures_folder(s: State, plugin: str) -> str { "${data_folder(s)}/${plugin}/support/clipboard" }
 
 /// Starts and stops the watchers to match what needs them. On the main thread, where macOS wants its
 /// observers made.
 fn tend_watches(mut s: State, orders: Orders) needs { bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.KeyMonitor } {
     if !s.host.watch.stale { return }
     s.host.watch.stale = false
-    let clips = wants(s, ["clipboard"])
-    if clips != s.host.watch.clips { s.host.watch.clips = clips; let _ = orders.clips.send(clips) }
+    let clips = ClipOrder { on: wants(s, ["clipboard"]) }
+    for t in s.host.tasks.list {
+        let folder = pictures_folder(s, t.plugin)
+        if !t.is_off() && t.triggers.any({ g => g.kind == "clipboard" && g.change == "all" }) && !clips.folders.contains(folder) { clips.folders.push(folder) }
+    }
+    if clips != s.host.watch.clips { s.host.watch.clips = clips.clone(); let _ = orders.clips.send(move clips) }
 
     let folders: Vec<str> = [own_folder(s), data_folder(s)]
     for t in s.host.tasks.list { if !t.is_off() { for g in t.triggers { if g.kind == "files" { let f = expand(s.home, g.folder); if !folders.contains(f) { folders.push(f) } } } } }
+    // Once the note's folder is there to be watched.
+    if s.notes.shown && s.notes.paper.base is .Some(_) && !folders.contains(s.notes.paper.folder) { folders.push(s.notes.paper.folder.clone()) }
     if folders != s.host.watch.folders { s.host.watch.folders = folders.clone(); let _ = orders.folders.send(move folders) }
 
     // Timed tasks hear the computer wake too, to run what came due while it slept.
@@ -150,7 +165,7 @@ fn end_watches(mut s: State) needs { bloodtype.os.Changes, bloodtype.os.Calendar
 /// Each watcher in use and how it is, for Settings → Extensions: `.None` runs, or why it doesn't.
 pub fn watch_report(s: State) -> Vec<(str, Option<str>)> {
     let out: Vec<(str, Option<str>)> = []
-    if s.host.watch.clips { out.push(("Clipboard watcher", .None)) }
+    if s.host.watch.clips.on { out.push(("Clipboard watcher", .None)) }
     report_on(mut out, "Calendar changes", s.host.watch.calendar)
     report_on(mut out, "Wake, sleep, lock and app changes", s.host.watch.system)
     report_on(mut out, "Power changes", s.host.watch.power)
@@ -167,20 +182,31 @@ priv fn report_on(mut out: Vec<(str, Option<str>)>, name: str, w: Watcher) {
 // On the workers.
 
 /// Hands on each new copy while told to, until the orders end.
-fn watch_clips(orders: std.sync.Channel<bool>, done: std.sync.Sink<Landed>, session: bloodtype.platform.Session) needs { bloodtype.os.Clipboard, bloodtype.control.Poke } {
+fn watch_clips(orders: std.sync.Channel<ClipOrder>, done: std.sync.Sink<Landed>, session: bloodtype.platform.Session) needs { std.sys.Fs, bloodtype.os.Clipboard, bloodtype.os.Desktop, bloodtype.control.Poke } {
     loop {
         // Off: nothing runs until it is wanted.
-        if !(try { orders.recv()? } catch { std.sync.ChannelClosed {} => return }) { continue }
+        let order = try { orders.recv()? } catch { std.sync.ChannelClosed {} => return }
+        if !order.on { continue }
         let watch = bloodtype.os.ClipWatch.new()
-        let on = true
-        while on {
+        while order.on {
             if bloodtype.os.next_clip(session, mut watch) is .Some(clip) {
-                if clip.readable() is .Some(text) { let _ = done.send(.Host(.Heard(.Copied(text)))); bloodtype.control.Poke.poke() }
+                if read_copy(session, clip, order.folders) is .Some(copied) { let _ = done.send(.Host(.Heard(.Copied(copied.clone())))); bloodtype.control.Poke.poke() }
             }
-            match orders.try_recv() { .Ok(wanted) => on = wanted, .Err(.Closed) => { bloodtype.os.Clipboard.stop(mut watch); return }, .Err(_) => {} }
+            match orders.try_recv() { .Ok(next) => order = next.clone(), .Err(.Closed) => { bloodtype.os.Clipboard.stop(mut watch); return }, .Err(_) => {} }
         }
         bloodtype.os.Clipboard.stop(mut watch)
     }
+}
+
+/// What a new copy is, with its picture saved in `folders`. `.None` when nobody wants it, or its picture
+/// is gone already.
+priv fn read_copy(session: bloodtype.platform.Session, clip: bloodtype.os.Clip, folders: [str]) -> Option<Copied> needs { std.sys.Fs, bloodtype.os.Clipboard, bloodtype.os.Desktop } {
+    if !(clip.origin is .Normal) || (clip.text is .None && folders.is_empty()) { return .None }
+    // The app that copied is still the one in front, half a second later at most.
+    let from: Option<str> = if bloodtype.os.Desktop.frontmost(session) is .Some(f) { if f.name.is_empty() { .None } else { .Some(f.name) } } else { .None }
+    let picture: Option<bloodtype.os.KeptPicture> = .None
+    if clip.image is .Some(_) { picture = try { .Some(bloodtype.os.keep_picture(session, clip, folders)?) } catch { bloodtype.os.Refused { .. } => return .None } }
+    .Some(Copied { text: clip.text.clone(), files: clip.files.clone(), picture, from })
 }
 
 /// Tells what changes in the folders last ordered, until the orders end.
@@ -208,10 +234,11 @@ fn watch_folders(orders: std.sync.Channel<Vec<str>>, done: std.sync.Sink<Landed>
 }
 
 /// Waits on one watcher at a time, until the orders end. As many run as there are kinds.
-fn listen(ears: std.sync.Channel<Ear>, done: std.sync.Sink<Landed>) needs { bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.KeyMonitor, bloodtype.control.Poke } {
+fn listen(ears: std.sync.Channel<Ear>, done: std.sync.Sink<Landed>) needs { bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.KeyMonitor, bloodtype.os.Links, bloodtype.control.Poke } {
     loop {
         match try { ears.recv()? } catch { std.sync.ChannelClosed {} => return } {
             .Changes(port) => while bloodtype.os.Changes.next(port) is .Some(change) { let _ = done.send(.Host(.Heard(.Change(change)))); bloodtype.control.Poke.poke() }
+            .Links(port) => while bloodtype.os.Links.next(port) is .Some(url) { let _ = done.send(.Host(.Heard(.Link(url)))); bloodtype.control.Poke.poke() }
             .Calendar(watch) => while bloodtype.os.Calendars.changed(watch) { let _ = done.send(.Host(.Heard(.Calendar))); bloodtype.control.Poke.poke() }
             .Keys(keywords) => {
                 let on: Result<bloodtype.os.KeyPort, str> = try { .Ok(bloodtype.os.KeyMonitor.start()?) } catch { bloodtype.os.Refused { why } => .Err(why) }

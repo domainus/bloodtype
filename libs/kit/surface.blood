@@ -85,11 +85,9 @@ pub fn Style.panel_h(s: Style) -> f32 { PANEL_H - s.margins().0 - s.margins().1 
 /// The panel's place in its window's tree, for naming what is inside it.
 pub fn panel_id() -> ui.Id { ui.key("backing").child("panel") }
 
-/// The launcher's panel, filling its window but for its shadow. `body` stacks what is in it.
-pub fn panel<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui.View<Msg>| -> (), of: Surface = .Panel) {
-    let s = look.style
-    let p = look.palette
-    let (before, after) = s.margins()
+/// How the launcher's panel, and a window shaped like it, is painted.
+pub fn panel_surface(look: Look, of: Surface) -> ui.Style {
+    let (s, p) = (look.style, look.palette)
     let surface = ui.Style {
         radius: s.panel_radius
         corners: s.corners.shape()
@@ -99,6 +97,15 @@ pub fn panel<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui.V
         look: look.mark(of)
     }
     if p.fades() { surface.gradient = .Some(ui.Gradient { from: p.of(.Background), to: p.of(.BackgroundEnd), vertical: true }) } else { surface.bg = .Some(p.of(.Background)) }
+    surface
+}
+
+/// The launcher's panel, filling its window but for its shadow. `body` stacks what is in it.
+pub fn panel<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui.View<Msg>| -> (), of: Surface = .Panel) {
+    let s = look.style
+    let p = look.palette
+    let (before, after) = s.margins()
+    let surface = panel_surface(look, of)
     v.stack("backing", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: before, top: before, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
         match s.panel_shadow {
             .None => {}
@@ -261,9 +268,10 @@ pub fn over_pick<Msg>(look: Look, mut v: ui.View<Msg>) {
     }
 }
 
-/// What leads the search field: the magnifier, the theme's own text in its accent, or nothing.
+/// What leads the search field: Blood's drop, a magnifier, the theme's own text in its accent, or nothing.
 pub fn search_mark<Msg>(mut look: Look, mut v: ui.View<Msg>) {
     if look.names.search_icon.is_empty() { return }
+    if look.names.search_icon == "drop" { look.icons.draw(mut v, "glass", "bloodtype-drop", 22.0, look.palette.rgba(.Accent)); return }
     if look.names.search_icon == "magnifier" { look.icons.draw(mut v, "glass", "bloodtype-magnifier", 22.0, look.palette.rgba(.SecondaryText)); return }
     label(look, mut v, "glass", look.names.search_icon, Type { tracking: 0.0, slot: 0, ..look.style.types.search }, .Accent)
 }

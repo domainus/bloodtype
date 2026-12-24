@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "auto-quit"
+name = "Auto Quit"
+version = "0.1.0"
+contract = "0.4"
+description = "Quits the apps you pick once they haven't been in front for a while."
+permissions = ["apps", "apps.watch", "process", "bloodtype"]

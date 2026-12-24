@@ -142,3 +142,40 @@ test "a path's facts are the link's own, and say who may write" {
         assert(read_facts("${dir}/none") is .None)
     }
 }
+
+/// The colour at (x, y) of `from` drawn 40 pixels square, as `r,g,b,a`.
+priv fn spot(from: str, x: u32, y: u32) -> str needs { std.sys.Fs } {
+    let .Some(p) = draw_scaled(from, Fit { w: 40, h: 40 }, "resources/fonts") else { return "nothing" }
+    let at = ((y * p.w + x) * 4).to_u64()
+    "${p.pixels[at]},${p.pixels[at + 1]},${p.pixels[at + 2]},${p.pixels[at + 3]}"
+}
+
+test "a data address holds a drawing or a bitmap, however it was escaped" {
+    provide { std.sys.MemFs } {
+        for held in [
+            "data:image/svg+xml,<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 4 4\"><rect width=\"100%\" height=\"4\" fill=\"#ff0000\"/></svg>"
+            "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4'%3E%3Crect width='4' height='4' fill='%23ff0000'/%3E%3C/svg%3E"
+            "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0IDQiPjxyZWN0IHdpZHRoPSI0IiBoZWlnaHQ9IjQiIGZpbGw9IiNmZjAwMDAiLz48L3N2Zz4"
+        ] { assert(spot(held, 20, 20) == "255,0,0,255") }
+        let .Some(dot) = draw_scaled("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", Fit { w: 8, h: 8 }) else { assert(false); return }
+        assert(dot.w == 1 && dot.pixels.len() == 4)
+        for bad in ["data:image/png;base64,!!", "data:image/svg+xml", "data:image/png,no"] { assert(draw_scaled(bad, Fit { w: 8, h: 8 }) is .None) }
+    }
+}
+
+test "class rules and radial gradients become what can be drawn" {
+    provide { std.sys.MemFs } {
+        let styled = "data:image/svg+xml,<svg viewBox=\"0 0 4 4\"><style>.a, .b { fill: #00ff00 } .b{fill:#0000ff}</style><rect class=\"a\" width=\"2\" height=\"4\" fill=\"red\"/><rect class=\"b\" x=\"2\" width=\"2\" height=\"4\"/></svg>"
+        assert([spot(styled, 5, 20), spot(styled, 35, 20)] == ["0,255,0,255", "0,0,255,255"])
+        let round = "data:image/svg+xml,<svg viewBox=\"0 0 4 4\"><radialGradient id=\"g\"><stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#0000ff\"/></radialGradient><rect width=\"4\" height=\"4\" fill=\"url(#g)\"/></svg>"
+        assert(spot(round, 0, 20) == spot(round, 39, 20) && spot(round, 0, 20) != spot(round, 20, 20))
+    }
+}
+
+test "odd drawings give a picture or nothing, never a trap" {
+    provide { std.sys.MemFs } {
+        for inside in ["<text>🚀</text>", "<text> é <tspan>ü</tspan> ñ</text>", "<text", "<text x=\"é\" font-size=\"é%\">a", "<style>é{é:é}.é{é}</style><g class=\"é\"/>", "<text x=\"1e999\" y=\"%\">a</text>", "<radialGradient cx=\"é\"/>", "</text></g>"] {
+            let _ = draw_scaled("data:image/svg+xml,<svg viewBox=\"0 0 4 4\">${inside}</svg>", Fit { w: 8, h: 8 })
+        }
+    }
+}

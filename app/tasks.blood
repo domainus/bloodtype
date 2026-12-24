@@ -20,7 +20,7 @@ pub enum Fire {
     Timed { by: TaskTime, scheduled: u64, late: bool }
     /// Settings' Run Now or `bloodtype tasks run`, with the JSON given.
     Manual { data: Option<std.json.Value> }
-    Clipboard { text: str }
+    Clipboard { copied: Copied }
     Calendar
     Files { paths: Vec<str> }
     App { change: str, bundle: str, name: str }
@@ -30,6 +30,16 @@ pub enum Fire {
     Battery { power: bloodtype.os.Power }
     Network { network: bloodtype.os.Network }
     Mcp { event: bloodtype.ai.McpEvent }
+}
+
+/// A new copy: text, files or a picture.
+@derive(Eq)
+pub struct Copied {
+    pub text: Option<str> = .None
+    pub files: Vec<str> = []
+    pub picture: Option<bloodtype.os.KeptPicture> = .None
+    /// The app it was made in, where that is known.
+    pub from: Option<str> = .None
 }
 
 /// Its `on` in the event.
@@ -50,14 +60,24 @@ pub fn Fire.name(f: Fire) -> str {
     }
 }
 
-/// The `TaskEvent` the plugin's `run` gets.
-fn Fire.event(f: Fire) -> std.json.Value {
+/// The `TaskEvent` the plugin's `run` gets. Its copied pictures are in `pictures`.
+fn Fire.event(f: Fire, pictures: str) -> std.json.Value {
     let o = std.json.object()
     o.push("on", .Str(f.name()))
     match f {
         .Timed { scheduled, late, .. } => { o.push("scheduled", std.json.Value.from_u64(scheduled)); o.push("late", .Bool(late)) }
         .Manual(.Some(data)) => o.push("data", data.clone())
-        .Clipboard(text) => o.push("text", .Str(text.clone()))
+        .Clipboard(c) => {
+            if c.text is .Some(t) { o.push("text", .Str(t.clone())) }
+            if !c.files.is_empty() { o.push("files", list_of_text(c.files)) }
+            if c.picture is .Some(p) {
+                let i = std.json.object()
+                i.push("path", .Str("${pictures}/${p.name}"))
+                for n in [("width", p.width), ("height", p.height), ("bytes", p.bytes)] { i.push(n.0, std.json.Value.from_u64(n.1)) }
+                o.push("image", std.json.ObjectBuilder.finish(move i))
+            }
+            if c.from is .Some(app) { o.push("name", .Str(app.clone())) }
+        }
         .Files(paths) => {
             let items = std.buf.new<std.json.Value>()
             for p in paths { items.push(.Str(p.clone())) }

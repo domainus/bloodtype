@@ -1,0 +1,181 @@
+/// Other apps' windows on Linux. Plasma's KWin lists and works them for KRunner's window search, over
+/// the session bus, with nothing to install (`windowsrunnerinterface.cpp` in KWin). On X11 `xdotool`
+/// does. No other Wayland compositor lets an app see the rest.
+namespace bloodtype.os
+
+/// A window by the desktop's own name for it: KWin's UUID, or X11's number.
+struct LinuxWindow {
+    key: str
+    info: WindowInfo
+    /// The id of its app's desktop file, when it gives one.
+    app_id: str = ""
+    /// That file.
+    app_file: Option<str> = .None
+}
+
+/// What can be done to one, and the number KWin knows it by.
+@derive(Copy, Eq)
+enum WindowDeed { Focus, Close, Minimize, Fullscreen }
+
+priv fn WindowDeed.number(d: WindowDeed) -> u64 { match d { .Focus => 0, .Close => 1, .Minimize => 2, .Fullscreen => 4 } }
+
+priv fn runner(member: str) -> BusMethod { BusMethod { name: "org.kde.KWin", path: "/WindowsRunner", iface: "org.kde.krunner1", member: member.clone() } }
+
+/// The windows in a `Match` answer, whose ids are `0_{uuid}` for one to bring forward. A window comes
+/// again for its virtual desktop, and desktops themselves come too.
+fn kwin_ids(matches: [BusValue]) -> Vec<str> {
+    let out: Vec<str> = []
+    for m in matches {
+        let parts = m.inside()
+        if parts.is_empty() { continue }
+        let id = parts[0].text()
+        if !id.starts_with("0_") { continue }
+        let key = id[2..id.len()].clone()
+        if !out.contains(key) { out.push(key) }
+    }
+    out
+}
+
+priv fn number_under(v: BusValue, key: str) -> u64 { if v.under(key) is .Some(x) { x.number() } else { 0 } }
+priv fn text_under(v: BusValue, key: str) -> str { if v.under(key) is .Some(x) { x.text() } else { "" } }
+
+/// What `getWindowInfo` says of a window, or `.None` for one a window switcher leaves out.
+fn kwin_window(key: str, about: BusValue) -> Option<LinuxWindow> {
+    if about.inside().is_empty() || number_under(about, "skipSwitcher") != 0 || number_under(about, "type") != 0 { return .None }
+    let n = [std.f64.from_bits(number_under(about, side)) for side in ["x", "y", "width", "height"]]
+    .Some(LinuxWindow {
+        key: key.clone()
+        app_id: text_under(about, "desktopFile")
+        info: WindowInfo {
+            // The contract's ids are numbers.
+            at: WindowRef { pid: number_under(about, "pid").to_i64(), index: 0, id: .Some((std.hash.xxh64(key, 0) & 0xFFFF_FFFF).to_u32()) }
+            app: text_under(about, "resourceClass")
+            title: text_under(about, "caption")
+            frame: Rect { x: n[0], y: n[1], w: n[2], h: n[3] }
+            minimized: number_under(about, "minimized") != 0
+            fullscreen: number_under(about, "fullscreen") != 0
+        }
+    })
+}
+
+priv fn kwin_windows(session: bloodtype.platform.Session) -> Vec<LinuxWindow> needs { std.os.Libc, std.sys.Net, std.sys.Poll } fails { Refused } {
+    let bus = Bus.connect(session)?
+    defer { close_raw(bus.fd) }
+    let found = try { bus.call(runner("Match"), [bus_text("")])? } catch { Refused { .. } => fail Refused { why: "Other apps' windows on Wayland need KDE Plasma" } }
+    let out: Vec<LinuxWindow> = []
+    if found.is_empty() { return out }
+    for key in kwin_ids(found[0].inside()) {
+        // One that closed meanwhile has nothing to say.
+        let about = bus.call(BusMethod { name: "org.kde.KWin", path: "/KWin", iface: "org.kde.KWin", member: "getWindowInfo" }, [bus_text(key)])?
+        if about.is_empty() { continue }
+        if kwin_window(key, about[0]) is .Some(w) { out.push(w.clone()) }
+    }
+    out
+}
+
+/// `xdotool`'s `X=1`, `WIDTH=800` lines.
+priv fn shell_number(lines: [str], key: str) -> f64 {
+    for l in lines { if l.starts_with("${key}=") { return (std.num.parse_i64(l[key.len() + 1..l.len()]) ?? 0).to_f64() } }
+    0.0
+}
+
+/// Those that can be seen: X11 tells minimized windows from an app's hidden helpers only by asking more
+/// than `xdotool` can.
+priv fn x11_windows() -> Vec<LinuxWindow> needs { std.sys.Process, std.sys.Fs } fails { Refused } {
+    let ran = try { run(Program { name: "xdotool", args: ["search", "--onlyvisible", "--name", "."] })? } catch {
+        Refused { why } => fail Refused { why: if why.ends_with("is not installed") { "Other apps' windows need `xdotool`" } else { why } }
+    }
+    let out: Vec<LinuxWindow> = []
+    for key in ran.stdout.lines() {
+        let said = try { run_ok("xdotool", ["getwindowpid", key.clone(), "getwindowgeometry", "--shell", key.clone(), "getwindowname", key.clone()])?.lines() } catch { Refused { .. } => continue }
+        if said.len() < 3 { continue }
+        let .Some(pid) = (try { Option.Some(std.num.parse_i64(said[0].trim())?) } catch { _ => .None }) else { continue }
+        out.push(LinuxWindow { key: key.clone(), info: WindowInfo {
+            at: WindowRef { pid, index: 0, id: .Some((std.num.parse_u64(key) ?? 0).to_u32()) }
+            app: comm_of(pid)
+            title: said[said.len() - 1].clone()
+            frame: Rect { x: shell_number(said, "X"), y: shell_number(said, "Y"), w: shell_number(said, "WIDTH"), h: shell_number(said, "HEIGHT") }
+            minimized: false
+            fullscreen: false
+        } })
+    }
+    out
+}
+
+fn comm_of(pid: i64) -> str needs { std.sys.Fs } { try { std.sys.Fs.read_text("/proc/${pid}/comm")?.trim().clone() } catch { _ => "" } }
+
+/// Every window of the app `pid`, or of every app but this one, each with its app's name as the
+/// launcher lists it.
+fn linux_windows(session: bloodtype.platform.Session, pid: Option<i64>) -> Vec<LinuxWindow> needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Fs } fails { Refused } {
+    let own = std.sys.Process.pid().to_i64()
+    let out: Vec<LinuxWindow> = []
+    for w in if session.display is .Wayland { kwin_windows(session)? } else { x11_windows()? } {
+        if w.info.at.pid == own || (pid ?? w.info.at.pid) != w.info.at.pid { continue }
+        let named = w.clone()
+        if desktop_app(session, if w.app_id.is_empty() { w.info.app } else { w.app_id }) is .Some(app) {
+            named.info.app = app.0.clone()
+            named.app_file = .Some(app.1.clone())
+        }
+        for before in out { if before.info.at.pid == w.info.at.pid { named.info.at.index += 1 } }
+        out.push(named)
+    }
+    out
+}
+
+/// The name and path of the desktop file `id`.
+priv fn desktop_app(session: bloodtype.platform.Session, id: str) -> Option<(str, str)> needs { std.sys.Fs } {
+    if id.is_empty() || id.contains("/") { return .None }
+    for dir in session.data_dirs {
+        let path = "${dir}/applications/${id}.desktop"
+        let text = try { std.sys.Fs.read_text(path)? } catch { _ => continue }
+        return if Entry.parse(text).get("Name") is .Some(name) { .Some((name, path)) } else { .None }
+    }
+    .None
+}
+
+/// Every app with a window, once.
+fn linux_running(session: bloodtype.platform.Session) -> Vec<Running> needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Fs } {
+    let out: Vec<Running> = []
+    for w in try { linux_windows(session, .None)? } catch { Refused { .. } => [] } {
+        let pid = w.info.at.pid
+        if pid > 1 && !out.any({ r => r.pid == pid }) { out.push(Running { pid, name: w.info.app.clone(), path: w.app_file.clone() }) }
+    }
+    out
+}
+
+/// Does `deed` to the window `at` names: by its number first, as on macOS.
+fn linux_window_do(session: bloodtype.platform.Session, at: WindowRef, deed: WindowDeed) needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Fs } fails { Refused } {
+    let found: Option<LinuxWindow> = .None
+    for w in linux_windows(session, .Some(at.pid))? { if w.info.at.id == at.id || (at.id is .None && w.info.at.index == at.index) { found = .Some(w.clone()) } }
+    let .Some(w) = found else { fail Refused { why: "That window is gone" } }
+    window_do(session, w, deed)?
+}
+
+priv fn window_do(session: bloodtype.platform.Session, w: LinuxWindow, deed: WindowDeed) needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process } fails { Refused } {
+    if session.display is .Wayland {
+        // Asked of a minimized window, KWin's Minimize would bring it back.
+        if deed is .Minimize && w.info.minimized { return }
+        let bus = Bus.connect(session)?
+        defer { close_raw(bus.fd) }
+        let _ = bus.call(runner("Run"), [bus_text("${deed.number()}_${w.key}"), bus_text("")])?
+        return
+    }
+    let _ = run_ok("xdotool", match deed {
+        .Focus => ["windowactivate", w.key.clone()]
+        .Close => ["windowquit", w.key.clone()]
+        .Minimize => ["windowminimize", w.key.clone()]
+        .Fullscreen => ["windowstate", "--toggle", "FULLSCREEN", w.key.clone()]
+    })?
+}
+
+/// Switches fullscreen, which both tools can only turn over, when it isn't as wanted already. `xdotool`
+/// can't say how a window is, so there it is turned over either way.
+fn linux_fullscreen(session: bloodtype.platform.Session, at: WindowRef, on: bool) needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Fs } fails { Refused } {
+    for w in linux_windows(session, .Some(at.pid))? { if w.info.at.id == at.id && w.info.fullscreen == on && session.display is .Wayland { return } }
+    linux_window_do(session, at, .Fullscreen)?
+}
+
+/// Hides an app the way Linux desktops can: by minimizing its windows.
+fn linux_hide(session: bloodtype.platform.Session, pid: i64) needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Fs } fails { Refused } {
+    for w in linux_windows(session, .Some(pid))? { window_do(session, w, .Minimize)? }
+}

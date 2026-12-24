@@ -73,7 +73,7 @@ fn dialog(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
         v.on_input { move e => match e.kind { .Wheel { .. } => .Take, _ => .Pass } }
         v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             let no = way_out(q.no.title, .Host(.Answer(.No)))
-            let yes: Vec<CardButton> = if q.yes is .Some(b) { [CardButton { title: b.title.clone(), ink: if b.tone is .Danger { .Danger } else { .Text }, press: .Host(.Answer(.Yes)) }] } else { [] }
+            let yes: Vec<CardButton> = if q.yes is .Some(b) { [CardButton { title: b.title.clone(), ink: if b.tone is .Danger { .Danger } else { .Text }, press: .Host(.Answer(.Yes)), main: b.tone is .Primary }] } else { [] }
             if q.always is .Some(b) { yes.push(CardButton { title: b.title.clone(), ink: .Text, press: .Host(.Answer(.Always)) }) }
             let mark = if q.icon is .None { asking_icon(s, q.plugin) } else { q.icon.clone() }
             alert_card(mut look, mut v, q.title, q.message, move no, move yes, { mut look, mut v => card_icon(s, mark, mut look, mut v) })

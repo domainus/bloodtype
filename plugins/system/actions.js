@@ -52,6 +52,17 @@ const COMMANDS = [
     { id: "volume-up", title: "Turn Volume Up", icon: "volume-2", keywords: ["louder", "sound"] },
     { id: "volume-down", title: "Turn Volume Down", icon: "volume-1", keywords: ["quieter", "sound"] },
     { id: "toggle-mute", title: "Toggle Mute", icon: "volume-x", keywords: ["mute", "unmute", "sound", "silence"] },
+    ...[0, 25, 50, 75, 100].map((n) => ({
+        id: `set-volume:${n}`,
+        title: `Set Volume to ${n}%`,
+        icon: n === 0 ? "volume" : n < 75 ? "volume-1" : "volume-2",
+        keywords: ["sound", "loudness"],
+    })),
+    { id: "play-pause", title: "Play / Pause", icon: "play", keywords: ["music", "media", "resume", "stop"] },
+    { id: "next-track", title: "Next Track", icon: "skip-forward", keywords: ["music", "media", "skip", "song"] },
+    { id: "previous-track", title: "Previous Track", icon: "skip-back", keywords: ["music", "media", "back", "song"] },
+    { id: "toggle-bluetooth", title: "Toggle Bluetooth", icon: "bluetooth", keywords: ["wireless", "headphones"] },
+    { id: "hide-others", title: "Hide All Apps Except Frontmost", icon: "eye-off", keywords: ["hide others", "focus", "minimize"] },
 ];
 
 module.exports = { COMMANDS };

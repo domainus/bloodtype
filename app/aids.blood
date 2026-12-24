@@ -27,7 +27,7 @@ fn aid_step(mut s: State, msg: AidMsg, mut cmds: ui.Cmds<Msg>) {
         .Over(what) => if s.aids.tips.step(.Over(what.clone())) is .Some(wait) { cmds.after(std.time.millis(bloodtype.launcher.REST_MS.to_i64()), .Aid(.Rested(wait))) }
         .Left => { let _ = s.aids.tips.step(.Left) }
         .Rested(wait) => { let _ = s.aids.tips.step(.Rested(wait)) }
-        .Beat(run) => blink(mut s, if s.phase is .Hidden && s.settings.display is .Closed { .Rest } else { .Beat(run) }, mut cmds)
+        .Beat(run) => blink(mut s, if s.phase is .Hidden && s.settings.display is .Closed && !(s.notes.shown && s.notes.paper.area.focused) { .Rest } else { .Beat(run) }, mut cmds)
     }
 }
 
@@ -42,6 +42,7 @@ fn touches_caret(msg: Msg) -> bool {
         .Scroll(_) | .ScrollMenu(_) | .Read(_) | .Tick | .Aid(_) | .Landed(_) | .Native(_) | .Active(false) => false
         .Host(does) => does is .TypeArgument { .. } | .StepArgument(_) | .PressArgument(_)
         .Ai(does) => !(does is .Scroll(_))
+        .Note(does) => does is .Edit(_) | .Focus
         _ => true
     }
 }
@@ -50,7 +51,7 @@ fn touches_caret(msg: Msg) -> bool {
 fn aids_hush(mut s: State, msg: Msg) {
     let done = match msg {
         .Scroll(_) | .ScrollMenu(_) | .Read(_) => { let _ = s.aids.tips.step(.Hush); return }
-        .Typed(_) | .Found(_) | .Key(_) | .ClickRow(_) | .ClickAction(_) | .ClickHint(_) | .Shortcut(_) | .ClickAway | .Active(_) | .Summon | .Ai(_) | .Settings(_) => true
+        .Typed(_) | .Found(_) | .Key(_) | .ClickRow(_) | .ClickAction(_) | .ClickHint(_) | .Shortcut(_) | .ClickAway | .Active(_) | .Summon | .Ai(_) | .Settings(_) | .Note(_) => true
         _ => false
     }
     if !done { return }
@@ -117,7 +118,7 @@ fn draw_tip(s: State, mut look: kit.Look, mut v: ui.View<Msg>, home: bloodtype.l
     let below = over.y + over.h + 6.0
     let y = if below + h > tall - 4.0 { over.y - h - 6.0 } else { below }
     v.col("tip-place", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: std.num.max(y, 4.0), right: 0.0, bottom: 0.0, specified: true }, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
-        v.col("tip", ui.Box { w: .Fixed(w), h: .Fixed(h), pad: ui.Insets.xy(7.0, 4.0), style: v.style(ui.Style { radius: 5.0, bg: .Some(kit.color(fill)), border_w: 1.0, border: .Some(kit.color(edge)), blocks_input: false }) }) { mut v =>
+        v.col("tip", ui.Box { w: .Fixed(w), h: .Fixed(h), pad: ui.Insets.xy(7.0, 4.0), style: v.style(ui.Style { radius: 7.0, bg: .Some(kit.color(fill)), border_w: 1.0, border: .Some(kit.color(edge)), blocks_input: false }) }) { mut v =>
             set.draw(mut v, "text", TIP.line_height, .Start, 0, set.lines, { _ => .None })
         }
     }

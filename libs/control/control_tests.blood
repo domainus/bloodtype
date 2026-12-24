@@ -18,7 +18,7 @@ test "every row's command line and JSON example make its own command" {
             assert(c.name() == d.name)
             assert(decode_request(encode_request(c)) is .Ready(again) && again == c)
         }
-        assert(seen.len() == 88)
+        assert(seen.len() == 97)
     }
 }
 

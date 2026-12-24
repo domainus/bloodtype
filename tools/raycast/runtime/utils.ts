@@ -7,6 +7,12 @@ import { call, describe, service } from "./host";
 import { fetch } from "./fetch";
 import { LocalStorage } from "./storage";
 import { execFile } from "./node/child_process";
+import { AI } from "./ai";
+
+export { createDeeplink, createExtensionDeeplink, createScriptCommandDeeplink, DeeplinkType } from "./deeplink";
+export { getAccessToken, OAuthService, withAccessToken } from "./signin";
+export { executeSQL, useSQL } from "./sql";
+export { useStreamJSON } from "./stream-json";
 
 const read = (key: string, initial: any): any => {
   const v = service("Store").Get(key);
@@ -124,13 +130,13 @@ export function usePromise(fn: (...args: any[]) => any, args?: any[], options?: 
 export function useCachedPromise(fn: (...args: any[]) => any, args?: any[], options?: any): any {
   return cached("promise:" + String(fn), fn, args, options);
 }
-function cached(name: string, fn: (...args: any[]) => any, args: any[] | undefined, options: any): any {
+export function cached(name: string, fn: (...args: any[]) => any, args: any[] | undefined, options: any): any {
   const key = "cached:" + hash(name + JSON.stringify(args || []));
   const kept = useMemo(() => read(key, undefined), [key]);
   const out = usePromise(fn, args, Object.assign({}, options, { keep: (data: any) => service("Store").Set(key, data) }));
   return kept !== undefined && (out.data === undefined || out.data === (options && options.initialData)) ? Object.assign({}, out, { data: kept }) : out;
 }
-function hash(text: string): string {
+export function hash(text: string): string {
   let h = 5381;
   for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
   return h.toString(36);
@@ -167,6 +173,26 @@ export function useExec(file: string, args?: any, options?: any): any {
     if (o.parseOutput) return o.parseOutput(Object.assign({ command: file, options: o }, ran));
     return o.stripFinalNewline === false ? ran.stdout : ran.stdout.replace(/\r?\n$/, "");
   }, [file, list], o);
+}
+
+/** Quick AI's answer to `prompt`: it comes in one piece, whatever `stream` says. */
+export function useAI(prompt: string, options?: any): any {
+  const { creativity, model, stream, ...rest } = options || {};
+  const state = usePromise(async (text: string) => AI.ask(text, { creativity, model }), [prompt], rest);
+  return Object.assign({}, state, { data: state.data === undefined ? "" : state.data });
+}
+
+/** `fn` with its answers kept in the plugin's `Store`, for `maxAge` milliseconds when that is given. */
+export function withCache(fn: (...args: any[]) => Promise<any>, options?: any): any {
+  const { validate, maxAge } = options || {}, prefix = "withCache:" + hash(String(fn)) + ":";
+  const run = async (...args: any[]) => {
+    const key = prefix + hash(JSON.stringify(args)), kept = service("Store").Get(key);
+    if (kept && (maxAge === undefined || Date.now() - kept.at < maxAge) && (!validate || validate(kept.data))) return kept.data;
+    const data = await fn(...args);
+    service("Store").Set(key, { at: Date.now(), data });
+    return data;
+  };
+  return Object.assign(run, { clearCache: () => { for (const k of service("Store").Keys()) if (k.startsWith(prefix)) service("Store").Delete(k); } });
 }
 
 // ---- forms
@@ -233,14 +259,25 @@ export async function runAppleScript(script: string, args?: any): Promise<string
   return ran.stdout.replace(/\n$/, "");
 }
 
-/** Sorts by how often an item was visited. */
+export async function runPowerShellScript(): Promise<string> { throw new Error("PowerShell scripts run only on Windows"); }
+
+/** A visit counts half after ten days, so what is used now comes before what was used a lot. */
+const HALF_MS = 10 * 24 * 60 * 60 * 1000;
+
+/** Sorts by how often and how lately an item was visited. */
 export function useFrecencySorting(data?: any[], options?: any): any {
-  const keyOf = (options && options.key) || ((i: any) => i.id);
-  const [visits, save] = useCachedState("visits", {}, { cacheNamespace: (options && options.namespace) || "frecency" });
-  const count = (i: any) => visits[keyOf(i)] || 0;
+  const { key, namespace, sortUnvisited } = options || {};
+  const keyOf = key || ((i: any) => i.id);
+  const [visits, save] = useCachedState("visits", {}, { cacheNamespace: "frecency:" + (namespace || "") });
+  const now = Date.now();
+  const score = (v: any) => (v ? v.score * Math.pow(0.5, (now - v.at) / HALF_MS) : 0);
+  const of = (i: any) => score(visits[keyOf(i)]);
   return {
-    data: (data || []).slice().sort((a, b) => count(b) - count(a) || (options && options.sortUnvisited ? options.sortUnvisited(a, b) : 0)),
-    visitItem: async (i: any) => save((all: any) => Object.assign({}, all, { [keyOf(i)]: (all[keyOf(i)] || 0) + 1 })),
-    resetRanking: async (i: any) => save((all: any) => Object.assign({}, all, { [keyOf(i)]: 0 })),
+    data: (data || []).slice().sort((a, b) => {
+      const [x, y] = [of(a), of(b)];
+      return x || y || !sortUnvisited ? y - x : sortUnvisited(a, b);
+    }),
+    visitItem: async (i: any) => save((all: any) => Object.assign({}, all, { [keyOf(i)]: { score: score(all[keyOf(i)]) + 1, at: Date.now() } })),
+    resetRanking: async (i: any) => save((all: any) => Object.assign({}, all, { [keyOf(i)]: undefined })),
   };
 }

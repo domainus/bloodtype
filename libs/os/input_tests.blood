@@ -146,7 +146,9 @@ priv layer Quiet: Desktop {
     fn frontmost(_session: bloodtype.platform.Session) -> Option<Running> { .None }
     fn activate(_session: bloodtype.platform.Session, _pid: i64) fails { Refused } { fail Refused { why: "no" } }
     fn quit(_pid: i64, _force: bool) fails { Refused } {}
-    fn running() -> Vec<Running> { [] }
+    fn running(_session: bloodtype.platform.Session) -> Vec<Running> { [] }
+    fn hide(_session: bloodtype.platform.Session, _pid: i64) fails { Refused } {}
+    fn media(_session: bloodtype.platform.Session, _key: MediaKey) fails { Refused } {}
     fn instances(_path: str) -> Vec<Running> { [] }
     fn press_paste(_session: bloodtype.platform.Session) fails { Refused } { fail Refused { why: "paste" } }
     fn press_backspace(_session: bloodtype.platform.Session, _count: u64) fails { Refused } {}
@@ -169,7 +171,7 @@ priv layer Empty: Clipboard {
 test "a paste goes ahead when the app won't come forward, and says when it fails" {
     provide { Desktop = Quiet, Clipboard = Empty, std.sys.Clock = std.sys.Clock.Fixed } {
         let session = bloodtype.platform.Session { home: "/", data_dirs: [], desktops: [], display: .X11, pictures: "", shell: "", path: [] }
-        assert((try { paste_into(session, .Some(4), "x", 0)?; "" } catch { Refused { why } => why }) == "paste")
+        assert((try { paste_into(session, .Some(4), .Text("x"), 0)?; "" } catch { Refused { why } => why }) == "paste")
         assert((try { replace_typed(session, 3, "x", 0)?; "" } catch { Refused { why } => why }) == "paste")
     }
 }

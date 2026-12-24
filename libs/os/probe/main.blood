@@ -104,15 +104,23 @@ priv fn command(session: bloodtype.platform.Session, name: str, words: [str]) ->
             let .Some(p) = bloodtype.os.app_icon(session, "/tmp/bloodtype-os-probe", word(words, 1)?) else { fail bloodtype.os.Refused { why: "no icon" } }
             "${p.w}x${p.h} ${if p.shows() { "drawn" } else { "blank" }}"
         }
+        // `picture FROM OUT.png SIDE FONTS`: FROM is a file or a `data:` address.
+        "picture" => {
+            let side = number(words, 3)?.to_u32()
+            let .Some(p) = bloodtype.os.draw_scaled(word(words, 1)?, bloodtype.os.Fit { w: side, h: side }, word(words, 4)?) else { fail bloodtype.os.Refused { why: "it can't be drawn" } }
+            let (to, png) = (word(words, 2)?, p.png()?)
+            try { std.sys.Fs.write_atomic(to, png)? } catch { std.sys.IoError { .. } => fail bloodtype.os.Refused { why: "it can't be written" } }
+            "${p.w}x${p.h}"
+        }
         "launch" => { bloodtype.os.launch(word(words, 1)?, if words.len() > 2 { .Some(words[2].clone()) } else { .None })?; "" }
         "open" => { bloodtype.os.open(word(words, 1)?)?; "" }
         "reveal" => { bloodtype.os.reveal(word(words, 1)?)?; "" }
         "path" => bloodtype.os.login_path(session) ?? "the shell didn't say"
         "front" => "${bloodtype.os.Desktop.frontmost(session)}"
-        "running" => std.text.join(["${a.pid}\t${a.name}\t${a.path ?? ""}" for a in bloodtype.os.Desktop.running()], "\n")
+        "running" => std.text.join(["${a.pid}\t${a.name}\t${a.path ?? ""}" for a in bloodtype.os.Desktop.running(session)], "\n")
         "activate" => { bloodtype.os.Desktop.activate(session, number(words, 1)?)?; "" }
         "quit" => { bloodtype.os.Desktop.quit(number(words, 1)?, false)?; "" }
-        "paste" => { bloodtype.os.paste_into(session, .Some(number(words, 1)?), word(words, 2)?, 0)?; "" }
+        "paste" => { bloodtype.os.paste_into(session, .Some(number(words, 1)?), bloodtype.os.Pasting.Text { text: word(words, 2)? }, 0)?; "" }
         "expand" => { bloodtype.os.replace_typed(session, number(words, 1)?.to_u64(), word(words, 2)?, 0)?; "" }
         "clip" => "${bloodtype.os.Clipboard.read(session)?}"
         "copy" => { bloodtype.os.Clipboard.write_text(session, word(words, 1)?)?; "" }
@@ -138,7 +146,9 @@ priv fn command(session: bloodtype.platform.Session, name: str, words: [str]) ->
             let seen = bloodtype.os.Accessibility.window_text(session, app)?
             "${seen.page()}\n${(std.sys.Clock.now() - began) / 1_000_000} ms"
         }
-        "windows" => std.text.join(["${w}" for w in bloodtype.os.Accessibility.windows(.None)?], "\n")
+        "windows" => std.text.join(["${w}" for w in bloodtype.os.Accessibility.windows(session, .None)?], "\n")
+        "window-count" => "${bloodtype.os.Accessibility.windows(session, .None)?.len()}"
+        "image-text" => bloodtype.os.image_text(word(words, 1)?)?
         "screens" => std.text.join(["${s}" for s in bloodtype.os.Accessibility.screens()?], "\n")
         "left-half" => {
             let .Some(w) = bloodtype.os.Accessibility.focused_window(number(words, 1)?)? else { fail bloodtype.os.Refused { why: "no window" } }
@@ -147,7 +157,7 @@ priv fn command(session: bloodtype.platform.Session, name: str, words: [str]) ->
         }
         "fullscreen" => {
             let .Some(w) = bloodtype.os.Accessibility.focused_window(number(words, 1)?)? else { fail bloodtype.os.Refused { why: "no window" } }
-            bloodtype.os.Accessibility.set_fullscreen(w.at, !w.fullscreen)?
+            bloodtype.os.Accessibility.set_fullscreen(session, w.at, !w.fullscreen)?
             ""
         }
         "menus" => std.text.join(["${std.text.join(m.path, " → ")}\t${std.text.join(m.keycaps, "")}" for m in bloodtype.os.Accessibility.menus(number(words, 1)?)?], "\n")
@@ -168,7 +178,7 @@ priv fn command(session: bloodtype.platform.Session, name: str, words: [str]) ->
         "pick" => std.text.join(bloodtype.os.Files.pick(bloodtype.os.Pick { title: "Choose something", kind: .Either, many: true })?, "\n")
         "pointer" => "${bloodtype.os.Desktop.pointer()}"
         "awake" => { bloodtype.os.Desktop.stay_responsive(); "" }
-        "system" => bloodtype.os.run_system(session, bloodtype.os.SystemAction.parse(word(words, 1)?)?)?
+        "system" => bloodtype.os.run_system(session, bloodtype.os.SystemAction.parse(word(words, 1)?)?, .None)?
         "grants" => "${bloodtype.os.Hyper.grants()}"
         "calendar" => {
             // The day around now; `calendar ID` says who is invited.

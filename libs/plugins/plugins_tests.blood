@@ -19,12 +19,13 @@ test "every built-in plugin starts" {
     provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.Clock.Live } {
         let runtime = std.sys.Fs.read_text(RUNTIME)?
         let failed: u64 = 0
+        let paths = std.json.Value.parse("{\"supportPath\":\"/d/plugins/x/support\",\"pluginPath\":\"/p/x\",\"pluginsPath\":\"/c/plugins\"}")?
         for f in std.sys.Fs.list("plugins")? {
             let e = f.name.clone()
             if !std.sys.Fs.exists("plugins/${e}/plugin.toml")? { continue }
             let (manifest, modules) = folder(e)?
             let at = std.sys.Clock.now()
-            let (_, step) = try { Sandbox.start(move manifest, runtime, modules.view_of(), World { store: empty(), prefs: empty(), environment: empty() })? } catch {
+            let (_, step) = try { Sandbox.start(move manifest, runtime, modules.view_of(), World { store: empty(), prefs: empty(), environment: paths.clone() })? } catch {
                 BadPlugin { why } => { std.sys.Stdio.eprintln("${e}: ${why}"); failed += 1; continue }
             }
             let ms = (std.sys.Clock.now() - at) / 1_000_000

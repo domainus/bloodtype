@@ -27,6 +27,11 @@ question: string | null,
  */
 background: Array<ChatInfo>, };
 type AiState = "connecting" | "unavailable" | "idle" | "sending" | "answering" | "approving" | "asking" | "failed";
+type WidgetReport = { id: string, title: string, plugin: string, description: string, 
+/**
+ * Its place from the left, 1 first; null when it doesn't show.
+ */
+place: number | null, updated_ms?: number, error?: string, };
 type AliasInfo = { action: string, alias: string, };
 type CalcReading = { 
 /**
@@ -72,7 +77,7 @@ type Command = { "command": "status" } | { "command": "open", query?: string, } 
 /**
  * Whether shortcuts draw the chord as ✦.
  */
-glyph?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch", camera?: string, } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, bare?: boolean, } | { "command": "ai.stop", chat?: string, } | { "command": "ai.switch" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.answer", text: string, } | { "command": "ai.dismiss" } | { "command": "ai.copy", turn?: number, } | { "command": "ai.save", turn?: number, title?: string, answer?: boolean, } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "ai.models" } | { "command": "ai.model", model: string, } | { "command": "ai.attach", files: Array<string>, } | { "command": "ai.servers" } | { "command": "quit" };
+glyph?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch", camera?: string, } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, bare?: boolean, } | { "command": "ai.stop", chat?: string, } | { "command": "ai.switch" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.answer", text: string, } | { "command": "ai.dismiss" } | { "command": "ai.copy", turn?: number, } | { "command": "ai.save", turn?: number, title?: string, answer?: boolean, } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "ai.models" } | { "command": "ai.model", model: string, } | { "command": "ai.attach", files: Array<string>, } | { "command": "ai.servers" } | { "command": "widgets.list" } | { "command": "widgets.set", ids: Array<string>, } | { "command": "notes.list", query?: string, } | { "command": "notes.show", name: string, } | { "command": "notes.new", text?: string, } | { "command": "notes.open", name?: string, } | { "command": "notes.toggle" } | { "command": "notes.delete", name: string, } | { "command": "quit" };
 type ErrorCode = "not-found" | "invalid" | "busy" | "conflict" | "outdated" | "timeout" | "not-running" | "failed";
 type GrantChoice = "allow" | "deny" | "reset";
 type HotkeyInfo = { action: string, title: string, chord: string | null, default: string | null, 
@@ -84,7 +89,11 @@ type ItemInfo = { action: string, title: string, kind: string, detail: string,
 /**
  * The app's bundle or the file it opens, for items that open one.
  */
-path: string | null, alias: string | null, hotkey: string | null, };
+path: string | null, alias: string | null, hotkey: string | null, 
+/**
+ * A note (`notes.list`): when it changed, and how it starts, at most 4,000 bytes.
+ */
+changed_ms?: number, text?: string, };
 type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]?: JsonValue } | null;
 type LauncherReport = { phase: string, picked: number, query: string, 
 /**
@@ -172,7 +181,7 @@ type PrefInfo = { plugin: string, id: string, title: string, kind: PrefType,
  */
 value: JsonValue | null, };
 type PrefType = "text" | "secret" | "checkbox" | "dropdown";
-type Reply = { "reply": "done", message: string, } | { "reply": "unchanged", message: string, } | { "reply": "status" } & StatusReport | { "reply": "launcher" } & LauncherReport | { "reply": "items", items: Array<ItemInfo>, micros: number, } | { "reply": "calc" } & CalcReport | { "reply": "hotkeys", hotkeys: Array<HotkeyInfo>, } | { "reply": "aliases", aliases: Array<AliasInfo>, } | { "reply": "favorites", favorites: Array<ItemInfo>, } | { "reply": "themes" } & ThemesReport | { "reply": "theme" } & ThemeReport | { "reply": "plugins", plugins: Array<PluginInfo>, } | { "reply": "plugin" } & PluginReport | { "reply": "plugin-files", id: string, origin: PluginOrigin, files: { [key in string]?: string }, } | { "reply": "plugin-log", id: string, entries: Array<LogEntry>, } | { "reply": "prefs", prefs: Array<PrefInfo>, } | { "reply": "permissions", permissions: Array<PermissionInfo>, } | { "reply": "tasks", tasks: Array<TaskInfo>, } | { "reply": "ai" } & AiReport | { "reply": "chats", chats: Array<ChatInfo>, } | { "reply": "tools", tools: Array<ToolInfo>, } | { "reply": "models", models: Array<ModelInfo>, picked_default: boolean, } | { "reply": "servers", servers: Array<ServerInfo>, error?: string, } | { "reply": "answer", text: string, } | { "reply": "preview", shots: Array<Shot>, } | { "reply": "error", code: ErrorCode, message: string, };
+type Reply = { "reply": "done", message: string, } | { "reply": "unchanged", message: string, } | { "reply": "status" } & StatusReport | { "reply": "launcher" } & LauncherReport | { "reply": "items", items: Array<ItemInfo>, micros: number, } | { "reply": "calc" } & CalcReport | { "reply": "hotkeys", hotkeys: Array<HotkeyInfo>, } | { "reply": "aliases", aliases: Array<AliasInfo>, } | { "reply": "favorites", favorites: Array<ItemInfo>, } | { "reply": "widgets", widgets: Array<WidgetReport>, } | { "reply": "themes" } & ThemesReport | { "reply": "theme" } & ThemeReport | { "reply": "plugins", plugins: Array<PluginInfo>, } | { "reply": "plugin" } & PluginReport | { "reply": "plugin-files", id: string, origin: PluginOrigin, files: { [key in string]?: string }, } | { "reply": "plugin-log", id: string, entries: Array<LogEntry>, } | { "reply": "prefs", prefs: Array<PrefInfo>, } | { "reply": "permissions", permissions: Array<PermissionInfo>, } | { "reply": "tasks", tasks: Array<TaskInfo>, } | { "reply": "ai" } & AiReport | { "reply": "chats", chats: Array<ChatInfo>, } | { "reply": "tools", tools: Array<ToolInfo>, } | { "reply": "models", models: Array<ModelInfo>, picked_default: boolean, } | { "reply": "servers", servers: Array<ServerInfo>, error?: string, } | { "reply": "answer", text: string, } | { "reply": "preview", shots: Array<Shot>, } | { "reply": "error", code: ErrorCode, message: string, };
 type Row = { 
 /**
  * What picking it runs: an action id, `fallback:<plugin>.<id>`, or `view-item:<n>`.

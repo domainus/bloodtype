@@ -112,7 +112,8 @@ fn mac_clip_write_image(path: str) needs { Cf, ClipSys } fails { Refused } {
     if !(std.os.target() is .MacOs) { return }
     let pool = Cf.pool_push()
     defer Cf.pool_pop(pool)
-    let .Some(data) = ClipSys.read_file(ClipSys.data_class(), ns(path)) else { fail Refused { why: "Can't read ${path}" } }
+    let .Some(file) = ClipSys.read_file(ClipSys.data_class(), ns(path)) else { fail Refused { why: "Can't read ${path}" } }
+    let .Some(data) = (if path.lower().ends_with(".png") { Option.Some(file) } else { as_png(file) }) else { fail Refused { why: "${path} isn't a picture" } }
     let b = board()
     let _ = ClipSys.clear(b)
     if ClipSys.set_data(b, data, ns(PNG)) == 0 { fail Refused { why: "The clipboard didn't take the picture" } }
@@ -120,6 +121,12 @@ fn mac_clip_write_image(path: str) needs { Cf, ClipSys } fails { Refused } {
 
 /// `NSBitmapImageFileTypePNG`.
 priv const AS_PNG: u64 = 4
+
+priv fn as_png(data: Ref) -> Option<Ref> needs { ClipSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let .Some(rep) = ClipSys.bitmap(ClipSys.bitmap_class(), data) else { return .None }
+    ClipSys.encode(rep, AS_PNG, ClipSys.dictionary(ClipSys.dictionary_class()))
+}
 
 fn mac_clip_save(path: str) needs { Cf, ClipSys } fails { Refused } {
     if !(std.os.target() is .MacOs) { return }
@@ -130,10 +137,7 @@ fn mac_clip_save(path: str) needs { Cf, ClipSys } fails { Refused } {
         .Some(data) => .Some(data)
         // Screenshots and many apps only copy TIFF.
         .None => match ClipSys.data(b, ns(TIFF)) {
-            .Some(tiff) => match ClipSys.bitmap(ClipSys.bitmap_class(), tiff) {
-                .Some(rep) => ClipSys.encode(rep, AS_PNG, ClipSys.dictionary(ClipSys.dictionary_class()))
-                .None => .None
-            }
+            .Some(tiff) => as_png(tiff)
             .None => .None
         }
     }

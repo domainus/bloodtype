@@ -1,12 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 108 108" width="18" height="18">
-<!-- Blood Type's menu bar glyph: the mascot from icon.svg as a macOS template image (black on clear;
-     macOS tints it for light and dark menu bars). The glowing cursor pupil is cut out of
-     the body (the void eye around it is the body's own black). Drawn on icon.svg's 100-unit grid; reads at 16 to 22 pt. -->
-<defs>
-  <mask id="eye" maskUnits="userSpaceOnUse" x="-20" y="-20" width="140" height="140">
-    <rect x="-20" y="-20" width="140" height="140" fill="#fff"/>
-    <rect x="51.9" y="31.25" width="9.7" height="34.5" rx="4.85" fill="#000"/>
-  </mask>
-</defs>
-<path mask="url(#eye)" d="M50 8 C74 6 92 22 91 44 C90 60 96 76 83 87 C70 97 57 87 44 92 C28 98 8 88 9 68 C10 54 3 40 13 26 C21 14 34 9 50 8 Z" fill="#000"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="282 292 460 460" width="18" height="18">
+<!-- Blood Type's menu bar glyph: the drop from icon.svg as a macOS template image (black on clear;
+     macOS tints it for light and dark menu bars). The cursor pupil is cut out of it. Reads at 16 to 22 pt. -->
+<path fill-rule="evenodd" d="M494.75 307.37A20 20 0 0 1 529.25 307.37L648.24 509.99A158 158 0 1 1 375.76 509.99ZM490 552V628A22 22 0 0 0 534 628V552A22 22 0 0 0 490 552Z" fill="#000"/>
 </svg>

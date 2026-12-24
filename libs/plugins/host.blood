@@ -153,7 +153,7 @@ priv fn Host.start(mut h: Host, f: Folder, given: Given, name: str, tell: (move 
     if given.writes && modules.any({ m => m.text.contains("supportPath") }) {
         let _ = try { std.sys.Fs.make_dir_all("${given.data}/plugins/${name}/support")?; true } catch { _ => false }
     }
-    let (box, step) = try { Sandbox.start(move manifest, given.runtime, modules.view_of(), world(given, name, f.builtin))? } catch {
+    let (box, step) = try { Sandbox.start(move manifest, given.runtime, modules.view_of(), world(given, name, f))? } catch {
         BadPlugin { why } => { tell(.Failed { plugin: name.clone(), why }); return .Failed }
     }
     h.boxes.push(move box)
@@ -192,13 +192,14 @@ priv fn read_modules(dir: str, under: str, mut out: Vec<Module>) needs { std.sys
 priv fn nothing() -> std.json.Value { std.json.ObjectBuilder.finish(std.json.object()) }
 
 /// A plugin's `Store` data on disk, its preferences and its environment.
-priv fn world(given: Given, id: str, builtin: bool) -> World needs { std.sys.Fs } {
+priv fn world(given: Given, id: str, from: Folder) -> World needs { std.sys.Fs } {
     let folder = "${given.data}/plugins/${id}"
     let store = try { std.json.decode<std.json.Value>(std.sys.Fs.read_text("${folder}/store.json")?)? } catch { _ => nothing() }
     let environment = std.json.object()
     if given.environment is .Object { keys, values } { for i in 0..keys.len() { environment.push(keys[i], values[i]) } }
     environment.push("supportPath", .Str("${folder}/support"))
-    environment.push("builtIn", .Bool(builtin))
+    environment.push("pluginPath", .Str("${from.dir}/${id}"))
+    environment.push("builtIn", .Bool(from.builtin))
     World {
         store: if store.is_object() { move store } else { nothing() }
         prefs: if given.prefs.get_view(id) is .Some(p) { p.to_owned() } else { nothing() }

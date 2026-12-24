@@ -62,7 +62,7 @@ pub fn work_ai(jobs: std.sync.Channel<AiWork>, done: std.sync.Sink<Landed>, link
             .Store { .. } => {}
             .Point { server } => link.point(server)
             .Clip => if read_clip(session, places.dir) is .Some(found) { land_ai(done, .Ai(found)) }
-            .Paste { text } => try { paste_text(session, .None, text, 0, done)? } catch { bloodtype.os.Refused { why } => land_ai(done, .Failed(why.clone())) }
+            .Paste { text } => try { paste(session, .None, .Text(text), 0, done)? } catch { bloodtype.os.Refused { why } => land_ai(done, .Failed(why.clone())) }
             .Notify { line } => post_notice(line)
             .Check { ask, files } => {
                 let missing: Option<str> = .None

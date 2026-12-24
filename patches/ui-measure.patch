@@ -1,0 +1,17 @@
+diff --git a/ui/view.blood b/ui/view.blood
+index 7132fbf..ff5ecb3 100644
+--- a/ui/view.blood
++++ b/ui/view.blood
+@@ -366,6 +366,12 @@ pub fn View.measure_bytes<Msg>(mut v: ui.View<Msg>, text: [u8], font: ui.Font) -
+     w
+ }
+ 
++/// How many texts wait for the window to measure them, or `.None` where no window measures: every
++/// width is then an estimate for good.
++pub fn View.measures_waiting<Msg>(v: ui.View<Msg>) -> Option<u64> {
++    if v.measure.handle == 0 { .None } else { .Some(v.measure.pending_len()) }
++}
++
+ /// Returns the cached single-line advance width in logical points for `text` in `font` without
+ /// requiring `ui.WindowHost` on `App.draw`. Shares cache entries with `View.measure_bytes` and
+ /// allocates zero heap memory on warm hits. `ui.run`, `RouteDriver`, and `RunDriver` resolve

@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "weather"
+name = "Weather"
+version = "0.1.0"
+contract = "0.4"
+description = "The weather now, the next hours and the week, for any place. Weather data by Open-Meteo.com (CC BY 4.0)."
+permissions = ["net:api.open-meteo.com", "net:geocoding-api.open-meteo.com", "clipboard.write"]

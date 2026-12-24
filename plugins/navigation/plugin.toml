@@ -3,5 +3,5 @@ id = "navigation"
 name = "Navigation"
 version = "0.1.0"
 contract = "0.4"
-description = "Search Menu Bar Items: find any menu item of the app you came from, by title, and press it."
-permissions = ["accessibility"]
+description = "Search Menu Bar Items: find any menu item of the app you came from, by title, and press it. Switch Windows: go to any open window, or minimize or close it."
+permissions = ["accessibility", "apps"]

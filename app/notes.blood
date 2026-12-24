@@ -1,0 +1,373 @@
+/// Notes: Markdown files in one folder, and the floating window that edits one of them. The files are
+/// the truth (`note_files.blood` reads and writes them on the worker); this keeps the open one in
+/// step with its file. Typing is saved within half a second, and whatever another program writes
+/// meanwhile is shown, or kept beside the note when both changed.
+namespace bloodtype
+
+/// How the open note stands to its file.
+@derive(Copy, Eq, Hash, Show)
+pub enum Sync {
+    Same
+    /// Typed in since; the save waits for a pause.
+    Typed
+    Writing
+    /// Typed in since the write began.
+    Behind
+    /// The write failed. The next key, or closing the note, tries again.
+    Stuck
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum SyncEvent { Typed, Due, Wrote, Failed, Heard, Read }
+
+@derive(Copy, Eq, Show)
+pub enum SyncDoes {
+    /// Come back with `Due` in a moment.
+    Wait
+    Write
+    /// Read the file again.
+    Read
+    /// Show what was read.
+    Take
+}
+
+pub fn sync_step(now: Sync, event: SyncEvent) -> (Sync, Option<SyncDoes>) {
+    match (now, event) {
+        (.Same | .Stuck, .Typed) => (.Typed, .Some(.Wait))
+        (.Writing, .Typed) => (.Behind, .None)
+        (.Typed, .Due) => (.Writing, .Some(.Write))
+        // Another program may have written while this one did.
+        (.Writing, .Wrote) => (.Same, .Some(.Read))
+        (.Behind, .Wrote) => (.Typed, .Some(.Wait))
+        (.Writing | .Behind, .Failed) => (.Stuck, .None)
+        // With typing not saved yet, the write itself looks at what is there.
+        (.Same, .Heard) => (.Same, .Some(.Read))
+        (.Same, .Read) => (.Same, .Some(.Take))
+        _ => (now, .None)
+    }
+}
+
+pub fn Sync.unsaved(s: Sync) -> bool { s is .Typed | .Behind | .Stuck }
+
+/// The note in the window.
+pub struct Paper {
+    /// Counts the notes opened, so what lands late for another is told apart.
+    pub id: u64 = 0
+    pub folder: str = ""
+    /// The file's name, without `.md`.
+    pub name: str = ""
+    pub area: kit.TextArea = kit.TextArea.of("")
+    /// What the file held when last read or written; `.None` while there is none.
+    pub base: Option<str> = .None
+    pub sync: Sync = .Same
+    /// Whether the file's name follows the first line: a name the user gave it stays.
+    pub follows: bool = false
+    /// Something to tell under the text, and whether it is bad.
+    pub said: Option<(str, bool)> = .None
+}
+
+pub fn Paper.path(p: Paper) -> str { note_path(p.folder, p.name) }
+
+pub enum NoteMsg {
+    Edit { edit: kit.AreaEdit }
+    Wheel { dy: f32 }
+    /// The bar or an edge is dragged.
+    Grip { grip: NoteGrip, kind: ui.DragKind }
+    New
+    Close
+    /// Search Notes, in the launcher.
+    Search
+    /// Give the text the keyboard.
+    Focus
+    /// Typing paused in note `paper`.
+    Due { paper: u64 }
+}
+
+pub enum NoteClip { Paste, Copy { text: str } }
+
+pub struct Notes {
+    pub shown: bool = false
+    pub paper: Paper = Paper {}
+    /// The window has to be placed and shown, or raised.
+    pub opens: bool = false
+    pub raise: bool = false
+    pub reach: bool = false
+    pub place: NotePlace = NotePlace {}
+    pub grab: Option<NoteGrab> = .None
+    pub handles: Vec<(NoteGrip, ui.DragKind)> = []
+    pub reader: Reader = Reader {}
+    /// The caret moved, so it has to be in view.
+    pub follow: bool = false
+    /// What the window's clipboard has to do.
+    pub clip: Option<NoteClip> = .None
+    /// Writes of notes closed since that failed: tried again with the next one.
+    pub owed: Vec<NoteJob> = []
+}
+
+pub fn Notes.load(store: bloodtype.store.Store) -> Notes needs { std.sys.Fs } { Notes { place: store.read<NotePlace>("note-window") ?? NotePlace {} } }
+
+/// How long typing goes on before it is saved.
+priv const SAVE_MS: i64 = 500
+
+/// Where the notes are: the Notes plugin's Folder, or Blood Type's own data folder.
+pub fn notes_folder(s: State) -> str {
+    let own = "${s.store.dir}/notes"
+    let .Some(prefs) = s.plugins.prefs.get_view("notes") else { return own }
+    let .Some(at) = prefs.get_view("folder") else { return own }
+    let given = (at.as_str() ?? "").trim().clone()
+    while given.len() > 1 && given.ends_with("/") { given = given[0..given.len() - 1].clone() }
+    if given.is_empty() { own } else { expand(s.home, given) }
+}
+
+/// A run that only looks (a preview) writes no note.
+fn note_job(mut s: State, move job: NoteJob) {
+    if s.store.mode is .ReadOnly && job.writes() { return }
+    for old in move std.mem.replace(mut s.notes.owed, []) { s.jobs.push(.Note(move old)) }
+    s.jobs.push(.Note(move job))
+}
+
+pub fn note_step(mut s: State, msg: NoteMsg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .Edit(edit) => edit_note(mut s, edit, mut cmds)
+        .Wheel(dy) => s.notes.reader.scroll(dy)
+        .Grip { grip, kind } => s.notes.handles.push((grip, kind))
+        .New => blank_note(mut s)
+        .Close => close_note(mut s)
+        .Search => { let _ = run(mut s, .Command("plugin:notes.search"), Launch { how: .Launcher }, mut cmds) }
+        .Focus => cmds.focus(kit.area_caret(note_area()))
+        .Due(paper) => if paper == s.notes.paper.id { sync_note(mut s, .Due, mut cmds) }
+    }
+}
+
+priv fn edit_note(mut s: State, edit: kit.AreaEdit, mut cmds: ui.Cmds<Msg>) {
+    let done = s.notes.paper.area.apply(edit)
+    if edit is .Place(_) { cmds.focus(kit.area_caret(note_area())) }
+    if !(edit is .Focus(_) | .LetGo) { s.notes.follow = true }
+    if done.copied is .Some(text) { s.notes.clip = .Some(.Copy(text.clone())) }
+    if done.pastes { s.notes.clip = .Some(.Paste) }
+    if done.changed { sync_note(mut s, .Typed, mut cmds) }
+}
+
+/// Steps the open note's machine and does what it asks.
+fn sync_note(mut s: State, event: SyncEvent, mut cmds: ui.Cmds<Msg>) {
+    let (next, does) = sync_step(s.notes.paper.sync, event)
+    s.notes.paper.sync = next
+    match does {
+        .Some(.Wait) => cmds.after(std.time.millis(SAVE_MS), .Note(.Due(s.notes.paper.id)))
+        .Some(.Write) => if s.notes.paper.is_blank() { s.notes.paper.sync = .Same } else { write_note(mut s, .None) }
+        .Some(.Read) => reread_note(mut s)
+        _ => {}
+    }
+}
+
+priv fn reread_note(mut s: State) { note_job(mut s, .Reread { paper: s.notes.paper.id, folder: s.notes.paper.folder.clone(), name: s.notes.paper.name.clone() }) }
+
+/// A new note nothing was written in makes no file.
+priv fn Paper.is_blank(p: Paper) -> bool { p.base is .None && p.area.text.trim().is_empty() }
+
+priv fn write_note(mut s: State, then: Option<str>) {
+    let p = s.notes.paper
+    let text = p.area.text.clone()
+    let job = NoteJob.Write { paper: p.id, folder: p.folder.clone(), name: p.name.clone(), text: text.clone(), base: p.base.clone(), then: then.clone() }
+    // What the file holds once this write is through, which the next one compares with.
+    s.notes.paper.base = .Some(text)
+    note_job(mut s, move job)
+}
+
+/// The window lets go of its note: saves what isn't, and names the file after its first line.
+pub fn leave_note(mut s: State) {
+    let p = s.notes.paper
+    if p.id == 0 || p.name.is_empty() || p.is_blank() { return }
+    let then: Option<str> = if p.follows { note_name(p.area.text) } else { .None }
+    if then is .Some(want) { if is_named(p.name, want) { then = .None } }
+    // Where the new name is taken, the next look finds the note as the newest one.
+    s.notes.place.last = .Some((then ?? p.name).clone())
+    if p.sync.unsaved() || then is .Some(_) { write_note(mut s, then) }
+}
+
+priv fn put_note(mut s: State, folder: str, name: str, text: Option<str>) {
+    if s.notes.shown || s.notes.opens { leave_note(mut s) }
+    let id = s.notes.paper.id + 1
+    let area = kit.TextArea.of(text ?? "")
+    s.notes.paper = Paper { id, folder: folder.clone(), name: name.clone(), area: move area, base: text.clone(), follows: is_stamp(name) || (if note_name(text ?? "") is .Some(n) { is_named(name, n) } else { false }) }
+    s.notes.place.last = .Some(name.clone())
+    s.notes.reader = Reader {}
+    s.notes.follow = true
+    s.notes.opens = true
+}
+
+pub fn blank_note(mut s: State) {
+    let folder = notes_folder(s)
+    let name = note_stamp(s.host.clock.at(s.now_ms.to_i64()))
+    put_note(mut s, folder, name, .None)
+}
+
+pub fn close_note(mut s: State) {
+    if !s.notes.shown && !s.notes.opens { return }
+    leave_note(mut s)
+    s.notes.shown = false
+    s.notes.opens = false
+    s.notes.grab = .None
+    s.notes.paper = Paper { id: s.notes.paper.id + 1 }
+    keep_note_place(mut s)
+    s.host.watch.stale = true
+}
+
+fn keep_note_place(mut s: State) { save(mut s, s.store.save("note-window", s.notes.place)) }
+
+/// What the worker did.
+fn note_landed(mut s: State, move done: NoteDone, mut cmds: ui.Cmds<Msg>) {
+    match move done {
+        .Opened { folder, name, text, promise } => {
+            // The same one again: only the window comes forward, with what was typed in it.
+            if s.notes.shown && s.notes.paper.folder == folder && s.notes.paper.name == name { s.notes.opens = true }
+            else if text is .None { blank_note(mut s) }
+            else { put_note(mut s, folder, name, text) }
+            if promise is .Some(n) { keep_promise(mut s, n, .Done("opened ${s.notes.paper.name}")) }
+        }
+        .Kept { promise, reply } => keep_promise(mut s, promise, reply)
+        .Reread { paper, text } => if paper == s.notes.paper.id {
+            let (_, does) = sync_step(s.notes.paper.sync, .Read)
+            if does is .Some(.Take) { take_note(mut s, text) }
+        }
+        .Wrote { paper, name, aside } => if paper == s.notes.paper.id {
+            s.notes.paper.name = name.clone()
+            // The first write makes the folder, which can be watched from then on.
+            s.host.watch.stale = true
+            s.notes.paper.said = if aside is .Some(other) { .Some(("Also changed elsewhere: see “${other}”", false)) } else { .None }
+            sync_note(mut s, .Wrote, mut cmds)
+        } else if aside is .Some(other) { show_hud(mut s, "Note changed elsewhere too: see “${other}”") }
+        .Failed { job, why } => {
+            let .Write { paper, base, name, .. } = job else { return }
+            if paper == s.notes.paper.id {
+                s.notes.paper.base = base.clone()
+                s.notes.paper.said = .Some(("Not saved: ${why}", true))
+                sync_note(mut s, .Failed, mut cmds)
+            } else {
+                show_hud(mut s, "Couldn't save “${name}”: ${why}")
+                s.notes.owed.push(job.clone())
+            }
+        }
+    }
+}
+
+/// The file changed under a note with nothing unsaved: shows what it holds, the caret where it was.
+priv fn take_note(mut s: State, text: Option<str>) {
+    if text == s.notes.paper.base { return }
+    // Deleted, or on its way through a sync: the text stays, and typing makes the file again.
+    let .Some(now) = text else { s.notes.paper.base = .None; return }
+    let was = s.notes.paper.area.selection
+    let focused = s.notes.paper.area.focused
+    s.notes.paper.base = .Some(now.clone())
+    s.notes.paper.area = kit.TextArea.of(now)
+    s.notes.paper.area.focused = focused
+    let _ = s.notes.paper.area.apply(.Place(kit.AreaPlace { anchor: was.anchor, caret: was.caret }))
+}
+
+/// Files changed in a watched folder. Only the name is compared: the system tells real paths, and the
+/// folder may be a link.
+fn note_files_changed(mut s: State, paths: [str]) {
+    if !s.notes.shown { return }
+    let file = "/${s.notes.paper.name}.md"
+    if !paths.any({ p => p.ends_with(file) }) { return }
+    if sync_step(s.notes.paper.sync, .Heard).1 is .Some(.Read) { reread_note(mut s) }
+}
+
+/// `bloodtype notes …`.
+pub fn notes_answer(mut s: State, command: bloodtype.control.AppCommand) -> bloodtype.control.Reply {
+    let folder = notes_folder(s)
+    match command {
+        .NotesNew { text } => {
+            let .Some(words) = text else { blank_note(mut s); return .Done("a new note is open") }
+            if note_name(words) is .None { return .Error { code: .Invalid, message: "a note needs some text" } }
+            let promise = promise(mut s)
+            note_job(mut s, .New { folder, text: words.clone(), promise })
+        }
+        .NotesToggle if s.notes.shown || s.notes.opens => { close_note(mut s); return .Done("closed the note") }
+        .NotesToggle => { let promise = promise(mut s); note_job(mut s, .Open { folder, name: s.notes.place.last.clone(), must: false, promise: .Some(promise) }) }
+        .NotesOpen { name } => {
+            if name is .Some(n) { if !is_note_name(n) { return bad_note(n) } }
+            let promise = promise(mut s)
+            note_job(mut s, .Open { folder, name: if name is .Some(_) { name.clone() } else { s.notes.place.last.clone() }, must: name is .Some(_), promise: .Some(promise) })
+        }
+        .NotesList { query } => { let promise = promise(mut s); note_job(mut s, .List { folder, query: query.clone() ?? "", promise }) }
+        .NotesShow { name } => {
+            if !is_note_name(name) { return bad_note(name) }
+            let promise = promise(mut s)
+            note_job(mut s, .Show { folder, name: name.clone(), promise })
+        }
+        .NotesDelete { name } => {
+            if !is_note_name(name) { return bad_note(name) }
+            if s.notes.shown && s.notes.paper.name == name && s.notes.paper.folder == folder {
+                // Its text goes with the file, so nothing is left to save.
+                s.notes.paper = Paper { id: s.notes.paper.id }
+                close_note(mut s)
+            }
+            let promise = promise(mut s)
+            note_job(mut s, .Delete { folder, name: name.clone(), promise })
+        }
+        _ => {}
+    }
+    .Done("asked")
+}
+
+priv fn bad_note(name: str) -> bloodtype.control.Reply { .Error { code: .Invalid, message: "`${name}` isn't a note's name (`bloodtype notes` lists them)" } }
+
+// Names. A note's title is its first line, and a file the user didn't name is called after it.
+
+/// The first line that says something, without Markdown's marks for a heading.
+pub fn note_title(text: str) -> Option<str> {
+    for line in text.lines() {
+        let words = line.trim().clone()
+        while words.starts_with("#") { words = words[1..words.len()].clone() }
+        words = words.trim().clone()
+        if !words.is_empty() { return .Some(kit.shorten(words, 120)) }
+    }
+    .None
+}
+
+/// The file name for a note that says `text`, whatever the disk or a sync service allows in one.
+pub fn note_name(text: str) -> Option<str> {
+    let .Some(title) = note_title(text) else { return .None }
+    let out = ""
+    let gap = false
+    for c in title.chars() {
+        let n: u32 = c
+        if n < 32 || n == 127 || n == 32 || UNSAFE.any({ u => u == n }) { gap = !out.is_empty(); continue }
+        // A dot first would hide it.
+        if out.is_empty() && n == 46 { continue }
+        if out.len() + 5 > MOST_NAME { break }
+        if gap { out.push(" "); gap = false }
+        out.push_char(c)
+    }
+    let name = out
+    while name.ends_with(".") || name.ends_with(" ") { name = name[0..name.len() - 1].clone() }
+    if name.is_empty() { .None } else { .Some(name) }
+}
+
+priv const MOST_NAME: u64 = 80
+/// `/ \ : * ? " < > | # ^ [ ]`: what a disk, a sync service or a wiki link trips over.
+priv const UNSAFE: [u32; 13] = [47, 92, 58, 42, 63, 34, 60, 62, 124, 35, 94, 91, 93]
+
+/// Whether `name` is `want`, or `want 2` where that was taken.
+pub fn is_named(name: str, want: str) -> bool {
+    if name.lower() == want.lower() { return true }
+    if !name.starts_with("${want} ") { return false }
+    let rest = name[want.len() + 1..name.len()]
+    rest.len() < 4 && all_digits(rest)
+}
+
+priv fn all_digits(text: str) -> bool {
+    for c in text.chars() { let n: u32 = c; if n < 48 || n > 57 { return false } }
+    !text.is_empty()
+}
+
+/// A new note's name until it is closed, unlike any other's.
+priv fn note_stamp(at: std.time.DateTime) -> str { std.time.format_civil(at, "Note %Y-%m-%d %H.%M.%S") }
+
+pub fn is_stamp(name: str) -> bool { name.len() == 24 && name.starts_with("Note ") && all_digits(name[5..9]) && all_digits(name[22..24]) }
+
+/// Whether a name from outside is a file right in the folder.
+pub fn is_note_name(name: str) -> bool { !name.is_empty() && name.len() <= 250 && !name.starts_with(".") && !name.contains("/") && !name.contains("\0") }
+
+pub fn note_path(folder: str, name: str) -> str { "${folder}/${name}.md" }

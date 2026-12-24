@@ -1,15 +1,25 @@
-// `@raycast/api`. A name an extension imports that isn't exported here fails its build, so
-// nothing is silently missing.
+// `@raycast/api`. A name an extension imports that isn't exported here fails when it is used
+// (unsupported.ts), and the build says so.
 import * as host from "./host";
 import * as screens from "./screens";
 import { appOf, openTarget } from "./actions";
 import { component } from "./react";
+import { Alert, Toast } from "./feedback";
+import { LocalStorage } from "./storage";
+import { AI } from "./ai";
 import { ASSETS } from "./images";
+import { copy, paste } from "./clipboard";
+import { BrowserExtension } from "./windows";
 
 export { Icon } from "./icons";
 export { Color } from "./images";
-export { Alert, Toast, confirmAlert, showHUD, showToast } from "./feedback";
-export { Cache, LocalStorage } from "./storage";
+export { confirmAlert, showHUD, showToast } from "./feedback";
+export { Cache } from "./storage";
+export { Alert, LocalStorage, Toast };
+export { MenuBarExtra } from "./menubar";
+export { OAuth } from "./oauth";
+export { WindowManagement } from "./windows";
+export { AI, BrowserExtension };
 
 // ---- components
 
@@ -42,7 +52,7 @@ export const Action = component("Action", {
   ShowInFinder: component("Action.ShowInFinder"), RevealInFinder: component("Action.ShowInFinder"), Trash: component("Action.Trash"),
   Push: component("Action.Push"), SubmitForm: component("Action.SubmitForm"), ToggleQuickLook: component("Action.ToggleQuickLook"),
   PickDate: component("Action.PickDate", { Type: { Date: "date", DateTime: "datetime" }, isFullDay }),
-  CreateSnippet: component("Action.CreateSnippet"), CreateQuicklink: component("Action.CreateQuicklink"),
+  CreateSnippet: component("Action.CreateSnippet"), CreateQuicklink: component("Action.CreateQuicklink"), InstallMCPServer: component("Action.InstallMCPServer"),
 });
 function isFullDay(d: Date | null | undefined): boolean { return !!d && d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0; }
 
@@ -76,15 +86,15 @@ export async function open(target: string, app?: any): Promise<void> { return op
 export async function showInFinder(path: string): Promise<void> { return host.call("Files", "Reveal", String(path)); }
 export async function trash(path: any): Promise<void> { return host.call("Files", "Trash", Array.isArray(path) ? path.map(String) : String(path)); }
 
-const words = (content: any): string => (content !== null && typeof content === "object" ? String(content.text || content.file || content.html || "") : String(content));
 export const Clipboard = {
-  copy: (content: any): Promise<void> => host.call("Clipboard", "WriteText", words(content)),
-  paste: (content: any): Promise<void> => host.call("Paste", "Text", words(content)),
+  copy,
+  paste,
   clear: (): Promise<void> => host.call("Clipboard", "WriteText", ""),
   async readText(options?: { offset?: number }): Promise<string | undefined> {
     if (options && options.offset) throw new Error("Clipboard.readText: Blood Type reads only the latest copy (offset 0).");
     return (await host.call("Clipboard", "ReadText")) || undefined;
   },
+  /** Only its text: a copied file or picture has none. */
   async read(options?: { offset?: number }): Promise<{ text: string }> { return { text: (await Clipboard.readText(options)) || "" }; },
 };
 
@@ -129,7 +139,7 @@ export const environment = {
   textSize: "medium",
   isDevelopment: false,
   supportsANSI: false,
-  canAccess: (api: any): boolean => api === AI,
+  canAccess: (api: any): boolean => !!api && api !== BrowserExtension,
 };
 
 export async function launchCommand(options: any): Promise<void> {
@@ -140,10 +150,18 @@ export async function updateCommandMetadata(): Promise<void> { host.warnOnce("up
 const settings = async (): Promise<void> => { await host.call("BloodType", "Run", "settings.open", { tab: "extensions" }); };
 export { settings as openExtensionPreferences, settings as openCommandPreferences };
 export function captureException(e: any): void { host.warn(host.describe(e)); }
+export function captureMemorySnapshot(): void {}
 
-export const AI = {
-  Creativity: { None: "none", Low: "low", Medium: "medium", High: "high", Maximum: "maximum" },
-  Model: {},
-  /** Quick AI's answer, whole: nothing streams, and Quick AI picks the model. */
-  async ask(prompt: string): Promise<string> { return (await host.ask("BloodType", "Run", "ai.ask", { prompt: String(prompt) })).text; },
-};
+export async function getDefaultApplication(_path: string): Promise<any> { throw new Error("Blood Type can't tell which app opens a file"); }
+
+// ---- names Raycast has kept from its first versions
+
+export { copy as copyTextToClipboard, paste as pasteText };
+export const clearClipboard = Clipboard.clear;
+export const { getItem: getLocalStorageItem, setItem: setLocalStorageItem, removeItem: removeLocalStorageItem, allItems: allLocalStorageItems, clear: clearLocalStorage } = LocalStorage;
+export const ActionPanelItem = Action, ActionPanelSection = ActionPanel.Section, ActionPanelSubmenu = ActionPanel.Submenu, ListItem = List.Item, ListSection = List.Section;
+export const CopyToClipboardAction = Action.CopyToClipboard, OpenAction = Action.Open, OpenInBrowserAction = Action.OpenInBrowser, OpenWithAction = Action.OpenWith, PasteAction = Action.Paste;
+export const PushAction = Action.Push, ShowInFinderAction = Action.ShowInFinder, SubmitFormAction = Action.SubmitForm;
+export const FormTextField = Form.TextField, FormTextArea = Form.TextArea, FormCheckbox = Form.Checkbox, FormDatePicker = Form.DatePicker, FormDropdown = Form.Dropdown, FormDropdownItem = Form.Dropdown.Item;
+export const FormDropdownSection = Form.Dropdown.Section, FormTagPicker = Form.TagPicker, FormTagPickerItem = Form.TagPicker.Item, FormSeparator = Form.Separator;
+export const ToastStyle = Toast.Style, AlertActionStyle = Alert.ActionStyle, ImageMask = Image.Mask;

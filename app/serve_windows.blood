@@ -62,7 +62,7 @@ fn windows_call(session: bloodtype.platform.Session, m: bloodtype.plugins.Method
         .WindowsList => {
             let of: Option<i64> = if arg(call, 0).as_bool() ?? false { .None } else { front }
             let out: Vec<std.json.Value> = []
-            for w in bloodtype.os.Accessibility.windows(of)? { out.push(window_json(w)) }
+            for w in bloodtype.os.Accessibility.windows(session, of)? { out.push(window_json(w)) }
             listed(move out)
         }
         .WindowsFocused => {
@@ -74,9 +74,11 @@ fn windows_call(session: bloodtype.platform.Session, m: bloodtype.plugins.Method
             let .Some(pid) = target else { return .Null }
             if bloodtype.os.Accessibility.focused_window(pid)? is .Some(w) { window_json(w) } else { .Null }
         }
-        .WindowsFocus => { bloodtype.os.Accessibility.focus(window_ref(arg(call, 0)))?; .Null }
+        .WindowsFocus => { bloodtype.os.Accessibility.focus(session, window_ref(arg(call, 0)))?; .Null }
+        .WindowsMinimize => { bloodtype.os.Accessibility.minimize(session, window_ref(arg(call, 0)))?; .Null }
+        .WindowsClose => { bloodtype.os.Accessibility.close(session, window_ref(arg(call, 0)))?; .Null }
         .WindowsMove => frame_json(bloodtype.os.Accessibility.place(window_ref(arg(call, 0)), placement(arg(call, 1), arg(call, 2)))?)
-        .WindowsSetFullscreen => { bloodtype.os.Accessibility.set_fullscreen(window_ref(arg(call, 0)), arg(call, 1).as_bool() ?? false)?; .Null }
+        .WindowsSetFullscreen => { bloodtype.os.Accessibility.set_fullscreen(session, window_ref(arg(call, 0)), arg(call, 1).as_bool() ?? false)?; .Null }
         _ => {
             let out: Vec<std.json.Value> = []
             for d in bloodtype.os.Accessibility.screens()? {
@@ -103,6 +105,7 @@ fn calendar_call(m: bloodtype.plugins.Method, call: bloodtype.plugins.Call) -> s
             o.push("title", .Str(c.title.clone()))
             o.push("color", .Str(c.color.clone()))
             o.push("source", .Str(c.source.clone()))
+            o.push("writable", .Bool(c.writable))
             out.push(std.json.ObjectBuilder.finish(move o))
         }
         .CalendarEvents => for e in bloodtype.os.Calendars.events(port, (arg(call, 0).as_f64() ?? 0.0).to_i64(), (arg(call, 1).as_f64() ?? 0.0).to_i64()) { out.push(event_json(e)) }

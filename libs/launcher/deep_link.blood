@@ -1,0 +1,87 @@
+/// `bloodtype://` links, which any web page can hold. So they name little: an action to run once the
+/// user says yes, or text to put in the search field. What is odd about one is refused whole, never
+/// mended, and what a yes would do always fits the question, so nothing is hidden from the user.
+namespace bloodtype.launcher
+
+@derive(Eq, Show)
+pub enum DeepLink {
+    /// `bloodtype://run/<action id>?text=…&arg.NAME=…`
+    Run { id: ActionId, text: Option<str>, arguments: Vec<(str, str)> }
+    /// `bloodtype://open?query=…`
+    Open { query: Option<str> }
+}
+
+priv const LONGEST_LINK: u64 = 4096
+/// How much text a link can carry in all: what the question has room to show.
+priv const LONGEST_TEXT: u64 = 400
+
+/// Reads a link, or says why it isn't one.
+pub fn DeepLink.parse(url: str) -> Result<DeepLink, str> {
+    if url.len() > LONGEST_LINK { return .Err("the link is too long") }
+    let head = "bloodtype://"
+    if url.len() < head.len() || !url.is_char_boundary(head.len()) || url[0..head.len()].lower() != head { return .Err("not a bloodtype:// link") }
+    let rest = url[head.len()..url.len()].clone()
+    let (path, asked) = halves(rest, "?")
+    let given: Vec<(str, str)> = []
+    let size: u64 = 0
+    for part in asked.split("&") {
+        if part.is_empty() { continue }
+        let (k, v) = halves(part, "=")
+        let (.Some(key), .Some(value)) = (decoded(k, true), decoded(v, true)) else { return .Err("the link is garbled") }
+        if given.any({ g => g.0 == key }) { return .Err("the link says `${key}` twice") }
+        size += key.len() + value.len()
+        given.push((key, value))
+    }
+    if size > LONGEST_TEXT { return .Err("the link carries too much text") }
+    if path == "open" || path == "open/" {
+        let query: Option<str> = .None
+        for g in given { if g.0 == "query" { query = .Some(g.1.clone()) } else { return .Err("`open` takes no `${g.0}`") } }
+        return .Ok(.Open { query })
+    }
+    if !path.starts_with("run/") { return .Err("a link can only `run` or `open`") }
+    let .Some(name) = decoded(path[4..path.len()].clone(), false) else { return .Err("the link is garbled") }
+    let .Some(id) = ActionId.parse(name) else { return .Err("the link names no action") }
+    if !linkable(id) { return .Err("a link can't run that") }
+    let text: Option<str> = .None
+    let arguments: Vec<(str, str)> = []
+    for g in given {
+        if g.0 == "text" { text = .Some(g.1.clone()) }
+        else if g.0.starts_with("arg.") && g.0.len() > 4 { arguments.push((g.0[4..g.0.len()].clone(), g.1.clone())) }
+        else { return .Err("`run` takes no `${g.0}`") }
+    }
+    .Ok(.Run { id, text, arguments })
+}
+
+/// Whether a link may ask to run it: not a file by its path, and not what changes Blood Type itself.
+pub fn linkable(id: ActionId) -> bool {
+    match id {
+        .Summon | .File(_) => false
+        .Command(name) => !["shell.", "settings.", "diag.", "window."].any({ own => name.starts_with(own) })
+        _ => true
+    }
+}
+
+/// The link that runs `id`, for Copy Deeplink.
+pub fn deep_link(id: ActionId) -> str {
+    let out = "bloodtype://run/"
+    std.enc.push_percent(mut out, id.text(), .Component)
+    out
+}
+
+/// `text` before and after the first `mark`.
+priv fn halves(text: str, mark: str) -> (str, str) {
+    try { let cut = text.split_once(mark)?; (cut.before.clone(), cut.after.clone()) } catch { std.NotFound {} => (text.clone(), "") }
+}
+
+/// Percent-decoded, or `.None` for text that is broken or that could make the question read as
+/// something it isn't: control characters, and the ones that turn or hide the text around them.
+priv fn decoded(text: str, form: bool) -> Option<str> {
+    let out = ""
+    try { if form { std.enc.push_percent_decode_form(mut out, text)? } else { std.enc.push_percent_decode(mut out, text)? } } catch { std.Malformed { .. } => return .None }
+    for c in out.chars() {
+        let n: u32 = c
+        if n < 0x20 && n != 0x0a && n != 0x09 || n >= 0x7f && n < 0xa0 { return .None }
+        if n == 0x061c || n >= 0x200b && n <= 0x200f || n >= 0x2028 && n <= 0x202e || n >= 0x2060 && n <= 0x206f || n == 0xfeff || n >= 0xe0000 && n < 0xe0100 { return .None }
+    }
+    .Some(out)
+}

@@ -1,0 +1,28 @@
+# Iris Dark: Blood Type's look before it turned crimson: neutral greys and an iris accent.
+name = "Iris Dark"
+appearance = "dark"
+
+[colors]
+background = "#0d0d0ff6"
+background_end = "#0d0d0ff6"
+border = "#ffffff24"
+raised = "#1b1b1e"
+text = "#ececee"
+secondary_text = "#8e8e93"
+tertiary_text = "#6c6c70"
+selection = "#5e6ad22e"
+selection_text = "#ffffff"
+accent = "#5e6ad2"
+focus = "#5e6ad2b3"
+danger = "#ff6961"
+
+[style]
+panel_radius = 16
+font = "Inter"
+search_icon = "magnifier"
+row_radius = 8
+icon_radius = 5
+bar_height = 34
+pill_radius = 17
+control_radius = 5
+card_radius = 10

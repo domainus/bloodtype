@@ -1,6 +1,8 @@
+diff --git a/ui/gpu/abi.blood b/ui/gpu/abi.blood
+index d6cdc7f..9f9adf0 100644
 --- a/ui/gpu/abi.blood
 +++ b/ui/gpu/abi.blood
-@@ -789,6 +789,9 @@
+@@ -798,6 +798,9 @@ pub struct FrameBuffers {
      images: Vec<ui.engine.ImageInst>
      /// `shown.clips`, the frame's clip table that stroke and triangle `meta[0]` index.
      clips: Vec<ui.engine.ClipRect>
@@ -10,7 +12,7 @@
      /// Spliced frame UTF-8 text when an active IME preedit extends `decl.bytes`; empty otherwise.
      text: Vec<u8> = []
      /// Bit 0: base, bit 1: overlay. Written alongside instances; no second quad scan.
-@@ -811,6 +814,7 @@
+@@ -820,6 +823,7 @@ pub fn FrameBuffers.new() -> ui.engine.FrameBuffers {
          strokes: Vec.with_capacity<ui.engine.StrokeInst>(2048u64)
          images: Vec.with_capacity<ui.engine.ImageInst>(64u64)
          clips: Vec.with_capacity<ui.engine.ClipRect>(ui.engine.MAX_CLIPS)
@@ -18,7 +20,7 @@
          text: Vec.with_capacity<u8>(2048u64)
      }
  }
-@@ -848,6 +852,7 @@
+@@ -857,6 +861,7 @@ pub fn FrameBuffers.clear(mut fb: ui.engine.FrameBuffers) {
      fb.strokes.clear()
      fb.images.clear()
      fb.clips.clear()
@@ -26,9 +28,11 @@
      fb.text.clear()
      fb.glass_layers = 0
      fb.glyph_layers = 0
+diff --git a/ui/gpu/encode.blood b/ui/gpu/encode.blood
+index 43e9639..ece12ba 100644
 --- a/ui/gpu/encode.blood
 +++ b/ui/gpu/encode.blood
-@@ -524,6 +524,53 @@
+@@ -543,6 +543,53 @@ pub struct DrawBands {
      saw_ov_stroke: bool = false
      strokes_mixed: bool = false
      clip_n: u64 = 0u64
@@ -82,7 +86,7 @@
  }
  
  @inline
-@@ -1210,6 +1257,7 @@
+@@ -1184,6 +1231,7 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
      let n = decl.len()
      for i in first..end {
          let live = i < n
@@ -90,7 +94,7 @@
          let k = shown.kind[i]
          let is_btn = k is ui.engine.Kind.Button
          let (is_ml_field_live, _) = if live && is_btn && decl.msg[i] is .None {
-@@ -1362,6 +1410,7 @@
+@@ -1336,6 +1384,7 @@ fn encode_through(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens
              if i >= end { break }
              if cur.row < i { encode_rows(decl, shown, theme, gctx, cur.row, i, mut cur.slide, mut cur.field_slide, mut bands, mut fb) }
              let at = shown.presented[i]
@@ -98,17 +102,19 @@
              emit_sidecars_before(decl, shown, theme, gctx, i, mut bands, mut fb)
              if at.w > 0.0 && at.h > 0.0 && emit_surface(shown, theme, i, false, true, at, safe_clip(shown.clip[i]), shown.clip_radii_at(i), shown.alpha[i], mut bands, mut fb, paint_state(shown.state[i], shown.focus_visible)) {
                  record_live(mut fb, item, shown)
-@@ -1472,6 +1521,7 @@
+@@ -1446,6 +1495,7 @@ pub fn encode_gpu(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens
          }
      }
      encode_through(decl, shown, theme, gctx, shown.id.len(), mut cur, mut bands, mut fb)
 +    looks_at(decl, shown, theme, gctx, std.u64.MAX, mut bands, mut fb)
      emit_sidecars_before(decl, shown, theme, gctx, std.u64.MAX, mut bands, mut fb)
-     if bands.tris_mixed { stable_partition_tris_base_first(mut fb.tris) }
-     if bands.strokes_mixed { stable_partition_strokes_base_first(mut fb.strokes) }
+     if bands.tris_mixed { stable_partition_base_first(mut fb.tris) { t => ui.canvas.tri_is_overlay(t) } }
+     if bands.strokes_mixed { stable_partition_base_first(mut fb.strokes) { s => ui.canvas.stroke_is_overlay(s) } }
+diff --git a/ui/linux/shell_linux.c b/ui/linux/shell_linux.c
+index 7577119..1bc4ff8 100644
 --- a/ui/linux/shell_linux.c
 +++ b/ui/linux/shell_linux.c
-@@ -1044,6 +1044,26 @@
+@@ -1792,6 +1792,26 @@ uint64_t blood_linux_post_next(uint64_t host, UiLinuxPostPass fn, void *ctx) {
      return s && s->gpu && ui_gpu_post_next(s->gpu, fn, ctx);
  }
  
@@ -135,7 +141,7 @@
  uint64_t blood_linux_read_pixels(uint64_t host, uint8_t *dst, uint64_t dst_cap) {
      BORROW_SHELL(s, host);
      if (!s || !s->gpu) return 0uLL;
-@@ -1762,6 +1782,22 @@
+@@ -2514,6 +2534,22 @@ uint64_t blood_linux_post_next(uint64_t host, UiLinuxPostPass fn, void *ctx) {
      (void)host; (void)fn; (void)ctx;
      return 0;
  }
@@ -158,9 +164,11 @@
  uint64_t blood_linux_read_pixels(uint64_t host, uint8_t *dst, uint64_t dst_cap) {
      (void)host; (void)dst; (void)dst_cap;
      errno = ENOSYS;
+diff --git a/ui/linux/ui_linux.h b/ui/linux/ui_linux.h
+index aba7165..7748a6f 100644
 --- a/ui/linux/ui_linux.h
 +++ b/ui/linux/ui_linux.h
-@@ -202,6 +202,14 @@
+@@ -203,6 +203,14 @@ typedef void (*UiLinuxPostPass)(void *ctx, void *device, void *encoder, void *ta
  bool ui_gpu_post_next(UiGpu *g, UiLinuxPostPass fn, void *ctx);
  uint64_t blood_linux_post_next(uint64_t host, UiLinuxPostPass fn, void *ctx);
  
@@ -173,13 +181,15 @@
 +uint64_t ui_gpu_look_places(UiGpu *g, float *out, uint64_t cap);
 +
  UiGpu   *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale);
- void     ui_gpu_resize(UiGpu *g, uint32_t width_pt, uint32_t height_pt, float scale);
- // Every slice is copied inside the call; answers the encode and submit time in microseconds.
+ // The most pixels a side this GPU makes an image or a window; UI_MAX_IMAGE_DIM before there is one.
+ uint32_t ui_gpu_max_dim(const UiGpu *g);
+diff --git a/ui/linux/wgpu_linux.c b/ui/linux/wgpu_linux.c
+index f2313a6..28b7581 100644
 --- a/ui/linux/wgpu_linux.c
 +++ b/ui/linux/wgpu_linux.c
-@@ -60,7 +60,10 @@
-     WGPUBindGroup   group;
- } Image;
+@@ -87,7 +87,10 @@ static void on_device_lost(WGPUDevice const *d, WGPUDeviceLostReason reason, WGP
+     if (dl) atomic_store_explicit(&dl->lost, true, memory_order_release);
+ }
  
 +typedef struct UiLooks UiLooks;
 +
@@ -188,7 +198,7 @@
      UiLinuxPostPass     post_next;
      void               *post_ctx;
      WGPUInstance        instance;
-@@ -753,6 +756,7 @@
+@@ -1104,6 +1107,7 @@ static uint32_t shape_layer_glyphs(
      return total;
  }
  
@@ -196,9 +206,9 @@
  static void draw_layer(
      UiGpu *g, WGPURenderPassEncoder rp,
      uint32_t q_start, uint32_t q_count,
-@@ -762,9 +766,11 @@
-     uint32_t g_start, uint32_t g_count,
-     uint32_t max_band, const uint32_t mask[UI_BAND_MASK_WORDS],
+@@ -1116,9 +1120,11 @@ static void draw_layer(
+     const uint32_t ig_mask[UI_BAND_MASK_WORDS],
+     const uint32_t *ig_first, const uint32_t *ig_count_by_band,
      const uint32_t g_mask[UI_BAND_MASK_WORDS],
 -    const uint32_t *g_first, const uint32_t *g_count_by_band
 +    const uint32_t *g_first, const uint32_t *g_count_by_band,
@@ -209,7 +219,7 @@
          draw_quads(g, rp, q_start, q_count);
          if (t_count) {
              wgpuRenderPassEncoderSetPipeline(rp, g->tri_pso);
-@@ -780,14 +786,16 @@
+@@ -1135,14 +1141,16 @@ static void draw_layer(
      uint32_t ii = i_start, ie = i_start + i_count;
      uint32_t si = s_start, se = s_start + s_count;
      for (uint32_t b = ui_band_mask_next(mask, 0u); b <= UI_MAX_DRAW_BAND; b = ui_band_mask_next(mask, b + 1u)) {
@@ -228,7 +238,7 @@
                  wgpuRenderPassEncoderSetPipeline(rp, g->tri_pso);
                  wgpuRenderPassEncoderDraw(rp, 3, t_end - ti, 0, ti);
              }
-@@ -795,20 +803,22 @@
+@@ -1150,18 +1158,18 @@ static void draw_layer(
          }
          if (ii < ie) {
              uint32_t i_end = ui_image_band_end(g->imgs, ii, ie, b);
@@ -242,11 +252,17 @@
 +            if (on) draw(rp, g->stroke_pso, si, s_end - si);
              si = s_end;
          }
+-        if (ig_first && ui_band_mask_has(ig_mask, b)) {
++        if (on && ig_first && ui_band_mask_has(ig_mask, b)) {
+             draw(rp, g->glyph_pso, ig_first[b], ig_count_by_band[b]);
+         }
 -        if (ui_band_mask_has(g_mask, b)) {
 +        if (on && ui_band_mask_has(g_mask, b)) {
              draw(rp, g->glyph_pso, g_first[b], g_count_by_band[b]);
          }
      }
+@@ -1180,6 +1188,8 @@ static void release_unpresented_frame(UiGpu *g, WGPUTextureView view, WGPUTextur
+     if (frame_tex && !probe_device_lost(g)) wgpuTextureRelease(frame_tex);
  }
  
 +#include "looks_linux.h"
@@ -254,7 +270,7 @@
  // The view this frame draws into: the offscreen target, or the swapchain's next texture. Retries
  // once after reconfiguring when the swapchain reports Outdated or Lost.
  static WGPUTextureView acquire(UiGpu *g, WGPUTexture *frame_tex) {
-@@ -878,6 +888,10 @@
+@@ -1267,6 +1277,10 @@ uint64_t ui_gpu_render_scene(
      }
      // The frame's own clips take slots 0..fb_cn; the clips ui_text_shape appends for TextRuns
      // follow them, so neither overwrites the other.
@@ -265,26 +281,16 @@
      uint32_t fb_cn = clips ? (clip_count < MAX_CLIPS ? clip_count : MAX_CLIPS) : 0u;
      if (fb_cn > 0u) memcpy(g->clips, clips, (size_t)fb_cn * sizeof(ClipRect));
  
-@@ -1032,22 +1046,72 @@
+@@ -1469,28 +1483,84 @@ uint64_t ui_gpu_render_scene(
      WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
      rpd.colorAttachmentCount = 1;
      rpd.colorAttachments = &ca;
 -    WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rpd);
 -    if (!rp) {
 -        wgpuCommandEncoderRelease(enc);
--        if (!g->headless) { wgpuTextureViewRelease(view); wgpuTextureRelease(frame_tex); }
+-        pop_scopes(g, &failed);
+-        release_unpresented_frame(g, view, frame_tex);
 -        return 0;
--    }
--    wgpuRenderPassEncoderSetBindGroup(rp, 0, g->frame_bg, 0, NULL);
-     const StrokeInst *s_src = strokes_sorted ? strokes : g->strokes;
--    draw_layer(g, rp, 0u, base_q, 0u, base_t, 0u, base_i, s_src, 0u, base_s, 0u, base_g,
--        base_max_band, base_mask, base_g_mask,
--        base_max_band ? base_g_first : NULL, base_max_band ? base_g_count : NULL);
--    draw_layer(g, rp, base_q, ov_q, base_t, ov_t, base_i, ov_i, s_src, base_s, ov_s, base_g, ov_g,
--        ov_max_band, ov_mask, ov_g_mask,
--        ov_max_band ? ov_g_first : NULL, ov_max_band ? ov_g_count : NULL);
--    wgpuRenderPassEncoderEnd(rp);
--    wgpuRenderPassEncoderRelease(rp);
 +    LookPlan plan;
 +    if (looks_ready(g, &plan)) {
 +        // One texture a surface with a shader, the window's at the bottom: that one, and the window's own
@@ -302,13 +308,19 @@
 +                if (!rp) break;
 +                wgpuRenderPassEncoderSetBindGroup(rp, 0, g->frame_bg, 0, NULL);
 +                if (s->what == LOOK_BANDS) {
-+                draw_layer(g, rp, 0u, base_q, 0u, base_t, 0u, base_i, s_src, 0u, base_s, 0u, base_g,
-+                    base_max_band, base_mask, base_g_mask,
-+                    base_max_band ? base_g_first : NULL, base_max_band ? base_g_count : NULL, s->lo, s->hi);
++                    draw_layer(g, rp, 0u, base_q, 0u, base_t, 0u, base_i, s_src, 0u, base_s,
++                        base_g + ov_g, base_ig, 0u, base_g,
++                        base_max_band, base_mask, base_ig_mask,
++                        (ic_prefix && base_max_band) ? base_ig_first : NULL, (ic_prefix && base_max_band) ? base_ig_count : NULL,
++                        base_g_mask,
++                        base_max_band ? base_g_first : NULL, base_max_band ? base_g_count : NULL, s->lo, s->hi);
 +                } else {
-+                draw_layer(g, rp, base_q, ov_q, base_t, ov_t, base_i, ov_i, s_src, base_s, ov_s, base_g, ov_g,
-+                    ov_max_band, ov_mask, ov_g_mask,
-+                    ov_max_band ? ov_g_first : NULL, ov_max_band ? ov_g_count : NULL, 0u, UINT32_MAX);
++                    draw_layer(g, rp, base_q, ov_q, base_t, ov_t, base_i, ov_i, s_src, base_s, ov_s,
++                        base_g + ov_g + base_ig, ov_ig, base_g, ov_g,
++                        ov_max_band, ov_mask, ov_ig_mask,
++                        (ic_prefix && ov_max_band) ? ov_ig_first : NULL, (ic_prefix && ov_max_band) ? ov_ig_count : NULL,
++                        ov_g_mask,
++                        ov_max_band ? ov_g_first : NULL, ov_max_band ? ov_g_count : NULL, 0u, UINT32_MAX);
 +                }
 +                break;
 +            case LOOK_PUSH:
@@ -337,23 +349,45 @@
 +        WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rpd);
 +        if (!rp) {
 +            wgpuCommandEncoderRelease(enc);
-+            if (!g->headless) { wgpuTextureViewRelease(view); wgpuTextureRelease(frame_tex); }
++            pop_scopes(g, &failed);
++            release_unpresented_frame(g, view, frame_tex);
 +            return 0;
 +        }
 +        wgpuRenderPassEncoderSetBindGroup(rp, 0, g->frame_bg, 0, NULL);
-+        draw_layer(g, rp, 0u, base_q, 0u, base_t, 0u, base_i, s_src, 0u, base_s, 0u, base_g,
-+            base_max_band, base_mask, base_g_mask,
++        draw_layer(g, rp, 0u, base_q, 0u, base_t, 0u, base_i, s_src, 0u, base_s,
++            base_g + ov_g, base_ig, 0u, base_g,
++            base_max_band, base_mask, base_ig_mask,
++            (ic_prefix && base_max_band) ? base_ig_first : NULL, (ic_prefix && base_max_band) ? base_ig_count : NULL,
++            base_g_mask,
 +            base_max_band ? base_g_first : NULL, base_max_band ? base_g_count : NULL, 0u, UINT32_MAX);
-+        draw_layer(g, rp, base_q, ov_q, base_t, ov_t, base_i, ov_i, s_src, base_s, ov_s, base_g, ov_g,
-+            ov_max_band, ov_mask, ov_g_mask,
++        draw_layer(g, rp, base_q, ov_q, base_t, ov_t, base_i, ov_i, s_src, base_s, ov_s,
++            base_g + ov_g + base_ig, ov_ig, base_g, ov_g,
++            ov_max_band, ov_mask, ov_ig_mask,
++            (ic_prefix && ov_max_band) ? ov_ig_first : NULL, (ic_prefix && ov_max_band) ? ov_ig_count : NULL,
++            ov_g_mask,
 +            ov_max_band ? ov_g_first : NULL, ov_max_band ? ov_g_count : NULL, 0u, UINT32_MAX);
 +        wgpuRenderPassEncoderEnd(rp);
 +        wgpuRenderPassEncoderRelease(rp);
-+    }
-     if (g->post_next) {
+     }
+-    wgpuRenderPassEncoderSetBindGroup(rp, 0, g->frame_bg, 0, NULL);
+-    draw_layer(g, rp, 0u, base_q, 0u, base_t, 0u, base_i, s_src, 0u, base_s,
+-        base_g + ov_g, base_ig, 0u, base_g,
+-        base_max_band, base_mask, base_ig_mask,
+-        (ic_prefix && base_max_band) ? base_ig_first : NULL, (ic_prefix && base_max_band) ? base_ig_count : NULL,
+-        base_g_mask,
+-        base_max_band ? base_g_first : NULL, base_max_band ? base_g_count : NULL);
+-    draw_layer(g, rp, base_q, ov_q, base_t, ov_t, base_i, ov_i, s_src, base_s, ov_s,
+-        base_g + ov_g + base_ig, ov_ig, base_g, ov_g,
+-        ov_max_band, ov_mask, ov_ig_mask,
+-        (ic_prefix && ov_max_band) ? ov_ig_first : NULL, (ic_prefix && ov_max_band) ? ov_ig_count : NULL,
+-        ov_g_mask,
+-        ov_max_band ? ov_g_first : NULL, ov_max_band ? ov_g_count : NULL);
+-    wgpuRenderPassEncoderEnd(rp);
+-    wgpuRenderPassEncoderRelease(rp);
+     if (g->post_next && !is_device_lost(g)) {
          UiLinuxPostPass fn = g->post_next;
          void *ctx = g->post_ctx;
-@@ -1455,6 +1519,7 @@
+@@ -1947,6 +2017,7 @@ void ui_gpu_destroy(UiGpu *g) {
      if (g->tri_pso) wgpuRenderPipelineRelease(g->tri_pso);
      free(g->quads); free(g->glyphs); free(g->clips); free(g->strokes); free(g->imgs);
      if (g->readback_buf) wgpuBufferRelease(g->readback_buf);
@@ -361,7 +395,7 @@
      if (g->target_view) wgpuTextureViewRelease(g->target_view);
      if (g->target_tex) wgpuTextureRelease(g->target_tex);
      if (g->frame_bg) wgpuBindGroupRelease(g->frame_bg);
-@@ -1554,6 +1619,22 @@
+@@ -2055,6 +2126,22 @@ uint64_t ui_gpu_read_pixels(UiGpu *g, uint8_t *dst, uint64_t dst_cap) {
      return 0uLL;
  }
  
@@ -384,6 +418,8 @@
  void ui_gpu_destroy(UiGpu *g) {
      (void)g;
  }
+diff --git a/ui/mac/metal_mac.m b/ui/mac/metal_mac.m
+index 1522eb3..50e5a73 100644
 --- a/ui/mac/metal_mac.m
 +++ b/ui/mac/metal_mac.m
 @@ -33,6 +33,7 @@
@@ -394,7 +430,7 @@
  #include "../ui_clips.h"
  
  // C23 embeds the guarded types followed by the shaders as one NUL-terminated MSL string.
-@@ -394,7 +395,11 @@
+@@ -398,7 +399,11 @@ typedef struct {
  
  static atomic_uint_fast64_t g_trace_win_seq = 0;
  
@@ -406,15 +442,15 @@
      id<MTLDevice>              device;
      id<MTLCommandQueue>        queue;
      UiMetalPipelines           pipelines;
-@@ -5318,6 +5323,7 @@
-     draw_glyphs(m, enc, ri, start, count);
+@@ -5511,6 +5516,7 @@ static void draw_glyphs_range(
+     draw_glyphs(m, glyph_pso, color_glyph_pso, enc, ri, start, count);
  }
  
 +// Blood Type: only the bands from `lo` up to `hi`.
  static void draw_layer(
      UiMetal *m,
      id<MTLRenderCommandEncoder> enc,
-@@ -5333,7 +5339,8 @@
+@@ -5526,7 +5532,8 @@ static void draw_layer(
      uint32_t g_start, uint32_t g_count,
      uint32_t max_band,
      const uint32_t band_mask[UI_BAND_MASK_WORDS],
@@ -424,7 +460,7 @@
  ) {
      const InstanceSlot *slot = &m->slots[ri];
      const QuadInst *qdst = slot->quads.items;
-@@ -5341,6 +5348,7 @@
+@@ -5534,6 +5541,7 @@ static void draw_layer(
      const ImageInst *idst = slot->images.items;
      const StrokeInst *sdst = slot->strokes.items;
      if (max_band == 0u) {
@@ -432,7 +468,7 @@
          draw_quads_range(enc, qdst, slot->quads.buffer, slot->clips.buffer, u, psos->state[PIPE_QUAD], mats, q_start, q_count);
          draw_tris(m, psos->state[PIPE_TRI], enc, ri, t_start, t_count, u);
          draw_images(m, psos->state[PIPE_IMAGE], enc, slot->images.buffer, idst, i_start, i_count, slot->clips.buffer, u);
-@@ -5354,38 +5362,40 @@
+@@ -5547,38 +5555,40 @@ static void draw_layer(
      uint32_t ii = i_start, ie = i_start + i_count;
      uint32_t si = s_start, se = s_start + s_count;
      for (uint32_t b = ui_band_mask_next(band_mask, 0u); b <= UI_MAX_DRAW_BAND; b = ui_band_mask_next(band_mask, b + 1u)) {
@@ -476,10 +512,10 @@
          }
 -        if (bands->glyphs.count[b] > 0u) {
 +        if (on && bands->glyphs.count[b] > 0u) {
-             draw_glyphs_range(m, psos->state[PIPE_GLYPH], enc, ri, bands->glyphs.start[b], bands->glyphs.count[b], u);
+             draw_glyphs_range(m, psos->state[PIPE_GLYPH], psos->state[PIPE_GLYPH_COLOR], enc, ri, bands->glyphs.start[b], bands->glyphs.count[b], u);
          }
      }
-@@ -5398,6 +5408,101 @@
+@@ -5591,6 +5601,101 @@ static inline void bind_target_px(id<MTLRenderCommandEncoder> enc, id<MTLTexture
      [enc setFragmentBytes:px length:sizeof(px) atIndex:4];
  }
  
@@ -581,7 +617,7 @@
  static bool encode_frame_passes(
      UiMetal *m,
      id<MTLCommandBuffer> cb,
-@@ -5407,7 +5512,6 @@
+@@ -5600,7 +5705,6 @@ static bool encode_frame_passes(
      const UiLastFrame *f,
      bool post_pass_on
  ) {
@@ -589,7 +625,7 @@
      if (!target_tex) return false;
      FrameUniforms u = f->uniforms;
  
-@@ -5423,6 +5527,22 @@
+@@ -5616,6 +5720,22 @@ static bool encode_frame_passes(
          pthread_mutex_unlock(&m->pso_mu);
      }
  
@@ -612,7 +648,7 @@
      MTLRenderPassDescriptor *rpd = [MTLRenderPassDescriptor renderPassDescriptor];
      rpd.colorAttachments[0].texture = target_tex;
      rpd.colorAttachments[0].loadAction = MTLLoadActionClear;
-@@ -5434,49 +5554,13 @@
+@@ -5627,49 +5747,13 @@ static bool encode_frame_passes(
      if (!enc) return false;
      bind_target_px(enc, target_tex);
  
@@ -664,7 +700,7 @@
      }
      if (split_overlay) {
          [enc endEncoding];
-@@ -5491,44 +5575,10 @@
+@@ -5684,44 +5768,10 @@ static bool encode_frame_passes(
          bind_target_px(enc, overlay_tex);
      }
      if (!skip_overlay) {
@@ -711,7 +747,7 @@
      return true;
  }
  
-@@ -5786,6 +5836,7 @@
+@@ -5985,6 +6035,7 @@ uint64_t ui_metal_render_frame(
      bool offscreen_only = (flags & UI_METAL_FRAME_OFFSCREEN) != 0u;
      bool no_glyph_budget = (flags & UI_METAL_FRAME_NO_GLYPH_BUDGET) != 0u;
      if (!m) return 0;
@@ -719,7 +755,7 @@
      // Without a queue and its permits every frame would wait forever for a signal nothing sends.
      if (!m->queue || !m->inflight) return 0;
      @autoreleasepool {
-@@ -6804,6 +6855,7 @@
+@@ -7033,6 +7084,7 @@ void ui_metal_destroy(UiMetal *m) {
      m->materials.any = false;
      m->blur_tex_a = nil;
      m->blur_tex_b = nil;
@@ -727,9 +763,11 @@
      for (uint32_t i = 0; i < UI_MAX_EXTERNAL; i++) m->externals[i] = nil;
      m->overlay_layer = nil;
      m->overlay_dirty = false;
+diff --git a/ui/mac/shell_mac.m b/ui/mac/shell_mac.m
+index 42c9c2e..6ca0146 100644
 --- a/ui/mac/shell_mac.m
 +++ b/ui/mac/shell_mac.m
-@@ -4820,6 +4820,26 @@
+@@ -4769,6 +4769,26 @@ void blood_mac_set_post_pass(uint64_t host, UiMetalPostPassFn fn, void *ctx) {
      ui_metal_set_post_pass(s->metal, fn, ctx);
  }
  
@@ -756,9 +794,11 @@
  uint32_t blood_mac_register_material(
      uint64_t host, uint32_t slot,
      const char *msl_src, uint64_t msl_len,
+diff --git a/ui/mac/ui_abi.h b/ui/mac/ui_abi.h
+index 0f3227b..7d9f62f 100644
 --- a/ui/mac/ui_abi.h
 +++ b/ui/mac/ui_abi.h
-@@ -117,6 +117,13 @@
+@@ -117,6 +117,13 @@ uint64_t ui_metal_evict_icon(UiMetal *m, const uint8_t *key, uint64_t key_len);
  void     ui_metal_set_icon_ready_cb(UiMetal *m, void (*cb)(void *), void *ctx);
  void     ui_metal_set_shader_ready_cb(UiMetal *m, void (*cb)(void *), void *ctx);
  void     ui_metal_set_post_pass(UiMetal *m, UiMetalPostPassFn fn, void *ctx);
@@ -772,9 +812,11 @@
  void     ui_metal_set_overlay_layer(UiMetal *m, void *ca_metal_layer_or_null);
  bool     ui_metal_register_material(UiMetal *m, uint32_t slot, const char *msl_src, size_t msl_len, const char *fn_name, size_t fn_len, char *err_buf, size_t err_cap);
  bool     ui_metal_reload_shaders_from_source(UiMetal *m, const char *msl_src, size_t len, char *err_buf, size_t err_cap);
+diff --git a/ui/slab/slab.blood b/ui/slab/slab.blood
+index dc7d10a..d03060a 100644
 --- a/ui/slab/slab.blood
 +++ b/ui/slab/slab.blood
-@@ -382,6 +382,9 @@
+@@ -382,6 +382,9 @@ pub struct Style {
      shadow_alpha: f32 = 0.0
      /// Opacity of the subtree, multiplied through its ancestors.
      opacity: f32 = 1.0
@@ -784,9 +826,11 @@
      /// Optional explicit opacity (`0..=1`) used on the Paint-only path while hovered (and while
      /// pressed or keyboard-focus-visible when `pressed_opacity` is `.None`), replacing `opacity`
      /// before `opacity_window` and ancestor opacity multiplication. Sanitized via `clamp01` in `View.style`.
+diff --git a/ui/window/shell.blood b/ui/window/shell.blood
+index 70194b3..87d028f 100644
 --- a/ui/window/shell.blood
 +++ b/ui/window/shell.blood
-@@ -1278,6 +1278,16 @@
+@@ -1305,6 +1305,16 @@ priv fn flush_with_flags(mut sh: ui.Window, text_bytes: [u8], kind: ui.engine.Fr
      if onscreen { sh.last_onscreen_active = active }
      let prev = ui.WindowHost.gpu_fence(sh.core.host_handle(), 0)
      let frame_text: [u8] = if sh.core.fb.text.len() > 0u64 { sh.core.fb.text.view_of() } else { text_bytes }
@@ -803,7 +847,7 @@
      let us = ui.WindowHost.present_frame(
          sh.core.host_handle(),
          sh.core.fb.quads.view_of(),
-@@ -1291,6 +1301,7 @@
+@@ -1318,6 +1328,7 @@ priv fn flush_with_flags(mut sh: ui.Window, text_bytes: [u8], kind: ui.engine.Fr
          args.flags | extra_flags,
          args.sidebar_w_milli,
      )

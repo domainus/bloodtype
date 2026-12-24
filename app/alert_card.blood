@@ -17,7 +17,7 @@ const CARD_MESSAGE: kit.Type = kit.Type { size: 12.0, weight: 400.0, line_height
 const CAPSULE_TEXT: kit.Type = kit.Type { size: 13.0, weight: 500.0 }
 
 /// A button of a card: what it says, how loudly, and what a click sends.
-struct CardButton { title: str, ink: kit.Token, press: Msg }
+struct CardButton { title: str, ink: kit.Token, press: Msg, main: bool = false }
 
 fn way_out(title: str, move press: Msg) -> CardButton { CardButton { title: title.clone(), ink: .SecondaryText, press: move press } }
 
@@ -76,12 +76,13 @@ priv fn capsules(look: kit.Look, mut v: ui.View<Msg>, move buttons: Vec<CardButt
 
 priv fn capsule(look: kit.Look, mut v: ui.View<Msg>, key: str, move b: CardButton) {
     let raised = look.palette.of(.Raised)
-    let fill = quiet(look, raised)
-    let style = v.style(kit.outlined(look, ui.Style { radius: card_round(look, CAPSULE_H / 2.0), bg: .Some(fill), hover_bg: .Some(look.palette.wash(fill, look.palette.of(.Text), 0.08)) }, raised))
-    let CardButton { title, ink, press } = move b
+    // The default button is filled with the accent, as in a macOS alert.
+    let fill = if b.main { look.palette.of(.Accent) } else { quiet(look, raised) }
+    let style = v.style(kit.outlined(look, ui.Style { radius: card_round(look, CAPSULE_H / 2.0), bg: .Some(fill), hover_bg: .Some(look.palette.wash(fill, if b.main { kit.color(0xffffffff) } else { look.palette.of(.Text) }, 0.08)) }, raised))
+    let CardButton { title, ink, press, main } = move b
     v.row(key, ui.Box { style, w: .Fill, h: .Fixed(CAPSULE_H), align: .Center, justify: .Center }) { mut v =>
         v.on_click(move press)
-        kit.label(look, mut v, "text", title, CAPSULE_TEXT, ink)
+        if main { kit.words(mut v, "text", title, CAPSULE_TEXT, kit.color(0xffffffff)) } else { kit.label(look, mut v, "text", title, CAPSULE_TEXT, ink) }
     }
 }
 

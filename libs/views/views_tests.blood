@@ -45,3 +45,19 @@ test "push wins over pop" {
     assert(nav.go == .Push { view_id: "v", props: .Null })
     assert(nav.clear_search)
 }
+
+priv fn widget(text: str) -> Result<WidgetData, str> {
+    try { .Ok(WidgetData.from_json(json(text)?)?) } catch { BadView { why } => .Err(why), std.json.Bad { .. } => .Err("bad json") }
+}
+
+test "a widget is a little text on single lines and three actions" {
+    let w = WidgetData.from_json(json("{\"value\":\" Stand\\nup \",\"subtitle\":\"\",\"progress\":7,\"actions\":[{\"id\":\"a\",\"title\":\"A\"},{\"kind\":\"Copy\",\"content\":\"x\"}]}")?)?
+    assert(w.value == .Some("Stand up"))
+    assert(w.subtitle is .None)
+    assert(w.progress == .Some(1.0))
+    assert(w.actions.len() == 2)
+    assert(widget("null") == .Ok(WidgetData {}))
+    assert(widget("4") is .Err(_))
+    assert(widget("{\"lines\":[\"a\",\"b\",\"c\",\"d\"]}") is .Err(_))
+    assert(widget("{\"actions\":[{\"kind\":\"PickDate\",\"id\":\"d\",\"title\":\"D\"}]}") is .Err(_))
+}

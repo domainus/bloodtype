@@ -1,0 +1,57 @@
+/// What a plugin's widget shows over root search (the contract's `WidgetData`): a little text and a
+/// few actions, which Blood Type draws itself.
+namespace bloodtype.views
+
+@derive(Eq)
+pub struct WidgetData {
+    /// Said in place of the widget's own title.
+    pub title: Option<str> = .None
+    /// The one thing to read at a glance.
+    pub value: Option<str> = .None
+    pub subtitle: Option<str> = .None
+    /// Up to three quiet lines, for a widget with no `value`.
+    pub lines: Vec<str> = []
+    /// From 0 to 1.
+    pub progress: Option<f64> = .None
+    /// Stands at the card's left (a cover, a sky).
+    pub image: bloodtype.catalog.Icon = .None
+    /// A time, drawn from now ("in 12m"), in ms since 1970.
+    pub date: Option<f64> = .None
+    /// When this stops being true, in ms since 1970: the card is empty from then until it is asked again.
+    pub expires: Option<f64> = .None
+    /// The first runs on ↵ and a click.
+    pub actions: Vec<ActionSpec> = []
+}
+
+/// Longer text can't show, and is only weight in the cache.
+priv const LONGEST: u64 = 300
+
+pub fn WidgetData.from_json(v: std.json.Value) -> WidgetData fails { BadView } {
+    if v.is_null() { return WidgetData {} }
+    if !v.is_object() { fail BadView { why: "a widget's `render` must return an object" } }
+    let lines = texts(v, "lines")?
+    if lines.len() > 3 { fail BadView { why: "a widget shows at most 3 `lines`" } }
+    let actions: Vec<ActionSpec> = []
+    for g in action_groups(v)? { for a in g.actions {
+        if a.does is .Submenu(_) | .PickDate(_) | .ToggleQuickLook { fail BadView { why: "action “${a.title}”: a widget has no room for that kind" } }
+        actions.push(a.clone())
+    } }
+    if actions.len() > 3 { fail BadView { why: "a widget has at most 3 `actions`" } }
+    let progress = number(v, "progress")?
+    if progress is .Some(p) { progress = .Some(std.num.clamp(p, 0.0, 1.0)) }
+    WidgetData {
+        title: brief(text(v, "title")?), value: brief(text(v, "value")?), subtitle: brief(text(v, "subtitle")?)
+        lines: [brief(.Some(l.clone())) ?? "" for l in lines]
+        progress, image: icon(v, "image")?, date: number(v, "date")?, expires: number(v, "expires")?, actions
+    }
+}
+
+/// On one line, and no longer than a card could ever show.
+priv fn brief(text: Option<str>) -> Option<str> {
+    let .Some(t) = text else { return .None }
+    let one = t.replace("\n", " ").trim().clone()
+    if one.is_empty() { return .None }
+    let end = std.num.min(one.len(), LONGEST)
+    while !one.is_char_boundary(end) { end -= 1 }
+    .Some(one[0..end].clone())
+}

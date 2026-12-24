@@ -230,7 +230,7 @@ pub fn read_markdown(text: str, flow: Flow) -> Vec<Block> {
     move b.blocks
 }
 
-/// An image alone on a line. Its address is `http(s)://…`, `asset:<path>` (a plugin's own file) or
+/// An image alone on a line. Its address is `http(s)://…`, `data:image/…`, `asset:<path>` (a plugin's own file) or
 /// `file:<path>`; `?w=120&h=80` after it sizes the box.
 fn read_still(line: str) -> Option<Still> {
     if !line.starts_with("![") || !line.ends_with(")") { return .None }
@@ -254,7 +254,7 @@ fn read_still(line: str) -> Option<Still> {
             address = address[0..mark].clone()
         }
     }
-    for scheme in ["https://", "http://", "asset:", "file:"] {
+    for scheme in ["https://", "http://", "asset:", "file:", "data:image/"] {
         if address.starts_with(scheme) { return .Some(Still { address: move address, w, h }) }
     }
     .None

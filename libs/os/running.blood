@@ -17,8 +17,12 @@ pub shareable service Desktop {
     fn activate(session: bloodtype.platform.Session, pid: i64) fails { Refused }
     /// Asks the app to quit (it may save, ask or refuse), or with `force` ends it.
     fn quit(pid: i64, force: bool) fails { Refused }
-    /// Every app with windows. Empty on Linux, where nothing lists them.
-    fn running() -> Vec<Running>
+    /// Every app with windows. Empty on a Linux desktop that won't list them (`linux_windows.blood`).
+    fn running(session: bloodtype.platform.Session) -> Vec<Running>
+    /// Hides the app; on Linux its windows are minimized.
+    fn hide(session: bloodtype.platform.Session, pid: i64) fails { Refused }
+    /// Presses a media key, or tells the player on Linux.
+    fn media(session: bloodtype.platform.Session, key: MediaKey) fails { Refused }
     /// Every process of the app whose bundle is at `path`, those without windows too. Empty on Linux.
     fn instances(path: str) -> Vec<Running>
     /// Presses the paste chord of the app in front: ⌘V, Ctrl+V, or Ctrl+Shift+V in a Linux terminal.
@@ -37,7 +41,7 @@ pub shareable service Desktop {
     fn stay_responsive()
 }
 
-pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, std.sys.Process, std.sys.Fs } {
+pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, MediaSys, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Fs } {
     fn frontmost(session: bloodtype.platform.Session) -> Option<Running> {
         if std.os.macos() { return mac_frontmost() }
         if session.display is .Wayland { wayland_frontmost() } else { x11_frontmost(session) }
@@ -55,7 +59,9 @@ pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, std.sys.P
         if std.os.macos() { mac_quit(pid, force)?; return }
         try { std.sys.Process.kill(pid.to_u64(), if force { 9 } else { 15 })? } catch { std.os.Errno { .. } => fail Refused { why: "Process ${pid} can't be ended" } }
     }
-    fn running() -> Vec<Running> { if std.os.macos() { mac_running(.InDock) } else { [] } }
+    fn running(session: bloodtype.platform.Session) -> Vec<Running> { if std.os.macos() { mac_running(.InDock) } else { linux_running(session) } }
+    fn hide(session: bloodtype.platform.Session, pid: i64) fails { Refused } { if std.os.macos() { mac_hide(pid)? } else { linux_hide(session, pid)? } }
+    fn media(session: bloodtype.platform.Session, key: MediaKey) fails { Refused } { if std.os.macos() { mac_media(key)? } else { linux_media(session, key)? } }
     fn instances(path: str) -> Vec<Running> {
         if !std.os.macos() { return [] }
         let real = std.sys.Fs.resolve(path) ?? path.clone()
@@ -232,8 +238,7 @@ priv fn wayland_frontmost() -> Option<Running> needs { std.sys.Process, std.sys.
         let lines = raw.lines()
         if lines.is_empty() { return .None }
         let pid = std.num.parse_i64(lines[lines.len() - 1].trim())?
-        let name = try { std.sys.Fs.read_text("/proc/${pid}/comm")?.trim().clone() } catch { _ => "" }
-        .Some(Running { pid, name })
+        .Some(Running { pid, name: comm_of(pid) })
     } catch { _ => .None }
 }
 
@@ -253,8 +258,7 @@ priv fn x11_frontmost(session: bloodtype.platform.Session) -> Option<Running> ne
     if session.display is .Wayland { return .None }
     try {
         let pid = std.num.parse_i64(run_ok("xdotool", ["getactivewindow", "getwindowpid"])?.trim())?
-        let name = try { std.sys.Fs.read_text("/proc/${pid}/comm")?.trim().clone() } catch { _ => "" }
-        .Some(Running { pid, name })
+        .Some(Running { pid, name: comm_of(pid) })
     } catch { _ => .None }
 }
 
@@ -291,15 +295,27 @@ priv fn is_alive(pid: i64) -> bool needs { std.sys.Process } {
 
 fn pause(ms: u64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.millis(ms.to_i64())) }
 
-/// Puts `text` on the clipboard and pastes it into the app `pid`, or into the one in front. `back`
-/// characters from its end is where the caret goes. Close the launcher first.
-pub fn paste_into(session: bloodtype.platform.Session, pid: Option<i64>, text: str, back: u64) needs { Desktop, Clipboard, std.sys.Clock } fails { Refused } {
+/// What a paste puts on the clipboard, and leaves there.
+pub enum Pasting {
+    Text { text: str }
+    Files { paths: Vec<str> }
+    /// The picture in the PNG file at `path`.
+    Image { path: str }
+}
+
+pub fn Pasting.write(p: Pasting, session: bloodtype.platform.Session) needs { Clipboard } fails { Refused } {
+    match p { .Text(text) => Clipboard.write_text(session, text)?, .Files(paths) => Clipboard.write_files(session, paths.clone())?, .Image(path) => Clipboard.write_image(session, path)? }
+}
+
+/// Copies `what` and pastes it into the app `pid`, or into the one in front. `back` characters from a
+/// text's end is where the caret goes. Close the launcher first.
+pub fn paste_into(session: bloodtype.platform.Session, pid: Option<i64>, what: Pasting, back: u64) needs { Desktop, Clipboard, std.sys.Clock } fails { Refused } {
     if pid is .Some(app) {
         // An app that won't come forward may still be the one in front.
         let _ = try { Desktop.activate(session, app)?; true } catch { Refused { .. } => false }
         pause(SETTLE_MS)
     }
-    Clipboard.write_text(session, text)?
+    what.write(session)?
     Desktop.press_paste(session)?
     caret_back(session, back)?
 }

@@ -1,0 +1,238 @@
+/// The floating note's window. On macOS it is a panel over every app and Space that takes the keyboard
+/// without bringing Blood Type forward; its bar and edges are dragged here, after the pointer as the
+/// OS tells it. On Linux it is an ordinary window, which the desktop moves, sizes and stacks: Wayland
+/// lets no app place its own or keep it on top.
+namespace bloodtype
+
+@derive(Copy, Eq, Show)
+pub enum NoteGrip { Bar, Right, Bottom, Corner }
+
+/// Where the window is, in points from the main display's top left, and the note it last showed.
+@derive(Eq, Show, std.Json)
+pub struct NotePlace {
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    /// 0 until it was shown once.
+    pub w: f32 = 0.0
+    pub h: f32 = 0.0
+    pub last: Option<str> = .None
+}
+
+/// A drag under way: where the pointer and the window were as it began.
+pub struct NoteGrab { pub grip: NoteGrip, pub from: Spot, pub place: NotePlace }
+
+priv const NOTE_W: f32 = 380.0
+priv const NOTE_H: f32 = 420.0
+priv const NOTE_MIN: ui.app.Size = ui.app.Size { w: 240.0, h: 160.0 }
+priv const NOTE_BAR: f32 = 40.0
+priv const NOTE_FOOT: f32 = 30.0
+priv const NOTE_EDGE: f32 = 7.0
+
+/// The window's place once the pointer has gone from `g.from` to `now`.
+pub fn NoteGrab.to(g: NoteGrab, now: Spot) -> NotePlace {
+    let (dx, dy) = (now.x - g.from.x, now.y - g.from.y)
+    let p = g.place.clone()
+    if g.grip is .Bar { p.x += dx; p.y = std.num.max(p.y + dy, 0.0) }
+    if g.grip is .Right | .Corner { p.w = std.num.max(p.w + dx, NOTE_MIN.w) }
+    if g.grip is .Bottom | .Corner { p.h = std.num.max(p.h + dy, NOTE_MIN.h) }
+    p
+}
+
+/// Where the window opens: where it was, if its bar can still be reached there, or by the right edge
+/// of the display the pointer is on.
+pub fn note_opening(was: NotePlace, monitors: [Monitor], pointer: Option<Spot>) -> NotePlace {
+    let p = was.clone()
+    if p.w < NOTE_MIN.w || p.h < NOTE_MIN.h { p.w = NOTE_W; p.h = NOTE_H }
+    if monitors.is_empty() { return p }
+    let grabbable = was.w > 0.0 && monitors.any({ m => p.x + p.w > m.at.x + 80.0 && p.x < m.at.x + m.w - 80.0 && p.y >= m.at.y && p.y < m.at.y + m.h - NOTE_BAR })
+    if grabbable { return p }
+    let on = monitors[0].clone()
+    if pointer is .Some(at) { for m in monitors { if at.x >= m.at.x && at.x < m.at.x + m.w && at.y >= m.at.y && at.y < m.at.y + m.h { on = m.clone() } } }
+    p.x = on.at.x + on.w - p.w - 40.0
+    p.y = on.at.y + 80.0
+    p
+}
+
+fn declare_note(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    let p = s.notes.place
+    let size = ui.app.Size { w: p.w, h: p.h }
+    sh.window_with(.Note, "Blood Type Note", ui.app.WindowSpec {
+        kind: if std.os.macos() { .FloatingPanel { size, origin: .Some(from_top(s, Spot { x: p.x, y: p.y }, p.h)), min: .Some(NOTE_MIN) } }
+            else { .Standard { initial_size: size, min: .Some(NOTE_MIN) } }
+        theme: if s.theme.showing() is .Dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+    })
+    sh.on_close(.Note(.Close))
+}
+
+/// What only the window's own thread may do for the note, once a turn. True when it has to draw again.
+fn note_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut look: kit.Look, mut worn: u64, resources: str) -> bool
+    needs { ui.WindowHost, bloodtype.os.Accessibility, bloodtype.os.Desktop } {
+    if s.notes.opens {
+        s.notes.opens = false
+        s.notes.reach = true
+        s.notes.raise = s.notes.shown
+        if !s.notes.shown {
+            let _ = r.with_window(.Launcher) { mut w =>
+                let seen = look_around(mut w)
+                s.notes.place = note_opening(s.notes.place, seen.monitors, seen.pointer)
+                if std.os.macos() { s.native.position.monitors = seen.monitors.clone() }
+            }
+            s.notes.shown = true
+            s.host.watch.stale = true
+        }
+        r.wake_now()
+        return true
+    }
+    if !s.notes.shown || !r.is_open(.Note) { return false }
+    let again = false
+    let raise = std.mem.replace(mut s.notes.raise, false)
+    let _ = r.with_window(.Note) { mut w =>
+        if raise { w.set_visible(true) }
+        // X11 keeps a window on top when asked; Wayland answers no.
+        if worn == 0 && !std.os.macos() { let _ = w.set_window_level(.Floating) }
+        if dress_panel(s.theme, mut look, mut worn, resources, mut w) { again = true }
+        if look.icons.settle(mut w) { again = true }
+    }
+    if drag_note(mut s) { again = true }
+    if settle_note(mut s, look) { again = true }
+    if move std.mem.replace(mut s.notes.clip, .None) is .Some(clip) {
+        let window = r.window_handle(.Note)
+        match clip {
+            .Copy(text) => { let _ = ui.engine.host_clipboard_write(window, text) }
+            .Paste => if ui.engine.host_clipboard_read(window) is .Some(text) { let _ = r.send(mut s, .Note, .Note(.Edit(.Pasted(text))), { mut s, move m, mut c => update(mut s, move m, mut c) }); again = true }
+        }
+    }
+    // A command's focus goes to the window it was sent from.
+    if s.notes.reach && !again {
+        s.notes.reach = false
+        let _ = r.send(mut s, .Note, .Note(.Focus), { mut s, move m, mut c => update(mut s, move m, mut c) })
+        again = true
+    } else if s.notes.reach { r.wake_now() }
+    again
+}
+
+/// Moves or sizes the window after the pointer.
+priv fn drag_note(mut s: State) -> bool needs { bloodtype.os.Desktop } {
+    let handles = move std.mem.replace(mut s.notes.handles, [])
+    if handles.is_empty() && s.notes.grab is .None { return false }
+    let Some(at) = bloodtype.os.Desktop.pointer() else { return false }
+    let now = Spot { x: at.0.to_f32(), y: at.1.to_f32() }
+    let over = false
+    for h in handles {
+        if h.1 is .Start { s.notes.grab = .Some(NoteGrab { grip: h.0, from: now, place: s.notes.place.clone() }) }
+        if h.1 is .End | .Cancel { over = true }
+    }
+    let before = s.notes.place.clone()
+    if s.notes.grab is .Some(g) { let to = g.to(now); s.notes.place.x = to.x; s.notes.place.y = to.y; s.notes.place.w = to.w; s.notes.place.h = to.h }
+    if over { s.notes.grab = .None; keep_note_place(mut s) }
+    s.notes.place != before
+}
+
+/// Takes in what the last draw measured, and keeps the caret in view as it moves.
+priv fn settle_note(mut s: State, look: kit.Look) -> bool {
+    let seen = look.area
+    if seen.view <= 0.0 { return false }
+    // The desktop sized it.
+    if !std.os.macos() { s.notes.place.w = seen.window.w; s.notes.place.h = seen.window.h }
+    let was = s.notes.reader.offset
+    s.notes.reader.tall = seen.tall
+    s.notes.reader.view = seen.view
+    if std.mem.replace(mut s.notes.follow, false) {
+        s.notes.reader.offset = std.num.min(std.num.max(was, seen.caret + kit.LINE_H + 10.0 - seen.view), std.num.max(seen.caret - 10.0, 0.0))
+    }
+    s.notes.reader.scroll(0.0)
+    s.notes.reader.offset != was
+}
+
+pub fn note_area() -> ui.Id { ui.key("note").child("page").child("wheel").child("scrolled").child("text") }
+
+pub fn draw_note(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    look.caret_on = s.aids.caret.shows()
+    let (wide, tall) = (v.width(), v.height())
+    v.key(.Escape, ui.Mods {}, .Note(.Close))
+    v.key(.Char('w'), kit.primary(), .Note(.Close))
+    v.key(.Char('n'), kit.primary(), .Note(.New))
+    v.key(.Char('p'), kit.primary(), .Note(.Search))
+    let surface = kit.panel_surface(look, .Panel)
+    // The desktop draws the frame there, and no glass shows through.
+    if !std.os.macos() { surface.radius = 0.0; surface.border_w = 0.0; surface.bg = .Some(look.palette.ground().with_alpha(1.0)) }
+    v.stack("note", ui.Box { w: .Fill, h: .Fill, style: v.style(surface) }) { mut v =>
+        v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.stack("bar", ui.Box { w: .Fill, h: .Fixed(NOTE_BAR) }) { mut v => note_bar(s, wide, mut look, mut v) }
+            let foot: f32 = if s.notes.paper.said is .Some(_) { NOTE_FOOT } else { 0.0 }
+            let view = tall - NOTE_BAR - foot
+            let from = s.notes.reader.offset
+            let wheel = v.open_col("wheel", ui.Box { w: .Fill, h: .Fixed(view) })
+            let list = v.open_list("scrolled", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - from, sticky: .None, count: 1 })
+            kit.note_area(mut look, mut v, "text", "Start typing…", s.notes.paper.area, wide, (from, view), { move edit => .Note(.Edit(edit)) })
+            v.end(move list)
+            v.end(move wheel)
+            v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Note(.Wheel(dy))), _ => .Pass } }
+            look.area.window = ui.Size { w: wide, h: tall }
+            if s.notes.paper.said is .Some(said) {
+                v.row("said", ui.Box { w: .Fill, h: .Fixed(NOTE_FOOT), align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+                    let small = look.style.types.label
+                    let words = look.texts.widths.cut(mut v, said.0, small, wide - 32.0)
+                    kit.label(look, mut v, "text", words, small, if said.1 { .Danger } else { .SecondaryText }, .Fill)
+                }
+            }
+        }
+        if s.notes.reader.offset > 0.0 { v.col("over", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: NOTE_BAR, right: 0.0, bottom: 0.0, specified: true }, style: v.style(ui.Style { blocks_input: false }) }) { mut v => if !look.palette.fades() { kit.fade(look, mut v, "fade", 16.0, true) } } }
+        if std.os.macos() { note_edges(mut v) }
+        draw_tip(s, mut look, mut v, .Note, wide, tall)
+    }
+}
+
+/// Close at the left, the title in the middle, and the notes and a new one at the right.
+priv fn note_bar(s: State, wide: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let mac = std.os.macos()
+    if mac {
+        v.rect("grip", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+        v.on_drag { e => .Some(.Note(.Grip { grip: .Bar, kind: e.kind })) }
+    }
+    let t = look.style.types.label
+    let title = look.texts.widths.cut(mut v, note_title(s.notes.paper.area.text) ?? "New Note", t, wide - 150.0)
+    v.row("title", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        v.text_box("text", title, .Hug, .Hug, v.style(ui.Style { font: t.face(), color: .Some(look.palette.of(.SecondaryText)), blocks_input: false }))
+    }
+    v.row("buttons", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 2.0, pad: ui.Insets.xy(9.0, 0.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        if mac { note_button(s, mut look, mut v, "close", "x", "Close  esc", .Close) }
+        v.spacer("between", .Fill, .Fixed(1.0))
+        note_button(s, mut look, mut v, "search", "search", "Search Notes  ${std.text.join(kit.caps("cmd+p"), "")}", .Search)
+        note_button(s, mut look, mut v, "new", "plus", "New Note  ${std.text.join(kit.caps("cmd+n"), "")}", .New)
+    }
+}
+
+priv fn note_button(s: State, mut look: kit.Look, mut v: ui.View<Msg>, key: str, symbol: str, says: str, move does: NoteMsg) {
+    let style = v.style(ui.Style { radius: 13.0, hover_bg: .Some(look.palette.over(look.palette.ground(), .Control, 1.6)) })
+    v.row(key, ui.Box { style, w: .Fixed(26.0), h: .Fixed(26.0), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "icon", symbol, 15.0, look.palette.rgba(.SecondaryText)) }
+    v.on_click(.Note(does))
+    tip(s, mut v, says, false, .Note)
+}
+
+/// What the window is sized by: its right and bottom edges, and the corner they meet in.
+priv fn note_edges(mut v: ui.View<Msg>) {
+    let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+    let through = v.style(ui.Style { blocks_input: false })
+    v.row("right", ui.Box { w: .Fill, h: .Fill, justify: .End, style: through, pad: ui.Insets { left: 0.0, top: NOTE_BAR, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.rect("edge", ui.Box { w: .Fixed(NOTE_EDGE), h: .Fill, style: clear })
+        v.on_drag { e => .Some(.Note(.Grip { grip: .Right, kind: e.kind })) }
+    }
+    v.col("bottom", ui.Box { w: .Fill, h: .Fill, justify: .End, style: through }) { mut v =>
+        v.rect("edge", ui.Box { w: .Fill, h: .Fixed(NOTE_EDGE), style: clear })
+        v.on_drag { e => .Some(.Note(.Grip { grip: .Bottom, kind: e.kind })) }
+    }
+    v.col("corner", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, style: through }) { mut v =>
+        v.rect("edge", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), style: clear })
+        v.on_drag { e => .Some(.Note(.Grip { grip: .Corner, kind: e.kind })) }
+    }
+}
+
+/// A note open, for `--snap`.
+fn note_scene(mut s: State, aside: bool) {
+    let text = "# Launch week\n\n- [x] Book the room\n- [ ] Send Mira the final deck, with the two slides on pricing she asked for\n- [ ] Order cake for Thursday\n\nQuestions for the call:\n1. Who writes the changelog?\n2. When do we tell the testers?\n"
+    s.notes.paper = Paper { id: 1, folder: "/", name: "Launch week", area: kit.TextArea.of(text), base: .Some(text) }
+    s.notes.paper.area.focused = true
+    if aside { s.notes.paper.said = .Some(("Also changed elsewhere: see “Launch week (other copy)”", false)) }
+    s.notes.shown = true
+}

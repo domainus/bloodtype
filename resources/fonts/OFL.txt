@@ -1,6 +1,7 @@
 Fonts the built-in looks (resources/themes) use, bundled so they draw on any Mac.
 Latin subsets from Fontsource (https://fontsource.org). Each is under the SIL Open Font License 1.1;
-their copyright lines and the licence follow.
+their copyright lines and the licence follow. NotoEmoji-Regular.ttf is whole, from
+https://github.com/googlefonts/noto-emoji, and draws emoji on Linux.
 
 Copyright 2017 The Archivo Black Project Authors (https://github.com/Omnibus-Type/ArchivoBlack)
 Copyright 2022 The Instrument Serif Project Authors (https://github.com/Instrument/instrument-serif) InstrumentSerif-Italic.ttf: Copyright 2022 The Instrument Serif Project Authors (https://github.com/Instrument/instrument-serif)
@@ -8,6 +9,7 @@ Copyright 2017 The Playfair Display Project Authors (https://github.com/clausegg
 Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)
 Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono) SpaceMono-Italic.ttf: Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono) SpaceMono-Bold.ttf: Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono) SpaceMono-BoldItalic.ttf: Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono)
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+Copyright 2013-2026 Google LLC (Noto Emoji)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

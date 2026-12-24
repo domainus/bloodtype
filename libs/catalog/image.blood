@@ -77,7 +77,7 @@ pub struct BadImage { pub why: str }
 /// A Lucide icon by name, drawn plain.
 pub fn Icon.symbol(name: str) -> Icon { plain(.Symbol(name.clone())) }
 
-/// A plain string as plugins write one: a URL when it starts `http(s)://`, else a glyph.
+/// A plain string as plugins write one: a URL when it starts `http(s)://` or `data:image/`, else a glyph.
 pub fn Icon.parse(raw: str) -> Icon {
     let text = raw.trim()
     if text.is_empty() { return .None }
@@ -88,7 +88,7 @@ priv fn plain(move source: Source) -> Icon {
     .Image(Box.new(Image { source: move source, dark: .None, mask: .None, tint: .None, fallback: .None }))
 }
 
-priv fn is_url(text: str) -> bool { text.starts_with("https://") || text.starts_with("http://") }
+priv fn is_url(text: str) -> bool { text.starts_with("https://") || text.starts_with("http://") || text.starts_with("data:image/") }
 
 priv const SOURCES: str = "glyph, symbol, url, asset, file, fileIcon, app or color"
 
@@ -100,7 +100,7 @@ pub fn Icon.from_json(v: std.json.Value) -> Icon fails { BadImage } {
     if text_at(v, "glyph") is .Some(t) { sources.push(.Glyph(t)) }
     if text_at(v, "symbol") is .Some(t) { sources.push(.Symbol(t)) }
     if text_at(v, "url") is .Some(t) {
-        if !is_url(t) { fail BadImage { why: "image url `${t}` must start with https:// or http://" } }
+        if !is_url(t) { fail BadImage { why: "image url `${t}` must start with https://, http:// or data:image/" } }
         sources.push(.Url(t))
     }
     if text_at(v, "asset") is .Some(t) {

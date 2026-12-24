@@ -5,6 +5,7 @@ import { join, relative } from "node:path";
 import type { CommandConfig, Config, Pref } from "../runtime/host";
 import type { Report } from "./diagnostics";
 import { builtinIds } from "./contract";
+import { findSignIns, permissionsUsed } from "./signin";
 
 export interface Extension {
   dir: string;
@@ -12,7 +13,7 @@ export interface Extension {
   description: string;
   /** The module of each command, by its name. */
   entries: Record<string, string>;
-  /** `package.json`'s own `bloodtype.permissions`. */
+  /** `package.json`'s own `bloodtype.permissions`, and what sign-ins and a few parts of the API need. */
   permissions: string[];
 }
 
@@ -61,7 +62,6 @@ export function readExtension(dir: string, report: Report, givenId?: string): Ex
   const image = (name: any): any => {
     if (typeof name !== "string" || !name) return undefined;
     if (assets.includes(name)) {
-      if (/\.svg$/i.test(name)) { report.warn(`The icon ${name} is an SVG, which Blood Type can't draw from a file`); return undefined; }
       const dark = name.replace(/(\.[^.]+)$/, "@dark$1");
       return assets.includes(dark) ? { asset: `assets/${name}`, dark: { asset: `assets/${dark}` } } : { asset: `assets/${name}` };
     }
@@ -77,11 +77,11 @@ export function readExtension(dir: string, report: Report, givenId?: string): Ex
     if (!c || typeof c.name !== "string" || !COMMAND.test(c.name)) { report.error(`${where}: \`name\` must be letters, digits, "-" and "_"`); return; }
     if (typeof c.title !== "string" || !c.title.trim()) { report.error(`${where}: \`title\` must be a non-empty string`); return; }
     if (commands.some((x) => x.name === c.name)) { report.error(`${where} is listed twice`); return; }
-    if (c.mode === "menu-bar") { report.warn(`${where} is skipped: Blood Type has no menu-bar commands`); return; }
-    if (c.mode !== "view" && c.mode !== "no-view") { report.error(`${where}: \`mode\` must be "view", "no-view" or "menu-bar", not ${JSON.stringify(c.mode)}`); return; }
+    if (c.mode !== "view" && c.mode !== "no-view" && c.mode !== "menu-bar") { report.error(`${where}: \`mode\` must be "view", "no-view" or "menu-bar", not ${JSON.stringify(c.mode)}`); return; }
     const entry = findEntry(dir, c.name);
     if (!entry) { report.error(`${where}: no src/${c.name}.tsx, .ts, .jsx or .js`); return; }
     entries[c.name] = entry;
+    if (c.mode === "menu-bar") report.warn(`${where} is for the menu bar: it becomes a list that root search opens`);
     if (c.interval !== undefined && c.mode === "view") report.warn(`${where}: \`interval\` works only for a "no-view" command`);
     commands.push({
       name: c.name, title: c.title, subtitle: typeof c.subtitle === "string" && c.subtitle ? c.subtitle : pkg.title, mode: c.mode,
@@ -91,18 +91,22 @@ export function readExtension(dir: string, report: Report, givenId?: string): Ex
     });
   });
   if (!commands.length && !report.all.some((d) => d.level === "error")) report.error("No command is left to build");
-  const names = commands.map((c) => c.name).concat(commands.filter((c) => c.arguments.length && c.mode === "view").map((c) => c.name + "-view"), "raycast-pushed");
+  const names = commands.map((c) => c.name).concat(commands.filter((c) => c.arguments.length && c.mode !== "no-view").map((c) => c.name + "-view"), "raycast-pushed");
   const twice = names.find((n, i) => names.indexOf(n) !== i);
   if (twice) report.error(`Two views would have the id "${twice}": rename that command`);
-  for (const kind of ["tools", "widgets"]) if (Array.isArray(pkg[kind]) && pkg[kind].length) report.warn(`\`${kind}\` are skipped: Blood Type has nothing like them`);
+  for (const kind of ["tools", "widgets"]) if (Array.isArray(pkg[kind]) && pkg[kind].length) report.warn(`Its ${kind} are skipped: Blood Type has nothing like them`);
 
   const preferences = readPreferences(pkg.preferences, "extension.", "The extension", report);
+  const sources = filesUnder(join(dir, "src")).filter((f) => /\.[cm]?[jt]sx?$/.test(f) && !/\.(test|spec)\.|^widgets\//.test(f)).map((f) => readFileSync(join(dir, "src", f), "utf8"));
+  const found = findSignIns(sources, pkg.title, preferences.concat(...commands.map((c) => c.preferences)));
+  for (const w of found.warnings) report.warn(w);
+  preferences.push(...found.preferences);
   const permissions = pkg.bloodtype && Array.isArray(pkg.bloodtype.permissions) ? pkg.bloodtype.permissions.map(String) : [];
   report.check();
   const owner = [pkg.owner, pkg.author && pkg.author.name, pkg.author].find((v) => typeof v === "string") || "";
   return {
-    dir, entries, permissions, description: typeof pkg.description === "string" ? pkg.description : pkg.title,
-    config: { id, name: pkg.name, title: pkg.title, owner, version: typeof pkg.version === "string" ? pkg.version : "1.0.0", preferences, commands, assets },
+    dir, entries, permissions: permissions.concat(found.permissions, permissionsUsed(sources)), description: typeof pkg.description === "string" ? pkg.description : pkg.title,
+    config: { id, name: pkg.name, title: pkg.title, owner, version: typeof pkg.version === "string" ? pkg.version : "1.0.0", preferences, commands, assets, signIns: found.signIns.length ? found.signIns : undefined },
   };
 }
 

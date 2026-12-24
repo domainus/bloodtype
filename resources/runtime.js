@@ -3,7 +3,7 @@
 // asks for (a service call, a log line, a changed contribution) is written down here and read by
 // `take()` after each call. A plugin can't reach anything Blood Type didn't hand it as data.
 const $bloodtype = (function () {
-  const modules = Object.create(null); // path -> function(module, exports, require)
+  const modules = Object.create(null); // path -> function(module, exports, require, Date)
   const loaded = Object.create(null);
   let world = null; // { id, contract, permissions, methods, prefs, defaults, store, environment }
 
@@ -15,9 +15,9 @@ const $bloodtype = (function () {
   let storeChanged = false;
 
   // ---- contributions, with their functions
-  let commands, groups, views, fallbacks, calcs, tasks, triggers, prefs;
+  let commands, groups, views, fallbacks, calcs, tasks, triggers, prefs, widgets;
   function clear() {
-    commands = []; groups = []; views = []; fallbacks = []; calcs = []; tasks = []; triggers = []; prefs = [];
+    commands = []; groups = []; views = []; fallbacks = []; calcs = []; tasks = []; triggers = []; prefs = []; widgets = [];
   }
   clear();
 
@@ -26,6 +26,65 @@ const $bloodtype = (function () {
   }
   function reason(e) {
     return String(e && e.stack ? e.stack : e);
+  }
+
+  // ---- the user's clock: the engine's `Date` knows only UTC, so a plugin is given this one
+  let turns = []; // [from this moment, seconds east of UTC], in order
+  function east(at) {
+    let seconds = 0;
+    for (const t of turns) if (t[0] === null || t[0] <= at) seconds = t[1];
+    return seconds * 1000;
+  }
+  // A Date whose UTC fields read the local time, and the moment such a reading is.
+  function shown(date) { const at = date.getTime(); return new Date(at + east(at)); }
+  function moment(wall) { return wall - east(wall - east(wall)); }
+  const ZONED = /^\s*\d{4}(-\d\d){0,2}\s*$|(Z|UTC|GMT|[ECMP][SD]T)\s*$|(GMT|UTC|:\d\d(\.\d+)?|T\d\d)\s*[+-]\d\d:?\d*/i;
+  function read(said) { const at = Date.parse(said); return ZONED.test(said) ? at : moment(at); }
+  function made(args) {
+    if (args.length === 0) return Date.now();
+    if (args.length > 1) return moment(Date.UTC.apply(Date, args));
+    const one = args[0] instanceof Date ? args[0].getTime() : args[0];
+    return typeof one === "string" ? read(one) : one;
+  }
+  // `new` gives a real Date, whose methods below tell the local time.
+  class LocalDate {
+    constructor(...args) { return new Date(made(args)); }
+    static now() { return Date.now(); }
+    static UTC(...args) { return Date.UTC(...args); }
+    static parse(said) { return read(String(said)); }
+  }
+  const local = {
+    getTimezoneOffset() { const at = this.getTime(); return at === at ? 0 - east(at) / 60000 : NaN; },
+    toString() { return isNaN(this.getTime()) ? "Invalid Date" : this.toDateString() + " " + this.toTimeString(); },
+    toTimeString() {
+      if (isNaN(this.getTime())) return "Invalid Date";
+      const minutes = Math.round(Math.abs(east(this.getTime())) / 60000);
+      const sign = this.getTimezoneOffset() > 0 ? "-" : "+";
+      return shown(this).toISOString().slice(11, 19) + " GMT" + sign + String(Math.floor(minutes / 60) * 100 + (minutes % 60)).padStart(4, "0");
+    },
+  };
+  for (const part of ["FullYear", "Month", "Date", "Day", "Hours", "Minutes", "Seconds", "Milliseconds"]) {
+    local["get" + part] = function () { return shown(this)["getUTC" + part](); };
+    if (part !== "Day") local["set" + part] = function (...args) { return this.setTime(moment(shown(this)["setUTC" + part](...args))); };
+  }
+  for (const name of ["toDateString", "toLocaleString", "toLocaleDateString", "toLocaleTimeString"]) {
+    const utc = Date.prototype[name];
+    local[name] = function (...args) {
+      const zone = args[1] ? args[1].timeZone : undefined;
+      return utc.apply(zone === "UTC" || zone === "GMT" ? this : shown(this), args);
+    };
+  }
+  for (const name of Object.keys(local)) Date.prototype[name] = local[name];
+  LocalDate.prototype = Date.prototype; // For `instanceof`.
+
+  // Takes the clock out of what the host gave: a plugin has `Date` for that.
+  function settleWorld(given) {
+    if (given.environment) {
+      const { clock, ...rest } = given.environment;
+      if (clock) turns = clock;
+      given.environment = Object.assign({}, world ? world.environment : null, rest);
+    }
+    return given;
   }
 
   // ---- timers: the host calls tick() when the first is due
@@ -187,6 +246,16 @@ const $bloodtype = (function () {
       prefs = put(prefs, { info: info });
       if (info.fallback !== null) world.defaults[info.id] = info.fallback;
     },
+    AddWidget(spec) {
+      const every = spec.every == null ? 600 : typeof spec.every === "string" ? seconds(spec.every) : Number(spec.every);
+      if (!(every >= 0)) throw new Error("AddWidget: `every` must be seconds or a duration such as \"10m\"");
+      needFn(spec, "AddWidget", "render");
+      const info = {
+        id: need(spec, "AddWidget", "id"), title: need(spec, "AddWidget", "title"), description: text(spec, "description"), icon: icon(spec),
+        seconds: every, acts: typeof spec.onAction === "function",
+      };
+      widgets = put(widgets, { info: info, spec: spec });
+    },
   };
 
   // ---- a background task's `on`
@@ -266,6 +335,11 @@ const $bloodtype = (function () {
       const below = t.battery && t.battery.below;
       if (!(below >= 1 && below <= 100)) throw new Error("`battery` needs `below`, a percentage");
       return { kind: "battery", below: below };
+    }
+    if ("clipboard" in t) {
+      if (t.clipboard !== "all") throw new Error("`clipboard` must be \"all\"");
+      declares("clipboard.read", "on each copy");
+      return { kind: "clipboard", change: "all" };
     }
     if ("mcp" in t) {
       if (typeof t.mcp !== "string" || t.mcp === "") throw new Error("`mcp` must be the name of an MCP server in OpenCode");
@@ -357,7 +431,7 @@ const $bloodtype = (function () {
     modules[path].call(undefined, module, module.exports, function (name) {
       const found = resolve(path, name);
       return found === "@bloodtype/plugin" ? plugin : load(found);
-    });
+    }, LocalDate);
     return module.exports;
   }
 
@@ -369,8 +443,9 @@ const $bloodtype = (function () {
       case "fallback": return by(fallbacks);
       case "task": return by(tasks);
       case "trigger": { const t = triggers.find(function (x) { return x.info.keyword === target.id; }); return t && t.run; }
+      case "widget":
       case "view": {
-        const v = views.find(function (x) { return x.info.id === target.id; });
+        const v = (target.kind === "view" ? views : widgets).find(function (x) { return x.info.id === target.id; });
         const f = v && v.spec[target.hook];
         return typeof f === "function" ? f : null;
       }
@@ -385,7 +460,7 @@ const $bloodtype = (function () {
   // the host takes what came of it.
   const host = {
     start(given) {
-      world = given;
+      world = settleWorld(given);
       plugin.contract = world.contract;
       const entry = load(world.entry);
       if (!entry || entry.__kind !== "launcher") throw new Error("the entry module must export plugin.defineLauncher(function(ctx) { ... })");
@@ -417,7 +492,7 @@ const $bloodtype = (function () {
       return Promise.resolve();
     },
     // What the synchronous services answer from: any of { prefs, store, environment }.
-    update(given) { Object.assign(world, given); return Promise.resolve(); },
+    update(given) { Object.assign(world, settleWorld(given)); return Promise.resolve(); },
     tick() {
       const at = Date.now();
       const due = timers.filter(function (t) { return t.at <= at; }).sort(function (a, b) { return a.at - b.at; });
@@ -431,7 +506,7 @@ const $bloodtype = (function () {
     },
     take() {
       const out = {
-        contributions: changed ? { commands: infos(commands), groups: infos(groups), views: infos(views), fallbacks: infos(fallbacks), calcs: infos(calcs), tasks: infos(tasks), triggers: infos(triggers), prefs: infos(prefs) } : null,
+        contributions: changed ? { commands: infos(commands), groups: infos(groups), views: infos(views), fallbacks: infos(fallbacks), calcs: infos(calcs), tasks: infos(tasks), triggers: infos(triggers), prefs: infos(prefs), widgets: infos(widgets) } : null,
         results: results, calls: calls, logs: logs, store: storeChanged ? world.store : null,
         wake_in: timers.length === 0 ? null : Math.max(0, Math.min.apply(null, timers.map(function (t) { return t.at; })) - Date.now()),
       };

@@ -7,7 +7,7 @@ A fast keyboard launcher for macOS, with Linux support in progress, in the spiri
 
 Press **⌥Space** to summon the panel, type to search, **↵** to run, **esc** to clear the search (again to dismiss). **⌘K** lists everything the picked row can do. Hold **⌘** for a moment to see **⌘1** to **⌘9** beside the first nine results; that chord opens one without moving to it.
 
-It finds apps, files and commands, answers math, units, dates and currencies as you type, and comes with plugins for clipboard history, emoji, snippets, quicklinks, window management, your calendar and system actions. Quick AI answers through your own [OpenCode](https://opencode.ai), and can use the launcher itself. The tools of your MCP servers there run from the launcher too, with no model (**Search MCP Tools**, or `@linear`). An answer that used them can be kept as a command (⌘K → **Save as Command**), which can have the model answer again from fresh data.
+It finds apps, files and commands, answers math, units, dates and currencies as you type, and comes with plugins for clipboard history, screenshots, emoji, snippets, quicklinks, scripts, open windows and window layouts, bookmarks and history, focus sessions, your calendar and system actions. Notes float over your work, and widgets show what is next. Quick AI answers through your own [OpenCode](https://opencode.ai), and can use the launcher itself. AI commands rewrite or explain the text you selected, automations ask on a schedule, and dictation writes down what you say on your own computer. The tools of your MCP servers there run from the launcher too, with no model (**Search MCP Tools**, or `@linear`). An answer that used them can be kept as a command (⌘K → **Save as Command**), which can have the model answer again from fresh data.
 
 ## Install on a Mac
 
@@ -26,7 +26,7 @@ This also needs the Xcode Command Line Tools (`xcode-select --install`).
 ```sh
 # Blood, once
 curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
-sh install.sh --version 0.0.19
+sh install.sh --version 0.0.22
 export PATH="$HOME/.blood/bin:$PATH"
 
 # Blood Type
@@ -73,7 +73,7 @@ A plugin is a folder with a `plugin.toml` and some JavaScript. Yours go in `~/Li
 
 Start with [writing a plugin](docs/writing-a-plugin.md); the [API reference](docs/api.md) has every service. [`plugins/quicklinks`](plugins/quicklinks) is a small, complete example. On Linux the folder is `~/.config/bloodtype/plugins/<id>/`.
 
-A translation layer that turns Raycast extensions into Blood Type plugins is in progress: [`docs/raycast.md`](docs/raycast.md).
+**Raycast Store**, a command in the launcher, browses Raycast's extensions and installs them. It needs [Bun](https://bun.sh). One that fits becomes an ordinary plugin; one that needs more of Node runs in Bun, outside the sandbox, and the store says so first. [`docs/raycast.md`](docs/raycast.md) says what works. [`docs/raycast-comparison.md`](docs/raycast-comparison.md) sets Blood Type next to Raycast itself.
 
 ## Make it look different
 

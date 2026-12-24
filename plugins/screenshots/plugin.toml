@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "screenshots"
+name = "Screenshots"
+version = "0.1.0"
+contract = "0.4"
+description = "Browse your screenshots, newest first, and find them by name, date or the text in them."
+permissions = ["process", "files.search", "files.trash", "clipboard.write"]

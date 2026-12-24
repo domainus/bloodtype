@@ -1,0 +1,305 @@
+/// The widgets: up to three cards over root search, which plugins add (`ctx.AddWidget`) and the user
+/// picks in Settings. A card draws from the data its plugin last gave, kept on disk, so the launcher
+/// opens as fast with them as without; one whose data is old by then is asked again. Nothing asks
+/// while the launcher is hidden.
+namespace bloodtype
+
+pub const MOST_WIDGETS: u64 = 3
+
+/// Whether a card's `render` runs. One that is wanted again meanwhile runs once more after it: what
+/// it answers may be from before the change that wanted it.
+@derive(Copy, Eq, Hash, Show)
+pub enum Asking { Idle, Asked, Again }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum AskEvent {
+    Wanted
+    Answered
+    /// Its plugin started anew, and forgot what it was asked.
+    Gone
+}
+
+/// The next state, and whether to ask now.
+pub fn ask_step(now: Asking, event: AskEvent) -> (Asking, bool) {
+    match (now, event) {
+        (.Idle, .Wanted) | (.Again, .Answered) => (.Asked, true)
+        (_, .Wanted) => (.Again, false)
+        (_, .Answered | .Gone) => (.Idle, false)
+    }
+}
+
+/// A picked widget as its card shows it.
+pub struct Card {
+    /// `<plugin>.<widget>`.
+    pub key: str
+    pub title: str
+    pub icon: std.json.Value = .Null
+    pub raw: std.json.Value = .Null
+    pub data: bloodtype.views.WidgetData = bloodtype.views.WidgetData {}
+    /// When the data came, 0 for never or no longer good.
+    pub at_ms: u64 = 0
+    pub asking: Asking = .Idle
+    /// Why the last answer was none.
+    pub failed: Option<str> = .None
+}
+
+/// A card on disk (`widgets.json`): the list is the user's pick, in order.
+@derive(Eq, std.Json)
+priv struct Kept { key: str, title: str = "", icon: std.json.Value = .Null, data: std.json.Value = .Null, at_ms: u64 = 0 }
+
+@derive(Copy, Eq)
+pub enum WidgetMsg {
+    /// Card `at` was clicked, or button `action` on it.
+    Click { at: u64 }
+    Act { at: u64, action: u64 }
+}
+
+pub fn load_cards(store: bloodtype.store.Store) -> Vec<Card> needs { std.sys.Fs } {
+    let out: Vec<Card> = []
+    for k in store.read<Vec<Kept>>("widgets") ?? [] {
+        if out.len() == MOST_WIDGETS { break }
+        out.push(Card { key: k.key.clone(), title: k.title.clone(), icon: k.icon.clone(), raw: k.data.clone(), data: match read_widget(k.data) { .Ok(d) => d, .Err(_) => bloodtype.views.WidgetData {} }, at_ms: k.at_ms })
+    }
+    out
+}
+
+priv fn read_widget(v: std.json.Value) -> Result<bloodtype.views.WidgetData, str> {
+    try { .Ok(bloodtype.views.WidgetData.from_json(v)?) } catch { bloodtype.views.BadView { why } => .Err("render returned bad data: ${why}") }
+}
+
+priv fn keep_cards(mut s: State) {
+    save(mut s, s.store.save("widgets", [Kept { key: c.key.clone(), title: c.title.clone(), icon: c.icon.clone(), data: c.raw.clone(), at_ms: c.at_ms } for c in s.cards]))
+}
+
+/// `<plugin>.<widget>` as its two parts.
+fn parts(key: str) -> (str, str) {
+    try { let cut = key.split_once(".")?; (cut.before.clone(), cut.after.clone()) } catch { std.NotFound { .. } => (key.clone(), "") }
+}
+
+/// A widget the plugins that run offer.
+pub struct Offer { pub key: str, pub plugin: str, pub info: bloodtype.plugins.WidgetInfo }
+
+pub fn widget_offers(s: State) -> Vec<Offer> {
+    let out: Vec<Offer> = []
+    for p in s.plugins.running { for w in p.adds.widgets { out.push(Offer { key: "${p.manifest.id}.${w.id}", plugin: p.manifest.name.clone(), info: w.clone() }) } }
+    out.sort_by { (a: Offer, b: Offer) -> Ordering => std.text.cmp(a.info.title, b.info.title) }
+    out
+}
+
+priv fn offer(s: State, key: str) -> Option<bloodtype.plugins.WidgetInfo> {
+    let (plugin, id) = parts(key)
+    if s.plugins.get(plugin) is .Some(p) { for w in p.adds.widgets { if w.id == id { return .Some(w.clone()) } } }
+    .None
+}
+
+/// The cards showing: over root search with nothing typed, those whose plugin still offers them
+/// (or may, while plugins load).
+pub fn cards_showing(s: State) -> Vec<u64> {
+    if s.cards.is_empty() || !s.stack.is_empty() || !s.query.value.is_empty() { return [] }
+    [i for i in 0..s.cards.len() if s.plugins.loading > 0 || offer(s, s.cards[i].key) is .Some(_)]
+}
+
+/// The card the keyboard is on.
+priv fn picked_card(s: State) -> Option<u64> {
+    let .Some(at) = s.phase.widget() else { return .None }
+    let all = cards_showing(s)
+    if at < all.len() { .Some(all[at]) } else { .None }
+}
+
+/// Whether the data no longer holds (a meeting that ended).
+pub fn Card.lapsed(c: Card, now_ms: u64) -> bool { match c.data.expires { .Some(t) => t <= now_ms.to_f64(), .None => false } }
+
+/// Whether a card's data is older than `seconds`. One from the future is too: the clock was set back.
+pub fn Card.is_old(c: Card, seconds: f64, now_ms: u64) -> bool {
+    let age = now_ms.to_f64() - c.at_ms.to_f64()
+    c.at_ms == 0 || age < 0.0 || age >= seconds * 1000.0 || c.lapsed(now_ms)
+}
+
+/// The launcher opens, or a plugin's widgets are new: asks each card whose data is old.
+pub fn refresh_cards(mut s: State) {
+    for i in 0..s.cards.len() {
+        let .Some(info) = offer(s, s.cards[i].key) else { continue }
+        s.cards[i].title = info.title.clone()
+        s.cards[i].icon = info.icon.clone()
+        if s.cards[i].is_old(info.seconds, s.now_ms) && s.cards[i].asking is .Idle { step_card(mut s, i, .Wanted) }
+    }
+}
+
+priv fn step_card(mut s: State, i: u64, event: AskEvent) {
+    let (next, ask) = ask_step(s.cards[i].asking, event)
+    s.cards[i].asking = next
+    if !ask { return }
+    let key = s.cards[i].key.clone()
+    let (plugin, id) = parts(key)
+    invoke(mut s, plugin, .Widget { id, hook: .Render }, [], .Widget(key))
+}
+
+/// The plugins, or what one adds, changed.
+pub fn cards_changed(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.cards.is_empty() { return }
+    if !(s.phase is .Hidden) { refresh_cards(mut s) }
+    if s.stack.is_empty() { refresh(mut s) }
+    settle_pick(mut s, mut cmds)
+}
+
+/// The pick leaves for the rows when its card went.
+priv fn settle_pick(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.phase.widget() is .Some(_) && picked_card(s) is .None { dispatch(mut s, .LeaveWidgets(0), mut cmds) }
+}
+
+/// Plugin `id` started anew: what was asked of the old one won't be answered.
+pub fn cards_restart(mut s: State, id: str) {
+    for i in 0..s.cards.len() { if parts(s.cards[i].key).0 == id { step_card(mut s, i, .Gone) } }
+}
+
+/// A card's `render` answered.
+pub fn card_answered(mut s: State, plugin: str, key: str, result: Result<std.json.Value, str>) {
+    for i in 0..s.cards.len() {
+        if s.cards[i].key != key { continue }
+        let raw: std.json.Value = .Null
+        let read: Result<bloodtype.views.WidgetData, str> = match result { .Ok(value) => { raw = value.clone(); read_widget(value) }, .Err(why) => .Err(why.clone()) }
+        match move read {
+            .Ok(data) => { s.cards[i].data = move data; s.cards[i].raw = raw; s.cards[i].at_ms = s.now_ms; s.cards[i].failed = .None; keep_cards(mut s) }
+            // What it showed stays; the next open tries again.
+            .Err(why) => { note(mut s, plugin, .Error, "widget ${key}: ${why}"); s.cards[i].failed = .Some(why); s.cards[i].at_ms = 0 }
+        }
+        step_card(mut s, i, .Answered)
+        return
+    }
+}
+
+/// A card's action is done: what the card shows may have changed.
+pub fn card_acted(mut s: State, key: str) {
+    for i in 0..s.cards.len() {
+        if s.cards[i].key != key { continue }
+        s.cards[i].at_ms = 0
+        if !(s.phase is .Hidden) { step_card(mut s, i, .Wanted) }
+    }
+}
+
+/// Shows the widgets `keys`, in that order. False when they are those showing already.
+pub fn set_cards(mut s: State, keys: [str], mut cmds: ui.Cmds<Msg>) -> bool {
+    if [c.key.clone() for c in s.cards] == [k.clone() for k in keys] { return false }
+    let old = std.mem.replace(mut s.cards, [])
+    for key in keys {
+        let at = old.find_index({ c => c.key == key })
+        if at is .Some(i) { s.cards.push(old.remove(i) ?? Card { key: key.clone(), title: "" }) } else {
+            s.cards.push(Card { key: key.clone(), title: if offer(s, key) is .Some(info) { info.title.clone() } else { key.clone() } })
+        }
+    }
+    // The user is looking (at Settings, or at the launcher), and the first open should have data.
+    refresh_cards(mut s)
+    keep_cards(mut s)
+    if s.stack.is_empty() { refresh(mut s) }
+    settle_pick(mut s, mut cmds)
+    true
+}
+
+/// Puts widget `key` on or takes it off. False when there is no room for one more.
+pub fn show_card(mut s: State, key: str, on: bool, mut cmds: ui.Cmds<Msg>) -> bool {
+    let keys = [c.key.clone() for c in s.cards if c.key != key]
+    if on { if keys.len() == MOST_WIDGETS { return false }; keys.push(key.clone()) }
+    let _ = set_cards(mut s, keys, mut cmds)
+    true
+}
+
+/// Moves card `key` one place, toward the left or the right.
+pub fn move_card(mut s: State, key: str, left: bool, mut cmds: ui.Cmds<Msg>) {
+    let keys = [c.key.clone() for c in s.cards]
+    let .Some(at) = keys.find_index({ k => k == key }) else { return }
+    let to = if left { at.wrapping_sub(1) } else { at + 1 }
+    if to >= keys.len() { return }
+    keys.swap(at, to)
+    let _ = set_cards(mut s, keys, mut cmds)
+}
+
+/// What the card the keyboard is on can do: its own actions, then the host's.
+pub fn card_actions(s: State) -> Vec<bloodtype.launcher.Action> {
+    let .Some(i) = picked_card(s) else { return [] }
+    let c = s.cards[i]
+    let out: Vec<bloodtype.launcher.Action> = []
+    if !c.lapsed(s.now_ms) {
+        for a in c.data.actions {
+            out.push(bloodtype.launcher.Action { title: a.title.clone(), shortcut: if a.shortcut is .Some(t) { bloodtype.launcher.Chord.parse(t) } else { .None }, destructive: a.destructive, icon: a.icon.clone(), does: .Widget(.Own(a.does.clone())) })
+        }
+    }
+    let own = if out.is_empty() { 0 } else { 1 }
+    let host: Vec<bloodtype.launcher.Action> = [bloodtype.launcher.act("Refresh", "cmd+r", .Widget(.Refresh))]
+    if i > 0 { host.push(bloodtype.launcher.act("Move Left", "", .Widget(.Left))) }
+    if i + 1 < s.cards.len() { host.push(bloodtype.launcher.act("Move Right", "", .Widget(.Right))) }
+    host.push(bloodtype.launcher.act("Hide Widget", "", .Widget(.Hide)))
+    host.push(bloodtype.launcher.act("Choose Widgets…", "", .Widget(.Choose)))
+    for a in move host { a.section = own; out.push(move a) }
+    out[0].shortcut = bloodtype.launcher.Chord.parse("enter")
+    out
+}
+
+/// Does what an action of the picked card says.
+pub fn run_card(mut s: State, does: bloodtype.launcher.WidgetDoes, mut cmds: ui.Cmds<Msg>) {
+    let .Some(i) = picked_card(s) else { return }
+    let key = s.cards[i].key.clone()
+    let (plugin, id) = parts(key)
+    match does {
+        .Own(inner) => match inner {
+            .Plugin(action) => invoke(mut s, plugin, .Widget { id, hook: .Action }, [.Str(action.clone())], .WidgetAct(key))
+            .Push { view_id, props } => push_view(mut s, plugin, view_id, props, mut cmds)
+            _ => run_view_action(mut s, inner, .None, mut cmds)
+        }
+        .Refresh => { s.cards[i].at_ms = 0; step_card(mut s, i, .Wanted) }
+        .Left | .Right => {
+            move_card(mut s, key, does is .Left, mut cmds)
+            let all = cards_showing(s)
+            if all.find_index({ n => s.cards[n].key == key }) is .Some(at) { dispatch(mut s, .ToWidgets { index: at, count: all.len() }, mut cmds) }
+        }
+        .Hide => { let _ = show_card(mut s, key, false, mut cmds) }
+        .Choose => { dispatch(mut s, .Dismiss, mut cmds); open_settings(mut s, .Widgets) }
+    }
+}
+
+pub fn widget_step(mut s: State, msg: WidgetMsg, mut cmds: ui.Cmds<Msg>) {
+    let count = cards_showing(s).len()
+    let at = match msg { .Click(at) | .Act { at, .. } => at }
+    dispatch(mut s, .ToWidgets { index: at, count }, mut cmds)
+    if !(s.phase is .Widget(_)) { return }
+    let actions = card_actions(s)
+    let n = match msg { .Click(_) => 0, .Act { action, .. } => action }
+    if n < actions.len() { if actions[n].does is .Widget(does) { run_card(mut s, does.clone(), mut cmds) } }
+}
+
+/// The keys while a card has the keyboard, and ↑ from the first row. True when it took the key.
+pub fn widget_press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) -> bool {
+    let count = cards_showing(s).len()
+    if s.phase is .Widget(_) {
+        match key {
+            .Up => dispatch(mut s, .LeaveWidgets(s.rows.len().saturating_sub(1)), mut cmds)
+            .Down => dispatch(mut s, .LeaveWidgets(0), mut cmds)
+            .Peek | .Dropdown | .Backspace | .PageUp | .PageDown => {}
+            _ => return false
+        }
+        return true
+    }
+    if key is .Up && s.phase is .Open(0) && count > 0 { dispatch(mut s, .ToWidgets { index: 0, count }, mut cmds); return true }
+    false
+}
+
+/// `bloodtype widgets …`.
+pub fn widgets_answer(mut s: State, set: Option<Vec<str>>, mut cmds: ui.Cmds<Msg>) -> bloodtype.control.Reply {
+    if set is .Some(ids) {
+        if ids.len() > MOST_WIDGETS { return .Error { code: .Invalid, message: "at most ${MOST_WIDGETS} widgets show" } }
+        for i in 0..ids.len() {
+            if offer(s, ids[i]) is .None { return .Error { code: .NotFound, message: "no widget `${ids[i]}` (bloodtype widgets lists them)" } }
+            for j in 0..i { if ids[i] == ids[j] { return .Error { code: .Invalid, message: "`${ids[i]}` is named twice" } } }
+        }
+        if !set_cards(mut s, ids, mut cmds) { return .Unchanged("those widgets show already") }
+        return .Done(if ids.is_empty() { "no widgets show" } else { "showing ${std.text.join(ids, ", ")}" })
+    }
+    .Widgets([{
+        let at = s.cards.find_index({ c => c.key == o.key })
+        bloodtype.control.WidgetReport {
+            id: o.key.clone(), title: o.info.title.clone(), plugin: o.plugin.clone(), description: o.info.description.clone() ?? ""
+            place: if at is .Some(i) { .Some(i + 1) } else { .None }
+            updated_ms: if at is .Some(i) { .Some(s.cards[i].at_ms) } else { .None }
+            error: if at is .Some(i) { s.cards[i].failed.clone() } else { .None }
+        }
+    } for o in widget_offers(s)])
+}

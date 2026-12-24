@@ -44,7 +44,7 @@ pub fn grid_of(s: State) -> Option<Grid> {
 
 pub fn cell(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
     let .Some(g) = grid_of(s) else { return }
-    let picked = n == s.phase.row()
+    let picked = n == s.phase.row() && s.phase.widget() is .None
     let r = s.rows[n]
     let bg = look.palette.ground()
     if g.pictures {

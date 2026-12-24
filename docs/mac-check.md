@@ -53,6 +53,34 @@ First of all, that it links: the build names several frameworks and one undocume
 - A window with a smallest size (System Settings) ends up inside the screen.
 - `/tmp/probe menus PID` lists shortcuts as the menus draw them; `menu PID File "New Window"` runs one.
 
+## Added in December 2026
+
+Seen to work on macOS 26.5.2 in a virtual machine, December 24, 2026:
+
+- The launcher from the command line, and typing into TextEdit. Pasting from Clipboard History into TextEdit.
+- Left and right half, Maximize, Center and Restore. Save Current Layout, then Search Window Layouts puts the windows back.
+- Floating notes: drag, resize, closed and opened again in the same place.
+- The Raycast Store: the offer to install Bun, the question about permissions, Install, Reinstall, and Hacker News
+  with its numbered SVG icons and live stories.
+- My Schedule: the calendar question, Block Time, the event in the list, Delete Event.
+
+Still to try:
+
+
+- Copy a picture, then files in Finder: Clipboard History shows both, and pastes them back as what they were.
+- Switch Windows: focus, minimize, close and fullscreen a window. Play/pause, volume, and the Bluetooth prompt.
+- Focus: block a site in Safari and in Chrome (macOS asks once for each), then Allow for 5 Minutes; let a session
+  finish; sleep the Mac during one.
+- Dictation: the microphone prompt, a model download, and the words landing in the app you were in.
+- My Schedule: Block Time and Delete Event ask once to control Calendar (the machine above had that allowed beforehand).
+- Search Bookmarks with and without Full Disk Access; Search Open Tabs in each browser.
+- Paste Screenshot. An AI command on selected text, pasted back.
+- Export, then Import, quit and reopen: settings are back.
+- Floating notes: the glass in dark and light.
+- The Now Playing widget with Music and Spotify: macOS asks once for each.
+- Floating notes over a full-screen app, and a `bloodtype://` link from a web page.
+- From the Raycast Store: one extension with a Swift part, and one that signs in, with a real token.
+
 ## The window in front, as context
 
 `sleep 3; probe window` (`libs/os/probe`) prints what is read from the app you switch to, and how long it took.

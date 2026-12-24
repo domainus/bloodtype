@@ -17,6 +17,13 @@ fn home_id(s: State) -> ui.Id {
     query_id()
 }
 
+/// Puts the keyboard where a new screen wants it, and asks again once the screen has been drawn: a field
+/// that isn't there yet can't take it.
+fn go_home(s: State, mut cmds: ui.Cmds<Msg>) {
+    cmds.focus(home_id(s))
+    cmds.after(std.time.millis(1), .Host(.Home))
+}
+
 /// A row's heading: root search's groups name themselves, a view's sections are its own.
 pub fn heading_of(s: State, row: bloodtype.launcher.Row) -> str {
     let .Section(at) = row.group else { return row.group.heading(s.query.value) }
@@ -38,20 +45,23 @@ pub fn push(mut s: State, move frame: Frame, mut cmds: ui.Cmds<Msg>) {
     // A hotkey or the command line can ask for a view while the panel is away.
     if s.phase is .Hidden { dispatch(mut s, .Summon, mut cmds) }
     s.stack.push(move frame)
+    // A search the screen below still waited to ask for isn't this one's.
+    s.host.search += 1
     s.query.set("")
     dispatch(mut s, .Pushed, mut cmds)
-    cmds.focus(home_id(s))
+    go_home(s, mut cmds)
 }
 
 /// Back to the screen below, with its query and pick.
 pub fn pop(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let gone = try { s.stack.pop()? } catch { std.NotFound { .. } => return }
+    s.host.search += 1
     s.query.set(gone.saved_query)
     dispatch(mut s, .Popped(gone.saved_row), mut cmds)
     // The view underneath may be stale (a form above it saved something): its rows stay until the
     // new ones land.
     render(mut s, .Render)
-    cmds.focus(home_id(s))
+    go_home(s, mut cmds)
 }
 
 /// Changes a control of the form showing; a change drops the error the plugin gave it.

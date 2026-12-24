@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "travel"
+name = "Travel"
+version = "0.1.0"
+contract = "0.4"
+description = "Opens a flight's status or directions between two places in the browser."
+permissions = []

@@ -27,7 +27,11 @@ test "a keyword fires where it is typed whole" {
 
 test "every system action has a name of its own" {
     for a in SYSTEM_ACTIONS { assert(SystemAction.parse(a.0.name())? == a.0) }
-    assert(try { let _ = SystemAction.parse("rm")?; false } catch { Refused { .. } => true })
+    assert(SystemAction.parse("set-volume:0")? == .SetVolume { percent: 0 })
+    assert(SystemAction.parse("set-volume:100")?.name() == "set-volume:100")
+    for bad in ["rm", "set-volume", "set-volume:", "set-volume:101", "set-volume:-1", "set-volume:5%"] {
+        assert(try { let _ = SystemAction.parse(bad)?; false } catch { Refused { .. } => true })
+    }
 }
 
 priv const CAPS: HyperConfig = HyperConfig { key: HyperKey.CapsLock }

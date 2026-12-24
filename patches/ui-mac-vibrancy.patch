@@ -1,6 +1,8 @@
+diff --git a/ui/mac/shell_mac.m b/ui/mac/shell_mac.m
+index f1dd348..041e3c5 100644
 --- a/ui/mac/shell_mac.m
 +++ b/ui/mac/shell_mac.m
-@@ -781,6 +781,19 @@
+@@ -781,6 +781,19 @@ static NSView *make_glass_view(NSRect frame, bool *native) {
      return v;
  }
  
@@ -20,7 +22,7 @@
  static void set_content_bg_color(NSView *cbg, bool light) {
      if (!cbg) return;
      CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-@@ -827,7 +840,8 @@
+@@ -827,7 +840,8 @@ static void apply_glass(MacShell *s) {
      NSRect full = root.bounds;
      if (!s->frost_view && want_frost) {
          NSVisualEffectView *fv = [[NSVisualEffectView alloc] initWithFrame:full];
@@ -30,7 +32,7 @@
          fv.blendingMode = NSVisualEffectBlendingModeBehindWindow;
          fv.state = NSVisualEffectStateActive;
          fv.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-@@ -852,12 +866,15 @@
+@@ -852,12 +866,15 @@ static void apply_glass(MacShell *s) {
      CGFloat radius = (isfinite(k->corner_radius) && k->corner_radius > 0.0f) ? (CGFloat)(k->corner_radius * ui_sc) : 0.0;
      root.wantsLayer = YES;
      root.layer.cornerRadius = radius;

@@ -1,20 +1,24 @@
+diff --git a/ui/mac/metal_mac.m b/ui/mac/metal_mac.m
+index 50e5a73..4596008 100644
 --- a/ui/mac/metal_mac.m
 +++ b/ui/mac/metal_mac.m
-@@ -2590,7 +2590,10 @@
-     CGContextSaveGState(ctx);
-     CGContextSetAllowsAntialiasing(ctx, true);
-     CGContextSetShouldAntialias(ctx, true);
--    CGContextSetAllowsFontSmoothing(ctx, false);
-+    // macOS's own text weight: CoreGraphics grows the outlines a little unless the user turned
-+    // font smoothing off (AppleFontSmoothing 0). In a gray context it stays grayscale.
-+    CGContextSetAllowsFontSmoothing(ctx, true);
-+    CGContextSetShouldSmoothFonts(ctx, true);
-     CGContextSetShouldSubpixelPositionFonts(ctx, true);
-     CGContextSetAllowsFontSubpixelPositioning(ctx, true);
-     CGContextSetGrayFillColor(ctx, 1.0, 1.0);
+@@ -2792,7 +2792,10 @@ miss:;
+         CGContextSetAllowsFontSubpixelPositioning(ctx, true);
+         CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 1.0);
+     } else {
+-        CGContextSetAllowsFontSmoothing(ctx, false);
++        // macOS's own text weight: CoreGraphics grows the outlines a little unless the user turned
++        // font smoothing off (AppleFontSmoothing 0). In a gray context it stays grayscale.
++        CGContextSetAllowsFontSmoothing(ctx, true);
++        CGContextSetShouldSmoothFonts(ctx, true);
+         CGContextSetShouldSubpixelPositionFonts(ctx, true);
+         CGContextSetAllowsFontSubpixelPositioning(ctx, true);
+         CGContextSetGrayFillColor(ctx, 1.0, 1.0);
+diff --git a/ui/mac/shell_mac.m b/ui/mac/shell_mac.m
+index 867dd3a..f1dd348 100644
 --- a/ui/mac/shell_mac.m
 +++ b/ui/mac/shell_mac.m
-@@ -2368,6 +2368,8 @@
+@@ -2368,6 +2368,8 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
              panel.allowsKey = !s->no_key;
              panel.level = NSFloatingWindowLevel;
              panel.hidesOnDeactivate = NO;

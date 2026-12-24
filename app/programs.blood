@@ -1,0 +1,109 @@
+/// The programs plugins keep running (`Process.Open`): one worker holds them, and ends a plugin's
+/// when it stops or starts again.
+namespace bloodtype
+
+pub enum ProgramOrder {
+    Call { plugin: str, does: bloodtype.plugins.Method, call: bloodtype.plugins.Call }
+    /// End `plugin`'s programs, or everyone's.
+    Drop { plugin: Option<str> }
+}
+
+/// One program: whose it is, the `Read` waiting for it to speak, and the file its errors go to.
+priv struct Helper { id: u64, plugin: str, reader: Option<u64> = .None, errors: str }
+
+/// Ends `plugin`'s programs, or everyone's.
+fn drop_programs(mut s: State, plugin: Option<str>) { s.jobs.push(.Program(.Drop { plugin: plugin.clone() })) }
+
+/// Does as told until the app closes the channel. The bell says there is an order.
+fn run_programs(orders: std.sync.Channel<ProgramOrder>, bell: bloodtype.os.Bell, done: std.sync.Sink<Landed>, session: bloodtype.platform.Session, cache: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Poll, std.sys.Net, std.sys.Clock, std.os.Libc, bloodtype.os.PipeSys, bloodtype.control.Poke } {
+    let ps = bloodtype.os.Programs.new(bell) ?? return
+    let path: LoginPath = .Unasked
+    let mine: Vec<Helper> = []
+    let open = true
+    while open {
+        for id in ps.wait() { hand_over(mut ps, mut mine, id, done) }
+        loop {
+            match orders.try_recv() {
+                .Ok(order) => match order {
+                    .Drop { plugin } => {
+                        for h in mine { if plugin is .None || plugin == .Some(h.plugin.clone()) { ps.finish(h.id) } }
+                        // The one that asked is gone, so nobody hears the rest.
+                        for i in 0..mine.len() { if plugin is .None || plugin == .Some(mine[i].plugin.clone()) { mine[i].reader = .None; mine[i].plugin = "" } }
+                    }
+                    .Call { plugin, does, call } => {
+                        let answer: Result<Option<std.json.Value>, str> = try { .Ok(program_call(mut ps, mut mine, mut path, session, cache, plugin, does, call)?) } catch { bloodtype.os.Refused { why } => .Err(why) }
+                        match answer {
+                            .Ok(.Some(value)) => tell_plugin(done, plugin, call.id, true, value)
+                            .Ok(.None) => if handle(call) is .Some(id) { hand_over(mut ps, mut mine, id, done) }
+                            .Err(why) => tell_plugin(done, plugin, call.id, false, .Str(why.clone()))
+                        }
+                    }
+                }
+                .Err(.Closed) => { open = false; break }
+                .Err(_) => break
+            }
+        }
+    }
+    ps.close()
+}
+
+priv fn tell_plugin(done: std.sync.Sink<Landed>, plugin: str, id: u64, ok: bool, value: std.json.Value) needs { bloodtype.control.Poke } {
+    let _ = done.send(.Served { plugin: plugin.clone(), id, ok, value: value.clone(), after: .Nothing })
+    bloodtype.control.Poke.poke()
+}
+
+priv fn handle(call: bloodtype.plugins.Call) -> Option<u64> { try { .Some(std.num.parse_u64(text_arg(call, 0))?) } catch { _ => .None } }
+
+/// The answer to one call; `.None` for a `Read`, answered when there is something to read.
+priv fn program_call(mut ps: bloodtype.os.Programs, mut mine: Vec<Helper>, mut path: LoginPath, session: bloodtype.platform.Session, cache: str, plugin: str, does: bloodtype.plugins.Method, call: bloodtype.plugins.Call) -> Option<std.json.Value>
+    needs { std.sys.Fs, std.sys.Process, std.sys.Poll, std.sys.Clock, std.os.Libc, bloodtype.os.PipeSys } fails { bloodtype.os.Refused } {
+    if does is .ProcessOpen {
+        let folder = "${cache}/programs"
+        std.sys.Fs.make_dir_all(folder) ?? ()
+        let errors = "${folder}/${plugin}.log"
+        let id = try { ps.start(program_of(session, mut path, call), errors)? } catch { bloodtype.os.Refused { why } => {
+            if !path.outdated(why) { fail bloodtype.os.Refused { why } }
+            ps.start(program_of(session, mut path, call), errors)?
+        } }
+        mine.push(Helper { id, plugin: plugin.clone(), errors })
+        return .Some(.Str("${id}"))
+    }
+    // A plugin reaches only its own.
+    let at: Option<u64> = if handle(call) is .Some(id) { mine.find_index({ h => h.id == id && h.plugin == plugin }) } else { .None }
+    if does is .ProcessClose { if at is .Some(i) { ps.finish(mine[i].id) }; return .Some(.Null) }
+    if does is .ProcessRead {
+        let .Some(i) = at else { return .Some(.Null) }
+        if mine[i].reader is .Some(_) { fail bloodtype.os.Refused { why: "another Process.Read is waiting for this program" } }
+        mine[i].reader = .Some(call.id)
+        return .None
+    }
+    let line = text_arg(call, 1)
+    if line.contains("\n") { fail bloodtype.os.Refused { why: "Process.Write takes one line" } }
+    if !(if at is .Some(i) { ps.send(mine[i].id, line) } else { false }) { fail bloodtype.os.Refused { why: "the program has ended" } }
+    .Some(.Null)
+}
+
+/// Answers the `Read` waiting for program `id` with what it said, or that it has ended.
+priv fn hand_over(mut ps: bloodtype.os.Programs, mut mine: Vec<Helper>, id: u64, done: std.sync.Sink<Landed>) needs { std.sys.Fs, bloodtype.control.Poke } {
+    let .Some(i) = mine.find_index({ h => h.id == id }) else { return }
+    let orphan = mine[i].plugin.is_empty()
+    if mine[i].reader is .None && !orphan { return }
+    let lines = ps.take(id)
+    if lines is .Some(l) {
+        if l.is_empty() || orphan { return }
+        let .Some(reader) = std.mem.replace(mut mine[i].reader, .None) else { return }
+        tell_plugin(done, mine[i].plugin, reader, true, list_of_text(l))
+        return
+    }
+    let gone = mine.remove(i) ?? return
+    ps.forget(id)
+    if orphan { return }
+    let said = (std.sys.Fs.read_text(gone.errors) ?? "").trim().clone()
+    if !said.is_empty() {
+        let last = said.lines()
+        let from = if last.len() > 20 { last.len() - 20 } else { 0 }
+        let _ = done.send(.ProgramSaid { plugin: gone.plugin.clone(), text: std.text.join([last[n].clone() for n in from..last.len()], "\n") })
+    }
+    if gone.reader is .Some(reader) { tell_plugin(done, gone.plugin, reader, true, .Null) }
+}

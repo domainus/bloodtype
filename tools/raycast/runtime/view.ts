@@ -8,6 +8,8 @@ import { toFields, type Field } from "./form";
 
 export interface View {
   data: any;
+  /** The extension says it waits for something. */
+  loading: boolean;
   handlers: Map<string, (date?: string) => any>;
   dropdown: { first: string | null; onChange: ((value: string) => void) | null } | null;
   onSearch: ((query: string) => void) | null;
@@ -22,12 +24,13 @@ const text = (v: any): string | undefined => (v === null || v === undefined || v
 const valued = (v: any): { value: any; tooltip?: string } => (v && typeof v === "object" && "value" in v ? v : { value: v });
 
 export function toView(nodes: Node[], root: Root): View {
-  const view: View = { data: null, handlers: new Map(), dropdown: null, onSearch: null, onSelect: null, onLoadMore: null, onSubmit: null, fields: new Map() };
+  const view: View = { data: null, loading: false, handlers: new Map(), dropdown: null, onSearch: null, onSelect: null, onLoadMore: null, onSubmit: null, fields: new Map() };
   const node = nodes.find((n) => n.kind === "List" || n.kind === "Grid" || n.kind === "Detail" || n.kind === "Form");
   if (!node) view.data = { kind: "detail", markdown: "" };
   else if (node.kind === "Detail") view.data = detail(node, root, view);
   else if (node.kind === "Form") view.data = form(node, root, view);
   else view.data = rows(node, root, view);
+  view.loading = !!node && node.props.isLoading === true;
   return view;
 }
 

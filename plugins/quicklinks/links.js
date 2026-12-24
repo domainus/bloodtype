@@ -5,12 +5,36 @@
 // file or folder, anything with a scheme is a URL (`https:`, `mailto:`, `slack:`), and a bare
 // host ("github.com/anomalyco") is a website and gets `https://`.
 
-/** Placeholders the typed text fills. `{argument}` is Raycast's spelling. */
-const PLACEHOLDER = /\{(query|argument)\}/g;
+/** Placeholders the typed text fills: `{query}`, and Raycast's `{argument name="To" default="en" options="en, fr"}`. */
+const PLACEHOLDER = /\{(query|argument)((?:\s+[a-z]+="[^"]*")*)\s*\}/g;
+
+/** @typedef {{ name: string, fallback: string | undefined, options: string[] }} Argument */
+
+/** @param {string} written @returns {Argument} */
+function argument(written) {
+    const at = (/** @type {string} */ key) => (new RegExp(`\\s${key}="([^"]*)"`).exec(written) || [])[1];
+    return { name: at("name") || "Query", fallback: at("default"), options: (at("options") || "").split(",").map((o) => o.trim()).filter(Boolean) };
+}
+
+/** What the link asks for, in order, each name once. @param {string} link @returns {Argument[]} */
+function asks(link) {
+    /** @type {Argument[]} */
+    const all = [];
+    for (const m of link.matchAll(PLACEHOLDER)) {
+        const a = argument(m[2]);
+        if (!all.some((x) => x.name === a.name)) all.push(a);
+    }
+    return all;
+}
 
 /** Whether the link takes typed text. @param {string} link */
 function takesQuery(link) {
-    return /\{(query|argument)\}/.test(link);
+    return asks(link).length > 0;
+}
+
+/** A link from Raycast: any other `{Word}` is an argument there. @param {string} link */
+function fromRaycast(link) {
+    return link.replace(/\{([^{}"=|\s]+)\}/g, (all, name) => (/^(query|argument|clipboard|selection|date|time|datetime|day|uuid|cursor|calculator|browser-tab)$/.test(name) ? all : `{argument name="${name}"}`));
 }
 
 /** @param {string} link */
@@ -50,13 +74,25 @@ function resolve(link) {
 }
 
 /**
- * The link with its placeholders filled: percent-encoded into a URL, as typed into a path.
+ * The link with its placeholders filled: percent-encoded into a URL, as typed into a path. Text
+ * alone is the first argument's; one without a value takes its default.
  * @param {string} link
- * @param {string} text
+ * @param {string | Record<string, string>} given
  */
-function fill(link, text) {
+function fill(link, given) {
     const encode = !isPath(link.trim());
-    return link.replace(PLACEHOLDER, () => (encode ? encodeURIComponent(text) : text));
+    const first = asks(link)[0];
+    const values = typeof given === "string" ? (first ? { [first.name]: given } : {}) : given;
+    return link.replace(PLACEHOLDER, (_all, _kind, written) => {
+        const a = argument(written);
+        const text = values[a.name] || a.fallback || "";
+        return encode ? encodeURIComponent(text) : text;
+    });
+}
+
+/** Whether `text` for the first argument is all the link needs. @param {string} link @param {string} text */
+function ready(link, text) {
+    return asks(link).every((a, i) => (i === 0 && text !== "") || a.fallback !== undefined);
 }
 
 /** The row's glyph. @param {string} link */
@@ -76,4 +112,4 @@ function host(link) {
     return m ? m[1].replace(/^www\./, "") : undefined;
 }
 
-module.exports = { takesQuery, resolve, fill, icon, host };
+module.exports = { asks, ready, fromRaycast, takesQuery, resolve, fill, icon, host };

@@ -25,8 +25,10 @@ test("images", () => {
   expect(toImage(ASSETS + "/plain.png")).toEqual({ asset: "assets/plain.png" });
   expect(toImage({ source: { light: "plain.png", dark: "logo.png" }, mask: "circle" })).toMatchObject({ asset: "assets/plain.png", dark: { asset: "assets/logo.png" }, mask: "circle" });
   expect(toImage({ fileIcon: "/Applications/Safari.app" })).toEqual({ fileIcon: "/Applications/Safari.app" });
-  expect(toImage({ source: "art.svg", fallback: Icon.Circle })).toEqual({ symbol: "circle" });
-  expect(toImage("art.svg")).toEqual({ symbol: "image" });
+  expect(toImage("art.svg")).toEqual({ asset: "assets/art.svg" });
+  const drawn = `data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"><text>1</text></svg>`;
+  expect(toImage({ source: drawn, fallback: Icon.Circle })).toEqual({ url: drawn, fallback: { symbol: "circle" } });
+  expect(toImage({ source: "data:text/plain,x", fallback: Icon.Circle })).toEqual({ symbol: "circle" });
   expect(toImage(null)).toBeUndefined();
 });
 
@@ -42,5 +44,6 @@ test("colours", () => {
 test("pictures in Markdown", () => {
   expect(toMarkdown("![a](plain.png?raycast-width=20&raycast-height=10) ![b](https://example.com/b.png) [c](https://example.com)"))
     .toBe("![a](asset:assets/plain.png?w=20&h=10) ![b](https://example.com/b.png) [c](https://example.com)");
+  expect(toMarkdown("![a](data:image/png;base64,AA==)")).toBe("![a](data:image/png;base64,AA==)");
   expect(toMarkdown(undefined)).toBe("");
 });

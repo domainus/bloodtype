@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-tag=v0.0.19
+tag=v0.0.22
 packages=(abi ansi color http image md rational regex schedule svg syntax time tls toml ui verify walk watch xml)
 # The JavaScript engine plugins run on: anomalyco/psychoscript's Blood version. A commit whose
 # `rt_*` sessions are public, which the one anomalyco/thorn pins lacks.

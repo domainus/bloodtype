@@ -6,7 +6,7 @@ namespace bloodtype.kit
 priv struct Cut { family: str, weight: f32, italic: bool = false, file: str }
 
 /// The fonts that come with Blood Type, in `resources/fonts`.
-priv const CUTS: [Cut; 21] = [
+priv const CUTS: [Cut; 22] = [
     Cut { family: "inter", weight: 400.0, file: "Inter-Regular.ttf" }
     Cut { family: "inter", weight: 500.0, file: "Inter-Medium.ttf" }
     Cut { family: "inter", weight: 600.0, file: "Inter-SemiBold.ttf" }
@@ -20,6 +20,8 @@ priv const CUTS: [Cut; 21] = [
     Cut { family: "jetbrains mono light", weight: 300.0, file: "jetbrains-mono-300-normal.ttf" }
     Cut { family: "jetbrains mono", weight: 400.0, file: "jetbrains-mono-400-normal.ttf" }
     Cut { family: "jetbrains mono", weight: 700.0, file: "jetbrains-mono-700-normal.ttf" }
+    // Emoji off the Mac: distributions answer this name with their coloured one, which `ui` can't draw.
+    Cut { family: "noto emoji", weight: 400.0, file: "NotoEmoji-Regular.ttf" }
     Cut { family: "playfair display", weight: 400.0, file: "playfair-display-400-normal.ttf" }
     Cut { family: "playfair display", weight: 400.0, italic: true, file: "playfair-display-400-italic.ttf" }
     Cut { family: "playfair display medium", weight: 500.0, file: "playfair-display-500-normal.ttf" }
@@ -38,8 +40,14 @@ priv const NATIVE: [u8; 5] = [0, 0, 1, 2, 3]
 /// Three fonts, five weights, upright and italic; then one for each text style's own.
 priv const OWN_SLOTS: u8 = ui.FACE_USER + 32
 
+/// Emoji off the Mac, one of the two slots left between those.
+const EMOJI_SLOT: u8 = ui.FACE_USER + 30
+
 /// What `ui-monospace` stands for, first found first; the bundled JetBrains Mono comes last.
-priv const MAC_MONO: str = "/System/Library/Fonts/SFNSMono.ttf, Menlo"
+priv const MAC_MONO: str = ".AppleSystemUIFontMonospaced, Menlo"
+/// What `system` stands for on a Mac, upright and italic: SF by its family, since its file opens as
+/// Ultralight. Elsewhere it is Inter.
+priv const MAC_SANS: [str; 2] = [".AppleSystemUIFont", ".AppleSystemUIFontItalic"]
 priv const LINUX_MONO: str = "DejaVu Sans Mono, Liberation Mono, Noto Sans Mono"
 
 /// The nearest of the weights that have slots, the heavier of two as near: 450 draws as Medium.
@@ -66,6 +74,11 @@ priv fn seat(mut w: ui.Window, folder: str, slot: u8, families: str, ix: u8, ita
     let weight = WEIGHTS[ix.to_u64()]
     for part in families.split(",") {
         let family = part.trim()
+        if std.text.lower(family) == "system" {
+            let name = if italic { MAC_SANS[1] } else { MAC_SANS[0] }
+            if std.os.macos() && w.font(slot, name, NATIVE[ix.to_u64()]) { return true }
+            continue
+        }
         if family.is_empty() { continue }
         let file = bundled(std.text.lower(family), weight, italic)
         let spec = if file is .Some(name) { "${folder}/${name}" } else { family.clone() }
@@ -95,6 +108,7 @@ pub fn install_faces(mut w: ui.Window, folder: str, names: Names, style: Style) 
             for slant in 0..2u8 { let _ = seat(mut w, folder, slot_of(role, ix, slant == 1), families, ix, slant == 1) }
         }
     }
+    if !std.os.macos() { let _ = seat(mut w, folder, EMOJI_SLOT, "Noto Emoji", 1, false) }
     let spaced: Vec<Type> = []
     let types = style.types
     types.each { _, mut t => if t.slot != 0 { spaced.push(t) } }

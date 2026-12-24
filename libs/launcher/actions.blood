@@ -14,6 +14,7 @@ pub enum Does {
     SetAlias { key: str }
     /// Opens Settings, recording a hotkey for this action id.
     SetHotkey { key: str }
+    CopyDeepLink { url: str }
     /// Forgets the item's usage.
     ResetRanking { key: str }
     Favorite { key: str, how: Pin }
@@ -29,9 +30,15 @@ pub enum Does {
     /// What the top view listed, for its item `item` when the row is one.
     View { does: bloodtype.views.Does, item: Option<str> }
     Camera { does: CameraDoes }
+    /// Something the picked widget does.
+    Widget { does: WidgetDoes }
     /// Switch Camera…: every camera, as its id and name, `on` the one showing.
     Cameras { list: Vec<(str, str)>, on: str }
 }
+
+/// What a card over root search can do: an action of its plugin's, or one every card has.
+@derive(Eq)
+pub enum WidgetDoes { Own { does: bloodtype.views.Does }, Refresh, Left, Right, Hide, Choose }
 
 /// What the camera's view can do. `Switch` without an id goes to the next camera.
 @derive(Eq, Show)
@@ -89,23 +96,29 @@ pub fn Does.symbol(d: Does) -> str {
         .Paste(_) => "clipboard-paste"
         .SetAlias(_) => "tag"
         .SetHotkey(_) => "command"
+        .CopyDeepLink(_) => "link"
         .ResetRanking(_) => "rotate-ccw"
         .DisablePlugin(_) => "ban"
         .UninstallPlugin(_) | .UninstallApp(_) => "trash-2"
         .Removal(does) => match does { .Uninstall => "trash-2", .Toggle { on, .. } => if on { "square" } else { "square-check" }, .ShowInfo(_) => "info" }
         .Favorite { how, .. } => match how { .Add => "star", .Remove => "star-off", .Up => "arrow-up", .Down => "arrow-down" }
         .Ai { does, .. } => does.symbol()
-        .View { does, .. } => match does {
-            .Copy(_) => "copy"
-            .Paste(_) => "clipboard-paste"
-            .Open { .. } | .OpenInBrowser(_) => "square-arrow-out-up-right"
-            .OpenWith(_) => "layout-grid"
-            .ShowInFinder(_) => "folder"
-            .Trash(_) => "trash-2"
-            .PickDate(_) => "calendar"
-            .ToggleQuickLook => "eye"
-            _ => ""
-        }
+        .View { does, .. } => view_symbol(does)
+        .Widget(does) => match does { .Own(inner) => view_symbol(inner), .Refresh => "refresh-cw", .Left => "arrow-left", .Right => "arrow-right", .Hide => "eye-off", .Choose => "layout-dashboard" }
+    }
+}
+
+priv fn view_symbol(does: bloodtype.views.Does) -> str {
+    match does {
+        .Copy(_) => "copy"
+        .Paste(_) => "clipboard-paste"
+        .Open { .. } | .OpenInBrowser(_) => "square-arrow-out-up-right"
+        .OpenWith(_) => "layout-grid"
+        .ShowInFinder(_) => "folder"
+        .Trash(_) => "trash-2"
+        .PickDate(_) => "calendar"
+        .ToggleQuickLook => "eye"
+        _ => ""
     }
 }
 
@@ -144,6 +157,7 @@ pub fn for_row(catalog: bloodtype.catalog.Catalog, row: Row, macos: bool, own: [
             groups.push(move first)
             groups.push(favorite_actions(catalog, key))
             let about: Vec<Action> = [act("Set Alias…", "", .SetAlias(key.clone())), act("Set Hotkey…", "", .SetHotkey(key.clone()))]
+            if linkable(id) { about.push(act("Copy Deeplink", "", .CopyDeepLink(deep_link(id)))) }
             if catalog.visits().contains(key) { about.push(act("Reset Ranking", "", .ResetRanking(key.clone()))) }
             groups.push(move about)
             // After Raycast's "Disable Command" and "Uninstall Extension" on a root command: any

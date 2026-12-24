@@ -78,7 +78,7 @@ pub shareable service Clipboard {
     /// Writes text that is only there for a moment: `read` says so until something else is copied.
     fn write_transient(session: bloodtype.platform.Session, text: str) fails { Refused }
     fn write_files(session: bloodtype.platform.Session, paths: Vec<str>) fails { Refused }
-    /// Puts the picture in the PNG file at `path` on the clipboard.
+    /// Puts the picture in the file at `path` on the clipboard: a PNG as it is, on macOS any other as one.
     fn write_image(session: bloodtype.platform.Session, path: str) fails { Refused }
     /// Saves the picture on the clipboard as a PNG file at `path`.
     fn save_image(session: bloodtype.platform.Session, path: str) fails { Refused }
@@ -116,7 +116,7 @@ pub layer Clipboard.Native: Clipboard needs { Cf, ClipSys, LoginSys, AppSys, FdS
         linux_clip_write(session, "text/uri-list", std.text.join([file_url(p) for p in paths], "\r\n"))?
     }
     fn write_image(session: bloodtype.platform.Session, path: str) fails { Refused } {
-        if std.os.macos() { mac_clip_write_image(path)? } else { linux_clip_write_file(session, "image/png", path)? }
+        if std.os.macos() { mac_clip_write_image(path)? } else { linux_clip_write_file(session, picture_type(path), path)? }
     }
     fn save_image(session: bloodtype.platform.Session, path: str) fails { Refused } {
         if std.os.macos() { mac_clip_save(path)? } else { linux_clip_save(session, path)? }
@@ -134,6 +134,12 @@ pub layer Clipboard.Native: Clipboard needs { Cf, ClipSys, LoginSys, AppSys, FdS
         if watch.server is .Hearing(w) { close_raw(w.fd) }
         watch.server = .Absent
     }
+}
+
+/// What a picture file is offered as, by its name.
+fn picture_type(path: str) -> str {
+    let name = path.lower()
+    if name.ends_with(".jpg") || name.ends_with(".jpeg") { "image/jpeg" } else if name.ends_with(".gif") { "image/gif" } else if name.ends_with(".webp") { "image/webp" } else { "image/png" }
 }
 
 /// A path as a `file:` URL.

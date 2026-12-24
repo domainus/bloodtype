@@ -46,26 +46,27 @@ pub struct TokenRow {
 
 pub const TOKEN_COUNT: u64 = 23
 
-/// In `Token`'s order: neutral translucent surfaces and macOS's greys, so the launcher sits with
-/// the system, and an iris accent for the focus ring and a faint tint in the selection. Plugins'
+/// In `Token`'s order: greys with a drop of red in them, translucent over macOS's glass, and Blood's own
+/// crimson (its logo's `#dc1f3a`) for buttons, the focus ring and a tint in the selection. Danger is
+/// orange, as red would blend into the accent. Plugins'
 /// named hues share one lightness and chroma, a little lighter on dark surfaces.
 pub const TOKENS: [TokenRow; 23] = [
-    TokenRow { token: .Background, key: "background", doc: "The launcher's and Settings' surface (translucent: the desktop shows through, blurred on macOS).", dark: 0x0d0d0ff6, light: 0xf7f7f8f0 },
-    TokenRow { token: .BackgroundEnd, key: "background_end", doc: "The surface's colour at its foot: it fades from background to this (the same: no fade).", dark: 0x0d0d0ff6, light: 0xf7f7f8f0 },
-    TokenRow { token: .Border, key: "border", doc: "The hairline around the launcher and popovers.", dark: 0xffffff24, light: 0x0000001f },
+    TokenRow { token: .Background, key: "background", doc: "The launcher's and Settings' surface (translucent: on macOS the desktop shows through, blurred).", dark: 0x120a0cd4, light: 0xfbf6f6cc },
+    TokenRow { token: .BackgroundEnd, key: "background_end", doc: "The surface's colour at its foot: it fades from background to this (the same: no fade).", dark: 0x120a0cd4, light: 0xfbf6f6cc },
+    TokenRow { token: .Border, key: "border", doc: "The hairline around the launcher and popovers.", dark: 0xffffff2b, light: 0x00000021 },
     TokenRow { token: .Shadow, key: "shadow", doc: "The shadow under floating surfaces.", dark: 0x00000080, light: 0x0000004d },
-    TokenRow { token: .Raised, key: "raised", doc: "Surfaces floating over the list: the action bar, the ⌘K menu, popovers.", dark: 0x1b1b1eff, light: 0xffffffff },
+    TokenRow { token: .Raised, key: "raised", doc: "Surfaces floating over the list: the action bar, the ⌘K menu, popovers.", dark: 0x23191cff, light: 0xffffffff },
     TokenRow { token: .Dim, key: "dim", doc: "The veil over the launcher behind an alert.", dark: 0x00000059, light: 0x0000002e },
-    TokenRow { token: .Text, key: "text", doc: "Titles and typed text.", dark: 0xececeeff, light: 0x1d1d1fff },
-    TokenRow { token: .SecondaryText, key: "secondary_text", doc: "Subtitles, section headings, kinds and hints.", dark: 0x8e8e93ff, light: 0x6e6e73ff },
-    TokenRow { token: .TertiaryText, key: "tertiary_text", doc: "Placeholders and the quietest labels.", dark: 0x6c6c70ff, light: 0xa1a1a6ff },
+    TokenRow { token: .Text, key: "text", doc: "Titles and typed text.", dark: 0xf2eeefff, light: 0x1d1a1bff },
+    TokenRow { token: .SecondaryText, key: "secondary_text", doc: "Subtitles, section headings, kinds and hints.", dark: 0xa0959aff, light: 0x6e6669ff },
+    TokenRow { token: .TertiaryText, key: "tertiary_text", doc: "Placeholders and the quietest labels.", dark: 0x786d71ff, light: 0xa1989bff },
     TokenRow { token: .Separator, key: "separator", doc: "Lines between areas.", dark: 0xffffff14, light: 0x0000000f },
-    TokenRow { token: .Selection, key: "selection", doc: "The picked row's fill.", dark: 0x5e6ad22e, light: 0x5e6ad21a },
-    TokenRow { token: .SelectionText, key: "selection_text", doc: "Text on the picked row.", dark: 0xffffffff, light: 0x1d1d1fff },
+    TokenRow { token: .Selection, key: "selection", doc: "The picked row's fill.", dark: 0xdc1f3a40, light: 0xdc1f3a1f },
+    TokenRow { token: .SelectionText, key: "selection_text", doc: "Text on the picked row.", dark: 0xffffffff, light: 0x1d1a1bff },
     TokenRow { token: .Control, key: "control", doc: "Keycaps, alias chips, glyph tiles and plain buttons.", dark: 0xffffff1c, light: 0x0000000f },
-    TokenRow { token: .Accent, key: "accent", doc: "Primary buttons, links and the loading bar.", dark: 0x5e6ad2ff, light: 0x5e6ad2ff },
-    TokenRow { token: .Focus, key: "focus", doc: "The ring around the focused form field, and a picked picture's ring.", dark: 0x5e6ad2b3, light: 0x5e6ad299 },
-    TokenRow { token: .Danger, key: "danger", doc: "Errors and destructive actions.", dark: 0xff6961ff, light: 0xd70015ff },
+    TokenRow { token: .Accent, key: "accent", doc: "Primary buttons, links and the loading bar.", dark: 0xdc1f3aff, light: 0xdc1f3aff },
+    TokenRow { token: .Focus, key: "focus", doc: "The ring around the focused form field, and a picked picture's ring.", dark: 0xdc1f3ab3, light: 0xdc1f3a99 },
+    TokenRow { token: .Danger, key: "danger", doc: "Errors and destructive actions.", dark: 0xff9152ff, light: 0xbd4b00ff },
     TokenRow { token: .Red, key: "red", doc: "Plugins' `red`.", dark: 0xf75d59ff, light: 0xd33a3cff },
     TokenRow { token: .Orange, key: "orange", doc: "Plugins' `orange`.", dark: 0xfa8927ff, light: 0xd76900ff },
     TokenRow { token: .Yellow, key: "yellow", doc: "Plugins' `yellow`.", dark: 0xf3c530ff, light: 0xd2a400ff },

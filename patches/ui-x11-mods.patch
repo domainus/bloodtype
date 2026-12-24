@@ -1,7 +1,9 @@
+diff --git a/ui/linux/x11_linux.c b/ui/linux/x11_linux.c
+index 3d807a5..460ad43 100644
 --- a/ui/linux/x11_linux.c
 +++ b/ui/linux/x11_linux.c
-@@ -1077,6 +1077,19 @@ UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
-     return s->gpu != NULL;
+@@ -1156,6 +1156,19 @@ static uint32_t x11_pointer_mods(const LinuxShell *s, uint16_t state) {
+          | ((mods & XCB_MOD_MASK_4) ? MOD_SUPER : 0u);
  }
  
 +// Tells the window which modifiers are held once `sym`, itself one, went down or came up. An X11 key
@@ -17,22 +19,22 @@
 +    ui_linux_push(s, (HostEvent){ .kind = EV_MODS, .mods = down ? (held | bit) : (held & ~bit), .t_ns = mono_ns() });
 +}
 +
- // X11's core modifier mask: Shift 1, Control 4, Mod1 (Alt) 8, Mod4 (Super) 64.
  UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
      X11ClipState *cs = x11_clip_find(s);
-@@ -1115,6 +1128,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
-                 }
-                 xkb_state_update_mask(s->xkb_st, xkb_in_mods, 0, 0, 0, 0, eff_group);
+     xcb_generic_event_t *ev;
+@@ -1186,6 +1199,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+                 uint32_t eff_group = x11_effective_group(kp->state, s->x11_has_xkb, s->x11_mod_mode_switch);
+                 xkb_state_update_mask(s->xkb_st, x11_state_mods(s, kp->state), 0, 0, 0, 0, eff_group);
                  xkb_keysym_t xkb_sym = xkb_state_key_get_one_sym(s->xkb_st, kp->detail);
 +                x11_mods_changed(s, xkb_sym, kp->state, true);
                  bool core_override = false;
                  xkb_keysym_t core_sym = x11_lookup_core_keysym(s, kp->detail, kp->state, xkb_sym, &core_override);
                  if (core_override) {
-@@ -1130,6 +1144,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+@@ -1201,6 +1215,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
              x11_repeat_record_release(
                  &s->x11_has_rel, &s->x11_last_rel_detail, &s->x11_last_rel_time,
                  s->no_key, synthetic, (uint8_t)kr->detail, (uint32_t)kr->time, (uint32_t)XCB_CURRENT_TIME);
 +            if (!s->no_key && s->xkb_st) x11_mods_changed(s, xkb_state_key_get_one_sym(s->xkb_st, kr->detail), kr->state, false);
          } else if (type == XCB_FOCUS_IN || type == XCB_FOCUS_OUT) {
              s->x11_has_rel = false;
-             // A keyboard grab (a menu, a WM drag) or the pointer's own focus moves no window focus.
+             compose_reset(s);

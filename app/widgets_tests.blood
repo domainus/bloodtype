@@ -1,0 +1,44 @@
+namespace bloodtype
+
+/// A card with what the app owes it: `out` answers under way, and `due` when a change came that no
+/// ask under way can know of.
+@derive(Eq, Hash, Show)
+priv struct CardWalk { card: Asking, out: u64, due: bool }
+
+priv struct CardMachine {}
+
+impl verify.Model<CardWalk, AskEvent> for CardMachine {
+    fn init(_m: Self, mut out: Vec<CardWalk>) { out.push(CardWalk { card: .Idle, out: 0, due: false }) }
+
+    fn actions(_m: Self, s: CardWalk, mut out: Vec<AskEvent>) {
+        out.push(.Wanted)
+        if s.out > 0 { out.push(.Answered); out.push(.Gone) }
+    }
+
+    fn step(_m: Self, s: CardWalk, a: AskEvent) -> Option<CardWalk> {
+        let (card, ask) = ask_step(s.card, a)
+        let out = match a { .Wanted => s.out, .Answered => s.out - 1, .Gone => 0 }
+        let due = match a { .Wanted => true, .Answered => s.due, .Gone => false }
+        .Some(CardWalk { card, out: if ask { out + 1 } else { out }, due: due && !ask })
+    }
+
+    fn check(_m: Self, s: CardWalk, mut broken: Vec<verify.FailureId>) {
+        if s.out > 1 { broken.push(verify.FailureId.invariant("card", .Custom("one render at a time"))) }
+        if s.due && s.out == 0 { broken.push(verify.FailureId.invariant("card", .Custom("a change is always shown"))) }
+        if (s.card is .Idle) != (s.out == 0) { broken.push(verify.FailureId.invariant("card", .Custom("the state says whether one runs"))) }
+    }
+}
+
+test "a card asks once at a time and misses no change" {
+    let _ = verify.spec<CardMachine, CardWalk, AskEvent>(CardMachine {}).explore(name: "card")
+}
+
+test "a card is asked again once its data is old, over, or from the future" {
+    let c = Card { key: "a.b", title: "B", at_ms: 100_000 }
+    assert(!c.is_old(60.0, 159_999))
+    assert(c.is_old(60.0, 160_000))
+    assert(c.is_old(0.0, 100_000))
+    assert(c.is_old(60.0, 99_999))
+    c.data.expires = .Some(120_000.0)
+    assert(!c.lapsed(119_999) && c.is_old(60.0, 120_000))
+}

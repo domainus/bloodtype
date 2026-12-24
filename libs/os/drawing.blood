@@ -1,0 +1,269 @@
+/// Gets an SVG ready for `svg`, which leaves out some of what icons are made with: text becomes
+/// shapes, `<style>` rules for classes go onto the elements they are about, and a radial gradient
+/// becomes a straight one, from its middle to its edge both ways.
+namespace bloodtype.os
+
+/// How text is set, handed down from an element to what is inside it.
+priv struct Setting { size: f64 = 16.0, bold: bool = false, mono: bool = false, anchor: str = "", rise: str = "" }
+
+/// Text in one setting. `at` moves the pen there first, `by` on from where it is.
+priv struct Piece { looks: Vec<Vec<(str, str)>>, setting: Setting, text: str, at: (Option<f64>, Option<f64>), by: (f64, f64) }
+
+/// What the letters are drawn with, each read when first needed.
+priv struct Letters { folder: str, fonts: Vec<Font> }
+
+/// `shapes` is `.None` for one that can't be read.
+priv struct Font { file: str, shapes: Option<Outlines> }
+
+/// The drawing's own size, which percentages are of.
+priv struct Room { w: f64, h: f64 }
+
+priv const PLAIN_FONT: str = "Inter-Regular.ttf"
+priv const BOLD_FONT: str = "Inter-Bold.ttf"
+priv const MONO_FONT: str = "jetbrains-mono-400-normal.ttf"
+priv const EMOJI_FONT: str = "NotoEmoji-Regular.ttf"
+
+/// What the shapes a text becomes have no use for.
+priv const TEXT_ONLY: [str; 20] = [
+    "x", "y", "dx", "dy", "rotate", "class", "style", "id", "text-anchor", "dominant-baseline", "alignment-baseline", "baseline-shift"
+    "font-size", "font-family", "font-weight", "font-style", "letter-spacing", "textLength", "lengthAdjust", "xml:space"
+]
+
+/// `doc` with only what `svg` can draw. `fonts` is the folder of the bundled fonts; without them text
+/// stays away.
+fn ready_svg(doc: str, fonts: str) -> str needs { std.sys.Fs } {
+    if !doc.contains("<text") && !doc.contains("<style") && !doc.contains("radialGradient") { return doc.clone() }
+    let rules = class_rules(doc)
+    let letters = Letters { folder: fonts.clone(), fonts: [] }
+    let room = Room { w: 0.0, h: 0.0 }
+    let settings: Vec<Setting> = [Setting {}]
+    // The text being read: what each element open in it says, and its pieces so far.
+    let looks: Vec<Vec<(str, str)>> = []
+    let pieces: Vec<Piece> = []
+    let (at, by): ((Option<f64>, Option<f64>), (f64, f64)) = ((.None, .None), (0.0, 0.0))
+    let out = ""
+    let s = xml.Scanner.new()
+    s.push(doc)
+    s.finish()
+    loop {
+        let step = try { s.next()? } catch { _ => break }
+        let .Token(token) = step else { break }
+        let buf = s.buffer()
+        let name = std.text.from_utf8_lossy(token.local(buf))
+        match token.kind {
+            .StartTag | .EmptyTag => {
+                let said = says(token, buf, rules)
+                let inner = settings[settings.len() - 1].inside(said)
+                if room.w <= 0.0 { room = room_of(said) }
+                if name == "text" || !looks.is_empty() {
+                    if value(said, "x") is .Some(x) { at.0 = .Some(measure(x, room.w, inner.size)) }
+                    if value(said, "y") is .Some(y) { at.1 = .Some(measure(y, room.h, inner.size)) }
+                    by.0 += measure(value(said, "dx") ?? "0", room.w, inner.size)
+                    by.1 += measure(value(said, "dy") ?? "0", room.h, inner.size)
+                    if token.kind is .StartTag { looks.push(said) }
+                } else if name == "radialGradient" { straighten(mut said); write_tag(mut out, "linearGradient", said, token.kind is .EmptyTag) }
+                else if value(said, "class").is_some() { write_tag(mut out, std.text.from_utf8_lossy(token.qualified(buf)), said, token.kind is .EmptyTag) }
+                else { out.push(std.text.from_utf8_lossy(buf[token.start..token.end])) }
+                if token.kind is .StartTag { settings.push(inner) }
+            }
+            .EndTag => {
+                if settings.len() > 1 { let _ = settings.pop() ?? Setting {} }
+                if looks.is_empty() { if name == "radialGradient" { out.push("</linearGradient>") } else { out.push(std.text.from_utf8_lossy(buf[token.start..token.end])) }; continue }
+                let _ = looks.pop() ?? []
+                if looks.is_empty() {
+                    letters.set(pieces, mut out)
+                    pieces = []
+                    at = (.None, .None)
+                    by = (0.0, 0.0)
+                }
+            }
+            .Text | .Cdata => {
+                let raw = token.content(buf)
+                if looks.is_empty() { if token.kind is .Text { out.push(std.text.from_utf8_lossy(raw)) }; continue }
+                let text = if token.kind is .Cdata { std.text.from_utf8_lossy(raw) } else { xml.decode(raw) }
+                // Runs of blanks count as one, and none counts at the start.
+                let words = std.text.join(std.text.split_whitespace(text), " ")
+                let chars: [u8] = text
+                if chars.is_empty() || words.is_empty() && pieces.is_empty() { continue }
+                if !pieces.is_empty() && blank(chars[0]) { words = " ${words}" }
+                if words != " " && blank(chars[chars.len() - 1]) { words.push(" ") }
+                pieces.push(Piece { looks: looks.clone(), setting: settings[settings.len() - 1].clone(), text: move words, at, by })
+                at = (.None, .None)
+                by = (0.0, 0.0)
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+priv fn blank(c: u8) -> bool { c == ' ' || c >= 9 && c <= 13 }
+
+/// Draws a text's pieces. What starts at a place of its own is lined up on it as a whole.
+priv fn Letters.set(mut l: Letters, pieces: [Piece], mut out: str) needs { std.sys.Fs } {
+    let pen: (f64, f64) = (0.0, 0.0)
+    for i in 0..pieces.len() {
+        let p = pieces[i]
+        if p.at.0 is .Some(x) { pen.0 = x }
+        if p.at.1 is .Some(y) { pen.1 = y }
+        pen.0 += p.by.0
+        pen.1 += p.by.1
+        if i == 0 || p.at.0.is_some() {
+            let wide = l.width(p)
+            let next = i + 1
+            while next < pieces.len() && pieces[next].at.0 is .None { wide += pieces[next].by.0 + l.width(pieces[next]); next += 1 }
+            match p.setting.anchor { "middle" => pen.0 -= wide / 2.0, "end" => pen.0 -= wide, _ => {} }
+        }
+        // By Inter's x-height and capitals.
+        let drop = p.setting.size * match p.setting.rise { "middle" => 0.273, "central" => 0.36, "hanging" | "text-before-edge" | "text-top" => 0.73, _ => 0.0 }
+        let path = ""
+        for c in p.text.chars() {
+            let .Some((font, glyph)) = l.find(p.setting, c) else { continue }
+            let .Some(shapes) = l.fonts[font].shapes else { continue }
+            shapes.trace(glyph, pen.0, pen.1 + drop, p.setting.size, mut path)
+            pen.0 += shapes.advance(glyph) * p.setting.size
+        }
+        for said in p.looks { write_tag(mut out, "g", [a.clone() for a in said if !TEXT_ONLY.any({ t => t == a.0 }) && !a.0.starts_with("xmlns")], false) }
+        out.push("<path d=\"${path}\"/>")
+        for _said in p.looks { out.push("</g>") }
+    }
+}
+
+priv fn Letters.width(mut l: Letters, p: Piece) -> f64 needs { std.sys.Fs } {
+    let wide: f64 = 0.0
+    for c in p.text.chars() { if l.find(p.setting, c) is .Some((font, glyph)) { if l.fonts[font].shapes is .Some(shapes) { wide += shapes.advance(glyph) * p.setting.size } } }
+    wide
+}
+
+/// The font that draws `c`, the emoji one for what the text's own hasn't, and its glyph there. `.None`
+/// draws nothing.
+priv fn Letters.find(mut l: Letters, s: Setting, c: std.text.Char) -> Option<(u64, u64)> needs { std.sys.Fs } {
+    let own = l.font(if s.mono { MONO_FONT } else if s.bold { BOLD_FONT } else { PLAIN_FONT })
+    let n: u32 = c
+    for at in [own, l.font(EMOJI_FONT)] { if l.fonts[at].shapes is .Some(shapes) { let g = shapes.glyph(n.to_u64()); if g != 0 { return .Some((at, g)) } } }
+    // What joins emoji or picks their form shows nothing itself; anything else shows the font's box.
+    if n == 0x200d || n >= 0xfe00 && n <= 0xfe0f { .None } else { .Some((own, 0)) }
+}
+
+/// Where `file` is among the fonts, read the first time.
+priv fn Letters.font(mut l: Letters, file: str) -> u64 needs { std.sys.Fs } {
+    if l.fonts.find_index({ f => f.file == file }) is .Some(at) { return at }
+    let shapes = try { Outlines.read(std.sys.Fs.read("${l.folder}/${file}")?) } catch { std.sys.IoError { .. } => .None }
+    l.fonts.push(Font { file: file.clone(), shapes })
+    l.fonts.len() - 1
+}
+
+/// The setting inside an element that says `said`.
+priv fn Setting.inside(s: Setting, said: [(str, str)]) -> Setting {
+    let out = s.clone()
+    if value(said, "font-size") is .Some(v) { out.size = measure(v, s.size, s.size) }
+    if value(said, "font-weight") is .Some(v) { out.bold = v == "bold" || v == "bolder" || (std.num.parse_f64(v) ?? 400.0) >= 600.0 }
+    if value(said, "font-family") is .Some(v) { out.mono = std.text.lower(v).contains("mono") || std.text.lower(v).contains("courier") }
+    if value(said, "text-anchor") is .Some(v) { out.anchor = v }
+    for name in ["alignment-baseline", "dominant-baseline"] { if value(said, name) is .Some(v) { out.rise = v } }
+    out
+}
+
+/// An element's attributes, its classes' rules and its own `style` as one list, the later winning.
+priv fn says(token: xml.Token, buf: [u8], rules: [(str, str)]) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let all = token.attrs(buf)
+    while all.next(buf) is .Some(a) { out.push((std.text.from_utf8_lossy(a.qualified(buf)), a.value(buf))) }
+    if value(out, "class") is .Some(names) {
+        for name in std.text.split_whitespace(names) { for r in rules { if r.0 == name { declare(mut out, r.1) } } }
+    }
+    if value(out, "style") is .Some(own) { declare(mut out, own) }
+    out
+}
+
+priv fn value(said: [(str, str)], name: str) -> Option<str> {
+    for a in said { if a.0 == name { return .Some(a.1.trim()) } }
+    .None
+}
+
+/// Adds the declarations of `css` (`fill: red; stroke: none`), each in place of what was said before.
+priv fn declare(mut said: Vec<(str, str)>, css: str) {
+    for part in css.split(";") {
+        let cut = try { part.split_once(":")? } catch { std.NotFound { .. } => continue }
+        let (name, to) = (cut.before.trim(), cut.after.replace("!important", "").trim())
+        let plain = !name.is_empty()
+        for c in name.chars() { if !(c >= 'a' && c <= 'z' || c == '-') { plain = false } }
+        if !plain { continue }
+        said.retain { a => a.0 != name }
+        said.push((name, to))
+    }
+}
+
+/// The rules of the drawing's `<style>` that are for classes alone, in order: a class and its declarations.
+priv fn class_rules(doc: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    if !doc.contains("<style") { return out }
+    let css = ""
+    let inside = false
+    let s = xml.Scanner.new()
+    s.push(doc)
+    s.finish()
+    loop {
+        let step = try { s.next()? } catch { _ => break }
+        let .Token(token) = step else { break }
+        let buf = s.buffer()
+        match token.kind {
+            .StartTag => inside = token.named(buf, "style")
+            .EndTag => inside = false
+            .Text | .Cdata => if inside { css.push(std.text.from_utf8_lossy(token.content(buf))) }
+            _ => {}
+        }
+    }
+    for block in css.split("}") {
+        let cut = try { block.split_once("{")? } catch { std.NotFound { .. } => continue }
+        for selector in cut.before.split(",") {
+            let name = selector.trim()
+            if name.starts_with(".") && !name.contains(" ") && !name.contains(":") { out.push((name[1..name.len()].clone(), cut.after.clone())) }
+        }
+    }
+    out
+}
+
+/// The size percentages are of: the `viewBox`'s, else the drawing's own.
+priv fn room_of(root: [(str, str)]) -> Room {
+    if value(root, "viewBox") is .Some(v) {
+        let four = std.text.split_whitespace(v.replace(",", " "))
+        if four.len() == 4 { return Room { w: std.num.parse_f64(four[2]) ?? 0.0, h: std.num.parse_f64(four[3]) ?? 0.0 } }
+    }
+    Room { w: measure(value(root, "width") ?? "", 100.0, 16.0), h: measure(value(root, "height") ?? "", 100.0, 16.0) }
+}
+
+/// A length: the first of a list, a percentage of `whole`, in ems of `em`, or plain.
+priv fn measure(text: str, whole: f64, em: f64) -> f64 {
+    let words = std.text.split_whitespace(text.replace(",", " "))
+    if words.is_empty() { return 0.0 }
+    let (unit, by): (str, f64) = if words[0].ends_with("%") { ("%", whole / 100.0) } else if words[0].ends_with("rem") { ("rem", 16.0) } else if words[0].ends_with("em") { ("em", em) } else if words[0].ends_with("pt") { ("pt", 4.0 / 3.0) } else if words[0].ends_with("px") { ("px", 1.0) } else { ("", 1.0) }
+    let n = (std.num.parse_f64(words[0][0..words[0].len() - unit.len()]) ?? 0.0) * by
+    if std.f64.is_finite(n) { n } else { 0.0 }
+}
+
+/// A radial gradient's circle as the line from its middle to its right edge, mirrored to the left.
+priv fn straighten(mut said: Vec<(str, str)>) {
+    // One that takes everything from another says nothing of a circle.
+    if value(said, "href").is_some() || value(said, "xlink:href").is_some() { if value(said, "cx") is .None && value(said, "r") is .None { return } }
+    let (cx, cy, r) = (value(said, "cx") ?? "50%", value(said, "cy") ?? "50%", value(said, "r") ?? "50%")
+    let share = cx.ends_with("%") || r.ends_with("%")
+    let scale = if share { 100.0 } else { 1.0 }
+    let far = (measure(cx, 1.0, 1.0) + measure(r, 1.0, 1.0)) * scale
+    let x2 = ""
+    std.text.push_f64_trimmed(mut x2, far, 4)
+    if share { x2.push("%") }
+    said.retain { a => !["cx", "cy", "r", "fx", "fy", "fr", "spreadMethod"].any({ n => n == a.0 }) }
+    said.push(("x1", cx)); said.push(("y1", cy.clone())); said.push(("x2", x2)); said.push(("y2", cy)); said.push(("spreadMethod", "reflect"))
+}
+
+priv fn write_tag(mut out: str, name: str, said: [(str, str)], closed: bool) {
+    out.push("<${name}")
+    for a in said {
+        if a.0 == "class" || a.0 == "style" { continue }
+        let b = std.bytes.Bytes.new()
+        xml.escape_attr(mut b, a.1)
+        out.push(" ${a.0}=\"${std.text.from_utf8_lossy(b)}\"")
+    }
+    out.push(if closed { "/>" } else { ">" })
+}

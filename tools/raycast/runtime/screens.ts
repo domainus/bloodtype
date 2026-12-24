@@ -4,8 +4,9 @@
 import { Root } from "./root";
 import { createElement } from "./react";
 import * as host from "./host";
+import { PUSHED } from "./register";
 
-export const PUSHED = "raycast-pushed";
+export { PUSHED };
 
 /** The screen whose components are running. */
 export let drawing: Root | null = null;
@@ -19,6 +20,8 @@ const roots = new Map<string, Root>();
 /** Elements an action offers to push, by the id in its `props`. */
 const targets = new Map<string, { element: any; parent: Root; onPop: (() => void) | null }>();
 let next = 1;
+/** Ids of a process that started anew mustn't be those of screens still open from the one before. */
+export function countFrom(n: number): void { next = n; }
 
 /** A `Nav` that opens `element` over `parent`. */
 export function push(element: any, parent: Root | null, onPop?: () => void): host.Nav {

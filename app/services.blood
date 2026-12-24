@@ -13,10 +13,12 @@ fn text_arg(call: bloodtype.plugins.Call, i: u64) -> str {
 }
 
 /// The permission a call needs: a host permission gets the URL's own host, and `BloodType.Run` needs
-/// `bloodtype` only for a command that changes something.
-priv fn needed(m: bloodtype.plugins.Method, call: bloodtype.plugins.Call) -> Result<Option<str>, str> {
+/// `bloodtype` only for a command that changes something. Uninstalling a plugin is for Blood Type's
+/// own plugins (the Raycast store) alone.
+priv fn needed(m: bloodtype.plugins.Method, call: bloodtype.plugins.Call, builtin: bool) -> Result<Option<str>, str> {
     if m is .BloodTypeRun {
         let name = text_arg(call, 0)
+        if builtin && name == "plugins.uninstall" { return .Ok(.Some("bloodtype")) }
         if bloodtype.control.def_of(name) is .Some(d) {
             return match d.plugin { .Act => .Ok(.Some("bloodtype")), .Read => .Ok(.None), _ => .Err("`${name}` isn't a command plugins may run") }
         }
@@ -32,7 +34,7 @@ priv fn needed(m: bloodtype.plugins.Method, call: bloodtype.plugins.Call) -> Res
 /// Does one service call of `plugin`, asks the user about it first, or refuses it.
 pub fn service(mut s: State, plugin: str, move call: bloodtype.plugins.Call, mut cmds: ui.Cmds<Msg>) {
     let .Some(m) = method(call.method) else { refuse(mut s, plugin, call.id, "no service method `${call.method}`"); return }
-    match needed(m, call) {
+    match needed(m, call, s.plugins.builtin.contains(plugin)) {
         .Err(why) => { refuse(mut s, plugin, call.id, why); return }
         .Ok(.Some(permission)) => match verdict(s, plugin, permission) {
             .Allow => {}
@@ -99,7 +101,7 @@ fn perform_service(mut s: State, plugin: str, move call: bloodtype.plugins.Call,
             .None => refuse(mut s, plugin, call.id, "no installed app is called ${text_arg(call, 1)}")
         }
         // Close the panel and hand focus back first, so the paste lands in the user's app.
-        .PasteText => { dispatch(mut s, .Dismiss, mut cmds); send_service(mut s, plugin, m, move call, .None, .Nothing) }
+        .PasteText | .PasteFiles | .PasteImage => { dispatch(mut s, .Dismiss, mut cmds); send_service(mut s, plugin, m, move call, .None, .Nothing) }
         .MenusList | .MenusPress if s.host.front is .None => refuse(mut s, plugin, call.id, "no app was frontmost when Blood Type opened")
         .MenusPress => { dispatch(mut s, .Dismiss, mut cmds); send_service(mut s, plugin, m, move call, .None, .Nothing) }
         .AppsFrontmost => frontmost(mut s, plugin, move call)
@@ -114,6 +116,11 @@ fn perform_service(mut s: State, plugin: str, move call: bloodtype.plugins.Call,
             note(mut s, plugin, .Notification, if body.is_empty() { title } else { "${title}: ${body}" })
             send_service(mut s, plugin, m, move call, .None, .Nothing)
         }
+        .ClipboardKeepImages => {
+            while call.args.len() < 2 { call.args.push(.Null) }
+            call.args.push(.Str(pictures_folder(s, plugin)))
+            send_service(mut s, plugin, m, move call, .None, .Nothing)
+        }
         // Where to look is the Files plugin's settings, whoever asks.
         .FilesSearch => {
             let (folders, skip) = file_scope(s)
@@ -126,6 +133,7 @@ fn perform_service(mut s: State, plugin: str, move call: bloodtype.plugins.Call,
         .MCPTools => s.jobs.push(.Ai(.Tools { plugin: plugin.clone(), id: call.id }))
         .MCPEvents => s.jobs.push(.Ai(.EventTypes { plugin: plugin.clone(), id: call.id, server: text_arg(call, 0) }))
         .MCPCall => s.jobs.push(.Ai(.Call { plugin: plugin.clone(), id: call.id, server: text_arg(call, 0), tool: text_arg(call, 1), args: if call.args.len() > 2 { call.args[2].clone() } else { std.json.ObjectBuilder.finish(std.json.object()) } }))
+        .ProcessOpen | .ProcessWrite | .ProcessRead | .ProcessClose => s.jobs.push(.Program(.Call { plugin: plugin.clone(), does: m, call: move call }))
         _ => send_service(mut s, plugin, m, move call, .None, .Nothing)
     }
 }
@@ -210,3 +218,28 @@ fn served(mut s: State, plugin: str, id: u64, ok: bool, value: std.json.Value, a
 fn expand(home: str, path: str) -> str { if path == "~" || path.starts_with("~/") { "${home}${path[1..path.len()]}" } else { path.clone() } }
 
 fn expand_home(session: bloodtype.platform.Session, path: str) -> str { expand(session.home, path) }
+
+/// Whether landing `l` changes nothing on screen: an answer on its way back to a plugin, or a step
+/// that only asks for work out of sight. A redraw waits for the display, and a plugin that makes
+/// twenty calls would wait for twenty frames.
+fn unseen(s: State, l: Landed) -> bool {
+    match l {
+        .Served { id, after, .. } => id != 0 && after is .Nothing
+        // Settings shows each plugin's log.
+        .Plugin { news: .Stepped { step, .. }, slice } =>
+            s.settings.display is .Closed && slice is .None && step.contributions is .None && step.store is .None && step.results.is_empty() && out_of_sight(step.calls)
+        _ => false
+    }
+}
+
+priv fn out_of_sight(calls: Vec<bloodtype.plugins.Call>) -> bool {
+    for c in calls {
+        if method(c.method) is .Some(m) {
+            match m {
+                .ToastShow | .ToastHide | .HUDShow | .BannerShow | .BannerHide | .AlertConfirm | .BloodTypeRun | .PasteText | .PasteFiles | .PasteImage | .MenusPress => return false
+                _ => {}
+            }
+        }
+    }
+    true
+}

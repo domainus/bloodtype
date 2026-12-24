@@ -6,8 +6,10 @@
 // `WindowMover`. The OS side (finding the window, the size → position → size write, the
 // read-back, fullscreen) is the `Windows` service in libs/os.
 //
+// Sizes and layouts the user makes are in `layouts.js`, over `custom.js`.
+//
 // Left out for now: Tinycast's Space switching (a synthetic Dock swipe on undocumented event
-// fields), saved layouts, Rooms, custom sizes and shortcut presets. The hotkeys below are
+// fields), Rooms and shortcut presets. The hotkeys below are
 // Rectangle's, as Tinycast's Rectangle preset gives them; like every plugin hotkey they are only
 // suggested until accepted in Settings.
 //
@@ -16,6 +18,8 @@
 const plugin = require("@bloodtype/plugin");
 const engine = require("./engine");
 const memory = require("./memory");
+const custom = require("./custom");
+const layouts = require("./layouts");
 
 /** @typedef {{ id: string, title: string, icon: Image, group: string, hotkey?: string, keywords?: string[] }} Command */
 
@@ -151,8 +155,8 @@ module.exports = plugin.defineLauncher((ctx) => {
         return false;
     }
 
-    /** @param {string} command */
-    async function perform(command) {
+    /** @param {string} command @param {import("./custom").Spec=} spec A custom command's size and place. */
+    async function perform(command, spec) {
         if (!(await allowed())) return;
         const win = await Windows.Focused();
         if (!win) {
@@ -187,14 +191,14 @@ module.exports = plugin.defineLauncher((ctx) => {
 
         /** @param {Frame} frame @param {ScreenInfo[]} on */
         const plan = (frame, on) =>
-            engine.placement({ command, window: frame, screens: on, gap: opts.gap, step: d.step, cycle: opts.cycle, origin: d.origin, restore: d.canRestore ? d.restore : undefined, lastTile: d.lastTile, wraps: opts.wraps, keepsProportions: opts.keepsProportions });
+            spec ? custom.placement(spec, frame, on) : engine.placement({ command, window: frame, screens: on, gap: opts.gap, step: d.step, cycle: opts.cycle, origin: d.origin, restore: d.canRestore ? d.restore : undefined, lastTile: d.lastTile, wraps: opts.wraps, keepsProportions: opts.keepsProportions });
 
         /** @param {WindowInfo} w @param {boolean} endsFullscreen */
         const apply = async (w, endsFullscreen) => {
             const p = plan(w.frame, screens);
             if (!p) return;
             const to = screens.find((s) => s.id === p.screen);
-            const within = to && engine.canvas(to.visible, engine.sanitizedGap(opts.gap, to.visible));
+            const within = to && engine.canvas(to.visible, spec ? 0 : engine.sanitizedGap(opts.gap, to.visible));
             const landed = await Windows.Move(w, p.frame, { anchor: anchorName(p.anchor), resize: p.resizes, within });
             const on = engine.screenOf(landed, screens);
             memory.commit(k, command, p.tile, d, landed, on ? on.id : p.screen, endsFullscreen);
@@ -217,6 +221,20 @@ module.exports = plugin.defineLauncher((ctx) => {
         if (back) await Windows.SetFullscreen(settled, true);
     }
 
+    /** @param {string} id @param {string} title @param {import("./custom").Spec=} spec */
+    async function run(id, title, spec) {
+        const started = Date.now();
+        try {
+            await perform(id, spec);
+        } catch (e) {
+            await HUD.Show(`${title}: ${e}`);
+        }
+        // From the press to the window landing: `bloodtype plugins log window-management`.
+        Log.Info(`${title}: ${Date.now() - started} ms`);
+    }
+
+    layouts.add(ctx, { allowed, runCustom: (c) => run(`custom:${c.id}`, c.name, c) });
+
     for (const c of COMMANDS) {
         ctx.AddCommand({
             id: c.id,
@@ -225,16 +243,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             icon: c.icon,
             hotkey: c.hotkey,
             keywords: ["window", c.group.toLowerCase(), ...(c.keywords || [])],
-            async run() {
-                const started = Date.now();
-                try {
-                    await perform(c.id);
-                } catch (e) {
-                    await HUD.Show(`${c.title}: ${e}`);
-                }
-                // From the press to the window landing: `bloodtype plugins log window-management`.
-                Log.Info(`${c.title}: ${Date.now() - started} ms`);
-            },
+            run: () => run(c.id, c.title),
         });
     }
 });

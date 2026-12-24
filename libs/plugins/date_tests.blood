@@ -1,0 +1,46 @@
+namespace bloodtype.plugins
+
+/// Copenhagen in 2026: an hour east, two from 29 March to 25 October.
+priv const CLOCK: str = "{\"environment\":{\"platform\":\"linux\",\"supportPath\":\"/s\",\"clock\":[[null,3600],[1774746000000,7200],[1792890000000,3600]]}}"
+
+priv const CLOCK_WATCHER: str = """
+module.exports = require("@bloodtype/plugin").defineLauncher((ctx) => {
+  const say = (id, f) => ctx.AddCommand({ id, title: id, run: () => f() });
+  const winter = 1766561700000; // 24 December 2025, 07:35 UTC
+  const summer = 1782892800000; // 1 July 2026, 08:00 UTC
+  say("read", () => { const d = new Date(winter); return [d.getHours(), d.getMinutes(), d.getDate(), d.getDay(), d.getTimezoneOffset(), new Date(summer).getHours(), new Date(summer).getTimezoneOffset()].join(" "); });
+  say("text", () => [new Date(winter).toString(), new Date(winter).toISOString(), JSON.stringify(new Date(winter)), new Date(winter).toLocaleTimeString()].join("|"));
+  say("make", () => [new Date(2026, 6, 1, 10).getTime() === summer, new Date("2026-07-01T10:00:00").getTime() === summer, new Date("2026-07-01T08:00:00Z").getTime() === summer, new Date("2026-07-01T10:00:00+02:00").getTime() === summer, new Date("2026-07-01").getTime() === Date.UTC(2026, 6, 1), new Date(new Date(summer)).getTime() === summer].join(" "));
+  say("set", () => { const d = new Date(2026, 2, 28, 12); d.setDate(d.getDate() + 1); const m = new Date(summer); m.setHours(0, 0, 0, 0); return [d.getHours(), d.toISOString(), m.toISOString()].join(" "); });
+  say("kind", () => { const d = new Date(); return [d instanceof Date, Math.abs(Date.now() - d) < 1000, new d.constructor(5).getTime(), Object.prototype.toString.call(d), isNaN(new Date("nonsense")), new Date("nonsense").getHours()].join(" "); });
+  say("world", () => JSON.stringify(ctx.GetService("Environment").Get()));
+});
+"""
+
+test "a plugin's Date tells the user's time" {
+    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.Clock.Live } {
+        let manifest = Manifest.read("id = \"d\"\nname = \"D\"\nversion = \"1\"\ncontract = \"0.4\"")?
+        let (given, moved) = (std.json.Value.parse(CLOCK)?, std.json.Value.parse("{\"environment\":{\"theme\":\"x\",\"clock\":[[null,-19800]]}}")?)
+        let environment = if given.get_view("environment") is .Some(e) { e.to_owned() } else { std.json.Value.Null }
+        let (box, _) = try { Sandbox.start(move manifest, std.sys.Fs.read_text("resources/runtime.js")?, [Module { path: "init.js", text: CLOCK_WATCHER }], World { store: empty(), prefs: empty(), environment })? } catch { BadPlugin { why } => { std.sys.Stdio.eprintln(why); assert(false); return }, _ => ? }
+        let wants = [
+            ("read", "8 35 24 3 -60 10 -120")
+            ("text", "Wed Dec 24 2025 08:35:00 GMT+0100|2025-12-24T07:35:00.000Z|\"2025-12-24T07:35:00.000Z\"|8:35:00 AM")
+            ("make", "true true true true true true")
+            ("set", "12 2026-03-29T10:00:00.000Z 2026-06-30T22:00:00.000Z")
+            ("kind", "true true 5 [object Date] true NaN")
+            ("world", "{\"platform\":\"linux\",\"supportPath\":\"/s\"}")
+        ]
+        for w in wants {
+            let step = box.invoke(1, .Command("d.${w.0}"), [])?
+            let said = step.results[0].value.as_str() ?? ""
+            let good = said == w.1
+            if !good { std.sys.Stdio.eprintln("${w.0}: ${std.json.encode(step.results[0].value)} ${step.results[0].error}") }
+            assert(good)
+        }
+        // Another time zone; what the change leaves out stays.
+        let _ = box.update(move moved)?
+        assert((box.invoke(2, .Command("d.read"), [])?.results[0].value.as_str() ?? "").starts_with("2 5 24"))
+        assert((box.invoke(3, .Command("d.world"), [])?.results[0].value.as_str() ?? "") == "{\"platform\":\"linux\",\"supportPath\":\"/s\",\"theme\":\"x\"}")
+    }
+}

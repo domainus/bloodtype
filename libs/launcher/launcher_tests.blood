@@ -4,6 +4,7 @@ namespace bloodtype.launcher
 
 priv const ROWS: u64 = 3
 priv const ACTIONS: u64 = 3
+priv const CARDS: u64 = 2
 priv const DEPTH: u64 = 2
 
 /// The panel with what the app keeps beside it: the back stack's depth, and the last effects.
@@ -13,7 +14,7 @@ priv struct Panel { phase: Phase, depth: u64 }
 priv struct Machine {}
 
 /// How many things the pick moves among in `p`.
-priv fn count(p: Phase) -> u64 { if p is .Actions { .. } | .Dropdown { .. } { ACTIONS } else { ROWS } }
+priv fn count(p: Phase) -> u64 { match p { .Actions { .. } | .Dropdown { .. } => ACTIONS, .Widget(_) => CARDS, _ => ROWS } }
 
 /// Applies an event as the app does, keeping the stack in step with the effects.
 priv fn after(s: Panel, event: Event) -> Panel {
@@ -57,6 +58,9 @@ impl verify.Model<Panel, Event> for Machine {
         out.push(.Answered)
         out.push(.FillArguments)
         out.push(.FindEdited)
+        // Cards show over root search only.
+        if s.depth == 0 { for i in 0..=CARDS { out.push(.ToWidgets { index: i, count: CARDS }) } }
+        out.push(.LeaveWidgets(ROWS - 1))
         if s.depth < DEPTH && !(s.phase is .Hidden | .Asking(_)) { out.push(.Pushed) }
     }
 
@@ -64,6 +68,9 @@ impl verify.Model<Panel, Event> for Machine {
 
     fn check(_m: Self, s: Panel, mut broken: Vec<verify.FailureId>) {
         if s.phase.row() >= ROWS { broken.push(verify.FailureId.invariant("panel", .Custom("the pick names a row"))) }
+        if s.phase.widget() is .Some(at) {
+            if at >= CARDS || s.depth > 0 { broken.push(verify.FailureId.invariant("panel", .Custom("the pick names a widget over root search"))) }
+        }
         let menu_pick = match s.phase { .Actions { picked, .. } | .Dropdown { picked, .. } => picked, _ => 0 }
         if menu_pick >= ACTIONS { broken.push(verify.FailureId.invariant("panel", .Custom("the pick names an action"))) }
         if s.phase is .Hidden && s.depth > 0 { broken.push(verify.FailureId.invariant("panel", .Custom("a hidden panel keeps no views"))) }
@@ -156,5 +163,5 @@ test "a favorite offers to move only where it can" {
     let c = sample()
     let _ = c.edit_favorites { mut f => f.add("app:safari") }
     let rows = root_rows(c, "", 0, [], [])
-    assert([a.title.clone() for a in for_row(c, rows[0], true, [])] == ["Open Application", "Show in Finder", "Remove from Favorites", "Set Alias…", "Set Hotkey…", "Uninstall Application"])
+    assert([a.title.clone() for a in for_row(c, rows[0], true, [])] == ["Open Application", "Show in Finder", "Remove from Favorites", "Set Alias…", "Set Hotkey…", "Copy Deeplink", "Uninstall Application"])
 }

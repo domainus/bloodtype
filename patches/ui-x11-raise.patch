@@ -1,8 +1,8 @@
 diff --git a/ui/linux/shell_linux.c b/ui/linux/shell_linux.c
-index db0623d..c3c08db 100644
+index 7c68d0b..4b9f91b 100644
 --- a/ui/linux/shell_linux.c
 +++ b/ui/linux/shell_linux.c
-@@ -990,7 +990,12 @@ uint64_t blood_linux_present(
+@@ -1743,7 +1743,12 @@ uint64_t blood_linux_present(
  uint64_t blood_linux_set_visible(uint64_t host, uint64_t visible) {
      BORROW_SHELL(s, host);
      bool want_visible = visible != 0;
@@ -17,10 +17,10 @@ index db0623d..c3c08db 100644
      if (s->kind == UI_SURFACE_XCB) {
          x11_set_visible(s);
 diff --git a/ui/linux/x11_linux.c b/ui/linux/x11_linux.c
-index 0b3ec74..d7cf517 100644
+index 27315e6..b62a8a0 100644
 --- a/ui/linux/x11_linux.c
 +++ b/ui/linux/x11_linux.c
-@@ -1439,9 +1439,9 @@ UI_LINUX_INTERNAL void x11_set_visible(LinuxShell *s) {
+@@ -1537,9 +1537,9 @@ UI_LINUX_INTERNAL void x11_set_visible(LinuxShell *s) {
      if (!ui_shell_core_is_visible(&s->core)) xcb_unmap_window(s->xcb, s->xwin);
      else {
          xcb_map_window(s->xcb, s->xwin);

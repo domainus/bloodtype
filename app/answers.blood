@@ -18,12 +18,19 @@ priv fn answered_by(mut s: State, command: bloodtype.control.Command, mut cmds: 
         .Plugins { does } => plugin_answer(mut s, does)
         .App(.AppsRescan) => { rescan(mut s); .Done("scanning installed apps") }
         .App(.AppsUninstall { action }) => match uninstall_app(mut s, action, mut cmds) { .Ok(told) => .Done(told), .Err(why) => .Error { code: .Failed, message: why } }
+        .App(.Link { url }) => follow_link(mut s, url, mut cmds)
         .App(.Quit) => { cmds.quit(); .Done("quitting") }
         .App(.CameraOpen) | .App(.CameraClose) | .App(.CameraPhoto) | .App(.CameraCopy) | .App(.CameraMirror) | .App(.CameraSwitch(_)) => {
             let .App(does) = command else { return .Unchanged("") }
             camera_answer(mut s, does, mut cmds)
         }
         .App(.DiagCapture { path }) => { let ticket = promise(mut s); capture(mut s, path, .Some(ticket)); .Done("saving") }
+        .App(.WidgetsList) => widgets_answer(mut s, .None, mut cmds)
+        .App(.WidgetsSet { ids }) => widgets_answer(mut s, .Some(ids.clone()), mut cmds)
+        .App(.NotesList { .. }) | .App(.NotesShow { .. }) | .App(.NotesNew { .. }) | .App(.NotesOpen { .. }) | .App(.NotesToggle) | .App(.NotesDelete { .. }) => {
+            let .App(does) = command else { return .Unchanged("") }
+            notes_answer(mut s, does)
+        }
         .App(.WelcomeReset) => { welcome_event(mut s, .Restart); .Done("the welcome card shows on the next summon") }
         .App(.WindowReset) => { reset_position(mut s); .Done("the launcher opens at its default spot") }
         .App { does } => app_answer(mut s, does, mut cmds)
@@ -76,7 +83,7 @@ priv fn panel_answer(mut s: State, command: bloodtype.control.PanelCommand, from
             if s.phase is .Actions { .. } {
                 s.find.set(text)
                 dispatch(mut s, .FindEdited, mut cmds)
-            } else if s.phase is .Open(_) {
+            } else if s.phase is .Open(_) | .Widget(_) {
                 type_query(mut s, text, mut cmds)
             } else {
                 return .Error { code: .Busy, message: "a question is showing (submit or back)" }
@@ -84,7 +91,7 @@ priv fn panel_answer(mut s: State, command: bloodtype.control.PanelCommand, from
             .Done("${count(s)} rows")
         }
         .Pick { row } => {
-            let n = count(s)
+            let n = if s.phase is .Widget(_) { s.rows.len() } else { count(s) }
             if row >= n { return .Error { code: .NotFound, message: "row ${row} isn't showing (${n} rows)" } }
             dispatch(mut s, .Pick { index: row, count: n }, mut cmds)
             .Done("picked row ${row}")
@@ -197,6 +204,7 @@ fn phase_name(p: bloodtype.launcher.Phase) -> str {
     match p {
         .Hidden => "hidden"
         .Open(_) => "open"
+        .Widget(_) => "widgets"
         .Actions { .. } => "actions"
         .Peek(_) => "quicklook"
         .Asking(_) => "asking"
@@ -244,7 +252,7 @@ priv fn report(s: State) -> bloodtype.control.LauncherReport {
     }
     bloodtype.control.LauncherReport {
         phase: phase_name(s.phase)
-        picked: match s.phase { .Actions { picked, .. } | .Dropdown { picked, .. } => picked, other => other.row() }
+        picked: match s.phase { .Actions { picked, .. } | .Dropdown { picked, .. } => picked, other => other.widget() ?? other.row() }
         query: s.query.value.clone()
         depth: s.stack.len()
         screen: screen_of(s)

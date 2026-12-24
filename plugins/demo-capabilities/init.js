@@ -1,7 +1,7 @@
 // Demo plugin (delete plugins/demo-* to drop the demos): the plugin capabilities added in
 // contract 0.4. Each command shows one piece:
 // - Demo Weather: three typed arguments (text, dropdown, password) filled beside the search bar.
-//   Type "weather oslo" to fill the first one from root search. Shows what `run` received.
+//   Type "demoweather oslo" to fill the first one from root search. Shows what `run` received.
 // - Demo Chain with Context: runs Demo Weather through `BloodType.Run("run", …)` with arguments and
 //   a `context` payload, so its props say `launchType: "plugin"`.
 // - Demo Toasts: an animated toast, then a failure toast with Retry (⌘T) and Details buttons.
@@ -41,7 +41,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         title: "Demo Weather",
         subtitle: "Command arguments",
         icon: "☀",
-        keywords: ["weather"],
+        keywords: ["demoweather"],
         arguments: [
             { name: "city", placeholder: "City", required: true },
             {

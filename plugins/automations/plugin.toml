@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "automations"
+name = "Automations"
+version = "0.1.0"
+contract = "0.4"
+description = "Asks Quick AI a prompt on a schedule, keeps the last answers and says when one is in."
+permissions = ["bloodtype", "notifications", "clipboard.write"]

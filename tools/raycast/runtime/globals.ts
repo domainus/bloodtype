@@ -65,6 +65,9 @@ AbortController = Controller;
 Object.assign(__rcGlobal, {
   fetch, Headers: HeadersShim, Response, process, AbortController, queueMicrotask, performance, setImmediate, setTimeout: __rcSetTimeout, clearTimeout: __rcClearTimeout,
   setInterval, clearInterval, console, crypto, Buffer, URL, URLSearchParams, TextEncoder, TextDecoder, Date, Math, JSON, Object, Array, Promise,
+  // Lodash takes these from the global object.
+  Function, String, Number, Boolean, RegExp, Symbol, Map, Set, WeakMap, Error, TypeError, RangeError, SyntaxError,
+  ArrayBuffer, DataView, Uint8Array, parseInt, parseFloat, isNaN, isFinite, encodeURIComponent, decodeURIComponent,
 });
 
 // Psychoscript refuses this on a string, where JavaScript gives its characters. Packages split text with it.

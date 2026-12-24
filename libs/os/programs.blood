@@ -1,0 +1,218 @@
+/// Programs that stay, and talk in lines on their input and output: a plugin's helper that is too
+/// slow to start for each call. One worker holds them all and waits on every pipe at once, so an
+/// idle program costs nothing and a line is handed on as it comes.
+namespace bloodtype.os
+
+pub shareable extern service PipeSys {
+    fn pipe(mut ends: std.sys.PipePair) -> i32 fails { std.os.Errno } = "pipe"
+}
+
+/// Output waiting to be read above this is a program gone wild.
+priv const MOST_WAITING: u64 = 268_435_456
+/// How long a program told to end may take before it is stopped.
+priv const LAST_NS: u64 = 2_000_000_000
+
+/// Rings the worker that waits in `Programs.wait`, from any thread.
+@derive(Copy, Eq)
+pub struct Bell { priv pipe: Pipe }
+
+pub fn Bell.open() -> Bell needs { std.os.Libc } fails { Refused } { Bell { pipe: pipe_open()? } }
+pub fn Bell.ring(b: Bell) needs { std.os.Libc } { pipe_send(b.pipe, 1, []) }
+pub fn Bell.close(b: Bell) needs { std.os.Libc } { close_raw(b.pipe.read); close_raw(b.pipe.write) }
+
+/// `Live`, told to `End`, or `Over`: its output has ended.
+@derive(Copy, Eq)
+priv enum Life { Live, Ending { by_ns: u64 }, Over }
+
+priv struct Talker {
+    id: u64
+    pid: str
+    /// Blood Type's ends of its input and output, or -1 once closed.
+    input: i32
+    output: i32
+    life: Life
+    /// What its full input pipe hasn't taken yet.
+    unsent: std.bytes.Bytes
+    /// What came of a line that hasn't ended.
+    part: std.bytes.Bytes
+    lines: Vec<str>
+}
+
+pub struct Programs { priv bell: Bell, priv poll: std.sys.Poller, priv all: Vec<Talker>, priv last: u64 }
+
+pub fn Programs.new(bell: Bell) -> Programs needs { std.sys.Poll, std.sys.Process } fails { Refused } {
+    // Writing to a program that has just ended is an error to see, not the end of Blood Type.
+    std.sys.Process.ignore_sigpipe()
+    let poll = try {
+        let p = std.sys.Poll.open()?
+        std.sys.Poll.register(mut p, bell.pipe.read, std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
+        p
+    } catch { std.sys.IoError { .. } => fail Refused { why: "Too many files are open" } }
+    Programs { bell, poll: move poll, all: [], last: 0 }
+}
+
+/// Starts `p` and returns its number. `p.stdin` and `p.timeout_ms` say nothing here. What it prints
+/// on its error output goes to the file `errors`.
+pub fn Programs.start(mut ps: Programs, p: Program, errors: str) -> u64 needs { std.sys.Process, std.sys.Poll, std.os.Libc, PipeSys } fails { Refused } {
+    let theirs_in = both_ways()?
+    let theirs_out = try { both_ways()? } catch { Refused { why } => { close_raw(theirs_in.read); close_raw(theirs_in.write); fail Refused { why } } }
+    // Ours stay ours; theirs are let through to the one shell below, which leaves the program
+    // running with them and says its number. As a child of nobody it needs no reaping.
+    let ran: Result<Ran, str> = try {
+        own(theirs_in.write)
+        own(theirs_out.read)
+        let args: Vec<str> = ["-c", "command -v \"$$1\" >/dev/null 2>&1 || exit 126; i=$$2 o=$$3 e=$$4; n=$$1; shift 4; \"$$n\" \"$$@\" <\"/dev/fd/$$i\" >\"/dev/fd/$$o\" 2>\"$$e\" & echo $$!", "sh", p.name.clone(), "${theirs_in.read}", "${theirs_out.write}", errors.clone()]
+        for a in p.args { args.push(a.clone()) }
+        .Ok(run(Program { name: "/bin/sh", args: move args, cwd: p.cwd.clone(), env: p.env.clone(), timeout_ms: 10_000 })?)
+    } catch { Refused { why } => .Err(why) }
+    close_raw(theirs_in.read)
+    close_raw(theirs_out.write)
+    let trouble: Option<str> = match ran { .Err(why) => .Some(why.clone()), .Ok(r) => if r.status == 126 { .Some("`${p.name}` is not installed") } else if r.status != 0 { .Some("${p.name}: can't start") } else { .None } }
+    if trouble is .Some(why) { close_raw(theirs_in.write); close_raw(theirs_out.read); fail Refused { why } }
+    ps.last += 1
+    let id = ps.last
+    try {
+        std.os.fcntl_nonblocking(theirs_in.write, true)?
+        std.os.fcntl_nonblocking(theirs_out.read, true)?
+    } catch { std.os.Errno { .. } => {} }
+    try { std.sys.Poll.register(mut ps.poll, theirs_out.read, std.sys.Token { raw: id * 2 }, std.sys.Interest.of(.Readable))? } catch { std.sys.IoError { .. } => {} }
+    ps.all.push(Talker { id, pid: if ran is .Ok(r) { r.stdout.trim().clone() } else { "" }, input: theirs_in.write, output: theirs_out.read, life: .Live, unsent: std.bytes.Bytes.new(), part: std.bytes.Bytes.new(), lines: [] })
+    id
+}
+
+priv fn both_ways() -> std.sys.PipePair needs { PipeSys } fails { Refused } {
+    let ends = std.sys.PipePair { read: -1, write: -1 }
+    try { let _ = PipeSys.pipe(mut ends)? } catch { std.os.Errno { .. } => fail Refused { why: "Too many files are open" } }
+    ends
+}
+
+/// Not for the programs started from here: one that held a copy would keep the pipe from ending.
+priv fn own(fd: i32) needs { std.os.Libc } { try { let _ = std.os.Libc.fcntl(fd, std.os.F_SETFD, std.os.FD_CLOEXEC)? } catch { std.os.Errno { .. } => {} } }
+
+/// Sends `line`, now or as fast as the program takes it. False when it has ended.
+pub fn Programs.send(mut ps: Programs, id: u64, line: str) -> bool needs { std.os.Libc, std.sys.Poll } {
+    let .Some(i) = ps.all.find_index({ k => k.id == id }) else { return false }
+    if !(ps.all[i].life is .Live) { return false }
+    ps.all[i].unsent.push_str(line)
+    ps.all[i].unsent.push_byte('\n')
+    ps.push_out(i)
+    ps.all[i].input >= 0
+}
+
+/// Writes what the pipe takes, and asks to be told when it takes more.
+priv fn Programs.push_out(mut ps: Programs, i: u64) needs { std.os.Libc, std.sys.Poll } {
+    let (fd, id) = (ps.all[i].input, ps.all[i].id)
+    if fd < 0 { return }
+    while ps.all[i].unsent.len() > 0 {
+        let wrote = try { std.os.Libc.write(fd, ps.all[i].unsent.view_of())?.to_u64() } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EINTR { continue }
+                if code == std.os.EAGAIN {
+                    // Registered already is just as well.
+                    try { std.sys.Poll.register(mut ps.poll, fd, std.sys.Token { raw: id * 2 + 1 }, std.sys.Interest.of(.Writable))? } catch { std.sys.IoError { .. } => {} }
+                } else { ps.shut_input(i) }
+                return
+            }
+        }
+        ps.all[i].unsent.consume(wrote)
+    }
+    try { std.sys.Poll.deregister(mut ps.poll, fd)? } catch { std.sys.IoError { .. } => {} }
+}
+
+priv fn Programs.shut_input(mut ps: Programs, i: u64) needs { std.os.Libc, std.sys.Poll } {
+    let fd = ps.all[i].input
+    if fd < 0 { return }
+    try { std.sys.Poll.deregister(mut ps.poll, fd)? } catch { std.sys.IoError { .. } => {} }
+    close_raw(fd)
+    ps.all[i].input = -1
+    ps.all[i].unsent.clear()
+}
+
+priv fn Programs.shut_output(mut ps: Programs, i: u64) needs { std.os.Libc, std.sys.Poll } {
+    let fd = ps.all[i].output
+    if fd < 0 { return }
+    try { std.sys.Poll.deregister(mut ps.poll, fd)? } catch { std.sys.IoError { .. } => {} }
+    close_raw(fd)
+    ps.all[i].output = -1
+}
+
+/// The lines that came since the last time, or `.None` once it has ended and all were taken.
+pub fn Programs.take(mut ps: Programs, id: u64) -> Option<Vec<str>> {
+    let .Some(i) = ps.all.find_index({ k => k.id == id }) else { return .None }
+    let lines = move std.mem.replace(mut ps.all[i].lines, [])
+    if lines.is_empty() && ps.all[i].life is .Over { .None } else { .Some(move lines) }
+}
+
+/// Ends its input, which tells it to go; `wait` stops it if it doesn't.
+pub fn Programs.finish(mut ps: Programs, id: u64) needs { std.os.Libc, std.sys.Poll, std.sys.Clock } {
+    let .Some(i) = ps.all.find_index({ k => k.id == id }) else { return }
+    ps.shut_input(i)
+    if ps.all[i].life is .Live { ps.all[i].life = .Ending { by_ns: std.sys.Clock.now() + LAST_NS } }
+}
+
+/// Forgets a program that is over.
+pub fn Programs.forget(mut ps: Programs, id: u64) { ps.all.retain { k => k.id != id || !(k.life is .Over) } }
+
+/// Waits until a program has said something, taken something or ended, or the bell rang, and returns the programs with news.
+pub fn Programs.wait(mut ps: Programs) -> Vec<u64> needs { std.os.Libc, std.sys.Poll, std.sys.Net, std.sys.Clock, std.sys.Process } {
+    let until: Option<u64> = .None
+    let now = std.sys.Clock.now()
+    for k in ps.all { if k.life is .Ending { by_ns } { until = .Some(std.num.min(until ?? by_ns, by_ns)) } }
+    let patience: Option<u64> = if until is .Some(at) { .Some(if at > now { at - now } else { 0 }) } else { .None }
+    let ready: Vec<std.sys.PollEvent> = []
+    try { let _ = std.sys.Poll.wait(mut ps.poll, mut ready, patience)? } catch { std.sys.IoError { .. } => return [] }
+    let news: Vec<u64> = []
+    for e in ready {
+        if e.token.raw == 0 { let _ = pipe_next(ps.bell.pipe); continue }
+        let id = e.token.raw / 2
+        let .Some(i) = ps.all.find_index({ k => k.id == id }) else { continue }
+        if e.token.raw % 2 == 1 { ps.push_out(i); continue }
+        ps.read_in(i)
+        if !news.contains(id) { news.push(id) }
+    }
+    let after = std.sys.Clock.now()
+    for i in 0..ps.all.len() {
+        if ps.all[i].life is .Ending { by_ns } && by_ns <= after {
+            stop(ps.all[i].pid)
+            ps.shut_output(i)
+            ps.all[i].life = .Over
+            news.push(ps.all[i].id)
+        }
+    }
+    news
+}
+
+/// Takes what is there, up to a full pipe's worth at a time.
+priv fn Programs.read_in(mut ps: Programs, i: u64) needs { std.os.Libc, std.sys.Poll, std.sys.Process } {
+    let chunk = std.bytes.Bytes.zeroed(65_536)
+    let got = try { std.os.Libc.read(ps.all[i].output, mut chunk.slice_mut(0, 65_536))? } catch { std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { return } else { 0 } }
+    if got <= 0 {
+        ps.shut_output(i)
+        ps.shut_input(i)
+        ps.all[i].life = .Over
+        return
+    }
+    let bytes = chunk.view_range(0, got.to_u64())
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end = bytes.find_byte(at, bytes.len(), '\n')
+        ps.all[i].part.push_bytes(bytes[at..end])
+        if end == bytes.len() { break }
+        ps.all[i].lines.push(std.text.from_utf8_lossy(ps.all[i].part.view_of()))
+        ps.all[i].part.clear()
+        at = end + 1
+    }
+    let waiting = ps.all[i].part.len()
+    for l in ps.all[i].lines { waiting += l.len() }
+    if waiting > MOST_WAITING { stop(ps.all[i].pid) }
+}
+
+priv fn stop(pid: str) needs { std.sys.Process } { if !pid.is_empty() { try { let _ = run(Program { name: "/bin/kill", args: [pid.clone()], timeout_ms: 1_000 })? } catch { Refused { .. } => {} } } }
+
+/// Ends them all, waiting a little for those that have something to put away.
+pub fn Programs.close(mut ps: Programs) needs { std.os.Libc, std.sys.Poll, std.sys.Net, std.sys.Clock, std.sys.Process } {
+    let by_ns = std.sys.Clock.now() + LAST_NS / 4
+    for i in 0..ps.all.len() { ps.shut_input(i); if !(ps.all[i].life is .Over) { ps.all[i].life = .Ending { by_ns } } }
+    while ps.all.any({ k => !(k.life is .Over) }) { let _ = ps.wait() }
+    try { std.sys.Poll.close(mut ps.poll)? } catch { std.sys.IoError { .. } => {} }
+}

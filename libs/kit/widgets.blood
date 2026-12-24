@@ -9,6 +9,7 @@ pub struct Look {
     pub icons: Icons
     pub pictures: Pictures = Pictures.new()
     pub texts: Texts = Texts.new()
+    pub area: AreaSeen = AreaSeen {}
     /// Whether the blinking text cursor is on.
     pub caret_on: bool = true
     /// Whether the theme draws over each surface, by `Surface.index`.
@@ -37,9 +38,15 @@ pub fn words<Msg>(mut v: ui.View<Msg>, key: str, text: str, type_: Type, ink: ui
 }
 
 /// An emoji or symbol, centred. macOS draws emoji in colour as pictures; text would come out flat.
+/// Elsewhere they are text in a one-colour emoji font, since `ui` draws no coloured glyphs there.
 pub fn glyph<Msg>(mut v: ui.View<Msg>, key: str, text: str, type_: Type, ink: ui.Color) {
     if std.os.macos() && !text.is_empty() && text.byte(0) >= 0xF0 {
         v.icon(key, text, ui.Size { w: type_.size * 1.25, h: type_.size * 1.25 }, ui.IconSpec { kind: .Emoji, pt_size: type_.size, tint: .Native })
+        return
+    }
+    // 0xE2 starts U+2000: the symbols, and past them the emoji. Letters stay in the theme's font.
+    if !std.os.macos() && !text.is_empty() && text.byte(0) >= 0xE2 {
+        v.text_box(key, text, .Hug, .Hug, v.style(ui.Style { font: ui.Font.aligned(type_.size, EMOJI_SLOT, .Left), color: .Some(ink) }))
         return
     }
     words(mut v, key, text, type_, ink)
@@ -162,7 +169,7 @@ pub fn heading<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, about:
 pub fn keys<Msg>(mut look: Look, mut v: ui.View<Msg>, caps: [str], ground: ui.Color) {
     v.row("keys", ui.Box { w: .Hug, gap: 3.0, align: .Center }) { mut v =>
         for i in 0..caps.len() {
-            let style = v.style(outlined(look, ui.Style { radius: std.num.min(look.style.control_radius, 4.0), pad: ui.Insets.xy(5.0, 0.0), bg: .Some(look.palette.over(ground, .Control)) }, ground))
+            let style = v.style(outlined(look, ui.Style { radius: std.num.min(look.style.control_radius, 6.0), pad: ui.Insets.xy(5.0, 0.0), bg: .Some(look.palette.over(ground, .Control)) }, ground))
             v.row_ix(i, ui.Box { style, w: .Hug, min_w: 20.0, h: .Fixed(20.0), align: .Center, justify: .Center }) { mut v =>
                 label(look, mut v, "cap", caps[i], look.style.types.cap, .SecondaryText)
             }

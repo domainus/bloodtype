@@ -1,0 +1,66 @@
+/// `bloodtype://` links (`DeepLink`). Anyone can write one, so the launcher always asks before it runs
+/// what a link names, with everything the link gave in the question, and never remembers a yes.
+namespace bloodtype
+
+/// How long the question waits before ↵ counts: whoever was typing when it came didn't answer it.
+priv const ARM_MS: u64 = 700
+/// A link can start Blood Type itself, whose plugins then take a moment to load.
+priv const SETTLE_MS: u64 = 8000
+
+fn follow_links(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    for url in move std.mem.replace(mut s.host.links, []) {
+        if follow_link(mut s, url, mut cmds) is .Error { message, .. } { show_hud(mut s, message) }
+    }
+}
+
+/// Opens the launcher as `url` says, or asks whether to run what it names.
+fn follow_link(mut s: State, url: str, mut cmds: ui.Cmds<Msg>) -> bloodtype.control.Reply {
+    match bloodtype.launcher.DeepLink.parse(url) {
+        .Err(why) => .Error { code: .Invalid, message: "That link doesn't work: ${why}" }
+        .Ok(.Open { query }) => {
+            // Over a view or a question there is no root search to type in.
+            if !(s.phase is .Hidden) && (!(s.phase is .Open(_)) || !s.stack.is_empty()) { return .Unchanged("the launcher is in use") }
+            answer(mut s, .Panel(.Open { query }), mut cmds)
+        }
+        .Ok(.Run { id, text, arguments }) => {
+            let .Some((title, icon)) = linked(s, id) else {
+                if s.now_ms < s.started_ms + SETTLE_MS { ring_in(mut s, 500, .Link(url.clone())); return .Done("waiting for the plugins") }
+                return .Error { code: .NotFound, message: "That link doesn't work: nothing here is called `${id.text()}`" }
+            }
+            // A page can open links by the hundred; one question is enough.
+            if s.host.gate.alerts.any({ a => a.then is .Link { .. } }) { return .Error { code: .Busy, message: "Another link is waiting for your answer" } }
+            let says: Vec<str> = ["A link asked for this."]
+            if text is .Some(t) { says.push("Text: “${plain(t)}”") }
+            for a in arguments { says.push("${plain(a.0)}: “${plain(a.1)}”") }
+            let hidden = s.phase is .Hidden
+            ring_in(mut s, ARM_MS, .Armed)
+            ask_user(mut s, Alert {
+                plugin: ""
+                icon
+                title: "Run “${title}”?"
+                message: .Some(std.text.join(says, "\n"))
+                yes: .Some(AlertButton { title: "Run", tone: .Primary })
+                no: AlertButton { title: "Cancel", tone: .Plain }
+                then: .Link { id, launch: Launch { text, arguments }, hidden }
+                armed: false
+            }, mut cmds)
+            .Done("asked whether to run ${title}")
+        }
+    }
+}
+
+/// What the question calls the action, or `.None` when there is none a user could pick: a hidden
+/// command takes its data from the plugin alone.
+priv fn linked(s: State, id: bloodtype.launcher.ActionId) -> Option<(str, bloodtype.catalog.Icon)> {
+    if id is .Fallback { .. } { for o in offers(s, "") { if o.id == id { return .Some((o.title.clone(), o.icon.clone())) } }; return .None }
+    if s.catalog.get(id.text()) is .Some(item) { .Some((item.title.clone(), item.icon.clone())) } else { .None }
+}
+
+/// On one line, so that empty lines can't push the rest out of sight.
+priv fn plain(text: str) -> str { text.replace("\n", " ⏎ ").replace("\t", " ") }
+
+/// The question's answer.
+fn link_answered(mut s: State, id: bloodtype.launcher.ActionId, launch: Launch, hidden: bool, yes: bool, mut cmds: ui.Cmds<Msg>) {
+    if yes { if run(mut s, id, launch, mut cmds) is .Err(why) { toast_event(mut s, .Show(Toast { title: why.clone(), style: .Failure })) } }
+    else if hidden { dispatch(mut s, .Dismiss, mut cmds) }
+}

@@ -15,6 +15,7 @@ pub shareable extern service AppSys {
     @objc("path") fn url_path(url: Ref) -> Option<Ref>
     @objc("activationPolicy") fn policy(app: Ref) -> i64
     @objc("activateWithOptions:") fn activate(app: Ref, options: u64) -> u8
+    @objc("hide") fn hide(app: Ref) -> u8
     @objc("terminate") fn terminate(app: Ref) -> u8
     @objc("forceTerminate") fn force_terminate(app: Ref) -> u8
     @objc_class("NSProcessInfo") fn process_class() -> Ref
@@ -79,6 +80,14 @@ fn mac_activate(pid: i64) needs { Cf, AppSys } fails { Refused } {
     defer Cf.pool_pop(pool)
     let .Some(app) = AppSys.with_pid(AppSys.app_class(), pid.to_i32()) else { fail Refused { why: "No running app has process id ${pid}" } }
     if AppSys.activate(app, ALL_WINDOWS) == 0 { fail Refused { why: "${mac_app(app).name} wouldn't come forward" } }
+}
+
+fn mac_hide(pid: i64) needs { Cf, AppSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let .Some(app) = AppSys.with_pid(AppSys.app_class(), pid.to_i32()) else { fail Refused { why: "No running app has process id ${pid}" } }
+    let _ = AppSys.hide(app)
 }
 
 fn mac_quit(pid: i64, force: bool) needs { Cf, AppSys } fails { Refused } {

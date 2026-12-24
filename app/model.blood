@@ -5,7 +5,7 @@ namespace bloodtype
 
 /// The windows Blood Type opens.
 @derive(Copy, Eq)
-pub enum Win { Launcher, Guides, Settings, Hud, Banner }
+pub enum Win { Launcher, Guides, Settings, Hud, Banner, Note }
 
 pub enum Msg {
     Typed { change: ui.FieldChange }
@@ -45,6 +45,9 @@ pub enum Msg {
     Host { msg: HostMsg }
     /// Quick AI.
     Ai { does: AiMsg }
+    Widget { does: WidgetMsg }
+    /// The floating note (`notes.blood`).
+    Note { does: NoteMsg }
     /// Digits on the rows, and tooltips.
     Aid { does: AidMsg }
     /// What finished off the UI thread.
@@ -80,6 +83,9 @@ pub enum Job {
     Host { job: HostJob }
     Native { job: NativeJob }
     Ai { does: AiWork }
+    Note { does: NoteJob }
+    /// For the worker that keeps plugins' programs (`programs.blood`).
+    Program { order: ProgramOrder }
 }
 
 /// What the worker finished.
@@ -99,6 +105,9 @@ pub enum Landed {
     Settings { news: SettingsNews }
     Native { done: NativeDone }
     Ai { done: AiLanded }
+    Note { done: NoteDone }
+    /// The last a plugin's program said on its error output.
+    ProgramSaid { plugin: str, text: str }
 }
 
 pub struct State {
@@ -133,6 +142,9 @@ pub struct State {
     pub toast: Option<str> = .None
     pub plugins: Plugins
     pub native: Native
+    /// The widgets over root search, in the user's order.
+    pub cards: Vec<Card> = []
+    pub notes: Notes = Notes {}
     pub host: Host
     pub ai: QuickAi
     pub aids: Aids = Aids {}
@@ -175,7 +187,7 @@ pub fn State.load(move store: bloodtype.store.Store, resources: str, config: str
     let prefs = store.read<std.json.Value>("preferences") ?? .Null
     let disabled = store.read<Vec<str>>("disabled-plugins") ?? []
     let ai = QuickAi.load(store.scope("ai"), now_ms)
-    let s = State { ai: move ai, settings: move settings, native: move native, theme: move theme, host: move host, store: move store, resources: resources.clone(), config: config.clone(), catalog: move catalog, plugins: Plugins { calls: [], prefs, disabled }, list: Lines.empty(), menu: Lines.empty(), now_ms, started_ms: now_ms, pid }
+    let s = State { cards: load_cards(store), notes: Notes.load(store), ai: move ai, settings: move settings, native: move native, theme: move theme, host: move host, store: move store, resources: resources.clone(), config: config.clone(), catalog: move catalog, plugins: Plugins { calls: [], prefs, disabled }, list: Lines.empty(), menu: Lines.empty(), now_ms, started_ms: now_ms, pid }
     restyle(mut s)
     refresh(mut s)
     publish_servers(mut s)

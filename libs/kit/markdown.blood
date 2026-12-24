@@ -339,7 +339,8 @@ priv fn body<Msg>(mut look: Look, mut v: ui.View<Msg>, b: Body, laid: Laid, r: R
                 if !open {
                     if copy(text) is .Some(msg) {
                         v.row("corner", ui.Box { justify: .End, pad: ui.Insets { left: 0.0, right: 8.0, top: 10.0, bottom: 0.0, specified: true } }) { mut v =>
-                            let button = v.style(ui.Style { radius: 6.0, hover_bg: .Some(p.over(fill, .Control)) })
+                            // Over a long line, so filled.
+                            let button = v.style(ui.Style { radius: 6.0, bg: .Some(fill), hover_bg: .Some(p.over(fill, .Control)) })
                             v.row("copy", ui.Box { w: .Fixed(26.0), h: .Fixed(26.0), align: .Center, justify: .Center, style: button }) { mut v =>
                                 v.on_click(msg)
                                 look.icons.draw(mut v, "pages", "bloodtype-copy", 13.0, p.rgba(.SecondaryText))

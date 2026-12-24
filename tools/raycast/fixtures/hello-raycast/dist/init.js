@@ -93,15 +93,6 @@ async function call(name, method, ...args) {
     release();
   }
 }
-async function ask(name, method, ...args) {
-  asking++;
-  try {
-    return await call(name, method, ...args);
-  } finally {
-    asking--;
-    changed();
-  }
-}
 function warn(message) {
   service("Log").Warn(message);
 }
@@ -171,13 +162,66 @@ function missing() {
   const values = preferences();
   return active().filter((p) => p.required && p.type !== "checkbox" && !values[p.name]).map((p) => p.title);
 }
-var context = null, config, out = 0, asking = 0, listeners, warned, sessions, command = null, launchType = "userInitiated", closed = false, secrets;
+var context = null, config, pace, out = 0, asking = 0, listeners, warned, sessions, command = null, launchType = "userInitiated", closed = false, secrets;
 var init_host = __esm(() => {
   config = { id: "", name: "", title: "", owner: "", version: "", preferences: [], commands: [], assets: [] };
+  pace = { turn: () => null, loading: false };
   listeners = [];
   warned = new Set;
   sessions = [];
   secrets = {};
+});
+
+function slug(name) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+function isRaycasts(url) {
+  return /^https?:\/\/([^/]+\.)?oauth(-proxy)?\.raycast\.com(\/|$)|^https?:\/\/(www\.)?raycast\.com\/redirect/i.test(url);
+}
+var REDIRECT = "http://127.0.0.1:8000/callback", PROVIDERS;
+var init_providers = __esm(() => {
+  PROVIDERS = {
+    github: { name: "GitHub", token: "Create one at github.com/settings/tokens, with the scopes you want it to have.", hosts: ["api.github.com"] },
+    linear: { name: "Linear", token: "Create a personal API key at linear.app/settings/account/security.", hosts: ["api.linear.app"] },
+    notion: { name: "Notion", token: "Create an internal integration at notion.so/my-integrations, copy its secret, and connect your pages to it.", hosts: ["api.notion.com"] },
+    slack: { name: "Slack", token: "Create an app at api.slack.com/apps, give it user token scopes, install it, and copy the User OAuth Token (xoxp-…).", hosts: ["slack.com"] },
+    asana: { name: "Asana", token: "Create a personal access token at app.asana.com/0/my-apps.", hosts: ["app.asana.com"] },
+    todoist: { name: "Todoist", token: "Copy the API token from Todoist's Settings → Integrations → Developer.", hosts: ["api.todoist.com"] },
+    spotify: {
+      name: "Spotify",
+      hosts: ["api.spotify.com"],
+      flow: { authorizeUrl: "https://accounts.spotify.com/authorize", tokenUrl: "https://accounts.spotify.com/api/token", about: `Create an app at developer.spotify.com/dashboard, with the redirect URI ${REDIRECT}.` }
+    },
+    google: {
+      name: "Google",
+      hosts: ["www.googleapis.com", "people.googleapis.com"],
+      flow: { authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth", tokenUrl: "https://oauth2.googleapis.com/token", about: "Create an OAuth client of the type Desktop app at console.cloud.google.com, and turn on the APIs the extension uses." }
+    },
+    zoom: {
+      name: "Zoom",
+      hosts: ["api.zoom.us"],
+      flow: { authorizeUrl: "https://zoom.us/oauth/authorize", tokenUrl: "https://zoom.us/oauth/token", about: `Create a user-managed app at marketplace.zoom.us, with the redirect URL ${REDIRECT}, and copy its public client ID.` }
+    },
+    jira: { name: "Jira", hosts: ["api.atlassian.com"] }
+  };
+});
+
+function answered(url, body) {
+  const sent = typeof body === "string" ? body : "";
+  for (const [code, tokens] of Array.from(exchanges)) {
+    if (!sent.includes(code) && !url.includes(code))
+      continue;
+    exchanges.delete(code);
+    return JSON.stringify(tokens);
+  }
+  if (isRaycasts(url))
+    throw new Error("This part of the extension signs in through Raycast's servers, which Blood Type doesn't use.");
+  return;
+}
+var exchanges, linearKey = (url, authorization) => /^https:\/\/api\.linear\.app\//.test(url) ? authorization.replace(/^Bearer (?=lin_api_)/i, "") : authorization;
+var init_exchanges = __esm(() => {
+  init_providers();
+  exchanges = new Map;
 });
 
 function plainHeaders(given) {
@@ -248,6 +292,12 @@ async function fetch2(input, init) {
   }
   if (body !== undefined && body !== null && typeof body !== "string")
     throw new Error("fetch: only string and URLSearchParams bodies work in Blood Type.");
+  const here = answered(url, body);
+  if (here)
+    return new Response2(here, { headers: { "content-type": "application/json" }, url });
+  for (const k of Object.keys(headers))
+    if (k.toLowerCase() === "authorization")
+      headers[k] = linearKey(url, headers[k]);
   const request = { method: (options.method || "GET").toUpperCase(), headers };
   if (typeof body === "string")
     request.body = body;
@@ -261,9 +311,15 @@ async function fetch2(input, init) {
 var NativeHeaders;
 var init_fetch = __esm(() => {
   init_host();
+  init_exchanges();
+  init_exchanges();
   NativeHeaders = Headers;
 });
 
+function homedir() {
+  const found = /^(\/Users\/[^/]+|(?:\/var)?\/home\/[^/]+|\/root)(?:\/|$)/.exec(environment().supportPath || "");
+  return found ? found[1] : "~";
+}
 var environment = () => service("Environment").Get() || {}, platform = () => environment().platform === "linux" ? "linux" : "darwin", arch = () => "";
 var init_os = __esm(() => {
   init_host();
@@ -414,7 +470,29 @@ var init_globals = __esm(() => {
     JSON,
     Object,
     Array,
-    Promise
+    Promise,
+    Function,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    Symbol,
+    Map,
+    Set,
+    WeakMap,
+    Error,
+    TypeError,
+    RangeError,
+    SyntaxError,
+    ArrayBuffer,
+    DataView,
+    Uint8Array,
+    parseInt,
+    parseFloat,
+    isNaN,
+    isFinite,
+    encodeURIComponent,
+    decodeURIComponent
   });
   slice = Array.prototype.slice;
   Array.prototype.slice = function(from, to) {
@@ -551,7 +629,7 @@ class Renderer {
     }
     if (type && type.$consumer) {
       const ctx = type.$consumer;
-      return this.nodes(props.children(scope.has(ctx) ? scope.get(ctx) : ctx.initial), path + "/c", scope);
+      return this.nodes(props.children(scope.has(ctx.$provider) ? scope.get(ctx.$provider) : ctx.initial), path + "/c", scope);
     }
     if (type && type.$kind)
       return [this.host(what, path + "/" + type.$kind, scope)];
@@ -669,10 +747,14 @@ function useEffect(run, deps) {
   h.deps = deps;
   fiber.effects.push(h);
 }
+function createContext(initial) {
+  const ctx = { $provider: "context-" + ++contexts, initial };
+  return Object.assign({}, ctx, { Provider: { $provider: ctx.$provider }, Consumer: { $consumer: ctx } });
+}
 function useContext(ctx) {
   if (!fiber)
     throw new Error("useContext was called outside of a component");
-  return fiber.scope.has(ctx) ? fiber.scope.get(ctx) : ctx.initial;
+  return fiber.scope.has(ctx.$provider) ? fiber.scope.get(ctx.$provider) : ctx.initial;
 }
 function Suspense(props) {
   return props.children;
@@ -766,10 +848,50 @@ function classBody(type, given) {
   }, []);
   return made;
 }
-var Fragment = "$fragment", fiber = null, slot = 0, same = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => Object.is(v, b[i])), basic = (state, action) => typeof action === "function" ? action(state) : action, settled, isClass = (type) => type.$class === true;
+var Fragment = "$fragment", fiber = null, slot = 0, same = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => Object.is(v, b[i])), basic = (state, action) => typeof action === "function" ? action(state) : action, contexts = 0, settled, isClass = (type) => type.$class === true;
 var init_react = __esm(() => {
   init_host();
   settled = new WeakMap;
+});
+
+function files(service2, method, path) {
+  if (typeof service(service2)[method] !== "function")
+    throw new Error("This version of Blood Type can only copy and paste text: update it to copy files");
+  return call(service2, method, [path]);
+}
+async function copy(content, options) {
+  if (options && options.concealed)
+    warnOnce("Clipboard.copy: `concealed` does nothing, so the copy shows in Clipboard History.");
+  const file = fileOf(content);
+  return file ? files("Clipboard", "WriteFiles", file) : call("Clipboard", "WriteText", words(content));
+}
+async function paste(content) {
+  const file = fileOf(content);
+  return file ? files("Paste", "Files", file) : call("Paste", "Text", words(content));
+}
+var words = (v) => v === null || v === undefined ? "" : typeof v === "object" ? String(v.text || v.file || v.html || "") : String(v), fileOf = (content) => content && typeof content === "object" && content.file ? String(content.file).replace(/^file:\/\//, "") : undefined;
+var init_clipboard = __esm(() => {
+  init_host();
+});
+
+async function followDeeplink(target) {
+  const link = /^[^:]+:\/\/extensions\/([^/?]+)\/([^/?]+)\/([^/?]+)\/?(?:\?(.*))?$/.exec(target);
+  if (!link) {
+    warnOnce(`${target.split("?")[0]} is a link to a part of Raycast that Blood Type doesn't have, so nothing happens.`);
+    return;
+  }
+  const [, , extension, command, query] = link;
+  if (decodeURIComponent(extension) !== config.name)
+    throw new Error("This link opens another Raycast extension, which Blood Type can't do");
+  const given = new URLSearchParams(query || ""), json = (name) => {
+    const v = given.get(name);
+    return v ? JSON.parse(v) : undefined;
+  };
+  await call("BloodType", "Run", "run", { action: `plugin:${config.id}.${decodeURIComponent(command)}`, arguments: json("arguments") || {}, context: json("context") });
+}
+var isDeeplink = (target) => /^(raycast|com\.raycast[\w.-]*):/i.test(target);
+var init_deeplink = __esm(() => {
+  init_host();
 });
 
 var LUCIDE, ICON_PREFIX = "raycast-icon:", Icon;
@@ -1279,12 +1401,12 @@ function fromText(text) {
   if (s.startsWith(ASSETS))
     return asset(s.slice(ASSETS.length).replace(/^\/+/, ""));
   if (s.startsWith("data:"))
-    return UNDRAWN;
+    return s.startsWith("data:image/") ? { url: s } : UNDRAWN;
   if (s.startsWith("file://"))
     return { file: decodeURIComponent(s.slice(7)) };
   if (s.startsWith("/") || s.startsWith("~/"))
     return PICTURE.test(s) ? { file: s } : { fileIcon: s };
-  if (config.assets.includes(s) || /\.(png|jpe?g|gif|webp|ico|svg)$/i.test(s))
+  if (config.assets.includes(s) || PICTURE.test(s))
     return asset(s);
   return { glyph: s };
 }
@@ -1326,6 +1448,8 @@ function toImage(like) {
 }
 function toMarkdown(text) {
   return String(text === null || text === undefined ? "" : text).replace(/!\[([^\]]*)\]\(([^)\s]+)([^)]*)\)/g, (whole, alt, target) => {
+    if (String(target).startsWith("data:"))
+      return whole;
     const [address, query] = String(target).split("?");
     const width = /raycast-width=(\d+)/.exec(query || ""), height = /raycast-height=(\d+)/.exec(query || "");
     const size = [width && "w=" + width[1], height && "h=" + height[1]].filter(Boolean).join("&");
@@ -1341,10 +1465,11 @@ function toMarkdown(text) {
     return whole;
   });
 }
-var ASSETS = "raycast-assets:", Color, NAMES, HEX, PICTURE, UNDRAWN, TAGGED;
+var ASSETS, Color, NAMES, HEX, PICTURE, UNDRAWN, TAGGED;
 var init_images = __esm(() => {
   init_host();
   init_icons();
+  ASSETS = typeof __rcAssets === "string" ? __rcAssets : "raycast-assets:";
   Color = {
     Blue: "raycast-blue",
     Green: "raycast-green",
@@ -1382,7 +1507,7 @@ var init_images = __esm(() => {
     gray: "#808080",
     grey: "#808080"
   };
-  PICTURE = /\.(png|jpe?g|gif|webp|ico)$/i;
+  PICTURE = /\.(png|jpe?g|gif|webp|ico|svg)$/i;
   UNDRAWN = { symbol: "image" };
   TAGGED = {
     url: (v) => v.url && { url: v.url },
@@ -1400,11 +1525,11 @@ function toShortcut(given) {
     return;
   return (s.modifiers || []).map((m) => MODIFIERS[m] || m).concat(KEYS[s.key] || String(s.key).toLowerCase()).join("+");
 }
-function slug(title) {
+function slug2(title) {
   return title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "action";
 }
 function idFor(panel, title) {
-  const base = slug(title);
+  const base = slug2(title);
   const n = panel.used[base] = (panel.used[base] || 0) + 1;
   return n === 1 ? base : base + "-" + n;
 }
@@ -1421,12 +1546,12 @@ function look(node, title) {
   const p = node.props;
   return { title: p.title === undefined ? title : String(p.title), icon: toImage(p.icon), shortcut: toShortcut(p.shortcut), style: p.style === "destructive" ? "destructive" : undefined };
 }
-function builtin(panel, node, title, spec, after, perform) {
-  if (typeof after !== "function" || panel.form)
+function builtin(panel, node, title, spec, after, perform, mine = false) {
+  if (typeof after !== "function" && !mine || panel.form)
     return Object.assign(look(node), spec);
   return own(panel, node, title, async () => {
     await perform();
-    return after();
+    return typeof after === "function" ? after() : undefined;
   });
 }
 function action(node, panel) {
@@ -1436,19 +1561,19 @@ function action(node, panel) {
       return own(panel, node, String(p.title || "Action"), () => p.onAction && p.onAction());
     case "Action.CopyToClipboard": {
       const content = words(p.content);
-      return builtin(panel, node, "Copy to Clipboard", { kind: "Copy", content }, p.onCopy && (() => p.onCopy(p.content)), () => call("Clipboard", "WriteText", content));
+      return builtin(panel, node, "Copy to Clipboard", { kind: "Copy", content }, p.onCopy && (() => p.onCopy(p.content)), () => copy(p.content), !!(p.content && p.content.file));
     }
     case "Action.Paste": {
       const content = words(p.content);
-      return builtin(panel, node, "Paste", { kind: "Paste", content }, p.onPaste && (() => p.onPaste(p.content)), () => call("Paste", "Text", content));
+      return builtin(panel, node, "Paste", { kind: "Paste", content }, p.onPaste && (() => p.onPaste(p.content)), () => paste(p.content), !!(p.content && p.content.file));
     }
     case "Action.Open": {
       const target = String(p.target || ""), app = appOf(p.application);
-      return builtin(panel, node, "Open", { kind: "Open", target, app }, p.onOpen && (() => p.onOpen(target)), () => openTarget(target, app));
+      return builtin(panel, node, "Open", { kind: "Open", target, app }, p.onOpen && (() => p.onOpen(target)), () => openTarget(target, app), isDeeplink(target));
     }
     case "Action.OpenInBrowser": {
       const url = String(p.url || "");
-      return builtin(panel, node, "Open in Browser", { kind: "OpenInBrowser", target: url }, p.onOpen && (() => p.onOpen(url)), () => call("Open", "Url", url));
+      return builtin(panel, node, "Open in Browser", { kind: "OpenInBrowser", target: url }, p.onOpen && (() => p.onOpen(url)), () => openTarget(url), isDeeplink(url));
     }
     case "Action.OpenWith":
       return Object.assign(look(node), { kind: "OpenWith", target: String(p.path || "") });
@@ -1495,10 +1620,13 @@ function action(node, panel) {
       return Object.assign(look(node), { kind: "CreateQuicklink", target: typeof q === "string" ? q : String(q.link || ""), name: q.name });
     }
     default:
+      warnOnce(`The action "${p.title || node.kind}" isn't shown: Blood Type has nothing like ${node.kind}.`);
       return null;
   }
 }
 async function openTarget(target, app) {
+  if (isDeeplink(target))
+    return followDeeplink(target);
   if (app)
     return call("Open", "With", target, app);
   return call("Open", /^[a-z][a-z0-9+.-]+:/i.test(target) ? "Url" : "Path", target.replace(/^file:\/\//, ""));
@@ -1532,10 +1660,12 @@ function flatten(actions) {
   return actions && [].concat(...actions.map((a) => a.section === undefined ? [a] : a.actions));
 }
 var handlerKey = (item, action) => (item === null ? "" : item) + `
-` + action, KEYS, MODIFIERS, words = (v) => v === null || v === undefined ? "" : typeof v === "object" ? String(v.text || v.file || v.html || "") : String(v), appOf = (app) => app ? typeof app === "string" ? app : app.path || app.name : undefined;
+` + action, KEYS, MODIFIERS, appOf = (app) => app ? typeof app === "string" ? app : app.path || app.name : undefined;
 var init_actions = __esm(() => {
   init_host();
   init_screens();
+  init_clipboard();
+  init_deeplink();
   init_images();
   KEYS = {
     return: "enter",
@@ -1646,7 +1776,7 @@ var init_form = __esm(() => {
 });
 
 function toView(nodes, root) {
-  const view = { data: null, handlers: new Map, dropdown: null, onSearch: null, onSelect: null, onLoadMore: null, onSubmit: null, fields: new Map };
+  const view = { data: null, loading: false, handlers: new Map, dropdown: null, onSearch: null, onSelect: null, onLoadMore: null, onSubmit: null, fields: new Map };
   const node = nodes.find((n) => n.kind === "List" || n.kind === "Grid" || n.kind === "Detail" || n.kind === "Form");
   if (!node)
     view.data = { kind: "detail", markdown: "" };
@@ -1656,6 +1786,7 @@ function toView(nodes, root) {
     view.data = form(node, root, view);
   else
     view.data = rows(node, root, view);
+  view.loading = !!node && node.props.isLoading === true;
   return view;
 }
 function panel(root, view, item) {
@@ -1910,8 +2041,7 @@ class Root {
           continue;
         }
         if (quiet < 25) {
-          quiet++;
-          await null;
+          await pace.turn(quiet++);
           continue;
         }
         if (done())
@@ -1923,7 +2053,7 @@ class Root {
           return;
         const change = nextChange();
         clearRaw(timer);
-        timer = setRaw(changed, left);
+        timer = setRaw(changed, pace.loading ? Math.min(left, 250) : left);
         await change;
         quiet = 0;
       }
@@ -1931,9 +2061,11 @@ class Root {
       clearRaw(timer);
     }
   }
-  async answer(ms = RENDER_MS, done = () => false) {
-    await this.settle(ms, () => pending() === 0 || done());
-    this.late = pending() > 0;
+  async answer(ms = RENDER_MS, done = () => false, loadingMs = LOADING_MS) {
+    const start = Date.now();
+    const loading = () => pace.loading && this.view.loading;
+    await this.settle(ms, () => pending() === 0 && !(loading() && Date.now() - start < loadingMs) || done());
+    this.late = pending() > 0 || loading() && Date.now() - start < MORE_MS;
     const data = Object.assign({}, this.view.data);
     if (data.kind === "form")
       data.fields = data.fields.map((f) => this.field(f));
@@ -1943,7 +2075,7 @@ class Root {
     return data;
   }
   more() {
-    return this.answer(MORE_MS, () => this.fingerprint() !== this.sent);
+    return this.answer(MORE_MS, () => this.fingerprint() !== this.sent, MORE_MS);
   }
   field(f) {
     if (!this.controlled(f.id) && this.edited(f.id))
@@ -2009,13 +2141,55 @@ function clearRaw(id) {
   if (id !== null)
     __rcTimers.clear(id);
 }
-var RENDER_MS = 4000, ACTION_MS = 1e4, MORE_MS = 60000, MOST_RENDERS = 60, text3 = (v) => JSON.stringify(v === undefined ? null : v);
+var RENDER_MS = 4000, ACTION_MS = 1e4, MORE_MS = 60000, LOADING_MS = 2500, MOST_RENDERS = 60, text3 = (v) => JSON.stringify(v === undefined ? null : v);
 var init_root = __esm(() => {
   init_react();
   init_host();
   init_screens();
   init_view();
 });
+
+function addPreferences(ctx, config) {
+  const add = (p, prefix) => {
+    const kinds = { password: "secret", checkbox: "checkbox", dropdown: "dropdown" };
+    const picked = p.data.find((d) => d.value === p.default);
+    ctx.AddPreference({
+      id: p.id,
+      title: prefix + p.title,
+      type: kinds[p.type] || "text",
+      description: p.description,
+      default: p.type === "password" ? undefined : picked ? picked.title : p.default,
+      options: p.type === "dropdown" ? p.data.map((d) => d.title) : undefined
+    });
+  };
+  for (const p of config.preferences)
+    add(p, "");
+  for (const c of config.commands)
+    for (const p of c.preferences)
+      add(p, c.title + ": ");
+}
+function register(ctx, config, does) {
+  addPreferences(ctx, config);
+  for (const command of config.commands) {
+    const { name, title, subtitle, keywords, icon } = command;
+    const shown = { id: name, title, subtitle, keywords, icon };
+    const run = (props) => does.run(command, props || {});
+    if (command.mode === "no-view") {
+      ctx.AddCommand(Object.assign({}, shown, { arguments: command.arguments, run }));
+      if (command.interval)
+        ctx.AddBackgroundTask({ id: name, on: { every: command.interval }, run: () => does.task(command) });
+    } else if (command.arguments.length) {
+      const view = name + "-view";
+      ctx.AddView(Object.assign({ id: view, title, icon, hidden: true }, does.hooks(view, name)));
+      ctx.AddCommand(Object.assign({}, shown, { arguments: command.arguments, run }));
+    } else
+      ctx.AddView(Object.assign({}, shown, does.hooks(name, name)));
+  }
+  if (config.commands.some((c) => c.mode === "view"))
+    ctx.AddView(Object.assign({ id: PUSHED, title: config.title, hidden: true }, does.hooks(PUSHED, null)));
+}
+var PUSHED = "raycast-pushed";
+var init_register = () => {};
 
 function draw(root, expand) {
   const outer = drawing;
@@ -2093,10 +2267,11 @@ async function open(command, props, query, filter, load) {
   roots.set(key, made);
   return made;
 }
-var PUSHED = "raycast-pushed", drawing = null, roots, targets, next = 1;
+var drawing = null, roots, targets, next = 1;
 var init_screens = __esm(() => {
   init_root();
   init_react();
+  init_register();
   roots = new Map;
   targets = new Map;
 });
@@ -2113,7 +2288,7 @@ async function load(loaders, name) {
   const missing2 = missing();
   if (missing2.length)
     throw new Error(`Set ${missing2.join(", ")} in Settings → Extensions → ${config.title} first`);
-  return entry(loaders[name](), name);
+  return entry(await loaders[name](), name);
 }
 async function noView(loaders, command, given) {
   enter(command.name, typeOf(given.launchType));
@@ -2132,37 +2307,19 @@ async function noView(loaders, command, given) {
     service("HUD").Show(toast);
   return nav || undefined;
 }
-function addPreferences(ctx, config2) {
-  const add = (p, prefix) => {
-    const kinds = { password: "secret", checkbox: "checkbox", dropdown: "dropdown" };
-    const picked = p.data.find((d) => d.value === p.default);
-    ctx.AddPreference({
-      id: p.id,
-      title: prefix + p.title,
-      type: kinds[p.type] || "text",
-      description: p.description,
-      default: p.type === "password" ? undefined : picked ? picked.title : p.default,
-      options: p.type === "dropdown" ? p.data.map((d) => d.title) : undefined
-    });
-  };
-  for (const p of config2.preferences)
-    add(p, "");
-  for (const c of config2.commands)
-    for (const p of c.preferences)
-      add(p, c.title + ": ");
-}
 function hooks(command, loaders) {
   const enter2 = (root, props) => {
     const name = command || (root ? root.command : "");
     enter(name, props && props.launchType);
     return name;
   };
-  const on = async (props, act) => {
+  const on = async (props, act, lost) => {
     const root = find(command || "", props);
     enter2(root, props);
-    return root && root.view ? act(root) : undefined;
+    return root && root.view ? act(root) : lost && lost();
   };
-  return {
+  const again = () => ({ reload: true });
+  const all = {
     async render(props, query, filter) {
       enter2(find(command || "", props), props);
       const root = await open(command || "", props, query, filter, () => load(loaders, command));
@@ -2181,28 +2338,28 @@ function hooks(command, loaders) {
         root.pick(filter);
       root.search(query);
       return root.answer();
-    }),
-    onLoadMore: (props) => on(props, (root) => {
+    }, () => all.render(props, query, filter)),
+    onLoadMore: (props, query, filter) => on(props, (root) => {
       if (root.late)
         return root.more();
       if (root.view && root.view.onLoadMore)
         root.view.onLoadMore();
       return root.answer();
-    }),
+    }, () => all.render(props, query, filter)),
     onAction: (action, item, props, date) => on(props, (root) => {
       const handlers = root.view.handlers;
       const handler = handlers.get(handlerKey(item, action)) || handlers.get(handlerKey(null, action));
       if (!handler)
         throw new Error(`No action "${action}" here any more`);
       return root.act(() => handler(date));
-    }),
+    }, again),
     onSubmit: (raw, props) => on(props, (root) => {
       const view = root.view, values = root.values(raw), given = {};
       for (const [id, field] of view.fields)
         given[id] = field.read(values[id]);
       Object.assign(root.typed, values);
       return root.act(() => view.onSubmit && view.onSubmit(given));
-    }),
+    }, again),
     onChange: (field, raw, props) => on(props, (root) => {
       const id = root.fieldId(field), values = root.values(raw), f = root.view.fields.get(id);
       Object.assign(root.typed, values);
@@ -2217,31 +2374,17 @@ function hooks(command, loaders) {
       return tell ? root.act(() => tell(item)) : root.late ? undefined : root.changes();
     })
   };
+  return all;
 }
 function launch2(ctx, config2, loaders) {
   attach(ctx, config2);
-  addPreferences(ctx, config2);
-  for (const command of config2.commands) {
-    const { name, title, subtitle, keywords, icon } = command;
-    const shown = { id: name, title, subtitle, keywords, icon };
-    if (command.mode === "no-view") {
-      ctx.AddCommand(Object.assign({}, shown, { arguments: command.arguments, run: (props) => noView(loaders, command, props || {}) }));
-      if (command.interval)
-        ctx.AddBackgroundTask({ id: name, on: { every: command.interval }, run: async () => {
-          await noView(loaders, command, { launchType: "background" });
-        } });
-    } else if (command.arguments.length) {
-      const view = name + "-view";
-      ctx.AddView(Object.assign({ id: view, title, icon, hidden: true }, hooks(name, loaders)));
-      ctx.AddCommand(Object.assign({}, shown, {
-        arguments: command.arguments,
-        run: (props) => ({ push: view, props: launch({ arguments: props.arguments, launchContext: props.context }) })
-      }));
-    } else
-      ctx.AddView(Object.assign({}, shown, hooks(name, loaders)));
-  }
-  if (config2.commands.some((c) => c.mode === "view"))
-    ctx.AddView(Object.assign({ id: PUSHED, title: config2.title, hidden: true }, hooks(null, loaders)));
+  register(ctx, config2, {
+    run: (command, props) => command.mode === "no-view" ? noView(loaders, command, props) : { push: command.name + "-view", props: launch({ arguments: props.arguments, launchContext: props.context }) },
+    task: async (command) => {
+      await noView(loaders, command, { launchType: "background" });
+    },
+    hooks: (_view, command) => hooks(command, loaders)
+  });
 }
 var typeOf = (launchType) => launchType === "background" ? "background" : "userInitiated";
 var init_launcher = __esm(() => {
@@ -2249,6 +2392,7 @@ var init_launcher = __esm(() => {
   init_screens();
   init_root();
   init_actions();
+  init_register();
 });
 
 async function showToast(options, title, message) {
@@ -2256,7 +2400,7 @@ async function showToast(options, title, message) {
   await toast.show();
   return toast;
 }
-var STYLES, next2 = 1, Toast;
+var STYLES, next2 = 1, Toast, Alert;
 var init_feedback = __esm(() => {
   init_host();
   init_actions();
@@ -2345,6 +2489,7 @@ var init_feedback = __esm(() => {
       service("Toast").Hide(this.id);
     }
   };
+  Alert = { ActionStyle: { Default: "default", Destructive: "destructive", Cancel: "cancel" } };
 });
 
 var LOCAL = "local:", store = () => service("Store"), keys = (prefix) => store().Keys().filter((k) => k.startsWith(prefix)), LocalStorage;
@@ -2374,6 +2519,251 @@ var init_storage = __esm(() => {
   };
 });
 
+var init_ai = __esm(() => {
+  init_host();
+});
+
+var NO_BROWSER = "Blood Type has no browser extension, so it can't read browser tabs", BrowserExtension;
+var init_windows = __esm(() => {
+  init_host();
+  BrowserExtension = {
+    async getTabs() {
+      throw new Error(NO_BROWSER);
+    },
+    async getContent() {
+      throw new Error(NO_BROWSER);
+    }
+  };
+});
+
+function Item(props) {
+  const { submenu } = useContext(Place);
+  const act = (item, title) => createElement(Action, { title, icon: item.icon, shortcut: item.shortcut, onAction: () => item.onAction({ type: "left-click" }) });
+  const other = props.alternate && props.alternate.props;
+  const actions = props.onAction && createElement(Panel, null, act(props, "Run"), other && other.onAction ? act(other, String(other.title)) : null);
+  return createElement(Row, {
+    title: props.title,
+    subtitle: props.subtitle,
+    icon: props.icon,
+    actions,
+    keywords: submenu ? [submenu] : undefined,
+    accessories: submenu ? [{ text: submenu, tooltip: props.tooltip }] : undefined
+  });
+}
+function Section(props) {
+  const place = useContext(Place);
+  const inner = createElement(Place.Provider, { value: { section: true, submenu: place.submenu } }, props.children);
+  return place.section ? inner : createElement(Rows, { title: props.title }, inner);
+}
+function Submenu(props) {
+  const place = useContext(Place), title = String(props.title);
+  const inner = createElement(Place.Provider, { value: { section: true, submenu: place.submenu ? `${place.submenu} › ${title}` : title } }, props.children);
+  return place.section ? inner : createElement(Rows, { title }, inner);
+}
+function Bar(props) {
+  return createElement(List, { isLoading: props.isLoading, navigationTitle: props.title || props.tooltip }, createElement(Fragment, null, props.children), createElement(Empty, { title: props.isLoading ? "Loading…" : "Nothing Here Now" }));
+}
+var List, Row, Rows, Empty, Panel, Action, Place, MenuBarExtra;
+var init_menubar = __esm(() => {
+  init_react();
+  List = component("List");
+  Row = component("List.Item");
+  Rows = component("List.Section");
+  Empty = component("List.EmptyView");
+  Panel = component("ActionPanel");
+  Action = component("Action");
+  Place = createContext({ section: false, submenu: "" });
+  MenuBarExtra = Object.assign(Bar, { Item, Section, Submenu, Separator: () => null });
+});
+
+class TokenSet {
+  accessToken;
+  refreshToken;
+  idToken;
+  expiresIn;
+  scope;
+  updatedAt;
+  constructor(t) {
+    this.accessToken = t.accessToken;
+    this.refreshToken = t.refreshToken;
+    this.idToken = t.idToken;
+    this.expiresIn = t.expiresIn;
+    this.scope = t.scope;
+    this.updatedAt = new Date(t.updatedAt === undefined ? Date.now() : t.updatedAt);
+  }
+  isExpired() {
+    return expired(this.expiresIn, this.updatedAt.getTime());
+  }
+}
+function expired(expiresIn, since) {
+  return typeof expiresIn === "number" && Date.now() > since + (expiresIn - 10) * 1000;
+}
+function known(client) {
+  const all = config.signIns || [], id = slug(client.providerId), name = slug(client.providerName);
+  return all.find((s) => s.id === id) || all.find((s) => s.id === name) || (all.length === 1 ? all[0] : undefined);
+}
+async function personalToken(client) {
+  const signIn = client && known(client);
+  if (!signIn)
+    return;
+  await loadSecrets();
+  const prefs = preferences();
+  const token = signIn.own && prefs[signIn.own] || signIn.token && prefs[signIn.token];
+  return token ? String(token).trim() : undefined;
+}
+async function read2(client) {
+  const text = await call("Secrets", "Get", at(client));
+  return text ? JSON.parse(text) : undefined;
+}
+function save(client, kept) {
+  return call("Secrets", "Set", at(client), JSON.stringify(kept));
+}
+function toKept(t) {
+  const pick = (a, b) => a === undefined || a === null ? b === null ? undefined : b : a;
+  const seconds = pick(t.accessToken === undefined ? t.expires_in : t.expiresIn, undefined);
+  return {
+    accessToken: String(pick(t.accessToken, t.access_token)),
+    refreshToken: pick(t.refreshToken, t.refresh_token),
+    idToken: pick(t.idToken, t.id_token),
+    expiresIn: seconds === undefined ? undefined : Number(seconds),
+    scope: pick(t.scope, undefined),
+    updatedAt: Date.now()
+  };
+}
+async function current(client) {
+  const kept = await read2(client);
+  if (!kept || !kept.clientId || !expired(kept.expiresIn, kept.updatedAt))
+    return kept;
+  if (!kept.refreshToken)
+    return;
+  const key = at(client);
+  let work = renewing.get(key);
+  if (!work) {
+    work = renew(client, kept).finally(() => {
+      renewing.delete(key);
+    });
+    renewing.set(key, work);
+  }
+  return work;
+}
+async function renew(client, old) {
+  const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: old.refreshToken, client_id: old.clientId });
+  const r = await fetch2(old.tokenUrl, { method: "POST", body: body.toString(), headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" } });
+  if (r.status === 400 || r.status === 401) {
+    await client.removeTokens();
+    return;
+  }
+  if (!r.ok)
+    throw new Error(`${client.providerName} couldn't renew the sign-in (${r.status}). Try again later.`);
+  const next = toKept(await r.json());
+  const kept = Object.assign({}, old, next, { refreshToken: next.refreshToken || old.refreshToken, idToken: next.idToken || old.idToken, scope: next.scope || old.scope });
+  await save(client, kept);
+  return kept;
+}
+async function signIn(client, flow) {
+  const about = known(client);
+  await loadSecrets();
+  const clientId = about && about.client ? String(preferences()[about.client] || "").trim() : "";
+  const usable = (url) => url && !isRaycasts(url) ? url : undefined;
+  const authorizeUrl = about && about.authorizeUrl || usable(flow.authorizeUrl), tokenUrl = about && about.tokenUrl || usable(flow.tokenUrl);
+  if (!clientId || !authorizeUrl || !tokenUrl)
+    throw new SignInNeeded(client.providerName, about ? about.how : "It signs in through Raycast, which Blood Type can't do.", false);
+  if (quiet || launchType === "background")
+    throw new SignInNeeded(client.providerName, "", true);
+  const extra = new URLSearchParams(flow.extraParameters || {}).toString();
+  const provider = slug(client.providerId);
+  let raw;
+  try {
+    raw = await call("OAuth", "SignIn", {
+      provider,
+      clientId,
+      tokenUrl,
+      authorizeUrl: extra ? authorizeUrl + (authorizeUrl.includes("?") ? "&" : "?") + extra : authorizeUrl,
+      scopes: (flow.scope || "").split(/\s+/).filter(Boolean)
+    });
+  } finally {
+    await call("OAuth", "SignOut", provider);
+  }
+  const answer = flow.parse ? flow.parse(raw) : raw;
+  if (!answer || !answer.access_token)
+    throw new Error(`${client.providerName} answered without a token${raw && raw.error ? ": " + (raw.error_description || raw.error) : ""}`);
+  const kept = Object.assign(toKept(answer), { clientId, tokenUrl });
+  await save(client, kept);
+  return kept;
+}
+
+class PKCEClient {
+  redirectMethod;
+  providerName;
+  providerId;
+  providerIcon;
+  description;
+  constructor(options) {
+    this.redirectMethod = options.redirectMethod;
+    this.providerName = options.providerName;
+    this.providerId = options.providerId || options.providerName;
+    this.providerIcon = options.providerIcon;
+    this.description = options.description;
+  }
+  async authorizationRequest(options) {
+    const state = "bloodtype-" + Date.now().toString(36), { endpoint, clientId, scope, extraParameters } = options;
+    return {
+      endpoint,
+      clientId,
+      scope,
+      extraParameters,
+      state,
+      codeVerifier: state,
+      codeChallenge: state,
+      redirectURI: "http://127.0.0.1/callback",
+      toURL: () => endpoint + (endpoint.includes("?") ? "&" : "?") + new URLSearchParams(Object.assign({ client_id: clientId, response_type: "code", scope, state }, extraParameters)).toString()
+    };
+  }
+  async authorize(request) {
+    const personal = await personalToken(this);
+    let kept = personal ? { accessToken: personal } : null;
+    if (!kept) {
+      const url = request.url ? new URL(request.url) : null;
+      kept = await signIn(this, url ? { authorizeUrl: url.origin + url.pathname, scope: url.searchParams.get("scope") || "" } : { authorizeUrl: request.endpoint, scope: request.scope, extraParameters: request.extraParameters });
+    }
+    const code = "bloodtype-code-" + Date.now().toString(36) + "-" + exchanges.size;
+    exchanges.set(code, { access_token: kept.accessToken, token_type: "Bearer", expires_in: kept.expiresIn, scope: kept.scope, id_token: kept.idToken });
+    return { authorizationCode: code };
+  }
+  async setTokens(given) {
+    const next = toKept(given), old = await read2(this);
+    const ours = old && old.clientId && old.accessToken === next.accessToken;
+    await save(this, ours ? Object.assign({}, next, { refreshToken: old.refreshToken, clientId: old.clientId, tokenUrl: old.tokenUrl }) : next);
+  }
+  async getTokens() {
+    const personal = await personalToken(this);
+    if (personal)
+      return new TokenSet({ accessToken: personal });
+    const kept = await current(this);
+    return kept && new TokenSet(kept.clientId ? Object.assign({}, kept, { refreshToken: undefined }) : kept);
+  }
+  async removeTokens() {
+    await call("Secrets", "Delete", at(this));
+  }
+}
+var SignInNeeded, quiet = false, at = (client) => "oauth:" + (client.providerId || "default"), renewing;
+var init_oauth = __esm(() => {
+  init_host();
+  init_fetch();
+  init_providers();
+  SignInNeeded = class SignInNeeded extends Error {
+    ready;
+    provider;
+    constructor(provider, how, ready) {
+      super(ready ? `Sign in to ${provider} first: open one of ${config.title}'s commands` : `Sign in to ${provider} first. ${how}`);
+      this.name = "SignInNeeded";
+      this.provider = provider;
+      this.ready = ready;
+    }
+  };
+  renewing = new Map;
+});
+
 function isFullDay(d) {
   return !!d && d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0;
 }
@@ -2384,17 +2774,25 @@ function useNavigation() {
 async function popToRoot(options) {
   navigate({ popToRoot: true, clearSearchBar: !options || options.clearSearchBar !== false });
 }
-var Metadata, Dropdown, List, Grid, Detail, DatePicker, Form, ActionPanel, Action, chord = (key, ...modifiers) => ({ modifiers, key }), Keyboard, getPreferenceValues = () => preferences(), environment2, AI;
+var Metadata, Dropdown, List2, Grid, Detail, DatePicker, Form, ActionPanel, Action2, Image, chord = (key, ...modifiers) => ({ modifiers, key }), Keyboard, Clipboard, getPreferenceValues = () => preferences(), environment2, clearClipboard, getLocalStorageItem, setLocalStorageItem, removeLocalStorageItem, allLocalStorageItems, clearLocalStorage, ActionPanelSection, ActionPanelSubmenu, ListItem, ListSection, CopyToClipboardAction, OpenAction, OpenInBrowserAction, OpenWithAction, PasteAction, PushAction, ShowInFinderAction, SubmitFormAction, FormTextField, FormTextArea, FormCheckbox, FormDatePicker, FormDropdown, FormDropdownItem, FormDropdownSection, FormTagPicker, FormTagPickerItem, FormSeparator, ToastStyle, AlertActionStyle, ImageMask;
 var init_api = __esm(() => {
   init_host();
   init_screens();
   init_actions();
   init_react();
+  init_feedback();
+  init_storage();
+  init_ai();
   init_images();
+  init_clipboard();
+  init_windows();
   init_icons();
   init_images();
   init_feedback();
   init_storage();
+  init_menubar();
+  init_oauth();
+  init_windows();
   Metadata = component("Metadata", {
     Label: component("Metadata.Label"),
     Link: component("Metadata.Link"),
@@ -2402,7 +2800,7 @@ var init_api = __esm(() => {
     TagList: component("Metadata.TagList", { Item: component("Metadata.TagList.Item") })
   });
   Dropdown = component("Dropdown", { Item: component("Dropdown.Item"), Section: component("Dropdown.Section") });
-  List = component("List", {
+  List2 = component("List", {
     Item: component("List.Item", { Detail: component("List.Item.Detail", { Metadata }) }),
     Section: component("List.Section"),
     EmptyView: component("List.EmptyView"),
@@ -2433,7 +2831,7 @@ var init_api = __esm(() => {
     LinkAccessory: component("Form.LinkAccessory")
   });
   ActionPanel = component("ActionPanel", { Section: component("ActionPanel.Section"), Submenu: component("ActionPanel.Submenu"), Item: component("Action") });
-  Action = component("Action", {
+  Action2 = component("Action", {
     Style: { Regular: "regular", Destructive: "destructive" },
     CopyToClipboard: component("Action.CopyToClipboard"),
     Paste: component("Action.Paste"),
@@ -2448,8 +2846,10 @@ var init_api = __esm(() => {
     ToggleQuickLook: component("Action.ToggleQuickLook"),
     PickDate: component("Action.PickDate", { Type: { Date: "date", DateTime: "datetime" }, isFullDay }),
     CreateSnippet: component("Action.CreateSnippet"),
-    CreateQuicklink: component("Action.CreateQuicklink")
+    CreateQuicklink: component("Action.CreateQuicklink"),
+    InstallMCPServer: component("Action.InstallMCPServer")
   });
+  Image = { Mask: { Circle: "circle", RoundedRectangle: "roundedRectangle" } };
   Keyboard = { Shortcut: { Common: {
     Copy: chord("c", "cmd", "shift"),
     CopyDeeplink: chord("c", "cmd", "shift"),
@@ -2469,6 +2869,19 @@ var init_api = __esm(() => {
     RemoveAll: chord("x", "ctrl", "shift"),
     ToggleQuickLook: chord("y", "cmd")
   } } };
+  Clipboard = {
+    copy,
+    paste,
+    clear: () => call("Clipboard", "WriteText", ""),
+    async readText(options) {
+      if (options && options.offset)
+        throw new Error("Clipboard.readText: Blood Type reads only the latest copy (offset 0).");
+      return await call("Clipboard", "ReadText") || undefined;
+    },
+    async read(options) {
+      return { text: await Clipboard.readText(options) || "" };
+    }
+  };
   environment2 = {
     get appearance() {
       return service("Environment").Get().appearance || "dark";
@@ -2511,15 +2924,35 @@ var init_api = __esm(() => {
     textSize: "medium",
     isDevelopment: false,
     supportsANSI: false,
-    canAccess: (api) => api === AI
+    canAccess: (api) => !!api && api !== BrowserExtension
   };
-  AI = {
-    Creativity: { None: "none", Low: "low", Medium: "medium", High: "high", Maximum: "maximum" },
-    Model: {},
-    async ask(prompt) {
-      return (await ask("BloodType", "Run", "ai.ask", { prompt: String(prompt) })).text;
-    }
-  };
+  clearClipboard = Clipboard.clear;
+  ({ getItem: getLocalStorageItem, setItem: setLocalStorageItem, removeItem: removeLocalStorageItem, allItems: allLocalStorageItems, clear: clearLocalStorage } = LocalStorage);
+  ActionPanelSection = ActionPanel.Section;
+  ActionPanelSubmenu = ActionPanel.Submenu;
+  ListItem = List2.Item;
+  ListSection = List2.Section;
+  CopyToClipboardAction = Action2.CopyToClipboard;
+  OpenAction = Action2.Open;
+  OpenInBrowserAction = Action2.OpenInBrowser;
+  OpenWithAction = Action2.OpenWith;
+  PasteAction = Action2.Paste;
+  PushAction = Action2.Push;
+  ShowInFinderAction = Action2.ShowInFinder;
+  SubmitFormAction = Action2.SubmitForm;
+  FormTextField = Form.TextField;
+  FormTextArea = Form.TextArea;
+  FormCheckbox = Form.Checkbox;
+  FormDatePicker = Form.DatePicker;
+  FormDropdown = Form.Dropdown;
+  FormDropdownItem = Form.Dropdown.Item;
+  FormDropdownSection = Form.Dropdown.Section;
+  FormTagPicker = Form.TagPicker;
+  FormTagPickerItem = Form.TagPicker.Item;
+  FormSeparator = Form.Separator;
+  ToastStyle = Toast.Style;
+  AlertActionStyle = Alert.ActionStyle;
+  ImageMask = Image.Mask;
 });
 
 class EventEmitter {
@@ -2656,6 +3089,227 @@ var init_child_process = __esm(() => {
   execSync = never("execSync");
   execFileSync = never("execFileSync");
   spawnSync = never("spawnSync");
+});
+
+var same3 = (v) => v, service2 = (id) => (o) => {
+  const { name, flow } = PROVIDERS[id];
+  return new OAuthService(Object.assign({}, o, {
+    client: new PKCEClient({ redirectMethod: "web", providerName: o.providerName || name, providerId: o.providerId || id, description: o.description }),
+    clientId: o.clientId || "",
+    authorizeUrl: o.authorizeUrl || (flow ? flow.authorizeUrl : ""),
+    tokenUrl: o.tokenUrl || (flow ? flow.tokenUrl : "")
+  }));
+}, OAuthService, Detail2, Panel2, Action3;
+var init_signin = __esm(() => {
+  init_react();
+  init_host();
+  init_screens();
+  init_oauth();
+  init_providers();
+  OAuthService = class OAuthService {
+    static asana = service2("asana");
+    static github = service2("github");
+    static google = service2("google");
+    static jira = service2("jira");
+    static linear = service2("linear");
+    static slack = service2("slack");
+    static zoom = service2("zoom");
+    static notion = service2("notion");
+    static spotify = service2("spotify");
+    static todoist = service2("todoist");
+    client;
+    clientId;
+    scope;
+    authorizeUrl;
+    tokenUrl;
+    refreshTokenUrl;
+    extraParameters;
+    bodyEncoding;
+    personalAccessToken;
+    onAuthorize;
+    tokenResponseParser;
+    tokenRefreshResponseParser;
+    constructor(o) {
+      this.client = o.client;
+      this.clientId = o.clientId;
+      this.scope = Array.isArray(o.scope) ? o.scope.join(" ") : o.scope || "";
+      this.authorizeUrl = o.authorizeUrl;
+      this.tokenUrl = o.tokenUrl;
+      this.refreshTokenUrl = o.refreshTokenUrl;
+      this.extraParameters = o.extraParameters;
+      this.bodyEncoding = o.bodyEncoding;
+      this.personalAccessToken = o.personalAccessToken;
+      this.onAuthorize = o.onAuthorize;
+      this.tokenResponseParser = o.tokenResponseParser || same3;
+      this.tokenRefreshResponseParser = o.tokenRefreshResponseParser || same3;
+      this.authorize = this.authorize.bind(this);
+    }
+    async authorize() {
+      if (this.personalAccessToken)
+        return this.personalAccessToken;
+      const kept = await this.client.getTokens();
+      if (kept && !kept.isExpired())
+        return kept.accessToken;
+      return (await signIn(this.client, { authorizeUrl: this.authorizeUrl, tokenUrl: this.tokenUrl, scope: this.scope, extraParameters: this.extraParameters, parse: this.tokenResponseParser })).accessToken;
+    }
+  };
+  Detail2 = component("Detail");
+  Panel2 = component("ActionPanel");
+  Action3 = component("Action");
+});
+
+var Detail3, Panel3, Open;
+var init_sql = __esm(() => {
+  init_host();
+  init_react();
+  init_utils();
+  Detail3 = component("Detail");
+  Panel3 = component("ActionPanel");
+  Open = component("Action.Open");
+});
+
+function real(path) {
+  const p = String(path && path.href ? decodeURIComponent(path.pathname) : path);
+  if (p.startsWith(ASSETS))
+    throw new Error("fs: the extension's assets can't be read as files in Blood Type; import the data instead");
+  return p === "~" || p.startsWith("~/") ? homedir() + p.slice(1) : p;
+}
+async function sh(what, script, args, stdin) {
+  const ran = await call("Process", "Run", "/bin/sh", ["-c", script, "sh"].concat(args), stdin === undefined ? {} : { stdin });
+  if (ran.status === 0)
+    return ran.stdout;
+  const said = String(ran.stderr || "").trim();
+  const code = /no such file/i.test(said) || ran.status === 44 ? "ENOENT" : /permission denied/i.test(said) ? "EACCES" : /exists/i.test(said) ? "EEXIST" : "EIO";
+  throw Object.assign(new Error(`${code}: ${said || "failed"}, ${what} '${args[0]}'`), { code, path: args[0], syscall: what });
+}
+
+class Entry {
+  name;
+  kind;
+  constructor(name, kind) {
+    this.name = name;
+    this.kind = kind;
+  }
+  isDirectory() {
+    return this.kind === "directory";
+  }
+  isFile() {
+    return this.kind === "file";
+  }
+  isSymbolicLink() {
+    return this.kind === "link";
+  }
+}
+var Stats, statWith = (flags) => async (path) => {
+  const format = platform() === "linux" ? `stat ${flags} -c '%s %Y %F'` : `stat ${flags} -f '%z %m %HT'`;
+  return new Stats(await sh("stat", `${format} -- "$1"`, [real(path)]));
+}, promises, back = (fn) => (...args) => {
+  const done = args.pop();
+  fn(...args).then((v) => done(null, v), (e) => done(e));
+}, readFile, writeFile, appendFile, readdir, stat, lstat, access, mkdir, unlink, rm, rmdir, rename, copyFile, constants, never2 = (name) => () => {
+  throw new Error(`fs.${name} is not available synchronously in the Blood Type sandbox: use fs.promises`);
+}, existsSync, readFileSync, writeFileSync, appendFileSync, readdirSync, statSync, lstatSync, accessSync, mkdirSync, unlinkSync, rmSync, renameSync, copyFileSync, createReadStream, createWriteStream, watch;
+var init_fs = __esm(() => {
+  init_host();
+  init_images();
+  init_os();
+  Stats = class Stats extends Entry {
+    size;
+    mtimeMs;
+    mtime;
+    constructor(line) {
+      const [size, seconds, ...kind] = line.trim().split(" ");
+      super("", /directory/i.test(kind.join(" ")) ? "directory" : /link/i.test(kind.join(" ")) ? "link" : "file");
+      this.size = Number(size);
+      this.mtimeMs = Number(seconds) * 1000;
+      this.mtime = new Date(this.mtimeMs);
+    }
+  };
+  promises = {
+    async readFile(path, options) {
+      const text = await sh("open", 'cat -- "$1"', [real(path)]);
+      return typeof options === "string" || options && options.encoding ? text : Buffer.from(text);
+    },
+    async writeFile(path, data) {
+      await sh("open", 'cat > "$1"', [real(path)], String(data));
+    },
+    async appendFile(path, data) {
+      await sh("open", 'cat >> "$1"', [real(path)], String(data));
+    },
+    async readdir(path, options) {
+      const lines = (await sh("scandir", 'cd -- "$1" && ls -1Ap', [real(path)])).split(`
+`).filter(Boolean);
+      const all = lines.map((l) => l.endsWith("/") ? new Entry(l.slice(0, -1), "directory") : new Entry(l, "file"));
+      return options && options.withFileTypes ? all : all.map((e) => e.name);
+    },
+    stat: statWith("-L"),
+    lstat: statWith(""),
+    async access(path) {
+      await sh("access", 'test -e "$1" || exit 44', [real(path)]);
+    },
+    async mkdir(path, options) {
+      await sh("mkdir", options && options.recursive ? 'mkdir -p -- "$1"' : 'mkdir -- "$1"', [real(path)]);
+    },
+    async unlink(path) {
+      await sh("unlink", 'rm -- "$1"', [real(path)]);
+    },
+    async rm(path, options) {
+      const o = options || {};
+      await sh("rm", `rm ${o.recursive ? "-r " : ""}${o.force ? "-f " : ""}-- "$1"`, [real(path)]);
+    },
+    async rmdir(path) {
+      await sh("rmdir", 'rmdir -- "$1"', [real(path)]);
+    },
+    async rename(from, to) {
+      await sh("rename", 'mv -f -- "$1" "$2"', [real(from), real(to)]);
+    },
+    async copyFile(from, to) {
+      await sh("copyfile", 'cp -- "$1" "$2"', [real(from), real(to)]);
+    }
+  };
+  readFile = back(promises.readFile);
+  writeFile = back(promises.writeFile);
+  appendFile = back(promises.appendFile);
+  readdir = back(promises.readdir);
+  stat = back(promises.stat);
+  lstat = back(promises.lstat);
+  access = back(promises.access);
+  mkdir = back(promises.mkdir);
+  unlink = back(promises.unlink);
+  rm = back(promises.rm);
+  rmdir = back(promises.rmdir);
+  rename = back(promises.rename);
+  copyFile = back(promises.copyFile);
+  constants = { F_OK: 0, R_OK: 4, W_OK: 2, X_OK: 1 };
+  existsSync = never2("existsSync");
+  readFileSync = never2("readFileSync");
+  writeFileSync = never2("writeFileSync");
+  appendFileSync = never2("appendFileSync");
+  readdirSync = never2("readdirSync");
+  statSync = never2("statSync");
+  lstatSync = never2("lstatSync");
+  accessSync = never2("accessSync");
+  mkdirSync = never2("mkdirSync");
+  unlinkSync = never2("unlinkSync");
+  rmSync = never2("rmSync");
+  renameSync = never2("renameSync");
+  copyFileSync = never2("copyFileSync");
+  createReadStream = never2("createReadStream");
+  createWriteStream = never2("createWriteStream");
+  watch = never2("watch");
+});
+
+var readFile2, writeFile2, appendFile2, readdir2, stat2, lstat2, access2, mkdir2, unlink2, rm2, rmdir2, rename2, copyFile2, fs_promises_default;
+var init_fs_promises = __esm(() => {
+  init_fs();
+  ({ readFile: readFile2, writeFile: writeFile2, appendFile: appendFile2, readdir: readdir2, stat: stat2, lstat: lstat2, access: access2, mkdir: mkdir2, unlink: unlink2, rm: rm2, rmdir: rmdir2, rename: rename2, copyFile: copyFile2 } = promises);
+  fs_promises_default = Object.assign({ constants }, promises);
+});
+
+var init_stream_json = __esm(() => {
+  init_fs_promises();
+  init_fetch();
+  init_utils();
 });
 
 function usePromise(fn, args, options) {
@@ -2802,7 +3456,7 @@ async function showFailureToast(error, options) {
   const o = options || {};
   return showToast({ style: Toast.Style.Failure, title: o.title || "Something went wrong", message: o.message || describe(error), primaryAction: o.primaryAction });
 }
-var FormValidation;
+var FormValidation, HALF_MS;
 var init_utils = __esm(() => {
   init_react();
   init_feedback();
@@ -2812,7 +3466,13 @@ var init_utils = __esm(() => {
   init_fetch();
   init_storage();
   init_child_process();
+  init_ai();
+  init_deeplink();
+  init_signin();
+  init_sql();
+  init_stream_json();
   FormValidation = { Required: "required" };
+  HALF_MS = 10 * 24 * 60 * 60 * 1000;
 });
 
 async function loadPlanets(kind) {
@@ -2868,7 +3528,7 @@ function PlanetDetail({ planet }) {
       ]
     }),
     actions: /* @__PURE__ */ jsx(ActionPanel, {
-      children: /* @__PURE__ */ jsx(Action, {
+      children: /* @__PURE__ */ jsx(Action2, {
         title: "Back",
         onAction: pop
       })
@@ -2885,26 +3545,26 @@ function Command() {
     setStarred((all) => all.concat(planet.id));
     await showToast({ style: Toast.Style.Success, title: "Starred", message: planet.name });
   }
-  const row = (planet) => /* @__PURE__ */ jsx(List.Item, {
+  const row = (planet) => /* @__PURE__ */ jsx(List2.Item, {
     id: planet.id,
     title: planet.name,
     subtitle: planet.kind,
     icon: { source: Icon.Globe, tintColor: planet.kind === "rocky" ? Color.Orange : "#8e4ec6" },
     keywords: [planet.kind],
     accessories: [{ text: `${planet.moons}`, icon: Icon.Moon, tooltip: "Moons" }, ...starred.includes(planet.id) ? [{ tag: { value: "Starred", color: Color.Yellow } }] : []],
-    detail: /* @__PURE__ */ jsx(List.Item.Detail, {
+    detail: /* @__PURE__ */ jsx(List2.Item.Detail, {
       markdown: `**${planet.name}** has ${planet.moons} moons.`
     }),
     actions: /* @__PURE__ */ jsx(ActionPanel, {
       children: [
-        /* @__PURE__ */ jsx(Action.Push, {
+        /* @__PURE__ */ jsx(Action2.Push, {
           title: "Show Details",
           icon: Icon.Eye,
           target: /* @__PURE__ */ jsx(PlanetDetail, {
             planet
           })
         }),
-        /* @__PURE__ */ jsx(Action, {
+        /* @__PURE__ */ jsx(Action2, {
           title: "Star",
           icon: Icon.Star,
           shortcut: { modifiers: ["cmd", "opt"], key: "s" },
@@ -2913,12 +3573,12 @@ function Command() {
         /* @__PURE__ */ jsx(ActionPanel.Section, {
           title: "Share",
           children: [
-            /* @__PURE__ */ jsx(Action.CopyToClipboard, {
+            /* @__PURE__ */ jsx(Action2.CopyToClipboard, {
               title: "Copy Name",
               content: planet.name,
               shortcut: Keyboard.Shortcut.Common.Copy
             }),
-            /* @__PURE__ */ jsx(Action.OpenInBrowser, {
+            /* @__PURE__ */ jsx(Action2.OpenInBrowser, {
               url: `https://example.com/${planet.id}`
             })
           ]
@@ -2926,28 +3586,28 @@ function Command() {
       ]
     })
   }, planet.id);
-  return /* @__PURE__ */ jsx(List, {
+  return /* @__PURE__ */ jsx(List2, {
     isLoading,
     isShowingDetail: true,
     searchBarPlaceholder: `Search planets (${renders})`,
-    searchBarAccessory: /* @__PURE__ */ jsx(List.Dropdown, {
+    searchBarAccessory: /* @__PURE__ */ jsx(List2.Dropdown, {
       tooltip: "Kind",
       storeValue: true,
       onChange: setKind,
       children: [
-        /* @__PURE__ */ jsx(List.Dropdown.Item, {
+        /* @__PURE__ */ jsx(List2.Dropdown.Item, {
           title: "All",
           value: "all"
         }),
-        /* @__PURE__ */ jsx(List.Dropdown.Section, {
+        /* @__PURE__ */ jsx(List2.Dropdown.Section, {
           title: "Kinds",
           children: [
-            /* @__PURE__ */ jsx(List.Dropdown.Item, {
+            /* @__PURE__ */ jsx(List2.Dropdown.Item, {
               title: "Rocky",
               value: "rocky",
               icon: Icon.Circle
             }),
-            /* @__PURE__ */ jsx(List.Dropdown.Item, {
+            /* @__PURE__ */ jsx(List2.Dropdown.Item, {
               title: "Giants",
               value: "giant"
             })
@@ -2956,11 +3616,11 @@ function Command() {
       ]
     }),
     children: [
-      /* @__PURE__ */ jsx(List.EmptyView, {
+      /* @__PURE__ */ jsx(List2.EmptyView, {
         title: "No planets",
         icon: Icon.MagnifyingGlass
       }),
-      /* @__PURE__ */ jsx(List.Section, {
+      /* @__PURE__ */ jsx(List2.Section, {
         title: "Planets",
         subtitle: `${data?.length ?? 0}`,
         children: data?.map(row)
@@ -3009,7 +3669,7 @@ function Command3() {
   });
   return /* @__PURE__ */ jsx(Form, {
     actions: /* @__PURE__ */ jsx(ActionPanel, {
-      children: /* @__PURE__ */ jsx(Action.SubmitForm, {
+      children: /* @__PURE__ */ jsx(Action2.SubmitForm, {
         title: "Save Note",
         onSubmit: handleSubmit
       })
@@ -3160,7 +3820,7 @@ function Command4(props) {
 
 ${planet.name}: ${radius}`,
     actions: /* @__PURE__ */ jsx(ActionPanel, {
-      children: /* @__PURE__ */ jsx(Action.Paste, {
+      children: /* @__PURE__ */ jsx(Action2.Paste, {
         content: radius
       })
     })
@@ -3207,7 +3867,7 @@ function Command5() {
           title: name,
           content: { color },
           actions: /* @__PURE__ */ jsx(ActionPanel, {
-            children: /* @__PURE__ */ jsx(Action.CopyToClipboard, {
+            children: /* @__PURE__ */ jsx(Action2.CopyToClipboard, {
               content: name
             })
           })

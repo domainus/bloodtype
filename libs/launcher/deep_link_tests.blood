@@ -1,0 +1,52 @@
+/// A link comes from anywhere: what it can and can't say.
+namespace bloodtype.launcher
+
+priv fn refused(url: str) -> bool { DeepLink.parse(url) is .Err(_) }
+
+test "a link names an action, its text and its arguments" {
+    let url = "bloodtype://run/plugin:notes.new?text=caf%C3%A9+%26+tea&arg.title=a%3Db"
+    assert(DeepLink.parse(url) == .Ok(.Run { id: .PluginCommand { plugin: "notes", command: "new" }, text: .Some("café & tea"), arguments: [("title", "a=b")] }))
+    assert(DeepLink.parse("BloodType://open?query=2%2B2") == .Ok(.Open { query: .Some("2+2") }))
+    assert(DeepLink.parse("bloodtype://open") == .Ok(.Open { query: .None }))
+}
+
+test "every link Copy Deeplink makes reads back" {
+    let ids: Vec<ActionId> = [.App("com.apple.Safari"), .App("/Apps/A b?.app"), .Command("camera.open"), .Ask("linear"), .PluginItem { plugin: "q", group: "links", item: "a/b&c=d#e%20" }]
+    for id in ids { assert(DeepLink.parse(deep_link(id)) == .Ok(.Run { id: id.clone(), text: .None, arguments: [] })) }
+}
+
+test "a link can't change Blood Type, open a file or name a control command" {
+    for id in ["cmd:shell.quit", "cmd:settings.open", "cmd:shell.reload-plugins", "cmd:diag.capture", "cmd:window.reset", "launcher.summon", "file:/tmp/evil.command", "plugins.save", "permissions.set", ""] {
+        assert(refused("bloodtype://run/${id}"))
+        assert(refused("bloodtype://run/${id.replace(".", "%2E")}"))
+    }
+    for path in ["", "quit", "plugins/save?id=x", "settings", "run", "run/", "open/../run/app:x", "RUN/app:x"] { assert(refused("bloodtype://${path}")) }
+}
+
+test "a garbled or tricky link is refused whole" {
+    for url in [
+        "", "bloodtype:", "bloodtype:/", "https://example.com", "javascript:alert(1)", " bloodtype://open", "é", "bloodtypé://open"
+        "bloodtype://open?query=%", "bloodtype://open?query=%zz", "bloodtype://open?query=%ff%fe", "bloodtype://open?query=%00", "bloodtype://open?query=a%1b[31m"
+        // The text turned around, and hidden.
+        "bloodtype://run/app:x?text=%E2%80%AEsafe", "bloodtype://run/app:x?text=a%E2%80%8Bb"
+        "bloodtype://run/app:x?text=a&text=b", "bloodtype://run/app:x?context=%7B%7D", "bloodtype://run/app:x?arg.=1", "bloodtype://open?text=a", "bloodtype://run/app:%0d%0ax%00"
+    ] { assert(refused(url)) }
+}
+
+test "a link can't carry more than the question shows" {
+    let long = ""
+    for _ in 0..401 { long.push("a") }
+    assert(refused("bloodtype://run/app:x?text=${long}"))
+    assert(!refused("bloodtype://run/app:x?text=${long[0..390]}"))
+    for _ in 0..4 { long = "${long}${long}" }
+    assert(refused("bloodtype://open?query=${long}"))
+}
+
+test "no link breaks the reader" {
+    verify.property(seed: 7, trials: 4000) { mut t =>
+        let bits = ["bloodtype://", "run/", "open", "?", "&", "=", "%", "%2", "%F0%9F", "app:x", "text", "arg.", "é", "#", "/", "\n"]
+        let url = if t.uint_span(0, 3) == 0 { "" } else { "bloodtype://" }
+        for _ in 0..t.uint_span(0, 9) { url.push(bits[t.uint_span(0, 15)]) }
+        match DeepLink.parse(url) { .Ok(.Run { id, .. }) => linkable(id), _ => true }
+    }
+}

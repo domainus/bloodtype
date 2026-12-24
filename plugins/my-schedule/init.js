@@ -10,7 +10,10 @@
 // - "check the camera, then join" is `BloodType.Run("run", { action: "cmd:camera.open", then })`:
 //   Open Camera, with this plugin's hidden `join` command as its ↵.
 const plugin = require("@bloodtype/plugin");
+const local = require("./local");
 const meeting = require("./meeting");
+const availability = require("./availability");
+const calendarApp = require("./calendar-app");
 
 const MINUTE = 60e3;
 const DAY = 24 * 60 * MINUTE;
@@ -20,6 +23,10 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
 const RESPONSE = { accepted: "Going", tentative: "Maybe", pending: "Not answered", declined: "Not going", organizer: "Your event", none: "No invitees" };
 // The banner's lead, from the "Ask to join" preference.
 const LEADS = { "When it starts": 0, "1 minute before": 1, "2 minutes before": 2, "5 minutes before": 5 };
+/** @type {Record<string, [number, number]>} */
+const HOURS = { "8:00 – 16:00": [8, 16], "9:00 – 17:00": [9, 17], "9:00 – 18:00": [9, 18], "10:00 – 18:00": [10, 18] };
+/** Block Time's lengths, in minutes. */
+const LENGTHS = { "15 minutes": 15, "30 minutes": 30, "45 minutes": 45, "1 hour": 60, "1.5 hours": 90, "2 hours": 120, "3 hours": 180, "4 hours": 240 };
 const PRIVACY = "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars";
 
 /** @param {number} n */
@@ -29,29 +36,28 @@ const plural = (n, one) => `${count(n)} ${one}${n === 1 ? "" : "s"}`;
 
 /** "2:00 PM" (with `ampm`) or "2:00". */
 function clock(ms, ampm = true) {
-    const d = new Date(ms);
-    const h = d.getHours();
-    const t = `${((h + 11) % 12) + 1}:${String(d.getMinutes()).padStart(2, "0")}`;
+    const d = local.date(ms);
+    const h = d.getUTCHours();
+    const t = `${((h + 11) % 12) + 1}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
     return ampm ? `${t} ${h < 12 ? "AM" : "PM"}` : t;
 }
 
 /** Midnight at the start of `ms`'s day, local time. */
 function midnight(ms) {
-    const d = new Date(ms);
-    d.setHours(0, 0, 0, 0);
-    return d.getTime();
+    const d = local.date(ms);
+    return local.moment(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
 }
 
 /** "Monday, December 14" */
 function longDay(ms) {
-    const d = new Date(ms);
-    return `${DAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`;
+    const d = local.date(ms);
+    return `${DAYS[d.getUTCDay()]}, ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
 }
 
 /** "Tue, Dec 15" */
 function shortDay(ms) {
-    const d = new Date(ms);
-    return `${DAYS[d.getDay()].slice(0, 3)}, ${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}`;
+    const d = local.date(ms);
+    return `${DAYS[d.getUTCDay()].slice(0, 3)}, ${MONTHS[d.getUTCMonth()].slice(0, 3)} ${d.getUTCDate()}`;
 }
 
 /** Minutes until `ms`, rounded up: "in 1 min" at 20 seconds out (Tinycast's countdown). */
@@ -84,6 +90,15 @@ module.exports = plugin.defineLauncher((ctx) => {
     const BloodType = ctx.GetService("BloodType");
     const Preferences = ctx.GetService("Preferences");
     const Toast = ctx.GetService("Toast");
+    const Clipboard = ctx.GetService("Clipboard");
+    const Process = ctx.GetService("Process");
+    const HUD = ctx.GetService("HUD");
+    const Alert = ctx.GetService("Alert");
+    // Only the Mac has calendars here yet, so what works on them shows only there.
+    const mac = ctx.GetService("Environment").Get().platform === "macos";
+
+    /** Before anything that reads or writes a time of day: the local clock, for the days shown here. */
+    const readClock = () => local.load((query) => BloodType.Run("calc", { query }), Date.now() - DAY, Date.now() + 11 * DAY);
 
     /** Opens `link` in its desktop app when it has one, else in the browser. */
     async function openLink(link) {
@@ -168,6 +183,8 @@ module.exports = plugin.defineLauncher((ctx) => {
             { kind: "Push", title: "Show Details", view: "event", props: { event: e }, shortcut: "cmd+i" },
         );
         if (link) actions.push({ kind: "Copy", title: "Copy Meeting Link", content: meeting.webUrl(link), shortcut: "cmd+shift+c" });
+        if (e.attendees > 1) actions.push({ id: "email", title: "Email Attendees", shortcut: "cmd+shift+e" });
+        actions.push({ section: "", actions: [{ id: "delete", title: "Delete Event", shortcut: "ctrl+x", style: "destructive" }] });
         return {
             id: e.id,
             title: e.title || "(No Title)",
@@ -211,6 +228,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             // Opening the view is the gesture that may ask for access (never a background task).
             const access = await Calendar.RequestAccess();
             if (access !== "granted") return noAccess(access);
+            await readClock();
             const now = Date.now();
             const today = midnight(now);
             const tomorrow = midnight(today + DAY + 2 * 3600e3);
@@ -222,7 +240,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             const todays = shown.filter((e) => e.start < tomorrow);
             const ahead = todays.filter((e) => counts(e) && e.start > now).length;
 
-            const hour = new Date(now).getHours();
+            const hour = local.date(now).getUTCHours();
             const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
             const planned = todays.filter(counts).length;
             const body = planned === 0 ? "Nothing is planned for today." : `You have **${plural(planned, "event")}** today${ahead ? ` and **${count(ahead)}** still to come.` : ", and they're all done."}`;
@@ -250,24 +268,128 @@ module.exports = plugin.defineLauncher((ctx) => {
                         items: list.filter((c) => c.source === source).map((c) => ({ title: c.title, value: c.id, icon: { asset: "assets/calendar.png", tint: c.color } })),
                     })),
                 },
-                emptyView: { icon: { asset: "assets/calendar.png" }, title: "Nothing Scheduled", description: "No events today or tomorrow." },
+                actions: [
+                    { kind: "Push", title: "Block Time", view: "block", shortcut: "cmd+shift+b" },
+                    { id: "availability", title: "Copy Availability", shortcut: "cmd+shift+a" },
+                ],
+                emptyView: { icon: { asset: "assets/calendar.png" }, title: "Nothing Scheduled", description: "No events today or tomorrow.", actions: [{ kind: "Push", title: "Block Time", view: "block" }] },
             };
         },
         async onAction(action, id, props) {
             const access = await Calendar.Access();
-            if (access !== "granted") return;
+            if (access !== "granted") return undefined;
+            if (action === "availability") return copyAvailability();
+            await readClock();
             const now = Date.now();
             const events = await Calendar.Events(midnight(now), midnight(now) + 3 * DAY);
             const e = events.find((x) => x.id === id);
             if (!e) {
                 await Toast.Show({ title: "This event is no longer available", style: "failure" });
-                return;
+                return undefined;
             }
             if (action === "join") await join(e, false);
             else if (action === "join-camera") await join(e, true);
             else if (action === "open") await Open.Url(`ical://ekevent/${encodeURIComponent(e.itemId)}?method=show&options=more`);
+            else if (action === "email") await emailAttendees(e);
+            else if (action === "delete" && (await deleteEvent(e))) return { reload: true };
+            return undefined;
         },
     });
+
+    /** @returns {Promise<Nav | undefined>} */
+    async function copyAvailability() {
+        const access = await Calendar.RequestAccess();
+        if (access !== "granted") return { push: "schedule" };
+        await readClock();
+        const now = Date.now();
+        const hours = HOURS[String(Preferences.Get("hours"))] || HOURS["9:00 – 17:00"];
+        // Five weekdays are at most nine days away.
+        const events = await Calendar.Events(now, now + 10 * DAY);
+        const text = availability.text(availability.free(events.filter(counts), now, hours, 5), clock);
+        if (text) await Clipboard.WriteText(text);
+        HUD.Show(text ? "Availability copied" : "No free time in the next five workdays");
+        return undefined;
+    }
+
+    /** @param {CalendarEvent} e */
+    async function emailAttendees(e) {
+        const people = await Calendar.Attendees(e.id);
+        const emails = people.filter((p) => !p.me && p.email).map((p) => p.email);
+        if (emails.length) await Open.Url(availability.mailto(emails, e.title));
+        else Toast.Show("The calendar has no addresses for this event");
+    }
+
+    /** Asks, then deletes `e`; whether it is gone. @param {CalendarEvent} e */
+    async function deleteEvent(e) {
+        const calendar = (await Calendar.Calendars()).find((c) => c.id === e.calendar);
+        if (!calendar) return false;
+        const go = await Alert.Confirm({
+            title: `Delete “${e.title}”?`,
+            message: `${longDay(e.start)}${e.allDay ? "" : `, ${clock(e.start)}`}, from ${calendar.title}.${e.attendees > 1 ? " The calendar may tell the people invited." : ""}`,
+            primaryAction: { title: "Delete", style: "destructive" },
+        });
+        if (!go) return false;
+        const wrong = calendarApp.problem(await Process.Run("osascript", calendarApp.args(calendarApp.DELETE, calendar, e), { timeout: 60 }));
+        Toast.Show(wrong ? { style: "failure", title: "Not deleted", message: wrong } : { style: "success", title: `Deleted “${e.title}”` });
+        return !wrong;
+    }
+
+    if (mac) {
+        ctx.AddPreference({ id: "hours", title: "Working hours", type: "dropdown", options: Object.keys(HOURS), default: "9:00 – 17:00", description: "What Copy Availability looks at, on weekdays." });
+        ctx.AddCommand({ id: "availability", title: "Copy Availability", subtitle: "Calendar", icon: { asset: "assets/calendar.png", tint: "purple" }, keywords: ["free time", "when am i free"], run: copyAvailability });
+
+        /** What's wrong with the form's last submit, by field. @type {Record<string, string>} */
+        let errors = {};
+        const named = (/** @type {CalendarInfo} */ c) => `${c.title} · ${c.source}`;
+        /** The calendars that take a new event. */
+        const open = async () => (await Calendar.Calendars()).filter((c) => c.writable);
+
+        ctx.AddView({
+            id: "block",
+            title: "Block Time",
+            subtitle: "Calendar",
+            keywords: ["focus time", "new event", "busy"],
+            icon: { asset: "assets/calendar.png", tint: "purple" },
+            async render() {
+                const access = await Calendar.RequestAccess();
+                if (access !== "granted") return noAccess(access);
+                await readClock();
+                const shown = errors;
+                errors = {};
+                const calendars = (await open()).map(named);
+                if (!calendars.length) return { kind: "list", emptyView: { icon: { asset: "assets/calendar.png" }, title: "No Calendar to Write To", description: "Every calendar here is read-only. Add one in the Calendar app." } };
+                const half = 30 * MINUTE;
+                return {
+                    kind: "form",
+                    title: "Block Time",
+                    fields: [
+                        { id: "title", title: "Title", type: "text", value: "Focus", error: shown.title },
+                        { id: "start", title: "Starts", type: "datetime", value: local.iso(Math.ceil(Date.now() / half) * half), error: shown.start },
+                        { id: "length", title: "Length", type: "dropdown", options: Object.keys(LENGTHS), value: "1 hour" },
+                        { id: "calendar", title: "Calendar", type: "dropdown", options: calendars, value: calendars[0], storeValue: true, error: shown.calendar },
+                    ],
+                    actions: [{ id: "block", title: "Block Time" }],
+                };
+            },
+            async onSubmit(values) {
+                const title = String(values.title || "").trim();
+                const start = values.start ? new Date(String(values.start)).getTime() : NaN;
+                const calendar = (await open()).find((c) => named(c) === values.calendar);
+                if (!title) errors.title = "It needs a title";
+                if (!isFinite(start)) errors.start = "Give a day and time";
+                if (!calendar) errors.calendar = "Pick a calendar";
+                if (Object.keys(errors).length) return { reload: true };
+                const end = start + (LENGTHS[String(values.length)] || 60) * MINUTE;
+                const wrong = calendarApp.problem(await Process.Run("osascript", calendarApp.args(calendarApp.BLOCK, calendar, { title, start, end }), { timeout: 60 }));
+                if (wrong) {
+                    Toast.Show({ style: "failure", title: "Not blocked", message: wrong });
+                    return undefined;
+                }
+                Toast.Show({ style: "success", title: `Blocked ${shortDay(start)}, ${clock(start)} – ${clock(end)}` });
+                return { pop: true };
+            },
+        });
+    }
 
     ctx.AddView({
         id: "event",
@@ -355,6 +477,45 @@ module.exports = plugin.defineLauncher((ctx) => {
             }
             // Nothing in the next day: look again in a few hours (the day turns).
             return { next: due ? due.start - lead * MINUTE : now + 6 * 3600e3 };
+        },
+    });
+
+    // Only the Mac's calendars can be read yet.
+    if (!ctx.AddWidget || ctx.GetService("Environment").Get().platform !== "macos") return;
+    ctx.AddWidget({
+        id: "next",
+        title: "Next Event",
+        description: "The event that runs now or comes next, today or tomorrow. ↵ joins its meeting.",
+        icon: { asset: "assets/calendar.png", tint: "purple" },
+        every: "1m",
+        async render() {
+            /** @type {ActionSpec} */
+            const schedule = { kind: "Push", title: "Open My Schedule", view: "schedule" };
+            // Never asks: the view does, when the user opens it.
+            if ((await Calendar.Access()) !== "granted") return { subtitle: "Open My Schedule to allow your calendars", actions: [schedule] };
+            const now = Date.now();
+            const tomorrow = midnight(midnight(now) + DAY + 2 * 3600e3);
+            const e = nextOf(await Calendar.Events(now, midnight(tomorrow + DAY + 2 * 3600e3)), now);
+            if (!e) return { subtitle: "Nothing else today or tomorrow", actions: [schedule] };
+            const link = linkOf(e);
+            const running = e.start <= now;
+            return {
+                title: running ? "Now" : e.start >= tomorrow ? "Tomorrow" : "Next Event",
+                value: e.title || "(No Title)",
+                subtitle: `${clock(e.start)} – ${clock(e.end)}`,
+                lines: e.location && !link ? [e.location] : [],
+                date: running ? undefined : e.start,
+                expires: e.end,
+                actions: link ? [{ id: e.id, title: `Join ${meeting.TITLES[link.provider]}`, icon: { asset: "assets/video.png", tint: meeting.COLORS[link.provider] } }, schedule] : [schedule],
+            };
+        },
+        async onAction(id) {
+            const now = Date.now();
+            const e = (await Calendar.Events(now - DAY, now + 3 * DAY)).find((x) => x.id === id);
+            if (!e) return void (await Toast.Show({ title: "This event is no longer available", style: "failure" }));
+            await join(e, cameraFirst());
+            // The camera, when it comes first, shows in the launcher.
+            return cameraFirst() ? undefined : { close: true };
         },
     });
 });

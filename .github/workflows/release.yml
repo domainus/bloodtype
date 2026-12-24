@@ -33,8 +33,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git clone --quiet --depth 1 --branch v0.0.19 https://github.com/anomalyco/blood "$RUNNER_TEMP/blood"
-          sh "$RUNNER_TEMP/blood/tools/install/install.sh" --version 0.0.19
+          git clone --quiet --depth 1 --branch v0.0.22 https://github.com/anomalyco/blood "$RUNNER_TEMP/blood"
+          sh "$RUNNER_TEMP/blood/tools/install/install.sh" --version 0.0.22
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
           clang --version
       - name: Signing certificate

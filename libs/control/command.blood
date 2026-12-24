@@ -226,6 +226,22 @@ pub enum AppCommand {
     @std.Json(rename: "camera.switch") CameraSwitch { @std.Json(omit_empty: true) camera: Option<str> = .None }
     @std.Json(rename: "camera.mirror") CameraMirror
     @std.Json(rename: "camera.close") CameraClose
+    @std.Json(rename: "widgets.list") WidgetsList
+    /// The widgets over root search, in order: at most three.
+    @std.Json(rename: "widgets.set") WidgetsSet { ids: Vec<str> }
+    /// The notes, those with every word of `query`, the last changed first.
+    @std.Json(rename: "notes.list") NotesList { @std.Json(omit_empty: true) query: Option<str> = .None }
+    @std.Json(rename: "notes.show") NotesShow { name: str }
+    /// Save a note that says `text`, or open an empty one in the floating window.
+    @std.Json(rename: "notes.new") NotesNew { @std.Json(omit_empty: true) text: Option<str> = .None }
+    /// Show note `name`, or the last one, in the floating window.
+    @std.Json(rename: "notes.open") NotesOpen { @std.Json(omit_empty: true) name: Option<str> = .None }
+    /// Show the floating window, or close it.
+    @std.Json(rename: "notes.toggle") NotesToggle
+    /// Move note `name` to the Trash.
+    @std.Json(rename: "notes.delete") NotesDelete { name: str }
+    /// Follow a `bloodtype://` link, as a click on one does: what it runs is asked about first.
+    @std.Json(rename: "link") Link { url: str }
     @std.Json(rename: "quit") Quit
 }
 

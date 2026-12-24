@@ -100,16 +100,19 @@ pub shareable service Accessibility {
     /// Whether Blood Type may use it. `ask` has macOS show its own question, once.
     fn trusted(ask: bool) -> bool
     /// Every window of the app `pid`, or of every app.
-    fn windows(pid: Option<i64>) -> Vec<WindowInfo> fails { Refused }
+    fn windows(session: bloodtype.platform.Session, pid: Option<i64>) -> Vec<WindowInfo> fails { Refused }
     /// The window of `pid` that a command acts on: its focused one, else its main one, else its first
     /// real one; never a sheet, a popover or a minimized window.
     fn focused_window(pid: i64) -> Option<WindowInfo> fails { Refused }
-    fn focus(window: WindowRef) fails { Refused }
+    fn focus(session: bloodtype.platform.Session, window: WindowRef) fails { Refused }
+    fn minimize(session: bloodtype.platform.Session, window: WindowRef) fails { Refused }
+    /// Presses its close button: the app may ask about unsaved work.
+    fn close(session: bloodtype.platform.Session, window: WindowRef) fails { Refused }
     /// Moves and resizes a window. Answers where it landed, read back from it: apps round sizes to
     /// their own grid or refuse to shrink.
     fn place(window: WindowRef, how: Placement) -> Rect fails { Refused }
     /// Enters or leaves the OS's own fullscreen. The switch itself animates on for a while after.
-    fn set_fullscreen(window: WindowRef, on: bool) fails { Refused }
+    fn set_fullscreen(session: bloodtype.platform.Session, window: WindowRef, on: bool) fails { Refused }
     /// Every display, in the OS's order. From a worker it waits for the main thread.
     fn screens() -> Vec<Screen> fails { Refused }
     /// Everything in the app's menu bar but the Apple menu, in order.
@@ -125,11 +128,23 @@ pub shareable service Accessibility {
 
 pub layer Accessibility.Native: Accessibility needs { FdSys, std.os.Libc, std.sys.Net, std.sys.Poll, Cf, AxSys, IconSys, AppSys, ClipSys, std.sys.Process, std.sys.Clock, std.sys.Fs } {
     fn trusted(ask: bool) -> bool { mac_trusted(ask) }
-    fn windows(pid: Option<i64>) -> Vec<WindowInfo> fails { Refused } { mac_windows(pid)? }
+    fn windows(session: bloodtype.platform.Session, pid: Option<i64>) -> Vec<WindowInfo> fails { Refused } {
+        if std.os.macos() { mac_windows(pid)? } else { [w.info.clone() for w in linux_windows(session, pid)?] }
+    }
     fn focused_window(pid: i64) -> Option<WindowInfo> fails { Refused } { mac_focused_window(pid)? }
-    fn focus(window: WindowRef) fails { Refused } { mac_focus(window)? }
+    fn focus(session: bloodtype.platform.Session, window: WindowRef) fails { Refused } {
+        if std.os.macos() { mac_focus(window)? } else { linux_window_do(session, window, .Focus)? }
+    }
+    fn minimize(session: bloodtype.platform.Session, window: WindowRef) fails { Refused } {
+        if std.os.macos() { mac_minimize(window)? } else { linux_window_do(session, window, .Minimize)? }
+    }
+    fn close(session: bloodtype.platform.Session, window: WindowRef) fails { Refused } {
+        if std.os.macos() { mac_close(window)? } else { linux_window_do(session, window, .Close)? }
+    }
     fn place(window: WindowRef, how: Placement) -> Rect fails { Refused } { mac_place(window, how)? }
-    fn set_fullscreen(window: WindowRef, on: bool) fails { Refused } { mac_fullscreen(window, on)? }
+    fn set_fullscreen(session: bloodtype.platform.Session, window: WindowRef, on: bool) fails { Refused } {
+        if std.os.macos() { mac_fullscreen(window, on)? } else { linux_fullscreen(session, window, on)? }
+    }
     fn screens() -> Vec<Screen> fails { Refused } { mac_screens()? }
     fn menus(pid: i64) -> Vec<MenuItem> fails { Refused } { mac_menus(pid)? }
     fn press_menu(pid: i64, path: Vec<str>) fails { Refused } { mac_press_menu(pid, path)? }

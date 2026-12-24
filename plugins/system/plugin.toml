@@ -3,5 +3,5 @@ id = "system"
 name = "System"
 version = "0.1.0"
 contract = "0.4"
-description = "Lock, sleep, restart, shut down, empty the Trash, toggle dark mode and more from root search."
-permissions = ["system"]
+description = "Lock, sleep, restart, shut down, empty the Trash, toggle dark mode, control sound and media, quit or restart apps and more from root search."
+permissions = ["system", "apps"]

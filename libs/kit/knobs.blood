@@ -16,7 +16,7 @@ pub enum Kind {
 pub struct Knob { pub key: str, pub kind: Kind, pub doc: str }
 
 pub const KNOBS: [Knob; 44] = [
-    Knob { key: "font", kind: .Text, doc: "The UI font: a family installed on this Mac, or a list (\"Inter, Helvetica\")." }
+    Knob { key: "font", kind: .Text, doc: "The UI font: a family installed on this Mac, or a list (\"Inter, Helvetica\"). \"system\" is macOS's own, and Inter elsewhere." }
     Knob { key: "mono_font", kind: .Text, doc: "The monospaced font (type styles with font = \"mono\")." }
     Knob { key: "display_font", kind: .Text, doc: "A display font for type styles with font = \"display\" (empty: the UI font)." }
     Knob { key: "panel_radius", kind: .Number { min: 0.0, max: 40.0, step: 1.0 }, doc: "The launcher's and Settings' corner radius." }
@@ -26,7 +26,7 @@ pub const KNOBS: [Knob; 44] = [
     Knob { key: "glow", kind: .Flag, doc: "Blur the launcher's hard shadow into a glow." }
     Knob { key: "search_height", kind: .Number { min: 40.0, max: 110.0, step: 1.0 }, doc: "The search field's height." }
     Knob { key: "search_rule", kind: .Number { min: 0.0, max: 6.0, step: 0.5 }, doc: "A line under the search field, in the border colour (0: none)." }
-    Knob { key: "search_icon", kind: .Text, doc: "What leads the search field: \"magnifier\", any text (\"→\", \"bloodtype:~$$\"), or empty for nothing." }
+    Knob { key: "search_icon", kind: .Text, doc: "What leads the search field: \"drop\", \"magnifier\", any text (\"→\", \"bloodtype:~$$\"), or empty for nothing." }
     Knob { key: "list_inset", kind: .Number { min: 0.0, max: 48.0, step: 1.0 }, doc: "The space between the launcher's sides and its rows." }
     Knob { key: "row_height", kind: .Number { min: 24.0, max: 64.0, step: 1.0 }, doc: "A result row's height." }
     Knob { key: "row_radius", kind: .Number { min: 0.0, max: 32.0, step: 1.0 }, doc: "A result row's corner radius (and the pick's)." }
@@ -57,7 +57,7 @@ pub const KNOBS: [Knob; 44] = [
     Knob { key: "card_shadow", kind: .Choice("none, hard, soft"), doc: "The shadow under Settings cards and the launcher's menus." }
     Knob { key: "sidebar_tiles", kind: .Choice("filled, glyph, mono"), doc: "How Settings' sidebar draws its icons." }
     Knob { key: "sidebar_accent", kind: .Flag, doc: "Fill the picked Settings tab with the accent; off, it is marked as the launcher marks its pick." }
-    Knob { key: "switch_radius", kind: .Number { min: 0.0, max: 11.0, step: 1.0 }, doc: "A switch's corner radius (11: round, 0: square)." }
+    Knob { key: "switch_radius", kind: .Number { min: 0.0, max: 12.0, step: 1.0 }, doc: "A switch's corner radius (12: round, 0: square)." }
     Knob { key: "button_case", kind: .Choice("normal, upper, lower"), doc: "How Settings' button labels are cased." }
     Knob { key: "button_shadow", kind: .Flag, doc: "Settings' buttons stand on the raised colour with a small hard shadow." }
 ]

@@ -1,0 +1,203 @@
+/// Letters as shapes, read from a TrueType font's own tables, since `svg` draws no text. Every read
+/// is checked, so a cut or odd font gives fewer letters rather than a trap.
+namespace bloodtype.os
+
+struct Outlines {
+    priv data: Vec<u8>
+    priv cmap: u64
+    priv loca: u64
+    priv glyf: u64
+    priv hmtx: u64
+    /// Whether `loca` holds four bytes a glyph, not two.
+    priv wide: bool
+    /// How many glyphs have an advance of their own; the rest share the last one's.
+    priv advances: u64
+    /// The font's units in one em.
+    priv em: f64
+}
+
+/// Where a glyph's own coordinates go: `x' = a x + c y + e`, `y' = b x + d y + f`.
+@derive(Copy)
+struct Placed { a: f64, b: f64, c: f64, d: f64, e: f64, f: f64 }
+
+priv struct Point { x: f64, y: f64, on: bool }
+
+/// A glyph made of others, which may be made of others themselves.
+priv const NESTED: u64 = 4
+
+priv fn byte(d: [u8], at: u64) -> u64 { if at < d.len() { d[at].to_u64() } else { 0 } }
+priv fn word(d: [u8], at: u64) -> u64 { byte(d, at) << 8 | byte(d, at + 1) }
+priv fn long(d: [u8], at: u64) -> u64 { word(d, at) << 16 | word(d, at + 2) }
+priv fn signed(d: [u8], at: u64) -> f64 { let n = word(d, at).to_f64(); if n >= 32768.0 { n - 65536.0 } else { n } }
+/// A 2.14 fixed-point number.
+priv fn fraction(d: [u8], at: u64) -> f64 { signed(d, at) / 16384.0 }
+
+priv fn table(d: [u8], tag: str) -> Option<u64> {
+    let name: [u8] = tag
+    for i in 0..word(d, 4) {
+        let at = 12 + i * 16
+        if at + 16 > d.len() { return .None }
+        if d[at..at + 4] == name { return .Some(long(d, at + 8)) }
+    }
+    .None
+}
+
+/// Reads the font in `data`. `.None` for one without TrueType shapes.
+fn Outlines.read(move data: Vec<u8>) -> Option<Outlines> {
+    let (.Some(head), .Some(hhea)) = (table(data, "head"), table(data, "hhea")) else { return .None }
+    let (.Some(cmap), .Some(loca)) = (table(data, "cmap"), table(data, "loca")) else { return .None }
+    let (.Some(glyf), .Some(hmtx)) = (table(data, "glyf"), table(data, "hmtx")) else { return .None }
+    // The table with every character when there is one (format 12), else the one with the first 65,536.
+    let best: Option<u64> = .None
+    for i in 0..word(data, cmap + 2) {
+        let at = cmap + long(data, cmap + 8 + i * 8)
+        let format = word(data, at)
+        if format == 12 { best = .Some(at) } else if format == 4 && best is .None { best = .Some(at) }
+    }
+    let .Some(chars) = best else { return .None }
+    let em = word(data, head + 18).to_f64()
+    let (wide, advances) = (word(data, head + 50) == 1, word(data, hhea + 34))
+    if em <= 0.0 || advances == 0 { return .None }
+    .Some(Outlines { data: move data, cmap: chars, loca, glyf, hmtx, wide, advances, em })
+}
+
+/// The glyph that draws `c`; 0 when the font has none.
+fn Outlines.glyph(o: Outlines, c: u64) -> u64 {
+    let d: [u8] = o.data
+    if word(d, o.cmap) == 12 {
+        for i in 0..long(d, o.cmap + 12) {
+            let at = o.cmap + 16 + i * 12
+            if at + 12 > d.len() || c < long(d, at) { return 0 }
+            if c <= long(d, at + 4) { return long(d, at + 8) + c - long(d, at) }
+        }
+        return 0
+    }
+    let twice = word(d, o.cmap + 6)
+    for i in 0..twice / 2 {
+        let at = o.cmap + 14 + i * 2
+        if c > word(d, at) { continue }
+        let first = word(d, at + 2 + twice)
+        if c < first { return 0 }
+        let (delta, range) = (word(d, at + 2 + twice * 2), word(d, at + 2 + twice * 3))
+        if range == 0 { return c + delta & 0xffff }
+        let g = word(d, at + 2 + twice * 3 + range + (c - first) * 2)
+        return if g == 0 { 0 } else { g + delta & 0xffff }
+    }
+    0
+}
+
+/// How far `glyph` moves the pen, in ems.
+fn Outlines.advance(o: Outlines, glyph: u64) -> f64 { word(o.data, o.hmtx + std.num.min(glyph, o.advances - 1) * 4).to_f64() / o.em }
+
+/// Adds `glyph` to `path` as SVG path data, `size` to the em, its origin on the baseline at (x, y).
+fn Outlines.trace(o: Outlines, glyph: u64, x: f64, y: f64, size: f64, mut path: str) {
+    let k = size / o.em
+    o.shape(glyph, Placed { a: k, b: 0.0, c: 0.0, d: -k, e: x, f: y }, 0, mut path)
+}
+
+priv fn Outlines.shape(o: Outlines, glyph: u64, p: Placed, depth: u64, mut path: str) {
+    let d: [u8] = o.data
+    let (from, to) = if o.wide { (long(d, o.loca + glyph * 4), long(d, o.loca + glyph * 4 + 4)) } else { (word(d, o.loca + glyph * 2) * 2, word(d, o.loca + glyph * 2 + 2) * 2) }
+    let at = o.glyf + from
+    if to <= from || at + 10 > d.len() { return }
+    if signed(d, at) < 0.0 { o.compound(at + 10, p, depth, mut path); return }
+    let contours = word(d, at)
+    if contours == 0 { return }
+    let count = word(d, at + 10 + (contours - 1) * 2) + 1
+    let pos = at + 10 + contours * 2
+    pos += 2 + word(d, pos)
+    // Flags, then every x, then every y, each a step from the one before.
+    let flags: Vec<u64> = []
+    while flags.len() < count {
+        if pos >= d.len() { return }
+        let flag = byte(d, pos)
+        pos += 1
+        flags.push(flag)
+        if flag & 8 != 0 { for _n in 0..byte(d, pos) { flags.push(flag) }; pos += 1 }
+    }
+    let xs = steps(d, mut pos, flags, count, 2, 16)
+    let ys = steps(d, mut pos, flags, count, 4, 32)
+    let first: u64 = 0
+    for c in 0..contours {
+        let end = word(d, at + 10 + c * 2) + 1
+        if end > count || end <= first { return }
+        let points = [Point { x: p.a * xs[i] + p.c * ys[i] + p.e, y: p.b * xs[i] + p.d * ys[i] + p.f, on: flags[i] & 1 == 1 } for i in first..end]
+        contour(points, mut path)
+        first = end
+    }
+}
+
+/// One axis of a glyph's points. `short` marks a step of one byte and `same` its sign, or without
+/// `short` that there is no step.
+priv fn steps(d: [u8], mut pos: u64, flags: [u64], count: u64, short: u64, same: u64) -> Vec<f64> {
+    let out: Vec<f64> = Vec.with_capacity(count)
+    let v: f64 = 0.0
+    for i in 0..count {
+        if flags[i] & short != 0 {
+            let n = byte(d, pos).to_f64()
+            v += if flags[i] & same != 0 { n } else { -n }
+            pos += 1
+        } else if flags[i] & same == 0 { v += signed(d, pos); pos += 2 }
+        out.push(v)
+    }
+    out
+}
+
+priv fn Outlines.compound(o: Outlines, start: u64, p: Placed, depth: u64, mut path: str) {
+    if depth >= NESTED { return }
+    let d: [u8] = o.data
+    let at = start
+    while at + 4 <= d.len() {
+        let (flags, glyph) = (word(d, at), word(d, at + 2))
+        at += 4
+        let (dx, dy): (f64, f64) = (0.0, 0.0)
+        if flags & 1 != 0 { dx = signed(d, at); dy = signed(d, at + 2); at += 4 } else {
+            let (a, b) = (byte(d, at).to_f64(), byte(d, at + 1).to_f64())
+            dx = if a > 127.0 { a - 256.0 } else { a }
+            dy = if b > 127.0 { b - 256.0 } else { b }
+            at += 2
+        }
+        // Without this flag they number points to match up, which hardly any font does.
+        if flags & 2 == 0 { dx = 0.0; dy = 0.0 }
+        let (a, b, c, e): (f64, f64, f64, f64) = (1.0, 0.0, 0.0, 1.0)
+        if flags & 8 != 0 { a = fraction(d, at); e = a; at += 2 }
+        else if flags & 64 != 0 { a = fraction(d, at); e = fraction(d, at + 2); at += 4 }
+        else if flags & 128 != 0 { a = fraction(d, at); b = fraction(d, at + 2); c = fraction(d, at + 4); e = fraction(d, at + 6); at += 8 }
+        o.shape(glyph, Placed {
+            a: p.a * a + p.c * b, b: p.b * a + p.d * b, c: p.a * c + p.c * e, d: p.b * c + p.d * e
+            e: p.a * dx + p.c * dy + p.e, f: p.b * dx + p.d * dy + p.f
+        }, depth + 1, mut path)
+        if flags & 32 == 0 { return }
+    }
+}
+
+/// A closed curve: a point that is off it bends the line between its neighbours, and halfway between
+/// two of those lies one that is on it.
+priv fn contour(points: [Point], mut path: str) {
+    let n = points.len()
+    if n < 2 { return }
+    let start = if points[0].on { points[0] } else if points[n - 1].on { points[n - 1] } else { halfway(points[0], points[n - 1]) }
+    draw_to(mut path, "M", start)
+    let bend: Option<Point> = .None
+    for i in 0..n {
+        let q = points[i]
+        if q.on {
+            if bend is .Some(b) { draw_to(mut path, "Q", b); draw_to(mut path, " ", q) } else if i > 0 { draw_to(mut path, "L", q) }
+            bend = .None
+        } else {
+            if bend is .Some(b) { draw_to(mut path, "Q", b); draw_to(mut path, " ", halfway(b, q)) }
+            bend = .Some(q)
+        }
+    }
+    if bend is .Some(b) { draw_to(mut path, "Q", b); draw_to(mut path, " ", start) }
+    path.push("Z")
+}
+
+priv fn halfway(a: Point, b: Point) -> Point { Point { x: (a.x + b.x) / 2.0, y: (a.y + b.y) / 2.0, on: true } }
+
+priv fn draw_to(mut path: str, letter: str, to: Point) {
+    path.push(letter)
+    std.text.push_f64_trimmed(mut path, to.x, 3)
+    path.push(" ")
+    std.text.push_f64_trimmed(mut path, to.y, 3)
+}

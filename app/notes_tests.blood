@@ -1,0 +1,111 @@
+/// The open note keeps in step with its file: nothing typed is lost, and nothing another program
+/// writes goes unseen.
+namespace bloodtype
+
+/// A note with what its machine doesn't know: whether typing is in no write yet, which timers and
+/// workers' answers are on their way, and whether the file changed since anyone looked.
+@derive(Copy, Eq, Hash, Show)
+priv struct NoteWalk { sync: Sync, typed: bool, timer: bool, writing: bool, reading: bool, news: bool, told: bool }
+
+@derive(Copy, Eq, Hash, Show)
+priv enum NoteStep { Key, Pause, WriteDone, WriteFails, OtherWrites, Told, ReadDone }
+
+priv struct NoteWalker {}
+
+priv fn walk_sync(mut w: NoteWalk, event: SyncEvent) {
+    let (next, does) = sync_step(w.sync, event)
+    w.sync = next
+    match does {
+        .Some(.Wait) => w.timer = true
+        // The write itself keeps what another program wrote aside.
+        .Some(.Write) => { w.writing = true; w.typed = false; w.news = false }
+        .Some(.Read) => w.reading = true
+        .Some(.Take) => w.news = false
+        .None => {}
+    }
+}
+
+impl verify.Model<NoteWalk, NoteStep> for NoteWalker {
+    fn init(_m: Self, mut out: Vec<NoteWalk>) { out.push(NoteWalk { sync: .Same, typed: false, timer: false, writing: false, reading: false, news: false, told: false }) }
+
+    fn actions(_m: Self, w: NoteWalk, mut out: Vec<NoteStep>) {
+        out.push(.Key)
+        out.push(.OtherWrites)
+        if w.timer { out.push(.Pause) }
+        if w.writing { out.push(.WriteDone); out.push(.WriteFails) }
+        if w.told { out.push(.Told) }
+        // The worker takes its jobs in order: a read asked for during a write lands after it.
+        if w.reading && !w.writing { out.push(.ReadDone) }
+    }
+
+    fn step(_m: Self, before: NoteWalk, a: NoteStep) -> Option<NoteWalk> {
+        let w = before
+        match a {
+            .Key => { w.typed = true; walk_sync(mut w, .Typed) }
+            .Pause => { w.timer = false; walk_sync(mut w, .Due) }
+            .WriteDone => { w.writing = false; walk_sync(mut w, .Wrote) }
+            .WriteFails => { w.writing = false; w.typed = true; walk_sync(mut w, .Failed) }
+            .OtherWrites => { w.news = true; w.told = true }
+            .Told => { w.told = false; walk_sync(mut w, .Heard) }
+            .ReadDone => { w.reading = false; walk_sync(mut w, .Read) }
+        }
+        .Some(w)
+    }
+
+    fn check(_m: Self, w: NoteWalk, mut broken: Vec<verify.FailureId>) {
+        if w.typed && !w.sync.unsaved() { broken.push(verify.FailureId.invariant("note", .Custom("what was typed is known to be unsaved"))) }
+        if w.typed && !w.timer && !w.writing && !(w.sync is .Stuck) { broken.push(verify.FailureId.invariant("note", .Custom("what was typed is on its way to the file"))) }
+        if (w.sync is .Writing | .Behind) != w.writing { broken.push(verify.FailureId.invariant("note", .Custom("the state says whether a write runs"))) }
+        if w.news && w.sync is .Same && !w.told && !w.reading { broken.push(verify.FailureId.invariant("note", .Custom("a change elsewhere is looked at"))) }
+    }
+}
+
+test "an open note loses no typing and misses no change elsewhere" {
+    let _ = verify.spec<NoteWalker, NoteWalk, NoteStep>(NoteWalker {}).explore(name: "note")
+}
+
+test "a note is called after its first line" {
+    assert(note_title("\n\n## Launch week \nmore") == .Some("Launch week"))
+    assert(note_title(" \n#\n") is .None)
+    assert(note_name("# A/B: test? \n") == .Some("A B test"))
+    assert(note_name("...hidden/../../x") == .Some("hidden .. .. x"))
+    assert(note_name("///") is .None)
+    assert(is_named("Groceries 2", "Groceries") && is_named("groceries", "Groceries"))
+    assert(!is_named("Groceries for May", "Groceries") && !is_named("Groceries ", "Groceries"))
+    assert(is_stamp("Note 2026-12-24 09.05.01") && !is_stamp("Note to self about the cat"))
+}
+
+test "a name from outside stays in the folder" {
+    for bad in ["", "../x", "a/b", ".git", "/etc/passwd"] { assert(!is_note_name(bad)) }
+    assert(is_note_name("Groceries 2"))
+}
+
+test "a write keeps what another program wrote, and renames without taking a name" {
+    provide { std.sys.MemFs } {
+        let .Wrote { aside, .. } = keep_paper(1, "/n", "a", "one", .None, .None) else { assert(false); return }
+        assert(aside is .None)
+        std.sys.Fs.write_atomic("/n/a.md", "theirs")?
+        let .Wrote { aside: kept, .. } = keep_paper(1, "/n", "a", "two", .Some("one"), .None) else { assert(false); return }
+        assert(kept == .Some("a (other copy)"))
+        assert(std.sys.Fs.read_text("/n/a (other copy).md")? == "theirs" && std.sys.Fs.read_text("/n/a.md")? == "two")
+        std.sys.Fs.write_atomic("/n/Groceries.md", "taken")?
+        let .Wrote { name, .. } = keep_paper(1, "/n", "a", "Groceries", .Some("two"), .Some("Groceries")) else { assert(false); return }
+        assert(name == "Groceries 2" && std.sys.Fs.read_text("/n/Groceries.md")? == "taken" && !std.sys.Fs.exists("/n/a.md")?)
+    }
+}
+
+test "the window opens where it was, or where it can be reached" {
+    let screens = [Monitor { key: "m", at: Spot { x: 0.0, y: 0.0 }, w: 1440.0, h: 900.0 }]
+    let was = NotePlace { x: 100.0, y: 200.0, w: 300.0, h: 300.0 }
+    assert(note_opening(was, screens, .None) == was)
+    let lost = NotePlace { x: 2000.0, ..was.clone() }
+    let back = note_opening(lost, screens, .None)
+    assert(back.x == 1100.0 && back.y == 80.0 && back.w == 300.0)
+    assert(note_opening(NotePlace {}, screens, .None).w > 0.0)
+}
+
+test "an edge sizes the window and stops at its least" {
+    let g = NoteGrab { grip: .Corner, from: Spot { x: 0.0, y: 0.0 }, place: NotePlace { x: 10.0, y: 10.0, w: 400.0, h: 400.0 } }
+    let to = g.to(Spot { x: 50.0, y: -900.0 })
+    assert(to.w == 450.0 && to.h == 160.0 && to.x == 10.0 && to.y == 10.0)
+}

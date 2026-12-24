@@ -1,0 +1,51 @@
+namespace bloodtype
+
+priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+    let bytes: [u8] = text
+    std.sys.Fs.write(path, bytes.to_vec())?
+}
+
+priv fn staged_home() -> bloodtype.platform.Paths needs { std.sys.Fs } fails { std.sys.IoError } {
+    put("/h/data/usage.json", "old")?
+    put("/h/data/camera.json", "kept")?
+    put("/h/data/restore/data/usage.json", "new")?
+    put("/h/data/restore/data/plugins/snippets/store.json", "snippets")?
+    put("/h/data/restore/config/plugins/mine/init.js", "mine")?
+    bloodtype.platform.Paths.under("/h")
+}
+
+test "a restore waits until it is ready" {
+    provide { std.sys.MemFs } {
+        let paths = staged_home()?
+        assert(!apply_restore(paths))
+        assert(std.sys.Fs.read_text("/h/data/usage.json")? == "old")
+    }
+}
+
+test "a ready restore replaces its files, keeps the others and happens once" {
+    provide { std.sys.MemFs } {
+        let paths = staged_home()?
+        put("/h/data/restore/ready", "")?
+        assert(apply_restore(paths))
+        assert(std.sys.Fs.read_text("/h/data/usage.json")? == "new")
+        assert(std.sys.Fs.read_text("/h/data/camera.json")? == "kept")
+        assert(std.sys.Fs.read_text("/h/data/plugins/snippets/store.json")? == "snippets")
+        assert(std.sys.Fs.read_text("/h/config/plugins/mine/init.js")? == "mine")
+        assert(!std.sys.Fs.exists("/h/data/restore")?)
+        assert(!apply_restore(paths))
+    }
+}
+
+test "a restore that can't move in is set aside, not tried again" {
+    provide { std.sys.MemFs } {
+        let paths = staged_home()?
+        put("/h/data/restore/ready", "")?
+        // A folder is where a file should go.
+        put("/h/data/plugins/snippets/store.json/x", "")?
+        assert(!apply_restore(paths))
+        assert(!std.sys.Fs.exists("/h/data/restore")?)
+        assert(std.sys.Fs.exists("/h/data/restore-failed/ready")?)
+        assert(!apply_restore(paths))
+    }
+}

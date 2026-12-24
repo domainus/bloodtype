@@ -39,6 +39,18 @@ Blood Type calls small programs for what a Wayland app may not do by itself. A m
 | Trash | `gio` | |
 | Volume | `wpctl` (WirePlumber) | |
 | File search | `plocate` or `locate` | As fresh as its last `updatedb`. |
+| Searching inside files | `baloosearch6`, `rg` or `grep` | |
+| Switch Windows, running apps | none on Plasma; `xdotool` on X11 | Other Wayland desktops don't let an app list windows, and the command says so. |
+| The app a copy came from | `kdotool` or `xdotool` | Clipboard History's Disabled Applications needs it. |
+| Text in pictures | `tesseract` | Without it, pictures are read once it is installed. |
+| Play, pause, next, previous | `gdbus`, and a player that speaks MPRIS | |
+| Bluetooth | `bluetoothctl` | |
+| Browser history, Firefox bookmarks | `sqlite3` | Open tabs are for macOS only. |
+| Dictation | `pw-record` or `parecord`, and `whisper-cli` ([whisper.cpp](https://github.com/ggml-org/whisper.cpp)) | |
+| Focus | `kdotool` or `xdotool` | It blocks apps, not websites. |
+| Raycast extensions | [`bun`](https://bun.sh) | Parts made in Swift or for macOS alone don't run. |
+
+Window layouts and Auto Quit are for macOS only.
 | Choosing files | `zenity` or `kdialog` | |
 | Saved secrets | `secret-tool` (libsecret), and a wallet that answers it | |
 | Notifications | `notify-send` | |
@@ -115,7 +127,7 @@ sudo unzip wgpu-linux-x86_64-release.zip 'include/*' 'lib/*' -d /usr/local
 
 # Blood, once
 curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
-sh install.sh --version 0.0.19
+sh install.sh --version 0.0.22
 export PATH="$HOME/.blood/bin:$PATH"
 
 # Blood Type, from a clone of this repository
@@ -260,6 +272,15 @@ On Bazzite (Fedora 45, `45.20261221`, x86_64), Plasma on Wayland with KWin 6.8.4
 - Pasting lands in a Wayland app and an XWayland app, with `ydotool` alone.
 - Hidden, it uses no measurable processor time (one tick of 10 ms or none in five seconds).
 - A translated Raycast extension loads and shows its views.
+- Switch Windows, the media commands through MPRIS, volume and mute, dark mode both ways, Bluetooth off and on, and Dictation from a virtual microphone.
+
+On the same PC in a KWin 6.8.4 of its own that draws to no screen, with real key and mouse events from `kwin-input`:
+
+- Pasting from Clipboard History into KWrite with `kwin-input` alone.
+- Emoji draw from the bundled Noto Emoji, whatever fonts the system has.
+- Floating notes: drag, resize, close and open.
+- The Raycast Store: search, a page, Install, and Hacker News with its numbered SVG icons and live stories, also with Bun 1.3 and with no keyring running.
+- A Focus session: the form, the start, the time left, the end. Without `kdotool` it says that it can't block apps.
 
 With Plasma's KWin 6.7.6 in a container (Fedora 43), with no person or real keyboard:
 
@@ -276,10 +297,13 @@ Strike a line off once someone has seen it work, and say on which image, desktop
 - After logging in again, Blood Type runs. With the service, Launch at Login in Settings shows on, and turning it off makes `systemctl --user is-enabled bloodtype` say `disabled` while Blood Type keeps running.
 - With `--no-unit`, Launch at Login in Settings writes an autostart entry that starts the installed wrapper, and the switch reads it back.
 - The summon hotkey over a full-screen game.
-- Pasting with `kwin-input` alone, and picking a row in clipboard history by hand.
+- Picking a row in clipboard history by hand.
 - A password copied from KeePassXC itself stays out of the history.
-- `bloodtype actions plugin:system.` lists the system actions. Run each: displays off, dark mode both ways, hidden files, Show Desktop, lock, sleep, trash, volume.
+- `bloodtype actions plugin:system.` lists the system actions. Run each: displays off, hidden files, Show Desktop, lock, sleep, trash.
 - Log out with Blood Type started by the service: it asks logind to terminate the caller's session (`loginctl terminate-session auto`).
+- Clipboard History with a real copied picture and files, and pasting them.
+- Dictation from a real microphone, and a Focus session that blocks an app with `kdotool`. On Wayland a note is an ordinary window: KWin's Keep Above Others keeps it on top.
+- A `bloodtype://` link from a web page. Blood Type must be running already.
 - GNOME on a real computer: clipboard history through XWayland, pasting with `ydotool`, and the rest says why it doesn't work.
 - Hyprland or another desktop with the portal's shortcuts.
 - An X11 session: hotkeys, pasting and window switching as before.

@@ -35,6 +35,8 @@ pub enum Then {
     Remove
     /// OpenCode's permission request for a tool called with no model.
     Call { request: str }
+    /// Yes runs what a `bloodtype://` link named; no closes the panel if the link opened it.
+    Link { id: bloodtype.launcher.ActionId, launch: Launch, hidden: bool }
     /// Nobody: it only tells the user something.
     Nothing
 }
@@ -53,6 +55,8 @@ pub struct Alert {
     pub always: Option<AlertButton> = .None
     pub no: AlertButton
     pub then: Then
+    /// Whether yes counts yet: a question that comes out of nowhere waits a moment.
+    pub armed: bool = true
 }
 
 pub struct Gate {
@@ -176,7 +180,7 @@ fn drop_questions(mut s: State, plugin: Option<str>, mut cmds: ui.Cmds<Msg>) {
 
 /// The launcher leaves its question once nothing more waits.
 fn answered(mut s: State, mut cmds: ui.Cmds<Msg>) {
-    if !s.host.gate.asks() && s.phase is .Asking(_) { dispatch(mut s, .Answered, mut cmds); cmds.focus(home_id(s)) }
+    if !s.host.gate.asks() && s.phase is .Asking(_) { dispatch(mut s, .Answered, mut cmds); go_home(s, mut cmds) }
 }
 
 /// Asks for a tool called with no model, as OpenCode's rules want it to be.
@@ -208,7 +212,7 @@ fn answer_question(mut s: State, said: Said, mut cmds: ui.Cmds<Msg>) {
         set_grant(mut s, plugin, permission, .Some(if yes { .Granted } else { .Denied }), mut cmds)
         return
     }
-    if s.host.gate.alerts.is_empty() || said is .Always && s.host.gate.alerts[0].always is .None { return }
+    if s.host.gate.alerts.is_empty() || said is .Always && s.host.gate.alerts[0].always is .None || yes && !s.host.gate.alerts[0].armed { return }
     let was = try { s.host.gate.alerts.remove(0)? } catch { std.NotFound { .. } => return }
     answered(mut s, mut cmds)
     match was.then {
@@ -216,6 +220,7 @@ fn answer_question(mut s: State, said: Said, mut cmds: ui.Cmds<Msg>) {
         .Uninstall(plugin) => if yes { let reply = uninstall_plugin(mut s, plugin); toast_reply(mut s, reply, false) }
         .Remove => removal_event(mut s, .Answer(yes), mut cmds)
         .Call(request) => tell(mut s, .DecideCall { request, decision: match said { .Yes => .Once, .Always => .Always, .No => .Reject } }, mut cmds)
+        .Link { id, launch, hidden } => link_answered(mut s, id, launch, hidden, yes, mut cmds)
         .Nothing => {}
     }
 }

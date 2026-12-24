@@ -18,9 +18,10 @@ pub enum CalendarAccess {
 /// The names plugins see.
 pub fn CalendarAccess.name(a: CalendarAccess) -> str { match a { .Granted => "granted", .Denied => "denied", .NotDetermined => "notDetermined", .Unsupported => "unsupported" } }
 
-/// A calendar; `color` is `#RRGGBB` and `source` the account it belongs to.
+/// A calendar; `color` is `#RRGGBB`, `source` the account it belongs to, and `writable` whether
+/// it takes new events (a holiday or birthday calendar doesn't).
 @derive(Eq, Show)
-pub struct CalendarInfo { pub id: str, pub title: str, pub color: str, pub source: str }
+pub struct CalendarInfo { pub id: str, pub title: str, pub color: str, pub source: str, pub writable: bool }
 
 /// Someone's answer to an invitation.
 @derive(Copy, Eq, Show)

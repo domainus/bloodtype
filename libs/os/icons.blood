@@ -124,13 +124,19 @@ pub struct Fit {
     pub tint: u32 = 0
 }
 
-/// Decodes a picture file of any kind, scaled to `fit`. Small ones aren't blown up, but drawings
-/// are sharp at any size.
-pub fn draw_scaled(file: str, fit: Fit) -> Option<Picture> needs { std.sys.Fs } {
-    let bytes = try { std.sys.Fs.read(file)? } catch { std.sys.IoError { .. } => return .None }
-    let head = std.text.from_utf8_lossy(bytes[0..std.num.min(bytes.len(), 256)])
-    let drawn: Option<Picture> = if file.ends_with(".svg") || head.trim().starts_with("<svg") || head.contains("<svg") {
-        let doc = std.text.from_utf8_lossy(bytes)
+/// How far into a file its `<svg` is looked for: past an XML declaration and what a drawing program
+/// says of itself.
+priv const SVG_HEAD: u64 = 1024
+
+/// Decodes a picture of any kind, scaled to `fit`: the file at `from`, or the picture a `data:`
+/// address holds. Small ones aren't blown up, but drawings are sharp at any size. `fonts` is the
+/// folder of the bundled fonts, for the text in a drawing.
+pub fn draw_scaled(from: str, fit: Fit, fonts: str = "") -> Option<Picture> needs { std.sys.Fs } {
+    let bytes = if from.starts_with("data:") { let .Some(held) = data_bytes(from) else { return .None }; held }
+        else { try { std.sys.Fs.read(from)? } catch { std.sys.IoError { .. } => return .None } }
+    let head = std.text.from_utf8_lossy(bytes[0..std.num.min(bytes.len(), SVG_HEAD)])
+    let drawn: Option<Picture> = if head.contains("<svg") {
+        let doc = ready_svg(std.text.from_utf8_lossy(bytes), fonts)
         try {
             let s = svg.render(doc, fit.w.to_u64(), fit.h.to_u64())?
             .Some(Picture { w: s.width.to_u32(), h: s.height.to_u32(), pixels: s.pixels.clone() })
@@ -141,6 +147,19 @@ pub fn draw_scaled(file: str, fit: Fit) -> Option<Picture> needs { std.sys.Fs } 
     let .Some(p) = move drawn else { return .None }
     if fit.tint != 0 { stain(mut p.pixels, fit.tint) }
     .Some(p)
+}
+
+/// What a `data:` address holds: base64, or text, whose `#` and `%` many leave as they are though
+/// they should be escaped.
+priv fn data_bytes(from: str) -> Option<Vec<u8>> {
+    let cut = try { from.split_once(",")? } catch { std.NotFound { .. } => return .None }
+    let text = ""
+    std.enc.push_percent_decode_lossy(mut text, cut.after)
+    if !cut.before.trim().ends_with(";base64") { let raw: [u8] = text; return .Some(raw.to_vec()) }
+    let packed = std.text.join(std.text.split_whitespace(text), "")
+    // The padding is often left out.
+    while packed.len() % 4 != 0 { packed.push("=") }
+    try { .Some(std.enc.base64_decode_vec(packed, .Standard)?) } catch { std.Malformed { .. } => .None }
 }
 
 priv fn scaled(n: u32, k: f64) -> u32 { std.num.max(std.f64.round(n.to_f64() * k).to_u32(), 1) }

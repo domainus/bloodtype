@@ -141,10 +141,11 @@ pub struct Types {
     pub group: Type = Type { size: 11.5 }
 }
 
-/// Everything a theme sets besides colours and words, resolved. Its defaults are Blood Type's own look.
+/// Everything a theme sets besides colours and words, resolved. Its defaults are Blood Type's own look:
+/// macOS 27's shapes, with capsules for buttons and corners that share the panel's centre.
 @derive(Copy, Eq, Show, std.Json)
 pub struct Style {
-    pub panel_radius: f32 = 16.0
+    pub panel_radius: f32 = 26.0
     pub border_width: f32 = 1.0
     pub panel_shadow: Shadow = .None
     pub shadow_offset: f32 = 0.0
@@ -153,11 +154,11 @@ pub struct Style {
     pub search_rule: f32 = 0.0
     pub list_inset: f32 = 8.0
     pub row_height: f32 = 38.0
-    pub row_radius: f32 = 8.0
+    pub row_radius: f32 = 12.0
     pub row_rules: bool = false
     pub icons: Lead = .Tiles
     pub icon_size: f32 = 22.0
-    pub icon_radius: f32 = 5.0
+    pub icon_radius: f32 = 6.0
     pub pick: Pick = .Fill
     pub pick_width: f32 = 0.0
     pub kinds: bool = true
@@ -165,13 +166,13 @@ pub struct Style {
     pub section_height: f32 = 28.0
     pub heading_case: Case = .Normal
     pub heading_accent: bool = false
-    pub bar_height: f32 = 34.0
+    pub bar_height: f32 = 36.0
     pub bar_inset: f32 = 10.0
-    pub pill_radius: f32 = 17.0
+    pub pill_radius: f32 = 18.0
     pub card_height: f32 = 124.0
-    pub control_radius: f32 = 5.0
+    pub control_radius: f32 = 13.0
     pub control_border: f32 = 0.0
-    pub card_radius: f32 = 10.0
+    pub card_radius: f32 = 14.0
     pub card_fill: CardFill = .Wash
     pub card_edges: CardEdges = .Box
     pub card_border: f32 = 1.0
@@ -179,7 +180,7 @@ pub struct Style {
     pub card_shadow: Shadow = .None
     pub sidebar_tiles: Tiles = .Filled
     pub sidebar_accent: bool = true
-    pub switch_radius: f32 = 11.0
+    pub switch_radius: f32 = 12.0
     pub button_case: Case = .Normal
     pub button_shadow: bool = false
     pub corners: Corners = .Round
@@ -189,10 +190,10 @@ pub struct Style {
 /// The fonts and bits of text a theme sets.
 @derive(Eq, Show, std.Json)
 pub struct Names {
-    pub font: str = "Inter"
+    pub font: str = "system"
     pub mono_font: str = "ui-monospace"
     pub display_font: str = ""
-    pub search_icon: str = "magnifier"
+    pub search_icon: str = "drop"
     pub heading_prefix: str = ""
     pub heading_suffix: str = ""
 }

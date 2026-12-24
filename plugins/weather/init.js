@@ -1,0 +1,186 @@
+// Weather: now, the next hours and the week, from Open-Meteo (open-meteo.com, no key; data under
+// CC BY 4.0, which the views credit). The user says which place: nothing looks up where they are.
+
+const plugin = require("@bloodtype/plugin");
+const { searchUrl, places, forecastUrl, read } = require("./forecast");
+
+/** @typedef {import("./forecast").Place} Place */
+/** @typedef {ReturnType<typeof read>} Forecast */
+
+const ICON = { symbol: "cloud-sun" };
+const CREDIT = "Weather data by Open-Meteo.com (CC BY 4.0)";
+const FRESH = 10 * 60e3;
+
+module.exports = plugin.defineLauncher((ctx) => {
+    const Store = ctx.GetService("Store");
+    const Http = ctx.GetService("Http");
+    const Preferences = ctx.GetService("Preferences");
+    const Toast = ctx.GetService("Toast");
+
+    ctx.AddPreference({ id: "units", title: "Units", type: "dropdown", options: ["Metric", "Imperial"], default: "Metric", description: "°C, km/h and mm, or °F, mph and inches." });
+
+    /** @returns {Place | undefined} */
+    const home = () => Store.Get("place") || undefined;
+    const why = (/** @type {unknown} */ e) => (e instanceof Error ? e.message : String(e));
+
+    /** @param {string} url */
+    async function get(url) {
+        const res = await Http.Fetch(url);
+        /** @type {any} */
+        let j;
+        try {
+            j = JSON.parse(res.body);
+        } catch {
+            throw new Error(`Open-Meteo answered with HTTP ${res.status}.`);
+        }
+        if (res.status !== 200) throw new Error(j.reason || `Open-Meteo answered with HTTP ${res.status}.`);
+        return j;
+    }
+
+    /** @type {Map<string, { at: number, forecast: Forecast }>} */
+    const kept = new Map();
+
+    /** @param {Place} p @returns {Promise<Forecast>} */
+    async function forecast(p) {
+        const url = forecastUrl(p, Preferences.Get("units") === "Imperial");
+        const k = kept.get(url);
+        if (k && Date.now() - k.at < FRESH) return k.forecast;
+        const f = read(await get(url));
+        kept.set(url, { at: Date.now(), forecast: f });
+        return f;
+    }
+
+    /** @param {number} chance @returns {Accessory[]} */
+    const rain = (chance) => (chance >= 5 ? [{ text: `${chance}%`, icon: { symbol: "droplet" }, color: "blue", tooltip: "Chance of rain or snow" }] : []);
+
+    ctx.AddView({
+        id: "forecast",
+        title: "Weather",
+        hidden: true,
+        /** `props.place`, else the user's own. */
+        async render(props) {
+            /** @type {Place | undefined} */
+            const place = (props && props.place) || home();
+            /** @type {ActionSpec} */
+            const choose = { kind: "Push", title: "Choose Place", view: "places", shortcut: "cmd+n" };
+            if (!place) return { kind: "list", emptyView: { icon: ICON, title: "Weather Where?", description: "Choose your place, or type “weather oslo” in the launcher.", actions: [choose] } };
+            /** @type {Forecast} */
+            let f;
+            try {
+                f = await forecast(place);
+            } catch (e) {
+                return { kind: "list", emptyView: { icon: { symbol: "cloud-off" }, title: "No Forecast", description: why(e), actions: [{ id: "retry", title: "Try Again" }, choose] } };
+            }
+            const today = f.days[0];
+            const summary = `${place.name}: ${f.temperature}, ${f.text.toLowerCase()}. High ${today.high}, low ${today.low}.`;
+            const own = home();
+            /** @type {(ActionSpec | ActionSection)[]} */
+            const actions = [{ kind: "Copy", title: "Copy Weather", content: summary }, choose];
+            if (!own || own.latitude !== place.latitude || own.longitude !== place.longitude) actions.push({ id: "home", title: "Use as My Place", shortcut: "cmd+s" });
+            actions.push({ section: "", actions: [{ kind: "OpenInBrowser", title: "Open Open-Meteo", target: "https://open-meteo.com/" }] });
+            return {
+                kind: "list",
+                placeholder: "Search hours and days",
+                header: {
+                    title: `${f.temperature} ${f.text}`,
+                    body: `**${place.name}**${place.where ? `, ${place.where}` : ""}`,
+                    caption: `Feels like ${f.feels} · Wind ${f.wind} · Humidity ${f.humidity}`,
+                    aside: { label: `At ${f.time} there`, body: `High **${today.high}**, low **${today.low}**. Sun ${today.sunrise} – ${today.sunset}.` },
+                },
+                sections: [
+                    { title: "Next Hours", subtitle: CREDIT, items: f.hours.map((h, i) => ({ id: `h${i}`, title: h.text, lead: `**${h.time}**`, icon: { symbol: h.icon }, accessories: [...rain(h.rain), { text: h.temperature }] })) },
+                    { title: "This Week", items: f.days.map((d, i) => ({ id: `d${i}`, title: d.day, subtitle: d.text, icon: { symbol: d.icon }, accessories: [...rain(d.rain), ...(d.amount ? [{ text: d.amount }] : []), { text: `${d.low} – ${d.high}` }] })) },
+                ],
+                actions,
+            };
+        },
+        onAction(action, _item, props) {
+            if (action === "home") {
+                Store.Set("place", props.place);
+                Toast.Show(`${props.place.name} is your place now`);
+            }
+            return { reload: true };
+        },
+    });
+
+    /** What the open search found, by row. @type {Place[]} */
+    let found = [];
+
+    /** @param {string} query @returns {Promise<ViewData>} */
+    async function search(query) {
+        /** @type {ViewData} */
+        const view = { kind: "list", placeholder: "Search a city or a postal code", searchable: true, throttle: true, items: [] };
+        if (query.trim().length < 2) return { ...view, emptyView: { icon: { symbol: "map-pin" }, title: "Search a Place" } };
+        try {
+            found = places(await get(searchUrl(query)));
+        } catch (e) {
+            return { ...view, emptyView: { icon: { symbol: "cloud-off" }, title: "Couldn't Search", description: why(e) } };
+        }
+        view.items = found.map((p, i) => ({
+            id: String(i),
+            title: p.name,
+            subtitle: p.where,
+            icon: { symbol: "map-pin" },
+            actions: [{ id: "show", title: "Show Weather" }, { id: "home", title: "Use as My Place", shortcut: "cmd+s" }],
+        }));
+        return view;
+    }
+
+    ctx.AddView({
+        id: "places",
+        title: "Choose Weather Place",
+        icon: { symbol: "map-pin" },
+        keywords: ["weather location", "city"],
+        render: (_props, query) => search(query || ""),
+        onSearch: search,
+        onAction(action, id) {
+            const place = found[Number(id)];
+            if (!place) return undefined;
+            if (action === "home" || !home()) Store.Set("place", place);
+            return { push: "forecast", props: { place } };
+        },
+    });
+
+    ctx.AddCommand({
+        id: "weather",
+        title: "Weather",
+        icon: ICON,
+        keywords: ["weather", "forecast", "temperature", "rain"],
+        arguments: [{ name: "place", placeholder: "Place" }],
+        async run(props) {
+            const name = props.arguments.place.trim().replace(/^in\s+/i, "");
+            if (!name) return { push: "forecast", props: {} };
+            try {
+                const [place] = places(await get(searchUrl(name)));
+                if (place) return { push: "forecast", props: { place } };
+                Toast.Show(`No place called “${name}”`);
+            } catch (e) {
+                Toast.Show({ style: "failure", title: "Couldn't look it up", message: why(e) });
+            }
+            return undefined;
+        },
+    });
+
+    // A newer host shows widgets; this contract doesn't have them yet.
+    const { AddWidget } = /** @type {any} */ (ctx);
+    if (AddWidget) {
+        AddWidget({
+            id: "weather",
+            title: "Weather",
+            icon: ICON,
+            every: "30m",
+            async render() {
+                const place = home();
+                const actions = [{ id: "open", title: "Open Weather" }];
+                if (!place) return { title: "Weather", value: "—", subtitle: "Choose a place", actions };
+                try {
+                    const f = await forecast(place);
+                    return { title: place.name, value: f.temperature, subtitle: `${f.text} · ${f.days[0].low} – ${f.days[0].high}`, actions };
+                } catch {
+                    return { title: place.name, value: "—", subtitle: "No forecast", actions };
+                }
+            },
+            onAction: () => ({ push: "forecast", props: {} }),
+        });
+    }
+});

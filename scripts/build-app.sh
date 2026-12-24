@@ -64,13 +64,19 @@ plist() {
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>$BUNDLE_ID</string>
+    <key>CFBundleURLSchemes</key><array><string>bloodtype</string></array>
+  </dict></array>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
   <key>NSCameraUsageDescription</key><string>Open Camera shows a preview so you can check yourself, and takes a photo to Pictures or the clipboard.</string>
   <key>NSCameraUseContinuityCameraDeviceType</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Dictation records what you say while it is on, and turns it into text on this Mac.</string>
   <key>NSCalendarsFullAccessUsageDescription</key><string>My Schedule shows your meetings and offers to join them when they start.</string>
   <key>NSCalendarsUsageDescription</key><string>My Schedule shows your meetings and offers to join them when they start.</string>
   <key>NSAppleEventsUsageDescription</key><string>Blood Type runs system actions (lock, empty trash, dark mode) through System Events and Finder.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>Toggle Bluetooth turns Bluetooth on and off.</string>
   <key>NSHumanReadableCopyright</key><string>MIT License</string>
 </dict></plist>
 PLIST
@@ -108,6 +114,7 @@ cp "$BIN" "$APP/Contents/MacOS/$NAME"
 # Fonts, icons, plugins and themes: the program finds them here (app/bundle.blood).
 # -L: the plugins and docs among them are links.
 cp -RL "$ROOT/resources/." "$APP/Contents/Resources/"
+rm -rf "$APP/Contents/Resources/raycast/"{test,fixtures}
 cp "$ROOT/icon/icon.icns" "$APP/Contents/Resources/icon.icns"
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
 plist > "$APP/Contents/Info.plist"

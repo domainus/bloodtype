@@ -1,0 +1,67 @@
+/// The `bloodtype://` links macOS hands the app (`CFBundleURLTypes` in its Info.plist), as Apple events
+/// on the main thread. On Linux the desktop starts `bloodtype URL` instead, which passes the link on
+/// over the control socket.
+namespace bloodtype.os
+
+@derive(Copy, Eq)
+pub struct LinkPort { pipe: Pipe }
+
+pub shareable service Links {
+    /// Main thread, and before the app opens its first window.
+    fn open() -> LinkPort fails { Refused }
+    /// Waits for the next link, or `.None` once closed: call it on a worker of its own.
+    fn next(port: LinkPort) -> Option<str>
+    /// Main thread.
+    fn close(port: LinkPort)
+}
+
+pub layer Links.Native: Links needs { AeSys, std.os.Libc, std.sys.Net } {
+    fn open() -> LinkPort fails { Refused } {
+        if !(std.os.target() is .MacOs) { fail Refused { why: "Links come over the command line here" } }
+        let pipe = pipe_open()?
+        // The callback needs only where to write.
+        if AeSys.install(GET_URL, GET_URL, AeSys.link_handler(), Ref { raw: pipe.write.to_u64() }, 0) != 0 {
+            pipe_finish(pipe)
+            close_raw(pipe.read)
+            fail Refused { why: "macOS wouldn't hand over links" }
+        }
+        LinkPort { pipe }
+    }
+    fn next(port: LinkPort) -> Option<str> {
+        let .Some(m) = pipe_next(port.pipe) else { close_raw(port.pipe.read); return .None }
+        .Some(std.text.from_utf8_lossy(m.body))
+    }
+    fn close(port: LinkPort) {
+        if std.os.target() is .MacOs { let _ = AeSys.remove(GET_URL, GET_URL, AeSys.link_handler(), 0) }
+        pipe_finish(port.pipe)
+    }
+}
+
+@target(os: "macos")
+pub shareable extern service AeSys {
+    fn install(class: u32, id: u32, handler: std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>) -> i16>, data: Ref, system: u8) -> i16 = "AEInstallEventHandler"
+    fn remove(class: u32, id: u32, handler: std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>) -> i16>, system: u8) -> i16 = "AERemoveEventHandler"
+    fn parameter(event: Ref, name: u32, kind: u32, actual: Option<Ref>, @ptr mut out: [u8], room: i64, mut size: i64) -> i16 = "AEGetParamPtr"
+    @c_symbol("bloodtype_os_link") fn link_handler() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>) -> i16>
+}
+
+/// `kInternetEventClass` and `kAEGetURL` are both `GURL`; `keyDirectObject`, `typeUTF8Text`.
+priv const GET_URL: u32 = 0x4755_524C
+priv const DIRECT: u32 = 0x2D2D_2D2D
+priv const UTF8: u32 = 0x7574_6638
+/// Longer than any link that is read (`DeepLink.parse`).
+priv const ROOM: u64 = 4200
+
+@c_fn("bloodtype_os_link")
+pub fn on_link(event: Option<Ref>, _reply: Option<Ref>, data: Option<Ref>) -> i16 {
+    if !(std.os.target() is .MacOs) { return 0 }
+    let (.Some(event), .Some(data)) = (event, data) else { return 0 }
+    provide { AeSys, std.os.Libc } {
+        let text: [u8; 4200] = [0u8; 4200]
+        let size: i64 = 0
+        if AeSys.parameter(event, DIRECT, UTF8, .None, mut text[0..ROOM], ROOM.to_i64(), mut size) == 0 && size > 0 {
+            pipe_send(Pipe { read: -1, write: data.raw.to_i32() }, 1, text[0..std.num.min(size.to_u64(), ROOM)])
+        }
+        0
+    }
+}

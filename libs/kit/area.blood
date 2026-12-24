@@ -163,7 +163,7 @@ priv fn TextArea.travel(mut a: TextArea, back: bool) -> AreaDone {
 
 // Drawing.
 
-const LINE_H: f32 = 20.0
+pub const LINE_H: f32 = 20.0
 /// The least an area shows, as Raycast's: it grows with its rows.
 const AREA_H: f32 = 80.0
 priv const AREA_PAD_X: f32 = 12.0
@@ -174,8 +174,32 @@ priv fn selected_ink() -> ui.Color { ui.Color.srgb(88u8, 132u8, 255u8, 0.32) }
 /// Which row of an area has the caret, as its key under the area's: that is where the keyboard goes.
 pub fn area_caret(area: ui.Id) -> ui.Id { area.child("caret-place").child("caret") }
 
+/// What the last area drawn measured, for whoever scrolls it: draws don't change state.
+@derive(Copy)
+pub struct AreaSeen {
+    pub tall: f32 = 0.0
+    /// The top of the caret's row.
+    pub caret: f32 = 0.0
+    pub view: f32 = 0.0
+    /// The window it is in.
+    pub window: ui.Size = ui.Size { w: 0.0, h: 0.0 }
+}
+
 /// The area, `wide` across.
 pub fn form_area<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, hint: str, a: TextArea, wide: f32, send: |move AreaEdit| -> Msg) {
+    let box = boxed(look, look.style.types.body, .Text)
+    box.pad = ui.Insets.xy(0.0, 0.0)
+    if a.focused { box.border = box.pressed_border }
+    area_rows_drawn(mut look, mut v, key, hint, a, wide, box, AREA_H, .None, send)
+}
+
+/// An area that fills a window, with no box of its own. It scrolls: `port` is how far and how much of
+/// it shows, and only the rows in there are drawn.
+pub fn note_area<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, hint: str, a: TextArea, wide: f32, port: (f32, f32), send: |move AreaEdit| -> Msg) {
+    area_rows_drawn(mut look, mut v, key, hint, a, wide, ui.Style {}, port.1, .Some(port), send)
+}
+
+priv fn area_rows_drawn<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, hint: str, a: TextArea, wide: f32, box: ui.Style, least: f32, port: Option<(f32, f32)>, send: |move AreaEdit| -> Msg) {
     let type_ = look.style.types.body
     let empty = a.text.is_empty()
     let rows = area_rows(a.text, wide - 2.0 * AREA_PAD_X, { text => look.texts.widths.of(mut v, text, type_) })
@@ -193,15 +217,18 @@ pub fn form_area<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, hint: str, 
         bg: .Some(ui.Color.clear())
         blocks_input: false
     }
-    let box = boxed(look, type_, .Text)
-    box.pad = ui.Insets.xy(0.0, 0.0)
-    if a.focused { box.border = box.pressed_border }
-    let tall = std.num.max(AREA_H, std.num.max(rows.all.len(), hints.all.len()).to_f32() * LINE_H + 2.0 * AREA_PAD_Y)
+    let tall = std.num.max(least, std.num.max(rows.all.len(), hints.all.len()).to_f32() * LINE_H + 2.0 * AREA_PAD_Y)
     let marked = a.focused && !a.selection.empty()
+    let (first, end): (u64, u64) = match port {
+        .Some(p) => (std.num.max((p.0 - AREA_PAD_Y) / LINE_H, 0.0).to_u64(), std.num.min((std.num.max(p.0 + p.1, 0.0) / LINE_H).to_u64() + 1, rows.all.len()))
+        .None => (0, rows.all.len())
+    }
+    if port is .Some(p) { look.area = AreaSeen { tall, caret: AREA_PAD_Y + at.to_f32() * LINE_H, view: p.1 } }
     v.stack(key, ui.Box { style: v.style(box), w: .Fill, h: .Fixed(tall) }) { mut v =>
         v.col("rows", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(AREA_PAD_X, AREA_PAD_Y) }) { mut v =>
             for row in hints.all { v.text_box("hint-${row.from}", hint[row.from..row.to], .Fill, .Fixed(LINE_H), v.style(plain)) }
-            for i in 0..rows.all.len() {
+            if first > 0 { v.spacer("above", .Fill, .Fixed(first.to_f32() * LINE_H)) }
+            for i in first..end {
                 v.stack_ix(i, ui.Box { w: .Fill, h: .Fixed(LINE_H) }) { mut v =>
                     if i == at { return }
                     let row = rows.all[i]

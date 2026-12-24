@@ -1,0 +1,14 @@
+diff --git a/ui/linux/wayland_linux.c b/ui/linux/wayland_linux.c
+index e9cc922..7ab763a 100644
+--- a/ui/linux/wayland_linux.c
++++ b/ui/linux/wayland_linux.c
+@@ -877,6 +877,9 @@ static void layer_size(LinuxShell *s, WaylandRegistry *reg, bool initial) {
+ static void layer_apply(LinuxShell *s, WaylandRegistry *reg) {
+     const LayerRequest *r = &reg->request;
+     struct zwlr_layer_surface_v1 *surface = reg->surface;
++    // Hiding resets the layer as well, and KWin then shows the panel under every window.
++    if (zwlr_layer_surface_v1_get_version(surface) >= ZWLR_LAYER_SURFACE_V1_SET_LAYER_SINCE_VERSION)
++        zwlr_layer_surface_v1_set_layer(surface, r->layer);
+     zwlr_layer_surface_v1_set_anchor(surface, r->anchors);
+     layer_size(s, reg, true);
+     zwlr_layer_surface_v1_set_margin(surface, r->top, r->right, r->bottom, r->left);

@@ -25,6 +25,9 @@ pub enum Purpose {
     Task { id: str, run: u64 }
     /// What a keyword `chars` characters long becomes.
     Expand { plugin: str, chars: u64 }
+    /// What card `key` shows, and an action of it.
+    Widget { key: str }
+    WidgetAct { key: str }
 }
 
 /// A line of the journal `bloodtype plugins log` reads.
@@ -132,6 +135,7 @@ fn slice_name(plugin: str) -> str { "plugin ${plugin}" }
 
 /// Starts every plugin again. Views of theirs can't outlive their sandboxes.
 pub fn load_plugins(mut s: State) {
+    drop_programs(mut s, .None)
     s.plugins.asks.push(.Load {
         folders: [bloodtype.plugins.Folder { dir: "${s.resources}/plugins", builtin: true }, bloodtype.plugins.Folder { dir: "${s.config}/plugins", builtin: false }]
         given: plugin_world(s)
@@ -159,6 +163,9 @@ priv fn environment(s: State) -> std.json.Value {
     o.push("theme", .Str(theme_id(s)))
     o.push("bloodtypeVersion", .Str(VERSION))
     o.push("platform", .Str(if std.os.macos() { "macos" } else { "linux" }))
+    o.push("pluginsPath", .Str(own_folder(s)))
+    // The sandbox keeps it for `Date`.
+    o.push("clock", s.host.clock.to_json())
     std.json.ObjectBuilder.finish(move o)
 }
 
@@ -189,9 +196,10 @@ pub fn plugin_news(mut s: State, move news: bloodtype.plugins.News, move slice: 
             // Only now is it known which MCP events are wanted.
             s.host.watch.stale = true
             sync_calc(mut s)
+            cards_changed(mut s, mut cmds)
             keep_loads(mut s)
         }
-        .Gone(plugin) => { drop_plugin(mut s, plugin); while !s.stack.is_empty() && top_is_of(s, plugin) { pop(mut s, mut cmds) } }
+        .Gone(plugin) => { drop_plugin(mut s, plugin); while !s.stack.is_empty() && top_is_of(s, plugin) { pop(mut s, mut cmds) }; cards_changed(mut s, mut cmds) }
         .Started { manifest, builtin, step } => {
             let id = manifest.id.clone()
             s.plugins.running = without(move std.mem.replace(mut s.plugins.running, []), id)
@@ -199,6 +207,7 @@ pub fn plugin_news(mut s: State, move news: bloodtype.plugins.News, move slice: 
             s.plugins.running.push(Plugin { manifest, builtin, adds: bloodtype.plugins.Contributions {}, starts: s.plugins.starts })
             if !s.plugins.found.contains(id) { s.plugins.found.push(id.clone()) }
             s.plugins.errors.retain { e => e.0 != id }
+            cards_restart(mut s, id)
             stepped(mut s, id, move step, move slice, mut cmds)
             // One that adds nothing still loses what it added before.
             sync_tasks(mut s, id)
@@ -225,6 +234,7 @@ priv fn without(move running: Vec<Plugin>, id: str) -> Vec<Plugin> {
 
 priv fn stepped(mut s: State, plugin: str, move step: bloodtype.plugins.Step, move slice: Option<bloodtype.catalog.Slice>, mut cmds: ui.Cmds<Msg>) {
     let bloodtype.plugins.Step { contributions, results, calls, logs, store, .. } = move step
+    let fresh = contributions is .Some(_)
     if move contributions is .Some(adds) {
         for i in 0..s.plugins.running.len() { if s.plugins.running[i].manifest.id == plugin { s.plugins.running[i].adds = move adds; break } }
         sync_tasks(mut s, plugin)
@@ -233,6 +243,7 @@ priv fn stepped(mut s: State, plugin: str, move step: bloodtype.plugins.Step, mo
     if move slice is .Some(items) {
         if s.catalog.publish(slice_name(plugin), move items) && s.stack.is_empty() { refresh(mut s) }
     }
+    if fresh { cards_changed(mut s, mut cmds) }
     if store is .Some(data) {
         let change = s.store.scope("plugins/${plugin}").save("store", data)
         wrote_store(mut s, plugin, change)
@@ -257,6 +268,11 @@ priv fn settled(mut s: State, plugin: str, id: u64, result: Result<std.json.Valu
         .Task { id, run } => task_settled(mut s, plugin, id, run, result)
         .Expand { chars, .. } => expanded(mut s, plugin, chars, result)
         .Render { depth, generation, query } => rendered(mut s, depth, generation, query, result, mut cmds)
+        .Widget(key) => card_answered(mut s, plugin, key, result)
+        .WidgetAct(key) => {
+            match result { .Ok(value) => { let _ = navigate(mut s, plugin, value, mut cmds) }, .Err(why) => failed(mut s, plugin, why) }
+            card_acted(mut s, key)
+        }
         .Nav(_) => match result {
             .Ok(value) => { let _ = navigate(mut s, plugin, value, mut cmds) }
             .Err(why) => failed(mut s, plugin, why)
@@ -345,13 +361,13 @@ priv fn rendered(mut s: State, depth: u64, generation: u64, query: str, result: 
             if form && depth + 1 == s.stack.len() { read_dates(mut s) }
             if depth + 1 != s.stack.len() { return }
             // A remembered pick replaces the plugin's default the first time the view lands.
-            if first { if remembered(s) is .Some(kept) { s.stack[depth].filter = .Some(kept); cmds.focus(home_id(s)); render(mut s, .Render); return } }
+            if first { if remembered(s) is .Some(kept) { s.stack[depth].filter = .Some(kept); go_home(s, mut cmds); render(mut s, .Render); return } }
             // Controlled search text: only a change the plugin made, never an echo of older typing.
             if text is .Some(t) { if t != query && t != s.query.value { s.query.set(t); dispatch(mut s, .QueryEdited, mut cmds) } }
             refresh(mut s)
             if picked is .Some(id) { pick_item(mut s, id, mut cmds) }
             else if s.phase.row() >= s.rows.len() && !s.rows.is_empty() { dispatch(mut s, .Pick { index: s.rows.len() - 1, count: s.rows.len() }, mut cmds) }
-            if first { cmds.focus(home_id(s)) }
+            if first { go_home(s, mut cmds) }
             told_selection(mut s)
         }
         .Err(why) => {

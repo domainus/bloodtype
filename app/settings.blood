@@ -12,16 +12,17 @@ pub enum Display {
 }
 
 @derive(Copy, Eq, std.arena.Ordinal)
-pub enum Tab { General, Appearance, Hotkeys, Aliases, Extensions }
+pub enum Tab { General, Appearance, Hotkeys, Aliases, Widgets, Extensions }
 
 /// One tab: its place in the sidebar, and the words the sidebar's search finds it by besides its title.
 pub struct TabRow { pub tab: Tab, pub title: str, pub group: str, pub icon: str, pub keywords: str }
 
-pub const TABS: [TabRow; 5] = [
+pub const TABS: [TabRow; 6] = [
     TabRow { tab: .General, title: "General", group: "Blood Type", icon: "bloodtype-settings-gear", keywords: "open launch login startup index rescan rankings folder data reload" }
     TabRow { tab: .Appearance, title: "Appearance", group: "Blood Type", icon: "bloodtype-settings-appearance", keywords: "theme dark light colors colours editor accent look" }
     TabRow { tab: .Hotkeys, title: "Hotkeys", group: "Blood Type", icon: "bloodtype-settings-command", keywords: "shortcuts keyboard record bind chord hyper caps lock" }
     TabRow { tab: .Aliases, title: "Aliases", group: "Blood Type", icon: "bloodtype-settings-alias", keywords: "alias abbreviation keyword" }
+    TabRow { tab: .Widgets, title: "Widgets", group: "Blood Type", icon: "layout-dashboard", keywords: "cards glance dashboard next event notes now playing weather" }
     TabRow { tab: .Extensions, title: "Extensions", group: "Plugins", icon: "bloodtype-settings-puzzle", keywords: "plugins permissions preferences commands" }
 ]
 
@@ -109,6 +110,9 @@ pub enum SettingsMsg {
     OpenFolder { path: str }
     Reveal { path: str }
     RemoveAlias { key: str }
+    /// Shows or hides widget `key`; moves it one place.
+    Widget { key: str, on: bool }
+    MoveWidget { key: str, left: bool }
     Mode { mode: kit.Mode }
     Theme { id: str }
     Edit { does: ThemeEdit }
@@ -252,6 +256,8 @@ pub fn settings_step(mut s: State, move msg: SettingsMsg, mut cmds: ui.Cmds<Msg>
         .OpenFolder(path) => s.jobs.push(.Settings(.OpenFolder(path)))
         .Reveal(path) => s.jobs.push(.Reveal(path))
         .RemoveAlias(key) => { let _ = set_alias(mut s, key, "") }
+        .Widget { key, on } => { let _ = show_card(mut s, key, on, mut cmds) }
+        .MoveWidget { key, left } => move_card(mut s, key, left, mut cmds)
         .Mode(mode) => { let _ = choose_mode(mut s, mode) }
         .Theme(id) => {
             let _ = choose_theme(mut s, id)

@@ -1,16 +1,20 @@
 // The bridge to Blood Type: its services, what a running hook has asked for, and the count of
 // calls still out, which tells `settle` (root.ts) when a render has nothing left to wait for.
 
+import type { SignIn } from "./providers";
+
 type Service = Record<string, (...args: any[]) => any>;
 
 export interface Pref { name: string; id: string; type: string; title: string; required: boolean; default: any; data: { title: string; value: string }[] }
 export interface CommandConfig {
-  name: string; title: string; subtitle?: string; mode: "view" | "no-view"; keywords: string[]; icon?: any;
+  name: string; title: string; subtitle?: string; mode: "view" | "no-view" | "menu-bar"; keywords: string[]; icon?: any;
   arguments: any[]; preferences: Pref[]; interval?: string;
 }
 export interface Config {
   id: string; name: string; title: string; owner: string; version: string;
   preferences: Pref[]; commands: CommandConfig[]; assets: string[];
+  /** The services it signs in to (src/signin.ts). */
+  signIns?: SignIn[];
 }
 
 let context: any = null;
@@ -24,6 +28,13 @@ export function attach(ctx: any, given: Config): void {
 export function service(name: string): Service { return context.GetService(name); }
 
 // ---- waiting
+
+/**
+ * How a render tells that nothing more is coming. In the sandbox every wait is a call counted here.
+ * Outside of it (bun/serve.ts) code also waits for files and sockets: `turn` then gives those time,
+ * and `loading` has a view's own `isLoading` count too.
+ */
+export const pace: { turn: (quiet: number) => any; loading: boolean } = { turn: () => null, loading: false };
 
 let out = 0; // calls and short timers a render waits for
 let asking = 0; // questions the user is reading: no deadline runs meanwhile

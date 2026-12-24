@@ -1,0 +1,66 @@
+/// The media keys: the player that has the sound now is told to play, pause or skip.
+namespace bloodtype.os
+
+@derive(Copy, Eq, Show)
+pub enum MediaKey { PlayPause, Next, Previous }
+
+/// `NX_KEYTYPE_PLAY`, `NX_KEYTYPE_NEXT` and `NX_KEYTYPE_PREVIOUS` (`IOKit/hidsystem/ev_keymap.h`).
+priv fn MediaKey.code(k: MediaKey) -> i64 { match k { .PlayPause => 16, .Next => 17, .Previous => 18 } }
+/// MPRIS's method (https://specifications.freedesktop.org/mpris-spec/latest/Player_Interface.html).
+priv fn MediaKey.method(k: MediaKey) -> str { match k { .PlayPause => "PlayPause", .Next => "Next", .Previous => "Previous" } }
+
+@target(os: "macos")
+pub shareable extern service MediaSys {
+    @objc_class("NSEvent") fn event_class() -> Ref
+    @objc("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:")
+    fn system_event(class: Ref, kind: u64, at: CgPoint, flags: u64, time: f64, window: i64, context: Option<Ref>, subtype: i16, data1: i64, data2: i64) -> Option<Ref>
+    @objc("CGEvent") fn core_event(event: Ref) -> Option<Ref>
+    fn may_post() -> u8 = "CGPreflightPostEventAccess"
+}
+
+/// The event a media key makes going down or up: `NSEventTypeSystemDefined`, of the subtype for the
+/// keys beside F1 to F12.
+fn mac_media_event(key: MediaKey, down: bool) -> Option<Ref> needs { MediaSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let state: i64 = if down { 0xA } else { 0xB }
+    let .Some(event) = MediaSys.system_event(MediaSys.event_class(), 14, CgPoint { x: 0.0, y: 0.0 }, (state << 8).to_u64(), 0.0, 0, .None, 8, key.code() << 16 | state << 8, -1) else { return .None }
+    MediaSys.core_event(event)
+}
+
+fn mac_media(key: MediaKey) needs { Cf, KeySys, MediaSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return }
+    // macOS drops made-up keys without a word otherwise.
+    if MediaSys.may_post() == 0 { fail Refused { why: DENIED } }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    for down in [true, false] {
+        let .Some(event) = mac_media_event(key, down) else { fail Refused { why: "macOS wouldn't make a key press" } }
+        KeySys.post(0, event)
+    }
+}
+
+priv const MPRIS: str = "org.mpris.MediaPlayer2."
+
+/// Which player the keys are for, of each one's name and status: one that plays, else one that is
+/// paused, else any.
+fn pick_player(players: [(str, str)]) -> Option<str> {
+    for wanted in ["Playing", "Paused"] { for p in players { if p.1 == wanted { return .Some(p.0.clone()) } } }
+    if players.is_empty() { .None } else { .Some(players[0].0.clone()) }
+}
+
+fn linux_media(session: bloodtype.platform.Session, key: MediaKey) needs { std.os.Libc, std.sys.Net, std.sys.Poll } fails { Refused } {
+    let bus = Bus.connect(session)?
+    defer { close_raw(bus.fd) }
+    let players: Vec<(str, str)> = []
+    let names = bus.ask("ListNames", [])?
+    for n in if names.is_empty() { [] } else { names[0].inside() } {
+        let name = n.text()
+        // `playerctld` only stands in for another.
+        if !name.starts_with(MPRIS) || name.ends_with(".playerctld") { continue }
+        let asked = BusMethod { name: name.clone(), path: "/org/mpris/MediaPlayer2", iface: "org.freedesktop.DBus.Properties", member: "Get" }
+        let status = try { bus.call(asked, [bus_text("${MPRIS}Player"), bus_text("PlaybackStatus")])? } catch { Refused { .. } => continue }
+        players.push((name, if status.is_empty() { "" } else { status[0].text() }))
+    }
+    let .Some(player) = pick_player(players) else { fail Refused { why: "Nothing is playing" } }
+    let _ = bus.call(BusMethod { name: player, path: "/org/mpris/MediaPlayer2", iface: "${MPRIS}Player", member: key.method() }, [])?
+}

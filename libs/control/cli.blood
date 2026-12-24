@@ -184,6 +184,24 @@ priv fn parse_words(w: [str], f: Flags) -> Command needs { std.sys.Fs, std.sys.E
             _ => unknown(w)?
         }
         "ai" => ai(w, f)?
+        "widgets" => match sub {
+            "" | "list" if n < 3 => .App(.WidgetsList)
+            "set" if n > 2 => .App(.WidgetsSet { ids: if n == 3 && third == "none" { [] } else { [w[i].clone() for i in 2..n] } })
+            _ => unknown(w)?
+        }
+        "notes" => match sub {
+            "" if n == 1 => .App(.NotesList {})
+            "list" => .App(.NotesList { query: if n > 2 { .Some(rest(w, 2)) } else { .None } })
+            "show" if n > 2 => .App(.NotesShow { name: rest(w, 2) })
+            "new" => .App(.NotesNew { text: if n > 2 { .Some(rest(w, 2)) } else { .None } })
+            "open" => .App(.NotesOpen { name: if n > 2 { .Some(rest(w, 2)) } else { .None } })
+            "toggle" if n == 2 => .App(.NotesToggle)
+            "delete" if n > 2 => .App(.NotesDelete { name: rest(w, 2) })
+            _ => unknown(w)?
+        }
+        "link" if n == 2 => .App(.Link { url: sub })
+        // How the desktop hands one over (`packaging/linux/bloodtype.desktop`).
+        url if n == 1 && url.starts_with("bloodtype:") => .App(.Link { url: url.clone() })
         "quit" if n == 1 => .App(.Quit)
         _ => unknown(w)?
     }

@@ -53,13 +53,13 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     if s.phase is .Asking(_) && question(s) is .Some(Alert { always: .Some(_), .. }) { v.key(.Enter, kit.primary(), .Host(.Answer(.Always))) }
     if dropdown_of(s) is .Some(_) { v.key(.Char('p'), kit.primary(), .Key(.Dropdown)) }
     // A grid owns all four directions while it shows: the caret stays put, as in Raycast's.
-    if s.phase is .Open(_) && grid_of(s) is .Some(_) {
+    if s.phase is .Open(_) && grid_of(s) is .Some(_) || s.phase is .Widget(_) {
         v.key(.Left, ui.Mods {}, .Key(.Left))
         v.key(.Right, ui.Mods {}, .Key(.Right))
         v.key(.Char('b'), control, .Key(.Left))
         v.key(.Char('f'), control, .Key(.Right))
     }
-    if s.phase is .Open(_) {
+    if s.phase is .Open(_) | .Widget(_) {
         let actions = row_actions(s)
         for i in 0..actions.len() {
             if actions[i].shortcut is .Some(chord) {
@@ -108,6 +108,8 @@ priv fn search_row(s: State, side: f32, mut look: kit.Look, mut v: ui.View<Msg>)
         if s.phase is .Asking(_) {
             // Under a question the text stays as it was, but typing can't change it.
             if s.stack.is_empty() { kit.search_mark(mut look, mut v) } else { kit.back(mut look, mut v, .Host(.Answer(.No)), { mut v => tip(s, mut v, "Back") }) }
+            // A page with nothing to search has no field to stand in for.
+            if !s.stack.is_empty() { if s.stack[s.stack.len() - 1].content is .Ready(page) { if !page.shows.is_form() && !page.shows.has_rows() { return } } }
             let typed = s.query.value.clone()
             let hint = if s.stack.is_empty() { ROOT_HINT } else { view_hint(s, s.stack[s.stack.len() - 1]) }
             kit.label(look, mut v, "still", if typed.is_empty() { hint } else { typed }, st.types.search, if typed.is_empty() { .TertiaryText } else { .Text }, .Fill)
@@ -278,7 +280,8 @@ fn hints(s: State) -> Vec<kit.Hint> {
 priv fn menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: u64) {
     let row = s.phase.row()
     let sub: Option<u64> = if s.phase is .Actions { menu: .Sub(i), .. } { .Some(i) } else { .None }
-    let title = if sub is .Some(i) { let all = row_actions(s); if i < all.len() { all[i].title.clone() } else { "" } }
+    let card = if s.phase.widget() is .Some(at) { let all = cards_showing(s); if at < all.len() { s.cards[all[at]].title.clone() } else { "" } } else { "" }
+    let title = if !card.is_empty() { card } else if sub is .Some(i) { let all = row_actions(s); if i < all.len() { all[i].title.clone() } else { "" } }
         else if row < s.rows.len() { s.rows[row].title.clone() } else if on_ai(s) { "Quick AI" } else if !s.stack.is_empty() { s.stack[s.stack.len() - 1].title.clone() } else { "" }
     let slot = s.actions.any({ a => !(a.icon is .None) || !a.does.symbol().is_empty() })
     // A click outside closes it rather than reaching the rows beneath.

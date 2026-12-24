@@ -76,6 +76,8 @@ fn dress(t: Theming, mut look: kit.Look, mut worn: u64, resources: str, mut w: u
     let now = t.themes.shown(t.showing()).resolve()
     let fonts = first || look.names != now.names || look.style.types != now.style.types
     look.palette = now.palette
+    // Only macOS blurs what is behind the window. Elsewhere it would show through the text as it is.
+    if !std.os.macos() { for token in [kit.Token.Background, .BackgroundEnd] { look.palette.set(token, look.palette.rgba(token) | 0xff) } }
     look.style = now.style
     look.names = now.names.clone()
     look.wears = t.looks.wears()
@@ -87,15 +89,14 @@ fn dress(t: Theming, mut look: kit.Look, mut worn: u64, resources: str, mut w: u
     true
 }
 
-/// The same for the launcher, whose theme may let the desktop through: macOS blurs it there with a
-/// popover's material. Elsewhere the fill shows as it is.
+/// The same for the launcher, whose theme may let the desktop through: macOS puts its glass there.
 fn dress_panel(t: Theming, mut look: kit.Look, mut worn: u64, resources: str, mut w: ui.Window) -> bool needs { ui.WindowHost } {
     if !dress(t, mut look, mut worn, resources, mut w) { return false }
     let (before, after) = look.style.margins()
-    // The material fills the window, so not under a panel that leaves room for its shadow.
+    // The glass fills the window, so not under a panel that leaves room for its shadow.
     let clear = look.palette.of(.Background).a < 1.0 && before + after <= 0.0
     let _ = w.set_glass(ui.GlassKnobs {
-        frost_opacity: if clear { 1.0 } else { 0.0 }
+        glass_opacity: if clear { 1.0 } else { 0.0 }
         corner_radius: if clear { look.style.panel_radius } else { 0.0 }
         appearance: if look.palette.is_dark() { .Dark } else { .Light }
         ..ui.GlassKnobs.off()
@@ -193,7 +194,8 @@ fn watch_themes(config: str, door: str, session: bloodtype.platform.Session, don
             let _ = w.take_overflow(mut [])
             let (left, files, system) = (false, false, false)
             for e in events {
-                if e.path.starts_with(door) { left = true }
+                // By its own name too: a folder reached through a link is reported under its real path.
+                if e.path.starts_with(door) || e.path.contains("/closing/") { left = true }
                 if e.path.starts_with(folder) { files = true }
                 if e.path.ends_with(".GlobalPreferences.plist") || e.path.ends_with("/dconf/user") { system = true }
             }

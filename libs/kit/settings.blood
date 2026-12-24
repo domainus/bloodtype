@@ -11,7 +11,7 @@ pub const TOP_H: f32 = 52.0
 /// The page's column: as wide as the window lets it be, up to this.
 pub const PAGE_MAX_W: f32 = 640.0
 /// A button's height.
-pub const PUSH_H: f32 = 26.0
+pub const PUSH_H: f32 = 28.0
 /// The words of a row never narrow past this, however wide its control.
 priv const WORDS_MIN_W: f32 = 220.0
 priv const WHITE: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
@@ -33,7 +33,8 @@ fn sidebar_ground(look: Look) -> ui.Color { look.palette.over(look.palette.groun
 pub fn sidebar<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui.View<Msg>| -> ()) {
     let ground = look.palette.ground()
     let style = v.style(ui.Style {
-        radius: look.style.card_radius + 2.0
+        // Round the same centre as the window's own corner.
+        radius: std.num.max(look.style.card_radius + 2.0, look.style.panel_radius - SIDEBAR_INSET)
         corners: look.style.corners.shape()
         bg: .Some(sidebar_ground(look))
         border_w: look.style.card_border
@@ -210,7 +211,8 @@ pub fn caption<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, ink: T
 
 // Controls.
 
-/// `move press` is `.None` for a switch that can't be moved now.
+/// macOS 27's switch: a wide capsule with a pill for a knob. `move press` is `.None` for one that
+/// can't be moved now.
 pub fn switch<Msg>(look: Look, mut v: ui.View<Msg>, key: str, on: bool, move press: Option<Msg>, ground: ui.Color) {
     let r = look.style.switch_radius
     // A style's opacity stops at its own box, so what lies on it is dimmed alike here.
@@ -218,9 +220,9 @@ pub fn switch<Msg>(look: Look, mut v: ui.View<Msg>, key: str, on: bool, move pre
     let fill = look.palette.wash(ground, if on { accent(look) } else { look.palette.over(ground, .Control, 2.0) }, k)
     let white = look.palette.wash(ground, WHITE, k)
     let style = outlined(look, ui.Style { radius: r, bg: .Some(fill), hover_bg: .Some(fill), pressed_bg: .Some(fill), pad: ui.Insets.xy(2.0, 2.0) }, ground)
-    v.row(key, ui.Box { style: v.style(style), w: .Fixed(38.0), h: .Fixed(22.0), align: .Center, justify: if on { .End } else { .Start } }) { mut v =>
+    v.row(key, ui.Box { style: v.style(style), w: .Fixed(54.0), h: .Fixed(24.0), align: .Center, justify: if on { .End } else { .Start } }) { mut v =>
         if move press is .Some(msg) { v.on_click(move msg); v.describe_switch(on) }
-        v.rect("knob", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), style: v.style(ui.Style { radius: std.num.max(r - 2.0, 0.0), bg: .Some(white), shadow_blur: 2.0, shadow_dy: 1.0, shadow_alpha: 0.25 * k, blocks_input: false }) })
+        v.rect("knob", ui.Box { w: .Fixed(32.0), h: .Fixed(20.0), style: v.style(ui.Style { radius: std.num.max(r - 2.0, 0.0), bg: .Some(white), shadow_blur: 2.0, shadow_dy: 1.0, shadow_alpha: 0.25 * k, blocks_input: false }) })
     }
 }
 
@@ -322,17 +324,18 @@ pub fn Span.at(s: Span, ratio: f32) -> f32 {
 
 pub fn slider<Msg>(look: Look, mut v: ui.View<Msg>, key: str, value: f32, span: Span, w: f32, send: |f32| -> Msg) {
     let (p, ground) = (look.palette, card_ground(look))
-    let knob: f32 = 14.0
+    // A pill, as macOS 27's.
+    let knob: f32 = 20.0
     let filled = (w - knob) * std.num.clamp((value - span.min) / (span.max - span.min), 0.0, 1.0)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(22.0), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()) }) }) { mut v =>
-        v.on_drag({ e => if e.kind is .Cancel { Option.None } else { .Some(send(span.at((e.x - e.rect.x - 7.0) / (e.rect.w - 14.0)))) } })
+        v.on_drag({ e => if e.kind is .Cancel { Option.None } else { .Some(send(span.at((e.x - e.rect.x - knob / 2.0) / (e.rect.w - knob)))) } })
         v.col("track-place", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
-            v.row("track", ui.Box { h: .Fixed(4.0), style: v.style(ui.Style { radius: 2.0, bg: .Some(p.over(ground, .Control, 2.0)), blocks_input: false }) }) { mut v =>
-                v.rect("filled", ui.Box { w: .Fixed(filled + knob / 2.0), h: .Fixed(4.0), style: v.style(ui.Style { radius: 2.0, bg: .Some(accent(look)), blocks_input: false }) })
+            v.row("track", ui.Box { h: .Fixed(6.0), style: v.style(ui.Style { radius: 3.0, bg: .Some(p.over(ground, .Control, 2.0)), blocks_input: false }) }) { mut v =>
+                v.rect("filled", ui.Box { w: .Fixed(filled + knob / 2.0), h: .Fixed(6.0), style: v.style(ui.Style { radius: 3.0, bg: .Some(accent(look)), blocks_input: false }) })
             }
         }
         v.row("knob-place", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: insets(filled, 0.0, 0.0, 0.0) }) { mut v =>
-            v.rect("knob", ui.Box { w: .Fixed(knob), h: .Fixed(knob), style: v.style(ui.Style { radius: knob / 2.0, bg: .Some(WHITE), shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.3, blocks_input: false }) })
+            v.rect("knob", ui.Box { w: .Fixed(knob), h: .Fixed(16.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(WHITE), shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.3, blocks_input: false }) })
         }
     }
 }

@@ -111,7 +111,7 @@ fn open_arguments(mut s: State, action: bloodtype.launcher.ActionId, info: blood
 
 /// The picked root row's command, when it takes arguments.
 priv fn picked_command(s: State) -> Option<(bloodtype.launcher.ActionId, bloodtype.plugins.Command)> {
-    if !s.stack.is_empty() || s.phase.row() >= s.rows.len() { return .None }
+    if !s.stack.is_empty() || s.phase.widget() is .Some(_) || s.phase.row() >= s.rows.len() { return .None }
     let .Action(id) = s.rows[s.phase.row()].target.clone() else { return .None }
     let .PluginCommand { plugin, command } = id.clone() else { return .None }
     let .Some(info) = command_of(s, plugin, "${plugin}.${command}") else { return .None }
@@ -121,7 +121,7 @@ priv fn picked_command(s: State) -> Option<(bloodtype.launcher.ActionId, bloodty
 /// After every launcher event: the picked row's fields show while it stays picked, empty when it
 /// was just picked, and go when the pick moves off it.
 fn follow_arguments(mut s: State) {
-    if !(s.phase is .Open(_) | .Actions { .. } | .Dropdown { .. }) { return }
+    if !(s.phase is .Open(_) | .Widget(_) | .Actions { .. } | .Dropdown { .. }) { return }
     match picked_command(s) {
         .None => s.host.filling = .None
         .Some((id, info)) => {

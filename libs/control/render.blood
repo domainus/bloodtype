@@ -12,6 +12,7 @@ pub fn render(reply: Reply, now_ms: u64) -> str {
         .Hotkeys { hotkeys } => [hotkey(h) for h in hotkeys]
         .Aliases { aliases } => ["${end(a.alias, 12)}  ${a.action}" for a in aliases]
         .Favorites { favorites } => ["${start("${n + 1}", 2)}  ${end(favorites[n].title, 32)}  ${end(favorites[n].kind, 12)}  ${favorites[n].action}" for n in 0..favorites.len()]
+        .Widgets { widgets } => if widgets.is_empty() { ["no plugin offers a widget"] } else { ["${start(if w.place is .Some(n) { "${n}" } else { "-" }, 2)}  ${end(w.id, 26)}  ${end(w.title, 16)}  ${w.error ?? w.description}" for w in widgets] }
         .Themes { report } => themes_text(report)
         .Theme { report } => theme_text(report)
         .Plugins { plugins } => plugin_list(plugins)

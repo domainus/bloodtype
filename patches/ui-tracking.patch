@@ -1,11 +1,11 @@
 diff --git a/ui/linux/shell_linux.c b/ui/linux/shell_linux.c
-index a5e15a5..eb2e3f7 100644
+index 1bc4ff8..c8df2c5 100644
 --- a/ui/linux/shell_linux.c
 +++ b/ui/linux/shell_linux.c
-@@ -1616,8 +1616,22 @@ uint64_t blood_ui_watch_fd(uint64_t host, int32_t fd, uint32_t event_kind) {
+@@ -2412,8 +2412,22 @@ uint64_t blood_ui_ime_commit(uint64_t host, uint8_t *out, uint64_t out_cap) {
+     return 0u;
+ #endif
  }
- uint64_t blood_ui_rearm_fd(uint64_t watch) { (void)watch; return 0u; }
- uint64_t blood_ui_unwatch_fd(uint64_t watch) { (void)watch; return 0u; }
 +// One feature is known here: `trak=N`, letter spacing in thousandths of the size, N from 32768 up
 +// standing for N - 65536. Empty takes it off.
  uint64_t blood_ui_font_features(uint64_t host, uint64_t face, const uint8_t *features, uint64_t features_len) {
@@ -27,10 +27,10 @@ index a5e15a5..eb2e3f7 100644
  void blood_ui_wait(uint64_t wait_ms) {
      if (wait_ms == 0uLL || tl_linux_in_live_cb) return;
 diff --git a/ui/linux/text_linux.c b/ui/linux/text_linux.c
-index ce6091b..f7b6681 100644
+index 2ba0579..3b3fa66 100644
 --- a/ui/linux/text_linux.c
 +++ b/ui/linux/text_linux.c
-@@ -39,6 +39,8 @@ typedef struct {
+@@ -46,6 +46,8 @@ typedef struct {
      char path[PATH_CAP];
      int  index;
      bool set;
@@ -39,7 +39,7 @@ index ce6091b..f7b6681 100644
  } FaceFile;
  
  // One face at one pixel size. key is (slot << 16) | (pixel size in quarter pixels).
-@@ -50,6 +52,7 @@ typedef struct {
+@@ -57,6 +59,7 @@ typedef struct {
      float      descent_px;
      float      line_px;
      float      cap_px;
@@ -47,7 +47,7 @@ index ce6091b..f7b6681 100644
      uint64_t   last_use;
      bool       used;
  } SizedFont;
-@@ -228,6 +231,15 @@ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64
+@@ -270,6 +273,15 @@ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64
      return found.set;
  }
  
@@ -63,7 +63,7 @@ index ce6091b..f7b6681 100644
  // Slot 'slot' at 'size_milli', made on first use and kept in a small LRU; a slot nobody filled
  // is the regular sans.
  static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
-@@ -295,6 +307,7 @@ static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
+@@ -337,6 +349,7 @@ static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
          }
      }
      f->cap_px = cap_px > 0.0f ? cap_px : 0.0f;
@@ -71,7 +71,7 @@ index ce6091b..f7b6681 100644
      f->last_use = ++t->clock;
      f->used = true;
      return f;
-@@ -366,7 +379,13 @@ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s,
+@@ -453,7 +466,13 @@ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s,
      int hb_len = len > 0x7FFFFFFFu ? 0x7FFFFFFF : (int)len;
      hb_buffer_add_utf8(t->buf, (const char *)s, hb_len, 0, hb_len);
      hb_buffer_guess_segment_properties(t->buf);
@@ -86,7 +86,7 @@ index ce6091b..f7b6681 100644
      unsigned int count = 0;
      const hb_glyph_info_t *info = hb_buffer_get_glyph_infos(t->buf, &count);
      const hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(t->buf, &count);
-@@ -385,6 +404,7 @@ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s,
+@@ -472,6 +491,7 @@ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s,
                  g = (Shaped){ .gid = fg, .cluster = g.cluster, .adv = (float)fb->ft->glyph->advance.x / 64.0f, .fb = true };
              }
          }
@@ -94,7 +94,7 @@ index ce6091b..f7b6681 100644
          t->shaped[i] = g;
          w += g.adv;
      }
-@@ -693,6 +713,10 @@ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64
+@@ -807,6 +827,10 @@ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64
      return false;
  }
  
@@ -106,31 +106,31 @@ index ce6091b..f7b6681 100644
      UiText *t,
      const TextRun *runs, uint32_t run_count,
 diff --git a/ui/linux/ui_linux.h b/ui/linux/ui_linux.h
-index 993273f..5a044be 100644
+index 7748a6f..455feaa 100644
 --- a/ui/linux/ui_linux.h
 +++ b/ui/linux/ui_linux.h
-@@ -153,6 +153,8 @@ void           ui_text_set_scale(UiText *t, float scale);
- // Starts the atlas over when the last frame filled it; call before a frame's first shape.
- void           ui_text_begin_frame(UiText *t);
+@@ -156,6 +156,8 @@ void           ui_text_set_scale(UiText *t, float scale);
+ // since the last call; every glyph shaped before it must be shaped again.
+ bool           ui_text_begin_frame(UiText *t);
  bool           ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight);
 +// Letter spacing for a registered face, as a share of its size; registering it again clears it.
 +void           ui_text_set_tracking(UiText *t, uint32_t face, float em);
  // Shapes the runs of one layer into glyphs from out[start], each glyph clipped by a rect this
  // appends to clips; answers how many glyphs it wrote.
  uint32_t       ui_text_shape(
-@@ -225,6 +227,7 @@ uint64_t ui_gpu_render_scene(
-     float sidebar_w_pt
- );
+@@ -246,6 +248,7 @@ uint64_t ui_gpu_render_scene(
+ // before caller glyphs within each layer and draw band. Consumed even on early return.
+ void     ui_gpu_set_icon_run_prefix(UiGpu *g, uint32_t count);
  bool     ui_gpu_register_face(UiGpu *g, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight);
 +void     ui_gpu_set_tracking(UiGpu *g, uint32_t face, float em);
  uint32_t ui_gpu_upload_image(UiGpu *g, uint32_t image, const uint8_t *rgba, uint64_t len, uint32_t w, uint32_t h);
  void     ui_gpu_release_image(UiGpu *g, uint32_t image);
  // Headless only: the last frame as an 8-bit straight-alpha sRGB PNG.
 diff --git a/ui/linux/wgpu_linux.c b/ui/linux/wgpu_linux.c
-index 962a617..f232790 100644
+index 28b7581..0c106f7 100644
 --- a/ui/linux/wgpu_linux.c
 +++ b/ui/linux/wgpu_linux.c
-@@ -22,6 +22,7 @@
+@@ -23,6 +23,7 @@
  
  #if UI_LINUX_HAS_WGPU && UI_LINUX_MEASURE_DIRECT_HB
  static void ui_measure_note_face(const UiText *t, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight, bool registered);
@@ -138,7 +138,7 @@ index 962a617..f232790 100644
  static void ui_measure_forget_text(const UiText *t);
  #endif
  
-@@ -572,6 +573,14 @@ bool ui_gpu_register_face(UiGpu *g, uint32_t face, const uint8_t *spec, uint64_t
+@@ -901,6 +902,14 @@ bool ui_gpu_register_face(UiGpu *g, uint32_t face, const uint8_t *spec, uint64_t
      return ok;
  }
  
@@ -153,7 +153,7 @@ index 962a617..f232790 100644
  static void drop_image(Image *im) {
      if (im->group) wgpuBindGroupRelease(im->group);
      if (im->view) wgpuTextureViewRelease(im->view);
-@@ -1510,6 +1519,10 @@ bool ui_gpu_register_face(UiGpu *g, uint32_t face, const uint8_t *spec, uint64_t
+@@ -2091,6 +2100,10 @@ bool ui_gpu_register_face(UiGpu *g, uint32_t face, const uint8_t *spec, uint64_t
      return false;
  }
  
@@ -164,7 +164,7 @@ index 962a617..f232790 100644
  uint32_t ui_gpu_upload_image(UiGpu *g, uint32_t image, const uint8_t *rgba, uint64_t len, uint32_t w, uint32_t h) {
      (void)g; (void)image; (void)rgba; (void)len; (void)w; (void)h;
      errno = ENOSYS;
-@@ -1613,6 +1626,7 @@ typedef struct {
+@@ -2281,6 +2294,7 @@ typedef struct {
      uint64_t path_hash;
      int      face_ix;
      bool     set;
@@ -172,16 +172,17 @@ index 962a617..f232790 100644
  } MeasureFaceFile;
  
  typedef struct {
-@@ -1848,6 +1862,16 @@ static void ui_measure_note_face(const UiText *t, uint32_t face, const uint8_t *
+@@ -2535,6 +2549,17 @@ static void ui_measure_note_face(const UiText *t, uint32_t face, const uint8_t *
      pthread_mutex_unlock(&g_measure_mu);
  }
  
 +static void ui_measure_note_tracking(const UiText *t, uint32_t face, float em) {
 +    pthread_mutex_lock(&g_measure_mu);
-+    ui_measure_clear_widths_for_locked(t);
 +    for (uint32_t i = 0; i < MEASURE_REG_CAP; i++) {
 +        MeasureRegFace *r = &g_measure.reg_faces[i];
-+        if (r->used && r->owner == t && r->face == (uint8_t)face) r->file.tracking = em;
++        if (!r->used || r->owner != t || r->face != (uint8_t)face) continue;
++        ui_measure_clear_widths_for_locked(g_measure.widths, r->id);
++        r->file.tracking = em;
 +    }
 +    pthread_mutex_unlock(&g_measure_mu);
 +}
@@ -189,7 +190,7 @@ index 962a617..f232790 100644
  static void ui_measure_forget_text(const UiText *t) {
      if (!t) return;
      pthread_mutex_lock(&g_measure_mu);
-@@ -1949,7 +1973,14 @@ float ui_text_measure(
+@@ -2630,7 +2655,14 @@ float ui_text_measure(
      hb_buffer_clear_contents(g_measure.buf);
      hb_buffer_add_utf8(g_measure.buf, (const char *)text, (int)text_len, 0, (int)text_len);
      hb_buffer_guess_segment_properties(g_measure.buf);
@@ -205,7 +206,7 @@ index 962a617..f232790 100644
      unsigned int count = 0;
      const hb_glyph_info_t *info = hb_buffer_get_glyph_infos(g_measure.buf, &count);
      const hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(g_measure.buf, &count);
-@@ -1958,11 +1989,12 @@ float ui_text_measure(
+@@ -2639,11 +2671,12 @@ float ui_text_measure(
          if (info[i].codepoint == 0u && fb && fb->used) {
              FT_UInt fg = FT_Get_Char_Index(fb->ft, ui_utf8_scalar_at(text, (uint32_t)text_len, info[i].cluster));
              if (fg != 0u && FT_Load_Glyph(fb->ft, fg, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) == 0) {
@@ -220,10 +221,10 @@ index 962a617..f232790 100644
      float out_pt = w_px > 0.0 ? (float)(w_px / (double)sc) : 0.0f;
      if (cacheable) {
 diff --git a/ui/mac/metal_mac.m b/ui/mac/metal_mac.m
-index c369f91..4382bc2 100644
+index 4596008..10f515a 100644
 --- a/ui/mac/metal_mac.m
 +++ b/ui/mac/metal_mac.m
-@@ -259,6 +259,8 @@ typedef struct {
+@@ -264,6 +264,8 @@ typedef struct {
  typedef struct {
      CTFontDescriptorRef desc;
      CFArrayRef          features;
@@ -232,7 +233,7 @@ index c369f91..4382bc2 100644
  } FaceSlot;
  
  typedef struct {
-@@ -989,7 +991,7 @@ static CTFontRef copy_font_with_meta(UiMetal *m, uint16_t size_milli, uint8_t fa
+@@ -1022,7 +1024,7 @@ static CTFontRef copy_font_with_meta(UiMetal *m, uint16_t size_milli, uint8_t fa
      CTFontRef font = get_font_locked(m, size_milli, face);
      if (font) CFRetain(font);
      if (out_system_mono) *out_system_mono = (face == FACE_MONO && m->faces[FACE_MONO].desc == NULL);
@@ -241,7 +242,7 @@ index c369f91..4382bc2 100644
      os_unfair_lock_unlock(&m->font_mu);
      return font;
  }
-@@ -998,6 +1000,22 @@ static CTFontRef copy_font(UiMetal *m, uint16_t size_milli, uint8_t face) {
+@@ -1031,6 +1033,22 @@ static CTFontRef copy_font(UiMetal *m, uint16_t size_milli, uint8_t face) {
      return copy_font_with_meta(m, size_milli, face, NULL, NULL);
  }
  
@@ -264,7 +265,7 @@ index c369f91..4382bc2 100644
  // Releases every cached multiline frame and drops its text copies.
  static void txb_frame_cache_clear(UiMetal *m) {
      if (!m) return;
-@@ -1049,6 +1067,7 @@ static void replace_face(UiMetal *m, uint8_t face, CTFontDescriptorRef desc) {
+@@ -1082,6 +1100,7 @@ static void replace_face(UiMetal *m, uint8_t face, CTFontDescriptorRef desc) {
          old_features = m->faces[face].features;
          m->faces[face].features = NULL;
      }
@@ -272,7 +273,7 @@ index c369f91..4382bc2 100644
      evict_cached_fonts_locked(m, face);
      os_unfair_lock_unlock(&m->font_mu);
      if (old_desc) CFRelease(old_desc);
-@@ -1133,6 +1152,7 @@ bool ui_metal_set_face_features(UiMetal *m, uint32_t face, const uint8_t *spec,
+@@ -1166,6 +1185,7 @@ bool ui_metal_set_face_features(UiMetal *m, uint32_t face, const uint8_t *spec,
      while (start < end && is_feature_ws(spec[start])) start++;
      while (end > start && is_feature_ws(spec[end - 1u])) end--;
      CFMutableArrayRef arr = NULL;
@@ -280,7 +281,7 @@ index c369f91..4382bc2 100644
      if (start < end) {
          arr = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
          if (!arr) return false;
-@@ -1180,6 +1200,14 @@ bool ui_metal_set_face_features(UiMetal *m, uint32_t face, const uint8_t *spec,
+@@ -1213,6 +1233,14 @@ bool ui_metal_set_face_features(UiMetal *m, uint32_t face, const uint8_t *spec,
                  }
                  val = (int)parsed;
              }
@@ -295,7 +296,7 @@ index c369f91..4382bc2 100644
              CFStringRef tag = CFStringCreateWithBytes(NULL, tag_ptr, 4, kCFStringEncodingASCII, false);
              CFNumberRef num = CFNumberCreate(NULL, kCFNumberIntType, &val);
              const void *fkeys[2] = { kCTFontOpenTypeFeatureTag, kCTFontOpenTypeFeatureValue };
-@@ -1197,7 +1225,9 @@ bool ui_metal_set_face_features(UiMetal *m, uint32_t face, const uint8_t *spec,
+@@ -1230,7 +1258,9 @@ bool ui_metal_set_face_features(UiMetal *m, uint32_t face, const uint8_t *spec,
      CFArrayRef old_features = NULL;
      os_unfair_lock_lock(&m->font_mu);
      old_features = m->faces[face].features;
@@ -305,7 +306,7 @@ index c369f91..4382bc2 100644
      evict_cached_fonts_locked(m, (uint8_t)face);
      os_unfair_lock_unlock(&m->font_mu);
      if (old_features) CFRelease(old_features);
-@@ -1420,8 +1450,9 @@ uint64_t ui_metal_field_offsets(UiMetal *m, const uint8_t *text, uint64_t len, f
+@@ -1484,8 +1514,9 @@ uint64_t ui_metal_field_offsets(UiMetal *m, const uint8_t *text, uint64_t len, f
      if (!font) return 0;
      NSString *string = [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding];
      if (!string) { CFRelease(font); return 0; }
@@ -316,7 +317,7 @@ index c369f91..4382bc2 100644
      CTLineRef line = attr ? CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)attr) : NULL;
      if (!line) { CFRelease(font); return 0; }
  
-@@ -1681,7 +1712,8 @@ float ui_metal_measure_text(
+@@ -1793,7 +1824,8 @@ float ui_metal_measure_text(
      }
      const void *keys[1] = { kCTFontAttributeName };
      const void *vals[1] = { font };
@@ -326,7 +327,7 @@ index c369f91..4382bc2 100644
      CFAttributedStringRef astr = attrs ? CFAttributedStringCreate(NULL, str, attrs) : NULL;
      CTLineRef line = astr ? CTLineCreateWithAttributedString(astr) : NULL;
      double tw = line ? CTLineGetTypographicBounds(line, NULL, NULL, NULL) : 0.0;
-@@ -3149,8 +3181,10 @@ static CTLineRef copy_label(UiMetal *m, CTFontRef font, const TextRun *run,
+@@ -3379,8 +3411,10 @@ static CTLineRef copy_label(UiMetal *m, CTFontRef font, const TextRun *run,
          ? CFStringCreateWithBytes(NULL, text, len, kCFStringEncodingUTF8, false)
          : CFStringCreateWithBytesNoCopy(NULL, text, len, kCFStringEncodingUTF8, false, kCFAllocatorNull);
      if (!str) return NULL;
@@ -338,7 +339,7 @@ index c369f91..4382bc2 100644
      CTLineRef line = astr ? CTLineCreateWithAttributedString(astr) : NULL;
      if (line && __builtin_expect(m->trace.enabled, 0)) m->trace.cur.line_builds++;
  #ifdef UI_METAL_TEST
-@@ -3500,7 +3534,8 @@ static bool shape_runs_to_glyphs(
+@@ -3730,7 +3764,8 @@ static bool shape_runs_to_glyphs(
                  CTParagraphStyleRef pstyle = CTParagraphStyleCreate(psettings, 4);
                  const void *mkeys[2] = { kCTFontAttributeName, kCTParagraphStyleAttributeName };
                  const void *mvals[2] = { font, pstyle };

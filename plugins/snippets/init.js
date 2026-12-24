@@ -9,9 +9,11 @@
 
 const plugin = require("@bloodtype/plugin");
 const place = require("./placeholders");
+const exchange = require("./exchange");
+const transfer = require("./transfer");
 
 /**
- * @typedef {{ id: string, name: string, keyword: string, text: string, at: number }} Snippet
+ * @typedef {{ id: string, name: string, keyword: string, text: string, tags: string[], at: number }} Snippet
  */
 
 module.exports = plugin.defineLauncher((ctx) => {
@@ -36,6 +38,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 name: x.name ? String(x.name) : x.text.slice(0, 40),
                 keyword: x.keyword ? String(x.keyword) : "",
                 text: x.text,
+                tags: exchange.tags(Array.isArray(x.tags) ? x.tags : []),
                 at: typeof x.at === "number" ? x.at : 0,
             }));
     }
@@ -164,30 +167,49 @@ module.exports = plugin.defineLauncher((ctx) => {
         { section: "", actions: [{ id: "delete", title: "Delete Snippet", shortcut: "ctrl+x", style: "destructive" }] },
     ];
 
+    /** Every tag in use, in order. */
+    function allTags() {
+        return exchange.tags(load().flatMap((s) => s.tags)).sort((a, b) => a.localeCompare(b));
+    }
+
+    /** The view's own actions. @type {(ActionSpec | ActionSection)[]} */
+    const MORE = [
+        { id: "new", title: "Create Snippet", shortcut: "cmd+n" },
+        { kind: "Push", view: "import", title: "Import Snippets…" },
+        { kind: "Push", view: "export", title: "Export Snippets…" },
+    ];
+
     ctx.AddView({
         id: "search",
         title: "Search Snippets",
         icon: { symbol: "scissors" },
         keywords: ["snippets", "text", "expand", "expansion"],
-        render() {
+        render(_props, _query, filter) {
+            const tags = allTags();
+            // `tag:` in front, so no tag can be taken for "every snippet".
+            const picked = filter && filter.startsWith("tag:") ? filter.slice(4).toLowerCase() : "";
             return {
                 kind: "list",
                 placeholder: "Search snippets",
-                items: load().map((s) => ({
+                dropdown: tags.length
+                    ? { tooltip: "Tag", sections: [{ items: [{ title: "All Snippets", value: "", icon: { symbol: "scissors" } }] }, { title: "Tags", items: tags.map((t) => ({ title: t, value: `tag:${t}`, icon: { symbol: "tag" } })) }] }
+                    : undefined,
+                items: load().filter((s) => !picked || s.tags.some((t) => t.toLowerCase() === picked)).map((s) => ({
                     id: s.id,
                     title: s.name,
                     icon: { symbol: "scissors" },
-                    keywords: [s.keyword].filter(Boolean).concat(s.text.slice(0, 500).split(/\s+/).slice(0, 30)),
+                    keywords: [s.keyword, ...s.tags].filter(Boolean).concat(s.text.slice(0, 500).split(/\s+/).slice(0, 30)),
                     accessories: s.keyword ? [{ tag: s.keyword, color: "purple", tooltip: `Type “${s.keyword}” anywhere to expand` }] : [],
                     detail: place.preview(s),
+                    metadata: s.tags.length ? [{ type: "tags", title: "Tags", tags: s.tags.map((t) => ({ text: t })) }] : [],
                     actions: ACTIONS,
                 })),
-                actions: [{ id: "new", title: "Create Snippet", shortcut: "cmd+n" }],
+                actions: MORE,
                 emptyView: {
                     icon: { symbol: "scissors" },
                     title: "No Snippets Yet",
                     description: "Save text you type often, and expand it with a keyword.",
-                    actions: [{ id: "new", title: "Create Snippet", shortcut: "cmd+n" }],
+                    actions: [{ id: "new", title: "Create Snippet", shortcut: "cmd+n" }, { kind: "Push", view: "import", title: "Import Snippets…" }],
                 },
             };
         },
@@ -199,7 +221,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             if (action === "paste") return paste(s);
             if (action === "copy") return copy(s);
             if (action === "edit") return { push: "edit", props: { id: s.id } };
-            if (action === "duplicate") return { push: "edit", props: { name: `${s.name} copy`, text: s.text } };
+            if (action === "duplicate") return { push: "edit", props: { name: `${s.name} copy`, text: s.text, tags: s.tags } };
             if (action === "delete") {
                 save(all.filter((x) => x !== s));
                 Toast.Show(`Deleted “${s.name}”`);
@@ -266,6 +288,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 fields: [
                     { id: "name", title: "Name", type: "text", placeholder: "Email sign-off", value: given.name || "", error: shown.name },
                     { id: "keyword", title: "Keyword", type: "text", placeholder: "Optional, like ;sig", value: given.keyword || "", error: shown.keyword },
+                    { id: "tags", title: "Tags", type: "text", placeholder: "Optional, like work, email", value: exchange.tags(given.tags).join(", "), info: allTags().length ? `In use: ${allTags().slice(0, 8).join(", ")}` : undefined },
                     { id: "text", title: "Snippet", type: "textarea", placeholder: "Text to paste. {date}, {clipboard}, {cursor}, {argument name=\"To\"} and more are filled in.", value: given.text || "", error: shown.text },
                 ],
                 actions: [{ id: "save", title: s ? "Save Snippet" : "Create Snippet" }],
@@ -275,6 +298,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             const name = String(values.name || "").trim();
             const keyword = String(values.keyword || "").trim();
             const text = String(values.text || "");
+            const tags = exchange.tags(values.tags);
             const all = load();
             const editing = props && props.id ? all.find((x) => x.id === props.id) : undefined;
             const clash = keyword && all.find((x) => x.keyword === keyword && x !== editing);
@@ -287,8 +311,9 @@ module.exports = plugin.defineLauncher((ctx) => {
                 editing.name = name;
                 editing.keyword = keyword;
                 editing.text = text;
+                editing.tags = tags;
             } else {
-                all.push({ id: `${Date.now().toString(36)}-${all.length}`, name, keyword, text, at: Date.now() });
+                all.push({ id: `${Date.now().toString(36)}-${all.length}`, name, keyword, text, tags, at: Date.now() });
             }
             save(all);
             Toast.Show(editing ? `Saved “${name}”` : `Created “${name}”${keyword ? ` · type ${keyword} anywhere` : ""}`);
@@ -296,4 +321,6 @@ module.exports = plugin.defineLauncher((ctx) => {
             return { pop: true };
         },
     });
+
+    transfer.add(ctx, load, save);
 });

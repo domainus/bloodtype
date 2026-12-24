@@ -31,6 +31,25 @@ fn LocalTime.read(now_ms: u64) -> LocalTime needs { std.sys.Clock } {
 
 priv fn offset_now(ms: i64) -> i64 needs { std.sys.Clock } { std.sys.Clock.zone_offset(std.time.Timestamp { ns: ms * 1_000_000 }) ?? 0 }
 
+/// The turns, for the plugins' `Date`: `[[ms, seconds east], …]`, the first of them since ever.
+fn LocalTime.to_json(l: LocalTime) -> std.json.Value {
+    let list = std.buf.new<std.json.Value>()
+    for t in l.turns {
+        let turn = std.buf.new<std.json.Value>()
+        turn.push(if t.0 == std.i64.MIN { std.json.Value.Null } else { std.json.Value.from_i64(t.0) })
+        turn.push(std.json.Value.from_i64(t.1))
+        list.push(.List(turn))
+    }
+    .List(list)
+}
+
+/// Reads the clock again when the computer has moved to another time zone, and tells the plugins.
+fn mind_zone(mut s: State, east: i64) needs { std.sys.Clock } {
+    if s.host.clock.offset(s.now_ms.to_i64()) == east * 1000 { return }
+    s.host.clock = LocalTime.read(s.now_ms)
+    s.plugins.asks.push(.Update { plugin: .None, world: environment_change(s) })
+}
+
 /// Milliseconds east of UTC at `ms`.
 pub fn LocalTime.offset(l: LocalTime, ms: i64) -> i64 {
     let found: i64 = 0

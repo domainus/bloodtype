@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "script-commands"
+name = "Script Commands"
+version = "0.1.0"
+contract = "0.4"
+description = "Turn shell, Python, Ruby, Node.js, Swift, AppleScript and PHP scripts in the folders you choose into commands. Reads Raycast's script metadata."
+permissions = ["process", "bloodtype", "files.search", "clipboard.write"]

@@ -1,10 +1,10 @@
 diff --git a/ui/app/runner.blood b/ui/app/runner.blood
-index 8b74234..55ab8ec 100644
+index b6a8fd3..e7d7bb7 100644
 --- a/ui/app/runner.blood
 +++ b/ui/app/runner.blood
-@@ -1963,6 +1963,17 @@ priv fn advance_route<WinId: std.Copy + std.Eq, Msg: std.Clone>(mut r: ui.app.Ru
-             .None => continue
-         }
+@@ -1994,6 +1994,17 @@ priv fn advance_route<WinId: std.Copy + std.Eq, Msg: std.Clone>(mut r: ui.app.Ru
+         // Match polled event by monotonic window sequence id (safe across removals mid-batch).
+         let .Some(ix) = find_live_seq(r, seq) else { continue }
          if ev.kind == ui.engine.EV_QUIT {
 +            // Quit from the Dock or the menu bar means the whole app. `.Explicit` has no question to ask
 +            // first; only a window's own close leaves the app running.
@@ -21,7 +21,7 @@ index 8b74234..55ab8ec 100644
              let slot_seq = r.live[ix].seq
              let close_idx = live_close_msg_idx(r, ix)
 diff --git a/ui/mac/shell_mac.m b/ui/mac/shell_mac.m
-index dc06230..f4cf395 100644
+index 9673ded..867dd3a 100644
 --- a/ui/mac/shell_mac.m
 +++ b/ui/mac/shell_mac.m
 @@ -1868,6 +1868,10 @@ static bool visit_pick_reopen_shell(void *ptr, void *ctx_ptr) {
@@ -109,7 +109,7 @@ index dc06230..f4cf395 100644
          } else if (s->no_key) {
              [s->window orderFrontRegardless];
          } else if (s->is_panel && !s->activating) {
-@@ -4829,7 +4873,13 @@ uint64_t blood_ui_close(uint64_t host) {
+@@ -4871,7 +4915,13 @@ uint64_t blood_ui_close(uint64_t host) {
          // keep headless shells closeable from any thread without dispatch_sync.
          return UI_CLOSE_WRONG_THREAD;
      }

@@ -3,9 +3,10 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { build, parseable, write } from "../src/build";
+import { build, parseable, write, type Options } from "../src/build";
 import { REPO } from "../src/contract";
 import { BuildError, Report } from "../src/diagnostics";
+import { permissionsOf } from "../src/permissions";
 import { checkOutput } from "../src/validate";
 import { filesUnder, kebab } from "../src/manifest";
 import { extension, FIXTURE, start } from "./harness";
@@ -15,7 +16,7 @@ const one = { commands: [{ name: "main", title: "Main", mode: "view" }] };
 const temp = () => mkdtempSync(join(tmpdir(), "raycast-out-"));
 
 /** The errors a build stops with. */
-async function errors(manifest: any, files: Record<string, string> = { "src/main.tsx": VIEW }, options = {}): Promise<string> {
+async function errors(manifest: any, files: Record<string, string> = { "src/main.tsx": VIEW }, options: Options = { way: "sandbox" }): Promise<string> {
   try { await build(extension(manifest, files), options); } catch (e) {
     if (e instanceof BuildError) return e.message;
     throw e;
@@ -23,7 +24,7 @@ async function errors(manifest: any, files: Record<string, string> = { "src/main
   return "";
 }
 async function warnings(manifest: any, files: Record<string, string> = { "src/main.tsx": VIEW }): Promise<string> {
-  return (await build(extension(manifest, files))).diagnostics.map((d) => d.message).join("\n");
+  return (await build(extension(manifest, files), { way: "sandbox" })).diagnostics.map((d) => d.message).join("\n");
 }
 
 test("the committed fixture build is current", async () => {
@@ -56,6 +57,7 @@ test("a bundle the sandbox would refuse is refused here", () => {
   expect(said(`var fs = require("fs");`)).toContain('requires "fs"');
   expect(said(`import x from "y"; x();`)).toContain('ESM import of "y"');
   expect(said(`export const a = 1;`)).toContain("ESM exports (a)");
+  expect(said(`var a = "${"x".repeat(16_000_000)}";`)).toContain("larger than the 16 MB");
 });
 
 test("commands become views, commands and a background task", async () => {
@@ -96,21 +98,28 @@ test("a bad manifest stops the build and says why", async () => {
   await expect(build(temp())).rejects.toThrow("has no package.json");
 });
 
-test("menu-bar commands, tools and widgets are skipped with a warning", async () => {
+test("a menu-bar command becomes a list, and tools and widgets are skipped", async () => {
   const bar = { name: "bar", title: "Bar", mode: "menu-bar" };
-  const dir = extension({ commands: [...one.commands, bar], tools: [{ name: "t" }] }, { "src/main.tsx": VIEW });
-  const built = await build(dir);
-  expect(built.extension.config.commands.map((c) => c.name)).toEqual(["main"]);
+  const built = await build(extension({ commands: [...one.commands, bar], tools: [{ name: "t" }] }, { "src/main.tsx": VIEW, "src/bar.tsx": VIEW }));
+  expect(built.extension.config.commands.map((c) => c.mode)).toEqual(["view", "menu-bar"]);
   const said = built.diagnostics.map((d) => d.message).join("\n");
-  expect(said).toContain('Command "bar" is skipped: Blood Type has no menu-bar commands');
-  expect(said).toContain("`tools` are skipped");
-  expect(await errors({ commands: [bar] })).toContain("No command is left to build");
+  expect(said).toContain('Command "bar" is for the menu bar: it becomes a list that root search opens');
+  expect(said).toContain("Its tools are skipped");
+});
+
+test("a name Raycast has and Blood Type hasn't fails only where it is used", async () => {
+  const dir = extension({ commands: [...one.commands, { name: "odd", title: "Odd", mode: "no-view" }] }, {
+    "src/main.tsx": VIEW, "src/odd.ts": `import { FocusFilter } from "@raycast/api"; import { useTelepathy } from "@raycast/utils"; export default async () => { console.log(typeof useTelepathy); FocusFilter.start("x"); };`,
+  });
+  const built = await build(dir);
+  expect(built.diagnostics.map((d) => d.message)).toContain('"FocusFilter" from @raycast/api isn\'t supported, so what uses it fails');
+  const p = await start(built);
+  expect((await p.render("main")).kind).toBe("detail");
+  await expect(p.command("sample.odd")).rejects.toThrow('"FocusFilter" of Raycast isn\'t in Blood Type');
 });
 
 test("an import that can't work stops the build and names itself", async () => {
   const using = (line: string, use: string) => errors(one, { "src/main.tsx": `${line}\nexport default () => { ${use}; return null; };` });
-  expect(await using('import { MenuBarExtra } from "@raycast/api";', "MenuBarExtra")).toContain('"MenuBarExtra" from @raycast/api isn\'t supported');
-  expect(await using('import { useSQL } from "@raycast/utils";', "useSQL")).toContain('"useSQL" from @raycast/utils isn\'t supported');
   expect(await using('import http from "node:http";', "http")).toContain('src/main.tsx imports "node:http"');
   expect(await using('import left from "left-pad-nowhere";', "left")).toContain('can\'t find the package "left-pad-nowhere"');
   expect(await using('import x from "./missing";', "x")).toMatch(/^src\/main.tsx:1: .*\.\/missing/);
@@ -133,7 +142,7 @@ test("a loop Psychoscript can't parse is put in a form it can", () => {
 
 test("permissions follow what the source uses", async () => {
   const of = async (source: string, manifest = {}, permissions: string[] = []) =>
-    (await build(extension({ ...one, ...manifest }, { "src/main.tsx": source + "\nexport default () => null;" }), { permissions })).permissions;
+    (await build(extension({ ...one, ...manifest }, { "src/main.tsx": source + "\nexport default () => null;" }), { permissions, way: "sandbox" })).permissions;
   expect(await of(`import { Clipboard, getSelectedText, trash } from "@raycast/api"; export const f = async () => { await Clipboard.readText(); await Clipboard.copy(await getSelectedText()); await trash("/x"); };`))
     .toEqual(["clipboard.read", "clipboard.write", "files.trash", "selection"]);
   expect(await of(`// see https://docs.example.org\nexport const f = () => fetch("https://api.example.com/v1");`)).toEqual(["net:api.example.com"]);
@@ -148,7 +157,7 @@ test("a package's permissions are warned about, not given", async () => {
     const built = await build(extension(one, {
       "src/main.tsx": `import { go } from "@scope/dep";\n${main}\nexport default () => go();`,
       "node_modules/@scope/dep/package.json": `{"name":"@scope/dep","main":"i.js"}`, "node_modules/@scope/dep/i.js": dep,
-    }), { permissions });
+    }), { permissions, way: "sandbox" });
     return { permissions: built.permissions, said: built.diagnostics.map((d) => d.message).join("\n") };
   };
   const calls = `exports.go = () => fetch("https://api.dep.example/x");`;
@@ -204,4 +213,14 @@ test("the command line reports with its exit code", async () => {
   expect([bad.code, bad.err]).toEqual([1, "error: package.json: `commands` must list at least one command\n"]);
   expect(existsSync(out + "-bad")).toBe(false);
   expect([noOut.code, unknown.code]).toEqual([2, 2]);
+});
+
+test("half characters leave patterns, which Psychoscript refuses", () => {
+  expect(parseable(String.raw`/[\x00-\x08\u{D800}-\u{DFFF}]/u.test(a) || /[\u{D800}-\u{DFFF}]/u.test(b)`)).toBe(String.raw`/[\x00-\x08]/u.test(a) || /(?!)/u.test(b)`);
+});
+
+test("a package that Psychoscript can't run goes to Bun", () => {
+  const misfit = (code: string) => { const r = new Report(); permissionsOf([""], new Map([["pkg", [code]]]), [], r); return r.misfit; };
+  for (const code of ["function A() {} A.prototype.f = 1;", "Symbol.for('x')", "new Proxy({}, {})", "new Intl.NumberFormat()"]) expect(misfit(code)).toBe(true);
+  for (const code of ["Object.prototype.hasOwnProperty.call(a, b)", "Array.prototype.slice.call(a)", "class A { f() {} }", "// A.prototype is old"]) expect(misfit(code)).toBe(false);
 });

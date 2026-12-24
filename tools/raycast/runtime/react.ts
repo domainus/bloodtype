@@ -161,7 +161,7 @@ export class Renderer {
     }
     if (type && type.$consumer) {
       const ctx = type.$consumer;
-      return this.nodes(props.children(scope.has(ctx) ? scope.get(ctx) : ctx.initial), path + "/c", scope);
+      return this.nodes(props.children(scope.has(ctx.$provider) ? scope.get(ctx.$provider) : ctx.initial), path + "/c", scope);
     }
     if (type && type.$kind) return [this.host(what, path + "/" + type.$kind, scope)];
     if (typeof type !== "function") throw new Error("Unknown element type `" + String(type) + "`: HTML elements don't exist in Raycast views");
@@ -286,15 +286,15 @@ export function useSyncExternalStore(subscribe: (wake: () => void) => () => void
   return snapshot();
 }
 
+let contexts = 0;
+/** Psychoscript refuses an object that holds itself, so a context is known by its number. It is its own provider too, as in React 19. */
 export function createContext(initial: any): any {
-  const ctx: any = { initial };
-  ctx.Provider = { $provider: ctx };
-  ctx.Consumer = { $consumer: ctx };
-  return ctx;
+  const ctx = { $provider: "context-" + ++contexts, initial };
+  return Object.assign({}, ctx, { Provider: { $provider: ctx.$provider }, Consumer: { $consumer: ctx } });
 }
 export function useContext(ctx: any): any {
   if (!fiber) throw new Error("useContext was called outside of a component");
-  return fiber.scope.has(ctx) ? fiber.scope.get(ctx) : ctx.initial;
+  return fiber.scope.has(ctx.$provider) ? fiber.scope.get(ctx.$provider) : ctx.initial;
 }
 
 export function memo(type: any): any { return type; }

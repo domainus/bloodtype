@@ -68,12 +68,14 @@ fn reload_plugins(mut s: State, mut cmds: ui.Cmds<Msg>) {
 
 /// Starts one plugin again, from what is on disk now.
 fn restart_plugin(mut s: State, id: str) {
+    drop_programs(mut s, .Some(id.clone()))
     let builtin = s.plugins.builtin.contains(id)
     s.plugins.asks.push(.Restart { plugin: id.clone(), folder: bloodtype.plugins.Folder { dir: if builtin { "${s.resources}/plugins" } else { own_folder(s) }, builtin }, given: plugin_world(s) })
 }
 
 /// Takes a plugin that no longer runs out of root search and the background.
 fn drop_plugin(mut s: State, id: str) {
+    drop_programs(mut s, .Some(id.clone()))
     s.plugins.running.retain { p => p.manifest.id != id }
     sync_tasks(mut s, id)
     if s.catalog.publish(slice_name(id), bloodtype.catalog.prepare([])) && s.stack.is_empty() { refresh(mut s) }
@@ -181,6 +183,8 @@ pub fn uninstall_plugin(mut s: State, id: str) -> bloodtype.control.Reply {
 /// Its folders are gone, or `why` says why not.
 fn plugin_deleted(mut s: State, id: str, why: Option<str>) {
     set_disabled(mut s, id, false)
+    // So the same files put back are new again.
+    s.plugins.stamps.retain { x => x.0 != id }
     if why is .Some(w) { toast_event(mut s, .Show(Toast { title: "Couldn't delete ${id}", message: .Some(w.clone()), style: .Failure })) } else {
         s.host.gate.grants = with_member(s.host.gate.grants, id, .None)
         save(mut s, s.store.save("grants", s.host.gate.grants))

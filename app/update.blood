@@ -37,6 +37,8 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .ClickHint(at) if on_ai(s) && s.phase is .Open(_) => click_ai_hint(mut s, at, mut cmds)
         .ClickHint(at) => { let all = hints(s); if at < all.len() { press_caps(mut s, all[at].caps, mut cmds) } }
+        .Widget(does) => widget_step(mut s, does, mut cmds)
+        .Note(does) => note_step(mut s, does, mut cmds)
         .Shortcut(at) => {
             let list = row_actions(s)
             if at < list.len() { run_action(mut s, list[at].does.clone(), mut cmds) }
@@ -90,11 +92,13 @@ priv fn land(mut s: State, move done: Landed, mut cmds: ui.Cmds<Msg>) {
         .Glance { wanted, seen } => glanced(mut s, move wanted, seen, mut cmds)
         .Host(done) => host_landed(mut s, move done, mut cmds)
         .Ai(done) => ai_landed(mut s, move done, mut cmds)
+        .Note(done) => note_landed(mut s, move done, mut cmds)
+        .ProgramSaid { plugin, text } => note(mut s, plugin, .Warning, text)
     }
 }
 
 /// How many rows show, or how many lines of the menu open over them.
-fn count(s: State) -> u64 { match s.phase { .Actions { .. } => s.actions.len(), .Dropdown { .. } => s.places.len(), _ => s.rows.len() } }
+fn count(s: State) -> u64 { match s.phase { .Actions { .. } => s.actions.len(), .Dropdown { .. } => s.places.len(), .Widget(_) => cards_showing(s).len(), _ => s.rows.len() } }
 
 /// How far ↑ and ↓ move: a grid's rows are its columns apart.
 priv fn stride(s: State) -> u64 {
@@ -116,6 +120,7 @@ fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
     // A question takes only its answers: ↵ and the primary button say yes, esc no.
     if s.phase is .Asking(_) { if key is .Enter | .Escape { answer_question(mut s, if key is .Enter { .Yes } else { .No }, mut cmds) }; return }
     if key is .Escape && cancel_drag(mut s) || ai_press(mut s, key, mut cmds) || scroll_key(mut s, key) { return }
+    if widget_press(mut s, key, mut cmds) { return }
     let n = count(s)
     if s.phase is .Arguments(_) {
         match key {
@@ -168,6 +173,7 @@ pub fn dispatch(mut s: State, event: bloodtype.launcher.Event, mut cmds: ui.Cmds
             .ClearQuery => { s.query.set(""); files_typed(mut s); refresh(mut s) }
             .Rescan => rescan(mut s)
             .Run(row) => run_row(mut s, row, mut cmds)
+            .RunWidget(at) => widget_step(mut s, .Click(at), mut cmds)
             .RunAction { menu, action, .. } => if action < s.actions.len() {
                 let does = s.actions[action].does.clone()
                 let inside = bloodtype.launcher.submenu(does).len()
@@ -258,7 +264,7 @@ priv fn layout_rows(mut s: State) {
             i += 1
         }
     }
-    let above = if header_of(s) is .Some(_) { HEADER_H } else if welcomes(s) { WELCOME_H } else if grid is .Some(g) { if g.pictures { 0.0 } else { GRID_TOP } } else { 0.0 }
+    let above = if s.stack.is_empty() { (if welcomes(s) { WELCOME_H } else { 0.0 }) + (if cards_showing(s).is_empty() { 0.0 } else { WIDGETS_H }) } else if header_of(s) is .Some(_) { HEADER_H } else if grid is .Some(g) { if g.pictures { 0.0 } else { GRID_TOP } } else { 0.0 }
     // Beside a detail the rows stop above the action bar instead of scrolling under it.
     let foot = s.style.foot_height()
     let split = splits(s)
@@ -267,6 +273,7 @@ priv fn layout_rows(mut s: State) {
 
 /// The picked row's actions.
 pub fn row_actions(s: State) -> Vec<bloodtype.launcher.Action> {
+    if s.phase.widget() is .Some(_) { return card_actions(s) }
     let row = s.phase.row()
     if camera_showing(s) { return camera_actions(s) }
     if removal_showing(s) { return removal_actions(s) }
@@ -393,10 +400,12 @@ priv fn run_action(mut s: State, does: bloodtype.launcher.Does, mut cmds: ui.Cmd
             let current = if s.catalog.aliases().get(key) is .Some(a) { a.to_owned() } else { "" }
             push(mut s, Frame.alias(key, title, current, s.query.value, s.phase.row()), mut cmds)
         }
+        .CopyDeepLink(url) => { s.copied = .Some(url.clone()); toast_done(mut s, "Deeplink copied") }
         .SetHotkey(key) => { dispatch(mut s, .Dismiss, mut cmds); open_recorder(mut s, key) }
         // A form's own action submits it.
         .View { does: .Plugin(_), .. } if in_form(s) => submit_form(mut s, mut cmds)
         .View { does: inner, item } => run_view_action(mut s, inner, item, mut cmds)
+        .Widget(does) => run_card(mut s, does, mut cmds)
         .Camera(act) => camera_act(mut s, act, .None)
         .DisablePlugin(plugin) => { let reply = enable_plugin(mut s, plugin, false); toast_reply(mut s, reply, true) }
         .UninstallPlugin(plugin) => ask_uninstall(mut s, plugin, mut cmds)

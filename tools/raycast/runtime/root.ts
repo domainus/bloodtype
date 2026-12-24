@@ -12,6 +12,8 @@ const RENDER_MS = 4000;
 const ACTION_MS = 10000;
 /** How long `onLoadMore` waits for what a render left out. */
 const MORE_MS = 60000;
+/** How long `isLoading` alone holds a render: some extensions never clear it. */
+const LOADING_MS = 2500;
 const MOST_RENDERS = 60;
 
 const text = (v: any): string => JSON.stringify(v === undefined ? null : v);
@@ -106,8 +108,7 @@ export class Root {
         }
         // Promise chains take a few turns to reach the next state update.
         if (quiet < 25) {
-          quiet++;
-          await null;
+          await host.pace.turn(quiet++);
           continue;
         }
         if (done()) return;
@@ -116,7 +117,7 @@ export class Root {
         if (left <= 0) return;
         const change = host.nextChange();
         clearRaw(timer);
-        timer = setRaw(host.changed, left);
+        timer = setRaw(host.changed, host.pace.loading ? Math.min(left, 250) : left);
         await change;
         quiet = 0;
       }
@@ -124,9 +125,12 @@ export class Root {
   }
 
   /** What `render`, `onSearch` and `onLoadMore` answer: after `ms` at most, or once `done`. */
-  async answer(ms = RENDER_MS, done = () => false): Promise<any> {
-    await this.settle(ms, () => host.pending() === 0 || done());
-    this.late = host.pending() > 0;
+  async answer(ms = RENDER_MS, done = () => false, loadingMs = LOADING_MS): Promise<any> {
+    const start = Date.now();
+    const loading = () => host.pace.loading && (this.view as View).loading;
+    await this.settle(ms, () => (host.pending() === 0 && !(loading() && Date.now() - start < loadingMs)) || done());
+    // An `isLoading` still set after `more` has waited this long is one that never clears.
+    this.late = host.pending() > 0 || (loading() && Date.now() - start < MORE_MS);
     const data = Object.assign({}, (this.view as View).data);
     if (data.kind === "form") data.fields = data.fields.map((f: any) => this.field(f));
     this.sent = this.fingerprint();
@@ -137,7 +141,7 @@ export class Root {
   }
 
   /** What arrives after `answer` gave up waiting. */
-  more(): Promise<any> { return this.answer(MORE_MS, () => this.fingerprint() !== this.sent); }
+  more(): Promise<any> { return this.answer(MORE_MS, () => this.fingerprint() !== this.sent, MORE_MS); }
 
   /**
    * A form field as it goes to Blood Type, which keeps what the user typed unless `value` differs

@@ -97,6 +97,15 @@ Add `--json` to any command for its reply as one JSON object.
 | `bloodtype ai attach FILE...` | show Quick AI with FILEs in the composer, sent with the next question (pictures show as thumbnails), as ⌘V of files copied in Finder does |
 | `bloodtype ai servers` | the MCP servers set up in OpenCode, which @NAME in root search and the "Ask NAME" commands (run ask:NAME) ask Quick AI with |
 | `bloodtype ai save [N] [TITLE...] [--answer]` | save the Code Mode program answer N ran (the last one that ran one) as a command called TITLE that reruns it with no model; with --answer, a model then answers from what it returned |
+| `bloodtype widgets [list]` | every widget the plugins offer, and which show over root search |
+| `bloodtype widgets set ID...\|none` | show the widgets ID over root search, in that order (three at most), or none |
+| `bloodtype notes [list [WORDS...]]` | the notes (Markdown files in one folder), or those with every one of WORDS, the last changed first |
+| `bloodtype notes show NAME` | the text of note NAME |
+| `bloodtype notes new [TEXT...]` | save a new note that says TEXT (its first line is its title), or open an empty one in the floating window |
+| `bloodtype notes open [NAME]` | show note NAME, or the last one, in the floating window |
+| `bloodtype notes toggle` | show the floating note, or close it |
+| `bloodtype notes delete NAME` | move note NAME to the Trash |
+| `bloodtype link URL` | follow a bloodtype:// link, as a click on one does: `bloodtype://run/ACTION?text=TEXT&arg.NAME=VALUE` asks before it runs ACTION; `bloodtype://open?query=TEXT` opens the launcher with TEXT typed in |
 | `bloodtype quit` | quit Blood Type |
 | `bloodtype version` | this build's version, and the running app's when it's another build |
 

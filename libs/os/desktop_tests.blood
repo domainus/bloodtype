@@ -1,0 +1,84 @@
+/// Linux's windows and players as the bus tells of them, media keys, and copied pictures kept on disk.
+namespace bloodtype.os
+
+priv fn told(pairs: Vec<(str, BusValue)>) -> BusValue {
+    .List { of: "{sv}", items: [BusValue.Entry { items: [bus_text(p.0), BusValue.Any { items: [p.1.clone()] }] } for p in pairs] }
+}
+
+priv fn hit(id: str) -> BusValue { .Struct { items: [bus_text(id), bus_text("title")] } }
+
+test "KWin's matches name each window once, and no desktops" {
+    assert(kwin_ids([hit("0_{a}"), hit("8_desk"), hit("0_{b}"), hit("0_{a}")]) == ["{a}", "{b}"])
+}
+
+test "a KWin window reads as one, and panels are left out" {
+    let yes = BusValue.Num { sig: 'b', n: 1 }
+    let half = BusValue.Num { sig: 'd', n: std.f64.to_bits(960.5) }
+    let about: Vec<(str, BusValue)> = [("pid", .Num { sig: 'i', n: 42 }), ("caption", bus_text("Notes")), ("desktopFile", bus_text("org.kde.kate")), ("width", half), ("minimized", yes.clone())]
+    let .Some(w) = kwin_window("{a}", told(about.clone())) else { assert(false); return }
+    assert(w.info.at.pid == 42 && w.info.title == "Notes" && w.info.frame.w == 960.5 && w.info.minimized && !w.info.fullscreen && w.app_id == "org.kde.kate")
+    let .Some(other) = kwin_window("{b}", told(about.clone())) else { assert(false); return }
+    assert(w.info.at.id != other.info.at.id)
+    about.push(("skipSwitcher", yes))
+    assert(kwin_window("{a}", told(about)) is .None)
+    assert(kwin_window("{gone}", told([])) is .None)
+}
+
+test "media keys go to the player that plays" {
+    assert(pick_player([("a", "Stopped"), ("b", "Paused"), ("c", "Playing")]) == .Some("c"))
+    assert(pick_player([("a", "Stopped"), ("b", "Paused")]) == .Some("b"))
+    assert(pick_player([("a", "Stopped")]) == .Some("a"))
+    assert(pick_player([]) is .None)
+}
+
+test "tesseract is asked for every language it has" {
+    assert(tesseract_languages("List of available languages in \"/usr/share\" (3):\neng\njpn\nosd\n") == "eng+jpn")
+}
+
+/// The first bytes of a PNG, `w` by `h`, with `mark` after them.
+priv fn png(w: u8, h: u8, mark: u8) -> Vec<u8> { [0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 1, w, 0, 0, 0, h, mark] }
+
+/// A clipboard with a picture on it that is `clip` when read.
+priv layer Holding(clip: Clip): Clipboard needs { std.sys.Fs } {
+    fn read(_session: bloodtype.platform.Session) -> Clip fails { Refused } { clip.clone() }
+    fn write_text(_session: bloodtype.platform.Session, _text: str) fails { Refused } {}
+    fn write_transient(_session: bloodtype.platform.Session, _text: str) fails { Refused } {}
+    fn write_files(_session: bloodtype.platform.Session, _paths: Vec<str>) fails { Refused } {}
+    fn write_image(_session: bloodtype.platform.Session, _path: str) fails { Refused } {}
+    fn save_image(_session: bloodtype.platform.Session, path: str) fails { Refused } { std.sys.Fs.write(path, png(4, 3, 7)) ?? () }
+    fn changed(_session: bloodtype.platform.Session, mut _watch: ClipWatch) -> bool { true }
+    fn stop(mut _watch: ClipWatch) {}
+}
+
+test "a copied picture is kept once for each folder, unless something else was copied since" {
+    provide { std.sys.MemFs, std.sys.Clock = std.sys.Clock.Fixed } {
+        let session = bloodtype.platform.Session { home: "/", data_dirs: [], desktops: [], display: .X11, pictures: "", shell: "", path: [] }
+        let clip = Clip { image: .Some(5) }
+        provide { Clipboard = Holding(clip.clone()) } {
+            let kept = keep_picture(session, clip, ["/a", "/b"])?
+            assert(kept.width == 260 && kept.height == 3 && kept.bytes == 25)
+            assert(keep_picture(session, clip, ["/a", "/b"])?.name == kept.name)
+            for f in ["/a", "/b"] { assert([e.name.clone() for e in std.sys.Fs.list(f)?] == [kept.name.clone()]) }
+            // Just saved, it waits for its owner to hear of it; told to go, it goes.
+            drop_pictures("/a", [], [])
+            assert(std.sys.Fs.exists("/a/${kept.name}")?)
+            std.sys.Fs.write("/a/notes.txt", [1])?
+            drop_pictures("/a", [], ["/a/${kept.name}", "/a/notes.txt", "/b/${kept.name}"])
+            assert([e.name.clone() for e in std.sys.Fs.list("/a")?] == ["notes.txt"])
+            assert(std.sys.Fs.exists("/b/${kept.name}")?)
+        }
+        provide { Clipboard = Holding(Clip { origin: .Concealed }) } {
+            assert(try { let _ = keep_picture(session, clip, ["/c"])?; false } catch { Refused { .. } => true })
+            assert(std.sys.Fs.list("/c")?.is_empty())
+        }
+    }
+}
+
+test "macOS makes an event for each media key" {
+    if !(std.os.target() is .MacOs) { return }
+    provide { Cf, MediaSys } {
+        let pool = Cf.pool_push()
+        for key in [MediaKey.PlayPause, .Next, .Previous] { for down in [true, false] { assert(mac_media_event(key, down) is .Some(_)) } }
+        Cf.pool_pop(pool)
+    }
+}

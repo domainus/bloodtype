@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "backup"
+name = "Backup"
+version = "0.1.0"
+contract = "0.4"
+description = "Export your settings and data to one file, restore them from it, and keep backups on a schedule."
+permissions = ["process", "files.search", "files.trash", "bloodtype"]

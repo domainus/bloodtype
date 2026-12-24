@@ -1,0 +1,35 @@
+/// Puts a restored backup in place. The Backup plugin (`plugins/backup`) checks a backup and leaves
+/// its files in `<data>/restore`; the app holds its data in memory and would save over them while it
+/// runs, so they move in at the next start, before anything is read.
+namespace bloodtype
+
+/// Moves what waits in `<data>/restore` over the user's own files, one whole file at a time, and
+/// leaves every other file as it is. `ready` is there once the plugin wrote all of it. A start that
+/// died halfway goes on with what is left. When a file can't move, the rest is set aside in
+/// `restore-failed`, so an old backup never lands on newer data; the plugin tells the user.
+pub fn apply_restore(paths: bloodtype.platform.Paths) -> bool needs { std.sys.Fs } {
+    let staged = "${paths.data}/restore"
+    if !(std.sys.Fs.exists("${staged}/ready") ?? false) { return false }
+    try {
+        move_in("${staged}/config", paths.config)?
+        move_in("${staged}/data", paths.data)?
+        std.sys.Fs.remove_tree(staged)?
+        true
+    } catch {
+        std.sys.IoError { .. } => {
+            let aside = "${paths.data}/restore-failed"
+            let _ = try { remove_folder(aside)?; std.sys.Fs.rename(staged, aside)?; true } catch { std.sys.IoError { .. } => false }
+            false
+        }
+    }
+}
+
+/// Only files and folders move: a link could lead anywhere.
+priv fn move_in(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(from)? { return }
+    std.sys.Fs.make_dir_all(to)?
+    for e in std.sys.Fs.list(from)? {
+        let (source, target) = ("${from}/${e.name}", "${to}/${e.name}")
+        if e.kind is .Dir { move_in(source, target)? } else if e.kind is .File { std.sys.Fs.rename(source, target)? }
+    }
+}

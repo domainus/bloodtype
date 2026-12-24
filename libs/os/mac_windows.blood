@@ -31,7 +31,8 @@ fn mac_windows(pid: Option<i64>) -> Vec<WindowInfo> needs { Cf, AxSys, IconSys, 
         let index: u64 = 0
         for w in ax_children(app, "AXWindows") {
             ax_timeout(w, WINDOW_SECONDS)
-            out.push(window_info(a.pid, index, name, w))
+            // Finder lists its desktop too, as a scroll area.
+            if ax_text(w, "AXRole") == .Some("AXWindow") { out.push(window_info(a.pid, index, name, w)) }
             index += 1
         }
     }
@@ -84,6 +85,25 @@ fn mac_focus(at: WindowRef) needs { Cf, AxSys, AppSys } fails { Refused } {
     if ax_flag(w, "AXMinimized") == .Some(true) { ax_check(ax_set_flag(w, "AXMinimized", false))? }
     ax_act(w, "AXRaise")?
     mac_activate(at.pid)?
+}
+
+fn mac_minimize(at: WindowRef) needs { Cf, AxSys } fails { Refused } {
+    ax_allowed()?
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let w = find_window(at)?
+    if !ax_can_set(w, "AXMinimized") { fail Refused { why: "That window can't be minimized" } }
+    ax_check(ax_set_flag(w, "AXMinimized", true))?
+}
+
+fn mac_close(at: WindowRef) needs { Cf, AxSys } fails { Refused } {
+    ax_allowed()?
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let .Some(button) = ax_child(find_window(at)?, "AXCloseButton") else { fail Refused { why: "That window can't be closed" } }
+    ax_act(button, "AXPress")?
 }
 
 fn mac_place(at: WindowRef, how: Placement) -> Rect needs { Cf, AxSys, IconSys } fails { Refused } {

@@ -356,4 +356,4 @@ function geometry(input) {
     }
 }
 
-module.exports = { placement, cycleLength, screenOf, canvas, sanitizedGap };
+module.exports = { placement, cycleLength, screenOf, canvas, sanitizedGap, ordered, place, rounded };

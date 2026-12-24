@@ -1,0 +1,39 @@
+/// The text in a picture: macOS's Vision, and `tesseract` on Linux.
+namespace bloodtype.os
+
+/// Vision is asked through JavaScript for Automation, which needs no permission, and keeps its models
+/// out of this process.
+priv const VISION: str = """
+function run(argv) {
+  ObjC.import('Vision');
+  const ask = $$.VNRecognizeTextRequest.alloc.init;
+  ask.automaticallyDetectsLanguage = true;
+  const reader = $$.VNImageRequestHandler.alloc.initWithURLOptions($$.NSURL.fileURLWithPath(argv[0]), $$.NSDictionary.dictionary);
+  const wrong = $$();
+  if (!reader.performRequestsError($$.NSArray.arrayWithObject(ask), wrong)) throw new Error(ObjC.unwrap(wrong.localizedDescription));
+  const lines = [];
+  for (let i = 0; i < ask.results.count; i++) lines.push(ObjC.unwrap(ask.results.objectAtIndex(i).topCandidates(1).objectAtIndex(0).string));
+  return lines.join('\\n');
+}
+"""
+
+/// The languages `tesseract --list-langs` names under its heading, all to be looked for.
+fn tesseract_languages(said: str) -> str {
+    let lines = said.lines()
+    std.text.join([l.trim().clone() for l in lines if !l.contains(" ") && !l.trim().is_empty() && l.trim() != "osd" && l.trim() != "equ"], "+")
+}
+
+/// Reads the text in the picture at `path`, a line for each line; empty when there is none. The first
+/// time takes macOS up to half a minute, while it loads its models. Call it on a worker.
+pub fn image_text(path: str) -> str needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+    if !(std.sys.Fs.exists(path) ?? false) { fail Refused { why: "nothing exists at ${path}" } }
+    if std.os.macos() {
+        let ran = run(Program { name: "/usr/bin/osascript", args: ["-l", "JavaScript", "-e", VISION, path.clone()], timeout_ms: 60_000 })?
+        if ran.status != 0 { fail Refused { why: "macOS can't read ${path} as a picture" } }
+        return ran.stdout.trim().clone()
+    }
+    let known = try { run_ok("tesseract", ["--list-langs"])? } catch {
+        Refused { why } => fail Refused { why: if why.ends_with("is not installed") { "Reading the text in pictures needs `tesseract`" } else { why } }
+    }
+    run_ok("tesseract", [path.clone(), "stdout", "-l", tesseract_languages(known)])?.trim().clone()
+}

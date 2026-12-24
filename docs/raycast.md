@@ -1,24 +1,65 @@
 # Raycast extensions
 
 `tools/raycast` turns the source folder of a [Raycast extension](https://developers.raycast.com) into
-an ordinary Blood Type plugin: a `plugin.toml`, one CommonJS `init.js` and the extension's assets.
-The plugin runs in the same sandbox, with the same permissions, as one written by hand
-([writing a plugin](writing-a-plugin.md)).
+a Blood Type plugin: a `plugin.toml`, an `init.js` and the extension's assets. Most extensions work,
+on macOS and on Linux, as long as what they talk to is there.
 
-It is for reusing an extension, not for running every one unchanged. An extension that draws lists,
-grids, details and forms from web requests or command-line programs usually works. One that needs
-native modules, Raycast's own accounts or synchronous Node calls doesn't.
+## Two ways to run
+
+| | In the sandbox | In Bun |
+|---|---|---|
+| Where the code runs | in Blood Type's sandbox, as every plugin | in a [Bun](https://bun.sh) process beside Blood Type |
+| What it can reach | what its permissions name | **everything you can**: your files, the network, other programs |
+| Node | the few modules listed below | all of it, and native npm packages |
+| Needs Bun to run | no | yes |
+
+The build tries the sandbox first. It takes Bun when the extension doesn't fit: it needs a Node module the sandbox
+hasn't got, runs programs or reads files (`process`), makes requests to a host that is computed, or brings an npm
+package that Psychoscript can't run. Most popular extensions need Bun. `--way` picks one yourself.
 
 ```mermaid
 flowchart LR
-  SRC["package.json<br/>src/*.tsx, assets/"] -->|"cli.ts build"| OUT["plugin.toml<br/>init.js, assets/"]
-  SHIM["runtime/: React, @raycast/api,<br/>@raycast/utils, Node shims"] -->|bundled in| OUT
-  OUT -->|"copy to plugins/&lt;id&gt;/"| APP["Blood Type"]
+  SRC["package.json<br/>src/*.tsx, assets/"] -->|cli.ts build| WAY{"fits the<br/>sandbox?"}
+  WAY -->|yes| ONE["init.js: the extension<br/>and the runtime"]
+  WAY -->|no| TWO["init.js: a proxy<br/>raycast.bun/main.mjs: the extension<br/>and the runtime"]
+  ONE --> APP["Blood Type"]
+  TWO --> APP
 ```
 
-## Build one
+In Bun, `init.js` is a small proxy. It registers the same commands, views and preferences, starts the process when one
+is first used, and passes each call on as a line of JSON over the process's stdin and stdout. The process asks for
+Blood Type's services the same way. It ends after five minutes without work, and with Blood Type. What the extension
+prints goes to the plugin's log.
 
-You need [Bun](https://bun.sh) and this repository. Blood Type itself needs neither to run the result.
+## From the launcher
+
+**Raycast Store** lists and searches Raycast's extensions, and **Install** (⌘↵) does all of the steps below. It needs
+[Bun](https://bun.sh) on the `PATH` of your login shell.
+
+1. It downloads the extension's source from `github.com/raycast/extensions`, at the commit the store published.
+2. It installs the npm packages without running their scripts, and builds the plugin.
+3. It shows what the plugin asks to do. Nothing is installed until you agree.
+4. It moves the plugin into your plugins as `raycast-<name>` and waits for it to start.
+
+The question before the install says plainly when an extension runs outside the sandbox.
+
+An extension that can't be translated isn't installed: the launcher says why, and the list marks it "Can't install"
+until a new version comes out. A command that can't be built is left out while others can, with a warning. The filter
+beside the search shows what is installed, with a tag where there is an update.
+
+An installed extension keeps the translator's code it was built with. After an update of Blood Type, **Reinstall
+Extension** on its page builds it again with the new one.
+
+- Of 60 popular extensions tried on 24 December 2026, all 60 built: 4 for the sandbox and 56 for Bun. That a build
+  succeeds doesn't mean that every command works.
+- The list comes from the API that raycast.com itself uses. Raycast doesn't document it and may change it.
+- GitHub allows 60 of the requests an install starts with each hour.
+
+The code is `plugins/raycast-store` and `tools/raycast/store.ts`.
+
+## Build one by hand
+
+You need [Bun](https://bun.sh) and this repository. A result for the sandbox runs without either.
 
 ```sh
 bun tools/raycast/cli.ts check path/to/extension
@@ -30,6 +71,7 @@ bun tools/raycast/cli.ts build path/to/extension --out build/raycast/my-extensio
 | `--out DIR` | Where `build` writes. It replaces a folder it wrote before, and refuses any other that isn't empty. |
 | `--id ID` | The plugin's id. Without it: `name` in `package.json`, as kebab-case. |
 | `--permission NAME` | Adds a [permission](api.md#permissions). Give it once for each. |
+| `--way sandbox\|bun` | Builds only that way. `sandbox` fails, and says why, when the extension doesn't fit. |
 | `--force` | Writes into a folder that holds other files. Files it doesn't write stay. |
 
 `check` does the same work and writes nothing. Errors and warnings go to stderr. The exit code is 0
@@ -64,12 +106,13 @@ The images in `assets/` are left out, so use it only for an extension that has n
 | `package.json` | In Blood Type |
 |---|---|
 | `name`, `title`, `description`, `version` | `plugin.toml` (`version` is `1.0.0` when there is none) |
-| `icon`, and a command's own `icon` | the command's icon, with its `@dark` twin; an SVG file isn't drawn |
+| `icon`, and a command's own `icon` | the command's icon, with its `@dark` twin |
 | a `view` command | a view that root search opens |
 | a `view` command with `arguments` | a command that asks for them, then opens a hidden view |
 | a `no-view` command | a command; the last toast it shows becomes a HUD, since the launcher closes |
 | `interval` on a `no-view` command | a background task as well |
-| a `menu-bar` command, `tools`, `widgets` | skipped, with a warning |
+| a `menu-bar` command | a list that root search opens, with what the menu would hold |
+| `tools`, `widgets` | skipped, with a warning |
 | `arguments` | `text`, `password` and `dropdown`, three at most |
 | `preferences` | `textfield`, `password` (a secret), `checkbox`, `dropdown`; `file`, `directory` and `appPicker` become text fields |
 | `bloodtype.permissions` | Blood Type's own addition: a list of permissions, as with `--permission` |
@@ -80,7 +123,8 @@ in Settings → Extensions.
 
 ## What works
 
-An import that isn't listed here fails the build and is named, so nothing is missing without notice.
+A name of `@raycast/api` or `@raycast/utils` that isn't listed here gives a warning when the extension is built, and
+an error when it is used. The rest of the extension works.
 
 **React:** function and class components, error boundaries, fragments, context, `memo`, `forwardRef`,
 `lazy` and `Suspense`, `use`, `cache` (which only calls through, as outside of a server), and the hooks
@@ -98,20 +142,43 @@ An import that isn't listed here fails the build and is named, so nothing is mis
 | Navigation | `useNavigation`, `popToRoot`, `closeMainWindow`, `clearSearchBar`, `launchCommand` (this extension's commands) |
 | Feedback | `showToast`, `Toast`, `showHUD`, `confirmAlert` |
 | Data | `LocalStorage`, `Cache`, `getPreferenceValues`, `environment` |
-| The computer | `Clipboard`, `open`, `showInFinder`, `trash`, `getSelectedText`, `getSelectedFinderItems`, `getApplications`, `getRunningApplications`, `getFrontmostApplication` |
+| The computer | `Clipboard`, `open`, `showInFinder`, `trash`, `getSelectedText`, `getSelectedFinderItems`, `getApplications`, `getRunningApplications`, `getFrontmostApplication`, `WindowManagement` |
 | AI | `AI.ask`: the whole answer at once, from Quick AI and the model it uses |
 | Looks | `Icon`, `Color`, `Image`, `Keyboard.Shortcut.Common` |
 
 **`@raycast/utils`:** `usePromise`, `useCachedPromise`, `useFetch`, `useExec`, `useCachedState`,
 `useLocalStorage`, `useForm`, `FormValidation`, `useFrecencySorting`, `showFailureToast`,
-`showSuccessToast`, `getFavicon`, `getAvatarIcon`, `getProgressIcon`, `runAppleScript` (macOS only).
+`showSuccessToast`, `useAI`, `useSQL` and `executeSQL` (with the `sqlite3` program), `useStreamJSON`, `withCache`, `OAuthService`,
+`withAccessToken`, `getAccessToken`, `createDeeplink`, `getFavicon`, `getAvatarIcon`, `getProgressIcon`, `runAppleScript` (macOS only).
 
-**Node and the web:** `fetch` (also as `node-fetch` and `cross-fetch`) with text bodies, timers and
+**Node and the web, in the sandbox** (Bun has all of it): `fetch` (also as `node-fetch` and `cross-fetch`) with text bodies, timers and
 `AbortController`; `path`, `os`, `url`, `util`, `events`, `buffer`, `process`, `timers`,
 `querystring`, `string_decoder`; `crypto` for random values and `md5`, `sha1`, `sha256` hashes and
 HMACs; `child_process` (`exec`, `execFile`, `spawn`) and the asynchronous half of `fs`, which both
 run programs and so need `process`. So does `process.kill`, which sends its signal but can't say
 whether a program runs (signal 0); a failure goes to the log.
+
+## Signing in
+
+Blood Type never uses Raycast's client ids or its sign-in servers. An extension that signs in to a service takes, in
+this order:
+
+1. its own token preference, when it has one;
+2. a **<Service> Access Token** that you make on the service's site: GitHub, Linear, Notion, Slack, Asana, Todoist;
+3. a **<Service> Client ID** of your own, for a sign-in in the browser: Spotify, Zoom, Google.
+
+Jira's sign-in belongs to Raycast, so that one can't be used. The build adds the preference, and the extension's first screen says where to get the value. Tokens are kept in the
+system's keychain. In Bun this covers `fetch`, `node-fetch` and `cross-fetch`; a package that sends the code exchange
+of a sign-in another way isn't covered.
+
+## Swift, Rust and native packages
+
+- **Swift** (`swift:` imports) is built on a Mac during the install, after you agree, and needs Xcode or its command
+  line tools. It can take five minutes. Without them, on Linux, or when it doesn't build, only the functions in Swift
+  fail, and say why.
+- **Rust** (`rust:` imports) is for Windows in Raycast. Those functions always fail.
+- **Native npm packages** stay folders beside the program, in `raycast.bun/node_modules`. Their install scripts never
+  run, so one that builds or downloads its native part then doesn't work: the build warns about it.
 
 ## Permissions
 
@@ -121,21 +188,21 @@ The build reads the extension's own source and lists what it seems to use: `Clip
 `--permission` to add if the extension needs it: much of a package may never run. A host that is
 computed can't be known, so add it the same way. The build prints the list, and `plugin.toml` holds it.
 
+An extension in Bun always has `process`, which is what lets it leave the sandbox, and lists no hosts: its requests
+don't go through Blood Type.
+
 A call without its permission is refused, and the error names the permission.
 
 ## Limits
 
-- **npm packages aren't guaranteed.** One in plain JavaScript is bundled. One that needs a native
-  module, a Node module that isn't listed above, `Proxy`, `Intl` or private `#members` won't work.
-  Some of these stop the build; others show only when the code runs.
+In both:
+
 - **A build that succeeds isn't proof.** Psychoscript is stricter than Node in places a bundler can't
   see. Run each command once, and read `bloodtype plugins log ID`.
-- **Swift and Rust** (`swift:` and `rust:` imports) can't come along. The build names each one.
-- **Nothing synchronous reaches the computer.** `readFileSync`, `existsSync`, `execSync` and the like
-  throw. The build warns when the source calls one.
-- **Icons are Lucide's**, the nearest one to each of Raycast's. SVG files and `data:` images show a
-  plain picture icon.
-- **`environment.assetsPath`** isn't a real path. It works in images and Markdown, not with `fs`.
+- **Icons are Lucide's**, the nearest one to each of Raycast's.
+- **SVG pictures** draw on every system the same way, from files, web and `data:` addresses. Their text is set in
+  Blood Type's own fonts, a radial gradient is drawn as a straight one, and clips, masks, patterns and
+  filters are left out.
 - **`Toast`:** `showToast` answers at once, as Raycast's does, and not when the toast is gone.
 - **Forms** run one submit action and Blood Type's built-in ones. Other actions with an `onAction` are
   left out, with a line in the plugin's log, and `onBlur` isn't called.
@@ -144,19 +211,29 @@ A call without its permission is refused, and the error names the permission.
 - **Navigation** works while an action, a submit or a `no-view` command runs. An action has ten
   seconds; its code goes on after that, but can't move the launcher.
 - **A pushed screen** doesn't get the React context of the one below it.
-- **`fetch`** has no streams and no binary bodies.
-- **Times** are in UTC, the sandbox's own time zone, and `toLocaleString` follows no locale.
-- **Not there:** `MenuBarExtra`, `OAuth`, `BrowserExtension`, `WindowManagement`, AI tools, `useAI`,
-  `useSQL`, `useStreamJSON`, `withAccessToken`.
 - On Linux an extension still has to suit Linux: AppleScript, `/Applications` and macOS programs
-  aren't there.
+  aren't there. An extension made only for macOS can still be built and tried.
+- `BrowserExtension` always fails: there is no such link to a browser.
+- What an extension in Bun keeps only in memory is gone when its process ends, after five minutes without work.
+
+In the sandbox only:
+
+- **Nothing synchronous reaches the computer.** `readFileSync`, `existsSync`, `execSync` and the like throw.
+- **`environment.assetsPath`** isn't a real path. It works in images and Markdown, not with `fs`.
+- **`fetch`** has no streams and no binary bodies.
+- **`toLocaleString`** follows no locale.
+- **npm packages** can't use `Proxy`, `Intl`, `Symbol.for`, private `#members` or classes written as functions
+  (`A.prototype.b = …`). The build looks for these and takes Bun.
 
 ## Safety
 
 An extension is someone else's code, and translating it doesn't make it safe.
 
-- Building reads the extension and bundles it. It doesn't run it or its packages.
-- The plugin runs in Blood Type's sandbox and reaches the computer only through services that check
+- Building reads the extension and bundles it. It doesn't run it or its packages. Building its Swift part does run its
+  build scripts, which is why that waits until you agree.
+- **In Bun nothing holds an extension back.** It runs as you, with all your files, and Blood Type's permissions don't
+  limit it. The install asks first. Say yes only if you trust its author.
+- In the sandbox the plugin reaches the computer only through services that check
   the permissions in `plugin.toml`. Read that list before you install.
 - `process` lets a plugin run any program as you, which undoes the sandbox. `fs` and `child_process`
   both ask for it. Install such a plugin only if you trust its author.
@@ -165,12 +242,15 @@ An extension is someone else's code, and translating it doesn't make it safe.
 
 ## Working on the translator
 
+The tests run in Bun's engine, which takes more than Psychoscript does. Try a sandbox build in the app too.
+
 | | |
 |---|---|
-| `cli.ts`, `src/` | the command line, the manifest, permissions, the bundle and its checks |
+| `cli.ts`, `store.ts`, `src/` | the two command lines, the store's installer, the manifest, permissions, the bundle and its checks |
 | `runtime/` | what is bundled in: a small React, the Raycast API and the Node shims |
+| `bun/` | the Bun way: the proxy, the line between it and the process (`link.ts`), and the process's side (`serve.ts`) |
 | `fixtures/hello-raycast/` | a sample extension and, in `dist/`, the plugin built from it |
-| `test/` | tests in Bun, which run built plugins under Blood Type's own `resources/runtime.js` |
+| `test/` | tests in Bun, which run built plugins under Blood Type's own `resources/runtime.js`, and start real Bun processes |
 | `libs/plugins/raycast_generated_tests.blood` | runs `dist/` in Psychoscript, as the app does |
 
 ```sh

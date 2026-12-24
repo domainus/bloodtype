@@ -105,6 +105,9 @@ pub struct ItemInfo {
     @std.Json(omit_empty: true) pub path: Option<str> = .None
     @std.Json(omit_empty: true) pub alias: Option<str> = .None
     @std.Json(omit_empty: true) pub hotkey: Option<str> = .None
+    /// A note (`notes.list`): when it changed, and how it starts, at most 4,000 bytes.
+    @std.Json(omit_empty: true) pub changed_ms: Option<u64> = .None
+    @std.Json(omit_empty: true) pub text: Option<str> = .None
 }
 
 @derive(Eq, std.Json)
@@ -165,6 +168,22 @@ pub struct ThemesReport {
 pub struct AliasInfo {
     pub action: str
     pub alias: str
+}
+
+/// A widget, and whether it shows over root search.
+@derive(Eq, std.Json)
+pub struct WidgetReport {
+    /// `<plugin>.<widget>`, as `widgets.set` takes it.
+    pub id: str
+    pub title: str
+    pub plugin: str
+    pub description: str
+    /// Its place from the left, 1 first; null when it doesn't show.
+    pub place: Option<u64>
+    /// When its data came, 0 when it has none that is current.
+    @std.Json(omit_empty: true) pub updated_ms: Option<u64> = .None
+    /// Why its plugin's last answer was none.
+    @std.Json(omit_empty: true) pub error: Option<str> = .None
 }
 
 /// Where a plugin came from.
@@ -441,6 +460,8 @@ pub enum Reply {
     Aliases { aliases: Vec<AliasInfo> }
     /// The favorites, top first.
     Favorites { favorites: Vec<ItemInfo> }
+    /// Every widget the plugins offer.
+    Widgets { widgets: Vec<WidgetReport> }
     Themes { @std.Json(flatten: true) report: ThemesReport }
     Theme { @std.Json(flatten: true) report: ThemeReport }
     Plugins { plugins: Vec<PluginInfo> }

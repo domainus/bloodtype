@@ -12,6 +12,7 @@ pub struct Contributions {
     pub tasks: Vec<Task> = []
     pub triggers: Vec<TextTrigger> = []
     pub prefs: Vec<Preference> = []
+    pub widgets: Vec<WidgetInfo> = []
 }
 
 /// A command in root search.
@@ -80,6 +81,7 @@ pub struct Task { pub id: str, pub triggers: Vec<Trigger> }
 pub struct Trigger {
     /// `start`, `clipboard`, `calendar`, `wake`, `sleep`, `lock`, `unlock`, `power`, `network`,
     /// `every`, `at`, `files`, `app`, `battery` or `mcp`; the fields below go with the last six.
+    /// `clipboard` with `change` `all` hears of files and pictures too.
     pub kind: str
     pub seconds: f64 = 0.0
     /// Minutes after midnight, on `days` (bit 0 is Monday).
@@ -111,6 +113,19 @@ pub struct Preference {
     pub fallback: std.json.Value
 }
 
+/// A card the user can put over root search.
+@derive(Eq, std.Json)
+pub struct WidgetInfo {
+    pub id: str
+    pub title: str
+    pub description: Option<str>
+    pub icon: std.json.Value
+    /// How old its data may be when the launcher opens.
+    pub seconds: f64
+    /// Whether it has an `onAction`.
+    pub acts: bool
+}
+
 /// Which of a plugin's functions to call.
 @derive(Eq, Hash, Show)
 pub enum Target {
@@ -121,6 +136,8 @@ pub enum Target {
     Task { id: str }
     /// A text trigger's `expand()`, by keyword.
     Trigger { keyword: str }
+    /// A widget's `render()`, or its `onAction(id)`.
+    Widget { id: str, hook: Hook }
 }
 
 @derive(Copy, Eq, Hash, Show)
@@ -151,6 +168,7 @@ pub fn Target.to_json(t: Target) -> std.json.Value {
         .Fallback(id) => ("fallback", id.clone(), "")
         .Task(id) => ("task", id.clone(), "")
         .Trigger(keyword) => ("trigger", keyword.clone(), "")
+        .Widget { id, hook } => ("widget", id.clone(), hook.name())
     }
     let o = std.json.object()
     o.push("kind", .Str(kind))

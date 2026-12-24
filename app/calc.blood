@@ -32,7 +32,7 @@ priv const BADGE: f32 = 26.0
 /// arrow between, and a caption under each that has one.
 fn answer_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64, text: str, copy: str, note: Option<str>) {
     let (st, p) = (look.style, look.palette)
-    let picked = n == s.phase.row()
+    let picked = n == s.phase.row() && s.phase.widget() is .None
     let (token, k): (kit.Token, f32) = if picked { (.Selection, 1.0) } else { (.Control, 0.5) }
     let ground = p.over(p.ground(), token, k)
     // Under the answer, what ↵ copies when it differs from what shows.

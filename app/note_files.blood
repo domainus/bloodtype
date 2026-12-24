@@ -1,0 +1,157 @@
+/// The notes' files, on the disk worker: it takes its jobs in order, so a note is never read before
+/// what was typed in it is written.
+namespace bloodtype
+
+pub enum NoteJob {
+    /// The notes with every word of `query`, the last changed first.
+    List { folder: str, query: str, promise: u64 }
+    Show { folder: str, name: str, promise: u64 }
+    New { folder: str, text: str, promise: u64 }
+    Delete { folder: str, name: str, promise: u64 }
+    /// Read `name` for the window; when it is gone and doesn't have to be there, the newest note.
+    Open { folder: str, name: Option<str>, must: bool, promise: Option<u64> }
+    Reread { paper: u64, folder: str, name: str }
+    /// Write `text`, which was made from `base`, and call the file `then`.
+    Write { paper: u64, folder: str, name: str, text: str, base: Option<str>, then: Option<str> }
+}
+
+pub fn NoteJob.writes(j: NoteJob) -> bool { j is .New { .. } | .Delete { .. } | .Write { .. } }
+
+pub enum NoteDone {
+    /// `text` is `.None` when there are no notes yet.
+    Opened { folder: str, name: str, text: Option<str>, promise: Option<u64> }
+    Reread { paper: u64, text: Option<str> }
+    /// It is called `name` now. What another program had put there is in `aside`.
+    Wrote { paper: u64, name: str, aside: Option<str> }
+    Failed { job: NoteJob, why: str }
+    /// The answer to a command.
+    Kept { promise: u64, reply: bloodtype.control.Reply }
+}
+
+/// Larger files are left to an editor.
+priv const NOTE_BYTES: u64 = 1_000_000
+priv const MOST_NOTES: u64 = 5_000
+/// How much of a note a list shows.
+priv const NOTE_START: u64 = 4_000
+
+fn note_work(session: bloodtype.platform.Session, move job: NoteJob) -> NoteDone needs { std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Files } {
+    match move job {
+        .List { folder, query, promise } => .Kept { promise, reply: found_notes(folder, query) }
+        .Show { folder, name, promise } => .Kept { promise, reply: match read_note(folder, name) {
+            .Ok(.Some(text)) => .Answer { text }
+            .Ok(.None) => .Error { code: .NotFound, message: "no note `${name}` (`bloodtype notes` lists them)" }
+            .Err(why) => .Error { code: .Failed, message: why }
+        } }
+        .New { folder, text, promise } => {
+            let name = free_name(folder, note_name(text) ?? "Note")
+            let reply: bloodtype.control.Reply = try { put_file(folder, name, text)?; .Done("saved ${name}") } catch { std.sys.IoError { kind, path } => .Error { code: .Failed, message: "${std.sys.IoError { kind, path }}" } }
+            .Kept { promise, reply }
+        }
+        .Delete { folder, name, promise } => {
+            let reply: bloodtype.control.Reply = try { bloodtype.os.trash(session, note_path(folder, name))?; .Done("moved ${name} to the Trash") } catch { bloodtype.os.Refused { why } => .Error { code: .Failed, message: why } }
+            .Kept { promise, reply }
+        }
+        .Open { folder, name, must, promise } => open_note(folder, name, must, promise)
+        .Reread { paper, folder, name } => match read_note(folder, name) {
+            .Ok(text) => .Reread { paper, text }
+            // Half written, say: what is shown stays.
+            .Err(_) => .Reread { paper: 0, text: .None }
+        }
+        .Write { paper, folder, name, text, base, then } => keep_paper(paper, folder, name, text, base, then)
+    }
+}
+
+/// Writes a note. Another program's version is kept before this one takes its place.
+fn keep_paper(paper: u64, folder: str, name: str, text: str, base: Option<str>, then: Option<str>) -> NoteDone needs { std.sys.Fs } {
+    try {
+        let aside: Option<str> = .None
+        let there = read_bytes(note_path(folder, name))?
+        if there is .Some(bytes) {
+            let known = if base is .Some(b) { same_bytes(bytes, b) } else { false }
+            if !known && !same_bytes(bytes, text) {
+                let other = free_name(folder, "${name} (other copy)")
+                std.sys.Fs.write_atomic(note_path(folder, other), bytes)?
+                aside = .Some(other)
+            }
+        }
+        put_file(folder, name, text)?
+        let now = name.clone()
+        if then is .Some(want) {
+            now = free_name(folder, want)
+            std.sys.Fs.rename(note_path(folder, name), note_path(folder, now))?
+        }
+        .Wrote { paper, name: now, aside }
+    } catch { std.sys.IoError { kind, path } => .Failed { why: "${std.sys.IoError { kind, path }}", job: .Write { paper, folder: folder.clone(), name: name.clone(), text: text.clone(), base: base.clone(), then: then.clone() } } }
+}
+
+priv fn same_bytes(bytes: [u8], text: str) -> bool { let other: [u8] = text; bytes == other }
+
+/// The bytes at `path`, or `.None` when nothing is there. Any other trouble is told, so a file that
+/// can't be read is never taken for one that isn't there.
+priv fn read_bytes(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(path)? { return .None }
+    .Some(std.sys.Fs.read(path)?)
+}
+
+/// The text of a note, `.None` when it isn't there, or why it can't be shown.
+priv fn read_note(folder: str, name: str) -> Result<Option<str>, str> needs { std.sys.Fs } {
+    let path = note_path(folder, name)
+    try {
+        if !std.sys.Fs.exists(path)? { return .Ok(.None) }
+        if std.sys.Fs.stat(path)?.len > NOTE_BYTES { return .Err("${name} is too long to show here") }
+        .Ok(.Some(std.sys.Fs.read_text(path)?))
+    } catch {
+        std.sys.IoError { kind, path } => .Err("${std.sys.IoError { kind, path }}")
+        std.Malformed { .. } => .Err("${name} isn't plain text")
+    }
+}
+
+/// Lands whole or not at all. A link stays one: what it points to is written.
+priv fn put_file(folder: str, name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    let path = note_path(folder, name)
+    if std.sys.Fs.exists(path)? { path = std.sys.Fs.resolve(path)? }
+    std.sys.Fs.write_atomic(path, text)?
+}
+
+/// `want`, or `want 2`, `want 3`… where that is taken.
+priv fn free_name(folder: str, want: str) -> str needs { std.sys.Fs } {
+    let name = want.clone()
+    let n: u64 = 1
+    while std.sys.Fs.exists(note_path(folder, name)) ?? false { n += 1; name = "${want} ${n}" }
+    name
+}
+
+/// Every note's name and when it changed, the last one first.
+priv fn note_files(folder: str) -> Vec<(str, i64)> needs { std.sys.Fs } {
+    let out: Vec<(str, i64)> = []
+    for e in std.sys.Fs.list(folder) ?? [] {
+        if !e.name.ends_with(".md") || e.name.starts_with(".") || out.len() == MOST_NOTES { continue }
+        let at = try { std.sys.Fs.stat("${folder}/${e.name}")?.modified.ns } catch { std.sys.IoError { .. } => continue }
+        out.push((e.name[0..e.name.len() - 3].clone(), at))
+    }
+    out.sort_by { (a: (str, i64), b: (str, i64)) -> Ordering => if a.1 > b.1 { .Less } else if a.1 < b.1 { .Greater } else { .Equal } }
+    out
+}
+
+priv fn found_notes(folder: str, query: str) -> bloodtype.control.Reply needs { std.sys.Fs } {
+    let words = [w.clone() for w in query.lower().split(" ") if !w.is_empty()]
+    let items: Vec<bloodtype.control.ItemInfo> = []
+    for f in note_files(folder) {
+        let text = match read_note(folder, f.0) { .Ok(.Some(t)) => t, _ => continue }
+        if !words.is_empty() { let all = "${f.0}\n${text}".lower(); if words.any({ w => !all.contains(w) }) { continue } }
+        let path = note_path(folder, f.0)
+        let start = ui.doc.boundary(text, std.num.min(text.len(), NOTE_START), .Before)
+        items.push(bloodtype.control.ItemInfo { action: "file:${path}", title: note_title(text) ?? f.0, kind: "Note", detail: f.0.clone(), path: .Some(path), changed_ms: .Some((f.1 / 1_000_000).to_u64()), text: .Some(text[0..start].clone()) })
+    }
+    .Items { items, micros: 0 }
+}
+
+priv fn open_note(folder: str, name: Option<str>, must: bool, promise: Option<u64>) -> NoteDone needs { std.sys.Fs } {
+    let want = (name ?? "").clone()
+    let read = if want.is_empty() { Result<Option<str>, str>.Ok(.None) } else { read_note(folder, want) }
+    if read is .Ok(.Some(text)) { return .Opened { folder: folder.clone(), name: want, text: .Some(text.clone()), promise } }
+    if must { return .Kept { promise: promise ?? 0, reply: .Error { code: .NotFound, message: match read { .Err(why) => why.clone(), _ => "no note `${want}` (`bloodtype notes` lists them)" } } } }
+    for f in note_files(folder) { if read_note(folder, f.0) is .Ok(.Some(text)) { return .Opened { folder: folder.clone(), name: f.0.clone(), text: .Some(text.clone()), promise } } }
+    .Opened { folder: folder.clone(), name: "", text: .None, promise }
+}

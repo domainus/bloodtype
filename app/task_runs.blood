@@ -76,7 +76,7 @@ priv fn step_task(mut s: State, i: u64, move event: TaskEvent) {
     let (plugin, id) = (s.host.tasks.list[i].plugin.clone(), s.host.tasks.list[i].id.clone())
     for effect in move effects {
         match move effect {
-            .Invoke { run, fire } => invoke(mut s, plugin, .Task(id.clone()), [fire.event()], .Task { id: id.clone(), run })
+            .Invoke { run, fire } => invoke(mut s, plugin, .Task(id.clone()), [fire.event(pictures_folder(s, plugin))], .Task { id: id.clone(), run })
             .Save => {
                 s.host.tasks.kept = with_member(s.host.tasks.kept, "${plugin}.${id}", .Some(s.host.tasks.list[i].kept.to_json()))
                 save(mut s, s.store.save("tasks", s.host.tasks.kept))
@@ -129,14 +129,17 @@ fn fire_tasks(mut s: State, fires: |bloodtype.plugins.Trigger| -> Option<Fire>) 
 /// A watcher noticed something.
 fn heard(mut s: State, move what: Heard) {
     match move what {
-        .Copied(text) => fire_tasks(mut s) { g => if g.kind == "clipboard" { .Some(.Clipboard(text.clone())) } else { .None } }
+        // Plugins that ask for no more hear of text alone.
+        .Copied(copied) => fire_tasks(mut s) { g => if g.kind == "clipboard" && (g.change == "all" || copied.text.is_some()) { .Some(.Clipboard(copied.clone())) } else { .None } }
         .Calendar => fire_tasks(mut s) { g => if g.kind == "calendar" { .Some(.Calendar) } else { .None } }
         .Change(change) => changed(mut s, change)
         .Files(paths) => {
             files_changed(mut s, paths)
+            note_files_changed(mut s, paths)
             let home = s.home.clone()
             fire_tasks(mut s) { g => if g.kind == "files" { files_fire(home, g, paths) } else { .None } }
         }
+        .Link(url) => s.host.links.push(url)
         .Lost(folders) => for f in folders { note(mut s, "", .Warning, "${f} can't be watched") }
         .Keys { keywords, on } => {
             s.host.watch.keywords = move keywords

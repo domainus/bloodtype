@@ -91,12 +91,13 @@ pub fn dropdown_button(s: State, d: bloodtype.views.Dropdown, mut look: kit.Look
     let open = s.phase is .Dropdown { .. }
     let bg = look.palette.ground()
     let fill = look.palette.over(bg, if open { .Selection } else { .Control })
-    let style = v.style(ui.Style { radius: 8.0, bg: .Some(fill), hover_bg: .Some(fill), pad: ui.Insets { left: 10.0, right: 8.0, top: 0.0, bottom: 0.0, specified: true } })
+    let style = v.style(ui.Style { radius: 15.0, bg: .Some(fill), hover_bg: .Some(fill), pad: ui.Insets { left: 12.0, right: 10.0, top: 0.0, bottom: 0.0, specified: true } })
     v.row("dropdown", ui.Box { style, w: .Hug, max_w: 260.0, h: .Fixed(30.0), gap: 7.0, align: .Center }) { mut v =>
         v.on_click(.Key(.Dropdown))
         let now = chosen(s)
         for o in d.options { if o.value == now && !(o.icon is .None) { icon(s, mut look, mut v, "icon", o.icon, Slot.square(16.0, fill)) } }
-        kit.label(look, mut v, "title", d.title_of(now) ?? "All", look.style.types.label, .Text)
+        let title = look.texts.widths.cut(mut v, d.title_of(now) ?? "All", look.style.types.label, 190.0)
+        kit.label(look, mut v, "title", title, look.style.types.label, .Text)
         look.icons.draw(mut v, "chevron", if open { "bloodtype-chevron-up" } else { "bloodtype-chevron-down" }, 14.0, look.palette.rgba(.SecondaryText))
     }
     if d.tooltip is .Some(text) { if !open { tip(s, mut v, text) } }

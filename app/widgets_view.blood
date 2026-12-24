@@ -1,0 +1,103 @@
+/// The row of cards over root search.
+namespace bloodtype
+
+/// The row's height with its margins: the rows start under it.
+pub const WIDGETS_H: f32 = 110.0
+priv const CARD_H: f32 = 98.0
+priv const WIDGET_GAP: f32 = 8.0
+priv const WIDGET_PAD: f32 = 12.0
+priv const COVER: f32 = 46.0
+priv const BUTTON: f32 = 22.0
+
+pub fn draw_widgets(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let all = cards_showing(s)
+    if all.is_empty() { return }
+    let side = look.style.list_inset
+    let n = all.len().to_f32()
+    let w = (look.style.panel_w() - 2.0 * side - (n - 1.0) * WIDGET_GAP) / n
+    let picked = s.phase.widget()
+    v.row("widgets", ui.Box { w: .Fill, h: .Fixed(WIDGETS_H), gap: WIDGET_GAP, pad: ui.Insets { left: side, right: side, top: 4.0, bottom: 8.0, specified: true } }) { mut v =>
+        for at in 0..all.len() { widget_card(s, s.cards[all[at]], at, picked == .Some(at), w, mut look, mut v) }
+    }
+}
+
+priv fn widget_card(s: State, c: Card, at: u64, picked: bool, w: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let (p, st) = (look.palette, look.style)
+    let ground = if picked { kit.row_ground(look, true) } else { kit.card_ground(look) }
+    let fill = ui.Style {
+        radius: st.card_radius, corners: st.corners.shape(), pad: ui.Insets { left: WIDGET_PAD, right: WIDGET_PAD, top: 10.0, bottom: 10.0, specified: true }
+        bg: .Some(if picked { p.on_panel(.Selection) } else if st.card_fill is .Wash { p.on_panel(.Control, 0.55) } else { ground })
+        border_w: std.num.max(st.card_border, 0.0), border: .Some(p.over(ground, .Separator))
+    }
+    if !picked { fill.hover_bg = .Some(p.on_panel(.Control)) }
+    let gone = c.lapsed(s.now_ms)
+    let empty = bloodtype.views.WidgetData {}
+    let d = if gone { empty } else { c.data }
+    let quiet = kit.quiet_on(look, picked, ground)
+    let ink = p.of(if picked { .SelectionText } else { .Text })
+    let room = w - 2.0 * WIDGET_PAD
+    v.stack_ix(at, ui.Box { w: .Fixed(w), h: .Fixed(CARD_H) }) { mut v =>
+        v.col("card", ui.Box { style: v.style(kit.ringed(look, move fill)), w: .Fill, h: .Fill, gap: 6.0 }) { mut v =>
+            v.on_click(.Widget(.Click(at)))
+            card_head(s, c, d, at, picked, ground, quiet, room, mut look, mut v)
+            v.row("body", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Center }) { mut v =>
+                let words = room
+                if !(d.image is .None) { icon(s, mut look, mut v, "cover", d.image, Slot { w: COVER, h: COVER, cover: true, selected: picked, round: 8.0, ground }); words -= COVER + 10.0 }
+                v.col("words", ui.Box { w: .Fixed(words), h: .Fill, gap: 2.0, justify: if d.image is .None { .Start } else { .Center } }) { mut v => card_words(s, c, d, gone, ink, quiet, words, mut look, mut v) }
+            }
+        }
+        if d.progress is .Some(k) { progress_bar(look, mut v, k, w, ground) }
+    }
+}
+
+/// The icon, the heading, when it is, and a button for each action that has an icon.
+priv fn card_head(s: State, c: Card, d: bloodtype.views.WidgetData, at: u64, picked: bool, ground: ui.Color, quiet: ui.Color, room: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let t = look.style.types
+    let when = if d.date is .Some(ms) { ago(ms, s.now_ms.to_f64()) } else { "" }
+    let buttons = [i for i in 0..d.actions.len() if !(d.actions[i].icon is .None)]
+    let left = room - 16.0 - 7.0 - buttons.len().to_f32() * (BUTTON + 2.0) - (if when.is_empty() { 0.0 } else { look.texts.widths.of(mut v, when, t.label) + 8.0 })
+    v.row("head", ui.Box { w: .Fill, h: .Fixed(BUTTON), gap: 7.0, align: .Center }) { mut v =>
+        let own = plugin_icon(c.icon)
+        icon(s, mut look, mut v, "icon", if own is .None { plugin_mark(s, parts(c.key).0) } else { own }, Slot.square(16.0, ground, picked))
+        let title = look.texts.widths.cut(mut v, d.title ?? c.title, t.label, left)
+        kit.words(mut v, "title", title, t.label, quiet, .Fill)
+        if !when.is_empty() { kit.words(mut v, "when", when, t.label, if picked { quiet } else { look.palette.of(.Accent) }) }
+        if !buttons.is_empty() {
+            v.row("buttons", ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
+                for i in buttons {
+                    let style = v.style(ui.Style { radius: BUTTON / 2.0, hover_bg: .Some(look.palette.over(ground, .Control, 1.6)) })
+                    v.row_ix(i, ui.Box { style, w: .Fixed(BUTTON), h: .Fixed(BUTTON), align: .Center, justify: .Center }) { mut v =>
+                        v.on_click(.Widget(.Act { at, action: i }))
+                        icon(s, mut look, mut v, "icon", d.actions[i].icon, Slot.square(16.0, ground, picked))
+                    }
+                    tip(s, mut v, d.actions[i].title)
+                }
+            }
+        }
+    }
+}
+
+priv fn card_words(s: State, c: Card, d: bloodtype.views.WidgetData, gone: bool, ink: ui.Color, quiet: ui.Color, room: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let t = look.style.types
+    if d.value is .None && d.subtitle is .None && d.lines.is_empty() && d.image is .None {
+        let why = if c.failed is .Some(_) { "Couldn't load" } else if c.asking is .Idle && !gone && c.at_ms > 0 { "Nothing now" } else { "" }
+        kit.words(mut v, "none", why, t.body, quiet)
+        return
+    }
+    let big = kit.Type { size: 15.0, weight: 600.0 }
+    if d.value is .Some(text) { kit.words(mut v, "value", look.texts.widths.cut(mut v, text, big, room), big, ink) }
+    if d.subtitle is .Some(text) { kit.words(mut v, "subtitle", look.texts.widths.cut(mut v, text, t.label, room), t.label, quiet) }
+    // What a card has room for.
+    let most: u64 = if d.value is .None { 3 } else if d.subtitle is .None { 2 } else { 1 }
+    for i in 0..std.num.min(d.lines.len(), most) { v.row_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v => kit.words(mut v, "line", look.texts.widths.cut(mut v, d.lines[i], t.label, room), t.label, if d.value is .None { ink } else { quiet }) } }
+}
+
+/// How far along, at the card's foot.
+priv fn progress_bar(look: kit.Look, mut v: ui.View<Msg>, k: f64, w: f32, ground: ui.Color) {
+    let all = w - 2.0 * WIDGET_PAD
+    v.col("progress", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { left: WIDGET_PAD, right: WIDGET_PAD, top: 0.0, bottom: 5.0, specified: true }, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        v.stack("track", ui.Box { w: .Fixed(all), h: .Fixed(3.0), style: v.style(ui.Style { radius: 1.5, bg: .Some(look.palette.over(ground, .Control)), blocks_input: false }) }) { mut v =>
+            v.rect("done", ui.Box { w: .Fixed(all * k.to_f32()), h: .Fixed(3.0), style: v.style(ui.Style { radius: 1.5, bg: .Some(look.palette.of(.Accent)), blocks_input: false }) })
+        }
+    }
+}

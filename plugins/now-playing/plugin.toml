@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "now-playing"
+name = "Now Playing"
+version = "0.1.0"
+contract = "0.4"
+description = "A widget with the track that is playing: Music and Spotify on macOS, any MPRIS player on Linux."
+permissions = ["process"]

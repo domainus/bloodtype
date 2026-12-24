@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- Where Focus sends a blocked website's tab. What it shows comes after the #, so nothing leaves the computer. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Blocked by Focus</title>
+<style>
+  :root { color-scheme: light dark; --back: #faf6f5; --ink: #1d1516; --quiet: #75686a; --accent: #c8102e; }
+  @media (prefers-color-scheme: dark) { :root { --back: #13090b; --ink: #f6eeee; --quiet: #a4979a; --accent: #e8334a; } }
+  body { margin: 0; min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; box-sizing: border-box; text-align: center;
+    font: 16px/1.5 system-ui, sans-serif; background: var(--back); color: var(--ink); }
+  svg { width: 40px; fill: var(--accent); }
+  h1 { margin: 8px 0 0; font-size: 28px; line-height: 1.2; font-weight: 600; text-wrap: balance; overflow-wrap: anywhere; }
+  p { margin: 0; color: var(--quiet); max-width: 46ch; overflow-wrap: anywhere; }
+  a { color: var(--accent); }
+</style>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c4 5 7 9 7 13a7 7 0 0 1-14 0c0-4 3-8 7-13z"/></svg>
+<h1 id="title">This site is blocked</h1>
+<p id="goal"></p>
+<p id="back" hidden><a>Open it again</a> once the session is over or you allow it.</p>
+<script>
+  const given = new URLSearchParams(location.hash.slice(1));
+  const site = given.get("site"), until = given.get("until"), goal = given.get("goal"), from = given.get("from") || "";
+  if (site) document.getElementById("title").textContent = `${site} is blocked${until ? ` until ${until}` : ""}`;
+  document.getElementById("goal").textContent = goal ? `You are focusing on: ${goal}` : "You are in a focus session.";
+  if (/^https?:\/\//.test(from)) {
+    document.querySelector("#back a").href = from;
+    document.getElementById("back").hidden = false;
+  }
+</script>
+</html>

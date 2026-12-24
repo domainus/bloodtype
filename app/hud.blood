@@ -128,6 +128,7 @@ fn declare_overlays(s: State, mut sh: ui.app.Shell<Win, Msg>) {
 /// Shows the overlay `scene` names, for `--snap`: a meeting's banner, or the HUD.
 fn overlay_scene(mut s: State, scene: str) -> bool {
     match scene {
+        "note" | "note-aside" => { note_scene(mut s, scene == "note-aside"); true }
         "hud" => { s.host.hud.text = .Some("Copied to Clipboard"); true }
         "banner" => {
             s.host.banner.now = .Some(Banner {

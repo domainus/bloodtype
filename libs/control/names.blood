@@ -25,7 +25,7 @@ impl std.Json for Command {
             "ai" => .Ai(std.Json.from_json_at(bytes, mut at, depth)?)
             "plugins" | "tasks" | "prefs" | "permissions" => .Plugins(std.Json.from_json_at(bytes, mut at, depth)?)
             "hotkeys" | "aliases" | "favorites" | "usage" => .Items(std.Json.from_json_at(bytes, mut at, depth)?)
-            "settings" | "apps" | "welcome" | "window" | "diag" | "theme" | "login" | "hyper" | "camera" | "quit" =>
+            "settings" | "apps" | "welcome" | "window" | "diag" | "theme" | "login" | "hyper" | "camera" | "widgets" | "notes" | "link" | "quit" =>
                 .App(std.Json.from_json_at(bytes, mut at, depth)?)
             _ => .Panel(std.Json.from_json_at(bytes, mut at, depth)?)
         }
@@ -126,6 +126,15 @@ priv fn app_name(c: AppCommand) -> str {
         .CameraSwitch { .. } => "camera.switch"
         .CameraMirror => "camera.mirror"
         .CameraClose => "camera.close"
+        .WidgetsList => "widgets.list"
+        .WidgetsSet { .. } => "widgets.set"
+        .NotesList { .. } => "notes.list"
+        .NotesShow { .. } => "notes.show"
+        .NotesNew { .. } => "notes.new"
+        .NotesOpen { .. } => "notes.open"
+        .NotesToggle => "notes.toggle"
+        .NotesDelete { .. } => "notes.delete"
+        .Link { .. } => "link"
         .Quit => "quit"
     }
 }

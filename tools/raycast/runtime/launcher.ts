@@ -4,6 +4,7 @@ import * as host from "./host";
 import * as screens from "./screens";
 import { run, type Root } from "./root";
 import { handlerKey } from "./actions";
+import { register } from "./register";
 
 type Loaders = Record<string, () => any>;
 
@@ -19,7 +20,7 @@ async function load(loaders: Loaders, name: string): Promise<any> {
   await host.loadSecrets();
   const missing = host.missing();
   if (missing.length) throw new Error(`Set ${missing.join(", ")} in Settings → Extensions → ${host.config.title} first`);
-  return entry(loaders[name](), name);
+  return entry(await loaders[name](), name);
 }
 
 const typeOf = (launchType: string): string => (launchType === "background" ? "background" : "userInitiated");
@@ -39,19 +40,6 @@ async function noView(loaders: Loaders, command: host.CommandConfig, given: any)
   return nav || undefined;
 }
 
-function addPreferences(ctx: any, config: host.Config): void {
-  const add = (p: host.Pref, prefix: string) => {
-    const kinds: Record<string, string> = { password: "secret", checkbox: "checkbox", dropdown: "dropdown" };
-    const picked = p.data.find((d) => d.value === p.default);
-    ctx.AddPreference({
-      id: p.id, title: prefix + p.title, type: kinds[p.type] || "text", description: (p as any).description,
-      default: p.type === "password" ? undefined : picked ? picked.title : p.default, options: p.type === "dropdown" ? p.data.map((d) => d.title) : undefined,
-    });
-  };
-  for (const p of config.preferences) add(p, "");
-  for (const c of config.commands) for (const p of c.preferences) add(p, c.title + ": ");
-}
-
 /** The hooks of a view: a command's own, or the one every pushed screen shares. */
 function hooks(command: string | null, loaders: Loaders): any {
   const enter = (root: Root | undefined, props: any): string => {
@@ -59,12 +47,14 @@ function hooks(command: string | null, loaders: Loaders): any {
     host.enter(name, props && props.launchType);
     return name;
   };
-  const on = async (props: any, act: (root: Root) => any): Promise<any> => {
+  /** `lost` answers when the screen is gone: outside the sandbox the process may have started anew under an open view. */
+  const on = async (props: any, act: (root: Root) => any, lost?: () => any): Promise<any> => {
     const root = screens.find(command || "", props);
     enter(root, props);
-    return root && root.view ? act(root) : undefined;
+    return root && root.view ? act(root) : lost && lost();
   };
-  return {
+  const again = () => ({ reload: true });
+  const all = {
     async render(props: any, query: string, filter: string | null) {
       enter(screens.find(command || "", props), props);
       const root = await screens.open(command || "", props, query, filter, () => load(loaders, command as string));
@@ -79,24 +69,24 @@ function hooks(command: string | null, loaders: Loaders): any {
       if (filter !== null && filter !== undefined) root.pick(filter);
       root.search(query);
       return root.answer();
-    }),
-    onLoadMore: (props: any) => on(props, (root) => {
+    }, () => all.render(props, query, filter)),
+    onLoadMore: (props: any, query: string, filter: string | null) => on(props, (root) => {
       if (root.late) return root.more();
       if (root.view && root.view.onLoadMore) root.view.onLoadMore();
       return root.answer();
-    }),
+    }, () => all.render(props, query, filter)),
     onAction: (action: string, item: string | null, props: any, date?: string) => on(props, (root) => {
       const handlers = (root.view as any).handlers;
       const handler = handlers.get(handlerKey(item, action)) || handlers.get(handlerKey(null, action));
       if (!handler) throw new Error(`No action "${action}" here any more`);
       return root.act(() => handler(date));
-    }),
+    }, again),
     onSubmit: (raw: any, props: any) => on(props, (root) => {
       const view = root.view as any, values = root.values(raw), given: any = {};
       for (const [id, field] of view.fields) given[id] = field.read(values[id]);
       Object.assign(root.typed, values);
       return root.act(() => view.onSubmit && view.onSubmit(given));
-    }),
+    }, again),
     onChange: (field: string, raw: any, props: any) => on(props, (root) => {
       const id = root.fieldId(field), values = root.values(raw), f = (root.view as any).fields.get(id);
       Object.assign(root.typed, values);
@@ -109,25 +99,15 @@ function hooks(command: string | null, loaders: Loaders): any {
       return tell ? root.act(() => tell(item)) : root.late ? undefined : root.changes();
     }),
   };
+  return all;
 }
 
 export function launch(ctx: any, config: host.Config, loaders: Loaders): void {
   host.attach(ctx, config);
-  addPreferences(ctx, config);
-  for (const command of config.commands) {
-    const { name, title, subtitle, keywords, icon } = command;
-    const shown = { id: name, title, subtitle, keywords, icon };
-    if (command.mode === "no-view") {
-      ctx.AddCommand(Object.assign({}, shown, { arguments: command.arguments, run: (props: any) => noView(loaders, command, props || {}) }));
-      if (command.interval) ctx.AddBackgroundTask({ id: name, on: { every: command.interval }, run: async () => { await noView(loaders, command, { launchType: "background" }); } });
-    } else if (command.arguments.length) {
-      const view = name + "-view";
-      ctx.AddView(Object.assign({ id: view, title, icon, hidden: true }, hooks(name, loaders)));
-      ctx.AddCommand(Object.assign({}, shown, {
-        arguments: command.arguments,
-        run: (props: any) => ({ push: view, props: screens.launch({ arguments: props.arguments, launchContext: props.context }) }),
-      }));
-    } else ctx.AddView(Object.assign({}, shown, hooks(name, loaders)));
-  }
-  if (config.commands.some((c) => c.mode === "view")) ctx.AddView(Object.assign({ id: screens.PUSHED, title: config.title, hidden: true }, hooks(null, loaders)));
+  register(ctx, config, {
+    run: (command, props) => command.mode === "no-view" ? noView(loaders, command, props)
+      : { push: command.name + "-view", props: screens.launch({ arguments: props.arguments, launchContext: props.context }) },
+    task: async (command) => { await noView(loaders, command, { launchType: "background" }); },
+    hooks: (_view, command) => hooks(command, loaders),
+  });
 }

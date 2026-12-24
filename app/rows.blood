@@ -22,6 +22,7 @@ pub fn rows(s: State, mut look: kit.Look, mut v: ui.View<Msg>, inset: f32) {
     v.stack("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("wheel", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             if welcomes(s) { welcome_card(s, mut look, mut v) }
+            draw_widgets(s, mut look, mut v)
             if header_of(s) is .Some(h) { greeting(h, look, mut v) }
             if grid_of(s) is .Some(g) { if !g.pictures { v.spacer("above", .Fill, .Fixed(GRID_TOP)) } }
             let at = s.list.scroller.shown()
@@ -55,7 +56,7 @@ priv struct Extras { own: bool = false, dimmed: bool = false, tooltip: Option<st
 priv fn row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
     let r = s.rows[n]
     if r.target is .Answer { text, copy, note } { answer_card(s, mut look, mut v, n, text, copy, note); return }
-    let picked = n == s.phase.row()
+    let picked = n == s.phase.row() && s.phase.widget() is .None
     let ground = kit.row_ground(look, picked)
     let extras = Extras {}
     if r.target is .ViewItem(at) {

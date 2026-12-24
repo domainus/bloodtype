@@ -1,0 +1,50 @@
+/// Copied pictures kept as PNG files, for a plugin's clipboard history.
+namespace bloodtype.os
+
+/// One, in a file named by what is in it: the same picture copied twice is one file.
+@derive(Eq, Show)
+pub struct KeptPicture { pub name: str, pub width: u64, pub height: u64, pub bytes: u64 }
+
+/// How long a picture nobody asked to keep stays, since word of it may still be on its way.
+priv const GRACE_NS: i64 = 120_000_000_000
+
+/// A PNG's width and height, or `.None` for anything else.
+pub fn png_size(bytes: [u8]) -> Option<(u64, u64)> {
+    let mark: [u8] = [0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n']
+    if bytes.len() < 24 || bytes[0..8] != mark { return .None }
+    let n = [bytes[i].to_u64() << 24 | bytes[i + 1].to_u64() << 16 | bytes[i + 2].to_u64() << 8 | bytes[i + 3].to_u64() for i in [16u64, 20]]
+    .Some((n[0], n[1]))
+}
+
+/// Saves the picture on the clipboard, which `clip` found there, into each of `folders`.
+pub fn keep_picture(session: bloodtype.platform.Session, clip: Clip, folders: [str]) -> KeptPicture needs { Clipboard, std.sys.Fs } fails { Refused } {
+    if folders.is_empty() { fail Refused { why: "Nobody keeps pictures" } }
+    let fresh = "${folders[0]}/new.part"
+    try {
+        for f in folders { std.sys.Fs.make_dir_all(f)? }
+        defer { std.sys.Fs.remove(fresh) ?? () }
+        Clipboard.save_image(session, fresh)?
+        // Something else was copied since, perhaps a secret.
+        if Clipboard.read(session)? != clip { fail Refused { why: "The clipboard moved on" } }
+        let bytes = std.sys.Fs.read(fresh)?
+        let .Some(size) = png_size(bytes) else { fail Refused { why: "The copied picture isn't a PNG" } }
+        let name = "${std.hash.xxh64(bytes, 0)}.png"
+        for f in folders { std.sys.Fs.write_atomic("${f}/${name}", bytes)? }
+        KeptPicture { name, width: size.0, height: size.1, bytes: bytes.len() }
+    } catch {
+        std.sys.IoError { .. } => fail Refused { why: "Couldn't keep the copied picture" }
+        Refused { why } => fail Refused { why }
+    }
+}
+
+/// Deletes the pictures in `folder` that aren't among `keep`, but for those just saved, and every one
+/// of `drop`. Both are paths; nothing outside `folder` is touched.
+pub fn drop_pictures(folder: str, keep: Vec<str>, drop: Vec<str>) needs { std.sys.Fs, std.sys.Clock } {
+    let now = std.sys.Clock.wall().ns
+    for e in try { std.sys.Fs.list(folder)? } catch { std.sys.IoError { .. } => return } {
+        let path = "${folder}/${e.name}"
+        if !e.name.ends_with(".png") { continue }
+        let old = try { now - std.sys.Fs.stat(path)?.modified.ns > GRACE_NS } catch { std.sys.IoError { .. } => continue }
+        if drop.contains(path) || (old && !keep.contains(path)) { std.sys.Fs.remove(path) ?? () }
+    }
+}

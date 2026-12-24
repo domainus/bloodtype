@@ -10,25 +10,25 @@ pub shareable extern service Wake {
 
 /// Does jobs until the app closes the channel.
 pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: bloodtype.platform.Session, icons: str, resources: str, config: str)
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Login, bloodtype.os.Hyper, bloodtype.control.Poke } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Login, bloodtype.os.Hyper, bloodtype.os.Files, bloodtype.control.Poke } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => break }
         let landed = perform(move job, session, icons, resources, config)
         if move landed is .Some(l) {
-            if done.send(move l) is .Err(_) { break }
-            bloodtype.control.Poke.poke()
+            // Nobody may be left to hear it as Blood Type quits, but the saves after it still count.
+            if done.send(move l) is .Ok(_) { bloodtype.control.Poke.poke() }
         }
     }
 }
 
-priv fn perform(move job: Job, session: bloodtype.platform.Session, icons: str, resources: str, config: str) -> Option<Landed> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Login, bloodtype.os.Hyper } {
+priv fn perform(move job: Job, session: bloodtype.platform.Session, icons: str, resources: str, config: str) -> Option<Landed> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Login, bloodtype.os.Hyper, bloodtype.os.Files } {
     match move job {
         .Scan => {
             let found = bloodtype.os.scan(session)
             // Folded here, off the UI thread: romanizing names is the costly part.
             .Some(.Apps { slice: bloodtype.catalog.prepare(app_items(found)), found })
         }
-        .Picture(key) => { let picture = decode(session, icons, key); .Some(.Picture { key, picture }) }
+        .Picture(key) => { let picture = decode(session, icons, resources, key); .Some(.Picture { key, picture }) }
         .Save(change) => try { change.run()?; .None } catch { std.sys.IoError { .. } => .Some(.Failed("Couldn't save to ${change.path().to_owned()}")) }
         .Launch(path) => try { bloodtype.os.launch(path, .None)?; .None } catch { bloodtype.os.Refused { why } => .Some(.Failed(why)) }
         .Reveal(path) => try { bloodtype.os.reveal(path)?; .None } catch { bloodtype.os.Refused { why } => .Some(.Failed(why)) }
@@ -36,8 +36,9 @@ priv fn perform(move job: Job, session: bloodtype.platform.Session, icons: str, 
         .Theme(does) => .Some(.Theme(theme_job(move does, resources, config)))
         .Settings(does) => match move settings_job(session, does) { .Some(news) => .Some(.Settings(news)), .None => .None }
         // The service workers' (`run_services`).
-        .Serve { .. } | .Native(_) | .Front | .Glance { .. } | .Host(_) => .None
+        .Serve { .. } | .Native(_) | .Front | .Glance { .. } | .Host(_) | .Program(_) => .None
         .Ai(does) => keep_ai(does)
+        .Note(does) => .Some(.Note(note_work(session, move does)))
     }
 }
 
@@ -45,12 +46,12 @@ priv fn perform(move job: Job, session: bloodtype.platform.Session, icons: str, 
 pub fn Job.slow(j: Job) -> bool { match j { .Serve { .. } | .Native(_) | .Front | .Glance { .. } | .Host(_) => true, .Picture(key) => key.from.starts_with("http"), _ => false } }
 
 /// The picture `key` names, scaled to its box; a web picture is kept in the cache folder.
-pub fn decode(session: bloodtype.platform.Session, cache: str, key: kit.PictureKey) -> Option<bloodtype.os.Picture> needs { std.sys.Fs, std.sys.Process, bloodtype.os.Icons } {
+pub fn decode(session: bloodtype.platform.Session, cache: str, resources: str, key: kit.PictureKey) -> Option<bloodtype.os.Picture> needs { std.sys.Fs, std.sys.Process, bloodtype.os.Icons } {
     if key.from.starts_with("app:") { return bloodtype.os.app_icon(session, cache, key.from[4..key.from.len()]) }
-    let file = expand_home(session, key.from)
+    let file = if key.from.starts_with("data:") { key.from.clone() } else { expand_home(session, key.from) }
     if key.from.starts_with("http://") || key.from.starts_with("https://") {
         file = "${cache}/${std.hash.xxh64(key.from, 0)}.web"
         if !(std.sys.Fs.exists(file) ?? false) { try { std.sys.Fs.make_dir_all(cache)?; bloodtype.os.download(key.from, file)? } catch { _ => return .None } }
     }
-    bloodtype.os.draw_scaled(file, bloodtype.os.Fit { w: key.w, h: key.h, cover: key.cover, tint: key.tint })
+    bloodtype.os.draw_scaled(file, bloodtype.os.Fit { w: key.w, h: key.h, cover: key.cover, tint: key.tint }, "${resources}/fonts")
 }

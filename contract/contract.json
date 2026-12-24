@@ -470,7 +470,7 @@
         {
           "name": "url",
           "type": "string",
-          "doc": "An `https://` (or `http://`) PNG, JPEG, GIF, WebP or ICO. Downloaded once and cached on disk; needs no permission.",
+          "doc": "An `https://` (or `http://`) PNG, JPEG, GIF, WebP, ICO or SVG, downloaded once and cached on disk, or a `data:image/` address that holds one. Needs no permission.",
           "optional": true
         },
         {
@@ -482,7 +482,7 @@
         {
           "name": "file",
           "type": "string",
-          "doc": "A picture file by absolute path (`~/` allowed): PNG, JPEG, GIF, WebP or ICO.",
+          "doc": "A picture file by absolute path (`~/` allowed): PNG, JPEG, GIF, WebP, ICO or SVG.",
           "optional": true
         },
         {
@@ -531,7 +531,7 @@
     },
     {
       "name": "Image",
-      "doc": "An image anywhere the UI takes an `icon`. A string is a glyph, except that an `http(s)://` string is a URL; use an `ImageSpec` for anything else.",
+      "doc": "An image anywhere the UI takes an `icon`. A string is a glyph, except that an `http(s)://` or `data:image/` string is a URL; use an `ImageSpec` for anything else.",
       "alias": "string | ImageSpec"
     },
     {
@@ -1591,6 +1591,114 @@
       ]
     },
     {
+      "name": "WidgetSpec",
+      "doc": "A card over root search while nothing is typed. The user picks up to three; none shows until then. Blood Type draws it from the data `render` last returned, kept between runs, so opening the launcher never waits for a plugin.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Unique within the plugin. The user picks it as `<plugin id>.<id>`.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Its name in Settings, and the card's heading.",
+          "optional": false
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "doc": "One line for Settings: what it shows.",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "Drawn before the heading.",
+          "optional": true
+        },
+        {
+          "name": "every",
+          "type": "string | number",
+          "doc": "How old the data may be when the launcher opens before `render` runs again (`\"30s\"`, `\"10m\"`, or seconds; default `\"10m\"`; 0 asks on each open). Nothing runs while the launcher is hidden.",
+          "optional": true
+        },
+        {
+          "name": "render",
+          "type": "() => WidgetData | null | Promise<WidgetData | null>",
+          "doc": "Returns what the card shows. Null leaves only the heading. Never ask the user for a permission here.",
+          "optional": false
+        },
+        {
+          "name": "onAction",
+          "type": "(action: string) => void | Nav | Promise<void | Nav>",
+          "doc": "Runs a Plugin action of the card. Return a `Nav` to open a view or close the launcher; the card is asked again afterwards.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "WidgetData",
+      "doc": "What a widget's card shows. Text stays on one line and is cut where the card ends.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The heading, in place of the widget's title.",
+          "optional": true
+        },
+        {
+          "name": "value",
+          "type": "string",
+          "doc": "The one thing to read at a glance, drawn large.",
+          "optional": true
+        },
+        {
+          "name": "subtitle",
+          "type": "string",
+          "doc": "A quieter line under it.",
+          "optional": true
+        },
+        {
+          "name": "lines",
+          "type": "string[]",
+          "doc": "Up to three small lines, for a card that is a short list. A card has room for a `value`, a `subtitle` and one line, or for three lines.",
+          "optional": true
+        },
+        {
+          "name": "progress",
+          "type": "number",
+          "doc": "From 0 to 1, drawn as a bar at the card's foot.",
+          "optional": true
+        },
+        {
+          "name": "image",
+          "type": "Image",
+          "doc": "A picture at the card's left, such as a cover.",
+          "optional": true
+        },
+        {
+          "name": "date",
+          "type": "number",
+          "doc": "A moment (ms since the epoch) drawn from now at the card's top right: \"in 12m\", \"3h\".",
+          "optional": true
+        },
+        {
+          "name": "expires",
+          "type": "number",
+          "doc": "A moment (ms since the epoch) from which the data no longer holds: the card stays empty until `render` answered again.",
+          "optional": true
+        },
+        {
+          "name": "actions",
+          "type": "ActionSpec[]",
+          "doc": "Up to three. The first runs on ↵ and on a click; those with an icon also draw as buttons. Every kind but Submenu, PickDate and ToggleQuickLook.",
+          "optional": true
+        }
+      ]
+    },
+    {
       "name": "FallbackSpec",
       "doc": "A row shown under the results (and alone when nothing matches): \"Search the web for …\".",
       "fields": [
@@ -1646,8 +1754,8 @@
     },
     {
       "name": "TaskTrigger",
-      "doc": "When a background task runs. Watchers run only while a task needs them; nothing polls but the clipboard (macOS has no change event).\n\n- `\"start\"`: once each time the plugin loads.\n- `{ every }`: every interval (at least 10 seconds), counted from the last run, also across restarts. A number is seconds; a string has a unit: `\"30s\"`, `\"10m\"`, `\"2h\"`, `\"1d\"`.\n- `{ at, days? }`: at local times of day (`\"09:00\"`, or a list), on `days` (`\"daily\"`, the default, `\"weekdays\"`, `\"weekends\"`, or a list of `\"mon\"`…`\"sun\"`).\n- `\"clipboard\"`: each new copy, with its text (needs `clipboard.read`); password managers' entries never arrive.\n- `\"calendar\"`: the user's calendars or events changed, or the computer woke (needs `calendar`).\n- `{ files, glob? }`: files changed in a folder (`~` for home; needs `files.watch:<folder>` naming it or a folder above it), optionally only names matching `glob` (`*.pdf`).\n- `{ app, bundle? }`: an app `\"launched\"`, `\"quit\"` or was `\"activated\"` (came to the front), optionally only the app with that bundle id (needs `apps.watch`).\n- `\"wake\"`, `\"sleep\"`, `\"lock\"`, `\"unlock\"`: the computer woke or is going to sleep; the screen locked or unlocked.\n- `\"power\"`: the computer was plugged in or unplugged. `{ battery: { below } }`: the battery dropped below that percentage.\n- `\"network\"`: the computer went online or offline, or changed networks.\n- `{ mcp, event, args? }`: an MCP server set up in OpenCode reported `event`, optionally only those `args` picks (needs `mcp.events`). `MCP.Events(server)` lists what a server reports; few do yet. OpenCode follows the event with no model, so it costs nothing, and events from while Blood Type was quit arrive when it starts. `\"start\"` beside it is the place to catch up on what is older.\n\nMissed times (`every`, `at`, `next` while asleep or quit) run once on wake or start, with `late: true`, never as a burst.",
-      "alias": "\"start\" | \"clipboard\" | \"calendar\" | \"wake\" | \"sleep\" | \"lock\" | \"unlock\" | \"power\" | \"network\" | { every: number | string } | { at: string | string[]; days?: \"daily\" | \"weekdays\" | \"weekends\" | string[] } | { files: string; glob?: string } | { app: \"launched\" | \"quit\" | \"activated\"; bundle?: string } | { battery: { below: number } } | { mcp: string; event: string; args?: Record<string, unknown> }"
+      "doc": "When a background task runs. Watchers run only while a task needs them; nothing polls but the clipboard (macOS has no change event).\n\n- `\"start\"`: once each time the plugin loads.\n- `{ every }`: every interval (at least 10 seconds), counted from the last run, also across restarts. A number is seconds; a string has a unit: `\"30s\"`, `\"10m\"`, `\"2h\"`, `\"1d\"`.\n- `{ at, days? }`: at local times of day (`\"09:00\"`, or a list), on `days` (`\"daily\"`, the default, `\"weekdays\"`, `\"weekends\"`, or a list of `\"mon\"`…`\"sun\"`).\n- `\"clipboard\"`: each new copy, with its text (needs `clipboard.read`); password managers' entries never arrive.\n- `{ clipboard: \"all\" }`: also copied files and pictures. A picture is saved as a PNG in `clipboard/` in the plugin's support folder, named by its content; `Clipboard.KeepImages` deletes the ones no longer needed.\n- `\"calendar\"`: the user's calendars or events changed, or the computer woke (needs `calendar`).\n- `{ files, glob? }`: files changed in a folder (`~` for home; needs `files.watch:<folder>` naming it or a folder above it), optionally only names matching `glob` (`*.pdf`).\n- `{ app, bundle? }`: an app `\"launched\"`, `\"quit\"` or was `\"activated\"` (came to the front), optionally only the app with that bundle id (needs `apps.watch`).\n- `\"wake\"`, `\"sleep\"`, `\"lock\"`, `\"unlock\"`: the computer woke or is going to sleep; the screen locked or unlocked.\n- `\"power\"`: the computer was plugged in or unplugged. `{ battery: { below } }`: the battery dropped below that percentage.\n- `\"network\"`: the computer went online or offline, or changed networks.\n- `{ mcp, event, args? }`: an MCP server set up in OpenCode reported `event`, optionally only those `args` picks (needs `mcp.events`). `MCP.Events(server)` lists what a server reports; few do yet. OpenCode follows the event with no model, so it costs nothing, and events from while Blood Type was quit arrive when it starts. `\"start\"` beside it is the place to catch up on what is older.\n\nMissed times (`every`, `at`, `next` while asleep or quit) run once on wake or start, with `late: true`, never as a burst.",
+      "alias": "\"start\" | \"clipboard\" | \"calendar\" | \"wake\" | \"sleep\" | \"lock\" | \"unlock\" | \"power\" | \"network\" | { every: number | string } | { at: string | string[]; days?: \"daily\" | \"weekdays\" | \"weekends\" | string[] } | { files: string; glob?: string } | { app: \"launched\" | \"quit\" | \"activated\"; bundle?: string } | { battery: { below: number } } | { clipboard: \"all\" } | { mcp: string; event: string; args?: Record<string, unknown> }"
     },
     {
       "name": "TaskEvent",
@@ -1678,6 +1786,18 @@
           "optional": true
         },
         {
+          "name": "files",
+          "type": "string[]",
+          "doc": "`{ clipboard: \"all\" }`: the paths of the copied files.",
+          "optional": true
+        },
+        {
+          "name": "image",
+          "type": "{ path: string; width: number; height: number; bytes: number }",
+          "doc": "`{ clipboard: \"all\" }`: the copied picture, saved as a PNG.",
+          "optional": true
+        },
+        {
           "name": "paths",
           "type": "string[]",
           "doc": "`files`: the files that changed (those still waiting while a run went on are gathered into the next run).",
@@ -1698,7 +1818,7 @@
         {
           "name": "name",
           "type": "string",
-          "doc": "`app`: the app's name.",
+          "doc": "`app`: the app's name. `clipboard`: the app in front when the copy was made, when known.",
           "optional": true
         },
         {
@@ -2289,6 +2409,18 @@
           "optional": false
         },
         {
+          "name": "pluginPath",
+          "type": "string",
+          "doc": "The folder the plugin itself is in, for a program it starts that needs one of its files. Read-only for a built-in plugin.",
+          "optional": false
+        },
+        {
+          "name": "pluginsPath",
+          "type": "string",
+          "doc": "The folder that holds the user's own plugins.",
+          "optional": false
+        },
+        {
           "name": "builtIn",
           "type": "boolean",
           "doc": "Whether the plugin ships with Blood Type (otherwise it is the user's own, from the plugins folder).",
@@ -2387,6 +2519,12 @@
           "name": "source",
           "type": "string",
           "doc": "The account it belongs to (\"iCloud\", an email address).",
+          "optional": false
+        },
+        {
+          "name": "writable",
+          "type": "boolean",
+          "doc": "Whether it takes new events. A holiday or birthday calendar doesn't.",
           "optional": false
         }
       ]
@@ -2877,6 +3015,27 @@
           "returns": "Promise<string>",
           "doc": "The clipboard's text.",
           "permission": "clipboard.read"
+        },
+        {
+          "name": "WriteFiles",
+          "params": "paths: string[]",
+          "returns": "Promise<void>",
+          "doc": "Copies files and folders (`~` is home), as a file manager does. Rejects naming the first that isn't there.",
+          "permission": "clipboard.write"
+        },
+        {
+          "name": "WriteImage",
+          "params": "path: string",
+          "returns": "Promise<void>",
+          "doc": "Copies the picture in a file (`~` is home): a PNG as it is; macOS turns any other into one.",
+          "permission": "clipboard.write"
+        },
+        {
+          "name": "KeepImages",
+          "params": "keep: string[], drop?: string[]",
+          "returns": "Promise<void>",
+          "doc": "Tidies the pictures the `{ clipboard: \"all\" }` trigger saved for this plugin: deletes each one whose path isn't in `keep`, but for those of the last two minutes, whose event may still be on its way, and at once each one in `drop`.",
+          "permission": "clipboard.read"
         }
       ]
     },
@@ -2889,6 +3048,20 @@
           "params": "text: string, options?: PasteOptions",
           "returns": "Promise<void>",
           "doc": "Hides the launcher and pastes `text` into the previous app (the clipboard keeps it); `options.cursor` then moves the caret back into it.",
+          "permission": "clipboard.write"
+        },
+        {
+          "name": "Files",
+          "params": "paths: string[]",
+          "returns": "Promise<void>",
+          "doc": "The same with files, as `Clipboard.WriteFiles` copies them.",
+          "permission": "clipboard.write"
+        },
+        {
+          "name": "Image",
+          "params": "path: string",
+          "returns": "Promise<void>",
+          "doc": "The same with a picture, as `Clipboard.WriteImage` copies it.",
           "permission": "clipboard.write"
         }
       ]
@@ -2972,7 +3145,7 @@
     },
     {
       "name": "Windows",
-      "doc": "Other apps' windows (OS accessibility; macOS asks once for Accessibility access).",
+      "doc": "Other apps' windows (OS accessibility; macOS asks once for Accessibility access). On Linux `List`, `Focus`, `Minimize`, `Close` and `SetFullscreen` work on KDE Plasma and X11, and reject elsewhere.",
       "methods": [
         {
           "name": "List",
@@ -2993,6 +3166,20 @@
           "params": "window: WindowRef",
           "returns": "Promise<void>",
           "doc": "Brings a window forward.",
+          "permission": "accessibility"
+        },
+        {
+          "name": "Minimize",
+          "params": "window: WindowRef",
+          "returns": "Promise<void>",
+          "doc": "Minimizes a window.",
+          "permission": "accessibility"
+        },
+        {
+          "name": "Close",
+          "params": "window: WindowRef",
+          "returns": "Promise<void>",
+          "doc": "Closes a window, as its close button does: the app may ask about unsaved work.",
           "permission": "accessibility"
         },
         {
@@ -3046,7 +3233,7 @@
           "name": "Running",
           "params": "",
           "returns": "Promise<RunningApp[]>",
-          "doc": "Running apps with a user interface."
+          "doc": "Running apps with a user interface. On Linux those with a window, on KDE Plasma and X11; none elsewhere."
         },
         {
           "name": "Frontmost",
@@ -3059,6 +3246,13 @@
           "params": "pid: number, force?: boolean",
           "returns": "Promise<void>",
           "doc": "Quits a running app.",
+          "permission": "apps"
+        },
+        {
+          "name": "Hide",
+          "params": "pid: number",
+          "returns": "Promise<void>",
+          "doc": "Hides a running app; on Linux its windows are minimized.",
           "permission": "apps"
         }
       ]
@@ -3091,6 +3285,19 @@
       ]
     },
     {
+      "name": "Images",
+      "doc": "What is in a picture.",
+      "methods": [
+        {
+          "name": "Text",
+          "params": "path: string",
+          "returns": "Promise<string>",
+          "doc": "The text in a picture file (`~` is home), a line for each line of it, or an empty string: macOS's Vision, or `tesseract` on Linux, and rejects naming that when it isn't installed. The first call after a restart can take macOS half a minute.",
+          "permission": "files.search"
+        }
+      ]
+    },
+    {
       "name": "Selection",
       "doc": "What is selected in the app the user came from: text, or files in Finder.",
       "methods": [
@@ -3112,7 +3319,7 @@
     },
     {
       "name": "System",
-      "doc": "Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute. Restart, shut down and log out happen at once: confirm first.",
+      "doc": "Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute, set-volume:<0-100>, play-pause, next-track, previous-track, toggle-bluetooth, hide-others (hides every app but the one in front). Restart, shut down and log out happen at once: confirm first.",
       "methods": [
         {
           "name": "Run",
@@ -3132,6 +3339,34 @@
           "params": "program: string, args?: string[], options?: ProcessOptions",
           "returns": "Promise<ProcessResult>",
           "doc": "Runs and waits (30 s by default; `options.timeout` changes it). The program is looked up on the `PATH` the user's login shell sets, so tools from Homebrew or rustup are found even when Blood Type was started from the Dock. Rejects when it isn't installed, `cwd` isn't a folder or it runs out of time (it is stopped); a non-zero exit resolves, with its `status`.",
+          "permission": "process"
+        },
+        {
+          "name": "Open",
+          "params": "program: string, args?: string[], options?: ProcessOptions",
+          "returns": "Promise<string>",
+          "doc": "Starts a program that stays, and resolves with its id: a helper to talk to in lines through its input and output, at no start-up cost for each. It ends (its input closes, and two seconds later it is stopped) with `Close`, when the plugin stops or reloads, and when Blood Type quits. Found and started as `Run` does, without `stdin` and `timeout`.",
+          "permission": "process"
+        },
+        {
+          "name": "Write",
+          "params": "id: string, line: string",
+          "returns": "Promise<void>",
+          "doc": "Sends one line to the program's input. Rejects when it has ended.",
+          "permission": "process"
+        },
+        {
+          "name": "Read",
+          "params": "id: string",
+          "returns": "Promise<string[] | null>",
+          "doc": "Waits, however long, until the program printed whole lines, and resolves with all since the last `Read`; `null` once it has ended. What it wrote to its error output then goes to the plugin's log. One `Read` at a time.",
+          "permission": "process"
+        },
+        {
+          "name": "Close",
+          "params": "id: string",
+          "returns": "Promise<void>",
+          "doc": "Ends the program.",
           "permission": "process"
         }
       ]
@@ -3192,6 +3427,11 @@
       "name": "AddView",
       "spec": "ViewSpec",
       "doc": "Adds a List, Grid, Detail or Form screen, and a root-search command that opens it."
+    },
+    {
+      "name": "AddWidget",
+      "spec": "WidgetSpec",
+      "doc": "Adds a small card the user can put over root search (Settings → Widgets). Callable any time; an id added twice replaces the first."
     },
     {
       "name": "AddFallback",
@@ -3277,7 +3517,7 @@
     },
     {
       "name": "apps",
-      "doc": "Quit running apps.",
+      "doc": "Quit and hide running apps.",
       "prompt": true
     },
     {
@@ -3287,7 +3527,7 @@
     },
     {
       "name": "files.search",
-      "doc": "Search file names and show files in the file manager.",
+      "doc": "Search file names, show files in the file manager and read the text in pictures.",
       "prompt": true
     },
     {

@@ -55,7 +55,7 @@ test "every built-in theme reads" {
     provide { std.sys.SystemFs } {
         let t = shipped()
         for b in t.broken { assert(b.text() == "") }
-        assert(t.all.len() == 14)
+        assert(t.all.len() == 16)
         assert(t.all[6].id == "brutalist")
         assert(t.all[6].style().panel_shadow is .Hard)
         assert(t.all[6].names().search_icon == "→")

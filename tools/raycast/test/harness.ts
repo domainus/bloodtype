@@ -1,9 +1,9 @@
 // Runs a built plugin under Blood Type's own runtime.js, as the app does, but in Bun's engine.
 // libs/plugins/raycast_generated_tests.blood runs the fixture in Psychoscript itself.
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { build, type Built } from "../src/build";
+import { build, write, type Built, type Way } from "../src/build";
 import { CONTRACT, REPO } from "../src/contract";
 
 const RUNTIME = readFileSync(join(REPO, "resources/runtime.js"), "utf8");
@@ -43,6 +43,7 @@ export class Running {
       if (c.id === 0) continue;
       const value = this.answer(c.method, c.args);
       if (value === undefined) continue;
+      if (value instanceof Promise) { value.then((v) => this.host.settle(c.id, true, v), (e) => this.host.settle(c.id, false, e.message)); continue; }
       if (value instanceof Error) this.host.settle(c.id, false, value.message);
       else this.host.settle(c.id, true, value);
       await this.take();
@@ -72,12 +73,72 @@ export class Running {
   called(method: string): any[][] { return this.calls.filter((c) => c.method === method).map((c) => c.args); }
 }
 
-export async function start(built: Built, world: World = {}): Promise<Running> {
-  const host = new Function(`${RUNTIME}\n$bloodtype.modules["init.js"] = function (module, exports, require) {${built.code}\n};\nreturn $bloodtype.host;`)();
+export function start(built: Built, world: World = {}): Promise<Running> {
+  return run(built.extension.config.id, built.permissions, { "init.js": built.code }, world);
+}
+
+/** Blood Type's side of `Process.Open` and its kin, over real programs. */
+export class Programs {
+  open = new Map<string, { child: any; lines: string[]; ended: boolean; wake: () => void }>();
+  /** The programs' stderr. */
+  said = "";
+  answer(method: string, args: any[]): any {
+    const at = this.open.get(args[0]);
+    switch (method) {
+      case "Process.Open": {
+        const child = Bun.spawn([args[0] === "bun" ? process.execPath : args[0], ...args[1]], { cwd: args[2]?.cwd, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+        const program = { child, lines: [] as string[], ended: false, wake: () => {} };
+        (async () => {
+          let rest = "";
+          const text = new TextDecoder();
+          for await (const chunk of child.stdout) {
+            const lines = (rest + text.decode(chunk, { stream: true })).split("\n");
+            rest = lines.pop()!;
+            program.lines.push(...lines);
+            program.wake();
+          }
+          program.ended = true;
+          program.wake();
+        })();
+        new Response(child.stderr).text().then((t) => { this.said += t; });
+        this.open.set(String(child.pid), program);
+        return String(child.pid);
+      }
+      case "Process.Write": if (at!.ended) return new Error("it has ended"); at!.child.stdin.write(args[1] + "\n"); at!.child.stdin.flush(); return null;
+      case "Process.Read": return (async () => {
+        if (!at!.lines.length && !at!.ended) await new Promise<void>((done) => { at!.wake = done; });
+        return at!.lines.length ? at!.lines.splice(0) : null;
+      })();
+    }
+    return undefined;
+  }
+  close(): void { for (const p of this.open.values()) p.child.stdin.end(); }
+}
+
+/** A plugin built for Bun, written to a folder and running with its process. */
+export async function startBun(built: Built, world: World = {}, programs = new Programs()): Promise<Running> {
+  const dir = join(mkdtempSync(join(tmpdir(), "raycast-bun-")), built.extension.config.id);
+  write(built, dir);
+  return startWritten(dir, world, programs);
+}
+export function startWritten(dir: string, world: World = {}, programs = new Programs()): Promise<Running> {
+  const answer: Answer = (method, args) => (/^Process\.(Open|Write|Read|Close)$/.test(method) ? programs.answer(method, args) : world.answer ? world.answer(method, args) : null);
+  return startFolder(dir, { ...world, answer, environment: { platform: process.platform === "darwin" ? "macos" : "linux", pluginPath: dir, supportPath: join(dirname(dir), "support"), ...world.environment } });
+}
+
+/** One of Blood Type's own plugins, from its folder. */
+export function startFolder(dir: string, world: World = {}): Promise<Running> {
+  const manifest = Bun.TOML.parse(readFileSync(join(dir, "plugin.toml"), "utf8")) as any;
+  return run(manifest.id, manifest.permissions || [], Object.fromEntries(readdirSync(dir).filter((f) => f.endsWith(".js")).map((f) => [f, readFileSync(join(dir, f), "utf8")])), world);
+}
+
+async function run(id: string, permissions: string[], modules: Record<string, string>, world: World): Promise<Running> {
+  const code = Object.keys(modules).map((name) => `$bloodtype.modules[${JSON.stringify(name)}] = function (module, exports, require) {${modules[name]}\n};`).join("\n");
+  const host = new Function(`${RUNTIME}\n${code}\nreturn $bloodtype.host;`)();
   const methods = contract.services.flatMap((s: any) => s.methods.map((m: any) => ({ service: s.name, name: m.name, need: needOf(s, m) })));
   const running = new Running(host, world);
   host.start({
-    id: built.extension.config.id, contract: CONTRACT, entry: "init.js", permissions: built.permissions, methods, defaults: {},
+    id, contract: CONTRACT, entry: "init.js", permissions, methods, defaults: {},
     store: world.store || {}, prefs: world.prefs || {}, environment: { appearance: "dark", platform: "macos", supportPath: "/Users/demo/Library/x", ...world.environment },
   });
   await running.take();
@@ -97,7 +158,8 @@ export function extension(manifest: any, files: Record<string, string>): string 
   return dir;
 }
 /** An extension of one command, running. */
-export async function sample(source: string, world: World = {}, options: { mode?: string; command?: any; files?: Record<string, string>; manifest?: any; permissions?: string[] } = {}): Promise<Running> {
+export async function sample(source: string, world: World = {}, options: { mode?: string; command?: any; files?: Record<string, string>; manifest?: any; permissions?: string[]; way?: Way } = {}): Promise<Running> {
   const dir = extension({ commands: [{ name: "main", title: "Main", mode: options.mode || "view", ...options.command }], ...options.manifest }, { "src/main.tsx": source, ...options.files });
-  return start(await build(dir, { permissions: options.permissions }), world);
+  const built = await build(dir, { permissions: options.permissions, way: options.way || "sandbox" });
+  return built.way === "bun" ? startBun(built, world) : start(built, world);
 }

@@ -5,25 +5,37 @@ namespace bloodtype
 priv const MAX_PROCESS_MS: f64 = 600_000.0
 
 /// What a service worker remembers between jobs: the login shell's `PATH`, once somebody needed it.
-pub enum LoginPath { Unasked, Known { path: Option<str> } }
+pub enum LoginPath { Unasked, Known { path: Option<str>, at: u64 } }
 
-priv fn LoginPath.get(mut p: LoginPath, session: bloodtype.platform.Session) -> Option<str> needs { std.sys.Process } {
-    if p is .Known(path) { return path.clone() }
+/// How old, in nanoseconds, an answer must be before a missing program makes it worth asking again.
+priv const PATH_KEEPS: u64 = 10_000_000_000
+
+priv fn LoginPath.get(mut p: LoginPath, session: bloodtype.platform.Session) -> Option<str> needs { std.sys.Process, std.sys.Clock } {
+    if p is .Known { path, .. } { return path.clone() }
     let path = bloodtype.os.login_path(session)
-    p = .Known(path.clone())
+    p = .Known { path: path.clone(), at: std.sys.Clock.now() }
     path
+}
+
+/// Whether to try again after `why`: the program may have been installed since the shell was asked, in
+/// a folder its installer has only now added to `PATH`. The next `get` then asks anew.
+fn LoginPath.outdated(mut p: LoginPath, why: str) -> bool needs { std.sys.Clock } {
+    let old = if p is .Known { at, .. } { std.sys.Clock.now() >= at + PATH_KEEPS } else { false }
+    if !old || !why.ends_with("is not installed") { return false }
+    p = .Unasked
+    true
 }
 
 /// One call, with what it needs of the app: the installed app it names, and the app in front.
 struct Asked { does: bloodtype.plugins.Method, plugin: str, call: bloodtype.plugins.Call, app: Option<str>, front: Option<bloodtype.os.Running> }
 
-/// Pastes `text` into the app `front`, the launcher having closed. macOS drops made-up key presses
+/// Pastes `what` into the app `front`, the launcher having closed. macOS drops made-up key presses
 /// without a word unless Blood Type is allowed under Accessibility, and an unsigned upgrade loses that while
-/// System Settings still shows it on. Then the text is copied instead, and Settings opens there.
-fn paste_text(session: bloodtype.platform.Session, front: Option<i64>, text: str, back: u64, done: std.sync.Sink<Landed>)
+/// System Settings still shows it on. Then it is copied instead, and Settings opens there.
+fn paste(session: bloodtype.platform.Session, front: Option<i64>, what: bloodtype.os.Pasting, back: u64, done: std.sync.Sink<Landed>)
     needs { std.sys.Process, std.sys.Clock, bloodtype.os.Desktop, bloodtype.os.Clipboard, bloodtype.os.Accessibility, bloodtype.control.Poke } fails { bloodtype.os.Refused } {
-    if !std.os.macos() || bloodtype.os.Accessibility.trusted(false) { bloodtype.os.paste_into(session, front, text, back)?; return }
-    bloodtype.os.Clipboard.write_text(session, text)?
+    if !std.os.macos() || bloodtype.os.Accessibility.trusted(false) { bloodtype.os.paste_into(session, front, what, back)?; return }
+    what.write(session)?
     let _ = done.send(.Host(.OnlyCopied))
     bloodtype.control.Poke.poke()
     bloodtype.os.open_accessibility_settings()?
@@ -41,7 +53,8 @@ fn serve(session: bloodtype.platform.Session, mut path: LoginPath, a: Asked, don
             // Checked first, so a moved file names itself instead of opening nothing (Tinycast's
             // `QuicklinkLauncher.open` does the same).
             if !(std.sys.Fs.exists(file) ?? false) { fail bloodtype.os.Refused { why: "nothing exists at ${file}" } }
-            bloodtype.os.open(file)?
+            // A Linux app is a text file to `xdg-open`; one in an `applications` folder is installed, so it starts.
+            if !std.os.macos() && file.ends_with(".desktop") && file.contains("/applications/") { bloodtype.os.launch(file, .None)? } else { bloodtype.os.open(file)? }
             .Null
         }
         .OpenWith => { bloodtype.os.launch(a.app.clone() ?? "", .Some(expand_home(session, text_arg(call, 0))))?; .Null }
@@ -72,16 +85,27 @@ fn serve(session: bloodtype.platform.Session, mut path: LoginPath, a: Asked, don
         .PasteText => {
             let back = if arg(call, 1).get_view("cursor") is .Some(c) { std.num.max(c.as_f64() ?? 0.0, 0.0).to_u64() } else { 0 }
             if text_arg(call, 0).is_empty() { return .Null }
-            paste_text(session, front, text_arg(call, 0), back, done)?
+            paste(session, front, .Text(text_arg(call, 0)), back, done)?
             .Null
         }
+        .PasteFiles => { paste(session, front, .Files(files_there(session, call)?), 0, done)?; .Null }
+        .PasteImage => { paste(session, front, .Image(files_there(session, call)?[0].clone()), 0, done)?; .Null }
+        .ClipboardWriteFiles => { bloodtype.os.Clipboard.write_files(session, files_there(session, call)?)?; .Null }
+        .ClipboardWriteImage => { bloodtype.os.Clipboard.write_image(session, files_there(session, call)?[0])?; .Null }
+        .ClipboardKeepImages => { bloodtype.os.drop_pictures(text_arg(call, 2), texts(arg(call, 0)), texts(arg(call, 1))); .Null }
+        .ImagesText => .Str(bloodtype.os.image_text(expand_home(session, text_arg(call, 0)))?)
         .SelectionGet => .Str(bloodtype.os.Accessibility.selected_text(session)?)
         .SelectionFiles => list_of_text(bloodtype.os.finder_selection()?)
-        .SystemRun => .Str(bloodtype.os.run_system(session, bloodtype.os.SystemAction.parse(text_arg(call, 0))?)?)
+        .SystemRun => {
+            let action = bloodtype.os.SystemAction.parse(text_arg(call, 0))?
+            // Asked only where it matters: on Linux that runs a program.
+            let app: Option<i64> = if !(action is .HideOthers) { .None } else if in_front(session) is .Some(f) { .Some(f.pid) } else { front }
+            .Str(bloodtype.os.run_system(session, action, app)?)
+        }
         // Where the OS has no such switch (Linux), there is nothing to grant.
         .AccessibilityGranted => .Bool(!std.os.macos() || bloodtype.os.Accessibility.trusted(false))
         .AccessibilityRequest => { bloodtype.os.open_accessibility_settings()?; .Null }
-        .WindowsList | .WindowsFocused | .WindowsFocus | .WindowsMove | .WindowsSetFullscreen | .WindowsScreens => windows_call(session, a.does, call, front)?
+        .WindowsList | .WindowsFocused | .WindowsFocus | .WindowsMinimize | .WindowsClose | .WindowsMove | .WindowsSetFullscreen | .WindowsScreens => windows_call(session, a.does, call, front)?
         .MenusList => {
             let out: Vec<std.json.Value> = []
             for m in bloodtype.os.Accessibility.menus(front ?? 0)? {
@@ -96,15 +120,24 @@ fn serve(session: bloodtype.platform.Session, mut path: LoginPath, a: Asked, don
         .MenusPress => { bloodtype.os.Accessibility.press_menu(front ?? 0, texts(arg(call, 0)))?; .Null }
         .AppsRunning => {
             let out: Vec<std.json.Value> = []
-            for r in bloodtype.os.Desktop.running() { out.push(running(r)) }
+            for r in bloodtype.os.Desktop.running(session) { out.push(running(r)) }
             listed(move out)
         }
         .AppsQuit => { bloodtype.os.Desktop.quit(number(arg(call, 0)).to_i64(), arg(call, 1).as_bool() ?? false)?; .Null }
+        .AppsHide => { bloodtype.os.Desktop.hide(session, number(arg(call, 0)).to_i64())?; .Null }
         .CalendarAccess => .Str(bloodtype.os.Calendars.access().name())
         .CalendarRequestAccess => .Str(bloodtype.os.Calendars.request().name())
         .CalendarCalendars | .CalendarEvents | .CalendarAttendees => calendar_call(a.does, call)?
         _ => fail bloodtype.os.Refused { why: "${call.method} isn't in the Blood version yet" }
     }
+}
+
+/// The files a call names, in full and all there, for at least one.
+priv fn files_there(session: bloodtype.platform.Session, call: bloodtype.plugins.Call) -> Vec<str> needs { std.sys.Fs } fails { bloodtype.os.Refused } {
+    let paths = [expand_home(session, p) for p in texts(arg(call, 0))]
+    if paths.is_empty() { fail bloodtype.os.Refused { why: "${call.method} needs a path" } }
+    for p in paths { if !(std.sys.Fs.exists(p) ?? false) { fail bloodtype.os.Refused { why: "nothing exists at ${p}" } } }
+    paths
 }
 
 priv fn number(v: std.json.Value) -> f64 { v.as_f64() ?? 0.0 }
@@ -176,7 +209,8 @@ priv fn fetched(call: bloodtype.plugins.Call) -> std.json.Value needs { std.sys.
     std.json.ObjectBuilder.finish(move o)
 }
 
-priv fn ran_process(session: bloodtype.platform.Session, mut path: LoginPath, call: bloodtype.plugins.Call) -> std.json.Value needs { std.sys.Process } fails { bloodtype.os.Refused } {
+/// The program a call of `Process.Run` or `Process.Open` names.
+fn program_of(session: bloodtype.platform.Session, mut path: LoginPath, call: bloodtype.plugins.Call) -> bloodtype.os.Program needs { std.sys.Process, std.sys.Clock } {
     let options = arg(call, 2)
     let env: Vec<str> = []
     let own_path = false
@@ -187,14 +221,21 @@ priv fn ran_process(session: bloodtype.platform.Session, mut path: LoginPath, ca
     // the plugin gives wins.
     if !own_path { if path.get(session) is .Some(p) { env.push("PATH=${p}") } }
     let seconds: f64 = if options.get_view("timeout") is .Some(t) { t.as_f64() ?? 30.0 } else { 30.0 }
-    let ran = bloodtype.os.run(bloodtype.os.Program {
+    bloodtype.os.Program {
         name: text_arg(call, 0)
         args: texts(arg(call, 1))
         stdin: member(options, "stdin")
         cwd: if member(options, "cwd") is .Some(d) { .Some(expand_home(session, d)) } else { .None }
         env
         timeout_ms: std.num.clamp(seconds * 1000.0, 100.0, MAX_PROCESS_MS).to_u64()
-    })?
+    }
+}
+
+priv fn ran_process(session: bloodtype.platform.Session, mut path: LoginPath, call: bloodtype.plugins.Call) -> std.json.Value needs { std.sys.Process, std.sys.Clock } fails { bloodtype.os.Refused } {
+    let ran = try { bloodtype.os.run(program_of(session, mut path, call))? } catch { bloodtype.os.Refused { why } => {
+        if !path.outdated(why) { fail bloodtype.os.Refused { why } }
+        bloodtype.os.run(program_of(session, mut path, call))?
+    } }
     let o = std.json.object()
     o.push("status", std.json.Value.from_i64(ran.status))
     o.push("stdout", .Str(ran.stdout.clone()))

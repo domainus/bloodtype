@@ -45,8 +45,8 @@ test "five failures in a row switch a task off until the user turns it on" {
 test "every copy waits its turn, and of anything else only the latest" {
     let clock = LocalTime {}
     let t = ticker("clipboard", 0.0)
-    let _ = t.step(.Fired(.Clipboard("a")), 0, clock)
-    for text in ["b", "c"] { let _ = t.step(.Fired(.Clipboard(text.clone())), 1, clock) }
+    let _ = t.step(.Fired(.Clipboard(Copied { text: .Some("a") })), 0, clock)
+    for text in ["b", "c"] { let _ = t.step(.Fired(.Clipboard(Copied { text: .Some(text.clone()) })), 1, clock) }
     for _ in 0..3 { let _ = t.step(.Fired(.Calendar), 1, clock) }
     let order: Vec<str> = []
     for run in 1..5 { order.push(runs(t.step(.Settled { run, result: .Ok(.Clear) }, 2, clock))) }
@@ -59,7 +59,7 @@ test "every MCP event waits its turn, and says what the server sent" {
     let watch = bloodtype.ai.McpWatch { server: "linear", event: "issue.created" }
     for id in ["a", "b", "c"] {
         let e = bloodtype.ai.McpEvent { key: id.clone(), watch: watch.clone(), id: id.clone(), at_ms: 5, data: .Str("Fix it") }
-        assert(Fire.Mcp(e.clone()).event().get_view("id") is .Some(_))
+        assert(Fire.Mcp(e.clone()).event("").get_view("id") is .Some(_))
         let _ = t.step(.Fired(.Mcp(e)), 0, clock)
     }
     assert(runs(t.step(.Settled { run: 1, result: .Ok(.Keep) }, 1, clock)) == "mcp")
@@ -91,4 +91,16 @@ test "days, times and names read as they should" {
     assert(l.near(now - 7 * 24 * hour, now) == "Dec 16 10:00")
     assert(glob_matches("Report.PDF", "*.pdf") && glob_matches("a.b.c", "a*c") && glob_matches("ab", "a?") && !glob_matches("abc", "a?") && !glob_matches("a.txt", "*.pdf"))
     assert(is_plugin_id("kitchen-units") && !is_plugin_id("Kitchen") && !is_plugin_id("a--b") && !is_plugin_id("../x"))
+}
+
+test "a copy tells what it is, and where its picture was saved" {
+    let picture = bloodtype.os.KeptPicture { name: "1.png", width: 4, height: 3, bytes: 90 }
+    let e = Fire.Clipboard(Copied { picture: .Some(picture), from: .Some("Safari") }).event("/s/clipboard")
+    assert(e.get_view("text") is .None && e.get_view("files") is .None)
+    let .Some(i) = e.get_view("image") else { assert(false); return }
+    assert(member(i, "path") == .Some("/s/clipboard/1.png"))
+    assert(member(e, "name") == .Some("Safari"))
+    let e = Fire.Clipboard(Copied { files: ["/a", "/b"] }).event("")
+    let .Some(f) = e.get_view("files") else { assert(false); return }
+    assert(texts(f) == ["/a", "/b"])
 }

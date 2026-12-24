@@ -11,8 +11,10 @@ namespace bloodtype.launcher
 pub enum Phase {
     Hidden
     Open { picked: u64 }
-    /// The action panel (⌘K) is open over row `row`, showing `menu`; `picked` counts its actions.
-    Actions { row: u64, picked: u64, menu: Menu }
+    /// The keyboard is on card `picked` of the widgets over root search.
+    Widget { picked: u64 }
+    /// The action panel (⌘K) is open over row or widget `row`, showing `menu`; `picked` counts its actions.
+    Actions { row: u64, picked: u64, menu: Menu, over: Over = .Row }
     /// Quick Look (⌘Y) previews row `picked`'s file.
     Peek { picked: u64 }
     /// A question covers the panel.
@@ -22,6 +24,10 @@ pub enum Phase {
     /// The keyboard is in a command's argument fields. `picked` is the row to come back to.
     Arguments { picked: u64 }
 }
+
+/// What the action panel is about.
+@derive(Copy, Eq, Hash, Show)
+pub enum Over { Row, Widget }
 
 /// Which actions the panel lists: the row's own, or those of the submenu at this index among them
 /// (Raycast's `ActionPanel.Submenu`). One level deep.
@@ -45,6 +51,10 @@ pub enum Event {
     Move { way: Move, count: u64 }
     /// Pick row or action `index` directly (a click, `bloodtype pick`).
     Pick { index: u64, count: u64 }
+    /// To card `index` of the widgets: ↑ from the first row, or a click.
+    ToWidgets { index: u64, count: u64 }
+    /// Back to the rows, on row `picked`.
+    LeaveWidgets { picked: u64 }
     /// Enter.
     Submit { count: u64 }
     /// ⌘K with `count` actions for the picked row.
@@ -79,6 +89,7 @@ pub enum Effect {
     /// Scan installed apps again on a worker (Tinycast scans on every open).
     Rescan
     Run { row: u64 }
+    RunWidget { at: u64 }
     RunAction { row: u64, menu: Menu, action: u64 }
     /// Pick dropdown choice `index` as the view's filter.
     PickFilter { index: u64 }
@@ -101,10 +112,15 @@ pub enum Effect {
 /// Where an event leads.
 priv struct Turn { to: Phase, effects: Vec<Effect> = [] }
 
+/// The widget the keyboard is on, with its action panel open or not.
+pub fn Phase.widget(p: Phase) -> Option<u64> {
+    match p { .Widget(picked) => .Some(picked), .Actions { row, over: .Widget, .. } => .Some(row), _ => .None }
+}
+
 /// The row the panel comes back to.
 pub fn Phase.row(p: Phase) -> u64 {
     match p {
-        .Hidden => 0
+        .Hidden | .Widget(_) | .Actions { over: .Widget, .. } => 0
         .Open(picked) | .Peek(picked) | .Asking(picked) | .Arguments(picked) => picked
         .Actions { row, .. } | .Dropdown { row, .. } => row
     }
@@ -145,7 +161,8 @@ priv fn next(from: Phase, event: Event) -> Turn {
     match from {
         .Hidden => from_hidden(event)
         .Open(picked) => from_open(picked, event)
-        .Actions { picked, menu, .. } => from_actions(row, picked, menu, event)
+        .Widget(picked) => from_widget(picked, event)
+        .Actions { row: under, picked, menu, over } => from_actions(under, picked, menu, over, event)
         .Dropdown { picked, .. } => from_dropdown(row, picked, event)
         .Peek(picked) => from_peek(picked, event)
         .Asking(picked) => from_asking(picked, event)
@@ -207,6 +224,7 @@ priv fn from_open(picked: u64, event: Event) -> Turn {
         .Move { way, count } if count > 0 => open(wrap(picked, way, count))
         .Pick { index, count } if index < count => open(index)
         .Submit(count) if picked < count => Turn { to: .Open(picked), effects: [.Run(picked)] }
+        .ToWidgets { index, count } if index < count => stay(.Widget(index))
         .ToggleActions(count) if count > 0 => stay(.Actions { row: picked, picked: 0, menu: .Top })
         .OpenSubmenu { index, count } if count > 0 => stay(.Actions { row: picked, picked: 0, menu: .Sub(index) })
         .ToggleDropdown { count, current } if count > 0 => stay(.Dropdown { row: picked, picked: std.num.min(current, count - 1) })
@@ -215,16 +233,31 @@ priv fn from_open(picked: u64, event: Event) -> Turn {
     }
 }
 
-priv fn from_actions(row: u64, picked: u64, menu: Menu, event: Event) -> Turn {
+/// ← and → go from card to card; ↓ and ↑ leave them.
+priv fn from_widget(picked: u64, event: Event) -> Turn {
+    match event {
+        .Escape(_) => hide()
+        .Move { way, count } if count > 0 => stay(.Widget(wrap(picked, way, count)))
+        .ToWidgets { index, count } if index < count => stay(.Widget(index))
+        .LeaveWidgets(row) => open(row)
+        .Submit(count) if picked < count => Turn { to: .Widget(picked), effects: [.RunWidget(picked)] }
+        .ToggleActions(count) if count > 0 => stay(.Actions { row: picked, picked: 0, menu: .Top, over: .Widget })
+        _ => shown(.Widget(picked), event)
+    }
+}
+
+priv fn from_actions(row: u64, picked: u64, menu: Menu, over: Over, event: Event) -> Turn {
+    let under: Phase = if over is .Widget { .Widget(row) } else { .Open(row) }
     match event {
         // Escape leaves a submenu for the panel it came from, on the submenu's own line.
-        .Escape(_) => if menu is .Sub(index) { stay(.Actions { row, picked: index, menu: .Top }) } else { open(row) }
-        .ToggleActions(_) => open(row)
-        .Move { way, count } if count > 0 => stay(.Actions { row, picked: wrap(picked, way, count), menu })
-        .Pick { index, count } if index < count => stay(.Actions { row, picked: index, menu })
-        .Submit(count) if picked < count => Turn { to: .Open(row), effects: [.RunAction { row, menu, action: picked }] }
-        .FindEdited => stay(.Actions { row, picked: 0, menu })
-        _ => shown(.Actions { row, picked, menu }, event)
+        .Escape(_) => if menu is .Sub(index) { stay(.Actions { row, picked: index, menu: .Top, over }) } else { stay(under) }
+        .ToggleActions(_) => stay(under)
+        .LeaveWidgets(at) if over is .Widget => open(at)
+        .Move { way, count } if count > 0 => stay(.Actions { row, picked: wrap(picked, way, count), menu, over })
+        .Pick { index, count } if index < count => stay(.Actions { row, picked: index, menu, over })
+        .Submit(count) if picked < count => Turn { to: under, effects: [.RunAction { row, menu, action: picked }] }
+        .FindEdited => stay(.Actions { row, picked: 0, menu, over })
+        _ => shown(.Actions { row, picked, menu, over }, event)
     }
 }
 

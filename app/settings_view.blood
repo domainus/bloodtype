@@ -42,6 +42,7 @@ priv fn settings_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
                     .Appearance => appearance_page(s, mut look, mut v)
                     .Hotkeys => hotkeys_page(s, mut look, mut v)
                     .Aliases => aliases_page(s, mut look, mut v)
+                    .Widgets => widgets_page(s, mut look, mut v)
                     .Extensions => extensions_page(s, mut look, mut v)
                 }
             }
@@ -62,7 +63,7 @@ priv fn sidebar_rows(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     for row in TABS {
         if !row.found(s.settings.search.value) { continue }
         if row.group != group { group = row.group.clone(); kit.side_heading(look, mut v, group) }
-        let token: kit.Token = match row.tab { .General => .SecondaryText, .Appearance => .Blue, .Hotkeys => .Red, .Aliases => .Green, .Extensions => .Purple }
+        let token: kit.Token = match row.tab { .General => .SecondaryText, .Appearance => .Blue, .Hotkeys => .Red, .Aliases => .Green, .Widgets => .Orange, .Extensions => .Purple }
         kit.side_row(mut look, mut v, row.title, row.icon, look.palette.rgba(token), s.settings.tab == row.tab, .Settings(.Show(row.tab)))
     }
     if group.is_empty() { v.row("none", ui.Box { pad: ui.Insets.xy(6.0, 10.0) }) { mut v => kit.label(look, mut v, "text", "No Results", look.style.types.body, .SecondaryText) } }

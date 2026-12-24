@@ -3,8 +3,9 @@
 import { config } from "./host";
 import { ICON_PREFIX } from "./icons";
 
-/** Stands for the plugin's `assets` folder, whose real path a plugin can't know. */
-export const ASSETS = "raycast-assets:";
+/** The extension's `assets` folder: its real path outside the sandbox, and a name that stands for it inside. */
+declare const __rcAssets: string;
+export const ASSETS: string = typeof __rcAssets === "string" ? __rcAssets : "raycast-assets:";
 
 export const Color: Record<string, any> = {
   Blue: "raycast-blue", Green: "raycast-green", Magenta: "raycast-magenta", Orange: "raycast-orange", Purple: "raycast-purple",
@@ -38,12 +39,12 @@ export function toColor(like: any): any {
   return light && dark ? { light, dark } : light || dark;
 }
 
-const PICTURE = /\.(png|jpe?g|gif|webp|ico)$/i;
+const PICTURE = /\.(png|jpe?g|gif|webp|ico|svg)$/i;
 const UNDRAWN = { symbol: "image" };
 
 /** A picture in the extension's `assets`, with its `@dark` twin when there is one. */
 function asset(name: string): any {
-  if (!PICTURE.test(name)) return UNDRAWN; // Blood Type draws no SVG files.
+  if (!PICTURE.test(name)) return UNDRAWN;
   const dark = name.replace(/(\.[^.]+)$/, "@dark$1");
   const image: any = { asset: "assets/" + name };
   if (config.assets.includes(dark)) image.dark = { asset: "assets/" + dark };
@@ -56,10 +57,10 @@ function fromText(text: string): any {
   if (s.startsWith(ICON_PREFIX)) return { symbol: s.slice(ICON_PREFIX.length) };
   if (/^https?:\/\//i.test(s)) return { url: s };
   if (s.startsWith(ASSETS)) return asset(s.slice(ASSETS.length).replace(/^\/+/, ""));
-  if (s.startsWith("data:")) return UNDRAWN;
+  if (s.startsWith("data:")) return s.startsWith("data:image/") ? { url: s } : UNDRAWN;
   if (s.startsWith("file://")) return { file: decodeURIComponent(s.slice(7)) };
   if (s.startsWith("/") || s.startsWith("~/")) return PICTURE.test(s) ? { file: s } : { fileIcon: s };
-  if (config.assets.includes(s) || /\.(png|jpe?g|gif|webp|ico|svg)$/i.test(s)) return asset(s);
+  if (config.assets.includes(s) || PICTURE.test(s)) return asset(s);
   return { glyph: s };
 }
 
@@ -103,6 +104,7 @@ export function toImage(like: any): any {
 /** Pictures named as Raycast names them, in Markdown. */
 export function toMarkdown(text: any): string {
   return String(text === null || text === undefined ? "" : text).replace(/!\[([^\]]*)\]\(([^)\s]+)([^)]*)\)/g, (whole, alt, target) => {
+    if (String(target).startsWith("data:")) return whole;
     const [address, query] = String(target).split("?");
     const width = /raycast-width=(\d+)/.exec(query || ""), height = /raycast-height=(\d+)/.exec(query || "");
     const size = [width && "w=" + width[1], height && "h=" + height[1]].filter(Boolean).join("&");

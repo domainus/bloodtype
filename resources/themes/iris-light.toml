@@ -1,0 +1,28 @@
+# Iris Light: Blood Type's look before it turned crimson: neutral greys and an iris accent.
+name = "Iris Light"
+appearance = "light"
+
+[colors]
+background = "#f7f7f8f0"
+background_end = "#f7f7f8f0"
+border = "#0000001f"
+raised = "#ffffff"
+text = "#1d1d1f"
+secondary_text = "#6e6e73"
+tertiary_text = "#a1a1a6"
+selection = "#5e6ad21a"
+selection_text = "#1d1d1f"
+accent = "#5e6ad2"
+focus = "#5e6ad299"
+danger = "#d70015"
+
+[style]
+panel_radius = 16
+font = "Inter"
+search_icon = "magnifier"
+row_radius = 8
+icon_radius = 5
+bar_height = 34
+pill_radius = 17
+control_radius = 5
+card_radius = 10

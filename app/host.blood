@@ -25,8 +25,14 @@ pub enum HostMsg {
     /// A form's text area; a date field's arrows; a path field's button.
     EditArea { at: u64, edit: kit.AreaEdit }
     StepDate { at: u64, days: i64 }
+    /// A new screen has been drawn: the keyboard goes where it wants it.
+    Home
     ChoosePaths { at: u64 }
     ClearPaths { at: u64 }
+    /// The question showing takes answers now.
+    Armed
+    /// Follow a link that came too early.
+    Link { url: str }
     /// A background task comes due.
     TasksDue { wake: u64 }
 }
@@ -77,6 +83,8 @@ pub struct Host {
     pub tz: Option<str> = .None
     pub tasks: Tasks = Tasks {}
     pub watch: Watches = Watches {}
+    /// Links opened and not followed yet (`links.blood`).
+    pub links: Vec<str> = []
     pub promises: Promises = Promises {}
     /// The plugins start again at the end of this update.
     pub reload: bool = false
@@ -100,9 +108,12 @@ fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {
         .StepArgument(step) => step_argument(mut s, step, mut cmds)
         .EditArea { at, edit } => edit_area(mut s, at, edit, mut cmds)
         .StepDate { at, days } => step_date(mut s, at, days)
+        .Home => if s.phase is .Open(_) { cmds.focus(home_id(s)) }
         .ChoosePaths(at) => choose_paths(mut s, at)
         .ClearPaths(at) => clear_paths(mut s, at)
         .TasksDue(wake) => tasks_due(mut s, wake)
+        .Armed => for a in mut s.host.gate.alerts { a.armed = true }
+        .Link(url) => s.host.links.push(url.clone())
         .FilesDue(query) => files_event(mut s, .Paused(query.clone()))
         .SearchDue(serial) => if s.host.search == serial { render(mut s, .Search) }
     }
@@ -111,6 +122,7 @@ fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {
 /// The end of every update: a quiet word anything left becomes a toast, and the timers start.
 fn host_settle(mut s: State, mut cmds: ui.Cmds<Msg>) {
     for a in move std.mem.replace(mut s.host.gate.said, []) { set_grant(mut s, a.0, a.1, a.2, mut cmds) }
+    if !s.host.links.is_empty() { follow_links(mut s, mut cmds) }
     if s.host.reload { s.host.reload = false; reload_plugins(mut s, mut cmds) }
     if move std.mem.replace(mut s.toast, .None) is .Some(text) { toast_event(mut s, .Show(Toast { title: text.clone() })) }
     for l in move std.mem.replace(mut s.host.later, []) { cmds.after(std.time.millis(l.ms.to_i64()), .Host(l.msg)) }

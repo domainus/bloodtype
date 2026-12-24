@@ -1,0 +1,49 @@
+namespace bloodtype.os
+
+/// The lines `id` says until `n` came, or fewer when it ends.
+priv fn hear(mut ps: Programs, id: u64, n: u64) -> Vec<str> needs { std.os.Libc, std.sys.Poll, std.sys.Net, std.sys.Clock, std.sys.Process } {
+    let all: Vec<str> = []
+    loop {
+        let .Some(more) = ps.take(id) else { return all }
+        for l in more { all.push(l.clone()) }
+        if all.len() >= n { return all }
+        let _ = ps.wait()
+    }
+}
+
+test "a program that stays answers line by line, and ends when its input does" {
+    provide { std.sys.Host, std.os.Libc, PipeSys } {
+        let bell = Bell.open()?
+        let ps = Programs.new(bell)?
+        let id = ps.start(Program { name: "cat" }, "/dev/null")?
+        assert ps.send(id, "one")
+        assert hear(mut ps, id, 1) == ["one"]
+        // More than a pipe holds, both ways.
+        let long = "é".repeat(300_000)
+        assert ps.send(id, long)
+        assert ps.send(id, "three")
+        assert hear(mut ps, id, 2) == [long, "three"]
+        ps.finish(id)
+        assert !ps.send(id, "late")
+        assert hear(mut ps, id, 1).is_empty()
+        ps.close()
+        bell.close()
+    }
+}
+
+test "programs don't hold each other's pipes, a missing one says so, and one that won't go is stopped" {
+    provide { std.sys.Host, std.os.Libc, PipeSys } {
+        let bell = Bell.open()?
+        let ps = Programs.new(bell)?
+        let first = ps.start(Program { name: "cat" }, "/dev/null")?
+        let second = ps.start(Program { name: "sh", args: ["-c", "trap '' HUP; echo up; exec sleep 60"] }, "/dev/null")?
+        assert hear(mut ps, second, 1) == ["up"]
+        ps.finish(first)
+        assert hear(mut ps, first, 1).is_empty()
+        let missing = try { let _ = ps.start(Program { name: "no-such-program-here" }, "/dev/null")?; "" } catch { Refused { why } => why }
+        assert missing == "`no-such-program-here` is not installed"
+        ps.close()
+        assert ps.take(second) is .None
+        bell.close()
+    }
+}

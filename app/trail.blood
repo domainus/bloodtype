@@ -45,6 +45,8 @@ fn message_name(msg: Msg) -> str {
         .Summon => "summon"
         .Tick => "frame"
         .Aid(_) => "aid"
+        .Widget(_) => "widget"
+        .Note(_) => "note"
         .Native(_) => "native"
         .Settings(_) => "settings"
         .Host(_) => "host"

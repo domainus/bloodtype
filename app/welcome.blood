@@ -71,7 +71,7 @@ pub fn welcome_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let edge = p.wash(p.ground(), p.of(.Accent), 0.25)
     let side = look.style.list_inset + 8.0
     v.col("welcome", ui.Box { w: .Fill, h: .Fixed(WELCOME_H), pad: ui.Insets { left: side, right: side, top: 6.0, bottom: 4.0, specified: true } }) { mut v =>
-        let card = v.style(ui.Style { radius: 10.0, bg: .Some(ground), border_w: 1.0, border: .Some(edge) })
+        let card = v.style(ui.Style { radius: look.style.card_radius, bg: .Some(ground), border_w: 1.0, border: .Some(edge) })
         v.col("card", ui.Box { style: card, w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets.all(12.0) }) { mut v =>
             head(s, mut look, mut v, ground)
             v.row("first", ui.Box { w: .Fill, h: .Fixed(LESSON_H), gap: 24.0 }) { mut v => lesson(s, mut look, mut v, .Actions, ground); lesson(s, mut look, mut v, .Alias, ground) }

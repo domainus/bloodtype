@@ -1,6 +1,8 @@
+diff --git a/ui/linux/x11_linux.c b/ui/linux/x11_linux.c
+index b62a8a0..cfb0825 100644
 --- a/ui/linux/x11_linux.c
 +++ b/ui/linux/x11_linux.c
-@@ -1053,6 +1053,12 @@ UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
+@@ -1133,6 +1133,12 @@ UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
                  xcb_change_property(s->xcb, XCB_PROP_MODE_REPLACE, s->xwin, wm_type, XCB_ATOM_ATOM, 32, 1, &kind_atom);
              }
          }

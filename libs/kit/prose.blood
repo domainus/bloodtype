@@ -57,12 +57,13 @@ pub fn Widths.of<Msg>(mut w: Widths, mut v: ui.View<Msg>, text: str, type_: Type
     let face = type_.face()
     let key = std.hash.fnv1a_from(std.hash.mix64(face.face.to_u64() << 32 | type_.size.to_bits().to_u64()), text)
     if w.at.get_view(key) is .Some(known) { return known + tracking }
-    let before = v.measure.pending_len()
+    let before = v.measures_waiting() ?? 0
     if before < w.pending { w.asked = [] }
     let width = v.measure_text(text, face)
-    w.pending = v.measure.pending_len()
+    let waiting = v.measures_waiting()
+    w.pending = waiting ?? 0
     if w.pending > before { w.asked.insert(key, true) }
-    if w.pending >= MOST_ASKED || v.measure.handle == 0 || w.asked.contains(key) { w.missed += 1; return width + tracking }
+    if w.pending >= MOST_ASKED || waiting is .None || w.asked.contains(key) { w.missed += 1; return width + tracking }
     if w.at.len() >= MOST_WORDS { w.at = [] }
     w.at.insert(key, width)
     width + tracking

@@ -370,6 +370,63 @@ fn plugin_rows() -> Vec<Def> {
             args: "{\"title\":\"My open issues\"}"
         }
         Def {
+            name: "widgets.list", usage: "widgets [list]", example: "widgets"
+            about: "every widget the plugins offer, and which show over root search"
+            ai: .Read, plugin: .Read, reply: "widgets"
+            tool: "The widgets plugins offer, and which of them show over root search, in order."
+        }
+        Def {
+            name: "widgets.set", usage: "widgets set ID...|none", example: "widgets set my-schedule.next now-playing.track"
+            about: "show the widgets ID over root search, in that order (three at most), or none"
+            ai: .Act, plugin: .Act, args: "{\"ids\":[\"my-schedule.next\"]}"
+            tool: "Choose the widgets over root search: replaces the list. An empty list shows none."
+            params: [Param { name: "ids", kind: .Json, required: true, about: "Widget ids from `widgets.list`, left to right, at most three." }]
+        }
+        Def {
+            name: "notes.list", usage: "notes [list [WORDS...]]", example: "notes list groceries"
+            about: "the notes (Markdown files in one folder), or those with every one of WORDS, the last changed first"
+            ai: .Act, plugin: .Act, args: "{\"query\":\"groceries\"}", reply: "items"
+            tool: "The user's notes, the last changed first: `detail` is a note's name, `text` how it starts. `query` keeps those with every one of its words."
+            params: [Param { name: "query", kind: .Text, required: false, about: "Words a note must have." }]
+        }
+        Def {
+            name: "notes.show", usage: "notes show NAME", example: "notes show Groceries"
+            about: "the text of note NAME"
+            ai: .Act, plugin: .Act, args: "{\"name\":\"Groceries\"}", reply: "answer"
+            tool: "The whole text of one note."
+            params: [Param { name: "name", kind: .Text, required: true, about: "The note's name: its `detail` in `notes.list`." }]
+        }
+        Def {
+            name: "notes.new", usage: "notes new [TEXT...]", example: "notes new Buy milk"
+            about: "save a new note that says TEXT (its first line is its title), or open an empty one in the floating window"
+            ai: .Act, plugin: .Act, args: "{\"text\":\"Buy milk\"}"
+            tool: "Save a new note in Markdown. Its first line is its title."
+            params: [Param { name: "text", kind: .Text, required: true, about: "The note, in Markdown." }]
+        }
+        Def {
+            name: "notes.open", usage: "notes open [NAME]", example: "notes open Groceries"
+            about: "show note NAME, or the last one, in the floating window"
+            ai: .Act, plugin: .Act, args: "{\"name\":\"Groceries\"}"
+            tool: "Show a note in the floating window."
+            params: [Param { name: "name", kind: .Text, required: false, about: "The note's name: its `detail` in `notes.list`. The last one shown without it." }]
+        }
+        Def {
+            name: "notes.toggle", usage: "notes toggle", example: "notes toggle"
+            about: "show the floating note, or close it"
+            plugin: .Act
+        }
+        Def {
+            name: "notes.delete", usage: "notes delete NAME", example: "notes delete Groceries"
+            about: "move note NAME to the Trash"
+            plugin: .Act, args: "{\"name\":\"Groceries\"}"
+        }
+        // A link is an outsider's word: only the desktop and the user hand one over.
+        Def {
+            name: "link", usage: "link URL", example: "link bloodtype://open?query=2%2B2"
+            about: "follow a bloodtype:// link, as a click on one does: `bloodtype://run/ACTION?text=TEXT&arg.NAME=VALUE` asks before it runs ACTION; `bloodtype://open?query=TEXT` opens the launcher with TEXT typed in"
+            args: "{\"url\":\"bloodtype://open\"}"
+        }
+        Def {
             name: "quit", usage: "quit", example: "quit"
             about: "quit Blood Type"
         }

@@ -1,0 +1,51 @@
+/// Settings → Widgets: which cards show over root search, and in what order.
+namespace bloodtype
+
+fn widgets_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    kit.caption(look, mut v, "about", "Cards over root search while nothing is typed: ↑ from the first row reaches them. Up to three show.")
+    let all = widget_offers(s)
+    if all.is_empty() && s.cards.is_empty() { kit.card(mut look, mut v, "none") { mut look, mut v => kit.note(look, mut v, "text", "No plugin offers a widget") }; return }
+    let ground = kit.card_ground(look)
+    if !s.cards.is_empty() {
+        kit.section(mut look, mut v, "Showing") { mut look, mut v =>
+            for i in 0..s.cards.len() {
+                let key = s.cards[i].key.clone()
+                let about = about_widget(all, key)
+                kit.setting(mut look, mut v, "on-${key}", kit.Words { title: s.cards[i].title.clone(), about, first: i == 0 }) { mut look, mut v =>
+                    if s.cards.len() > 1 {
+                        step_button(s, mut look, mut v, "arrow-up", "Move left", if i > 0 { Option.Some(Msg.Settings(.MoveWidget { key: key.clone(), left: true })) } else { .None }, ground)
+                        step_button(s, mut look, mut v, "arrow-down", "Move right", if i + 1 < s.cards.len() { Option.Some(Msg.Settings(.MoveWidget { key: key.clone(), left: false })) } else { .None }, ground)
+                    }
+                    kit.switch(look, mut v, "switch", true, .Some(.Settings(.Widget { key: key.clone(), on: false })), ground)
+                }
+            }
+        }
+    }
+    let rest = [i for i in 0..all.len() if !s.cards.any({ c => c.key == all[i].key })]
+    if rest.is_empty() { return }
+    let full = s.cards.len() == MOST_WIDGETS
+    kit.section(mut look, mut v, "Available") { mut look, mut v =>
+        for n in 0..rest.len() {
+            let o = all[rest[n]]
+            kit.setting(mut look, mut v, "off-${o.key}", kit.Words { title: o.info.title.clone(), about: o.info.description.clone() ?? o.plugin.clone(), first: n == 0 }) { mut look, mut v =>
+                kit.switch(look, mut v, "switch", false, if full { .None } else { Option.Some(Msg.Settings(.Widget { key: o.key.clone(), on: true })) }, ground)
+            }
+        }
+    }
+    if full { kit.caption(look, mut v, "full", "Turn one off to make room for another.") }
+}
+
+priv fn about_widget(all: [Offer], key: str) -> str {
+    for o in all { if o.key == key { return o.info.description.clone() ?? "" } }
+    "Its plugin is off or was removed"
+}
+
+priv fn step_button(s: State, mut look: kit.Look, mut v: ui.View<Msg>, symbol: str, says: str, move press: Option<Msg>, ground: ui.Color) {
+    let on = press is .Some(_)
+    let style = v.style(ui.Style { radius: look.style.rounder(24.0, 2.0), hover_bg: if on { .Some(look.palette.over(ground, .Control)) } else { .None } })
+    v.row(symbol, ui.Box { style, w: .Fixed(24.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v =>
+        if move press is .Some(msg) { v.on_click(move msg) }
+        look.icons.draw(mut v, "icon", symbol, 14.0, look.palette.rgba(if on { .SecondaryText } else { .TertiaryText }))
+    }
+    if on { settings_tip(s, mut v, says) }
+}

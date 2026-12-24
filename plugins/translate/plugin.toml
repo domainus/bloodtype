@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "translate"
+name = "Translate"
+version = "0.1.0"
+contract = "0.4"
+description = "Translate text, the selection or the clipboard with Quick AI, or with your own LibreTranslate server."
+permissions = ["bloodtype", "selection", "clipboard.read", "clipboard.write", "process"]

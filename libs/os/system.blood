@@ -9,31 +9,57 @@ pub enum SystemAction {
     OpenTrash, EmptyTrash, EjectAll
     ToggleDarkMode, ToggleHiddenFiles, ShowDesktop
     VolumeUp, VolumeDown, Mute, Unmute, ToggleMute
+    PlayPause, NextTrack, PreviousTrack
+    ToggleBluetooth, HideOthers
+    /// `set-volume:<0-100>`.
+    SetVolume { percent: u32 }
 }
 
-/// Every action and the name it goes by, in the order they are documented.
-pub const SYSTEM_ACTIONS: [(SystemAction, str); 18] = [
+/// Every action but `set-volume` and the name it goes by, in the order they are documented.
+pub const SYSTEM_ACTIONS: [(SystemAction, str); 23] = [
     (.Lock, "lock"), (.Sleep, "sleep"), (.SleepDisplays, "sleep-displays"), (.ScreenSaver, "screen-saver")
     (.Restart, "restart"), (.ShutDown, "shut-down"), (.LogOut, "log-out")
     (.OpenTrash, "open-trash"), (.EmptyTrash, "empty-trash"), (.EjectAll, "eject-all")
     (.ToggleDarkMode, "toggle-dark-mode"), (.ToggleHiddenFiles, "toggle-hidden-files"), (.ShowDesktop, "show-desktop")
     (.VolumeUp, "volume-up"), (.VolumeDown, "volume-down"), (.Mute, "mute"), (.Unmute, "unmute"), (.ToggleMute, "toggle-mute")
+    (.PlayPause, "play-pause"), (.NextTrack, "next-track"), (.PreviousTrack, "previous-track")
+    (.ToggleBluetooth, "toggle-bluetooth"), (.HideOthers, "hide-others")
 ]
 
 pub fn SystemAction.name(a: SystemAction) -> str {
+    if a is .SetVolume(percent) { return "set-volume:${percent}" }
     for entry in SYSTEM_ACTIONS { if entry.0 == a { return entry.1.clone() } }
     ""
 }
 
 pub fn SystemAction.parse(name: str) -> SystemAction fails { Refused } {
     for entry in SYSTEM_ACTIONS { if entry.1 == name { return entry.0 } }
+    if name.starts_with("set-volume:") {
+        let percent = std.num.parse_u64(name["set-volume:".len()..name.len()]) ?? 101
+        if percent > 100 { fail Refused { why: "a volume is a whole number from 0 to 100" } }
+        return .SetVolume { percent: percent.to_u32() }
+    }
     fail Refused { why: "no system action `${name}`" }
 }
 
 /// Runs `action` and says where it landed ("Dark appearance", "Trash is already empty"), or nothing
-/// when there is nothing to say. Waits: call it on a worker.
-pub fn run_system(session: bloodtype.platform.Session, action: SystemAction) -> str needs { std.sys.Process } fails { Refused } {
+/// when there is nothing to say. `front` is the app the user is in, which `hide-others` leaves. Waits:
+/// call it on a worker.
+pub fn run_system(session: bloodtype.platform.Session, action: SystemAction, front: Option<i64>) -> str needs { Desktop, std.sys.Process } fails { Refused } {
+    match action {
+        .PlayPause => { Desktop.media(session, .PlayPause)?; return "" }
+        .NextTrack => { Desktop.media(session, .Next)?; return "" }
+        .PreviousTrack => { Desktop.media(session, .Previous)?; return "" }
+        .HideOthers => { hide_others(session, front)?; return "" }
+        _ => {}
+    }
     if std.os.macos() { mac_system(session, action)? } else { linux_system(session, action)? }
+}
+
+priv fn hide_others(session: bloodtype.platform.Session, front: Option<i64>) needs { Desktop } fails { Refused } {
+    let .Some(stays) = front else { fail Refused { why: if std.os.macos() { "No app is in front" } else { "Blood Type can't tell which app is in front (on Plasma that needs `kdotool`)" } } }
+    // One that won't hide doesn't keep the rest.
+    for r in Desktop.running(session) { if r.pid != stays { let _ = try { Desktop.hide(session, r.pid)?; true } catch { Refused { .. } => false } } }
 }
 
 priv fn script(text: str) -> str needs { std.sys.Process } fails { Refused } { run_ok("/usr/bin/osascript", ["-e", text.clone()])?.trim().clone() }
@@ -82,8 +108,26 @@ priv fn mac_system(session: bloodtype.platform.Session, action: SystemAction) ->
         .Mute => { script("set volume with output muted")?; "Muted" }
         .Unmute => { script("set volume without output muted")?; "Unmuted" }
         .ToggleMute => sound(script("set m to not (output muted of (get volume settings))\nset volume output muted m\nreturn m")? == "true")
+        .SetVolume(percent) => { script("set volume output volume ${percent}")?; "Volume ${percent}%" }
+        .ToggleBluetooth => bluetooth(run_ok("/usr/bin/osascript", ["-l", "JavaScript", "-e", MAC_BLUETOOTH])?.trim() == "on")
+        // Done above.
+        .PlayPause | .NextTrack | .PreviousTrack | .HideOthers => ""
     }
 }
+
+/// The switch in Control Center, through the functions `blueutil` uses too
+/// (https://github.com/toy/blueutil). macOS may ask once whether Blood Type may use Bluetooth.
+priv const MAC_BLUETOOTH: str = """
+ObjC.bindFunction('dlopen', ['void *', ['char *', 'int']]);
+$$.dlopen('/System/Library/Frameworks/IOBluetooth.framework/IOBluetooth', 2);
+ObjC.bindFunction('IOBluetoothPreferenceGetControllerPowerState', ['int', []]);
+ObjC.bindFunction('IOBluetoothPreferenceSetControllerPowerState', ['int', ['int']]);
+const now = () => $$.IOBluetoothPreferenceGetControllerPowerState(), wanted = now() ? 0 : 1;
+$$.IOBluetoothPreferenceSetControllerPowerState(wanted);
+for (let i = 0; i < 30 && now() !== wanted; i++) delay(0.1);
+if (now() !== wanted) throw new Error('Bluetooth did not switch');
+wanted ? 'on' : 'off';
+"""
 
 /// Locks at once, as the menu bar's Lock Screen does, through the private `login.framework` function
 /// Tinycast uses, which needs no permission. JavaScript for Automation can call it by name; this app
@@ -125,9 +169,26 @@ priv fn linux_system(session: bloodtype.platform.Session, action: SystemAction) 
             quiet("wpctl", ["set-mute", SINK, "toggle"])?
             sound(run_ok("wpctl", ["get-volume", SINK])?.contains("MUTED"))
         }
+        .SetVolume(percent) => {
+            // `pactl` does it where the sound server is PulseAudio.
+            try { quiet("wpctl", ["set-volume", SINK, "${percent}%"])? } catch { Refused { why } => if why.ends_with("is not installed") { quiet("pactl", ["set-sink-volume", "@DEFAULT_SINK@", "${percent}%"])? } else { fail Refused { why } } }
+            "Volume ${percent}%"
+        }
+        .ToggleBluetooth => linux_bluetooth()?
         _ => ""
     }
 }
 
+priv fn linux_bluetooth() -> str needs { std.sys.Process } fails { Refused } {
+    let said = try { run(Program { name: "bluetoothctl", args: ["show"], timeout_ms: 5_000 })?.stdout.clone() } catch { Refused { .. } => fail Refused { why: "Bluetooth needs `bluetoothctl` (BlueZ)" } }
+    if !said.contains("Powered:") { fail Refused { why: "There is no Bluetooth adapter" } }
+    let on = !said.contains("Powered: yes")
+    // Blocked, as a laptop's flight mode key leaves it, it can't be powered.
+    if on { let _ = try { quiet("rfkill", ["unblock", "bluetooth"])? } catch { Refused { .. } => "" } }
+    quiet("bluetoothctl", ["power", if on { "on" } else { "off" }])?
+    bluetooth(on)
+}
+
+priv fn bluetooth(on: bool) -> str { if on { "Bluetooth on" } else { "Bluetooth off" } }
 priv fn appearance(dark: bool) -> str { if dark { "Dark appearance" } else { "Light appearance" } }
 priv fn sound(muted: bool) -> str { if muted { "Muted" } else { "Unmuted" } }

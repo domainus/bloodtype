@@ -4,6 +4,8 @@ import type { Node } from "./react";
 import type { Root } from "./root";
 import * as host from "./host";
 import * as screens from "./screens";
+import { copy, paste, words } from "./clipboard";
+import { followDeeplink, isDeeplink } from "./deeplink";
 import { toImage } from "./images";
 
 /** Where a panel's callbacks go, and which ids it has used. */
@@ -29,7 +31,6 @@ export function toShortcut(given: any): string | undefined {
   return (s.modifiers || []).map((m: string) => MODIFIERS[m] || m).concat(KEYS[s.key] || String(s.key).toLowerCase()).join("+");
 }
 
-const words = (v: any): string => (v === null || v === undefined ? "" : typeof v === "object" ? String(v.text || v.file || v.html || "") : String(v));
 /** `Application` or a name: Blood Type opens an app by its name or path. */
 export const appOf = (app: any): string | undefined => (app ? (typeof app === "string" ? app : app.path || app.name) : undefined);
 
@@ -58,12 +59,12 @@ function look(node: Node, title?: string): any {
   return { title: p.title === undefined ? title : String(p.title), icon: toImage(p.icon), shortcut: toShortcut(p.shortcut), style: p.style === "destructive" ? "destructive" : undefined };
 }
 
-/** A built-in kind, unless a callback has to know when it ran. */
-function builtin(panel: Panel, node: Node, title: string, spec: any, after: any, perform: () => Promise<any>): any {
-  if (typeof after !== "function" || panel.form) return Object.assign(look(node), spec);
+/** A built-in kind, unless a callback has to know when it ran, or Blood Type has no such thing (`mine`). */
+function builtin(panel: Panel, node: Node, title: string, spec: any, after: any, perform: () => Promise<any>, mine = false): any {
+  if ((typeof after !== "function" && !mine) || panel.form) return Object.assign(look(node), spec);
   return own(panel, node, title, async () => {
     await perform();
-    return after();
+    return typeof after === "function" ? after() : undefined;
   });
 }
 
@@ -73,19 +74,19 @@ function action(node: Node, panel: Panel): any {
     case "Action": return own(panel, node, String(p.title || "Action"), () => p.onAction && p.onAction());
     case "Action.CopyToClipboard": {
       const content = words(p.content);
-      return builtin(panel, node, "Copy to Clipboard", { kind: "Copy", content }, p.onCopy && (() => p.onCopy(p.content)), () => host.call("Clipboard", "WriteText", content));
+      return builtin(panel, node, "Copy to Clipboard", { kind: "Copy", content }, p.onCopy && (() => p.onCopy(p.content)), () => copy(p.content), !!(p.content && p.content.file));
     }
     case "Action.Paste": {
       const content = words(p.content);
-      return builtin(panel, node, "Paste", { kind: "Paste", content }, p.onPaste && (() => p.onPaste(p.content)), () => host.call("Paste", "Text", content));
+      return builtin(panel, node, "Paste", { kind: "Paste", content }, p.onPaste && (() => p.onPaste(p.content)), () => paste(p.content), !!(p.content && p.content.file));
     }
     case "Action.Open": {
       const target = String(p.target || ""), app = appOf(p.application);
-      return builtin(panel, node, "Open", { kind: "Open", target, app }, p.onOpen && (() => p.onOpen(target)), () => openTarget(target, app));
+      return builtin(panel, node, "Open", { kind: "Open", target, app }, p.onOpen && (() => p.onOpen(target)), () => openTarget(target, app), isDeeplink(target));
     }
     case "Action.OpenInBrowser": {
       const url = String(p.url || "");
-      return builtin(panel, node, "Open in Browser", { kind: "OpenInBrowser", target: url }, p.onOpen && (() => p.onOpen(url)), () => host.call("Open", "Url", url));
+      return builtin(panel, node, "Open in Browser", { kind: "OpenInBrowser", target: url }, p.onOpen && (() => p.onOpen(url)), () => openTarget(url), isDeeplink(url));
     }
     case "Action.OpenWith": return Object.assign(look(node), { kind: "OpenWith", target: String(p.path || "") });
     case "Action.ShowInFinder": {
@@ -125,11 +126,14 @@ function action(node: Node, panel: Panel): any {
       const q = p.quicklink || {};
       return Object.assign(look(node), { kind: "CreateQuicklink", target: typeof q === "string" ? q : String(q.link || ""), name: q.name });
     }
-    default: return null;
+    default:
+      host.warnOnce(`The action "${p.title || node.kind}" isn't shown: Blood Type has nothing like ${node.kind}.`);
+      return null;
   }
 }
 
 export async function openTarget(target: string, app?: string): Promise<void> {
+  if (isDeeplink(target)) return followDeeplink(target);
   if (app) return host.call("Open", "With", target, app);
   return host.call("Open", /^[a-z][a-z0-9+.-]+:/i.test(target) ? "Url" : "Path", target.replace(/^file:\/\//, ""));
 }

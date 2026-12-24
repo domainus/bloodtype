@@ -4,8 +4,10 @@
 // `Tinycast/Features/MenuSearch/` (the walk, its limits and the press live in libs/os).
 // Disabled items are left out, as Tinycast does (`MenuSearchItem.isEligible`): pressing one
 // would do nothing.
+// Switch Windows (`windows.js`) lists every app's open windows.
 
 const plugin = require("@bloodtype/plugin");
+const { addSwitchWindows } = require("./windows");
 
 module.exports = plugin.defineLauncher((ctx) => {
     const Menus = ctx.GetService("Menus");
@@ -83,4 +85,6 @@ module.exports = plugin.defineLauncher((ctx) => {
             }
         },
     });
+
+    addSwitchWindows(ctx);
 });

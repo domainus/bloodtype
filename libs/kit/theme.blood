@@ -32,7 +32,7 @@ pub const DEFAULT_DARK: str = "bloodtype-dark"
 pub const DEFAULT_LIGHT: str = "bloodtype-light"
 
 /// The files in `resources/themes`, in the order they are listed after the two defaults.
-priv const FILES: [str; 12] = ["garnet-dark", "garnet-light", "midnight", "paper", "brutalist", "minimal", "luxe", "cyber", "terminal", "candy", "editorial", "dead-air"]
+priv const FILES: [str; 14] = ["garnet-dark", "garnet-light", "midnight", "paper", "brutalist", "minimal", "luxe", "cyber", "terminal", "candy", "editorial", "dead-air", "iris-dark", "iris-light"]
 
 pub fn Appearance.word(a: Appearance) -> str { match a { .Dark => "dark", .Light => "light" } }
 

@@ -1,0 +1,12 @@
+--- a/psychoscript/src/vm/ops.blood
++++ b/psychoscript/src/vm/ops.blood
+@@ -3035,7 +3035,8 @@
+     }
+     let ctor_val: Slot = if parent_set != 0u32 { lbl_relabel(mut vm, mut_ctor, parent_set) } else { mut_ctor }
+     obj_define_prop(mut vm.heap, proto_id, ATOM_CONSTRUCTOR, false, ctor_val, PROP_WRIT)
+-    obj_define_prop(mut vm.heap, cid, ATOM_PROTOTYPE, false, val_obj(proto_id), PROP_FIXED)
++    // Blood Type: writable, so `resources/runtime.js` can put its own class in `Date`'s place.
++    obj_define_prop(mut vm.heap, cid, ATOM_PROTOTYPE, false, val_obj(proto_id), PROP_WRIT)
+     let len: u64 = ops_fn_length(vm, mut_ctor)
+     obj_define_prop(mut vm.heap, cid, ATOM_LENGTH, false, val_num(len.to_f64()), 0u8)
+     let name_text: str = ops_fn_name(vm, mut_ctor)

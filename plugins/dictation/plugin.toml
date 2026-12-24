@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "dictation"
+name = "Dictation"
+version = "0.1.0"
+contract = "0.4"
+description = "Speak, and the words are typed where the cursor is. Recorded and written down on this computer, with whisper.cpp or Whisper."
+permissions = ["process", "clipboard.write", "notifications", "bloodtype"]

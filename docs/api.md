@@ -29,6 +29,7 @@ Contract **0.4**. For a walkthrough, read [writing-a-plugin.md](writing-a-plugin
 | `ctx.AddCommand(spec)` | [`CommandSpec`](#commandspec) | Adds a command to root search. The host withdraws it when the plugin unloads. |
 | `ctx.AddItems(spec)` | [`ItemsSpec`](#itemsspec) | Adds (or replaces) a group of rows the host ranks in root search. Callable any time, not only in setup. |
 | `ctx.AddView(spec)` | [`ViewSpec`](#viewspec) | Adds a List, Grid, Detail or Form screen, and a root-search command that opens it. |
+| `ctx.AddWidget(spec)` | [`WidgetSpec`](#widgetspec) | Adds a small card the user can put over root search (Settings → Widgets). Callable any time; an id added twice replaces the first. |
 | `ctx.AddFallback(spec)` | [`FallbackSpec`](#fallbackspec) | Adds a row offered for any query (shown alone when nothing matches). |
 | `ctx.AddCalc(spec)` | [`CalcSetSpec`](#calcsetspec) | Adds (or replaces) a set of calculator names and phrases. Callable any time, not only in setup; the calculator picks it up on the next keystroke. |
 | `ctx.AddBackgroundTask(spec)` | [`BackgroundTaskSpec`](#backgroundtaskspec) | Runs JavaScript in the background when a trigger fires: a time, a clipboard or calendar change, files, apps, wake and sleep, power, the network. Callable any time; an id added twice replaces the first. |
@@ -52,9 +53,9 @@ List them in `plugin.toml` as `permissions = ["clipboard.read", "net:api.github.
 | `net:<host>` | Send HTTP requests to that host. | yes |
 | `oauth` | Sign in to a web service in the browser and keep its tokens. | yes |
 | `accessibility` | See, move and focus other apps' windows and press their menu items. | yes |
-| `apps` | Quit running apps. | yes |
+| `apps` | Quit and hide running apps. | yes |
 | `apps.watch` | See which apps launch, quit and come to the front. | yes |
-| `files.search` | Search file names and show files in the file manager. | yes |
+| `files.search` | Search file names, show files in the file manager and read the text in pictures. | yes |
 | `files.trash` | Move files and folders to the Trash. | yes |
 | `files.watch:<path>` | See which files change in that folder and the folders in it. | yes |
 | `system` | Run named system actions (lock, sleep, dark mode, volume…). | yes |
@@ -177,6 +178,9 @@ The system clipboard.
 |---|---|---|---|
 | `Clipboard.WriteText(text: string)` | `Promise<void>` | `clipboard.write` | Copies text. |
 | `Clipboard.ReadText()` | `Promise<string>` | `clipboard.read` | The clipboard's text. |
+| `Clipboard.WriteFiles(paths: string[])` | `Promise<void>` | `clipboard.write` | Copies files and folders (`~` is home), as a file manager does. Rejects naming the first that isn't there. |
+| `Clipboard.WriteImage(path: string)` | `Promise<void>` | `clipboard.write` | Copies the picture in a file (`~` is home): a PNG as it is; macOS turns any other into one. |
+| `Clipboard.KeepImages(keep: string[], drop?: string[])` | `Promise<void>` | `clipboard.read` | Tidies the pictures the `{ clipboard: "all" }` trigger saved for this plugin: deletes each one whose path isn't in `keep`, but for those of the last two minutes, whose event may still be on its way, and at once each one in `drop`. |
 
 ### Paste
 
@@ -185,6 +189,8 @@ Types into the app the user came from.
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `Paste.Text(text: string, options?: PasteOptions)` | `Promise<void>` | `clipboard.write` | Hides the launcher and pastes `text` into the previous app (the clipboard keeps it); `options.cursor` then moves the caret back into it. |
+| `Paste.Files(paths: string[])` | `Promise<void>` | `clipboard.write` | The same with files, as `Clipboard.WriteFiles` copies them. |
+| `Paste.Image(path: string)` | `Promise<void>` | `clipboard.write` | The same with a picture, as `Clipboard.WriteImage` copies it. |
 
 ### Http
 
@@ -224,13 +230,15 @@ The OS switch that lets Blood Type see and drive other apps (macOS: System Setti
 
 ### Windows
 
-Other apps' windows (OS accessibility; macOS asks once for Accessibility access).
+Other apps' windows (OS accessibility; macOS asks once for Accessibility access). On Linux `List`, `Focus`, `Minimize`, `Close` and `SetFullscreen` work on KDE Plasma and X11, and reject elsewhere.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `Windows.List(all?: boolean)` | `Promise<WindowInfo[]>` | `accessibility` | The previous app's windows, or every app's with `all`. |
 | `Windows.Focused(pid?: number)` | `Promise<WindowInfo \| undefined>` | `accessibility` | The window in front: the focused window of the app in front, or of the app Blood Type opened over while Blood Type is in front. With `pid` (from `Apps.Running`), that app's window instead, in front or not: its focused window, else its main one, else its first. Never a sheet, a popover or a minimized window; `undefined` when there is none (an app still starting up has none yet). |
 | `Windows.Focus(window: WindowRef)` | `Promise<void>` | `accessibility` | Brings a window forward. |
+| `Windows.Minimize(window: WindowRef)` | `Promise<void>` | `accessibility` | Minimizes a window. |
+| `Windows.Close(window: WindowRef)` | `Promise<void>` | `accessibility` | Closes a window, as its close button does: the app may ask about unsaved work. |
 | `Windows.Move(window: WindowRef, frame: Frame, options?: MoveOptions)` | `Promise<Frame>` | `accessibility` | Moves and resizes a window, and resolves with where it really landed (apps round sizes to their own grid or keep a minimum size). |
 | `Windows.SetFullscreen(window: WindowRef, on: boolean)` | `Promise<void>` | `accessibility` | Enters or leaves the OS's own fullscreen. Resolves once the window says it has switched; the animation runs on for about half a second after. |
 | `Windows.Screens()` | `Promise<ScreenInfo[]>` | `accessibility` | Every display. |
@@ -250,9 +258,10 @@ Running apps, and the app the user came from. To find or open an installed app, 
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
-| `Apps.Running()` | `Promise<RunningApp[]>` | none | Running apps with a user interface. |
+| `Apps.Running()` | `Promise<RunningApp[]>` | none | Running apps with a user interface. On Linux those with a window, on KDE Plasma and X11; none elsewhere. |
 | `Apps.Frontmost()` | `Promise<RunningApp \| undefined>` | none | The app that was frontmost when Blood Type opened: the one paste, menus and the selection act on. `undefined` when none was (or it isn't known yet). |
 | `Apps.Quit(pid: number, force?: boolean)` | `Promise<void>` | `apps` | Quits a running app. |
+| `Apps.Hide(pid: number)` | `Promise<void>` | `apps` | Hides a running app; on Linux its windows are minimized. |
 
 ### Files
 
@@ -263,6 +272,14 @@ File search over the OS's own index (Spotlight on macOS, `plocate` on Linux), in
 | `Files.Search(query: string, limit?: number)` | `Promise<FileHit[]>` | `files.search` | Files and folders whose name matches, best first (at most `limit`, default 50). A query starting with `/` or `~` lists that path and its folder's matching children. A newer call ends an older one early, which then resolves with no hits. |
 | `Files.Reveal(path: string)` | `Promise<void>` | `files.search` | Shows a file in the file manager. |
 | `Files.Trash(paths: string | string[])` | `Promise<void>` | `files.trash` | Moves files or folders to the Trash (`~` is home). Rejects naming the first that couldn't move; the ones before it stay moved. |
+
+### Images
+
+What is in a picture.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Images.Text(path: string)` | `Promise<string>` | `files.search` | The text in a picture file (`~` is home), a line for each line of it, or an empty string: macOS's Vision, or `tesseract` on Linux, and rejects naming that when it isn't installed. The first call after a restart can take macOS half a minute. |
 
 ### Selection
 
@@ -275,7 +292,7 @@ What is selected in the app the user came from: text, or files in Finder.
 
 ### System
 
-Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute. Restart, shut down and log out happen at once: confirm first.
+Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute, set-volume:<0-100>, play-pause, next-track, previous-track, toggle-bluetooth, hide-others (hides every app but the one in front). Restart, shut down and log out happen at once: confirm first.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
@@ -288,6 +305,10 @@ Runs a program. The strongest permission: the user is warned.
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `Process.Run(program: string, args?: string[], options?: ProcessOptions)` | `Promise<ProcessResult>` | `process` | Runs and waits (30 s by default; `options.timeout` changes it). The program is looked up on the `PATH` the user's login shell sets, so tools from Homebrew or rustup are found even when Blood Type was started from the Dock. Rejects when it isn't installed, `cwd` isn't a folder or it runs out of time (it is stopped); a non-zero exit resolves, with its `status`. |
+| `Process.Open(program: string, args?: string[], options?: ProcessOptions)` | `Promise<string>` | `process` | Starts a program that stays, and resolves with its id: a helper to talk to in lines through its input and output, at no start-up cost for each. It ends (its input closes, and two seconds later it is stopped) with `Close`, when the plugin stops or reloads, and when Blood Type quits. Found and started as `Run` does, without `stdin` and `timeout`. |
+| `Process.Write(id: string, line: string)` | `Promise<void>` | `process` | Sends one line to the program's input. Rejects when it has ended. |
+| `Process.Read(id: string)` | `Promise<string[] \| null>` | `process` | Waits, however long, until the program printed whole lines, and resolves with all since the last `Read`; `null` once it has ended. What it wrote to its error output then goes to the plugin's log. One `Read` at a time. |
+| `Process.Close(id: string)` | `Promise<void>` | `process` | Ends the program. |
 
 ### MCP
 
@@ -376,6 +397,14 @@ What `BloodType.Run(command, args)` may send: Blood Type's own commands, the sam
 | `ai.model` | `bloodtype` | `done`, `unchanged` | Ask with MODEL (provider/model, its id or its name) from the next question on; default follows OpenCode's. |
 | `ai.attach` | `bloodtype` | `done`, `unchanged` | Show Quick AI with FILEs in the composer, sent with the next question (pictures show as thumbnails), as ⌘V of files copied in Finder does. |
 | `ai.servers` | nothing | `servers` | The MCP servers set up in OpenCode, which @NAME in root search and the "Ask NAME" commands (run ask:NAME) ask Quick AI with. |
+| `widgets.list` | nothing | `widgets` | Every widget the plugins offer, and which show over root search. |
+| `widgets.set` | `bloodtype` | `done`, `unchanged` | Show the widgets ID over root search, in that order (three at most), or none. |
+| `notes.list` | `bloodtype` | `items` | The notes (Markdown files in one folder), or those with every one of WORDS, the last changed first. |
+| `notes.show` | `bloodtype` | `answer` | The text of note NAME. |
+| `notes.new` | `bloodtype` | `done`, `unchanged` | Save a new note that says TEXT (its first line is its title), or open an empty one in the floating window. |
+| `notes.open` | `bloodtype` | `done`, `unchanged` | Show note NAME, or the last one, in the floating window. |
+| `notes.toggle` | `bloodtype` | `done`, `unchanged` | Show the floating note, or close it. |
+| `notes.delete` | `bloodtype` | `done`, `unchanged` | Move note NAME to the Trash. |
 
 ## Types
 
@@ -549,9 +578,9 @@ An image with its source and how to draw it. Give exactly one source: `glyph`, `
 |---|---|---|
 | `glyph?` | `string` | A short text glyph (an emoji or symbol). |
 | `symbol?` | `string` | A Lucide line icon by name (`camera`, `folder-open`; every icon at https://lucide.dev/icons), drawn in the text's colour or `tint`. Blood Type bundles the whole set, so it draws the same on every OS; an unknown name draws `fallback`. |
-| `url?` | `string` | An `https://` (or `http://`) PNG, JPEG, GIF, WebP or ICO. Downloaded once and cached on disk; needs no permission. |
+| `url?` | `string` | An `https://` (or `http://`) PNG, JPEG, GIF, WebP, ICO or SVG, downloaded once and cached on disk, or a `data:image/` address that holds one. Needs no permission. |
 | `asset?` | `string` | A picture file inside the plugin's folder, relative to it (`assets/logo.png`). |
-| `file?` | `string` | A picture file by absolute path (`~/` allowed): PNG, JPEG, GIF, WebP or ICO. |
+| `file?` | `string` | A picture file by absolute path (`~/` allowed): PNG, JPEG, GIF, WebP, ICO or SVG. |
 | `fileIcon?` | `string` | The OS icon of any file or folder, by path (`~/` allowed): what Finder shows for it. |
 | `app?` | `string` | An app's icon, by bundle id (`com.apple.Safari`), name (`Safari`) or path. |
 | `color?` | `Color` | A swatch filled with this colour (a grid of colours, a status dot). |
@@ -562,7 +591,7 @@ An image with its source and how to draw it. Give exactly one source: `glyph`, `
 
 ### Image
 
-An image anywhere the UI takes an `icon`. A string is a glyph, except that an `http(s)://` string is a URL; use an `ImageSpec` for anything else.
+An image anywhere the UI takes an `icon`. A string is a glyph, except that an `http(s)://` or `data:image/` string is a URL; use an `ImageSpec` for anything else.
 
 ```ts
 type Image = string | ImageSpec;
@@ -888,6 +917,36 @@ A screen the host draws from data, with an action panel and a back stack.
 | `onDropdownChange?` | `(value: string, props: any) => void \| Nav \| Promise<void \| Nav>` | Runs when the user picks in the search bar's dropdown, before the view renders again with the new `filter`. |
 | `onLoadMore?` | `(props: any, query: string, filter: string \| null) => ViewData \| Promise<ViewData>` | For views with `pagination`: returns the view's data again with the next page added. |
 
+### WidgetSpec
+
+A card over root search while nothing is typed. The user picks up to three; none shows until then. Blood Type draws it from the data `render` last returned, kept between runs, so opening the launcher never waits for a plugin.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Unique within the plugin. The user picks it as `<plugin id>.<id>`. |
+| `title` | `string` | Its name in Settings, and the card's heading. |
+| `description?` | `string` | One line for Settings: what it shows. |
+| `icon?` | `Image` | Drawn before the heading. |
+| `every?` | `string \| number` | How old the data may be when the launcher opens before `render` runs again (`"30s"`, `"10m"`, or seconds; default `"10m"`; 0 asks on each open). Nothing runs while the launcher is hidden. |
+| `render` | `() => WidgetData \| null \| Promise<WidgetData \| null>` | Returns what the card shows. Null leaves only the heading. Never ask the user for a permission here. |
+| `onAction?` | `(action: string) => void \| Nav \| Promise<void \| Nav>` | Runs a Plugin action of the card. Return a `Nav` to open a view or close the launcher; the card is asked again afterwards. |
+
+### WidgetData
+
+What a widget's card shows. Text stays on one line and is cut where the card ends.
+
+| Field | Type | Description |
+|---|---|---|
+| `title?` | `string` | The heading, in place of the widget's title. |
+| `value?` | `string` | The one thing to read at a glance, drawn large. |
+| `subtitle?` | `string` | A quieter line under it. |
+| `lines?` | `string[]` | Up to three small lines, for a card that is a short list. A card has room for a `value`, a `subtitle` and one line, or for three lines. |
+| `progress?` | `number` | From 0 to 1, drawn as a bar at the card's foot. |
+| `image?` | `Image` | A picture at the card's left, such as a cover. |
+| `date?` | `number` | A moment (ms since the epoch) drawn from now at the card's top right: "in 12m", "3h". |
+| `expires?` | `number` | A moment (ms since the epoch) from which the data no longer holds: the card stays empty until `render` answered again. |
+| `actions?` | `ActionSpec[]` | Up to three. The first runs on ↵ and on a click; those with an icon also draw as buttons. Every kind but Submenu, PickDate and ToggleQuickLook. |
+
 ### FallbackSpec
 
 A row shown under the results (and alone when nothing matches): "Search the web for …".
@@ -917,6 +976,7 @@ When a background task runs. Watchers run only while a task needs them; nothing 
 - `{ every }`: every interval (at least 10 seconds), counted from the last run, also across restarts. A number is seconds; a string has a unit: `"30s"`, `"10m"`, `"2h"`, `"1d"`.
 - `{ at, days? }`: at local times of day (`"09:00"`, or a list), on `days` (`"daily"`, the default, `"weekdays"`, `"weekends"`, or a list of `"mon"`…`"sun"`).
 - `"clipboard"`: each new copy, with its text (needs `clipboard.read`); password managers' entries never arrive.
+- `{ clipboard: "all" }`: also copied files and pictures. A picture is saved as a PNG in `clipboard/` in the plugin's support folder, named by its content; `Clipboard.KeepImages` deletes the ones no longer needed.
 - `"calendar"`: the user's calendars or events changed, or the computer woke (needs `calendar`).
 - `{ files, glob? }`: files changed in a folder (`~` for home; needs `files.watch:<folder>` naming it or a folder above it), optionally only names matching `glob` (`*.pdf`).
 - `{ app, bundle? }`: an app `"launched"`, `"quit"` or was `"activated"` (came to the front), optionally only the app with that bundle id (needs `apps.watch`).
@@ -928,7 +988,7 @@ When a background task runs. Watchers run only while a task needs them; nothing 
 Missed times (`every`, `at`, `next` while asleep or quit) run once on wake or start, with `late: true`, never as a burst.
 
 ```ts
-type TaskTrigger = "start" | "clipboard" | "calendar" | "wake" | "sleep" | "lock" | "unlock" | "power" | "network" | { every: number | string } | { at: string | string[]; days?: "daily" | "weekdays" | "weekends" | string[] } | { files: string; glob?: string } | { app: "launched" | "quit" | "activated"; bundle?: string } | { battery: { below: number } } | { mcp: string; event: string; args?: Record<string, unknown> };
+type TaskTrigger = "start" | "clipboard" | "calendar" | "wake" | "sleep" | "lock" | "unlock" | "power" | "network" | { every: number | string } | { at: string | string[]; days?: "daily" | "weekdays" | "weekends" | string[] } | { files: string; glob?: string } | { app: "launched" | "quit" | "activated"; bundle?: string } | { battery: { below: number } } | { clipboard: "all" } | { mcp: string; event: string; args?: Record<string, unknown> };
 ```
 
 ### TaskEvent
@@ -941,10 +1001,12 @@ What fired a background task's run.
 | `late?` | `boolean` | `every`, `at` and `next`: the time passed while the computer slept or Blood Type was quit, so the run is late. |
 | `scheduled?` | `number` | `every`, `at` and `next`: when the run was due (ms since the epoch). |
 | `text?` | `string` | `clipboard`: the copied text. |
+| `files?` | `string[]` | `{ clipboard: "all" }`: the paths of the copied files. |
+| `image?` | `{ path: string; width: number; height: number; bytes: number }` | `{ clipboard: "all" }`: the copied picture, saved as a PNG. |
 | `paths?` | `string[]` | `files`: the files that changed (those still waiting while a run went on are gathered into the next run). |
 | `kind?` | `"launched" \| "quit" \| "activated"` | `app`: what happened. |
 | `bundleId?` | `string` | `app`: the app's bundle id. |
-| `name?` | `string` | `app`: the app's name. |
+| `name?` | `string` | `app`: the app's name. `clipboard`: the app in front when the copy was made, when known. |
 | `onBattery?` | `boolean` | `power` and `battery`: whether the computer runs on its battery. |
 | `level?` | `number` | `power` and `battery`: the battery's charge in percent, when there is a battery. |
 | `charging?` | `boolean` | `power` and `battery`: whether the battery is charging. |
@@ -1170,6 +1232,8 @@ Where the plugin runs.
 | `bloodtypeVersion` | `string` | Blood Type's version. |
 | `platform` | `"macos" \| "linux"` | The operating system. |
 | `supportPath` | `string` | A folder of the plugin's own for files it keeps (created on first read). `Store` suits small values better. |
+| `pluginPath` | `string` | The folder the plugin itself is in, for a program it starts that needs one of its files. Read-only for a built-in plugin. |
+| `pluginsPath` | `string` | The folder that holds the user's own plugins. |
 | `builtIn` | `boolean` | Whether the plugin ships with Blood Type (otherwise it is the user's own, from the plugins folder). |
 
 ### OAuthSpec
@@ -1212,6 +1276,7 @@ One of the user's calendars.
 | `title` | `string` | Its name ("Work"). |
 | `color` | `string` | Its colour as `#rrggbb`. |
 | `source` | `string` | The account it belongs to ("iCloud", an email address). |
+| `writable` | `boolean` | Whether it takes new events. A holiday or birthday calendar doesn't. |
 
 ### CalendarStatus
 

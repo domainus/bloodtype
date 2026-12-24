@@ -1,0 +1,95 @@
+import { expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import past from "../../plugins/browser/history.js";
+import marks from "../../plugins/browser/bookmarks.js";
+import tabs from "../../plugins/browser/tabs.js";
+import { browserHome } from "./browser-fixture";
+import { calls, load } from "./harness";
+
+function home(mac: boolean) {
+    const dir = mkdtempSync(`${tmpdir()}/it's home `);
+    browserHome(dir, mac);
+    return dir;
+}
+const titles = (v: any) => v.items.map((i: any) => i.title);
+
+test("an SQL question holds what is typed as text alone", () => {
+    expect(past.literal("a'; DROP TABLE urls; --\n\0")).toBe("'a''; DROP TABLE urls; --  '");
+    expect(past.question("chromium", "50%_\\ it's", 5)).toContain("(title LIKE '%50\\%\\_\\\\%' ESCAPE '\\' OR url LIKE '%50\\%\\_\\\\%' ESCAPE '\\') AND (title LIKE '%it''s%'");
+});
+
+test("bookmarks of every browser and profile, on Linux with Flatpak", async () => {
+    const h = load("browser", { platform: "linux", env: { HOME: home(false) } });
+    const all = await h.views.bookmarks.render({}, "", null);
+    expect(all.dropdown.items.map((i: any) => i.title)).toEqual(["All Browsers", "Google Chrome · Work", "Google Chrome · Home", "Brave Browser", "Firefox"]);
+    expect(titles(all)).toEqual(["Blood Language", "MDN Web Docs", 'It\'s 100% "fine"', "Recipes", "Flatpak page", "News", "Mozilla"]);
+    expect(all.items.map((i: any) => i.accessories[0]?.text)).toEqual([undefined, "Docs / Web", undefined, undefined, undefined, "Reading", undefined]);
+    expect(titles(h.views.bookmarks.onSearch("web docs", {}, null))).toEqual(["MDN Web Docs"]);
+    expect(titles(h.views.bookmarks.onSearch("", {}, all.dropdown.items[2].value))).toEqual(["Recipes"]);
+    h.views.bookmarks.onSearch("recipes", {}, null);
+    expect(await h.views.bookmarks.onAction("open", "0")).toEqual({ close: true });
+    expect(calls(h, "Open.With")).toEqual([["https://cooking.example/", "Google Chrome"]]);
+});
+
+test.if(process.platform === "darwin")("Safari's bookmarks and history on macOS, or why not", async () => {
+    const dir = home(true);
+    const h = load("browser", { platform: "macos", env: { HOME: dir }, prefs: { history: true } });
+    const all = await h.views.bookmarks.render({}, "", null);
+    const safari = all.dropdown.items.at(-1);
+    expect(safari.title).toBe("Safari");
+    const own = h.views.bookmarks.onSearch("", {}, safari.value);
+    expect(own.items.map((i: any) => [i.title, i.tooltip, i.accessories[0]?.text])).toEqual([["Tom & Jerry", "https://tj.example/?a=1&b=2", undefined], ["Later", "https://later.example/", "Reading List"]]);
+    const seen = await h.views.history.render({}, "", null);
+    expect(seen.items.map((i: any) => [i.title, new Date(i.accessories[0].date).toISOString()])).toEqual([["Mozilla", "2026-12-24T09:00:00.000Z"], ["Apple", "2026-12-24T08:00:00.000Z"], ["Release notes", "2026-12-23T10:00:00.000Z"], ["100% done; it's", "2026-12-20T10:00:00.000Z"]]);
+    chmodSync(`${dir}/Library/Safari`, 0);
+    const denied = await h.views.bookmarks.render({}, "", safari.value);
+    chmodSync(`${dir}/Library/Safari`, 0o700);
+    expect(denied.emptyView.title).toBe("Safari Needs Full Disk Access");
+    expect(titles(await h.views.bookmarks.render({}, "tom", null))).toEqual(["Tom & Jerry"]);
+});
+
+test("history is off until it is turned on, and then never written to or kept", async () => {
+    const dir = home(false);
+    const h = load("browser", { platform: "linux", env: { HOME: dir, TMPDIR: mkdtempSync(`${tmpdir()}/copies `) } });
+    const off = await h.views.history.render({}, "x", null);
+    expect(off.emptyView.title).toBe("History Search Is Off");
+    expect(calls(h, "Process.Run")).toEqual([]);
+    h.prefs.history = true;
+    await h.views.history.render({}, "", null);
+    expect(titles(await h.views.history.onSearch("100% it's", {}, null))).toEqual(["100% done; it's"]);
+    expect(titles(await h.views.history.onSearch("' OR 1=1 --", {}, null))).toEqual([]);
+    expect(titles(await h.views.history.onSearch("release", {}, null))).toEqual(["Release notes"]);
+    expect(readdirSync(h.env.TMPDIR)).toEqual([]);
+    expect(readdirSync(`${dir}/.config/google-chrome/Default`).sort()).toEqual(["Bookmarks", "History"]);
+});
+
+test("many bookmarks search quickly", () => {
+    const all = Array.from({ length: 20000 }, (_, i) => ({ title: `Page number ${i}`, url: `https://example.com/${i}`, folder: "" }));
+    expect(marks.search(all, "page 19999", 10).map((m: any) => m.title)).toEqual(["Page number 19999"]);
+});
+
+// The scripts run against stand-ins for the apps: the user's own browsers are never asked here.
+function fakeApp(titleKey: string) {
+    const window = (id: number, pages: [string, string][]) => {
+        const all = pages.map(([title, url]) => ({ title, url }));
+        const w: any = { id: () => id, tabs: Object.assign(all, { url: () => all.map((t) => t.url), [titleKey]: () => all.map((t) => t.title) }) };
+        return w;
+    };
+    const windows = [window(7, [["A", "https://a/"], ["B", "https://b/"]]), { id: () => 8, get tabs(): any { throw new Error("no tabs"); } }, window(9, [["C", "https://c/"]])];
+    return { windows: () => windows, running: () => true, activated: false, activate() { this.activated = true; } } as any;
+}
+const run = (script: string, app: any, argv: string[]) => new Function("Application", `${script}; return run`)(() => app)(argv);
+
+test("tabs are listed and brought forward", () => {
+    const app = fakeApp("title");
+    expect(JSON.parse(run(tabs.LIST, app, ["chromium", "Google Chrome"])).map((t: any) => [t.window, t.index, t.title])).toEqual([["7", 0, "A"], ["7", 1, "B"], ["9", 0, "C"]]);
+    // It moved since: found by its address.
+    expect(run(tabs.FOCUS, app, ["chromium", "Google Chrome", "7", "0", "https://b/"])).toBe("ok");
+    expect([app.windows()[0].activeTabIndex, app.windows()[0].index, app.activated]).toEqual([2, 1, true]);
+    expect(run(tabs.FOCUS, app, ["chromium", "Google Chrome", "9", "0", "https://gone/"])).toBe("gone");
+    const safari = fakeApp("name");
+    expect(JSON.parse(run(tabs.LIST, safari, ["safari", "Safari"])).length).toBe(3);
+    expect(run(tabs.FOCUS, safari, ["safari", "Safari", "9", "0", "https://c/"])).toBe("ok");
+    expect(safari.windows()[2].currentTab.title).toBe("C");
+});

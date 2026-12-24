@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "focus"
+name = "Focus"
+version = "0.1.0"
+contract = "0.4"
+description = "Focus sessions: a goal, a length, and the apps and websites to keep away until it is over."
+permissions = ["apps", "apps.watch", "process", "bloodtype", "notifications"]

@@ -12,6 +12,8 @@ export class BuildError extends Error {
 
 export class Report {
   all: Diagnostic[] = [];
+  /** It builds for the sandbox, but part of it would be refused there. */
+  misfit = false;
   error(message: string): void { this.all.push({ level: "error", message }); }
   warn(message: string): void { this.all.push({ level: "warning", message }); }
   /** Throws when anything so far was an error. */

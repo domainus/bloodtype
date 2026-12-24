@@ -167,11 +167,11 @@ interface ImageSpec {
     glyph?: string;
     /** A Lucide line icon by name (`camera`, `folder-open`; every icon at https://lucide.dev/icons), drawn in the text's colour or `tint`. Blood Type bundles the whole set, so it draws the same on every OS; an unknown name draws `fallback`. */
     symbol?: string;
-    /** An `https://` (or `http://`) PNG, JPEG, GIF, WebP or ICO. Downloaded once and cached on disk; needs no permission. */
+    /** An `https://` (or `http://`) PNG, JPEG, GIF, WebP, ICO or SVG, downloaded once and cached on disk, or a `data:image/` address that holds one. Needs no permission. */
     url?: string;
     /** A picture file inside the plugin's folder, relative to it (`assets/logo.png`). */
     asset?: string;
-    /** A picture file by absolute path (`~/` allowed): PNG, JPEG, GIF, WebP or ICO. */
+    /** A picture file by absolute path (`~/` allowed): PNG, JPEG, GIF, WebP, ICO or SVG. */
     file?: string;
     /** The OS icon of any file or folder, by path (`~/` allowed): what Finder shows for it. */
     fileIcon?: string;
@@ -189,7 +189,7 @@ interface ImageSpec {
     fallback?: Image;
 }
 
-/** An image anywhere the UI takes an `icon`. A string is a glyph, except that an `http(s)://` string is a URL; use an `ImageSpec` for anything else. */
+/** An image anywhere the UI takes an `icon`. A string is a glyph, except that an `http(s)://` or `data:image/` string is a URL; use an `ImageSpec` for anything else. */
 type Image = string | ImageSpec;
 
 /** One row of data the host ranks with the launcher's own search. */
@@ -592,6 +592,46 @@ interface ViewSpec {
     onLoadMore?: (props: any, query: string, filter: string | null) => ViewData | Promise<ViewData>;
 }
 
+/** A card over root search while nothing is typed. The user picks up to three; none shows until then. Blood Type draws it from the data `render` last returned, kept between runs, so opening the launcher never waits for a plugin. */
+interface WidgetSpec {
+    /** Unique within the plugin. The user picks it as `<plugin id>.<id>`. */
+    id: string;
+    /** Its name in Settings, and the card's heading. */
+    title: string;
+    /** One line for Settings: what it shows. */
+    description?: string;
+    /** Drawn before the heading. */
+    icon?: Image;
+    /** How old the data may be when the launcher opens before `render` runs again (`"30s"`, `"10m"`, or seconds; default `"10m"`; 0 asks on each open). Nothing runs while the launcher is hidden. */
+    every?: string | number;
+    /** Returns what the card shows. Null leaves only the heading. Never ask the user for a permission here. */
+    render: () => WidgetData | null | Promise<WidgetData | null>;
+    /** Runs a Plugin action of the card. Return a `Nav` to open a view or close the launcher; the card is asked again afterwards. */
+    onAction?: (action: string) => void | Nav | Promise<void | Nav>;
+}
+
+/** What a widget's card shows. Text stays on one line and is cut where the card ends. */
+interface WidgetData {
+    /** The heading, in place of the widget's title. */
+    title?: string;
+    /** The one thing to read at a glance, drawn large. */
+    value?: string;
+    /** A quieter line under it. */
+    subtitle?: string;
+    /** Up to three small lines, for a card that is a short list. A card has room for a `value`, a `subtitle` and one line, or for three lines. */
+    lines?: string[];
+    /** From 0 to 1, drawn as a bar at the card's foot. */
+    progress?: number;
+    /** A picture at the card's left, such as a cover. */
+    image?: Image;
+    /** A moment (ms since the epoch) drawn from now at the card's top right: "in 12m", "3h". */
+    date?: number;
+    /** A moment (ms since the epoch) from which the data no longer holds: the card stays empty until `render` answered again. */
+    expires?: number;
+    /** Up to three. The first runs on ↵ and on a click; those with an icon also draw as buttons. Every kind but Submenu, PickDate and ToggleQuickLook. */
+    actions?: ActionSpec[];
+}
+
 /** A row shown under the results (and alone when nothing matches): "Search the web for …". */
 interface FallbackSpec {
     /** Unique within the plugin. */
@@ -620,6 +660,7 @@ interface BackgroundTaskSpec {
 - `{ every }`: every interval (at least 10 seconds), counted from the last run, also across restarts. A number is seconds; a string has a unit: `"30s"`, `"10m"`, `"2h"`, `"1d"`.
 - `{ at, days? }`: at local times of day (`"09:00"`, or a list), on `days` (`"daily"`, the default, `"weekdays"`, `"weekends"`, or a list of `"mon"`…`"sun"`).
 - `"clipboard"`: each new copy, with its text (needs `clipboard.read`); password managers' entries never arrive.
+- `{ clipboard: "all" }`: also copied files and pictures. A picture is saved as a PNG in `clipboard/` in the plugin's support folder, named by its content; `Clipboard.KeepImages` deletes the ones no longer needed.
 - `"calendar"`: the user's calendars or events changed, or the computer woke (needs `calendar`).
 - `{ files, glob? }`: files changed in a folder (`~` for home; needs `files.watch:<folder>` naming it or a folder above it), optionally only names matching `glob` (`*.pdf`).
 - `{ app, bundle? }`: an app `"launched"`, `"quit"` or was `"activated"` (came to the front), optionally only the app with that bundle id (needs `apps.watch`).
@@ -629,7 +670,7 @@ interface BackgroundTaskSpec {
 - `{ mcp, event, args? }`: an MCP server set up in OpenCode reported `event`, optionally only those `args` picks (needs `mcp.events`). `MCP.Events(server)` lists what a server reports; few do yet. OpenCode follows the event with no model, so it costs nothing, and events from while Blood Type was quit arrive when it starts. `"start"` beside it is the place to catch up on what is older.
 
 Missed times (`every`, `at`, `next` while asleep or quit) run once on wake or start, with `late: true`, never as a burst. */
-type TaskTrigger = "start" | "clipboard" | "calendar" | "wake" | "sleep" | "lock" | "unlock" | "power" | "network" | { every: number | string } | { at: string | string[]; days?: "daily" | "weekdays" | "weekends" | string[] } | { files: string; glob?: string } | { app: "launched" | "quit" | "activated"; bundle?: string } | { battery: { below: number } } | { mcp: string; event: string; args?: Record<string, unknown> };
+type TaskTrigger = "start" | "clipboard" | "calendar" | "wake" | "sleep" | "lock" | "unlock" | "power" | "network" | { every: number | string } | { at: string | string[]; days?: "daily" | "weekdays" | "weekends" | string[] } | { files: string; glob?: string } | { app: "launched" | "quit" | "activated"; bundle?: string } | { battery: { below: number } } | { clipboard: "all" } | { mcp: string; event: string; args?: Record<string, unknown> };
 
 /** What fired a background task's run. */
 interface TaskEvent {
@@ -641,13 +682,17 @@ interface TaskEvent {
     scheduled?: number;
     /** `clipboard`: the copied text. */
     text?: string;
+    /** `{ clipboard: "all" }`: the paths of the copied files. */
+    files?: string[];
+    /** `{ clipboard: "all" }`: the copied picture, saved as a PNG. */
+    image?: { path: string; width: number; height: number; bytes: number };
     /** `files`: the files that changed (those still waiting while a run went on are gathered into the next run). */
     paths?: string[];
     /** `app`: what happened. */
     kind?: "launched" | "quit" | "activated";
     /** `app`: the app's bundle id. */
     bundleId?: string;
-    /** `app`: the app's name. */
+    /** `app`: the app's name. `clipboard`: the app in front when the copy was made, when known. */
     name?: string;
     /** `power` and `battery`: whether the computer runs on its battery. */
     onBattery?: boolean;
@@ -886,6 +931,10 @@ interface EnvironmentInfo {
     platform: "macos" | "linux";
     /** A folder of the plugin's own for files it keeps (created on first read). `Store` suits small values better. */
     supportPath: string;
+    /** The folder the plugin itself is in, for a program it starts that needs one of its files. Read-only for a built-in plugin. */
+    pluginPath: string;
+    /** The folder that holds the user's own plugins. */
+    pluginsPath: string;
     /** Whether the plugin ships with Blood Type (otherwise it is the user's own, from the plugins folder). */
     builtIn: boolean;
 }
@@ -927,6 +976,8 @@ interface CalendarInfo {
     color: string;
     /** The account it belongs to ("iCloud", an email address). */
     source: string;
+    /** Whether it takes new events. A holiday or birthday calendar doesn't. */
+    writable: boolean;
 }
 
 /** The user's answer to an event: `organizer` for their own event, `none` for an event with no invitees. */
@@ -1118,12 +1169,22 @@ interface ClipboardService {
     WriteText(text: string): Promise<void>;
     /** The clipboard's text. Needs `clipboard.read` in `permissions`. */
     ReadText(): Promise<string>;
+    /** Copies files and folders (`~` is home), as a file manager does. Rejects naming the first that isn't there. Needs `clipboard.write` in `permissions`. */
+    WriteFiles(paths: string[]): Promise<void>;
+    /** Copies the picture in a file (`~` is home): a PNG as it is; macOS turns any other into one. Needs `clipboard.write` in `permissions`. */
+    WriteImage(path: string): Promise<void>;
+    /** Tidies the pictures the `{ clipboard: "all" }` trigger saved for this plugin: deletes each one whose path isn't in `keep`, but for those of the last two minutes, whose event may still be on its way, and at once each one in `drop`. Needs `clipboard.read` in `permissions`. */
+    KeepImages(keep: string[], drop?: string[]): Promise<void>;
 }
 
 /** Types into the app the user came from. `ctx.GetService("Paste")`. */
 interface PasteService {
     /** Hides the launcher and pastes `text` into the previous app (the clipboard keeps it); `options.cursor` then moves the caret back into it. Needs `clipboard.write` in `permissions`. */
     Text(text: string, options?: PasteOptions): Promise<void>;
+    /** The same with files, as `Clipboard.WriteFiles` copies them. Needs `clipboard.write` in `permissions`. */
+    Files(paths: string[]): Promise<void>;
+    /** The same with a picture, as `Clipboard.WriteImage` copies it. Needs `clipboard.write` in `permissions`. */
+    Image(path: string): Promise<void>;
 }
 
 /** HTTP requests, only to hosts the manifest lists as `net:<host>`. `ctx.GetService("Http")`. */
@@ -1158,7 +1219,7 @@ interface AccessibilityService {
     Request(): Promise<void>;
 }
 
-/** Other apps' windows (OS accessibility; macOS asks once for Accessibility access). `ctx.GetService("Windows")`. */
+/** Other apps' windows (OS accessibility; macOS asks once for Accessibility access). On Linux `List`, `Focus`, `Minimize`, `Close` and `SetFullscreen` work on KDE Plasma and X11, and reject elsewhere. `ctx.GetService("Windows")`. */
 interface WindowsService {
     /** The previous app's windows, or every app's with `all`. Needs `accessibility` in `permissions`. */
     List(all?: boolean): Promise<WindowInfo[]>;
@@ -1166,6 +1227,10 @@ interface WindowsService {
     Focused(pid?: number): Promise<WindowInfo | undefined>;
     /** Brings a window forward. Needs `accessibility` in `permissions`. */
     Focus(window: WindowRef): Promise<void>;
+    /** Minimizes a window. Needs `accessibility` in `permissions`. */
+    Minimize(window: WindowRef): Promise<void>;
+    /** Closes a window, as its close button does: the app may ask about unsaved work. Needs `accessibility` in `permissions`. */
+    Close(window: WindowRef): Promise<void>;
     /** Moves and resizes a window, and resolves with where it really landed (apps round sizes to their own grid or keep a minimum size). Needs `accessibility` in `permissions`. */
     Move(window: WindowRef, frame: Frame, options?: MoveOptions): Promise<Frame>;
     /** Enters or leaves the OS's own fullscreen. Resolves once the window says it has switched; the animation runs on for about half a second after. Needs `accessibility` in `permissions`. */
@@ -1184,12 +1249,14 @@ interface MenusService {
 
 /** Running apps, and the app the user came from. To find or open an installed app, use `BloodType.Run("actions", { prefix: "app:" })` and `BloodType.Run("run", { action })`. `ctx.GetService("Apps")`. */
 interface AppsService {
-    /** Running apps with a user interface. */
+    /** Running apps with a user interface. On Linux those with a window, on KDE Plasma and X11; none elsewhere. */
     Running(): Promise<RunningApp[]>;
     /** The app that was frontmost when Blood Type opened: the one paste, menus and the selection act on. `undefined` when none was (or it isn't known yet). */
     Frontmost(): Promise<RunningApp | undefined>;
     /** Quits a running app. Needs `apps` in `permissions`. */
     Quit(pid: number, force?: boolean): Promise<void>;
+    /** Hides a running app; on Linux its windows are minimized. Needs `apps` in `permissions`. */
+    Hide(pid: number): Promise<void>;
 }
 
 /** File search over the OS's own index (Spotlight on macOS, `plocate` on Linux), inside the folders set in the Files plugin's preferences. `ctx.GetService("Files")`. */
@@ -1202,6 +1269,12 @@ interface FilesService {
     Trash(paths: string | string[]): Promise<void>;
 }
 
+/** What is in a picture. `ctx.GetService("Images")`. */
+interface ImagesService {
+    /** The text in a picture file (`~` is home), a line for each line of it, or an empty string: macOS's Vision, or `tesseract` on Linux, and rejects naming that when it isn't installed. The first call after a restart can take macOS half a minute. Needs `files.search` in `permissions`. */
+    Text(path: string): Promise<string>;
+}
+
 /** What is selected in the app the user came from: text, or files in Finder. `ctx.GetService("Selection")`. */
 interface SelectionService {
     /** The selected text. Needs `selection` in `permissions`. */
@@ -1210,7 +1283,7 @@ interface SelectionService {
     Files(): Promise<string[]>;
 }
 
-/** Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute. Restart, shut down and log out happen at once: confirm first. `ctx.GetService("System")`. */
+/** Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute, set-volume:<0-100>, play-pause, next-track, previous-track, toggle-bluetooth, hide-others (hides every app but the one in front). Restart, shut down and log out happen at once: confirm first. `ctx.GetService("System")`. */
 interface SystemService {
     /** Runs one. Resolves with a short note on where it landed (`Dark appearance`, `Trash is already empty`), or an empty string. Needs `system` in `permissions`. */
     Run(name: string): Promise<string>;
@@ -1220,6 +1293,14 @@ interface SystemService {
 interface ProcessService {
     /** Runs and waits (30 s by default; `options.timeout` changes it). The program is looked up on the `PATH` the user's login shell sets, so tools from Homebrew or rustup are found even when Blood Type was started from the Dock. Rejects when it isn't installed, `cwd` isn't a folder or it runs out of time (it is stopped); a non-zero exit resolves, with its `status`. Needs `process` in `permissions`. */
     Run(program: string, args?: string[], options?: ProcessOptions): Promise<ProcessResult>;
+    /** Starts a program that stays, and resolves with its id: a helper to talk to in lines through its input and output, at no start-up cost for each. It ends (its input closes, and two seconds later it is stopped) with `Close`, when the plugin stops or reloads, and when Blood Type quits. Found and started as `Run` does, without `stdin` and `timeout`. Needs `process` in `permissions`. */
+    Open(program: string, args?: string[], options?: ProcessOptions): Promise<string>;
+    /** Sends one line to the program's input. Rejects when it has ended. Needs `process` in `permissions`. */
+    Write(id: string, line: string): Promise<void>;
+    /** Waits, however long, until the program printed whole lines, and resolves with all since the last `Read`; `null` once it has ended. What it wrote to its error output then goes to the plugin's log. One `Read` at a time. Needs `process` in `permissions`. */
+    Read(id: string): Promise<string[] | null>;
+    /** Ends the program. Needs `process` in `permissions`. */
+    Close(id: string): Promise<void>;
 }
 
 /** The MCP servers the user set up in OpenCode, called with no model. OpenCode holds every connection and sign-in; Blood Type passes the call through it, so OpenCode's own permission rules still apply. `ctx.GetService("MCP")`. */
@@ -1266,6 +1347,11 @@ declare namespace BloodType {
      */
     background: Array<ChatInfo>, };
     type AiState = "connecting" | "unavailable" | "idle" | "sending" | "answering" | "approving" | "asking" | "failed";
+    type WidgetReport = { id: string, title: string, plugin: string, description: string, 
+    /**
+     * Its place from the left, 1 first; null when it doesn't show.
+     */
+    place: number | null, updated_ms?: number, error?: string, };
     type AliasInfo = { action: string, alias: string, };
     type CalcReading = { 
     /**
@@ -1311,7 +1397,7 @@ declare namespace BloodType {
     /**
      * Whether shortcuts draw the chord as ✦.
      */
-    glyph?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch", camera?: string, } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, bare?: boolean, } | { "command": "ai.stop", chat?: string, } | { "command": "ai.switch" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.answer", text: string, } | { "command": "ai.dismiss" } | { "command": "ai.copy", turn?: number, } | { "command": "ai.save", turn?: number, title?: string, answer?: boolean, } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "ai.models" } | { "command": "ai.model", model: string, } | { "command": "ai.attach", files: Array<string>, } | { "command": "ai.servers" } | { "command": "quit" };
+    glyph?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch", camera?: string, } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, bare?: boolean, } | { "command": "ai.stop", chat?: string, } | { "command": "ai.switch" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.answer", text: string, } | { "command": "ai.dismiss" } | { "command": "ai.copy", turn?: number, } | { "command": "ai.save", turn?: number, title?: string, answer?: boolean, } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "ai.models" } | { "command": "ai.model", model: string, } | { "command": "ai.attach", files: Array<string>, } | { "command": "ai.servers" } | { "command": "widgets.list" } | { "command": "widgets.set", ids: Array<string>, } | { "command": "notes.list", query?: string, } | { "command": "notes.show", name: string, } | { "command": "notes.new", text?: string, } | { "command": "notes.open", name?: string, } | { "command": "notes.toggle" } | { "command": "notes.delete", name: string, } | { "command": "quit" };
     type ErrorCode = "not-found" | "invalid" | "busy" | "conflict" | "outdated" | "timeout" | "not-running" | "failed";
     type GrantChoice = "allow" | "deny" | "reset";
     type HotkeyInfo = { action: string, title: string, chord: string | null, default: string | null, 
@@ -1323,7 +1409,11 @@ declare namespace BloodType {
     /**
      * The app's bundle or the file it opens, for items that open one.
      */
-    path: string | null, alias: string | null, hotkey: string | null, };
+    path: string | null, alias: string | null, hotkey: string | null, 
+    /**
+     * A note (`notes.list`): when it changed, and how it starts, at most 4,000 bytes.
+     */
+    changed_ms?: number, text?: string, };
     type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]?: JsonValue } | null;
     type LauncherReport = { phase: string, picked: number, query: string, 
     /**
@@ -1411,7 +1501,7 @@ declare namespace BloodType {
      */
     value: JsonValue | null, };
     type PrefType = "text" | "secret" | "checkbox" | "dropdown";
-    type Reply = { "reply": "done", message: string, } | { "reply": "unchanged", message: string, } | { "reply": "status" } & StatusReport | { "reply": "launcher" } & LauncherReport | { "reply": "items", items: Array<ItemInfo>, micros: number, } | { "reply": "calc" } & CalcReport | { "reply": "hotkeys", hotkeys: Array<HotkeyInfo>, } | { "reply": "aliases", aliases: Array<AliasInfo>, } | { "reply": "favorites", favorites: Array<ItemInfo>, } | { "reply": "themes" } & ThemesReport | { "reply": "theme" } & ThemeReport | { "reply": "plugins", plugins: Array<PluginInfo>, } | { "reply": "plugin" } & PluginReport | { "reply": "plugin-files", id: string, origin: PluginOrigin, files: { [key in string]?: string }, } | { "reply": "plugin-log", id: string, entries: Array<LogEntry>, } | { "reply": "prefs", prefs: Array<PrefInfo>, } | { "reply": "permissions", permissions: Array<PermissionInfo>, } | { "reply": "tasks", tasks: Array<TaskInfo>, } | { "reply": "ai" } & AiReport | { "reply": "chats", chats: Array<ChatInfo>, } | { "reply": "tools", tools: Array<ToolInfo>, } | { "reply": "models", models: Array<ModelInfo>, picked_default: boolean, } | { "reply": "servers", servers: Array<ServerInfo>, error?: string, } | { "reply": "answer", text: string, } | { "reply": "preview", shots: Array<Shot>, } | { "reply": "error", code: ErrorCode, message: string, };
+    type Reply = { "reply": "done", message: string, } | { "reply": "unchanged", message: string, } | { "reply": "status" } & StatusReport | { "reply": "launcher" } & LauncherReport | { "reply": "items", items: Array<ItemInfo>, micros: number, } | { "reply": "calc" } & CalcReport | { "reply": "hotkeys", hotkeys: Array<HotkeyInfo>, } | { "reply": "aliases", aliases: Array<AliasInfo>, } | { "reply": "favorites", favorites: Array<ItemInfo>, } | { "reply": "widgets", widgets: Array<WidgetReport>, } | { "reply": "themes" } & ThemesReport | { "reply": "theme" } & ThemeReport | { "reply": "plugins", plugins: Array<PluginInfo>, } | { "reply": "plugin" } & PluginReport | { "reply": "plugin-files", id: string, origin: PluginOrigin, files: { [key in string]?: string }, } | { "reply": "plugin-log", id: string, entries: Array<LogEntry>, } | { "reply": "prefs", prefs: Array<PrefInfo>, } | { "reply": "permissions", permissions: Array<PermissionInfo>, } | { "reply": "tasks", tasks: Array<TaskInfo>, } | { "reply": "ai" } & AiReport | { "reply": "chats", chats: Array<ChatInfo>, } | { "reply": "tools", tools: Array<ToolInfo>, } | { "reply": "models", models: Array<ModelInfo>, picked_default: boolean, } | { "reply": "servers", servers: Array<ServerInfo>, error?: string, } | { "reply": "answer", text: string, } | { "reply": "preview", shots: Array<Shot>, } | { "reply": "error", code: ErrorCode, message: string, };
     type Row = { 
     /**
      * What picking it runs: an action id, `fallback:<plugin>.<id>`, or `view-item:<n>`.
@@ -1685,6 +1775,22 @@ declare namespace BloodType {
         "ai.attach": { args: Args<"ai.attach">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** The MCP servers set up in OpenCode, which @NAME in root search and the "Ask NAME" commands (run ask:NAME) ask Quick AI with. Only reads: needs no permission. */
         "ai.servers": { args: Args<"ai.servers">; reply: Extract<Reply, { reply: "servers" }> };
+        /** Every widget the plugins offer, and which show over root search. Only reads: needs no permission. */
+        "widgets.list": { args: Args<"widgets.list">; reply: Extract<Reply, { reply: "widgets" }> };
+        /** Show the widgets ID over root search, in that order (three at most), or none. Needs `bloodtype` in `permissions`. */
+        "widgets.set": { args: Args<"widgets.set">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** The notes (Markdown files in one folder), or those with every one of WORDS, the last changed first. Needs `bloodtype` in `permissions`. */
+        "notes.list": { args: Args<"notes.list">; reply: Extract<Reply, { reply: "items" }> };
+        /** The text of note NAME. Needs `bloodtype` in `permissions`. */
+        "notes.show": { args: Args<"notes.show">; reply: Extract<Reply, { reply: "answer" }> };
+        /** Save a new note that says TEXT (its first line is its title), or open an empty one in the floating window. Needs `bloodtype` in `permissions`. */
+        "notes.new": { args: Args<"notes.new">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Show note NAME, or the last one, in the floating window. Needs `bloodtype` in `permissions`. */
+        "notes.open": { args: Args<"notes.open">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Show the floating note, or close it. Needs `bloodtype` in `permissions`. */
+        "notes.toggle": { args: Args<"notes.toggle">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Move note NAME to the Trash. Needs `bloodtype` in `permissions`. */
+        "notes.delete": { args: Args<"notes.delete">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
     }
     /** A command a plugin may send. */
     type Name = keyof Commands;
@@ -1713,6 +1819,7 @@ interface Services {
     Menus: MenusService;
     Apps: AppsService;
     Files: FilesService;
+    Images: ImagesService;
     Selection: SelectionService;
     System: SystemService;
     Process: ProcessService;
@@ -1734,6 +1841,8 @@ interface LauncherContext {
     AddItems(spec: ItemsSpec): void;
     /** Adds a List, Grid, Detail or Form screen, and a root-search command that opens it. */
     AddView(spec: ViewSpec): void;
+    /** Adds a small card the user can put over root search (Settings → Widgets). Callable any time; an id added twice replaces the first. */
+    AddWidget(spec: WidgetSpec): void;
     /** Adds a row offered for any query (shown alone when nothing matches). */
     AddFallback(spec: FallbackSpec): void;
     /** Adds (or replaces) a set of calculator names and phrases. Callable any time, not only in setup; the calculator picks it up on the next keystroke. */

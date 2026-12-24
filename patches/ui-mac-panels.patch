@@ -1,3 +1,5 @@
+diff --git a/ui/mac/shell_mac.m b/ui/mac/shell_mac.m
+index 6ca0146..9673ded 100644
 --- a/ui/mac/shell_mac.m
 +++ b/ui/mac/shell_mac.m
 @@ -2429,9 +2429,10 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti

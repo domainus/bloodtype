@@ -21,6 +21,7 @@ pub shareable extern service CalendarSys {
     @objc("title") fn title(thing: Ref) -> Option<Ref>
     @objc("source") fn source(calendar: Ref) -> Option<Ref>
     @objc("color") fn color(calendar: Ref) -> Option<Ref>
+    @objc("allowsContentModifications") fn writable(calendar: Ref) -> u8
     @objc_class("NSColorSpace") fn space_class() -> Ref
     @objc("sRGBColorSpace") fn srgb(class: Ref) -> Ref
     @objc("colorUsingColorSpace:") fn in_space(color: Ref, space: Ref) -> Option<Ref>
@@ -120,6 +121,7 @@ fn mac_calendars(port: CalendarPort) -> Vec<CalendarInfo> needs { Cf, CalendarSy
             title: text_of(CalendarSys.title(c)) ?? ""
             color: hex_of(c)
             source: if CalendarSys.source(c) is .Some(s) { text_of(CalendarSys.title(s)) ?? "" } else { "" }
+            writable: CalendarSys.writable(c) != 0
         })
     }
     out.sort_by_key { c => c.title.lower() }
