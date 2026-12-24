@@ -156,5 +156,5 @@ test "a favorite offers to move only where it can" {
     let c = sample()
     let _ = c.edit_favorites { mut f => f.add("app:safari") }
     let rows = root_rows(c, "", 0, [], [])
-    assert([a.title.clone() for a in for_row(c, rows[0], true, [])] == ["Open Application", "Show in Finder", "Remove from Favorites", "Set Alias…", "Set Hotkey…", "Uninstall Application"])
+    assert([a.title.clone() for a in for_row(c, rows[0], true, [])] == ["Open Application", "Show in Finder", "Notification Settings", "Remove from Favorites", "Set Alias…", "Set Hotkey…", "Uninstall Application"])
 }

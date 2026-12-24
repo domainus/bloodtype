@@ -32,6 +32,7 @@ priv fn perform(move job: Job, session: bloodtype.platform.Session, icons: str, 
         .Save(change) => try { change.run()?; .None } catch { std.sys.IoError { .. } => .Some(.Failed("Couldn't save to ${change.path().to_owned()}")) }
         .Launch(path) => try { bloodtype.os.launch(path, .None)?; .None } catch { bloodtype.os.Refused { why } => .Some(.Failed(why)) }
         .Reveal(path) => try { bloodtype.os.reveal(path)?; .None } catch { bloodtype.os.Refused { why } => .Some(.Failed(why)) }
+        .AppNotifications(bundle) => try { bloodtype.os.open_notification_settings(bundle)?; .None } catch { bloodtype.os.Refused { why } => .Some(.Failed(why)) }
         .Peek(path) => .Some(.Peek { path, holds: read_peek(expand_home(session, path)) })
         .Theme(does) => .Some(.Theme(theme_job(move does, resources, config)))
         .Settings(does) => match move settings_job(session, does) { .Some(news) => .Some(.Settings(news)), .None => .None }

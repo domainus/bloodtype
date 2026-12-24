@@ -59,6 +59,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `bloodtype window reset` | put the launcher back at its default spot (forget where it was dragged) |
 | `bloodtype diag capture [PATH]` | save a file with the state the launcher is in, without any text from it, to send along when something looks wrong |
 | `bloodtype apps rescan` | rescan installed applications |
+| `bloodtype apps notifications ACTION` | open System Settings at an app's notifications (macOS only) |
 | `bloodtype apps uninstall ACTION` | show an app and the files it would leave behind, for you to move to the Trash (macOS only) |
 | `bloodtype theme [list]` | the appearance (system, light, dark), the theme each uses, and every theme |
 | `bloodtype theme set THEME...` | use THEME (an id or name) for its appearance |

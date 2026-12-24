@@ -66,6 +66,8 @@ pub enum Job {
     Save { change: bloodtype.store.Change }
     Launch { path: str }
     Reveal { path: str }
+    /// Open System Settings at the notifications of the app with this bundle id.
+    AppNotifications { bundle: str }
     /// Read what Quick Look shows of a file.
     Peek { path: str }
     Theme { does: ThemeJob }

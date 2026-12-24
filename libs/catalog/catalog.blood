@@ -42,6 +42,12 @@ pub struct Item {
 /// The row's quiet detail: its subtitle, else its kind.
 pub fn Item.detail(i: Item) -> str { i.subtitle.clone() ?? i.kind.label() }
 
+/// An app's bundle id, which its key is made of. `.None` for an app without one: its key is its path.
+pub fn Item.bundle_id(i: Item) -> Option<str> {
+    if !(i.kind is .App) || i.target is .Some(path) && i.key == "app:${path}" { return .None }
+    .Some(i.key[4..i.key.len()].clone())
+}
+
 /// A source's items with their names folded, ready to publish.
 pub struct Slice {
     priv items: Vec<Item>

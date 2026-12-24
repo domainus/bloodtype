@@ -17,6 +17,7 @@ priv fn answered_by(mut s: State, command: bloodtype.control.Command, mut cmds: 
         .Items { does } => item_answer(mut s, does)
         .Plugins { does } => plugin_answer(mut s, does)
         .App(.AppsRescan) => { rescan(mut s); .Done("scanning installed apps") }
+        .App(.AppsNotifications { action }) => match app_notifications(mut s, action) { .Ok(told) => .Done(told), .Err(why) => .Error { code: .Failed, message: why } }
         .App(.AppsUninstall { action }) => match uninstall_app(mut s, action, mut cmds) { .Ok(told) => .Done(told), .Err(why) => .Error { code: .Failed, message: why } }
         .App(.Quit) => { cmds.quit(); .Done("quitting") }
         .App(.CameraOpen) | .App(.CameraClose) | .App(.CameraPhoto) | .App(.CameraCopy) | .App(.CameraMirror) | .App(.CameraSwitch(_)) => {

@@ -133,6 +133,9 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
   icons, an App Store app is locked and says why, a click checks and unchecks. After the question a
   running app quits, everything checked is in the Trash with Put Back, and the app leaves the list. A folder's
   size agrees with Finder's Get Info.
+- System Settings pages: `scripts/check-settings-pages.sh` opens each one and asks whether it was right. Take
+  the wrong ones out of `plugins/system-settings/pages.js`. ⌘K on an app → Notification Settings opens that
+  app's page under Notifications (the script tries Notes).
 - Save Diagnostic Capture shows its file in Finder.
 - On macOS 15 it crashed as it drew its first picture (`scripts/smoke-app.sh`, December 23, 2026): macOS threw an
   exception on a worker's call. The same build is fine on 26, so 26 is what the README and the cask ask for.

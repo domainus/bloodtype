@@ -156,6 +156,12 @@ fn plugin_rows() -> Vec<Def> {
             tool: "Rescan installed applications."
         }
         Def {
+            name: "apps.notifications", usage: "apps notifications ACTION", example: "apps notifications app:com.apple.Safari"
+            about: "open System Settings at an app's notifications (macOS only)"
+            ai: .Act, plugin: .Act, args: "{\"action\":\"app:com.apple.Safari\"}"
+            tool: "Open System Settings at one app's notification settings (its action id, `app:...`). macOS only."
+        }
+        Def {
             name: "apps.uninstall", usage: "apps uninstall ACTION", example: "apps uninstall app:com.apple.Safari"
             about: "show an app and the files it would leave behind, for you to move to the Trash (macOS only)"
             ai: .Act, plugin: .Act, args: "{\"action\":\"app:com.apple.Safari\"}"

@@ -20,6 +20,8 @@ pub enum Does {
     /// Turns the plugin off, or asks whether to uninstall it.
     DisablePlugin { plugin: str }
     UninstallPlugin { plugin: str }
+    /// Opens System Settings at the notifications of the app `key`.
+    AppNotifications { key: str }
     /// Lists what the app `key` would leave behind, to uninstall it.
     UninstallApp { key: str }
     /// What that screen does.
@@ -93,6 +95,7 @@ pub fn Does.symbol(d: Does) -> str {
         .DisablePlugin(_) => "ban"
         .UninstallPlugin(_) | .UninstallApp(_) => "trash-2"
         .Removal(does) => match does { .Uninstall => "trash-2", .Toggle { on, .. } => if on { "square" } else { "square-check" }, .ShowInfo(_) => "info" }
+        .AppNotifications(_) => "bell"
         .Favorite { how, .. } => match how { .Add => "star", .Remove => "star-off", .Up => "arrow-up", .Down => "arrow-down" }
         .Ai { does, .. } => does.symbol()
         .View { does, .. } => match does {
@@ -141,6 +144,7 @@ pub fn for_row(catalog: bloodtype.catalog.Catalog, row: Row, macos: bool, own: [
             if id is .App(_) && item is .Some(it) {
                 if it.target is .Some(path) { first.push(act(reveal_label(macos), "cmd+enter", .Reveal(path.clone()))) }
             }
+            if macos && item is .Some(it) && it.bundle_id() is .Some(_) { first.push(act("Notification Settings", "", .AppNotifications(key.clone()))) }
             groups.push(move first)
             groups.push(favorite_actions(catalog, key))
             let about: Vec<Action> = [act("Set Alias…", "", .SetAlias(key.clone())), act("Set Hotkey…", "", .SetHotkey(key.clone()))]

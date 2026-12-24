@@ -389,6 +389,15 @@ priv fn take_action(mut s: State, does: bloodtype.launcher.Does, at: u64, mut cm
     if inside == 0 { run_action(mut s, does, mut cmds) } else { dispatch(mut s, .OpenSubmenu { index: at, count: inside }, mut cmds) }
 }
 
+/// Opens System Settings at the notifications of the app `key`. From ⌘K and the command line.
+fn app_notifications(mut s: State, key: str) -> Result<str, str> {
+    if !std.os.macos() { return .Err("Apps' notification settings can only be opened on macOS") }
+    let .Some(item) = s.catalog.get(key) else { return .Err("That app isn't installed any more") }
+    let .Some(bundle) = item.bundle_id() else { return .Err("${item.title} isn't an app with notification settings") }
+    s.jobs.push(.AppNotifications(bundle))
+    .Ok("opening ${item.title}'s notification settings")
+}
+
 priv fn run_action(mut s: State, does: bloodtype.launcher.Does, mut cmds: ui.Cmds<Msg>) {
     match does {
         .Primary => run_row(mut s, s.phase.row(), mut cmds)
@@ -405,6 +414,7 @@ priv fn run_action(mut s: State, does: bloodtype.launcher.Does, mut cmds: ui.Cmd
         .Camera(act) => camera_act(mut s, act, .None)
         .DisablePlugin(plugin) => { let reply = enable_plugin(mut s, plugin, false); toast_reply(mut s, reply, true) }
         .UninstallPlugin(plugin) => ask_uninstall(mut s, plugin, mut cmds)
+        .AppNotifications(key) => match app_notifications(mut s, key) { .Ok(_) => dispatch(mut s, .Dismiss, mut cmds), .Err(why) => s.toast = .Some(why.clone()) }
         .UninstallApp(key) => if uninstall_app(mut s, key, mut cmds) is .Err(why) { s.toast = .Some(why.clone()) }
         .Removal(act) => removal_act(mut s, act, mut cmds)
         .Ai { does, chat } => run_ai(mut s, does, chat, mut cmds)
