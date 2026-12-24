@@ -63,6 +63,8 @@ A plugin is a folder with a `plugin.toml` and some JavaScript. Yours go in `~/Li
 
 Start with [writing a plugin](docs/writing-a-plugin.md); the [API reference](docs/api.md) has every service. [`plugins/quicklinks`](plugins/quicklinks) is a small, complete example.
 
+A translation layer that turns Raycast extensions into Blood Type plugins is in progress: [`docs/raycast.md`](docs/raycast.md).
+
 ## Make it look different
 
 Settings → Appearance has the built-in themes and an editor. A theme is a TOML file of colours, shapes and type, and can put WGSL shaders and effects on any part of the window: [`docs/themes.md`](docs/themes.md).
