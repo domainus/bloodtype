@@ -8,6 +8,7 @@ Blood Type is not aiming for Raycast parity. [Tinycast](https://github.com/abue-
 
 ## Next
 
+- **Raycast extensions:** a translation layer that turns a Raycast extension into a Blood Type plugin: [`raycast.md`](raycast.md). It is for reusing extensions, not for matching Raycast's features.
 - **Try the rest on a Mac:** [`mac-check.md`](mac-check.md) lists what hasn't been.
 - **A Homebrew cask.**
 - **Launch at Login on Linux:** the Settings switch turns the installer's systemd user service on and off, or writes an autostart entry where there is no service; try the switch itself on Bazzite.
