@@ -1,5 +1,5 @@
 // My Schedule: today's and tomorrow's events from every calendar on this Mac, after Raycast's
-// "My Schedule" and Tinycast's (`Tinycast/Features/Calendar/`, see docs/features/calendar.md).
+// "My Schedule".
 // Events that are over stay in the list, faded, as Raycast keeps them; the view opens on the next
 // one. ↵ joins its meeting.
 //
@@ -54,7 +54,7 @@ function shortDay(ms) {
     return `${DAYS[d.getDay()].slice(0, 3)}, ${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}`;
 }
 
-/** Minutes until `ms`, rounded up: "in 1 min" at 20 seconds out (Tinycast's countdown). */
+/** Minutes until `ms`, rounded up: "in 1 min" at 20 seconds out. */
 function minutesUntil(ms, now) {
     return Math.max(1, Math.ceil((ms - now) / MINUTE));
 }
@@ -69,7 +69,7 @@ function duration(m) {
 /** The event's meeting link: its URL, location and notes in that order. */
 const linkOf = (e) => meeting.detect([e.url, e.location, e.notes], e.account);
 
-/** What counts as happening: timed, not declined (Tinycast's `UpcomingWindow.agenda`). */
+/** What counts as happening: timed, not declined. */
 const counts = (e) => !e.allDay && e.status !== "declined";
 
 /** The event the view opens on: the first that hasn't ended, running or next. */
@@ -108,7 +108,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         if (!checkCamera) return openLink(link);
         await BloodType.Run("run", {
             action: "cmd:camera.open",
-            then: { title: `Join ${meeting.TITLES[link.provider]}`, action: "plugin:my-schedule.join", context: { link } },
+            then: { title: `Join ${meeting.LOOKS[link.provider].title}`, action: "plugin:my-schedule.join", context: { link } },
         });
     }
 
@@ -152,13 +152,13 @@ module.exports = plugin.defineLauncher((ctx) => {
         if (running) accessories.push({ tag: `Now · until ${clock(e.end)}`, color: "green" });
         else if (e === next && e.start - now <= 60 * MINUTE) accessories.push({ tag: `in ${duration(minutesUntil(e.start, now))}`, color: "purple" });
         if (e.attendees > 0) accessories.push({ text: String(e.attendees), icon: { asset: "assets/person.png", tint: "secondaryText" }, tooltip: plural(e.attendees, "person") + " invited" });
-        if (link) accessories.push({ icon: { asset: link.provider === "generic" ? "assets/link.png" : "assets/video.png", tint: meeting.COLORS[link.provider] }, tooltip: meeting.TITLES[link.provider] });
+        if (link) accessories.push({ icon: { asset: link.provider === "generic" ? "assets/link.png" : "assets/video.png", tint: meeting.LOOKS[link.provider].color }, tooltip: meeting.LOOKS[link.provider].title });
         else if (e.location) accessories.push({ icon: { asset: "assets/pin.png", tint: "secondaryText" }, tooltip: e.location });
 
         /** @type {(ActionSpec | ActionSection)[]} */
         const actions = [];
         if (link) {
-            const name = meeting.TITLES[link.provider];
+            const name = meeting.LOOKS[link.provider].title;
             const first = cameraFirst();
             actions.push({ id: first ? "join-camera" : "join", title: `Join ${name}`, icon: { asset: "assets/video.png" } });
             actions.push({ id: first ? "join" : "join-camera", title: first ? `Join ${name} Without Camera Check` : `Check Camera, Then Join`, shortcut: "cmd+shift+enter" });
@@ -287,7 +287,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             if (cal) metadata.push({ title: "Calendar", text: cal.title, icon: { asset: "assets/calendar.png", tint: cal.color } });
             metadata.push({ title: "Your Response", text: RESPONSE[e.status], icon: { asset: `assets/${e.status}.png`, tint: cal ? cal.color : "secondaryText" } });
             metadata.push({ type: "separator" });
-            if (link) metadata.push({ type: "link", title: "Video Call", text: meeting.TITLES[link.provider], url: meeting.webUrl(link) });
+            if (link) metadata.push({ type: "link", title: "Video Call", text: meeting.LOOKS[link.provider].title, url: meeting.webUrl(link) });
             if (e.location && !(link && e.location.includes(link.url))) metadata.push({ title: "Location", text: e.location });
             if (organizer) metadata.push({ title: "Organizer", text: organizer.name });
             const guests = people.filter((p) => !p.organizer);
@@ -300,7 +300,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 metadata,
                 actions: link
                     ? [
-                          { id: "join", title: `Join ${meeting.TITLES[link.provider]}` },
+                          { id: "join", title: `Join ${meeting.LOOKS[link.provider].title}` },
                           { kind: "Copy", title: "Copy Meeting Link", content: meeting.webUrl(link), shortcut: "cmd+shift+c" },
                       ]
                     : [],
@@ -314,7 +314,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     // The "meeting starts soon" banner, as a background task: it looks for the next meeting with
     // a link as the plugin loads, whenever the calendar changes and when the Mac wakes, and asks
     // the host to run it again (`next`) when that meeting's banner is due. Each occurrence asks at
-    // most once per launch, as Tinycast's auto join fires at most once per meeting.
+    // most once per launch.
     const asked = new Set();
 
     /** The next meeting to ask about, and when, given the lead. */
@@ -333,7 +333,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         Banner.Show({
             id: "meeting",
             title: e.title,
-            message: `${when}. Do you want to join the ${meeting.TITLES[link.provider]} event?`,
+            message: `${when}. Do you want to join the ${meeting.LOOKS[link.provider].title} event?`,
             date: e.start,
             actions: [{ id: "join", title: "Join Event" }],
             // Gone five minutes after it starts.

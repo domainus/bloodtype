@@ -1,50 +1,98 @@
 namespace bloodtype
 
-priv fn a_screen() -> Monitor { Monitor { key: "a", at: Spot { x: 0.0, y: 0.0 }, w: 1600.0, h: 1000.0 } }
+priv fn two_screens() -> Vec<Monitor> { [Monitor { key: "a", at: Spot { x: 0.0, y: 0.0 }, w: 1600.0, h: 1000.0 }, Monitor { key: "b", at: Spot { x: 1600.0, y: 0.0 }, w: 1000.0, h: 800.0 }] }
 
-priv const E: Extent = Extent { w: 800.0, h: 500.0, bar: 56.0 }
+/// Home on `a` is 400, 180.
+priv const PANEL: Extent = Extent { w: 800.0, h: 500.0, bar: 56.0 }
 
-priv fn pressed(at: Spot) -> Dragging {
+/// Held by a point ten in and ten down, at `at` on `a`.
+priv fn gripped(at: Spot) -> Dragging {
     let d: Dragging = .Resting
-    let _ = drag_step(mut d, E, .Press { on: a_screen(), at, grab: Spot { x: 10.0, y: 10.0 }, now: 0 })
+    assert(drag_step(mut d, two_screens(), PANEL, .Press { on: 0, at, grab: Spot { x: 10.0, y: 10.0 }, now: 0 }) is .None)
     d
 }
 
-test "it opens at home until it is dropped where enough of it shows" {
-    let saved = Spots { spots: [] }
-    assert(opening(saved, a_screen(), E) == Spot { x: 400.0, y: 180.0 })
-    saved.spots.insert("a", [20.0, 30.0])
-    assert(opening(saved, a_screen(), E) == Spot { x: 20.0, y: 30.0 })
-    saved.spots.insert("a", [1570.0, 30.0])
-    assert(opening(saved, a_screen(), E) == Spot { x: 400.0, y: 180.0 })
+/// Drags on so that the launcher would be at `x`, `y` if nothing caught it.
+priv fn drags(mut d: Dragging, on: u64, x: f32, y: f32, now: u64) -> Drag {
+    let _ = drag_step(mut d, two_screens(), PANEL, .Point { on, pointer: Spot { x: x + 10.0, y: y + 10.0 }, now })
+    d.now() ?? Drag { on: 9, at: Spot { x: 0.0, y: 0.0 }, caught: .Loose, grab: Spot { x: 0.0, y: 0.0 }, start_on: 9, start: Spot { x: 0.0, y: 0.0 }, seen: Spot { x: 0.0, y: 0.0 }, seen_ms: 0 }
 }
 
-test "a slow drag snaps to the centre line and then home, and holds on" {
-    let h = Spot { x: 400.0, y: 180.0 }
-    assert(snapped(Spot { x: 407.0, y: 300.0 }, h, .Free, 100.0) is .Centred)
-    assert(snapped(Spot { x: 407.0, y: 300.0 }, h, .Free, 900.0) is .Free)
-    assert(snapped(Spot { x: 414.0, y: 300.0 }, h, .Centred, 900.0) is .Centred)
-    assert(snapped(Spot { x: 417.0, y: 300.0 }, h, .Centred, 100.0) is .Free)
-    assert(snapped(Spot { x: 400.0, y: 186.0 }, h, .Centred, 100.0) is .Home)
+test "it opens where it was dropped while its search bar can be grabbed there" {
+    let a = two_screens()[0].clone()
+    assert(opening(Spots { spots: [] }, a, PANEL) == Spot { x: 400.0, y: 180.0 })
+    for (x, y, found) in [(1500.0f32, 900.0f32, true), (1570.0f32, 900.0f32, false), (-750.0f32, 20.0f32, true), (-770.0f32, 20.0f32, false), (0.0f32, 980.0f32, false), (0.0f32, -30.0f32, false)] {
+        let saved = Spots { spots: Map.new() }
+        saved.spots.insert("a", [x, y])
+        saved.spots.insert("b", [1.0, 1.0])
+        let to = opening(saved, a, PANEL)
+        assert((to == Spot { x, y }) == found)
+        assert(found || to == home_spot(a, PANEL))
+    }
 }
 
-test "a drop keeps the spot, a drop at home forgets it, and Escape puts the panel back" {
-    let d = pressed(Spot { x: 100.0, y: 100.0 })
-    let first = drag_step(mut d, E, .Move { on: a_screen(), pointer: Spot { x: 210.0, y: 160.0 }, now: 1000 })
-    assert(first == [.Place { on: a_screen(), at: Spot { x: 200.0, y: 150.0 } }, .Guides])
-    assert(drag_step(mut d, E, .Release) == [.HideGuides, .Keep { on: a_screen(), at: Spot { x: 200.0, y: 150.0 } }])
-    assert(d is .Resting)
+test "a slow drag is caught by the line, then by home, and has to be pulled off" {
+    let d = gripped(Spot { x: 300.0, y: 400.0 })
+    assert(drags(mut d, 0, 391.0, 400.0, 1000).caught is .Loose)
+    let on_line = drags(mut d, 0, 393.0, 400.0, 1100)
+    assert(on_line.caught is .Centred && on_line.at == Spot { x: 400.0, y: 400.0 } && on_line.line_glows > 1100 && on_line.height_glows == 0)
+    assert(drags(mut d, 0, 385.0, 300.0, 2000).at == Spot { x: 400.0, y: 300.0 })
+    let home = drags(mut d, 0, 405.0, 187.0, 3000)
+    assert(home.caught is .Home && home.at == Spot { x: 400.0, y: 180.0 } && home.height_glows > 3000)
+    assert(drags(mut d, 0, 400.0, 195.0, 3100).caught is .Home)
+    assert(drags(mut d, 0, 400.0, 197.0, 3200).caught is .Centred)
+    assert(drags(mut d, 0, 417.0, 197.0, 3300).caught is .Loose)
+}
 
-    let d = pressed(Spot { x: 390.0, y: 175.0 })
-    let _ = drag_step(mut d, E, .Move { on: a_screen(), pointer: Spot { x: 408.0, y: 188.0 }, now: 1000 })
-    assert(d is .Moving(m) && m.lit is .Both && m.lit_until == 1480)
-    assert(drag_step(mut d, E, .Tick(1480)) == [.Guides])
-    assert(drag_step(mut d, E, .Release) == [.HideGuides, .Forget(a_screen())])
+test "a thrown launcher flies past the guides, and one that rests on them may be thrown off" {
+    let d = gripped(Spot { x: 300.0, y: 400.0 })
+    assert(drags(mut d, 0, 400.0, 400.0, 100).caught is .Loose)
+    let d = gripped(Spot { x: 400.0, y: 180.0 })
+    let still = drags(mut d, 0, 410.0, 180.0, 1)
+    assert(still.caught is .Home && still.line_glows == 0 && still.height_glows == 0)
+    assert(drags(mut d, 0, 600.0, 180.0, 2).caught is .Loose)
+}
 
-    let d = pressed(Spot { x: 100.0, y: 100.0 })
-    let _ = drag_step(mut d, E, .Move { on: a_screen(), pointer: Spot { x: 210.0, y: 160.0 }, now: 1000 })
-    assert(drag_step(mut d, E, .Cancel) == [.Place { on: a_screen(), at: Spot { x: 100.0, y: 100.0 } }, .HideGuides])
-    // A click moves nothing.
-    let d = pressed(Spot { x: 100.0, y: 100.0 })
-    assert(drag_step(mut d, E, .Release).is_empty())
+test "each display has guides of its own" {
+    let d = gripped(Spot { x: 400.0, y: 180.0 })
+    let b = drags(mut d, 1, 104.0, 500.0, 5)
+    assert(b.on == 1 && b.caught is .Centred && b.at == Spot { x: 100.0, y: 500.0 })
+}
+
+test "a drop says whether it is home, and a drag called off goes back" {
+    let screens = two_screens()
+    let d = gripped(Spot { x: 300.0, y: 400.0 })
+    assert(drag_step(mut d, screens, PANEL, .Release) is .None && d is .Resting)
+    let d = gripped(Spot { x: 300.0, y: 400.0 })
+    let _ = drags(mut d, 0, 100.0, 90.0, 1000)
+    assert(drag_step(mut d, screens, PANEL, .Release) == .Some(.Drop { on: 0, at: Spot { x: 100.0, y: 90.0 }, home: false }))
+    let d = gripped(Spot { x: 300.0, y: 400.0 })
+    let _ = drags(mut d, 0, 401.0, 181.0, 1000)
+    assert(drag_step(mut d, screens, PANEL, .Release) == .Some(.Drop { on: 0, at: Spot { x: 400.0, y: 180.0 }, home: true }))
+    let d = gripped(Spot { x: 300.0, y: 400.0 })
+    let _ = drags(mut d, 1, 5.0, 5.0, 1000)
+    assert(drag_step(mut d, screens, PANEL, .Cancel) == .Some(.Place { on: 0, at: Spot { x: 300.0, y: 400.0 } }) && d is .Resting)
+}
+
+test "wherever the pointer goes, the launcher is under it or on a guide close by" {
+    verify.property(seed: 11, trials: 300) { mut t =>
+        let screens = two_screens()
+        let d = gripped(Spot { x: t.uint_span(0, 1600).to_f32(), y: t.uint_span(0, 1000).to_f32() })
+        let now = 0u64
+        for _ in 0..20 {
+            now += t.uint_span(0, 60)
+            let on = t.uint_span(0, 1)
+            let (x, y) = (300.0 + t.uint_span(0, 250).to_f32(), 100.0 + t.uint_span(0, 200).to_f32())
+            let to = drags(mut d, on, x, y, now)
+            let home = home_spot(screens[on], PANEL)
+            if to.at.x != (if to.caught is .Loose { x } else { home.x }) || to.at.y != (if to.caught is .Home { home.y } else { y }) { return false }
+            if std.f32.abs(to.at.x - x) > CATCH + CLING || std.f32.abs(to.at.y - y) > CATCH + CLING { return false }
+        }
+        true
+    }
+}
+
+test "a guide's dashes fill the line but for what the launcher covers, one of them on the corner" {
+    let dashes = dash_line(100.0, 200.0, (98.0, 141.0))
+    assert(dashes == [(0.0, 4.0), (16.0, 8.0), (36.0, 8.0), (56.0, 8.0), (76.0, 8.0), (96.0, 2.0), (141.0, 3.0), (156.0, 8.0), (176.0, 8.0), (196.0, 4.0)])
 }

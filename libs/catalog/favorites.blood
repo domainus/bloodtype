@@ -1,36 +1,5 @@
-/// What the user set on items by hand: short names, and the few pinned to the top.
+/// What the user pinned to the top of root search.
 namespace bloodtype.catalog
-
-/// The user's short names for items, by item key.
-///
-/// Ports `AliasStore` (`Tinycast/Features/Launcher/Service/AliasStore.swift`): stored as typed
-/// (trimming would eat a space mid-word), but a blank alias means none.
-@derive(std.Json, Eq, Show)
-@std.Json(transparent)
-pub struct Aliases { priv names: Map<str, str> }
-
-pub fn Aliases.new() -> Aliases { Aliases { names: [] } }
-
-pub fn Aliases.get(a: Aliases, key: str) -> Option<view str> { a.names.get_view_str(key) }
-
-/// Sets `key`'s alias; blank clears it. Returns whether anything changed.
-pub fn Aliases.set(mut a: Aliases, key: str, alias: str) -> bool {
-    let before = a.names.remove(key)
-    if alias.trim().is_empty() { return before.is_some() }
-    let same = before is .Some(b) && b == alias
-    a.names.insert(key.clone(), alias.clone())
-    !same
-}
-
-/// Every key with its alias.
-pub fn Aliases.entries(a: Aliases) -> Vec<(str, str)> { a.names.entries() }
-
-/// Drops blank entries a hand-edited file may hold.
-pub fn Aliases.clean(move a: Aliases) -> Aliases {
-    let kept = Aliases.new()
-    for pair in a.entries() { let _ = kept.set(pair.0, pair.1) }
-    kept
-}
 
 /// The items the user pinned to the top of root search, in their order.
 ///

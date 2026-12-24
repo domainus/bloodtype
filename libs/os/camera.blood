@@ -1,7 +1,6 @@
-/// The camera: a live feed for Open Camera's preview, and stills from it. The behaviour is Tinycast's
-/// (`Tinycast/Features/Camera/Service/CameraSession.swift`): ask from the press that needs it, start on
-/// the camera last used, cycle through all of them, and stop the moment the preview closes, so the
-/// camera's light goes out with it.
+/// The camera: a live feed for Open Camera's preview, and stills from it. Access
+/// is asked for by the press that needs it. It starts on the camera last used, cycles through all of
+/// them, and stops the moment the preview closes, so the camera's light goes out with it.
 ///
 /// Frames are NV12 (a full-range plane of light, then Cb and Cr in pairs at half size), which cameras
 /// hand out as they are, at 1.5 bytes a pixel. Every call can wait: call them on a worker.
@@ -65,8 +64,8 @@ pub fn Frame.is_whole(f: Frame) -> bool {
 /// enough for a worker: for a photo, not for every frame.
 pub fn Frame.still(f: Frame, mirrored: bool) -> Picture { f.part(0, 0, f.w.to_u64(), f.h.to_u64(), mirrored) }
 
-/// What of the frame shows in a box of `w` by `h`: the box filled and the rest cut off evenly, as
-/// Tinycast's `resizeAspectFill` stage does. For every frame, on a worker.
+/// What of the frame shows in a box of `w` by `h`: the box filled and the rest cut off evenly.
+/// For every frame, on a worker.
 pub fn Frame.preview(f: Frame, w: u64, h: u64, mirrored: bool) -> Picture {
     let (fw, fh) = (f.w.to_u64(), f.h.to_u64())
     if w == 0 || h == 0 { return f.still(mirrored) }

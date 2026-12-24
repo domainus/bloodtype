@@ -53,6 +53,10 @@ First of all, that it links: the build names several frameworks and one undocume
 - A window with a smallest size (System Settings) ends up inside the screen.
 - `/tmp/probe menus PID` lists shortcuts as the menus draw them; `menu PID File "New Window"` runs one.
 
+- Window Management: halves, quarters, thirds, next display and the resize commands land where they say, the
+  same command again cycles, and Restore puts the window back. Try one app that resists (Terminal snaps to
+  whole characters).
+
 ## The window in front, as context
 
 `sleep 3; probe window` (`libs/os/probe`) prints what is read from the app you switch to, and how long it took.
@@ -127,7 +131,8 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
   view closes, when Blood Type quits, and when it closes while the camera is still starting.
 - Uninstall Application (⌘K on an app, try it on one you can spare): the list has its files with sizes and
   icons, an App Store app is locked and says why, a click checks and unchecks. After the question a
-  running app quits, everything checked is in the Trash with Put Back, and the app leaves the list.
+  running app quits, everything checked is in the Trash with Put Back, and the app leaves the list. A folder's
+  size agrees with Finder's Get Info.
 - Save Diagnostic Capture shows its file in Finder.
 - On macOS 15 it crashed as it drew its first picture (`scripts/smoke-app.sh`, December 23, 2026): macOS threw an
   exception on a worker's call. The same build is fine on 26, so 26 is what the README and the cask ask for.

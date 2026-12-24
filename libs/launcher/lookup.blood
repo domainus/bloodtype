@@ -1,5 +1,5 @@
 /// Root search's file lookup: asked once typing pauses, one question to the OS's index at a time.
-/// After Nanolight's `files_live.zig` (github.com/justrach/nanolight). A stale question isn't
+/// After Nanolight's `files_live.zig` (MIT, `libs/os/NANOLIGHT-LICENSE`). A stale question isn't
 /// ended early: the newest query waits for it, so at most one worker is ever busy with files however
 /// fast someone types.
 namespace bloodtype.launcher

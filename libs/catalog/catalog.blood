@@ -184,8 +184,7 @@ pub struct WithArgument {
 /// Finds the items that take an argument and whose alias or one of whose keywords is the query's
 /// first word. `.None` until the query has a word and a space.
 ///
-/// Raycast and Tinycast fill an argument in a field beside the search bar
-/// (`Tinycast/Features/Quicklinks/UI/QuicklinkArgumentsAccessory.swift`); a keyword and a space in
+/// Raycast fills an argument in a field beside the search bar; a keyword and a space in
 /// the one field is the same thing without a second place to focus.
 pub fn Catalog.with_argument(c: Catalog, raw: str, now_ms: u64) -> Option<WithArgument> {
     let query = raw.trim_start()
@@ -206,9 +205,18 @@ pub fn Catalog.with_argument(c: Catalog, raw: str, now_ms: u64) -> Option<WithAr
 
 /// Whether `word` (in lower case) is the item's alias or one of its keywords.
 priv fn Catalog.is_called(c: Catalog, item: Item, word: str) -> bool {
-    if c.aliases.get(item.key) is .Some(alias) { if alias.trim().lower() == word { return true } }
-    for k in item.keywords { if k.trim().lower() == word { return true } }
+    if c.aliases.calls(item.key, word) { return true }
+    for k in item.keywords { if spells(k, word) { return true } }
     false
+}
+
+/// Whether `keyword` is `word`, but for case and spaces around it. Most differ in their first letter.
+priv fn spells(keyword: str, word: str) -> bool {
+    if keyword.is_empty() || word.is_empty() { return false }
+    let first = keyword.byte(0)
+    let low = if first >= 'A' && first <= 'Z' { first + 32 } else { first }
+    if low > ' ' && low < 128 && low != word.byte(0) { return false }
+    keyword.trim().lower() == word
 }
 
 /// Records that `key` was opened, by `query` (`.None` when the field was empty).

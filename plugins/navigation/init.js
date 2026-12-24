@@ -1,8 +1,7 @@
 // Navigation: Search Menu Bar Items lists every menu item of the app that was in front when
 // Blood Type opened, grouped by menu ("Helium (18 items)"), each with its menu path and shortcut;
-// ↵ presses the picked one. After Raycast's Search Menu Bar Items and
-// `Tinycast/Features/MenuSearch/` (the walk, its limits and the press live in libs/os).
-// Disabled items are left out, as Tinycast does (`MenuSearchItem.isEligible`): pressing one
+// ↵ presses the picked one. After Raycast's Search Menu Bar Items (the
+// walk, its limits and the press live in libs/os). Disabled items are left out: pressing one
 // would do nothing.
 
 const plugin = require("@bloodtype/plugin");

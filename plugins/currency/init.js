@@ -4,8 +4,7 @@
 //
 // Rates come from fawazahmed0/exchange-api (github.com/fawazahmed0/exchange-api): a free, keyless
 // daily snapshot of fiat and crypto rates, served from jsDelivr with a Cloudflare Pages mirror as
-// its documented fallback. Tinycast reads the same dataset (through a cache of its own, which we
-// skip). The last table is kept in the Store, so a launch offline answers with it and its date;
+// its documented fallback. The last table is kept in the Store, so a launch offline answers with it and its date;
 // before the first fetch there are no currency names at all, never a made-up rate.
 
 const plugin = require("@bloodtype/plugin");

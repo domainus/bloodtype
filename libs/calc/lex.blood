@@ -1,6 +1,5 @@
 /// Text to tokens. Spoken operators (`plus`, `times`, `divided by`, `to the power of`, `squared`)
-/// become the symbol they spell here, after an operand only, as Tinycast's tokenizer does
-/// (`Tinycast/Features/Calculator/Model/CalcOperator.swift`): then they take the ordinary
+/// become the symbol they spell here, after an operand only: then they take the ordinary
 /// precedence, and no phrase has to define them.
 namespace bloodtype.calc
 

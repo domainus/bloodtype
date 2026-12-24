@@ -1,0 +1,176 @@
+/// Whether a file belongs to an app, told from the file's name alone.
+///
+/// A folder like `~/Library/Preferences` holds hundreds of names and nearly none are the app's, so
+/// a name is turned down on its bytes, before anything is copied or lowercased.
+namespace bloodtype.uninstall
+
+/// An app as the launcher knows it.
+@derive(Eq, Show)
+pub struct Installed {
+    /// Its bundle.
+    pub path: str
+    pub id: Option<str> = .None
+    /// What it is called, the name it shows first.
+    pub names: Vec<str> = []
+}
+
+pub fn name_of(app: Installed) -> str { if app.names.is_empty() { std.path.file_name(app.path) ?? app.path.clone() } else { app.names[0].clone() } }
+
+/// Why a file is thought to be the app's, from certain to likely.
+@derive(Copy, Eq, Hash, Show)
+pub enum Evidence {
+    /// It is the app.
+    Bundle
+    /// It carries the app's bundle id.
+    Id
+    /// It is called what the app is called.
+    Name
+    /// It is a link into the app, on the command line's path.
+    Tool
+}
+
+/// What to look for: everything lowercase, and names without accents.
+@derive(Eq, Show)
+pub struct Identity {
+    pub bundle: str
+    pub id: Option<str> = .None
+    /// Ids of other apps that begin with this one's: `com.acme.editor.beta` beside `com.acme.editor`.
+    pub rivals: Vec<str> = []
+    pub names: Vec<str> = []
+}
+
+/// Which names count in a folder.
+@derive(Copy, Eq, Show)
+pub enum Keyed {
+    Id
+    IdOrName
+    /// By id, behind a developer's team or `group.` if there is one.
+    Group
+}
+
+/// What macOS adds to an id or a name for a kind of file. Any other ending is part of the name.
+priv const ENDINGS: [str; 18] = [
+    "plist", "savedstate", "binarycookies", "sfl", "sfl2", "sfl3", "lock", "lockfile", "prefpane", "component", "driver"
+    "qlgenerator", "mdimporter", "saver", "service", "workflow", "appex", "wdgt"
+]
+
+/// Folders macOS keeps under Library itself. An app with one of these names doesn't own the folder.
+priv const SYSTEMS_OWN: [str; 24] = [
+    "apple", "application support", "assistant", "assistants", "audio", "caches", "colorsync", "containers", "cookies"
+    "crashreporter", "extensions", "fonts", "frameworks", "group containers", "keychains", "logs", "metadata"
+    "mobilesync", "preferences", "printers", "receipts", "security", "services", "syncservices"
+]
+
+/// A shorter name says too little: `Go`, `TV`.
+priv const SHORTEST_NAME: u64 = 3
+
+/// How many letters and digits Apple gives a developer's team.
+priv const TEAM: u64 = 10
+
+/// What tells `app`'s files from those of `others`, every other app there is. With a second copy of
+/// it about, the files are that one's too, and nothing but the bundle is known to be this one's.
+pub fn identify(app: Installed, others: [Installed]) -> Identity {
+    let who = Identity { bundle: app.path.clone() }
+    if has_twin(app, others) { return who }
+    if app.id is .Some(id) && !id.is_empty() {
+        let mine = id.lower()
+        for o in others { if o.id is .Some(other) && other.len() > mine.len() && belongs(other, mine) { who.rivals.push(other.lower()) } }
+        who.id = .Some(mine)
+    }
+    for raw in app.names {
+        let name = bloodtype.search.fold(raw.trim())
+        if name.char_count() < SHORTEST_NAME || who.names.contains(name) || SYSTEMS_OWN.any({ s => s == name }) { continue }
+        if is_called(others, name) { continue }
+        who.names.push(name)
+    }
+    who
+}
+
+/// Whether one of `apps` is called `name`, which is folded.
+priv fn is_called(apps: [Installed], name: str) -> bool {
+    for a in apps { for n in a.names { if bloodtype.search.fold(n.trim()) == name { return true } } }
+    false
+}
+
+/// Whether another copy of the same app is installed.
+pub fn has_twin(app: Installed, others: [Installed]) -> bool {
+    let .Some(id) = app.id else { return false }
+    !id.is_empty() && others.any({ o => o.id is .Some(other) && other.len() == id.len() && begins(other, id) })
+}
+
+/// Why the file called `name` is the app's, or `None` when it isn't.
+pub fn evidence(name: [u8], keyed: Keyed, who: Identity) -> Option<Evidence> {
+    if who.id is .Some(id) {
+        let from = if keyed is .Group { group_end(name) } else { 0 }
+        if is_by_id(name[from..name.len], id, who.rivals) { return .Some(.Id) }
+    }
+    if keyed is .IdOrName && is_by_name(name, who.names) { return .Some(.Name) }
+    .None
+}
+
+/// `com.acme.editor`, `com.acme.editor.plist`, and for an id that names one app rather than a whole
+/// company, `com.acme.editor.helper` and `com.acme.editor-crash.log`.
+priv fn is_by_id(name: [u8], id: str, rivals: [str]) -> bool {
+    if !begins(name, id) { return false }
+    let rest = name[id.len()..name.len]
+    if rest.len == 0 { return true }
+    let parts = 1u64
+    let letters: [u8] = id
+    for b in letters { if b == '.' { parts += 1 } }
+    if parts < 3 { return rest[0] == '.' && is_ending(rest[1..rest.len]) }
+    joins(rest[0]) && !rivals.any({ r => belongs(name, r) })
+}
+
+/// Whether `name` is `id` or goes on from it at a joint.
+priv fn belongs(name: [u8], id: str) -> bool { begins(name, id) && (name.len == id.len() || joins(name[id.len()])) }
+
+priv fn joins(b: u8) -> bool { b == '.' || b == '-' }
+
+/// Whether `name` is one of `names` whole, with or without a known ending.
+priv fn is_by_name(name: [u8], names: [str]) -> bool {
+    if names.len == 0 { return false }
+    let at = 0u64
+    let end = name.len
+    while at < end && name[at] == ' ' { at += 1 }
+    for i in at..end {
+        let dot = end - 1 - (i - at)
+        if name[dot] != '.' { continue }
+        if is_ending(name[dot + 1..end]) { end = dot }
+        break
+    }
+    while at < end && name[end - 1] == ' ' { end -= 1 }
+    let core = name[at..end]
+    // Letters beyond ASCII may carry an accent, or two bytes for one: compared folded.
+    if core.any({ b => b >= 0x80 }) {
+        let text = std.text.from_utf8_slice(core) ?? return false
+        let folded = bloodtype.search.fold(text)
+        return names.any({ n => n == folded })
+    }
+    names.any({ n => n.len() == core.len && begins(core, n) })
+}
+
+priv fn is_ending(text: [u8]) -> bool { ENDINGS.any({ e => e.len() == text.len && begins(text, e) }) }
+
+/// Whether `text` begins with `head` in any case.
+priv fn begins(text: [u8], head: str) -> bool {
+    let h: [u8] = head
+    if text.len < h.len { return false }
+    for i in 0..h.len { if text[i] != h[i] && lower(text[i]) != lower(h[i]) { return false } }
+    true
+}
+
+priv fn lower(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
+
+/// Where the id starts in the name of a group container: `group.com.acme.editor`,
+/// `AB12CD34EF.com.acme.editor`, or both, either first.
+priv fn group_end(name: [u8]) -> u64 {
+    let at = 0u64
+    let grouped = false
+    let teamed = false
+    loop {
+        let rest = name[at..name.len]
+        if !grouped && begins(rest, "group.") { grouped = true; at += 6 }
+        else if !teamed && rest.len > TEAM && rest[TEAM] == '.' && !rest[0..TEAM].any({ b => !(b >= 'A' && b <= 'Z' || b >= '0' && b <= '9') }) { teamed = true; at += TEAM + 1 }
+        else { return at }
+    }
+}

@@ -42,7 +42,7 @@ Workers: `worker.blood` (disk, processes, pictures, in order), `serve.blood` (wh
 | `control` | The commands and replies, the socket, the command line, and Quick AI's tools | |
 | `ai` | Quick AI: the chat's state machine, the OpenCode client, chats on disk | `control`, `platform`, `store` |
 | `store` | The user's data as small JSON documents; a save is a value handed to a worker | |
-| `uninstall` | What an app leaves behind and which of it may go, and the uninstall screen's machine, ported from Tinycast (AGPL-3.0-or-later) | `platform`, `search` |
+| `uninstall` | What an app leaves behind and which of it may go, and the uninstall screen's machine | `platform`, `search`, `walk` |
 | `os` | Everything asked of macOS or Linux; the only package that calls native frameworks | `platform` |
 | `platform` | Where files live, and the session's environment, read once | |
 

@@ -1,6 +1,6 @@
 /// The first-run card at the top of root search, with nothing typed: four things that make Blood Type
 /// fast. Each ticks off once used; the card goes when all four are, or when it is closed, and stays
-/// gone. Tinycast and Raycast have none (Raycast teaches in a window of its own); this one teaches
+/// gone. Raycast teaches in a window of its own; this one teaches
 /// where the keys work, and asks for nothing.
 namespace bloodtype
 

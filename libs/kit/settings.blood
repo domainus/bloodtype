@@ -1,5 +1,5 @@
-/// The Settings window's pieces, after macOS System Settings (Tinycast's and Raycast's settings
-/// windows are the same shape): a sidebar of tabs with coloured tiles, and pages of inset cards whose
+/// The Settings window's pieces, after macOS System Settings (Raycast's are the same
+/// shape): a sidebar of tabs with coloured tiles, and pages of inset cards whose
 /// rows carry a title, a quieter line and a control at the right.
 namespace bloodtype.kit
 

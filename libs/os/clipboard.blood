@@ -96,7 +96,7 @@ pub fn next_clip(session: bloodtype.platform.Session, mut watch: ClipWatch) -> O
     clip_step(mut watch.seen, found)
 }
 
-/// How often macOS is looked at. Raycast and Tinycast look too: it tells nobody of a copy.
+/// How often macOS is looked at. It tells nobody of a copy.
 priv const LOOK_MS: u64 = 500
 
 pub layer Clipboard.Native: Clipboard needs { Cf, ClipSys, LoginSys, AppSys, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Process, std.sys.Clock } {

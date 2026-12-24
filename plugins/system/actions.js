@@ -1,6 +1,5 @@
 // Every system command: the host's named `System` action it runs, and whether it asks first.
-// Names, grouping and which ones confirm follow Tinycast
-// (`Tinycast/Features/SystemActions/Model/SystemAction.swift`): restart, shut down and log out
+// Restart, shut down and log out
 // end the session, and emptying the Trash deletes for good, so those four ask.
 
 /**

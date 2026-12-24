@@ -1,5 +1,5 @@
 /// The calculator in root search: its answer to the query is the first row (↵ copies, ⌘↵ pastes),
-/// as Raycast's and Tinycast's calculators are (`Tinycast/Features/Calculator/`). Plugins add names
+/// as Raycast's is. Plugins add names
 /// and phrases with `ctx.AddCalc`; the grammar is rebuilt when their sets change, never per
 /// keystroke. See `docs/calculator.md`.
 namespace bloodtype.calc

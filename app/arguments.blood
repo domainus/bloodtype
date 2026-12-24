@@ -1,7 +1,6 @@
 /// A command's arguments (Raycast's command arguments: `Raycast/API/Arguments`): up to three fields
 /// beside the search bar, filled before the command runs. They show as soon as a root row whose
-/// command takes them is picked, after what was typed, as in Raycast and Tinycast
-/// (`docs/features/palette.md`, Inline row arguments): ⇥ or → at the query's end walks into them, ↵
+/// command takes them is picked, after what was typed, as in Raycast: ⇥ or → at the query's end walks into them, ↵
 /// runs the command with them (or moves to a required one left empty), and moving the pick takes
 /// them away. A launch that needs them with no such row picked (its hotkey) shows them in place of
 /// the search field. The launcher's `Phase.Arguments` says the keyboard is in them.
@@ -137,7 +136,7 @@ fn inline(s: State) -> bool {
 }
 
 /// ↵ in a field, or on the row whose fields show: runs the command, or moves to a required field
-/// left empty (Tinycast focuses it rather than launching a half-filled row).
+/// left empty.
 fn submit_arguments(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let inside = s.phase is .Arguments(_)
     let missing: Option<(u64, str)> = .None
@@ -180,8 +179,8 @@ fn leave_arguments(mut s: State, mut cmds: ui.Cmds<Msg>) {
 /// What a key does among the fields.
 @derive(Copy, Eq)
 pub enum ArgStep {
-    /// ⇥, and ⇧⇥: past either end of a row's fields it goes back to the query, as Tinycast's ring
-    /// does; a launch's wrap.
+    /// ⇥, and ⇧⇥: past either end of a row's fields it goes back to the query; a
+    /// launch's wrap.
     Next
     Back
     /// ↑ and ↓: a dropdown's other choices, else the pick moves off the row.

@@ -1,12 +1,11 @@
-/// macOS apps: `.app` bundles in Tinycast's default folders
-/// (`Tinycast/Features/Launcher/Model/SearchScopes.swift`), one subfolder deep, plus the folders
+/// macOS apps: `.app` bundles in the folders macOS keeps them in, one subfolder deep, plus the folders
 /// Xcode keeps its own tools in. Names follow Finder's rule (the file name without `.app`); the
 /// bundle's display name, when it differs, ranks as another title.
 ///
 /// Plain folder reads, so tests run it anywhere.
 namespace bloodtype.os
 
-/// Tinycast's defaults in its order: the scan keeps the first copy of a bundle id.
+/// In this order, as the scan keeps the first copy of a bundle id.
 priv const SCOPES: [str; 8] = [
     "/Applications"
     "/Applications/Utilities"

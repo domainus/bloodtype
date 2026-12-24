@@ -1,6 +1,5 @@
 /// Uninstall Application: an app and the files it leaves behind, each with a checkbox, moved to the
-/// Trash after one more question. After Tinycast's (`Tinycast/Features/Uninstall/`). The rules and the
-/// machine are `bloodtype.uninstall`; here are its screen and what its effects do.
+/// Trash after one more question. The rules and the machine are `bloodtype.uninstall`; here are its screen and what its effects do.
 namespace bloodtype
 
 fn removal_showing(s: State) -> bool { !s.stack.is_empty() && s.stack[s.stack.len() - 1].source is .Removal }
@@ -121,7 +120,7 @@ priv fn leftover_row(i: bloodtype.uninstall.Leftover) -> bloodtype.views.ViewIte
     }
 }
 
-/// ⌘K on the screen, with Tinycast's keys.
+/// ⌘K on the screen.
 fn removal_actions(s: State) -> Vec<bloodtype.launcher.Action> {
     let .Some(i) = picked_leftover(s) else { return [] }
     if !(s.host.removal.phase is .Choosing(_) | .Confirming(_)) { return [] }

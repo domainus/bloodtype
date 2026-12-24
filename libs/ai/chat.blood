@@ -3,8 +3,7 @@
 /// are an index `chats.json`, newest first, and `<id>.json` per chat.
 namespace bloodtype.ai
 
-/// A summon after this long without a question starts a new chat (Tinycast's
-/// `Features/AI/AIConversationOpenPolicy.swift`, 5 minutes).
+/// A summon after this long without a question starts a new chat: 5 minutes.
 pub const IDLE_MS: u64 = 300000
 
 /// One chat in the index.

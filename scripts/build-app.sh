@@ -51,7 +51,7 @@ VERSION=$(sed -n 's/^pub const VERSION: str = "\(.*\)"$/\1/p' "$ROOT/app/server.
 BUILD=${BLOODTYPE_BUILD:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 0)}
 COMMIT=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)  # scripts/publish.sh reads it back
 
-# LSUIElement: no Dock icon and no menu bar of its own, as Raycast and Tinycast. The usage strings are
+# LSUIElement: no Dock icon and no menu bar of its own, as Raycast. The usage strings are
 # what macOS shows when Blood Type first asks.
 plist() {
   cat <<PLIST

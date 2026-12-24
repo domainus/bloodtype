@@ -4,8 +4,7 @@
 // the calculator data: words for zones that aren't IANA city names, and phrases over the core's
 // date functions. No JavaScript runs while the user types.
 //
-// Behaviour follows Raycast's calculator ("days until", "time in", "5pm ldn in sf") and Tinycast's
-// time zone conversions (Tinycast/Features/Calculator/). Test phrases:
+// Behaviour follows Raycast's calculator ("days until", "time in", "5pm ldn in sf"). Test phrases:
 // design/calculator-test-phrases.md, "Dates and time zones".
 
 const plugin = require("@bloodtype/plugin");

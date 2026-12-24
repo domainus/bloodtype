@@ -49,7 +49,7 @@ pub enum HostDone {
     Heard { what: Heard }
 }
 
-pub fn host_work(session: bloodtype.platform.Session, move job: HostJob) -> HostDone needs { std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Files, bloodtype.os.Desktop, bloodtype.os.Clipboard, bloodtype.os.Secrets, std.tasks.Tasks } {
+pub fn host_work(session: bloodtype.platform.Session, move job: HostJob) -> HostDone needs { std.os.Libc, walk.DarwinBulkSys, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Files, bloodtype.os.Desktop, bloodtype.os.Clipboard, bloodtype.os.Secrets, std.tasks.Tasks } {
     match move job {
         .Files { query, folders, skip } => .Files(try { file_hits(session, query, folders, skip, ROOT_FILES)? } catch { bloodtype.os.Refused { .. } => [] })
         .Zones { load, tz, sets, good } => {

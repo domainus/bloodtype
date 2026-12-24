@@ -1,5 +1,5 @@
-/// Settings as it is drawn, shaped like macOS System Settings (Tinycast's and Raycast's settings
-/// windows follow it too: `Tinycast/Features/Settings/`): a floating sidebar, a toolbar, and a page of
+/// Settings as it is drawn, shaped like macOS System Settings, as Raycast's
+/// is: a floating sidebar, a toolbar, and a page of
 /// cards. Each bigger page has its own file.
 namespace bloodtype
 

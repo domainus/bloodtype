@@ -153,7 +153,7 @@ pub fn for_row(catalog: bloodtype.catalog.Catalog, row: Row, macos: bool, own: [
                 if own.any({ o => o == plugin }) { manage.push(Action { title: "Uninstall Plugin…", destructive: true, does: .UninstallPlugin(plugin.clone()) }) }
                 groups.push(move manage)
             }
-            // Tinycast's (`Tinycast/Features/Launcher/UI/AppActionsMenu.swift`): last, and in red.
+            // Last, and in red.
             if id is .App(_) && macos { groups.push([Action { title: "Uninstall Application", destructive: true, does: .UninstallApp(key.clone()) }]) }
         }
     }

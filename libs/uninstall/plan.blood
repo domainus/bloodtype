@@ -1,26 +1,30 @@
-/// What would go: the app and its leftovers, each with whether it can and whether the user wants it to.
+/// What uninstalling an app would move, and why some of it can't be.
 namespace bloodtype.uninstall
 
-/// Why a file can't be moved. Blood Type never asks for an administrator's password.
+/// What keeps a file where it is.
 @derive(Copy, Eq, Hash, Show)
 pub enum Lock { System, Finder, Private, Folder, Owner, Admin }
 
 pub fn Lock.why(l: Lock) -> str {
     match l {
-        .System => "Part of macOS and protected by the system."
-        .Finder => "Locked in Finder. Unlock it in Get Info, then try again."
-        .Private => "Needs Full Disk Access, which Blood Type doesn't ask for. Grant it in System Settings › Privacy & Security to include this item."
-        .Folder => "Its folder isn't writable by you, and Blood Type never asks for an administrator's password."
-        .Owner => "Owned by another user, in a folder that only lets owners remove things."
-        .Admin => "Only an administrator can move it, as with App Store apps. Drag it to the Trash in Finder instead."
+        .System => "macOS protects this one."
+        .Finder => "It's locked. Untick Locked in Finder's Get Info, then try again."
+        .Private => "This needs Full Disk Access. Turn it on for Blood Type in System Settings › Privacy & Security to include it."
+        .Folder => "You can't change the folder it's in, and Blood Type never asks for an administrator's password."
+        .Owner => "It belongs to another user, and only they can take it out of this folder."
+        .Admin => "Only an administrator can move this one, as with apps from the App Store. Drag it to the Trash in Finder."
     }
 }
 
-/// Whether a leftover goes. One that can't is neither checked nor unchecked, so it can't be checked.
 @derive(Copy, Eq, Hash, Show)
-pub enum Mark { Locked { by: Lock }, Kept, Going }
+pub enum Mark {
+    /// It can't be moved, so it has no checkbox.
+    Locked { by: Lock }
+    Kept
+    Going
+}
 
-/// `least` when the count stopped early, or is still going.
+/// `least`: there is more that couldn't be counted.
 @derive(Copy, Eq, Hash, Show)
 pub struct Size { pub bytes: u64 = 0, pub least: bool = false }
 
@@ -28,25 +32,29 @@ pub struct Size { pub bytes: u64 = 0, pub least: bool = false }
 pub struct Leftover {
     pub path: str
     pub name: str
-    /// The folder it is in, with `~` for the home folder.
+    /// The folder it is in, as shown.
     pub place: str
     pub evidence: Evidence
-    /// `.None` for a folder not counted yet.
-    pub size: Option<Size>
-    pub mark: Mark
+    /// `None` until a folder is counted.
+    pub size: Option<Size> = .None
+    pub mark: Mark = .Going
 }
 
-@derive(Eq, Hash, Show)
+/// Whether its size is still to come. A private folder is never read: macOS would ask the user.
+priv fn is_uncounted(i: Leftover) -> bool { i.size is .None && i.mark != .Locked(.Private) }
+
+@derive(Eq, Show)
 pub struct Plan {
     pub app: Installed
-    /// Another copy of the app is installed, whose alias, hotkey and usage are the same.
+    /// Another copy is installed, which keeps the files.
     pub twin: bool = false
+    /// The app is open, and will be quit.
     pub running: bool = false
-    /// The app first, then its leftovers by path.
+    /// The bundle first.
     pub items: Vec<Leftover> = []
 }
 
-/// How many are checked, of how many that can be, and what the checked ones take.
+/// How many items go, how many could, and what those that go take up.
 @derive(Copy, Eq, Show)
 pub struct Tally { pub going: u64 = 0, pub able: u64 = 0, pub size: Size = Size {} }
 
@@ -55,46 +63,24 @@ pub fn Plan.tally(p: Plan) -> Tally {
     for i in p.items {
         if i.mark is .Locked(_) { continue }
         t.able += 1
-        if i.mark is .Going {
-            t.going += 1
-            if i.size is .Some(s) { t.size.bytes += s.bytes; t.size.least = t.size.least || s.least } else { t.size.least = true }
-        }
+        if !(i.mark is .Going) { continue }
+        t.going += 1
+        let size = i.size ?? Size { least: true }
+        t.size.bytes += size.bytes
+        t.size.least = t.size.least || size.least
     }
     t
 }
 
-fn Plan.toggle(mut p: Plan, path: str) -> bool {
-    for i in 0..p.items.len() {
-        if p.items[i].path != path { continue }
-        match p.items[i].mark { .Going => p.items[i].mark = .Kept, .Kept => p.items[i].mark = .Going, .Locked(_) => return false }
-        return true
-    }
-    false
-}
-
-fn Plan.measured(mut p: Plan, path: str, size: Size) { for i in 0..p.items.len() { if p.items[i].path == path { p.items[i].size = .Some(size) } } }
-
-/// The next folder to count. Not one that is private: reading it would make macOS ask the user.
-fn Plan.uncounted(p: Plan) -> Option<str> {
-    for i in p.items { if i.size is .None && i.mark != .Locked(.Private) { return .Some(i.path.clone()) } }
-    .None
-}
-
-/// What goes, in order: the app last, so when something fails it is still there to try again from.
-fn Plan.going(p: Plan) -> Vec<Leftover> {
-    let out: Vec<Leftover> = [i.clone() for i in p.items if i.mark is .Going && !(i.evidence is .Bundle)]
-    for i in p.items { if i.mark is .Going && i.evidence is .Bundle { out.push(i.clone()) } }
-    out
-}
-
-/// Whether a file may go. Moving it renames it out of its folder, so that folder's permissions count
-/// and not the file's owner; a folder's own do too, because moving it rewrites its `..`.
-pub fn lock_of(path: str, it: bloodtype.platform.Facts, folder: bloodtype.platform.Facts, home: str, full_access: bool) -> Option<Lock> {
+/// What keeps a file from being moved out of `folder`, the most lasting reason first. `sealed`: it is in
+/// a private place, and Blood Type has no Full Disk Access.
+pub fn lock_of(it: bloodtype.platform.Facts, folder: bloodtype.platform.Facts, sealed: bool) -> Option<Lock> {
     if it.system { return .Some(.System) }
     if it.locked { return .Some(.Finder) }
-    if !full_access && is_private(path, home) { return .Some(.Private) }
+    if sealed { return .Some(.Private) }
     if !folder.writable { return .Some(.Folder) }
     if folder.sticky && !it.mine { return .Some(.Owner) }
+    // Moving a folder rewrites the `..` inside it; a file needs nothing of its own.
     if it.entry is .Folder && !it.writable { return .Some(.Admin) }
     .None
 }

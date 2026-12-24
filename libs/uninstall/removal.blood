@@ -1,23 +1,24 @@
-/// The uninstall screen's machine: look for leftovers, let the user choose, ask once more, move them.
-/// Nothing is moved without a yes to the question, and one app goes at a time.
+/// The uninstall screen's state machine. `uninstall_tests.blood` walks every state it can reach and proves
+/// that nothing is moved without a yes.
 namespace bloodtype.uninstall
 
-@derive(Eq, Hash, Show)
+@derive(Eq, Show)
 pub enum Phase {
     Idle
+    /// Looking for the app's files.
     Scanning { app: Installed }
-    /// It can't be uninstalled.
     Refused { why: str }
     Choosing { plan: Plan }
-    /// The question is up.
+    /// The question covers the list.
     Confirming { plan: Plan }
+    /// Under way, and past stopping: the screen may be gone.
     Removing { plan: Plan }
 }
 
 @derive(Eq, Show)
 pub enum Event {
     Begin { app: Installed }
-    /// The screen went.
+    /// The screen went away.
     Close
     Scanned { serial: u64, found: Result<Plan, str> }
     Counted { serial: u64, path: str, size: Size }
@@ -27,12 +28,11 @@ pub enum Event {
     Removed { report: Report }
 }
 
-/// How moving went.
-@derive(Eq, Hash, Show)
+@derive(Eq, Show)
 pub enum Report {
-    /// The app wouldn't quit, so nothing was touched: it would write its files again.
+    /// The app didn't quit, so nothing was moved.
     StillOpen
-    /// `app` when the app itself went. `failed` has a name and the reason for each that didn't go.
+    /// `app`: the bundle itself went. `failed` has names and reasons.
     Done { moved: u64, size: Size, app: bool, failed: Vec<(str, str)> }
 }
 
@@ -40,83 +40,76 @@ pub enum Report {
 pub enum Effect {
     Scan { serial: u64, app: Installed }
     Count { serial: u64, path: str }
-    /// The screen has something new to draw.
     Draw
     Ask { plan: Plan }
-    /// Take the question back.
+    /// Take the question away.
     Drop
     Move { app: Installed, items: Vec<Leftover> }
     Say { text: str }
     Finish { plan: Plan, report: Report }
 }
 
-/// `serial` numbers the scans, so an answer for a screen that is gone is known.
-@derive(Eq, Hash, Show)
+/// `serial` counts scans, so an answer to an earlier one is known and passed over.
+@derive(Eq, Show)
 pub struct Removal { pub phase: Phase = .Idle, pub serial: u64 = 0 }
 
-/// The one transition function.
 pub fn Removal.step(mut r: Removal, move event: Event) -> Vec<Effect> {
-    match move event {
-        .Begin(app) => {
-            if r.phase is .Removing(plan) { return [.Say("Still uninstalling ${name_of(plan.app)}")] }
-            let effects = r.leave()
+    let out: Vec<Effect> = []
+    let was = std.mem.replace(mut r.phase, Phase.Idle)
+    r.phase = match (move was, move event) {
+        (.Removing(plan), .Begin(_)) => { out.push(.Say("${name_of(plan.app)} is still being uninstalled")); .Removing(plan) }
+        (.Removing(plan), .Removed(report)) => { out.push(.Finish { plan, report }); .Idle }
+        (.Removing(plan), _) => .Removing(plan)
+        (was, .Begin(app)) => {
+            if was is .Confirming(_) { out.push(.Drop) }
             r.serial += 1
-            r.phase = .Scanning(app.clone())
-            effects.push(.Scan { serial: r.serial, app })
-            effects
+            out.push(.Scan { serial: r.serial, app: app.clone() })
+            .Scanning(app)
         }
-        .Close => r.leave()
-        .Scanned { serial, found } => {
-            if serial != r.serial || !(r.phase is .Scanning(_)) { return [] }
-            match move found {
-                .Err(why) => { r.phase = .Refused(why); [.Draw] }
-                .Ok(plan) => { let next = r.count_next(plan); r.phase = .Choosing(move plan); next.push(.Draw); next }
+        (was, .Close) => { if was is .Confirming(_) { out.push(.Drop) }; .Idle }
+        (.Scanning(app), .Scanned { serial, found }) => {
+            if serial != r.serial { .Scanning(app) } else {
+                match move found {
+                    .Ok(plan) => { count_next(plan, serial, mut out); out.push(.Draw); .Choosing(plan) }
+                    .Err(why) => { out.push(.Draw); .Refused(why) }
+                }
             }
         }
-        .Counted { serial, path, size } => {
-            if serial != r.serial { return [] }
-            let next: Vec<Effect> = []
-            r.phase = match move std.mem.replace(mut r.phase, .Idle) {
-                .Choosing(plan) => { plan.measured(path, size); next = r.count_next(plan); next.push(.Draw); .Choosing(move plan) }
-                .Confirming(plan) => { plan.measured(path, size); next = r.count_next(plan); next.push(.Draw); .Confirming(move plan) }
-                other => move other
+        (.Choosing(plan), .Counted { serial, path, size }) => { if serial == r.serial { counted(mut plan, serial, path, size, mut out) }; .Choosing(plan) }
+        (.Confirming(plan), .Counted { serial, path, size }) => { if serial == r.serial { counted(mut plan, serial, path, size, mut out) }; .Confirming(plan) }
+        (.Choosing(plan), .Toggle(path)) => {
+            for i in 0..plan.items.len() {
+                if plan.items[i].path != path { continue }
+                match plan.items[i].mark {
+                    .Going => { plan.items[i].mark = .Kept; out.push(.Draw) }
+                    .Kept => { plan.items[i].mark = .Going; out.push(.Draw) }
+                    .Locked(_) => {}
+                }
             }
-            next
+            .Choosing(plan)
         }
-        .Toggle(path) => {
-            let changed = false
-            r.phase = match move std.mem.replace(mut r.phase, .Idle) { .Choosing(plan) => { changed = plan.toggle(path); .Choosing(move plan) }, other => move other }
-            if changed { [.Draw] } else { [] }
+        (.Choosing(plan), .Submit) => {
+            if plan.tally().going == 0 { out.push(.Say("Nothing is selected")); .Choosing(plan) } else { out.push(.Ask(plan.clone())); .Confirming(plan) }
         }
-        .Submit => {
-            let .Choosing(plan) = r.phase.clone() else { return [] }
-            if plan.tally().going == 0 { return [.Say("Select what to remove first")] }
-            r.phase = .Confirming(plan.clone())
-            [.Ask(plan.clone())]
+        (.Confirming(plan), .Answer(yes)) => {
+            if yes {
+                out.push(.Move { app: plan.app.clone(), items: [i.clone() for i in plan.items if i.mark is .Going] })
+                out.push(.Draw)
+                .Removing(plan)
+            } else { .Choosing(plan) }
         }
-        .Answer(yes) => {
-            let .Confirming(plan) = r.phase.clone() else { return [] }
-            if !yes { r.phase = .Choosing(plan.clone()); return [] }
-            r.phase = .Removing(plan.clone())
-            [.Move { app: plan.app.clone(), items: plan.going() }, .Draw]
-        }
-        .Removed(report) => {
-            let .Removing(plan) = r.phase.clone() else { return [] }
-            r.phase = .Idle
-            [.Finish { plan: plan.clone(), report }]
-        }
+        (was, _) => was
     }
+    out
 }
 
-/// The screen is gone. What is being moved goes on, and says how it went.
-priv fn Removal.leave(mut r: Removal) -> Vec<Effect> {
-    if r.phase is .Removing(_) { return [] }
-    let asked = r.phase is .Confirming(_)
-    r.phase = .Idle
-    if asked { [.Drop] } else { [] }
+/// Asks for the size of the first folder without one: one at a time, as they share a disk.
+priv fn count_next(plan: Plan, serial: u64, mut out: Vec<Effect>) {
+    for i in plan.items { if is_uncounted(i) { out.push(.Count { serial, path: i.path.clone() }); return } }
 }
 
-/// One folder at a time: the rows show at once, and leaving the screen stops the counting.
-priv fn Removal.count_next(r: Removal, plan: Plan) -> Vec<Effect> { match plan.uncounted() { .Some(path) => [.Count { serial: r.serial, path }], .None => [] } }
-
-pub fn name_of(app: Installed) -> str { if app.names.is_empty() { std.path.file_name(app.path) ?? app.path.clone() } else { app.names[0].clone() } }
+priv fn counted(mut plan: Plan, serial: u64, path: str, size: Size, mut out: Vec<Effect>) {
+    for i in 0..plan.items.len() { if plan.items[i].path == path { plan.items[i].size = .Some(size) } }
+    count_next(plan, serial, mut out)
+    out.push(.Draw)
+}

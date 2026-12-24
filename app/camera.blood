@@ -1,6 +1,6 @@
-/// Open Camera: a live preview over root search, photos from it, and which camera it shows. After
-/// Tinycast (`Tinycast/Features/Camera/`): it starts with the view on the camera last used, stops the
-/// moment the view goes, and shows you mirrored.
+/// Open Camera: a live preview over root search, photos from it, and which camera it shows. It
+/// starts with the view on the camera last used, stops the moment the view goes, and shows you
+/// mirrored.
 ///
 /// `camera_step` is the whole machine. One worker (`run_camera`) waits for frames; stopping goes
 /// through another, so a camera that sends none can still be turned off.

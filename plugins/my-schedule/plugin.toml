@@ -3,5 +3,5 @@ id = "my-schedule"
 name = "My Schedule"
 version = "0.1.0"
 contract = "0.4"
-description = "Today's and tomorrow's events from every calendar, with a banner to join a meeting as it starts and an optional camera check first. Meeting link detection ported from Tinycast (AGPL-3.0-or-later, see LICENSE)."
+description = "Today's and tomorrow's events from every calendar, with a banner to join a meeting as it starts and an optional camera check first."
 permissions = ["calendar", "notifications", "bloodtype"]

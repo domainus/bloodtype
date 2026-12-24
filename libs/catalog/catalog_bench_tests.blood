@@ -132,6 +132,33 @@ pub fn bench_take_in(mut b: std.perf.Bencher) -> u64 {
     n
 }
 
+/// Sixteen items the user has named.
+priv fn named(items: [Item]) -> Aliases {
+    let a = Aliases.new()
+    for i in 0..16 { let _ = a.set(items[i * 20].key, "Al${i}") }
+    a
+}
+
+/// Looking up every item's alias, as taking in 2,300 rows does.
+pub fn bench_aliases(mut b: std.perf.Bencher) -> u64 {
+    let items = rows(2300)
+    let a = named(items)
+    let n: u64 = 0
+    while b.step() { for item in items { if a.get(item.key).is_some() { n = n.wrapping_add(1) } } }
+    n
+}
+
+/// A keyword and a space, with 2,300 rows that take an argument.
+pub fn bench_keyword(mut b: std.perf.Bencher) -> u64 {
+    let items = rows(2300)
+    for i in 0..items.len() { items[i].argument = .Some("Text") }
+    let c = Catalog.new(bloodtype.search.Visits { visits: [] }, named(items), Favorites.new())
+    let _ = c.publish("bench", prepare(move items))
+    let n: u64 = 0
+    while b.step() { if c.with_argument("al7 hello", NOW_MS) is .Some(found) { n = n.wrapping_add(found.items.len()) } }
+    n
+}
+
 test "the benchmarks search what they say they do" {
     let letters: u64 = 0
     for query in TYPED { letters += query.len() }
