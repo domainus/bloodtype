@@ -1,0 +1,197 @@
+/// Text as it is compared: small letters without accents, words one space apart, and where each word
+/// starts. Names and queries are folded the same way, so whatever two spellings share, they match by.
+namespace bloodtype.search
+
+/// How letters outside ASCII are written.
+@derive(Copy, Eq, Show)
+pub enum Script {
+    /// In their own script: "Café 微信" is "cafe 微信".
+    Own
+    /// As they read in Latin letters: "cafe weixin".
+    Latin
+}
+
+/// Folded text, in UTF-8.
+pub struct Folded {
+    pub bytes: Vec<u8> = []
+    /// Bit `i % 64` of `starts[i / 64]` says a word starts at byte `i`.
+    priv starts: Vec<u64> = []
+}
+
+/// What came before, which decides whether the next character starts a word.
+@derive(Copy, Eq)
+priv enum Prior { Gap, Small, Capital, Digit, Kana, Whole }
+
+pub fn Folded.of(raw: str, script: Script) -> Folded {
+    let f = Folded {}
+    f.push(raw, script)
+    f
+}
+
+pub fn Folded.len(f: Folded) -> u64 { f.bytes.len() }
+pub fn Folded.to_str(f: Folded) -> str { std.text.from_utf8_lossy(f.bytes) }
+
+pub fn Folded.clear(mut f: Folded) {
+    f.bytes.clear()
+    f.starts.clear()
+}
+
+/// Whether some of it is outside ASCII.
+pub fn Folded.is_wide(f: Folded) -> bool {
+    for b in f.bytes { if b >= 128 { return true } }
+    false
+}
+
+/// Which of the 64 bytes from `at` start a word: bit `i` is byte `at + i`.
+pub fn Folded.starts_from(f: Folded, at: u64) -> u64 {
+    let (word, bit) = (at / 64, at % 64)
+    let low = if word < f.starts.len() { f.starts[word] >> bit } else { 0 }
+    if bit > 0 && word + 1 < f.starts.len() { low | (f.starts[word + 1] << (64 - bit)) } else { low }
+}
+
+@inline
+priv fn Folded.put(mut f: Folded, b: u8, start: bool) {
+    let at = f.bytes.len()
+    if at % 64 == 0 { f.starts.push(0) }
+    if start { f.starts[at / 64] |= 1u64 << (at % 64) }
+    f.bytes.push(b)
+}
+
+/// Adds `raw`, a space after what is there.
+pub fn Folded.push(mut f: Folded, raw: str, script: Script) {
+    let text: [u8] = raw
+    let prior: Prior = .Gap
+    // A gap is written only once a word follows it, so none is left at the end.
+    let gap = !f.bytes.is_empty()
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text[i]
+        if b < 128 {
+            i += 1
+            let next: u8 = if i < text.len() { text[i] } else { ' ' }
+            f.ascii(b, next, mut prior, mut gap)
+            continue
+        }
+        let c = std.text.decode_char(raw, i)
+        i += c.len
+        f.wide(c.c, script, mut prior, mut gap)
+    }
+}
+
+@inline
+priv fn Folded.ascii(mut f: Folded, b: u8, next: u8, mut prior: Prior, mut gap: bool) {
+    let (now, small): (Prior, u8) = match b {
+        _ if b >= 'a' && b <= 'z' => (.Small, b)
+        _ if b >= 'A' && b <= 'Z' => (.Capital, b + 32)
+        _ if b >= '0' && b <= '9' => (.Digit, b)
+        // "What's" is typed "whats".
+        '\'' | '`' => return
+        '!' | '?' | '&' | '*' | '+' | '#' | '@' | '$' | '%' | '=' | '<' | '>' | '^' | '~' => (.Whole, b)
+        _ => { gap = true; return }
+    }
+    let start = gap || match now {
+        // "FileMerge", and the P of "HTMLParser".
+        .Capital => !(prior is .Capital) || (next >= 'a' && next <= 'z')
+        .Small => !(prior is .Small | .Capital)
+        .Digit => !(prior is .Digit)
+        _ => true
+    }
+    f.space(mut gap)
+    f.put(small, start)
+    prior = now
+}
+
+/// Writes the gap that was waiting for a word.
+@inline
+priv fn Folded.space(mut f: Folded, mut gap: bool) {
+    if gap && !f.bytes.is_empty() { f.put(' ', false) }
+    gap = false
+}
+
+priv fn Folded.wide(mut f: Folded, c: std.text.Char, script: Script, mut prior: Prior, mut gap: bool) {
+    if is_silent(c) { return }
+    if is_gap(c) { gap = true; return }
+    // Full-width forms of ASCII.
+    if c >= 0xff01 && c <= 0xff5e { f.ascii((c - 0xfee0).to_u8(), ' ', mut prior, mut gap); return }
+    let base = fold_char(c)
+    let now: Prior = if is_whole_word(c) { .Whole } else if c >= 0x3041 && c <= 0x30ff { .Kana } else if base != c && std.text.lower_char(c) != c { .Capital } else { .Small }
+    let start = gap || match now {
+        .Whole => true
+        .Kana => !(prior is .Kana)
+        .Capital => !(prior is .Capital)
+        _ => !(prior is .Small | .Capital)
+    }
+    let latin: Vec<u8> = []
+    if script is .Own { add(mut latin, std.text.from_scalar(base)) } else if base < 128 { latin.push(base.to_u8()) } else { read_latin(base, mut latin) }
+    if latin.is_empty() { return }
+    f.space(mut gap)
+    for i in 0..latin.len() { f.put(latin[i], start && i == 0) }
+    prior = now
+}
+
+/// Accents standing on their own, and characters that only direct layout.
+priv fn is_silent(c: u32) -> bool {
+    match c {
+        0xad | 0x2bc | 0x2018 | 0x2019 | 0xfeff => true
+        _ => c >= 0x300 && c <= 0x36f || c >= 0x5b0 && c <= 0x5c7 || c >= 0x64b && c <= 0x65f || c >= 0x200b && c <= 0x200f || c >= 0x202a && c <= 0x202e || c >= 0x2060 && c <= 0x2064 || c >= 0x20d0 && c <= 0x20ff || c >= 0xfe00 && c <= 0xfe0f
+    }
+}
+
+/// Spaces and punctuation between words.
+priv fn is_gap(c: u32) -> bool {
+    match c {
+        0xa0 | 0xab | 0xb7 | 0xbb | 0x3000 | 0x30fb | 0xff5f | 0xff60 => true
+        _ => c >= 0x2000 && c <= 0x206f || c >= 0x3001 && c <= 0x3003 || c >= 0x3008 && c <= 0x301f || c >= 0xff61 && c <= 0xff65
+    }
+}
+
+/// Whether the character is a word or a syllable by itself: Han and Hangul.
+priv fn is_whole_word(c: u32) -> bool {
+    c >= 0x3400 && c <= 0x9fff || c >= 0xac00 && c <= 0xd7a3 || c >= 0xf900 && c <= 0xfaff || c >= 0x20000 && c <= 0x3ffff
+}
+
+/// The letter without its accent, case or width.
+priv fn fold_char(c: std.text.Char) -> std.text.Char {
+    if c > 0xffff { return std.text.lower_char(c) }
+    let (low, high) = (0u64, FOLDS.len())
+    while low < high {
+        let mid = (low + high) / 2
+        if FOLDS[mid] >> 16 < c { low = mid + 1 } else { high = mid }
+    }
+    if low < FOLDS.len() && FOLDS[low] >> 16 == c { std.text.Char(FOLDS[low] & 0xffff) } else { c }
+}
+
+/// Adds how `c` reads in Latin letters; nothing where that isn't known.
+priv fn read_latin(c: u32, mut out: Vec<u8>) {
+    if c >= 0xac00 && c <= 0xd7a3 {
+        let i = c - 0xac00
+        add(mut out, LEADS[i / 588])
+        add(mut out, VOWELS[i / 28 % 21])
+        add(mut out, TAILS[i % 28])
+        return
+    }
+    if c > 0xffff { return }
+    let page = PAGE_OF[c >> 8]
+    if page == 255 { return }
+    let row: [u8] = PAGES[page]
+    let at = (c & 255).to_u64() * 2
+    add(mut out, READINGS[base90(row[at]) * 90 + base90(row[at + 1])])
+}
+
+/// A digit of PAGES: '#' to '~', without '$' and '\'.
+priv fn base90(digit: u8) -> u64 {
+    let n = digit.to_u64() - 35
+    n - (if digit > '\\' { 2 } else if digit > '$' { 1 } else { 0 })
+}
+
+priv fn add(mut out: Vec<u8>, text: str) {
+    let bytes: [u8] = text
+    for b in bytes { out.push(b) }
+}
+
+/// `value` with case and accents gone and nothing else changed, for comparing whole names.
+pub fn fold(value: str) -> str {
+    let out: str = ""
+    for c in value.chars() { if !is_silent(c) || c == 0x2018 || c == 0x2019 { out.push_char(fold_char(if c < 128 { std.text.lower_char(c) } else { c })) } }
+    out
+}

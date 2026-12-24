@@ -1,7 +1,5 @@
-/// `bloodtype.search`: the launcher's matcher and ranking, with no I/O, no clock and no UI.
-///
-/// A port of Tinycast's launcher matcher (github.com/abue-ammar/tinycast), so this package alone is
-/// AGPL-3.0-or-later (see LICENSE); the rest of Blood Type is MIT.
+/// `bloodtype.search`: finds and ranks what the user types a few letters of, with no I/O, no clock
+/// and no UI. `index.blood` says how it works.
 Package {
     name: "bloodtype.search"
     caps: []

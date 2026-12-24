@@ -84,6 +84,7 @@ build/bloodtype --resources resources --snap out.png --scene open   # draw it in
 
 [MIT](LICENSE), except for these, which carry their own licences:
 
-- [`libs/search`](libs/search/LICENSE), [`libs/uninstall`](libs/uninstall/LICENSE) and the [`window-management`](plugins/window-management/LICENSE) and [`my-schedule`](plugins/my-schedule/LICENSE) plugins are ported from [Tinycast](https://github.com/abue-ammar/tinycast): AGPL-3.0-or-later.
+- [`libs/uninstall`](libs/uninstall/LICENSE) and the [`window-management`](plugins/window-management/LICENSE) and [`my-schedule`](plugins/my-schedule/LICENSE) plugins are ported from [Tinycast](https://github.com/abue-ammar/tinycast): AGPL-3.0-or-later.
+- [`libs/search/readings.blood`](libs/search/ANY-ASCII-LICENSE) holds [any_ascii](https://github.com/anyascii/anyascii)'s table of how other scripts read in Latin letters (ISC).
 - [`looks/fx`](looks/fx/LICENSE) holds rune-fx's shaders (MIT).
 - Icons are [Lucide](https://lucide.dev) ([ISC](resources/lucide/LICENSE), some MIT from Feather), fonts are under the [SIL Open Font License](resources/fonts), the marks of Google's apps ([`resources/brands`](resources/brands)) are from [Simple Icons](https://simpleicons.org) (CC0; the trademarks are Google's), and emoji data under the [Unicode License](plugins/emoji/UNICODE-LICENSE.txt).

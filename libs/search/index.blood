@@ -1,0 +1,201 @@
+/// Every item, found and ranked.
+///
+/// A search passes over a list of numbers, one per item, each saying which characters the item has;
+/// most items lack one that was typed and cost nothing more. The rest are matched (`query.blood`),
+/// and each match becomes one number that is greater the better it is, so ranking is sorting
+/// numbers: how it matches, then usage, priority, how well it matches, and last its place in the
+/// alphabet, which was worked out when the item was added and says which item it is.
+namespace bloodtype.search
+
+/// An item's place among all items: which shelf, and which item there.
+@derive(Copy)
+priv struct Spot { shelf: u32, item: u32 }
+
+pub struct Index {
+    priv shelves: Vec<Shelf> = []
+    /// Every item by priority and then title.
+    priv order: Vec<Spot> = []
+    priv visits: Visits
+}
+
+pub fn Index.new(move visits: Visits) -> Index { Index { visits: move visits } }
+
+pub fn Index.visits(x: Index) -> view Visits { x.visits }
+pub fn Index.len(x: Index) -> u64 { x.order.len() }
+
+/// Puts `shelf` where shelf `at` was, or after the last when `at` is how many there are.
+pub fn Index.put(mut x: Index, at: u64, move shelf: Shelf) {
+    if !x.visits.visits.is_empty() { for item in mut shelf.items { item.seen = x.visits.contains(item.key) } }
+    let kept: Vec<Spot> = std.mem.take(mut x.order)
+    if at < x.shelves.len() {
+        kept.retain { s => s.shelf != at.to_u32() }
+        x.shelves[at] = move shelf
+    } else { x.shelves.push(move shelf) }
+    x.order = x.merged(kept, at)
+    x.number()
+}
+
+/// Takes shelf `at` out; the ones after it move up.
+pub fn Index.remove(mut x: Index, at: u64) {
+    let _ = x.shelves.remove(at) ?? Shelf {}
+    let gone = at.to_u32()
+    x.order.retain { s => s.shelf != gone }
+    for s in mut x.order { if s.shelf > gone { s.shelf -= 1 } }
+    x.number()
+}
+
+/// `kept` and the items of shelf `at`, both in order already.
+priv fn Index.merged(x: Index, kept: [Spot], at: u64) -> Vec<Spot> {
+    let shelf = x.shelves[at]
+    let out: Vec<Spot> = Vec.with_capacity(kept.len() + shelf.len())
+    let i: u64 = 0
+    for item in shelf.sorted {
+        while i < kept.len() && !(compare(x.shelves[kept[i].shelf], kept[i].item, shelf, item) is .Greater) {
+            out.push(kept[i])
+            i += 1
+        }
+        out.push(Spot { shelf: at.to_u32(), item })
+    }
+    while i < kept.len() {
+        out.push(kept[i])
+        i += 1
+    }
+    out
+}
+
+/// Tells every item its place.
+priv fn Index.number(mut x: Index) {
+    for i in 0..x.order.len() {
+        let s = x.order[i]
+        x.shelves[s.shelf].places[s.item] = i.to_u32()
+    }
+}
+
+/// Which shelf item `at` (counting through the shelves) is on, and which item there.
+priv fn Index.spot(x: Index, at: u64) -> (u64, u64) {
+    let (shelf, item): (u64, u64) = (0, at)
+    while item >= x.shelves[shelf].len() {
+        item -= x.shelves[shelf].len()
+        shelf += 1
+    }
+    (shelf, item)
+}
+
+/// Sets, or clears, the alias of item `at`.
+pub fn Index.set_alias(mut x: Index, at: u64, alias: Option<str>) {
+    let (shelf, item) = x.spot(at)
+    x.shelves[shelf].name(item.to_u32(), alias)
+}
+
+/// Records that `key` was opened, by `query` (`.None` when the field was empty).
+pub fn Index.visit(mut x: Index, key: str, query: Option<str>, now_ms: u64) {
+    x.visits.visit(key, query, now_ms)
+    x.mark(key, true)
+}
+
+/// Forgets the usage of `key`.
+pub fn Index.reset(mut x: Index, key: str) {
+    x.visits.reset(key)
+    x.mark(key, false)
+}
+
+pub fn Index.reset_all(mut x: Index) {
+    x.visits.reset_all()
+    for shelf in mut x.shelves { for item in mut shelf.items { item.seen = false } }
+}
+
+priv fn Index.mark(mut x: Index, key: str, seen: bool) {
+    for shelf in mut x.shelves { for item in mut shelf.items { if item.key == key { item.seen = seen } } }
+}
+
+// A match as one number, from its top bits down: not bulk (1), kind (4), usage (20), priority (4),
+// how well (8), and the place, counted from the end (24).
+priv const PLACES: u64 = 0xff_ffff
+priv const USAGE_TOP: u64 = 0xf_ffff
+/// Usage is told apart to this many ms of its anchor: 20 bits of it reach 380 days ahead, more than
+/// any amount of opening comes to.
+priv const USAGE_STEP: f64 = 32_768.0
+
+priv fn usage_bits(one: Visit, now_ms: u64) -> u64 {
+    std.num.min(((one.anchor_ms - now_ms.to_f64()) / USAGE_STEP).to_u64(), USAGE_TOP)
+}
+
+priv fn Index.number_of(x: Index, item: Listed, place: u32, score: Score, q: Query, now_ms: u64) -> u64 {
+    let kind = score.kind
+    let usage: u64 = 0
+    if item.seen {
+        if x.visits.visits.get_view_str(item.key) is .Some(one) {
+            usage = usage_bits(one, now_ms)
+            if kind.rank() < Match.Learned.rank() && opened_by(one, q.term) { kind = Match.Learned }
+        }
+    }
+    let waits = item.bulk && !item.seen && kind != Match.Alias
+    let fore: u64 = if waits { 0 } else { 1 }
+    (fore << 60) | (kind.rank() << 56) | (usage << 36) | (item.priority.to_u64() << 32) | (score.fine.to_u64() << 24) | (PLACES - place.to_u64())
+}
+
+/// The items that match `query`, best first, at most `limit`, counting through the shelves in order.
+/// `now_ms` is read once per pass by the caller.
+pub fn Index.rank(x: Index, query: Query, now_ms: u64, limit: u64) -> Vec<u64> {
+    if query.is_empty() { return [] }
+    let found: Vec<u64> = []
+    let aliased = false
+    let own = query.own.letters
+    let latin = match query.latin { .Some(l) => l.letters, .None => own }
+    for shelf in x.shelves {
+        let text = shelf.text.view_of()
+        let has = shelf.letters.view_of()
+        for i in 0..has.len() {
+            if own & ~has[i] != 0 && latin & ~has[i] != 0 { continue }
+            let score = match_item(query, text, fields_of(shelf, i), has[i])
+            if !(score.kind is .None) { found.push(x.number_of(shelf.items[i], shelf.places[i], score, query, now_ms)) }
+        }
+        for a in shelf.aliases {
+            let kind = match_alias(query, a.text)
+            if kind is .None { continue }
+            aliased = true
+            found.push(x.number_of(shelf.items[a.item], shelf.places[a.item], Score { kind }, query, now_ms))
+        }
+    }
+    found.sort_u64()
+    let starts = x.starts()
+    let out: Vec<u64> = Vec.with_capacity(std.num.min(found.len(), limit))
+    let i = found.len()
+    while i > 0 && out.len() < limit {
+        i -= 1
+        let s = x.order[PLACES - (found[i] & PLACES)]
+        let at = starts[s.shelf] + s.item.to_u64()
+        // An item can match by its alias and its name: the better came first.
+        if !(aliased && out.contains(at)) { out.push(at) }
+    }
+    out
+}
+
+/// Where each shelf's items start, counting through all of them.
+priv fn Index.starts(x: Index) -> Vec<u64> {
+    let (out, next): (Vec<u64>, u64) = ([], 0)
+    for shelf in x.shelves {
+        out.push(next)
+        next += shelf.len()
+    }
+    out
+}
+
+/// Every item for an empty query, at most `limit`: the opened ones, most used first, then the rest by
+/// priority and title.
+pub fn Index.by_usage(x: Index, limit: u64) -> Vec<u64> {
+    let starts = x.starts()
+    let (used, rest): (Vec<(f64, u64)>, Vec<u64>) = ([], [])
+    for s in x.order {
+        let item = x.shelves[s.shelf].items[s.item]
+        let at = starts[s.shelf] + s.item.to_u64()
+        if item.seen {
+            if x.visits.visits.get_view_str(item.key) is .Some(one) { used.push((one.anchor_ms, at)) }
+        } else if rest.len() < limit { rest.push(at) }
+    }
+    used.sort_by { (a: (f64, u64), b: (f64, u64)) -> Ordering => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { .Equal } }
+    let out: Vec<u64> = [u.1 for u in used]
+    out.append_move(move rest)
+    out.truncate(limit)
+    out
+}

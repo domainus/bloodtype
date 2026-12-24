@@ -31,7 +31,7 @@ Workers: `worker.blood` (disk, processes, pictures, in order), `serve.blood` (wh
 
 | Package | What it is | Uses |
 | --- | --- | --- |
-| `search` | The matcher and ranking, ported from Tinycast (AGPL-3.0-or-later). No I/O, no clock | |
+| `search` | The matcher and ranking (`index.blood` says how). No I/O, no clock. `blood bench libs/catalog` times it | |
 | `catalog` | Every app, command and plugin item in one list, with aliases, favorites and usage | `search` |
 | `views` | A plugin's lists, grids, details and forms, read from the JSON it returns | `catalog` |
 | `launcher` | What the panel is doing and what it lists: its state machine, rows, actions, chords | `catalog`, `search`, `views` |

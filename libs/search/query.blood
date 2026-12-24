@@ -1,0 +1,278 @@
+/// How well a query matches one field, found for every place in the field at once.
+///
+/// A set of places in a field is a u64, bit `i` for byte `i`. Comparing the field with one character
+/// gives the places that have it, and three kinds of match are followed together, a character of
+/// the query at a time, each as the set of places where the query so far could end:
+///
+/// - a run: the query is in the field as it is ("fari" in "safari");
+/// - hops: from any place on to the next one or to the start of any later word ("vscode" and "vs code"
+///   in "visual studio code");
+/// - loose: from the start of a word on, in order, with a few letters left out ("trmnl").
+///
+/// So a field costs a few instructions per typed character however its letters repeat, and nothing
+/// is tried twice.
+namespace bloodtype.search
+
+/// How an item matches, worst first. A better kind goes first whatever the usage.
+@derive(Copy, Eq, Ord, Show)
+pub enum Match {
+    None
+    /// The start of a word of the subtitle.
+    Subtitle
+    /// One or two letters in the middle of a word.
+    Fragment
+    /// Letters in order, some left out.
+    Loose
+    /// The start of a keyword; or every word typed starts one of the item's words.
+    Keyword
+    /// In the middle of a word.
+    Inside
+    /// A whole keyword.
+    WholeKeyword
+    /// Every word typed starts a word of a name, in any order.
+    Words
+    /// Starts of words, in order.
+    Hops
+    /// From the start of a word on.
+    Word
+    /// The first letters of a name's first words: "me" for Microsoft Edge.
+    Initials
+    /// From the start of a name on.
+    Start
+    /// A whole name.
+    Name
+    /// One of the last queries the item was opened by, or on the way to it.
+    Learned
+    /// The user's alias for it.
+    Alias
+}
+
+pub fn Match.rank(m: Match) -> u64 {
+    match m {
+        .None => 0, .Subtitle => 1, .Fragment => 2, .Loose => 3, .Keyword => 4, .Inside => 5, .WholeKeyword => 6
+        .Words => 7, .Hops => 8, .Word => 9, .Initials => 10, .Start => 11, .Name => 12, .Learned => 13, .Alias => 14
+    }
+}
+
+/// A match and, between two of a kind, how good it is.
+@derive(Copy, Eq)
+priv struct Score { kind: Match = .None, fine: u8 = 0 }
+
+priv fn Score.beats(a: Score, b: Score) -> bool {
+    let (x, y) = (a.kind.rank(), b.kind.rank())
+    x > y || x == y && a.fine > b.fine
+}
+
+/// One spelling of the query.
+priv struct Needle {
+    bytes: Vec<u8>
+    letters: u64
+    /// Whether every byte is one letter, so that leaving some out makes sense.
+    ascii: bool
+    /// The words, when there are several.
+    words: Vec<Needle>
+}
+
+/// What was typed, folded.
+pub struct Query {
+    /// As typed, in its own script.
+    priv own: Needle
+    /// As it reads in Latin letters, where that differs.
+    priv latin: Option<Needle>
+    /// The spelling usage remembers.
+    priv term: str
+}
+
+priv fn Needle.of(f: Folded) -> Needle {
+    let bytes = f.bytes.clone()
+    bytes.truncate(FIELD)
+    let words: Vec<Needle> = []
+    if bytes.contains(' ') {
+        let from: u64 = 0
+        for i in 0..bytes.len() + 1 {
+            if i < bytes.len() && bytes[i] != ' ' { continue }
+            if i > from { words.push(Needle { bytes: bytes[from..i].to_vec(), letters: letters(bytes[from..i]), ascii: true, words: [] }) }
+            from = i + 1
+        }
+    }
+    Needle { letters: letters(bytes), ascii: !f.is_wide(), bytes: move bytes, words: move words }
+}
+
+pub fn Query.new(raw: str) -> Query {
+    let own = Folded.of(raw, .Own)
+    if !own.is_wide() { return Query { term: own.to_str(), own: Needle.of(own), latin: .None } }
+    let latin = Folded.of(raw, .Latin)
+    Query { term: latin.to_str(), own: Needle.of(own), latin: if latin.bytes.is_empty() { .None } else { .Some(Needle.of(latin)) } }
+}
+
+/// Whether nothing that can match was typed.
+pub fn Query.is_empty(q: Query) -> bool { q.own.bytes.is_empty() }
+
+/// The places of `b` in the 64 bytes from `at`.
+@inline(always)
+priv fn places_of(text: [u8], at: u64, b: u8) -> u64 {
+    let want = std.simd.u8x32.splat(b)
+    let low = (std.simd.u8x32.load_slice(text, at) == want).bitmask()
+    let high = (std.simd.u8x32.load_slice(text, at + 32) == want).bitmask()
+    low.to_u64() | (high.to_u64() << 32)
+}
+
+/// Every place after the first of `set`, which is not empty.
+@inline(always)
+@overflow(wrap)
+priv fn after_first(set: u64) -> u64 { ~(set ^ (set - 1)) }
+
+/// The first `n` places.
+@inline(always)
+priv fn first_places(n: u64) -> u64 { if n >= 64 { std.u64.MAX } else { (1u64 << n) - 1 } }
+
+/// Closer to the start is better, by at most 63.
+@inline(always)
+priv fn nearness(place: u64) -> u8 { (63 - place).to_u8() }
+
+priv const WHOLE_WORD: u8 = 128
+priv const IN_TITLE: u8 = 64
+
+/// How `q` matches `field`, of a name.
+@overflow(wrap)
+priv fn in_name(text: [u8], field: Field, q: Needle) -> Score {
+    let (at, len, n) = (field.at.to_u64(), field.len.to_u64(), q.bytes.len())
+    let inside = first_places(len)
+    let bytes = q.bytes.view_of()
+    let seen: [u64; 64] = [0u64; 64]
+    let places = places_of(text, at, bytes[0]) & inside
+    seen[0] = places
+    let run = places
+    let hops = places & field.starts
+    // After a space only the start of a word will do.
+    let spaced = false
+    for i in 1..n {
+        places = places_of(text, at, bytes[i]) & inside
+        seen[i] = places
+        run = (run << 1) & places
+        if bytes[i] == ' ' { spaced = true; continue }
+        if hops != 0 {
+            let words = field.starts & after_first(hops)
+            hops = (if spaced { words } else { (hops << 1) | words }) & places
+        }
+        spaced = false
+    }
+    let bonus: u8 = if field.part is .Title { IN_TITLE } else { 0 }
+    if run != 0 {
+        let froms = run >> (n - 1)
+        let whole = field.part is .Title | .Alternate
+        if whole && froms & 1 != 0 {
+            if n == len && len < FIELD { return Score { kind: .Name, fine: bonus } }
+            return Score { kind: .Start, fine: bonus + ends_word(text, at, len, n) }
+        }
+        if whole && hops != 0 && n > 1 && is_initials(seen, field.starts, n) { return Score { kind: .Initials, fine: bonus } }
+        let words = froms & field.starts
+        if words != 0 {
+            let from = words.trailing_zeros()
+            return Score { kind: .Word, fine: bonus + ends_word(text, at, len, from + n) }
+        }
+        if hops == 0 && n > 2 { return Score { kind: .Inside, fine: bonus } }
+    }
+    if hops != 0 {
+        if field.part is .Title | .Alternate && is_initials(seen, field.starts, n) { return Score { kind: .Initials, fine: bonus } }
+        return Score { kind: .Hops, fine: bonus + nearness(hops.trailing_zeros()) }
+    }
+    if n < 2 { return Score {} }
+    if !q.ascii { return if run != 0 { Score { kind: .Fragment, fine: bonus } } else { Score {} } }
+    // Left-out letters: the shortest stretch from the start of a word that has the rest in order.
+    let (best, froms): (u64, u64) = (3 * n + 2, seen[0] & field.starts)
+    while froms != 0 {
+        let from = froms.trailing_zeros()
+        let last = from
+        let found = for i in 1..n {
+            if bytes[i] == ' ' { continue }
+            let next = seen[i] & after_first(1u64 << last)
+            if next == 0 { break false }
+            last = next.trailing_zeros()
+        } else { true }
+        // A later start finds less, not more.
+        if !found { break }
+        best = std.num.min(best, last - from + 1)
+        froms &= froms - 1
+    }
+    if best < 3 * n + 2 { return Score { kind: .Loose, fine: bonus + nearness(std.num.min(best, 63)) } }
+    if run != 0 { Score { kind: .Fragment, fine: bonus } } else { Score {} }
+}
+
+/// Whether character `i` of the query, found at `seen[i]`, starts word `i` of the name.
+priv fn is_initials(seen: [u64], starts: u64, n: u64) -> bool {
+    let words = starts
+    for i in 0..n {
+        if words == 0 || seen[i] >> words.trailing_zeros() & 1 == 0 { return false }
+        words &= words - 1
+    }
+    true
+}
+
+/// `WHOLE_WORD` when a word ends at `end`.
+@inline(always)
+priv fn ends_word(text: [u8], at: u64, len: u64, end: u64) -> u8 { if end == len || text[at + end] == ' ' { WHOLE_WORD } else { 0 } }
+
+/// Whether `q` starts a word of `field`: 0 for no, 1 for yes, 2 for a whole word.
+priv fn starts_word(text: [u8], field: Field, q: Needle) -> u8 {
+    let (at, len) = (field.at.to_u64(), field.len.to_u64())
+    let n = q.bytes.len()
+    if n > len { return 0 }
+    let run = places_of(text, at, q.bytes[0]) & field.starts & first_places(len)
+    for i in 1..n {
+        if run == 0 { return 0 }
+        run = (run << 1) & places_of(text, at, q.bytes[i])
+    }
+    run &= first_places(len)
+    if run == 0 { return 0 }
+    while run != 0 {
+        if ends_word(text, at, len, run.trailing_zeros() + 1) != 0 { return 2 }
+        run &= run - 1
+    }
+    1
+}
+
+/// How `q` matches an item, given its fields.
+priv fn in_item(text: [u8], fields: [Field], q: Needle) -> Score {
+    let best = Score {}
+    for f in fields {
+        if q.letters & ~f.letters != 0 { continue }
+        let got = match f.part {
+            .Title | .Alternate | .Rest => in_name(text, f, q)
+            .Keywords => match starts_word(text, f, q) { 0 => Score {}, 1 => Score { kind: .Keyword }, _ => Score { kind: .WholeKeyword } }
+            .Subtitle => if starts_word(text, f, q) > 0 { Score { kind: .Subtitle } } else { Score {} }
+        }
+        if got.beats(best) { best = got }
+    }
+    if q.words.len() < 2 || best.kind.rank() > Match.Words.rank() { return best }
+    let named = true
+    for word in q.words {
+        let (found, in_name) = (false, false)
+        for f in fields {
+            if word.letters & ~f.letters != 0 || starts_word(text, f, word) == 0 { continue }
+            found = true
+            if f.part is .Title | .Alternate | .Rest { in_name = true; break }
+        }
+        if !found { return best }
+        named = named && in_name
+    }
+    let words = Score { kind: if named { .Words } else { .Keyword } }
+    if words.beats(best) { words } else { best }
+}
+
+/// How the query matches an item. What only its Latin reading matches is never more than `Inside`.
+priv fn match_item(q: Query, text: [u8], fields: [Field], has: u64) -> Score {
+    let best = if q.own.letters & ~has == 0 { in_item(text, fields, q.own) } else { Score {} }
+    if q.latin is .Some(latin) {
+        if best.kind is .None && latin.letters & ~has == 0 {
+            best = in_item(text, fields, latin)
+            if best.kind.rank() > Match.Inside.rank() { best = Score { kind: .Inside, fine: best.fine } }
+        }
+    }
+    best
+}
+
+/// How the query matches an alias.
+priv fn match_alias(q: Query, alias: Folded) -> Match {
+    if alias.bytes == q.own.bytes { .Alias } else if alias.bytes.len() > q.own.bytes.len() && alias.bytes[0..q.own.bytes.len()].eq(q.own.bytes) { .Start } else { .None }
+}

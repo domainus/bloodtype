@@ -1,0 +1,70 @@
+/// How much, how lately and by which letters each item is opened.
+namespace bloodtype.search
+
+/// Usage counts half as much after this long (10 days).
+priv const HALF_LIFE_MS: f64 = 864_000_000.0
+/// What one opening adds.
+priv const OPENING: f64 = 100.0
+/// How many queries an item remembers being opened by.
+priv const QUERIES_KEPT: u64 = 4
+
+@derive(Eq, std.Json)
+pub struct Visit {
+    /// When the item's usage will have halved its way down to nothing (a score of 1, less that 1).
+    /// It needs no updating as time passes, and later is always more used.
+    pub anchor_ms: f64
+    pub opened_ms: u64
+    /// The last queries it was opened by, folded, the newest first.
+    pub search_terms: Vec<str> = []
+}
+
+/// Usage by item key, as it is saved.
+@derive(Eq, std.Json)
+pub struct Visits { pub visits: Map<str, Visit> }
+
+/// The score at `now_ms` of usage that runs out at `anchor_ms`.
+priv fn score(anchor_ms: f64, now_ms: u64) -> f64 {
+    std.num.max(std.f64.exp2((anchor_ms - now_ms.to_f64()) / HALF_LIFE_MS) - 1.0, 0.0)
+}
+
+/// Records that `key` was opened, by `query` (`.None` when the field was empty).
+pub fn Visits.visit(mut v: Visits, key: str, query: Option<str>, now_ms: u64) {
+    let terms: Vec<str> = []
+    if query is .Some(q) {
+        let term = Folded.of(q, .Latin).to_str()
+        if !term.is_empty() { terms.push(move term) }
+    }
+    if v.visits.get_view_str(key) is .Some(old) {
+        for t in old.search_terms { if terms.len() < QUERIES_KEPT && !terms.contains(t) { terms.push(t.clone()) } }
+    }
+    let total = v.frecency(key, now_ms) + OPENING
+    v.visits.insert(key.clone(), Visit {
+        anchor_ms: now_ms.to_f64() + HALF_LIFE_MS * std.f64.log2(total + 1.0)
+        opened_ms: now_ms
+        search_terms: move terms
+    })
+}
+
+/// Whether `term` is one of the queries that opened it, or the start of one.
+priv fn opened_by(one: Visit, term: str) -> bool {
+    for t in one.search_terms { if t.starts_with(term) { return true } }
+    false
+}
+
+/// How used `key` is: 100 for an opening just now, less as it ages, 0 for never.
+pub fn Visits.frecency(v: Visits, key: str, now_ms: u64) -> f64 {
+    match v.visits.get_view_str(key) { .Some(one) => score(one.anchor_ms, now_ms), .None => 0.0 }
+}
+
+pub fn Visits.contains(v: Visits, key: str) -> bool { v.visits.contains_str(key) }
+
+pub fn Visits.reset(mut v: Visits, key: str) { let _ = v.visits.shift_remove(key) }
+
+pub fn Visits.reset_all(mut v: Visits) { v.visits.clear() }
+
+/// Forgets what has not been opened for so long that nothing of its usage is left.
+pub fn Visits.prune(mut v: Visits, now_ms: u64) {
+    let gone: Vec<str> = []
+    v.visits.for_each { key, one => if one.anchor_ms <= now_ms.to_f64() { gone.push(key.clone()) } }
+    for key in gone { v.reset(key) }
+}
