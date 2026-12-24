@@ -3,7 +3,8 @@
 #
 #   scripts/build-app.sh             build build/app/Blood Type.app
 #   scripts/build-app.sh --install   ...then quit any running Blood Type, replace the one in
-#                                          /Applications, link the CLI, open it
+#                                          /Applications, link the CLI, open it. Signed ad hoc, it also
+#                                          clears the permissions the last build was given
 #   scripts/build-app.sh --demos     ...with the demo plugins (plugins/demo-*), for development;
 #                                          goes with --install. Releases never have them.
 #
@@ -32,7 +33,7 @@ for arg in "$@"; do
   case "$arg" in
     --install) INSTALL=1 ;;
     --demos) DEMOS=1 ;;
-    -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "build-app.sh: unknown flag $arg" >&2; exit 2 ;;
     *) OUT=$arg ;;
   esac
@@ -142,6 +143,11 @@ mkdir -p "$APPS_DIR"
 rm -rf "$DEST"
 /usr/bin/ditto "$APP" "$DEST"
 echo "installed $DEST"
+if [ "$SIGN" = - ]; then
+  # Useless to this build, and in the way: they show as granted.
+  BLOODTYPE_BUNDLE_ID=$BUNDLE_ID BLOODTYPE_APPS_DIR=$APPS_DIR "$ROOT/scripts/clear-permissions.sh" ||
+    echo "build-app.sh: couldn't clear the last build's permissions; run scripts/clear-permissions.sh" >&2
+fi
 
 on_path() { case ":$PATH:" in *":$1:"*) return 0 ;; *) return 1 ;; esac; }
 CLI_DIR=${BLOODTYPE_CLI_DIR:-}

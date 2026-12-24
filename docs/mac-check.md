@@ -104,6 +104,8 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
 
 - It builds, signs and opens; no Dock icon, not even for a moment, and no Blood Type menu
   bar; fonts, icons and plugins are there (they come from the bundle's `Resources`).
+- `scripts/clear-permissions.sh`: quits the app, `tccutil` says it reset, the app opens again, and Blood Type is off or
+  gone in Accessibility, Input Monitoring, Camera and Calendars.
 - A bare `bloodtype` in a terminal opens the app and returns, and Accessibility names Blood Type,
   not the terminal. `bloodtype status` answers.
 - ⌥Space opens and closes the panel. While another app holds it, `bloodtype hotkeys list` says so.

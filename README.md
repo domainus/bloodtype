@@ -39,7 +39,7 @@ That builds `Blood Type.app`, puts it in `/Applications`, links the `bloodtype` 
 
 ### Permissions
 
-macOS asks for Accessibility and Input Monitoring when something first needs them: pasting, text expansion, window management, the Hyper Key. Grant them to **Blood Type**, not your terminal. Builds are signed ad hoc unless your keychain has the certificate `scripts/signing-cert.sh` makes, and macOS forgets those permissions at each ad hoc build, Homebrew's included. If one is on in System Settings but doesn't work, remove Blood Type from that list and add it again.
+macOS asks for Accessibility and Input Monitoring when something first needs them: pasting, text expansion, window management, the Hyper Key. Grant them to **Blood Type**, not your terminal. Builds are signed ad hoc unless your keychain has the certificate `scripts/signing-cert.sh` makes, and macOS forgets those permissions at each ad hoc build, Homebrew's included. The old switches stay on in System Settings but do nothing, so after a Homebrew upgrade run `scripts/clear-permissions.sh`: it clears every permission Blood Type has, and macOS asks again. `scripts/build-app.sh --install` does it for you.
 
 Some of the macOS side has not been tried on a Mac yet: [`docs/mac-check.md`](docs/mac-check.md) lists what.
 
