@@ -24,6 +24,17 @@ pub enum Switch {
     Off
 }
 
+/// Which display the launcher opens on, as Raycast's "Show Raycast on".
+@derive(Copy, Eq, Show, std.Json)
+pub enum ShowOn {
+    /// The one the mouse is on.
+    @std.Json(rename_all: "kebab-case") Mouse
+    /// The one the window in front is on, or the mouse's when there is no such window.
+    Window
+    /// The main one.
+    Main
+}
+
 /// An answer to OpenCode's own permission request, from Quick AI's approval card.
 @derive(Copy, Eq, Show, std.Json)
 pub enum AiDecision {
@@ -189,6 +200,8 @@ pub enum AppCommand {
     /// Put the launcher back at its default spot on every display (Raycast's Reset Window
     /// Position): forget where it was dragged.
     @std.Json(rename: "window.reset") WindowReset
+    /// Which display the launcher opens on; `Some` chooses it (Settings → General).
+    @std.Json(rename: "window.screen") WindowScreen { @std.Json(omit_empty: true) set: Option<ShowOn> = .None }
     /// Save a diagnostic capture: the state the launcher is in, no text.
     @std.Json(rename: "diag.capture") DiagCapture { @std.Json(omit_empty: true) path: Option<str> = .None }
     /// The appearance (system, light or dark), the theme each appearance uses, and every theme.

@@ -96,3 +96,20 @@ test "a guide's dashes fill the line but for what the launcher covers, one of th
     let dashes = dash_line(100.0, 200.0, (98.0, 141.0))
     assert(dashes == [(0.0, 4.0), (16.0, 8.0), (36.0, 8.0), (56.0, 8.0), (76.0, 8.0), (96.0, 2.0), (141.0, 3.0), (156.0, 8.0), (176.0, 8.0), (196.0, 4.0)])
 }
+
+test "it opens on the display asked for, and by the mouse when no window says" {
+    let at = Spot { x: 1700.0, y: 20.0 }
+    let window = bloodtype.os.Rect { x: 1300.0, y: 100.0, w: 500.0, h: 300.0 }
+    let seen = Sight { monitors: two_screens(), pointer: .Some(at), panel: .None, window: .Some(window) }
+    assert(seen.opens_on(.Mouse) == 1)
+    // Across both, with more of it on the first.
+    assert(seen.opens_on(.Window) == 0)
+    assert(seen.opens_on(.Main) == 0)
+    // No window in front, or one on no display.
+    seen.window = .None
+    assert(seen.opens_on(.Window) == 1)
+    seen.window = .Some(bloodtype.os.Rect { x: 9000.0, y: 0.0, w: 500.0, h: 300.0 })
+    assert(seen.opens_on(.Window) == 1)
+    seen.pointer = .None
+    assert(seen.opens_on(.Mouse) == 0 && seen.opens_on(.Window) == 0)
+}

@@ -1,10 +1,25 @@
-/// Where the launcher stands: its home spot, the spot it was dropped at, kept per display until Reset
-/// Window Position or a drop back home, and the drag in between (`drag.blood`).
+/// Where the launcher stands: the display it opens on, its home spot there or the spot it was dropped
+/// at, kept per display until Reset Window Position or a drop back home, and the drag in between
+/// (`drag.blood`).
 namespace bloodtype
 
 /// What a drag handle reported, waiting for the window's thread to say where the pointer is.
 @derive(Copy, Eq)
 pub struct Handle { pub kind: ui.DragKind, pub x: f32, pub y: f32 }
+
+/// Whether the panel is to be put somewhere at the window's next turn.
+@derive(Copy, Eq)
+pub enum Put {
+    Settled
+    /// About to show: on the display the user chose.
+    Opening
+    /// Reset while it shows: home, on the display it is on.
+    Homing
+}
+
+/// The document `window-screen`.
+@derive(std.Json)
+priv struct Showing { on: bloodtype.control.ShowOn }
 
 pub struct Placement {
     pub drag: Dragging = .Resting
@@ -14,12 +29,16 @@ pub struct Placement {
     /// The panel's top left among the displays; `.None` until one is known.
     pub at: Option<Spot> = .None
     pub handles: Vec<Handle> = []
-    /// The panel is about to show, or was reset: put it where it opens.
-    pub opens: bool = false
+    pub put: Put = .Settled
+    /// The mouse's display unless the user says otherwise.
+    pub show_on: bloodtype.control.ShowOn = .Mouse
     pub guides: Option<Guides> = .None
 }
 
-pub fn Placement.load(store: bloodtype.store.Store) -> Placement needs { std.sys.Fs } { Placement { saved: store.read<Spots>("window-position") ?? Spots { spots: [] } } }
+pub fn Placement.load(store: bloodtype.store.Store) -> Placement needs { std.sys.Fs } {
+    let show_on: bloodtype.control.ShowOn = if store.read<Showing>("window-screen") is .Some(kept) { kept.on } else { .Mouse }
+    Placement { saved: store.read<Spots>("window-position") ?? Spots { spots: [] }, show_on }
+}
 
 /// The frame clock runs while the panel is dragged and until the guides have gone.
 pub fn Placement.is_moving(p: Placement) -> bool { !(p.drag is .Resting) || p.guides.is_some() }
@@ -30,7 +49,27 @@ fn extent(s: State) -> Extent { Extent { w: kit.PANEL_W, h: kit.PANEL_H, bar: s.
 pub fn reset_position(mut s: State) {
     s.native.position.saved = Spots { spots: [] }
     save(mut s, s.store.save("window-position", s.native.position.saved))
-    if !(s.phase is .Hidden) { s.native.position.opens = true }
+    if !(s.phase is .Hidden) { s.native.position.put = .Homing }
+}
+
+/// The displays the launcher can open on, as Settings lists them.
+const SHOW_ON: [(bloodtype.control.ShowOn, str); 3] = [(.Mouse, "Screen with mouse"), (.Window, "Screen with active window"), (.Main, "Main screen")]
+
+fn show_on_title(on: bloodtype.control.ShowOn) -> str {
+    for (which, title) in SHOW_ON { if which == on { return title.clone() } }
+    ""
+}
+
+/// Chooses the display the launcher opens on from the next time.
+pub fn choose_screen(mut s: State, on: bloodtype.control.ShowOn) {
+    s.native.position.show_on = on
+    save(mut s, s.store.save("window-screen", Showing { on }))
+}
+
+fn screen_answer(mut s: State, set: Option<bloodtype.control.ShowOn>) -> bloodtype.control.Reply {
+    let .Some(on) = set else { return .Unchanged("the launcher opens on: ${show_on_title(s.native.position.show_on)}") }
+    choose_screen(mut s, on)
+    .Done("the launcher opens on: ${show_on_title(on)}")
 }
 
 /// Calls a drag off. False when there is none.
@@ -58,23 +97,55 @@ priv fn send_drag(mut s: State, event: DragEvent) {
 }
 
 /// Where the machine says things are, in points from the main display's top left.
-pub struct Sight { pub monitors: Vec<Monitor>, pub pointer: Option<Spot>, pub panel: Option<Spot> }
+pub struct Sight {
+    /// The main one first.
+    pub monitors: Vec<Monitor>
+    pub pointer: Option<Spot>
+    pub panel: Option<Spot>
+    /// The window in front, looked for only when it decides where the launcher opens.
+    pub window: Option<bloodtype.os.Rect> = .None
+}
+
+/// The display to open on, as its place in `seen.monitors`. Without a window in front it is the
+/// mouse's, and without a mouse the main one.
+fn Sight.opens_on(seen: Sight, on: bloodtype.control.ShowOn) -> u64 {
+    if on is .Main { return 0 }
+    if on is .Window { if seen.window is .Some(w) { if mostly_on(seen.monitors, w) is .Some(i) { return i } } }
+    if seen.pointer is .Some(p) { if locate(seen.monitors, p) is .Some(found) { return found.0 } }
+    0
+}
+
+/// The display that shows the most of `r`.
+priv fn mostly_on(monitors: [Monitor], r: bloodtype.os.Rect) -> Option<u64> {
+    let best: Option<u64> = .None
+    let most: f32 = 0.0
+    for i in 0..monitors.len {
+        let m = monitors[i]
+        let (across, down) = (overlap(r.x.to_f32() - m.at.x, r.w.to_f32(), m.w), overlap(r.y.to_f32() - m.at.y, r.h.to_f32(), m.h))
+        if across > 0.0 && down > 0.0 && across * down > most { most = across * down; best = .Some(i) }
+    }
+    best
+}
 
 /// Whether `position_turn` has to look at the displays and the pointer.
-pub fn Placement.is_curious(p: Placement) -> bool { p.opens || !p.handles.is_empty() || !(p.drag is .Resting) }
+pub fn Placement.is_curious(p: Placement) -> bool { !(p.put is .Settled) || !p.handles.is_empty() || !(p.drag is .Resting) }
 
 /// Moves the panel: once as it opens, and after the pointer in a drag. The pointer is asked of the
 /// OS, not of the panel's own events, which lag a window that moves under it.
 pub fn position_turn(mut s: State, seen: Sight) {
     let now = s.now_ms
-    if s.native.position.opens {
-        s.native.position.opens = false
+    let put = std.mem.replace(mut s.native.position.put, .Settled)
+    if !(put is .Settled) {
         // A drag goes by the displays it began with.
         let _ = cancel_drag(mut s)
         if !seen.monitors.is_empty() {
             // `from_top` turns the place over with these, so it needs them before any drag.
             s.native.position.monitors = seen.monitors.clone()
-            let m = seen.monitors[0]
+            let on = match put {
+                .Homing => if seen.panel is .Some(p) { mostly_on(seen.monitors, bloodtype.os.Rect { x: p.x.to_f64(), y: p.y.to_f64(), w: kit.PANEL_W.to_f64(), h: kit.PANEL_H.to_f64() }) ?? 0 } else { 0 }
+                _ => seen.opens_on(s.native.position.show_on)
+            }
+            let m = seen.monitors[on]
             let at = opening(s.native.position.saved, m, extent(s))
             s.native.position.at = .Some(m.at.plus(at))
         }
@@ -140,8 +211,9 @@ priv fn main_height(monitors: [Monitor]) -> f32 {
     if monitors.is_empty() { 0.0 } else { monitors[0].h }
 }
 
-/// Looks at the displays, the main one first, and the pointer. Window's thread.
-pub fn look_around(mut w: ui.Window) -> Sight needs { ui.WindowHost, bloodtype.os.Accessibility, bloodtype.os.Desktop } {
+/// Looks at the displays, the main one first, the pointer, and with `window` the window in front.
+/// Window's thread.
+pub fn look_around(mut w: ui.Window, window: bool) -> Sight needs { ui.WindowHost, bloodtype.os.Accessibility, bloodtype.os.Desktop } {
     let monitors: Vec<Monitor> = []
     if std.os.macos() {
         let screens = try { bloodtype.os.Accessibility.screens()? } catch { bloodtype.os.Refused { .. } => [] }
@@ -152,16 +224,17 @@ pub fn look_around(mut w: ui.Window) -> Sight needs { ui.WindowHost, bloodtype.o
         let height = main_height(monitors)
         let pointer: Option<Spot> = if bloodtype.os.Desktop.pointer() is .Some(p) { .Some(Spot { x: p.0.to_f32(), y: p.1.to_f32() }) } else { .None }
         let panel: Option<Spot> = if w.panel_origin() is .Some(o) { .Some(Spot { x: o.0, y: height - o.1 - kit.PANEL_H }) } else { .None }
-        return Sight { monitors, pointer, panel }
+        return Sight { monitors, pointer, panel, window: if window { bloodtype.os.Desktop.window_in_front() } else { .None } }
     }
     // The host names no display, so its place and size stand for it: the same two screens side by
-    // side keep their spots.
+    // side keep their spots. Only the window's and the mouse's are known, so "main" is a Mac setting.
     for seen in [w.window_display(), w.display_at_pointer()] {
         let .Some(m) = seen else { continue }
         let f = std.simd.f32x4.to_array(m.frame)
         let key = "${f[2].to_i64()}x${f[3].to_i64()}+${f[0].to_i64()}+${f[1].to_i64()}"
         if monitors.any({ k => k.key == key }) { continue }
-        monitors.push(Monitor { key, at: Spot { x: f[0], y: f[1] }, w: f[2], h: f[3] })
+        let m = Monitor { key, at: Spot { x: f[0], y: f[1] }, w: f[2], h: f[3] }
+        if m.at.x == 0.0 && m.at.y == 0.0 { monitors.insert(0, m) ?? () } else { monitors.push(m) }
     }
     // patches/ui-x11-panels.patch: the pointer comes with the window's place.
     let xy: [f32; 4] = [0.0, 0.0, 0.0, 0.0]

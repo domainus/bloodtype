@@ -112,8 +112,12 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
 - A bare `bloodtype` in a terminal opens the app and returns, and Accessibility names Blood Type,
   not the terminal. `bloodtype status` answers.
 - ⌥Space opens and closes the panel. While another app holds it, `bloodtype hotkeys list` says so.
-- The panel opens on the main display (the one with the menu bar in System Settings → Displays), a little
-  above the middle, or where it was last dropped there; over full-screen apps too.
+- With two displays, the panel opens on the one the mouse is on, a little above the middle, or where it was
+  last dropped there; over full-screen apps too. It never shows on the other display first, and is sharp on both
+  when one is Retina and the other isn't.
+- Settings → General → Show on: "Screen with active window" follows the window in front, wherever the mouse is, and
+  goes by the mouse with only the desktop in front; "Main screen" is the one with the menu bar in System Settings →
+  Displays. `sleep 3; /tmp/probe front-window` prints that window's place and how long finding it took.
 - Escape, a click elsewhere and the hotkey each close it, and typing goes on in the app it came from. The
   same the first time after opening Blood Type from Finder, when Blood Type itself is the app in front.
 - ⌘Q, ⌘W, ⌘H and ⌘M in the launcher don't quit, close or hide anything. ⌘A, ⌘C, ⌘X, ⌘V and ⌘Z work in its

@@ -97,7 +97,7 @@ pub fn native_commands() -> Vec<bloodtype.catalog.Item> {
 }
 
 /// The panel is about to show.
-pub fn native_opens(mut s: State) { s.native.position.opens = true; welcome_summoned(mut s) }
+pub fn native_opens(mut s: State) { s.native.position.put = .Opening; welcome_summoned(mut s) }
 
 /// The windows beside the launcher, and the clock they and the panel's drag run on.
 pub fn native_windows(s: State, mut sh: ui.app.Shell<Win, Msg>) {
@@ -138,6 +138,7 @@ pub fn native_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, keys: Option<bl
     if keys is .Some(port) { if s.native.hotkeys.take() is .Some(chords) { bloodtype.os.Hotkeys.bind(port, chords) } }
     if !s.native.position.is_curious() { return false }
     let before = s.native.position.at
-    let _ = r.with_window(.Launcher) { mut w => position_turn(mut s, look_around(mut w)) }
+    let window = s.native.position.put is .Opening && s.native.position.show_on is .Window
+    let _ = r.with_window(.Launcher) { mut w => position_turn(mut s, look_around(mut w, window)) }
     s.native.position.at != before
 }

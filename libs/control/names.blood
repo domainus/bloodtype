@@ -111,6 +111,7 @@ priv fn app_name(c: AppCommand) -> str {
         .AppsUninstall(_) => "apps.uninstall"
         .WelcomeReset => "welcome.reset"
         .WindowReset => "window.reset"
+        .WindowScreen { .. } => "window.screen"
         .DiagCapture { .. } => "diag.capture"
         .ThemeList => "theme.list"
         .ThemeSet { .. } => "theme.set"

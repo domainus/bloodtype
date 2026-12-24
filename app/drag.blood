@@ -50,7 +50,7 @@ pub fn opening(saved: Spots, m: Monitor, e: Extent) -> Spot {
 }
 
 /// How much of what starts at `from` and is `size` long lies between 0 and `end`.
-priv fn overlap(from: f32, size: f32, end: f32) -> f32 { std.num.min(from + size, end) - std.num.max(from, 0.0) }
+fn overlap(from: f32, size: f32, end: f32) -> f32 { std.num.min(from + size, end) - std.num.max(from, 0.0) }
 
 /// The guides the launcher is on.
 @derive(Copy, Eq, Show)

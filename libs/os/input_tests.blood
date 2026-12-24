@@ -139,6 +139,7 @@ priv layer Quiet: Desktop {
     fn press_backspace(_session: bloodtype.platform.Session, _count: u64) fails { Refused } {}
     fn press_left(_session: bloodtype.platform.Session, _count: u64) fails { Refused } {}
     fn pointer() -> Option<(f64, f64)> { .None }
+    fn window_in_front() -> Option<Rect> { .None }
     fn stay_responsive() {}
 }
 

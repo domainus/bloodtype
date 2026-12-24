@@ -31,6 +31,10 @@ pub shareable service Desktop {
     /// the pointer stays put inside a window that follows it, so that window's events can't say. Quick,
     /// so fine on the main thread. `.None` on Linux, where a drag reads its window's events.
     fn pointer() -> Option<(f64, f64)>
+    /// Where the window in front is, Blood Type's own Settings included, in points from the main display's top left. The
+    /// window server says, not the app, so a hung app can't hold it up and it needs no permission: fine
+    /// on the main thread. `.None` when the app in front shows no window, and on Linux.
+    fn window_in_front() -> Option<Rect>
     /// Asks the OS not to doze this app while its window is hidden, for as long as it runs: call it once
     /// at startup. Without it macOS slows a hidden app's timers and threads (App Nap), and a shortcut
     /// can take a second to answer. Nothing to do on Linux.
@@ -65,6 +69,7 @@ pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, std.sys.P
     fn press_backspace(session: bloodtype.platform.Session, count: u64) fails { Refused } { press_times(session, count, KEY_DELETE, "BackSpace")? }
     fn press_left(session: bloodtype.platform.Session, count: u64) fails { Refused } { press_times(session, count, KEY_LEFT, "Left")? }
     fn pointer() -> Option<(f64, f64)> { mac_pointer() }
+    fn window_in_front() -> Option<Rect> { mac_window_in_front() }
     fn stay_responsive() { mac_stay_responsive() }
 }
 

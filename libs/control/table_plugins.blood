@@ -146,6 +146,15 @@ fn plugin_rows() -> Vec<Def> {
             tool: "Move Blood Type's launcher window back to its default spot on every display, forgetting where it was dragged."
         }
         Def {
+            name: "window.screen", usage: "window screen [mouse|window|main]", example: "window screen mouse"
+            about: "which display the launcher opens on: the mouse's, the one with the window in front, or the main one"
+            ai: .Act, plugin: .Act, args: "{\"set\":\"mouse\"}"
+            tool: "Choose which display Blood Type's launcher opens on, or with no `set` say which it is."
+            params: [
+                Param { name: "set", kind: .Text, required: false, about: "`mouse` (the display the mouse is on), `window` (the one with the window in front) or `main`." }
+            ]
+        }
+        Def {
             name: "diag.capture", usage: "diag capture [PATH]", example: "diag capture"
             about: "save a file with the state the launcher is in, without any text from it, to send along when something looks wrong"
         }
