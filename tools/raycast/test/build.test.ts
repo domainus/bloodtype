@@ -143,6 +143,32 @@ test("permissions follow what the source uses", async () => {
   expect(await warnings(one, { "src/main.tsx": `import { readFileSync } from "fs"; export default () => readFileSync("/x");` })).toContain("synchronous fs or child_process");
 });
 
+test("a package's permissions are warned about, not given", async () => {
+  const using = async (dep: string, main = "", permissions: string[] = []) => {
+    const built = await build(extension(one, {
+      "src/main.tsx": `import { go } from "@scope/dep";\n${main}\nexport default () => go();`,
+      "node_modules/@scope/dep/package.json": `{"name":"@scope/dep","main":"i.js"}`, "node_modules/@scope/dep/i.js": dep,
+    }), { permissions });
+    return { permissions: built.permissions, said: built.diagnostics.map((d) => d.message).join("\n") };
+  };
+  const calls = `exports.go = () => fetch("https://api.dep.example/x");`;
+  const missing = await using(calls);
+  expect(missing.permissions).toEqual([]);
+  expect(missing.said).toContain('package "@scope/dep"');
+  expect(missing.said).toContain("--permission net:api.dep.example");
+  expect(await using(calls, "", ["net:api.dep.example"])).toEqual({ permissions: ["net:api.dep.example"], said: "" });
+  // A client such as `ky` is handed the address.
+  expect((await using(`exports.go = (u) => fetch(u);`, `export const API = "https://api.own.example";`)).said).toContain("--permission net:api.own.example");
+  expect((await using(`exports.go = (u) => fetch(u);`)).said).toContain("--permission net:<host>");
+  expect((await using(`exports.go = require("child_process").exec;`)).said).toContain("--permission process");
+  expect((await using(`exports.go = () => "https://example.com";`)).said).toBe("");
+});
+
+test("the extension's own files outside src count as its source", async () => {
+  const dir = extension(one, { "src/main.tsx": `import { go } from "../lib/go"; export default () => go();`, "lib/go.ts": `export const go = () => fetch("https://api.example.com");` });
+  expect((await build(dir)).permissions).toEqual(["net:api.example.com"]);
+});
+
 test("a build replaces only what an earlier build wrote", async () => {
   const built = await build(FIXTURE), out = temp();
   write(built, out);

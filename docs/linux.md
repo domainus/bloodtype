@@ -3,7 +3,7 @@
 Blood Type runs natively on Wayland. The target is [Bazzite](https://bazzite.gg) with KDE Plasma; other distributions and X11 sessions use the same program.
 
 > [!IMPORTANT]
-> The Wayland code (hotkeys, typing, windows, system actions) and the installer were written on a Mac. The code compiles on a Mac, no Linux build of it has been made, and the installer has been tried in a temporary home folder with stand-ins for the program and for systemd. **None of it has run on Bazzite, or on any Plasma or GNOME Wayland session yet.** What follows describes what the code does; the [checklist](#to-try-on-bazzite) lists what someone has to see work.
+> The Wayland code (hotkeys, typing, windows, system actions) and the installer were written on a Mac. It builds, passes its tests, draws its window to a file and installs on Ubuntu 24.04 in a container, which has no Plasma and no systemd session. **None of it has run on Bazzite, or on any Plasma or GNOME Wayland session yet.** What follows describes what the code does; the [checklist](#to-try-on-bazzite) lists what someone has to see work.
 
 ## Desktops
 
@@ -32,7 +32,7 @@ Blood Type calls small programs for what a Wayland app may not do by itself. A m
 | Clipboard | `wl-copy`, `wl-paste` (wl-clipboard) | Clipboard history looks at the clipboard at intervals. |
 | Turn displays off | `kscreen-doctor` | |
 | Dark mode | `plasma-apply-colorscheme` on Plasma, `gsettings` elsewhere | Plasma: swaps `Light` and `Dark` in the scheme's name, or uses Breeze. |
-| Hidden files | `kreadconfig6` and `kwriteconfig6` on Plasma, `gsettings` on GNOME | Dolphin windows already open may not follow. |
+| Hidden files | `kreadconfig6` and `kwriteconfig6` on Plasma, `gsettings` on GNOME | Plasma: file dialogs only. Dolphin has its own setting (Ctrl+H), which Blood Type leaves alone. |
 | Show Desktop | `gdbus`, and KWin's own shortcut | Plasma only. |
 | Lock, sleep, restart, shut down, log out | `loginctl`, `systemctl` | |
 | Screen saver | `xdg-screensaver` | |
@@ -98,7 +98,7 @@ distrobox enter bloodtype-build
 In the box:
 
 ```sh
-sudo dnf install git curl unzip clang19 mesa-vulkan-drivers wayland-devel libxkbcommon-devel \
+sudo dnf install git curl patch unzip clang19 mesa-vulkan-drivers wayland-devel libxkbcommon-devel \
   libxcb-devel harfbuzz-devel freetype-devel fontconfig-devel
 
 # wgpu-native v29, which draws the window (aarch64 has its own file)
@@ -153,7 +153,7 @@ It writes only to your home folder, never to `/usr`, and refuses to run as root.
 
 ### Starting at login
 
-The service does this. Leave Launch at Login in Settings off while the service is enabled, since two starts at login are pointless. With `--no-unit`, the switch works: it writes a standard autostart entry that runs the installed wrapper (or finds the resources beside the program). Running the installer again removes such an entry. If you want an autostart entry and no service, install with `--autostart`.
+The service does this. Launch at Login in Settings turns it on and off (`systemctl --user enable` and `disable`), from the next login, and running the installer again keeps your choice. With `--no-unit`, the switch writes a standard autostart entry instead, which runs the installed wrapper (or finds the resources beside the program). Running the installer again removes such an entry. If you want an autostart entry and no service, install with `--autostart`.
 
 ```sh
 systemctl --user status bloodtype
@@ -247,6 +247,7 @@ Build and install:
 - After logging in again it runs. After `bloodtype quit` it stays quit; after `pkill -SEGV -f lib/bloodtype/bloodtype` it comes back.
 - Stopping the service leaves apps opened from the launcher running, and the clipboard keeps its content.
 - Installing again over a running one works; `--uninstall` leaves only settings and data.
+- With the service, Launch at Login in Settings shows on, turning it off makes `systemctl --user is-enabled bloodtype` say `disabled` while Blood Type keeps running, and no autostart entry appears.
 - With `--no-unit`, Launch at Login in Settings writes an autostart entry that starts the installed wrapper, and the switch reads it back.
 
 Plasma on Wayland:

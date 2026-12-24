@@ -113,8 +113,9 @@ the asynchronous half of `fs`, which both run programs and so need `process`.
 
 The build reads the extension's own source and lists what it seems to use: `Clipboard.copy` gives
 `clipboard.write`, `child_process` gives `process`, and a request to `https://api.example.com` gives
-`net:api.example.com`. It doesn't read npm packages, and it can't know a host that is computed. Add
-those with `--permission`. The build prints the list, and `plugin.toml` holds it.
+`net:api.example.com`. What the npm packages it bundles seem to use is only a warning, with the
+`--permission` to add if the extension needs it: much of a package may never run. A host that is
+computed can't be known, so add it the same way. The build prints the list, and `plugin.toml` holds it.
 
 A call without its permission is refused, and the error names the permission.
 

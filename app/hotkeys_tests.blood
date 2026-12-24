@@ -2,14 +2,15 @@ namespace bloodtype
 
 test "a chord has one action, and its default needs no entry" {
     let o = Overrides { chords: [] }
-    assert(o.chord("launcher.summon") == .Some("alt+space"))
-    assert(o.bind("cmd:camera.open", .Some("option+space")) is .Err(_))
+    let summon = default_chord(std.os.macos())
+    assert(o.chord("launcher.summon") == .Some(summon.clone()))
+    assert(o.bind("cmd:camera.open", .Some(summon.replace("alt", "option"))) is .Err(_))
     assert(o.bind("cmd:camera.open", .Some("cmd+shift+c")) is .Ok(_))
     assert(o.owner("shift+cmd+C", "") == .Some("cmd:camera.open"))
     assert(o.actions() == ["launcher.summon", "cmd:camera.open"])
     let _ = o.bind("launcher.summon", .None)
     assert(o.chord("launcher.summon") is .None && o.has("launcher.summon"))
-    let _ = o.bind("launcher.summon", .Some("alt+space"))
+    let _ = o.bind("launcher.summon", .Some(summon))
     assert(!o.has("launcher.summon"))
     let _ = o.bind("cmd:camera.open", .None)
     assert(!o.has("cmd:camera.open"))

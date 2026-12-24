@@ -122,21 +122,17 @@ pub fn config_bool(text: str) -> bool {
     value == "true" || value == "1"
 }
 
-/// Shows or hides hidden files in Dolphin and KDE file dialogs, answering the new state.
-fn kde_toggle_hidden(session: bloodtype.platform.Session) -> str needs { std.sys.Process } fails { Refused } {
-    let dolphin = "${session.home}/.local/share/dolphin/view_properties/global/.directory"
-    let dialog = ask("kreadconfig6", ["--file", "kdeglobals", "--group", "KFileDialog Settings", "--key", "Show hidden files"])
-    let dolphin_now = ask("kreadconfig6", ["--file", dolphin.clone(), "--group", "Settings", "--key", "HiddenFilesShown"])
-    // Dolphin's own view property and the dialog setting are separate; treat either as shown and
-    // write both, so they stay in step.
-    let shown = config_bool(dialog ?? "") || config_bool(dolphin_now ?? "")
+/// Shows or hides hidden files in KDE's file dialogs, answering the new state. Dolphin is left alone:
+/// it keeps its global view settings in a file attribute, and a `.directory` file written beside it
+/// would replace every one of them.
+fn kde_toggle_hidden() -> str needs { std.sys.Process } fails { Refused } {
+    let now = ask("kreadconfig6", ["--file", "kdeglobals", "--group", "KFileDialog Settings", "--key", "Show hidden files"])
+    let shown = config_bool(now ?? "")
     let next = if shown { "false" } else { "true" }
-    let _ = ask("mkdir", ["-p", "${session.home}/.local/share/dolphin/view_properties/global"])
-    // Dolphin keeps its global view properties in this file; KDE file dialogs read kdeglobals.
-    let dialog_ok = ask("kwriteconfig6", ["--file", "kdeglobals", "--group", "KFileDialog Settings", "--key", "Show hidden files", next.clone()]).is_some()
-    let dolphin_ok = ask("kwriteconfig6", ["--file", dolphin, "--group", "Settings", "--key", "HiddenFilesShown", next]).is_some()
-    if !dialog_ok && !dolphin_ok { fail Refused { why: "Couldn't change KDE's hidden-files settings" } }
-    if shown { "Hidden files hidden" } else { "Hidden files shown" }
+    if ask("kwriteconfig6", ["--file", "kdeglobals", "--group", "KFileDialog Settings", "--key", "Show hidden files", next]) is .None {
+        fail Refused { why: "Couldn't change KDE's hidden-files setting" }
+    }
+    if shown { "Hidden files hidden in file dialogs" } else { "Hidden files shown in file dialogs" }
 }
 
 /// Toggles hidden files for GNOME's GTK 3 and GTK 4 file choosers.
@@ -168,7 +164,7 @@ fn kde_or_gnome_dark(session: bloodtype.platform.Session) -> str needs { std.sys
 }
 
 priv fn linux_hidden(session: bloodtype.platform.Session) -> str needs { std.sys.Process } fails { Refused } {
-    if is_kde(session) { return kde_toggle_hidden(session)? }
+    if is_kde(session) { return kde_toggle_hidden()? }
     if is_gnome(session) { return gnome_toggle_hidden()? }
     fail Refused { why: "Showing hidden files isn't supported on Linux yet" }
 }

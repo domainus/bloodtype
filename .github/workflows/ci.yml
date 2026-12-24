@@ -1,0 +1,87 @@
+name: CI
+
+# Builds and tests on Linux, where nobody develops day to day: the Linux code only compiles for real
+# there. docs/linux.md lists the same steps for Fedora.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: scripts/guardrails.sh
+      - run: bun test tools/raycast
+      - run: shellcheck scripts/install-linux.sh packaging/linux/bloodtype.sh
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BLOOD_CC: clang-19
+      WGPU: v29.0.1.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends clang-19 lld-19 patch unzip mesa-vulkan-drivers \
+            libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libharfbuzz-dev \
+            libfreetype-dev libfontconfig-dev
+      - name: wgpu-native
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/wgpu.zip" "https://github.com/gfx-rs/wgpu-native/releases/download/$WGPU/wgpu-linux-x86_64-release.zip"
+          sudo unzip -q "$RUNNER_TEMP/wgpu.zip" 'include/*' 'lib/*' -d /usr/local
+          sudo ldconfig
+      - name: Blood
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --quiet --depth 1 --branch v0.0.19 https://github.com/anomalyco/blood "$RUNNER_TEMP/blood"
+          sh "$RUNNER_TEMP/blood/tools/install/install.sh" --version 0.0.19
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: scripts/deps.sh
+      - run: blood check app
+      - name: Tests
+        run: |
+          failed=""
+          for package in app libs/*/; do
+            echo "::group::$package"
+            blood test "${package%/}" || failed="$failed $package"
+            echo "::endgroup::"
+          done
+          [ -z "$failed" ] || { echo "::error::Tests failed in$failed"; exit 1; }
+      - name: Build
+        run: mkdir -p build && blood build bloodtype.main -o build/bloodtype
+      # A software renderer draws the launcher, so a build without its window or text code fails here.
+      - name: Draw a scene
+        run: |
+          BLOODTYPE_HOME=$(mktemp -d) build/bloodtype --resources resources --snap "$RUNNER_TEMP/launcher.png" --scene open
+          test -s "$RUNNER_TEMP/launcher.png"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launcher
+          path: ${{ runner.temp }}/launcher.png
+          if-no-files-found: ignore
+      - name: Install, check and remove
+        run: |
+          scripts/install-linux.sh --no-start
+          "$HOME/.local/bin/bloodtype" --snap "$RUNNER_TEMP/installed.png" --scene open
+          test -s "$RUNNER_TEMP/installed.png"
+          scripts/install-linux.sh --uninstall
+          test ! -e "$HOME/.local/lib/bloodtype"

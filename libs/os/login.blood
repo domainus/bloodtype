@@ -19,9 +19,10 @@ pub shareable service Login {
 }
 
 pub layer Login.Native: Login needs { Cf, LoginSys, std.sys.Fs, std.sys.Process } {
-    fn read(session: bloodtype.platform.Session) -> LoginItem { if std.os.macos() { mac_login_read() } else { autostart_read(session) } }
+    fn read(session: bloodtype.platform.Session) -> LoginItem { if std.os.macos() { mac_login_read() } else { linux_login_read(session) } }
     fn set(session: bloodtype.platform.Session, on: bool) -> LoginItem fails { Refused } {
         if std.os.macos() { return mac_login_set(on)? }
+        if has_unit(session) { return unit_set(session, on)? }
         let .Some(program) = linux_login_program(session) else { fail Refused { why: "Can't tell where Blood Type runs from" } }
         autostart_set(session, program, on)?
     }
@@ -46,6 +47,34 @@ priv fn linux_login_program(session: bloodtype.platform.Session) -> Option<str> 
 pub fn open_login_settings() needs { std.sys.Process } fails { Refused } {
     if !std.os.macos() { fail Refused { why: "There are no login item settings here" } }
     open("x-apple.systempreferences:com.apple.LoginItems-Settings.extension")?
+}
+
+/// The systemd user unit `scripts/install-linux.sh` writes. Where it exists it is what starts Blood Type
+/// at login, so the switch turns it on and off rather than adding an autostart entry next to it.
+priv const UNIT: str = "bloodtype.service"
+
+fn has_unit(session: bloodtype.platform.Session) -> bool needs { std.sys.Fs } {
+    !session.config.is_empty() && (std.sys.Fs.exists("${session.config}/systemd/user/${UNIT}") ?? false)
+}
+
+/// On when either way of starting is: the unit, or an autostart entry.
+fn linux_login_read(session: bloodtype.platform.Session) -> LoginItem needs { std.sys.Fs, std.sys.Process } {
+    if has_unit(session) {
+        let state = try { run(Program { name: "systemctl", args: ["--user", "is-enabled", UNIT] })?.stdout.clone() } catch { Refused { .. } => "" }
+        if unit_enabled(state) { return .On }
+    }
+    autostart_read(session)
+}
+
+/// Whether `systemctl is-enabled` printed a state that starts the unit at login.
+fn unit_enabled(state: str) -> bool { state.trim() == "enabled" }
+
+/// Changes only the next login: without `--now`, `disable` leaves the running Blood Type alone. An
+/// autostart entry goes either way, or it would start a second one, or start one when switched off.
+priv fn unit_set(session: bloodtype.platform.Session, on: bool) -> LoginItem needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+    let _ = run_ok("systemctl", ["--user", if on { "enable" } else { "disable" }, UNIT])?
+    let _ = autostart_set(session, "", false)?
+    linux_login_read(session)
 }
 
 /// The XDG autostart entry (Desktop Application Autostart Specification).

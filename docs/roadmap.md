@@ -11,7 +11,7 @@ Blood Type is not aiming for Raycast parity. [Tinycast](https://github.com/abue-
 
 - **Try the rest on a Mac:** [`mac-check.md`](mac-check.md) lists what hasn't been.
 - **A Homebrew cask.**
-- **Launch at Login on Linux:** the Settings switch now finds resources beside the program and prefers the installer's wrapper; verify it on Bazzite. The installer still starts Blood Type from its systemd user service by default.
+- **Launch at Login on Linux:** the Settings switch turns the installer's systemd user service on and off, or writes an autostart entry where there is no service; verify it on Bazzite.
 
 ## Later
 

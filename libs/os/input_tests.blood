@@ -87,6 +87,19 @@ test "autostart words survive the desktop file's two layers of quoting" {
     assert(exec_word("a\"b$$c%d\\") == "\"a\\\\\"b\\\\$$c%%d\\\\\\\\\"")
 }
 
+test "the installer's unit is what starts Blood Type at login, where there is one" {
+    provide { std.sys.MemFs } {
+        let session = bloodtype.platform.Session { home: "/u", data_dirs: [], desktops: [], display: .Wayland, pictures: "", shell: "", path: [], config: "/u/.config" }
+        assert(!has_unit(session))
+        std.sys.Fs.make_dir_all("/u/.config/systemd/user")?
+        let unit: [u8] = "[Unit]\n"
+        std.sys.Fs.write_atomic("/u/.config/systemd/user/bloodtype.service", unit.to_vec())?
+        assert(has_unit(session))
+    }
+    assert(unit_enabled("enabled\n"))
+    for state in ["disabled\n", "masked\n", "not-found\n", ""] { assert(!unit_enabled(state)) }
+}
+
 test "the X server's key is found by display number" {
     let file: Vec<u8> = []
     for entry in [("5", "XXXX"), ("7", "good")] {

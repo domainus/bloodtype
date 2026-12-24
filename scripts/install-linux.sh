@@ -229,6 +229,7 @@ copy_resources() {
 }
 
 start_at_login() {
+  local update=0
   if [ "$LOGIN" = unit ] && ! have systemctl; then
     say "no systemctl here: using an autostart entry"
     LOGIN=autostart
@@ -243,13 +244,19 @@ start_at_login() {
 
   case "$LOGIN" in
     unit)
+      if [ -e "$UNIT" ]; then update=1; fi
       fill 644 bloodtype.service "$UNIT"
       if [ -e "$AUTOSTART" ]; then
         warn "$AUTOSTART starts another Blood Type at login; remove it"
       fi
       if [ "$DRY" = 1 ] || user_systemd; then
         try systemctl --user daemon-reload
-        try systemctl --user enable bloodtype.service
+        # Launch at Login in Settings disables the unit: an update leaves that choice alone.
+        if [ "$update" = 1 ] && ! systemctl --user is-enabled --quiet bloodtype.service 2>/dev/null; then
+          say "starting at login is off, and stays off. To turn it on: systemctl --user enable bloodtype.service"
+        else
+          try systemctl --user enable bloodtype.service
+        fi
       else
         warn "can't reach your systemd session (are you in a container?). On the host, run: systemctl --user daemon-reload && systemctl --user enable --now bloodtype.service"
       fi ;;
