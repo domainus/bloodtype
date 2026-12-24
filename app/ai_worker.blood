@@ -25,6 +25,10 @@ pub enum AiWork {
     LoadTools
     /// A plugin's `MCP.Tools`.
     Tools { plugin: str, id: u64 }
+    /// A plugin's `MCP.Events`.
+    EventTypes { plugin: str, id: u64, server: str }
+    /// Tell OpenCode which MCP events the tasks want, and hear what came.
+    Watch { sync: bloodtype.ai.Sync }
 }
 
 /// Whether it may wait on a tool, and so goes to the workers kept for that.
@@ -36,6 +40,7 @@ pub enum AiLanded {
     Text { text: str }
     Checked { ask: u64, files: Vec<str>, missing: Option<str> }
     Saved { ask: u64, program: bloodtype.ai.Program, trouble: Option<str> }
+    Watched { result: Result<bloodtype.ai.Synced, str> }
 }
 
 priv fn land_ai(done: std.sync.Sink<Landed>, move what: Landed) needs { bloodtype.control.Poke } {
@@ -72,6 +77,14 @@ pub fn work_ai(jobs: std.sync.Channel<AiWork>, done: std.sync.Sink<Landed>, link
             .Call { plugin, id, server, tool, args } => {
                 let (ok, value) = try { (true, link.call_tool(places, server, tool, args, { e => land_ai(done, .Ai(.Did { event: e.clone() })) })?) } catch { bloodtype.ai.CantCall { why } => (false, std.json.Value.Str(why.clone())) }
                 land_ai(done, .Served { plugin: plugin.clone(), id, ok, value, after: .Nothing })
+            }
+            .EventTypes { plugin, id, server } => {
+                let (ok, value) = try { (true, link.event_types(places, server)?) } catch { bloodtype.ai.CantCall { why } => (false, std.json.Value.Str(why.clone())) }
+                land_ai(done, .Served { plugin: plugin.clone(), id, ok, value, after: .Nothing })
+            }
+            .Watch { sync } => {
+                let result: Result<bloodtype.ai.Synced, str> = try { .Ok(link.sync(places, sync)?) } catch { bloodtype.ai.CantCall { why } => .Err(why) }
+                land_ai(done, .Ai(.Watched { result: move result }))
             }
         }
     }

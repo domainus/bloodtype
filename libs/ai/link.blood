@@ -66,6 +66,7 @@ pub fn follow_events(link: Link, places: Places, post: |Event| -> ())
                 match e {
                     .Connected => post(.Resync)
                     .Session { session, did } => post(.Session { session: session.clone(), did: did.clone() })
+                    .Watched { directory } => if same_folder(directory, folder) { post(.WatchesChanged) }
                     .Models { directory } => if directory is .None || same_folder(directory ?? "", folder) { post(.ModelsChanged) }
                 }
                 true

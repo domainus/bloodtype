@@ -1,0 +1,141 @@
+/// Proves that what Blood Type wants watched and what its plugin in OpenCode watches come to agree, and that
+/// each event is handed on once, whatever order changes, events, answers and lost connections come in.
+namespace bloodtype.ai
+
+priv const EVENTS: u64 = 2
+priv const CHANGES: u64 = 3
+
+/// The request on its way.
+@derive(Eq)
+priv enum WatchFlight { None, Sent { sync: Sync }, Back { synced: Synced } }
+
+/// `Watching` beside the plugin, reduced to what it watches and holds.
+priv struct WatchRoom {
+    w: Watching = Watching {}
+    flight: WatchFlight = .None
+    watches: Vec<McpWatch> = []
+    held: Vec<str> = []
+    /// News the event stream has yet to hand over.
+    news: bool = false
+    /// The connection broke: the stream opens again.
+    broken: bool = false
+    changes: u64 = 0
+    came: u64 = 0
+    fails: u64 = 0
+    given: Vec<str> = []
+    /// A second request was sent before the first was answered.
+    crowded: bool = false
+}
+
+@derive(Copy, Eq, Show)
+priv enum WatchMove { Want { any: bool }, Come, Hear, Serve, Land, Break, Open }
+
+priv fn issues() -> McpWatch { McpWatch { server: "linear", event: "issue.created" } }
+
+priv fn WatchRoom.key(r: WatchRoom) -> str {
+    let k = "${r.w.syncing}.${r.w.told}.${r.w.taken}.${r.news}.${r.broken}.${r.changes}.${r.came}.${r.fails}.${r.crowded}.${r.watches.len()}|${r.held}|${r.given}"
+    k.push(match r.w.wanted { .None => "?", .Some(list) => "${list.len()}" })
+    for (_, state) in r.w.states { k.push("${state}") }
+    k.push(match r.flight {
+        .None => "-"
+        .Sent { sync } => "s${sync.watches.len()}${sync.done}${sync.retry}${sync.start}"
+        .Back { synced } => "b${synced.states.len()}${[e.key.clone() for e in synced.events]}"
+    })
+    k
+}
+
+impl std.Eq for WatchRoom { fn eq(a: Self, b: Self) -> bool { a.key() == b.key() } }
+impl std.Hash for WatchRoom { fn hash(x: Self) -> u64 { x.key().hash() } }
+
+priv fn hear_turn(mut r: WatchRoom, move event: WatchEvent) {
+    for e in r.w.step(move event) {
+        match e {
+            .Ask { sync } => { if !(r.flight is .None) { r.crowded = true }; r.flight = .Sent { sync: sync.clone() } }
+            .Arrived { events } => for one in events { r.given.push(one.key.clone()) }
+            .Broke { .. } => {}
+        }
+    }
+}
+
+priv fn serve_turn(mut r: WatchRoom) {
+    let .Sent { sync } = r.flight.clone() else { return }
+    r.held.retain { key => !sync.done.contains(key) }
+    if sync.watches.is_empty() { r.held = [] }
+    r.watches = sync.watches.clone()
+    r.flight = .Back { synced: Synced {
+        states: [(w.clone(), WatchState.On) for w in r.watches]
+        events: [McpEvent { key: key.clone(), watch: issues(), id: key.clone(), at_ms: 0, data: .Null } for key in r.held]
+    } }
+}
+
+priv struct Watches {}
+
+impl verify.Model<WatchRoom, WatchMove> for Watches {
+    fn init(_m: Self, mut out: Vec<WatchRoom>) { out.push(WatchRoom {}) }
+
+    fn actions(_m: Self, r: WatchRoom, mut out: Vec<WatchMove>) {
+        if r.changes < CHANGES { out.push(.Want { any: true }); out.push(.Want { any: false }) }
+        if !r.watches.is_empty() && r.came < EVENTS { out.push(.Come) }
+        if r.news { out.push(.Hear) }
+        if r.flight is .Sent { .. } { out.push(.Serve) }
+        if r.flight is .Back { .. } { out.push(.Land) }
+        if !(r.flight is .None) && r.fails == 0 { out.push(.Break) }
+        if r.broken { out.push(.Open) }
+    }
+
+    fn step(_m: Self, r: WatchRoom, a: WatchMove) -> Option<WatchRoom> {
+        let n = r.clone()
+        match a {
+            .Want { any } => { n.changes += 1; hear_turn(mut n, .Want { watches: if any { [issues()] } else { [] } }) }
+            .Come => { n.came += 1; n.held.push("e${n.came}"); n.news = true }
+            .Hear => { n.news = false; hear_turn(mut n, .Changed) }
+            .Serve => serve_turn(mut n)
+            .Land => {
+                let .Back { synced } = r.flight else { return .None }
+                n.flight = .None
+                hear_turn(mut n, .Answered { result: .Ok(synced.clone()) })
+            }
+            // Before the plugin had it or after, and the stream goes with it.
+            .Break => { n.fails += 1; n.flight = .None; n.news = false; n.broken = true; hear_turn(mut n, .Answered { result: .Err("gone") }) }
+            .Open => { n.broken = false; hear_turn(mut n, .Opened) }
+        }
+        .Some(n)
+    }
+
+    fn check(_m: Self, r: WatchRoom, mut broken: Vec<verify.FailureId>) {
+        if r.crowded { broken.push(verify.FailureId.invariant("watching", .Custom("one request at a time"))) }
+        for i in 0..r.given.len() { for j in 0..i { if r.given[i] == r.given[j] { broken.push(verify.FailureId.invariant("watching", .Custom("an event is handed on once"))) } } }
+        if !(r.flight is .None) || r.news || r.broken { return }
+        if r.watches != (r.w.wanted.clone() ?? []) { broken.push(verify.FailureId.invariant("watching", .Custom("the plugin watches what is wanted"))) }
+        if !r.held.is_empty() { broken.push(verify.FailureId.invariant("watching", .Custom("no event is left behind"))) }
+    }
+}
+
+test "what is watched settles on what is wanted, and each event is handed on once" {
+    let _ = verify.spec<Watches, WatchRoom, WatchMove>(Watches {}).explore(name: "watching")
+}
+
+test "nothing is asked of OpenCode until the tasks are known, nor while none watches" {
+    let w = Watching {}
+    assert(w.step(.Opened).is_empty() && w.step(.Changed).is_empty())
+    assert(w.step(.Want { watches: [] }).is_empty())
+}
+
+test "a watch that fails is told of once, and starting OpenCode is only for a new one" {
+    let w = Watching {}
+    let first = w.step(.Want { watches: [issues()] })
+    assert(first.len() == 1 && first[0] is .Ask { sync: Sync { start: true, retry: true, .. } })
+    let failed: Synced = Synced { states: [(issues(), .Failed { why: "Access revoked" })], events: [] }
+    assert(w.step(.Answered { result: .Ok(failed.clone()) }) == [WatchEffect.Broke { watch: issues(), why: "Access revoked" }])
+    let again = w.step(.Opened)
+    assert(again.len() == 1 && again[0] is .Ask { sync: Sync { start: false, retry: true, .. } })
+    assert(w.step(.Answered { result: .Ok(failed) }).is_empty())
+}
+
+test "the plugin's answer is read" {
+    let v = std.json.Value.parse("{\"watches\":[{\"server\":\"linear\",\"event\":\"issue.created\",\"args\":{},\"state\":\"failed\",\"why\":\"no\"},{\"server\":\"a\",\"event\":\"b\",\"args\":{\"c\":1},\"state\":\"starting\"}],\"events\":[{\"key\":\"1-2\",\"server\":\"linear\",\"event\":\"issue.created\",\"args\":{},\"watch\":\"w\",\"id\":\"i\",\"at\":1798081086000,\"data\":{\"title\":\"x\"}}]}") ?? .Null
+    let synced = read_synced(v)
+    assert(synced.states[0] == (issues(), WatchState.Failed { why: "no" }))
+    assert(synced.states[1].1 is .Starting && !(synced.states[1].0.args is .Null))
+    assert(synced.events[0].watch == issues() && synced.events[0].at_ms == 1798081086000)
+}

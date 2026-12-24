@@ -53,6 +53,20 @@ test "every copy waits its turn, and of anything else only the latest" {
     assert(order == ["clipboard", "clipboard", "calendar", "none"])
 }
 
+test "every MCP event waits its turn, and says what the server sent" {
+    let clock = LocalTime {}
+    let t = ticker("mcp", 0.0)
+    let watch = bloodtype.ai.McpWatch { server: "linear", event: "issue.created" }
+    for id in ["a", "b", "c"] {
+        let e = bloodtype.ai.McpEvent { key: id.clone(), watch: watch.clone(), id: id.clone(), at_ms: 5, data: .Str("Fix it") }
+        assert(Fire.Mcp(e.clone()).event().get_view("id") is .Some(_))
+        let _ = t.step(.Fired(.Mcp(e)), 0, clock)
+    }
+    assert(runs(t.step(.Settled { run: 1, result: .Ok(.Keep) }, 1, clock)) == "mcp")
+    assert(runs(t.step(.Settled { run: 2, result: .Ok(.Keep) }, 1, clock)) == "mcp")
+    assert(runs(t.step(.Settled { run: 3, result: .Ok(.Keep) }, 1, clock)) == "none")
+}
+
 test "a run may name its next time, and a restart frees one that hung" {
     let clock = LocalTime {}
     let t = ticker("start", 0.0)

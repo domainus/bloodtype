@@ -54,14 +54,16 @@ pub enum Streamed {
     Session { session: str, did: Did }
     /// The models offered in `directory` changed; everywhere, without one.
     Models { directory: Option<str> }
+    /// Blood Type's events plugin has news of what is watched in `directory`.
+    Watched { directory: str }
 }
 
 /// The only events asked for, so a coding session streaming in OpenCode never reaches Blood Type.
-priv const EVENT_TYPES: [str; 16] = [
+priv const EVENT_TYPES: [str; 17] = [
     "session.execution.started", "session.reasoning.started", "session.text.delta", "session.tool.input.started"
     "session.tool.called", "session.tool.success", "session.tool.failed", "permission.asked", "permission.replied"
     "form.created", "form.replied", "form.cancelled", "session.execution.succeeded", "session.execution.failed"
-    "session.execution.interrupted", "model.updated"
+    "session.execution.interrupted", "model.updated", "rpc.bloodtype.events.changed"
 ]
 
 /// Reads one event; nothing for those Quick AI doesn't show.
@@ -70,6 +72,7 @@ pub fn read_event(payload: str) -> Option<Streamed> {
     let kind = text_at(v, "type") ?? ""
     if kind == "server.connected" { return .Some(.Connected) }
     if kind == "model.updated" { return .Some(.Models { directory: text_at(v, "location/directory") }) }
+    if kind == "rpc.bloodtype.events.changed" { return .Some(.Watched { directory: text_at(v, "location/directory") ?? "" }) }
     let data = at(v, "data")
     if kind == "form.created" {
         return match Form.read(at(data, "form")) {

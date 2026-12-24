@@ -134,7 +134,11 @@ priv fn notify(mut s: State, notice: bloodtype.ai.Notice) {
 /// What the workers finished.
 pub fn ai_landed(mut s: State, move done: AiLanded, mut cmds: ui.Cmds<Msg>) {
     match move done {
-        .Did { event } => tell(mut s, event, mut cmds)
+        .Did { event } => {
+            match event { .Resync => step_events(mut s, .Opened), .WatchesChanged => step_events(mut s, .Changed), _ => {} }
+            tell(mut s, event, mut cmds)
+        }
+        .Watched { result } => step_events(mut s, .Answered { result: move result })
         .Text { text } => if on_ai(s) {
             let at = s.query.selection
             if s.query.apply_change(ui.FieldChange { operation: .Paste, selection: at, text }) is .Changed { dispatch(mut s, .QueryEdited, mut cmds) }

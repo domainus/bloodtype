@@ -61,10 +61,11 @@ pub enum Method {
     ProcessRun
     MCPTools
     MCPCall
+    MCPEvents
     BloodTypeRun
 }
 
-pub const METHODS: [Method; 56] = [
+pub const METHODS: [Method; 57] = [
     .LogInfo
     .LogWarn
     .EnvironmentGet
@@ -120,6 +121,7 @@ pub const METHODS: [Method; 56] = [
     .ProcessRun
     .MCPTools
     .MCPCall
+    .MCPEvents
     .BloodTypeRun
 ]
 
@@ -180,6 +182,7 @@ pub fn Method.service(m: Method) -> str {
         .ProcessRun => "Process"
         .MCPTools => "MCP"
         .MCPCall => "MCP"
+        .MCPEvents => "MCP"
         .BloodTypeRun => "BloodType"
     }
 }
@@ -241,6 +244,7 @@ pub fn Method.name(m: Method) -> str {
         .ProcessRun => "Run"
         .MCPTools => "Tools"
         .MCPCall => "Call"
+        .MCPEvents => "Events"
         .BloodTypeRun => "Run"
     }
 }
@@ -303,6 +307,7 @@ pub fn Method.need(m: Method) -> Option<str> {
         .ProcessRun => .Some("process")
         .MCPTools => .Some("mcp")
         .MCPCall => .Some("mcp")
+        .MCPEvents => .Some("mcp.events")
         .BloodTypeRun => .None
     }
 }
@@ -331,6 +336,7 @@ pub fn permission(name: str) -> Option<Permission> {
         "text.expand" => .Some(Permission { doc: "Expand keywords wherever you type.", asks: true })
         "process" => .Some(Permission { doc: "Run programs on this computer.", asks: true })
         "mcp" => .Some(Permission { doc: "Call tools of the MCP servers set up in OpenCode.", asks: true })
+        "mcp.events" => .Some(Permission { doc: "Hear what the MCP servers set up in OpenCode report, such as a new issue.", asks: true })
         "bloodtype" => .Some(Permission { doc: "Run Blood Type's own commands that change something: run actions, ask Quick AI, bind hotkeys, set aliases, open Settings.", asks: true })
         _ => .None
     }
