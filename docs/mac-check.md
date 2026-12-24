@@ -28,6 +28,7 @@ First of all, that it links: the build names several frameworks and one undocume
 - The open dialog (`Files.pick`) needs the app's own loop, so only the app can show it: it comes up in
   front of the launcher, the app still draws behind it, Cancel gives nothing. The launcher stays, and
   typing goes to it at once when the dialog closes.
+- The app's own icon is clear, not static, in System Settings > Privacy & Security > Input Monitoring.
 
 ## Shortcuts, pasting, clipboard
 
