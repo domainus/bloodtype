@@ -26,7 +26,7 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Blood
@@ -65,7 +65,7 @@ jobs:
         run: scripts/release.sh "$RUNNER_TEMP/pictures"
       - name: Pictures from the check
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pictures
           path: ${{ runner.temp }}/pictures
