@@ -293,6 +293,22 @@ pub fn wayland_scan_lines(lines: Vec<str>, mut waiting: bool) -> (Vec<u32>, bool
     (ids, waiting)
 }
 
+/// Whether the monitor said KGlobalAccel left the bus. `gdbus monitor` keeps running then, and hears
+/// the next KGlobalAccel, but that one knows none of our shortcuts until they are registered again.
+pub fn wayland_owner_gone(lines: Vec<str>) -> bool {
+    lines.any { line => line.starts_with("The name ") && line.contains("does not have an owner") }
+}
+
+/// The monitor is gone, or has nothing left to hear: bind the same chords again soon.
+priv fn wayland_lost(mut watch: HotkeyWatch) {
+    watch.buffer = ""
+    watch.press_waiting = false
+    if !watch.wayland_ids.is_empty() {
+        watch.restart_pending = true
+        watch.monitor_lost = true
+    }
+}
+
 /// The wayland worker: reads bind messages from the port without blocking and presses from the
 /// KGlobalAccel monitor child. Returns `.Bound` after each rebind and `.Pressed` for each chord.
 pub fn wayland_hotkeys_next(session: bloodtype.platform.Session, pipe: Pipe, mut watch: HotkeyWatch) -> HotkeyEvent needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Process } {
@@ -325,12 +341,7 @@ pub fn wayland_hotkeys_next(session: bloodtype.platform.Session, pipe: Pipe, mut
             let .Some(count) = n else { wayland_keep(mut watch, move child); continue }
             if count == 0 {
                 let _ = try { child.close_exit()?; true } catch { std.sys.IoError { .. } => false }
-                watch.buffer = ""
-                watch.press_waiting = false
-                if !watch.wayland_ids.is_empty() {
-                    watch.restart_pending = true
-                    watch.monitor_lost = true
-                }
+                wayland_lost(mut watch)
                 continue
             }
             let combined = "${watch.buffer}${std.text.from_utf8_lossy(into.view_of())}"
@@ -342,11 +353,16 @@ pub fn wayland_hotkeys_next(session: bloodtype.platform.Session, pipe: Pipe, mut
                 watch.buffer = combined.clone()
                 "".clone()
             }
-            wayland_keep(mut watch, move child)
             let pending = watch.press_waiting
             let (found, waiting) = wayland_scan_lines(complete.lines(), mut pending)
             watch.press_waiting = waiting
             for id in found { watch.pressed.push(id) }
+            if wayland_owner_gone(complete.lines()) {
+                child.abort()
+                wayland_lost(mut watch)
+            } else {
+                wayland_keep(mut watch, move child)
+            }
             continue
         }
         if watch.restart_pending {

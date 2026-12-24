@@ -88,6 +88,17 @@ test "KGlobalAccel presses survive chunk boundaries and keep both in one read" {
     assert(next.0 == [12] && !next.1)
 }
 
+test "the monitor says when KGlobalAccel leaves the bus" {
+    assert(wayland_owner_gone(["The name org.kde.kglobalaccel does not have an owner"]))
+    assert(!wayland_owner_gone(["Monitoring signals from all objects owned by org.kde.kglobalaccel", "The name org.kde.kglobalaccel is owned by :1.5"]))
+    assert(!wayland_owner_gone(["/component/bloodtype: org.kde.kglobalaccel.Component.globalShortcutPressed ('bloodtype', 'bloodtype-shortcut-1', int64 5)"]))
+}
+
+test "terminals are known by their process name" {
+    for name in ["konsole", "ptyxis", "gnome-terminal-", "Ghostty"] { assert(is_terminal(name)) }
+    for name in ["kate", "firefox", "code", "xterm", ""] { assert(!is_terminal(name)) }
+}
+
 test "a KGlobalAccel press names its action id" {
     assert(wayland_press_id("signal time=1 sender=:1.2 member=globalShortcutPressed bloodtype-shortcut-12") == .Some(12))
     assert(wayland_press_id("   string \"bloodtype-shortcut-7\"") == .Some(7))

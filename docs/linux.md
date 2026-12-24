@@ -27,7 +27,7 @@ Blood Type calls small programs for what a Wayland app may not do by itself. A m
 | --- | --- | --- |
 | Global hotkeys | `gdbus` (glib2), and Plasma's KGlobalAccel | Plasma only. A chord another app holds is refused. |
 | The app in front, bringing it forward | [`kdotool`](https://github.com/jinliu/kdotool) | Plasma only. Fedora packages it from 43 on. Bazzite's package list doesn't name it. |
-| Pasting into apps | the first that works of `wtype`, `kwin-input`, `ydotool`, `dotool` | See [Pasting on Plasma](#pasting-on-plasma). |
+| Pasting into apps | the first that works of `wtype`, `kwin-input`, `ydotool`, `dotool` | See [Pasting on Plasma](#pasting-on-plasma). Terminals get Ctrl+Shift+V, where `kdotool` (or `xdotool` on X11) can say which app is in front. |
 | Pressing Backspace and arrows | the first that works of `wtype`, `kwin-input`, `ydotool`, `dotool` | |
 | Clipboard | `wl-copy`, `wl-paste` (wl-clipboard) | Clipboard history looks at the clipboard at intervals. |
 | Turn displays off | `kscreen-doctor` | |

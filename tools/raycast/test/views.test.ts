@@ -36,6 +36,14 @@ test("React's hooks keep state between hooks of a view", async () => {
   expect((await p.render("main")).title).toBe("Count 1 2");
 });
 
+test("effects run after the children's, in order", async () => {
+  const p = await sample(API + `
+    const Said = ({ name, children }: any) => { useEffect(() => { console.log(name); return () => console.log("left " + name); }, [name]); return children || <List.Item title={name} />; };
+    export default () => { useEffect(() => console.log("main"), []); return <List><Said name="outer"><Said name="a" /><Said name="b" /></Said></List>; };`);
+  await p.render("main");
+  expect(p.logs).toEqual(["a", "b", "outer", "main"]);
+});
+
 test("actions become built-in kinds, and callbacks run here", async () => {
   const p = await sample(API + `
     export default () => <List><List.Item id="a" title="A" actions={<ActionPanel title="P">

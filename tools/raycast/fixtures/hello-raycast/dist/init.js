@@ -506,7 +506,11 @@ class Renderer {
     if (typeof type !== "function")
       throw new Error("Unknown element type `" + String(type) + "`: HTML elements don't exist in Raycast views");
     const at = path + "/" + (type.name || "component") + (what.key === null ? "" : "#" + what.key);
-    return this.nodes(this.run(type, props, at, scope), at, scope);
+    const { made, effects } = this.run(type, props, at, scope);
+    const out = this.nodes(made, at, scope);
+    for (const h of effects)
+      this.effects.push(h);
+    return out;
   }
   host(el, path, scope) {
     const props = {};
@@ -528,16 +532,17 @@ class Renderer {
       f = undefined;
     }
     if (!f) {
-      f = { type, hooks: [], seen: 0, scope, root: this };
+      f = { type, hooks: [], effects: [], seen: 0, scope, root: this };
       this.fibers.set(path, f);
     }
     f.seen = this.round;
     f.scope = scope;
+    f.effects = [];
     const outer = fiber, outerSlot = slot;
     fiber = f;
     slot = 0;
     try {
-      return type(props);
+      return { made: type(props), effects: f.effects };
     } finally {
       fiber = outer;
       slot = outerSlot;
@@ -596,7 +601,7 @@ function useEffect(run, deps) {
     return;
   h.run = run;
   h.deps = deps;
-  fiber.root.effects.push(h);
+  fiber.effects.push(h);
 }
 var Fragment = "$fragment", fiber = null, slot = 0, same = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => Object.is(v, b[i])), basic = (state, action) => typeof action === "function" ? action(state) : action;
 var init_react = () => {};

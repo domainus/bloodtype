@@ -21,7 +21,7 @@ pub shareable service Desktop {
     fn running() -> Vec<Running>
     /// Every process of the app whose bundle is at `path`, those without windows too. Empty on Linux.
     fn instances(path: str) -> Vec<Running>
-    /// Presses the platform's paste chord (⌘V, Ctrl+V) in the app in front.
+    /// Presses the paste chord of the app in front: ⌘V, Ctrl+V, or Ctrl+Shift+V in a Linux terminal.
     fn press_paste(session: bloodtype.platform.Session) fails { Refused }
     /// Presses Backspace `count` times.
     fn press_backspace(session: bloodtype.platform.Session, count: u64) fails { Refused }
@@ -63,8 +63,11 @@ pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, std.sys.P
     }
     fn press_paste(session: bloodtype.platform.Session) fails { Refused } {
         if std.os.macos() { mac_chord(KEY_V, COMMAND)?; return }
-        if session.display is .Wayland { wayland_paste()?; return }
-        linux_keys(session, ["key", "--clearmodifiers", "ctrl+v"], ["-M", "ctrl", "v", "-m", "ctrl"])?
+        let front = if session.display is .Wayland { wayland_frontmost() } else { x11_frontmost(session) }
+        let shift = if front is .Some(app) { is_terminal(app.name) } else { false }
+        if session.display is .Wayland { wayland_paste(shift)?; return }
+        let chord = if shift { "ctrl+shift+v" } else { "ctrl+v" }
+        linux_keys(session, ["key", "--clearmodifiers", chord], [])?
     }
     fn press_backspace(session: bloodtype.platform.Session, count: u64) fails { Refused } {
         if session.display is .Wayland && !std.os.macos() { wayland_press_times(count, "BackSpace", 14)?; return }
@@ -174,14 +177,26 @@ priv fn dotool_keys(script: str) -> bool needs { std.sys.Process } {
     ran.status == 0
 }
 
+/// Terminals that paste with Ctrl+Shift+V, since Ctrl+V is a key for the program inside. Named as
+/// `/proc/<pid>/comm` has them, which keeps 15 characters.
+priv const TERMINALS: [str; 19] = [
+    "konsole", "yakuake", "ptyxis", "gnome-terminal-", "kgx", "gnome-console", "xfce4-terminal", "mate-terminal", "lxterminal", "qterminal"
+    "deepin-terminal", "tilix", "terminator", "alacritty", "kitty", "foot", "footclient", "ghostty", "wezterm-gui"
+]
+
+pub fn is_terminal(comm: str) -> bool { let name = comm.lower(); TERMINALS.any { t => t == name } }
+
 /// Pastes with the first Wayland input bridge that answers: `wtype` on wlroots compositors, KWin's
 /// `kwin-input` on 6.6.6+, then `ydotool` (Bazzite ships it, but its `ydotoold` daemon must run and the
 /// user must be allowed to write `/dev/uinput`), then `dotool`.
-priv fn wayland_paste() -> str needs { std.sys.Process } fails { Refused } {
-    if tool_ok("wtype", ["-M", "ctrl", "v", "-m", "ctrl"]) { return "" }
-    if kwin_input_ready() && kwin_input_key("ctrl+v") { return "" }
-    if tool_ok("ydotool", ["key", "29:1", "47:1", "47:0", "29:0"]) { return "" }
-    if dotool_keys("key ctrl+v\n") { return "" }
+priv fn wayland_paste(shift: bool) -> str needs { std.sys.Process } fails { Refused } {
+    let wtype: Vec<str> = if shift { ["-M", "ctrl", "-M", "shift", "v", "-m", "shift", "-m", "ctrl"] } else { ["-M", "ctrl", "v", "-m", "ctrl"] }
+    let ydotool: Vec<str> = if shift { ["key", "29:1", "42:1", "47:1", "47:0", "42:0", "29:0"] } else { ["key", "29:1", "47:1", "47:0", "29:0"] }
+    let chord = if shift { "ctrl+shift+v" } else { "ctrl+v" }
+    if tool_ok("wtype", move wtype) { return "" }
+    if kwin_input_ready() && kwin_input_key(chord) { return "" }
+    if tool_ok("ydotool", move ydotool) { return "" }
+    if dotool_keys("key ${chord}\n") { return "" }
     fail Refused { why: "Pasting into apps on Wayland needs `wtype`, `kwin-input` (KWin 6.6.6+), `ydotool` with `ydotoold` running, or `dotool`" }
 }
 

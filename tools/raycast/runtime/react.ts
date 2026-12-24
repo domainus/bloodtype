@@ -7,7 +7,8 @@ export interface Element { $element: true; type: any; key: string | null; props:
 /** A Raycast component (`List.Item`) once everything around it has been expanded. */
 export interface Node { kind: string; key: string | null; path: string; props: any; children: Node[] }
 
-interface Fiber { type: any; hooks: any[]; seen: number; scope: Map<any, any>; root: Renderer }
+/** `effects` are the hooks whose effects the current expansion has to run. */
+interface Fiber { type: any; hooks: any[]; effects: any[]; seen: number; scope: Map<any, any>; root: Renderer }
 
 export const Fragment = "$fragment";
 
@@ -126,7 +127,11 @@ export class Renderer {
     if (typeof type !== "function") throw new Error("Unknown element type `" + String(type) + "`: HTML elements don't exist in Raycast views");
     // A new key starts a component afresh, as in React.
     const at = path + "/" + (type.name || "component") + (what.key === null ? "" : "#" + what.key);
-    return this.nodes(this.run(type, props, at, scope), at, scope);
+    const { made, effects } = this.run(type, props, at, scope);
+    const out = this.nodes(made, at, scope);
+    // After the children's, as in React: a parent's effect finds its children set up.
+    for (const h of effects) this.effects.push(h);
+    return out;
   }
 
   /** A Raycast component's element props (`actions`, `detail`) are expanded like children. */
@@ -142,22 +147,23 @@ export class Renderer {
     return { kind: el.type.$kind, key: el.key, path, props, children: this.nodes(el.props.children, path, scope) };
   }
 
-  run(type: any, props: any, path: string, scope: Map<any, any>): any {
+  run(type: any, props: any, path: string, scope: Map<any, any>): { made: any; effects: any[] } {
     let f = this.fibers.get(path);
     if (f && f.type !== type) {
       cleanUp(f);
       f = undefined;
     }
     if (!f) {
-      f = { type, hooks: [], seen: 0, scope, root: this };
+      f = { type, hooks: [], effects: [], seen: 0, scope, root: this };
       this.fibers.set(path, f);
     }
     f.seen = this.round;
     f.scope = scope;
+    f.effects = [];
     const outer = fiber, outerSlot = slot;
     fiber = f;
     slot = 0;
-    try { return type(props); } finally { fiber = outer; slot = outerSlot; }
+    try { return { made: type(props), effects: f.effects }; } finally { fiber = outer; slot = outerSlot; }
   }
 }
 
@@ -208,7 +214,7 @@ export function useEffect(run: () => any, deps?: any[]): void {
   if (same(h.deps, deps)) return;
   h.run = run;
   h.deps = deps;
-  (fiber as Fiber).root.effects.push(h);
+  (fiber as Fiber).effects.push(h);
 }
 export const useLayoutEffect = useEffect;
 export const useInsertionEffect = useEffect;
