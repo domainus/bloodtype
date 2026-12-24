@@ -6,6 +6,8 @@ priv enum Mode {
     Window
     /// Draws one frame of a scene to a PNG and leaves, changing nothing.
     Snap { path: str, scene: str }
+    /// The same for `preview`, saying on its output what went wrong.
+    Preview { path: str, drawing: Drawing }
 }
 
 priv struct Start {
@@ -91,11 +93,20 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
         let call2 = fork { work_ai(calls, tell, chat, places, session) }
         let call3 = fork { work_ai(calls, tell, chat, places, session) }
         let events = fork { follow_ai(chat, places, tell) }
-        let tools = fork { offer_ai(chat, places, line, tell) }
+        // One that only draws must not take the tools' place from the Blood Type that is running.
+        let tools = fork { if live { offer_ai(chat, places, line, tell) } }
         if live { ask_login(mut state); start_hyper(mut state) }
         let code = match start.mode {
             .Window => windows(mut state, mut look, start.resources, ask, orders, done, host, asked, keys, wires)
-            .Snap { path, scene } => snap(mut state, mut look, start.resources, path, scene, start.paint, ask, done, wires)
+            .Snap { path, scene } => {
+                let over = overlay_scene(mut state, scene)
+                snap(mut state, mut look, start.resources, path, over, if over { [] } else { pressing(scene) }, start.paint, ask, done, wires)
+            }
+            .Preview { path, drawing } => {
+                let code = snap(mut state, mut look, start.resources, path, false, steps_to(drawing.shows), .None, ask, done, wires)
+                for p in problems(state, drawing.shows) { let line: [u8] = "${PROBLEM}${p}\n"; std.sys.Stdio.write_out(line) ?? () }
+                code
+            }
         }
         // A feed still running would keep its worker, and the camera's light, on.
         dismiss_camera(mut state)
@@ -291,8 +302,8 @@ fn declare(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     if s.host.hud.serial > 0 || s.host.banner.serial > 0 { declare_overlays(s, mut sh) }
 }
 
-/// Draws `scene` offscreen and saves the frame.
-fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str, paint: Option<Paint>, ask: Hands, done: std.sync.Channel<Landed>, wires: Wires) -> u8
+/// Takes `script`'s steps offscreen, or with `over` draws the HUD or banner, and saves the frame.
+fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, over: bool, move script: Vec<Step>, paint: Option<Paint>, ask: Hands, done: std.sync.Channel<Landed>, wires: Wires) -> u8
     needs { ui.WindowHost, std.sys.Clock, Looks } {
     let r = ui.app.Runner.open_headless<Win, Msg>(.Retina2x)
     defer r.close()
@@ -300,9 +311,6 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
     let worn: u64 = 0
     let put = Worn {}
     let first = true
-    // The scene is played once what was there at the start has landed.
-    let over = overlay_scene(mut s, scene)
-    let script = if over { [] } else { play(scene) }
     r.wake_now()
     let deadline = std.sys.Clock.now() + 10_000_000_000
     // Until a few turns pass with nothing left to land.
@@ -326,15 +334,18 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
         if put_look(mut s, if s.settings.display is .InLauncher { .Settings } else { .Panel }, r.window_handle(.Launcher), mut put) { again = true }
         let drew = camera_turn(mut s, mut r, wires)
         if drew { r.invalidate_all() }
-        let waiting = camera_asks(s) || camera_showing(s) && !s.native.camera.shows && s.native.camera.machine.phase is .Live { .. } || !(s.scan is .Idle) || !s.jobs.is_empty() || !s.plugins.calls.is_empty() || ai_waits(s) || removal_waits(s) || look.pictures.waiting() || s.host.reader is .Loading || s.preview is .Loading { .. }
+        let waiting = camera_asks(s) || camera_showing(s) && !s.native.camera.shows && s.native.camera.machine.phase is .Live { .. } || !(s.scan is .Idle) || s.plugins.loading > 0 || !s.jobs.is_empty() || (!s.plugins.calls.is_empty() && !s.host.gate.asks()) || ai_waits(s) || removal_waits(s) || look.pictures.waiting() || s.host.reader is .Loading || s.preview is .Loading { .. }
         ask.take(mut s)
         if again { r.invalidate_all() }
         if again || waiting { quiet = 0; std.sys.Clock.sleep(std.time.Duration { ns: 5_000_000 }) } else { quiet += 1 }
         if quiet == 4 && !script.is_empty() {
             quiet = 0
             // One at a time: what a step opens has to land before the next one means anything.
-            let step = script.remove(0) ?? Msg.Summon
-            let _ = r.send(mut s, .Launcher, move step, { mut s, move m, mut c => update(mut s, move m, mut c) })
+            match move (script.remove(0) ?? Step.Press(.Summon)) {
+                .Press(msg) => { let _ = r.send(mut s, .Launcher, move msg, { mut s, move m, mut c => update(mut s, move m, mut c) }) }
+                // Any message will do, as in `answer_all`.
+                .Show(shown) => { let _ = r.send(mut s, .Launcher, .ClickAway, { mut s, move _m, mut c => show(mut s, shown, mut c) }) }
+            }
             r.invalidate_all()
         }
     }
@@ -437,6 +448,7 @@ pub fn main() -> u8 {
         if args.is_empty() && hand_off(bloodtype.platform.Paths.resolve().data) { return 0 }
         let snap_to: Option<str> = .None
         let scene = "open"
+        let preview_to: Option<str> = .None
         let appearance: kit.Mode = .Dark
         let paint: Option<Paint> = .None
         // A theme by id or name, instead of the appearance's default.
@@ -446,6 +458,7 @@ pub fn main() -> u8 {
             match args[i] {
                 "--resources" => resources = args[i + 1].clone()
                 "--snap" => snap_to = .Some(args[i + 1].clone())
+                "--preview" => preview_to = .Some(args[i + 1].clone())
                 "--appearance" => appearance = if args[i + 1] == "light" { .Light } else { .Dark }
                 "--look" => paint = match args[i + 1] { "raw" => .Some(.Raw), "native" => .Some(.Native), _ => .None }
                 "--theme" => named = .Some(args[i + 1].clone())
@@ -455,6 +468,11 @@ pub fn main() -> u8 {
             i += 2
         }
         let host = std.sync.Atomic.new<u64>(0)
+        if preview_to is .Some(path) {
+            let drawing = try { std.json.decode<Drawing>(std.sys.Fs.read_text("/dev/stdin")?)? } catch { _ => { std.sys.Stdio.eprintln("bloodtype: --preview needs what to draw on its input"); return 2 } }
+            let start = Start { mode: .Preview { path, drawing: drawing.clone() }, resources: resources.clone(), theme: .Some(drawing.theme.clone()), appearance: .Some(if drawing.light { .Light } else { .Dark }) }
+            return still(start, host)
+        }
         let .Some(path) = snap_to else { return live(move resources, host) }
         let start = Start { mode: .Snap { path, scene }, resources: resources.clone(), theme: named, appearance: .Some(appearance), paint }
         still(start, host)

@@ -53,9 +53,12 @@ too (`plugin:<id>.<view>`). In `bloodtype launcher`, `screen: loading` means `re
 yet (an `async` one may be fetching), and list rows show as `view-item:N`, by position.
 
 Check views with `preview`, not `run`: it draws the view headless, in the user's theme, after its
-`render` answers (up to 8 seconds), and answers a PNG path for each picture with `problems` beside
+`render` answers (up to 10 seconds), and answers a PNG path for each picture with `problems` beside
 it (a thrown error, a permission question the user will see first). Read the picture: an empty
 title, `undefined`, text cut off or a row that repeats itself is plain there and nowhere else.
+Such a run saves nothing, and refuses calls that act (`Paste.Text`, `Notify.Show`, `Files.Trash`…).
+A view with `window: true` gets a made-up email as `props.window`; `context` can hold another
+(`{ window: { app, pid, title, selection, text, cut } }`).
 
 `plugins_save` replaces the plugin's whole folder with the files you pass, so always pass every file.
 Its answer says whether the plugin loaded, its load errors, its rejected calculator sets with the

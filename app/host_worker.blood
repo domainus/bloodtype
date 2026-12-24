@@ -21,6 +21,8 @@ pub enum HostJob {
     /// A secret preference typed in Settings, for the system's keychain.
     KeepSecret { plugin: str, id: str, value: str }
     Removal { does: RemovalJob }
+    /// Draw `drawings` for `preview`.
+    Preview { drawings: Vec<Drawing>, folder: str, resources: str, stamp: u64, promise: u64 }
 }
 
 pub enum HostDone {
@@ -47,7 +49,7 @@ pub enum HostDone {
     Heard { what: Heard }
 }
 
-pub fn host_work(session: bloodtype.platform.Session, move job: HostJob) -> HostDone needs { std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Files, bloodtype.os.Desktop, bloodtype.os.Clipboard, bloodtype.os.Secrets } {
+pub fn host_work(session: bloodtype.platform.Session, move job: HostJob) -> HostDone needs { std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Files, bloodtype.os.Desktop, bloodtype.os.Clipboard, bloodtype.os.Secrets, std.tasks.Tasks } {
     match move job {
         .Files { query, folders, skip } => .Files(try { file_hits(session, query, folders, skip, ROOT_FILES)? } catch { bloodtype.os.Refused { .. } => [] })
         .Zones { load, tz, sets, good } => {
@@ -79,6 +81,7 @@ pub fn host_work(session: bloodtype.platform.Session, move job: HostJob) -> Host
             .SecretKept(why)
         }
         .Removal(does) => removal_work(session, move does)
+        .Preview { drawings, folder, resources, stamp, promise } => .Kept { promise, reply: draw_previews(drawings, folder, resources, stamp) }
     }
 }
 

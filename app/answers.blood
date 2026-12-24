@@ -52,6 +52,7 @@ priv fn panel_answer(mut s: State, command: bloodtype.control.PanelCommand, from
             // The caller, who has a clock, fills in how long it took.
             return .Items { items: [info(s, s.catalog.items()[i]) for i in s.catalog.rank(query, s.now_ms, most)], micros: 0 }
         }
+        .Preview { view, query, screens, theme, context } => return preview(mut s, view, query, screens, theme, context)
         .Calc { query, explain } => return calc_report(s, query, explain)
         .Actions { prefix } => {
             let items = [info(s, i) for i in s.catalog.items() if i.key.starts_with(prefix ?? "")]
@@ -105,10 +106,7 @@ priv fn panel_answer(mut s: State, command: bloodtype.control.PanelCommand, from
             press(mut s, .Actions, mut cmds)
             .Done("the launcher is ${phase_name(s.phase)}")
         }
-        other => {
-            let whole: bloodtype.control.Command = .Panel(other.clone())
-            .Error { code: .Failed, message: "${whole.name()} isn't in the Blood version yet" }
-        }
+        _ => .Unchanged("")
     }
 }
 

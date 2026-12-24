@@ -48,7 +48,7 @@ priv fn tell_of(move news: bloodtype.plugins.News, mut known: Map<str, bloodtype
 
 /// One of the service workers: does what plugins asked for that waits.
 pub fn run_services(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: bloodtype.platform.Session, cache: str)
-    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random, bloodtype.os.Icons, bloodtype.os.Desktop, bloodtype.os.Clipboard, bloodtype.os.Accessibility, bloodtype.os.Calendars, bloodtype.os.Camera, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.control.Poke } {
+    needs { std.tasks.Tasks, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random, bloodtype.os.Icons, bloodtype.os.Desktop, bloodtype.os.Clipboard, bloodtype.os.Accessibility, bloodtype.os.Calendars, bloodtype.os.Camera, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.control.Poke } {
     let path: LoginPath = .Unasked
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => break }

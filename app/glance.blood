@@ -66,7 +66,7 @@ fn glanced(mut s: State, move wanted: Wanted, seen: Result<bloodtype.os.WindowTe
 }
 
 /// A `WindowContext`.
-priv fn window_value(w: bloodtype.os.WindowText) -> std.json.Value {
+fn window_value(w: bloodtype.os.WindowText) -> std.json.Value {
     try { std.json.decode<std.json.Value>(std.json.encode(w))? } catch { std.json.Bad { .. } => .Null }
 }
 

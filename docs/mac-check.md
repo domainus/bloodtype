@@ -130,6 +130,9 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
 - On macOS 15 it crashed as it drew its first picture (`scripts/smoke-app.sh`, December 23, 2026): macOS threw an
   exception on a worker's call. The same build is fine on 26, so 26 is what the README and the cask ask for.
 
+- `bloodtype preview` from the installed app prints four PNG paths in a few seconds, with no Dock icon, window
+  or question from macOS; asking Quick AI to make a small plugin with a view has it look at the picture.
+
 ## Theme shaders and effects
 
 - Dead Air: the tape effect and red glow, in the launcher and Settings.
